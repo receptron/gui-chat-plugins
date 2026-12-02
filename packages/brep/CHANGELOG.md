@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- **The View takes the host's theme.** Its panel, text, border, button and accent colours are the
+  host's custom properties when it has them (`--bg-panel`, `--bg-elevated`, `--text`,
+  `--text-muted`, `--border`, `--accent-bg`, `--on-accent`, `--warn`; they reach a shadow root), so
+  under a dark theme the card is dark instead of a white box. A host without them sees the light
+  slate colours it had. The ground behind the model is a soft gradient in those colours, and the
+  canvas is transparent. The model's own face and edge colours, the lighting and the exports are
+  unchanged.
+
 ## 0.1.0
 
 - First release: `presentBrep` builds a solid model from a replicad script with the OpenCascade

@@ -4,15 +4,15 @@
        the note there. -->
   <div
     ref="root"
-    class="brep-view bg-white text-sm text-slate-800"
+    class="brep-view bg-[var(--brep-bg)] text-sm text-[var(--brep-text)]"
     data-testid="brep-view"
   >
     <div
       ref="header"
-      class="brep-header flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2"
+      class="brep-header flex-wrap items-center gap-2 border-b border-[var(--brep-border)] bg-[var(--brep-bg)] px-3 py-2"
     >
       <h1
-        class="mr-auto min-w-0 truncate text-base font-semibold text-slate-900"
+        class="mr-auto min-w-0 truncate text-base font-semibold text-[var(--brep-strong)]"
         :title="title"
       >
         {{ title }}
@@ -25,8 +25,8 @@
           class="h-8 rounded border px-2.5"
           :class="
             view === activeView
-              ? 'border-slate-800 bg-slate-800 text-white'
-              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              ? 'border-[var(--brep-active)] bg-[var(--brep-active)] text-[var(--brep-on-active)]'
+              : 'border-[var(--brep-border-strong)] bg-[var(--brep-bg)] text-[var(--brep-text-2)] hover:bg-[var(--brep-hover)]'
           "
           :aria-pressed="view === activeView"
           :data-testid="`brep-view-${view}`"
@@ -35,7 +35,7 @@
           {{ t[VIEW_LABELS[view]] }}
         </button>
         <label
-          class="ml-2 flex h-8 cursor-pointer items-center gap-1.5 text-slate-700"
+          class="ml-2 flex h-8 cursor-pointer items-center gap-1.5 text-[var(--brep-text-2)]"
         >
           <input v-model="showEdges" type="checkbox" data-testid="brep-edges" />
           {{ t.edges }}
@@ -44,7 +44,7 @@
     </div>
 
     <div
-      class="brep-model bg-slate-100"
+      class="brep-model brep-ground"
       :style="{ height: `${height}px` }"
       data-testid="brep-model"
     >
@@ -55,7 +55,7 @@
       />
       <p
         v-if="viewportMessage"
-        class="absolute inset-0 flex items-center justify-center p-4 text-center text-slate-500"
+        class="absolute inset-0 flex items-center justify-center p-4 text-center text-[var(--brep-muted)]"
         data-testid="brep-viewport-message"
       >
         {{ viewportMessage }}
@@ -90,7 +90,7 @@
       <section v-if="report" class="p-3" data-testid="brep-report">
         <div
           v-if="report.warnings.length"
-          class="mb-3 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900"
+          class="mb-3 rounded border border-[var(--brep-warn-border)] bg-[var(--brep-warn-bg)] p-2 text-[var(--brep-warn)]"
           data-testid="brep-warnings"
         >
           <h2 class="font-semibold">{{ t.warnings }}</h2>
@@ -102,24 +102,26 @@
         </div>
 
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          <dt class="text-slate-500">{{ t.size }}</dt>
+          <dt class="text-[var(--brep-muted)]">{{ t.size }}</dt>
           <dd class="tabular-nums" data-testid="brep-size">
             {{ report.size.join(" × ") }} mm
           </dd>
-          <dt class="text-slate-500">{{ t.volume }}</dt>
+          <dt class="text-[var(--brep-muted)]">{{ t.volume }}</dt>
           <dd class="tabular-nums">{{ number(report.volume) }} mm³</dd>
-          <dt class="text-slate-500">{{ t.surface }}</dt>
+          <dt class="text-[var(--brep-muted)]">{{ t.surface }}</dt>
           <dd class="tabular-nums">{{ number(report.area) }} mm²</dd>
-          <dt class="text-slate-500">{{ t.solids }}</dt>
+          <dt class="text-[var(--brep-muted)]">{{ t.solids }}</dt>
           <dd class="tabular-nums">{{ report.solids }}</dd>
-          <dt class="text-slate-500">{{ t.faces }}</dt>
+          <dt class="text-[var(--brep-muted)]">{{ t.faces }}</dt>
           <dd data-testid="brep-faces">{{ kinds(report.faces) }}</dd>
-          <dt class="text-slate-500">{{ t.edgeKinds }}</dt>
+          <dt class="text-[var(--brep-muted)]">{{ t.edgeKinds }}</dt>
           <dd>{{ kinds(report.edges) }}</dd>
         </dl>
 
         <template v-if="report.parts">
-          <h2 class="mt-4 font-semibold text-slate-900">{{ t.parts }}</h2>
+          <h2 class="mt-4 font-semibold text-[var(--brep-strong)]">
+            {{ t.parts }}
+          </h2>
           <ul class="mt-1 space-y-0.5">
             <li
               v-for="(part, index) in report.parts"
@@ -133,7 +135,9 @@
         </template>
 
         <template v-if="report.operations.length">
-          <h2 class="mt-4 font-semibold text-slate-900">{{ t.operations }}</h2>
+          <h2 class="mt-4 font-semibold text-[var(--brep-strong)]">
+            {{ t.operations }}
+          </h2>
           <ol class="mt-1 space-y-1" data-testid="brep-operations">
             <li
               v-for="(operation, index) in report.operations"
@@ -142,21 +146,21 @@
             >
               <span
                 v-if="operation.line !== undefined"
-                class="w-12 shrink-0 text-xs tabular-nums text-slate-400"
+                class="w-12 shrink-0 text-xs tabular-nums text-[var(--brep-faint)]"
               >
                 {{ t.line }} {{ operation.line }}
               </span>
-              <code class="font-mono text-slate-900"
+              <code class="font-mono text-[var(--brep-strong)]"
                 >{{ operation.op }}({{ operation.size ?? "" }}){{
                   operation.count > 1 ? ` ×${operation.count}` : ""
                 }}</code
               >
-              <span v-if="picked(operation)" class="text-slate-600">
+              <span v-if="picked(operation)" class="text-[var(--brep-muted)]">
                 {{ picked(operation) }}
               </span>
               <span
                 v-if="operation.volumeChange !== undefined"
-                class="ml-auto tabular-nums text-slate-500"
+                class="ml-auto tabular-nums text-[var(--brep-muted)]"
               >
                 {{ signed(operation.volumeChange) }} mm³
               </span>
@@ -164,12 +168,14 @@
           </ol>
         </template>
 
-        <h2 class="mt-4 font-semibold text-slate-900">{{ t.files }}</h2>
+        <h2 class="mt-4 font-semibold text-[var(--brep-strong)]">
+          {{ t.files }}
+        </h2>
         <ul class="mt-1 flex flex-wrap gap-2" data-testid="brep-files">
           <li v-for="row in fileRows" :key="row.kind">
             <button
               type="button"
-              class="rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-100"
+              class="rounded border border-[var(--brep-border-strong)] px-2.5 py-1 hover:bg-[var(--brep-hover)]"
               :title="row.fileName"
               :data-testid="`brep-download-${row.kind}`"
               @click="download(row)"
@@ -182,25 +188,25 @@
 
       <details
         v-if="script"
-        class="border-t border-slate-200"
+        class="border-t border-[var(--brep-border)]"
         data-testid="brep-script"
       >
         <!-- A click inside a <summary> toggles the panel, so the Copy button
              stops it: copying must not open or close the source. -->
         <summary
-          class="flex cursor-pointer items-center gap-2 px-3 py-2 text-slate-700"
+          class="flex cursor-pointer items-center gap-2 px-3 py-2 text-[var(--brep-text-2)]"
         >
           <span class="mr-auto">{{ t.script }}</span>
           <button
             type="button"
-            class="rounded border border-slate-300 px-1.5 py-0.5 text-xs hover:bg-slate-100"
+            class="rounded border border-[var(--brep-border-strong)] px-1.5 py-0.5 text-xs hover:bg-[var(--brep-hover)]"
             @click.prevent.stop="copy(script, 'script')"
           >
             {{ copiedKey === "script" ? t.copied : t.copy }}
           </button>
         </summary>
         <pre
-          class="overflow-x-auto bg-slate-50 px-3 py-2 font-mono text-xs leading-5 text-slate-800"
+          class="overflow-x-auto bg-[var(--brep-code)] px-3 py-2 font-mono text-xs leading-5 text-[var(--brep-text)]"
         ><code>{{ script }}</code></pre>
       </details>
     </div>
@@ -453,7 +459,6 @@ const viewportMessage = computed(() => {
 });
 
 const FIELD_OF_VIEW = 35;
-const BACKGROUND = 0xf1f5f9;
 
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
@@ -491,13 +496,15 @@ function initScene(): void {
   const element = viewport.value;
   if (!element || renderer) return;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   } catch {
     webglFailed.value = true;
     return;
   }
   renderer.setPixelRatio(window.devicePixelRatio);
-  renderer.setClearColor(BACKGROUND);
+  // Transparent: the ground behind the model is the view's own, in the host
+  // theme's colours.
+  renderer.setClearColor(0x000000, 0);
   element.appendChild(renderer.domElement);
 
   scene = new THREE.Scene();
@@ -642,6 +649,37 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
+/* The host theme's colours when it has them (custom properties reach a shadow
+ * root), else the light slate this view always had. */
+.brep-view {
+  --brep-bg: var(--bg-panel, #ffffff);
+  --brep-raised: var(--bg-elevated, #f8fafc);
+  --brep-text: var(--text, #1e293b);
+  --brep-text-2: var(--text-secondary, #334155);
+  --brep-strong: var(--text, #0f172a);
+  --brep-muted: var(--text-muted, #64748b);
+  --brep-faint: var(--text-muted, #94a3b8);
+  --brep-border: var(--border, #e2e8f0);
+  --brep-border-strong: var(--border, #cbd5e1);
+  --brep-hover: var(--bg-hover, #f1f5f9);
+  --brep-code: var(--bg-deep, #f8fafc);
+  --brep-active: var(--accent-bg, #1e293b);
+  --brep-on-active: var(--on-accent, #ffffff);
+  --brep-warn: var(--warn, #78350f);
+  --brep-warn-bg: color-mix(in srgb, #f59e0b 12%, transparent);
+  --brep-warn-border: color-mix(in srgb, #f59e0b 45%, transparent);
+  accent-color: var(--accent, #1e293b);
+}
+
+/* The ground behind the model: the canvas is transparent. */
+.brep-ground {
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    var(--brep-raised) 0%,
+    var(--bg-deep, #e2e8f0) 80%
+  );
+}
+
 .brep-header {
   display: flex;
   flex: none;
@@ -662,9 +700,9 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   height: 0.75rem;
-  border-top: 1px solid #e2e8f0;
-  border-bottom: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border-top: 1px solid var(--brep-border);
+  border-bottom: 1px solid var(--brep-border);
+  background: var(--brep-raised);
   cursor: row-resize;
   /* A touch on the bar drags it; it does not scroll the page. */
   touch-action: none;
@@ -674,7 +712,7 @@ onUnmounted(() => {
 .brep-bar:hover,
 .brep-bar:focus-visible,
 .brep-bar-dragging {
-  background: #e2e8f0;
+  background: var(--brep-hover);
   outline: none;
 }
 
@@ -682,12 +720,12 @@ onUnmounted(() => {
   width: 2.5rem;
   height: 0.1875rem;
   border-radius: 9999px;
-  background: #94a3b8;
+  background: var(--brep-faint);
 }
 
 .brep-bar:focus-visible .brep-bar-grip,
 .brep-bar-dragging .brep-bar-grip {
-  background: #334155;
+  background: var(--brep-text-2);
 }
 
 /* `min-height: 0` lets it be shorter than its content, which is what makes
