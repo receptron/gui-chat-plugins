@@ -1,7 +1,7 @@
 {
   "name": "@gui-chat-plugin/brep",
-  "version": "0.1.0",
-  "description": "presentBrep \u2014 solid models for manufacturing, written as replicad scripts and built by the OpenCascade kernel in Node: fillets, chamfers, exact dimensions, STEP and STL export, with a check report on every build. Core (tool definition + execute, Node only) on `.`, Vue View/Preview on `./vue`.",
+  "version": "0.2.0",
+  "description": "presentBrep — solid models for manufacturing, written as replicad scripts and built by the OpenCascade kernel in Node: fillets, chamfers, exact dimensions, STEP and STL export, with a check report on every build. Core (tool definition + execute, Node only) on `.`, Vue View/Preview on `./vue`.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
