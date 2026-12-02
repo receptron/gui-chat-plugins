@@ -2,10 +2,11 @@
 
 ## 8.3.0
 
-- **The viewer takes the host's theme.** Its colours are the host's custom properties when it has
-  them (`--bg-panel`, `--bg-elevated`, `--text`, `--border`, `--accent` and the rest; they reach a
-  shadow root), so in a light theme the card is light, and in a dark one it matches the panels
-  around it. A host without them sees the viewer's own dark colours, as before.
+- **The viewer takes the host's theme.** Its panel, text, border, control and accent colours are
+  the host's custom properties when it has them (`--bg-panel`, `--bg-elevated`, `--text`,
+  `--border`, `--accent` and the rest; they reach a shadow root), so in a light theme the card is
+  light, and in a dark one it matches the panels around it. A host without them sees the viewer's
+  own dark colours, as before. Errors and notices keep their own red and amber.
 - **Models are lit so their faces read apart.** A sky/ground hemisphere light, a key light and a
   fill light replace one ambient and one directional light, under which every face of a box was
   nearly the same colour. Exports and `renderShapeScript` are unchanged.
