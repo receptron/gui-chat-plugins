@@ -10,22 +10,40 @@
         {{ selectedResult.title || t.untitled }}
       </h1>
       <div ref="toolbarRef" class="toolbar" data-testid="shapescript-toolbar">
-        <button class="control-btn" @click="resetCamera">
-          <span class="material-icons">refresh</span>
-          {{ t.resetCamera }}
+        <!-- Icon tools: their words are the tooltip and the accessible name, so
+             the four controls fit one row of a narrow pane. -->
+        <button
+          class="control-btn icon-btn"
+          :title="t.resetCamera"
+          data-testid="shapescript-reset-camera"
+          @click="resetCamera"
+        >
+          <span class="material-icons" aria-hidden="true"
+            >center_focus_strong</span
+          >
+          <span class="sr-only">{{ t.resetCamera }}</span>
         </button>
-        <button class="control-btn" @click="toggleWireframe">
-          <span class="material-icons">{{
-            showWireframe ? "grid_off" : "grid_on"
-          }}</span>
-          {{ t.wireframe }}
+        <button
+          class="control-btn icon-btn"
+          :title="t.wireframe"
+          :aria-pressed="showWireframe"
+          data-testid="shapescript-wireframe"
+          @click="toggleWireframe"
+        >
+          <span class="material-icons" aria-hidden="true">deployed_code</span>
+          <span class="sr-only">{{ t.wireframe }}</span>
         </button>
-        <button class="control-btn" @click="toggleGrid">
-          <span class="material-icons">{{
-            showGrid ? "visibility_off" : "visibility"
-          }}</span>
-          {{ t.grid }}
+        <button
+          class="control-btn icon-btn"
+          :title="t.grid"
+          :aria-pressed="showGrid"
+          data-testid="shapescript-grid"
+          @click="toggleGrid"
+        >
+          <span class="material-icons" aria-hidden="true">grid_on</span>
+          <span class="sr-only">{{ t.grid }}</span>
         </button>
+        <span class="toolbar-spacer" aria-hidden="true" />
         <!-- One Download menu instead of a button per format: three
              "Download X" buttons were most of the toolbar. Disabled while the
              source panel holds unapplied edits: the export is built from the
@@ -448,13 +466,30 @@ watch(showGrid, (value) => {
   }
 });
 
+// The grid in the card's own text colour, faint: light lines on a dark theme
+// and dark ones on a light theme. Read again when the page's theme changes,
+// since the colour comes from the host's custom properties.
+const GRID_OPACITY = 0.28;
+let themeObserver: MutationObserver | null = null;
+
+function tintGrid() {
+  if (!gridHelper || !viewport.value) return;
+  const material = gridHelper.material;
+  if (!(material instanceof THREE.LineBasicMaterial)) return;
+  material.vertexColors = false;
+  material.color.setStyle(getComputedStyle(viewport.value).color);
+  material.transparent = true;
+  material.opacity = GRID_OPACITY;
+  material.needsUpdate = true;
+}
+
 // Methods
 function initScene() {
   if (!viewport.value) return;
 
   // Create scene
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(DEFAULT_BACKGROUND);
+  scene.background = null;
 
   // Create camera
   const width = viewport.value.clientWidth;
@@ -464,7 +499,10 @@ function initScene() {
   camera.lookAt(0, 0, 0);
 
   // Create renderer
-  renderer = new THREE.WebGLRenderer({ antialias: true });
+  // Transparent, so the viewport's own ground (in the host theme's colours)
+  // shows behind a model whose script names no background.
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
   renderer.setSize(width, height);
   renderer.setPixelRatio(window.devicePixelRatio);
   viewport.value.appendChild(renderer.domElement);
@@ -477,18 +515,27 @@ function initScene() {
   // Save camera state when user moves the camera
   controls.addEventListener("change", handleCameraChange);
 
-  // Add lights
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-  scene.add(ambientLight);
-
-  const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-  directionalLight.position.set(10, 10, 10);
-  scene.add(directionalLight);
+  // Lights: a sky/ground fill so no face goes black, a key light from above
+  // and the front, and a weaker fill from the other side. With one light and
+  // a flat ambient, the faces of a model read as one colour.
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f4a, 1.1));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.9);
+  keyLight.position.set(6, 10, 8);
+  scene.add(keyLight);
+  const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
+  fillLight.position.set(-8, 4, -6);
+  scene.add(fillLight);
 
   // Add grid helper
-  gridHelper = new THREE.GridHelper(20, 20, 0x444444, 0x222222);
+  gridHelper = new THREE.GridHelper(20, 20);
   gridHelper.visible = showGrid.value;
   scene.add(gridHelper);
+  tintGrid();
+  themeObserver = new MutationObserver(tintGrid);
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-appearance", "data-theme", "class", "style"],
+  });
 
   // Handle window resize
   window.addEventListener("resize", handleResize);
@@ -523,8 +570,6 @@ function clearScene() {
   sceneObjects = [];
 }
 
-const DEFAULT_BACKGROUND = 0x1a1a1a;
-
 function renderScript(script: string) {
   const group = astToThreeJS(parseShapeScript(script), {
     wireframe: showWireframe.value,
@@ -534,14 +579,14 @@ function renderScript(script: string) {
   const info = sceneInfoOf(group);
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
-  // `background r g b` from the script, else the viewer's own dark ground.
+  // `background r g b` from the script, else none: the viewport's own ground.
   scene.background = info.background
     ? new THREE.Color(
         info.background[0],
         info.background[1],
         info.background[2],
       )
-    : new THREE.Color(DEFAULT_BACKGROUND);
+    : null;
 }
 
 function loadShapeScript() {
@@ -550,7 +595,7 @@ function loadShapeScript() {
     sceneWarnings.value = [];
     printOutput.value = [];
     // An empty or invalid script must not keep the previous script's background.
-    scene.background = new THREE.Color(DEFAULT_BACKGROUND);
+    scene.background = null;
     const script = props.selectedResult.data?.script;
     // An empty script is valid and clears the scene — reached when a result
     // moves from an INVALID script to an empty one, where leaving the previous
@@ -744,6 +789,8 @@ function cleanup() {
   if (resizeObserver) {
     resizeObserver.disconnect();
   }
+  themeObserver?.disconnect();
+  themeObserver = null;
   window.removeEventListener("resize", handleResize);
 }
 
@@ -831,18 +878,36 @@ watch(
 </script>
 
 <style scoped>
+/* The host theme's colours when it has them (custom properties reach a shadow
+   root), else the viewer's own dark ones — which is all a host without a theme
+   ever saw. */
 .present3d-container {
+  --s3-bg: var(--bg-panel, #1a1a1a);
+  --s3-deep: var(--bg-deep, #141414);
+  --s3-raised: var(--bg-elevated, #2a2a2a);
+  --s3-control: var(--bg-elevated, #3a3a3a);
+  --s3-hover: var(--bg-hover, #4a4a4a);
+  --s3-selected: var(--bg-selected, #3a3a3a);
+  --s3-border: var(--border, #444);
+  --s3-text: var(--text, #ffffff);
+  --s3-muted: var(--text-muted, #aaaaaa);
+  --s3-accent: var(--accent, #4caf50);
+  --s3-accent-bg: var(--accent-bg, #4caf50);
+  --s3-on-accent: var(--on-accent, #ffffff);
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #1a1a1a;
-  color: #ffffff;
+  background: var(--s3-bg);
+  color: var(--s3-text);
+  border: 1px solid var(--s3-border);
+  border-radius: 10px;
+  overflow: hidden;
 }
 
 .header {
-  background: #2a2a2a;
-  border-bottom: 1px solid #444;
+  background: var(--s3-raised);
+  border-bottom: 1px solid var(--s3-border);
   display: flex;
   flex-direction: column;
 }
@@ -877,10 +942,10 @@ watch(
   gap: 4px;
   height: 32px;
   padding: 0 10px;
-  background: #3a3a3a;
-  color: #ffffff;
-  border: 1px solid #555;
-  border-radius: 4px;
+  background: var(--s3-control);
+  color: var(--s3-text);
+  border: 1px solid var(--s3-border);
+  border-radius: 6px;
   cursor: pointer;
   font-size: 0.85rem;
   white-space: nowrap;
@@ -888,7 +953,36 @@ watch(
 }
 
 .control-btn:hover {
-  background: #4a4a4a;
+  background: var(--s3-hover);
+}
+
+.control-btn:focus-visible {
+  outline: 2px solid var(--s3-accent);
+  outline-offset: 1px;
+}
+
+/* An icon tool: no box until it is hovered or switched on. */
+.icon-btn {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  border-color: transparent;
+  color: var(--s3-muted);
+}
+
+.icon-btn:hover {
+  color: var(--s3-text);
+}
+
+.icon-btn[aria-pressed="true"] {
+  background: var(--s3-selected);
+  border-color: var(--s3-accent);
+  color: var(--s3-text);
+}
+
+.toolbar-spacer {
+  flex: 1;
 }
 
 .control-btn:disabled {
@@ -897,7 +991,7 @@ watch(
 }
 
 .control-btn:disabled:hover {
-  background: #3a3a3a;
+  background: var(--s3-control);
 }
 
 .control-btn .material-icons {
@@ -918,10 +1012,10 @@ watch(
      fitDownloadPanel() can always bring it fully into view. */
   max-width: min(18rem, calc(100cqw - 24px));
   padding: 4px;
-  background: #2a2a2a;
-  border: 1px solid #555;
-  border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  background: var(--s3-raised);
+  border: 1px solid var(--s3-border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   display: flex;
   flex-direction: column;
 }
@@ -933,7 +1027,7 @@ watch(
   width: 100%;
   padding: 6px 10px;
   background: transparent;
-  color: #ffffff;
+  color: var(--s3-text);
   border: none;
   border-radius: 4px;
   cursor: pointer;
@@ -942,7 +1036,7 @@ watch(
 }
 
 .download-menu-item:hover {
-  background: #4a4a4a;
+  background: var(--s3-hover);
 }
 
 .download-menu-item:disabled {
@@ -956,14 +1050,21 @@ watch(
 }
 
 .download-menu-hint {
-  color: #aaa;
+  color: var(--s3-muted);
   font-size: 0.8rem;
 }
 
+/* The scene is drawn on a transparent canvas, so this is the ground behind a
+   model whose script names no background. */
 .viewport {
   flex: 1;
   min-height: 0;
   position: relative;
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    var(--s3-raised) 0%,
+    var(--s3-deep) 75%
+  );
 }
 
 .error {
@@ -985,15 +1086,15 @@ watch(
 
 .output {
   margin: 0;
-  background: #ffffff10;
-  color: #cccccc;
+  background: color-mix(in srgb, var(--s3-text) 6%, transparent);
+  color: var(--s3-muted);
   white-space: pre-wrap;
 }
 
 .script-source {
   padding: 0.5rem;
-  background: #00000040;
-  border-top: 1px solid #444;
+  background: var(--s3-bg);
+  border-top: 1px solid var(--s3-border);
   font-family: monospace;
   font-size: 0.85rem;
 }
@@ -1002,8 +1103,8 @@ watch(
   cursor: pointer;
   user-select: none;
   padding: 0.5rem;
-  background: #2a2a2a;
-  border-radius: 4px;
+  background: var(--s3-raised);
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1036,17 +1137,17 @@ watch(
 }
 
 .script-source summary:hover {
-  background: #3a3a3a;
+  background: var(--s3-hover);
 }
 
 .script-editor {
   width: 100%;
   min-height: 150px;
   padding: 1rem;
-  background: #1a1a1a;
-  border: 1px solid #444;
-  border-radius: 4px;
-  color: #aaa;
+  background: var(--s3-deep);
+  border: 1px solid var(--s3-border);
+  border-radius: 6px;
+  color: var(--s3-text);
   font-family: "Courier New", monospace;
   font-size: 0.9rem;
   resize: vertical;
@@ -1055,37 +1156,27 @@ watch(
 
 .script-editor:focus {
   outline: none;
-  border-color: #666;
-  background: #222;
+  border-color: var(--s3-accent);
 }
 
 .apply-btn {
   padding: 0.5rem 1rem;
-  background: #4caf50;
-  color: white;
+  background: var(--s3-accent-bg);
+  color: var(--s3-on-accent);
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
+  font-weight: 600;
   cursor: pointer;
   font-size: 0.9rem;
   transition: background 0.2s;
 }
 
-.apply-btn:hover {
-  background: #45a049;
-}
-
-.apply-btn:active {
-  background: #3d8b40;
+.apply-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
 
 .apply-btn:disabled {
-  background: #cccccc;
-  color: #666666;
   cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.apply-btn:disabled:hover {
-  background: #cccccc;
+  opacity: 0.45;
 }
 </style>

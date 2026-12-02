@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.3.0
+
+- **The viewer takes the host's theme.** Its colours are the host's custom properties when it has
+  them (`--bg-panel`, `--bg-elevated`, `--text`, `--border`, `--accent` and the rest; they reach a
+  shadow root), so in a light theme the card is light, and in a dark one it matches the panels
+  around it. A host without them sees the viewer's own dark colours, as before.
+- **Models are lit so their faces read apart.** A sky/ground hemisphere light, a key light and a
+  fill light replace one ambient and one directional light, under which every face of a box was
+  nearly the same colour. Exports and `renderShapeScript` are unchanged.
+- **The ground behind a model** is a soft gradient in the theme's colours; the canvas is
+  transparent. A script's own `background` still paints the scene as before. The grid is drawn
+  in the card's text colour, faint, and follows a change of the page's theme.
+- **One toolbar row:** Reset camera, Wireframe and Grid are icon buttons, their words in the
+  tooltip and the accessible name. Wireframe and Grid say whether they are on (`aria-pressed`).
+
 ## 8.2.3
 
 - Dependencies: `three` and `@types/three` 0.187 (was 0.186), `three-mesh-bvh` 0.9.18. A host on
