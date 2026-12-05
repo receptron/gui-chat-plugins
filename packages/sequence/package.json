@@ -43,7 +43,7 @@
   "devDependencies": {
     "@mulmochat-plugin/ui-image": "^0.4.1",
     "gui-chat-protocol": "^2.3.0",
-    "vue": "^3.5.45"
+    "vue": "^3.5.47"
   },
   "license": "MIT",
   "homepage": "https://github.com/receptron/gui-chat-plugins/tree/main/packages/sequence#readme",
