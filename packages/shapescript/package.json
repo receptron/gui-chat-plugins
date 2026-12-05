@@ -43,9 +43,9 @@
   "dependencies": {
     "@gui-chat-plugin/common": "^0.1.0",
     "@types/three": "^0.187.0",
-    "manifold-3d": "^3.5.4",
+    "manifold-3d": "^3.5.5",
     "three": "^0.187.0",
-    "three-bvh-csg": "^0.0.18",
+    "three-bvh-csg": "^0.0.19",
     "three-mesh-bvh": "0.9.18"
   },
   "peerDependencies": {
@@ -60,8 +60,8 @@
   },
   "devDependencies": {
     "gui-chat-protocol": "^2.3.0",
-    "puppeteer": "^25.16.0",
-    "vue": "^3.5.45",
+    "puppeteer": "^25.19.0",
+    "vue": "^3.5.47",
     "vue-tsc": "^3.3.14"
   },
   "license": "MIT",
