@@ -178,6 +178,41 @@ describe("shapeScriptToGlb", () => {
     disposeObject3D(group);
   });
 
+  it("keeps apart geometries that differ only in what they are called", async () => {
+    const group = new THREE.Group();
+    const material = new THREE.MeshStandardMaterial();
+    for (const id of ["a", "b"]) {
+      const geometry = new THREE.BoxGeometry(1, 1, 1);
+      geometry.userData = { id };
+      group.add(new THREE.Mesh(geometry, material));
+    }
+    const json = glbJson(await sceneToGlb(group)) as {
+      meshes?: { primitives: { extras?: { id?: string } }[] }[];
+    };
+    assert.deepEqual(
+      json.meshes?.map((mesh) => mesh.primitives[0]?.extras?.id),
+      ["a", "b"],
+    );
+    disposeObject3D(group);
+  });
+
+  it("hands the tree back after two exports of it that overlap", async () => {
+    const group = astToThreeJS(parseShapeScript(TWO));
+    const meshes = group.children as THREE.Mesh[];
+    const before = meshes.map((mesh) => [mesh.geometry, mesh.material]);
+    const [first, second] = await Promise.all([
+      sceneToGlb(group),
+      sceneToGlb(group),
+    ]);
+    assert.equal(glbJson(first).meshes?.length, 1);
+    assert.equal(glbJson(second).meshes?.length, 1);
+    meshes.forEach((mesh, i) => {
+      assert.equal(mesh.geometry, at(before, i)[0]);
+      assert.equal(mesh.material, at(before, i)[1]);
+    });
+    disposeObject3D(group);
+  });
+
   it("names the MIME type and extension", () => {
     assert.equal(GLB_MIME_TYPE, "model/gltf-binary");
     assert.equal(GLB_EXTENSION, ".glb");

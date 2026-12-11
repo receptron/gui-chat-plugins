@@ -77,19 +77,29 @@ function partsOf(geometry: THREE.BufferGeometry): Part[] | null {
       bytes,
     });
   }
-  parts.push({
-    label: "groups",
-    bytes: new TextEncoder().encode(
-      JSON.stringify(
-        geometry.groups.map((group) => [
-          group.start,
-          group.count,
-          group.materialIndex,
-        ]),
-      ),
-    ),
-  });
+  // The name and `userData` are written too (as the primitive's `extras`), so
+  // two geometries that differ only there are not the same.
+  const rest = textOf([
+    geometry.name,
+    geometry.userData,
+    geometry.groups.map((group) => [
+      group.start,
+      group.count,
+      group.materialIndex,
+    ]),
+  ]);
+  if (rest === null) return null;
+  parts.push({ label: "rest", bytes: new TextEncoder().encode(rest) });
   return parts;
+}
+
+/** `value` as JSON, or null when it cannot be written as JSON (a cycle). */
+function textOf(value: unknown): string | null {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
 }
 
 function sameParts(a: Part[], b: Part[]): boolean {
@@ -118,7 +128,7 @@ function materialKey(material: THREE.Material): string | null {
   if (material.type !== "MeshStandardMaterial") return null;
   for (const value of Object.values(material))
     if (value && (value as THREE.Texture).isTexture) return null;
-  return JSON.stringify([
+  return textOf([
     material.name,
     standard.color.toArray(),
     standard.emissive.toArray(),
@@ -137,6 +147,18 @@ function materialKey(material: THREE.Material): string | null {
 }
 
 type Restore = () => void;
+
+/** What a mesh drew with before an export changed it, and how many exports
+ *  running now are counting on the change. Exports are asynchronous, so two
+ *  may overlap on one tree: the second must not take the first's substitutes
+ *  for the mesh's own, and the mesh gets its own back only when both are done. */
+interface Held {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material | THREE.Material[];
+  exports: number;
+}
+
+const held = new WeakMap<THREE.Mesh, Held>();
 
 /** Point every mesh under `root` whose geometry or material repeats an earlier
  *  one at that earlier object. Answers what puts the tree back as it was. */
@@ -180,11 +202,17 @@ function share(root: THREE.Object3D): Restore {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry?.isBufferGeometry) return;
+    const holding = held.get(mesh);
+    if (holding) {
+      // An export already running shares this mesh's resources: leave them.
+      holding.exports += 1;
+      restores.push(() => release(mesh, holding));
+      return;
+    }
     const { geometry, material } = mesh;
-    restores.push(() => {
-      mesh.geometry = geometry;
-      mesh.material = material;
-    });
+    const own: Held = { geometry, material, exports: 1 };
+    held.set(mesh, own);
+    restores.push(() => release(mesh, own));
     mesh.geometry = sharedGeometry(geometry);
     mesh.material = Array.isArray(material)
       ? material.map(sharedMaterial)
@@ -194,6 +222,14 @@ function share(root: THREE.Object3D): Restore {
   return () => {
     for (const restore of restores) restore();
   };
+}
+
+function release(mesh: THREE.Mesh, own: Held): void {
+  own.exports -= 1;
+  if (own.exports > 0) return;
+  held.delete(mesh);
+  mesh.geometry = own.geometry;
+  mesh.material = own.material;
 }
 
 /** Run `serialise` on `root` with identical geometries and materials shared,
