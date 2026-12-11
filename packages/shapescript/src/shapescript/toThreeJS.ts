@@ -97,6 +97,31 @@ export interface ShapeScriptSceneInfo {
   warnings: string[];
   /** Every `print`, one line each. */
   logs: string[];
+  /** What each CSG block did, in the order the blocks were first evaluated. */
+  csg: CsgBlockRecord[];
+}
+
+/** What one CSG block of the script did. A block inside a loop or a function
+ *  is evaluated more than once and is still one record: `runs` counts the
+ *  evaluations, and the other counts say how many of them went wrong. */
+export interface CsgBlockRecord {
+  operation: CSGNode["operation"];
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** How many times the block was evaluated with at least one operand. */
+  runs: number;
+  /** Operands of the latest run. */
+  operands: number;
+  /** Runs whose result has no triangles. */
+  empty: number;
+  /** Runs of a `difference` or an `intersection`, with two operands or more,
+   *  whose result has the first operand's volume: the others changed nothing. */
+  unchanged: number;
+  /** The latest run's volume as a share of its first operand's, 0 to 1 for a
+   *  `difference` or an `intersection`. Absent when the first operand encloses
+   *  no volume (a flat shape). */
+  kept?: number;
 }
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
@@ -105,6 +130,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(info.background ? { background: info.background } : {}),
     warnings: info.warnings ?? [],
     logs: info.logs ?? [],
+    csg: info.csg ?? [],
   };
 }
 
@@ -472,6 +498,10 @@ function cloneMaterialState(material: MaterialState): MaterialState {
 const MAX_LOGS = 200;
 /** Same bound for distinct warnings; they are deduplicated first. */
 const MAX_WARNINGS = 200;
+/** How many CSG blocks are recorded. One per block of the SOURCE, however
+ *  often a loop runs it, so only a script with this many blocks written out
+ *  reaches it. */
+const MAX_CSG_RECORDS = 200;
 
 /** One geometry from freshly built parts, disposing the parts it merged. */
 function mergeOwnedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -498,6 +528,30 @@ function signedVolume(geometry: THREE.BufferGeometry): number {
   }
   return volume / 6;
 }
+
+/** How many triangles a geometry draws. */
+function triangleCount(geometry: THREE.BufferGeometry): number {
+  const count =
+    geometry.getIndex()?.count ?? geometry.getAttribute("position")?.count ?? 0;
+  return Math.floor(count / 3);
+}
+
+/** The volume a mesh encloses where it is placed, in its parent's units. */
+function placedVolume(mesh: THREE.Mesh): number {
+  if (!mesh.geometry.getAttribute("position")) return 0;
+  return Math.abs(signedVolume(mesh.geometry) * mesh.matrixWorld.determinant());
+}
+
+/** How close a result's volume must be to the first operand's, as a share of
+ *  it, to count as unchanged — together with an equal triangle count, which
+ *  is the half that tells a boolean that did nothing from a small one. Volume
+ *  alone cannot: a 0.001 notch in a cube of 2 removes 1.6e-11 of it, while
+ *  manifold, handing a turned cylinder back untouched, moves its volume by
+ *  2.5e-8 (its caps are flat only to Float32). A notch adds triangles; a
+ *  boolean whose operands do not meet returns the first one's. Where an
+ *  engine returns them simplified the block is not reported: a warning
+ *  missed, not a false one. */
+const UNCHANGED_SHARE = 1e-6;
 
 /** Flip a closed geometry whose faces point inward, so booleans and lighting
  *  treat it as the solid it encloses. */
@@ -548,6 +602,9 @@ export class Converter {
   private readonly warnings: string[] = [];
   private readonly warningSet = new Set<string>();
   private readonly logs: string[] = [];
+  /** One record per CSG block of the script, keyed by its node: a block in a
+   *  loop is one node evaluated many times. */
+  private readonly csgRecords = new Map<CSGNode, CsgBlockRecord>();
   private background: RGBA | undefined;
   private sceneDepth = 0;
   /** Custom shape bodies currently being converted, checked against
@@ -588,6 +645,7 @@ export class Converter {
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
+        csg: [...this.csgRecords.values()],
         ...(this.background ? { background: this.background } : {}),
       };
       group.userData = info;
@@ -707,6 +765,50 @@ export class Converter {
     } finally {
       for (const operand of operands) operand.geometry.dispose();
     }
+  }
+
+  /** Record what one evaluation of a CSG block did: whether anything is left,
+   *  and how the result compares with the first operand. Both volumes are in
+   *  the block's own space. */
+  private recordCsg(
+    node: CSGNode,
+    operands: number,
+    first: { triangles: number; volume: number },
+    result: { triangles: number; volume: number },
+  ): void {
+    const firstVolume = first.volume;
+    let record = this.csgRecords.get(node);
+    if (!record) {
+      if (this.csgRecords.size >= MAX_CSG_RECORDS) return;
+      record = {
+        operation: node.operation,
+        ...(node.line === undefined ? {} : { line: node.line }),
+        runs: 0,
+        operands,
+        empty: 0,
+        unchanged: 0,
+      };
+      this.csgRecords.set(node, record);
+    }
+    record.runs++;
+    record.operands = operands;
+    delete record.kept;
+    if (result.triangles === 0) {
+      record.empty++;
+      if (firstVolume > 0) record.kept = 0;
+      return;
+    }
+    if (!(firstVolume > 0) || !Number.isFinite(result.volume)) return;
+    record.kept = result.volume / firstVolume;
+    const compares =
+      node.operation === "difference" || node.operation === "intersection";
+    if (
+      compares &&
+      operands > 1 &&
+      result.triangles === first.triangles &&
+      Math.abs(record.kept - 1) <= UNCHANGED_SHARE
+    )
+      record.unchanged++;
   }
 
   /** The evaluator for this conversion's CSG blocks: the caller's, else
@@ -1857,11 +1959,26 @@ export class Converter {
 
       scratch.push(...meshes);
 
+      const firstMesh = at(meshes, 0);
+      const first = {
+        triangles: triangleCount(firstMesh.geometry),
+        volume: placedVolume(firstMesh),
+      };
+
       const custom = this.csgEvaluator();
       const evaluated =
         custom &&
         this.evaluateCSGWith(custom, node.operation, meshes, savedMatrix);
       if (evaluated) {
+        // The geometry is still in the block's space: the placement is the
+        // mesh's matrix. A block the evaluator left out is an empty group.
+        const geometry = (evaluated as THREE.Mesh).isMesh
+          ? (evaluated as THREE.Mesh).geometry
+          : undefined;
+        this.recordCsg(node, meshes.length, first, {
+          triangles: geometry ? triangleCount(geometry) : 0,
+          volume: geometry ? Math.abs(signedVolume(geometry)) : 0,
+        });
         disposeScratch(scratch, evaluated);
         return evaluated;
       }
@@ -2016,6 +2133,13 @@ export class Converter {
       if (!result.material) {
         result.material = firstBrush.material;
       }
+
+      // Measured before the block is placed, so in the operands' space.
+      result.updateMatrixWorld(true);
+      this.recordCsg(node, meshes.length, first, {
+        triangles: triangleCount(result.geometry),
+        volume: placedVolume(result),
+      });
 
       // Apply saved transform to position the CSG result in world space
       result.applyMatrix4(savedMatrix);

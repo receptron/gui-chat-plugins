@@ -328,6 +328,48 @@ throw from the tool handler. Successful results retain their existing `{ title, 
 contract. Validation executes the script, including geometry construction; the browser
 constructs it again for display. The source editor also validates geometry before saving.
 
+## The report
+
+A script that builds is not always the model its author meant: a cutter placed beside the part
+cuts nothing, and the engine has nothing to say about it. So every successful build returns what
+was built, for the model to check against what it meant (`ShapeReport`, in `jsonData.report` and
+as sentences in the message):
+
+```
+Saved ShapeScript to artifacts/shapes/bracket-1796999808978-2b9275ec.shape
+Warnings:
+  line 14: `difference` removed nothing: no shape after the first reaches into it. Move them into the first shape, or take them out of the block.
+Size 4 x 3.5 x 1 units (x y z), 2 meshes, 739 triangles.
+CSG:
+  line 1: `difference` of 3 shapes removed 12.5% of the first
+  line 14: `difference` of 2 shapes removed nothing
+```
+
+- **Size** is the box of every vertex drawn, in ShapeScript units; **meshes** counts a CSG block
+  as one; bare paths and text outlines are counted as paths.
+- **Each CSG block of the source is one line**, in the order the blocks were first evaluated (an
+  inner block before the one around it). A block a loop or a function runs more than once is
+  still one line, with the number of runs. The first twenty are listed.
+- **Warnings**, each with what to do about it:
+  - a `difference` or an `intersection` that **removed nothing**: its result has the first
+    shape's triangle count and its volume, to one part in a million. Both, because volume alone
+    cannot tell: a 0.001 notch in a cube of 2 removes 1.6e-11 of it, and manifold hands a turned
+    cylinder back untouched with its volume moved by 2.5e-8. Where an engine returns the first
+    shape simplified, the block is not reported;
+  - a block that **left nothing**;
+  - a script that **draws nothing**.
+
+  They are the second thing in the message, and the result's instructions begin with them. The
+  model is shown all the same: a warning is not an error.
+
+Not warned of: a `union` whose shapes do not touch, which in a model made to be looked at is an
+ordinary way to group parts. A `stencil` and a block of one shape are listed and never warned of.
+A block whose first shape is flat has no volume to compare.
+
+The View shows the size, mesh and triangle counts above the model and the warnings as a notice.
+It computes them itself (`shapeReportOf` on the scene it built), so they describe the script as
+edited in its editor, which the tool never saw. `data` does not carry the report.
+
 ## Builders and additional expressions
 
 ```text

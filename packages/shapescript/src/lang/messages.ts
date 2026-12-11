@@ -25,4 +25,10 @@ export interface Messages {
   sceneWarnings: string;
   /** Heading for the script's `print` lines. */
   printOutput: string;
+  /** Heading for what the report of the drawn model warns about: a CSG block
+   *  that removed nothing or left nothing, a script that draws nothing. */
+  modelWarnings: string;
+  /** One line under the notices: what is drawn. `{size}` is "2 × 1 × 1",
+   *  `{meshes}` and `{triangles}` are counts. */
+  modelSummary: string;
 }

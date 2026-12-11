@@ -19,6 +19,8 @@ const de: Messages = {
   copied: "Kopiert",
   sceneWarnings: "Nicht gerendert:",
   printOutput: "Ausgabe:",
+  modelWarnings: "Prüfen:",
+  modelSummary: "Größe {size} · Netze {meshes} · Dreiecke {triangles}",
 };
 
 export default de;

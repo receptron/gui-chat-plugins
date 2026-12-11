@@ -215,6 +215,9 @@ export interface CSGNode {
   type: "csg";
   operation: "union" | "difference" | "intersection" | "xor" | "stencil";
   children: SceneNode[];
+  /** 1-based line of the block's keyword, for the report. Absent in a tree
+   *  that was not parsed from source. */
+  line?: number;
 }
 
 export interface BlockNode {

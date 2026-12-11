@@ -19,6 +19,8 @@ const ja: Messages = {
   copied: "コピーしました",
   sceneWarnings: "描画されないもの:",
   printOutput: "出力:",
+  modelWarnings: "要確認:",
+  modelSummary: "サイズ {size} · メッシュ {meshes} · 三角形 {triangles}",
 };
 
 export default ja;

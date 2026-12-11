@@ -19,6 +19,8 @@ const ko: Messages = {
   copied: "복사됨",
   sceneWarnings: "렌더링되지 않음:",
   printOutput: "출력:",
+  modelWarnings: "확인 필요:",
+  modelSummary: "크기 {size} · 메시 {meshes} · 삼각형 {triangles}",
 };
 
 export default ko;
