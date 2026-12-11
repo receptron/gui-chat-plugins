@@ -352,10 +352,12 @@ CSG:
   still one line, with the number of runs. The first twenty are listed.
 - **Warnings**, each with what to do about it:
   - a `difference` or an `intersection` that **removed nothing**: its result has the first
-    shape's triangle count and its volume, to one part in a million. Both, because volume alone
-    cannot tell: a 0.001 notch in a cube of 2 removes 1.6e-11 of it, and manifold hands a turned
-    cylinder back untouched with its volume moved by 2.5e-8. Where an engine returns the first
-    shape simplified, the block is not reported;
+    shape's triangle count, its box (to the rounding of a stored position) and its volume (to one
+    part in a million). All three, because volume alone cannot tell: a 0.001 notch in a cube of 2
+    removes 1.6e-11 of it, and manifold hands a turned cylinder back untouched with its volume
+    moved by 2.5e-8. A notch adds triangles; a cut that shaves a whole face, which manifold
+    returns with the twelve triangles the cube had, moves the box. Where an engine returns the
+    first shape simplified, the block is not reported;
   - a block that **left nothing**;
   - a script that **draws nothing**.
 

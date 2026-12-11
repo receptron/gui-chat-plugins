@@ -126,6 +126,27 @@ path {
         );
       });
 
+      // A cutter that shaves one face: manifold answers a box of twelve
+      // triangles, as the cube was, and 5e-7 or 6e-8 of its volume is gone.
+      // Only the box says it was cut.
+      it("does not call a shaved face no cut", async () => {
+        await ensureCsgEngine(engine);
+        for (const x of ["1.999999", "1.9999999"]) {
+          const report = reportOf(
+            `difference {
+  cube { size 2 }
+  cube {
+    size 2
+    position ${x} 0 0
+  }
+}`,
+            engine,
+          );
+          assert.equal(report.csg[0]?.unchanged, 0, `position ${x}`);
+          assert.deepEqual(report.warnings, [], `position ${x}`);
+        }
+      });
+
       it("says how much a cut removed", async () => {
         await ensureCsgEngine(engine);
         const report = reportOf(

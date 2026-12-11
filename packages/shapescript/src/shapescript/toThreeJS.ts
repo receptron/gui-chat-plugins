@@ -542,15 +542,55 @@ function placedVolume(mesh: THREE.Mesh): number {
   return Math.abs(signedVolume(mesh.geometry) * mesh.matrixWorld.determinant());
 }
 
+/** The box of a geometry's vertices once `matrix` has placed them. By vertex:
+ *  a turned shape's own box, turned, is larger than the shape. */
+function placedBox(
+  geometry: THREE.BufferGeometry,
+  matrix?: THREE.Matrix4,
+): THREE.Box3 {
+  const box = new THREE.Box3();
+  const position = geometry.getAttribute("position");
+  if (!position) return box;
+  const point = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i);
+    box.expandByPoint(matrix ? point.applyMatrix4(matrix) : point);
+  }
+  return box;
+}
+
+/** What a CSG block's first operand and its result are compared by. */
+interface Measured {
+  triangles: number;
+  /** In the block's own space, as `box` is. */
+  volume: number;
+  box: THREE.Box3;
+}
+
+/** Whether two boxes are the same box, to the rounding of a Float32
+ *  position: an engine that returns a shape untouched returns its vertices,
+ *  which one side reads as stored and the other places itself. Half a step at
+ *  the largest coordinate is the most that differs; a face moved by more was
+ *  cut. */
+function sameBox(a: THREE.Box3, b: THREE.Box3): boolean {
+  if (a.isEmpty() || b.isEmpty()) return false;
+  const values = [a.min, a.max, b.min, b.max].flatMap((v) => [v.x, v.y, v.z]);
+  const tolerance = 1.5 * 2 ** -24 * Math.max(...values.map(Math.abs));
+  return (
+    a.min.distanceTo(b.min) <= tolerance && a.max.distanceTo(b.max) <= tolerance
+  );
+}
+
 /** How close a result's volume must be to the first operand's, as a share of
- *  it, to count as unchanged — together with an equal triangle count, which
- *  is the half that tells a boolean that did nothing from a small one. Volume
- *  alone cannot: a 0.001 notch in a cube of 2 removes 1.6e-11 of it, while
- *  manifold, handing a turned cylinder back untouched, moves its volume by
- *  2.5e-8 (its caps are flat only to Float32). A notch adds triangles; a
- *  boolean whose operands do not meet returns the first one's. Where an
- *  engine returns them simplified the block is not reported: a warning
- *  missed, not a false one. */
+ *  it, to count as unchanged — together with an equal triangle count and the
+ *  same box, which are what tell a boolean that did nothing from a small one.
+ *  Volume alone cannot: a 0.001 notch in a cube of 2 removes 1.6e-11 of it,
+ *  while manifold, handing a turned cylinder back untouched, moves its volume
+ *  by 2.5e-8 (its caps are flat only to Float32). A notch adds triangles; a
+ *  cut that shaves a whole face, which manifold returns with the triangles it
+ *  had, moves the box; a boolean whose operands do not meet returns the first
+ *  one's vertices. Where an engine returns them simplified the block is not
+ *  reported: a warning missed, not a false one. */
 const UNCHANGED_SHARE = 1e-6;
 
 /** Flip a closed geometry whose faces point inward, so booleans and lighting
@@ -773,8 +813,8 @@ export class Converter {
   private recordCsg(
     node: CSGNode,
     operands: number,
-    first: { triangles: number; volume: number },
-    result: { triangles: number; volume: number },
+    first: Measured,
+    result: Measured,
   ): void {
     const firstVolume = first.volume;
     let record = this.csgRecords.get(node);
@@ -806,6 +846,7 @@ export class Converter {
       compares &&
       operands > 1 &&
       result.triangles === first.triangles &&
+      sameBox(result.box, first.box) &&
       Math.abs(record.kept - 1) <= UNCHANGED_SHARE
     )
       record.unchanged++;
@@ -1963,6 +2004,7 @@ export class Converter {
       const first = {
         triangles: triangleCount(firstMesh.geometry),
         volume: placedVolume(firstMesh),
+        box: placedBox(firstMesh.geometry, firstMesh.matrixWorld),
       };
 
       const custom = this.csgEvaluator();
@@ -1978,6 +2020,7 @@ export class Converter {
         this.recordCsg(node, meshes.length, first, {
           triangles: geometry ? triangleCount(geometry) : 0,
           volume: geometry ? Math.abs(signedVolume(geometry)) : 0,
+          box: geometry ? placedBox(geometry) : new THREE.Box3(),
         });
         disposeScratch(scratch, evaluated);
         return evaluated;
@@ -2139,6 +2182,7 @@ export class Converter {
       this.recordCsg(node, meshes.length, first, {
         triangles: triangleCount(result.geometry),
         volume: placedVolume(result),
+        box: placedBox(result.geometry, result.matrixWorld),
       });
 
       // Apply saved transform to position the CSG result in world space
