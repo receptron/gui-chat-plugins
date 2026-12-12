@@ -1,0 +1,187 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f8;
+  --ground-a: #ffffff;
+  --ground-b: #dfe3ea;
+  --raised: #ffffff;
+  --text: #1c2027;
+  --quiet: #5d6675;
+  --line: #d3d8e0;
+  --hover: #e9ecf1;
+  --warn-bg: #fff4d6;
+  --warn-text: #6b4a00;
+  --bad-bg: #fde4e4;
+  --bad-text: #8a1c1c;
+  --view-height: 480px;
+}
+:root[data-theme="dark"] {
+  --bg: #16181d;
+  --ground-a: #2a2f39;
+  --ground-b: #14161a;
+  --raised: #20242b;
+  --text: #e8ebf0;
+  --quiet: #9aa3b2;
+  --line: #343a45;
+  --hover: #2c323c;
+  --warn-bg: #3d3210;
+  --warn-text: #f3dc9a;
+  --bad-bg: #44191b;
+  --bad-text: #f4b5b5;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  height: var(--view-height);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+#bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  /* In a narrow frame the buttons go under the title, all of them in reach. */
+  flex-wrap: wrap;
+}
+#title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#summary {
+  flex: 1 1 8em;
+  min-width: 0;
+  color: var(--quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#buttons {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  position: relative;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+#menu button {
+  border: 0;
+  text-align: left;
+  padding: 6px 8px;
+}
+#menu small {
+  display: block;
+  color: var(--quiet);
+}
+#notice {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  white-space: pre-wrap;
+}
+#notice.bad {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+#stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    var(--ground-a),
+    var(--ground-b)
+  );
+}
+#stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--quiet);
+}
+#source {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--raised);
+}
+#source div {
+  flex: none;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+#source pre {
+  flex: 1;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  tab-size: 4;
+  user-select: text;
+}

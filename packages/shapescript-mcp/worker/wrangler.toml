@@ -1,0 +1,22 @@
+# The ShapeScript MCP server as a Cloudflare Worker. Deployed by hand:
+# `yarn deploy` in packages/shapescript-mcp (builds the view first).
+name = "shapescript-mcp"
+main = "worker.ts"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# dist/view.html is imported as its text.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# The engine's optional WebAssembly CSG kernel is left out (no-manifold.ts).
+[alias]
+"manifold-3d" = "./no-manifold.ts"
+
+# A build is CPU work: a plain model takes milliseconds, a hundred boolean
+# subtractions several seconds. The engine stops itself at thirty. (Needs the
+# Workers Paid plan; on the free plan remove this, and a request has 10 ms.)
+[limits]
+cpu_ms = 30000
