@@ -1,0 +1,59 @@
+{
+  "name": "@gui-chat-plugin/shapescript-mcp",
+  "version": "0.1.0",
+  "description": "ShapeScript as an MCP server with an MCP Apps view: an assistant (ChatGPT, Claude) writes a 3D model as ShapeScript, has it checked, and shows it in the conversation. A function from a Request to a Response, and the view as one HTML file.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./view.html": "./dist/view.html",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build --config vite.view.config.ts && node scripts/inline-view.mjs && vite build && tsc -p tsconfig.build.json",
+    "dev": "tsx scripts/dev.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/test_*.ts",
+    "deploy": "yarn build && wrangler deploy --config worker/wrangler.toml"
+  },
+  "dependencies": {
+    "@gui-chat-plugin/shapescript": "^8.4.0",
+    "gui-chat-protocol": "^2.3.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@types/three": "^0.187.0"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/receptron/gui-chat-plugins/tree/main/packages/shapescript-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/receptron/gui-chat-plugins.git",
+    "directory": "packages/shapescript-mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/receptron/gui-chat-plugins/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-apps",
+    "chatgpt",
+    "shapescript",
+    "3d",
+    "three"
+  ]
+}

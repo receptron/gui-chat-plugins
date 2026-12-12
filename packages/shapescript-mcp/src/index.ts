@@ -1,0 +1,20 @@
+export {
+  serve,
+  guide,
+  SERVER_VERSION,
+  VIEW_URI,
+  GUIDE_TOOL,
+  CHECK_TOOL,
+  PRESENT_TOOL,
+  MOST_SCRIPT_BYTES,
+} from "./mcp";
+export type { McpEnv, ToolContent, ToolResult } from "./mcp";
+export {
+  renderSheet,
+  sheetPixels,
+  encodePng,
+  LOOKS,
+  SHEET_CAPTION,
+  MOST_SHEET_TRIANGLES,
+} from "./render";
+export type { SheetOptions } from "./render";

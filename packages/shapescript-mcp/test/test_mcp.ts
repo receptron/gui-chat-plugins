@@ -1,0 +1,363 @@
+// The MCP server, asked as a host asks it: one POST, one JSON answer.
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  CHECK_TOOL,
+  GUIDE_TOOL,
+  MOST_SCRIPT_BYTES,
+  PRESENT_TOOL,
+  SERVER_VERSION,
+  VIEW_URI,
+  serve,
+  type ToolResult,
+} from "../src/index";
+
+const VIEW_HTML = "<!doctype html><title>view</title>";
+const env = { view: async () => VIEW_HTML };
+const ADDRESS = "https://shapes.example/mcp";
+
+const post = (body: unknown, more: Parameters<typeof serve>[1] = env) =>
+  serve(
+    new Request(ADDRESS, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+    more,
+  );
+
+async function ask<T>(method: string, params: unknown = {}): Promise<T> {
+  const response = await post({ jsonrpc: "2.0", id: 1, method, params });
+  assert.equal(response.status, 200);
+  const answered = (await response.json()) as { result?: T; error?: unknown };
+  assert.equal(answered.error, undefined, JSON.stringify(answered.error));
+  return answered.result as T;
+}
+
+const callTool = (name: string, args: unknown) =>
+  ask<ToolResult>("tools/call", { name, arguments: args });
+
+const wordsOf = (result: ToolResult): string =>
+  result.content
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n");
+
+type Tool = {
+  name: string;
+  inputSchema: { required?: string[] };
+  annotations: { readOnlyHint: boolean };
+  _meta?: Record<string, unknown> & { ui?: { resourceUri: string } };
+};
+
+const CUT = `difference {
+    cube {
+        size 2
+    }
+    sphere {
+        size 2.5
+    }
+}`;
+
+describe("the handshake", () => {
+  it("answers initialize with the version asked for, when it knows it", async () => {
+    const result = await ask<{
+      protocolVersion: string;
+      serverInfo: { name: string; version: string };
+      instructions: string;
+    }>("initialize", { protocolVersion: "2025-06-18" });
+    assert.equal(result.protocolVersion, "2025-06-18");
+    assert.equal(result.serverInfo.name, "shapescript");
+    assert.equal(result.serverInfo.version, SERVER_VERSION);
+    assert.match(result.instructions, new RegExp(GUIDE_TOOL));
+  });
+
+  it("answers a version it does not know with its newest", async () => {
+    const result = await ask<{ protocolVersion: string }>("initialize", {
+      protocolVersion: "1999-01-01",
+    });
+    assert.equal(result.protocolVersion, "2025-11-25");
+  });
+
+  it("says the version its package.json says", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../package.json"), "utf8"),
+    ) as { version: string };
+    assert.equal(SERVER_VERSION, manifest.version);
+    assert.ok(VIEW_URI.includes(manifest.version));
+  });
+});
+
+describe("the tools", () => {
+  it("lists three, all read-only, and only the present tool has the view", async () => {
+    const { tools } = await ask<{ tools: Tool[] }>("tools/list");
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      [GUIDE_TOOL, CHECK_TOOL, PRESENT_TOOL],
+    );
+    for (const tool of tools)
+      assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+    const withView = tools.filter((tool) => tool._meta?.ui);
+    assert.deepEqual(
+      withView.map((tool) => tool.name),
+      [PRESENT_TOOL],
+    );
+    // Both spellings of "this tool has a view": the standard one and ChatGPT's.
+    assert.equal(withView[0]?._meta?.ui?.resourceUri, VIEW_URI);
+    assert.equal(withView[0]?._meta?.["openai/outputTemplate"], VIEW_URI);
+  });
+
+  it("gives the engine's own reference as the guide, with this server's notes first", async () => {
+    const words = wordsOf(await callTool(GUIDE_TOOL, {}));
+    assert.ok(words.startsWith("# Before you write"));
+    assert.match(words, /## SYNTAX OVERVIEW/);
+    assert.match(words, /### CSG Operations/);
+    assert.match(words, new RegExp(PRESENT_TOOL));
+  });
+});
+
+describe("check_shapescript", () => {
+  it("reports what was built, and shows nothing", async () => {
+    const result = await callTool(CHECK_TOOL, { script: CUT });
+    assert.notEqual(result.isError, true);
+    const words = wordsOf(result);
+    assert.match(words, /^The script builds\./);
+    assert.match(words, /Size 2 x 2 x 2 units/);
+    assert.match(words, /`difference` of 2 shapes removed/);
+    // The engine's own first line (where it saved, or the title) is not passed on.
+    assert.doesNotMatch(words, /Created 3D visualization|Saved ShapeScript/);
+    assert.equal(result._meta, undefined);
+    const structured = result.structuredContent as {
+      ok: boolean;
+      report: { triangles: number };
+    };
+    assert.equal(structured.ok, true);
+    assert.ok(structured.report.triangles > 0);
+  });
+
+  it("names the line of a mistake", async () => {
+    const result = await callTool(CHECK_TOOL, {
+      script: "cube {\n    size 1\n",
+    });
+    const structured = result.structuredContent as {
+      ok: boolean;
+      error: { code: string; line?: number };
+    };
+    assert.equal(structured.ok, false);
+    assert.equal(structured.error.code, "PARSE_ERROR");
+    assert.equal(typeof structured.error.line, "number");
+    assert.match(wordsOf(result), /does not build \(line \d+/);
+  });
+
+  it("says a cut that removed nothing, and to correct it before showing", async () => {
+    const result = await callTool(CHECK_TOOL, {
+      script: `difference {
+    cube
+    sphere {
+        position 5 0 0
+    }
+}`,
+    });
+    const words = wordsOf(result);
+    assert.match(words, /Warnings:/);
+    assert.match(words, /removed nothing/);
+    assert.match(words, /Correct each warning/);
+  });
+
+  it("refuses no script, and one too long, before building", async () => {
+    const none = await callTool(CHECK_TOOL, {});
+    assert.equal(
+      (none.structuredContent as { error: { code: string } }).error.code,
+      "INVALID_ARGUMENT",
+    );
+    const long = await callTool(CHECK_TOOL, {
+      script: `// ${"x".repeat(MOST_SCRIPT_BYTES)}\ncube`,
+    });
+    assert.equal(
+      (long.structuredContent as { error: { code: string } }).error.code,
+      "LIMIT_EXCEEDED",
+    );
+  });
+});
+
+describe("present_shapescript", () => {
+  it("shows a model: the script for the view alone, the report for the model", async () => {
+    const result = await callTool(PRESENT_TOOL, { title: "Cut", script: CUT });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(result._meta, { shape: { title: "Cut", script: CUT } });
+    const structured = result.structuredContent as {
+      title: string;
+      report: { size: number[] };
+    };
+    assert.equal(structured.title, "Cut");
+    assert.deepEqual(structured.report.size, [2, 2, 2]);
+    // What the model reads has the report and not its own script again.
+    assert.equal(JSON.stringify(structured).includes("difference {"), false);
+    const words = wordsOf(result);
+    assert.match(words, /^"Cut" is shown to the user/);
+    assert.match(words, /Size 2 x 2 x 2 units/);
+    assert.equal(words.includes("size 2.5"), false);
+  });
+
+  it("does not show a script that does not build", async () => {
+    const result = await callTool(PRESENT_TOOL, {
+      title: "Broken",
+      script: "cube { size missing }",
+    });
+    assert.equal(result.isError, true);
+    assert.equal(result._meta, undefined);
+    assert.match(wordsOf(result), /was not shown/);
+    assert.match(wordsOf(result), /Undefined variable: missing/);
+  });
+
+  it("shows a model built with warnings, and says to correct them", async () => {
+    const result = await callTool(PRESENT_TOOL, {
+      title: "Miss",
+      script: `difference {
+    cube
+    sphere {
+        position 5 0 0
+    }
+}`,
+    });
+    assert.notEqual(result.isError, true);
+    assert.ok(result._meta);
+    assert.match(wordsOf(result), /built with warnings/);
+  });
+
+  it("gives a model with no title one", async () => {
+    const result = await callTool(PRESENT_TOOL, { script: "cube" });
+    assert.equal(
+      (result._meta as { shape: { title: string } }).shape.title,
+      "3D model",
+    );
+  });
+});
+
+describe("the view", () => {
+  type Read = {
+    contents: {
+      uri: string;
+      mimeType: string;
+      text: string;
+      _meta: Record<string, unknown> & {
+        ui: { csp: { resourceDomains: string[]; connectDomains: string[] } };
+      };
+    }[];
+  };
+
+  it("is listed, and read as an MCP Apps page", async () => {
+    const { resources } = await ask<{ resources: { uri: string }[] }>(
+      "resources/list",
+    );
+    assert.deepEqual(
+      resources.map((one) => one.uri),
+      [VIEW_URI],
+    );
+    const { contents } = await ask<Read>("resources/read", { uri: VIEW_URI });
+    assert.equal(contents[0]?.text, VIEW_HTML);
+    assert.equal(contents[0]?.mimeType, "text/html;profile=mcp-app");
+  });
+
+  it("asks for no origin by itself, and tells ChatGPT whose it is", async () => {
+    const { contents } = await ask<Read>("resources/read", { uri: VIEW_URI });
+    const meta = contents[0]?._meta;
+    assert.deepEqual(meta?.ui.csp, { resourceDomains: [], connectDomains: [] });
+    assert.deepEqual(meta?.["openai/widgetCSP"], {
+      resource_domains: [],
+      connect_domains: [],
+    });
+    assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
+  });
+
+  it("asks for the origins a deployment names", async () => {
+    const response = await post(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "resources/read",
+        params: { uri: VIEW_URI },
+      },
+      { ...env, viewDomains: ["https://cdn.example"] },
+    );
+    const answered = (await response.json()) as { result: Read };
+    assert.deepEqual(answered.result.contents[0]?._meta.ui.csp, {
+      resourceDomains: ["https://cdn.example"],
+      connectDomains: ["https://cdn.example"],
+    });
+  });
+
+  it("has nothing at another address", async () => {
+    const response = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "resources/read",
+      params: { uri: "ui://shapescript/other.html" },
+    });
+    const answered = (await response.json()) as { error: { code: number } };
+    assert.equal(answered.error.code, -32602);
+  });
+});
+
+describe("the transport", () => {
+  it("does not answer a notification", async () => {
+    const response = await post({
+      jsonrpc: "2.0",
+      method: "notifications/initialized",
+    });
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), "");
+  });
+
+  it("answers a batch in the order asked, notifications left out", async () => {
+    const response = await post([
+      { jsonrpc: "2.0", id: "a", method: "ping" },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: "b", method: "tools/list" },
+    ]);
+    const answered = (await response.json()) as { id: string }[];
+    assert.deepEqual(
+      answered.map((one) => one.id),
+      ["a", "b"],
+    );
+  });
+
+  it("says what it does not know: a method, a tool, JSON, a message", async () => {
+    const codeOf = async (response: Response) =>
+      ((await response.json()) as { error: { code: number } }).error.code;
+    assert.equal(
+      await codeOf(await post({ jsonrpc: "2.0", id: 1, method: "nope" })),
+      -32601,
+    );
+    assert.equal(
+      await codeOf(
+        await post({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "nope", arguments: {} },
+        }),
+      ),
+      -32602,
+    );
+    const notJson = await post("{");
+    assert.equal(notJson.status, 400);
+    assert.equal(await codeOf(notJson), -32700);
+    const notMessage = await post("3");
+    assert.equal(notMessage.status, 400);
+    assert.equal(await codeOf(notMessage), -32600);
+  });
+
+  it("answers a browser's preflight, and refuses a GET", async () => {
+    const preflight = await serve(
+      new Request(ADDRESS, { method: "OPTIONS" }),
+      env,
+    );
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+    const get = await serve(new Request(ADDRESS), env);
+    assert.equal(get.status, 405);
+  });
+});

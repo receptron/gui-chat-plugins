@@ -13,9 +13,15 @@ whose model can already run code on the machine. Its Vue entry imports nothing t
 kernel (`test/test_page_entry.ts`), and its `execute` there refuses: the host runs the tool on its
 server.
 
-`packages/common` is the one package that is not a plugin: no tools and no Views, only pure,
+`packages/common` is a package that is not a plugin: no tools and no Views, only pure,
 browser-safe helpers the plugins share. It depends only on `gui-chat-protocol` (a peer), and a
 plugin lists it under `dependencies`.
+
+`packages/shapescript-mcp` is not a plugin either: it is ShapeScript as an MCP server with one MCP
+Apps view, for ChatGPT and Claude, which are not GUI Chat Protocol hosts. `serve(request, env)` is
+a function from a Request to a Response with no DOM in it, and `dist/view.html` is the page a host
+shows in the conversation, one file with the engine inside. `yarn dev` there runs the server and a
+stand-in host page to try the view against. MulmoChat and MulmoGlass do not load it.
 
 ## Commands
 

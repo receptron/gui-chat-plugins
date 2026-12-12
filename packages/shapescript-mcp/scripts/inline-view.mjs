@@ -1,0 +1,36 @@
+// Writes dist/view.html: src/view/view.html with the stylesheet and the built
+// script (dist/view-script.js) inside it, so the view is one file a server
+// answers `resources/read` with and nothing else has to be hosted.
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const here = join(import.meta.dirname, "..");
+const page = readFileSync(join(here, "src/view/view.html"), "utf8");
+const style = readFileSync(join(here, "src/view/view.css"), "utf8");
+const built = join(here, "dist/view-script.js");
+const script = readFileSync(built, "utf8");
+
+// Inside a <script> element the HTML parser reads two things in the text:
+// "</script", which ends the element, and "<!--", which begins a state where a
+// later "<script" swallows the real end tag. The first is written "<\/script",
+// the same to JavaScript wherever a bundler leaves it (a string or a regular
+// expression). The second has no spelling that is safe in every place, so it
+// is refused, to be looked at, rather than shipped as a page that stops short.
+if (script.includes("<!--"))
+  throw new Error(
+    "dist/view-script.js contains `<!--`, which cannot be inlined in a <script> safely",
+  );
+const safe = script.replace(/<\/script/gi, "<\\/script");
+
+for (const mark of ["/*STYLE*/", "/*SCRIPT*/"])
+  if (page.split(mark).length !== 2)
+    throw new Error(`src/view/view.html must contain ${mark} exactly once`);
+
+// (A function as the replacement: in a string, `$&` and `$'` in the script
+// would be read as patterns.)
+const html = page
+  .replace("/*STYLE*/", () => style)
+  .replace("/*SCRIPT*/", () => safe);
+writeFileSync(join(here, "dist/view.html"), html);
+rmSync(built);
+console.log(`dist/view.html  ${(html.length / 1024).toFixed(0)} kB`);
