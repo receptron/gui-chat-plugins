@@ -93,6 +93,12 @@ survive as `COLOR_0`) and **STL** (binary, geometry only, in world space, for sl
 built the same way by `shapeScriptToGlb` and `shapeScriptToStl`. That STL is the model as displayed,
 every part a separate shell; for printing, use the printable STL below.
 
+A GLB carries each shape once. Shapes that are the same vertex for vertex — the tiles a loop
+places, a `define`d part placed again — are written as one mesh that every node drawing it points
+at, and materials that are the same are one material: plain glTF, which every reader takes. A
+model of 2,701 parts in five shapes (694,794 triangles) is 0.46 MB instead of 24.5 MB. Shapes
+that differ in `size` are different shapes, since `size` is in the vertices.
+
 ## CSG engine: three-bvh-csg or manifold
 
 The preview evaluates CSG blocks with three-bvh-csg by default. manifold, the engine the printable
