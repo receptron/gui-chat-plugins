@@ -241,10 +241,16 @@ function toolsOf(env: McpEnv): unknown[] {
   ];
   if (!signsIn(env)) return offered;
   return [...offered, SHARE].map((tool) => {
+    const signed = { type: "oauth2", scopes: [SCOPE] };
+    // Sharing needs somebody; showing takes them where there is one (a draft
+    // is kept for them), so a host that has a token sends it; the rest are
+    // for anybody.
     const securitySchemes =
       tool.name === SHARE_TOOL
-        ? [{ type: "oauth2", scopes: [SCOPE] }]
-        : [{ type: "noauth" }];
+        ? [signed]
+        : tool.name === PRESENT_TOOL
+          ? [{ type: "noauth" }, signed]
+          : [{ type: "noauth" }];
     // Here, showing a model to somebody signed in keeps a copy of it: said,
     // and not called reading.
     const keeps =
@@ -509,20 +515,25 @@ async function share(
     );
   // Shared again, a model somebody mended is a second model beside the first,
   // and nobody can tell which is the newer: asked, before one is made.
-  if (update === undefined && args.fresh !== true) {
+  const asksWhich = async (): Promise<ToolResult | null> => {
     const same = await alike(db, user.id, given.title);
     const first = same[0];
-    if (first)
-      return failed(
-        `Not shared yet: the user already shared ${same.length === 1 ? "a model" : "models"} with this title — ${same
-          .map(
-            (one) =>
-              `"${one.title}" (id ${one.id}, ${one.updated.slice(0, 10)})`,
-          )
-          .join(
-            "; ",
-          )}. Ask the user which they mean, then call ${SHARE_TOOL} again with the same arguments: to replace that model at its address add \`update: "${first.id}"\`; to publish this as a separate model add \`fresh: true\`.`,
-      );
+    return first
+      ? failed(
+          `Not shared yet: the user already shared ${same.length === 1 ? "a model" : "models"} with this title — ${same
+            .map(
+              (one) =>
+                `"${one.title}" (id ${one.id}, ${one.updated.slice(0, 10)})`,
+            )
+            .join(
+              "; ",
+            )}. Ask the user which they mean, then call ${SHARE_TOOL} again with the same arguments: to replace that model at its address add \`update: "${first.id}"\`; to publish this as a separate model add \`fresh: true\`.`,
+        )
+      : null;
+  };
+  if (update === undefined && args.fresh !== true) {
+    const asking = await asksWhich();
+    if (asking) return asking;
   }
   // Built here, whatever was checked before: nothing is published that does
   // not build, and its card is drawn from what was built.
@@ -536,7 +547,13 @@ async function share(
     script: given.script,
     card: built.card,
     ...(update === undefined ? {} : { update }),
+    fresh: args.fresh === true,
   });
+  // (One of the same title was shared while this one was being built.)
+  if (!kept.ok && kept.titled) {
+    const asking = await asksWhich();
+    if (asking) return asking;
+  }
   if (!kept.ok) return failed(`Not shared: ${kept.error}.`);
   const path = pathOf({
     id: kept.id,
@@ -549,7 +566,11 @@ async function share(
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
         : `"${title}" is shared at ${address} — anybody with that address can turn it, read its source and download it.`,
-      `It is shown as made by @${user.handle}, under ${LICENSE}, and is on their page of models (${origin}/shapes/${user.handle}).`,
+      `It is shown as made by @${user.handle}, under ${LICENSE}, ${
+        kept.listed
+          ? `and is on their page of models (${origin}/shapes/${user.handle}).`
+          : "and stays off their page of models, where they took it from: its address opens all the same."
+      }`,
       kept.carded
         ? "Posted on X, its address shows a picture of it."
         : "It has no picture (a model of lines alone, or a very heavy one), so its address posted on X shows words alone.",

@@ -138,8 +138,16 @@ export async function alike(
 
 /** What keeping a model came to. */
 export type Kept =
-  | { ok: true; id: string; updated: boolean; carded: boolean }
-  | { ok: false; error: string };
+  | {
+      ok: true;
+      id: string;
+      updated: boolean;
+      carded: boolean;
+      /** Whether it is on its maker's page: an update leaves that as it was. */
+      listed: boolean;
+    }
+  /** `titled`: not kept because the user already shares one of this title. */
+  | { ok: false; error: string; titled?: true };
 
 /**
  * Keeps a model as somebody's: a new one, or — with `update` — in place of
@@ -154,6 +162,8 @@ export async function keep(
     script: string;
     card: Uint8Array | null;
     update?: string;
+    /** A new model is kept although the user shares one of the same title. */
+    fresh?: boolean;
   },
 ): Promise<Kept> {
   if (user.blocked)
@@ -170,43 +180,73 @@ export async function keep(
   const card =
     given.card && given.card.length <= MOST_CARD_BYTES ? given.card : null;
   let id: string;
+  let listed = true;
   if (given.update !== undefined) {
     const changed = await db
       .prepare(
         `UPDATE shapes SET title = ?, title_key = ?, script = ?, card = ?, updated_at = ?
-         WHERE id = ? AND user_id = ? AND hidden = 0 RETURNING id`,
+         WHERE id = ? AND user_id = ? AND hidden = 0 RETURNING id, listed`,
       )
       .bind(title, keyOf(title), given.script, card, at, given.update, user.id)
-      .first<{ id: string }>();
+      .first<{ id: string; listed: number }>();
     if (!changed)
       return {
         ok: false,
         error: `there is no model "${given.update}" of this user's to update`,
       };
     id = changed.id;
+    listed = changed.listed !== 0;
   } else {
-    const has = await db
-      .prepare("SELECT COUNT(*) AS n FROM shapes WHERE user_id = ?")
-      .bind(user.id)
-      .first<{ n: number }>();
-    if ((has?.n ?? 0) >= MOST_SHAPES)
-      return {
-        ok: false,
-        error: `this user already shares ${MOST_SHAPES} models, which is the most: one has to be deleted first`,
-      };
     id = drawn(10);
-    await db
+    // Looked at and written at once: of two shared at the same moment, the
+    // second is the one too many, or the second of its title.
+    const made = await db
       .prepare(
-        "INSERT INTO shapes (id, user_id, title, title_key, script, card, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        `INSERT INTO shapes (id, user_id, title, title_key, script, card, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM shapes WHERE user_id = ?) < ?
+           AND (? = 1 OR NOT EXISTS (SELECT 1 FROM shapes WHERE user_id = ? AND title_key = ? AND hidden = 0))
+         RETURNING id`,
       )
-      .bind(id, user.id, title, keyOf(title), given.script, card, at, at)
-      .run();
+      .bind(
+        id,
+        user.id,
+        title,
+        keyOf(title),
+        given.script,
+        card,
+        at,
+        at,
+        user.id,
+        MOST_SHAPES,
+        given.fresh ? 1 : 0,
+        user.id,
+        keyOf(title),
+      )
+      .first<{ id: string }>();
+    if (!made) {
+      const has = await db
+        .prepare("SELECT COUNT(*) AS n FROM shapes WHERE user_id = ?")
+        .bind(user.id)
+        .first<{ n: number }>();
+      return (has?.n ?? 0) >= MOST_SHAPES
+        ? {
+            ok: false,
+            error: `this user already shares ${MOST_SHAPES} models, which is the most: one has to be deleted first`,
+          }
+        : {
+            ok: false,
+            titled: true,
+            error: "the user already shares a model of this title",
+          };
+    }
   }
   return {
     ok: true,
     id,
     updated: given.update !== undefined,
     carded: card !== null,
+    listed,
   };
 }
 
@@ -231,7 +271,9 @@ export async function saveDraft(
   try {
     const now = Math.floor(Date.now() / 1000);
     const day = new Date(now * 1000).toISOString().slice(0, 10);
-    const digest = await hashed(`${day}\n${user.id}\n${title}\n${script}`);
+    // (Each part told from the next, whatever is in it: a title may have a
+    // line's end in it as a script has.)
+    const digest = await hashed(JSON.stringify([day, user.id, title, script]));
     // (Twelve letters of the hash, as letters and digits.)
     const id = (digest.match(/../g) ?? [])
       .slice(0, 12)

@@ -145,7 +145,10 @@ async function connect(env: McpEnv, cookie: string): Promise<string> {
     cookie,
   });
   assert.equal(consent.status, 200);
-  assert.match(await consent.text(), /Let “Host” share 3D models/);
+  const asking = await consent.text();
+  assert.match(asking, /Let “Host” share 3D models/);
+  // What a yes lets it do is said whole: to replace, too.
+  assert.match(asking, /replace a model you already shared/);
   const yes = await at(env, "/oauth/authorize", {
     method: "POST",
     cookie,
@@ -632,6 +635,14 @@ describe("sharing a model", () => {
     assert.ok(share?._meta?.securitySchemes);
     for (const one of tools.filter((each) => each.name !== SHARE_TOOL))
       assert.equal(one.securitySchemes?.[0]?.type, "noauth", one.name);
+    // Showing takes somebody signed in where there is one: a host with a
+    // token sends it, and a draft is kept.
+    assert.deepEqual(
+      tools
+        .find((one) => one.name === PRESENT_TOOL)
+        ?.securitySchemes?.map((one) => one.type),
+      ["noauth", "oauth2"],
+    );
     // Showing keeps a draft here: not called reading, and said.
     const present = tools.find((one) => one.name === PRESENT_TOOL) as
       | (Listed & {
@@ -815,6 +826,68 @@ describe("sharing a model", () => {
     const again = await twice();
     assert.equal(again.isError, true);
     assert.match(wordsOf(again), /already shared a model with this title/);
+  });
+
+  it("keeps one of a title when two are shared at the same moment", async () => {
+    const { env, token, db } = await member();
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        tool(
+          env,
+          SHARE_TOOL,
+          { title: "Twins", script: CUBE, acceptLicense: true },
+          token,
+        ),
+      ),
+    );
+    assert.deepEqual(both.map((one) => one.isError === true).sort(), [
+      false,
+      true,
+    ]);
+    const asked = both.find((one) => one.isError);
+    assert.match(wordsOf(asked as ToolResult), /fresh: true/);
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+          n: number;
+        }
+      ).n,
+      1,
+    );
+  });
+
+  it("tells drafts apart whose title and script only join alike", async () => {
+    const { env, token } = await member();
+    const draftOf = async (title: string, script: string): Promise<string> =>
+      (
+        (await tool(env, PRESENT_TOOL, { title, script }, token))
+          .structuredContent as { draft: string }
+      ).draft;
+    const one = await draftOf("Model", `// a\n${CUBE}`);
+    const other = await draftOf("Model\n// a", CUBE);
+    assert.notEqual(one, other);
+  });
+
+  it("says of an update where the model is, on the maker's page or off it", async () => {
+    const { env, token, cookie } = await member();
+    const { id } = await shareCube(env, token);
+    await at(env, `/api/shapes/${id}`, {
+      method: "POST",
+      cookie,
+      from: ORIGIN,
+      body: JSON.stringify({ listed: false }),
+    });
+    const updated = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "A cube", script: CUBE, acceptLicense: true, update: id },
+      token,
+    );
+    assert.match(wordsOf(updated), /stays off their page of models/);
+    assert.match(
+      await (await at(env, "/shapes/Alice_3D")).text(),
+      /Nothing is shared here yet/,
+    );
   });
 
   it("updates only a model of the user's own", async () => {

@@ -124,7 +124,7 @@ const WORDS = {
     title: "Connect to ShapeScript",
     ask: (client: string, handle: string) =>
       `Let ${client} share 3D models on ShapeScript as ${handle}?`,
-    what: "It will be able to publish the models you ask it to, under your name and under CC BY 4.0. It cannot read anything of yours, and cannot post for you on X.",
+    what: "It will be able to publish the models you ask it to, under your name and under CC BY 4.0, and to replace a model you already shared here with a newer one (the older is not kept). It cannot read anything else of yours, and cannot post for you on X.",
     to: "You will be sent back to",
     allow: "Allow",
     deny: "Cancel",
@@ -137,7 +137,7 @@ const WORDS = {
     title: "ShapeScript に接続",
     ask: (client: string, handle: string) =>
       `${client} が ${handle} として ShapeScript に 3D モデルを公開することを許可しますか?`,
-    what: "あなたが頼んだモデルを、あなたの名前で、CC BY 4.0 のもとに公開できるようになります。あなたの情報を読むことも、X に投稿することもできません。",
+    what: "あなたが頼んだモデルを、あなたの名前で、CC BY 4.0 のもとに公開できるようになります。ここで公開済みのモデルを新しいものに置き換えることもできます(古いものは残りません)。それ以外のあなたの情報を読むことも、X に投稿することもできません。",
     to: "許可すると次へ戻ります:",
     allow: "許可する",
     deny: "キャンセル",
