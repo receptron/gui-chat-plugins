@@ -13,6 +13,8 @@
 - `present_shapescript` answers somebody signed in with a `draft` id, to share by.
 - The view links to a shared model's page, and is that page.
 - `renderCard`: one view of a model, fitted to a 1200 × 630 card.
+- The worker has its D1 database (`shapescript`) and a daily cron that takes away drafts past
+  their time.
 
 ## 0.1.0
 
