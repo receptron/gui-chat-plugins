@@ -185,3 +185,29 @@ button:disabled {
   tab-size: 4;
   user-select: text;
 }
+
+/* A shared model's own page: the whole window, and a line under the model. */
+body[data-page] {
+  height: 100dvh;
+}
+#foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--quiet);
+}
+#foot a {
+  color: inherit;
+}
+#doing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}

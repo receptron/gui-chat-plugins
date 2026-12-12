@@ -6,10 +6,16 @@
 //   GET  /      a stand-in host: a page that calls the server as an assistant
 //               would and shows the view in a frame, speaking the host's half
 //               of MCP Apps, so the view can be tried without ChatGPT
+//   the rest    the site around it (src/site/): sharing a model, with a
+//               database in memory and a stand-in for X — whoever signs in
+//               is @dev_maker, and the stand-in host can call as them
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MOST_REQUEST_BYTES, serve } from "../src/mcp";
+import { hashed, type Env } from "../src/site/base";
+import { site } from "../src/site/site";
+import { database, fakeX } from "./sqlite";
 import { samples } from "@gui-chat-plugin/shapescript";
 
 const PORT = Number(process.env.PORT ?? 8791);
@@ -21,6 +27,46 @@ const view = (): Promise<string> =>
   readFile(VIEW, "utf8").catch(() => {
     throw new Error("dist/view.html is not built: run `yarn build` first");
   });
+
+// Sharing, as it is on a deployment, with nothing outside this machine: a
+// database in memory, and X answered here.
+const MAKER = { id: "1001", username: "dev_maker", name: "Dev Maker" };
+const DEV_TOKEN = `sso_${"d".repeat(48)}`;
+const db = database();
+const env: Env = {
+  view,
+  allowedOrigins: OWN,
+  db,
+  xClientId: "dev",
+  adminToken: "dev-admin-token-not-a-secret",
+  outside: fakeX(MAKER),
+  xAuthorize: "/dev/x",
+};
+// @dev_maker, as if they had signed in through the stand-in host at either of
+// its addresses: its "as @dev_maker" box sends this token.
+const at = new Date().toISOString();
+db.raw
+  .prepare(
+    "INSERT INTO users (id, handle, handle_lower, display_name, created_at, updated_at) VALUES ('devuser000000001', ?, ?, ?, ?, ?)",
+  )
+  .run(MAKER.username, MAKER.username, MAKER.name, at, at);
+db.raw
+  .prepare(
+    "INSERT INTO identities (provider, provider_sub, user_id, created_at) VALUES ('x', ?, 'devuser000000001', ?)",
+  )
+  .run(MAKER.id, at);
+// (A token is good at one address: one row for each the page may be opened at.
+// Its hash is the key, so the second address has a token of its own.)
+const DEV_TOKENS: Record<string, string> = {};
+for (const [index, origin] of OWN.entries()) {
+  const token = index === 0 ? DEV_TOKEN : `sso_${"e".repeat(48)}`;
+  DEV_TOKENS[origin] = token;
+  db.raw
+    .prepare(
+      "INSERT INTO oauth_tokens (token_hash, client_id, user_id, resource, expires_at, created_at) VALUES (?, 'dev', 'devuser000000001', ?, ?, ?)",
+    )
+    .run(await hashed(token), `${origin}/mcp`, 4_000_000_000, at);
+}
 
 const FIRST =
   (samples[0]?.args as { script?: string } | undefined)?.script ??
@@ -42,7 +88,9 @@ const HOST_PAGE = `<!doctype html>
 </style>
 <h3>ShapeScript MCP — stand-in host</h3>
 <p><input id="title" value="Sample" /> <select id="theme"><option>light</option><option>dark</option></select>
-<button id="present">present_shapescript</button> <button id="check">check_shapescript</button></p>
+<button id="present">present_shapescript</button> <button id="check">check_shapescript</button>
+<button id="share">share_shapescript</button> <label><input type="checkbox" id="as" style="width:auto" /> as @dev_maker</label>
+<label><input type="checkbox" id="agree" style="width:auto" /> acceptLicense</label> <input id="more" placeholder='more arguments, as JSON: {"update":"…"}' /></p>
 <textarea id="script"></textarea>
 <div id="frame"></div>
 <h4>What the model is told</h4>
@@ -56,7 +104,7 @@ const HOST_PAGE = `<!doctype html>
   const rpc = async (method, params) => {
     const response = await fetch("/mcp", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...($("as").checked ? { authorization: "Bearer " + ${inline(DEV_TOKENS)}[location.origin] } : {}) },
       body: JSON.stringify({ jsonrpc: "2.0", id: next++, method, params }),
     });
     const answered = await response.json();
@@ -91,9 +139,10 @@ const HOST_PAGE = `<!doctype html>
   });
   const run = async (tool) => {
     const args = tool === "check_shapescript" ? { script: $("script").value } : { title: $("title").value, script: $("script").value };
+    if (tool === "share_shapescript") Object.assign(args, $("agree").checked ? { acceptLicense: true } : {}, JSON.parse($("more").value || "{}"));
     const result = await rpc("tools/call", { name: tool, arguments: args });
     $("told").textContent = (result.isError ? "[isError]\\n" : "") + result.content.map((part) => part.text).join("\\n");
-    if (tool === "check_shapescript") return;
+    if (tool === "check_shapescript" || result.isError) return;
     const tools = (await rpc("tools/list", {})).tools;
     const uri = tools.find((one) => one.name === tool)._meta.ui.resourceUri;
     const resource = (await rpc("resources/read", { uri })).contents[0];
@@ -107,18 +156,31 @@ const HOST_PAGE = `<!doctype html>
   };
   $("present").onclick = () => run("present_shapescript").catch((error) => ($("told").textContent = String(error)));
   $("check").onclick = () => run("check_shapescript").catch((error) => ($("told").textContent = String(error)));
+  $("share").onclick = () => run("share_shapescript").catch((error) => ($("told").textContent = String(error)));
 </script>
 `;
 
 createServer((incoming, outgoing) => {
-  const address = new URL(incoming.url ?? "/", `http://localhost:${PORT}`);
+  // (As the browser named this machine: a page's Origin is compared with it.)
+  const address = new URL(
+    incoming.url ?? "/",
+    `http://${incoming.headers.host ?? `localhost:${PORT}`}`,
+  );
   if (address.pathname === "/" && incoming.method === "GET") {
     outgoing.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     outgoing.end(HOST_PAGE);
     return;
   }
-  if (address.pathname !== "/mcp") {
-    outgoing.writeHead(404).end("not found");
+  // The stand-in for X's own page: whoever comes is sent straight back, as
+  // if they had said yes there.
+  if (address.pathname === "/dev/x") {
+    const back = new URL(
+      address.searchParams.get("redirect_uri") ?? "/",
+      address,
+    );
+    back.searchParams.set("code", "dev");
+    back.searchParams.set("state", address.searchParams.get("state") ?? "");
+    outgoing.writeHead(302, { location: back.toString() }).end();
     return;
   }
   // Kept only up to what a request may be: past that the rest is dropped as it
@@ -138,14 +200,25 @@ createServer((incoming, outgoing) => {
     const request = new Request(address, {
       method,
       headers,
-      ...(method === "POST" ? { body: Buffer.concat(chunks) } : {}),
+      ...(method !== "GET" && method !== "HEAD" && chunks.length > 0
+        ? { body: Buffer.concat(chunks) }
+        : {}),
     });
-    serve(request, { view, allowedOrigins: OWN })
+    const answered =
+      address.pathname === "/mcp"
+        ? serve(request, env)
+        : site(request, env).then(
+            (found) => found ?? new Response("not found", { status: 404 }),
+          );
+    answered
       .then(async (response) => {
-        outgoing.writeHead(
-          response.status,
-          Object.fromEntries(response.headers),
+        // (Each cookie on a line of its own: joined, a browser reads one.)
+        const headers: Record<string, string | string[]> = Object.fromEntries(
+          response.headers,
         );
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length > 0) headers["set-cookie"] = cookies;
+        outgoing.writeHead(response.status, headers);
         outgoing.end(Buffer.from(await response.arrayBuffer()));
       })
       .catch((error: unknown) => {

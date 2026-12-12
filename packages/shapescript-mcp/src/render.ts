@@ -385,3 +385,88 @@ export async function renderSheet(
   const sheet = sheetPixels(root, options);
   return sheet ? encodePng(sheet.pixels, sheet.width, sheet.height) : null;
 }
+
+/** A card is this many pixels: what X and others show of an address posted. */
+export const CARD_WIDTH = 1200;
+export const CARD_HEIGHT = 630;
+
+/**
+ * One view of a model, from the front right and above, as a PNG: the picture
+ * a shared model's address shows where it is posted. Null where `sheetPixels`
+ * is: no mesh, too many triangles, or too much work.
+ */
+export async function renderCard(
+  root: THREE.Object3D,
+  options: {
+    width?: number;
+    height?: number;
+    samples?: number;
+    mostPixelTests?: number;
+  } = {},
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const triangles = trianglesOf(root);
+  if (!triangles) return null;
+  const width = options.width ?? CARD_WIDTH;
+  const height = options.height ?? CARD_HEIGHT;
+  const samples = options.samples ?? 2;
+  const box = new THREE.Box3();
+  const point = new THREE.Vector3();
+  for (let k = 0; k < triangles.count * 3; k++)
+    box.expandByPoint(point.fromArray(triangles.positions, k * 3));
+  const look = LOOKS[0] as Look;
+  // Fitted to the card as the model is seen, not to the ball around it: a
+  // long model fills a wide card.
+  const forward = new THREE.Vector3(...look.toward).normalize();
+  const right = new THREE.Vector3()
+    .crossVectors(forward, new THREE.Vector3(...look.up))
+    .normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward);
+  const middle = box.getCenter(new THREE.Vector3());
+  let left = Infinity;
+  let far = -Infinity;
+  let low = Infinity;
+  let high = -Infinity;
+  for (let k = 0; k < triangles.count * 3; k++) {
+    point.fromArray(triangles.positions, k * 3).sub(middle);
+    const across = point.dot(right);
+    const along = point.dot(up);
+    left = Math.min(left, across);
+    far = Math.max(far, across);
+    low = Math.min(low, along);
+    high = Math.max(high, along);
+  }
+  const centre = middle
+    .clone()
+    .addScaledVector(right, (left + far) / 2)
+    .addScaledVector(up, (low + high) / 2);
+  const scale = Math.min(
+    (width * 0.84) / Math.max(far - left, 1e-9),
+    (height * 0.8) / Math.max(high - low, 1e-9),
+  );
+  // (As `drawLook` is told how large: the ball that would fit at this scale.)
+  const radius = (Math.min(width, height) * 0.46) / scale;
+  const bigWidth = width * samples;
+  const bigHeight = height * samples;
+  const big = new Uint8Array(bigWidth * bigHeight * 3);
+  for (let k = 0; k < bigWidth * bigHeight; k++) big.set(BACKGROUND, k * 3);
+  const budget = { left: options.mostPixelTests ?? MOST_SHEET_PIXEL_TESTS };
+  if (
+    !drawLook(triangles, look, centre, radius, big, bigWidth, bigHeight, budget)
+  )
+    return null;
+  const pixels = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      for (let channel = 0; channel < 3; channel++) {
+        let sum = 0;
+        for (let dy = 0; dy < samples; dy++)
+          for (let dx = 0; dx < samples; dx++)
+            sum += big[
+              ((y * samples + dy) * bigWidth + x * samples + dx) * 3 + channel
+            ] as number;
+        pixels[(y * width + x) * 3 + channel] = Math.round(
+          sum / (samples * samples),
+        );
+      }
+  return encodePng(pixels, width, height);
+}

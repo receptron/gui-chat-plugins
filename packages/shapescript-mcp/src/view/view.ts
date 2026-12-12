@@ -3,6 +3,10 @@
 // this page in a frame and hands it what the tool was asked and what it
 // answered; the script in it is built again here, by the same engine that
 // checked it on the server, and drawn.
+//
+// The same page is a shared model's own page (src/site/shapes.ts): the server
+// writes the model into it, and it then speaks to no host — it shows the
+// model, whose it is, and what its maker may do with it.
 import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
 import {
   GLB_EXTENSION,
@@ -18,13 +22,37 @@ import {
 } from "@gui-chat-plugin/shapescript";
 import { makeStage, type Stage } from "./stage";
 
-type Shape = { title: string; script: string };
+/** A model to show; `url` is its own page, once it is shared. */
+type Shape = { title: string; script: string; url?: string };
+
+/** A shared model, as the server writes it into its page. */
+type Page = Shape & {
+  id: string;
+  listed: boolean;
+  author: { id: string; handle: string | null; name: string };
+  authorPath: string | null;
+  license: { name: string; url: string };
+};
+const pageIn = (): Page | null => {
+  try {
+    const kept = JSON.parse(
+      document.getElementById("shared")?.textContent ?? "",
+    ) as Page;
+    return typeof kept.script === "string" && typeof kept.id === "string"
+      ? kept
+      : null;
+  } catch {
+    return null;
+  }
+};
+/** The shared model this page is of; null inside an assistant's conversation. */
+const page = pageIn();
 
 const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.1.0" },
+  { name: "shapescript-view", version: "0.2.0" },
   {},
   { autoResize: true },
 );
@@ -243,6 +271,21 @@ function headline(shape: Shape, summary: string): void {
   again.type = "button";
   again.onclick = () => stage?.reset();
   buttons.append(see, get, again);
+  // A model that is shared has a page of its own: the way there, from a
+  // conversation.
+  const address = page ? undefined : shape.url;
+  if (address) {
+    const to = el("button", "open", "Open its page");
+    to.type = "button";
+    to.onclick = () =>
+      void app
+        .openLink({ url: address })
+        .then((answered) => {
+          if (answered.isError) throw new Error("refused");
+        })
+        .catch(() => window.open(address, "_blank", "noopener"));
+    buttons.append(to);
+  }
   const modes = app.getHostContext()?.availableDisplayModes;
   if (modes?.includes("fullscreen")) {
     const full = el("button", "full", "Full screen");
@@ -268,7 +311,14 @@ function headline(shape: Shape, summary: string): void {
 function show(shape: Shape): void {
   // The same model told twice (what was asked, then what was answered) is
   // built once.
-  if (shown?.script === shape.script && shown.title === shape.title) return;
+  if (shown?.script === shape.script && shown.title === shape.title) {
+    // (The same model, now shared: only its bar changes.)
+    if (shown.url !== shape.url) {
+      shown = shape;
+      headline(shape, summaryShown);
+    }
+    return;
+  }
   shown = shape;
   document.getElementById("message")?.remove();
   document.getElementById("source")?.remove();
@@ -311,6 +361,9 @@ const shapeIn = (value: unknown): Shape | null => {
           typeof shape.title === "string" && shape.title.trim()
             ? shape.title
             : "3D model",
+        ...(typeof shape.url === "string" && /^https?:\/\//.test(shape.url)
+          ? { url: shape.url }
+          : {}),
       }
     : null;
 };
@@ -369,17 +422,145 @@ const fromBridge = (): boolean => {
   return shape !== null;
 };
 
-fit();
-say("Waiting for the model…");
-// Before the handshake and whatever comes of it: a host may have filled its
-// bridge before this script ran, and may speak nothing else.
-fromBridge();
-app
-  .connect()
-  .then(() => {
-    fit();
-    fromBridge();
-  })
-  .catch(() => {
-    if (!fromBridge() && !shown) say("The model could not be shown here.");
+/** Asks this site something as its own page does, and reads the answer. */
+async function asks(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<{ ok: boolean; said: Record<string, unknown> }> {
+  const answered = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
   });
+  const said = ((await answered.json().catch(() => null)) ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return { ok: answered.ok, said };
+}
+
+/** Under a shared model: whose it is and under what, a way to say it should
+ *  not be here, and — for its maker, signed in — what they may do with it. */
+function foot(of: Page): void {
+  const line = el("div", "foot");
+  const link = (words: string, to: string, outside = false) => {
+    const made = el("a", "", words);
+    made.href = to;
+    if (outside) made.rel = "noopener";
+    return made;
+  };
+  const by = of.author.handle
+    ? `${of.author.name} (@${of.author.handle})`
+    : of.author.name;
+  const whose = el("span", "whose");
+  whose.append(
+    "by ",
+    of.authorPath ? link(by, of.authorPath) : by,
+    " · ",
+    link(of.license.name, of.license.url, true),
+    " · ",
+    link("ShapeScript", "/"),
+  );
+  const doing = el("span", "doing");
+  const report = el("button", "report", "Report");
+  report.type = "button";
+  report.onclick = async () => {
+    const reason = window.prompt("What is wrong with this model?");
+    if (!reason?.trim()) return;
+    const { ok, said } = await asks(`/api/shapes/${of.id}/report`, "POST", {
+      reason,
+    }).catch(() => ({ ok: false, said: {} as Record<string, unknown> }));
+    tell(
+      ok
+        ? "Reported: thank you. Whoever runs this site will look at it."
+        : `It could not be reported: ${String(said.error ?? "try again")}`,
+      !ok,
+    );
+  };
+  doing.append(report);
+  line.append(whose, doing);
+  document.body.append(line);
+
+  // Who is here, if anybody: a maker is offered what is theirs to do.
+  void asks("/api/auth/me")
+    .then(({ said }) => {
+      const user = said.user as { id?: string } | null;
+      if (!user) {
+        if (said.signIn === true)
+          doing.append(
+            link(
+              "Sign in",
+              `/api/auth/x/start?next=${encodeURIComponent(location.pathname)}`,
+            ),
+          );
+        return;
+      }
+      if (user.id === of.author.id) {
+        let listed = of.listed;
+        const list = el("button", "list");
+        list.type = "button";
+        const named = () => {
+          list.textContent = listed ? "Take off my page" : "Put on my page";
+        };
+        named();
+        list.onclick = async () => {
+          const { ok } = await asks(`/api/shapes/${of.id}`, "POST", {
+            listed: !listed,
+          });
+          if (!ok) return tell("That could not be done: try again.", true);
+          listed = !listed;
+          named();
+          tell(
+            listed
+              ? "It is on your page of models."
+              : "It is off your page of models. Its address still opens.",
+          );
+        };
+        const remove = el("button", "delete", "Delete");
+        remove.type = "button";
+        remove.onclick = async () => {
+          if (!window.confirm(`Delete "${of.title}" for good?`)) return;
+          const { ok } = await asks(`/api/shapes/${of.id}`, "DELETE");
+          if (!ok) return tell("It could not be deleted: try again.", true);
+          location.href = of.authorPath ?? "/";
+        };
+        doing.append(list, remove);
+      }
+      const out = el("button", "out", "Sign out");
+      out.type = "button";
+      out.onclick = async () => {
+        await asks("/api/auth/logout", "POST").catch(() => undefined);
+        location.reload();
+      };
+      doing.append(out);
+    })
+    .catch(() => undefined);
+}
+
+fit();
+if (page) {
+  // A page of its own: no host to wait for.
+  document.body.dataset.page = "";
+  show(page);
+  foot(page);
+} else {
+  say("Waiting for the model…");
+  // Before the handshake and whatever comes of it: a host may have filled its
+  // bridge before this script ran, and may speak nothing else.
+  fromBridge();
+  app
+    .connect()
+    .then(() => {
+      fit();
+      fromBridge();
+    })
+    .catch(() => {
+      if (!fromBridge() && !shown) say("The model could not be shown here.");
+    });
+}
