@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { USDZExporter } from "three/examples/jsm/exporters/USDZExporter.js";
 import { exportShapeScript, type ExportOptions } from "./model";
+import { withSharedResources } from "./share";
 
 /** The MIME type a `.usdz` is served / downloaded as (Apple's registration). */
 export const USDZ_MIME_TYPE = "model/vnd.usdz+zip";
@@ -18,16 +19,20 @@ export const USDZ_EXTENSION = ".usdz";
 /** Serialise an already-built Three.js object tree to a USDZ archive.
  *
  *  `quickLookCompatible` lets Apple's AR Quick Look open the file, which is the
- *  main reason anyone wants USDZ; the flag costs nothing elsewhere. */
+ *  main reason anyone wants USDZ; the flag costs nothing elsewhere.
+ *
+ *  A shape placed many times is written once, as it is in a GLB (`./share`):
+ *  the exporter keeps one geometry file per geometry OBJECT and one material
+ *  per material object, and every prim that draws them refers to those. */
 export async function sceneToUsdz(
   object: THREE.Object3D,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { root, dispose } = withPlainColours(object);
   try {
     const exporter = new USDZExporter();
-    const buffer = await exporter.parseAsync(root, {
-      quickLookCompatible: true,
-    });
+    const buffer = await withSharedResources(root, (shared) =>
+      exporter.parseAsync(shared, { quickLookCompatible: true }),
+    );
     return new Uint8Array(buffer);
   } finally {
     dispose();

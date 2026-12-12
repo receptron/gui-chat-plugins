@@ -93,11 +93,13 @@ survive as `COLOR_0`) and **STL** (binary, geometry only, in world space, for sl
 built the same way by `shapeScriptToGlb` and `shapeScriptToStl`. That STL is the model as displayed,
 every part a separate shell; for printing, use the printable STL below.
 
-A GLB carries each shape once. Shapes that are the same vertex for vertex — the tiles a loop
-places, a `define`d part placed again — are written as one mesh that every node drawing it points
-at, and materials that are the same are one material: plain glTF, which every reader takes. A
-model of 2,701 parts in five shapes (694,794 triangles) is 0.46 MB instead of 24.5 MB. Shapes
-that differ in `size` are different shapes, since `size` is in the vertices.
+A GLB and a USDZ carry each shape once. Shapes that are the same vertex for vertex — the tiles a
+loop places, a `define`d part placed again — are written as one mesh that every node drawing it
+points at (in a USDZ, one geometry file that every prim refers to), and materials that are the
+same are one material: plain glTF and plain USD, which every reader takes. A model of 2,701 parts
+in five shapes (694,794 triangles) is a GLB of 0.46 MB instead of 24.5 MB and a USDZ of 1.6 MB
+instead of 57.2 MB. Shapes that differ in `size` are different shapes, since `size` is in the
+vertices.
 
 ## CSG engine: three-bvh-csg or manifold
 
