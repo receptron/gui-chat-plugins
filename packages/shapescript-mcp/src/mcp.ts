@@ -178,6 +178,8 @@ type Built =
       described: string;
       report: ShapeReport;
       sheet: Uint8Array | null;
+      /** Commands the engine took and did not draw (a texture, a camera). */
+      skipped: string[];
     };
 
 function release(root: Object3D): void {
@@ -268,7 +270,13 @@ async function build(script: unknown): Promise<Built> {
     if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
     // A picture that could not be drawn is a report without one.
     const sheet = await renderSheet(group).catch(() => null);
-    return { ok: true, described: lines.join("\n"), report, sheet };
+    return {
+      ok: true,
+      described: lines.join("\n"),
+      report,
+      sheet,
+      skipped: info.warnings,
+    };
   } finally {
     release(group);
   }
@@ -288,6 +296,13 @@ const withPicture = (
     : [{ type: "text", text: `${words}\n${NO_SHEET}` }],
   ...more,
 });
+
+/** Said of a model some of whose commands were taken and not drawn: it is
+ *  not what its script says, and the user is not left to find that out. */
+const skippedNote = (built: Extract<Built, { ok: true }>): string =>
+  built.skipped.length
+    ? "\nSome of the script was not drawn (the `Not rendered` line above): take those commands out, or tell the user what is missing."
+    : "";
 
 /** Said where a model has no picture, so that none is looked for and the
  *  model is not built again to get one. */
@@ -312,7 +327,7 @@ async function call(
         { structuredContent: { ok: false, error: built.error } },
       );
     return withPicture(
-      `The script builds.\n${built.described}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`,
+      `The script builds.\n${built.described}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.${skippedNote(built)}`,
       built,
       { structuredContent: { ok: true, report: built.report } },
     );
@@ -336,7 +351,7 @@ async function call(
           : built.sheet
             ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
             : "Tell the user it is shown, in a line; do not repeat the script."
-      }`,
+      }${skippedNote(built)}`,
       built,
       {
         structuredContent: { title, report: built.report },
@@ -495,6 +510,9 @@ async function one(
   }
 }
 
+/** The most messages in one batch. */
+export const MOST_BATCH = 8;
+
 /** A JSON-RPC 2.0 request or notification: anything else is not acted on. */
 const isRpc = (value: unknown): value is Rpc => {
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -549,6 +567,25 @@ export async function serve(request: Request, env: McpEnv): Promise<Response> {
   };
   if (Array.isArray(body)) {
     if (body.length === 0 || !body.every(isRpc)) return sent(invalid, 400);
+    // A batch is for the small questions of a handshake. Unbounded, it is a
+    // way to ask for the view's page a hundred times in one answer, or for a
+    // hundred builds in one request's time.
+    const heavy = body.filter(
+      (message) =>
+        message.method === "tools/call" || message.method === "resources/read",
+    ).length;
+    if (body.length > MOST_BATCH || heavy > 1)
+      return sent(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32600,
+            message: `a batch has at most ${MOST_BATCH} messages, and at most one tools/call or resources/read`,
+          },
+        },
+        400,
+      );
     // One after another: a build holds the thread, so side by side gains
     // nothing, and the answers come in the order asked.
     const answers: unknown[] = [];

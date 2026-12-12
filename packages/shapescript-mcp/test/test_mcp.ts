@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   CHECK_TOOL,
   GUIDE_TOOL,
+  MOST_BATCH,
   MOST_SCRIPT_BYTES,
   PRESENT_TOOL,
   SERVER_VERSION,
@@ -242,6 +243,19 @@ describe("present_shapescript", () => {
     assert.match(wordsOf(result), /built with warnings/);
   });
 
+  it("says to tell the user of commands that were not drawn", async () => {
+    const script = 'texture "wood.png"\ncube';
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const words = wordsOf(await callTool(tool, { title: "T", script }));
+      assert.match(words, /Not rendered: /, tool);
+      assert.match(words, /tell the user what is missing/, tool);
+    }
+    assert.doesNotMatch(
+      wordsOf(await callTool(PRESENT_TOOL, { title: "T", script: "cube" })),
+      /what is missing/,
+    );
+  });
+
   it("gives a model with no title one", async () => {
     const result = await callTool(PRESENT_TOOL, { script: "cube" });
     assert.equal(
@@ -385,6 +399,22 @@ describe("the transport", () => {
       const answered = (await response.json()) as { error: { code: number } };
       assert.equal(answered.error.code, -32600, JSON.stringify(body));
     }
+  });
+
+  it("bounds a batch: few messages, and one build or one page at most", async () => {
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    const read = {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "resources/read",
+      params: { uri: VIEW_URI },
+    };
+    assert.equal((await post([ping, read])).status, 200);
+    assert.equal((await post([read, read])).status, 400);
+    assert.equal(
+      (await post(Array.from({ length: MOST_BATCH + 1 }, () => ping))).status,
+      400,
+    );
   });
 
   it("takes a page's call only from an origin the deployment names, and any call that names none", async () => {

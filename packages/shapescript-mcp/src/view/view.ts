@@ -160,8 +160,9 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
     const item = el("button", "", format.label);
     item.type = "button";
     item.dataset.format = format.label;
-    // Lines alone make an STL of no triangles: not offered, and said why.
-    const empty = format.label === "STL" && !surfaced;
+    // Lines alone make an STL or a USDZ with nothing in it (both hold
+    // surfaces only): not offered, and said why. A GLB holds lines.
+    const empty = format.label !== "GLB" && !surfaced;
     item.disabled = empty;
     item.append(
       el("small", "", empty ? "this model has no surfaces" : format.note),
@@ -276,7 +277,10 @@ function show(shape: Shape): void {
     document.body.dataset.shown = shape.title;
   } catch (error) {
     // No WebGL here, or a script the server took and this engine does not:
-    // said, with the source still to be read.
+    // said, with the source still to be read. What was drawn before goes: it
+    // is not the model the title, the source and the downloads are now of.
+    stage?.dispose();
+    stage = undefined;
     headline(shape, "");
     tell(
       `The model could not be drawn here: ${error instanceof Error ? error.message : String(error)}`,
