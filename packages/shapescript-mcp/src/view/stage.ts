@@ -69,6 +69,19 @@ export function makeStage(holder: HTMLElement): Stage {
 
   let model: THREE.Object3D | undefined;
 
+  // Drawn when something changed and while a turn is still settling, not on
+  // every frame of the display: a model stands still, and a conversation may
+  // hold several views.
+  let frame = 0;
+  const redraw = (): void => {
+    if (frame !== 0) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      // True while the damped turn is still moving; its `change` asks again.
+      controls.update();
+      renderer.render(scene, camera);
+    });
+  };
   const size = (): void => {
     const width = holder.clientWidth;
     const height = holder.clientHeight;
@@ -76,6 +89,7 @@ export function makeStage(holder: HTMLElement): Stage {
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    redraw();
   };
   const watcher = new ResizeObserver(size);
   watcher.observe(holder);
@@ -101,15 +115,11 @@ export function makeStage(holder: HTMLElement): Stage {
     camera.updateProjectionMatrix();
     controls.target.copy(ball.center);
     controls.update();
+    redraw();
   };
 
-  let frame = 0;
-  const loop = (): void => {
-    frame = requestAnimationFrame(loop);
-    controls.update();
-    renderer.render(scene, camera);
-  };
-  loop();
+  controls.addEventListener("change", redraw);
+  redraw();
 
   return {
     draw(script) {
@@ -135,6 +145,7 @@ export function makeStage(holder: HTMLElement): Stage {
     reset,
     dispose() {
       cancelAnimationFrame(frame);
+      controls.removeEventListener("change", redraw);
       watcher.disconnect();
       controls.dispose();
       if (model) release(model);

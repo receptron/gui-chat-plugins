@@ -149,6 +149,9 @@ const FORMATS = [
   },
 ] as const;
 
+/** True when the model shown has surfaces: an STL holds nothing else. */
+let surfaced = true;
+
 function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
   if (open) return open.remove();
@@ -157,7 +160,12 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
     const item = el("button", "", format.label);
     item.type = "button";
     item.dataset.format = format.label;
-    item.append(el("small", "", format.note));
+    // Lines alone make an STL of no triangles: not offered, and said why.
+    const empty = format.label === "STL" && !surfaced;
+    item.disabled = empty;
+    item.append(
+      el("small", "", empty ? "this model has no surfaces" : format.note),
+    );
     item.onclick = async () => {
       menu.remove();
       button.disabled = true;
@@ -255,6 +263,7 @@ function show(shape: Shape): void {
   try {
     stage ??= makeStage(holder);
     const drawn = stage.draw(shape.script);
+    surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
     tell(
       [
@@ -328,6 +337,12 @@ app.addEventListener("toolcancelled", () => {
 // (Only what was answered for the view: what was asked is not yet known to
 // build.)
 window.addEventListener("openai:set_globals", () => void fromBridge());
+// The host is taking the view away: what it held on the graphics card goes.
+app.onteardown = () => {
+  stage?.dispose();
+  stage = undefined;
+  return {};
+};
 app.addEventListener("hostcontextchanged", fit);
 window.addEventListener("resize", fit);
 

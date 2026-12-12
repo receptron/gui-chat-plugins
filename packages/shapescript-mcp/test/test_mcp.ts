@@ -370,6 +370,49 @@ describe("the transport", () => {
     assert.equal(await codeOf(notMessage), -32600);
   });
 
+  it("acts on JSON-RPC 2.0 alone: no version, no method, an empty batch are refused", async () => {
+    for (const body of [
+      { id: 1, method: "tools/list" },
+      { jsonrpc: "1.0", id: 1, method: "tools/list" },
+      { jsonrpc: "2.0", id: 1 },
+      { jsonrpc: "2.0", id: {}, method: "ping" },
+      {},
+      [],
+      [{ jsonrpc: "2.0", id: 1, method: "ping" }, {}],
+    ]) {
+      const response = await post(body);
+      assert.equal(response.status, 400, JSON.stringify(body));
+      const answered = (await response.json()) as { error: { code: number } };
+      assert.equal(answered.error.code, -32600, JSON.stringify(body));
+    }
+  });
+
+  it("takes a page's call only from an origin the deployment names, and any call that names none", async () => {
+    const from = (origin: string | null, allowedOrigins?: string[]) =>
+      serve(
+        new Request(ADDRESS, {
+          method: "POST",
+          headers: origin === null ? {} : { origin },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+        }),
+        { ...env, ...(allowedOrigins ? { allowedOrigins } : {}) },
+      );
+    const own = ["http://localhost:8791"];
+    assert.equal((await from("https://elsewhere.example", own)).status, 403);
+    assert.equal((await from("http://localhost:8791", own)).status, 200);
+    assert.equal((await from(null, own)).status, 200);
+    // With none named, the server is open, as a public one that keeps nothing is.
+    assert.equal((await from("https://elsewhere.example")).status, 200);
+    const preflight = await serve(
+      new Request(ADDRESS, {
+        method: "OPTIONS",
+        headers: { origin: "https://elsewhere.example" },
+      }),
+      { ...env, allowedOrigins: own },
+    );
+    assert.equal(preflight.status, 403);
+  });
+
   it("answers a browser's preflight, and refuses a GET", async () => {
     const preflight = await serve(
       new Request(ADDRESS, { method: "OPTIONS" }),

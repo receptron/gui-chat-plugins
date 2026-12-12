@@ -31,6 +31,12 @@ export interface McpEnv {
   /** Origins the view may load from and call, for a deployment whose view is
    *  not the one self-contained file. The shipped view needs none. */
   viewDomains?: readonly string[];
+  /** The origins a browser page may call this server from. A request that
+   *  names another `Origin` is refused (403); one that names none — an
+   *  assistant's host calling from its own servers — is always taken. Left
+   *  out, any page may call: right for a public server that keeps nothing,
+   *  wrong for one on somebody's own machine (scripts/dev.ts names its own). */
+  allowedOrigins?: readonly string[];
 }
 
 /** The view's address. A host keeps a view by its address, so the version is
@@ -489,11 +495,32 @@ async function one(
   }
 }
 
-const isRpc = (value: unknown): value is Rpc =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+/** A JSON-RPC 2.0 request or notification: anything else is not acted on. */
+const isRpc = (value: unknown): value is Rpc => {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const message = value as Rpc;
+  return (
+    message.jsonrpc === "2.0" &&
+    typeof message.method === "string" &&
+    (message.id === undefined ||
+      message.id === null ||
+      typeof message.id === "string" ||
+      typeof message.id === "number")
+  );
+};
 
 /** Answers one request to the MCP server, wherever it is mounted. */
 export async function serve(request: Request, env: McpEnv): Promise<Response> {
+  const origin = request.headers.get("origin");
+  if (
+    origin !== null &&
+    env.allowedOrigins &&
+    !env.allowedOrigins.includes(origin)
+  )
+    return new Response("This origin may not call this server.", {
+      status: 403,
+    });
   if (request.method === "OPTIONS") return sent(null, 204);
   // There is no stream to open and no session to end: only questions and
   // answers.
@@ -521,7 +548,7 @@ export async function serve(request: Request, env: McpEnv): Promise<Response> {
     error: { code: -32600, message: "that is not a JSON-RPC message" },
   };
   if (Array.isArray(body)) {
-    if (!body.every(isRpc)) return sent(invalid, 400);
+    if (body.length === 0 || !body.every(isRpc)) return sent(invalid, 400);
     // One after another: a build holds the thread, so side by side gains
     // nothing, and the answers come in the order asked.
     const answers: unknown[] = [];

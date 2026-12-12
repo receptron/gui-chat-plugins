@@ -13,6 +13,8 @@ import { serve } from "../src/mcp";
 import { samples } from "@gui-chat-plugin/shapescript";
 
 const PORT = Number(process.env.PORT ?? 8791);
+/** The only pages that may call it: the stand-in host's own. */
+const OWN = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
 const VIEW = join(import.meta.dirname, "../dist/view.html");
 
 const view = (): Promise<string> =>
@@ -131,7 +133,7 @@ createServer((incoming, outgoing) => {
       headers,
       ...(method === "POST" ? { body: Buffer.concat(chunks) } : {}),
     });
-    serve(request, { view })
+    serve(request, { view, allowedOrigins: OWN })
       .then(async (response) => {
         outgoing.writeHead(
           response.status,
@@ -144,7 +146,8 @@ createServer((incoming, outgoing) => {
         outgoing.writeHead(500).end("internal error");
       });
   });
-}).listen(PORT, () => {
+  // This machine alone: the server builds whatever it is sent.
+}).listen(PORT, "127.0.0.1", () => {
   console.log(`MCP server       http://localhost:${PORT}/mcp`);
   console.log(`Stand-in host    http://localhost:${PORT}/`);
 });

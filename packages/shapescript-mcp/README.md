@@ -30,7 +30,7 @@ is turned, floating or out of place before it answers.
 It is drawn by `src/render.ts` without a browser: a z-buffer rasteriser over the model's triangles
 and a PNG written by hand (the platform's `CompressionStream`), so it runs in a worker. Flat
 shading, each triangle its material's or its vertices' colour; transparency and bare paths are left
-out. A model of over 1,500,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets the report without a picture, and is told so. The model is built
+out. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets the report without a picture, and is told so. The model is built
 once for both.
 
 Whether a host hands the picture to its model is the host's: MCP allows an image in a tool's
@@ -72,6 +72,11 @@ export const onRequest = (context) =>
 `serve` is stateless JSON-RPC over HTTP: one POST, one JSON answer, no session and no stream. It
 answers `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, and
 empty lists for prompts and resource templates.
+
+`McpEnv.allowedOrigins` names the origins a browser page may call the server from; a request that
+names another `Origin` gets 403, and one with none (an assistant's host, calling from its servers)
+is always taken. Left out, any page may call, which suits a public server that keeps nothing. The
+dev server names its own and listens on this machine alone.
 
 `McpEnv.viewDomains` lists origins for the view's content security policy, for a deployment that
 serves a view of its own that loads from somewhere. The shipped view needs none.

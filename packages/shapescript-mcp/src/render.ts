@@ -54,8 +54,11 @@ export interface SheetOptions {
   mostPixelTests?: number;
 }
 
-/** More triangles than this and no picture is drawn: the report still is. */
-export const MOST_SHEET_TRIANGLES = 1_500_000;
+/** More triangles than this and no picture is drawn: the report still is.
+ *  The triangles are copied into world space to be drawn (48 bytes each, 19 MB
+ *  at this many) while the model itself is still held, and a worker has 128 MB
+ *  for everything. */
+export const MOST_SHEET_TRIANGLES = 400_000;
 
 /** The work of a picture is not its triangles but the pixels each covers: a
  *  few thousand large faces one behind another are few triangles and billions
