@@ -102,6 +102,9 @@ yarn dev     # http://localhost:8791
 
 ## On Cloudflare
 
+The server is live at **`https://shapescript.mulmocast.com/mcp`**. To use it, add that address as a
+custom MCP server in ChatGPT (developer mode) or Claude, with no authentication.
+
 ```bash
 yarn deploy   # yarn build, then wrangler deploy --config worker/wrangler.toml
 ```
@@ -109,7 +112,9 @@ yarn deploy   # yarn build, then wrangler deploy --config worker/wrangler.toml
 `worker/` is the server as a Cloudflare Worker named `shapescript-mcp`: `worker.ts` answers `/mcp`
 with `serve`, the view is bundled into it as text, and `manifold-3d` is left out (the server never
 calls it). It needs `wrangler` installed and signed in (`wrangler login`); the maintainer deploys
-by hand. The upload is about 3 MB (680 kB gzipped).
+by hand. The upload is about 3 MB (680 kB gzipped). Its address is a custom domain of the worker
+(`routes` in `worker/wrangler.toml`): the `mulmocast.com` zone must be in the account that deploys,
+and Cloudflare makes the DNS record and the certificate.
 
 ## Limits, and what is not here
 

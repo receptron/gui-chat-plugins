@@ -10,3 +10,4 @@
 - `worker/` and `yarn deploy`: the server as a Cloudflare Worker.
 - A model that builds is answered with a picture of it in four views, drawn on the server without a
   browser (`renderSheet`), so the assistant sees what it made.
+- The worker's address is `https://shapescript.mulmocast.com/mcp`.
