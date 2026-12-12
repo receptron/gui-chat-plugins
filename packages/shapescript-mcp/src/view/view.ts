@@ -76,6 +76,14 @@ function fit(): void {
       ? "dark"
       : "light");
   document.documentElement.dataset.theme = theme;
+  // A model shown before the host said what it offers (from ChatGPT's bridge,
+  // ahead of the handshake) has no full-screen button yet: the bar is made
+  // again, the model is not.
+  const offered = Boolean(
+    context?.availableDisplayModes?.includes("fullscreen"),
+  );
+  if (shown && offered !== Boolean(document.getElementById("full")))
+    headline(shown, summaryShown);
 }
 
 const slug = (title: string): string =>
@@ -219,7 +227,11 @@ function source(shape: Shape, button: HTMLButtonElement): void {
   button.textContent = "Hide source";
 }
 
+/** The summary beside the title of the model shown. */
+let summaryShown = "";
+
 function headline(shape: Shape, summary: string): void {
+  summaryShown = summary;
   const buttons = el("div", "buttons");
   const see = el("button", "see", "Source");
   see.type = "button";

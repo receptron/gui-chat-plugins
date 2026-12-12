@@ -82,13 +82,28 @@ export function makeStage(holder: HTMLElement): Stage {
       renderer.render(scene, camera);
     });
   };
+  /** Half the narrower of the camera's two angles of view. */
+  const narrowest = (): number => {
+    const half = THREE.MathUtils.degToRad(camera.fov / 2);
+    return Math.min(half, Math.atan(Math.tan(half) * camera.aspect));
+  };
   const size = (): void => {
     const width = holder.clientWidth;
     const height = holder.clientHeight;
     if (width === 0 || height === 0) return;
     renderer.setSize(width, height, false);
+    // A frame made narrower sees less to either side: the camera steps back
+    // by as much, along the line it is on, so what was in sight stays in
+    // sight and the user's own turn and zoom are kept.
+    const before = narrowest();
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    const after = narrowest();
+    if (after !== before)
+      camera.position
+        .sub(controls.target)
+        .multiplyScalar(Math.sin(before) / Math.sin(after))
+        .add(controls.target);
     redraw();
   };
   const watcher = new ResizeObserver(size);
@@ -106,9 +121,7 @@ export function makeStage(holder: HTMLElement): Stage {
       : box.getBoundingSphere(new THREE.Sphere());
     const radius = Math.max(ball.radius, 1e-6);
     // Far enough that the ball fits the narrower of the two angles of view.
-    const half = THREE.MathUtils.degToRad(camera.fov / 2);
-    const narrow = Math.min(half, Math.atan(Math.tan(half) * camera.aspect));
-    const distance = (radius / Math.sin(narrow)) * 1.1;
+    const distance = (radius / Math.sin(narrowest())) * 1.1;
     camera.position.copy(ball.center).addScaledVector(FROM, distance);
     camera.near = distance / 100;
     camera.far = distance * 100;

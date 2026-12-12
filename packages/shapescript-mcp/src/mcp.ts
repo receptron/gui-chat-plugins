@@ -510,6 +510,38 @@ async function one(
   }
 }
 
+/** The most bytes in one request: a script at its longest, and room for the
+ *  envelope around it. */
+export const MOST_REQUEST_BYTES = MOST_SCRIPT_BYTES * 2;
+
+/** The request's body as text, or null when it is longer than the limit —
+ *  by what it says of itself, or, said or not, by what arrives. */
+async function bounded(request: Request): Promise<string | null> {
+  const said = Number(request.headers.get("content-length") ?? 0);
+  if (said > MOST_REQUEST_BYTES) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const pieces: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MOST_REQUEST_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    pieces.push(value);
+  }
+  const whole = new Uint8Array(total);
+  let at = 0;
+  for (const piece of pieces) {
+    whole.set(piece, at);
+    at += piece.length;
+  }
+  return new TextDecoder().decode(whole);
+}
+
 /** The most messages in one batch. */
 export const MOST_BATCH = 8;
 
@@ -547,9 +579,17 @@ export async function serve(request: Request, env: McpEnv): Promise<Response> {
       status: 405,
       headers: { allow: "POST, OPTIONS", ...CORS },
     });
+  // Read to a limit, not whole: the limits on a script and on a batch are
+  // looked at after parsing, which a body of any length would never reach.
+  const read = await bounded(request);
+  if (read === null)
+    return new Response(`A request is at most ${MOST_REQUEST_BYTES} bytes.`, {
+      status: 413,
+      headers: CORS,
+    });
   let body: unknown;
   try {
-    body = JSON.parse(await request.text());
+    body = JSON.parse(read);
   } catch {
     return sent(
       {

@@ -8,6 +8,7 @@ import {
   CHECK_TOOL,
   GUIDE_TOOL,
   MOST_BATCH,
+  MOST_REQUEST_BYTES,
   MOST_SCRIPT_BYTES,
   PRESENT_TOOL,
   SERVER_VERSION,
@@ -399,6 +400,26 @@ describe("the transport", () => {
       const answered = (await response.json()) as { error: { code: number } };
       assert.equal(answered.error.code, -32600, JSON.stringify(body));
     }
+  });
+
+  it("refuses a body longer than a request may be, said or unsaid", async () => {
+    const long = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ping",
+      params: { pad: "x".repeat(MOST_REQUEST_BYTES) },
+    });
+    assert.equal((await post(long)).status, 413);
+    // Without a length said: a stream.
+    const streamed = await serve(
+      new Request(ADDRESS, {
+        method: "POST",
+        body: new Blob([long]).stream(),
+        duplex: "half",
+      } as RequestInit),
+      env,
+    );
+    assert.equal(streamed.status, 413);
   });
 
   it("bounds a batch: few messages, and one build or one page at most", async () => {
