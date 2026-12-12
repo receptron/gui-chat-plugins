@@ -11,6 +11,27 @@ workers_dev = true
 pattern = "shapescript.mulmocast.com"
 custom_domain = true
 
+# Sharing (src/site/): where shared models, the people who signed in and the
+# assistants signed in for them are kept. Made once, by whoever deploys:
+#
+#   wrangler d1 create shapescript            # prints the database_id below
+#   wrangler d1 migrations apply shapescript --remote --config worker/wrangler.toml
+#   wrangler secret put X_CLIENT_ID --config worker/wrangler.toml
+#   wrangler secret put X_CLIENT_SECRET --config worker/wrangler.toml
+#   wrangler secret put ADMIN_TOKEN --config worker/wrangler.toml
+#
+# Without the database the server shows models and keeps nothing; without the
+# X app nobody signs in, and nothing new is shared.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "shapescript"
+# database_id = ""
+# migrations_dir = "../migrations"
+
+# Once a day, what is past its time is taken away (worker.ts `scheduled`).
+[triggers]
+crons = ["17 3 * * *"]
+
 # dist/view.html is imported as its text.
 [[rules]]
 type = "Text"

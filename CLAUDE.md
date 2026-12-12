@@ -21,7 +21,10 @@ plugin lists it under `dependencies`.
 Apps view, for ChatGPT and Claude, which are not GUI Chat Protocol hosts. `serve(request, env)` is
 a function from a Request to a Response with no DOM in it, and `dist/view.html` is the page a host
 shows in the conversation, one file with the engine inside. `yarn dev` there runs the server and a
-stand-in host page to try the view against. MulmoChat and MulmoGlass do not load it.
+stand-in host page to try the view against. MulmoChat and MulmoGlass do not load it. With a
+database and an X app it also shares models (`site(request, env)`, `src/site/`): signing in with X
+and the OAuth an assistant's host signs somebody in through, both ported from MulmoGames, and the
+shared models' pages. Its tests run the migrations in Node's own SQLite.
 
 ## Commands
 

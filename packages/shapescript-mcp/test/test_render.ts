@@ -209,3 +209,31 @@ describe("the picture in a tool's answer", () => {
     );
   });
 });
+
+describe("a shared model's card", () => {
+  it("fills a wide card with a long model, and has none for no surface", async () => {
+    const { renderCard } = await import("../src/render");
+    const THREE = await import("three");
+    const long = new THREE.Mesh(
+      new THREE.BoxGeometry(10, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xff0000 }),
+    );
+    const png = await renderCard(long, { width: 120, height: 63, samples: 1 });
+    assert.ok(png);
+    assert.deepEqual([...png.subarray(0, 4)], [137, 80, 78, 71]);
+    const header = new DataView(png.buffer, 16, 8);
+    assert.deepEqual([header.getUint32(0), header.getUint32(4)], [120, 63]);
+    // Red reaches near both sides of the card: the model was fitted to it.
+    const raw = inflateSync(png.subarray(41, png.length - 16));
+    const redAt = (x: number, y: number): boolean => {
+      const at = y * (120 * 3 + 1) + 1 + x * 3;
+      return (raw[at] ?? 0) > (raw[at + 2] ?? 0) + 40;
+    };
+    const reds = [...Array(120).keys()].filter((x) =>
+      [...Array(63).keys()].some((y) => redAt(x, y)),
+    );
+    assert.ok((reds[0] ?? 99) < 14, `leftmost red at ${reds[0]}`);
+    assert.ok((reds.at(-1) ?? 0) > 105, `rightmost red at ${reds.at(-1)}`);
+    assert.equal(await renderCard(new THREE.Group()), null);
+  });
+});

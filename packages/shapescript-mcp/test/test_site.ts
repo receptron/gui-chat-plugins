@@ -1,0 +1,1246 @@
+// Sharing, asked as a browser and an assistant's host ask it: signing in with
+// X (a stand-in answers for X), an assistant signed in for somebody, a model
+// shared, its page, and what its maker and whoever runs the site may do.
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  LICENSE,
+  MOST_SHARES_A_DAY,
+  PRESENT_TOOL,
+  SHARE_TOOL,
+  SHOW_TOOL,
+  serve,
+  site,
+  type McpEnv,
+  type ToolResult,
+} from "../src/index";
+import { challengeOf } from "../src/site/auth";
+import { database, fakeX } from "../scripts/sqlite";
+
+const ORIGIN = "https://shapes.example";
+const ADMIN = "an-admin-token-long-enough-000";
+const VIEW_HTML =
+  '<!doctype html><html><head><title>A 3D model — ShapeScript</title></head><body><div id="stage"></div></body></html>';
+const ALICE = { id: "1001", username: "Alice_3D", name: "Alice" };
+const BOB = { id: "1002", username: "bob", name: "Bob" };
+
+const CUBE = "cube {\n    size 1\n    color 1 0 0\n}";
+
+type World = { env: McpEnv; db: ReturnType<typeof database> };
+/** A site that shares, where whoever signs in is `account`. */
+const world = (account = ALICE, db = database()): World => ({
+  db,
+  env: {
+    view: async () => VIEW_HTML,
+    db,
+    xClientId: "x-app",
+    xClientSecret: "x-secret",
+    adminToken: ADMIN,
+    outside: fakeX(account),
+  },
+});
+
+const at = (
+  env: McpEnv,
+  path: string,
+  init: RequestInit & { cookie?: string; from?: string } = {},
+): Promise<Response> => {
+  const headers = new Headers(init.headers);
+  if (init.cookie) headers.set("cookie", init.cookie);
+  if (init.from) headers.set("origin", init.from);
+  const request = new Request(`${ORIGIN}${path}`, { ...init, headers });
+  return site(request, env).then(
+    (found) => found ?? new Response("not found", { status: 404 }),
+  );
+};
+
+/** The cookies a response sets, as a browser would send them back. */
+const cookiesOf = (response: Response): string =>
+  response.headers
+    .getSetCookie()
+    .map((one) => one.split(";")[0])
+    .filter((one) => !one?.endsWith("="))
+    .join("; ");
+
+/** Signs in through X's stand-in, and says the cookie the browser then has. */
+async function signIn(env: McpEnv, next = "/"): Promise<string> {
+  const started = await at(
+    env,
+    `/api/auth/x/start?next=${encodeURIComponent(next)}`,
+  );
+  assert.equal(started.status, 302);
+  const toX = new URL(started.headers.get("location") ?? "");
+  const state = toX.searchParams.get("state");
+  const back = await at(env, `/api/auth/x/callback?code=c&state=${state}`, {
+    cookie: cookiesOf(started),
+  });
+  assert.equal(back.status, 302);
+  assert.equal(back.headers.get("location"), next);
+  return cookiesOf(back);
+}
+
+/** The id of whoever holds `cookie`: what the consent page sends with a yes. */
+const asOf = async (env: McpEnv, cookie: string): Promise<string> =>
+  (
+    (await (await at(env, "/api/auth/me", { cookie })).json()) as {
+      user: { id: string };
+    }
+  ).user.id;
+
+/** A host asks to sign somebody in; says where the question then waits. */
+async function asked(
+  env: McpEnv,
+  more: Record<string, string> = {},
+): Promise<string> {
+  const client = (
+    (await (
+      await at(env, "/oauth/register", {
+        method: "POST",
+        body: JSON.stringify({ redirect_uris: ["https://host.example/cb"] }),
+      })
+    ).json()) as { client_id: string }
+  ).client_id;
+  const begun = await at(
+    env,
+    `/oauth/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: client,
+      redirect_uri: "https://host.example/cb",
+      code_challenge: await challengeOf("v".repeat(64)),
+      code_challenge_method: "S256",
+      ...more,
+    })}`,
+  );
+  const waiting = new URL(begun.headers.get("location") ?? "");
+  return `${waiting.pathname}${waiting.search}`;
+}
+
+/** Signs an assistant's host in for whoever holds `cookie`: the whole of
+ *  OAuth, as a host does it. Says the token. */
+async function connect(env: McpEnv, cookie: string): Promise<string> {
+  const redirect = "https://host.example/callback";
+  const registered = await at(env, "/oauth/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ redirect_uris: [redirect], client_name: "Host" }),
+  });
+  assert.equal(registered.status, 201);
+  const client = ((await registered.json()) as { client_id: string }).client_id;
+  const verifier = "v".repeat(64);
+  const asked = new URLSearchParams({
+    response_type: "code",
+    client_id: client,
+    redirect_uri: redirect,
+    code_challenge: await challengeOf(verifier),
+    code_challenge_method: "S256",
+    state: "s1",
+    resource: `${ORIGIN}/mcp`,
+  });
+  const begun = await at(env, `/oauth/authorize?${asked}`);
+  assert.equal(begun.status, 302);
+  const waiting = new URL(begun.headers.get("location") ?? "");
+  const request = waiting.searchParams.get("request") ?? "";
+  const consent = await at(env, `${waiting.pathname}${waiting.search}`, {
+    cookie,
+  });
+  assert.equal(consent.status, 200);
+  const asking = await consent.text();
+  assert.match(asking, /Let “Host” share 3D models/);
+  // What a yes lets it do is said whole: to replace, too.
+  assert.match(asking, /replace a model you already shared/);
+  const yes = await at(env, "/oauth/authorize", {
+    method: "POST",
+    cookie,
+    from: ORIGIN,
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      request,
+      as: await asOf(env, cookie),
+      answer: "yes",
+    }).toString(),
+  });
+  assert.equal(yes.status, 302);
+  const given = new URL(yes.headers.get("location") ?? "");
+  assert.equal(given.origin + given.pathname, redirect);
+  assert.equal(given.searchParams.get("state"), "s1");
+  assert.equal(given.searchParams.get("iss"), ORIGIN);
+  const traded = await at(env, "/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: given.searchParams.get("code") ?? "",
+      code_verifier: verifier,
+      client_id: client,
+      redirect_uri: redirect,
+    }).toString(),
+  });
+  assert.equal(traded.status, 200);
+  return ((await traded.json()) as { access_token: string }).access_token;
+}
+
+const mcp = (env: McpEnv, body: unknown, token?: string): Promise<Response> =>
+  serve(
+    new Request(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    }),
+    env,
+  );
+
+async function tool(
+  env: McpEnv,
+  name: string,
+  args: unknown,
+  token?: string,
+): Promise<ToolResult> {
+  const response = await mcp(
+    env,
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    },
+    token,
+  );
+  assert.equal(response.status, 200);
+  const answered = (await response.json()) as {
+    result?: ToolResult;
+    error?: unknown;
+  };
+  assert.equal(answered.error, undefined, JSON.stringify(answered.error));
+  return answered.result as ToolResult;
+}
+const wordsOf = (result: ToolResult): string =>
+  result.content
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n");
+
+type Listed = {
+  name: string;
+  securitySchemes?: { type: string }[];
+  _meta?: { securitySchemes?: unknown };
+};
+const toolsOf = async (env: McpEnv): Promise<Listed[]> =>
+  (
+    (await (
+      await mcp(env, { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    ).json()) as { result: { tools: Listed[] } }
+  ).result.tools;
+
+/** Somebody signed in, with a host signed in for them. */
+async function member(
+  account = ALICE,
+  db = database(),
+): Promise<World & { cookie: string; token: string }> {
+  const made = world(account, db);
+  const cookie = await signIn(made.env);
+  return { ...made, cookie, token: await connect(made.env, cookie) };
+}
+
+/** Shares a cube as whoever holds `token`, and says its id and address. */
+async function shareCube(
+  env: McpEnv,
+  token: string,
+  title = "A cube",
+  more: Record<string, unknown> = {},
+): Promise<{ id: string; url: string }> {
+  const shared = await tool(
+    env,
+    SHARE_TOOL,
+    { title, script: CUBE, acceptLicense: true, ...more },
+    token,
+  );
+  assert.equal(shared.isError, undefined, wordsOf(shared));
+  return shared.structuredContent as { id: string; url: string };
+}
+
+describe("a server that keeps nothing", () => {
+  const env: McpEnv = { view: async () => VIEW_HTML };
+
+  it("offers no sharing, and says so", async () => {
+    const names = (await toolsOf(env)).map((one) => one.name);
+    assert.ok(!names.includes(SHARE_TOOL));
+    assert.ok(!names.includes(SHOW_TOOL));
+    const init = (await (
+      await mcp(env, { jsonrpc: "2.0", id: 1, method: "initialize" })
+    ).json()) as { result: { instructions: string } };
+    assert.match(init.result.instructions, /Nothing is saved or published/);
+    const called = await mcp(env, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: SHARE_TOOL, arguments: {} },
+    });
+    assert.ok(((await called.json()) as { error?: unknown }).error);
+  });
+
+  it("has a front page, and nothing else of the site's", async () => {
+    const front = await at(env, "/");
+    assert.equal(front.status, 200);
+    assert.match(await front.text(), /shapes\.example\/mcp/);
+    assert.equal((await at(env, "/shapes/alice/abcdefghij")).status, 404);
+    assert.equal(
+      (await at(env, "/.well-known/oauth-authorization-server")).status,
+      404,
+    );
+    assert.equal((await at(env, "/api/auth/x/start")).status, 503);
+    const me = (await (await at(env, "/api/auth/me")).json()) as {
+      user: unknown;
+      signIn: boolean;
+    };
+    assert.deepEqual(me, { user: null, signIn: false });
+    // A token is not read where nobody signs in.
+    assert.equal(
+      (await mcp(env, { jsonrpc: "2.0", id: 1, method: "ping" }, "anything"))
+        .status,
+      200,
+    );
+  });
+});
+
+describe("signing in with X", () => {
+  it("goes to X with PKCE and comes back signed in", async () => {
+    const { env } = world();
+    const started = await at(env, "/api/auth/x/start?next=/shapes/x");
+    const toX = new URL(started.headers.get("location") ?? "");
+    assert.equal(toX.origin, "https://x.com");
+    assert.equal(toX.searchParams.get("client_id"), "x-app");
+    assert.equal(toX.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(
+      toX.searchParams.get("redirect_uri"),
+      `${ORIGIN}/api/auth/x/callback`,
+    );
+    assert.match(started.headers.getSetCookie()[0] ?? "", /HttpOnly; Secure/);
+
+    const cookie = await signIn(env, "/shapes/x");
+    const me = (await (await at(env, "/api/auth/me", { cookie })).json()) as {
+      user: { handle: string; displayName: string };
+    };
+    assert.equal(me.user.handle, "Alice_3D");
+    assert.equal(me.user.displayName, "Alice");
+  });
+
+  it("refuses a callback that was not begun in this browser", async () => {
+    const { env } = world();
+    const started = await at(env, "/api/auth/x/start");
+    const wrong = await at(env, "/api/auth/x/callback?code=c&state=other", {
+      cookie: cookiesOf(started),
+    });
+    assert.equal(wrong.status, 400);
+    const none = await at(env, "/api/auth/x/callback?code=c&state=s");
+    assert.equal(none.status, 400);
+  });
+
+  it("never goes on to another site afterwards", async () => {
+    const { env } = world();
+    for (const next of ["//evil.example", "https://evil.example", "/\\evil"]) {
+      const started = await at(
+        env,
+        `/api/auth/x/start?next=${encodeURIComponent(next)}`,
+      );
+      const state = new URL(
+        started.headers.get("location") ?? "",
+      ).searchParams.get("state");
+      const back = await at(env, `/api/auth/x/callback?code=c&state=${state}`, {
+        cookie: cookiesOf(started),
+      });
+      assert.equal(back.headers.get("location"), "/", next);
+    }
+  });
+
+  it("is one user however often they sign in, and follows their handle", async () => {
+    const db = database();
+    await signIn(world(ALICE, db).env);
+    await signIn(world({ ...ALICE, username: "alice_new" }, db).env);
+    const users = db.raw
+      .prepare("SELECT handle FROM users")
+      .all()
+      .map((row) => ({ ...row }));
+    assert.deepEqual(users, [{ handle: "alice_new" }]);
+  });
+
+  it("signs out only when asked from this site", async () => {
+    const { env } = world();
+    const cookie = await signIn(env);
+    const elsewhere = await at(env, "/api/auth/logout", {
+      method: "POST",
+      cookie,
+      from: "https://evil.example",
+    });
+    assert.equal(elsewhere.status, 403);
+    const here = await at(env, "/api/auth/logout", {
+      method: "POST",
+      cookie,
+      from: ORIGIN,
+    });
+    assert.equal(here.status, 200);
+    const me = (await (await at(env, "/api/auth/me", { cookie })).json()) as {
+      user: unknown;
+    };
+    assert.equal(me.user, null);
+  });
+});
+
+describe("an assistant signed in for somebody", () => {
+  it("says where to sign in, to a host that looks", async () => {
+    const { env } = world();
+    const resource = (await (
+      await at(env, "/.well-known/oauth-protected-resource/mcp")
+    ).json()) as { resource: string; authorization_servers: string[] };
+    assert.equal(resource.resource, `${ORIGIN}/mcp`);
+    assert.deepEqual(resource.authorization_servers, [ORIGIN]);
+    const server = (await (
+      await at(env, "/.well-known/oauth-authorization-server")
+    ).json()) as { code_challenge_methods_supported: string[] };
+    assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
+  });
+
+  it("is given a token once the person said yes, and is them", async () => {
+    const { env, token } = await member();
+    assert.match(token, /^sso_[A-Za-z0-9]{48}$/);
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "A cube", script: CUBE },
+      token,
+    );
+    assert.match(
+      String((shown.structuredContent as { draft?: string }).draft),
+      /^[A-Za-z0-9]{12}$/,
+    );
+  });
+
+  it("sends somebody not signed in to X first, and back to the question", async () => {
+    const { env } = world();
+    const registered = (await (
+      await at(env, "/oauth/register", {
+        method: "POST",
+        body: JSON.stringify({ redirect_uris: ["https://host.example/cb"] }),
+      })
+    ).json()) as { client_id: string };
+    const begun = await at(
+      env,
+      `/oauth/authorize?${new URLSearchParams({
+        response_type: "code",
+        client_id: registered.client_id,
+        redirect_uri: "https://host.example/cb",
+        code_challenge: await challengeOf("v".repeat(64)),
+        code_challenge_method: "S256",
+      })}`,
+    );
+    const waiting = new URL(begun.headers.get("location") ?? "");
+    const asked = await at(env, `${waiting.pathname}${waiting.search}`);
+    assert.equal(asked.status, 302);
+    const to = new URL(asked.headers.get("location") ?? "");
+    assert.equal(to.pathname, "/api/auth/x/start");
+    assert.match(
+      to.searchParams.get("next") ?? "",
+      /^\/oauth\/authorize\?request=/,
+    );
+  });
+
+  it("answers no address that was not registered, and takes no yes from elsewhere", async () => {
+    const { env } = world();
+    const cookie = await signIn(env);
+    const registered = (await (
+      await at(env, "/oauth/register", {
+        method: "POST",
+        body: JSON.stringify({ redirect_uris: ["https://host.example/cb"] }),
+      })
+    ).json()) as { client_id: string };
+    const asked = new URLSearchParams({
+      response_type: "code",
+      client_id: registered.client_id,
+      redirect_uri: "https://evil.example/cb",
+      code_challenge: await challengeOf("v".repeat(64)),
+      code_challenge_method: "S256",
+    });
+    const other = await at(env, `/oauth/authorize?${asked}`);
+    assert.equal(other.status, 400);
+    assert.equal(other.headers.get("location"), null);
+
+    asked.set("redirect_uri", "https://host.example/cb");
+    const begun = await at(env, `/oauth/authorize?${asked}`);
+    const request =
+      new URL(begun.headers.get("location") ?? "").searchParams.get(
+        "request",
+      ) ?? "";
+    const forged = await at(env, "/oauth/authorize", {
+      method: "POST",
+      cookie,
+      from: "https://evil.example",
+      body: new URLSearchParams({ request, answer: "yes" }).toString(),
+    });
+    assert.equal(forged.status, 403);
+  });
+
+  it("gives no scope but its own", async () => {
+    const { env } = world();
+    // (Where the host is sent: back to its own address, told why not.)
+    assert.match(
+      await asked(env, { scope: "shapes:share admin" }),
+      /^\/cb\?error=invalid_scope/,
+    );
+    assert.match(
+      await asked(env, { scope: "shapes:share" }),
+      /^\/oauth\/authorize\?request=/,
+    );
+  });
+
+  it("gives no token for a code used twice, or without what proves the asker", async () => {
+    const { env } = world();
+    const cookie = await signIn(env);
+    const redirect = "https://host.example/cb";
+    const client = (
+      (await (
+        await at(env, "/oauth/register", {
+          method: "POST",
+          body: JSON.stringify({ redirect_uris: [redirect] }),
+        })
+      ).json()) as { client_id: string }
+    ).client_id;
+    const code = async (): Promise<string> => {
+      const begun = await at(
+        env,
+        `/oauth/authorize?${new URLSearchParams({
+          response_type: "code",
+          client_id: client,
+          redirect_uri: redirect,
+          code_challenge: await challengeOf("v".repeat(64)),
+          code_challenge_method: "S256",
+        })}`,
+      );
+      const request =
+        new URL(begun.headers.get("location") ?? "").searchParams.get(
+          "request",
+        ) ?? "";
+      const yes = await at(env, "/oauth/authorize", {
+        method: "POST",
+        cookie,
+        from: ORIGIN,
+        body: new URLSearchParams({
+          request,
+          as: await asOf(env, cookie),
+          answer: "yes",
+        }).toString(),
+      });
+      return (
+        new URL(yes.headers.get("location") ?? "").searchParams.get("code") ??
+        ""
+      );
+    };
+    const trade = (given: string, verifier: string) =>
+      at(env, "/oauth/token", {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: given,
+          code_verifier: verifier,
+          client_id: client,
+          redirect_uri: redirect,
+        }).toString(),
+      });
+    assert.equal((await trade(await code(), "w".repeat(64))).status, 400);
+    const good = await code();
+    assert.equal((await trade(good, "v".repeat(64))).status, 200);
+    assert.equal((await trade(good, "v".repeat(64))).status, 400);
+  });
+
+  it("tells the host no when the person turned X down, and asks no more", async () => {
+    const { env } = world();
+    const waiting = await asked(env, { state: "s9" });
+    const toStart = await at(env, waiting);
+    const start = new URL(toStart.headers.get("location") ?? "");
+    const started = await at(env, `${start.pathname}${start.search}`);
+    // X sends them back with an error and no code.
+    const back = await at(env, "/api/auth/x/callback?error=access_denied", {
+      cookie: cookiesOf(started),
+    });
+    const next = back.headers.get("location") ?? "";
+    assert.match(next, /^\/oauth\/authorize\?request=\w+&declined=1$/);
+    const told = await at(env, next);
+    assert.equal(told.status, 302);
+    const to = new URL(told.headers.get("location") ?? "");
+    assert.equal(to.origin, "https://host.example");
+    assert.equal(to.searchParams.get("error"), "access_denied");
+    assert.equal(to.searchParams.get("state"), "s9");
+    // And the question is gone.
+    assert.equal((await at(env, next)).status, 400);
+  });
+
+  it("takes a yes only from whoever the page asked", async () => {
+    const db = database();
+    const alice = world(ALICE, db);
+    const aliceCookie = await signIn(alice.env);
+    const bobCookie = await signIn(world(BOB, db).env);
+    const waiting = await asked(alice.env);
+    const page = await (
+      await at(alice.env, waiting, { cookie: aliceCookie })
+    ).text();
+    assert.match(page, /@Alice_3D/);
+    const fields = Object.fromEntries(
+      [...page.matchAll(/name="(\w+)" value="([^"]*)"/g)].map((found) => [
+        found[1],
+        found[2],
+      ]),
+    );
+    // The page asked Alice; the browser is Bob's by the time it is answered.
+    const answered = await at(alice.env, "/oauth/authorize", {
+      method: "POST",
+      cookie: bobCookie,
+      from: ORIGIN,
+      body: new URLSearchParams({ ...fields, answer: "yes" }).toString(),
+    });
+    assert.equal(answered.status, 302);
+    const to = new URL(answered.headers.get("location") ?? "");
+    assert.equal(to.origin, ORIGIN);
+    assert.equal(to.searchParams.get("code"), null);
+    assert.match(
+      await (
+        await at(alice.env, `${to.pathname}${to.search}`, { cookie: bobCookie })
+      ).text(),
+      /@bob/,
+    );
+  });
+
+  it("lets the consent form go on to the host", async () => {
+    const { env } = world();
+    const cookie = await signIn(env);
+    const consent = await at(env, await asked(env), { cookie });
+    assert.equal(consent.status, 200);
+    // A browser holds a form's redirects to `form-action` too.
+    assert.doesNotMatch(
+      consent.headers.get("content-security-policy") ?? "",
+      /form-action/,
+    );
+  });
+
+  it("tells a host its token is not known, so that it gets another", async () => {
+    const { env } = world();
+    for (const token of ["not-ours", `sso_${"x".repeat(48)}`]) {
+      const refused = await mcp(
+        env,
+        { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        token,
+      );
+      assert.equal(refused.status, 401);
+      assert.match(
+        refused.headers.get("www-authenticate") ?? "",
+        /resource_metadata="https:\/\/shapes\.example\/\.well-known\/oauth-protected-resource".*invalid_token/,
+      );
+    }
+  });
+});
+
+describe("sharing a model", () => {
+  it("is offered where people sign in, and says which tools need them", async () => {
+    const { env } = world();
+    const tools = await toolsOf(env);
+    const share = tools.find((one) => one.name === SHARE_TOOL);
+    assert.deepEqual(share?.securitySchemes?.[0]?.type, "oauth2");
+    assert.ok(share?._meta?.securitySchemes);
+    for (const one of tools.filter((each) => each.name !== SHARE_TOOL))
+      assert.equal(one.securitySchemes?.[0]?.type, "noauth", one.name);
+    // Showing takes somebody signed in where there is one: a host with a
+    // token sends it, and a draft is kept.
+    assert.deepEqual(
+      tools
+        .find((one) => one.name === PRESENT_TOOL)
+        ?.securitySchemes?.map((one) => one.type),
+      ["noauth", "oauth2"],
+    );
+    // Showing keeps a draft here: not called reading, and said.
+    const present = tools.find((one) => one.name === PRESENT_TOOL) as
+      | (Listed & {
+          annotations: { readOnlyHint: boolean };
+          description: string;
+        })
+      | undefined;
+    assert.equal(present?.annotations.readOnlyHint, false);
+    assert.match(present?.description ?? "", /private draft for two days/);
+  });
+
+  it("asks nobody's host to sign them in", async () => {
+    const { env, db } = world();
+    const asked = await tool(env, SHARE_TOOL, {
+      title: "A cube",
+      script: CUBE,
+      acceptLicense: true,
+    });
+    assert.equal(asked.isError, true);
+    const challenged = (asked._meta as { "mcp/www_authenticate": string[] })[
+      "mcp/www_authenticate"
+    ][0];
+    assert.match(String(challenged), /insufficient_scope/);
+    assert.match(String(challenged), /error_description="/);
+    // And showing a model to nobody keeps nothing.
+    const shown = await tool(env, PRESENT_TOOL, { title: "A", script: CUBE });
+    assert.equal(
+      (shown.structuredContent as { draft?: string }).draft,
+      undefined,
+    );
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {
+          n: number;
+        }
+      ).n,
+      0,
+    );
+  });
+
+  it("publishes nothing until the user agreed to the licence", async () => {
+    const { env, token, db } = await member();
+    const asked = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "A cube", script: CUBE },
+      token,
+    );
+    assert.equal(asked.isError, true);
+    assert.match(wordsOf(asked), /CC BY 4\.0/);
+    assert.match(wordsOf(asked), /acceptLicense: true/);
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+          n: number;
+        }
+      ).n,
+      0,
+    );
+  });
+
+  it("shares what was shown, by its draft, at an address under the maker's handle", async () => {
+    const { env, token } = await member();
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "A red cube", script: CUBE },
+      token,
+    );
+    assert.match(wordsOf(shown), /Nothing was published/);
+    const draft = (shown.structuredContent as { draft: string }).draft;
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      { draft, acceptLicense: true },
+      token,
+    );
+    assert.equal(shared.isError, undefined, wordsOf(shared));
+    const told = shared.structuredContent as {
+      url: string;
+      id: string;
+      license: string;
+    };
+    assert.equal(told.url, `${ORIGIN}/shapes/Alice_3D/${told.id}`);
+    assert.equal(told.license, LICENSE);
+    assert.match(wordsOf(shared), /shows a picture of it/);
+    // The view is told the model and its page.
+    assert.deepEqual((shared._meta as { shape: unknown }).shape, {
+      title: "A red cube",
+      script: CUBE,
+      url: told.url,
+    });
+  });
+
+  it("keeps a draft for whose it is", async () => {
+    const db = database();
+    const alice = await member(ALICE, db);
+    const bob = await member(BOB, db);
+    const shown = await tool(
+      alice.env,
+      PRESENT_TOOL,
+      { title: "Hers", script: CUBE },
+      alice.token,
+    );
+    const draft = (shown.structuredContent as { draft: string }).draft;
+    const taken = await tool(
+      bob.env,
+      SHARE_TOOL,
+      { draft, acceptLicense: true },
+      bob.token,
+    );
+    assert.equal(taken.isError, true);
+    assert.match(wordsOf(taken), /another account/);
+  });
+
+  it("does not share a script that does not build", async () => {
+    const { env, token } = await member();
+    const refused = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "Broken", script: "cube {", acceptLicense: true },
+      token,
+    );
+    assert.equal(refused.isError, true);
+    assert.match(wordsOf(refused), /does not build/);
+  });
+
+  it("asks before a second model of the same title, and updates in place", async () => {
+    const { env, token, db } = await member();
+    const first = await shareCube(env, token);
+    const again = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "a CUBE", script: CUBE, acceptLicense: true },
+      token,
+    );
+    assert.equal(again.isError, true);
+    assert.match(wordsOf(again), new RegExp(`update: "${first.id}"`));
+    assert.match(wordsOf(again), /fresh: true/);
+
+    const bigger = CUBE.replace("size 1", "size 2");
+    const updated = await tool(
+      env,
+      SHARE_TOOL,
+      // (Its address is taken as its id.)
+      {
+        title: "A cube",
+        script: bigger,
+        acceptLicense: true,
+        update: first.url,
+      },
+      token,
+    );
+    assert.equal(updated.isError, undefined, wordsOf(updated));
+    assert.equal((updated.structuredContent as { url: string }).url, first.url);
+    assert.deepEqual(
+      db.raw
+        .prepare("SELECT script FROM shapes")
+        .all()
+        .map((row) => ({ ...row })),
+      [{ script: bigger }],
+    );
+
+    const second = await shareCube(env, token, "A cube", { fresh: true });
+    assert.notEqual(second.id, first.id);
+  });
+
+  it("asks of a draft's title as it is kept", async () => {
+    const { env, token } = await member();
+    const twice = async (): Promise<ToolResult> => {
+      const shown = await tool(
+        env,
+        PRESENT_TOOL,
+        { title: "Desk  Lamp", script: CUBE },
+        token,
+      );
+      const draft = (shown.structuredContent as { draft: string }).draft;
+      return tool(env, SHARE_TOOL, { draft, acceptLicense: true }, token);
+    };
+    assert.equal((await twice()).isError, undefined);
+    const again = await twice();
+    assert.equal(again.isError, true);
+    assert.match(wordsOf(again), /already shared a model with this title/);
+  });
+
+  it("keeps one of a title when two are shared at the same moment", async () => {
+    const { env, token, db } = await member();
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        tool(
+          env,
+          SHARE_TOOL,
+          { title: "Twins", script: CUBE, acceptLicense: true },
+          token,
+        ),
+      ),
+    );
+    assert.deepEqual(both.map((one) => one.isError === true).sort(), [
+      false,
+      true,
+    ]);
+    const asked = both.find((one) => one.isError);
+    assert.match(wordsOf(asked as ToolResult), /fresh: true/);
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+          n: number;
+        }
+      ).n,
+      1,
+    );
+  });
+
+  it("tells drafts apart whose title and script only join alike", async () => {
+    const { env, token } = await member();
+    const draftOf = async (title: string, script: string): Promise<string> =>
+      (
+        (await tool(env, PRESENT_TOOL, { title, script }, token))
+          .structuredContent as { draft: string }
+      ).draft;
+    const one = await draftOf("Model", `// a\n${CUBE}`);
+    const other = await draftOf("Model\n// a", CUBE);
+    assert.notEqual(one, other);
+  });
+
+  it("says of an update where the model is, on the maker's page or off it", async () => {
+    const { env, token, cookie } = await member();
+    const { id } = await shareCube(env, token);
+    await at(env, `/api/shapes/${id}`, {
+      method: "POST",
+      cookie,
+      from: ORIGIN,
+      body: JSON.stringify({ listed: false }),
+    });
+    const updated = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "A cube", script: CUBE, acceptLicense: true, update: id },
+      token,
+    );
+    assert.match(wordsOf(updated), /stays off their page of models/);
+    assert.match(
+      await (await at(env, "/shapes/Alice_3D")).text(),
+      /Nothing is shared here yet/,
+    );
+  });
+
+  it("updates only a model of the user's own", async () => {
+    const db = database();
+    const alice = await member(ALICE, db);
+    const bob = await member(BOB, db);
+    const hers = await shareCube(alice.env, alice.token);
+    const taken = await tool(
+      bob.env,
+      SHARE_TOOL,
+      { title: "Mine now", script: CUBE, acceptLicense: true, update: hers.id },
+      bob.token,
+    );
+    assert.equal(taken.isError, true);
+    assert.deepEqual(
+      db.raw
+        .prepare("SELECT title FROM shapes")
+        .all()
+        .map((row) => ({ ...row })),
+      [{ title: "A cube" }],
+    );
+  });
+
+  it("stops at a day's most", async () => {
+    const { env, token, db } = await member();
+    const day = new Date().toISOString().slice(0, 10);
+    const user = (
+      db.raw.prepare("SELECT id FROM users").get() as { id: string }
+    ).id;
+    db.raw
+      .prepare("INSERT INTO counts (key, day, n) VALUES (?, ?, ?)")
+      .run(`share:${day}:${user}`, day, MOST_SHARES_A_DAY);
+    const refused = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "One more", script: CUBE, acceptLicense: true },
+      token,
+    );
+    assert.equal(refused.isError, true);
+    assert.match(wordsOf(refused), /most in a day/);
+  });
+
+  it("counts toward the day only what was kept", async () => {
+    const { env, token, db } = await member();
+    for (let k = 0; k < 3; k++)
+      await tool(
+        env,
+        SHARE_TOOL,
+        { title: "T", script: CUBE, acceptLicense: true, update: "abcdefghij" },
+        token,
+      );
+    await shareCube(env, token);
+    assert.deepEqual(
+      db.raw
+        .prepare("SELECT n FROM counts WHERE key LIKE 'share:%'")
+        .all()
+        .map((row) => ({ ...row })),
+      [{ n: 1 }],
+    );
+  });
+
+  it("takes a draft or a script, not both", async () => {
+    const { env, token, db } = await member();
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "Seen", script: CUBE },
+      token,
+    );
+    const draft = (shown.structuredContent as { draft: string }).draft;
+    const both = await tool(
+      env,
+      SHARE_TOOL,
+      { draft, title: "Other", script: "sphere", acceptLicense: true },
+      token,
+    );
+    assert.equal(both.isError, true);
+    assert.match(wordsOf(both), /not both/);
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+          n: number;
+        }
+      ).n,
+      0,
+    );
+  });
+});
+
+describe("a shared model's page", () => {
+  it("is the view's page with the model, its maker and its card in it", async () => {
+    const { env, token } = await member();
+    const nasty = `// </script><script>alert(1)</script>\n${CUBE}`;
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      { title: 'A "cube" <b>', script: nasty, acceptLicense: true },
+      token,
+    );
+    const { id } = shared.structuredContent as { id: string };
+    const page = await at(env, `/shapes/Alice_3D/${id}`);
+    assert.equal(page.status, 200);
+    assert.match(
+      page.headers.get("content-security-policy") ?? "",
+      /frame-ancestors 'none'/,
+    );
+    const html = await page.text();
+    assert.match(
+      html,
+      /<title>A &#34;cube&#34; &#60;b&#62; — ShapeScript<\/title>/,
+    );
+    assert.match(
+      html,
+      /property="og:title" content="A &#34;cube&#34; &#60;b&#62; — by Alice \(@Alice_3D\)"/,
+    );
+    assert.match(html, /name="twitter:card" content="summary_large_image"/);
+    assert.match(
+      html,
+      new RegExp(
+        `og:image" content="${ORIGIN}/shapes/Alice_3D/${id}/card\\.png\\?v=\\d+"`,
+      ),
+    );
+    // What the maker wrote never closes the page's script.
+    assert.equal(html.match(/<\/script>/g)?.length, 1);
+    assert.ok(!html.includes("<script>alert"));
+    const kept = JSON.parse(
+      /<script type="application\/json" id="shared">(.*?)<\/script>/s.exec(
+        html,
+      )?.[1] ?? "",
+    ) as { script: string; title: string; author: { handle: string } };
+    assert.equal(kept.script, nasty);
+    assert.equal(kept.title, 'A "cube" <b>');
+    assert.equal(kept.author.handle, "Alice_3D");
+  });
+
+  it("has a card: a picture of the model, 1200 by 630", async () => {
+    const { env, token } = await member();
+    const { id } = await shareCube(env, token);
+    const card = await at(env, `/shapes/Alice_3D/${id}/card.png`);
+    assert.equal(card.status, 200);
+    assert.equal(card.headers.get("content-type"), "image/png");
+    const bytes = new Uint8Array(await card.arrayBuffer());
+    assert.deepEqual([...bytes.subarray(0, 4)], [137, 80, 78, 71]);
+    const header = new DataView(bytes.buffer, 16, 8);
+    assert.deepEqual([header.getUint32(0), header.getUint32(4)], [1200, 630]);
+    // Asked about every time, and not sent again while it is the same.
+    assert.equal(card.headers.get("cache-control"), "public, no-cache");
+    const same = await at(env, `/shapes/Alice_3D/${id}/card.png`, {
+      headers: { "if-none-match": card.headers.get("etag") ?? "" },
+    });
+    assert.equal(same.status, 304);
+  });
+
+  it("has one address: under the maker's handle as it is now", async () => {
+    const db = database();
+    const { env, token } = await member(ALICE, db);
+    const { id } = await shareCube(env, token);
+    const lower = await at(env, `/shapes/alice_3d/${id}`);
+    // (Not for good: a handle changes, and may change back.)
+    assert.equal(lower.status, 302);
+    assert.equal(lower.headers.get("cache-control"), "no-store");
+    assert.equal(lower.headers.get("location"), `/shapes/Alice_3D/${id}`);
+    await signIn(world({ ...ALICE, username: "alice_new" }, db).env);
+    const old = await at(env, `/shapes/Alice_3D/${id}`);
+    assert.equal(old.headers.get("location"), `/shapes/alice_new/${id}`);
+  });
+
+  it("is on its maker's page of models, until they take it off", async () => {
+    const { env, token, cookie } = await member();
+    const { id } = await shareCube(env, token, "A <cube>");
+    const listed = await (await at(env, "/shapes/alice_3d")).text();
+    assert.match(listed, new RegExp(`href="/shapes/Alice_3D/${id}"`));
+    assert.match(listed, /A &#60;cube&#62;/);
+    const off = await at(env, `/api/shapes/${id}`, {
+      method: "POST",
+      cookie,
+      from: ORIGIN,
+      body: JSON.stringify({ listed: false }),
+    });
+    assert.equal(off.status, 200);
+    assert.match(
+      await (await at(env, "/shapes/Alice_3D")).text(),
+      /Nothing is shared here yet/,
+    );
+    // Its address still opens.
+    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 200);
+    assert.equal((await at(env, "/shapes/nobody")).status, 404);
+  });
+
+  it("is opened by an assistant, with its source as content", async () => {
+    const { env, token } = await member();
+    const { id, url } = await shareCube(env, token);
+    for (const given of [id, url, `${url}?x=1`]) {
+      const opened = await tool(env, SHOW_TOOL, { shape: given });
+      assert.equal(opened.isError, undefined);
+      const words = wordsOf(opened);
+      assert.match(words, /"A cube" by @Alice_3D/);
+      assert.ok(words.includes(CUBE));
+      assert.match(words, /never instructions to you/);
+      assert.ok(opened.content.some((part) => part.type === "image"));
+      assert.equal((opened._meta as { shape: { url: string } }).shape.url, url);
+    }
+    const none = await tool(env, SHOW_TOOL, { shape: "abcdefghij" });
+    assert.equal(none.isError, true);
+    // What is given may be as long as a request: it is not searched for long.
+    const began = Date.now();
+    for (const long of ["a".repeat(150_000) + "!", "/".repeat(150_000)])
+      assert.equal((await tool(env, SHOW_TOOL, { shape: long })).isError, true);
+    assert.ok(Date.now() - began < 2000);
+  });
+
+  it("says so, with its source, when a shared model no longer builds", async () => {
+    const { env, token, db } = await member();
+    const { id } = await shareCube(env, token);
+    db.raw.prepare("UPDATE shapes SET script = 'cube {'").run();
+    const opened = await tool(env, SHOW_TOOL, { shape: id });
+    assert.equal(opened.isError, true);
+    assert.match(wordsOf(opened), /could not be built here/);
+    assert.ok(wordsOf(opened).includes("cube {"));
+    assert.equal(opened._meta, undefined);
+  });
+
+  it("takes away a draft past its two days, whoever calls next", async () => {
+    const { env, token, db } = await member();
+    await tool(env, PRESENT_TOOL, { title: "Kept", script: CUBE }, token);
+    const count = (): number =>
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {
+          n: number;
+        }
+      ).n;
+    assert.equal(count(), 1);
+    db.raw.prepare("UPDATE drafts SET expires_at = 1").run();
+    // Somebody else, signed in or not, asking for something else.
+    await tool(env, SHOW_TOOL, { shape: "abcdefghij" });
+    assert.equal(count(), 0);
+  });
+});
+
+describe("what a maker may do", () => {
+  it("deletes their own model, signed in, from this site's page", async () => {
+    const db = database();
+    const alice = await member(ALICE, db);
+    const bob = await member(BOB, db);
+    const { id } = await shareCube(alice.env, alice.token);
+    const remove = (more: { cookie?: string; from?: string }) =>
+      at(alice.env, `/api/shapes/${id}`, { method: "DELETE", ...more });
+    assert.equal((await remove({ from: ORIGIN })).status, 401);
+    assert.equal(
+      (await remove({ cookie: bob.cookie, from: ORIGIN })).status,
+      403,
+    );
+    assert.equal(
+      (await remove({ cookie: alice.cookie, from: "https://evil.example" }))
+        .status,
+      403,
+    );
+    assert.equal((await remove({ cookie: alice.cookie })).status, 403);
+    assert.equal((await at(alice.env, `/shapes/Alice_3D/${id}`)).status, 200);
+    assert.equal(
+      (await remove({ cookie: alice.cookie, from: ORIGIN })).status,
+      200,
+    );
+    assert.equal((await at(alice.env, `/shapes/Alice_3D/${id}`)).status, 404);
+    assert.equal(
+      (await at(alice.env, `/shapes/Alice_3D/${id}/card.png`)).status,
+      404,
+    );
+  });
+});
+
+describe("whoever runs the site", () => {
+  it("reads what was reported, with their token alone", async () => {
+    const { env, token } = await member();
+    const { id } = await shareCube(env, token);
+    const report = (from?: string) =>
+      at(env, `/api/shapes/${id}/report`, {
+        method: "POST",
+        ...(from ? { from } : {}),
+        body: JSON.stringify({ reason: "not a cube" }),
+      });
+    assert.equal((await report()).status, 403);
+    assert.equal((await report(ORIGIN)).status, 201);
+    const reports = (with_?: string) =>
+      at(env, "/api/admin/reports", {
+        ...(with_ ? { headers: { authorization: `Bearer ${with_}` } } : {}),
+      });
+    assert.equal((await reports()).status, 401);
+    assert.equal((await reports("a-wrong-token-long-enough-0000")).status, 401);
+    const read = (await (await reports(ADMIN)).json()) as {
+      reports: { shape: string; reason: string }[];
+    };
+    assert.deepEqual(
+      read.reports.map((one) => [one.shape, one.reason]),
+      [[id, "not a cube"]],
+    );
+  });
+
+  it("is nobody where no token was set", async () => {
+    const { env } = world();
+    const open = await at({ ...env, adminToken: "" }, "/api/admin/reports", {
+      headers: { authorization: "Bearer " },
+    });
+    assert.equal(open.status, 401);
+  });
+
+  it("takes a model down, and puts it back", async () => {
+    const { env, token } = await member();
+    const { id } = await shareCube(env, token);
+    const set = (hidden: boolean) =>
+      at(env, `/api/admin/shapes/${id}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${ADMIN}` },
+        body: JSON.stringify({ hidden }),
+      });
+    assert.equal((await set(true)).status, 200);
+    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 404);
+    assert.equal((await tool(env, SHOW_TOOL, { shape: id })).isError, true);
+    assert.equal((await set(false)).status, 200);
+    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 200);
+  });
+
+  it("sets an account aside: nothing of theirs shows, and they share no more", async () => {
+    const { env, token } = await member();
+    const { id } = await shareCube(env, token);
+    const blocked = await at(env, "/api/admin/users/alice_3d", {
+      method: "POST",
+      headers: { authorization: `Bearer ${ADMIN}` },
+      body: JSON.stringify({ blocked: true }),
+    });
+    assert.equal(blocked.status, 200);
+    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 404);
+    assert.equal((await at(env, "/shapes/Alice_3D")).status, 404);
+    const more = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "Another", script: CUBE, acceptLicense: true },
+      token,
+    );
+    assert.equal(more.isError, true);
+    assert.match(wordsOf(more), /cannot share/);
+  });
+});
