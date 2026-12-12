@@ -30,7 +30,7 @@
     "deploy": "yarn build && wrangler deploy --config worker/wrangler.toml"
   },
   "dependencies": {
-    "@gui-chat-plugin/shapescript": "^8.4.0",
+    "@gui-chat-plugin/shapescript": "^8.4.1",
     "gui-chat-protocol": "^2.3.0",
     "three": "^0.187.0"
   },
