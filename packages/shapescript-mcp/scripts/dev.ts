@@ -9,7 +9,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { serve } from "../src/mcp";
+import { MOST_REQUEST_BYTES, serve } from "../src/mcp";
 import { samples } from "@gui-chat-plugin/shapescript";
 
 const PORT = Number(process.env.PORT ?? 8791);
@@ -121,8 +121,15 @@ createServer((incoming, outgoing) => {
     outgoing.writeHead(404).end("not found");
     return;
   }
+  // Kept only up to what a request may be: past that the rest is dropped as it
+  // comes, and the server is handed enough to answer 413.
   const chunks: Buffer[] = [];
-  incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
+  let kept = 0;
+  incoming.on("data", (chunk: Buffer) => {
+    if (kept > MOST_REQUEST_BYTES) return;
+    kept += chunk.length;
+    chunks.push(chunk);
+  });
   incoming.on("end", () => {
     const method = incoming.method ?? "GET";
     const headers = new Headers();
