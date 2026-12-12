@@ -5,6 +5,12 @@ main = "worker.ts"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
+# Its address: https://shapescript.mulmocast.com/mcp. Cloudflare makes the DNS
+# record and the certificate; the zone is in the account that deploys.
+[[routes]]
+pattern = "shapescript.mulmocast.com"
+custom_domain = true
+
 # dist/view.html is imported as its text.
 [[rules]]
 type = "Text"
