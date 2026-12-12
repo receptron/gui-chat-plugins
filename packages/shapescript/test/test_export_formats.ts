@@ -91,6 +91,128 @@ describe("shapeScriptToGlb", () => {
     disposeObject3D(group);
   });
 
+  it("writes a shape placed many times once, each node pointing at it", async () => {
+    const row = (count: number): string =>
+      `for i in 1 to ${count} {\n cube {\n  position i 0 0\n  color 1 0 0\n }\n}`;
+    const one = await shapeScriptToGlb(row(1));
+    const many = await shapeScriptToGlb(row(200));
+    const json = glbJson(many) as {
+      meshes?: unknown[];
+      materials?: unknown[];
+      nodes?: { mesh?: number; matrix?: number[] }[];
+    };
+    assert.equal(json.meshes?.length, 1);
+    assert.equal(json.materials?.length, 1);
+    const drawn = (json.nodes ?? []).filter((node) => node.mesh === 0);
+    assert.equal(drawn.length, 200);
+    assert.deepEqual(
+      drawn.map((node) => node.matrix?.[12]),
+      Array.from({ length: 200 }, (_, i) => i + 1),
+    );
+    // 200 nodes of JSON, and the vertices of one cube: nowhere near 200 cubes.
+    assert.ok(many.byteLength < one.byteLength + 200 * 120);
+  });
+
+  it("keeps apart shapes that differ in size, colour or one vertex", async () => {
+    const script = [
+      "cube",
+      "cube {\n position 2 0 0\n}",
+      "cube {\n position 4 0 0\n size 2\n}",
+      "cube {\n position 8 0 0\n color 1 0 0\n}",
+      "sphere {\n position 10 0 0\n}",
+    ].join("\n");
+    const json = glbJson(await shapeScriptToGlb(script)) as {
+      meshes?: unknown[];
+      materials?: unknown[];
+      nodes?: { mesh?: number }[];
+    };
+    // unit cube (grey, and again in red), the cube of 2, the sphere
+    assert.equal(json.meshes?.length, 4);
+    assert.equal(json.materials?.length, 2);
+    assert.equal(
+      (json.nodes ?? []).filter((node) => node.mesh !== undefined).length,
+      5,
+    );
+
+    const group = new THREE.Group();
+    const moved = new THREE.BoxGeometry(1, 1, 1);
+    moved.getAttribute("position").setX(0, 0.75);
+    const material = new THREE.MeshStandardMaterial();
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material));
+    group.add(new THREE.Mesh(moved, material));
+    assert.equal(glbJson(await sceneToGlb(group)).meshes?.length, 2);
+    disposeObject3D(group);
+  });
+
+  it("writes a CSG result placed twice once", async () => {
+    const part =
+      "difference {\n cube {\n  color 1 0 0\n }\n sphere {\n  size 1.2\n  color 0 0 1\n }\n}";
+    const script = `define part ${part}\npart\npart {\n position 3 0 0\n}`;
+    const json = glbJson(await shapeScriptToGlb(script)) as {
+      meshes?: unknown[];
+      materials?: unknown[];
+      nodes?: { mesh?: number }[];
+    };
+    assert.equal(json.meshes?.length, 1);
+    assert.equal(json.materials?.length, 1);
+    assert.equal(
+      (json.nodes ?? []).filter((node) => node.mesh === 0).length,
+      2,
+    );
+  });
+
+  it("hands the tree back with every mesh on its own geometry and material", async () => {
+    const group = astToThreeJS(parseShapeScript(TWO));
+    const meshes = group.children as THREE.Mesh[];
+    const before = meshes.map((mesh) => [mesh.geometry, mesh.material]);
+    assert.notEqual(at(meshes, 0).geometry, at(meshes, 1).geometry);
+    assert.equal(glbJson(await sceneToGlb(group)).meshes?.length, 1);
+    assert.deepEqual(
+      meshes.map((mesh) => [mesh.geometry, mesh.material]),
+      before,
+    );
+    meshes.forEach((mesh, i) => {
+      assert.equal(mesh.geometry, at(before, i)[0]);
+      assert.equal(mesh.material, at(before, i)[1]);
+    });
+    disposeObject3D(group);
+  });
+
+  it("keeps apart geometries that differ only in what they are called", async () => {
+    const group = new THREE.Group();
+    const material = new THREE.MeshStandardMaterial();
+    for (const id of ["a", "b"]) {
+      const geometry = new THREE.BoxGeometry(1, 1, 1);
+      geometry.userData = { id };
+      group.add(new THREE.Mesh(geometry, material));
+    }
+    const json = glbJson(await sceneToGlb(group)) as {
+      meshes?: { primitives: { extras?: { id?: string } }[] }[];
+    };
+    assert.deepEqual(
+      json.meshes?.map((mesh) => mesh.primitives[0]?.extras?.id),
+      ["a", "b"],
+    );
+    disposeObject3D(group);
+  });
+
+  it("hands the tree back after two exports of it that overlap", async () => {
+    const group = astToThreeJS(parseShapeScript(TWO));
+    const meshes = group.children as THREE.Mesh[];
+    const before = meshes.map((mesh) => [mesh.geometry, mesh.material]);
+    const [first, second] = await Promise.all([
+      sceneToGlb(group),
+      sceneToGlb(group),
+    ]);
+    assert.equal(glbJson(first).meshes?.length, 1);
+    assert.equal(glbJson(second).meshes?.length, 1);
+    meshes.forEach((mesh, i) => {
+      assert.equal(mesh.geometry, at(before, i)[0]);
+      assert.equal(mesh.material, at(before, i)[1]);
+    });
+    disposeObject3D(group);
+  });
+
   it("names the MIME type and extension", () => {
     assert.equal(GLB_MIME_TYPE, "model/gltf-binary");
     assert.equal(GLB_EXTENSION, ".glb");

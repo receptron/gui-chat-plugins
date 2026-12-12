@@ -30,6 +30,11 @@
 - New on `.`: `shapeReportOf(group)`, `describeShapeReport`, `summarizeShapeReport`, and the types
   `ShapeReport`, `CsgBlockRecord` and `PresentShapeScriptJsonData`. `sceneInfoOf` answers `csg`
   beside `warnings` and `logs`, and a parsed `csg` node carries its `line`.
+- **A GLB carries each shape once.** Shapes that are the same vertex for vertex (the parts a loop
+  places, a `define`d part placed again) are written as one mesh that every node drawing it points
+  at, and equal materials as one material. A model of 2,701 parts in five shapes is 0.46 MB
+  instead of 24.5 MB. Nothing changes in what a reader shows; shapes that differ in `size` stay
+  separate. The View's GLB download gets the same. USDZ and STL are unchanged.
 
 ## 8.3.0
 

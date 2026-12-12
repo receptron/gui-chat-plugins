@@ -11,6 +11,7 @@
 import type * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { exportShapeScript, type ExportOptions } from "./model";
+import { withSharedResources } from "./share";
 
 /** The MIME type a `.glb` is served / downloaded as (Khronos' registration). */
 export const GLB_MIME_TYPE = "model/gltf-binary";
@@ -55,13 +56,17 @@ function ensureFileReader(): void {
   if (scope.FileReader === undefined) scope.FileReader = BlobFileReader;
 }
 
-/** Serialise an already-built Three.js object tree to a GLB. */
+/** Serialise an already-built Three.js object tree to a GLB. A shape placed
+ *  many times is written once: every node that draws it points at the one
+ *  mesh (`./share`). The tree itself is as it was when this returns. */
 export async function sceneToGlb(
   object: THREE.Object3D,
 ): Promise<Uint8Array<ArrayBuffer>> {
   ensureFileReader();
   const exporter = new GLTFExporter();
-  const result = await exporter.parseAsync(object, { binary: true });
+  const result = await withSharedResources(object, (shared) =>
+    exporter.parseAsync(shared, { binary: true }),
+  );
   return new Uint8Array(result as ArrayBuffer);
 }
 
