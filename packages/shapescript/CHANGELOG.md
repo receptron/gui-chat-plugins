@@ -6,7 +6,9 @@
   places, a `define`d part placed again) are written as one mesh that every node drawing it points
   at, and equal materials as one material. A model of 2,701 parts in five shapes is 0.46 MB
   instead of 24.5 MB. Nothing changes in what a reader shows; shapes that differ in `size` stay
-  separate. The View's GLB download gets the same. USDZ and STL are unchanged.
+  separate. The View's GLB download gets the same. STL is unchanged.
+- **So does a USDZ**, from `exportShapeScriptUsdz` and from the View's download: one geometry file
+  per shape, which every prim drawing it refers to. The same model is 1.6 MB instead of 57.2 MB.
 
 ## 8.3.0
 

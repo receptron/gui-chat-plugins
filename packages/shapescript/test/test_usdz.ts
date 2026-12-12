@@ -206,6 +206,81 @@ describe("shapeScriptToUsdz", () => {
     disposeObject3D(group);
   });
 
+  it("writes a shape placed many times once, each prim referring to it", async () => {
+    const row = (count: number): string =>
+      `for i in 1 to ${count} {\n cube {\n  position i 0 0\n  color 1 0 0\n }\n}`;
+    const one = await shapeScriptToUsdz(row(1));
+    const many = await shapeScriptToUsdz(row(200));
+    const entries = zipEntries(many);
+    const geometries = entries.filter((entry) =>
+      entry.name.startsWith("geometries/"),
+    );
+    assert.equal(geometries.length, 1);
+    const stage = defined(entries[0], "stage").text;
+    assert.equal((stage.match(/def Material /g) ?? []).length, 1);
+    // every cube is still a prim of its own, at its own place
+    const reference = defined(geometries[0], "geometry").name;
+    assert.equal(stage.split(`@./${reference}@`).length - 1, 200);
+    for (const x of [1, 100, 200])
+      assert.ok(stage.includes(`(${x}, 0, 0, 1)`), `no cube at x = ${x}`);
+    // 200 prims of text, and the vertices of one cube: nowhere near 200 cubes.
+    assert.ok(many.byteLength < one.byteLength + 200 * 700);
+  });
+
+  it("keeps apart shapes that differ in size or colour", async () => {
+    const script = [
+      "cube",
+      "cube {\n position 2 0 0\n}",
+      "cube {\n position 4 0 0\n size 2\n}",
+      "cube {\n position 8 0 0\n color 1 0 0\n}",
+    ].join("\n");
+    const entries = zipEntries(await shapeScriptToUsdz(script));
+    // the unit cube and the cube of 2; grey and red
+    assert.equal(
+      entries.filter((entry) => entry.name.startsWith("geometries/")).length,
+      2,
+    );
+    const stage = defined(entries[0], "stage").text;
+    assert.equal((stage.match(/def Material /g) ?? []).length, 2);
+    assert.equal(stage.split("@./geometries/").length - 1, 4);
+  });
+
+  it("writes a CSG result placed twice once", async () => {
+    const part =
+      "difference {\n cube {\n  color 1 0 0\n }\n sphere {\n  size 1.2\n  color 0 0 1\n }\n}";
+    const count = async (script: string): Promise<number[]> => {
+      const entries = zipEntries(await shapeScriptToUsdz(script));
+      const stage = defined(entries[0], "stage").text;
+      return [
+        entries.filter((entry) => entry.name.startsWith("geometries/")).length,
+        (stage.match(/def Material /g) ?? []).length,
+        stage.split("@./geometries/").length - 1,
+      ];
+    };
+    const once = await count(`define part ${part}\npart`);
+    const twice = await count(
+      `define part ${part}\npart\npart {\n position 3 0 0\n}`,
+    );
+    // as many geometries and materials as the part has on its own, drawn twice
+    assert.ok(defined(once[0], "geometries") > 0);
+    assert.deepEqual(twice, [once[0], once[1], defined(once[2], "prims") * 2]);
+  });
+
+  it("leaves the tree it was given as it was", async () => {
+    const group = astToThreeJS(
+      parseShapeScript("cube\ncube {\n position 3 0 0\n}"),
+    );
+    const meshes = group.children as THREE.Mesh[];
+    const before = meshes.map((mesh) => [mesh.geometry, mesh.material]);
+    assert.notEqual(before[0]?.[0], before[1]?.[0]);
+    await sceneToUsdz(group);
+    meshes.forEach((mesh, i) => {
+      assert.equal(mesh.geometry, before[i]?.[0]);
+      assert.equal(mesh.material, before[i]?.[1]);
+    });
+    disposeObject3D(group);
+  });
+
   it("names the MIME type AR Quick Look expects", () => {
     assert.equal(USDZ_MIME_TYPE, "model/vnd.usdz+zip");
   });
