@@ -139,6 +139,21 @@ export async function counted(
   return row?.n ?? 1;
 }
 
+/** How many of something were done today, with nothing counted. */
+export async function countOf(
+  db: Database,
+  what: string,
+  who: string,
+  now = Date.now(),
+): Promise<number> {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const row = await db
+    .prepare("SELECT n FROM counts WHERE key = ?")
+    .bind(`${what}:${day}:${who}`)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 /** Who a request is from, for a count: never the address itself. */
 export const callerOf = async (request: Request): Promise<string> =>
   (

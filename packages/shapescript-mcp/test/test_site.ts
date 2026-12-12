@@ -481,6 +481,19 @@ describe("an assistant signed in for somebody", () => {
     assert.equal(forged.status, 403);
   });
 
+  it("gives no scope but its own", async () => {
+    const { env } = world();
+    // (Where the host is sent: back to its own address, told why not.)
+    assert.match(
+      await asked(env, { scope: "shapes:share admin" }),
+      /^\/cb\?error=invalid_scope/,
+    );
+    assert.match(
+      await asked(env, { scope: "shapes:share" }),
+      /^\/oauth\/authorize\?request=/,
+    );
+  });
+
   it("gives no token for a code used twice, or without what proves the asker", async () => {
     const { env } = world();
     const cookie = await signIn(env);
@@ -929,6 +942,52 @@ describe("sharing a model", () => {
     assert.equal(refused.isError, true);
     assert.match(wordsOf(refused), /most in a day/);
   });
+
+  it("counts toward the day only what was kept", async () => {
+    const { env, token, db } = await member();
+    for (let k = 0; k < 3; k++)
+      await tool(
+        env,
+        SHARE_TOOL,
+        { title: "T", script: CUBE, acceptLicense: true, update: "abcdefghij" },
+        token,
+      );
+    await shareCube(env, token);
+    assert.deepEqual(
+      db.raw
+        .prepare("SELECT n FROM counts WHERE key LIKE 'share:%'")
+        .all()
+        .map((row) => ({ ...row })),
+      [{ n: 1 }],
+    );
+  });
+
+  it("takes a draft or a script, not both", async () => {
+    const { env, token, db } = await member();
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "Seen", script: CUBE },
+      token,
+    );
+    const draft = (shown.structuredContent as { draft: string }).draft;
+    const both = await tool(
+      env,
+      SHARE_TOOL,
+      { draft, title: "Other", script: "sphere", acceptLicense: true },
+      token,
+    );
+    assert.equal(both.isError, true);
+    assert.match(wordsOf(both), /not both/);
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+          n: number;
+        }
+      ).n,
+      0,
+    );
+  });
 });
 
 describe("a shared model's page", () => {
@@ -987,6 +1046,12 @@ describe("a shared model's page", () => {
     assert.deepEqual([...bytes.subarray(0, 4)], [137, 80, 78, 71]);
     const header = new DataView(bytes.buffer, 16, 8);
     assert.deepEqual([header.getUint32(0), header.getUint32(4)], [1200, 630]);
+    // Asked about every time, and not sent again while it is the same.
+    assert.equal(card.headers.get("cache-control"), "public, no-cache");
+    const same = await at(env, `/shapes/Alice_3D/${id}/card.png`, {
+      headers: { "if-none-match": card.headers.get("etag") ?? "" },
+    });
+    assert.equal(same.status, 304);
   });
 
   it("has one address: under the maker's handle as it is now", async () => {

@@ -491,7 +491,12 @@ async function share(
       "Not shared: the user's X handle is not known here at the moment. Ask them to sign in again (disconnect and connect ShapeScript), then try again.",
     );
   let given: { title: string; script: string };
-  if (args.draft !== undefined && args.script === undefined) {
+  // One or the other: with both, which model the user meant is not known.
+  if (args.draft !== undefined && args.script !== undefined)
+    return failed(
+      "Not shared: pass `draft` or `title` and `script`, not both — the draft is the model the user saw.",
+    );
+  if (args.draft !== undefined) {
     const loaded = await loadDraft(db, user, args.draft);
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
     // (As it will be kept: what is compared with the titles already shared.)

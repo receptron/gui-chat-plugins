@@ -384,6 +384,10 @@ export async function oauth(
         return refuse("invalid_request", "PKCE with S256 is required");
       if (state !== null && state.length > MOST_ADDRESS)
         return refuse("invalid_request", "state is at most 512 characters");
+      // (No scope asked is the one there is; another is not given as it.)
+      const scopes = (q.get("scope") ?? "").split(/\s+/).filter(Boolean);
+      if (scopes.some((one) => one !== SCOPE))
+        return refuse("invalid_scope", `the scope here is ${SCOPE}`);
       const resource = q.get("resource");
       if (resource !== null && !isResource(origin, resource))
         return refuse(

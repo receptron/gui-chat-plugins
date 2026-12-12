@@ -6,6 +6,7 @@ import { shownHandle, userOf, type Member } from "./auth";
 import {
   callerOf,
   counted,
+  countOf,
   drawn,
   escaped,
   fromHere,
@@ -171,7 +172,8 @@ export async function keep(
 ): Promise<Kept> {
   if (user.blocked)
     return { ok: false, error: "this account cannot share models here" };
-  if ((await counted(db, "share", user.id)) > MOST_SHARES_A_DAY)
+  // Asked before, counted after: what was not kept is not one of the day's.
+  if ((await countOf(db, "share", user.id)) >= MOST_SHARES_A_DAY)
     return {
       ok: false,
       error: `that is ${MOST_SHARES_A_DAY} models shared or updated today, which is the most in a day: try tomorrow`,
@@ -244,6 +246,7 @@ export async function keep(
           };
     }
   }
+  await counted(db, "share", user.id);
   return {
     ok: true,
     id,
@@ -592,15 +595,20 @@ export async function pages(
       .bind(shape.id)
       .first<{ png: ArrayBuffer | ArrayLike<number> | null }>();
     if (!card?.png) return new Response("no picture", { status: 404 });
+    // Kept by whoever fetched it, and asked about every time: a model that
+    // was deleted or taken down has no picture from then on. Its tag is the
+    // model's date, so one that has not changed is not sent again.
+    const tag = `"${shape.id}-${Date.parse(shape.updated)}"`;
+    const headers = {
+      "content-type": "image/png",
+      "cache-control": "public, no-cache",
+      etag: tag,
+      ...SECURE,
+    };
+    if (request.headers.get("if-none-match") === tag)
+      return new Response(null, { status: 304, headers });
     // (D1 hands a blob back as numbers; SQLite as bytes.)
-    return new Response(new Uint8Array(card.png as ArrayBuffer), {
-      headers: {
-        "content-type": "image/png",
-        // Its address has the model's date in it: a newer model is another.
-        "cache-control": "public, max-age=86400",
-        ...SECURE,
-      },
-    });
+    return new Response(new Uint8Array(card.png as ArrayBuffer), { headers });
   }
 
   // One address: the maker's handle as it is now.
