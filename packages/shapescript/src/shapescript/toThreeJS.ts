@@ -2343,6 +2343,9 @@ export class Converter {
           rotation,
           size,
         } as ShapeProperties);
+        // The placement is the frame the body runs in: an `orientation` in
+        // the body turns within it, and does not undo where the call put it.
+        this.currentTransform().base.copy(this.currentTransform().matrix);
         this.currentTransform().material = this.materialFor(
           rest as MaterialProperties,
           this.currentTransform().material,
@@ -2581,9 +2584,11 @@ export class Converter {
     // group came out square to the world and askew to its siblings.
     const base = transform.base;
     // A frame scaled to nothing has no inverse; there the turn is the whole of
-    // it, as before.
+    // it, as before. Not a threshold: the determinant is the product of the
+    // three scales, and a model scaled to a millionth is still a frame.
+    const determinant = base.determinant();
     const local =
-      Math.abs(base.determinant()) > Number.EPSILON
+      determinant !== 0 && Number.isFinite(determinant)
         ? base.clone().invert().multiply(transform.matrix)
         : undefined;
     // Decompose to preserve position and scale

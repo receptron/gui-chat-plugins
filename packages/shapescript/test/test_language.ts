@@ -872,6 +872,31 @@ describe("upstream conventions", () => {
       },
     );
   });
+  it("keeps a custom shape where its call put it, whatever its body's `orientation`", () => {
+    // The body says "not turned"; the call turns it a quarter turn about Y.
+    withMesh(
+      "define post {\n orientation 0\n cube { size 2 1 1 }\n}\npost { orientation 0 0.5 0 }",
+      (mesh) => {
+        const size = extent(mesh);
+        near([size.x, size.z], [1, 2]);
+      },
+    );
+  });
+  it("keeps the enclosing turn in a frame scaled very small", () => {
+    // The determinant of such a frame is 1e-18: small, and not nothing.
+    const script = (inner: string) =>
+      `group {\n scale 0.000001\n orientation 0 0.25 0\n group {\n  ${inner} 0 0.5 0\n  cube { size 10 0.2 0.2 }\n }\n}`;
+    const spans = (source: string) => {
+      const { group, meshes } = meshesOf(source);
+      try {
+        const size = extent(at(meshes, 0));
+        return [size.x * 1e6, size.z * 1e6];
+      } finally {
+        disposeObject3D(group);
+      }
+    };
+    near(spans(script("orientation")), spans(script("rotate")), 1e-3);
+  });
   it("places path points at absolute coordinates in the path's frame", () => {
     // A unit square, spelled the way the upstream docs do.
     withMesh(
