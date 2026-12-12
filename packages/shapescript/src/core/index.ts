@@ -1,5 +1,6 @@
 export type {
   PresentShapeScriptData,
+  PresentShapeScriptJsonData,
   PresentShapeScriptArgs,
   PresentShapeScriptResult,
   PresentShapeScriptRenderedResult,
@@ -147,8 +148,17 @@ export {
 } from "../shapescript/toThreeJS";
 export type {
   ShapeScriptSceneInfo,
+  CsgBlockRecord,
   CsgEngine,
   CsgEvaluator,
   CsgOperand,
 } from "../shapescript/toThreeJS";
 export type { SceneNode } from "../shapescript/types";
+// The report of a built model: what the tool returns to the agent, and what
+// the View shows of the script it drew.
+export {
+  shapeReportOf,
+  describeShapeReport,
+  summarizeShapeReport,
+} from "../shapescript/report";
+export type { ShapeReport } from "../shapescript/report";

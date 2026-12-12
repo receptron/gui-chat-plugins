@@ -19,6 +19,8 @@ const en: Messages = {
   copied: "Copied",
   sceneWarnings: "Not rendered:",
   printOutput: "Output:",
+  modelWarnings: "Check:",
+  modelSummary: "Size {size} · Meshes {meshes} · Triangles {triangles}",
 };
 
 export default en;

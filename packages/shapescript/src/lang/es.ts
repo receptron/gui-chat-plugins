@@ -19,6 +19,8 @@ const es: Messages = {
   copied: "Copiado",
   sceneWarnings: "No renderizado:",
   printOutput: "Salida:",
+  modelWarnings: "Revisar:",
+  modelSummary: "Tamaño {size} · Mallas {meshes} · Triángulos {triangles}",
 };
 
 export default es;

@@ -1,7 +1,35 @@
 # Changelog
 
-## Unreleased
+## 8.4.0
 
+- **`presentShapeScript` reports what it built.** A script that builds is not always the model its
+  author meant, and the tool said only that it was displayed. Its message now carries the model's
+  size, how many meshes and triangles are drawn, and what each CSG block did, by line:
+
+  ```
+  Saved ShapeScript to artifacts/shapes/bracket-1796999808978-2b9275ec.shape
+  Warnings:
+    line 14: `difference` removed nothing: no shape after the first reaches into it. Move them into the first shape, or take them out of the block.
+  Size 4 x 3.5 x 1 units (x y z), 2 meshes, 739 triangles.
+  CSG:
+    line 1: `difference` of 3 shapes removed 12.5% of the first
+    line 14: `difference` of 2 shapes removed nothing
+  ```
+
+  The warnings are a `difference` or an `intersection` that removed nothing, a block that left
+  nothing, and a script that draws nothing. They come second in the message, and the result's
+  instructions begin with them: correct each and call again, or tell the user. The model is still
+  shown. The first line of the message is as before, and so are the skipped commands and `print`
+  lines, which follow the report.
+
+- **The same report as `jsonData.report`** on a successful result (`ShapeReport`), which had no
+  `jsonData`. `data` is unchanged, and so are the tool's arguments: a host changes nothing.
+- **The View shows it too**: a line of size, meshes and triangles above the model, and the
+  warnings as a notice. It computes them from the script it drew, so they follow an edit made in
+  its own editor.
+- New on `.`: `shapeReportOf(group)`, `describeShapeReport`, `summarizeShapeReport`, and the types
+  `ShapeReport`, `CsgBlockRecord` and `PresentShapeScriptJsonData`. `sceneInfoOf` answers `csg`
+  beside `warnings` and `logs`, and a parsed `csg` node carries its `line`.
 - **A GLB carries each shape once.** Shapes that are the same vertex for vertex (the parts a loop
   places, a `define`d part placed again) are written as one mesh that every node drawing it points
   at, and equal materials as one material. A model of 2,701 parts in five shapes is 0.46 MB

@@ -18,6 +18,11 @@ import {
   type ShapeScriptSceneInfo,
 } from "../shapescript/toThreeJS";
 import { disposeObject3D } from "../shapescript/dispose";
+import {
+  describeShapeReport,
+  shapeReportOf,
+  type ShapeReport,
+} from "../shapescript/report";
 import { ParseError } from "../shapescript/types";
 
 /** Host capabilities the ShapeScript core needs, delivered through the GENERIC
@@ -41,18 +46,30 @@ export interface ShapeScriptExecuteContext extends ToolContext {
 const PRESENT_ACK =
   "Acknowledge that the 3D visualization has been created and is displayed to the user. They can rotate, zoom, and pan the camera.";
 
+/** Leads the instructions of a model that was built with warnings. The
+ *  warnings are in the message and in `jsonData`; an agent told only that the
+ *  model is displayed says so and stops. */
+const WARNED_ACK =
+  "The model was built with warnings, listed at the top of the result. Correct each one and call presentShapeScript again, or tell the user about it. ";
+
 const nonEmpty = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
 /** Build + immediately dispose the model, so an unrenderable script is
  *  reported as a diagnostic instead of a blank viewport. Throws; the caller
  *  maps the cause to a `ShapeScriptDiagnostic`. Returns what the build
- *  reported: commands it skipped and `print` output, both for the agent. */
-function validateGeometry(script: string): ShapeScriptSceneInfo {
+ *  reported: commands it skipped and `print` output, and the report of what
+ *  was built, all for the agent. */
+function validateGeometry(script: string): {
+  info: ShapeScriptSceneInfo;
+  report: ShapeReport;
+} {
   const group = astToThreeJS(parseShapeScript(script));
-  const info = sceneInfoOf(group);
-  disposeObject3D(group);
-  return info;
+  try {
+    return { info: sceneInfoOf(group), report: shapeReportOf(group) };
+  } finally {
+    disposeObject3D(group);
+  }
 }
 
 /** The tool message's tail: skipped commands and `print` lines, so the agent
@@ -152,7 +169,7 @@ export const presentShapeScript = async (
     code = "EVALUATION_ERROR";
     // Geometry construction is headless: validate the same evaluator/builders
     // the browser uses, then release the temporary scene before returning.
-    const info = validateGeometry(source.script);
+    const { info, report } = validateGeometry(source.script);
     // Only a NEW script is written; a `path` result already names its file.
     const filePath =
       source.filePath ??
@@ -162,12 +179,16 @@ export const presentShapeScript = async (
         (filePath
           ? `Saved ShapeScript to ${filePath}`
           : `Created 3D visualization: ${args.title}`) +
+        `\n${describeShapeReport(report)}` +
         describeSceneInfo(info),
       title: args.title,
       data: filePath
         ? { script: source.script, filePath }
         : { script: source.script },
-      instructions: PRESENT_ACK,
+      jsonData: { report },
+      instructions: report.warnings.length
+        ? WARNED_ACK + PRESENT_ACK
+        : PRESENT_ACK,
     };
   } catch (cause) {
     const error: ShapeScriptDiagnostic = {

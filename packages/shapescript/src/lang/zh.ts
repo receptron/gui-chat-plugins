@@ -19,6 +19,8 @@ const zh: Messages = {
   copied: "已复制",
   sceneWarnings: "未渲染:",
   printOutput: "输出:",
+  modelWarnings: "需检查:",
+  modelSummary: "尺寸 {size} · 网格 {meshes} · 三角形 {triangles}",
 };
 
 export default zh;

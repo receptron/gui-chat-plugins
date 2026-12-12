@@ -123,11 +123,27 @@
       <strong>{{ t.sceneWarnings }}</strong> {{ sceneWarnings.join(" · ") }}
     </div>
 
+    <div
+      v-if="modelWarnings.length"
+      class="notice"
+      data-testid="shapescript-model-warnings"
+    >
+      <strong>{{ t.modelWarnings }}</strong> {{ modelWarnings.join(" · ") }}
+    </div>
+
     <pre
       v-if="printOutput.length"
       class="notice output"
       data-testid="shapescript-output"
     ><strong>{{ t.printOutput }}</strong> {{ printOutput.join("\n") }}</pre>
+
+    <div
+      v-if="modelSummary"
+      class="summary"
+      data-testid="shapescript-model-summary"
+    >
+      {{ modelSummary }}
+    </div>
 
     <div ref="viewport" class="viewport" data-testid="shapescript-viewport" />
 
@@ -183,6 +199,7 @@ import type { PresentShapeScriptData } from "../core/types";
 import { readLoadShapeResult, readSaveShapeResult } from "../core/contract";
 import { parseShapeScript } from "../shapescript/parser";
 import { astToThreeJS, sceneInfoOf } from "../shapescript/toThreeJS";
+import { shapeReportOf, type ShapeReport } from "../shapescript/report";
 import { removeAndDispose, disposeObject3D } from "../shapescript/dispose";
 import {
   shapeScriptToUsdz,
@@ -234,6 +251,21 @@ const parseError = ref<string | null>(null);
 const sceneWarnings = ref<string[]>([]);
 /** The script's `print` lines. */
 const printOutput = ref<string[]>([]);
+/** The report of the model as drawn here: computed from this build, so it
+ *  follows an edit the tool never saw. Null while nothing is built. */
+const modelReport = ref<ShapeReport | null>(null);
+const modelWarnings = computed(() => modelReport.value?.warnings ?? []);
+/** A length for the summary: three decimals at most, no trailing zeros. */
+const summaryLength = (value: number): string =>
+  Number(value.toFixed(3)).toString();
+const modelSummary = computed(() => {
+  const size = modelReport.value?.size;
+  if (!modelReport.value || !size) return "";
+  return t.value.modelSummary
+    .replace("{size}", size.map(summaryLength).join(" × "))
+    .replace("{meshes}", String(modelReport.value.meshes))
+    .replace("{triangles}", modelReport.value.triangles.toLocaleString());
+});
 const saveError = ref<string | null>(null);
 const exportError = ref<string | null>(null);
 const exporting = ref(false);
@@ -579,6 +611,7 @@ function renderScript(script: string) {
   const info = sceneInfoOf(group);
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
+  modelReport.value = shapeReportOf(group);
   // `background r g b` from the script, else none: the viewport's own ground.
   scene.background = info.background
     ? new THREE.Color(
@@ -594,6 +627,7 @@ function loadShapeScript() {
     clearScene();
     sceneWarnings.value = [];
     printOutput.value = [];
+    modelReport.value = null;
     // An empty or invalid script must not keep the previous script's background.
     scene.background = null;
     const script = props.selectedResult.data?.script;
@@ -1082,6 +1116,14 @@ watch(
   font-family: monospace;
   font-size: 0.85rem;
   border-bottom: 1px solid #ffaa0040;
+}
+
+.summary {
+  padding: 0.25rem 1rem;
+  color: var(--s3-muted);
+  font-family: monospace;
+  font-size: 0.8rem;
+  border-bottom: 1px solid var(--s3-border);
 }
 
 .output {

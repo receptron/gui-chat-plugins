@@ -1,4 +1,5 @@
 import type { ToolResult } from "gui-chat-protocol";
+import type { ShapeReport } from "../shapescript/report";
 
 export interface PresentShapeScriptData {
   script: string;
@@ -32,9 +33,19 @@ export type PresentShapeScriptResult = ToolResult<PresentShapeScriptData>;
  *  the LLM would report success while the user saw no 3D view at all. Typing it
  *  as required means dropping it cannot compile.
  */
-export type PresentShapeScriptRenderedResult = PresentShapeScriptResult & {
+export type PresentShapeScriptRenderedResult = ToolResult<
+  PresentShapeScriptData,
+  PresentShapeScriptJsonData
+> & {
   data: PresentShapeScriptData;
 };
+
+/** What a successful call hands the calling agent beside the message: the
+ *  report of the model as built. Not in `data`: the View builds the script
+ *  itself, again after every edit, and reports what it built. */
+export interface PresentShapeScriptJsonData {
+  report: ShapeReport;
+}
 
 export interface ShapeScriptDiagnostic {
   code:

@@ -1487,7 +1487,7 @@ export class Parser {
   private parseCSG(
     operation: "union" | "difference" | "intersection" | "xor" | "stencil",
   ): CSGNode {
-    this.advance(); // consume operation token
+    const { line } = this.advance(); // consume operation token
 
     const children = this.parseBlock();
 
@@ -1495,6 +1495,7 @@ export class Parser {
       type: "csg",
       operation,
       children,
+      line,
     };
   }
 

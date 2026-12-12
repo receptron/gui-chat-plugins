@@ -19,6 +19,8 @@ const ptBR: Messages = {
   copied: "Copiado",
   sceneWarnings: "Não renderizado:",
   printOutput: "Saída:",
+  modelWarnings: "Verificar:",
+  modelSummary: "Tamanho {size} · Malhas {meshes} · Triângulos {triangles}",
 };
 
 export default ptBR;
