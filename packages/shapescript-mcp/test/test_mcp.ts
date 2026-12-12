@@ -166,6 +166,21 @@ describe("check_shapescript", () => {
     assert.match(words, /Correct each warning/);
   });
 
+  it("says which kind of mistake it is, as the engine's own tool does", async () => {
+    const codeOf = async (script: string) =>
+      (
+        (await callTool(CHECK_TOOL, { script })).structuredContent as {
+          error: { code: string; message: string };
+        }
+      ).error;
+    assert.equal(
+      (await codeOf("cube { size missing }")).code,
+      "EVALUATION_ERROR",
+    );
+    const limit = await codeOf("for i in 1 to 200000 {\n    cube\n}");
+    assert.equal(limit.code, "LIMIT_EXCEEDED", limit.message);
+  });
+
   it("refuses no script, and one too long, before building", async () => {
     const none = await callTool(CHECK_TOOL, {});
     assert.equal(
@@ -265,6 +280,11 @@ describe("the view", () => {
     const { contents } = await ask<Read>("resources/read", { uri: VIEW_URI });
     const meta = contents[0]?._meta;
     assert.deepEqual(meta?.ui.csp, { resourceDomains: [], connectDomains: [] });
+    assert.deepEqual(
+      (meta?.ui as { permissions?: unknown }).permissions,
+      { clipboardWrite: {} },
+      "the Copy button's permission is asked for",
+    );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
       resource_domains: [],
       connect_domains: [],

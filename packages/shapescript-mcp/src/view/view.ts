@@ -325,22 +325,30 @@ app.addEventListener("toolcancelled", () => {
   asked = null;
   if (!shown) say("The model was not shown.");
 });
-window.addEventListener("openai:set_globals", () => {
-  // Only what was answered for the view: what was asked is not yet known to
-  // build.
-  const shape = shapeIn(bridge()?.toolResponseMetadata?.shape);
-  if (shape) show(shape);
-});
+// (Only what was answered for the view: what was asked is not yet known to
+// build.)
+window.addEventListener("openai:set_globals", () => void fromBridge());
 app.addEventListener("hostcontextchanged", fit);
 window.addEventListener("resize", fit);
 
+/** Shows what ChatGPT's bridge already holds of the answer, if anything. */
+const fromBridge = (): boolean => {
+  const shape = shapeIn(bridge()?.toolResponseMetadata?.shape);
+  if (shape) show(shape);
+  return shape !== null;
+};
+
 fit();
 say("Waiting for the model…");
+// Before the handshake and whatever comes of it: a host may have filled its
+// bridge before this script ran, and may speak nothing else.
+fromBridge();
 app
   .connect()
   .then(() => {
     fit();
-    const shape = shapeIn(bridge()?.toolResponseMetadata?.shape);
-    if (shape) show(shape);
+    fromBridge();
   })
-  .catch(() => say("The model could not be shown here."));
+  .catch(() => {
+    if (!fromBridge() && !shown) say("The model could not be shown here.");
+  });

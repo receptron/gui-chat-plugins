@@ -121,6 +121,20 @@ cube {
     assert.equal(await renderSheet(group), null);
   });
 
+  it("is given up when the pixels to try are too many, however few the triangles", () => {
+    // Two hundred faces one behind another: 2,400 triangles, each most of a view.
+    const group = astToThreeJS(
+      parseShapeScript(
+        "for i in 1 to 200 {\n    cube {\n        size 4\n    }\n}",
+      ),
+    );
+    assert.ok(sheetPixels(group, TILE), "drawn within the usual budget");
+    assert.equal(
+      sheetPixels(group, { ...TILE, mostPixelTests: 100_000 }),
+      null,
+    );
+  });
+
   it("is a PNG that reads back as the pixels written", async () => {
     const pixels = Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 8, 7]);
     const png = await encodePng(pixels, 2, 2);
@@ -171,6 +185,21 @@ describe("the picture in a tool's answer", () => {
       assert.equal(picture.mimeType, "image/png");
       assert.equal(atob(picture.data).slice(1, 4), "PNG");
     });
+
+  it("is not asked to be looked at where there is none", async () => {
+    const lines = "path {\n    point 0 0\n    point 1 0\n}";
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const result = await call(tool, { title: "Line", script: lines });
+      assert.deepEqual(
+        result.content.map((part) => part.type),
+        ["text"],
+      );
+      const words = result.content[0];
+      assert.ok(words?.type === "text");
+      assert.match(words.text, /No picture came with this answer/);
+      assert.doesNotMatch(words.text, /Look at the picture/);
+    }
+  });
 
   it("does not come with a script that does not build", async () => {
     const result = await call(PRESENT_TOOL, { title: "x", script: "cube {" });

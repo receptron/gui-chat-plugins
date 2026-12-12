@@ -16,5 +16,6 @@ export {
   LOOKS,
   SHEET_CAPTION,
   MOST_SHEET_TRIANGLES,
+  MOST_SHEET_PIXEL_TESTS,
 } from "./render";
 export type { SheetOptions } from "./render";

@@ -11,7 +11,6 @@ import type { Object3D } from "three";
 import {
   astToThreeJS,
   describeShapeReport,
-  executePresentShapeScript,
   parseShapeScript,
   sceneInfoOf,
   shapeReportOf,
@@ -51,7 +50,7 @@ export const MOST_SCRIPT_BYTES = 200_000;
 const INSTRUCTIONS = [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL.",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
-  "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
+  "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
   "Nothing is saved or published here, and there is no file to give the user: to keep a model they use the view's Download menu or copy its source.",
 ].join("\n");
 
@@ -65,7 +64,7 @@ const FIRST = [
   "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
   "- `orientation` and `rotate` take HALF-TURNS (0.5 = 90°), as roll yaw pitch. `sin` / `cos` take radians.",
   "- Y is up. One unit is one metre in a USDZ opened in AR.",
-  "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built. A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
+  "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
   "- Build a long model along ONE axis and keep it there: give every part its place with `position` in the same frame, and avoid turning the whole body with `orientation` when its details are placed without it.",
   "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
   "",
@@ -171,7 +170,7 @@ type Built =
   | {
       ok: true;
       described: string;
-      report: ShapeReport | undefined;
+      report: ShapeReport;
       sheet: Uint8Array | null;
     };
 
@@ -196,16 +195,42 @@ function pictured(bytes: Uint8Array): ToolContent {
 }
 
 /**
+ * What the engine threw, as the diagnostic its own tool would answer. Told by
+ * the errors' names, which the engine sets itself: a script that fails is not
+ * built a second time to ask, since failing may have taken all the time there
+ * was.
+ */
+function diagnosed(
+  cause: unknown,
+  otherwise: ShapeScriptDiagnostic["code"],
+): ShapeScriptDiagnostic {
+  const thrown = (cause ?? {}) as {
+    name?: unknown;
+    line?: unknown;
+    column?: unknown;
+  };
+  const parse = thrown.name === "ParseError";
+  return {
+    code: parse
+      ? "PARSE_ERROR"
+      : thrown.name === "ShapeScriptLimitError"
+        ? "LIMIT_EXCEEDED"
+        : otherwise,
+    message: cause instanceof Error ? cause.message : String(cause),
+    ...(parse && typeof thrown.line === "number" ? { line: thrown.line } : {}),
+    ...(parse && typeof thrown.column === "number"
+      ? { column: thrown.column }
+      : {}),
+  };
+}
+
+/**
  * Builds a script once, with the engine's own parser and converter, and reads
  * off it what the engine's tool would say (the report in sentences, the
  * commands it skipped, what `print` wrote) and a picture. Nothing is written:
  * there is no file layer here.
- *
- * A script that does not build is handed to the engine's tool for the
- * diagnostic, so its code, line and column are the engine's and not a second
- * reading of them.
  */
-async function build(title: string, script: unknown): Promise<Built> {
+async function build(script: unknown): Promise<Built> {
   if (typeof script !== "string" || script.trim() === "")
     return {
       ok: false,
@@ -225,17 +250,8 @@ async function build(title: string, script: unknown): Promise<Built> {
   let group: Object3D;
   try {
     group = astToThreeJS(parseShapeScript(script));
-  } catch {
-    const result = await executePresentShapeScript({}, { title, script });
-    if ("error" in result && result.error)
-      return { ok: false, error: result.error };
-    // It built for the engine's tool and not here: reported, without a picture.
-    return {
-      ok: true,
-      described: result.message.split("\n").slice(1).join("\n"),
-      report: (result.jsonData as { report?: ShapeReport } | undefined)?.report,
-      sheet: null,
-    };
+  } catch (cause) {
+    return { ok: false, error: diagnosed(cause, "EVALUATION_ERROR") };
   }
   try {
     const info = sceneInfoOf(group);
@@ -263,9 +279,14 @@ const withPicture = (
         { type: "text", text: `${words}\n${SHEET_CAPTION}` },
         pictured(built.sheet),
       ]
-    : [{ type: "text", text: words }],
+    : [{ type: "text", text: `${words}\n${NO_SHEET}` }],
   ...more,
 });
+
+/** Said where a model has no picture, so that none is looked for and the
+ *  model is not built again to get one. */
+const NO_SHEET =
+  "No picture came with this answer: the model has no surface to draw (lines alone) or is too heavy to draw here. Go by the report, and do not say you looked at it.";
 
 const where = (error: ShapeScriptDiagnostic): string =>
   error.line === undefined
@@ -278,16 +299,16 @@ async function call(
 ): Promise<ToolResult> {
   if (name === GUIDE_TOOL) return text(guide());
   if (name === CHECK_TOOL) {
-    const built = await build("check", args.script);
+    const built = await build(args.script);
     if (!built.ok)
       return text(
         `The script does not build${where(built.error)}: ${built.error.message}\nCorrect it and check again.`,
         { structuredContent: { ok: false, error: built.error } },
       );
     return withPicture(
-      `The script builds.\n${built.described}\n${built.report?.warnings.length ? "Correct each warning, look at the picture, then show" : "Look at the picture: if it is the model you meant, show"} it with ${PRESENT_TOOL}.`,
+      `The script builds.\n${built.described}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`,
       built,
-      { structuredContent: { ok: true, report: built.report ?? null } },
+      { structuredContent: { ok: true, report: built.report } },
     );
   }
   if (name === PRESENT_TOOL) {
@@ -295,22 +316,24 @@ async function call(
       typeof args.title === "string" && args.title.trim()
         ? args.title.trim()
         : "3D model";
-    const built = await build(title, args.script);
+    const built = await build(args.script);
     if (!built.ok)
       return text(
         `The model was not shown: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
         { isError: true, structuredContent: { error: built.error } },
       );
-    const warned = Boolean(built.report?.warnings.length);
+    const warned = Boolean(built.report.warnings.length);
     return withPicture(
       `"${title}" is shown to the user: they can turn it, zoom, read its source and download it as USDZ, GLB or STL from the view.\n${built.described}\n${
         warned
           ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
-          : `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
+          : built.sheet
+            ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
+            : "Tell the user it is shown, in a line; do not repeat the script."
       }`,
       built,
       {
-        structuredContent: { title, report: built.report ?? null },
+        structuredContent: { title, report: built.report },
         // The source goes to the view only: the model wrote it and need not
         // read it again.
         _meta: { shape: { title, script: args.script } },
@@ -384,6 +407,9 @@ async function answer(
       // ChatGPT is given this server's, by its own key.
       const ui = {
         csp: { resourceDomains: domains, connectDomains: domains },
+        // For the source's Copy button. A host that does not grant it leaves
+        // the text to be selected by hand.
+        permissions: { clipboardWrite: {} },
         prefersBorder: true,
       };
       const legacy = {

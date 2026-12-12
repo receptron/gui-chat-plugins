@@ -49,10 +49,19 @@ export interface SheetOptions {
   tileHeight?: number;
   /** Samples per pixel along each axis, averaged, so edges are not stairs. */
   samples?: number;
+  /** How many pixels may be tried against a triangle, over the four views,
+   *  before the picture is given up. */
+  mostPixelTests?: number;
 }
 
 /** More triangles than this and no picture is drawn: the report still is. */
 export const MOST_SHEET_TRIANGLES = 1_500_000;
+
+/** The work of a picture is not its triangles but the pixels each covers: a
+ *  few thousand large faces one behind another are few triangles and billions
+ *  of pixels. Past this many, no picture: about a second of a worker's time,
+ *  which leaves the rest for the build the report came from. */
+export const MOST_SHEET_PIXEL_TESTS = 150_000_000;
 
 // A middle grey: a white body and a black tyre both stand out against it.
 const BACKGROUND: [number, number, number] = [150, 158, 170];
@@ -148,7 +157,8 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
   return { positions, colours, count: at };
 }
 
-/** Draws one view into `pixels` (RGB, `width` × `height`, already cleared). */
+/** Draws one view into `pixels` (RGB, `width` × `height`, already cleared).
+ *  False when `budget` ran out before the view was whole. */
 function drawLook(
   triangles: Triangles,
   look: Look,
@@ -157,7 +167,8 @@ function drawLook(
   pixels: Uint8Array,
   width: number,
   height: number,
-): void {
+  budget: { left: number },
+): boolean {
   const forward = new THREE.Vector3(...look.toward).normalize();
   const right = new THREE.Vector3()
     .crossVectors(forward, new THREE.Vector3(...look.up))
@@ -207,6 +218,8 @@ function drawLook(
     const far = Math.min(width - 1, Math.ceil(Math.max(x0, x1, x2)));
     const bottom = Math.min(height - 1, Math.ceil(Math.max(y0, y1, y2)));
     if (left > far || top > bottom) continue;
+    budget.left -= (far - left + 1) * (bottom - top + 1);
+    if (budget.left < 0) return false;
     // Lit from both sides: a face wound the other way is still a face seen.
     normal.subVectors(b, a).cross(c.sub(a)).normalize();
     const lit = 0.38 + 0.62 * Math.abs(normal.dot(light));
@@ -234,6 +247,7 @@ function drawLook(
       }
     }
   }
+  return true;
 }
 
 const CRC = new Uint32Array(256).map((_, n) => {
@@ -298,8 +312,9 @@ export async function encodePng(
   return out;
 }
 
-/** The four views as RGB pixels, or null for a model with nothing to draw (no
- *  mesh, or more triangles than `MOST_SHEET_TRIANGLES`). */
+/** The four views as RGB pixels, or null for a model with no picture: no mesh,
+ *  more triangles than `MOST_SHEET_TRIANGLES`, or more work than
+ *  `mostPixelTests`. */
 export function sheetPixels(
   root: THREE.Object3D,
   options: SheetOptions = {},
@@ -324,9 +339,22 @@ export function sheetPixels(
   const bigWidth = tileWidth * samples;
   const bigHeight = tileHeight * samples;
   const big = new Uint8Array(bigWidth * bigHeight * 3);
-  LOOKS.forEach((look, at) => {
+  const budget = { left: options.mostPixelTests ?? MOST_SHEET_PIXEL_TESTS };
+  for (const [at, look] of LOOKS.entries()) {
     for (let k = 0; k < bigWidth * bigHeight; k++) big.set(BACKGROUND, k * 3);
-    drawLook(triangles, look, centre, radius, big, bigWidth, bigHeight);
+    if (
+      !drawLook(
+        triangles,
+        look,
+        centre,
+        radius,
+        big,
+        bigWidth,
+        bigHeight,
+        budget,
+      )
+    )
+      return null;
     const left = (at % 2) * (tileWidth + 1);
     const top = Math.floor(at / 2) * (tileHeight + 1);
     for (let y = 0; y < tileHeight; y++)
@@ -342,7 +370,7 @@ export function sheetPixels(
             sum / (samples * samples),
           );
         }
-  });
+  }
   return { pixels, width, height };
 }
 
