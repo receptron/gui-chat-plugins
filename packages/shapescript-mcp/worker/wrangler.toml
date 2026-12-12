@@ -28,6 +28,10 @@ custom_domain = true
 # database_id = ""
 # migrations_dir = "../migrations"
 
+# Once a day, what is past its time is taken away (worker.ts `scheduled`).
+[triggers]
+crons = ["17 3 * * *"]
+
 # dist/view.html is imported as its text.
 [[rules]]
 type = "Text"

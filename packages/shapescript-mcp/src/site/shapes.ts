@@ -71,8 +71,11 @@ export const pathOf = (shape: Pick<Shared, "id" | "author">): string =>
 /** The id in what somebody gave for a shared model: the id itself, or its
  *  address, as a user pastes it. */
 export const idIn = (given: unknown): string | null => {
-  if (typeof given !== "string") return null;
-  const id = /([A-Za-z0-9]+)\/?(?:[?#].*)?$/.exec(given.trim())?.[1] ?? "";
+  // (No address here is long, and what is given may be as long as a request:
+  // cut by hand, a piece at a time, with nothing tried again.)
+  if (typeof given !== "string" || given.length > 600) return null;
+  const whole = (given.trim().split(/[?#]/, 1)[0] ?? "").replace(/\/$/, "");
+  const id = whole.slice(whole.lastIndexOf("/") + 1);
   return SHAPE_ID.test(id) ? id : null;
 };
 
@@ -284,10 +287,7 @@ export async function saveDraft(
           ],
       )
       .join("");
-    await db
-      .prepare("DELETE FROM drafts WHERE expires_at <= ?")
-      .bind(now)
-      .run();
+    await tidy(db);
     await db
       .prepare(
         `INSERT INTO drafts (id, user_id, title, script, expires_at) VALUES (?, ?, ?, ?, ?)
@@ -299,6 +299,19 @@ export async function saveDraft(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Takes away what is past its time: drafts, which are somebody's own writing
+ * and were said to be kept two days. Asked on every call to a tool and, on a
+ * deployment that has a clock of its own (the worker's), once a day whether
+ * or not anybody calls.
+ */
+export async function tidy(db: Database): Promise<void> {
+  await db
+    .prepare("DELETE FROM drafts WHERE expires_at <= ?")
+    .bind(Math.floor(Date.now() / 1000))
+    .run();
 }
 
 /** A draft by its id, for whose it is; otherwise why not, in words. */
@@ -592,7 +605,11 @@ export async function pages(
 
   // One address: the maker's handle as it is now.
   if (url.pathname !== path)
-    return new Response(null, { status: 301, headers: { location: path } });
+    // (For now, not for good: a handle changes, and may change back.)
+    return new Response(null, {
+      status: 302,
+      headers: { location: path, "cache-control": "no-store" },
+    });
 
   const origin = url.origin;
   const carded = await db

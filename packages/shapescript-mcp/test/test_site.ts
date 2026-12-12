@@ -994,7 +994,9 @@ describe("a shared model's page", () => {
     const { env, token } = await member(ALICE, db);
     const { id } = await shareCube(env, token);
     const lower = await at(env, `/shapes/alice_3d/${id}`);
-    assert.equal(lower.status, 301);
+    // (Not for good: a handle changes, and may change back.)
+    assert.equal(lower.status, 302);
+    assert.equal(lower.headers.get("cache-control"), "no-store");
     assert.equal(lower.headers.get("location"), `/shapes/Alice_3D/${id}`);
     await signIn(world({ ...ALICE, username: "alice_new" }, db).env);
     const old = await at(env, `/shapes/Alice_3D/${id}`);
@@ -1038,6 +1040,38 @@ describe("a shared model's page", () => {
     }
     const none = await tool(env, SHOW_TOOL, { shape: "abcdefghij" });
     assert.equal(none.isError, true);
+    // What is given may be as long as a request: it is not searched for long.
+    const began = Date.now();
+    for (const long of ["a".repeat(150_000) + "!", "/".repeat(150_000)])
+      assert.equal((await tool(env, SHOW_TOOL, { shape: long })).isError, true);
+    assert.ok(Date.now() - began < 2000);
+  });
+
+  it("says so, with its source, when a shared model no longer builds", async () => {
+    const { env, token, db } = await member();
+    const { id } = await shareCube(env, token);
+    db.raw.prepare("UPDATE shapes SET script = 'cube {'").run();
+    const opened = await tool(env, SHOW_TOOL, { shape: id });
+    assert.equal(opened.isError, true);
+    assert.match(wordsOf(opened), /could not be built here/);
+    assert.ok(wordsOf(opened).includes("cube {"));
+    assert.equal(opened._meta, undefined);
+  });
+
+  it("takes away a draft past its two days, whoever calls next", async () => {
+    const { env, token, db } = await member();
+    await tool(env, PRESENT_TOOL, { title: "Kept", script: CUBE }, token);
+    const count = (): number =>
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {
+          n: number;
+        }
+      ).n;
+    assert.equal(count(), 1);
+    db.raw.prepare("UPDATE drafts SET expires_at = 1").run();
+    // Somebody else, signed in or not, asking for something else.
+    await tool(env, SHOW_TOOL, { shape: "abcdefghij" });
+    assert.equal(count(), 0);
   });
 });
 

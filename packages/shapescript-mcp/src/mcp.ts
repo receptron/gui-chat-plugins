@@ -32,6 +32,7 @@ import {
   pathOf,
   saveDraft,
   shapeOf,
+  tidy,
   titleOf,
 } from "./site/shapes";
 
@@ -623,7 +624,9 @@ async function open(
       ...(built.ok ? { report: built.report } : {}),
     },
   };
-  if (!built.ok) return text(said, more);
+  // (An error, with the source all the same: the view shows a model or says
+  // there is none, and does not wait for one.)
+  if (!built.ok) return text(said, { ...more, isError: true });
   return withPicture(said, built, {
     ...more,
     _meta: {
@@ -729,6 +732,8 @@ async function answer(
       return { tools: toolsOf(env) };
     case "tools/call":
       try {
+        // (What is past its time goes, whoever calls and whatever for.)
+        if (env.db) await tidy(env.db).catch(() => undefined);
         return await call(
           String(params.name),
           (params.arguments ?? {}) as Record<string, unknown>,

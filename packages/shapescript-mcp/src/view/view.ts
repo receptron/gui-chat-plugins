@@ -510,11 +510,15 @@ function foot(of: Page): void {
         };
         named();
         list.onclick = async () => {
-          const { ok } = await asks(`/api/shapes/${of.id}`, "POST", {
+          // One at a time, and what the site answered is what is so.
+          list.disabled = true;
+          const { ok, said } = await asks(`/api/shapes/${of.id}`, "POST", {
             listed: !listed,
-          });
-          if (!ok) return tell("That could not be done: try again.", true);
-          listed = !listed;
+          }).catch(() => ({ ok: false, said: {} as Record<string, unknown> }));
+          list.disabled = false;
+          if (!ok || typeof said.listed !== "boolean")
+            return tell("That could not be done: try again.", true);
+          listed = said.listed;
           named();
           tell(
             listed

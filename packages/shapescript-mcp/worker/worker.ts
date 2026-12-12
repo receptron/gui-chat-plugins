@@ -6,7 +6,7 @@
 // app's id (`X_CLIENT_ID`, and `X_CLIENT_SECRET` for a web app) people sign
 // in and share them; `ADMIN_TOKEN` is whoever runs the site. With none of
 // these it shows models and keeps nothing.
-import { serve, site, type Database, type McpEnv } from "../src/index";
+import { serve, site, tidy, type Database, type McpEnv } from "../src/index";
 import view from "../dist/view.html";
 
 interface Bindings {
@@ -17,6 +17,11 @@ interface Bindings {
 }
 
 export default {
+  // Once a day (wrangler.toml), whether or not anybody calls: drafts past
+  // their two days go.
+  async scheduled(_event: unknown, bindings: Bindings): Promise<void> {
+    if (bindings.DB) await tidy(bindings.DB);
+  },
   async fetch(request: Request, bindings: Bindings): Promise<Response> {
     const env: McpEnv = {
       view: async () => view,

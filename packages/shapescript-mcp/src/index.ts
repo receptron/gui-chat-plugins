@@ -27,6 +27,7 @@ export {
 } from "./render";
 export type { SheetOptions } from "./render";
 export { site } from "./site/site";
+export { tidy } from "./site/shapes";
 export { signsIn } from "./site/base";
 export type { Database, Statement } from "./site/base";
 export { SESSION_SECONDS } from "./site/auth";

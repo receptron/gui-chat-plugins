@@ -104,6 +104,8 @@ CREATE TABLE drafts (
   expires_at INTEGER NOT NULL
 );
 
+CREATE INDEX drafts_expires ON drafts (expires_at);
+
 -- Somebody saying a shared model should not be here.
 CREATE TABLE reports (
   id         TEXT PRIMARY KEY,
