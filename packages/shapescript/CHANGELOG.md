@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.4.1
+
+- Fix: `orientation` as a command inside a block (`group { orientation … }`, a custom shape's
+  body) turned the block within the world instead of within the block around it, dropping every
+  enclosing turn. A group of doors turned a quarter turn inside a train turned an eighth came out
+  square to the world, lying across the body. It now sets the rotation within the frame its scope
+  began in, as upstream's is a block's own orientation in its parent; a second `orientation` in the
+  same scope still replaces the first, and at the root nothing changes. `orientation` as a
+  property of a shape was already right.
+
 ## 8.4.0
 
 - **`presentShapeScript` reports what it built.** A script that builds is not always the model its

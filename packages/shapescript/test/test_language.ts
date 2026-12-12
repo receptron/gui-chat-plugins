@@ -819,6 +819,84 @@ describe("upstream conventions", () => {
       (mesh) => near(mesh.position.toArray(), [-1, 0, 0]),
     );
   });
+  it("turns a block's `orientation` within the block around it, not within the world", () => {
+    // A bar across X in a group turned a quarter turn about Y, inside a group
+    // turned an eighth: three eighths in all. Replacing the accumulated
+    // rotation left it at a quarter, square to the world and askew to its
+    // siblings — a train's doors, lying across its body.
+    const across = (script: string) => {
+      const { group, meshes } = meshesOf(script);
+      try {
+        const size = extent(at(meshes, 0));
+        return [size.x, size.z];
+      } finally {
+        disposeObject3D(group);
+      }
+    };
+    const bar = "cube {\n position 0 0 2\n size 10 0.2 0.2\n}";
+    const nested = across(
+      `group {\n orientation 0 0.25 0\n group {\n  orientation 0 0.5 0\n  ${bar}\n }\n}`,
+    );
+    const rotated = across(
+      `group {\n orientation 0 0.25 0\n group {\n  rotate 0 0.5 0\n  ${bar}\n }\n}`,
+    );
+    near(nested, rotated);
+    // Not square to the world: at three eighths it spans X and Z alike.
+    assert.ok(Math.abs((nested[0] ?? 0) - (nested[1] ?? 0)) < 1e-6);
+    assert.ok((nested[0] ?? 0) > 7);
+    // The same through a loop, whose body is not a scope of its own.
+    near(
+      across(
+        `group {\n orientation 0 0.25 0\n for side in 1 to 1 {\n  group {\n   orientation 0 0.5 0\n   ${bar}\n  }\n }\n}`,
+      ),
+      rotated,
+    );
+    // Within one scope it still replaces: the second is the one that holds,
+    // and what the scope moved before it is kept.
+    near(
+      across(
+        `group {\n orientation 0 0.25 0\n group {\n  orientation 0 0.1 0\n  orientation 0 0.5 0\n  ${bar}\n }\n}`,
+      ),
+      rotated,
+    );
+    withMesh(
+      "group {\n orientation 0 0.5 0\n group {\n  translate 0 3 0\n  orientation 0.5\n  cube { position 1 0 0 }\n }\n}",
+      // Up 3 in the outer frame; then (1 0 0) rolled a quarter turn clockwise
+      // is (0 -1 0), which the outer quarter turn about Y leaves on Y.
+      (mesh) => {
+        mesh.updateMatrixWorld(true);
+        near(
+          new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld).toArray(),
+          [0, 2, 0],
+        );
+      },
+    );
+  });
+  it("keeps a custom shape where its call put it, whatever its body's `orientation`", () => {
+    // The body says "not turned"; the call turns it a quarter turn about Y.
+    withMesh(
+      "define post {\n orientation 0\n cube { size 2 1 1 }\n}\npost { orientation 0 0.5 0 }",
+      (mesh) => {
+        const size = extent(mesh);
+        near([size.x, size.z], [1, 2]);
+      },
+    );
+  });
+  it("keeps the enclosing turn in a frame scaled very small", () => {
+    // The determinant of such a frame is 1e-18: small, and not nothing.
+    const script = (inner: string) =>
+      `group {\n scale 0.000001\n orientation 0 0.25 0\n group {\n  ${inner} 0 0.5 0\n  cube { size 10 0.2 0.2 }\n }\n}`;
+    const spans = (source: string) => {
+      const { group, meshes } = meshesOf(source);
+      try {
+        const size = extent(at(meshes, 0));
+        return [size.x * 1e6, size.z * 1e6];
+      } finally {
+        disposeObject3D(group);
+      }
+    };
+    near(spans(script("orientation")), spans(script("rotate")), 1e-3);
+  });
   it("places path points at absolute coordinates in the path's frame", () => {
     // A unit square, spelled the way the upstream docs do.
     withMesh(

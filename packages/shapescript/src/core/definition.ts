@@ -103,7 +103,7 @@ Materials (as properties or as scoped commands): color, opacity, metallicity, ro
 UNITS (same as upstream ShapeScript — https://shapescript.info/mac/):
 - size is the DIAMETER of sphere/icosphere/cylinder/cone/circle/polygon/torus (a bare sphere fits the unit cube); for cube/square it is the edge length. size 1 2 means 1 2 1 (the third value repeats the first).
 - orientation / rotate use HALF-TURNS in roll (Z), yaw (Y), pitch (X) order: 0.5 = 90°, 1 = 180°. Positive is clockwise. A lone value is a roll: orientation 0.25 = 45° about Z. Angle-axis also works: orientation 0.5 0 1 0.
-- rotate / translate / scale as commands are relative and accumulate; orientation as a command is absolute.
+- rotate / translate / scale as commands are relative and accumulate; orientation as a command is absolute within its block: a second one replaces the first, and a block inside a turned block turns with it.
 - SCOPE: a shape block, group, builder or custom block resets transforms and materials at its closing brace.
   for / if / switch bodies do NOT: a translate inside a loop carries on after it (upstream's rule). Symbols
   (define) are scoped by every block.
