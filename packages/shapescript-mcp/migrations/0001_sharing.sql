@@ -86,19 +86,13 @@ CREATE TABLE shapes (
   title      TEXT NOT NULL,
   title_key  TEXT NOT NULL,              -- the title as two are compared
   script     TEXT NOT NULL,
+  card       BLOB,                       -- the picture its address shows where it is posted (a PNG), drawn when it was shared; in the same row, so the two are always of one model
   listed     INTEGER NOT NULL DEFAULT 1, -- 0: its maker took it off their page; its address still opens
   hidden     INTEGER NOT NULL DEFAULT 0, -- 1: taken down by whoever runs the site
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX shapes_user ON shapes (user_id, updated_at);
-
--- The picture a shared model's address shows where it is posted (a PNG),
--- drawn when it was shared. Apart from the model: it is read by itself.
-CREATE TABLE cards (
-  shape_id TEXT PRIMARY KEY,
-  png      BLOB NOT NULL
-);
 
 -- A model the present tool showed somebody signed in, kept two days so that
 -- sharing it does not send it again.

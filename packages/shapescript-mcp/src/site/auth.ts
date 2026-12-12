@@ -348,7 +348,15 @@ export async function auth(
     const next = nextOf(typeof kept.next === "string" ? kept.next : null);
     // Turned down at X, or come back to by itself: back where they were.
     const code = url.searchParams.get("code");
-    if (url.searchParams.has("error") || !code) return redirect(next, [done]);
+    if (url.searchParams.has("error") || !code)
+      return redirect(
+        // (An assistant's host that waits for an answer is given one:
+        // src/site/oauth.ts.)
+        next.startsWith("/oauth/authorize?request=")
+          ? `${next}&declined=1`
+          : next,
+        [done],
+      );
     const state = url.searchParams.get("state");
     if (
       typeof kept.state !== "string" ||

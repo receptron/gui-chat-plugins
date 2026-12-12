@@ -30,8 +30,9 @@ export const MOST_SHAPES = 500;
 /** Reports from one address in a day. */
 export const MOST_REPORTS_A_DAY = 20;
 const MOST_REASON = 500;
-/** An author's page shows this many, newest first. */
-const MOST_LISTED = 200;
+/** A card larger than this is not kept: a row has room for the model and
+ *  its picture, and a picture of flat colours is far smaller. */
+const MOST_CARD_BYTES = 1_000_000;
 const DRAFT_SECONDS = 172_800;
 
 const SHAPE_ID = /^[A-Za-z0-9]{10}$/;
@@ -137,7 +138,8 @@ export async function alike(
 
 /** What keeping a model came to. */
 export type Kept =
-  { ok: true; id: string; updated: boolean } | { ok: false; error: string };
+  | { ok: true; id: string; updated: boolean; carded: boolean }
+  | { ok: false; error: string };
 
 /**
  * Keeps a model as somebody's: a new one, or — with `update` — in place of
@@ -163,14 +165,18 @@ export async function keep(
     };
   const at = new Date().toISOString();
   const title = titleOf(given.title);
+  // Written with the model, in one statement: a model is never kept with the
+  // picture of another, and one that was not kept changed no picture.
+  const card =
+    given.card && given.card.length <= MOST_CARD_BYTES ? given.card : null;
   let id: string;
   if (given.update !== undefined) {
     const changed = await db
       .prepare(
-        `UPDATE shapes SET title = ?, title_key = ?, script = ?, updated_at = ?
+        `UPDATE shapes SET title = ?, title_key = ?, script = ?, card = ?, updated_at = ?
          WHERE id = ? AND user_id = ? AND hidden = 0 RETURNING id`,
       )
-      .bind(title, keyOf(title), given.script, at, given.update, user.id)
+      .bind(title, keyOf(title), given.script, card, at, given.update, user.id)
       .first<{ id: string }>();
     if (!changed)
       return {
@@ -191,27 +197,22 @@ export async function keep(
     id = drawn(10);
     await db
       .prepare(
-        "INSERT INTO shapes (id, user_id, title, title_key, script, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO shapes (id, user_id, title, title_key, script, card, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(id, user.id, title, keyOf(title), given.script, at, at)
+      .bind(id, user.id, title, keyOf(title), given.script, card, at, at)
       .run();
   }
-  if (given.card)
-    await db
-      .prepare(
-        `INSERT INTO cards (shape_id, png) VALUES (?, ?)
-         ON CONFLICT (shape_id) DO UPDATE SET png = excluded.png`,
-      )
-      .bind(id, given.card)
-      .run();
-  else await db.prepare("DELETE FROM cards WHERE shape_id = ?").bind(id).run();
-  return { ok: true, id, updated: given.update !== undefined };
+  return {
+    ok: true,
+    id,
+    updated: given.update !== undefined,
+    carded: card !== null,
+  };
 }
 
-/** Takes a model away for good, with its picture and what was said of it. */
+/** Takes a model away for good, with what was said of it. */
 async function remove(db: Database, id: string): Promise<void> {
   await db.prepare("DELETE FROM shapes WHERE id = ?").bind(id).run();
-  await db.prepare("DELETE FROM cards WHERE shape_id = ?").bind(id).run();
   await db.prepare("DELETE FROM reports WHERE shape_id = ?").bind(id).run();
 }
 
@@ -495,11 +496,12 @@ export async function pages(
     if (!maker || !shownHandle(maker.handle)) return gone();
     const found = await db
       .prepare(
-        `SELECT s.id, s.title, s.updated_at, (SELECT 1 FROM cards c WHERE c.shape_id = s.id) AS carded
+        `SELECT s.id, s.title, s.updated_at, s.card IS NOT NULL AS carded
          FROM shapes s WHERE s.user_id = ? AND s.listed = 1 AND s.hidden = 0
          ORDER BY s.updated_at DESC LIMIT ?`,
       )
-      .bind(maker.id, MOST_LISTED)
+      // (Every one they may keep: none is listed and not to be found.)
+      .bind(maker.id, MOST_SHAPES)
       .all<{
         id: string;
         title: string;
@@ -531,10 +533,10 @@ export async function pages(
   if (parts.length === 4) {
     if (parts[3] !== "card.png") return gone();
     const card = await db
-      .prepare("SELECT png FROM cards WHERE shape_id = ?")
+      .prepare("SELECT card AS png FROM shapes WHERE id = ?")
       .bind(shape.id)
-      .first<{ png: ArrayBuffer | ArrayLike<number> }>();
-    if (!card) return new Response("no picture", { status: 404 });
+      .first<{ png: ArrayBuffer | ArrayLike<number> | null }>();
+    if (!card?.png) return new Response("no picture", { status: 404 });
     // (D1 hands a blob back as numbers; SQLite as bytes.)
     return new Response(new Uint8Array(card.png as ArrayBuffer), {
       headers: {
@@ -552,7 +554,7 @@ export async function pages(
 
   const origin = url.origin;
   const carded = await db
-    .prepare("SELECT 1 AS n FROM cards WHERE shape_id = ?")
+    .prepare("SELECT 1 AS n FROM shapes WHERE id = ? AND card IS NOT NULL")
     .bind(shape.id)
     .first();
   const by = shape.author.handle

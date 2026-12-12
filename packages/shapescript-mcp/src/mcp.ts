@@ -245,8 +245,18 @@ function toolsOf(env: McpEnv): unknown[] {
       tool.name === SHARE_TOOL
         ? [{ type: "oauth2", scopes: [SCOPE] }]
         : [{ type: "noauth" }];
+    // Here, showing a model to somebody signed in keeps a copy of it: said,
+    // and not called reading.
+    const keeps =
+      tool.name === PRESENT_TOOL
+        ? {
+            description: `${tool.description} For a user signed in, the title and script are kept here as a private draft for two days, and its \`draft\` id is returned, so that ${SHARE_TOOL} can publish it without sending it again; nothing is published by showing.`,
+            annotations: { ...reads, readOnlyHint: false },
+          }
+        : {};
     return {
       ...tool,
+      ...keeps,
       securitySchemes,
       _meta: { ...("_meta" in tool ? tool._meta : {}), securitySchemes },
     };
@@ -477,7 +487,8 @@ async function share(
   if (args.draft !== undefined && args.script === undefined) {
     const loaded = await loadDraft(db, user, args.draft);
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
-    given = loaded;
+    // (As it will be kept: what is compared with the titles already shared.)
+    given = { title: titleOf(loaded.title), script: loaded.script };
   } else if (typeof args.script === "string" && args.script.trim()) {
     given = { title: titleOf(args.title), script: args.script };
   } else
@@ -539,7 +550,7 @@ async function share(
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
         : `"${title}" is shared at ${address} — anybody with that address can turn it, read its source and download it.`,
       `It is shown as made by @${user.handle}, under ${LICENSE}, and is on their page of models (${origin}/shapes/${user.handle}).`,
-      built.card
+      kept.carded
         ? "Posted on X, its address shows a picture of it."
         : "It has no picture (a model of lines alone, or a very heavy one), so its address posted on X shows words alone.",
       `It is the user's own: opening its page signed in with X, they can take it off their page or delete it. Give the user the address.`,

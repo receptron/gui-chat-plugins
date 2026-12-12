@@ -169,7 +169,9 @@ button[value=yes]{background:#7aa7ff;border-color:#7aa7ff;color:#10141c;font-wei
       "x-robots-tag": "noindex",
       "x-frame-options": "DENY",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        // (No `form-action`: the form's answer goes on to the host's own
+        // address, and a browser holds a form's redirects to that rule too.)
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
       // Not "no-referrer": under it the browser sends this page's own form as
       // coming from nowhere (Origin: null), and the answer must be seen to
       // come from here. This tells this site alone where it was.
@@ -414,6 +416,18 @@ export async function oauth(
       .first<Asked>();
     if (!asked) return page(words.title, `<p>${escaped(words.gone)}</p>`, 400);
     const user = await userOf(request, env);
+    // Turned down at X on the way here: the host is told no, once. (Asked
+    // again, they would be sent to X again, for as long as this waits.)
+    if (!user && url.searchParams.has("declined")) {
+      await db
+        .prepare("DELETE FROM oauth_requests WHERE id = ?")
+        .bind(asked.id)
+        .run();
+      return back(asked.redirect_uri, origin, asked.state, {
+        error: "access_denied",
+        error_description: "the person did not sign in",
+      });
+    }
     // Signing in is the same as on any page, and comes back here.
     if (!user)
       return sentOn(
@@ -431,7 +445,8 @@ export async function oauth(
       words.title,
       `<h1>${escaped(words.title)}</h1><p>${escaped(words.ask(name, user.handle ? `@${user.handle}` : words.noHandle))}</p><p>${escaped(words.what)}</p>` +
         `<p class="to">${escaped(words.to)} ${escaped(new URL(asked.redirect_uri).origin)}</p>` +
-        `<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${escaped(asked.id)}">` +
+        // (Who is asked goes with the answer: a yes is theirs alone.)
+        `<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${escaped(asked.id)}"><input type="hidden" name="as" value="${escaped(user.id)}">` +
         `<button name="answer" value="yes">${escaped(words.allow)}</button><button name="answer" value="no">${escaped(words.deny)}</button></form>`,
     );
   }
@@ -447,6 +462,12 @@ export async function oauth(
     if (!user) return page(words.title, `<p>${escaped(words.gone)}</p>`, 401);
     if (user.blocked)
       return page(words.title, `<p>${escaped(words.blocked)}</p>`, 403);
+    // The yes is of whoever the page named. Somebody else signed in since
+    // (another tab) is shown the question again, as themselves.
+    if (form.get("as") !== user.id)
+      return sentOn(
+        `${origin}/oauth/authorize?request=${encodeURIComponent(form.get("request") ?? "")}`,
+      );
     // Answered once.
     const asked = await db
       .prepare(
