@@ -482,6 +482,9 @@ type MaterialState = {
 
 type TransformState = {
   matrix: THREE.Matrix4;
+  /** The frame this scope began in: what `orientation` as a command turns
+   *  within. The enclosing block's turn is in it, and is kept. */
+  base: THREE.Matrix4;
   material: MaterialState;
 };
 
@@ -1390,7 +1393,7 @@ export class Converter {
     try {
       this.captureValues(captured, () =>
         this.inScope(temporary, () => {
-          this.currentTransform().matrix.identity();
+          this.resetFrame();
           this.addChildren(temporary, nodes);
           after?.(captured);
         }),
@@ -1938,7 +1941,7 @@ export class Converter {
       // an enclosing `color` is not a coordinate, and clearing it made
       // `color 1 0 0` apply to a plain `cube` but not to a `difference` beside
       // it. `pushTransform` already cloned the inherited colour.
-      this.currentTransform().matrix.identity();
+      this.resetFrame();
 
       const meshes: THREE.Mesh[] = [];
       try {
@@ -2398,8 +2401,17 @@ export class Converter {
     const current = this.currentTransform();
     this.transformStack.push({
       matrix: current.matrix.clone(),
+      base: current.matrix.clone(),
       material: cloneMaterialState(current.material),
     });
+  }
+
+  /** The scope's frame back at the origin, for a block whose children are
+   *  placed relative to the block itself. */
+  private resetFrame(): void {
+    const transform = this.currentTransform();
+    transform.matrix.identity();
+    transform.base.identity();
   }
 
   private popTransform(): void {
@@ -2414,6 +2426,7 @@ export class Converter {
     return (
       top ?? {
         matrix: new THREE.Matrix4(),
+        base: new THREE.Matrix4(),
         material: {
           color: undefined,
           alpha: 1,
@@ -2560,14 +2573,33 @@ export class Converter {
   private handleOrientationCommand(node: OrientationNode): void {
     const transform = this.currentTransform();
 
-    // Orientation sets absolute rotation, not cumulative like rotate
-    // Decompose current matrix to preserve position and scale
+    // Orientation sets the scope's rotation, not cumulative like rotate: a
+    // second one replaces the first. It is the rotation WITHIN the frame the
+    // scope began in, as upstream's is a block's own orientation in its
+    // parent. Replacing the whole accumulated rotation dropped the turn of
+    // every enclosing block, so a `group { orientation … }` inside a turned
+    // group came out square to the world and askew to its siblings.
+    const base = transform.base;
+    // A frame scaled to nothing has no inverse; there the turn is the whole of
+    // it, as before.
+    const local =
+      Math.abs(base.determinant()) > Number.EPSILON
+        ? base.clone().invert().multiply(transform.matrix)
+        : undefined;
+    // Decompose to preserve position and scale
     const position = new THREE.Vector3();
     const scale = new THREE.Vector3();
-    transform.matrix.decompose(position, new THREE.Quaternion(), scale);
-
-    // Rebuild matrix with new orientation but preserve position and scale
-    transform.matrix.compose(position, this.rotationOf(node.value), scale);
+    (local ?? transform.matrix).decompose(
+      position,
+      new THREE.Quaternion(),
+      scale,
+    );
+    const turned = new THREE.Matrix4().compose(
+      position,
+      this.rotationOf(node.value),
+      scale,
+    );
+    transform.matrix.copy(local ? base.clone().multiply(turned) : turned);
   }
 
   private handleTranslateCommand(node: TranslateNode): void {
@@ -3129,7 +3161,7 @@ export class Converter {
       // an operand here, not part of an enclosing function's result.
       this.captureValues(null, () =>
         this.inScope(temporary, () => {
-          this.currentTransform().matrix.identity();
+          this.resetFrame();
           this.addChildren(temporary, children);
           // The material the block ends with is the builder's own — upstream a
           // `material steel` inside `lathe { … }` colours the lathe.
