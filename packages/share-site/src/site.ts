@@ -1,0 +1,92 @@
+// The one site: what is made with these assistants' MCP servers — a 3D
+// model with ShapeScript's, and whatever comes next with its own — is shared
+// here by one account, and a maker's page shows all of theirs.
+//
+// The site began as ShapeScript's alone, at shapescript.mulmocast.com, with
+// its MCP server at /mcp and a model at /shapes/<handle>/<id>. Both still
+// answer: the server where the hosts that have its address call it, and a
+// model's old address by sending whoever opens it on to the one it has now.
+import {
+  site as around,
+  type Kind,
+  type Site,
+} from "@gui-chat-plugin/mcp-site";
+import {
+  serve,
+  shapeKind,
+  type McpEnv,
+} from "@gui-chat-plugin/shapescript-mcp";
+
+/** What a deployment gives: a database, an X app, whoever runs the site
+ *  (`SiteEnv`), and each kind's own. */
+export type ShareEnv = Omit<McpEnv, "site" | "view"> & {
+  /** ShapeScript's view (`@gui-chat-plugin/shapescript-mcp/view.html`). */
+  shapescriptView: () => Promise<string>;
+  /** The address what is shared is shown at, where the site is reached at
+   *  more than one ("https://share.mulmocast.com"). */
+  origin?: string;
+};
+
+/** Where ShapeScript's MCP server is; and where it was, when the site was
+ *  its alone. */
+export const SHAPESCRIPT = "/mcp/shapescript";
+export const SHAPESCRIPT_BEFORE = "/mcp";
+
+/** The site, as the parts that sign people in and keep what they share are
+ *  told of it. */
+export const siteOf = (kinds: readonly Kind[], origin?: string): Site => ({
+  name: "Mulmocast",
+  about:
+    "Things made by talking with an assistant — 3D models to begin with — and shared at an address of their own.",
+  source: "https://github.com/receptron/gui-chat-plugins",
+  scope: "works:share",
+  // (What ShapeScript's hosts were given when the site was its alone.)
+  formerScopes: ["shapes:share"],
+  // (The letters the site began with: changed, everybody is signed out and
+  // every host has to be connected again.)
+  key: "ss",
+  ...(origin ? { origin } : {}),
+  servers: [
+    {
+      path: SHAPESCRIPT,
+      name: "ShapeScript",
+      about:
+        "3D models written as text, shown in the conversation to turn, read and download as USDZ, GLB or STL.",
+    },
+    // Kept for the hosts that have it: not offered to a new one.
+    // It is also what a host means that names no server, as it was then.
+    { path: SHAPESCRIPT_BEFORE, name: "ShapeScript", unnamed: true },
+  ],
+  kinds,
+  consent: {
+    en: {
+      ask: (client, handle) =>
+        `Let ${client} share what you make with it on Mulmocast as ${handle}?`,
+      what: "It will be able to publish the things you ask it to (a 3D model, for one), under your name and under CC BY 4.0, and to replace one you already shared here with a newer one (the older is not kept). It cannot read anything else of yours, and cannot post for you on X.",
+      blocked: "This account cannot share here.",
+    },
+    ja: {
+      ask: (client, handle) =>
+        `${client} が、そこで作ったものを ${handle} として Mulmocast に公開することを許可しますか?`,
+      what: "あなたが頼んだもの(たとえば 3D モデル)を、あなたの名前で、CC BY 4.0 のもとに公開できるようになります。ここで公開済みのものを新しいものに置き換えることもできます(古いものは残りません)。それ以外のあなたの情報を読むことも、X に投稿することもできません。",
+      blocked: "このアカウントはここで公開できません。",
+    },
+  },
+});
+
+/** Answers every request to the site: its MCP servers, and everything
+ *  around them. */
+export async function answer(
+  request: Request,
+  env: ShareEnv,
+): Promise<Response> {
+  const { shapescriptView, origin, ...rest } = env;
+  const site = siteOf([shapeKind(shapescriptView)], origin);
+  const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (path === SHAPESCRIPT || path === SHAPESCRIPT_BEFORE)
+    return serve(request, { ...rest, view: shapescriptView, site });
+  return (
+    (await around(request, rest, site)) ??
+    new Response("not found", { status: 404 })
+  );
+}

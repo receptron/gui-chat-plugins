@@ -19,22 +19,35 @@ import {
   type ShapeScriptDiagnostic,
 } from "@gui-chat-plugin/shapescript";
 import { renderCard, renderSheet, SHEET_CAPTION } from "./render";
-import type { Member } from "./site/auth";
-import { signsIn, type Env } from "./site/base";
-import { bearer, challenge, SCOPE } from "./site/oauth";
 import {
+  addressOf,
+  makerAddressOf,
   alike,
   idIn,
   keep,
   LICENSE,
   LICENSE_URL,
   loadDraft,
-  pathOf,
   saveDraft,
-  shapeOf,
+  schemesOf,
+  serveRpc,
+  signInMeta,
+  signsIn,
   tidy,
   titleOf,
-} from "./site/shapes";
+  workOf,
+  type Member,
+  type Rpc,
+  type Site,
+} from "@gui-chat-plugin/mcp-site";
+import { sharingOf, type Env } from "./site/base";
+
+/** A model's title as it is kept. */
+const titled = (raw: unknown): string => titleOf(raw, "3D model");
+/** Whether shared models are kept here, and whether people sign in to share
+ *  one. */
+const keeps = (env: Env): boolean => sharingOf(env) !== null;
+const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
 export const SERVER_VERSION = "0.2.0";
@@ -72,8 +85,8 @@ const OPENS = `A model somebody shared here is opened with ${SHOW_TOOL} (its add
 const instructionsOf = (env: McpEnv): string =>
   [
     ...INSTRUCTIONS,
-    signsIn(env) ? SHARES : KEEPS_NOTHING,
-    ...(env.db ? [OPENS] : []),
+    shares(env) ? SHARES : KEEPS_NOTHING,
+    ...(keeps(env) ? [OPENS] : []),
   ].join("\n");
 
 /** What comes before the language reference: what differs here from the hosts
@@ -175,7 +188,7 @@ const SHOW = {
       shape: {
         type: "string",
         description:
-          "The shared model's address (https://…/shapes/<handle>/<id>) or its 10-character id.",
+          "The shared model's address (https://…/<handle>/<id>) or its 10-character id.",
       },
     },
     required: ["shape"],
@@ -189,7 +202,7 @@ const SHOW = {
 const SHARE = {
   name: SHARE_TOOL,
   title: "Share a 3D model",
-  description: `Publishes a ShapeScript model to a page of its own under the user's X handle (/shapes/<handle>/<id>), where anybody with the address can turn it, read its source and download it. Call it only when the user asks to share or publish. Pass \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`. A model is shared under ${LICENSE} (${LICENSE_URL}): ask the user whether they agree, and pass \`acceptLicense: true\` only after they said yes. A model the user already shared is changed with \`update\` (its id or address): the same address, the newer model. The user must be signed in with X: the host asks them to connect if they are not. Returns the address.`,
+  description: `Publishes a ShapeScript model to a page of its own under the user's X handle (/<handle>/<id>), where anybody with the address can turn it, read its source and download it. Call it only when the user asks to share or publish. Pass \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`. A model is shared under ${LICENSE} (${LICENSE_URL}): ask the user whether they agree, and pass \`acceptLicense: true\` only after they said yes. A model the user already shared is changed with \`update\` (its id or address): the same address, the newer model. The user must be signed in with X: the host asks them to connect if they are not. Returns the address.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -238,23 +251,25 @@ const SHARE = {
 function toolsOf(env: McpEnv): unknown[] {
   const offered: ((typeof TOOLS)[number] | typeof SHOW | typeof SHARE)[] = [
     ...TOOLS,
-    ...(env.db ? [SHOW] : []),
+    ...(keeps(env) ? [SHOW] : []),
   ];
-  if (!signsIn(env)) return offered;
+  const sharing = sharingOf(env);
+  if (!sharing || !signsIn(env)) return offered;
   return [...offered, SHARE].map((tool) => {
-    const signed = { type: "oauth2", scopes: [SCOPE] };
     // Sharing needs somebody; showing takes them where there is one (a draft
     // is kept for them), so a host that has a token sends it; the rest are
     // for anybody.
-    const securitySchemes =
+    const securitySchemes = schemesOf(
+      sharing.site,
       tool.name === SHARE_TOOL
-        ? [signed]
+        ? "somebody"
         : tool.name === PRESENT_TOOL
-          ? [{ type: "noauth" }, signed]
-          : [{ type: "noauth" }];
+          ? "either"
+          : "nobody",
+    );
     // Here, showing a model to somebody signed in keeps a copy of it: said,
     // and not called reading.
-    const keeps =
+    const drafts =
       tool.name === PRESENT_TOOL
         ? {
             description: `${tool.description} For a user signed in, the title and script are kept here as a private draft for two days, and its \`draft\` id is returned, so that ${SHARE_TOOL} can publish it without sending it again; nothing is published by showing.`,
@@ -263,23 +278,17 @@ function toolsOf(env: McpEnv): unknown[] {
         : {};
     return {
       ...tool,
-      ...keeps,
+      ...drafts,
       securitySchemes,
       _meta: { ...("_meta" in tool ? tool._meta : {}), securitySchemes },
     };
   });
 }
 
-/** What a call is made with: the deployment, where it was reached, and who
+/** What a call is made with: the deployment, the request it came in, and who
  *  is signed in through the host that calls. */
-type Calling = { env: McpEnv; origin: string; user: Member | null };
+type Calling = { env: McpEnv; request: Request; user: Member | null };
 
-type Rpc = {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
-  params?: Record<string, unknown>;
-};
 export type ToolContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string };
@@ -455,20 +464,16 @@ const where = (error: ShapeScriptDiagnostic): string =>
  * them in (what it reads is `mcp/www_authenticate`, with an error and its
  * description both), and then calls again.
  */
-const signInFirst = (origin: string): ToolResult =>
+const signInFirst = (request: Request, site: Site): ToolResult =>
   text(
     "Not shared yet: the user needs to sign in to ShapeScript with X first. Ask them to connect ShapeScript (the host shows the way), then try again.",
     {
       isError: true,
-      _meta: {
-        "mcp/www_authenticate": [
-          challenge(
-            origin,
-            "insufficient_scope",
-            "Sign in to ShapeScript with X to share this model",
-          ),
-        ],
-      },
+      _meta: signInMeta(
+        request,
+        site,
+        "Sign in to ShapeScript with X to share this model",
+      ),
     },
   );
 
@@ -476,14 +481,15 @@ const failed = (words: string): ToolResult => text(words, { isError: true });
 
 async function share(
   args: Record<string, unknown>,
-  { env, origin, user }: Calling,
+  { env, request, user }: Calling,
 ): Promise<ToolResult> {
-  const db = env.db;
-  if (!db || !signsIn(env))
+  const sharing = sharingOf(env);
+  if (!sharing || !signsIn(env))
     return failed(
       "Not shared: sharing is not set up on this server. Tell the user so; the model can still be shown and downloaded.",
     );
-  if (!user) return signInFirst(origin);
+  const { db, site, kind } = sharing;
+  if (!user) return signInFirst(request, site);
   if (user.blocked)
     return failed("Not shared: this account cannot share models here.");
   if (!user.handle)
@@ -497,12 +503,12 @@ async function share(
       "Not shared: pass `draft` or `title` and `script`, not both — the draft is the model the user saw.",
     );
   if (args.draft !== undefined) {
-    const loaded = await loadDraft(db, user, args.draft);
+    const loaded = await loadDraft(db, user, kind, args.draft);
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
     // (As it will be kept: what is compared with the titles already shared.)
-    given = { title: titleOf(loaded.title), script: loaded.script };
+    given = { title: titled(loaded.title), script: loaded.script };
   } else if (typeof args.script === "string" && args.script.trim()) {
-    given = { title: titleOf(args.title), script: args.script };
+    given = { title: titled(args.title), script: args.script };
   } else
     return failed(
       `Not shared: pass either \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`.`,
@@ -522,7 +528,7 @@ async function share(
   // Shared again, a model somebody mended is a second model beside the first,
   // and nobody can tell which is the newer: asked, before one is made.
   const asksWhich = async (): Promise<ToolResult | null> => {
-    const same = await alike(db, user.id, given.title);
+    const same = await alike(db, user.id, kind, given.title);
     const first = same[0];
     return first
       ? failed(
@@ -548,7 +554,7 @@ async function share(
     return failed(
       `Not shared: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it, show it with ${PRESENT_TOOL}, and share that.`,
     );
-  const kept = await keep(db, user, {
+  const kept = await keep(db, user, kind, {
     title: given.title,
     script: given.script,
     card: built.card,
@@ -561,12 +567,13 @@ async function share(
     if (asking) return asking;
   }
   if (!kept.ok) return failed(`Not shared: ${kept.error}.`);
-  const path = pathOf({
+  const address = addressOf(request, site, {
     id: kept.id,
     author: { id: user.id, handle: user.handle, name: user.displayName },
   });
-  const address = `${origin}${path}`;
-  const title = titleOf(given.title);
+  // (Their page of everything they shared, where they have one.)
+  const theirs = makerAddressOf(request, site, user.handle);
+  const title = titled(given.title);
   return text(
     [
       kept.updated
@@ -574,8 +581,10 @@ async function share(
         : `"${title}" is shared at ${address} — anybody with that address can turn it, read its source and download it.`,
       `It is shown as made by @${user.handle}, under ${LICENSE}, ${
         kept.listed
-          ? `and is on their page of models (${origin}/shapes/${user.handle}).`
-          : "and stays off their page of models, where they took it from: its address opens all the same."
+          ? theirs
+            ? `and is on their page (${theirs}).`
+            : "and has no page of its maker's to be on: its address is the way to it."
+          : "and stays off their page, where they took it from: its address opens all the same."
       }`,
       kept.carded
         ? "Posted on X, its address shows a picture of it."
@@ -598,15 +607,23 @@ async function share(
 
 async function open(
   args: Record<string, unknown>,
-  { env, origin }: Calling,
+  { env, request }: Calling,
 ): Promise<ToolResult> {
+  const sharing = sharingOf(env);
   const id = idIn(args.shape);
-  const shape = env.db && id ? await shapeOf(env.db, id) : null;
-  if (!shape)
+  const shape = sharing && id ? await workOf(sharing.db, id) : null;
+  if (!sharing || !shape)
     return failed(
       "There is no shared model at that address or id: it may have been deleted, or the address is not whole. Ask the user for it again.",
     );
-  const address = `${origin}${pathOf(shape)}`;
+  // (The site keeps other kinds of thing too, each opened by its own server.)
+  if (shape.kind !== sharing.kind.key) {
+    const other = sharing.site.kinds.find((one) => one.key === shape.kind);
+    return failed(
+      `What is shared at that address is ${other ? `a ${other.one} (made with ${other.madeWith})` : "of another kind"}, not a 3D model: this server opens 3D models only. Tell the user so.`,
+    );
+  }
+  const address = addressOf(request, sharing.site, shape);
   const by = shape.author.handle
     ? `@${shape.author.handle}`
     : shape.author.name;
@@ -646,8 +663,8 @@ async function call(
   calling: Calling,
 ): Promise<ToolResult> {
   const { env, user } = calling;
-  if (name === SHARE_TOOL && signsIn(env)) return share(args, calling);
-  if (name === SHOW_TOOL && env.db) return open(args, calling);
+  if (name === SHARE_TOOL && shares(env)) return share(args, calling);
+  if (name === SHOW_TOOL && keeps(env)) return open(args, calling);
   if (name === GUIDE_TOOL) return text(guide());
   if (name === CHECK_TOOL) {
     const built = await build(args.script);
@@ -676,11 +693,12 @@ async function call(
     const warned = Boolean(built.report.warnings.length);
     // Kept for somebody signed in, so that sharing it does not send it again.
     // (Nobody else writes anything here.)
+    const kept = sharingOf(env);
     const draft =
-      env.db && signsIn(env) && user && !user.blocked
-        ? await saveDraft(env.db, user, title, String(args.script))
+      kept && signsIn(env) && user && !user.blocked
+        ? await saveDraft(kept.db, user, kept.kind, title, String(args.script))
         : undefined;
-    const sharing = signsIn(env)
+    const sharing = shares(env)
       ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${draft ? ` with { "draft": "${draft}" }` : " with this title and script"}.`
       : "";
     return withPicture(
@@ -738,11 +756,11 @@ async function answer(
     case "tools/call":
       try {
         // (What is past its time goes, whoever calls and whatever for.)
-        if (env.db) await tidy(env.db).catch(() => undefined);
+        if (env.db && keeps(env)) await tidy(env.db).catch(() => undefined);
         return await call(
           String(params.name),
           (params.arguments ?? {}) as Record<string, unknown>,
-          { env, origin: new URL(request.url).origin, user },
+          { env, request, user },
         );
       } catch (error) {
         if (error instanceof RangeError) throw error;
@@ -806,215 +824,23 @@ async function answer(
   }
 }
 
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "POST, OPTIONS",
-  "access-control-allow-headers":
-    "content-type, authorization, mcp-protocol-version, mcp-session-id, accept",
-  "access-control-expose-headers": "mcp-session-id, www-authenticate",
-};
-const sent = (body: unknown, status = 200): Response =>
-  new Response(body === null ? null : JSON.stringify(body), {
-    status,
-    headers: {
-      ...(body === null ? {} : { "content-type": "application/json" }),
-      "cache-control": "no-store",
-      ...CORS,
-    },
-  });
-
-async function one(
-  message: Rpc,
-  env: McpEnv,
-  request: Request,
-  user: Member | null,
-): Promise<unknown | undefined> {
-  // A notification is not answered.
-  if (message.id === undefined || message.id === null) return undefined;
-  try {
-    return {
-      jsonrpc: "2.0",
-      id: message.id,
-      result: await answer(message, env, request, user),
-    };
-  } catch (error) {
-    const code =
-      error instanceof TypeError
-        ? -32601
-        : error instanceof RangeError
-          ? -32602
-          : -32603;
-    return {
-      jsonrpc: "2.0",
-      id: message.id,
-      error: {
-        code,
-        message:
-          error instanceof Error && code !== -32603
-            ? error.message
-            : "internal error",
-      },
-    };
-  }
-}
-
 /** The most bytes in one request: a script at its longest, and room for the
  *  envelope around it. */
 export const MOST_REQUEST_BYTES = MOST_SCRIPT_BYTES * 2;
 
-/** The request's body as text, or null when it is longer than the limit —
- *  by what it says of itself, or, said or not, by what arrives. */
-async function bounded(request: Request): Promise<string | null> {
-  const said = Number(request.headers.get("content-length") ?? 0);
-  if (said > MOST_REQUEST_BYTES) return null;
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const pieces: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > MOST_REQUEST_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    pieces.push(value);
-  }
-  const whole = new Uint8Array(total);
-  let at = 0;
-  for (const piece of pieces) {
-    whole.set(piece, at);
-    at += piece.length;
-  }
-  return new TextDecoder().decode(whole);
-}
-
 /** The most messages in one batch. */
 export const MOST_BATCH = 8;
 
-/** A JSON-RPC 2.0 request or notification: anything else is not acted on. */
-const isRpc = (value: unknown): value is Rpc => {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    return false;
-  const message = value as Rpc;
-  return (
-    message.jsonrpc === "2.0" &&
-    typeof message.method === "string" &&
-    (message.id === undefined ||
-      message.id === null ||
-      typeof message.id === "string" ||
-      typeof message.id === "number")
-  );
-};
-
 /** Answers one request to the MCP server, wherever it is mounted. */
-export async function serve(request: Request, env: McpEnv): Promise<Response> {
-  const origin = request.headers.get("origin");
-  if (
-    origin !== null &&
-    env.allowedOrigins &&
-    !env.allowedOrigins.includes(origin)
-  )
-    return new Response("This origin may not call this server.", {
-      status: 403,
-    });
-  if (request.method === "OPTIONS") return sent(null, 204);
-  // There is no stream to open and no session to end: only questions and
-  // answers.
-  if (request.method !== "POST")
-    return new Response("This is an MCP server: POST JSON-RPC here.", {
-      status: 405,
-      headers: { allow: "POST, OPTIONS", ...CORS },
-    });
-  // Read to a limit, not whole: the limits on a script and on a batch are
-  // looked at after parsing, which a body of any length would never reach.
-  const read = await bounded(request);
-  if (read === null)
-    return new Response(`A request is at most ${MOST_REQUEST_BYTES} bytes.`, {
-      status: 413,
-      headers: CORS,
-    });
-  let body: unknown;
-  try {
-    body = JSON.parse(read);
-  } catch {
-    return sent(
-      {
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32700, message: "that is not JSON" },
-      },
-      400,
-    );
-  }
-  // Who is asking, by the token an assistant's host sends once somebody
-  // signed in through it. No token is nobody, and most of what is here is for
-  // nobody; a token that is not ours, or is past its time, is told so, so
-  // that the host gets another.
-  const who = await bearer(request, env);
-  if (who === "refused")
-    return new Response(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: null,
-        error: {
-          code: -32001,
-          message:
-            "that token is not known here, or is past its time: sign in again",
-        },
-      }),
-      {
-        status: 401,
-        headers: {
-          "content-type": "application/json",
-          "cache-control": "no-store",
-          "www-authenticate": challenge(
-            new URL(request.url).origin,
-            "invalid_token",
-            "The access token is not known here or has expired",
-          ),
-          ...CORS,
-        },
-      },
-    );
-  const user = who;
-  const invalid = {
-    jsonrpc: "2.0",
-    id: null,
-    error: { code: -32600, message: "that is not a JSON-RPC message" },
-  };
-  if (Array.isArray(body)) {
-    if (body.length === 0 || !body.every(isRpc)) return sent(invalid, 400);
-    // A batch is for the small questions of a handshake. Unbounded, it is a
-    // way to ask for the view's page a hundred times in one answer, or for a
-    // hundred builds in one request's time.
-    const heavy = body.filter(
-      (message) =>
-        message.method === "tools/call" || message.method === "resources/read",
-    ).length;
-    if (body.length > MOST_BATCH || heavy > 1)
-      return sent(
-        {
-          jsonrpc: "2.0",
-          id: null,
-          error: {
-            code: -32600,
-            message: `a batch has at most ${MOST_BATCH} messages, and at most one tools/call or resources/read`,
-          },
-        },
-        400,
-      );
-    // One after another: a build holds the thread, so side by side gains
-    // nothing, and the answers come in the order asked.
-    const answers: unknown[] = [];
-    for (const message of body) {
-      const answered = await one(message, env, request, user);
-      if (answered !== undefined) answers.push(answered);
-    }
-    return answers.length > 0 ? sent(answers) : sent(null, 202);
-  }
-  if (!isRpc(body)) return sent(invalid, 400);
-  const answered = await one(body, env, request, user);
-  return answered === undefined ? sent(null, 202) : sent(answered);
-}
+export const serve = (request: Request, env: McpEnv): Promise<Response> =>
+  serveRpc(request, {
+    env,
+    ...(env.site ? { site: env.site } : {}),
+    ...(env.allowedOrigins ? { allowedOrigins: env.allowedOrigins } : {}),
+    mostRequestBytes: MOST_REQUEST_BYTES,
+    mostBatch: MOST_BATCH,
+    // A batch is for the small questions of a handshake: at most one of the
+    // two that are a build, or the view's whole page.
+    heavy: ["tools/call", "resources/read"],
+    answer: (message, user) => answer(message, env, request, user),
+  });

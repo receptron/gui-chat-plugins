@@ -21,10 +21,21 @@ plugin lists it under `dependencies`.
 Apps view, for ChatGPT and Claude, which are not GUI Chat Protocol hosts. `serve(request, env)` is
 a function from a Request to a Response with no DOM in it, and `dist/view.html` is the page a host
 shows in the conversation, one file with the engine inside. `yarn dev` there runs the server and a
-stand-in host page to try the view against. MulmoChat and MulmoGlass do not load it. With a
-database and an X app it also shares models (`site(request, env)`, `src/site/`): signing in with X
-and the OAuth an assistant's host signs somebody in through, both ported from MulmoGames, and the
-shared models' pages. Its tests run the migrations in Node's own SQLite.
+stand-in host page to try the view against. MulmoChat and MulmoGlass do not load it. Given a site
+(`McpEnv.site`), a database and an X app, it shares models there.
+
+`packages/mcp-site` is not a plugin either: it is the site around such servers, ported from
+MulmoGames and of no kind in particular — signing in with X, the OAuth an assistant's host signs
+somebody in through, a server's way in (JSON-RPC over HTTP), and what people share: a work of a
+kind, at `/<handle>/<id>`, on a maker's page with their others. A site gives it a `Site` (its name,
+its scope, its asking, its MCP servers and its kinds); a kind's package gives a `Kind` and keeps
+what it shares with `keep`. Its tests run `schema.sql` in Node's own SQLite.
+
+`packages/share-site` is the one site, share.mulmocast.com: private, never published, a Cloudflare
+Worker and its D1 migrations. A new kind of thing to share is a `Kind` and a server added to its
+`src/site.ts`, not a site of its own. It still answers where it began (shapescript.mulmocast.com,
+`/mcp`, `/shapes/…`): hosts and addresses from then must keep working, and its tests say how. The
+maintainer deploys it; don't deploy from an agent without being asked.
 
 ## Commands
 

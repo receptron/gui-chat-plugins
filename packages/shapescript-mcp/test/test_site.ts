@@ -5,17 +5,21 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LICENSE,
-  MOST_SHARES_A_DAY,
   PRESENT_TOOL,
   SHARE_TOOL,
   SHOW_TOOL,
   serve,
-  site,
+  shapeKind,
   type McpEnv,
   type ToolResult,
 } from "../src/index";
-import { challengeOf } from "../src/site/auth";
+import {
+  challengeOf,
+  LICENSE,
+  MOST_SHARES_A_DAY,
+  site,
+  type Site,
+} from "@gui-chat-plugin/mcp-site";
 import { database, fakeX } from "../scripts/sqlite";
 
 const ORIGIN = "https://shapes.example";
@@ -25,6 +29,24 @@ const VIEW_HTML =
 const ALICE = { id: "1001", username: "Alice_3D", name: "Alice" };
 const BOB = { id: "1002", username: "bob", name: "Bob" };
 
+/** A site whose one kind is the 3D model, with this server as its one. */
+const SITE: Site = {
+  name: "ShapeScript",
+  about: "3D models written as text with an assistant.",
+  scope: "shapes:share",
+  key: "ss",
+  servers: [{ path: "/mcp", name: "ShapeScript", about: "3D models." }],
+  kinds: [shapeKind(async () => VIEW_HTML)],
+  consent: {
+    en: {
+      ask: (client, handle) =>
+        `Let ${client} share 3D models on ShapeScript as ${handle}?`,
+      what: "It will be able to publish the models you ask it to, and to replace a model you already shared here with a newer one (the older is not kept).",
+      blocked: "This account cannot share models here.",
+    },
+  },
+};
+
 const CUBE = "cube {\n    size 1\n    color 1 0 0\n}";
 
 type World = { env: McpEnv; db: ReturnType<typeof database> };
@@ -33,6 +55,7 @@ const world = (account = ALICE, db = database()): World => ({
   db,
   env: {
     view: async () => VIEW_HTML,
+    site: SITE,
     db,
     xClientId: "x-app",
     xClientSecret: "x-secret",
@@ -50,7 +73,7 @@ const at = (
   if (init.cookie) headers.set("cookie", init.cookie);
   if (init.from) headers.set("origin", init.from);
   const request = new Request(`${ORIGIN}${path}`, { ...init, headers });
-  return site(request, env).then(
+  return site(request, env, SITE).then(
     (found) => found ?? new Response("not found", { status: 404 }),
   );
 };
@@ -285,7 +308,7 @@ describe("a server that keeps nothing", () => {
     const front = await at(env, "/");
     assert.equal(front.status, 200);
     assert.match(await front.text(), /shapes\.example\/mcp/);
-    assert.equal((await at(env, "/shapes/alice/abcdefghij")).status, 404);
+    assert.equal((await at(env, "/alice/abcdefghij")).status, 404);
     assert.equal(
       (await at(env, "/.well-known/oauth-authorization-server")).status,
       404,
@@ -308,7 +331,7 @@ describe("a server that keeps nothing", () => {
 describe("signing in with X", () => {
   it("goes to X with PKCE and comes back signed in", async () => {
     const { env } = world();
-    const started = await at(env, "/api/auth/x/start?next=/shapes/x");
+    const started = await at(env, "/api/auth/x/start?next=/x");
     const toX = new URL(started.headers.get("location") ?? "");
     assert.equal(toX.origin, "https://x.com");
     assert.equal(toX.searchParams.get("client_id"), "x-app");
@@ -319,7 +342,7 @@ describe("signing in with X", () => {
     );
     assert.match(started.headers.getSetCookie()[0] ?? "", /HttpOnly; Secure/);
 
-    const cookie = await signIn(env, "/shapes/x");
+    const cookie = await signIn(env, "/x");
     const me = (await (await at(env, "/api/auth/me", { cookie })).json()) as {
       user: { handle: string; displayName: string };
     };
@@ -633,7 +656,7 @@ describe("an assistant signed in for somebody", () => {
       assert.equal(refused.status, 401);
       assert.match(
         refused.headers.get("www-authenticate") ?? "",
-        /resource_metadata="https:\/\/shapes\.example\/\.well-known\/oauth-protected-resource".*invalid_token/,
+        /resource_metadata="https:\/\/shapes\.example\/\.well-known\/oauth-protected-resource\/mcp".*invalid_token/,
       );
     }
   });
@@ -709,7 +732,7 @@ describe("sharing a model", () => {
     assert.match(wordsOf(asked), /acceptLicense: true/);
     assert.equal(
       (
-        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+        db.raw.prepare("SELECT COUNT(*) AS n FROM works").get() as {
           n: number;
         }
       ).n,
@@ -739,7 +762,7 @@ describe("sharing a model", () => {
       id: string;
       license: string;
     };
-    assert.equal(told.url, `${ORIGIN}/shapes/Alice_3D/${told.id}`);
+    assert.equal(told.url, `${ORIGIN}/Alice_3D/${told.id}`);
     assert.equal(told.license, LICENSE);
     assert.match(wordsOf(shared), /shows a picture of it/);
     // The view is told the model and its page.
@@ -813,7 +836,7 @@ describe("sharing a model", () => {
     assert.equal((updated.structuredContent as { url: string }).url, first.url);
     assert.deepEqual(
       db.raw
-        .prepare("SELECT script FROM shapes")
+        .prepare("SELECT script FROM works")
         .all()
         .map((row) => ({ ...row })),
       [{ script: bigger }],
@@ -861,7 +884,7 @@ describe("sharing a model", () => {
     assert.match(wordsOf(asked as ToolResult), /fresh: true/);
     assert.equal(
       (
-        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+        db.raw.prepare("SELECT COUNT(*) AS n FROM works").get() as {
           n: number;
         }
       ).n,
@@ -884,7 +907,7 @@ describe("sharing a model", () => {
   it("says of an update where the model is, on the maker's page or off it", async () => {
     const { env, token, cookie } = await member();
     const { id } = await shareCube(env, token);
-    await at(env, `/api/shapes/${id}`, {
+    await at(env, `/api/works/${id}`, {
       method: "POST",
       cookie,
       from: ORIGIN,
@@ -896,9 +919,12 @@ describe("sharing a model", () => {
       { title: "A cube", script: CUBE, acceptLicense: true, update: id },
       token,
     );
-    assert.match(wordsOf(updated), /stays off their page of models/);
     assert.match(
-      await (await at(env, "/shapes/Alice_3D")).text(),
+      wordsOf(updated),
+      /stays off their page, where they took it from/,
+    );
+    assert.match(
+      await (await at(env, "/Alice_3D")).text(),
       /Nothing is shared here yet/,
     );
   });
@@ -917,7 +943,7 @@ describe("sharing a model", () => {
     assert.equal(taken.isError, true);
     assert.deepEqual(
       db.raw
-        .prepare("SELECT title FROM shapes")
+        .prepare("SELECT title FROM works")
         .all()
         .map((row) => ({ ...row })),
       [{ title: "A cube" }],
@@ -981,7 +1007,7 @@ describe("sharing a model", () => {
     assert.match(wordsOf(both), /not both/);
     assert.equal(
       (
-        db.raw.prepare("SELECT COUNT(*) AS n FROM shapes").get() as {
+        db.raw.prepare("SELECT COUNT(*) AS n FROM works").get() as {
           n: number;
         }
       ).n,
@@ -1001,7 +1027,7 @@ describe("a shared model's page", () => {
       token,
     );
     const { id } = shared.structuredContent as { id: string };
-    const page = await at(env, `/shapes/Alice_3D/${id}`);
+    const page = await at(env, `/Alice_3D/${id}`);
     assert.equal(page.status, 200);
     assert.match(
       page.headers.get("content-security-policy") ?? "",
@@ -1020,7 +1046,7 @@ describe("a shared model's page", () => {
     assert.match(
       html,
       new RegExp(
-        `og:image" content="${ORIGIN}/shapes/Alice_3D/${id}/card\\.png\\?v=\\d+"`,
+        `og:image" content="${ORIGIN}/Alice_3D/${id}/card\\.png\\?v=\\d+"`,
       ),
     );
     // What the maker wrote never closes the page's script.
@@ -1039,7 +1065,7 @@ describe("a shared model's page", () => {
   it("has a card: a picture of the model, 1200 by 630", async () => {
     const { env, token } = await member();
     const { id } = await shareCube(env, token);
-    const card = await at(env, `/shapes/Alice_3D/${id}/card.png`);
+    const card = await at(env, `/Alice_3D/${id}/card.png`);
     assert.equal(card.status, 200);
     assert.equal(card.headers.get("content-type"), "image/png");
     const bytes = new Uint8Array(await card.arrayBuffer());
@@ -1048,7 +1074,7 @@ describe("a shared model's page", () => {
     assert.deepEqual([header.getUint32(0), header.getUint32(4)], [1200, 630]);
     // Asked about every time, and not sent again while it is the same.
     assert.equal(card.headers.get("cache-control"), "public, no-cache");
-    const same = await at(env, `/shapes/Alice_3D/${id}/card.png`, {
+    const same = await at(env, `/Alice_3D/${id}/card.png`, {
       headers: { "if-none-match": card.headers.get("etag") ?? "" },
     });
     assert.equal(same.status, 304);
@@ -1058,23 +1084,29 @@ describe("a shared model's page", () => {
     const db = database();
     const { env, token } = await member(ALICE, db);
     const { id } = await shareCube(env, token);
-    const lower = await at(env, `/shapes/alice_3d/${id}`);
+    const lower = await at(env, `/alice_3d/${id}`);
     // (Not for good: a handle changes, and may change back.)
     assert.equal(lower.status, 302);
     assert.equal(lower.headers.get("cache-control"), "no-store");
-    assert.equal(lower.headers.get("location"), `/shapes/Alice_3D/${id}`);
+    assert.equal(lower.headers.get("location"), `/Alice_3D/${id}`);
     await signIn(world({ ...ALICE, username: "alice_new" }, db).env);
-    const old = await at(env, `/shapes/Alice_3D/${id}`);
-    assert.equal(old.headers.get("location"), `/shapes/alice_new/${id}`);
+    const old = await at(env, `/Alice_3D/${id}`);
+    assert.equal(old.headers.get("location"), `/alice_new/${id}`);
   });
 
   it("is on its maker's page of models, until they take it off", async () => {
     const { env, token, cookie } = await member();
     const { id } = await shareCube(env, token, "A <cube>");
-    const listed = await (await at(env, "/shapes/alice_3d")).text();
-    assert.match(listed, new RegExp(`href="/shapes/Alice_3D/${id}"`));
+    // (Asked in other letters, it is sent on to the handle as X writes it.)
+    assert.equal(
+      (await at(env, "/alice_3d")).headers.get("location"),
+      "/Alice_3D",
+    );
+    const listed = await (await at(env, "/Alice_3D")).text();
+    assert.match(listed, new RegExp(`href="/Alice_3D/${id}"`));
+    assert.match(listed, /<small>3D model · \d{4}-\d\d-\d\d<\/small>/);
     assert.match(listed, /A &#60;cube&#62;/);
-    const off = await at(env, `/api/shapes/${id}`, {
+    const off = await at(env, `/api/works/${id}`, {
       method: "POST",
       cookie,
       from: ORIGIN,
@@ -1082,12 +1114,12 @@ describe("a shared model's page", () => {
     });
     assert.equal(off.status, 200);
     assert.match(
-      await (await at(env, "/shapes/Alice_3D")).text(),
+      await (await at(env, "/Alice_3D")).text(),
       /Nothing is shared here yet/,
     );
     // Its address still opens.
-    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 200);
-    assert.equal((await at(env, "/shapes/nobody")).status, 404);
+    assert.equal((await at(env, `/Alice_3D/${id}`)).status, 200);
+    assert.equal((await at(env, "/nobody")).status, 404);
   });
 
   it("is opened by an assistant, with its source as content", async () => {
@@ -1112,10 +1144,38 @@ describe("a shared model's page", () => {
     assert.ok(Date.now() - began < 2000);
   });
 
+  it("opens 3D models alone: what is shared of another kind is said to be that", async () => {
+    const { env, db, token } = await member();
+    const { id } = await shareCube(env, token);
+    db.raw.prepare("UPDATE works SET kind = 'jingle'").run();
+    const withJingles: McpEnv = {
+      ...env,
+      site: {
+        ...SITE,
+        kinds: [
+          ...SITE.kinds,
+          {
+            ...shapeKind(async () => VIEW_HTML),
+            key: "jingle",
+            one: "jingle",
+            madeWith: "JingleScript",
+          },
+        ],
+      },
+    };
+    const opened = await tool(withJingles, SHOW_TOOL, { shape: id });
+    assert.equal(opened.isError, true);
+    assert.match(
+      wordsOf(opened),
+      /is a jingle \(made with JingleScript\), not a 3D model/,
+    );
+    assert.doesNotMatch(wordsOf(opened), /cube/);
+  });
+
   it("says so, with its source, when a shared model no longer builds", async () => {
     const { env, token, db } = await member();
     const { id } = await shareCube(env, token);
-    db.raw.prepare("UPDATE shapes SET script = 'cube {'").run();
+    db.raw.prepare("UPDATE works SET script = 'cube {'").run();
     const opened = await tool(env, SHOW_TOOL, { shape: id });
     assert.equal(opened.isError, true);
     assert.match(wordsOf(opened), /could not be built here/);
@@ -1147,7 +1207,7 @@ describe("what a maker may do", () => {
     const bob = await member(BOB, db);
     const { id } = await shareCube(alice.env, alice.token);
     const remove = (more: { cookie?: string; from?: string }) =>
-      at(alice.env, `/api/shapes/${id}`, { method: "DELETE", ...more });
+      at(alice.env, `/api/works/${id}`, { method: "DELETE", ...more });
     assert.equal((await remove({ from: ORIGIN })).status, 401);
     assert.equal(
       (await remove({ cookie: bob.cookie, from: ORIGIN })).status,
@@ -1159,16 +1219,13 @@ describe("what a maker may do", () => {
       403,
     );
     assert.equal((await remove({ cookie: alice.cookie })).status, 403);
-    assert.equal((await at(alice.env, `/shapes/Alice_3D/${id}`)).status, 200);
+    assert.equal((await at(alice.env, `/Alice_3D/${id}`)).status, 200);
     assert.equal(
       (await remove({ cookie: alice.cookie, from: ORIGIN })).status,
       200,
     );
-    assert.equal((await at(alice.env, `/shapes/Alice_3D/${id}`)).status, 404);
-    assert.equal(
-      (await at(alice.env, `/shapes/Alice_3D/${id}/card.png`)).status,
-      404,
-    );
+    assert.equal((await at(alice.env, `/Alice_3D/${id}`)).status, 404);
+    assert.equal((await at(alice.env, `/Alice_3D/${id}/card.png`)).status, 404);
   });
 });
 
@@ -1177,7 +1234,7 @@ describe("whoever runs the site", () => {
     const { env, token } = await member();
     const { id } = await shareCube(env, token);
     const report = (from?: string) =>
-      at(env, `/api/shapes/${id}/report`, {
+      at(env, `/api/works/${id}/report`, {
         method: "POST",
         ...(from ? { from } : {}),
         body: JSON.stringify({ reason: "not a cube" }),
@@ -1191,10 +1248,10 @@ describe("whoever runs the site", () => {
     assert.equal((await reports()).status, 401);
     assert.equal((await reports("a-wrong-token-long-enough-0000")).status, 401);
     const read = (await (await reports(ADMIN)).json()) as {
-      reports: { shape: string; reason: string }[];
+      reports: { work: string; kind: string; reason: string }[];
     };
     assert.deepEqual(
-      read.reports.map((one) => [one.shape, one.reason]),
+      read.reports.map((one) => [one.work, one.reason]),
       [[id, "not a cube"]],
     );
   });
@@ -1211,16 +1268,16 @@ describe("whoever runs the site", () => {
     const { env, token } = await member();
     const { id } = await shareCube(env, token);
     const set = (hidden: boolean) =>
-      at(env, `/api/admin/shapes/${id}`, {
+      at(env, `/api/admin/works/${id}`, {
         method: "POST",
         headers: { authorization: `Bearer ${ADMIN}` },
         body: JSON.stringify({ hidden }),
       });
     assert.equal((await set(true)).status, 200);
-    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 404);
+    assert.equal((await at(env, `/Alice_3D/${id}`)).status, 404);
     assert.equal((await tool(env, SHOW_TOOL, { shape: id })).isError, true);
     assert.equal((await set(false)).status, 200);
-    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 200);
+    assert.equal((await at(env, `/Alice_3D/${id}`)).status, 200);
   });
 
   it("sets an account aside: nothing of theirs shows, and they share no more", async () => {
@@ -1232,8 +1289,8 @@ describe("whoever runs the site", () => {
       body: JSON.stringify({ blocked: true }),
     });
     assert.equal(blocked.status, 200);
-    assert.equal((await at(env, `/shapes/Alice_3D/${id}`)).status, 404);
-    assert.equal((await at(env, "/shapes/Alice_3D")).status, 404);
+    assert.equal((await at(env, `/Alice_3D/${id}`)).status, 404);
+    assert.equal((await at(env, "/Alice_3D")).status, 404);
     const more = await tool(
       env,
       SHARE_TOOL,

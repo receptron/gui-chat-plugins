@@ -5,6 +5,7 @@
 // cookie of this site's own; only the hash of its token is kept.
 //
 // As MulmoGames signs people in (its share/auth.ts), which this follows.
+// Nothing here knows what the site is of: its cookies' names come from `Site`.
 import {
   drawn,
   fromHere,
@@ -13,7 +14,8 @@ import {
   refused,
   signsIn,
   type Database,
-  type Env,
+  type Site,
+  type SiteEnv,
 } from "./base";
 
 /** Somebody signed in, as a page may know them. */
@@ -27,8 +29,11 @@ export type User = {
  *  the site has set them aside. */
 export type Member = User & { blocked: boolean };
 
-const SESSION = "__Host-ss_session";
-const OAUTH = "__Host-ss_oauth";
+// `__Host-`: sent only to this host, only over https, for every path. The
+// site's own letters are in the name, so two sites on one domain (one under
+// a path of the other) keep theirs apart.
+const sessionOf = (site: Site): string => `__Host-${site.key}_session`;
+const oauthOf = (site: Site): string => `__Host-${site.key}_oauth`;
 const DAY = 86_400;
 /** A browser stays signed in this long after it was last seen, and is given a
  *  new term once half of it has passed. */
@@ -128,9 +133,10 @@ export const memberOf = (row: Row): Member => ({
 async function signedIn(
   request: Request,
   db: Database | undefined,
+  site: Site,
   now: number,
 ): Promise<{ user: Member; token: string; expires: number } | null> {
-  const token = cookieOf(request, SESSION);
+  const token = cookieOf(request, sessionOf(site));
   if (!db || !token || !/^[A-Za-z0-9]{40}$/.test(token)) return null;
   const row = await db
     .prepare(
@@ -147,10 +153,11 @@ async function signedIn(
  *  signed in. */
 export const userOf = async (
   request: Request,
-  env: Env,
+  env: SiteEnv,
+  site: Site,
 ): Promise<Member | null> =>
-  (await signedIn(request, env.db, Math.floor(Date.now() / 1000)))?.user ??
-  null;
+  (await signedIn(request, env.db, site, Math.floor(Date.now() / 1000)))
+    ?.user ?? null;
 
 /** What X says of an account, when it is what it should be. */
 type Account = {
@@ -254,9 +261,12 @@ async function userFor(
 /** Everything under /api/auth/. `parts` is the path after it. */
 export async function auth(
   request: Request,
-  env: Env,
+  env: SiteEnv,
+  site: Site,
   parts: string[],
 ): Promise<Response> {
+  const SESSION = sessionOf(site);
+  const OAUTH = oauthOf(site);
   const db = env.db;
   const url = new URL(request.url);
   const now = Math.floor(Date.now() / 1000);
@@ -265,7 +275,7 @@ export async function auth(
   // Whether anybody is signed in is asked by every page, on a site that has
   // signing in and on one that has not.
   if (route === "GET me") {
-    const here = await signedIn(request, db, now);
+    const here = await signedIn(request, db, site, now);
     // A page is told who it is; whether they were set aside is the service's
     // to know.
     const user: User | null = here
