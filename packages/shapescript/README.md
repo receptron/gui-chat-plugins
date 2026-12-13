@@ -415,6 +415,22 @@ looks from, so presenting the script and pressing **Reset Camera** gives the fix
 MCP view a host sends it as `_meta.shape.camera`. The angle of view is `VIEWER_FOV` in both.
 Ambient occlusion is not part of the rig, and thumbnails and `./render` keep their own lights.
 
+For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view
+(`yarn build` first; it needs Puppeteer's Chromium, the optional peer of `./render`). From the
+repository root:
+
+```sh
+yarn tsx packages/shapescript/scripts/compare-lighting.ts <output directory> [--runs 3] [--gpu]
+```
+
+It shows upstream's Train, Cog and Fillet and `STUDIO_COMPARISON`, each from one fixed viewpoint,
+and writes `<model>-before.png`, `<model>-studio.png` and `<model>-after.png` (default lights,
+studio lights, default lights again) and `results.json` into the directory, which is yours to
+choose: the pictures are not kept in the repository. It prints, as the median of the runs, the
+time to the first display and the time each switch of lights takes, and exits 1 unless the
+picture after is the picture before, pixel for pixel. Chromium's software GL by default, so the
+pictures do not depend on the machine's graphics card; `--gpu` leaves Chromium its own choice.
+
 ## Builders and additional expressions
 
 ```text
