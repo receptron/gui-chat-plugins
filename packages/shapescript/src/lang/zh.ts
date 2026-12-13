@@ -5,6 +5,7 @@ const zh: Messages = {
   resetCamera: "重置相机",
   wireframe: "线框",
   grid: "网格",
+  studioLighting: "影棚灯光",
   parseError: "语法错误：",
   editSource: "编辑 ShapeScript 源码",
   scriptEditorLabel: "ShapeScript 源码",

@@ -5,6 +5,7 @@ const es: Messages = {
   resetCamera: "Restablecer cámara",
   wireframe: "Malla",
   grid: "Cuadrícula",
+  studioLighting: "Iluminación de estudio",
   parseError: "Error de sintaxis:",
   editSource: "Editar el código ShapeScript",
   scriptEditorLabel: "Código ShapeScript",

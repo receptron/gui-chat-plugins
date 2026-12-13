@@ -3,6 +3,9 @@ export interface Messages {
   resetCamera: string;
   wireframe: string;
   grid: string;
+  /** Toggle: the opt-in studio lights (environment map, tone mapping, ground
+   *  shadow) in place of the default ones. */
+  studioLighting: string;
   parseError: string;
   editSource: string;
   scriptEditorLabel: string;

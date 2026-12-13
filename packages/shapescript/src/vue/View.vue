@@ -43,6 +43,20 @@
           <span class="material-icons" aria-hidden="true">grid_on</span>
           <span class="sr-only">{{ t.grid }}</span>
         </button>
+        <!-- Opt-in, to compare against the default lights: an environment
+             map made in the page, tone mapping and a shadow on the ground.
+             Display only: the model, its report and the downloads are the
+             same under either. -->
+        <button
+          class="control-btn icon-btn"
+          :title="t.studioLighting"
+          :aria-pressed="studioLighting"
+          data-testid="shapescript-studio-lighting"
+          @click="toggleStudioLighting"
+        >
+          <span class="material-icons" aria-hidden="true">light_mode</span>
+          <span class="sr-only">{{ t.studioLighting }}</span>
+        </button>
         <span class="toolbar-spacer" aria-hidden="true" />
         <!-- One Download menu instead of a button per format: three
              "Download X" buttons were most of the toolbar. Disabled while the
@@ -202,6 +216,12 @@ import { astToThreeJS, sceneInfoOf } from "../shapescript/toThreeJS";
 import { shapeReportOf, type ShapeReport } from "../shapescript/report";
 import { removeAndDispose, disposeObject3D } from "../shapescript/dispose";
 import {
+  createViewerLighting,
+  VIEWER_FOV,
+  type ViewerLighting,
+} from "../display/lighting";
+import { HOME_VIEWPOINT, type Viewpoint } from "../display/comparison";
+import {
   shapeScriptToUsdz,
   USDZ_EXTENSION,
   USDZ_MIME_TYPE,
@@ -281,6 +301,9 @@ const sourceSync = new SourceSync();
 const currentKey = (): string => resultKey(props.selectedResult);
 const showWireframe = ref(false);
 const showGrid = ref(true);
+/** The studio lights in place of the default ones. Not kept with the result:
+ *  a view opens under the default lights. */
+const studioLighting = ref(false);
 
 // Check if script has been modified
 const hasChanges = computed(() => {
@@ -423,6 +446,7 @@ let renderer: THREE.WebGLRenderer;
 let controls: OrbitControls;
 let animationId: number;
 let gridHelper: THREE.GridHelper;
+let lighting: ViewerLighting | undefined;
 let sceneObjects: THREE.Object3D[] = [];
 let cameraChangeTimeout: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -526,9 +550,8 @@ function initScene() {
   // Create camera
   const width = viewport.value.clientWidth;
   const height = viewport.value.clientHeight;
-  camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
-  camera.position.set(5, 5, 10);
-  camera.lookAt(0, 0, 0);
+  camera = new THREE.PerspectiveCamera(VIEWER_FOV, width / height, 0.1, 1000);
+  lookFrom(HOME_VIEWPOINT);
 
   // Create renderer
   // Transparent, so the viewport's own ground (in the host theme's colours)
@@ -549,14 +572,9 @@ function initScene() {
 
   // Lights: a sky/ground fill so no face goes black, a key light from above
   // and the front, and a weaker fill from the other side. With one light and
-  // a flat ambient, the faces of a model read as one colour.
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f4a, 1.1));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.9);
-  keyLight.position.set(6, 10, 8);
-  scene.add(keyLight);
-  const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
-  fillLight.position.set(-8, 4, -6);
-  scene.add(fillLight);
+  // a flat ambient, the faces of a model read as one colour. The same as the
+  // MCP view's (../display/lighting), which also holds the studio ones.
+  lighting = createViewerLighting(scene, renderer);
 
   // Add grid helper
   gridHelper = new THREE.GridHelper(20, 20);
@@ -598,6 +616,8 @@ function handleResize() {
 // geometry and material is disposed, and this runs again on every script edit
 // and wireframe toggle, so the leak ends in a lost WebGL context.
 function clearScene() {
+  // Before the model goes: the lights hold it, to fit the ground under it.
+  lighting?.setSubject(null);
   sceneObjects.forEach((obj) => removeAndDispose(scene, obj));
   sceneObjects = [];
 }
@@ -608,6 +628,7 @@ function renderScript(script: string) {
   });
   scene.add(group);
   sceneObjects.push(group);
+  lighting?.setSubject(group);
   const info = sceneInfoOf(group);
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
@@ -648,9 +669,13 @@ function animate() {
   renderer.render(scene, camera);
 }
 
+function lookFrom(view: Viewpoint) {
+  camera.position.set(view.position.x, view.position.y, view.position.z);
+  camera.lookAt(view.target.x, view.target.y, view.target.z);
+}
+
 function resetCamera() {
-  camera.position.set(5, 5, 10);
-  camera.lookAt(0, 0, 0);
+  lookFrom(HOME_VIEWPOINT);
   controls.reset();
 }
 
@@ -799,6 +824,20 @@ function toggleGrid() {
   showGrid.value = !showGrid.value;
 }
 
+function toggleStudioLighting() {
+  if (!lighting) return;
+  const studio = !studioLighting.value;
+  try {
+    lighting.setMode(studio ? "studio" : "default");
+    studioLighting.value = studio;
+  } catch (error) {
+    // The environment map could not be made (a lost context): the default
+    // lights are still on, and the button says so.
+    studioLighting.value = false;
+    console.error("ShapeScript studio lighting failed:", error);
+  }
+}
+
 function cleanup() {
   disposed = true;
   document.removeEventListener("mousedown", closeDownloadMenuFromOutside);
@@ -808,6 +847,10 @@ function cleanup() {
   if (copiedTimeout !== null) {
     clearTimeout(copiedTimeout);
   }
+  // The lights first: they hold the model, and their environment and shadow
+  // maps are the renderer's to free while it is still there.
+  lighting?.dispose();
+  lighting = undefined;
   sceneObjects.forEach((obj) => removeAndDispose(scene, obj));
   sceneObjects = [];
   if (animationId) {

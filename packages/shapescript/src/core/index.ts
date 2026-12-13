@@ -162,3 +162,26 @@ export {
   summarizeShapeReport,
 } from "../shapescript/report";
 export type { ShapeReport } from "../shapescript/report";
+// What a viewer draws a model under and from where: the lights the View and
+// the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
+// compare them with. Display only; nothing here touches the DOM.
+export {
+  createViewerLighting,
+  roomEnvironment,
+  DEFAULT_LIGHTING,
+  STUDIO_LIGHTING,
+  VIEWER_FOV,
+} from "../display/lighting";
+export type {
+  EnvironmentMap,
+  LightingMode,
+  StudioSettings,
+  ViewerLighting,
+  ViewerLightingOptions,
+} from "../display/lighting";
+export {
+  HOME_VIEWPOINT,
+  STUDIO_COMPARISON,
+  readViewpoint,
+} from "../display/comparison";
+export type { Viewpoint } from "../display/comparison";

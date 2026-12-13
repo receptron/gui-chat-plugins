@@ -1,5 +1,24 @@
 # Changelog
 
+## 8.5.0
+
+- **Studio lighting, to compare with the default.** The View has a **Studio Lighting** toggle,
+  off unless pressed: an environment map made in the page (a neutral room with soft boxes, no
+  image fetched), tone mapping (Khronos PBR Neutral) and the key light's shadow on a ground at
+  the model's lowest point. It is display only: the ground and the lights are the scene's, never
+  the model's, so the report, the size and every download are the same under either. What the
+  studio made (the environment map, the shadow map, the ground) is disposed when the default
+  lights are entered again and when the View goes. It is not yet the default, and is not kept
+  with the result: a View opens under the lights it always had.
+- The lights are now one module the View and the MCP view share, `createViewerLighting` on `.`,
+  with `DEFAULT_LIGHTING` (the three lights both had, value for value),
+  `STUDIO_LIGHTING` and `setMode("studio", { … })` to switch the environment, the tone mapping
+  or the shadow off one at a time. Nothing in it touches the DOM.
+- `STUDIO_COMPARISON`: a scene to compare lighting with (two rows of spheres from mirror to
+  matte, metal and paint, and three solids standing on the ground) and the viewpoint to see it
+  from, `HOME_VIEWPOINT`: where the View first looks from, so **Reset Camera** there is the fixed
+  view. `readViewpoint` reads one a host sent.
+
 ## 8.4.1
 
 - Fix: `orientation` as a command inside a block (`group { orientation … }`, a custom shape's

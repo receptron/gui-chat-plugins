@@ -380,6 +380,41 @@ The View shows the size, mesh and triangle counts above the model and the warnin
 It computes them itself (`shapeReportOf` on the scene it built), so they describe the script as
 edited in its editor, which the tool never saw. `data` does not carry the report.
 
+## Studio lighting (opt-in, for comparison)
+
+The View's **Studio Lighting** toggle swaps its default lights for a studio rig: an environment
+map made in the page from a neutral room with soft boxes (no image is fetched), Khronos PBR
+Neutral tone mapping, and the key light's shadow on a ground at the model's lowest point. It is
+off unless pressed, is not kept with the result, and is display only: the ground and the lights
+are added to the scene, never to the model, so the report, the size and the downloads do not
+change. Leaving the studio disposes what it made (environment map, shadow map, ground). It needs
+nothing from the host.
+
+The lights are one module, on `.`, that the MCP view (`@gui-chat-plugin/shapescript-mcp`) uses
+too, so a model is lit the same in both:
+
+```ts
+import {
+  createViewerLighting,
+  STUDIO_COMPARISON,
+} from "@gui-chat-plugin/shapescript";
+
+const lighting = createViewerLighting(scene, renderer); // the default rig, as it always was
+lighting.setSubject(group); // the model: the ground and the shadow are fitted to it
+lighting.setMode("studio"); // or one part at a time, to measure each:
+lighting.setMode("studio", { groundShadow: false, toneMapping: false });
+lighting.setMode("default"); // disposes what the studio held
+lighting.setSubject(null); // before disposing the model
+lighting.dispose(); // before disposing the renderer
+```
+
+`STUDIO_COMPARISON` is `{ title, script, camera }`: a scene to compare lighting with (a row of
+metal and a row of paint, each from roughness 0 to 1, and three solids standing on the ground)
+and the fixed viewpoint to see it from. That viewpoint is `HOME_VIEWPOINT`, where the View first
+looks from, so presenting the script and pressing **Reset Camera** gives the fixed view; in the
+MCP view a host sends it as `_meta.shape.camera`. The angle of view is `VIEWER_FOV` in both.
+Ambient occlusion is not part of the rig, and thumbnails and `./render` keep their own lights.
+
 ## Builders and additional expressions
 
 ```text
