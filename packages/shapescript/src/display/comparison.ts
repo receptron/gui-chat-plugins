@@ -10,14 +10,16 @@ interface Point {
 }
 
 /** Where a camera stands and what it looks at. The shape of the View's saved
- *  `viewState.cameraState`. */
+ *  `viewState.cameraState`, of the `viewState.initialCamera` a host may give
+ *  it, and of the MCP view's `_meta.shape.camera`. */
 export interface Viewpoint {
   position: Point;
   target: Point;
 }
 
-/** Where the plugin's View first looks from, and looks from again on Reset
- *  Camera. */
+/** The fixed viewpoint the comparison scene is seen from, and where the
+ *  plugin's View opened every model before 8.5.0. The View now opens fitted
+ *  to its model (./camera), and a host names this one to get it. */
 export const HOME_VIEWPOINT: Viewpoint = {
   position: { x: 5, y: 5, z: 10 },
   target: { x: 0, y: 0, z: 0 },
@@ -50,7 +52,7 @@ export function readViewpoint(value: unknown): Viewpoint | null {
 /** The scene to compare lighting with. Two rows of spheres that differ only
  *  in roughness, from mirror to matte — metal behind, paint in front — and
  *  three solids standing on the ground, for where they meet it. Everything
- *  stands on y = 0 and fits the view from HOME_VIEWPOINT. */
+ *  stands on y = 0 and is in sight from HOME_VIEWPOINT. */
 const SCRIPT = `// Lighting comparison: roughness from 0 to 1, left to right
 detail 32
 

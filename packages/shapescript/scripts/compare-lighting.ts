@@ -10,20 +10,26 @@
 // Into the directory, for `<view>` of `mcp` and `vue`:
 // `<model>-<view>-before.png`, `-studio.png` and `-after.png` (the stage
 // alone, from the first run), `<model>-<view>-outline.png` (the model alone,
-// on nothing) and `results.json`. On the terminal: a table of the timings,
-// each the median of the runs, and one of how the two views frame each model.
+// on nothing), `<model>-<view>-fitted.png` (the same with no viewpoint given:
+// the view each opens a model with) and `results.json`. On the terminal: a
+// table of the timings, each the median of the runs, one of how the two views
+// frame each model from its fixed viewpoint, and one of how they frame it
+// when left to fit it.
 //
 // Each run opens the view in a page of its own, so every first display and
 // every switch to the studio lights is a cold one. Going back to the default
 // lights must give the picture there was before, pixel for pixel, and the
-// model must cover the same pixels of the same stage in both views: where
-// either fails, the script says so and exits 1.
+// model must cover the same pixels of the same stage in both views, from the
+// fixed viewpoint and fitted. A fitted view that is turned by a drag must
+// change, and Reset must then give the fitted picture back, pixel for pixel
+// (in the Vue View, saving the camera the drag left and dropping it again).
+// Where any of these fails, the script says so and exits 1.
 //
 // The Vue View is `dist/vue.js` as a host mounts it — given a runtime at
-// PLUGIN_RUNTIME_KEY, the model as its result and the viewpoint as the
-// result's saved camera — in a page bundled in memory, its stage made the
-// size of the MCP view's. Its grid is on, as it opens; the outline is taken
-// with the grid off.
+// PLUGIN_RUNTIME_KEY, the model as its result, the viewpoint as the result's
+// saved camera, and each result it emits given back to it — in a page
+// bundled in memory, its stage made the size of the MCP view's. Its grid is
+// on, as it opens; the outlines are taken with the grid off.
 //
 // Chromium's software GL (SwiftShader) by default, as the renderer uses and as
 // a machine without a graphics card has: the pictures are then the same from
@@ -52,7 +58,8 @@ interface Model {
   name: string;
   title: string;
   script: string;
-  camera: Viewpoint;
+  /** Where it is seen from; none for the view's own fitted view. */
+  camera?: Viewpoint;
 }
 
 const upstream = (title: string, camera: Viewpoint): Model => ({
@@ -99,8 +106,13 @@ interface Viewer {
   stage: string;
   light: string;
   bad: string;
+  /** Selector of the button that resets the view. */
+  reset: string;
   /** In-page: true once the model is up. */
   shown: string;
+  /** In-page: true while the view keeps a camera the user left, where the
+   *  view keeps one. */
+  saved?: string;
   /** Selector of a grid to switch off for the outline, where there is one. */
   grid?: string;
   /** The size of what was built. */
@@ -123,6 +135,7 @@ const mcp: Viewer = {
   stage: "#stage",
   light: "#light",
   bad: "#notice.bad",
+  reset: "#reset",
   shown: "document.body.dataset.shown !== undefined",
   bytes: bytesOf(VIEW, "packages/shapescript-mcp"),
   // As ChatGPT's bridge hands the view what the tool answered: no host to
@@ -137,20 +150,31 @@ const mcp: Viewer = {
 
 /** A host for the built Vue View, as text: the runtime a host provides (no
  *  file layer, so `dispatch` is never called), and the model as a result
- *  whose saved camera is the viewpoint. */
+ *  whose saved camera is the viewpoint, where there is one. A result the View
+ *  emits is the one it is then given, as a host keeps it. */
 const VUE_HOST = `
 import { createApp, h, ref } from "vue";
 import { PLUGIN_RUNTIME_KEY } from "gui-chat-protocol/vue";
 import { View } from ${JSON.stringify(VUE_VIEW.replaceAll("\\", "/"))};
 const { title, script, camera } = window.shape;
-const selectedResult = {
+const selectedResult = ref({
+  uuid: "compare-lighting",
   toolName: "presentShapeScript",
   message: "",
   title,
   data: { script },
-  viewState: { cameraState: camera },
-};
-createApp({ render: () => h(View, { selectedResult }) })
+  viewState: camera ? { cameraState: camera } : {},
+});
+window.savedCamera = () => selectedResult.value.viewState?.cameraState ?? null;
+createApp({
+  render: () =>
+    h(View, {
+      selectedResult: selectedResult.value,
+      onUpdateResult: (next) => {
+        selectedResult.value = next;
+      },
+    }),
+})
   .provide(PLUGIN_RUNTIME_KEY, {
     locale: ref("en"),
     dispatch: () => Promise.reject(new Error("no host")),
@@ -199,7 +223,9 @@ const vue: Viewer = {
   stage: VIEWPORT,
   light: '[data-testid="shapescript-studio-lighting"]',
   bad: '[data-testid="shapescript-parse-error"]',
+  reset: '[data-testid="shapescript-reset-camera"]',
   shown: `document.querySelector(${JSON.stringify(`${VIEWPORT} canvas`)}) !== null`,
+  saved: "window.savedCamera() !== null",
   grid: '[data-testid="shapescript-grid"]',
   bytes: bytesOf(VUE_VIEW, "packages/shapescript"),
   async open(page, { title, script, camera }, stage) {
@@ -411,6 +437,93 @@ async function run(
   }
 }
 
+interface Fit {
+  /** The stage's size, in CSS pixels. */
+  stage: Size;
+  /** Share of pixels that differ, exactly: the fitted view and the same view
+   *  after a drag (the turn is the user's to make), the fitted view and the
+   *  view after Reset (0 when the fit came back). */
+  turned: number;
+  unreset: number;
+  /** The model alone, as the view opens it with no viewpoint given. */
+  outline: string;
+}
+
+/** How long a turn is left to settle where the view saves nothing to wait
+ *  for: Reset is pressed with whatever is left of it. */
+const TURN_MS = 400;
+
+/** Opens the view on a model with no viewpoint, turns it by a drag, and
+ *  resets it. */
+async function fit(
+  browser: Awaited<ReturnType<typeof puppeteer.launch>>,
+  viewer: Viewer,
+  model: Model,
+  stage?: Size,
+): Promise<Fit> {
+  const page = await browser.newPage();
+  try {
+    page.setDefaultTimeout(TIMEOUT_MS);
+    await page.setViewport(FRAME);
+    await page.emulateMediaFeatures([
+      { name: "prefers-color-scheme", value: "light" },
+    ]);
+    await viewer.open(page, { ...model, camera: undefined }, stage);
+    await page.waitForFunction(
+      `${viewer.shown} || ${find(viewer.bad)} !== null`,
+    );
+    const first = await state(page, viewer);
+    if (first.bad || !first.shown)
+      throw new Error(first.bad || "the model was not shown");
+    if (viewer.grid) await page.evaluate(click(viewer.grid));
+    await page.addStyleTag({
+      content: "*, *::before, *::after { background: transparent !important; }",
+    });
+    await page.evaluate(DRAWN);
+    const outline = await picture(page, viewer, true);
+    const saved = async (): Promise<boolean> =>
+      viewer.saved ? ((await page.evaluate(viewer.saved)) as boolean) : false;
+    if (await saved())
+      throw new Error("the view saved a camera nobody turned it to");
+
+    const frame = await (await page.$(viewer.stage))?.boundingBox();
+    if (!frame) throw new Error("the view has no stage");
+    const from = {
+      x: frame.x + frame.width / 2,
+      y: frame.y + frame.height / 2,
+    };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 140, from.y + 50, { steps: 8 });
+    await page.mouse.up();
+    // The View saves the camera the user left, once it has stood still.
+    if (viewer.saved) await page.waitForFunction(viewer.saved);
+    else await new Promise((done) => setTimeout(done, TURN_MS));
+    await page.evaluate(DRAWN);
+    const turned = await picture(page, viewer, true);
+
+    await page.evaluate(click(viewer.reset));
+    await page.evaluate(DRAWN);
+    if (await saved())
+      throw new Error("Reset left the saved camera with the result");
+    const back = await picture(page, viewer, true);
+    const differ = async (left: string, right: string): Promise<number> =>
+      (await page.evaluate(
+        `(${DIFFER})(${JSON.stringify([left, right])})`,
+      )) as number;
+    return {
+      stage: (await page.evaluate(
+        `(({ clientWidth, clientHeight }) => ({ width: clientWidth, height: clientHeight }))(${find(viewer.stage)})`,
+      )) as Size,
+      turned: await differ(outline, turned),
+      unreset: await differ(outline, back),
+      outline,
+    };
+  } finally {
+    await page.close();
+  }
+}
+
 const median = (values: number[]): number => {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
@@ -474,6 +587,7 @@ try {
 
   const results = [];
   const framings: string[] = [];
+  const fittings: string[] = [];
   for (const model of MODELS) {
     const outlines: string[] = [];
     const views = [];
@@ -520,11 +634,39 @@ try {
     framings.push(
       `| ${model.title} | ${sizes.join(" | ")} | ${framing.boxes.map((box) => box.join(", ")).join(" | ")} | ${share(framing.apart)} ${same ? "✓" : "✗"} |`,
     );
+
+    // The same model with no viewpoint given: each view's own fitted view,
+    // on a stage of the same size, then turned and reset.
+    const fits = [];
+    for (const viewer of [mcp, vue]) {
+      const { outline, ...numbers } = await fit(browser, viewer, model, stage);
+      writeFileSync(
+        join(out, `${model.name}-${viewer.name}-fitted.png`),
+        Buffer.from(outline, "base64"),
+      );
+      fits.push({ view: viewer.name, outline, ...numbers });
+    }
+    const fitted = (await bench.evaluate(
+      `(${FRAMING})(${JSON.stringify(fits.map((one) => one.outline))})`,
+    )) as { boxes: number[][]; apart: number };
+    const alike =
+      fitted.apart === 0 &&
+      fits[0].stage.width === fits[1].stage.width &&
+      fits[0].stage.height === fits[1].stage.height;
+    const obeyed = fits.every((one) => one.turned > 0 && one.unreset === 0);
+    if (!alike || !obeyed) failed = true;
+    fittings.push(
+      `| ${model.title} | ${fitted.boxes.map((box) => box.join(", ")).join(" | ")} | ${share(fitted.apart)} ${alike ? "✓" : "✗"} | ${fits.map((one) => `${share(one.turned)}${one.turned > 0 ? "" : " ✗"} | ${share(one.unreset)} ${one.unreset === 0 ? "✓" : "✗"}`).join(" | ")} |`,
+    );
     results.push({
       model: model.title,
       camera: model.camera,
       views,
       framing,
+      fitted: {
+        ...fitted,
+        views: fits.map(({ outline: _outline, ...numbers }) => numbers),
+      },
     });
   }
   console.log(
@@ -532,6 +674,11 @@ try {
   );
   console.log("| --- | --- | --- | --- | --- | --- |");
   for (const line of framings) console.log(line);
+  console.log(
+    "\n| Model, fitted | MCP model box | Vue model box | Pixels framed differently | MCP: changed by a drag | MCP: not restored by Reset | Vue: changed by a drag | Vue: not restored by Reset |",
+  );
+  console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
+  for (const line of fittings) console.log(line);
   writeFileSync(
     join(out, "results.json"),
     `${JSON.stringify({ environment, results }, null, 2)}\n`,
@@ -542,7 +689,7 @@ try {
 }
 if (failed) {
   console.error(
-    "A model did not look as before once back under the default lights, the studio lights changed nothing, or the two views framed a model differently.",
+    "A model did not look as before once back under the default lights, the studio lights changed nothing, the two views framed a model differently (from its fixed viewpoint or fitted), a drag did not turn a fitted view, or Reset did not fit it again.",
   );
   process.exit(1);
 }

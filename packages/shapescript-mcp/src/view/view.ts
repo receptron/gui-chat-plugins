@@ -83,12 +83,6 @@ let shown: Shape | undefined;
 /** True under the studio lights: opt-in, and kept from model to model. */
 let studio = false;
 
-/** Where the model shown is first seen from: where its host said, or fitted. */
-function home(): void {
-  if (shown?.camera) stage?.look(shown.camera);
-  else stage?.reset();
-}
-
 /** Words in place of a model: while waiting, and when there is none to show. */
 function say(words: string): void {
   document.getElementById("message")?.remove();
@@ -286,7 +280,8 @@ function headline(shape: Shape, summary: string): void {
   get.onclick = () => downloads(shape, get);
   const again = el("button", "reset", "Reset view");
   again.type = "button";
-  again.onclick = home;
+  // Where the model was first seen from: where its host said, or fitted.
+  again.onclick = () => stage?.reset();
   // The studio lights, to compare with the default ones: display only, the
   // model and the downloads are the same under either.
   const light = el("button", "light", "Studio light");
@@ -369,8 +364,7 @@ function show(shape: Shape): void {
         studio = false;
       }
     }
-    const drawn = stage.draw(shape.script);
-    if (shape.camera) stage.look(shape.camera);
+    const drawn = stage.draw(shape.script, shape.camera);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
     tell(

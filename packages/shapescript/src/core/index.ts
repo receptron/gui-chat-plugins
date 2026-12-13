@@ -185,3 +185,16 @@ export {
   readViewpoint,
 } from "../display/comparison";
 export type { Viewpoint } from "../display/comparison";
+export {
+  createViewerCamera,
+  fitFraming,
+  framingOf,
+  narrowestHalfAngle,
+  FIT_DIRECTION,
+  FIT_MARGIN,
+} from "../display/camera";
+export type {
+  Framing,
+  ViewerCamera,
+  ViewerCameraOptions,
+} from "../display/camera";

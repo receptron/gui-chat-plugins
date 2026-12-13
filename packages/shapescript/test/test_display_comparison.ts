@@ -103,19 +103,20 @@ describe("the lighting comparison scene", () => {
 });
 
 describe("the fixed viewpoint", () => {
-  it("is where the View looks from, so Reset Camera there is the fixed view", () => {
+  it("is the comparison scene's, and no longer where the View opens", () => {
     assert.equal(STUDIO_COMPARISON.camera, HOME_VIEWPOINT);
     assert.deepEqual(HOME_VIEWPOINT, {
       position: { x: 5, y: 5, z: 10 },
       target: { x: 0, y: 0, z: 0 },
     });
-    // The View takes both from here, and its angle of view from the same
-    // place as the MCP view's.
+    // The View opens fitted to its model, as the MCP view does
+    // (test_display_camera.ts); a host names this viewpoint to see the scene
+    // from it. The angle of view is from the same place as the MCP view's.
     const view = readFileSync(
       join(import.meta.dirname, "../src/vue/View.vue"),
       "utf8",
     );
-    assert.equal(view.match(/lookFrom\(HOME_VIEWPOINT\)/g)?.length, 2);
+    assert.doesNotMatch(view, /HOME_VIEWPOINT/);
     assert.match(view, /PerspectiveCamera\(VIEWER_FOV,/);
     assert.doesNotMatch(view, /position\.set\(5, 5, 10\)/);
   });

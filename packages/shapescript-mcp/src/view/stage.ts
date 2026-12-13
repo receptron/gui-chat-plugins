@@ -5,6 +5,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   VIEWER_FOV,
   astToThreeJS,
+  createViewerCamera,
   createViewerLighting,
   parseShapeScript,
   sceneInfoOf,
@@ -22,14 +23,14 @@ export interface Drawn {
 }
 
 export interface Stage {
-  /** Builds the script and puts it up in place of what was there. Throws what
-   *  the engine throws for a script that does not build. */
-  draw(script: string): Drawn;
-  /** Looks at the whole model again, from where it was first seen. */
+  /** Builds the script and puts it up in place of what was there, seen from
+   *  `view` where a host named one (the same picture as another viewer's from
+   *  there) and fitted to the frame otherwise. Throws what the engine throws
+   *  for a script that does not build. */
+  draw(script: string, view?: Viewpoint): Drawn;
+  /** Looks at the model again from where it was first seen: the host's
+   *  viewpoint, or the fitted view. */
   reset(): void;
-  /** Looks from a given place at a given point, in place of the fitted view:
-   *  the same picture as another viewer's from there. `reset` fits again. */
-  look(view: Viewpoint): void;
   /** The lights the model is under: the default ones, or the studio ones to
    *  compare with them. Throws, and stays under the default ones, where the
    *  studio's environment map cannot be made. */
@@ -51,9 +52,6 @@ function release(root: THREE.Object3D): void {
     for (const material of materials) material.dispose();
   });
 }
-
-/** Where the camera looks from: above, in front and to the right. */
-const FROM = new THREE.Vector3(0.55, 0.5, 1).normalize();
 
 /** Throws where the browser gives no WebGL context. */
 export function makeStage(holder: HTMLElement): Stage {
@@ -87,60 +85,27 @@ export function makeStage(holder: HTMLElement): Stage {
       renderer.render(scene, camera);
     });
   };
-  /** Half the narrower of the camera's two angles of view. */
-  const narrowest = (): number => {
-    const half = THREE.MathUtils.degToRad(camera.fov / 2);
-    return Math.min(half, Math.atan(Math.tan(half) * camera.aspect));
-  };
+  // Where the camera stands is by the rules the plugin's View has too (the
+  // fitted view, a host's viewpoint, the user's own turn, a frame that
+  // changes shape): `createViewerCamera`.
+  const view = createViewerCamera(camera, controls);
   const size = (): void => {
     const width = holder.clientWidth;
     const height = holder.clientHeight;
     if (width === 0 || height === 0) return;
     renderer.setSize(width, height, false);
-    // A frame made narrower sees less to either side: the camera steps back
-    // by as much, along the line it is on, so what was in sight stays in
-    // sight and the user's own turn and zoom are kept.
-    const before = narrowest();
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    const after = narrowest();
-    if (after !== before)
-      camera.position
-        .sub(controls.target)
-        .multiplyScalar(Math.sin(before) / Math.sin(after))
-        .add(controls.target);
+    view.resize(width, height);
     redraw();
   };
   const watcher = new ResizeObserver(size);
   watcher.observe(holder);
   size();
 
-  /** The whole model in sight, whatever its size: a part of a millimetre and
-   *  a building are both written in the same units. */
-  const reset = (): void => {
-    const box = model
-      ? new THREE.Box3().setFromObject(model)
-      : new THREE.Box3();
-    const ball = box.isEmpty()
-      ? new THREE.Sphere(new THREE.Vector3(), 1)
-      : box.getBoundingSphere(new THREE.Sphere());
-    const radius = Math.max(ball.radius, 1e-6);
-    // Far enough that the ball fits the narrower of the two angles of view.
-    const distance = (radius / Math.sin(narrowest())) * 1.1;
-    camera.position.copy(ball.center).addScaledVector(FROM, distance);
-    camera.near = distance / 100;
-    camera.far = distance * 100;
-    camera.updateProjectionMatrix();
-    controls.target.copy(ball.center);
-    controls.update();
-    redraw();
-  };
-
   controls.addEventListener("change", redraw);
   redraw();
 
   return {
-    draw(script) {
+    draw(script, home) {
       const group = astToThreeJS(parseShapeScript(script));
       if (model) {
         // (The lights hold the model, to fit the ground under it.)
@@ -160,28 +125,15 @@ export function makeStage(holder: HTMLElement): Stage {
           )
         : null;
       size();
-      reset();
+      view.setSubject(group);
+      view.setHome(home ?? null);
+      // A model put up is seen from the start, wherever the last was left.
+      view.reset();
+      redraw();
       return { report: shapeReportOf(group), skipped: info.warnings };
     },
-    reset,
-    look(view) {
-      const from = new THREE.Vector3(
-        view.position.x,
-        view.position.y,
-        view.position.z,
-      );
-      const target = new THREE.Vector3(
-        view.target.x,
-        view.target.y,
-        view.target.z,
-      );
-      const distance = Math.max(from.distanceTo(target), 1e-6);
-      camera.position.copy(from);
-      camera.near = distance / 100;
-      camera.far = distance * 100;
-      camera.updateProjectionMatrix();
-      controls.target.copy(target);
-      controls.update();
+    reset() {
+      view.reset();
       redraw();
     },
     light(mode) {
@@ -195,6 +147,7 @@ export function makeStage(holder: HTMLElement): Stage {
       cancelAnimationFrame(frame);
       controls.removeEventListener("change", redraw);
       watcher.disconnect();
+      view.dispose();
       controls.dispose();
       // Before the renderer: their environment and shadow maps are its to
       // free.

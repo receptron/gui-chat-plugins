@@ -11,6 +11,11 @@
   looks from and returns to on **Reset view**, in place of the fitted view. The server sends
   none. `yarn dev`'s stand-in host has a **lighting comparison** button that presents the
   comparison scene from its fixed viewpoint.
+- Where the camera stands is now by a module the plugin's View shares (`createViewerCamera`), so
+  a model opens framed alike in both. The fitted view is the one this view always had, value for
+  value. A fitted view is fitted again when the frame changes shape; a view the user turned, or
+  one a host named, steps back along its own line as before, and its near and far planes now
+  step with it. **Reset view** stops a turn that was still settling.
 
 ## 0.2.0
 
