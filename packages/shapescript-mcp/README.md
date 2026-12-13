@@ -71,8 +71,8 @@ host's). `yarn dev`'s **lighting comparison** button does this with `STUDIO_COMP
 Where the camera stands is by the module the plugin's View uses too (`createViewerCamera`; the
 plugin's README, "Where the camera stands", has the rules in full). First to last: the user's own
 turn, pan or zoom, kept while the model is up; the host's `_meta.shape.camera`; the script's own
-`camera` block, where it has one (its `position`, `orientation` and `fov`: a subset of
-upstream's, in the plugin's README under "The script's own camera"; what is not used of it is in
+`camera` block, where it has one (its `position`, `orientation` and `fov`, 60° where it names
+none as upstream: a subset of upstream's, in the plugin's README under "The script's own camera"; what is not used of it is in
 the notice); the fitted view, which holds the whole model in the narrower of the frame's two
 angles of view whatever its size and wherever it stands. **Reset view** goes back to the host's
 viewpoint, to the script's camera where the host sent none, or to the fitted view where the

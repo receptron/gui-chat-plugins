@@ -23,8 +23,10 @@
 // every switch to the studio lights is a cold one. Going back to the default
 // lights must give the picture there was before, pixel for pixel, and the
 // model must cover the same pixels of the same stage in both views: from the
-// fixed viewpoint (which the script's camera must not move: a host's
-// viewpoint and a saved camera come before it), and with no viewpoint given.
+// fixed viewpoint, which each view is given as a host's (so the script's
+// camera must not move it, nor lend it its angle of view: Train's and Cog's
+// cameras are seen through 60°, a host's viewpoint through the viewers' own
+// 50°), and with no viewpoint given.
 // That view, turned by a drag, must change, and Reset must then give it back,
 // pixel for pixel (in the Vue View, saving the camera the drag left and
 // dropping it again): back to the script's camera where the script has one.
@@ -33,8 +35,8 @@
 // fails, the script says so and exits 1.
 //
 // The Vue View is `dist/vue.js` as a host mounts it — given a runtime at
-// PLUGIN_RUNTIME_KEY, the model as its result, the viewpoint as the result's
-// saved camera, and each result it emits given back to it — in a page
+// PLUGIN_RUNTIME_KEY, the model as its result, the viewpoint as the one a host
+// names (`viewState.initialCamera`), and each result it emits given back to it — in a page
 // bundled in memory, its stage made the size of the MCP view's. Its grid is
 // on, as it opens; the outlines are taken with the grid off.
 //
@@ -166,7 +168,8 @@ const mcp: Viewer = {
 
 /** A host for the built Vue View, as text: the runtime a host provides (no
  *  file layer, so `dispatch` is never called), and the model as a result
- *  whose saved camera is the viewpoint, where there is one. A result the View
+ *  with the viewpoint as the host's (`viewState.initialCamera`, what the MCP
+ *  view's `_meta.shape.camera` is), where there is one. A result the View
  *  emits is the one it is then given, as a host keeps it. */
 const VUE_HOST = `
 import { createApp, h, ref } from "vue";
@@ -179,7 +182,7 @@ const selectedResult = ref({
   message: "",
   title,
   data: { script },
-  viewState: camera ? { cameraState: camera } : {},
+  viewState: camera ? { initialCamera: camera } : {},
 });
 window.savedCamera = () => selectedResult.value.viewState?.cameraState ?? null;
 createApp({

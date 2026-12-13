@@ -413,7 +413,7 @@ lighting.dispose(); // before disposing the renderer
 metal and a row of paint, each from roughness 0 to 1, and three solids standing on the ground)
 and the fixed viewpoint to see it from, `HOME_VIEWPOINT`. A host names it to get it: for the View
 as the result's `viewState.initialCamera`, for the MCP view as `_meta.shape.camera`. The angle of
-view is `VIEWER_FOV` in both. Ambient occlusion is not part of the rig, and thumbnails and
+view is `VIEWER_FOV` (50°) in both. Ambient occlusion is not part of the rig, and thumbnails and
 `./render` keep their own lights.
 
 ### Where the camera stands
@@ -488,7 +488,7 @@ It is a subset of upstream's camera, and this is all of it:
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `position x y z`                                   | Where the camera stands. One value is X alone, as every `position`.                                                                                                                                                                                                                                                     |
 | `orientation roll yaw pitch`                       | Which way it looks, with every orientation's units and signs: half-turns, clockwise. A camera that is not turned looks down -Z; a positive yaw turns it toward +X, a positive pitch tips it down. Only the direction is kept: the viewers hold the horizon level, so a **roll** is reported in a warning and not shown. |
-| `fov`                                              | The vertical angle of view in half-turns, above 0 and under 1. Without it the viewers' own 50° is used. `fov 0` (upstream's orthographic view) is reported in a warning and the viewers' own angle is used.                                                                                                             |
+| `fov`                                              | The vertical angle of view in half-turns, above 0 and under 1. A camera without it has upstream's default, 60° (`SCRIPT_CAMERA_FOV`). A `fov` of 0 or less is upstream's orthographic view, which the viewers do not have: it is reported in a warning and the camera is kept without it, in perspective at that 60°.   |
 | `name`                                             | Read and unused: there is one camera to look from.                                                                                                                                                                                                                                                                      |
 | anything else (`width`, `height`, `background`, …) | Not used, and named in a warning. `width` and `height` size the picture upstream's app exports; here the frame is the host's.                                                                                                                                                                                           |
 
@@ -499,7 +499,12 @@ What a camera leaves out is filled in from the model:
 - `position` alone: it looks at the model's middle.
 - `orientation` alone: it looks that way at the whole model, from as far as the fitted view
   stands.
-- neither: the fitted view (through the camera's `fov`, if it gives one).
+- neither (a `fov` alone): the fitted view, through that angle.
+
+A camera with no `orientation` is not taken as looking down -Z, which is only where an
+orientation starts from (`orientation 0 0 0`): it is aimed at the model, as above. A block with
+nothing the viewers use (empty, only unused fields, or only an orthographic `fov`) is no camera:
+the fitted view, through the viewers' own 50°.
 
 Only the script's **first** camera is looked from, and only one **at the root of the script**: not
 inside a block, a loop or a condition, and not after a root-level `translate`, `rotate` or
@@ -509,24 +514,26 @@ line.
 
 A camera never stops a script, and never changes the model. Before 8.5.0 every `camera` block was
 skipped unread, so a block this reader cannot make sense of (two fields on a line, a value that
-is not numbers, a `fov` out of range, an undefined symbol) is still skipped, with a warning that
+is not numbers, a `fov` of a half-turn or more, an undefined symbol) is still skipped, with a warning that
 says why; only a block that never closes is an error, as it was. A camera adds nothing to the
 scene: the report, the sizes and the USDZ, GLB and STL downloads are those of the script without
 it (a GLB carries the script's warnings, as it always has, and so the wording of a camera's). Its
 values are read in a scope and a random sequence of their own, so an `rnd` in a camera does not
 move what the script scatters.
 
-The script's `fov` is the angle of view while the script's camera is where Reset goes, also after
-the user turns from it. Under a host's viewpoint the angle is the viewers' own, so a host's
-picture is the same whatever the script says. The View's saved camera keeps a position and a
-target and no angle.
+The script camera's angle (its `fov`, or 60° without one) is the angle of view while the script's
+camera is where Reset goes, also after the user turns from it. Under a host's viewpoint, and for
+a script with no camera, the angle is the viewers' own 50° (`VIEWER_FOV`), so a host's picture is
+the same whatever the script says and a model without a camera opens as it always did. The View's
+saved camera keeps a position and a target and no angle.
 
-This was written without upstream's documentation or source at hand (neither could be fetched),
-from upstream's own example scripts: Ball's saved camera looks exactly at its ball only under
-these signs and this order, and Train's, Cog's and Chessboard's each face their model. Two things
-those scripts cannot settle are taken as stated above and may differ from upstream: that `fov` is
-the vertical angle, and what angle a camera without `fov` has there (the viewers' 50° is used).
-Thumbnails (`Preview`) and `./render` do not read the camera: the render tool takes its own
+What `fov` means is upstream's, from its documentation
+([Cameras](https://shapescript.info/mac/cameras.html)): the vertical angle, 60° by default, and
+orthographic at 0 or less. The one departure is the last: with no orthographic camera here, such
+a camera is shown in perspective at the default 60°, standing and looking where it says, in
+place of being skipped. The signs and the order of `orientation` were worked out from upstream's
+own example scripts: Ball's saved camera looks exactly at its ball only under these signs and
+this order, and Train's, Cog's and Chessboard's each face their model. Thumbnails (`Preview`) and `./render` do not read the camera: the render tool takes its own
 `azimuth`, `elevation` and `zoom`.
 
 For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view and in
@@ -547,8 +554,8 @@ and Cog with the `camera` block commented out) and `results.json` into the direc
 yours to choose: the pictures are not kept in the repository. It prints, as the median of the
 runs, the time to the first display and the time each switch of lights takes, and exits 1 unless
 the picture after is the picture before, pixel for pixel, and the model covers the same pixels of
-a stage of the same size in both views: from the fixed viewpoint (which a script's camera must
-not move), and with no viewpoint given. It also drags each view that was given no viewpoint and
+a stage of the same size in both views: from the fixed viewpoint (given to each as a host's, which a script's camera must
+not move, nor lend its angle of view), and with no viewpoint given. It also drags each view that was given no viewpoint and
 presses its reset: the drag must change the picture, and the reset must give the picture back,
 pixel for pixel (in the View, with the dragged camera saved to the result and then dropped from
 it), which for Train and Cog is back to the script's camera. A script with a camera must be

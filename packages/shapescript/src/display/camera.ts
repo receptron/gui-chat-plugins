@@ -14,9 +14,10 @@
 //      wherever it stands.
 // `reset` forgets 1 and goes to 2, to 3 where there is no 2, or to 4.
 //
-// The angle of view is the script camera's `fov` while 3 is where `reset`
-// goes (no host viewpoint), also once the user has turned from there; with a
-// host viewpoint, or with no `fov` in the script, it is the viewer's own.
+// The angle of view is the script camera's while 3 is where `reset` goes (no
+// host viewpoint), also once the user has turned from there: its `fov`, or
+// SCRIPT_CAMERA_FOV where it names none. With a host viewpoint, or with no
+// camera in the script, it is the viewer's own.
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Viewpoint } from "./comparison";
@@ -28,6 +29,12 @@ export const FIT_DIRECTION: Readonly<{ x: number; y: number; z: number }> =
     const { x, y, z } = new THREE.Vector3(0.55, 0.5, 1).normalize();
     return { x, y, z };
   })();
+
+/** The vertical angle of view, in degrees, of a script camera that names no
+ *  `fov`: upstream's default for a camera (shapescript.info/mac/cameras.html).
+ *  Not the viewer's own angle (VIEWER_FOV, 50°), which a script with no
+ *  camera and a host's viewpoint are seen through. */
+export const SCRIPT_CAMERA_FOV = 60;
 
 /** How much farther than touching the frame the fitted view stands. */
 export const FIT_MARGIN = 1.1;
@@ -134,7 +141,7 @@ export function fitFraming(
  *
  *  A camera standing on the model's middle with no orientation has nowhere to
  *  look: the fitted view. `fov` is the angle the camera has by then (the
- *  script's, set by `createViewerCamera`, or the viewer's own). */
+ *  script's or SCRIPT_CAMERA_FOV, set by `createViewerCamera`). */
 export function scriptFraming(
   script: ScriptCamera,
   subject: THREE.Object3D | null,
@@ -194,8 +201,9 @@ export interface ViewerCamera {
   setHome(view: Viewpoint | null): void;
   /** The script's `camera` block (`sceneInfoOf(model).camera`), in place of
    *  the fitted view, or null for none. Gone to while `following` and no host
-   *  viewpoint is set; otherwise the camera stays. Its `fov` is the camera's
-   *  angle of view while no host viewpoint is set. */
+   *  viewpoint is set; otherwise the camera stays. Its `fov`, or
+   *  SCRIPT_CAMERA_FOV where it has none, is the camera's angle of view
+   *  while no host viewpoint is set. */
   setScript(script: ScriptCamera | null): void;
   /** Looks from a given place, as the user left it: kept until `reset`. */
   look(view: Viewpoint): void;
@@ -214,8 +222,9 @@ export interface ViewerCamera {
 }
 
 /** Puts `camera` and `controls` under the rules at the top of this file. The
- *  `fov` the camera comes with is the viewer's own angle: what is fitted to,
- *  and what a script camera's `fov` stands in for. */
+ *  `fov` the camera comes with is the viewer's own angle: what a model with
+ *  no script camera is fitted to and a host's viewpoint is seen through, and
+ *  what a script camera's angle stands in for. */
 export function createViewerCamera(
   camera: THREE.PerspectiveCamera,
   controls: OrbitControls,
@@ -264,7 +273,7 @@ export function createViewerCamera(
   /** The angle of view for the host's viewpoint and the script as they now
    *  are. */
   const lens = (): void => {
-    const fov = (!home && script?.fov) || ownFov;
+    const fov = home || !script ? ownFov : (script.fov ?? SCRIPT_CAMERA_FOV);
     if (camera.fov === fov) return;
     camera.fov = fov;
     camera.updateProjectionMatrix();

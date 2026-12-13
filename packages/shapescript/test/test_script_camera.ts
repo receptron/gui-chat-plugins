@@ -19,6 +19,7 @@ import { VIEWER_FOV } from "../src/display/lighting";
 import type { Viewpoint } from "../src/display/comparison";
 import {
   FIT_MARGIN,
+  SCRIPT_CAMERA_FOV,
   createViewerCamera,
   fitFraming,
   narrowestHalfAngle,
@@ -179,10 +180,38 @@ describe("a camera block's fields", () => {
     );
   });
 
-  it("reports an orthographic fov, and keeps the viewer's own angle", () => {
-    const info = infoOf("camera {\n position 0 0 5\n fov 0\n}\ncube");
-    assert.match(at(info.warnings, 0), /`fov 0` \(an orthographic view\)/);
-    assert.deepEqual(info.camera, { position: { x: 0, y: 0, z: 5 } });
+  it("reports an orthographic fov (0 or less, as upstream), and keeps the rest of the camera with no fov of its own", () => {
+    for (const fov of ["0", "-0.2", "-3", "0 - 1 / 3"]) {
+      const info = infoOf(
+        `camera {\n position 0 0 5\n orientation 0 0 0\n fov ${fov}\n}\ncube`,
+      );
+      assert.deepEqual(
+        info.warnings,
+        [
+          "`camera` (line 1): a `fov` of 0 or less (an orthographic view) is not supported — the view is in perspective, as if the camera named no `fov`",
+        ],
+        fov,
+      );
+      assert.deepEqual(
+        info.camera,
+        {
+          position: { x: 0, y: 0, z: 5 },
+          direction: { x: 0, y: 0, z: -1 },
+        },
+        fov,
+      );
+    }
+    // Said once, however often written; the last `fov` is the camera's.
+    const twice = infoOf("camera {\n position 0 0 5\n fov 0\n fov -1\n}\ncube");
+    assert.equal(twice.warnings.length, 1);
+    assert.equal(
+      camera("camera {\n position 0 0 5\n fov 0.3\n fov -1\n}\ncube").fov,
+      undefined,
+    );
+    // Nothing else in the block: nothing to look from, as an empty block.
+    const alone = infoOf("camera {\n fov -0.5\n}\ncube");
+    assert.equal(alone.camera, undefined);
+    assert.match(at(alone.warnings, 0), /orthographic/);
   });
 });
 
@@ -207,7 +236,7 @@ describe("a camera this viewer cannot use", () => {
     skipped("camera {\n position 1 2 3 4\n}\ncube", /up to 3 numbers/);
     skipped("camera {\n position 1 / 0 0 0\n}\ncube", /up to 3 numbers/);
     skipped("camera {\n fov 1\n}\ncube", /`fov` is in half-turns/);
-    skipped("camera {\n fov -0.2\n}\ncube", /`fov` is in half-turns/);
+    skipped("camera {\n fov 1.5\n}\ncube", /`fov` is in half-turns/);
     skipped("camera {\n fov 0.2 0.3\n}\ncube", /`fov` takes one number/);
     skipped('camera {\n orientation "up"\n}\ncube', /rotation/);
     skipped("camera {\n position nowhere\n}\ncube", /nowhere/);
@@ -297,6 +326,7 @@ describe("the upstream examples' cameras", () => {
       },
       "direction",
     );
+    // No `fov` of its own: seen through upstream's default (SCRIPT_CAMERA_FOV).
     assert.equal(train.fov, undefined);
     near(camera(fixture("Chessboard")).fov ?? 0, 54);
   });
@@ -473,8 +503,14 @@ describe("where a script camera puts the viewer", () => {
     const train = model(fixture("Train"));
     const script = sceneInfoOf(train).camera;
     assert.ok(script);
-    const lens = new THREE.PerspectiveCamera(VIEWER_FOV, ASPECT, 0.1, 1000);
-    const framing = scriptFraming(script, train, VIEWER_FOV, ASPECT);
+    // Train's camera names no `fov`: upstream's default.
+    const lens = new THREE.PerspectiveCamera(
+      SCRIPT_CAMERA_FOV,
+      ASPECT,
+      0.1,
+      1000,
+    );
+    const framing = scriptFraming(script, train, SCRIPT_CAMERA_FOV, ASPECT);
     lens.position.copy(framing.position);
     lens.near = framing.near;
     lens.far = framing.far;
@@ -648,13 +684,55 @@ describe("what decides where the camera stands, with a script camera", () => {
     near(lens.fov, VIEWER_FOV);
     view.setHome(null);
     near(lens.fov, 54);
-    // No `fov` in the script, and no camera in it: the viewer's own.
-    view.setScript(SCRIPT);
-    near(lens.fov, VIEWER_FOV);
     view.setScript({ fov: 20 });
     near(lens.fov, 20);
+    // No camera in the script: the viewer's own.
     view.setScript(null);
     near(lens.fov, VIEWER_FOV);
+  });
+
+  it("has upstream's 60° for a script camera that names no fov, and its own 50° under a host's viewpoint or with no script camera", () => {
+    assert.equal(SCRIPT_CAMERA_FOV, 60);
+    assert.equal(VIEWER_FOV, 50);
+    const { lens, view, turn } = viewer();
+    const subject = cube();
+    view.setSubject(subject);
+    near(lens.fov, VIEWER_FOV);
+    view.setScript(SCRIPT);
+    near(lens.fov, SCRIPT_CAMERA_FOV);
+    turn();
+    near(lens.fov, SCRIPT_CAMERA_FOV);
+    view.reset();
+    near(lens.fov, SCRIPT_CAMERA_FOV);
+    // Whichever of the host and the script is told first.
+    view.setHome(HOST);
+    near(lens.fov, VIEWER_FOV);
+    view.setScript(null);
+    view.setScript(SCRIPT);
+    near(lens.fov, VIEWER_FOV);
+    view.setHome(null);
+    near(lens.fov, SCRIPT_CAMERA_FOV);
+    // A camera that only says which way it looks is fitted through 60° too.
+    const turned: ScriptCamera = { direction: { x: -1, y: 0, z: 0 } };
+    view.setScript(turned);
+    near(lens.fov, SCRIPT_CAMERA_FOV);
+    sameView(
+      view.viewpoint(),
+      scriptFraming(turned, subject, SCRIPT_CAMERA_FOV, 800 / 480),
+    );
+    // The script loses its camera: fitted through the viewer's own again.
+    view.setScript(null);
+    near(lens.fov, VIEWER_FOV);
+    sameView(view.viewpoint(), fitFraming(subject, VIEWER_FOV, 800 / 480));
+  });
+
+  it("sees a camera whose orthographic fov was dropped through 60°, from where it stands", () => {
+    const { lens, view } = viewer();
+    const group = model("camera {\n position 0 3 10\n fov -0.5\n}\ncube");
+    view.setScript(sceneInfoOf(group).camera ?? null);
+    view.setSubject(group);
+    near(lens.fov, SCRIPT_CAMERA_FOV);
+    sameTriple(view.viewpoint().position, { x: 0, y: 3, z: 10 }, "position");
   });
 
   it("fits to the script's angle of view when the camera names only that", () => {
@@ -685,7 +763,10 @@ describe("what decides where the camera stands, with a script camera", () => {
     view.setScript(script);
     view.setSubject(subject);
     view.resize(240, 480);
-    sameView(view.viewpoint(), scriptFraming(script, subject, VIEWER_FOV, 0.5));
+    sameView(
+      view.viewpoint(),
+      scriptFraming(script, subject, SCRIPT_CAMERA_FOV, 0.5),
+    );
   });
 });
 

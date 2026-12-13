@@ -49,8 +49,8 @@
   the fitted view. **Reset Camera** goes to the host's viewpoint, else the script's camera, else
   the fitted view. A position alone looks at the model's middle; an orientation alone is fitted
   to the model along that line. It is a subset of upstream's camera, set out in the README ("The
-  script's own camera"): the horizon stays level (a roll is reported), `fov 0` is not
-  orthographic, `width`, `height`, `background` and any other field are named in a warning and
+  script's own camera"): the horizon stays level (a roll is reported), a `fov` of 0 or less
+  is not orthographic (it is reported, and the camera is kept in perspective), `width`, `height`, `background` and any other field are named in a warning and
   unused, and only the script's first camera, at its root and before any root-level transform,
   is looked from. Upstream's examples Train, Cog, Ball and Chessboard now open from their own
   cameras, and warn of `width` and `height` in place of the old "`camera` is not rendered".
@@ -60,11 +60,15 @@
     exports are those of the script without it, and an `rnd` in a camera draws nothing from the
     script's sequence. (`sceneInfoOf(group).camera` is not in the group's `userData`, which a GLB
     carries.)
-  - The script's `fov` is the angle of view only while no host viewpoint is set. A camera the
-    user saved (`viewState.cameraState`) for a script that names a `fov` is now seen through that
-    angle, where it was saved through the View's own 50°: the same place, closer or farther.
-  - New on `.`: `ScriptCamera`, `ShapeScriptSceneInfo.camera`, `ViewerCamera.setScript` and
-    `scriptFraming`. Thumbnails and `./render` do not read the camera.
+  - `fov` is the vertical angle, and a camera without one has upstream's default of 60°
+    (`SCRIPT_CAMERA_FOV`), not the View's own 50°. A script with no camera, and a host's
+    viewpoint, are seen through the View's 50° as before.
+  - The script camera's angle is the angle of view only while no host viewpoint is set. A camera
+    the user saved (`viewState.cameraState`) for a script with a camera is now seen through that
+    camera's angle, where it was saved through the View's own 50°: the same place, closer or
+    farther.
+  - New on `.`: `ScriptCamera`, `ShapeScriptSceneInfo.camera`, `ViewerCamera.setScript`,
+    `scriptFraming` and `SCRIPT_CAMERA_FOV`. Thumbnails and `./render` do not read the camera.
 
 ## 8.4.1
 

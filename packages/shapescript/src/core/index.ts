@@ -194,6 +194,7 @@ export {
   narrowestHalfAngle,
   FIT_DIRECTION,
   FIT_MARGIN,
+  SCRIPT_CAMERA_FOV,
 } from "../display/camera";
 export type {
   Framing,

@@ -112,10 +112,14 @@ export interface ShapeScriptSceneInfo {
 export interface ScriptCamera {
   /** `position`: where the camera stands. */
   position?: { x: number; y: number; z: number };
-  /** `orientation`, as the way the camera looks: a unit vector. Without an
-   *  orientation a camera looks down -Z, as upstream's does. */
+  /** `orientation`, as the way the camera looks: a unit vector
+   *  (`orientation 0 0 0` looks down -Z). Absent for a camera with no
+   *  `orientation`, which is not taken as looking down -Z: the viewer aims
+   *  it at the model. */
   direction?: { x: number; y: number; z: number };
-  /** `fov`, as the vertical angle of view in degrees: above 0, under 180. */
+  /** `fov`, as the vertical angle of view in degrees: above 0, under 180.
+   *  Absent for a camera with no `fov`, or one of 0 or less: the viewer then
+   *  uses upstream's default, SCRIPT_CAMERA_FOV (../display/camera). */
   fov?: number;
 }
 
@@ -1105,7 +1109,12 @@ export class Converter {
    *  - `orientation roll yaw pitch`, in half-turns as every orientation is.
    *    The camera looks down -Z before it is turned. Only the way it looks is
    *    kept: the viewers hold the horizon level, so a roll is reported.
-   *  - `fov`, in half-turns, above 0 and under 1, taken as the vertical angle.
+   *  - `fov`, the vertical angle of view in half-turns, above 0 and under 1.
+   *    Without one the viewers use upstream's default of 60°. Upstream draws
+   *    a `fov` of 0 or less orthographically; the viewers have only a
+   *    perspective camera, so that is reported and the rest of the camera
+   *    (its position, its orientation) is kept, at the angle of a camera
+   *    that names no `fov`.
    *  - `name`, which is read and has nothing to choose between here.
    *
    *  Anything else (`width`, `height`, `background`, …) is named in a
@@ -1159,11 +1168,11 @@ export class Converter {
         } else if (name === "fov") {
           const [fov = 0] = this.cameraNumbers(name, value, 1);
           delete camera.fov;
-          if (fov === 0)
-            notes.push(
-              "`fov 0` (an orthographic view) is not supported — the viewer's own angle is used",
-            );
-          else if (fov < 0 || fov >= 1)
+          const note =
+            "a `fov` of 0 or less (an orthographic view) is not supported — the view is in perspective, as if the camera named no `fov`";
+          if (fov <= 0) {
+            if (!notes.includes(note)) notes.push(note);
+          } else if (fov >= 1)
             throw new Error(
               "`fov` is in half-turns, above 0 and under 1 (0.3 is 54°)",
             );
