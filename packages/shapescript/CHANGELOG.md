@@ -18,8 +18,30 @@
   or the shadow off one at a time. Nothing in it touches the DOM.
 - `STUDIO_COMPARISON`: a scene to compare lighting with (two rows of spheres from mirror to
   matte, metal and paint, and three solids standing on the ground) and the viewpoint to see it
-  from, `HOME_VIEWPOINT`: where the View first looks from, so **Reset Camera** there is the fixed
-  view. `readViewpoint` reads one a host sent.
+  from, `HOME_VIEWPOINT`. `readViewpoint` reads one a host sent.
+- **The View opens fitted to its model, and Reset Camera fits it again.** It used to open every
+  model from one place (5, 5, 10, looking at the origin) with fixed near and far planes, so a
+  small model was a speck, a large one or one away from the origin was partly or wholly out of
+  sight, and a very small or very large one was cut by a plane. It now frames the model as the
+  MCP view always has: its bounding ball inside the narrower of the frame's two angles of view,
+  from above, in front and to the right, with the planes following the distance. What decides
+  where the camera is, first to last:
+  1. the camera the user left the result with (`viewState.cameraState`), restored as before;
+  2. a viewpoint the host names, `viewState.initialCamera` (`{ position, target }`, new and
+     optional; the View reads it and never writes it);
+  3. the fitted view.
+
+  **Reset Camera** goes to 2, or to 3 without one, and drops the saved camera, so the result is
+  fitted afresh when next opened rather than held where the fit was that day. While nobody has
+  turned the view it follows the model: an applied edit that moves or resizes it is fitted
+  again. Once the user turns, pans or zooms, their camera stays through edits. When the viewport
+  changes shape, a fitted view is fitted to the new shape and any other steps back along its own
+  line as the frame narrows, so what was in sight stays in sight. The camera is saved only when
+  the user moved it, not when it was fitted, reset or stepped back.
+
+- The camera's rules are one module the View and the MCP view share, `createViewerCamera` on `.`,
+  with `fitFraming`, `framingOf`, `narrowestHalfAngle`, `FIT_DIRECTION` and `FIT_MARGIN`. Nothing
+  in it touches the DOM.
 
 ## 8.4.1
 

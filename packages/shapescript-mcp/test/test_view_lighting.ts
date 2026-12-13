@@ -58,6 +58,33 @@ describe("the view's lights", () => {
   });
 });
 
+describe("the view's camera", () => {
+  it("is the plugin View's: fitted, or where a host said, and reset to the same", () => {
+    const stage = source("stage.ts");
+    // The fit, the host's viewpoint and the step back for a narrower frame
+    // are the shared module's (its own tests are the plugin's
+    // test_display_camera.ts); the stage places no camera itself.
+    assert.match(stage, /createViewerCamera\(camera, controls\)/);
+    assert.doesNotMatch(stage, /camera\.position\./);
+    assert.doesNotMatch(stage, /controls\.target\./);
+    assert.match(stage, /view\.resize\(width, height\)/);
+    // A model put up is seen from its host's viewpoint, or fitted.
+    const draw = stage.slice(
+      stage.indexOf("draw(script, home)"),
+      stage.indexOf("light(mode)"),
+    );
+    assert.match(
+      draw,
+      /view\.setSubject\(group\);\s+view\.setHome\(home \?\? null\);[^;]*\s+view\.reset\(\);/,
+    );
+    const view = source("view.ts");
+    assert.match(view, /stage\.draw\(shape\.script, shape\.camera\)/);
+    assert.match(view, /again\.onclick = \(\) => stage\?\.reset\(\);/);
+    // What a host sent is read before it is believed.
+    assert.match(view, /const camera = readViewpoint\(shape\.camera\);/);
+  });
+});
+
 describe("the comparison scene", () => {
   const call = async (script: string): Promise<ToolResult> => {
     const response = await serve(

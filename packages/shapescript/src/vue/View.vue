@@ -220,7 +220,8 @@ import {
   VIEWER_FOV,
   type ViewerLighting,
 } from "../display/lighting";
-import { HOME_VIEWPOINT, type Viewpoint } from "../display/comparison";
+import { readViewpoint, type Viewpoint } from "../display/comparison";
+import { createViewerCamera, type ViewerCamera } from "../display/camera";
 import {
   shapeScriptToUsdz,
   USDZ_EXTENSION,
@@ -233,21 +234,32 @@ import { slugify } from "../core/paths";
 import { useT } from "../lang";
 import { resultKey, SourceSync } from "./sourceSync";
 
-interface CameraState {
-  position?: { x: number; y: number; z: number };
-  target?: { x: number; y: number; z: number };
+/** The camera the user left this result with (`viewState.cameraState`), or
+ *  null. `viewState` is rehydrated from a session's JSONL, which nothing
+ *  validates on the way in: a legacy or hand-edited entry can carry a missing
+ *  axis or a string, and a camera at NaN renders an empty viewport with no
+ *  error to explain it. A position with no usable target looks at the origin,
+ *  as it always did. */
+function savedCamera(viewState: unknown): Viewpoint | null {
+  const state = (viewState as { cameraState?: unknown } | undefined)
+    ?.cameraState;
+  if (typeof state !== "object" || state === null) return null;
+  return (
+    readViewpoint(state) ??
+    readViewpoint({
+      position: (state as { position?: unknown }).position,
+      target: { x: 0, y: 0, z: 0 },
+    })
+  );
 }
 
-/** `viewState` is rehydrated from a session's JSONL, which nothing validates on
- *  the way in: a legacy or hand-edited entry can carry a missing axis or a
- *  string. `camera.position.set(undefined, …)` yields NaN coordinates, and a
- *  NaN camera renders an empty viewport with no error to explain it. */
-function readVec3(value: unknown): { x: number; y: number; z: number } | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { x, y, z } = value as Record<string, unknown>;
-  const finite = (n: unknown): n is number =>
-    typeof n === "number" && Number.isFinite(n);
-  return finite(x) && finite(y) && finite(z) ? { x, y, z } : null;
+/** The viewpoint a host named for this result (`viewState.initialCamera`), or
+ *  null: where the View opens and where Reset Camera returns to, in place of
+ *  the fitted view. The View never writes it. */
+function hostCamera(viewState: unknown): Viewpoint | null {
+  return readViewpoint(
+    (viewState as { initialCamera?: unknown } | undefined)?.initialCamera,
+  );
 }
 
 const props = defineProps<{
@@ -444,6 +456,9 @@ let scene: THREE.Scene;
 let camera: THREE.PerspectiveCamera;
 let renderer: THREE.WebGLRenderer;
 let controls: OrbitControls;
+/** Where the camera stands, by the rules the MCP view has too: the camera the
+ *  user left, else the host's viewpoint, else fitted to the model. */
+let viewerCamera: ViewerCamera | undefined;
 let animationId: number;
 let gridHelper: THREE.GridHelper;
 let lighting: ViewerLighting | undefined;
@@ -455,11 +470,8 @@ let resizeObserver: ResizeObserver | null = null;
 onMounted(() => {
   initScene();
   loadShapeScript();
+  openCamera(true);
   animate();
-  // Restore camera state after everything is initialized
-  nextTick(() => {
-    restoreCameraState();
-  });
   void refreshFromDisk();
 });
 
@@ -550,8 +562,8 @@ function initScene() {
   // Create camera
   const width = viewport.value.clientWidth;
   const height = viewport.value.clientHeight;
-  camera = new THREE.PerspectiveCamera(VIEWER_FOV, width / height, 0.1, 1000);
-  lookFrom(HOME_VIEWPOINT);
+  // (Its shape and its planes are `viewerCamera`'s to set, below.)
+  camera = new THREE.PerspectiveCamera(VIEWER_FOV, 1, 0.1, 1000);
 
   // Create renderer
   // Transparent, so the viewport's own ground (in the host theme's colours)
@@ -567,8 +579,12 @@ function initScene() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.05;
 
-  // Save camera state when user moves the camera
-  controls.addEventListener("change", handleCameraChange);
+  // Save camera state when the user moves the camera: not when it is fitted,
+  // reset or stepped back for a frame that changed shape.
+  viewerCamera = createViewerCamera(camera, controls, {
+    onAdjust: handleCameraChange,
+  });
+  viewerCamera.resize(width, height);
 
   // Lights: a sky/ground fill so no face goes black, a key light from above
   // and the front, and a weaker fill from the other side. With one light and
@@ -603,10 +619,13 @@ function handleResize() {
   const width = viewport.value.clientWidth;
   const height = viewport.value.clientHeight;
 
-  camera.aspect = width / height;
-  camera.updateProjectionMatrix();
-
-  renderer.setSize(width, height);
+  // A viewport with no size (a pane not laid out yet) is not a shape to fit.
+  if (width > 0 && height > 0) {
+    // A fitted view is fitted to the new shape; the user's own steps back as
+    // the frame narrows, so what was in sight stays in sight.
+    viewerCamera?.resize(width, height);
+    renderer.setSize(width, height);
+  }
   // The viewport is as wide as the toolbar, so this fires for every pane
   // resize (window, sidebar toggle) while the Download panel is open.
   void refitDownloadPanel();
@@ -661,6 +680,10 @@ function loadShapeScript() {
     parseError.value = error instanceof Error ? error.message : "Unknown error";
     console.error("ShapeScript parse error:", error);
   }
+  // The model as it now is, or none: a view nobody turned is fitted to it
+  // again (an edit may have moved or resized it), and one the user turned
+  // stays where they left it.
+  viewerCamera?.setSubject(sceneObjects[0] ?? null);
 }
 
 function animate() {
@@ -669,77 +692,58 @@ function animate() {
   renderer.render(scene, camera);
 }
 
-function lookFrom(view: Viewpoint) {
-  camera.position.set(view.position.x, view.position.y, view.position.z);
-  camera.lookAt(view.target.x, view.target.y, view.target.z);
+function cancelCameraSave() {
+  if (cameraChangeTimeout !== null) clearTimeout(cameraChangeTimeout);
+  cameraChangeTimeout = null;
 }
 
+/** Back to where the result opens for somebody who never turned it: the
+ *  host's viewpoint, or the fitted view. The saved camera goes with it, so
+ *  the view is fitted again when the model changes and when it is next
+ *  opened, rather than held where the fit happened to be today. */
 function resetCamera() {
-  lookFrom(HOME_VIEWPOINT);
-  controls.reset();
+  if (!viewerCamera) return;
+  cancelCameraSave();
+  viewerCamera.reset();
+  const { cameraState, ...kept } = props.selectedResult.viewState ?? {};
+  // Only where there was one: an unchanged result is not written again.
+  if (cameraState === undefined) return;
+  emit("updateResult", { ...props.selectedResult, viewState: kept });
 }
 
-function restoreCameraState() {
-  if (!camera || !controls) {
-    return;
-  }
-
-  if (!props.selectedResult?.viewState?.cameraState) {
-    return;
-  }
-
-  const state = props.selectedResult.viewState.cameraState as CameraState;
-
-  const position = readVec3(state.position);
-  if (position) {
-    camera.position.set(position.x, position.y, position.z);
-  }
-
-  const target = readVec3(state.target);
-  if (target) {
-    controls.target.set(target.x, target.y, target.z);
-  }
-
-  camera.updateProjectionMatrix();
-  controls.update();
-}
-
-function saveCameraState() {
-  const cameraState = {
-    position: {
-      x: camera.position.x,
-      y: camera.position.y,
-      z: camera.position.z,
-    },
-    target: {
-      x: controls.target.x,
-      y: controls.target.y,
-      z: controls.target.z,
-    },
-  };
-
-  return cameraState;
+/** Puts the camera where the result shown says. The camera the user left
+ *  (`viewState.cameraState`) comes first; without one, the host's viewpoint
+ *  (`viewState.initialCamera`), else the fitted view. `fresh` is true for a
+ *  result not shown here until now, which starts from there; the result
+ *  already shown keeps a camera the user is turning and has not yet saved. */
+function openCamera(fresh: boolean) {
+  if (!viewerCamera) return;
+  const { viewState } = props.selectedResult;
+  if (fresh) cancelCameraSave();
+  viewerCamera.setHome(hostCamera(viewState));
+  const saved = savedCamera(viewState);
+  if (saved) viewerCamera.look(saved);
+  else if (fresh) viewerCamera.reset();
 }
 
 function handleCameraChange() {
   // Debounce camera state updates to avoid excessive emits
-  if (cameraChangeTimeout !== null) {
-    clearTimeout(cameraChangeTimeout);
-  }
-
+  cancelCameraSave();
   cameraChangeTimeout = window.setTimeout(() => {
+    cameraChangeTimeout = null;
     updateCameraState();
   }, 500); // Wait 500ms after user stops moving camera
 }
 
 function updateCameraState() {
+  if (!viewerCamera) return;
   const updatedResult: ToolResult<PresentShapeScriptData> = {
     ...props.selectedResult,
     viewState: {
       // Spread first: `viewState` is a free-form bag, so replacing it outright
       // would drop whatever else the host or a future feature persisted there.
       ...props.selectedResult.viewState,
-      cameraState: saveCameraState(),
+      cameraState: viewerCamera.viewpoint(),
     },
   };
 
@@ -841,9 +845,9 @@ function toggleStudioLighting() {
 function cleanup() {
   disposed = true;
   document.removeEventListener("mousedown", closeDownloadMenuFromOutside);
-  if (cameraChangeTimeout !== null) {
-    clearTimeout(cameraChangeTimeout);
-  }
+  cancelCameraSave();
+  viewerCamera?.dispose();
+  viewerCamera = undefined;
   if (copiedTimeout !== null) {
     clearTimeout(copiedTimeout);
   }
@@ -860,7 +864,6 @@ function cleanup() {
     renderer.dispose();
   }
   if (controls) {
-    controls.removeEventListener("change", handleCameraChange);
     controls.dispose();
   }
   if (resizeObserver) {
@@ -943,12 +946,19 @@ watch(
 // stale (gui-chat-plugins#16).
 watch(currentKey, () => sourceSync.supersede());
 
-// Watch for selectedResult changes to restore camera state
+// Watch for selectedResult changes to restore camera state. Another result
+// starts from its own camera; the same result written again (a saved camera,
+// an applied edit) keeps the one it has.
 watch(
   () => props.selectedResult,
-  () => {
+  (now, before) => {
+    // (A result with nothing to tell it by is another one when its script
+    // is: a camera saved with it is still looked from.)
+    const fresh =
+      resultKey(now) !== resultKey(before) ||
+      (resultKey(now) === "" && now.data?.script !== before.data?.script);
     nextTick(() => {
-      restoreCameraState();
+      openCamera(fresh);
     });
   },
 );

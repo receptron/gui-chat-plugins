@@ -410,10 +410,59 @@ lighting.dispose(); // before disposing the renderer
 
 `STUDIO_COMPARISON` is `{ title, script, camera }`: a scene to compare lighting with (a row of
 metal and a row of paint, each from roughness 0 to 1, and three solids standing on the ground)
-and the fixed viewpoint to see it from. That viewpoint is `HOME_VIEWPOINT`, where the View first
-looks from, so presenting the script and pressing **Reset Camera** gives the fixed view; in the
-MCP view a host sends it as `_meta.shape.camera`. The angle of view is `VIEWER_FOV` in both.
-Ambient occlusion is not part of the rig, and thumbnails and `./render` keep their own lights.
+and the fixed viewpoint to see it from, `HOME_VIEWPOINT`. A host names it to get it: for the View
+as the result's `viewState.initialCamera`, for the MCP view as `_meta.shape.camera`. The angle of
+view is `VIEWER_FOV` in both. Ambient occlusion is not part of the rig, and thumbnails and
+`./render` keep their own lights.
+
+### Where the camera stands
+
+The View and the MCP view place their camera by one module, so a model opens framed alike in both
+and resetting means the same thing. What decides where the camera is, first to last:
+
+1. **The user's own camera.** Once they turn, pan or zoom, it stays theirs through an applied
+   edit and a viewport that changes shape. The View saves it with the result
+   (`viewState.cameraState`, `{ position, target }`) and looks from it when the result is opened
+   again. The MCP view keeps it only while the model is up.
+2. **A viewpoint the host names**, in place of the fitted view: `viewState.initialCamera` for the
+   View (optional; read and never written), `_meta.shape.camera` for the MCP view. Either is read
+   with `readViewpoint`, and one that is not six finite numbers, or stands on its own target, is
+   ignored.
+3. **The fitted view**: the model's bounding ball inside the narrower of the frame's two angles
+   of view, seen from above, in front and to the right, with the near and far planes a hundredth
+   and a hundred times the distance. So a narrow pane, a model far from the origin, one a
+   thousandth of a unit across and one ten thousand across are all whole and in sight. Nothing to
+   show is framed as a ball of radius 1 at the origin.
+
+**Reset Camera** (the MCP view's **Reset view**) forgets 1 and goes to 2, or to 3 where the host
+named none. In the View it also drops the saved camera from the result, so the model is fitted
+afresh when next opened.
+
+While nobody has moved the camera it follows the model: an edit that moves or resizes it is
+fitted again (a host's viewpoint stays where the host put it). When the frame changes shape, a
+fitted view is fitted to the new shape, and any other steps back along its own line by as much as
+the frame narrowed, so what was in sight stays in sight. Only the user's own move is saved, not a
+fit, a reset or a step back.
+
+A ShapeScript `camera` block is still skipped with a warning: none of this reads the script.
+
+```ts
+import {
+  createViewerCamera,
+  readViewpoint,
+} from "@gui-chat-plugin/shapescript";
+
+const view = createViewerCamera(camera, controls, { onAdjust: save }); // the user moved it
+view.resize(width, height); // now, and whenever the frame changes
+view.setSubject(group); // the model: fitted while nobody has moved the camera
+view.setHome(readViewpoint(fromHost)); // the host's viewpoint, or null
+view.look(saved); // a camera the user left: kept until reset
+view.reset(); // the host's viewpoint, or the fitted view
+view.viewpoint(); // where it is now, to save
+view.dispose(); // before disposing the controls
+```
+
+`fitFraming(group, fov, aspect)` is the fitted view by itself (`{ position, target, near, far }`).
 
 For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view and in
 the built View, `dist/vue.js` (`yarn build` first; it needs Puppeteer's Chromium, the optional
@@ -426,23 +475,27 @@ yarn tsx packages/shapescript/scripts/compare-lighting.ts <output directory> [--
 It shows upstream's Train, Cog and Fillet and `STUDIO_COMPARISON`, each from one fixed viewpoint,
 in both views, and writes `<model>-<view>-before.png`, `-studio.png` and `-after.png` (default
 lights, studio lights, default lights again; `<view>` is `mcp` or `vue`),
-`<model>-<view>-outline.png` (the model alone, with nothing behind it) and `results.json` into
-the directory, which is yours to choose: the pictures are not kept in the repository. It prints,
-as the median of the runs, the time to the first display and the time each switch of lights
-takes, and exits 1 unless the picture after is the picture before, pixel for pixel, and the model
-covers the same pixels of a stage of the same size in both views. Chromium's software GL by
+`<model>-<view>-outline.png` (the model alone, with nothing behind it),
+`<model>-<view>-fitted.png` (the same with no viewpoint given: each view's own fitted view) and
+`results.json` into the directory, which is yours to choose: the pictures are not kept in the
+repository. It prints, as the median of the runs, the time to the first display and the time each
+switch of lights takes, and exits 1 unless the picture after is the picture before, pixel for
+pixel, and the model covers the same pixels of a stage of the same size in both views, from the
+fixed viewpoint and fitted. It also drags each fitted view and presses its reset: the drag must
+change the picture, and the reset must give the fitted picture back, pixel for pixel (in the
+View, with the dragged camera saved to the result and then dropped from it). Chromium's software GL by
 default, so the pictures do not depend on the machine's graphics card; `--gpu` leaves Chromium
 its own choice.
 
 The View is mounted as a host mounts it, in a page the script bundles in memory: a runtime at
-`PLUGIN_RUNTIME_KEY`, the model as its result, and the viewpoint as the result's
-`viewState.cameraState`. Its viewport is made the size the MCP view's stage came out, since each
-view's stage is otherwise whatever its frame leaves it. From the same viewpoint on the same stage
-the two frame a model alike, to the pixel. What still differs between their pictures is not
-framing: the View opens with its grid on and stands on the host theme's ground (its own dark one
-without a theme), the page has no icon font (the host loads Material Icons; the toolbar is
-outside the pictures), and the View's near and far planes are fixed where the MCP view's follow
-the viewpoint's distance.
+`PLUGIN_RUNTIME_KEY`, the model as its result, the viewpoint as the result's
+`viewState.cameraState`, and each result the View emits given back to it. Its viewport is made
+the size the MCP view's stage came out, since each view's stage is otherwise whatever its frame
+leaves it. From the same viewpoint on the same stage the two frame a model alike, to the pixel,
+and so do their fitted views. What still differs between their pictures is not framing: the View
+opens with its grid on and stands on the host theme's ground (its own dark one without a theme),
+and the page has no icon font (the host loads Material Icons; the toolbar is outside the
+pictures).
 
 ## Builders and additional expressions
 

@@ -68,6 +68,15 @@ under either. To compare with the plugin's View from the same place, a host may 
 in place of its fitted view (the angle of view is the same 50° in both; the frame's shape is the
 host's). `yarn dev`'s **lighting comparison** button does this with `STUDIO_COMPARISON`.
 
+Where the camera stands is by the module the plugin's View uses too (`createViewerCamera`; the
+plugin's README, "Where the camera stands", has the rules in full). First to last: the user's own
+turn, pan or zoom, kept while the model is up; the host's `_meta.shape.camera`; the fitted view,
+which holds the whole model in the narrower of the frame's two angles of view whatever its size
+and wherever it stands. **Reset view** goes back to the host's viewpoint, or to the fitted view
+where it sent none. A model put up in place of another starts from there too. When the frame
+changes shape (full screen, a narrow column) a fitted view is fitted again and any other steps
+back along its own line, so what was in sight stays in sight.
+
 A script is drawn only once the tool has answered that it builds. On ChatGPT the view also reads
 `window.openai.toolResponseMetadata`, which may fill after the standard messages or in place of
 them.
