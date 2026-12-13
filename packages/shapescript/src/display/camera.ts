@@ -1,5 +1,5 @@
-// Where a viewer's camera stands: fitted to the model, at a viewpoint a host
-// named, or where the user turned it to. One module for the plugin's View and
+// Where a viewer's camera stands: fitted to the model, where the script's
+// `camera` put it, at a viewpoint a host named, or where the user turned it to. One module for the plugin's View and
 // the MCP view, so a model opens framed alike in both and Reset means the same
 // thing. Nothing here touches the DOM.
 //
@@ -8,12 +8,19 @@
 //      with `look` (the View's saved one). Kept through a change of the model
 //      and a change of the frame.
 //   2. the host's viewpoint (`setHome`), where it named one.
-//   3. the fitted view: the whole model in sight, whatever its size and
+//   3. the script's own `camera` block (`setScript`), where it has one. What
+//      the block leaves out is filled in from the model (`scriptFraming`).
+//   4. the fitted view: the whole model in sight, whatever its size and
 //      wherever it stands.
-// `reset` forgets 1 and goes to 2, or to 3 where there is no 2.
+// `reset` forgets 1 and goes to 2, to 3 where there is no 2, or to 4.
+//
+// The angle of view is the script camera's `fov` while 3 is where `reset`
+// goes (no host viewpoint), also once the user has turned from there; with a
+// host viewpoint, or with no `fov` in the script, it is the viewer's own.
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Viewpoint } from "./comparison";
+import type { ScriptCamera } from "../shapescript/toThreeJS";
 
 /** Where the fitted view looks from: above, in front and to the right. */
 export const FIT_DIRECTION: Readonly<{ x: number; y: number; z: number }> =
@@ -68,6 +75,42 @@ export function framingOf(view: Viewpoint): Framing {
   };
 }
 
+/** The ball a model is framed as. Nothing to show (no model, or one with
+ *  nothing in it) is a ball of radius 1 at the origin. */
+function ballOf(subject: THREE.Object3D | null): THREE.Sphere {
+  const box = subject
+    ? new THREE.Box3().setFromObject(subject)
+    : new THREE.Box3();
+  const ball = box.isEmpty()
+    ? new THREE.Sphere(new THREE.Vector3(), 1)
+    : box.getBoundingSphere(new THREE.Sphere());
+  ball.radius = Math.max(ball.radius, 1e-6);
+  return ball;
+}
+
+type Direction = Readonly<{ x: number; y: number; z: number }>;
+
+/** The whole of `ball` in sight, seen from the side `from` points to. */
+function fitFrom(
+  ball: THREE.Sphere,
+  from: Direction,
+  fov: number,
+  aspect: number,
+): Framing {
+  const distance =
+    (ball.radius / Math.sin(narrowestHalfAngle(fov, aspect))) * FIT_MARGIN;
+  const { x, y, z } = ball.center;
+  return {
+    position: {
+      x: x + from.x * distance,
+      y: y + from.y * distance,
+      z: z + from.z * distance,
+    },
+    target: { x, y, z },
+    ...depthAt(distance),
+  };
+}
+
 /** The whole model in sight: its bounding ball inside the narrower of the two
  *  angles of view, seen from FIT_DIRECTION. Nothing to show (no model, or one
  *  with nothing in it) is framed as a ball of radius 1 at the origin. */
@@ -76,24 +119,59 @@ export function fitFraming(
   fov: number,
   aspect: number,
 ): Framing {
-  const box = subject
-    ? new THREE.Box3().setFromObject(subject)
-    : new THREE.Box3();
-  const ball = box.isEmpty()
-    ? new THREE.Sphere(new THREE.Vector3(), 1)
-    : box.getBoundingSphere(new THREE.Sphere());
-  const radius = Math.max(ball.radius, 1e-6);
-  const distance =
-    (radius / Math.sin(narrowestHalfAngle(fov, aspect))) * FIT_MARGIN;
-  const { x, y, z } = ball.center;
+  return fitFrom(ballOf(subject), FIT_DIRECTION, fov, aspect);
+}
+
+/** Where a script's `camera` block puts the camera, with what it leaves out
+ *  filled in from the model:
+ *
+ *  - `position` and `orientation`: stands there and looks that way. What the
+ *    viewer turns about is the point on that line nearest the model's middle.
+ *  - `position` alone: stands there and looks at the model's middle.
+ *  - `orientation` alone: looks that way at the whole model, from as far as
+ *    the fitted view stands.
+ *  - neither (a `fov` alone): the fitted view.
+ *
+ *  A camera standing on the model's middle with no orientation has nowhere to
+ *  look: the fitted view. `fov` is the angle the camera has by then (the
+ *  script's, set by `createViewerCamera`, or the viewer's own). */
+export function scriptFraming(
+  script: ScriptCamera,
+  subject: THREE.Object3D | null,
+  fov: number,
+  aspect: number,
+): Framing {
+  const ball = ballOf(subject);
+  const { position, direction } = script;
+  if (!position) {
+    if (!direction) return fitFrom(ball, FIT_DIRECTION, fov, aspect);
+    const { x, y, z } = direction;
+    return fitFrom(ball, { x: -x, y: -y, z: -z }, fov, aspect);
+  }
+  const from = new THREE.Vector3(position.x, position.y, position.z);
+  const toMiddle = ball.center.clone().sub(from);
+  const apart = toMiddle.length();
+  let target: THREE.Vector3;
+  if (direction) {
+    const along = new THREE.Vector3(direction.x, direction.y, direction.z);
+    const ahead = toMiddle.dot(along);
+    // A model behind the camera, or beside it: turn about a point as far
+    // ahead as the model is away, so a turn can still bring it in sight.
+    const reach =
+      ahead > ball.radius * 1e-6 ? ahead : Math.max(apart, ball.radius);
+    target = from.clone().addScaledVector(along, reach);
+  } else {
+    if (apart <= ball.radius * 1e-6)
+      return fitFrom(ball, FIT_DIRECTION, fov, aspect);
+    target = ball.center;
+  }
+  const distance = from.distanceTo(target);
   return {
-    position: {
-      x: x + FIT_DIRECTION.x * distance,
-      y: y + FIT_DIRECTION.y * distance,
-      z: z + FIT_DIRECTION.z * distance,
-    },
-    target: { x, y, z },
-    ...depthAt(distance),
+    position: { ...position },
+    target: { x: target.x, y: target.y, z: target.z },
+    // The far side of the model too, where the camera stands close to it.
+    near: distance / DEPTH_RANGE,
+    far: (distance + ball.radius) * DEPTH_RANGE,
   };
 }
 
@@ -110,15 +188,22 @@ export interface ViewerCamera {
   /** The model to frame, or null for none. Fitted again while `following`
    *  and no host viewpoint is set; otherwise the camera stays. */
   setSubject(subject: THREE.Object3D | null): void;
-  /** The host's viewpoint, in place of the fitted view, or null for none.
-   *  Gone to while `following`; otherwise the camera stays. */
+  /** The host's viewpoint, in place of the script's camera and the fitted
+   *  view, or null for none. Gone to while `following`; otherwise the camera
+   *  stays. */
   setHome(view: Viewpoint | null): void;
+  /** The script's `camera` block (`sceneInfoOf(model).camera`), in place of
+   *  the fitted view, or null for none. Gone to while `following` and no host
+   *  viewpoint is set; otherwise the camera stays. Its `fov` is the camera's
+   *  angle of view while no host viewpoint is set. */
+  setScript(script: ScriptCamera | null): void;
   /** Looks from a given place, as the user left it: kept until `reset`. */
   look(view: Viewpoint): void;
-  /** The host's viewpoint, or the fitted view where it named none. */
+  /** The host's viewpoint; where it named none, the script's camera; where
+   *  the script has none, the fitted view. */
   reset(): void;
-  /** The frame's size, in any unit. A fitted view is fitted to the new
-   *  shape; any other steps back along its own line by as much as the frame
+  /** The frame's size, in any unit. A fitted view (also a script camera's
+   *  that names no position) is fitted to the new shape; any other steps back along its own line by as much as the frame
    *  narrowed (and forward as it widened), so what was in sight stays in
    *  sight. A frame with no size is ignored. */
   resize(width: number, height: number): void;
@@ -129,7 +214,8 @@ export interface ViewerCamera {
 }
 
 /** Puts `camera` and `controls` under the rules at the top of this file. The
- *  camera's own `fov` is the angle fitted to. */
+ *  `fov` the camera comes with is the viewer's own angle: what is fitted to,
+ *  and what a script camera's `fov` stands in for. */
 export function createViewerCamera(
   camera: THREE.PerspectiveCamera,
   controls: OrbitControls,
@@ -137,6 +223,8 @@ export function createViewerCamera(
 ): ViewerCamera {
   let subject: THREE.Object3D | null = null;
   let home: Viewpoint | null = null;
+  let script: ScriptCamera | null = null;
+  const ownFov = camera.fov;
   let following = true;
   /** True once the frame has had a size: the first one is nothing to step
    *  back from. */
@@ -173,9 +261,22 @@ export function createViewerCamera(
       controls.target.set(target.x, target.y, target.z);
     });
 
+  /** The angle of view for the host's viewpoint and the script as they now
+   *  are. */
+  const lens = (): void => {
+    const fov = (!home && script?.fov) || ownFov;
+    if (camera.fov === fov) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  };
+
   const goHome = (): void =>
     frame(
-      home ? framingOf(home) : fitFraming(subject, camera.fov, camera.aspect),
+      home
+        ? framingOf(home)
+        : script
+          ? scriptFraming(script, subject, camera.fov, camera.aspect)
+          : fitFraming(subject, camera.fov, camera.aspect),
     );
 
   const changed = (): void => {
@@ -195,7 +296,13 @@ export function createViewerCamera(
     },
     setHome(view) {
       home = view;
+      lens();
       if (following) goHome();
+    },
+    setScript(next) {
+      script = next;
+      lens();
+      if (following && !home) goHome();
     },
     look(view) {
       following = false;
@@ -212,7 +319,9 @@ export function createViewerCamera(
       camera.updateProjectionMatrix();
       const first = !sized;
       sized = true;
-      if (following && !home) return goHome();
+      // (A script camera that says where it stands is a viewpoint as the
+      // host's is; one that does not is fitted, so fitted again.)
+      if (following && !home && !script?.position) return goHome();
       const step = Math.sin(before) / Math.sin(narrowest());
       if (first || step === 1) return;
       move(() => {

@@ -98,7 +98,8 @@ Materials (as properties or as scoped commands): color, opacity, metallicity, ro
 - opacity multiplies through nested scopes (opacity 0.5 twice = 0.25); glow is an emissive colour; smoothing 0 = flat shading.
 - define shiny material { color blue metallicity 1 roughness 0.1 } bundles properties; apply with material shiny.
 - texture "file.png" and background "file.png" are accepted with a warning (not drawn); background R G B sets the scene colour.
-- camera { … } and light { … } blocks are accepted and skipped with a warning.
+- A camera { … } block with the fields position X Y Z, orientation ROLL YAW PITCH and fov HALF-TURNS (each optional, one per line; at the root of the script, the first one only) is where the view opens and resets to, unless the user turned it: unturned it looks down -Z, positive yaw turns it toward +X, positive pitch tips it down; position alone looks at the model, orientation alone fits the model, roll is not shown. Other camera fields (width, height, …) are reported and unused. A camera is optional: without one the view fits the model.
+- light { … } blocks are accepted and skipped with a warning.
 
 UNITS (same as upstream ShapeScript — https://shapescript.info/mac/):
 - size is the DIAMETER of sphere/icosphere/cylinder/cone/circle/polygon/torus (a bare sphere fits the unit cube); for cube/square it is the edge length. size 1 2 means 1 2 1 (the third value repeats the first).
@@ -223,7 +224,8 @@ post { height 3 }
 This plugin implements the documented modeling subset, not all upstream ShapeScript syntax; units, scoping,
 materials and path semantics follow upstream, so a script written against the upstream docs renders the
 same here. Not supported (each is refused by name): import, svgpath, extrude twist,
-object values and paths as values. Textures, fonts, cameras and lights are accepted but not drawn.
+object values and paths as values. Textures, fonts and lights are accepted but not drawn;
+a camera's position, orientation and fov are used by the viewer and its other fields are not.
 
 ### Comments:
 // Single-line comment

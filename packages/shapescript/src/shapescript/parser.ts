@@ -12,6 +12,8 @@ import {
   ExtrudeNode,
   DetailNode,
   BackgroundNode,
+  CameraNode,
+  CameraField,
   MaterialNode,
   MaterialProperties,
   PathNode,
@@ -38,9 +40,10 @@ import {
 import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { at } from "./at";
 
-/** Blocks upstream renders through its own viewer and this renderer skips with
- *  a warning: a camera only frames the upstream app, and lights are not
- *  modelled here. Skipping keeps a script that carries them renderable. */
+/** Blocks that make no geometry: upstream's viewer reads them, not its
+ *  mesher. A `camera` is read for the viewers here (`parseCamera`); a `light`
+ *  is skipped with a warning, as lights are not modelled. Neither stops a
+ *  script that carries one from rendering. */
 const IGNORED_BLOCKS = new Set(["camera", "light"]);
 
 /** Upstream commands this renderer has no equivalent for. Named individually
@@ -1896,7 +1899,55 @@ export class Parser {
     };
   }
 
-  /** `camera { … }` / `light { … }`: the block is consumed and dropped. */
+  /** `camera { name value … }`: one field a line, each a name and the values
+   *  after it. Which names mean something is the converter's to say, so a
+   *  field this viewer has no use for (`width`) is read like any other. A
+   *  block that is not of that form is skipped whole, as every camera was
+   *  before cameras were read, and says why (`unread`): a camera never stops
+   *  a script from rendering. */
+  private parseCamera(): CameraNode {
+    const start = this.pos;
+    const { line } = this.current();
+    try {
+      this.advance();
+      const fields: CameraField[] = [];
+      if (this.current().type !== TokenType.LBRACE)
+        return { type: "camera", line, fields };
+      this.advance();
+      this.skipNewlines();
+      while (this.current().type !== TokenType.RBRACE) {
+        const token = this.current();
+        if (
+          typeof token.value !== "string" ||
+          !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(token.value)
+        )
+          throw new ParseError(
+            token.type === TokenType.EOF
+              ? "Unterminated `camera` block"
+              : `Expected a field name but got \`${String(token.value)}\``,
+            token.line,
+            token.column,
+          );
+        this.advance();
+        fields.push({
+          name: token.value.toLowerCase(),
+          value: this.parseVectorOrExpression(),
+        });
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+      this.advance();
+      return { type: "camera", line, fields };
+    } catch (error) {
+      if (!(error instanceof ParseError)) throw error;
+      this.pos = start;
+      // (Throws for a block that never closes: that is the script's error.)
+      this.skipIgnoredBlock("camera");
+      return { type: "camera", line, fields: [], unread: error.message };
+    }
+  }
+
+  /** `light { … }`: the block is consumed and dropped. */
   private skipIgnoredBlock(command: string): SceneNode {
     this.advance();
     if (this.current().type === TokenType.LBRACE) {
@@ -2530,6 +2581,7 @@ export class Parser {
         // Custom shape invocation (e.g., "cog { teeth 8 }")
         const name = token.value as string;
         if (!this.blocks.has(name)) {
+          if (name === "camera") return this.parseCamera();
           if (IGNORED_BLOCKS.has(name)) return this.skipIgnoredBlock(name);
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);

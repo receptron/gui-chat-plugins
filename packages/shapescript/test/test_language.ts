@@ -1253,7 +1253,7 @@ describe("colours and materials", () => {
       },
     );
   });
-  it("accepts textures, cameras and lights with a warning instead of an error", () => {
+  it("accepts textures and lights with a warning instead of an error, and a camera it can use with none", () => {
     assert.deepEqual(infoOf('texture "earth.png"\nsphere').warnings, [
       'texture "earth.png" is not supported — the shape is drawn with its colour instead',
     ]);
@@ -1267,13 +1267,15 @@ describe("colours and materials", () => {
         .warnings.length,
       200,
     );
+    // A camera is the viewers' to look from (test_script_camera.ts): only
+    // what they cannot use of it is reported.
+    assert.deepEqual(
+      infoOf("camera {\n position 1 2 3\n orientation 0 0.5\n}\ncube").warnings,
+      [],
+    );
     assert.match(
-      at(
-        infoOf("camera {\n position 1 2 3\n orientation 0 0.5\n}\ncube")
-          .warnings,
-        0,
-      ),
-      /camera/,
+      at(infoOf("camera {\n position 1 2 3\n width 800\n}\ncube").warnings, 0),
+      /camera.*`width`/,
     );
     assert.match(
       at(infoOf("light { position 1 1 1 }\ncube").warnings, 0),

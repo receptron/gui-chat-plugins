@@ -40,6 +40,7 @@ import {
   HullNode,
   MinkowskiNode,
   DetailNode,
+  CameraNode,
   PathNode,
   PathCommand,
   PointCommand,
@@ -88,17 +89,34 @@ import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
-/** What a conversion reports besides geometry. Stored on the root group's
- *  `userData` so both viewers and the tool result can read it. */
+/** What a conversion reports besides geometry: read with `sceneInfoOf`. All
+ *  but `camera` is stored on the root group's `userData`. */
 export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
-  /** Commands that were accepted but not rendered (`texture`, `camera`, …). */
+  /** The script's `camera`, when it has one that says where to look from or
+   *  how wide: for a viewer, and no part of the model. */
+  camera?: ScriptCamera;
+  /** Commands that were accepted but not rendered (`texture`, `light`, …),
+   *  and what of a `camera` was not used. */
   warnings: string[];
   /** Every `print`, one line each. */
   logs: string[];
   /** What each CSG block did, in the order the blocks were first evaluated. */
   csg: CsgBlockRecord[];
+}
+
+/** What a script's `camera` block asks of a viewer, in the model's own
+ *  coordinates. A part left out is the viewer's to choose: see
+ *  `scriptFraming` (../display/camera). */
+export interface ScriptCamera {
+  /** `position`: where the camera stands. */
+  position?: { x: number; y: number; z: number };
+  /** `orientation`, as the way the camera looks: a unit vector. Without an
+   *  orientation a camera looks down -Z, as upstream's does. */
+  direction?: { x: number; y: number; z: number };
+  /** `fov`, as the vertical angle of view in degrees: above 0, under 180. */
+  fov?: number;
 }
 
 /** What one CSG block of the script did. A block inside a loop or a function
@@ -124,10 +142,17 @@ export interface CsgBlockRecord {
   kept?: number;
 }
 
+/** The script camera of each converted root. Not in its `userData` with the
+ *  rest: the GLB exporter writes `userData` into the file (as `extras`), and
+ *  a camera is no part of what is exported. */
+const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
+
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
+  const camera = scriptCameras.get(group);
   return {
     ...(info.background ? { background: info.background } : {}),
+    ...(camera ? { camera } : {}),
     warnings: info.warnings ?? [],
     logs: info.logs ?? [],
     csg: info.csg ?? [],
@@ -649,6 +674,13 @@ export class Converter {
    *  loop is one node evaluated many times. */
   private readonly csgRecords = new Map<CSGNode, CsgBlockRecord>();
   private background: RGBA | undefined;
+  /** The script's first `camera` block, whether or not anything in it was
+   *  usable: a later one is not looked from. */
+  private cameraSeen = false;
+  private camera: ScriptCamera | undefined;
+  /** How many statements deep the one being converted is: 1 for a statement
+   *  of the script itself, more inside any block, loop, condition or call. */
+  private nodeDepth = 0;
   private sceneDepth = 0;
   /** Custom shape bodies currently being converted, checked against
    *  `MAX_CUSTOM_SHAPE_DEPTH` on every call. */
@@ -692,6 +724,7 @@ export class Converter {
         ...(this.background ? { background: this.background } : {}),
       };
       group.userData = info;
+      if (this.camera) scriptCameras.set(group, this.camera);
     } catch (error) {
       // The ROOT is abandoned the same way a nested group is: the callers
       // assign it only once this returns, and both Vue surfaces catch the error
@@ -882,6 +915,15 @@ export class Converter {
   }
 
   private convertNode(node: SceneNode): THREE.Object3D | null {
+    this.nodeDepth++;
+    try {
+      return this.convertNodeAtDepth(node);
+    } finally {
+      this.nodeDepth--;
+    }
+  }
+
+  private convertNodeAtDepth(node: SceneNode): THREE.Object3D | null {
     // Counted on the way IN, so a runaway loop stops at the limit rather than
     // after building everything it asked for. Only nodes that put an object
     // in the scene are charged: a transform, a colour or a block costs nothing
@@ -947,6 +989,11 @@ export class Converter {
       case "assert":
         if (!this.evaluator.evaluateToBoolean(node.value))
           throw new Error("Assertion failed");
+        return null;
+      case "camera":
+        // (Not through `convertNode` again, so the depth here is the
+        // camera's own: 1 for a statement of the script itself.)
+        this.handleCamera(node);
         return null;
       case "ignored":
         this.warn(
@@ -1049,6 +1096,117 @@ export class Converter {
       return;
     this.warningSet.add(message);
     this.warnings.push(message);
+  }
+
+  /** `camera { … }`: kept for the viewers (`ShapeScriptSceneInfo.camera`),
+   *  and no part of the model. What is used of upstream's camera:
+   *
+   *  - `position x y z`, in the script's units.
+   *  - `orientation roll yaw pitch`, in half-turns as every orientation is.
+   *    The camera looks down -Z before it is turned. Only the way it looks is
+   *    kept: the viewers hold the horizon level, so a roll is reported.
+   *  - `fov`, in half-turns, above 0 and under 1, taken as the vertical angle.
+   *  - `name`, which is read and has nothing to choose between here.
+   *
+   *  Anything else (`width`, `height`, `background`, …) is named in a
+   *  warning, as are a camera that is not the script's first, one inside a
+   *  block, a loop or a condition, or after a `translate`, `rotate` or
+   *  `scale` (its place would be that block's, which is not worked out
+   *  here), and one whose values are not what the field takes. A camera never stops the script: before
+   *  cameras were read every one of them was skipped, so nothing a camera
+   *  holds may refuse a model that rendered then. Nor may it change the
+   *  model: its values are read in a scope and a random sequence of their
+   *  own. */
+  private handleCamera(node: CameraNode): void {
+    const where =
+      node.line === undefined ? "`camera`" : `\`camera\` (line ${node.line})`;
+    const skip = (why: string): void =>
+      this.warn(`${where} was skipped: ${why}`);
+    if (node.unread !== undefined) return skip(node.unread);
+    if (
+      this.nodeDepth > 1 ||
+      !this.currentTransform().matrix.equals(new THREE.Matrix4())
+    )
+      return skip(
+        "only a camera at the root of the script (in no block, loop or condition), before any `translate`, `rotate` or `scale`, is looked from",
+      );
+    if (this.cameraSeen)
+      return skip("only the script's first camera is looked from");
+    this.cameraSeen = true;
+
+    const camera: ScriptCamera = {};
+    const unused: string[] = [];
+    const notes: string[] = [];
+    this.symbols.pushScope();
+    this.symbols.reseed(0);
+    try {
+      for (const { name, value } of node.fields) {
+        if (name === "position") {
+          const [x = 0, y = 0, z = 0] = this.cameraNumbers(name, value, 3);
+          camera.position = { x, y, z };
+        } else if (name === "orientation") {
+          const turn = this.rotationOf(value);
+          const { x, y, z } = new THREE.Vector3(0, 0, -1)
+            .applyQuaternion(turn)
+            .normalize();
+          camera.direction = { x, y, z };
+          // Level means the camera's right-hand side has no height.
+          const rolled =
+            Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(turn).y) > 1e-6;
+          const note =
+            "its roll is not kept — the viewer holds the horizon level";
+          if (rolled && !notes.includes(note)) notes.push(note);
+        } else if (name === "fov") {
+          const [fov = 0] = this.cameraNumbers(name, value, 1);
+          delete camera.fov;
+          if (fov === 0)
+            notes.push(
+              "`fov 0` (an orthographic view) is not supported — the viewer's own angle is used",
+            );
+          else if (fov < 0 || fov >= 1)
+            throw new Error(
+              "`fov` is in half-turns, above 0 and under 1 (0.3 is 54°)",
+            );
+          else camera.fov = fov * 180;
+        } else if (name !== "name" && !unused.includes(name)) unused.push(name);
+      }
+    } catch (error) {
+      return skip(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.symbols.popScope();
+    }
+    if (unused.length > 0)
+      notes.push(
+        `${unused.map((name) => `\`${name}\``).join(", ")} ${unused.length > 1 ? "are" : "is"} not used by this viewer`,
+      );
+    if (notes.length > 0) this.warn(`${where}: ${notes.join("; ")}`);
+    if (Object.keys(camera).length > 0) this.camera = camera;
+  }
+
+  /** One to `most` finite numbers of a camera's field. Stricter than a
+   *  shape's `position`, which reads a string as 0: a camera that means
+   *  nothing is skipped, not placed at the origin. */
+  private cameraNumbers(
+    name: string,
+    value: Expression,
+    most: number,
+  ): number[] {
+    const raw = this.evaluator.evaluate(value);
+    const numbers = Array.isArray(raw) ? raw : [raw];
+    if (
+      numbers.length === 0 ||
+      numbers.length > most ||
+      !numbers.every(
+        (number): number is number =>
+          typeof number === "number" && Number.isFinite(number),
+      )
+    )
+      throw new Error(
+        most === 1
+          ? `\`${name}\` takes one number`
+          : `\`${name}\` takes up to ${most} numbers`,
+      );
+    return numbers;
   }
 
   /** `background` at the root: a colour is kept for the viewer, a texture

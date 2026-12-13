@@ -16,6 +16,12 @@
   value. A fitted view is fitted again when the frame changes shape; a view the user turned, or
   one a host named, steps back along its own line as before, and its near and far planes now
   step with it. **Reset view** stops a turn that was still settling.
+- A script's own `camera` block (`position`, `orientation`, `fov`: the subset in the plugin's
+  README, "The script's own camera") is where the view first looks from and returns to on
+  **Reset view**, in place of the fitted view. A host's `_meta.shape.camera` comes before it, and
+  the user's own turn before both. What of a camera is not used (`width`, `height`, a roll) is in
+  the notice and on the tool result's `Not rendered` line, where "`camera` is not rendered" was.
+  The report, the four-view sheet (`viewShape`) and the downloads do not change.
 
 ## 0.2.0
 

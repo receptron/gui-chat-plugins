@@ -11,19 +11,26 @@
 // `<model>-<view>-before.png`, `-studio.png` and `-after.png` (the stage
 // alone, from the first run), `<model>-<view>-outline.png` (the model alone,
 // on nothing), `<model>-<view>-fitted.png` (the same with no viewpoint given:
-// the view each opens a model with) and `results.json`. On the terminal: a
-// table of the timings, each the median of the runs, one of how the two views
-// frame each model from its fixed viewpoint, and one of how they frame it
-// when left to fit it.
+// the view each opens a model with, which is its script's own `camera` for
+// Train and Cog and the fitted view for the others),
+// `<model>-<view>-fitted-no-camera.png` (Train and Cog with the `camera`
+// block commented out: fitted) and `results.json`. On the terminal: a table
+// of the timings, each the median of the runs, one of how the two views frame
+// each model from its fixed viewpoint, and one of how they frame it when no
+// viewpoint is given.
 //
 // Each run opens the view in a page of its own, so every first display and
 // every switch to the studio lights is a cold one. Going back to the default
 // lights must give the picture there was before, pixel for pixel, and the
-// model must cover the same pixels of the same stage in both views, from the
-// fixed viewpoint and fitted. A fitted view that is turned by a drag must
-// change, and Reset must then give the fitted picture back, pixel for pixel
-// (in the Vue View, saving the camera the drag left and dropping it again).
-// Where any of these fails, the script says so and exits 1.
+// model must cover the same pixels of the same stage in both views: from the
+// fixed viewpoint (which the script's camera must not move: a host's
+// viewpoint and a saved camera come before it), and with no viewpoint given.
+// That view, turned by a drag, must change, and Reset must then give it back,
+// pixel for pixel (in the Vue View, saving the camera the drag left and
+// dropping it again): back to the script's camera where the script has one.
+// A script with a camera must be framed differently from the same script
+// without it, which both views must still fit alike. Where any of these
+// fails, the script says so and exits 1.
 //
 // The Vue View is `dist/vue.js` as a host mounts it — given a runtime at
 // PLUGIN_RUNTIME_KEY, the model as its result, the viewpoint as the result's
@@ -92,6 +99,15 @@ const MODELS: Model[] = [
     camera: STUDIO_COMPARISON.camera,
   },
 ];
+
+/** A script with its `camera` block commented out, or undefined for one that
+ *  has none. */
+const uncamera = (script: string): string | undefined => {
+  const without = script.replace(/^camera \{[^}]*\}$/m, (block) =>
+    block.replace(/^/gm, "// "),
+  );
+  return without === script ? undefined : without;
+};
 
 interface Size {
   width: number;
@@ -655,8 +671,42 @@ try {
       fits[0].stage.height === fits[1].stage.height;
     const obeyed = fits.every((one) => one.turned > 0 && one.unreset === 0);
     if (!alike || !obeyed) failed = true;
+
+    // A script with a `camera` of its own opened from that camera, above,
+    // not fitted: the same script without the block is framed differently,
+    // and alike in both views (the fitted view, as before cameras were read).
+    // (The MCP view's stage is another height without the line that says
+    // what of the camera was not used, so the two views are compared on that
+    // stage, and the camera's effect is measured in the Vue View, whose stage
+    // is whatever it is given.)
+    const plain = uncamera(model.script);
+    let scripted: { changed: number; plainApart: number } | undefined;
+    if (plain !== undefined) {
+      const bare = { ...model, script: plain };
+      const inMcp = await fit(browser, mcp, bare);
+      const inVue = await fit(browser, vue, bare, inMcp.stage);
+      for (const [viewer, { outline }] of [
+        [mcp, inMcp],
+        [vue, inVue],
+      ] as const)
+        writeFileSync(
+          join(out, `${model.name}-${viewer.name}-fitted-no-camera.png`),
+          Buffer.from(outline, "base64"),
+        );
+      const plainApart = (
+        (await bench.evaluate(
+          `(${FRAMING})(${JSON.stringify([inMcp.outline, inVue.outline])})`,
+        )) as { apart: number }
+      ).apart;
+      const onSameStage = await fit(browser, vue, bare, stage);
+      const changed = (await bench.evaluate(
+        `(${DIFFER})(${JSON.stringify([fits[1].outline, onSameStage.outline])})`,
+      )) as number;
+      scripted = { changed, plainApart };
+      if (changed === 0 || plainApart !== 0) failed = true;
+    }
     fittings.push(
-      `| ${model.title} | ${fitted.boxes.map((box) => box.join(", ")).join(" | ")} | ${share(fitted.apart)} ${alike ? "✓" : "✗"} | ${fits.map((one) => `${share(one.turned)}${one.turned > 0 ? "" : " ✗"} | ${share(one.unreset)} ${one.unreset === 0 ? "✓" : "✗"}`).join(" | ")} |`,
+      `| ${model.title} | ${scripted ? "its script's" : "fitted"} | ${fitted.boxes.map((box) => box.join(", ")).join(" | ")} | ${share(fitted.apart)} ${alike ? "✓" : "✗"} | ${fits.map((one) => `${share(one.turned)}${one.turned > 0 ? "" : " ✗"} | ${share(one.unreset)} ${one.unreset === 0 ? "✓" : "✗"}`).join(" | ")} | ${scripted ? `${share(scripted.changed)}${scripted.changed > 0 ? "" : " ✗"} | ${share(scripted.plainApart)} ${scripted.plainApart === 0 ? "✓" : "✗"}` : "– | –"} |`,
     );
     results.push({
       model: model.title,
@@ -666,6 +716,7 @@ try {
       fitted: {
         ...fitted,
         views: fits.map(({ outline: _outline, ...numbers }) => numbers),
+        ...(scripted ? { scriptCamera: scripted } : {}),
       },
     });
   }
@@ -675,9 +726,11 @@ try {
   console.log("| --- | --- | --- | --- | --- | --- |");
   for (const line of framings) console.log(line);
   console.log(
-    "\n| Model, fitted | MCP model box | Vue model box | Pixels framed differently | MCP: changed by a drag | MCP: not restored by Reset | Vue: changed by a drag | Vue: not restored by Reset |",
+    "\n| Model, no viewpoint given | Opens from | MCP model box | Vue model box | Pixels framed differently | MCP: changed by a drag | MCP: not restored by Reset | Vue: changed by a drag | Vue: not restored by Reset | Pixels changed by taking the camera out (Vue) | Without it: pixels framed differently |",
   );
-  console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
+  console.log(
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  );
   for (const line of fittings) console.log(line);
   writeFileSync(
     join(out, "results.json"),
@@ -689,7 +742,7 @@ try {
 }
 if (failed) {
   console.error(
-    "A model did not look as before once back under the default lights, the studio lights changed nothing, the two views framed a model differently (from its fixed viewpoint or fitted), a drag did not turn a fitted view, or Reset did not fit it again.",
+    "A model did not look as before once back under the default lights, the studio lights changed nothing, the two views framed a model differently (from its fixed viewpoint, from its script's camera or fitted), a drag did not turn a view nobody had turned, Reset did not give that view back, or a script's camera changed nothing.",
   );
   process.exit(1);
 }

@@ -212,7 +212,11 @@ import type { ToolResult } from "gui-chat-protocol";
 import type { PresentShapeScriptData } from "../core/types";
 import { readLoadShapeResult, readSaveShapeResult } from "../core/contract";
 import { parseShapeScript } from "../shapescript/parser";
-import { astToThreeJS, sceneInfoOf } from "../shapescript/toThreeJS";
+import {
+  astToThreeJS,
+  sceneInfoOf,
+  type ScriptCamera,
+} from "../shapescript/toThreeJS";
 import { shapeReportOf, type ShapeReport } from "../shapescript/report";
 import { removeAndDispose, disposeObject3D } from "../shapescript/dispose";
 import {
@@ -255,7 +259,8 @@ function savedCamera(viewState: unknown): Viewpoint | null {
 
 /** The viewpoint a host named for this result (`viewState.initialCamera`), or
  *  null: where the View opens and where Reset Camera returns to, in place of
- *  the fitted view. The View never writes it. */
+ *  the script's own `camera` and of the fitted view. The View never writes
+ *  it. */
 function hostCamera(viewState: unknown): Viewpoint | null {
   return readViewpoint(
     (viewState as { initialCamera?: unknown } | undefined)?.initialCamera,
@@ -279,7 +284,8 @@ const editableScript = ref(props.selectedResult.data?.script ?? "");
 // State
 const viewport = ref<HTMLDivElement | null>(null);
 const parseError = ref<string | null>(null);
-/** Commands the script used that this viewer does not draw (`texture`, `camera`, …). */
+/** Commands the script used that this viewer does not draw (`texture`,
+ *  `light`, …), and what of its `camera` was not used. */
 const sceneWarnings = ref<string[]>([]);
 /** The script's `print` lines. */
 const printOutput = ref<string[]>([]);
@@ -457,8 +463,12 @@ let camera: THREE.PerspectiveCamera;
 let renderer: THREE.WebGLRenderer;
 let controls: OrbitControls;
 /** Where the camera stands, by the rules the MCP view has too: the camera the
- *  user left, else the host's viewpoint, else fitted to the model. */
+ *  user left, else the host's viewpoint, else the script's own `camera`, else
+ *  fitted to the model. */
 let viewerCamera: ViewerCamera | undefined;
+/** The `camera` block of the script now drawn, or null: none, or no script
+ *  that builds. */
+let scriptCamera: ScriptCamera | null = null;
 let animationId: number;
 let gridHelper: THREE.GridHelper;
 let lighting: ViewerLighting | undefined;
@@ -649,6 +659,7 @@ function renderScript(script: string) {
   sceneObjects.push(group);
   lighting?.setSubject(group);
   const info = sceneInfoOf(group);
+  scriptCamera = info.camera ?? null;
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
   modelReport.value = shapeReportOf(group);
@@ -665,6 +676,7 @@ function renderScript(script: string) {
 function loadShapeScript() {
   try {
     clearScene();
+    scriptCamera = null;
     sceneWarnings.value = [];
     printOutput.value = [];
     modelReport.value = null;
@@ -680,9 +692,11 @@ function loadShapeScript() {
     parseError.value = error instanceof Error ? error.message : "Unknown error";
     console.error("ShapeScript parse error:", error);
   }
-  // The model as it now is, or none: a view nobody turned is fitted to it
+  // The model as it now is, or none, and the `camera` its script has, or
+  // none: a view nobody turned goes to that camera, or is fitted to the model
   // again (an edit may have moved or resized it), and one the user turned
   // stays where they left it.
+  viewerCamera?.setScript(scriptCamera);
   viewerCamera?.setSubject(sceneObjects[0] ?? null);
 }
 
@@ -698,7 +712,8 @@ function cancelCameraSave() {
 }
 
 /** Back to where the result opens for somebody who never turned it: the
- *  host's viewpoint, or the fitted view. The saved camera goes with it, so
+ *  host's viewpoint, the script's `camera`, or the fitted view. The saved
+ *  camera goes with it, so
  *  the view is fitted again when the model changes and when it is next
  *  opened, rather than held where the fit happened to be today. */
 function resetCamera() {
@@ -713,7 +728,8 @@ function resetCamera() {
 
 /** Puts the camera where the result shown says. The camera the user left
  *  (`viewState.cameraState`) comes first; without one, the host's viewpoint
- *  (`viewState.initialCamera`), else the fitted view. `fresh` is true for a
+ *  (`viewState.initialCamera`), else the script's `camera`, else the fitted
+ *  view. `fresh` is true for a
  *  result not shown here until now, which starts from there; the result
  *  already shown keeps a camera the user is turning and has not yet saved. */
 function openCamera(fresh: boolean) {

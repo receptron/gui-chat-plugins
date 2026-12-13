@@ -375,7 +375,7 @@ describe("presentShapeScript's report", () => {
   it("keeps the skipped commands and print lines after the report", async () => {
     const result = await executePresentShapeScript(context, {
       title: "Lit",
-      script: 'cube\nprint "side" 1\ncamera { position 1 2 3 }',
+      script: 'cube\nprint "side" 1\nlight { position 1 2 3 }',
     });
     const message = result.message ?? "";
     assert.ok(

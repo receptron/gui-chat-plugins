@@ -144,6 +144,7 @@ export type SceneNode =
   | PrintNode
   | AssertNode
   | IgnoredNode
+  | CameraNode
   | MeshNode
   | ExpressionStatementNode
   | ColorNode
@@ -317,7 +318,28 @@ export interface AssertNode {
   value: Expression;
 }
 
-/** A block upstream renders but this renderer does not (`camera`, `light`):
+/** `camera { position … orientation … fov … }`: where the viewers look from
+ *  when neither the host nor the user says otherwise. It makes no geometry. */
+export interface CameraNode {
+  type: "camera";
+  /** 1-based line of the `camera` keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** In the order written. Every field is kept, so the converter can name
+   *  the ones it has no use for. */
+  fields: CameraField[];
+  /** Why the block's contents could not be read, when they could not: the
+   *  block is then skipped with a warning. */
+  unread?: string;
+}
+
+export interface CameraField {
+  /** Lower case. */
+  name: string;
+  value: Expression;
+}
+
+/** A block upstream renders but this renderer does not (`light`, `font`):
  *  parsed and skipped, with a warning naming it. */
 export interface IgnoredNode {
   type: "ignored";

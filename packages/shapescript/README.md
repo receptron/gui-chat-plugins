@@ -288,7 +288,8 @@ the rules admit and the composite index serves.
 - **Built-ins**: `round floor ceil abs sign sqrt pow min max`, `sin cos tan asin acos atan atan2`
   (radians), `dot cross length normalize sum`, `rgb hsb`, `join split trim`, `rnd`
 - **Commands**: `detail N`, `seed N`, `smoothing N`, `background`, `print`, `assert`, and the relative
-  `rotate` / `translate` / `scale`; `camera` / `light` blocks are skipped with a warning
+  `rotate` / `translate` / `scale`; a `camera` block is where the viewers look from
+  ([a subset](#the-scripts-own-camera)); a `light` block is skipped with a warning
 
 A call is either C-like, with **no space** before its parenthesis (`sin(x)`; `sin (x)` is not a
 call), or bare, as upstream: `max 0 (j - 1)`, `sqrt 9`, `sin pi / 2` — the function takes every
@@ -424,45 +425,109 @@ and resetting means the same thing. What decides where the camera is, first to l
    edit and a viewport that changes shape. The View saves it with the result
    (`viewState.cameraState`, `{ position, target }`) and looks from it when the result is opened
    again. The MCP view keeps it only while the model is up.
-2. **A viewpoint the host names**, in place of the fitted view: `viewState.initialCamera` for the
-   View (optional; read and never written), `_meta.shape.camera` for the MCP view. Either is read
-   with `readViewpoint`, and one that is not six finite numbers, or stands on its own target, is
-   ignored.
-3. **The fitted view**: the model's bounding ball inside the narrower of the frame's two angles
+2. **A viewpoint the host names**, in place of the script's camera and of the fitted view:
+   `viewState.initialCamera` for the View (optional; read and never written),
+   `_meta.shape.camera` for the MCP view. Either is read with `readViewpoint`, and one that is
+   not six finite numbers, or stands on its own target, is ignored.
+3. **The script's own `camera` block**, where it has one the viewers can use
+   ([below](#the-scripts-own-camera)).
+4. **The fitted view**: the model's bounding ball inside the narrower of the frame's two angles
    of view, seen from above, in front and to the right, with the near and far planes a hundredth
    and a hundred times the distance. So a narrow pane, a model far from the origin, one a
    thousandth of a unit across and one ten thousand across are all whole and in sight. Nothing to
    show is framed as a ball of radius 1 at the origin.
 
-**Reset Camera** (the MCP view's **Reset view**) forgets 1 and goes to 2, or to 3 where the host
-named none. In the View it also drops the saved camera from the result, so the model is fitted
-afresh when next opened.
+**Reset Camera** (the MCP view's **Reset view**) forgets 1 and goes to 2; where the host named
+none, to 3; where the script has no camera, to 4. In the View it also drops the saved camera from
+the result, so the model is opened afresh next time.
 
-While nobody has moved the camera it follows the model: an edit that moves or resizes it is
-fitted again (a host's viewpoint stays where the host put it). When the frame changes shape, a
-fitted view is fitted to the new shape, and any other steps back along its own line by as much as
-the frame narrowed, so what was in sight stays in sight. Only the user's own move is saved, not a
+While nobody has moved the camera it follows the script: an edit that changes its `camera`
+block goes to the new one, and without a camera an edit that moves or resizes the model is fitted
+again (a host's viewpoint stays where the host put it). When the frame changes shape, a fitted
+view is fitted to the new shape, and any other steps back along its own line by as much as the
+frame narrowed, so what was in sight stays in sight. Only the user's own move is saved, not a
 fit, a reset or a step back.
-
-A ShapeScript `camera` block is still skipped with a warning: none of this reads the script.
 
 ```ts
 import {
   createViewerCamera,
   readViewpoint,
+  sceneInfoOf,
 } from "@gui-chat-plugin/shapescript";
 
 const view = createViewerCamera(camera, controls, { onAdjust: save }); // the user moved it
 view.resize(width, height); // now, and whenever the frame changes
+view.setScript(sceneInfoOf(group).camera ?? null); // the script's camera, or null
 view.setSubject(group); // the model: fitted while nobody has moved the camera
 view.setHome(readViewpoint(fromHost)); // the host's viewpoint, or null
 view.look(saved); // a camera the user left: kept until reset
-view.reset(); // the host's viewpoint, or the fitted view
+view.reset(); // the host's viewpoint, the script's camera, or the fitted view
 view.viewpoint(); // where it is now, to save
 view.dispose(); // before disposing the controls
 ```
 
-`fitFraming(group, fov, aspect)` is the fitted view by itself (`{ position, target, near, far }`).
+`fitFraming(group, fov, aspect)` is the fitted view by itself (`{ position, target, near, far }`),
+and `scriptFraming(scriptCamera, group, fov, aspect)` is where a script's camera puts it.
+
+### The script's own camera
+
+A `camera` block is read, as upstream's is, and says where both viewers look from when neither
+the user nor the host says otherwise:
+
+```
+camera {
+    position 2.22 1.6111 1.8919      // where it stands, in the script's units
+    orientation 0 -0.2818 0.1264     // roll yaw pitch, in half-turns
+    fov 0.3                          // the angle of view, in half-turns (54°)
+}
+```
+
+It is a subset of upstream's camera, and this is all of it:
+
+| Field                                              | Here                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `position x y z`                                   | Where the camera stands. One value is X alone, as every `position`.                                                                                                                                                                                                                                                     |
+| `orientation roll yaw pitch`                       | Which way it looks, with every orientation's units and signs: half-turns, clockwise. A camera that is not turned looks down -Z; a positive yaw turns it toward +X, a positive pitch tips it down. Only the direction is kept: the viewers hold the horizon level, so a **roll** is reported in a warning and not shown. |
+| `fov`                                              | The vertical angle of view in half-turns, above 0 and under 1. Without it the viewers' own 50° is used. `fov 0` (upstream's orthographic view) is reported in a warning and the viewers' own angle is used.                                                                                                             |
+| `name`                                             | Read and unused: there is one camera to look from.                                                                                                                                                                                                                                                                      |
+| anything else (`width`, `height`, `background`, …) | Not used, and named in a warning. `width` and `height` size the picture upstream's app exports; here the frame is the host's.                                                                                                                                                                                           |
+
+What a camera leaves out is filled in from the model:
+
+- `position` and `orientation`: it stands there and looks that way. What the view then turns
+  about is the point on that line nearest the model's middle.
+- `position` alone: it looks at the model's middle.
+- `orientation` alone: it looks that way at the whole model, from as far as the fitted view
+  stands.
+- neither: the fitted view (through the camera's `fov`, if it gives one).
+
+Only the script's **first** camera is looked from, and only one **at the root of the script**: not
+inside a block, a loop or a condition, and not after a root-level `translate`, `rotate` or
+`scale`. Upstream places a camera by the transforms around it and lets its user pick among
+several; neither is done here, and each such camera is skipped with a warning that names its
+line.
+
+A camera never stops a script, and never changes the model. Before 8.5.0 every `camera` block was
+skipped unread, so a block this reader cannot make sense of (two fields on a line, a value that
+is not numbers, a `fov` out of range, an undefined symbol) is still skipped, with a warning that
+says why; only a block that never closes is an error, as it was. A camera adds nothing to the
+scene: the report, the sizes and the USDZ, GLB and STL downloads are those of the script without
+it (a GLB carries the script's warnings, as it always has, and so the wording of a camera's). Its
+values are read in a scope and a random sequence of their own, so an `rnd` in a camera does not
+move what the script scatters.
+
+The script's `fov` is the angle of view while the script's camera is where Reset goes, also after
+the user turns from it. Under a host's viewpoint the angle is the viewers' own, so a host's
+picture is the same whatever the script says. The View's saved camera keeps a position and a
+target and no angle.
+
+This was written without upstream's documentation or source at hand (neither could be fetched),
+from upstream's own example scripts: Ball's saved camera looks exactly at its ball only under
+these signs and this order, and Train's, Cog's and Chessboard's each face their model. Two things
+those scripts cannot settle are taken as stated above and may differ from upstream: that `fov` is
+the vertical angle, and what angle a camera without `fov` has there (the viewers' 50° is used).
+Thumbnails (`Preview`) and `./render` do not read the camera: the render tool takes its own
+`azimuth`, `elevation` and `zoom`.
 
 For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view and in
 the built View, `dist/vue.js` (`yarn build` first; it needs Puppeteer's Chromium, the optional
@@ -476,23 +541,27 @@ It shows upstream's Train, Cog and Fillet and `STUDIO_COMPARISON`, each from one
 in both views, and writes `<model>-<view>-before.png`, `-studio.png` and `-after.png` (default
 lights, studio lights, default lights again; `<view>` is `mcp` or `vue`),
 `<model>-<view>-outline.png` (the model alone, with nothing behind it),
-`<model>-<view>-fitted.png` (the same with no viewpoint given: each view's own fitted view) and
-`results.json` into the directory, which is yours to choose: the pictures are not kept in the
-repository. It prints, as the median of the runs, the time to the first display and the time each
-switch of lights takes, and exits 1 unless the picture after is the picture before, pixel for
-pixel, and the model covers the same pixels of a stage of the same size in both views, from the
-fixed viewpoint and fitted. It also drags each fitted view and presses its reset: the drag must
-change the picture, and the reset must give the fitted picture back, pixel for pixel (in the
-View, with the dragged camera saved to the result and then dropped from it). Chromium's software GL by
-default, so the pictures do not depend on the machine's graphics card; `--gpu` leaves Chromium
-its own choice.
+`<model>-<view>-fitted.png` (the same with no viewpoint given: the script's own camera for Train
+and Cog, each view's fitted view for the others), `<model>-<view>-fitted-no-camera.png` (Train
+and Cog with the `camera` block commented out) and `results.json` into the directory, which is
+yours to choose: the pictures are not kept in the repository. It prints, as the median of the
+runs, the time to the first display and the time each switch of lights takes, and exits 1 unless
+the picture after is the picture before, pixel for pixel, and the model covers the same pixels of
+a stage of the same size in both views: from the fixed viewpoint (which a script's camera must
+not move), and with no viewpoint given. It also drags each view that was given no viewpoint and
+presses its reset: the drag must change the picture, and the reset must give the picture back,
+pixel for pixel (in the View, with the dragged camera saved to the result and then dropped from
+it), which for Train and Cog is back to the script's camera. A script with a camera must be
+framed differently from the same script without it, and that one alike in both views.
+Chromium's software GL by default, so the pictures do not depend on the machine's graphics card;
+`--gpu` leaves Chromium its own choice.
 
 The View is mounted as a host mounts it, in a page the script bundles in memory: a runtime at
 `PLUGIN_RUNTIME_KEY`, the model as its result, the viewpoint as the result's
 `viewState.cameraState`, and each result the View emits given back to it. Its viewport is made
 the size the MCP view's stage came out, since each view's stage is otherwise whatever its frame
 leaves it. From the same viewpoint on the same stage the two frame a model alike, to the pixel,
-and so do their fitted views. What still differs between their pictures is not framing: the View
+and so do their fitted views and their views from a script's camera. What still differs between their pictures is not framing: the View
 opens with its grid on and stands on the host theme's ground (its own dark one without a theme),
 and the page has no icon font (the host loads Material Icons; the toolbar is outside the
 pictures).
@@ -655,8 +724,9 @@ Helvetica-like face (Helvetiker; `font` is accepted and skipped with a warning, 
 the face lacks draws as `?`). Bare `text` draws outlines; `fill` and `extrude` turn it into faces
 and solids, holes included, and it is a value with `.bounds`. `import`, `svgpath`, `object` values
 and paths as values are refused with a message naming the feature. Textures,
-normal maps, `camera` and `light` blocks are accepted and skipped with a warning that the
-tool result and the View both report. Unsupported commands and failed CSG operations return
+normal maps and `light` blocks are accepted and skipped with a warning that the
+tool result and the View both report; a `camera` block is where the viewers look from
+([a subset](#the-scripts-own-camera)), and what of it is not used is reported the same way. Unsupported commands and failed CSG operations return
 errors instead of silently substituting different geometry. As with other polygonal CSG
 engines, degenerate or self-intersecting inputs may fail.
 
