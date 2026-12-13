@@ -148,6 +148,7 @@ export {
 } from "../shapescript/toThreeJS";
 export type {
   ShapeScriptSceneInfo,
+  ScriptCamera,
   CsgBlockRecord,
   CsgEngine,
   CsgEvaluator,
@@ -189,9 +190,11 @@ export {
   createViewerCamera,
   fitFraming,
   framingOf,
+  scriptFraming,
   narrowestHalfAngle,
   FIT_DIRECTION,
   FIT_MARGIN,
+  SCRIPT_CAMERA_FOV,
 } from "../display/camera";
 export type {
   Framing,

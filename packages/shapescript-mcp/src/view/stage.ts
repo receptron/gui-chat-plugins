@@ -25,11 +25,12 @@ export interface Drawn {
 export interface Stage {
   /** Builds the script and puts it up in place of what was there, seen from
    *  `view` where a host named one (the same picture as another viewer's from
-   *  there) and fitted to the frame otherwise. Throws what the engine throws
-   *  for a script that does not build. */
+   *  there), else from the script's own `camera` where it has one, and fitted
+   *  to the frame otherwise. Throws what the engine throws for a script that
+   *  does not build. */
   draw(script: string, view?: Viewpoint): Drawn;
   /** Looks at the model again from where it was first seen: the host's
-   *  viewpoint, or the fitted view. */
+   *  viewpoint, the script's camera, or the fitted view. */
   reset(): void;
   /** The lights the model is under: the default ones, or the studio ones to
    *  compare with them. Throws, and stays under the default ones, where the
@@ -125,6 +126,9 @@ export function makeStage(holder: HTMLElement): Stage {
           )
         : null;
       size();
+      // The script's own `camera`, where it has one: looked from unless the
+      // host names a viewpoint, and where Reset then returns to.
+      view.setScript(info.camera ?? null);
       view.setSubject(group);
       view.setHome(home ?? null);
       // A model put up is seen from the start, wherever the last was left.

@@ -129,7 +129,8 @@ minkowski { a b } sums shapes, inset(mesh d) offsets a mesh value's faces (toget
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,
 functions may build shapes, and mesh { polygon { … } } with one point per line builds a mesh from explicit faces;
-textures, cameras and lights are accepted but not drawn (the result reports them).
+textures and lights are accepted but not drawn (the result reports them), and a root-level
+camera block (position X Y Z, orientation ROLL YAW PITCH, fov N: one field per line) is where the view opens.
 If presentShapeScript returns an error diagnostic, correct the script and retry; no visualization was created.
 
 Keep visualizations clear, well-organized, and use expressions and control flow.`;
