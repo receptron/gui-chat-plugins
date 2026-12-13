@@ -1,0 +1,18 @@
+{
+  "name": "@gui-chat-plugin/share-site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The one site what is made with these MCP servers is shared at: its Cloudflare Worker, its database's migrations, and what it says of itself.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/test_*.ts",
+    "deploy": "yarn workspace @gui-chat-plugin/mcp-site build && yarn workspace @gui-chat-plugin/shapescript-mcp build && wrangler deploy --config worker/wrangler.toml",
+    "migrate": "wrangler d1 migrations apply shapescript --remote --config worker/wrangler.toml"
+  },
+  "dependencies": {
+    "@gui-chat-plugin/mcp-site": "^0.1.0",
+    "@gui-chat-plugin/shapescript-mcp": "^0.2.0"
+  },
+  "license": "MIT"
+}

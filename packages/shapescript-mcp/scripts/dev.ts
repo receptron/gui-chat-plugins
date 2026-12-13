@@ -6,15 +6,15 @@
 //   GET  /      a stand-in host: a page that calls the server as an assistant
 //               would and shows the view in a frame, speaking the host's half
 //               of MCP Apps, so the view can be tried without ChatGPT
-//   the rest    the site around it (src/site/): sharing a model, with a
+//   the rest    a site around it (@gui-chat-plugin/mcp-site): sharing a model, with a
 //               database in memory and a stand-in for X — whoever signs in
 //               is @dev_maker, and the stand-in host can call as them
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MOST_REQUEST_BYTES, serve } from "../src/mcp";
-import { hashed, type Env } from "../src/site/base";
-import { site } from "../src/site/site";
+import { hashed, site, type Site } from "@gui-chat-plugin/mcp-site";
+import { shapeKind, type Env } from "../src/site/base";
 import { database, fakeX } from "./sqlite";
 import { samples } from "@gui-chat-plugin/shapescript";
 
@@ -33,8 +33,26 @@ const view = (): Promise<string> =>
 const MAKER = { id: "1001", username: "dev_maker", name: "Dev Maker" };
 const DEV_TOKEN = `sso_${"d".repeat(48)}`;
 const db = database();
+/** A site for this machine: the 3D model is its one kind, and this server
+ *  its one. (The site models are shared at is packages/share-site.) */
+const SITE: Site = {
+  name: "ShapeScript (dev)",
+  about: "3D models written as text with an assistant, on this machine.",
+  scope: "shapes:share",
+  key: "ss",
+  servers: [{ path: "/mcp", name: "ShapeScript", about: "3D models." }],
+  kinds: [shapeKind(view)],
+  consent: {
+    en: {
+      ask: (client, handle) => `Let ${client} share 3D models as ${handle}?`,
+      what: "It will be able to publish the models you ask it to, on this machine.",
+      blocked: "This account cannot share models here.",
+    },
+  },
+};
 const env: Env = {
   view,
+  site: SITE,
   allowedOrigins: OWN,
   db,
   xClientId: "dev",
@@ -207,7 +225,7 @@ createServer((incoming, outgoing) => {
     const answered =
       address.pathname === "/mcp"
         ? serve(request, env)
-        : site(request, env).then(
+        : site(request, env, SITE).then(
             (found) => found ?? new Response("not found", { status: 404 }),
           );
     answered

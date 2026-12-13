@@ -4,7 +4,7 @@
 // answered; the script in it is built again here, by the same engine that
 // checked it on the server, and drawn.
 //
-// The same page is a shared model's own page (src/site/shapes.ts): the server
+// The same page is a shared model's own page (@gui-chat-plugin/mcp-site): the server
 // writes the model into it, and it then speaks to no host — it shows the
 // model, whose it is, and what its maker may do with it.
 import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
@@ -473,7 +473,7 @@ function foot(of: Page): void {
   report.onclick = async () => {
     const reason = window.prompt("What is wrong with this model?");
     if (!reason?.trim()) return;
-    const { ok, said } = await asks(`/api/shapes/${of.id}/report`, "POST", {
+    const { ok, said } = await asks(`/api/works/${of.id}/report`, "POST", {
       reason,
     }).catch(() => ({ ok: false, said: {} as Record<string, unknown> }));
     tell(
@@ -512,7 +512,7 @@ function foot(of: Page): void {
         list.onclick = async () => {
           // One at a time, and what the site answered is what is so.
           list.disabled = true;
-          const { ok, said } = await asks(`/api/shapes/${of.id}`, "POST", {
+          const { ok, said } = await asks(`/api/works/${of.id}`, "POST", {
             listed: !listed,
           }).catch(() => ({ ok: false, said: {} as Record<string, unknown> }));
           list.disabled = false;
@@ -530,7 +530,7 @@ function foot(of: Page): void {
         remove.type = "button";
         remove.onclick = async () => {
           if (!window.confirm(`Delete "${of.title}" for good?`)) return;
-          const { ok } = await asks(`/api/shapes/${of.id}`, "DELETE");
+          const { ok } = await asks(`/api/works/${of.id}`, "DELETE");
           if (!ok) return tell("It could not be deleted: try again.", true);
           location.href = of.authorPath ?? "/";
         };

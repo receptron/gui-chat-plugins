@@ -1,18 +1,33 @@
-# The ShapeScript MCP server as a Cloudflare Worker. Deployed by hand:
-# `yarn deploy` in packages/shapescript-mcp (builds the view first).
+# The one site (src/site.ts) as a Cloudflare Worker. Deployed by hand:
+# `yarn deploy` in packages/share-site (builds what it is made of first).
+#
+# The worker's name is the one the site began with, when it was ShapeScript's
+# alone: its secrets and its database are that worker's.
 name = "shapescript-mcp"
 main = "worker.ts"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
-# Its address: https://shapescript.mulmocast.com/mcp. Cloudflare makes the DNS
-# record and the certificate; the zone is in the account that deploys.
+# Its addresses. Cloudflare makes the DNS records and the certificates; the
+# zone is in the account that deploys.
+#
+# share.mulmocast.com is where what is shared is shown, and where a new host
+# is connected (/mcp/shapescript). shapescript.mulmocast.com is where the
+# site began: its MCP server still answers there (/mcp), for the hosts that
+# have that address, and a page asked there is sent on to the first.
+[[routes]]
+pattern = "share.mulmocast.com"
+custom_domain = true
+
 [[routes]]
 pattern = "shapescript.mulmocast.com"
 custom_domain = true
 
-# Sharing (src/site/): where shared models, the people who signed in and the
-# assistants signed in for them are kept. Made once, by whoever deploys:
+[vars]
+SHARE_ORIGIN = "https://share.mulmocast.com"
+
+# Where what is shared, the people who signed in and the assistants signed in
+# for them are kept. Made once, by whoever deploys:
 #
 #   wrangler d1 create shapescript            # made: its id is below
 #   wrangler d1 migrations apply shapescript --remote --config worker/wrangler.toml   # after a new migration
@@ -20,8 +35,9 @@ custom_domain = true
 #   wrangler secret put X_CLIENT_SECRET --config worker/wrangler.toml
 #   wrangler secret put ADMIN_TOKEN --config worker/wrangler.toml
 #
-# Without the database the server shows models and keeps nothing; without the
-# X app nobody signs in, and nothing new is shared.
+# The X app has a callback address for each address people sign in at:
+# https://share.mulmocast.com/api/auth/x/callback and
+# https://shapescript.mulmocast.com/api/auth/x/callback.
 [[d1_databases]]
 binding = "DB"
 database_name = "shapescript"

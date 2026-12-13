@@ -14,7 +14,12 @@ export default defineConfig({
       fileName: (_format, entry) => `${entry}.js`,
     },
     rollupOptions: {
-      external: ["@gui-chat-plugin/shapescript", "gui-chat-protocol", "three"],
+      external: [
+        "@gui-chat-plugin/mcp-site",
+        "@gui-chat-plugin/shapescript",
+        "gui-chat-protocol",
+        "three",
+      ],
       output: { exports: "named" },
     },
   },

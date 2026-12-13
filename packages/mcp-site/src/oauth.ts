@@ -7,7 +7,8 @@
 // token says who shares a model, and nothing else: it is no cookie, and no
 // page's way in.
 //
-// As MulmoGames does it (its share/oauth.ts), which this follows.
+// As MulmoGames does it (its share/oauth.ts), which this follows. What the
+// site is called, its one scope and what its asking says come from `Site`.
 import { challengeOf, memberOf, userOf, type Member } from "./auth";
 import {
   counted,
@@ -17,15 +18,20 @@ import {
   hashed,
   shows,
   signsIn,
-  type Env,
+  type Consent,
+  type Site,
+  type SiteEnv,
 } from "./base";
 
-export const SCOPE = "shapes:share";
 const REQUEST_SECONDS = 600;
 const CODE_SECONDS = 300;
 export const TOKEN_SECONDS = 30 * 86_400;
-/** A token is told apart from anything else by how it begins. */
-const TOKEN = /^sso_[A-Za-z0-9]{48}$/;
+/** A token is told apart from anything else, and from another site's, by
+ *  how it begins: the site's letters and an "o". */
+const startOf = (site: Site): string => `${site.key}o_`;
+const isToken = (site: Site, sent: string): boolean =>
+  sent.startsWith(startOf(site)) &&
+  /^[A-Za-z0-9]{48}$/.test(sent.slice(startOf(site).length));
 const MOST_REDIRECTS = 5;
 const MOST_ADDRESS = 512;
 const MOST_NAME = 80;
@@ -49,20 +55,53 @@ const said = (body: unknown, status = 200): Response =>
 const wrong = (error: string, description: string, status = 400): Response =>
   said({ error, error_description: description }, status);
 
-/** What the MCP server is called as a resource. */
-export const resourceOf = (origin: string): string => `${origin}/mcp`;
-const isResource = (origin: string, resource: string): boolean => {
-  const asked = resource.replace(/\/+$/, "");
-  return asked === resourceOf(origin) || asked === origin;
+/** What an MCP server is called as a resource: the address it is reached
+ *  at, as the request to it has it. A site may have several, and a token is
+ *  for one. */
+export const resourceOf = (request: Request): string => {
+  const { origin, pathname } = new URL(request.url);
+  return `${origin}${pathname.replace(/\/+$/, "")}`;
 };
-/** What a host is told when it must sign somebody in (RFC 6750;
- *  `resource_metadata` is RFC 9728's). */
-export const challenge = (
+/** The site's MCP servers as resources, where the site is reached at
+ *  `origin`. */
+const resourcesOf = (origin: string, site: Site): string[] =>
+  site.servers.map((server) => `${origin}${server.path}`);
+/** The server a host means that names none: the only one, or the one the
+ *  site says (`Server.unnamed`). */
+const unnamedOf = (site: Site): Site["servers"][number] | undefined =>
+  site.servers.length === 1
+    ? site.servers[0]
+    : site.servers.find((server) => server.unnamed);
+/** The one of the site's resources a host asks for, or null for none of
+ *  them. A host that names none (or the site itself) means the only one,
+ *  where there is only one. */
+const resourceIn = (
   origin: string,
+  site: Site,
+  asked: string | null,
+): string | null => {
+  const all = resourcesOf(origin, site);
+  const named = asked?.replace(/\/+$/, "");
+  if (named === undefined || named === origin) {
+    const meant = unnamedOf(site);
+    return meant ? `${origin}${meant.path}` : null;
+  }
+  return all.includes(named) ? named : null;
+};
+const resourcesSaid = (origin: string, site: Site): string =>
+  `the resource here is ${resourcesOf(origin, site).join(" or ")}`;
+/** What a host is told when it must sign somebody in (RFC 6750;
+ *  `resource_metadata` is RFC 9728's). `resource` is the MCP server asked
+ *  (`resourceOf`). */
+export const challenge = (
+  resource: string,
+  site: Site,
   error?: string,
   description?: string,
-): string =>
-  `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="${SCOPE}"${error ? `, error="${error}"` : ""}${description ? `, error_description="${description}"` : ""}`;
+): string => {
+  const { origin, pathname } = new URL(resource);
+  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${pathname}", scope="${site.scope}"${error ? `, error="${error}"` : ""}${description ? `, error_description="${description}"` : ""}`;
+};
 
 /**
  * Who a call to the MCP server is from: somebody, nobody (no token was sent),
@@ -71,7 +110,8 @@ export const challenge = (
  */
 export async function bearer(
   request: Request,
-  env: Env,
+  env: SiteEnv,
+  site: Site,
 ): Promise<Member | null | "refused"> {
   const sent = /^Bearer\s+(.+)$/i
     .exec(request.headers.get("authorization") ?? "")?.[1]
@@ -80,19 +120,19 @@ export async function bearer(
   // (A site that signs nobody in reads no token: whatever a host sends there
   // is not for it.)
   if (!sent || !db || !signsIn(env)) return null;
-  if (!TOKEN.test(sent)) return "refused";
+  if (!isToken(site, sent)) return "refused";
   const row = await db
     .prepare(
       `SELECT u.id, u.handle, u.display_name, u.avatar_url, u.blocked
        FROM oauth_tokens t JOIN users u ON u.id = t.user_id
        WHERE t.token_hash = ? AND t.expires_at > ? AND t.resource = ?`,
     )
-    // (For this MCP server: a token got at another address that keeps the
-    // same tables is not one of this one's.)
+    // (For this MCP server: a token got for another of the site's, or at
+    // another address the site is reached at, is not one of this one's.)
     .bind(
       await hashed(sent),
       Math.floor(Date.now() / 1000),
-      resourceOf(new URL(request.url).origin),
+      resourceOf(request),
     )
     .first<Parameters<typeof memberOf>[0]>();
   return row ? memberOf(row) : "refused";
@@ -119,38 +159,41 @@ function redirectProblem(address: unknown): string | null {
   return null;
 }
 
+/** The words of the asking that are the same at every site. */
 const WORDS = {
   en: {
-    title: "Connect to ShapeScript",
-    ask: (client: string, handle: string) =>
-      `Let ${client} share 3D models on ShapeScript as ${handle}?`,
-    what: "It will be able to publish the models you ask it to, under your name and under CC BY 4.0, and to replace a model you already shared here with a newer one (the older is not kept). It cannot read anything else of yours, and cannot post for you on X.",
+    title: (name: string) => `Connect to ${name}`,
     to: "You will be sent back to",
     allow: "Allow",
     deny: "Cancel",
     gone: "This request is no longer waiting: go back to your assistant and connect again.",
-    blocked: "This account cannot share models here.",
     someone: "an assistant",
     noHandle: "yourself",
   },
   ja: {
-    title: "ShapeScript に接続",
-    ask: (client: string, handle: string) =>
-      `${client} が ${handle} として ShapeScript に 3D モデルを公開することを許可しますか?`,
-    what: "あなたが頼んだモデルを、あなたの名前で、CC BY 4.0 のもとに公開できるようになります。ここで公開済みのモデルを新しいものに置き換えることもできます(古いものは残りません)。それ以外のあなたの情報を読むことも、X に投稿することもできません。",
+    title: (name: string) => `${name} に接続`,
     to: "許可すると次へ戻ります:",
     allow: "許可する",
     deny: "キャンセル",
     gone: "この接続の依頼はもう待っていません。アシスタントに戻って、もう一度接続してください。",
-    blocked: "このアカウントはここでモデルを公開できません。",
     someone: "アシスタント",
     noHandle: "あなた",
   },
 };
-const wordsOf = (request: Request): (typeof WORDS)["en"] =>
-  /^\s*ja\b/i.test(request.headers.get("accept-language") ?? "")
-    ? WORDS.ja
-    : WORDS.en;
+type Words = Omit<(typeof WORDS)["en"], "title"> & Consent & { title: string };
+/** The page's words: in Japanese for a browser that asks for it, where the
+ *  site wrote its own part in Japanese; in English otherwise. */
+const wordsOf = (request: Request, site: Site): Words => {
+  const ja =
+    /^\s*ja\b/i.test(request.headers.get("accept-language") ?? "") &&
+    site.consent.ja;
+  const shared = ja ? WORDS.ja : WORDS.en;
+  return {
+    ...shared,
+    ...(ja || site.consent.en),
+    title: shared.title(site.name),
+  };
+};
 
 /** A page of this service's own: words only, no script, and shown inside no
  *  other page. */
@@ -215,6 +258,7 @@ type Asked = {
   redirect_uri: string;
   code_challenge: string;
   state: string | null;
+  resource: string;
   expires_at: number;
 };
 
@@ -225,8 +269,10 @@ type Asked = {
  */
 export async function oauth(
   request: Request,
-  env: Env,
+  env: SiteEnv,
+  site: Site,
 ): Promise<Response | null> {
+  const SCOPE = site.scope;
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
   const known =
@@ -251,20 +297,28 @@ export async function oauth(
   const now = Math.floor(Date.now() / 1000);
   const route = `${request.method} ${path}`;
 
-  // Where the MCP server's metadata is looked for: at its own path first,
-  // then at the root.
+  // Where an MCP server's metadata is looked for: at its own path, and — a
+  // site with one server — at the root.
+  const WELL_KNOWN = "/.well-known/oauth-protected-resource";
   if (
-    route === "GET /.well-known/oauth-protected-resource" ||
-    route === "GET /.well-known/oauth-protected-resource/mcp"
-  )
+    request.method === "GET" &&
+    (path === WELL_KNOWN || path.startsWith(`${WELL_KNOWN}/`))
+  ) {
+    const rest = path.slice(WELL_KNOWN.length).replace(/\/+$/, "");
+    const server =
+      rest === ""
+        ? unnamedOf(site)
+        : site.servers.find((one) => one.path === rest);
+    if (!server) return null;
     return said({
       // A host checks that this is the address it is connected to.
-      resource: resourceOf(origin),
+      resource: `${origin}${server.path}`,
       authorization_servers: [origin],
       scopes_supported: [SCOPE],
       bearer_methods_supported: ["header"],
-      resource_name: "ShapeScript",
+      resource_name: server.name,
     });
+  }
   if (route === "GET /.well-known/oauth-authorization-server")
     return said({
       issuer: origin,
@@ -347,7 +401,7 @@ export async function oauth(
       .first<Client>();
 
   if (route === "GET /oauth/authorize") {
-    const words = wordsOf(request);
+    const words = wordsOf(request, site);
     const waiting = url.searchParams.get("request");
     if (waiting === null) {
       // What the host asks. Whatever is wrong with who it is or where it
@@ -386,14 +440,15 @@ export async function oauth(
         return refuse("invalid_request", "state is at most 512 characters");
       // (No scope asked is the one there is; another is not given as it.)
       const scopes = (q.get("scope") ?? "").split(/\s+/).filter(Boolean);
-      if (scopes.some((one) => one !== SCOPE))
+      if (
+        scopes.some((one) => one !== SCOPE && !site.formerScopes?.includes(one))
+      )
         return refuse("invalid_scope", `the scope here is ${SCOPE}`);
-      const resource = q.get("resource");
-      if (resource !== null && !isResource(origin, resource))
-        return refuse(
-          "invalid_target",
-          `the resource here is ${resourceOf(origin)}`,
-        );
+      // Which of the site's MCP servers the token will be for: kept with
+      // the request, so that what is allowed is what was asked.
+      const resource = resourceIn(origin, site, q.get("resource"));
+      if (resource === null)
+        return refuse("invalid_target", resourcesSaid(origin, site));
       const id = drawn(32);
       await db
         .prepare("DELETE FROM oauth_requests WHERE expires_at <= ?")
@@ -401,7 +456,7 @@ export async function oauth(
         .run();
       await db
         .prepare(
-          "INSERT INTO oauth_requests (id, client_id, redirect_uri, code_challenge, state, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO oauth_requests (id, client_id, redirect_uri, code_challenge, state, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(
           id,
@@ -409,6 +464,7 @@ export async function oauth(
           redirect,
           asks,
           state,
+          resource,
           now + REQUEST_SECONDS,
         )
         .run();
@@ -419,7 +475,7 @@ export async function oauth(
       .bind(waiting, now)
       .first<Asked>();
     if (!asked) return page(words.title, `<p>${escaped(words.gone)}</p>`, 400);
-    const user = await userOf(request, env);
+    const user = await userOf(request, env, site);
     // Turned down at X on the way here: the host is told no, once. (Asked
     // again, they would be sent to X again, for as long as this waits.)
     if (!user && url.searchParams.has("declined")) {
@@ -456,12 +512,12 @@ export async function oauth(
   }
 
   if (route === "POST /oauth/authorize") {
-    const words = wordsOf(request);
+    const words = wordsOf(request, site);
     // The answer is somebody signed in's, given on this site's own page: a
     // cookie alone, from elsewhere, says nothing.
     if (!fromHere(request))
       return page(words.title, `<p>Not from this site.</p>`, 403);
-    const user = await userOf(request, env);
+    const user = await userOf(request, env, site);
     const form = new URLSearchParams(await request.text());
     if (!user) return page(words.title, `<p>${escaped(words.gone)}</p>`, 401);
     if (user.blocked)
@@ -500,7 +556,7 @@ export async function oauth(
         user.id,
         asked.redirect_uri,
         asked.code_challenge,
-        resourceOf(origin),
+        asked.resource,
         now + CODE_SECONDS,
       )
       .run();
@@ -546,7 +602,7 @@ export async function oauth(
       }>();
     if (
       !kept ||
-      kept.resource !== resourceOf(origin) ||
+      !resourcesOf(origin, site).includes(kept.resource) ||
       kept.expires_at <= now ||
       kept.client_id !== form.get("client_id") ||
       kept.redirect_uri !== form.get("redirect_uri") ||
@@ -556,13 +612,18 @@ export async function oauth(
         "invalid_grant",
         "the code is not known, was used, is past its time, or was not given to this client for this address",
       );
+    // (Named again here, it is the one the code was asked for.)
     const resource = form.get("resource");
-    if (resource !== null && !isResource(origin, resource))
-      return wrong(
-        "invalid_target",
-        `the resource here is ${resourceOf(origin)}`,
-      );
-    const token = `sso_${drawn(48)}`;
+    if (
+      resource !== null &&
+      resource.replace(/\/+$/, "") !== kept.resource &&
+      !(
+        resource.replace(/\/+$/, "") === origin &&
+        resourceIn(origin, site, null) === kept.resource
+      )
+    )
+      return wrong("invalid_target", `the code is for ${kept.resource}`);
+    const token = `${startOf(site)}${drawn(48)}`;
     await db
       .prepare("DELETE FROM oauth_tokens WHERE expires_at <= ?")
       .bind(now)
