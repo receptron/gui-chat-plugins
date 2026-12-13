@@ -41,6 +41,7 @@ import {
   MinkowskiNode,
   DetailNode,
   CameraNode,
+  LightNode,
   PathNode,
   PathCommand,
   PointCommand,
@@ -90,15 +91,18 @@ import { loadedManifold, loadManifold } from "./manifoldModule";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
- *  but `camera` is stored on the root group's `userData`. */
+ *  but `camera` and `lights` is stored on the root group's `userData`. */
 export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
   /** The script's `camera`, when it has one that says where to look from or
    *  how wide: for a viewer, and no part of the model. */
   camera?: ScriptCamera;
-  /** Commands that were accepted but not rendered (`texture`, `light`, …),
-   *  and what of a `camera` was not used. */
+  /** The script's `light` blocks the viewers can use, in the order written:
+   *  for a viewer, and no part of the model. Absent for a script with none. */
+  lights?: ScriptLight[];
+  /** Commands that were accepted but not rendered (`texture`, `font`, …),
+   *  and what of a `camera` or a `light` was not used. */
   warnings: string[];
   /** Every `print`, one line each. */
   logs: string[];
@@ -121,6 +125,41 @@ export interface ScriptCamera {
    *  Absent for a camera with no `fov`, or one of 0 or less: the viewer then
    *  uses upstream's default, SCRIPT_CAMERA_FOV (../display/camera). */
   fov?: number;
+}
+
+/** How many of a script's lights that are not ambient are used: upstream's
+ *  limit. The ones after are reported and skipped. */
+export const MAX_SCRIPT_LIGHTS = 8;
+
+/** One `light` block, as a viewer is to draw it, in the model's own
+ *  coordinates. What the block says decides the kind, as upstream:
+ *
+ *  - neither a `position` nor an `orientation`: `ambient`, from everywhere.
+ *  - an `orientation` alone: `directional`, from infinitely far.
+ *  - a `position` alone: `point`, in every direction from there.
+ *  - both: `spot`, a cone from there.
+ *
+ *  Lights that are not ambient take the place of a viewer's default lights;
+ *  ambient ones are added to whichever lights there are. */
+export interface ScriptLight {
+  kind: "ambient" | "directional" | "point" | "spot";
+  /** `color`, as written (red, green, blue: 0 to 1). White without one. */
+  color: [number, number, number];
+  /** The alpha of `color`: 1 without one, and for full brightness. */
+  intensity: number;
+  /** `position`: where a point light or a spotlight stands. */
+  position?: { x: number; y: number; z: number };
+  /** `orientation`, as the way a directional light or a spotlight shines: a
+   *  unit vector (`orientation 0 0 0` shines down -Z, as a camera looks). */
+  direction?: { x: number; y: number; z: number };
+  /** `spread`, a spotlight's alone: the whole angle of its cone, in degrees
+   *  (0 to 180). Absent without one: the viewer then uses upstream's
+   *  default, SCRIPT_LIGHT_SPREAD (../display/lighting). */
+  spread?: number;
+  /** `penumbra`, a spotlight's alone: how much of the cone, from its edge
+   *  inward, the light fades over (0 to 1). Absent without one: the viewer
+   *  then uses SCRIPT_LIGHT_PENUMBRA (../display/lighting). */
+  penumbra?: number;
 }
 
 /** What one CSG block of the script did. A block inside a loop or a function
@@ -150,13 +189,18 @@ export interface CsgBlockRecord {
  *  rest: the GLB exporter writes `userData` into the file (as `extras`), and
  *  a camera is no part of what is exported. */
 const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
+/** The script lights of each converted root: kept out of `userData` for the
+ *  same reason. */
+const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
   const camera = scriptCameras.get(group);
+  const lights = scriptLights.get(group);
   return {
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
+    ...(lights ? { lights } : {}),
     warnings: info.warnings ?? [],
     logs: info.logs ?? [],
     csg: info.csg ?? [],
@@ -682,6 +726,8 @@ export class Converter {
    *  usable: a later one is not looked from. */
   private cameraSeen = false;
   private camera: ScriptCamera | undefined;
+  /** The script's `light` blocks that are used, in the order written. */
+  private readonly lights: ScriptLight[] = [];
   /** How many statements deep the one being converted is: 1 for a statement
    *  of the script itself, more inside any block, loop, condition or call. */
   private nodeDepth = 0;
@@ -729,6 +775,7 @@ export class Converter {
       };
       group.userData = info;
       if (this.camera) scriptCameras.set(group, this.camera);
+      if (this.lights.length > 0) scriptLights.set(group, this.lights);
     } catch (error) {
       // The ROOT is abandoned the same way a nested group is: the callers
       // assign it only once this returns, and both Vue surfaces catch the error
@@ -999,6 +1046,9 @@ export class Converter {
         // camera's own: 1 for a statement of the script itself.)
         this.handleCamera(node);
         return null;
+      case "light":
+        this.handleLight(node);
+        return null;
       case "ignored":
         this.warn(
           `\`${node.command}\` is not rendered by this viewer and was skipped`,
@@ -1132,10 +1182,7 @@ export class Converter {
     const skip = (why: string): void =>
       this.warn(`${where} was skipped: ${why}`);
     if (node.unread !== undefined) return skip(node.unread);
-    if (
-      this.nodeDepth > 1 ||
-      !this.currentTransform().matrix.equals(new THREE.Matrix4())
-    )
+    if (!this.atUntransformedRoot())
       return skip(
         "only a camera at the root of the script (in no block, loop or condition), before any `translate`, `rotate` or `scale`, is looked from",
       );
@@ -1151,7 +1198,7 @@ export class Converter {
     try {
       for (const { name, value } of node.fields) {
         if (name === "position") {
-          const [x = 0, y = 0, z = 0] = this.cameraNumbers(name, value, 3);
+          const [x = 0, y = 0, z = 0] = this.fieldNumbers(name, value, 3);
           camera.position = { x, y, z };
         } else if (name === "orientation") {
           const turn = this.rotationOf(value);
@@ -1166,7 +1213,7 @@ export class Converter {
             "its roll is not kept — the viewer holds the horizon level";
           if (rolled && !notes.includes(note)) notes.push(note);
         } else if (name === "fov") {
-          const [fov = 0] = this.cameraNumbers(name, value, 1);
+          const [fov = 0] = this.fieldNumbers(name, value, 1);
           delete camera.fov;
           const note =
             "a `fov` of 0 or less (an orthographic view) is not supported — the view is in perspective, as if the camera named no `fov`";
@@ -1192,10 +1239,141 @@ export class Converter {
     if (Object.keys(camera).length > 0) this.camera = camera;
   }
 
-  /** One to `most` finite numbers of a camera's field. Stricter than a
-   *  shape's `position`, which reads a string as 0: a camera that means
-   *  nothing is skipped, not placed at the origin. */
-  private cameraNumbers(
+  /** True for a statement of the script itself (in no block, loop, condition
+   *  or call) that no root-level `translate`, `rotate` or `scale` came
+   *  before: where a `camera` and a `light` are read. Elsewhere their place
+   *  would be the block's, which is not worked out here. */
+  private atUntransformedRoot(): boolean {
+    return (
+      this.nodeDepth <= 1 &&
+      this.currentTransform().matrix.equals(new THREE.Matrix4())
+    );
+  }
+
+  /** `light { … }`: kept for the viewers (`ShapeScriptSceneInfo.lights`), and
+   *  no part of the model. What is used of upstream's light:
+   *
+   *  - `color`, as any colour is written (numbers, a hex colour, a name, any
+   *    of them with an alpha). White without one. Its alpha is how bright
+   *    the light is: 1 without one.
+   *  - `position x y z`, in the script's units.
+   *  - `orientation roll yaw pitch`, in half-turns as every orientation is.
+   *    The light shines down -Z before it is turned, as a camera looks.
+   *  - `spread`, the whole angle of a spotlight's cone in half-turns, 0 to 1.
+   *  - `penumbra`, how much of that cone the light fades over, 0 to 1.
+   *
+   *  Which of `position` and `orientation` it has says what kind it is
+   *  (`ScriptLight`). Anything else (`shadow`, …) is named in a warning, as
+   *  are a `spread` or a `penumbra` on a light that is no spotlight, a light
+   *  inside a block, a loop or a condition, or after a `translate`, `rotate`
+   *  or `scale`, one whose values are not what the field takes, and a light
+   *  that is not ambient after MAX_SCRIPT_LIGHTS of them. Like a camera, a
+   *  light never stops the script (every one of them was skipped before
+   *  lights were read) and never changes the model: its values are read in a
+   *  scope and a random sequence of their own. */
+  private handleLight(node: LightNode): void {
+    const where =
+      node.line === undefined ? "`light`" : `\`light\` (line ${node.line})`;
+    const skip = (why: string): void =>
+      this.warn(`${where} was skipped: ${why}`);
+    if (node.unread !== undefined) return skip(node.unread);
+    if (!this.atUntransformedRoot())
+      return skip(
+        "only a light at the root of the script (in no block, loop or condition), before any `translate`, `rotate` or `scale`, is used",
+      );
+
+    let color: RGBA = [1, 1, 1, 1];
+    let position: ScriptLight["position"];
+    let direction: ScriptLight["direction"];
+    let spread: number | undefined;
+    let penumbra: number | undefined;
+    const unused: string[] = [];
+    this.symbols.pushScope();
+    this.symbols.reseed(0);
+    try {
+      for (const { name, value } of node.fields) {
+        if (name === "color" || name === "colour") {
+          color = this.requireFiniteColor(
+            rgbaOf(this.evaluator.evaluate(value)),
+          );
+          if (color.some((channel) => channel < 0))
+            throw new Error(
+              "`color` takes no negative value (its alpha is the light's brightness)",
+            );
+        } else if (name === "position") {
+          const [x = 0, y = 0, z = 0] = this.fieldNumbers(name, value, 3);
+          position = { x, y, z };
+        } else if (name === "orientation") {
+          const { x, y, z } = new THREE.Vector3(0, 0, -1)
+            .applyQuaternion(this.rotationOf(value))
+            .normalize();
+          direction = { x, y, z };
+        } else if (name === "spread") {
+          spread = this.unitNumber(name, value) * 180;
+        } else if (name === "penumbra") {
+          penumbra = this.unitNumber(name, value);
+        } else if (!unused.includes(name)) unused.push(name);
+      }
+    } catch (error) {
+      return skip(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.symbols.popScope();
+    }
+
+    const kind: ScriptLight["kind"] = position
+      ? direction
+        ? "spot"
+        : "point"
+      : direction
+        ? "directional"
+        : "ambient";
+    if (
+      kind !== "ambient" &&
+      this.lights.filter((light) => light.kind !== "ambient").length >=
+        MAX_SCRIPT_LIGHTS
+    )
+      return skip(
+        `only the script's first ${MAX_SCRIPT_LIGHTS} lights that are not ambient are used`,
+      );
+
+    const notes: string[] = [];
+    const cone = [
+      ...(spread === undefined ? [] : ["`spread`"]),
+      ...(penumbra === undefined ? [] : ["`penumbra`"]),
+    ];
+    if (kind !== "spot" && cone.length > 0)
+      notes.push(
+        `${cone.join(" and ")} ${cone.length > 1 ? "are" : "is"} a spotlight's (a light with both a \`position\` and an \`orientation\`) and ${cone.length > 1 ? "are" : "is"} not used`,
+      );
+    if (unused.length > 0)
+      notes.push(
+        `${unused.map((name) => `\`${name}\``).join(", ")} ${unused.length > 1 ? "are" : "is"} not used by this viewer`,
+      );
+    if (notes.length > 0) this.warn(`${where}: ${notes.join("; ")}`);
+
+    const [red, green, blue, intensity] = color;
+    this.lights.push({
+      kind,
+      color: [red, green, blue],
+      intensity,
+      ...(position ? { position } : {}),
+      ...(direction ? { direction } : {}),
+      ...(kind === "spot" && spread !== undefined ? { spread } : {}),
+      ...(kind === "spot" && penumbra !== undefined ? { penumbra } : {}),
+    });
+  }
+
+  /** One number from 0 to 1, of a light's field. */
+  private unitNumber(name: string, value: Expression): number {
+    const [number = 0] = this.fieldNumbers(name, value, 1);
+    if (number < 0 || number > 1) throw new Error(`\`${name}\` is from 0 to 1`);
+    return number;
+  }
+
+  /** One to `most` finite numbers of a camera's or a light's field. Stricter
+   *  than a shape's `position`, which reads a string as 0: a camera that
+   *  means nothing is skipped, not placed at the origin. */
+  private fieldNumbers(
     name: string,
     value: Expression,
     most: number,

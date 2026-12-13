@@ -289,7 +289,8 @@ the rules admit and the composite index serves.
   (radians), `dot cross length normalize sum`, `rgb hsb`, `join split trim`, `rnd`
 - **Commands**: `detail N`, `seed N`, `smoothing N`, `background`, `print`, `assert`, and the relative
   `rotate` / `translate` / `scale`; a `camera` block is where the viewers look from
-  ([a subset](#the-scripts-own-camera)); a `light` block is skipped with a warning
+  ([a subset](#the-scripts-own-camera)); `light` blocks light them
+  ([a subset](#the-scripts-own-lights))
 
 A call is either C-like, with **no space** before its parenthesis (`sin(x)`; `sin (x)` is not a
 call), or bare, as upstream: `max 0 (j - 1)`, `sqrt 9`, `sin pi / 2` — the function takes every
@@ -402,6 +403,7 @@ import {
 
 const lighting = createViewerLighting(scene, renderer); // the default rig, as it always was
 lighting.setSubject(group); // the model: the ground and the shadow are fitted to it
+lighting.setScript(sceneInfoOf(group).lights ?? null); // the script's own lights, or null
 lighting.setMode("studio"); // or one part at a time, to measure each:
 lighting.setMode("studio", { groundShadow: false, toneMapping: false });
 lighting.setMode("default"); // disposes what the studio held
@@ -536,6 +538,83 @@ own example scripts: Ball's saved camera looks exactly at its ball only under th
 this order, and Train's, Cog's and Chessboard's each face their model. Thumbnails (`Preview`) and `./render` do not read the camera: the render tool takes its own
 `azimuth`, `elevation` and `zoom`.
 
+### The script's own lights
+
+A `light` block is read, as upstream's is, and lights the model in both viewers:
+
+```
+light {
+    color 1 0.9 0.8 0.7
+    position 2 4 3
+    orientation 0 -0.2 0.3
+    spread 0.3
+    penumbra 0.5
+}
+```
+
+It is a subset of upstream's light
+([Lights](https://shapescript.info/mac/lights.html)), and this is all of it:
+
+| Field                        | What the viewers do with it                                                                                                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `color`                      | The light's colour, written as any colour is: numbers, a hex colour, a name. White without one. Its **alpha is the light's brightness** (`color 1 1 1 0.5`, `color red 0.5`): 1 without one, and more than 1 is brighter.   |
+| `position x y z`             | Where a point light or a spotlight stands, in the script's units. One value is X alone, as every `position`.                                                                                                                |
+| `orientation roll yaw pitch` | Which way a directional light or a spotlight shines, with every orientation's units and signs: half-turns, clockwise. A light that is not turned shines down -Z, as a camera looks; the same values turn both the same way. |
+| `spread`                     | A spotlight's alone: the whole angle of its cone in half-turns, from 0 to 1. 0.25 (45°) without one, as upstream (`SCRIPT_LIGHT_SPREAD`).                                                                                   |
+| `penumbra`                   | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one (`SCRIPT_LIGHT_PENUMBRA`).                            |
+| anything else (`shadow`, …)  | Named in a warning and not used.                                                                                                                                                                                            |
+
+Which of `position` and `orientation` a light has says what kind it is, as upstream:
+
+| The block has | The light is                                                   |
+| ------------- | -------------------------------------------------------------- |
+| neither       | **ambient**: from everywhere alike. `light {}` is a white one. |
+| `orientation` | **directional**: from infinitely far, the same way everywhere. |
+| `position`    | a **point** light: in every direction from where it stands.    |
+| both          | a **spotlight**: a cone from where it stands, `spread` wide.   |
+
+**Ambient lights are added to the default lights; a light of any other kind takes their place**,
+as upstream's lights take the place of its default lighting. So a script with one directional
+light is lit by that light alone, and the sides it does not reach are black unless the script
+adds an ambient light too (`light { color 0.3 }`). Up to **8** lights that are not ambient are
+used (`MAX_SCRIPT_LIGHTS`, upstream's limit); those after are skipped with a warning. Ambient
+lights are not counted.
+
+A white light with no alpha shows a surface facing it in the surface's own colour
+(`SCRIPT_LIGHT_INTENSITY`), and a light is as bright far away as near: nothing dims with
+distance. No script light casts a shadow.
+
+**Studio Lighting overrides them.** Under the studio rig no script light is lit and the picture
+is the studio's own, the same with a script's lights as without. Leaving it gives the script's
+lights back as they were, pixel for pixel: they are kept, not made again. A script applied while
+the studio is on has its lights held until then.
+
+Only a light **at the root of the script** is used: not one inside a block, a loop, a condition
+or a custom shape, nor one after a root-level `translate`, `rotate` or `scale`. Upstream places
+a light by the transforms around it; that is not done here, and each such light is skipped with a
+warning that names its line. A `spread` or a `penumbra` on a light that is not a spotlight is
+reported and the light is used without it.
+
+A light never stops a script, and never changes the model. Before 8.5.0 every `light` block was
+skipped unread, so nothing in one may refuse a script that rendered then: a block that cannot be
+read as fields, or a value that is not what its field takes (a `spread` outside 0 to 1, a
+negative colour or alpha), skips that light with a warning that says why; only a block that never
+closes is an error, as it was. A light adds nothing to the scene the script builds: the lights a
+viewer makes of it are the viewer's, beside the model and never in it, so the report, the size
+and the USDZ, GLB and STL exports are the same with or without it (`sceneInfoOf(group).lights` is
+not in the group's `userData`, which a GLB carries; the GLB does carry the script's warnings, as
+always). Its values are read in a scope and a random sequence of their own, so an `rnd` in a
+light does not shift the numbers the rest of the script draws.
+
+What is upstream's here was checked against its Lights page: an empty block is a white ambient
+light added to the default lighting, an orientation alone is directional and shines down -Z
+turned as a camera is, a position alone is a point light, both make a spotlight, a light that is
+not ambient replaces the default lighting, at most 8 of those, the alpha of `color` as the
+brightness, and `spread` as the whole cone in half-turns from 0 to 1 with 0.25 the default. What
+is this package's own choice, and not checked against upstream: the default `penumbra` of 1, how
+bright a light of alpha 1 is, and that lights do not dim with distance. Thumbnails (`Preview`)
+and `./render` do not read the lights and keep their own.
+
 For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view and in
 the built View, `dist/vue.js` (`yarn build` first; it needs Puppeteer's Chromium, the optional
 peer of `./render`). From the repository root:
@@ -560,6 +639,11 @@ presses its reset: the drag must change the picture, and the reset must give the
 pixel for pixel (in the View, with the dragged camera saved to the result and then dropped from
 it), which for Train and Cog is back to the script's camera. A script with a camera must be
 framed differently from the same script without it, and that one alike in both views.
+Last, it puts `light` blocks before the comparison scene, a set for each kind of light and one of
+several together (`lights-<set>-<view>-before.png`, `-studio.png`, `-after.png`): each set must
+change the picture the default lights give, the studio lights must give the very picture they
+give the scene with no lights of its own, and going back must give the script's lights again,
+pixel for pixel.
 Chromium's software GL by default, so the pictures do not depend on the machine's graphics card;
 `--gpu` leaves Chromium its own choice.
 
@@ -730,10 +814,11 @@ x = 0, first baseline at y = 0, one world unit per line, `size` scaling it, `wra
 Helvetica-like face (Helvetiker; `font` is accepted and skipped with a warning, and a character
 the face lacks draws as `?`). Bare `text` draws outlines; `fill` and `extrude` turn it into faces
 and solids, holes included, and it is a value with `.bounds`. `import`, `svgpath`, `object` values
-and paths as values are refused with a message naming the feature. Textures,
-normal maps and `light` blocks are accepted and skipped with a warning that the
+and paths as values are refused with a message naming the feature. Textures and
+normal maps are accepted and skipped with a warning that the
 tool result and the View both report; a `camera` block is where the viewers look from
-([a subset](#the-scripts-own-camera)), and what of it is not used is reported the same way. Unsupported commands and failed CSG operations return
+([a subset](#the-scripts-own-camera)) and `light` blocks light them
+([a subset](#the-scripts-own-lights)), and what of either is not used is reported the same way. Unsupported commands and failed CSG operations return
 errors instead of silently substituting different geometry. As with other polygonal CSG
 engines, degenerate or self-intersecting inputs may fail.
 

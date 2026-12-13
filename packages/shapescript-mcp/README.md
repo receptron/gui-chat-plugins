@@ -68,6 +68,14 @@ under either. To compare with the plugin's View from the same place, a host may 
 in place of its fitted view (the angle of view is the same 50° in both; the frame's shape is the
 host's). `yarn dev`'s **lighting comparison** button does this with `STUDIO_COMPARISON`.
 
+A script's own `light` blocks light the model here as in the plugin's View (a subset of
+upstream's, in the plugin's README under "The script's own lights": `color` with its alpha as
+the brightness, `position`, `orientation`, `spread`, `penumbra`; ambient, directional, point and
+spot). Ambient lights are added to the default lights and any other kind takes their place, up
+to 8 of them. **Studio light** overrides them, and pressing it again gives them back as they
+were. What is not used of a light is in the notice. The report, the four-view sheet (`viewShape`)
+and the downloads do not change.
+
 Where the camera stands is by the module the plugin's View uses too (`createViewerCamera`; the
 plugin's README, "Where the camera stands", has the rules in full). First to last: the user's own
 turn, pan or zoom, kept while the model is up; the host's `_meta.shape.camera`; the script's own

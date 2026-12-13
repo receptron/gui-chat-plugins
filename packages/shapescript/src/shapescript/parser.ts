@@ -13,7 +13,8 @@ import {
   DetailNode,
   BackgroundNode,
   CameraNode,
-  CameraField,
+  LightNode,
+  SceneField,
   MaterialNode,
   MaterialProperties,
   PathNode,
@@ -41,10 +42,11 @@ import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { at } from "./at";
 
 /** Blocks that make no geometry: upstream's viewer reads them, not its
- *  mesher. A `camera` is read for the viewers here (`parseCamera`); a `light`
- *  is skipped with a warning, as lights are not modelled. Neither stops a
- *  script that carries one from rendering. */
-const IGNORED_BLOCKS = new Set(["camera", "light"]);
+ *  mesher. Both are read for the viewers here (`parseSceneBlock`), and
+ *  neither stops a script that carries one from rendering. */
+type SceneBlock = "camera" | "light";
+const isSceneBlock = (name: string): name is SceneBlock =>
+  name === "camera" || name === "light";
 
 /** Upstream commands this renderer has no equivalent for. Named individually
  *  so the diagnostic says what was meant rather than "Unknown shape". */
@@ -1789,7 +1791,7 @@ export class Parser {
     const name = String(token.value);
     return (
       this.blocks.has(name) ||
-      IGNORED_BLOCKS.has(name) ||
+      isSceneBlock(name) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -1899,20 +1901,20 @@ export class Parser {
     };
   }
 
-  /** `camera { name value … }`: one field a line, each a name and the values
-   *  after it. Which names mean something is the converter's to say, so a
-   *  field this viewer has no use for (`width`) is read like any other. A
-   *  block that is not of that form is skipped whole, as every camera was
-   *  before cameras were read, and says why (`unread`): a camera never stops
-   *  a script from rendering. */
-  private parseCamera(): CameraNode {
+  /** `camera { name value … }` or `light { name value … }`: one field a
+   *  line, each a name and the values after it. Which names mean something is
+   *  the converter's to say, so a field this viewer has no use for (`width`)
+   *  is read like any other. A block that is not of that form is skipped
+   *  whole, as every camera and light was before they were read, and says
+   *  why (`unread`): neither ever stops a script from rendering. */
+  private parseSceneBlock(type: SceneBlock): CameraNode | LightNode {
     const start = this.pos;
     const { line } = this.current();
     try {
       this.advance();
-      const fields: CameraField[] = [];
+      const fields: SceneField[] = [];
       if (this.current().type !== TokenType.LBRACE)
-        return { type: "camera", line, fields };
+        return { type, line, fields };
       this.advance();
       this.skipNewlines();
       while (this.current().type !== TokenType.RBRACE) {
@@ -1923,7 +1925,7 @@ export class Parser {
         )
           throw new ParseError(
             token.type === TokenType.EOF
-              ? "Unterminated `camera` block"
+              ? `Unterminated \`${type}\` block`
               : `Expected a field name but got \`${String(token.value)}\``,
             token.line,
             token.column,
@@ -1937,18 +1939,18 @@ export class Parser {
         this.skipNewlines();
       }
       this.advance();
-      return { type: "camera", line, fields };
+      return { type, line, fields };
     } catch (error) {
       if (!(error instanceof ParseError)) throw error;
       this.pos = start;
       // (Throws for a block that never closes: that is the script's error.)
-      this.skipIgnoredBlock("camera");
-      return { type: "camera", line, fields: [], unread: error.message };
+      this.skipSceneBlock(type);
+      return { type, line, fields: [], unread: error.message };
     }
   }
 
-  /** `light { … }`: the block is consumed and dropped. */
-  private skipIgnoredBlock(command: string): SceneNode {
+  /** Steps over a block that could not be read, to its closing brace. */
+  private skipSceneBlock(command: SceneBlock): void {
     this.advance();
     if (this.current().type === TokenType.LBRACE) {
       let depth = 0;
@@ -1964,7 +1966,6 @@ export class Parser {
           );
       } while (depth > 0);
     }
-    return { type: "ignored", command };
   }
 
   /** `font "Name"`: consumed and dropped, as the built-in face is the only one. */
@@ -2581,8 +2582,7 @@ export class Parser {
         // Custom shape invocation (e.g., "cog { teeth 8 }")
         const name = token.value as string;
         if (!this.blocks.has(name)) {
-          if (name === "camera") return this.parseCamera();
-          if (IGNORED_BLOCKS.has(name)) return this.skipIgnoredBlock(name);
+          if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

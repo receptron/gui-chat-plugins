@@ -145,10 +145,12 @@ export {
   ensureCsgEngine,
   setDefaultCsgEngine,
   csgEngineFor,
+  MAX_SCRIPT_LIGHTS,
 } from "../shapescript/toThreeJS";
 export type {
   ShapeScriptSceneInfo,
   ScriptCamera,
+  ScriptLight,
   CsgBlockRecord,
   CsgEngine,
   CsgEvaluator,
@@ -172,6 +174,10 @@ export {
   DEFAULT_LIGHTING,
   STUDIO_LIGHTING,
   VIEWER_FOV,
+  SCRIPT_LIGHT_INTENSITY,
+  SCRIPT_LIGHT_NAME,
+  SCRIPT_LIGHT_PENUMBRA,
+  SCRIPT_LIGHT_SPREAD,
 } from "../display/lighting";
 export type {
   EnvironmentMap,

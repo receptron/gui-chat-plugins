@@ -285,7 +285,7 @@ const editableScript = ref(props.selectedResult.data?.script ?? "");
 const viewport = ref<HTMLDivElement | null>(null);
 const parseError = ref<string | null>(null);
 /** Commands the script used that this viewer does not draw (`texture`,
- *  `light`, …), and what of its `camera` was not used. */
+ *  `font`, …), and what of its `camera` and its `light`s was not used. */
 const sceneWarnings = ref<string[]>([]);
 /** The script's `print` lines. */
 const printOutput = ref<string[]>([]);
@@ -660,6 +660,9 @@ function renderScript(script: string) {
   lighting?.setSubject(group);
   const info = sceneInfoOf(group);
   scriptCamera = info.camera ?? null;
+  // The script's own `light` blocks: lit under the default lights, and kept
+  // unlit while the studio ones are on.
+  lighting?.setScript(info.lights ?? null);
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
   modelReport.value = shapeReportOf(group);
@@ -677,6 +680,8 @@ function loadShapeScript() {
   try {
     clearScene();
     scriptCamera = null;
+    // No script, or one that does not build, has no lights of its own.
+    lighting?.setScript(null);
     sceneWarnings.value = [];
     printOutput.value = [];
     modelReport.value = null;

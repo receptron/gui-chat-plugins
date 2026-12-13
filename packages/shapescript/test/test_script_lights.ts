@@ -1,0 +1,774 @@
+// A script's `light` blocks: what of them the converter keeps for the
+// viewers, what it reports and never refuses, that they leave the model and
+// its exports alone, and how the shared lights draw them: beside the default
+// lights or in place of them, and off, then back exactly, under the studio
+// ones.
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as THREE from "three";
+import { parseShapeScript } from "../src/shapescript/parser";
+import {
+  MAX_SCRIPT_LIGHTS,
+  astToThreeJS,
+  sceneInfoOf,
+  type ScriptLight,
+} from "../src/shapescript/toThreeJS";
+import {
+  SCRIPT_LIGHT_INTENSITY,
+  SCRIPT_LIGHT_NAME,
+  SCRIPT_LIGHT_PENUMBRA,
+  SCRIPT_LIGHT_SPREAD,
+  createViewerLighting,
+} from "../src/display/lighting";
+import { shapeReportOf } from "../src/shapescript/report";
+import { shapeScriptToStl } from "../src/export/stl";
+import { shapeScriptToGlb } from "../src/export/glb";
+import { at } from "../src/shapescript/at";
+
+const model = (script: string): THREE.Group =>
+  astToThreeJS(parseShapeScript(script));
+const infoOf = (script: string) => sceneInfoOf(model(script));
+const lightsOf = (script: string): ScriptLight[] => infoOf(script).lights ?? [];
+/** The one light of a script that has one. */
+const light = (script: string): ScriptLight => {
+  const found = lightsOf(script);
+  assert.equal(found.length, 1, "the script has one light to use");
+  return at(found, 0);
+};
+/** A light block of these fields, one a line, before a cube. */
+const lit = (...fields: string[]): string =>
+  `light {\n${fields.map((field) => ` ${field}\n`).join("")}}\ncube`;
+
+type Triple = { x: number; y: number; z: number };
+const sameTriple = (
+  actual: Triple | undefined,
+  expected: Triple,
+  what: string,
+): void => {
+  assert.ok(actual, `${what} is given`);
+  for (const axis of ["x", "y", "z"] as const)
+    assert.ok(
+      Math.abs(actual[axis] - expected[axis]) <= 1e-9,
+      `${what}.${axis}: ${actual[axis]}, not ${expected[axis]}`,
+    );
+};
+const near = (actual: number, expected: number, what: string): void =>
+  assert.ok(
+    Math.abs(actual - expected) <= 1e-9,
+    `${what}: ${actual}, not ${expected}`,
+  );
+
+describe("what kind of light a block is", () => {
+  it("is ambient and white with neither a position nor an orientation, empty or not", () => {
+    for (const script of ["light {}\ncube", "light {\n}\ncube", "light\ncube"])
+      assert.deepEqual(
+        lightsOf(script),
+        [{ kind: "ambient", color: [1, 1, 1], intensity: 1 }],
+        script,
+      );
+    assert.deepEqual(light(lit("color 1 0 0")), {
+      kind: "ambient",
+      color: [1, 0, 0],
+      intensity: 1,
+    });
+    assert.deepEqual(infoOf("light {}\ncube").warnings, []);
+  });
+
+  it("is directional with an orientation alone: down -Z, turned as a camera is", () => {
+    const straight = light(lit("orientation 0 0 0"));
+    assert.equal(straight.kind, "directional");
+    assert.equal(straight.position, undefined);
+    sameTriple(straight.direction, { x: 0, y: 0, z: -1 }, "unturned");
+    // Roll yaw pitch in half-turns, clockwise: a yaw toward +X, a pitch down.
+    sameTriple(
+      light(lit("orientation 0 0.5 0")).direction,
+      { x: 1, y: 0, z: 0 },
+      "a quarter turn of yaw",
+    );
+    sameTriple(
+      light(lit("orientation 0 0 0.5")).direction,
+      { x: 0, y: -1, z: 0 },
+      "a quarter turn of pitch",
+    );
+    // A roll turns a light about the way it shines: nothing to report.
+    sameTriple(
+      light(lit("orientation 0.25 0 0")).direction,
+      { x: 0, y: 0, z: -1 },
+      "a roll",
+    );
+    assert.deepEqual(infoOf(lit("orientation 0.25 0 0")).warnings, []);
+    // The very direction a camera with that orientation looks.
+    const turn = "orientation 0.1 0.3 -0.2";
+    sameTriple(
+      light(lit(turn)).direction,
+      infoOf(`camera {\n ${turn}\n}\ncube`).camera?.direction as Triple,
+      "the camera's direction",
+    );
+  });
+
+  it("is a point light with a position alone, in the script's units", () => {
+    assert.deepEqual(light(lit("position 1 2 3")), {
+      kind: "point",
+      color: [1, 1, 1],
+      intensity: 1,
+      position: { x: 1, y: 2, z: 3 },
+    });
+    // One value is X alone, as every `position`.
+    assert.deepEqual(light(lit("position 4")).position, { x: 4, y: 0, z: 0 });
+    assert.deepEqual(
+      light(`define far 10\n${lit("position far far / 2 -far")}`).position,
+      { x: 10, y: 5, z: -10 },
+    );
+  });
+
+  it("is a spotlight with both, whichever is written first", () => {
+    for (const fields of [
+      ["position 0 3 0", "orientation 0 0 0.5"],
+      ["orientation 0 0 0.5", "position 0 3 0"],
+    ]) {
+      const spot = light(lit(...fields));
+      assert.equal(spot.kind, "spot");
+      assert.deepEqual(spot.position, { x: 0, y: 3, z: 0 });
+      sameTriple(spot.direction, { x: 0, y: -1, z: 0 }, "straight down");
+      // Left to the viewer, which has upstream's defaults.
+      assert.equal(spot.spread, undefined);
+      assert.equal(spot.penumbra, undefined);
+    }
+  });
+
+  it("keeps the lights in the order written, each one its own", () => {
+    const found = lightsOf(
+      "light {\n color 0.2\n}\nlight {\n position 1 1 1\n}\ncube\nlight {\n orientation 0 0.5 0\n}",
+    );
+    assert.deepEqual(
+      found.map((one) => one.kind),
+      ["ambient", "point", "directional"],
+    );
+    assert.equal(infoOf("cube").lights, undefined);
+  });
+});
+
+describe("a light's colour", () => {
+  it("is any colour as a script writes one", () => {
+    const colours: Array<[string, [number, number, number]]> = [
+      ["color 1 0.5 0.25", [1, 0.5, 0.25]],
+      ["color 0.5", [0.5, 0.5, 0.5]],
+      ["color #ff0000", [1, 0, 0]],
+      ["color #0f0", [0, 1, 0]],
+      ["color red", [1, 0, 0]],
+      ["color blue", [0, 0, 1]],
+      ["colour 0 1 0", [0, 1, 0]],
+    ];
+    for (const [field, expected] of colours) {
+      const { color, intensity } = light(lit(field));
+      color.forEach((channel, index) =>
+        near(channel, at(expected, index), field),
+      );
+      assert.equal(intensity, 1, field);
+      assert.deepEqual(infoOf(lit(field)).warnings, [], field);
+    }
+  });
+
+  it("has its alpha for the light's brightness, however the colour is written", () => {
+    const dimmed: Array<[string, [number, number, number], number]> = [
+      ["color 1 0 0 0.5", [1, 0, 0], 0.5],
+      ["color 0.8 0.25", [0.8, 0.8, 0.8], 0.25],
+      ["color red 0.5", [1, 0, 0], 0.5],
+      ["color #ff000080", [1, 0, 0], 128 / 255],
+      ["color #00f 0.25", [0, 0, 1], 0.25],
+      // Brighter than a light with no alpha, too.
+      ["color 1 1 1 2", [1, 1, 1], 2],
+      ["color 1 1 1 0", [1, 1, 1], 0],
+    ];
+    for (const [field, expected, alpha] of dimmed) {
+      const { color, intensity } = light(lit(field));
+      color.forEach((channel, index) =>
+        near(channel, at(expected, index), field),
+      );
+      near(intensity, alpha, field);
+    }
+  });
+
+  it("is the last one written", () => {
+    assert.deepEqual(light(lit("color red", "color 0 0 1 0.5")), {
+      kind: "ambient",
+      color: [0, 0, 1],
+      intensity: 0.5,
+    });
+  });
+});
+
+describe("a spotlight's cone", () => {
+  const spot = (...fields: string[]): ScriptLight =>
+    light(lit("position 0 3 0", "orientation 0 0 0.5", ...fields));
+
+  it("has spread for its whole angle, in half-turns from 0 to 1", () => {
+    assert.equal(spot("spread 0.25").spread, 45);
+    assert.equal(spot("spread 0.5").spread, 90);
+    assert.equal(spot("spread 1").spread, 180);
+    assert.equal(spot("spread 0").spread, 0);
+    assert.equal(spot("spread 1 / 3").spread, 60);
+  });
+
+  it("has penumbra from 0 to 1", () => {
+    assert.equal(spot("penumbra 0").penumbra, 0);
+    assert.equal(spot("penumbra 0.3").penumbra, 0.3);
+    assert.equal(spot("penumbra 1").penumbra, 1);
+    assert.deepEqual(
+      infoOf(
+        lit(
+          "position 0 3 0",
+          "orientation 0 0 0.5",
+          "spread 0.2",
+          "penumbra 0.5",
+        ),
+      ).warnings,
+      [],
+    );
+  });
+
+  it("is no part of a light that is not a spotlight, which says so and is still used", () => {
+    const point = lit("position 1 2 3", "spread 0.5");
+    assert.deepEqual(light(point), {
+      kind: "point",
+      color: [1, 1, 1],
+      intensity: 1,
+      position: { x: 1, y: 2, z: 3 },
+    });
+    assert.deepEqual(infoOf(point).warnings, [
+      "`light` (line 1): `spread` is a spotlight's (a light with both a `position` and an `orientation`) and is not used",
+    ]);
+    const sun = lit("orientation 0 0.5 0", "penumbra 0.5", "spread 0.5");
+    assert.equal(light(sun).kind, "directional");
+    assert.equal("spread" in light(sun) || "penumbra" in light(sun), false);
+    assert.match(
+      at(infoOf(sun).warnings, 0),
+      /`spread` and `penumbra` are a spotlight's .* and are not used$/,
+    );
+  });
+});
+
+describe("a light this viewer cannot use", () => {
+  it("names the fields it does not use, and uses the rest", () => {
+    const script = lit("position 1 2 3", "shadow 0.5", "color red", "name 4");
+    assert.deepEqual(light(script), {
+      kind: "point",
+      color: [1, 0, 0],
+      intensity: 1,
+      position: { x: 1, y: 2, z: 3 },
+    });
+    assert.deepEqual(infoOf(script).warnings, [
+      "`light` (line 1): `shadow`, `name` are not used by this viewer",
+    ]);
+    assert.deepEqual(infoOf("cube\nlight {\n shadow 1\n}").warnings, [
+      "`light` (line 2): `shadow` is not used by this viewer",
+    ]);
+  });
+
+  it("never stops the script: a value that is not what the field takes skips the light, with its line", () => {
+    const skipped: Array<[string, RegExp]> = [
+      ["position 1 2 3 4", /`position` takes up to 3 numbers/],
+      ['position "here"', /`position` takes up to 3 numbers/],
+      ["spread 1.5", /`spread` is from 0 to 1/],
+      ["spread -0.1", /`spread` is from 0 to 1/],
+      ["spread 0.2 0.3", /`spread` takes one number/],
+      ["penumbra 2", /`penumbra` is from 0 to 1/],
+      ['color "red"', /color/],
+      ["color 1 0 0 -1", /`color` takes no negative value/],
+      ["color -1 0 0", /`color` takes no negative value/],
+      ["color 1 / 0", /finite/],
+      ["position nowhere", /nowhere/],
+    ];
+    for (const [field, why] of skipped) {
+      const script = `cube\n${lit("orientation 0 0 0", field)}`;
+      const info = infoOf(script);
+      assert.equal(info.lights, undefined, field);
+      assert.equal(info.warnings.length, 1, field);
+      assert.match(at(info.warnings, 0), /^`light` \(line 2\) was skipped: /);
+      assert.match(at(info.warnings, 0), why, field);
+      assert.equal(model(script).children.length, 2, field);
+    }
+  });
+
+  it("skips a block it cannot read as fields, as every light was skipped before", () => {
+    for (const block of [
+      "light {\n cube { size 2 }\n}",
+      "light {\n 1 2 3\n}",
+      "light {\n position 1 2 3 orientation\n}",
+    ]) {
+      const info = infoOf(`${block}\ncube`);
+      assert.equal(info.lights, undefined, block);
+      assert.match(at(info.warnings, 0), /^`light` \(line 1\) was skipped: /);
+      assert.equal(model(`${block}\ncube`).children.length, 1, block);
+    }
+    // Only a block that never closes is the script's error, as it was.
+    assert.throws(
+      () => parseShapeScript("cube\nlight {\n position 1 2 3\n"),
+      /Unterminated `light` block/,
+    );
+  });
+
+  it("uses only a light at the root, before any transform", () => {
+    const why =
+      /^`light` \(line \d+\) was skipped: only a light at the root of the script/;
+    for (const script of [
+      "group {\n light {\n position 1 1 1\n }\n cube\n}",
+      "for i in 1 to 3 {\n light {\n position i 1 1\n }\n}\ncube",
+      "if true {\n light {\n position 1 1 1\n }\n}\ncube",
+      "define lamp {\n light {\n position 1 1 1\n }\n cube\n}\nlamp",
+      "translate 1 0 0\nlight {\n position 1 1 1\n}\ncube",
+      "rotate 0.25\nlight {\n orientation 0 0 0\n}\ncube",
+      "scale 2\nlight\ncube",
+    ]) {
+      const info = infoOf(script);
+      assert.equal(info.lights, undefined, script);
+      assert.match(at(info.warnings, 0), why, script);
+    }
+    // A loop of them is reported once a line, not once a turn.
+    assert.equal(
+      infoOf("for i in 1 to 50 {\n light {\n position i 1 1\n }\n}\ncube")
+        .warnings.length,
+      1,
+    );
+  });
+
+  it(`uses the first ${MAX_SCRIPT_LIGHTS} lights that are not ambient, and every ambient one`, () => {
+    assert.equal(MAX_SCRIPT_LIGHTS, 8);
+    const point = (index: number): string =>
+      `light {\n position ${index} 0 0\n}\n`;
+    const eight = Array.from({ length: 8 }, (_, index) => point(index)).join(
+      "",
+    );
+    assert.equal(lightsOf(`${eight}cube`).length, 8);
+    assert.deepEqual(infoOf(`${eight}cube`).warnings, []);
+    // Ambient ones among them are not counted, before or after.
+    const script = `light {\n color 0.1\n}\n${eight}${point(8)}light {\n orientation 0 0 0\n}\nlight {\n color 0.2\n}\ncube`;
+    const info = infoOf(script);
+    assert.deepEqual(
+      (info.lights ?? []).map((one) => one.kind),
+      ["ambient", ...Array.from({ length: 8 }, () => "point"), "ambient"],
+    );
+    assert.deepEqual(
+      (info.lights ?? []).slice(1, 9).map((one) => one.position?.x),
+      [0, 1, 2, 3, 4, 5, 6, 7],
+    );
+    assert.deepEqual(info.warnings, [
+      "`light` (line 28) was skipped: only the script's first 8 lights that are not ambient are used",
+      "`light` (line 31) was skipped: only the script's first 8 lights that are not ambient are used",
+    ]);
+    // One that was skipped for its values does not count against the eight.
+    assert.equal(
+      lightsOf(`light {\n position 0 0 0\n spread 4\n}\n${eight}cube`).length,
+      8,
+    );
+  });
+
+  it("leaves a block the script defines under that name the script's own", () => {
+    const group = model("define light {\n cube\n}\nlight");
+    assert.equal(sceneInfoOf(group).lights, undefined);
+    assert.deepEqual(sceneInfoOf(group).warnings, []);
+    assert.equal(group.children.length, 1);
+  });
+});
+
+describe("a light and the model", () => {
+  /** Every vertex of every mesh and line, in the order built. */
+  const built = (group: THREE.Group): number[] => {
+    const numbers: number[] = [];
+    group.updateMatrixWorld(true);
+    group.traverse((object) => {
+      const { geometry } = object as Partial<THREE.Mesh>;
+      if (!geometry) return;
+      numbers.push(...object.matrixWorld.elements);
+      numbers.push(...geometry.getAttribute("position").array);
+    });
+    return numbers;
+  };
+  const LIGHTS =
+    "light {\n color 0.3\n}\nlight {\n position 3 4 5\n orientation 0 0.25 0.25\n spread 0.3\n penumbra 0.5\n color #ffeecc 0.9\n}\nlight {\n orientation 0 -0.25 0.1\n}\n";
+  /** The same lines, commented out: every other line stays on the line it
+   *  was (a GLB carries the lines of the CSG blocks). */
+  const UNLIT = LIGHTS.replace(/^/gm, "// ").replace(/\/\/ $/, "");
+  const BODY =
+    "difference {\n cube\n sphere {\n  size 1.2\n }\n}\ncylinder {\n position 2 0 0\n color red\n}";
+
+  it("adds nothing to the scene, and moves nothing in it", () => {
+    const withLights = model(LIGHTS + BODY);
+    const without = model(UNLIT + BODY);
+    assert.equal(sceneInfoOf(withLights).lights?.length, 3);
+    assert.deepEqual(sceneInfoOf(withLights).warnings, []);
+    assert.deepEqual(built(withLights), built(without));
+    assert.equal(withLights.children.length, without.children.length);
+    let lights = 0;
+    withLights.traverse((object) => {
+      if ((object as THREE.Light).isLight) lights += 1;
+    });
+    assert.equal(lights, 0, "no light is part of the model");
+    assert.equal(model("light {\n position 0 0 5\n}").children.length, 0);
+    // The model's size and its report are the model's alone.
+    assert.deepEqual(shapeReportOf(withLights), shapeReportOf(without));
+  });
+
+  it("leaves the exports byte for byte what they are without it", async () => {
+    const same = (left: Uint8Array, right: Uint8Array, what: string): void =>
+      assert.ok(Buffer.from(left).equals(Buffer.from(right)), what);
+    same(
+      await shapeScriptToStl(LIGHTS + BODY),
+      await shapeScriptToStl(UNLIT + BODY),
+      "the STL",
+    );
+    // A GLB carries the root's `userData`: the lights are not in it.
+    assert.equal("lights" in model(LIGHTS + BODY).userData, false);
+    same(
+      await shapeScriptToGlb(LIGHTS + BODY),
+      await shapeScriptToGlb(UNLIT + BODY),
+      "the GLB",
+    );
+  });
+
+  it("draws no random numbers from the script's sequence, and defines nothing in it", () => {
+    const scatter =
+      "for i in 1 to 4 {\n cube {\n position rnd rnd rnd\n size 0.2\n }\n}";
+    assert.deepEqual(
+      built(
+        model(
+          `light {\n position rnd rnd 5 + rnd\n color rnd rnd rnd\n}\n${scatter}`,
+        ),
+      ),
+      built(model(scatter)),
+    );
+    // Also one that is skipped for a value read after the `rnd`.
+    assert.deepEqual(
+      built(model(`light {\n position 5 * rnd\n spread 3\n}\n${scatter}`)),
+      built(model(scatter)),
+    );
+  });
+
+  it("stands beside a camera: each is read, and neither is the other's", () => {
+    const info = infoOf(
+      "camera {\n position 0 0 5\n}\nlight {\n position 1 2 3\n}\ncube",
+    );
+    assert.deepEqual(info.camera, { position: { x: 0, y: 0, z: 5 } });
+    assert.equal(info.lights?.length, 1);
+    assert.deepEqual(info.warnings, []);
+  });
+});
+
+/** The part of a WebGLRenderer the lights set: no context is needed here. */
+function fakeRenderer(): THREE.WebGLRenderer {
+  return {
+    toneMapping: THREE.NoToneMapping,
+    toneMappingExposure: 1,
+    shadowMap: { enabled: false },
+  } as unknown as THREE.WebGLRenderer;
+}
+
+function setup(makeEnvironment?: () => never) {
+  const scene = new THREE.Scene();
+  const renderer = fakeRenderer();
+  const lighting = createViewerLighting(scene, renderer, {
+    makeEnvironment:
+      makeEnvironment ??
+      (() => ({ texture: new THREE.Texture(), dispose: () => {} })),
+  });
+  const [hemisphere, key, fill] = scene.children as [
+    THREE.HemisphereLight,
+    THREE.DirectionalLight,
+    THREE.DirectionalLight,
+  ];
+  assert.equal(scene.children.length, 3);
+  const scripted = (): THREE.Light[] =>
+    scene.children.filter(
+      (one): one is THREE.Light => one.name === SCRIPT_LIGHT_NAME,
+    );
+  /** Which of the three default lights are lit. */
+  const defaults = (): boolean[] =>
+    [hemisphere, key, fill].map((one) => one.visible);
+  return { scene, renderer, lighting, scripted, defaults };
+}
+
+/** Everything of the lights that decides a picture: each light in the scene
+ *  with whether it is lit, and what the studio sets. */
+const snapshot = (scene: THREE.Scene, renderer: THREE.WebGLRenderer) => ({
+  lights: scene.children.map((one) => {
+    const each = one as THREE.SpotLight;
+    return {
+      type: each.type,
+      name: each.name,
+      visible: each.visible,
+      color: each.color?.toArray(),
+      intensity: each.intensity,
+      position: each.position.toArray(),
+      target: each.target?.position.toArray(),
+      angle: each.angle,
+      penumbra: each.penumbra,
+      castShadow: each.castShadow,
+    };
+  }),
+  environment: scene.environment,
+  environmentIntensity: scene.environmentIntensity,
+  toneMapping: renderer.toneMapping,
+  exposure: renderer.toneMappingExposure,
+  shadows: renderer.shadowMap.enabled,
+});
+
+const AMBIENT = "light {\n color 0.2 0.4 0.6 0.5\n}\n";
+const SUN = "light {\n orientation 0 0.5 0\n color 1 0.5 0.25\n}\n";
+const LAMP = "light {\n position 1 2 3\n color #ffffff 2\n}\n";
+const SPOT = "light {\n position 0 3 0\n orientation 0 0 0.5\n}\n";
+
+describe("a script's lights under the viewers' lights", () => {
+  it("adds an ambient light to the three default ones", () => {
+    const { lighting, scripted, defaults } = setup();
+    lighting.setScript(lightsOf(`${AMBIENT}cube`));
+    assert.deepEqual(defaults(), [true, true, true]);
+    const [ambient] = scripted() as THREE.AmbientLight[];
+    assert.equal(scripted().length, 1);
+    assert.ok(ambient?.isAmbientLight);
+    assert.equal(ambient.visible, true);
+    assert.deepEqual(ambient.color.toArray(), [0.2, 0.4, 0.6]);
+    near(ambient.intensity, SCRIPT_LIGHT_INTENSITY * 0.5, "half as bright");
+    assert.equal(SCRIPT_LIGHT_INTENSITY, Math.PI);
+    // An empty block is white, at full brightness.
+    lighting.setScript(lightsOf("light {}\ncube"));
+    const [white] = scripted() as THREE.AmbientLight[];
+    assert.deepEqual(white?.color.toArray(), [1, 1, 1]);
+    assert.equal(white?.intensity, Math.PI);
+    assert.deepEqual(defaults(), [true, true, true]);
+  });
+
+  it("puts any light that is not ambient in place of the three default ones", () => {
+    for (const script of [SUN, LAMP, SPOT, AMBIENT + SUN, SUN + AMBIENT]) {
+      const { lighting, scripted, defaults } = setup();
+      lighting.setScript(lightsOf(`${script}cube`));
+      assert.deepEqual(defaults(), [false, false, false], script);
+      assert.ok(
+        scripted().every((one) => one.visible),
+        script,
+      );
+    }
+  });
+
+  it("shines a directional light the way it is turned, wherever the model is", () => {
+    const { lighting, scripted } = setup();
+    lighting.setScript(lightsOf(`${SUN}cube`));
+    const [sun] = scripted() as THREE.DirectionalLight[];
+    assert.ok(sun?.isDirectionalLight);
+    // From its position toward its target: toward +X.
+    const shines = sun.target.position.clone().sub(sun.position).normalize();
+    sameTriple(shines, { x: 1, y: 0, z: 0 }, "the way it shines");
+    assert.deepEqual(sun.color.toArray(), [1, 0.5, 0.25]);
+    assert.equal(sun.intensity, Math.PI);
+    assert.equal(sun.castShadow, false);
+    lighting.setSubject(model("cube {\n position 40 0 0\n}"));
+    sameTriple(
+      sun.target.position.clone().sub(sun.position).normalize(),
+      { x: 1, y: 0, z: 0 },
+      "with a model",
+    );
+  });
+
+  it("stands a point light where it is written, as bright at any distance", () => {
+    const { lighting, scripted } = setup();
+    lighting.setScript(lightsOf(`${LAMP}cube`));
+    const [lamp] = scripted() as THREE.PointLight[];
+    assert.ok(lamp?.isPointLight);
+    assert.deepEqual(lamp.position.toArray(), [1, 2, 3]);
+    assert.equal(lamp.intensity, Math.PI * 2);
+    assert.equal(lamp.decay, 0);
+    assert.equal(lamp.distance, 0);
+    assert.equal(lamp.castShadow, false);
+  });
+
+  it("opens a spotlight's cone by its spread and fades it by its penumbra, with upstream's defaults", () => {
+    assert.equal(SCRIPT_LIGHT_SPREAD, 45);
+    assert.equal(SCRIPT_LIGHT_PENUMBRA, 1);
+    const { lighting, scripted } = setup();
+    lighting.setScript(lightsOf(`${SPOT}cube`));
+    const [spot] = scripted() as THREE.SpotLight[];
+    assert.ok(spot?.isSpotLight);
+    assert.deepEqual(spot.position.toArray(), [0, 3, 0]);
+    sameTriple(
+      spot.target.position.clone().sub(spot.position),
+      { x: 0, y: -1, z: 0 },
+      "the way it shines",
+    );
+    // Three.js takes half the cone: a quarter of a half-turn is 45° across.
+    near(spot.angle, THREE.MathUtils.degToRad(22.5), "the default cone");
+    assert.equal(spot.penumbra, 1);
+    assert.equal(spot.decay, 0);
+    assert.equal(spot.distance, 0);
+    assert.equal(spot.castShadow, false);
+
+    lighting.setScript(
+      lightsOf(
+        "light {\n position 0 3 0\n orientation 0 0 0.5\n spread 0.5\n penumbra 0.2\n}\ncube",
+      ),
+    );
+    const [wide] = scripted() as THREE.SpotLight[];
+    near(wide?.angle ?? 0, Math.PI / 4, "a quarter turn across");
+    assert.equal(wide?.penumbra, 0.2);
+    lighting.setScript(
+      lightsOf(
+        "light {\n position 0 3 0\n orientation 0 0 0.5\n spread 1\n penumbra 0\n}\ncube",
+      ),
+    );
+    const [widest] = scripted() as THREE.SpotLight[];
+    near(widest?.angle ?? 0, Math.PI / 2, "a half-turn across");
+    assert.equal(widest?.penumbra, 0);
+  });
+
+  it("is part of the scene and never of the model", () => {
+    const { scene, lighting, scripted } = setup();
+    const group = model(`${SUN}${LAMP}cube`);
+    scene.add(group);
+    lighting.setSubject(group);
+    lighting.setScript(sceneInfoOf(group).lights ?? null);
+    assert.equal(scripted().length, 2);
+    assert.ok(scripted().every((one) => one.parent === scene));
+    assert.equal(group.children.length, 1);
+  });
+
+  it("takes the last script's lights out when another script is drawn, and gives them back", () => {
+    const { scene, renderer, lighting, scripted, defaults } = setup();
+    const before = snapshot(scene, renderer);
+    lighting.setScript(lightsOf(`${SUN}${LAMP}cube`));
+    const first = scripted();
+    assert.equal(first.length, 2);
+    let disposed = 0;
+    for (const one of first)
+      one.addEventListener("dispose", () => {
+        disposed += 1;
+      });
+    lighting.setScript(lightsOf(`${AMBIENT}cube`));
+    assert.equal(disposed, 2);
+    assert.equal(scripted().length, 1);
+    assert.ok(first.every((one) => one.parent === null));
+    assert.deepEqual(defaults(), [true, true, true]);
+    // A script with no lights, or no script: the default lights as they were.
+    for (const none of [null, [], lightsOf("cube")]) {
+      lighting.setScript(lightsOf(`${SPOT}cube`));
+      assert.deepEqual(defaults(), [false, false, false]);
+      lighting.setScript(none);
+      assert.deepEqual(snapshot(scene, renderer), before);
+    }
+    lighting.setScript(lightsOf(`${SUN}cube`));
+    lighting.dispose();
+    assert.equal(scene.children.length, 0);
+  });
+});
+
+describe("the studio lights and a script's lights", () => {
+  it("are the studio's alone: the same with a script's lights as without", () => {
+    const plain = setup();
+    plain.lighting.setMode("studio");
+    for (const script of [AMBIENT, SUN, AMBIENT + SUN + LAMP + SPOT]) {
+      const { scene, renderer, lighting, scripted, defaults } = setup();
+      lighting.setScript(lightsOf(`${script}cube`));
+      lighting.setMode("studio");
+      assert.ok(
+        scripted().every((one) => !one.visible),
+        "no script light is lit",
+      );
+      // The key light beside the environment map, as in any studio.
+      assert.deepEqual(defaults(), [false, true, false]);
+      const lit = snapshot(scene, renderer);
+      const bare = snapshot(plain.scene, plain.renderer);
+      assert.deepEqual(
+        lit.lights.filter((one) => one.name !== SCRIPT_LIGHT_NAME),
+        bare.lights,
+      );
+      assert.equal(lit.toneMapping, bare.toneMapping);
+      assert.equal(lit.shadows, bare.shadows);
+      assert.equal(lit.environmentIntensity, bare.environmentIntensity);
+      assert.ok(lit.environment);
+    }
+  });
+
+  it("gives the script's lights back exactly on leaving, the same lights as before", () => {
+    for (const script of [AMBIENT, SUN, AMBIENT + SUN + LAMP + SPOT]) {
+      const { scene, renderer, lighting, scripted } = setup();
+      const group = model(`${script}cube`);
+      scene.add(group);
+      lighting.setSubject(group);
+      lighting.setScript(sceneInfoOf(group).lights ?? null);
+      const before = snapshot(scene, renderer);
+      const lights = scripted();
+      for (let round = 0; round < 2; round++) {
+        lighting.setMode("studio");
+        assert.notDeepEqual(snapshot(scene, renderer), before);
+        lighting.setMode("default");
+        assert.deepEqual(snapshot(scene, renderer), before, script);
+        // Not made again: the very lights there were.
+        assert.deepEqual(scripted(), lights);
+      }
+    }
+  });
+
+  it("keeps the default lights off under one part of the studio, and on again after, as the script says", () => {
+    // With no environment map the studio keeps the default three lit.
+    const { lighting, scripted, defaults } = setup();
+    lighting.setScript(lightsOf(`${SUN}cube`));
+    lighting.setMode("studio", { environment: false });
+    assert.deepEqual(defaults(), [true, true, true]);
+    assert.ok(scripted().every((one) => !one.visible));
+    lighting.setMode("default");
+    assert.deepEqual(defaults(), [false, false, false]);
+    assert.ok(scripted().every((one) => one.visible));
+  });
+
+  it("holds a script drawn under the studio lights unlit, and lights it on leaving", () => {
+    const { lighting, scripted, defaults } = setup();
+    lighting.setMode("studio");
+    lighting.setScript(lightsOf(`${SUN}${AMBIENT}cube`));
+    assert.equal(scripted().length, 2);
+    assert.ok(scripted().every((one) => !one.visible));
+    assert.deepEqual(defaults(), [false, true, false]);
+    lighting.setMode("default");
+    assert.ok(scripted().every((one) => one.visible));
+    assert.deepEqual(defaults(), [false, false, false]);
+    // And one taken away under them leaves the default lights on leaving.
+    lighting.setMode("studio");
+    lighting.setScript(null);
+    lighting.setMode("default");
+    assert.deepEqual(defaults(), [true, true, true]);
+    assert.equal(scripted().length, 0);
+  });
+
+  it("leaves the script's lights lit where the studio cannot be entered", () => {
+    const { scene, renderer, lighting } = setup(() => {
+      throw new Error("no context");
+    });
+    lighting.setScript(lightsOf(`${AMBIENT}${SPOT}cube`));
+    const before = snapshot(scene, renderer);
+    assert.throws(() => lighting.setMode("studio"), /no context/);
+    assert.equal(lighting.mode, "default");
+    assert.deepEqual(snapshot(scene, renderer), before);
+  });
+});
+
+describe("both viewers and the script's lights", () => {
+  const read = (path: string): string =>
+    readFileSync(join(import.meta.dirname, path), "utf8");
+
+  it("give the shared lights the script's own on every draw, and none for a script that does not build", () => {
+    const stage = read("../../shapescript-mcp/src/view/stage.ts");
+    assert.match(stage, /lighting\.setScript\(info\.lights \?\? null\);/);
+    const view = read("../src/vue/View.vue");
+    assert.match(view, /lighting\?\.setScript\(info\.lights \?\? null\);/);
+    const load = view.slice(
+      view.indexOf("function loadShapeScript("),
+      view.indexOf("function animate("),
+    );
+    assert.match(
+      load,
+      /clearScene\(\);[^;]*;[^;]*lighting\?\.setScript\(null\);/,
+    );
+    // Neither makes a light of its own for them.
+    assert.doesNotMatch(stage, /new THREE\.\w*Light\(/);
+    assert.doesNotMatch(view, /new THREE\.\w*Light\(/);
+  });
+});

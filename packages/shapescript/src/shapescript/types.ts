@@ -145,6 +145,7 @@ export type SceneNode =
   | AssertNode
   | IgnoredNode
   | CameraNode
+  | LightNode
   | MeshNode
   | ExpressionStatementNode
   | ColorNode
@@ -327,19 +328,31 @@ export interface CameraNode {
   line?: number;
   /** In the order written. Every field is kept, so the converter can name
    *  the ones it has no use for. */
-  fields: CameraField[];
+  fields: SceneField[];
   /** Why the block's contents could not be read, when they could not: the
    *  block is then skipped with a warning. */
   unread?: string;
 }
 
-export interface CameraField {
+/** `light { color … position … orientation … spread … penumbra … }`: a light
+ *  the viewers draw the model under. It makes no geometry. Read as a
+ *  `camera` is, field by field. */
+export interface LightNode {
+  type: "light";
+  line?: number;
+  fields: SceneField[];
+  unread?: string;
+}
+
+/** One line of a `camera` or a `light` block: a name and the values after
+ *  it. */
+export interface SceneField {
   /** Lower case. */
   name: string;
   value: Expression;
 }
 
-/** A block upstream renders but this renderer does not (`light`, `font`):
+/** A command upstream renders but this renderer does not (`font`):
  *  parsed and skipped, with a warning naming it. */
 export interface IgnoredNode {
   type: "ignored";

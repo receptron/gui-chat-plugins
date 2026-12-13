@@ -32,8 +32,9 @@ export interface Stage {
   /** Looks at the model again from where it was first seen: the host's
    *  viewpoint, the script's camera, or the fitted view. */
   reset(): void;
-  /** The lights the model is under: the default ones, or the studio ones to
-   *  compare with them. Throws, and stays under the default ones, where the
+  /** The lights the model is under: the default ones (with the script's own
+   *  `light` blocks, where it has any), or the studio ones to compare with
+   *  them, which no script light is lit under. Throws, and stays under the default ones, where the
    *  studio's environment map cannot be made. */
   light(mode: LightingMode): void;
   dispose(): void;
@@ -118,6 +119,9 @@ export function makeStage(holder: HTMLElement): Stage {
       scene.add(group);
       lighting.setSubject(group);
       const info = sceneInfoOf(group);
+      // The script's own `light` blocks: lit under the default lights, and
+      // kept unlit while the studio ones are on.
+      lighting.setScript(info.lights ?? null);
       scene.background = info.background
         ? new THREE.Color(
             info.background[0],

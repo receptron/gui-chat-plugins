@@ -7,14 +7,77 @@
 // model. Each of the three can be switched off by itself, to measure what it
 // costs and what it adds.
 //
+// A script's own `light` blocks (`setScript`) are part of the default rig:
+// its ambient ones are added to the three lights there, and any other kind
+// takes those three's place, as upstream's lights take the place of its
+// default lighting. The studio rig is the studio's alone: under it the
+// script's lights are off, and they are on again, as they were, on leaving.
+//
 // Everything here is display only. The ground and the lights are added to the
 // scene, never to the model, so the report, the size and every export are
 // those of the model alone. Nothing touches the DOM: the renderer is handed
 // in, and the environment map is made only when the studio rig is entered.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { ScriptLight } from "../shapescript/toThreeJS";
 
 export type LightingMode = "default" | "studio";
+
+/** The whole angle of a script spotlight's cone, in degrees, where it names
+ *  no `spread`: upstream's default, a quarter of a half-turn. */
+export const SCRIPT_LIGHT_SPREAD = 45;
+
+/** How much of a script spotlight's cone the light fades over where it names
+ *  no `penumbra`: all of it, from the middle to the edge. */
+export const SCRIPT_LIGHT_PENUMBRA = 1;
+
+/** The intensity of a script light whose colour has no alpha (or one of 1):
+ *  a white one then shows a surface facing it in the surface's own colour,
+ *  neither darker nor brighter. An alpha multiplies it. */
+export const SCRIPT_LIGHT_INTENSITY = Math.PI;
+
+/** The name of every light made from a script's `light` block. */
+export const SCRIPT_LIGHT_NAME = "script-light";
+
+/** A script's light as the Three.js light that draws it. Where a light is
+ *  and which way it shines are the script's, in the model's coordinates; it
+ *  does not dim with distance (upstream's lights do not) and casts no
+ *  shadow. */
+function lightOf(light: ScriptLight): THREE.Light {
+  const color = new THREE.Color(...light.color);
+  const intensity = SCRIPT_LIGHT_INTENSITY * light.intensity;
+  const { position, direction } = light;
+  let made: THREE.Light;
+  if (position && direction) {
+    const spot = new THREE.SpotLight(
+      color,
+      intensity,
+      0,
+      // (Three.js takes half the cone, and no more than a quarter turn.)
+      THREE.MathUtils.degToRad((light.spread ?? SCRIPT_LIGHT_SPREAD) / 2),
+      light.penumbra ?? SCRIPT_LIGHT_PENUMBRA,
+      0,
+    );
+    spot.position.set(position.x, position.y, position.z);
+    spot.target.position.set(
+      position.x + direction.x,
+      position.y + direction.y,
+      position.z + direction.z,
+    );
+    // (The target is not in the scene, so nothing else updates it.)
+    spot.target.updateMatrixWorld();
+    made = spot;
+  } else if (position) {
+    made = new THREE.PointLight(color, intensity, 0, 0);
+    made.position.set(position.x, position.y, position.z);
+  } else if (direction) {
+    // Shines from its position toward its target, which stays the origin.
+    made = new THREE.DirectionalLight(color, intensity);
+    made.position.set(-direction.x, -direction.y, -direction.z);
+  } else made = new THREE.AmbientLight(color, intensity);
+  made.name = SCRIPT_LIGHT_NAME;
+  return made;
+}
 
 /** The camera's vertical angle of view in both viewers, in degrees. */
 export const VIEWER_FOV = 50;
@@ -99,6 +162,12 @@ export interface ViewerLighting {
   /** The model the lights are for, or null when it is taken away: the ground
    *  and the shadow are fitted to it. Call it before disposing the model. */
   setSubject(subject: THREE.Object3D | null): void;
+  /** The script's own lights (`sceneInfoOf(model).lights`), or null for
+   *  none, in place of the ones given before. Under the default rig they are
+   *  lit at once: ambient ones beside the default lights, and any other kind
+   *  in place of them. Under the studio rig they are kept, unlit, for when
+   *  the default rig is entered again. */
+  setScript(lights: readonly ScriptLight[] | null): void;
   /** Takes the lights out of the scene and gives back what they held. The
    *  renderer and the scene are left as they were found. */
   dispose(): void;
@@ -144,6 +213,32 @@ export function createViewerLighting(
   let mode: LightingMode = "default";
   let subject: THREE.Object3D | null = null;
   let studio: Studio | undefined;
+  /** The script's lights, in the scene whichever rig is entered. */
+  let scripted: THREE.Light[] = [];
+
+  /** Says which lights are lit, for the rig entered and the script's lights
+   *  as they now are. The studio rig is its own; under the default one the
+   *  script's lights are lit, and the three default lights with them unless
+   *  one of the script's is of a kind that takes their place. */
+  const arrange = (): void => {
+    const own = mode === "default";
+    for (const light of scripted) light.visible = own;
+    const replaced =
+      own &&
+      scripted.some((light) => !(light as THREE.AmbientLight).isAmbientLight);
+    const mapped = studio?.environment !== undefined;
+    key.visible = !replaced;
+    hemisphere.visible = !replaced && !mapped;
+    fill.visible = !replaced && !mapped;
+  };
+
+  const unscript = (): void => {
+    for (const light of scripted) {
+      scene.remove(light);
+      light.dispose();
+    }
+    scripted = [];
+  };
 
   const uncast = (): void => {
     if (!studio) return;
@@ -216,8 +311,6 @@ export function createViewerLighting(
     key.position.set(...rig.key.position);
     key.target.position.set(0, 0, 0);
     key.target.updateMatrixWorld();
-    hemisphere.visible = true;
-    fill.visible = true;
     scene.environment = found.environment;
     scene.environmentIntensity = found.environmentIntensity;
     studio.environment?.dispose();
@@ -233,8 +326,6 @@ export function createViewerLighting(
       studio.environment = makeEnvironment(renderer);
       scene.environment = studio.environment.texture;
       scene.environmentIntensity = settings.environmentIntensity;
-      hemisphere.visible = false;
-      fill.visible = false;
       key.intensity = settings.keyIntensity;
     }
     if (settings.toneMapping) {
@@ -273,13 +364,14 @@ export function createViewerLighting(
       mode = next;
       // Entered whole or not at all: a map that cannot be made (a lost
       // context) leaves the default rig, and the caller told.
-      if (next !== "studio") return;
       try {
-        enter({ ...STUDIO_LIGHTING, ...settings });
+        if (next === "studio") enter({ ...STUDIO_LIGHTING, ...settings });
       } catch (error) {
         leave();
         mode = "default";
         throw error;
+      } finally {
+        arrange();
       }
     },
     setSubject(next) {
@@ -287,8 +379,15 @@ export function createViewerLighting(
       subject = next;
       fit();
     },
+    setScript(lights) {
+      unscript();
+      scripted = (lights ?? []).map(lightOf);
+      if (scripted.length > 0) scene.add(...scripted);
+      arrange();
+    },
     dispose() {
       leave();
+      unscript();
       subject = null;
       mode = "default";
       scene.remove(hemisphere, key, fill);

@@ -302,12 +302,6 @@ describe("a camera this viewer cannot use", () => {
     assert.deepEqual(sceneInfoOf(group).warnings, []);
     assert.equal(new THREE.Box3().setFromObject(group).isEmpty(), false);
   });
-
-  it("still skips a light, with a warning", () => {
-    assert.deepEqual(infoOf("light {\n position 1 1 1\n}\ncube").warnings, [
-      "`light` is not rendered by this viewer and was skipped",
-    ]);
-  });
 });
 
 describe("the upstream examples' cameras", () => {
