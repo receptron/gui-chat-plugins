@@ -31,8 +31,14 @@
 // pixel for pixel (in the Vue View, saving the camera the drag left and
 // dropping it again): back to the script's camera where the script has one.
 // A script with a camera must be framed differently from the same script
-// without it, which both views must still fit alike. Where any of these
-// fails, the script says so and exits 1.
+// without it, which both views must still fit alike.
+//
+// A script's own `light` blocks are pictured on the comparison scene, a set
+// for each kind (`lights-<set>-<view>-before.png`, `-studio.png`,
+// `-after.png`): each set must change the picture, the studio lights must
+// give the very picture they give the scene with no lights of its own, and
+// going back must give the script's lights again, pixel for pixel. Where any
+// of these fails, the script says so and exits 1.
 //
 // The Vue View is `dist/vue.js` as a host mounts it — given a runtime at
 // PLUGIN_RUNTIME_KEY, the model as its result, the viewpoint as the one a host
@@ -99,6 +105,28 @@ const MODELS: Model[] = [
     title: STUDIO_COMPARISON.title,
     script: STUDIO_COMPARISON.script,
     camera: STUDIO_COMPARISON.camera,
+  },
+];
+
+/** `light` blocks to put before the comparison scene, a set for each kind of
+ *  light and one of several together: what a script's own lights do in each
+ *  view, and that the studio lights take their place and give them back. */
+const LIGHT_SETS: Array<{ name: string; blocks: string }> = [
+  { name: "ambient", blocks: "light {\n    color 0.2 0.3 0.6 0.5\n}\n" },
+  {
+    name: "directional",
+    blocks: "light {\n    orientation 0 0.25 0.2\n    color 1 0.85 0.7\n}\n",
+  },
+  { name: "point", blocks: "light {\n    position 0 3 3\n}\n" },
+  {
+    name: "spot",
+    blocks:
+      "light {\n    position 0 6 1\n    orientation 0 0 0.5\n    spread 0.3\n    penumbra 0.3\n}\n",
+  },
+  {
+    name: "several",
+    blocks:
+      "light {\n    color 0.15\n}\nlight {\n    orientation 0 0.25 0.2\n    color 1 0.85 0.7 0.6\n}\nlight {\n    position 0 6 1\n    orientation 0 0 0.5\n    spread 0.3\n    color #88aaff\n}\n",
   },
 ];
 
@@ -723,6 +751,68 @@ try {
       },
     });
   }
+  // A script's own `light` blocks, on the comparison scene from its fixed
+  // viewpoint: each set must change the picture the default lights give, the
+  // studio lights must give the picture they give the scene without them
+  // (they take the script's lights' place), and leaving them must give the
+  // script's lights back, pixel for pixel.
+  const lightings: string[] = [];
+  const scriptLights = [];
+  const scene: Model = {
+    name: "lights-none",
+    title: STUDIO_COMPARISON.title,
+    script: STUDIO_COMPARISON.script,
+    camera: STUDIO_COMPARISON.camera,
+  };
+  let lightStage: Size | undefined;
+  for (const viewer of [mcp, vue]) {
+    const unlit = await run(browser, viewer, scene, lightStage);
+    lightStage ??= unlit.stage;
+    const differ = async (left: string, right: string): Promise<number> =>
+      (await bench.evaluate(
+        `(${DIFFER})(${JSON.stringify([left, right])})`,
+      )) as number;
+    for (const set of LIGHT_SETS) {
+      const lit = await run(
+        browser,
+        viewer,
+        {
+          ...scene,
+          name: `lights-${set.name}`,
+          script: set.blocks + scene.script,
+        },
+        lightStage,
+      );
+      for (const kind of ["before", "studio", "after"] as const)
+        writeFileSync(
+          join(out, `lights-${set.name}-${viewer.name}-${kind}.png`),
+          Buffer.from(lit.pictures[kind], "base64"),
+        );
+      const one = {
+        lights: set.name,
+        view: viewer.name,
+        stage: lit.stage,
+        // The script's lights against the default ones alone.
+        changed: await differ(unlit.pictures.before, lit.pictures.before),
+        // The studio lights against the script's.
+        studioChanged: lit.changed,
+        unrestored: lit.unrestored,
+        // The studio lights with the script's lights against without.
+        studioApart: await differ(unlit.pictures.studio, lit.pictures.studio),
+      };
+      scriptLights.push(one);
+      const good =
+        one.changed > 0 &&
+        one.studioChanged > 0 &&
+        one.unrestored === 0 &&
+        one.studioApart === 0;
+      if (!good) failed = true;
+      lightings.push(
+        `| ${set.name} | ${viewer.name} | ${share(one.changed)}${one.changed > 0 ? "" : " ✗"} | ${share(one.studioChanged)}${one.studioChanged > 0 ? "" : " ✗"} | ${share(one.studioApart)} ${one.studioApart === 0 ? "✓" : "✗"} | ${share(one.unrestored)} ${one.unrestored === 0 ? "✓" : "✗"} |`,
+      );
+    }
+  }
+
   console.log(
     "\n| Model | MCP stage | Vue stage | MCP model box | Vue model box | Pixels framed differently |",
   );
@@ -735,9 +825,14 @@ try {
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   );
   for (const line of fittings) console.log(line);
+  console.log(
+    "\n| Script lights (comparison scene) | View | Pixels changed by the script's lights | Pixels changed by studio | Studio: pixels unlike the scene without them | Pixels not restored |",
+  );
+  console.log("| --- | --- | --- | --- | --- | --- |");
+  for (const line of lightings) console.log(line);
   writeFileSync(
     join(out, "results.json"),
-    `${JSON.stringify({ environment, results }, null, 2)}\n`,
+    `${JSON.stringify({ environment, results, scriptLights }, null, 2)}\n`,
   );
   console.log(`\nPictures and results.json: ${out}`);
 } finally {
@@ -745,7 +840,7 @@ try {
 }
 if (failed) {
   console.error(
-    "A model did not look as before once back under the default lights, the studio lights changed nothing, the two views framed a model differently (from its fixed viewpoint, from its script's camera or fitted), a drag did not turn a view nobody had turned, Reset did not give that view back, or a script's camera changed nothing.",
+    "A model did not look as before once back under the default lights, the studio lights changed nothing, the two views framed a model differently (from its fixed viewpoint, from its script's camera or fitted), a drag did not turn a view nobody had turned, Reset did not give that view back, a script's camera changed nothing, or a script's lights changed nothing, showed under the studio lights or did not come back after them.",
   );
   process.exit(1);
 }

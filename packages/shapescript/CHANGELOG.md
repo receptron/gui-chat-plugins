@@ -69,6 +69,31 @@
     farther.
   - New on `.`: `ScriptCamera`, `ShapeScriptSceneInfo.camera`, `ViewerCamera.setScript`,
     `scriptFraming` and `SCRIPT_CAMERA_FOV`. Thumbnails and `./render` do not read the camera.
+- **A script's `light` blocks light the model.** They used to be skipped with a warning. A
+  block's `color` (any colour; its alpha is the brightness), `position`, `orientation` (roll yaw
+  pitch in half-turns; the light shines down -Z before it is turned, as a camera looks), and a
+  spotlight's `spread` (the whole cone in half-turns, 0 to 1, 0.25 without one) and `penumbra`
+  (0 to 1) are read. Neither a position nor an orientation is an ambient light (`light {}` is a
+  white one), an orientation alone a directional light, a position alone a point light, both a
+  spotlight. **Ambient lights are added to the default lights; any other kind takes their
+  place**, so a script lit by one directional light is black where that light does not reach
+  unless it adds an ambient one. It is a subset of upstream's light, set out in the README ("The
+  script's own lights"): at most 8 lights that are not ambient, only lights at the script's root
+  and before any root-level transform, no shadows, and any other field (`shadow`, …) named in a
+  warning and unused.
+  - **Studio Lighting overrides a script's lights**: under it none of them is lit and the picture
+    is the studio's own. Leaving it gives them back as they were, pixel for pixel.
+  - A light never stops a script: a block that cannot be read, or whose values are not what a
+    field takes, is skipped with a warning naming its line, as every light was skipped before.
+  - A light changes nothing of the model: the scene, the report and the USDZ, GLB and STL exports
+    are those of the script without it, and an `rnd` in a light draws nothing from the script's
+    sequence. (`sceneInfoOf(group).lights` is not in the group's `userData`, which a GLB
+    carries.)
+  - The warning "`light` is not rendered by this viewer and was skipped" is gone; a light's
+    warnings now name the light's line and what of it was not used.
+  - New on `.`: `ScriptLight`, `ShapeScriptSceneInfo.lights`, `ViewerLighting.setScript`,
+    `MAX_SCRIPT_LIGHTS`, `SCRIPT_LIGHT_SPREAD`, `SCRIPT_LIGHT_PENUMBRA`, `SCRIPT_LIGHT_INTENSITY`
+    and `SCRIPT_LIGHT_NAME`. Thumbnails and `./render` do not read the lights.
 
 ## 8.4.1
 

@@ -1253,7 +1253,7 @@ describe("colours and materials", () => {
       },
     );
   });
-  it("accepts textures and lights with a warning instead of an error, and a camera it can use with none", () => {
+  it("accepts textures and fonts with a warning instead of an error, and a camera or a light it can use with none", () => {
     assert.deepEqual(infoOf('texture "earth.png"\nsphere').warnings, [
       'texture "earth.png" is not supported — the shape is drawn with its colour instead',
     ]);
@@ -1277,10 +1277,17 @@ describe("colours and materials", () => {
       at(infoOf("camera {\n position 1 2 3\n width 800\n}\ncube").warnings, 0),
       /camera.*`width`/,
     );
+    // A light is the viewers' to draw under (test_script_lights.ts): only
+    // what they cannot use of it is reported.
+    assert.deepEqual(infoOf("light { position 1 1 1 }\ncube").warnings, []);
     assert.match(
-      at(infoOf("light { position 1 1 1 }\ncube").warnings, 0),
-      /light/,
+      at(infoOf("light {\n position 1 1 1\n shadow 1\n}\ncube").warnings, 0),
+      /light.*`shadow`/,
     );
+    // A font is still accepted and not drawn.
+    assert.deepEqual(infoOf('font "Courier"\ncube').warnings, [
+      "`font` is not rendered by this viewer and was skipped",
+    ]);
     // A block the script defines itself is invoked, not skipped.
     assert.deepEqual(infoOf("define light { cube }\nlight").warnings, []);
     assert.equal(objectsOf("define light { cube }\nlight").length, 1);

@@ -24,6 +24,13 @@
   before. What of a camera is not used (`width`, `height`, a roll, an orthographic `fov`) is in
   the notice and on the tool result's `Not rendered` line, where "`camera` is not rendered" was.
   The report, the four-view sheet (`viewShape`) and the downloads do not change.
+- A script's own `light` blocks light the model (`color` with its alpha as the brightness,
+  `position`, `orientation`, `spread`, `penumbra`: the subset in the plugin's README, "The
+  script's own lights"), where every one was skipped with "`light` is not rendered". Ambient
+  lights are added to the default lights; a directional light, a point light or a spotlight
+  takes their place, up to 8 of them. **Studio light** overrides them and gives them back as they
+  were when pressed again. What of a light is not used is in the notice and on the tool result's
+  `Not rendered` line. The report, the four-view sheet and the downloads do not change.
 
 ## 0.2.0
 
