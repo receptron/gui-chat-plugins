@@ -16,7 +16,7 @@ import { MOST_REQUEST_BYTES, serve } from "../src/mcp";
 import { hashed, site, type Site } from "@gui-chat-plugin/mcp-site";
 import { shapeKind, type Env } from "../src/site/base";
 import { database, fakeX } from "./sqlite";
-import { samples } from "@gui-chat-plugin/shapescript";
+import { STUDIO_COMPARISON, samples } from "@gui-chat-plugin/shapescript";
 
 const PORT = Number(process.env.PORT ?? 8791);
 /** The only pages that may call it: the stand-in host's own. */
@@ -107,7 +107,7 @@ const HOST_PAGE = `<!doctype html>
 <h3>ShapeScript MCP — stand-in host</h3>
 <p><input id="title" value="Sample" /> <select id="theme"><option>light</option><option>dark</option></select>
 <button id="present">present_shapescript</button> <button id="check">check_shapescript</button>
-<button id="share">share_shapescript</button> <label><input type="checkbox" id="as" style="width:auto" /> as @dev_maker</label>
+<button id="share">share_shapescript</button> <button id="compare" title="The scene lighting is compared with, from its fixed viewpoint">lighting comparison</button> <label><input type="checkbox" id="as" style="width:auto" /> as @dev_maker</label>
 <label><input type="checkbox" id="agree" style="width:auto" /> acceptLicense</label> <input id="more" placeholder='more arguments, as JSON: {"update":"…"}' /></p>
 <textarea id="script"></textarea>
 <div id="frame"></div>
@@ -118,6 +118,7 @@ const HOST_PAGE = `<!doctype html>
 <script type="module">
   const $ = (id) => document.getElementById(id);
   $("script").value = ${inline(FIRST)};
+  const COMPARISON = ${inline(STUDIO_COMPARISON)};
   let next = 1;
   const rpc = async (method, params) => {
     const response = await fetch("/mcp", {
@@ -161,6 +162,9 @@ const HOST_PAGE = `<!doctype html>
     const result = await rpc("tools/call", { name: tool, arguments: args });
     $("told").textContent = (result.isError ? "[isError]\\n" : "") + result.content.map((part) => part.text).join("\\n");
     if (tool === "check_shapescript" || result.isError) return;
+    // The comparison scene is seen from its own fixed viewpoint, the plugin
+    // View's: the server sends no camera, a host may.
+    if (args.script === COMPARISON.script && result._meta?.shape) result._meta.shape.camera = COMPARISON.camera;
     const tools = (await rpc("tools/list", {})).tools;
     const uri = tools.find((one) => one.name === tool)._meta.ui.resourceUri;
     const resource = (await rpc("resources/read", { uri })).contents[0];
@@ -175,6 +179,11 @@ const HOST_PAGE = `<!doctype html>
   $("present").onclick = () => run("present_shapescript").catch((error) => ($("told").textContent = String(error)));
   $("check").onclick = () => run("check_shapescript").catch((error) => ($("told").textContent = String(error)));
   $("share").onclick = () => run("share_shapescript").catch((error) => ($("told").textContent = String(error)));
+  $("compare").onclick = () => {
+    $("title").value = COMPARISON.title;
+    $("script").value = COMPARISON.script;
+    run("present_shapescript").catch((error) => ($("told").textContent = String(error)));
+  };
 </script>
 `;
 

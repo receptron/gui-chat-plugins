@@ -5,6 +5,7 @@ const en: Messages = {
   resetCamera: "Reset Camera",
   wireframe: "Wireframe",
   grid: "Grid",
+  studioLighting: "Studio Lighting",
   parseError: "Parse Error:",
   editSource: "Edit ShapeScript Source",
   scriptEditorLabel: "ShapeScript source",

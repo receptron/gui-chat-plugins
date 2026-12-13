@@ -5,6 +5,7 @@ const ptBR: Messages = {
   resetCamera: "Redefinir câmera",
   wireframe: "Aramado",
   grid: "Grade",
+  studioLighting: "Iluminação de estúdio",
   parseError: "Erro de sintaxe:",
   editSource: "Editar o código ShapeScript",
   scriptEditorLabel: "Código ShapeScript",

@@ -5,6 +5,7 @@ const fr: Messages = {
   resetCamera: "Réinitialiser la caméra",
   wireframe: "Fil de fer",
   grid: "Grille",
+  studioLighting: "Éclairage studio",
   parseError: "Erreur de syntaxe :",
   editSource: "Modifier le code ShapeScript",
   scriptEditorLabel: "Code ShapeScript",

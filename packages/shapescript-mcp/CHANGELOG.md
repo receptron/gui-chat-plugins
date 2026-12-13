@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+- The view has a **Studio light** button, off unless pressed: the studio lights of
+  `@gui-chat-plugin/shapescript` 8.5.0 (an environment map made in the page, tone mapping, a
+  shadow on a ground), to compare with the default ones. Display only; the report and the
+  downloads do not change. The default lights are the same as before, and now come from the
+  module the plugin's View takes its own from.
+- `_meta.shape.camera` (`{ position, target }`), where a host sends one, is where the view first
+  looks from and returns to on **Reset view**, in place of the fitted view. The server sends
+  none. `yarn dev`'s stand-in host has a **lighting comparison** button that presents the
+  comparison scene from its fixed viewpoint.
+
 ## 0.2.0
 
 - **Sharing.** A model can be published to a page of its own, `/<X handle>/<id>`, under

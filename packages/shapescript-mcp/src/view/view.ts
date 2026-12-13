@@ -17,13 +17,22 @@ import {
   USDZ_MIME_TYPE,
   shapeScriptToGlb,
   shapeScriptToStl,
+  readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
+  type Viewpoint,
 } from "@gui-chat-plugin/shapescript";
 import { makeStage, type Stage } from "./stage";
 
-/** A model to show; `url` is its own page, once it is shared. */
-type Shape = { title: string; script: string; url?: string };
+/** A model to show; `url` is its own page, once it is shared. `camera` is
+ *  where to look at it from, in place of the fitted view: the server sends
+ *  none, a host comparing pictures with another viewer's may. */
+type Shape = {
+  title: string;
+  script: string;
+  url?: string;
+  camera?: Viewpoint;
+};
 
 /** A shared model, as the server writes it into its page. */
 type Page = Shape & {
@@ -52,7 +61,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.2.0" },
+  { name: "shapescript-view", version: "0.2.1" },
   {},
   { autoResize: true },
 );
@@ -71,6 +80,14 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 let stage: Stage | undefined;
 let shown: Shape | undefined;
+/** True under the studio lights: opt-in, and kept from model to model. */
+let studio = false;
+
+/** Where the model shown is first seen from: where its host said, or fitted. */
+function home(): void {
+  if (shown?.camera) stage?.look(shown.camera);
+  else stage?.reset();
+}
 
 /** Words in place of a model: while waiting, and when there is none to show. */
 function say(words: string): void {
@@ -269,8 +286,27 @@ function headline(shape: Shape, summary: string): void {
   get.onclick = () => downloads(shape, get);
   const again = el("button", "reset", "Reset view");
   again.type = "button";
-  again.onclick = () => stage?.reset();
-  buttons.append(see, get, again);
+  again.onclick = home;
+  // The studio lights, to compare with the default ones: display only, the
+  // model and the downloads are the same under either.
+  const light = el("button", "light", "Studio light");
+  light.type = "button";
+  light.setAttribute("aria-pressed", String(studio));
+  light.onclick = () => {
+    if (!stage) return;
+    try {
+      stage.light(studio ? "default" : "studio");
+      studio = !studio;
+    } catch (error) {
+      studio = false;
+      tell(
+        `The studio lights could not be made here: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      );
+    }
+    light.setAttribute("aria-pressed", String(studio));
+  };
+  buttons.append(see, get, again, light);
   // A model that is shared has a page of its own: the way there, from a
   // conversation.
   const address = page ? undefined : shape.url;
@@ -324,8 +360,17 @@ function show(shape: Shape): void {
   document.getElementById("source")?.remove();
   document.getElementById("menu")?.remove();
   try {
-    stage ??= makeStage(holder);
+    if (!stage) {
+      stage = makeStage(holder);
+      // A stage made again (the last one could not draw) is lit as the last.
+      try {
+        if (studio) stage.light("studio");
+      } catch {
+        studio = false;
+      }
+    }
     const drawn = stage.draw(shape.script);
+    if (shape.camera) stage.look(shape.camera);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
     tell(
@@ -354,6 +399,7 @@ function show(shape: Shape): void {
 
 const shapeIn = (value: unknown): Shape | null => {
   const shape = (value ?? {}) as Partial<Shape>;
+  const camera = readViewpoint(shape.camera);
   return typeof shape.script === "string" && shape.script.trim() !== ""
     ? {
         script: shape.script,
@@ -364,6 +410,7 @@ const shapeIn = (value: unknown): Shape | null => {
         ...(typeof shape.url === "string" && /^https?:\/\//.test(shape.url)
           ? { url: shape.url }
           : {}),
+        ...(camera ? { camera } : {}),
       }
     : null;
 };

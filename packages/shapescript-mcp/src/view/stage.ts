@@ -3,11 +3,15 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
+  VIEWER_FOV,
   astToThreeJS,
+  createViewerLighting,
   parseShapeScript,
   sceneInfoOf,
   shapeReportOf,
+  type LightingMode,
   type ShapeReport,
+  type Viewpoint,
 } from "@gui-chat-plugin/shapescript";
 
 /** What drawing a script told: what the report says of it, and what the
@@ -23,6 +27,13 @@ export interface Stage {
   draw(script: string): Drawn;
   /** Looks at the whole model again, from where it was first seen. */
   reset(): void;
+  /** Looks from a given place at a given point, in place of the fitted view:
+   *  the same picture as another viewer's from there. `reset` fits again. */
+  look(view: Viewpoint): void;
+  /** The lights the model is under: the default ones, or the studio ones to
+   *  compare with them. Throws, and stays under the default ones, where the
+   *  studio's environment map cannot be made. */
+  light(mode: LightingMode): void;
   dispose(): void;
 }
 
@@ -54,18 +65,12 @@ export function makeStage(holder: HTMLElement): Stage {
   holder.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
+  const camera = new THREE.PerspectiveCamera(VIEWER_FOV, 1, 0.1, 1000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f4a, 1.1));
-  const key = new THREE.DirectionalLight(0xffffff, 1.9);
-  key.position.set(6, 10, 8);
-  scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.55);
-  fill.position.set(-8, 4, -6);
-  scene.add(fill);
+  const lighting = createViewerLighting(scene, renderer);
 
   let model: THREE.Object3D | undefined;
 
@@ -138,11 +143,14 @@ export function makeStage(holder: HTMLElement): Stage {
     draw(script) {
       const group = astToThreeJS(parseShapeScript(script));
       if (model) {
+        // (The lights hold the model, to fit the ground under it.)
+        lighting.setSubject(null);
         scene.remove(model);
         release(model);
       }
       model = group;
       scene.add(group);
+      lighting.setSubject(group);
       const info = sceneInfoOf(group);
       scene.background = info.background
         ? new THREE.Color(
@@ -156,11 +164,41 @@ export function makeStage(holder: HTMLElement): Stage {
       return { report: shapeReportOf(group), skipped: info.warnings };
     },
     reset,
+    look(view) {
+      const from = new THREE.Vector3(
+        view.position.x,
+        view.position.y,
+        view.position.z,
+      );
+      const target = new THREE.Vector3(
+        view.target.x,
+        view.target.y,
+        view.target.z,
+      );
+      const distance = Math.max(from.distanceTo(target), 1e-6);
+      camera.position.copy(from);
+      camera.near = distance / 100;
+      camera.far = distance * 100;
+      camera.updateProjectionMatrix();
+      controls.target.copy(target);
+      controls.update();
+      redraw();
+    },
+    light(mode) {
+      try {
+        lighting.setMode(mode);
+      } finally {
+        redraw();
+      }
+    },
     dispose() {
       cancelAnimationFrame(frame);
       controls.removeEventListener("change", redraw);
       watcher.disconnect();
       controls.dispose();
+      // Before the renderer: their environment and shadow maps are its to
+      // free.
+      lighting.dispose();
       if (model) release(model);
       renderer.dispose();
       renderer.domElement.remove();

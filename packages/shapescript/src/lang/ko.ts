@@ -5,6 +5,7 @@ const ko: Messages = {
   resetCamera: "카메라 초기화",
   wireframe: "와이어프레임",
   grid: "격자",
+  studioLighting: "스튜디오 조명",
   parseError: "구문 오류:",
   editSource: "ShapeScript 소스 편집",
   scriptEditorLabel: "ShapeScript 소스",

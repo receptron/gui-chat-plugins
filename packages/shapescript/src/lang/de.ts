@@ -5,6 +5,7 @@ const de: Messages = {
   resetCamera: "Kamera zurücksetzen",
   wireframe: "Drahtgitter",
   grid: "Raster",
+  studioLighting: "Studiobeleuchtung",
   parseError: "Syntaxfehler:",
   editSource: "ShapeScript-Quelltext bearbeiten",
   scriptEditorLabel: "ShapeScript-Quelltext",

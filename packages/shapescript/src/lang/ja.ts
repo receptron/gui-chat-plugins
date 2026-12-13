@@ -5,6 +5,7 @@ const ja: Messages = {
   resetCamera: "カメラをリセット",
   wireframe: "ワイヤーフレーム",
   grid: "グリッド",
+  studioLighting: "スタジオ照明",
   parseError: "構文エラー:",
   editSource: "ShapeScript を編集",
   scriptEditorLabel: "ShapeScript ソース",
