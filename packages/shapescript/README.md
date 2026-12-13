@@ -415,21 +415,34 @@ looks from, so presenting the script and pressing **Reset Camera** gives the fix
 MCP view a host sends it as `_meta.shape.camera`. The angle of view is `VIEWER_FOV` in both.
 Ambient occlusion is not part of the rig, and thumbnails and `./render` keep their own lights.
 
-For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view
-(`yarn build` first; it needs Puppeteer's Chromium, the optional peer of `./render`). From the
-repository root:
+For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view and in
+the built View, `dist/vue.js` (`yarn build` first; it needs Puppeteer's Chromium, the optional
+peer of `./render`). From the repository root:
 
 ```sh
 yarn tsx packages/shapescript/scripts/compare-lighting.ts <output directory> [--runs 3] [--gpu]
 ```
 
 It shows upstream's Train, Cog and Fillet and `STUDIO_COMPARISON`, each from one fixed viewpoint,
-and writes `<model>-before.png`, `<model>-studio.png` and `<model>-after.png` (default lights,
-studio lights, default lights again) and `results.json` into the directory, which is yours to
-choose: the pictures are not kept in the repository. It prints, as the median of the runs, the
-time to the first display and the time each switch of lights takes, and exits 1 unless the
-picture after is the picture before, pixel for pixel. Chromium's software GL by default, so the
-pictures do not depend on the machine's graphics card; `--gpu` leaves Chromium its own choice.
+in both views, and writes `<model>-<view>-before.png`, `-studio.png` and `-after.png` (default
+lights, studio lights, default lights again; `<view>` is `mcp` or `vue`),
+`<model>-<view>-outline.png` (the model alone, with nothing behind it) and `results.json` into
+the directory, which is yours to choose: the pictures are not kept in the repository. It prints,
+as the median of the runs, the time to the first display and the time each switch of lights
+takes, and exits 1 unless the picture after is the picture before, pixel for pixel, and the model
+covers the same pixels of a stage of the same size in both views. Chromium's software GL by
+default, so the pictures do not depend on the machine's graphics card; `--gpu` leaves Chromium
+its own choice.
+
+The View is mounted as a host mounts it, in a page the script bundles in memory: a runtime at
+`PLUGIN_RUNTIME_KEY`, the model as its result, and the viewpoint as the result's
+`viewState.cameraState`. Its viewport is made the size the MCP view's stage came out, since each
+view's stage is otherwise whatever its frame leaves it. From the same viewpoint on the same stage
+the two frame a model alike, to the pixel. What still differs between their pictures is not
+framing: the View opens with its grid on and stands on the host theme's ground (its own dark one
+without a theme), the page has no icon font (the host loads Material Icons; the toolbar is
+outside the pictures), and the View's near and far planes are fixed where the MCP view's follow
+the viewpoint's distance.
 
 ## Builders and additional expressions
 
