@@ -9,7 +9,9 @@
   the model's, so the report, the size and every download are the same under either. What the
   studio made (the environment map, the shadow map, the ground) is disposed when the default
   lights are entered again and when the View goes. It is not yet the default, and is not kept
-  with the result: a View opens under the lights it always had.
+  with the result: a View opens under the lights it always had. The room lights at 0.35 of its
+  own brightness, where a matte surface is about as bright as under the default lights: at 0.7 a
+  white model washed into a light background, and rough metal was nearly as bright.
 - The lights are now one module the View and the MCP view share, `createViewerLighting` on `.`,
   with `DEFAULT_LIGHTING` (the three lights both had, value for value),
   `STUDIO_LIGHTING` and `setMode("studio", { … })` to switch the environment, the tone mapping

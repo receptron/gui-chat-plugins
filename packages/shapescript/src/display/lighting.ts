@@ -47,10 +47,14 @@ export interface StudioSettings {
   shadowRadius: number;
 }
 
-/** The studio rig as both viewers enter it. */
+/** The studio rig as both viewers enter it.
+ *
+ *  The room is a bright one. At 0.35 of it a matte surface is about as bright
+ *  as under the default rig; at twice that a white model (upstream's Cog) was
+ *  within a shade of the viewers' light background, and rough metal with it. */
 export const STUDIO_LIGHTING: Readonly<StudioSettings> = {
   environment: true,
-  environmentIntensity: 0.7,
+  environmentIntensity: 0.35,
   keyIntensity: 0.9,
   toneMapping: true,
   exposure: 1,

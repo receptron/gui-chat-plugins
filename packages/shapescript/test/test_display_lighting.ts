@@ -202,6 +202,30 @@ describe("the studio lights", () => {
     assert.ok(lens.far >= distance + radius + drop);
   });
 
+  // Written out, not read from STUDIO_LIGHTING, so changing a value there
+  // fails. At 0.7 of the room a white model washed into the viewers' light
+  // background (scripts/compare-lighting.ts pictures it); the key light and
+  // the exposure are what they were.
+  it("light a scene with the room at 0.35, the key at 0.9, exposure 1", () => {
+    const { scene, renderer, lighting } = setup();
+    lighting.setMode("studio");
+    const [key] = lightsOf(scene).directional;
+    assert.ok(key);
+    assert.equal(scene.environmentIntensity, 0.35);
+    assert.equal(key.intensity, 0.9);
+    assert.equal(renderer.toneMappingExposure, 1);
+
+    // One value can still be asked for, to compare: the rest stay.
+    lighting.setMode("studio", { environmentIntensity: 0.7 });
+    assert.equal(scene.environmentIntensity, 0.7);
+    assert.equal(key.intensity, 0.9);
+    lighting.setMode("studio");
+    assert.equal(scene.environmentIntensity, 0.35);
+
+    lighting.setMode("default");
+    assertDefaultRig(scene, renderer);
+  });
+
   it("leave nothing behind when the default lights are entered again", () => {
     const { scene, renderer, maps, lighting } = setup();
     const group = model();
