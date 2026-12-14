@@ -923,4 +923,69 @@ cylinder {
 }`,
     },
   },
+  {
+    name: "Smooth Union",
+    args: {
+      title: "Teddy Bear",
+      script: `// A teddy bear. smoothUnion joins balls and capsules into one body, with a
+// fillet where they meet in place of a crease: blend is how wide the fillet
+// is, resolution how fine the grid the surface is drawn on. Neither changes
+// the other. Move or resize the ears: they stay joined to the head
+define earSide 0.42
+define earHeight 2.28
+define earSize 0.2
+
+define fur material {
+    color 0.68 0.46 0.26
+    roughness 0.95
+    noise color 0.52 0.33 0.17 scale 0.35 seed 3 bump 0.5
+}
+define cream (0.93 0.82 0.64)
+define dark (0.12 0.09 0.08)
+
+smoothUnion {
+    material fur
+    blend 0.16
+    resolution 64
+    // body, head and snout
+    capsule 0 0.62 0 0 0.92 0 radius 0.66
+    ball 0 1.8 0.04 radius 0.56
+    ball 0 1.68 0.5 radius 0.24
+    // tail
+    ball 0 0.36 -0.68 radius 0.16
+    for side in (-1 1) {
+        ball side * earSide earHeight 0 radius earSize
+        // an arm and a leg: a radius, and the two ends of a straight line
+        capsule side * 0.58 1.25 0.1 side * 0.98 0.72 0.42 radius 0.19
+        capsule side * 0.38 0.32 0.3 side * 0.55 0.26 0.95 radius 0.25
+    }
+}
+
+// What is not fur is drawn as ordinary shapes, placed on the body
+for side in (-1 1) {
+    sphere {
+        position side * 0.2 1.92 0.55
+        size 0.11
+        color dark
+        roughness 0.2
+    }
+    sphere {
+        position side * earSide earHeight earSize * 0.85
+        size earSize * 1.2 earSize * 1.2 earSize * 0.5
+        color cream
+    }
+    sphere {
+        position side * 0.55 0.26 1.17
+        size 0.3 0.3 0.1
+        color cream
+    }
+}
+sphere {
+    position 0 1.76 0.71
+    size 0.17 0.12 0.1
+    color dark
+    roughness 0.3
+}`,
+    },
+  },
 ];

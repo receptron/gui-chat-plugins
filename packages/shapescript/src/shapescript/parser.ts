@@ -40,6 +40,9 @@ import {
   TubeNode,
   TubeCommand,
   TubePointCommand,
+  SmoothUnionNode,
+  SmoothUnionCommand,
+  SmoothPartCommand,
   DeformNode,
   ModifierNode,
   AxisName,
@@ -1154,6 +1157,8 @@ export class Parser {
       return { type: "shape", node: this.parseBevel() };
     if (this.isTubeBlock(token))
       return { type: "shape", node: this.parseTube() };
+    if (this.isSmoothUnionBlock(token))
+      return { type: "shape", node: this.parseSmoothUnion() };
     const deformValue = this.deformBlock(token);
     if (deformValue)
       return { type: "shape", node: this.parseDeform(deformValue) };
@@ -1859,6 +1864,7 @@ export class Parser {
       this.isNoiseLine(token) ||
       this.isBevelBlock(token) ||
       this.isTubeBlock(token) ||
+      this.isSmoothUnionBlock(token) ||
       this.deformBlock(token) !== undefined ||
       this.modifierBlock(token) !== undefined ||
       unsupportedMessage(name) !== undefined
@@ -2441,6 +2447,118 @@ export class Parser {
     if (command.coordinates.length === 0)
       throw new ParseError(
         "A `tube`'s `point` needs coordinates — `point x y z radius r`",
+        line,
+        column,
+      );
+    if (this.isWord(this.current(), "radius")) {
+      this.advance();
+      command.radius = this.parseExpression();
+    }
+    return command;
+  }
+
+  /** `smoothUnion {`, on the same terms as `bevel {`: not a keyword, so a
+   *  script's own `smoothUnion` value, function or block keeps its name. */
+  private isSmoothUnionBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "smoothUnion");
+  }
+
+  /** `smoothUnion { … }`, one statement a line: `ball x y z radius r` and
+   *  `capsule x y z x y z radius r` lines, the `for` loops and `define`s
+   *  that make them, `blend` and `resolution` (once each, and not in a
+   *  loop), and the options any shape takes (`position`, `orientation`,
+   *  `size`, colour and material, `name`) with `radius`. */
+  private parseSmoothUnion(): SmoothUnionNode {
+    const { line } = this.advance(); // consume 'smoothUnion'
+    const node: SmoothUnionNode = {
+      type: "smoothUnion",
+      line,
+      properties: {},
+      commands: [],
+    };
+    node.commands = this.parseSmoothUnionBody(node);
+    return node;
+  }
+
+  /** `{ … }` of a `smoothUnion`, or of a `for` inside one (no `block`: a
+   *  loop holds parts and not the block's options). */
+  private parseSmoothUnionBody(block?: SmoothUnionNode): SmoothUnionCommand[] {
+    this.expect(TokenType.LBRACE);
+    const commands = this.scoped(() => {
+      this.skipNewlines();
+      const parsed: SmoothUnionCommand[] = [];
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const option = (["blend", "resolution"] as const).find((word) =>
+          this.isWord(token, word),
+        );
+        if (this.isWord(token, "ball") || this.isWord(token, "capsule"))
+          parsed.push(this.parseSmoothPart());
+        else if (token.type === TokenType.DEFINE)
+          parsed.push(this.parseDefine());
+        else if (token.type === TokenType.FOR) {
+          this.advance();
+          const { variable, iterable } = this.parseLoopHeader();
+          const body = this.scoped(() => {
+            this.bindName(variable);
+            return this.parseSmoothUnionBody();
+          });
+          parsed.push({ type: "for", variable, iterable, commands: body });
+        } else if (block && option) {
+          if (block[option] !== undefined)
+            throw new ParseError(
+              `\`smoothUnion\` takes one \`${option}\``,
+              token.line,
+              token.column,
+            );
+          this.advance();
+          if (!this.startsValue())
+            throw new ParseError(
+              option === "blend"
+                ? "`blend` needs a length — `blend 0.2`"
+                : "`resolution` needs a whole number — `resolution 48`",
+              token.line,
+              token.column,
+            );
+          block[option] = this.parseExpression();
+        } else if (!block || !this.parseProperty(block.properties))
+          throw new ParseError(
+            block
+              ? `Unexpected \`${String(token.value)}\` in a \`smoothUnion\` — it takes \`ball x y z radius r\` and \`capsule x y z x y z radius r\` lines, \`for\` loops of them, \`blend\`, \`resolution\`, \`radius\` and a shape's own options`
+              : `Unexpected \`${String(token.value)}\` in a \`smoothUnion\`'s loop — it holds \`ball\` and \`capsule\` lines, \`define\`s and further loops`,
+            token.line,
+            token.column,
+          );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+      return parsed;
+    });
+    this.expect(TokenType.RBRACE);
+    return commands;
+  }
+
+  /** `ball x [y [z]] [radius r]` or `capsule x y z x y z [radius r]` in a
+   *  `smoothUnion`. The coordinates are read as a path's are; the word
+   *  `radius` ends them, and what follows it is one expression. */
+  private parseSmoothPart(): SmoothPartCommand {
+    const { line, column, value } = this.advance(); // consume the part's name
+    const type = value === "ball" ? "ball" : "capsule";
+    const command: SmoothPartCommand = { type, line, coordinates: [] };
+    while (
+      command.coordinates.length < (type === "ball" ? 3 : 6) &&
+      this.startsValue() &&
+      !this.isWord(this.current(), "radius")
+    )
+      command.coordinates.push(this.parsePathValue());
+    if (command.coordinates.length === 0)
+      throw new ParseError(
+        type === "ball"
+          ? "A `smoothUnion`'s `ball` needs a centre — `ball x y z radius r`"
+          : "A `smoothUnion`'s `capsule` needs its two ends — `capsule x y z x y z radius r`",
         line,
         column,
       );
@@ -3181,6 +3299,7 @@ export class Parser {
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();
+          if (this.isSmoothUnionBlock(token)) return this.parseSmoothUnion();
           const deform = this.deformBlock(token);
           if (deform) return this.parseDeform(deform);
           const modifier = this.modifierBlock(token);
