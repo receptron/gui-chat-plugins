@@ -257,6 +257,22 @@ export {
   describeOmissions,
 } from "../display/effects";
 export type { SceneEffects, DrawnEffects } from "../display/effects";
+// A model's pose at a time: what `animate { key … }` blocks ask of it. One
+// evaluator for a seek, a frame of a playback, and a still or an export.
+export {
+  animationOf,
+  seekPose,
+  poseModel,
+  clampPoseTime,
+  MAX_POSE_KEYS,
+} from "../shapescript/pose";
+export type {
+  ModelAnimation,
+  PoseTrack,
+  PoseChannel,
+  PoseChannelName,
+  PoseEase,
+} from "../shapescript/pose";
 export {
   createModelDisplay,
   instanceable,

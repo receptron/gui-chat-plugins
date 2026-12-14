@@ -50,6 +50,7 @@ import {
   DeformNode,
   ModifierNode,
   ScatterNode,
+  AnimateNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -206,6 +207,16 @@ import {
   scatterWork,
   triangleCount as surfaceTriangleCount,
 } from "./scatter";
+import {
+  MAX_POSE_KEYS,
+  frameKeepsShape,
+  orientationQuaternion,
+  setAnimation,
+  standAtStart,
+  type PoseChannel,
+  type PoseChannelName,
+  type PoseTrack,
+} from "./pose";
 import {
   solidifiedTriangleCount,
   solidifyGeometry,
@@ -1118,6 +1129,9 @@ export class Converter {
   private camera: ScriptCamera | undefined;
   /** The script's `light` blocks that are used, in the order written. */
   private readonly lights: ScriptLight[] = [];
+  /** Every `animate` block converted, in the order finished: the ones whose
+   *  group is still in the model at the end are the model's animation. */
+  private readonly tracks: PoseTrack[] = [];
   /** Each texture name the script used, and the asset it stands for: null
    *  for a name with no usable asset, which is reported once. */
   private readonly textureAssets = new Map<string, TextureAsset | null>();
@@ -1163,6 +1177,7 @@ export class Converter {
       const textures = this.finishTextures(group);
       this.finishGrains(group);
       if (textures.length > 0) scriptTextures.set(group, textures);
+      this.finishAnimation(group);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
@@ -1421,6 +1436,8 @@ export class Converter {
         return this.convertModifier(node);
       case "scatter":
         return this.convertScatter(node);
+      case "animate":
+        return this.convertAnimate(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -3441,9 +3458,7 @@ export class Converter {
       return new THREE.Quaternion().setFromAxisAngle(axis, -angle * Math.PI);
     }
     const [roll = 0, yaw = 0, pitch = 0] = components;
-    return new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(-pitch * Math.PI, -yaw * Math.PI, -roll * Math.PI, "ZYX"),
-    );
+    return orientationQuaternion(roll, yaw, pitch);
   }
 
   private rotationComponents(value: Expression | Vector3): number[] {
@@ -5165,9 +5180,12 @@ export class Converter {
           "has nothing to scatter — put the shapes to copy inside its block, beside the `surface { … }`",
         );
 
-      // One shape is that shape a copy: no group round it.
-      const only =
+      // One shape is that shape a copy: no group round it. (Not one whose
+      // matrix is not its position, rotation and scale: an `animate`'s
+      // frame, which is copied in the group as it stands.)
+      const lone =
         source.children.length === 1 ? at(source.children, 0) : undefined;
+      const only = lone?.matrixAutoUpdate ? lone : undefined;
       let objects = 0;
       (only ?? source).traverse(() => objects++);
       const vertices = copied.meshes.reduce(
@@ -5238,6 +5256,190 @@ export class Converter {
     this.applyExplicitTransforms(result, node.properties);
     this.applyCurrentTransform(result);
     return result;
+  }
+
+  /** `animate { … }`: a group that carries what its block builds, placed by
+   *  its `key` lines at their times (`pose.ts`, which moves it afterwards).
+   *  The keys are read first, in the scope the block is written in. The
+   *  block's shapes are built about its own origin, as a boolean's are, so
+   *  the group is the joint they turn about; where the block was written (the
+   *  `translate`, `rotate` and `scale` in force) is its frame, which no key
+   *  changes. An `animate` inside is in this one's space, and is carried.
+   *
+   *  A frame that is a move, a turn and one scale goes into the group's own
+   *  placement with the pose. Any other (`scale 2 1 1`, a skew) would make a
+   *  shear of a turn inside it, which a position, a rotation and a scale
+   *  cannot hold, so it stands on a group of its own around the keyed one:
+   *  its matrix is the frame, exactly, and is never recomputed (its position,
+   *  rotation and scale are not read). That group is one more object of the
+   *  model's, and is charged as one.
+   *
+   *  The model is built standing at time 0, and so is anything that reads
+   *  the block's shapes while the script runs. */
+  private convertAnimate(node: AnimateNode): THREE.Group {
+    const where =
+      node.line === undefined ? "`animate`" : `\`animate\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const channels = this.animateChannels(node, refuse);
+    const { properties } = node;
+    const turned = properties.orientation ?? properties.rotation;
+    const rest: PoseTrack["rest"] = {
+      position: new THREE.Vector3(
+        ...this.animateNumbers(
+          this.evaluateVector3(properties.position),
+          "position",
+          refuse,
+        ),
+      ),
+      quaternion: turned ? this.rotationOf(turned) : new THREE.Quaternion(),
+      scale: new THREE.Vector3(...this.animateSize(properties.size, refuse)),
+    };
+    const frame = this.currentTransform().matrix.clone();
+    const placed = frame.equals(new THREE.Matrix4());
+    const apart = !placed && !frameKeepsShape(frame);
+    // Before anything is built, so a model over its budget leaves nothing.
+    if (apart) this.chargeNode();
+    const group = new THREE.Group();
+    this.inScope(group, () => {
+      this.resetFrame();
+      this.addChildren(group, node.children);
+    });
+    const track: PoseTrack = {
+      target: group,
+      ...(node.line === undefined ? {} : { line: node.line }),
+      ...(placed || apart ? {} : { frame }),
+      ease: node.ease ?? "linear",
+      rest,
+      ...channels,
+    };
+    standAtStart(track);
+    this.tracks.push(track);
+    if (!apart) return group;
+    const stand = new THREE.Group();
+    stand.matrixAutoUpdate = false;
+    stand.matrix.copy(frame);
+    return stand.add(group);
+  }
+
+  /** A position, an orientation or a size of an `animate`, checked against
+   *  what a model's numbers hold: a renderer and every file keep them as
+   *  32-bit floats, where a number past about 3.4e38 is Infinity, and a
+   *  group placed there takes the whole model's bounds with it. */
+  private animateNumbers(
+    numbers: Vector3,
+    name: PoseChannelName,
+    refuse: (why: string) => Error,
+    at = `its \`${name}\` line`,
+  ): Vector3 {
+    if (!numbers.every((each) => Number.isFinite(Math.fround(each))))
+      throw refuse(
+        `needs the \`${name}\` of ${at} within what a model's numbers hold (about 3.4e38 either way), not ${numbers.join(" ")}`,
+      );
+    return numbers;
+  }
+
+  /** An `animate`'s keys as channels, each checked: a time is a number from
+   *  0 and later than the key before; a `position` and an `orientation` are
+   *  one to three numbers (the rest 0), a `size` one to three as a shape's
+   *  `size` and above 0. A channel the block also places with a line of its
+   *  own is refused: one of the two says where it is. */
+  private animateChannels(
+    node: AnimateNode,
+    refuse: (why: string) => Error,
+  ): Partial<Record<PoseChannelName, PoseChannel>> {
+    if (node.keys.length === 0)
+      throw refuse(
+        "has no `key` line — say what it is at a time (`key 0 orientation 0`, `key 2 orientation 0.25`), or use a `group`",
+      );
+    if (node.keys.length > MAX_POSE_KEYS)
+      throw refuse(
+        `has ${node.keys.length} keys, and the most is ${MAX_POSE_KEYS}`,
+      );
+    const built: Partial<
+      Record<PoseChannelName, { times: number[]; values: number[] }>
+    > = {};
+    let before = -1;
+    for (const key of node.keys) {
+      const at = `its \`key\` on line ${key.line}`;
+      const time = this.evaluator.evaluateToNumber(key.time);
+      if (!Number.isFinite(time) || time < 0)
+        throw refuse(`needs ${at} at a time of 0 or more, not ${time}`);
+      if (time <= before)
+        throw refuse(
+          `needs its keys in order of time, each later than the one before: ${at} is at ${time}, after one at ${before}`,
+        );
+      before = time;
+      for (const name of ["position", "orientation", "size"] as const) {
+        const written = key[name];
+        if (written === undefined) continue;
+        const numbers = written.flatMap((value) => {
+          const result = this.evaluator.evaluate(value);
+          return Array.isArray(result) ? result : [result];
+        });
+        if (
+          numbers.length > 3 ||
+          !numbers.every(
+            (each): each is number =>
+              typeof each === "number" && Number.isFinite(each),
+          )
+        )
+          throw refuse(
+            name === "orientation"
+              ? `needs the \`orientation\` of ${at} as one to three numbers (roll yaw pitch, in half-turns)`
+              : `needs the \`${name}\` of ${at} as one to three numbers`,
+          );
+        const [x = name === "size" ? 1 : 0, y, z] = numbers;
+        const values: Vector3 =
+          name === "size"
+            ? this.animateSize([x, y ?? x, z ?? x], refuse, at)
+            : this.animateNumbers([x, y ?? 0, z ?? 0], name, refuse, at);
+        const channel = (built[name] ??= { times: [], values: [] });
+        channel.times.push(time);
+        channel.values.push(...values);
+      }
+    }
+    const { properties } = node;
+    for (const name of ["position", "orientation", "size"] as const)
+      if (
+        built[name] !== undefined &&
+        (properties[name] !== undefined ||
+          (name === "orientation" && properties.rotation !== undefined))
+      )
+        throw refuse(
+          `has a \`${name}\` line and keys of \`${name}\` — the keys say where it is; drop the line, or put the fixed part in a \`group\` around it`,
+        );
+    return built;
+  }
+
+  /** A size an `animate` is scaled to: each of the three above 0, since a
+   *  block scaled to nothing or turned inside out has no pose to read back. */
+  private animateSize(
+    value: Vector3 | Expression | undefined,
+    refuse: (why: string) => Error,
+    at = "its `size` line",
+  ): Vector3 {
+    const size = this.evaluateSize(value);
+    if (!size.every((each) => each > 0))
+      throw refuse(
+        `needs the \`size\` of ${at} above 0, not ${size.join(" ")}`,
+      );
+    return this.animateNumbers(size, "size", refuse, at);
+  }
+
+  /** The model's animation: the `animate` blocks whose groups are in it. One
+   *  that is not was read by what made a shape of it or copied it, and
+   *  stands there as at time 0: said once for each. */
+  private finishAnimation(root: THREE.Group): void {
+    const kept = this.tracks.filter((track) => {
+      let top: THREE.Object3D = track.target;
+      while (top.parent) top = top.parent;
+      if (top === root) return true;
+      this.warn(
+        `\`animate\`${track.line === undefined ? "" : ` (line ${track.line})`} does not move: it is inside a block that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value), and stands there as at time 0`,
+      );
+      return false;
+    });
+    if (kept.length > 0) setAnimation(root, kept);
   }
 
   /** A `scatter`'s numbers, each checked before anything is built: `count`,
@@ -6543,6 +6745,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "deform",
   "modifier",
   "scatter",
+  "animate",
   "text",
   "mesh",
   "path",

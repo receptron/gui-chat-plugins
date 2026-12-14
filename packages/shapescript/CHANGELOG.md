@@ -464,6 +464,20 @@
   there as before). `fitFraming` takes the side to see from as an optional fourth argument.
   `RenderShapeScriptOptions.onBuilt` is handed the model the sheet was built from. See the README's
   "Looking at a model".
+- **Keyframes.** An `animate` block is a group whose `key t position … orientation … size …`
+  lines place it at their times (seconds), with `ease linear`, `smooth` or `hold` between them,
+  and which carries what it holds, another `animate` included: a joint, and the next joint on it.
+  Not upstream's, and none of its words is a keyword. A model is built standing at time 0, so the
+  report, the views and every download of such a script are its first pose, and a script without
+  the block is unchanged; nothing new is needed to run. On `.`: `animationOf` (the duration and
+  the tracks), `seekPose` and `poseModel` (stand the model as at a time, which writes the keyed
+  groups' placements and rebuilds nothing; the same time is the same pose, however reached) and
+  `clampPoseTime`. A block written where the scale is more one way than another (`scale 2 1 1`),
+  or skewed or mirrored, has that frame on a group of its own around the keyed one (its matrix as
+  written, `matrixAutoUpdate` off, one more object of the model's), since a turn inside such a
+  frame is a shear that a position, a rotation and a scale cannot hold. A key or a line of an
+  `animate` past what a 32-bit float holds (about 3.4e38) is refused. The viewers do not play it yet, and the tools take no time yet. A new sample,
+  "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
 
 ## 8.4.1
 

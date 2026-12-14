@@ -172,6 +172,7 @@ export type SceneNode =
   | DeformNode
   | ModifierNode
   | ScatterNode
+  | AnimateNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -736,6 +737,36 @@ export interface ModifierNode {
   /** `position`, `orientation` and `size`, which place the result. */
   properties: ShapeProperties;
   /** Everything else in the block, which builds what is modified. */
+  children: SceneNode[];
+}
+
+/** One `key t …` line of an `animate`: the time, and what the block's
+ *  `position`, `orientation` and `size` are then. Each is the numbers written
+ *  after its word. */
+export interface AnimateKey {
+  line: number;
+  time: Expression;
+  position?: Expression[];
+  orientation?: Expression[];
+  size?: Expression[];
+}
+
+/** `animate { ease smooth; key 0 orientation 0; key 2 orientation 0.25; … }`:
+ *  a group whose own placement the keys give at their times, and which
+ *  carries whatever it holds, another `animate` included. Not upstream's: an
+ *  extension of this package. */
+export interface AnimateNode {
+  type: "animate";
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** How it moves between keys: `linear` when absent. */
+  ease?: "linear" | "smooth" | "hold";
+  keys: AnimateKey[];
+  /** `position`, `orientation` and `size`: where the block stands in what it
+   *  has no keys of. */
+  properties: ShapeProperties;
+  /** Everything else in the block, which builds what it carries. */
   children: SceneNode[];
 }
 
