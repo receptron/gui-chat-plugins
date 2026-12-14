@@ -2557,7 +2557,11 @@ const posed = await shapeScriptToGlb(script, { animation: true, time: 1.5 }); //
 
 Checked by reading the files back with what the package already has: a GLB by three's
 `GLTFLoader` and `AnimationMixer`, a USDZ by its archive's text, interpolated as a USD stage
-does. **Not checked**: AR Quick Look, Blender, a game engine or any other player on a device.
+does. A reviewer played the lamp's two files in Blender 4.5.3 and found the same motion in both
+(the meshes' greatest displacement at seconds 1 to 4: 0.7807, 1.4829, 0.7807, 0), with the
+scene's frame rate set to the 60 a second the USDZ declares before importing it: at Blender's
+default 24 the USDZ's timing is stretched. **Not checked**: AR Quick Look, a game engine or any
+other player on a device.
 A USDZ's time samples are standard USD, and whether Quick Look plays them on its own or loops
 them is its to decide: the file asks for neither.
 
@@ -2887,4 +2891,5 @@ yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headle
 yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
 yarn tsx scripts/verify-playback.ts <dir> [--gpu]  # playback of the lamp sample in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)
+yarn tsx scripts/motion-study.ts  # the animate hierarchy against a skinned mesh and a simulated ball: seams, seeks and cost (PLAN.md, step 8)
 ```
