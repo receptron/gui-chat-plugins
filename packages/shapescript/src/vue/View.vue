@@ -161,6 +161,47 @@
 
     <div ref="viewport" class="viewport" data-testid="shapescript-viewport" />
 
+    <!-- Only for a model that moves (`animate` blocks with keys after time
+         0): play or pause, and the time in seconds, to drag. A model that
+         stands still has no such row. -->
+    <div
+      v-if="playbackDuration > 0"
+      class="playback"
+      data-testid="shapescript-playback"
+    >
+      <button
+        class="control-btn icon-btn"
+        :title="playbackPlaying ? t.pause : t.play"
+        data-testid="shapescript-play"
+        @click="togglePlayback"
+      >
+        <span class="material-icons" aria-hidden="true">{{
+          playbackPlaying ? "pause" : "play_arrow"
+        }}</span>
+        <span class="sr-only">{{ playbackPlaying ? t.pause : t.play }}</span>
+      </button>
+      <input
+        class="playback-time"
+        type="range"
+        min="0"
+        :max="playbackDuration"
+        step="any"
+        :value="playbackTime"
+        :aria-label="t.playbackTime"
+        :aria-valuetext="playbackText"
+        data-testid="shapescript-playback-time"
+        @input="scrubPlayback"
+        @pointerdown="holdPlayback(true)"
+        @pointerup="holdPlayback(false)"
+        @pointercancel="holdPlayback(false)"
+        @change="holdPlayback(false)"
+        @blur="holdPlayback(false)"
+      />
+      <span class="playback-label" data-testid="shapescript-playback-label">{{
+        playbackText
+      }}</span>
+    </div>
+
     <details class="script-source">
       <!-- The Copy button sits at the right end of the bar. A click inside a
            <summary> toggles the panel, so it is stopped here: copying the
@@ -227,6 +268,13 @@ import {
 import { readViewpoint, type Viewpoint } from "../display/comparison";
 import { createViewerCamera, type ViewerCamera } from "../display/camera";
 import { createModelDisplay, type ModelDisplay } from "../display/instancing";
+import {
+  createModelPlayback,
+  motionBounds,
+  playbackLabel,
+  prefersReducedMotion,
+  type ModelPlayback,
+} from "../display/playback";
 import {
   shapeScriptToUsdz,
   USDZ_EXTENSION,
@@ -477,6 +525,26 @@ let lighting: ViewerLighting | undefined;
  *  itself, or a tree beside it where its repeated shapes are instances. The
  *  camera, the ground and the report read the model. */
 let sceneObjects: ModelDisplay[] = [];
+/** The playback of the model drawn, where it moves: none for a model that
+ *  stands still. What the row under the viewport shows of it is below. */
+let playback: ModelPlayback | null = null;
+/** The result the playback is of: the same result built again (an edit, a
+ *  wireframe) goes on from where it was, another starts from its own start. */
+let playbackKey: string | null = null;
+/** The room a model that moves takes over its motion: what the camera and
+ *  the ground are fitted to in place of its box. Null for any other. */
+let modelReach: THREE.Box3 | null = null;
+/** Where a playback was, to go on from. */
+interface PlaybackState {
+  time: number;
+  playing: boolean;
+}
+const playbackDuration = ref(0);
+const playbackTime = ref(0);
+const playbackPlaying = ref(false);
+const playbackText = computed(() =>
+  playbackLabel(playbackTime.value, playbackDuration.value),
+);
 let cameraChangeTimeout: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
@@ -651,6 +719,10 @@ function handleResize() {
 function clearScene() {
   // Before the model goes: the lights hold it, to fit the ground under it.
   lighting?.setSubject(null);
+  playback?.dispose();
+  playback = null;
+  modelReach = null;
+  showPlayback();
   for (const display of sceneObjects) {
     scene?.remove(display.object);
     // What the display made, then what the model holds (which it drew with).
@@ -660,14 +732,52 @@ function clearScene() {
   sceneObjects = [];
 }
 
-function renderScript(script: string) {
+/** What the row under the viewport says: the playback's time and whether it
+ *  plays, or no row for a model with none. */
+function showPlayback() {
+  playbackDuration.value = playback?.duration ?? 0;
+  playbackTime.value = playback?.time ?? 0;
+  playbackPlaying.value = playback?.playing ?? false;
+}
+
+function togglePlayback() {
+  if (playback?.playing) playback.pause();
+  else playback?.play();
+}
+
+function scrubPlayback(event: Event) {
+  playback?.seek(Number((event.target as HTMLInputElement).value));
+}
+
+/** While the time is dragged it does not pass, so the model stays under the
+ *  pointer; let go, a model that was playing goes on from there. */
+function holdPlayback(held: boolean) {
+  playback?.hold(held);
+}
+
+function renderScript(script: string, before: PlaybackState | null) {
   const group = astToThreeJS(parseShapeScript(script), {
     wireframe: showWireframe.value,
   });
+  // The model stands at time 0 here, as the report and the camera's fit read
+  // it: a model that does not move is never anywhere else, and has no reach
+  // but its own box.
+  modelReport.value = shapeReportOf(group);
+  modelReach = motionBounds(group);
   const display = createModelDisplay(group);
   scene.add(display.object);
   sceneObjects.push(display);
-  lighting?.setSubject(group, display.object);
+  // The ground and the shadow are fitted to everywhere a moving model goes,
+  // as the camera is (`loadShapeScript`).
+  lighting?.setSubject(group, display.object, modelReach);
+  // Somebody who asked for less motion sees the model at its start, and
+  // plays it when they choose.
+  playback = createModelPlayback(
+    display,
+    before ?? { reducedMotion: prefersReducedMotion() },
+  );
+  playback?.listen(showPlayback);
+  showPlayback();
   const info = sceneInfoOf(group);
   scriptCamera = info.camera ?? null;
   // The script's own `light` blocks: lit under the default lights, and kept
@@ -675,7 +785,6 @@ function renderScript(script: string) {
   lighting?.setScript(info.lights ?? null);
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
-  modelReport.value = shapeReportOf(group);
   // `background r g b` from the script, else none: the viewport's own ground.
   scene.background = info.background
     ? new THREE.Color(
@@ -687,6 +796,13 @@ function renderScript(script: string) {
 }
 
 function loadShapeScript() {
+  // The same result built again goes on from where its playback was.
+  const key = currentKey();
+  const before: PlaybackState | null =
+    playback && playbackKey === key
+      ? { time: playback.time, playing: playback.playing }
+      : null;
+  playbackKey = key;
   try {
     clearScene();
     scriptCamera = null;
@@ -701,7 +817,7 @@ function loadShapeScript() {
     // An empty script is valid and clears the scene — reached when a result
     // moves from an INVALID script to an empty one, where leaving the previous
     // error on screen described geometry that is no longer there.
-    if (script) renderScript(script);
+    if (script) renderScript(script, before);
     parseError.value = null;
   } catch (error) {
     parseError.value = error instanceof Error ? error.message : "Unknown error";
@@ -712,11 +828,13 @@ function loadShapeScript() {
   // again (an edit may have moved or resized it), and one the user turned
   // stays where they left it.
   viewerCamera?.setScript(scriptCamera);
-  viewerCamera?.setSubject(sceneObjects[0]?.source ?? null);
+  viewerCamera?.setSubject(modelReach ?? sceneObjects[0]?.source ?? null);
 }
 
-function animate() {
+function animate(now?: number) {
   animationId = requestAnimationFrame(animate);
+  // (The first call is the View's own, with no time: no time has passed.)
+  if (now !== undefined) playback?.frame(now);
   controls.update();
   renderer.render(scene, camera);
 }
@@ -888,6 +1006,7 @@ function cleanup() {
   clearScene();
   lighting?.dispose();
   lighting = undefined;
+  // (`clearScene` above stopped the playback; no frame is drawn after this.)
   if (animationId) {
     cancelAnimationFrame(animationId);
   }
@@ -1185,6 +1304,30 @@ watch(
     var(--s3-raised) 0%,
     var(--s3-deep) 75%
   );
+}
+
+/* Under the viewport, only for a model that moves. */
+.playback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: var(--s3-raised);
+  border-top: 1px solid var(--s3-border);
+}
+
+.playback-time {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--s3-accent);
+}
+
+.playback-label {
+  color: var(--s3-muted);
+  font-family: monospace;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .error {

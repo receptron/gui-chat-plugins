@@ -153,6 +153,28 @@ button:disabled {
   height: 100%;
   touch-action: none;
 }
+/* Under a model that moves: play or pause, and its time. */
+#playback {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--raised);
+}
+#play {
+  min-width: 4.5em;
+}
+#time {
+  flex: 1;
+  min-width: 0;
+}
+#clock {
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 #message {
   position: absolute;
   inset: 0;

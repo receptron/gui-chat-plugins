@@ -73,9 +73,10 @@ describe("the view's camera", () => {
       stage.indexOf("draw(script, home)"),
       stage.indexOf("light(mode)"),
     );
+    // (`reach`: the room a model that moves takes; none for any other.)
     assert.match(
       draw,
-      /view\.setSubject\(group\);\s+view\.setHome\(home \?\? null\);[^;]*\s+view\.reset\(\);/,
+      /view\.setSubject\(reach \?\? group\);\s+view\.setHome\(home \?\? null\);[^;]*\s+view\.reset\(\);/,
     );
     const view = source("view.ts");
     assert.match(view, /stage\.draw\(shape\.script, shape\.camera\)/);

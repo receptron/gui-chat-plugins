@@ -2405,9 +2405,56 @@ poseModel(model, 1.5); // and the world matrices, for bounds or an export
 const glb = await sceneToGlb(model); // the model as it stands at 1.5
 ```
 
-Not yet: playing it in the View and the MCP view (which draw repeated shapes from a tree beside
-the model, to be kept in step), a time for the tools and the downloads, animation written into a
-GLB or USDZ, keys from a loop, an ease for each key, a repeat of a block's own, colours and
+### Playing it
+
+The View and the MCP view play a model that moves (one with keys after time 0), by one module.
+Under the model: play or pause, the time to drag, in seconds, and `1.2 / 4.0 s`. A model that
+stands still has no such row, and is drawn, fitted and lit as it always was.
+
+- It plays as it opens and goes round again past the end. Somebody who asked their system for
+  less motion (`prefers-reduced-motion: reduce`) sees it standing at the start, paused, until
+  they play it.
+- While the time is dragged no time passes; let go, a model that was playing goes on from there.
+  In the View, the same result built again (an edit, the wireframe) goes on from where it was.
+- **Display only.** The report, the size and every download are still the model at time 0.
+- **The camera does not follow the motion.** It, and the studio's ground and shadow, are fitted
+  to about the room the model takes over the whole of its motion (`motionBounds`), so the view
+  is the same whenever it is reset or resized. A camera the user turned, a host's viewpoint and
+  a script's `camera` are as before.
+  - **That room is read from poses, and is not a bound.** `motionBounds` joins the model's box
+    with its moving parts at the start, at 48 even steps to the end, at the time of each key,
+    and halfway between each key and the next. Keys close together in a long motion (out and
+    back in 0.2 s of a minute) are therefore read, as is a turn between two of them.
+  - **What it can miss.** Between the times read, nothing: a part that swings wide and returns
+    between two of them (a turn of several half-turns between two keys, an arm on a turning arm)
+    may pass outside the room, and the camera, the ground or the shadow may cut it off for that
+    moment. The camera can be zoomed out by hand.
+  - **Many keys.** At most 256 key times are read (`MAX_REACH_KEYS`). A model with more distinct
+    key times has the first, the last and 254 evenly between them by order read, always the
+    same ones, so at most 560 poses are read for any model; the keys left out are as any other
+    time between two that are read.
+- **Instances.** What an `animate` block moves is never in a run of instances; the still shapes
+  of the same model are, as before. `display.sync()` brings what is drawn up to the pose.
+
+```ts
+const display = createModelDisplay(model);
+const playback = createModelPlayback(display, {
+  reducedMotion: prefersReducedMotion(), // starts paused
+}); // null for a model with nothing to play
+playback?.listen(() => showTime(playback.time, playback.playing));
+// each frame of the viewer, with requestAnimationFrame's time: true when the model moved
+playback?.frame(now);
+playback?.seek(1.5); // or play(), pause(), hold(true) while its control is dragged
+playback?.dispose(); // before the display and the model
+```
+
+Nothing in it touches the DOM or keeps a timer. `scripts/verify-playback.ts` tries it in headless
+Chrome in both built viewers, on the lamp sample: play, pause, a seek and a real drag, the same
+picture at the same time however reached, under both lights, with still instances beside a
+moving arm, with less motion asked for, and unmounting while playing.
+
+Not yet: a time for the tools and the downloads, animation written into a GLB or USDZ, a choice
+not to loop, keys from a loop, an ease for each key, a repeat of a block's own, colours and
 materials, skeletons and physics.
 
 ## Repeated shapes are drawn as instances
@@ -2734,5 +2781,6 @@ yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion
 yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
+yarn tsx scripts/verify-playback.ts <dir> [--gpu]  # playback of the lamp sample in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)
 ```

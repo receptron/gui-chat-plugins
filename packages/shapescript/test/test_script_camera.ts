@@ -772,7 +772,7 @@ describe("both viewers and the script's camera", () => {
     const stage = read("../../shapescript-mcp/src/view/stage.ts");
     assert.match(
       stage,
-      /view\.setScript\(info\.camera \?\? null\);\s+view\.setSubject\(group\);\s+view\.setHome\(home \?\? null\);/,
+      /view\.setScript\(info\.camera \?\? null\);\s+view\.setSubject\(reach \?\? group\);\s+view\.setHome\(home \?\? null\);/,
     );
     const view = read("../src/vue/View.vue");
     assert.match(view, /scriptCamera = info\.camera \?\? null;/);

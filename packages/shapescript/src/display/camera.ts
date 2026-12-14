@@ -82,12 +82,19 @@ export function framingOf(view: Viewpoint): Framing {
   };
 }
 
+/** What a camera frames: a model, the room a model takes (for one that
+ *  moves, about everywhere its playback takes it: `motionBounds`), or
+ *  nothing. */
+export type Framed = THREE.Object3D | THREE.Box3 | null;
+
 /** The ball a model is framed as. Nothing to show (no model, or one with
  *  nothing in it) is a ball of radius 1 at the origin. */
-function ballOf(subject: THREE.Object3D | null): THREE.Sphere {
-  const box = subject
-    ? new THREE.Box3().setFromObject(subject)
-    : new THREE.Box3();
+function ballOf(subject: Framed): THREE.Sphere {
+  const box = !subject
+    ? new THREE.Box3()
+    : (subject as THREE.Box3).isBox3
+      ? (subject as THREE.Box3)
+      : new THREE.Box3().setFromObject(subject as THREE.Object3D);
   const ball = box.isEmpty()
     ? new THREE.Sphere(new THREE.Vector3(), 1)
     : box.getBoundingSphere(new THREE.Sphere());
@@ -122,7 +129,7 @@ function fitFrom(
  *  angles of view, seen from FIT_DIRECTION. Nothing to show (no model, or one
  *  with nothing in it) is framed as a ball of radius 1 at the origin. */
 export function fitFraming(
-  subject: THREE.Object3D | null,
+  subject: Framed,
   fov: number,
   aspect: number,
   /** The side to see it from, in place of FIT_DIRECTION: a unit vector. */
@@ -146,7 +153,7 @@ export function fitFraming(
  *  script's or SCRIPT_CAMERA_FOV, set by `createViewerCamera`). */
 export function scriptFraming(
   script: ScriptCamera,
-  subject: THREE.Object3D | null,
+  subject: Framed,
   fov: number,
   aspect: number,
 ): Framing {
@@ -195,8 +202,10 @@ export interface ViewerCamera {
    *  change of the model. False once the user moved it, or after `look`. */
   readonly following: boolean;
   /** The model to frame, or null for none. Fitted again while `following`
-   *  and no host viewpoint is set; otherwise the camera stays. */
-  setSubject(subject: THREE.Object3D | null): void;
+   *  and no host viewpoint is set; otherwise the camera stays. A model that
+   *  moves is given as the room it takes over its motion, so the view is the
+   *  same whenever in its playback it is fitted. */
+  setSubject(subject: Framed): void;
   /** The host's viewpoint, in place of the script's camera and the fitted
    *  view, or null for none. Gone to while `following`; otherwise the camera
    *  stays. */
@@ -232,7 +241,7 @@ export function createViewerCamera(
   controls: OrbitControls,
   options: ViewerCameraOptions = {},
 ): ViewerCamera {
-  let subject: THREE.Object3D | null = null;
+  let subject: Framed = null;
   let home: Viewpoint | null = null;
   let script: ScriptCamera | null = null;
   const ownFov = camera.fov;

@@ -273,6 +273,15 @@ export type {
   PoseChannelName,
   PoseEase,
 } from "../shapescript/pose";
+// Playing a model that moves, as both viewers do: display only.
+export {
+  createModelPlayback,
+  motionBounds,
+  playbackLabel,
+  prefersReducedMotion,
+} from "../display/playback";
+export type { ModelPlayback, ModelPlaybackOptions } from "../display/playback";
+export type { Framed } from "../display/camera";
 export {
   createModelDisplay,
   instanceable,

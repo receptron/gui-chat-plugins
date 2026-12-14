@@ -519,8 +519,16 @@ describe("the two viewers", () => {
     const view = read("../src/vue/View.vue");
     assert.match(view, /const display = createModelDisplay\(group\);/);
     assert.match(view, /scene\.add\(display\.object\);/);
-    assert.match(view, /lighting\?\.setSubject\(group, display\.object\);/);
-    assert.match(view, /setSubject\(sceneObjects\[0\]\?\.source \?\? null\)/);
+    // (`modelReach`: the room a model that moves takes, null for any other,
+    // which is then fitted by its own box as before.)
+    assert.match(
+      view,
+      /lighting\?\.setSubject\(group, display\.object, modelReach\);/,
+    );
+    assert.match(
+      view,
+      /setSubject\(modelReach \?\? sceneObjects\[0\]\?\.source \?\? null\)/,
+    );
     assert.match(
       view,
       /display\.dispose\(\);\s+disposeObject3D\(display\.source\);/,
@@ -529,8 +537,11 @@ describe("the two viewers", () => {
     const stage = read("../../shapescript-mcp/src/view/stage.ts");
     assert.match(stage, /display = createModelDisplay\(group\);/);
     assert.match(stage, /scene\.add\(display\.object\);/);
-    assert.match(stage, /lighting\.setSubject\(group, display\.object\);/);
-    assert.match(stage, /view\.setSubject\(group\);/);
+    assert.match(
+      stage,
+      /lighting\.setSubject\(group, display\.object, reach\);/,
+    );
+    assert.match(stage, /view\.setSubject\(reach \?\? group\);/);
     assert.match(stage, /display\?\.dispose\(\);\s+release\(model\);/);
   });
 });

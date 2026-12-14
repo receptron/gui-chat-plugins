@@ -165,8 +165,16 @@ export interface ViewerLighting {
    *  and the shadow are fitted to it. Call it before disposing the model.
    *  `drawn` is what the scene holds in the model's place, where that is
    *  another tree (`createModelDisplay`): its meshes cast the shadow, and the
-   *  ground is fitted to the model all the same. */
-  setSubject(subject: THREE.Object3D | null, drawn?: THREE.Object3D): void;
+   *  ground is fitted to the model all the same. `reach` is the room to fit
+   *  in place of the model's own box, for a model that moves: about
+   *  everywhere its playback takes it (`motionBounds`, which reads a set of
+   *  poses and says what it may miss), so the ground is under the lowest of
+   *  those poses and each of them is in the shadow. */
+  setSubject(
+    subject: THREE.Object3D | null,
+    drawn?: THREE.Object3D,
+    reach?: THREE.Box3 | null,
+  ): void;
   /** The script's own lights (`sceneInfoOf(model).lights`), or null for
    *  none, in place of the ones given before. Under the default rig they are
    *  lit at once: ambient ones beside the default lights, and any other kind
@@ -219,6 +227,8 @@ export function createViewerLighting(
   let subject: THREE.Object3D | null = null;
   /** What casts the subject's shadow: the subject, or what is drawn for it. */
   let casting: THREE.Object3D | null = null;
+  /** The room fitted in place of the subject's own box, where one was given. */
+  let room: THREE.Box3 | null = null;
   let studio: Studio | undefined;
   /** The script's lights, in the scene whichever rig is entered. */
   let scripted: THREE.Light[] = [];
@@ -269,7 +279,7 @@ export function createViewerLighting(
     const { ground } = studio;
     uncast();
     const box = subject
-      ? new THREE.Box3().setFromObject(subject)
+      ? (room?.clone() ?? new THREE.Box3().setFromObject(subject))
       : new THREE.Box3();
     if (!subject || box.isEmpty()) {
       ground.visible = false;
@@ -381,10 +391,11 @@ export function createViewerLighting(
         arrange();
       }
     },
-    setSubject(next, drawn) {
+    setSubject(next, drawn, reach) {
       uncast();
       subject = next;
       casting = next ? (drawn ?? next) : null;
+      room = next && reach && !reach.isEmpty() ? reach.clone() : null;
       fit();
     },
     setScript(lights) {
@@ -398,6 +409,7 @@ export function createViewerLighting(
       unscript();
       subject = null;
       casting = null;
+      room = null;
       mode = "default";
       scene.remove(hemisphere, key, fill);
       hemisphere.dispose();
