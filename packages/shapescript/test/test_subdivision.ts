@@ -12,9 +12,11 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
   DEFAULT_SUBDIVISION_LEVELS,
+  MAX_ALIGNMENT_WORK,
   MAX_SUBDIVISION_LEVELS,
   SubdivisionError,
   alignSections,
+  alignmentWork,
   controlVolume,
   loftControlMesh,
   loftUv,
@@ -1374,6 +1376,30 @@ describe("what subdivision refuses", () => {
           error.message,
         ),
     );
+  });
+
+  it("more points than are aligned, before a start is tried, at any levels", () => {
+    // Two rings of 30,000 points: 900,000,000 comparisons to align them.
+    const ring = `path {\n${Array.from({ length: 30000 }, (_, i) => {
+      const a = (i / 30000) * 2 * Math.PI;
+      return `point ${Math.cos(a)} ${Math.sin(a)}`;
+    }).join("\n")}\n}`;
+    assert.equal(alignmentWork(2, 30000), 900_000_000);
+    assert.ok(alignmentWork(3, 2236) <= MAX_ALIGNMENT_WORK);
+    const started = Date.now();
+    assert.throws(
+      () =>
+        build(
+          `subdivision {\n levels 0\n loft {\n${ring}\ntranslate 0 0 1\n${ring}\n }\n}`,
+          () => undefined,
+        ),
+      (error: unknown) =>
+        error instanceof ShapeScriptLimitError &&
+        /`subdivision` \(line 1\) has more points than are aligned: 2 sections of 30000 points are 900000000 comparisons, and the most is 10000000 — write sections of 3162 points or fewer/.test(
+          error.message,
+        ),
+    );
+    assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
   });
 });
 

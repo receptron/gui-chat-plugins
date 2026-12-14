@@ -31,6 +31,12 @@ export const MAX_SUBDIVISION_LEVELS = 5;
 export const DEFAULT_SUBDIVISION_LEVELS = 2;
 /** The most triangles one surface is drawn in. */
 export const MAX_SUBDIVISION_TRIANGLES = 1_000_000;
+/** The most point pairs `alignSections` compares for one loft. */
+export const MAX_ALIGNMENT_WORK = 10_000_000;
+/** The point pairs `alignSections` compares: every start of every section
+ *  after the first, against the section before. */
+export const alignmentWork = (sections: number, points: number): number =>
+  Math.max(0, sections - 1) * points * points;
 
 /** A crease: the edge between two vertices, and how sharp it is. */
 export interface SubdivisionCrease {
@@ -601,7 +607,7 @@ const middleOf = (ring: readonly SubdivisionPoint[]): SubdivisionPoint => {
  *  section's middle, lie nearest the one before's: the start as written
  *  where that is as near as any, so a section drawn turned by less than
  *  half a step stays turned. Every section has the same number of points;
- *  none is moved. */
+ *  none is moved. It is `alignmentWork` comparisons: the caller bounds it. */
 export function alignSections(
   sections: readonly (readonly SubdivisionPoint[])[],
 ): {

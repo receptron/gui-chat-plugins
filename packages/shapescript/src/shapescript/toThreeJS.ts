@@ -146,9 +146,11 @@ import {
 } from "./smoothUnion";
 import {
   DEFAULT_SUBDIVISION_LEVELS,
+  MAX_ALIGNMENT_WORK,
   MAX_SUBDIVISION_LEVELS,
   MAX_SUBDIVISION_TRIANGLES,
   alignSections,
+  alignmentWork,
   loftControlMesh,
   controlVolume,
   loftUv,
@@ -5346,8 +5348,9 @@ export class Converter {
    *    `sharpness s` after the numbers is how many levels it stays sharp;
    *    without it, at every level.
    *
-   *  The triangles and the vertices are counted from the control mesh before
-   *  any is made, and refused with the `levels` that fit. The result takes
+   *  The comparisons aligning takes are counted before it starts
+   *  (`MAX_ALIGNMENT_WORK`), and the triangles and the vertices from the
+   *  control mesh before any is made, and refused with the `levels` that fit. The result takes
    *  the loft's material and name, and is one closed mesh, so a boolean and
    *  every export read it as a solid. */
   private convertSubdivision(node: SubdivisionNode): THREE.Mesh {
@@ -5414,7 +5417,14 @@ export class Converter {
         refuse,
       );
 
-      let control = loftControlMesh(alignSections(written).sections, creases);
+      // Every start of every section is tried, so the work is counted first.
+      const work = alignmentWork(written.length, points);
+      if (work > MAX_ALIGNMENT_WORK)
+        throw new ShapeScriptLimitError(
+          `${where} has more points than are aligned: ${written.length} sections of ${points} points are ${work} comparisons, and the most is ${MAX_ALIGNMENT_WORK} — write sections of ${Math.floor(Math.sqrt(MAX_ALIGNMENT_WORK / (written.length - 1)))} points or fewer`,
+        );
+      const aligned = alignSections(written).sections;
+      let control = loftControlMesh(aligned, creases);
       const topology = subdivisionTopology(control);
       const hardEdges =
         creases.reduce(
@@ -5460,7 +5470,7 @@ export class Converter {
       geometry =
         levels === 0
           ? loftGeometry(
-              alignSections(written).sections.map((ring) =>
+              aligned.map((ring) =>
                 ring.map((point) => new THREE.Vector3(...point)),
               ),
             )

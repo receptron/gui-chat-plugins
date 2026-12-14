@@ -1783,7 +1783,9 @@ later block may hand the same rules.
 of every corner of every face, so the faces, the triangles and a bound on the vertices follow
 from the sections and their points alone. A surface is drawn in at most 1,000,000 triangles
 (`MAX_SUBDIVISION_TRIANGLES`) and within the vertices the host's budget has left; over either
-it is refused with the `levels` that fit.
+it is refused with the `levels` that fit. Aligning tries every start of every section, so its
+comparisons (the points of a section squared, for each section after the first) are counted
+before it starts too, and refused over 10,000,000 (`MAX_ALIGNMENT_WORK`) at any `levels`.
 
 The mesh is closed and indexed, with a normal at each vertex: the faces round it, each by its
 area. Along a crease that is still sharp at the level drawn (and round a flat end) a vertex is
@@ -1803,6 +1805,7 @@ What it cannot draw is refused, on the line of the `subdivision`, with what to c
 | A `sharpness` of 0 or less              | `` `subdivision` (line 1) has a `crease rail` (line 2) with a `sharpness` of 0 — it is above 0: the levels the crease stays sharp for (leave it out for a crease that is sharp at every level) ``                                                                                                             |
 | Sections in one place                   | `` `subdivision` (line 1) has a loft whose sections enclose no volume — set them apart along the loft ``                                                                                                                                                                                                      |
 | More than is drawn                      | `` `subdivision` (line 1) is more than is drawn: 3 sections of 256 points at `levels` 5 are 1310720 triangles and up to 688130 vertices, and the most is 1000000 triangles — `levels` 4 fits ``                                                                                                               |
+| More points than are aligned            | `` `subdivision` (line 1) has more points than are aligned: 2 sections of 30000 points are 900000000 comparisons, and the most is 10000000 — write sections of 3162 points or fewer ``                                                                                                                        |
 | A line it cannot read                   | a parse error at it: ``A `subdivision`'s `crease` names what it runs along — `crease rail 3` (along the loft, through point 3 of every section) or `crease section 2` (round section 2), with `sharpness s` after the numbers for a crease that is rounded a little``, `` `subdivision` takes one `levels` `` |
 
 `subdivision` is not a reserved word, and neither are `levels`, `ends`, `crease`, `rail`,

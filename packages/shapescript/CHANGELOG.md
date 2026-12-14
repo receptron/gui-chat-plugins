@@ -375,7 +375,9 @@
   sharp for good, and what is not a manifold (an edge of three faces, faces that face opposite
   ways, two sheets at a point) is refused before a level is built. The triangles and a bound on
   the vertices are counted from the sections alone and refused over 1,000,000 triangles
-  (`MAX_SUBDIVISION_TRIANGLES`) or the host's vertex budget, with the `levels` that fit. The
+  (`MAX_SUBDIVISION_TRIANGLES`) or the host's vertex budget, with the `levels` that fit; the
+  comparisons aligning takes are counted before it starts and refused over 10,000,000
+  (`MAX_ALIGNMENT_WORK`). The
   mesh is closed and indexed with a normal at each vertex, apart on the two sides of a crease
   that is still sharp: a solid for a boolean, a print and every export. **A `loft` on its own
   is drawn exactly as before**; only its sections are now kept beside its mesh. None of the
