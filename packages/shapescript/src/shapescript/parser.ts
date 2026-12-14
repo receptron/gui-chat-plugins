@@ -42,6 +42,8 @@ import {
   TubePointCommand,
   SmoothUnionNode,
   SmoothUnionCommand,
+  SubdivisionNode,
+  SubdivisionCreaseCommand,
   SmoothPartCommand,
   SmoothPartMaterial,
   DeformNode,
@@ -1174,6 +1176,8 @@ export class Parser {
       return { type: "shape", node: this.parseTube() };
     if (this.isSmoothUnionBlock(token))
       return { type: "shape", node: this.parseSmoothUnion() };
+    if (this.isSubdivisionBlock(token))
+      return { type: "shape", node: this.parseSubdivision() };
     const deformValue = this.deformBlock(token);
     if (deformValue)
       return { type: "shape", node: this.parseDeform(deformValue) };
@@ -1880,6 +1884,7 @@ export class Parser {
       this.isBevelBlock(token) ||
       this.isTubeBlock(token) ||
       this.isSmoothUnionBlock(token) ||
+      this.isSubdivisionBlock(token) ||
       this.deformBlock(token) !== undefined ||
       this.modifierBlock(token) !== undefined ||
       unsupportedMessage(name) !== undefined
@@ -2605,6 +2610,143 @@ export class Parser {
           token.column,
         );
       this.parseProperty(material);
+    }
+    return command;
+  }
+
+  /** `subdivision {`, on the same terms as `bevel {`: not a keyword, so a
+   *  script's own `subdivision` value, function or block keeps its name. */
+  private isSubdivisionBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "subdivision");
+  }
+
+  /** A word that starts one of a block's own lines, where the script has
+   *  given it no meaning of its own: not a keyword, so a value, a function
+   *  or a block of the name is still the script's, in the block too. */
+  private isOwnWord(token: Token, word: string): boolean {
+    return (
+      this.isWord(token, word) &&
+      !this.values.has(word) &&
+      !this.blocks.has(word) &&
+      !this.callable.has(word)
+    );
+  }
+
+  /** `subdivision { levels n; ends round; crease …; loft { … } }`, one
+   *  statement a line. `levels` and `ends` are the block's own options, each
+   *  given once, and `crease` its own line, any number of times; every other
+   *  line is a statement as in a `group`, and together they build the loft. */
+  private parseSubdivision(): SubdivisionNode {
+    const { line } = this.advance(); // consume 'subdivision'
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const node: SubdivisionNode = {
+      type: "subdivision",
+      line,
+      creases: [],
+      children: [],
+    };
+    let ends = false;
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        if (this.isOwnWord(token, "levels")) {
+          if (node.levels !== undefined)
+            throw new ParseError(
+              "`subdivision` takes one `levels`",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          if (!this.startsValue() || this.current().line !== token.line)
+            throw new ParseError(
+              "`levels` needs a whole number — `levels 2`",
+              token.line,
+              token.column,
+            );
+          node.levels = this.parseExpression();
+          this.expectEndOfStatement();
+        } else if (this.isOwnWord(token, "ends")) {
+          if (ends)
+            throw new ParseError(
+              "`subdivision` takes one `ends`",
+              token.line,
+              token.column,
+            );
+          ends = true;
+          this.advance();
+          const how = this.current();
+          const name = typeof how.value === "string" ? how.value : "";
+          if (name !== "flat" && name !== "round")
+            throw new ParseError(
+              "`subdivision` needs `ends` to say how the loft's two ends are drawn — `ends flat` (flat, with a sharp rim, which is what it does without the line) or `ends round` (rounded over)",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          if (name === "round") node.ends = "round";
+          this.expectEndOfStatement();
+        } else if (this.isOwnWord(token, "crease")) {
+          node.creases.push(this.parseSubdivisionCrease());
+          this.expectEndOfStatement();
+        } else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `crease rail i [j …] [sharpness s]` or `crease section k [l …]
+   *  [sharpness s]`. The numbers are read as a path's coordinates are; the
+   *  word `sharpness` ends them, and what follows it is one expression. */
+  private parseSubdivisionCrease(): SubdivisionCreaseCommand {
+    const { line, column } = this.advance(); // consume 'crease'
+    const which = this.current();
+    const along =
+      this.isWord(which, "rail") || this.isWord(which, "rails")
+        ? "rail"
+        : this.isWord(which, "section") || this.isWord(which, "sections")
+          ? "section"
+          : undefined;
+    if (along === undefined)
+      throw new ParseError(
+        "A `subdivision`'s `crease` names what it runs along — `crease rail 3` (along the loft, through point 3 of every section) or `crease section 2` (round section 2), with `sharpness s` after the numbers for a crease that is rounded a little",
+        line,
+        column,
+      );
+    this.advance();
+    const command: SubdivisionCreaseCommand = { along, line, indices: [] };
+    while (
+      this.current().line === line &&
+      this.startsValue() &&
+      !this.isWord(this.current(), "sharpness")
+    )
+      command.indices.push(this.parsePathValue());
+    if (command.indices.length === 0)
+      throw new ParseError(
+        `A \`subdivision\`'s \`crease ${along}\` needs the number of a ${along}, from 1 — \`crease ${along} 1\``,
+        line,
+        column,
+      );
+    if (
+      this.isWord(this.current(), "sharpness") &&
+      this.current().line === line
+    ) {
+      this.advance();
+      if (!this.startsValue() || this.current().line !== line)
+        throw new ParseError(
+          "`sharpness` needs a number above 0 — `sharpness 2`",
+          line,
+          column,
+        );
+      command.sharpness = this.parseExpression();
     }
     return command;
   }
@@ -3340,6 +3482,7 @@ export class Parser {
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();
           if (this.isSmoothUnionBlock(token)) return this.parseSmoothUnion();
+          if (this.isSubdivisionBlock(token)) return this.parseSubdivision();
           const deform = this.deformBlock(token);
           if (deform) return this.parseDeform(deform);
           const modifier = this.modifierBlock(token);

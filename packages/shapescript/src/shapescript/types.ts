@@ -167,6 +167,7 @@ export type SceneNode =
   | BevelNode
   | TubeNode
   | SmoothUnionNode
+  | SubdivisionNode
   | DeformNode
   | ModifierNode
   | TextNode
@@ -599,6 +600,37 @@ export interface SmoothUnionForCommand {
   variable: string;
   iterable: Expression;
   commands: SmoothUnionCommand[];
+}
+
+/** `subdivision { levels n … loft { … } }`: the one `loft` its body builds,
+ *  as a Catmull–Clark surface of the loft's sections. Not upstream's: an
+ *  extension of this package. */
+export interface SubdivisionNode {
+  type: "subdivision";
+  /** 1-based line of the `subdivision` keyword; absent in a tree not parsed
+   *  from source. */
+  line?: number;
+  /** `levels n`: how many times the surface is divided. */
+  levels?: Expression;
+  /** `ends round`: the two ends rounded over. Absent (or `ends flat`) for
+   *  flat ends with a sharp rim, as a loft's are. */
+  ends?: "round";
+  /** The `crease` lines, in order. */
+  creases: SubdivisionCreaseCommand[];
+  /** Everything else in the block, which builds the loft. */
+  children: SceneNode[];
+}
+
+/** `crease rail i [j …] [sharpness s]` and `crease section k [l …]
+ *  [sharpness s]` inside a `subdivision`. */
+export interface SubdivisionCreaseCommand {
+  along: "rail" | "section";
+  /** 1-based line of the `crease`. */
+  line?: number;
+  /** Which rails or sections, from 1: numbers, or tuples of them. */
+  indices: Expression[];
+  /** How many levels it stays sharp; at every level when absent. */
+  sharpness?: Expression;
 }
 
 /** `bend { angle a … }`, `twist { angle a … }`, `taper { factor f … }`: the

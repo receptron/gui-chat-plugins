@@ -286,7 +286,8 @@ the rules admit and the composite index serves.
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
   ([not upstream's](#rounded-boxes-bevel)), `tube` ([not upstream's](#tubes-tube)) and
   `smoothUnion`, `smoothDifference` and `smoothIntersection`
-  ([not upstream's](#smooth-unions-smoothunion))
+  ([not upstream's](#smooth-unions-smoothunion)) and `subdivision`
+  ([not upstream's](#subdivision-surfaces-subdivision))
 - **Deformations**: `bend`, `twist`, `taper`
   ([not upstream's](#deformations-bend-twist-taper))
 - **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
@@ -1679,6 +1680,152 @@ throughout), features kept sharp (Dual Contouring: at `blend 0` a rim is rounded
 and vertices moved onto the surface after
 they are found (each is where the function, taken as straight along its edge, is 0: measured,
 within 0.15 of a cell where parts blend and within a few hundredths on a ball alone).
+
+## Subdivision surfaces: `subdivision`
+
+`subdivision` is **an extension of this package: upstream ShapeScript has no such block**, and a
+script that uses it does not run in the upstream app. It draws the one `loft` its block builds
+as a smooth surface: a car body, a hull, a bottle, a helmet, from a few sections.
+
+```
+subdivision {
+    levels 3
+    ends round
+    crease rail 1 2 sharpness 2
+    loft {
+        color 0.8 0.05 0.07
+        path {
+            position 0 0 2
+            point -0.5 0.3
+            point 0.5 0.3
+            point 0.6 0.5
+            point 0 0.6
+            point -0.6 0.5
+            point -0.5 0.3
+        }
+        path {
+            position 0 0 0
+            point -0.8 0.15
+            point 0.8 0.15
+            point 0.95 0.6
+            point 0 0.9
+            point -0.95 0.6
+            point -0.8 0.15
+        }
+        path {
+            position 0 0 -2
+            point -0.6 0.3
+            point 0.6 0.3
+            point 0.7 0.6
+            point 0 0.7
+            point -0.7 0.6
+            point -0.6 0.3
+        }
+    }
+}
+```
+
+- **The control mesh is the loft before it is cut into triangles**: its sections' points, a
+  quad between each two points and the two that go with them on the next section, and one
+  polygon at each end. The surface is its [Catmull–Clark](https://en.wikipedia.org/wiki/Catmull%E2%80%93Clark_subdivision_surface)
+  subdivision. A section's points are control points: the surface is drawn toward them and
+  inside them, not through them, so write the sections a little larger than the body.
+- **Every section has the same number of points**, joined one to one from section to section. A
+  curved point counts as the points it is drawn through, and a `circle` as its `detail`.
+- **The sections are aligned first.** Each is wound the way the one before it is, and started
+  at the point that goes with the one before's first: the start at which its points, each
+  measured from its section's middle, lie nearest. So where a path happens to start, and
+  whether it runs clockwise, does not twist the body, and a section can be rewritten from
+  another corner without changing anything. A turn the script draws on purpose is kept up to
+  half a step (an eighth of a turn for a square); past that the nearer start is taken.
+- `levels` is how many times the surface is divided, each four times the faces: a whole number
+  from 0 (the loft itself, with its sections aligned) to 5, and 2 without the line. Over 5 it is
+  drawn at 5 and the result says so.
+- `ends flat`, which is what it does without the line, keeps the two ends flat with a sharp rim,
+  as a loft's are: the end's outline is the smooth curve of its section's points. `ends round`
+  rounds the ends over, into a nose and a tail.
+- `crease rail I` is a sharp line along the loft through point `I` of every section, and
+  `crease section K` one round section `K`. Both count from 1: sections in the order written,
+  and rails by the points of the first section in order. A line takes several numbers
+  (`crease rail 1 2`), and the block any number of lines. `sharpness S` after the numbers is
+  how many levels the crease stays sharp before it is rounded (a fraction is part way), so
+  `sharpness 1` is a soft edge and `sharpness 2` a firmer one; without it the crease is sharp
+  at every level. Where a sharp rail meets a flat end, the corner stays at the section's point.
+- A rail is numbered by the first section **as its `path` is written in the loft**, from the
+  path's first point. For a section that is not written there (a `circle`, a path a function
+  returns) the numbering starts where the outline's mesh does: use `path` blocks when a
+  `crease rail` matters.
+- The material is the loft's, and the result is placed where the loft is: give the loft its
+  `position`, `orientation` and `size`, or write the block after a `translate`. It is a shape
+  like any other: `define body subdivision { … }` is a value, and a boolean cuts it.
+
+**A `loft` on its own is drawn exactly as before**: its sections may have different numbers of
+points, and are joined from wherever each outline starts. Only a `subdivision` aligns them.
+
+What is not a smooth, closed surface is decided as follows, in the rules themselves
+(`src/shapescript/subdivision.ts`), whatever mesh they are given:
+
+| What                                                                        | How it is treated                                                                                                                            |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| A crease                                                                    | Its edge points are the middles of its edges; a vertex of two sharp edges follows the crease's own curve, and one of three or more stays put |
+| A boundary (an edge of one face)                                            | A crease that is sharp for good: an open surface keeps its outline, the curve through its boundary's points, whatever the faces beside it do |
+| An end of a loft                                                            | One polygon of the section's points, so the control mesh is closed; `ends flat` creases its rim, `ends round` does not                       |
+| An edge of three faces or more                                              | Refused: `is not a manifold: the edge between vertices 0 and 1 is shared by three faces or more, and a surface has at most two to an edge`   |
+| Two faces that face opposite ways                                           | Refused: `is not a manifold: the two faces at the edge between vertices 4 and 5 face opposite ways (both run the edge the same way)`         |
+| Two sheets that meet at one point                                           | Refused: `is not a manifold: the faces at vertex 0 are not one fan (two sheets meet at the point)`                                           |
+| A face of two points, or one that names a vertex twice; a vertex of no face | Refused, naming the face or the vertex                                                                                                       |
+
+All of it is checked before a level is built. A loft's control mesh is closed and a manifold by
+construction, so in a script only the first three rows are seen; the rest is for the meshes a
+later block may hand the same rules.
+
+**Limits are counted from the control mesh before any triangle is made**: a level makes a quad
+of every corner of every face, so the faces, the triangles and a bound on the vertices follow
+from the sections and their points alone. A surface is drawn in at most 1,000,000 triangles
+(`MAX_SUBDIVISION_TRIANGLES`) and within the vertices the host's budget has left; over either
+it is refused with the `levels` that fit. Aligning tries every start of every section, so its
+comparisons (the points of a section squared, for each section after the first) are counted
+before it starts too, and refused over 10,000,000 (`MAX_ALIGNMENT_WORK`) at any `levels`.
+
+The mesh is closed and indexed, with a normal at each vertex: the faces round it, each by its
+area. Along a crease that is still sharp at the level drawn (and round a flat end) a vertex is
+written once for each side, so the crease is shaded as an edge while the triangles still meet
+at one place: a boolean (three-bvh-csg and manifold), a print and every export read it as one
+solid. Texture coordinates run round the section and along the loft.
+
+What it cannot draw is refused, on the line of the `subdivision`, with what to change:
+
+| What                                    | Message                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No loft, or more than one shape         | `` `subdivision` (line 1) smooths one `loft`, and its block built nothing ``                                                                                                                                                                                                                                  |
+| Another shape                           | `` `subdivision` (line 1) smooths a `loft` only, for now — its block built another shape (a primitive, another builder, a boolean's result or a shape used by name) ``                                                                                                                                        |
+| Sections of different numbers of points | `` `subdivision` (line 1) needs every section of its loft to have the same number of points, and section 1 has 4 where section 2 has 32 — they are the surface's control points, joined one to one from section to section: write each section as a `path` of as many points ``                               |
+| `levels` not a whole number from 0      | `` `subdivision` (line 1) needs `levels` to be a whole number from 0 to 5, not 2.5 ``                                                                                                                                                                                                                         |
+| A rail or a section there is not        | `` `subdivision` (line 1) has a `crease rail` (line 2) that names rail 5, and its loft's sections have 4 points: rails are numbered 1 to 4, by the points of the first section in order ``                                                                                                                    |
+| A `sharpness` of 0 or less              | `` `subdivision` (line 1) has a `crease rail` (line 2) with a `sharpness` of 0 — it is above 0: the levels the crease stays sharp for (leave it out for a crease that is sharp at every level) ``                                                                                                             |
+| Sections in one place                   | `` `subdivision` (line 1) has a loft whose sections enclose no volume — set them apart along the loft ``                                                                                                                                                                                                      |
+| More than is drawn                      | `` `subdivision` (line 1) is more than is drawn: 3 sections of 256 points at `levels` 5 are 1310720 triangles and up to 688130 vertices, and the most is 1000000 triangles — `levels` 4 fits ``                                                                                                               |
+| More points than are aligned            | `` `subdivision` (line 1) has more points than are aligned: 2 sections of 30000 points are 900000000 comparisons, and the most is 10000000 — write sections of 3162 points or fewer ``                                                                                                                        |
+| A line it cannot read                   | a parse error at it: ``A `subdivision`'s `crease` names what it runs along — `crease rail 3` (along the loft, through point 3 of every section) or `crease section 2` (round section 2), with `sharpness s` after the numbers for a crease that is rounded a little``, `` `subdivision` takes one `levels` `` |
+
+`subdivision` is not a reserved word, and neither are `levels`, `ends`, `crease`, `rail`,
+`section` and `sharpness`. A script that defines a value, a function or a custom block named
+`subdivision` keeps its own meaning for it, and `levels`, `ends` and `crease` start a line of
+the block only where the script has given the word no meaning of its own.
+
+The sample "Sports Car" is two of them, a body of seven sections of eight points and a canopy of
+four, each section a row of numbers; the wheel arches are cut from the body with `difference`.
+Changing a row, taking a section out or putting one in leaves the body closed, the same on both
+sides and smooth, and rewriting a section from another point or the other way round leaves it
+as it was (`test/test_subdivision.ts`). The package exports nothing new.
+
+Not implemented: a control mesh that is not a loft (a cage of the script's own faces, a
+primitive, a boolean's result), sections of different numbers of points, a loft closed into a
+ring, a crease along part of a rail or with a sharpness that changes along it, a loft's
+`name`, a material for a part of the surface, vertices moved to the limit surface (they are
+where the last level leaves them, inside it by less each level), triangles finer where the
+surface curves, and lattice deformation and surfaces from a formula (the rest of the plan's
+phase 5).
 
 ## Deformations: `bend`, `twist`, `taper`
 

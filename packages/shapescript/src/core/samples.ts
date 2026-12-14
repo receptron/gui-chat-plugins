@@ -1096,4 +1096,136 @@ smoothDifference {
 }`,
     },
   },
+  {
+    name: "Subdivision",
+    args: {
+      title: "Sports Car",
+      script: `// A sports car from a few sections. subdivision draws the smooth surface of
+// a loft's sections: each section is a ring of control points, joined point
+// to point to the next one's, and the surface is drawn toward them without
+// passing through. Change a number in a row and the body follows, with no
+// twist and no crease but the ones asked for
+
+// The body, nose to tail. A row is a section: where it is along the car,
+// half its width, the heights of its floor, its widest line, its shoulder
+// and its top, and half the width of its top
+define body (
+    (2.25 0.64 0.36 0.44 0.52 0.54 0.38)
+    (1.70 0.95 0.18 0.42 0.64 0.70 0.56)
+    (0.60 0.92 0.14 0.42 0.72 0.80 0.60)
+    (-0.40 0.92 0.14 0.44 0.78 0.84 0.60)
+    (-1.20 1.00 0.16 0.50 0.90 0.94 0.58)
+    (-1.90 0.95 0.24 0.54 0.88 0.90 0.56)
+    (-2.30 0.66 0.40 0.58 0.76 0.78 0.42)
+)
+// The canopy, front to back: where, half its width, the heights of its base
+// and its top, and half the width of its top
+define canopy (
+    (0.75 0.44 0.70 0.80 0.26)
+    (0.00 0.62 0.74 1.17 0.40)
+    (-0.80 0.60 0.80 1.13 0.38)
+    (-1.55 0.40 0.86 0.94 0.24)
+)
+define wheelRadius 0.34
+define axles (1.38 -1.32)
+
+define paint material {
+    color 0.78 0.05 0.07
+    metallicity 0.35
+    roughness 0.28
+}
+
+difference {
+    subdivision {
+        levels 3
+        ends round
+        // the two edges of the floor: sharp for two levels, then rounded
+        crease rail 1 2 sharpness 2
+        loft {
+            material paint
+            for s in body {
+                path {
+                    position 0 0 s.first
+                    point -0.8 * s.second s.third
+                    point 0.8 * s.second s.third
+                    point s.second s.fourth
+                    point 0.94 * s.second s.fifth
+                    point s.seventh s.sixth
+                    point -s.seventh s.sixth
+                    point -0.94 * s.second s.fifth
+                    point -s.second s.fourth
+                    point -0.8 * s.second s.third
+                }
+            }
+        }
+    }
+    // the wheel arches, cut from the body as from any solid
+    for z in axles {
+        for side in (-1 1) {
+            cylinder {
+                position side wheelRadius z
+                orientation 0.5
+                size wheelRadius * 2.3 0.6
+                color 0.04 0.04 0.05
+            }
+        }
+    }
+}
+
+subdivision {
+    levels 3
+    ends round
+    loft {
+        color 0.05 0.07 0.1
+        roughness 0.08
+        metallicity 0.6
+        for s in canopy {
+            path {
+                position 0 0 s.first
+                point -s.second s.third
+                point s.second s.third
+                point s.second (s.third + s.fourth) / 2
+                point s.fifth s.fourth
+                point -s.fifth s.fourth
+                point -s.second (s.third + s.fourth) / 2
+                point -s.second s.third
+            }
+        }
+    }
+}
+
+for z in axles {
+    for side in (-1 1) {
+        cylinder {
+            position side * 0.72 wheelRadius z
+            orientation 0.5
+            size wheelRadius * 2 0.24
+            color 0.06 0.06 0.07
+            roughness 0.9
+        }
+        cylinder {
+            position side * 0.8 wheelRadius z
+            orientation 0.5
+            size wheelRadius * 1.2 0.1
+            material metal
+        }
+    }
+}
+// lights
+for side in (-1 1) {
+    sphere {
+        position side * 0.5 0.6 1.78
+        size 0.22 0.1 0.34
+        color 1 0.97 0.85
+        glow 1 0.97 0.85
+    }
+    sphere {
+        position side * 0.44 0.68 -2.12
+        size 0.3 0.07 0.08
+        color 1 0.1 0.05
+        glow 0.8 0.05 0.02
+    }
+}`,
+    },
+  },
 ];
