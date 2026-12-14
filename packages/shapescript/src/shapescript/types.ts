@@ -166,6 +166,7 @@ export type SceneNode =
   | MinkowskiNode
   | BevelNode
   | TubeNode
+  | SmoothUnionNode
   | DeformNode
   | ModifierNode
   | TextNode
@@ -537,6 +538,47 @@ export interface TubeForCommand {
   variable: string;
   iterable: Expression;
   commands: TubeCommand[];
+}
+
+/** `smoothUnion { blend b; ball x y z radius r; capsule … }`: balls and
+ *  capsules joined into one body with a fillet where they meet. Not
+ *  upstream's: an extension of this package. */
+export interface SmoothUnionNode {
+  type: "smoothUnion";
+  /** 1-based line of the `smoothUnion` keyword; absent in a tree not parsed
+   *  from source. */
+  line?: number;
+  /** `blend b`: how near two surfaces come before they are filleted. */
+  blend?: Expression;
+  /** `resolution n`: the cells along the longest side of the parts' box. */
+  resolution?: Expression;
+  /** The block's own options: placement, material, and here `radius` (of the
+   *  parts that name none). */
+  properties: ShapeProperties;
+  /** The parts, and the loops and definitions that make them. */
+  commands: SmoothUnionCommand[];
+}
+
+export type SmoothUnionCommand =
+  DefineNode | SmoothPartCommand | SmoothUnionForCommand;
+
+/** `ball x [y [z]] [radius r]` and `capsule x y z x y z [radius r]` inside a
+ *  `smoothUnion`. */
+export interface SmoothPartCommand {
+  type: "ball" | "capsule";
+  /** 1-based line of the part. */
+  line?: number;
+  /** A ball's centre (one to three coordinates, or one vector) or a
+   *  capsule's two ends (six coordinates, or two vectors). */
+  coordinates: Expression[];
+  radius?: Expression;
+}
+
+export interface SmoothUnionForCommand {
+  type: "for";
+  variable: string;
+  iterable: Expression;
+  commands: SmoothUnionCommand[];
 }
 
 /** `bend { angle a … }`, `twist { angle a … }`, `taper { factor f … }`: the

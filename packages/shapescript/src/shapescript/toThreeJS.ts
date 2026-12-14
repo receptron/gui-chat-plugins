@@ -43,6 +43,8 @@ import {
   BevelNode,
   TubeNode,
   TubeCommand,
+  SmoothUnionNode,
+  SmoothUnionCommand,
   DeformNode,
   ModifierNode,
   DetailNode,
@@ -126,6 +128,19 @@ import {
   type TubePoint,
   type TubeStation,
 } from "./tube";
+import {
+  DEFAULT_SMOOTH_RESOLUTION,
+  MAX_SMOOTH_PARTS,
+  MAX_SMOOTH_RESOLUTION,
+  MAX_SMOOTH_WORK,
+  MIN_SMOOTH_RESOLUTION,
+  SmoothUnionOverflow,
+  smoothResolutionWithin,
+  smoothUnionGeometry,
+  smoothUnionGrid,
+  type SmoothPart,
+  type SmoothVector,
+} from "./smoothUnion";
 import {
   MAX_BEND_ANGLE,
   MAX_DEFORM_SEGMENTS,
@@ -695,6 +710,12 @@ function finitePositions(geometry: THREE.BufferGeometry): boolean {
 function materialsOf(mesh: THREE.Mesh): THREE.Material[] {
   return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 }
+
+/** How far from its block's origin a `smoothUnion` may reach, in its own
+ *  longest side. Two of its vertices can be a hundredth of a cell apart, a
+ *  cell is at least 1/256 of that side, and positions are 32-bit: this far
+ *  out the two are still several steps of a 32-bit number apart. */
+const MAX_SMOOTH_OFFSET = 64;
 
 export const DEFAULT_MAX_NODES = 100_000;
 export const DEFAULT_MAX_LOOP_ITERATIONS = 100_000;
@@ -1269,6 +1290,8 @@ export class Converter {
         return this.convertBevel(node);
       case "tube":
         return this.convertTube(node);
+      case "smoothUnion":
+        return this.convertSmoothUnion(node);
       case "deform":
         return this.convertDeform(node);
       case "modifier":
@@ -5194,6 +5217,209 @@ export class Converter {
     return points;
   }
 
+  /** `smoothUnion { blend b; ball x y z radius r; capsule … }`: the block's
+   *  balls and capsules as one body, filleted where they meet.
+   *
+   *  - `ball x y z radius r` is every place within `r` of a point, and
+   *    `capsule x y z x y z radius r` every place within `r` of the straight
+   *    line between two. A part that names no radius takes the block's.
+   *  - `blend` is how near two parts' surfaces come before a fillet joins
+   *    them; `resolution` is the cells of the grid the surface is drawn on,
+   *    along the longest side of the parts' box. Neither changes the other.
+   *  - `position`, `orientation`, `size`, the material and `name` are the
+   *    shape's own, as any builder's.
+   *
+   *  The work is counted from the parts' boxes before anything is measured,
+   *  and what is too much is refused with the resolution that is not. */
+  private convertSmoothUnion(node: SmoothUnionNode): THREE.Mesh {
+    const where =
+      node.line === undefined
+        ? "`smoothUnion`"
+        : `\`smoothUnion\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    return this.withShapeOptions(node.properties, () => {
+      if (node.blend === undefined)
+        throw refuse(
+          "needs a `blend` line: how near two of its parts' surfaces come before a fillet joins them — `blend 0.2`, or `blend 0` for a plain union",
+        );
+      const blend = this.evaluateNumber(node.blend);
+      if (blend < 0)
+        throw refuse(`needs \`blend\` to be 0 or more, not ${blend}`);
+      let resolution = DEFAULT_SMOOTH_RESOLUTION;
+      if (node.resolution !== undefined) {
+        resolution = this.evaluateNumber(node.resolution);
+        if (!Number.isInteger(resolution) || resolution < MIN_SMOOTH_RESOLUTION)
+          throw refuse(
+            `needs \`resolution\` to be a whole number from ${MIN_SMOOTH_RESOLUTION} to ${MAX_SMOOTH_RESOLUTION}, not ${resolution}`,
+          );
+        if (resolution > MAX_SMOOTH_RESOLUTION) {
+          this.warn(
+            `${where} was drawn at a resolution of ${MAX_SMOOTH_RESOLUTION}, the finest a smooth union has, not the ${resolution} it asked for`,
+          );
+          resolution = MAX_SMOOTH_RESOLUTION;
+        }
+      }
+      const parts = this.smoothParts(node, refuse);
+      if (parts.length === 0)
+        throw refuse(
+          "needs at least one `ball` or `capsule` line, and its block has none",
+        );
+
+      const grid = smoothUnionGrid(parts, blend, resolution);
+      const longest = grid.cell * resolution;
+      const away = Math.max(...grid.box.min.map(Math.abs), ...grid.box.max);
+      if (away > MAX_SMOOTH_OFFSET * longest)
+        throw refuse(
+          `is ${readable(longest)} across and reaches ${readable(away)} from its block's origin, too far for its vertices to be told apart — write its parts about the origin and place the block with \`position\``,
+        );
+      if (grid.work > MAX_SMOOTH_WORK) {
+        const fits = smoothResolutionWithin(parts, blend, resolution);
+        const [x, y, z] = grid.cells;
+        throw new ShapeScriptLimitError(
+          `${where} is more than a smooth union measures: ${parts.length === 1 ? "1 part" : `${parts.length} parts`} at \`resolution\` ${resolution} ${parts.length === 1 ? "is" : "are"} a grid of ${x + 1} × ${y + 1} × ${z + 1} points and ${grid.work} steps of work, and the most is ${MAX_SMOOTH_WORK} — ${
+            fits === undefined
+              ? `lower \`blend\` (${readable(blend)}), which the grid makes room for on every side`
+              : `lower \`resolution\` to ${fits} or less`
+          }`,
+        );
+      }
+      const thin = parts.filter((part) => part.radius < grid.cell);
+      const thinnest = thin.reduce<(typeof thin)[number] | undefined>(
+        (least, part) =>
+          least === undefined || part.radius < least.radius ? part : least,
+        undefined,
+      );
+      const needed =
+        thinnest === undefined ? 0 : Math.ceil(longest / thinnest.radius);
+      const finer =
+        needed <= MAX_SMOOTH_RESOLUTION
+          ? `raise \`resolution\` to ${needed} or more, or make it thicker`
+          : `make it thicker (a \`resolution\` of ${needed} would draw it, and the finest is ${MAX_SMOOTH_RESOLUTION})`;
+      if (thinnest !== undefined)
+        this.warn(
+          `${where} has ${thin.length === 1 ? "a part" : `${thin.length} parts`} thinner than its grid draws: ${thinnest.called} has a radius of ${readable(thinnest.radius)}, less than a cell (${readable(grid.cell)}), and may be missing or in pieces — ${finer}`,
+        );
+
+      const left = this.maxVertices - this.vertexCount;
+      let geometry: THREE.BufferGeometry;
+      try {
+        geometry = smoothUnionGeometry(parts, blend, grid, left);
+      } catch (error) {
+        if (!(error instanceof SmoothUnionOverflow)) throw error;
+        // Vertices go as the square of the resolution, and as many again are
+        // taken to lie in each layer not reached: an estimate, rounded down.
+        const fits = Math.floor(
+          resolution * Math.sqrt((error.layer + 1) / error.layers) * 0.9,
+        );
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxVertices} vertices: at \`resolution\` ${resolution} its surface took the ${Math.max(0, left)} that were left in ${error.layer + 1} of its grid's ${error.layers} layers — ${
+            fits >= MIN_SMOOTH_RESOLUTION && left > 0
+              ? `lower \`resolution\` to about ${fits}`
+              : "draw fewer shapes before it, or lower their `detail`"
+          }`,
+        );
+      }
+      if (geometry.getAttribute("position").count === 0) {
+        geometry.dispose();
+        throw refuse(
+          `has no part its grid can draw: every one is thinner than a cell (${readable(grid.cell)}) and none holds a point of the grid — ${finer}`,
+        );
+      }
+      return this.finishMesh(geometry, node);
+    });
+  }
+
+  /** A `smoothUnion`'s parts as written, in order, each with what an error
+   *  calls it. */
+  private smoothParts(
+    node: SmoothUnionNode,
+    refuse: (why: string) => Error,
+  ): (SmoothPart & { called: string })[] {
+    const own =
+      node.properties.radius === undefined
+        ? undefined
+        : this.evaluateNumber(node.properties.radius);
+    const parts: (SmoothPart & { called: string })[] = [];
+    const run = (command: SmoothUnionCommand): void => {
+      if (++this.pathCommandCount > this.maxLoopIterations)
+        throw new ShapeScriptLimitError(
+          `ShapeScript smoothUnion exceeds ${this.maxLoopIterations} commands`,
+        );
+      switch (command.type) {
+        case "define":
+          this.handleDefine(command);
+          break;
+        case "for":
+          this.symbols.pushScope();
+          try {
+            for (const value of this.iterations(command.iterable)) {
+              this.symbols.set(command.variable, value);
+              for (const each of command.commands) run(each);
+            }
+          } finally {
+            this.symbols.popScope();
+          }
+          break;
+        case "ball":
+        case "capsule": {
+          const ordinal = parts.length + 1;
+          const called = `part ${ordinal} (${command.line === undefined ? "" : `line ${command.line}, `}a \`${command.type}\`)`;
+          if (ordinal > MAX_SMOOTH_PARTS)
+            throw refuse(
+              `has more than ${MAX_SMOOTH_PARTS} parts, the most a smooth union takes — draw it as several, joined by a \`union\``,
+            );
+          // Each expression once, in order: `ball rnd 0 0` draws one number.
+          const numbers: unknown[] = command.coordinates
+            .map((coordinate) => this.evaluator.evaluate(coordinate))
+            .flatMap((value) => (Array.isArray(value) ? value : [value]));
+          const finite = numbers.every(
+            (number) => typeof number === "number" && Number.isFinite(number),
+          );
+          if (command.type === "ball" && (!finite || numbers.length > 3))
+            throw refuse(
+              `needs up to three finite numbers for the centre of ${called} — \`ball x y z radius r\``,
+            );
+          if (command.type === "capsule" && (!finite || numbers.length !== 6))
+            throw refuse(
+              `needs six finite numbers (or two vectors) for the two ends of ${called}, and has ${numbers.length} — \`capsule x y z x y z radius r\``,
+            );
+          const radius =
+            command.radius === undefined
+              ? own
+              : this.evaluateNumber(command.radius);
+          if (radius === undefined)
+            throw refuse(
+              `has no radius for ${called} — write \`radius r\` at the end of its line, or give the block a \`radius\` line for the parts that name none`,
+            );
+          if (!Number.isFinite(radius) || radius <= 0)
+            throw refuse(
+              `has a \`radius\` of ${radius} at ${called} — a radius is more than 0`,
+            );
+          const [x = 0, y = 0, z = 0, ...end] = numbers as number[];
+          parts.push(
+            command.type === "ball"
+              ? { kind: "ball", centre: [x, y, z], radius, called }
+              : {
+                  kind: "capsule",
+                  from: [x, y, z],
+                  to: end as SmoothVector,
+                  radius,
+                  called,
+                },
+          );
+          break;
+        }
+      }
+    };
+    this.symbols.pushScope();
+    try {
+      for (const command of node.commands) run(command);
+    } finally {
+      this.symbols.popScope();
+    }
+    return parts;
+  }
+
   private convertHull(node: HullNode): THREE.Object3D {
     return this.buildFromChildren(node, (meshes) => {
       const points: THREE.Vector3[] = [];
@@ -5323,6 +5549,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "minkowski",
   "bevel",
   "tube",
+  "smoothUnion",
   "deform",
   "modifier",
   "text",

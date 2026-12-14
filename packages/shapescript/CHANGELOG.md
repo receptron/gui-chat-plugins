@@ -318,6 +318,23 @@
   nothing is reported. No texture, no new dependency, nothing asked of a host. A new sample,
   "Perfume Bottle" (stone, glass, a frosted neck, a hammered cap). `scripts/verify-textures.ts`
   holds the shader against the numbers in both viewers. See the README's "Surface noise: `noise`".
+- **Smooth unions.** `smoothUnion { … }`, of `blend B`, `resolution N`, `ball X Y Z radius R` and
+  `capsule X Y Z X Y Z radius R` lines, joins balls and capsules into one body with a fillet where
+  they meet in place of a crease: a head and its ears, a body and its limbs. `blend` is how near
+  two surfaces come before a fillet joins them (where no other part is within it, the surface is
+  the part's own),
+  and `resolution` the cells of the grid along the longest side of the parts' box (4 to 256, 48
+  without the line); neither changes the other. The body is where one function of the parts'
+  distances is negative, the same whatever order they are written in, and its surface is drawn by
+  Marching Cubes (three.js's table) as one closed, indexed mesh with the function's gradient for
+  normals: a solid for a boolean, a print and every export. The grid and the work are counted from
+  the parts' boxes before anything is measured (at most 100,000,000 steps, `MAX_SMOOTH_WORK`), two
+  layers of the grid are held at a time, and the mesh stops at the vertex budget; what is too much
+  is refused with the resolution that is not. A part thinner than a cell is drawn if the grid
+  catches it and reported either way, with the resolution that draws it. `smoothUnion`, `ball`,
+  `capsule`, `blend` and `resolution` are not keywords: a script that defines them keeps its own.
+  No new dependency, and nothing new exported. A new sample, "Teddy Bear", whose ears can be moved
+  and resized and stay joined. See the README's "Smooth unions: `smoothUnion`".
 
 ## 8.4.1
 

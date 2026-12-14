@@ -284,7 +284,8 @@ the rules admit and the composite index serves.
   ([a subset](#textures-pictures-the-host-supplies))
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
-  ([not upstream's](#rounded-boxes-bevel)) and `tube` ([not upstream's](#tubes-tube))
+  ([not upstream's](#rounded-boxes-bevel)), `tube` ([not upstream's](#tubes-tube)) and
+  `smoothUnion` ([not upstream's](#smooth-unions-smoothunion))
 - **Deformations**: `bend`, `twist`, `taper`
   ([not upstream's](#deformations-bend-twist-taper))
 - **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
@@ -1437,6 +1438,131 @@ radius of 0 between the ends, branches as one mesh (a tree is one tube a branch,
 `union` joins them for printing), and a check that a tube does not pass through an earlier part
 of itself far from the bend: that is drawn as written, and a boolean or a print of it may fail
 as of any self-intersecting shape.
+
+## Smooth unions: `smoothUnion`
+
+`smoothUnion` is **an extension of this package: upstream ShapeScript has no such block**, and a
+script that uses it does not open in the upstream app. It joins balls and capsules into one body
+with a fillet where they meet in place of a crease: a head and its ears, a body and its limbs.
+
+```text
+smoothUnion {
+    blend 0.16
+    resolution 64
+    color (0.68 0.46 0.26)
+    ball 0 1.8 0 radius 0.56
+    ball 0.42 2.28 0 radius 0.2
+    ball -0.42 2.28 0 radius 0.2
+    capsule 0 0.62 0 0 0.92 0 radius 0.66
+}
+```
+
+One statement a line, as everywhere.
+
+- **`ball x y z radius r`** is every place within `r` of a point. The place is one to three
+  numbers (a missing `y` or `z` is 0) or one vector.
+- **`capsule x y z x y z radius r`** is every place within `r` of the straight line between two
+  points: a rod with a round end at each. The two ends are six numbers or two vectors. (No `to`
+  between them: `0 to 0` would be a range.)
+- **`radius r`** on a line of its own is the radius of every part that names none. It is a
+  **radius**, not a diameter as a `size` is.
+- **`blend b`**, required, is how near two parts' surfaces come before a fillet joins them, in
+  the block's units. Where no other part is within `b`, the surface is the part's own, exactly: a
+  blend changes the joins and nothing else. Where two surfaces meet square the fillet is an arc of
+  radius `b`. Two parts that do not touch are joined across a gap of up to `(2 − √2) b`, about
+  0.59 of the blend. `blend 0` is a plain union, with a crease.
+- **`resolution n`** is how fine the grid the surface is drawn on is: `n` cubic cells along the
+  longest side of the parts' own box, a whole number from 4 to 256
+  (`MAX_SMOOTH_RESOLUTION`; more is drawn at 256 with a warning), 48 without the line. Triangles
+  go as its square, the work as its cube.
+- **The two are independent.** The size of a cell is the parts' box over the resolution, whatever
+  the blend; the fillet is the blend, whatever the resolution. The same blend on a finer grid is
+  the same body drawn finer.
+- Parts may come from `for` loops, with `define`s among them. A block takes at most 1024 parts.
+- The options any shape takes: `position`, `orientation`, `size` (which scales the finished
+  body), `color` and the material properties, `name`. `detail` is not the resolution.
+- It is a shape like any other: `define body smoothUnion { … }` is a value to place again, and a
+  boolean and every export read it as a solid.
+
+**How it is made.** Each part is a distance: how far a place is from its surface, negative
+inside. With `d` each part's distance and `b` the blend, the body is where
+
+```text
+f = nearest d                      where no part is nearer than b
+f = b − √( Σ max(b − d, 0)² )      elsewhere
+```
+
+is negative. It is one sum over the parts, so the order they are written in changes nothing, and
+a model that is the same on both sides is drawn the same on both sides. The surface is drawn by
+**Marching Cubes** with the table three.js ships (Bourke's, which settles a face two cells share
+the same way from both sides, so the cells' triangles meet edge to edge). There is one vertex
+for each edge of the grid the surface crosses, shared by every triangle round it: **a closed,
+indexed mesh**, with the gradient of `f` as the normal at each vertex, so a coarse grid still
+shades smooth. A surface that passes through a point of the grid would put several vertices at
+that one point; each is kept a hundredth of a cell off it, so no two vertices coincide and no
+triangle has no area. Marching Cubes was chosen over its alternatives for this first stage
+because it is closed by construction on a grid whose outermost points are outside the body,
+which is arranged, and because its failure is plain: detail finer than a cell is lost, and the
+result says so. Sharp features, which it rounds within a cell, are what a blend removes anyway.
+
+**What it costs is known before anything is measured.**
+
+| Bound                 | What it is                                                                                                                                                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The grid              | The parts' box, with room on every side for what the blend adds (`blend × (1 − 1/√n)` for `n` parts, which is as far as it can swell a body) and one cell more. Arithmetic on the parts' boxes                                                             |
+| The work              | A step for each of the grid's points, and one for each part at each point within the blend and a cell of that part's box (further off it changes nothing). Counted from the boxes, and at most 100,000,000 (`MAX_SMOOTH_WORK`): under a second on a laptop |
+| The memory            | Two layers of the grid at a time, never the whole of it, and the mesh                                                                                                                                                                                      |
+| The mesh              | Stops at the vertices the script has left (5,000,000 unless the host sets another, less what it has drawn already)                                                                                                                                         |
+| The conversion's time | The work bound is a few seconds on a slow machine, inside the 30 seconds one conversion has                                                                                                                                                                |
+
+The sample's teddy bear (10 parts at `resolution 64`) is a grid of 303,000 points, 642,000 steps
+of work, 26,096 triangles and 10 to 30 ms on a laptop.
+
+What it cannot draw is refused, on the line of the `smoothUnion`, with what to change:
+
+| Script                                         | Error                                                                                                                                                                                                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No `blend`                                     | `` `smoothUnion` (line 1) needs a `blend` line: how near two of its parts' surfaces come before a fillet joins them — `blend 0.2`, or `blend 0` for a plain union ``                                                                             |
+| A `blend` below 0                              | `` `smoothUnion` (line 1) needs `blend` to be 0 or more, not -0.1 ``                                                                                                                                                                             |
+| `resolution` not a whole number from 4         | `` `smoothUnion` (line 1) needs `resolution` to be a whole number from 4 to 256, not 10.5 ``                                                                                                                                                     |
+| No parts                                       | `` `smoothUnion` (line 1) needs at least one `ball` or `capsule` line, and its block has none ``                                                                                                                                                 |
+| A part with no radius, and no `radius` line    | `` `smoothUnion` (line 1) has no radius for part 2 (line 4, a `ball`) — write `radius r` at the end of its line, or give the block a `radius` line for the parts that name none ``                                                               |
+| A radius of 0 or less                          | `` `smoothUnion` (line 1) has a `radius` of 0 at part 1 (line 3, a `capsule`) — a radius is more than 0 ``                                                                                                                                       |
+| A capsule without six numbers                  | `` `smoothUnion` (line 1) needs six finite numbers (or two vectors) for the two ends of part 1 (line 3, a `capsule`), and has 5 — `capsule x y z x y z radius r` ``                                                                              |
+| More work than the bound                       | `` `smoothUnion` (line 1) is more than a smooth union measures: 14 parts at `resolution` 256 are a grid of 635 × 635 × 635 points and 2093113859 steps of work, and the most is 100000000 — lower `resolution` to 91 or less ``                  |
+| The same, where no resolution would do         | ``… — lower `blend` (4000), which the grid makes room for on every side``                                                                                                                                                                        |
+| More vertices than the budget has left         | `` `smoothUnion` (line 1) exceeds 1000 vertices: at `resolution` 32 its surface took the 1000 that were left in 10 of its grid's 27 layers — lower `resolution` to about 17 `` (here for a host's budget of 1000; the resolution is an estimate) |
+| Every part thinner than a cell, and none drawn | `` `smoothUnion` (line 1) has no part its grid can draw: every one is thinner than a cell (2.495) and none holds a point of the grid — make it thicker (a `resolution` of 3992 would draw it, and the finest is 256) ``                          |
+| Parts far from the block's origin              | `` `smoothUnion` (line 1) is 2 across and reaches 1001 from its block's origin, too far for its vertices to be told apart — write its parts about the origin and place the block with `position` `` (more than 64 times its own size away)       |
+| More than 1024 parts                           | `` `smoothUnion` (line 1) has more than 1024 parts, the most a smooth union takes — draw it as several, joined by a `union` ``                                                                                                                   |
+| Anything else in the block (a shape)           | a parse error at it: ``Unexpected `sphere` in a `smoothUnion` — it takes `ball x y z radius r` and `capsule x y z x y z radius r` lines, `for` loops of them, `blend`, `resolution`, `radius` and a shape's own options``                        |
+
+**Detail finer than a cell is lost, and reported.** A part whose radius is less than a cell may
+be missing or in pieces. The body is drawn all the same (closed, as always), with a warning that
+names the thinnest such part and the resolution that draws it:
+`` `smoothUnion` (line 1) has 2 parts thinner than its grid draws: part 3 (line 6, a `ball`) has a radius of 0.02, less than a cell (0.1525), and may be missing or in pieces — raise `resolution` to 153 or more, or make it thicker ``.
+
+`smoothUnion` is not a reserved word, and neither are `ball`, `capsule`, `blend`, `resolution`
+and `radius`. A script that defines a value, a function or a custom block named `smoothUnion`
+keeps its own meaning for it, and only `smoothUnion {` with no such definition in sight is this
+block. Inside the block a line that begins `ball`, `capsule`, `blend` or `resolution` is the
+block's, and `radius` after a part's place always begins its radius. The geometry on its own is
+`smoothUnionGeometry(parts, blend, grid)`, with `smoothUnionGrid(parts, blend, resolution)` and
+`smoothUnionDistance(parts, blend, place)`, in `src/shapescript/smoothUnion.ts`; the package
+exports nothing new for it.
+
+The sample "Teddy Bear" is one `smoothUnion` (body, head, snout, tail, ears, arms and legs) with
+eyes, a nose and pads as ordinary shapes. Its ears are three `define`s; moving or resizing them
+leaves them joined to the head without a fold, and leaves the rest of the bear as it was
+(`test/test_smooth_union.ts`).
+
+Not implemented: shapes other than balls and capsules (an ellipsoid, a box, a capsule with a
+radius at each end, any mesh), a difference or an intersection inside the block (cut the
+finished body with `difference`), a shell, a material for each part with a boundary between
+them, a blend for each part, a grid finer where the surface curves (the cells are one size
+throughout), features kept sharp (Dual Contouring), and vertices moved onto the surface after
+they are found (each is where the function, taken as straight along its edge, is 0: measured,
+within 0.15 of a cell where parts blend and within a few hundredths on a ball alone).
 
 ## Deformations: `bend`, `twist`, `taper`
 

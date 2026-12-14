@@ -231,6 +231,27 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       point 0.6 1.8 0.3 radius 0.1
       point 0.8 2.6 0.2 radius 0
   }
+- smoothUnion (not upstream's: balls and capsules joined into ONE closed body with a fillet where they meet in
+  place of a crease, for organic shapes: an animal, a figure, a toy, a blob. ball x y z radius r is a ball;
+  capsule x1 y1 z1 x2 y2 z2 radius r is a rod with round ends between two points (no "to" between them). A
+  radius is not a diameter; a radius line of the block's own serves the parts that name none. blend, required,
+  is the fillet's size (about a quarter of the smaller part's radius; 0 is a plain union with a crease) and
+  joins only parts that touch or nearly do. resolution, optional (default 48, 4 to 256), is how fine the surface
+  is drawn: 64 to 96 for a finished model. A part with a radius under the longest side / resolution may be lost,
+  and is reported. Parts may come from a for loop. Only ball and capsule lines go in the block: draw eyes,
+  noses and other colours as ordinary shapes placed on the body, and cut it with difference. Write the parts
+  about the block's origin and place the block with position):
+  smoothUnion {
+      blend 0.15
+      resolution 64
+      color (0.68 0.46 0.26)
+      ball 0 1.8 0 radius 0.56
+      capsule 0 0.62 0 0 0.92 0 radius 0.66
+      for side in (-1 1) {
+          ball side * 0.42 2.28 0 radius 0.2
+          capsule side * 0.58 1.25 0.1 side * 0.98 0.72 0.42 radius 0.19
+      }
+  }
 - bend, twist, taper (not upstream's: each deforms the shapes its block builds along an axis, y unless an
   axis x / axis z line says another, through the block's own origin. The low end stays as it is. angle is the
   whole turn in half-turns, as a rotate's: a bend curls the far end over toward x (toward z, toward -x … for
