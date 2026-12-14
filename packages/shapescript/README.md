@@ -281,7 +281,8 @@ the rules admit and the composite index serves.
 - **Materials** (as properties or scoped commands): `color`, `opacity`, `metallicity`, `roughness`,
   `glow`, `material NAME`; `texture` is accepted with a warning
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
-- **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`
+- **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
+  ([not upstream's](#rounded-boxes-bevel))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
 - **Control flow**: `for … in …`, `if` / `else`, `switch` / `case`
@@ -788,6 +789,79 @@ definitions. A `material` command inside a builder block applies to the builder'
 `size` on a builder or group scales it (an extrude's Z is its depth). `print` lines and the
 commands that were skipped come back on the root group's `userData` (`sceneInfoOf(group)`) and in
 the tool result message.
+
+## Rounded boxes: `bevel`
+
+`bevel` is **an extension of this package: upstream ShapeScript has no such block**, and a script
+that uses it does not open in the upstream app. It rounds the edges and corners of a box.
+
+```text
+bevel {
+    radius 0.1
+    segments 6
+    cube {
+        size 2 1 1
+        color red
+    }
+}
+```
+
+One statement a line, as everywhere. The rounding is cut from the box and nothing is added, so
+the result is exactly as wide, tall and deep as the cube was: a 2 x 1 x 1 cube is still
+2 x 1 x 1, and stands where the cube stood.
+
+- **`radius`** (required) is the rounding's radius in the block's own units. More than 0, and at
+  most half the cube's shortest side. At exactly half, the faces across that side have no flat
+  part left (a `size 3 1 1` cube at `radius 0.5` is a capsule, a unit cube a ball).
+- **`segments`** (optional) is how many steps each quarter turn is drawn in: a whole number from
+  1, where 1 is a chamfer (a flat cut). Without it, a quarter of `detail` (8 at the default
+  `detail` of 32), as a `roundrect`'s corners are drawn. At most 64 (`MAX_BEVEL_SEGMENTS`, the
+  steps a quarter of a circle has at the highest `detail`): above that it is drawn at 64, and the
+  result's warnings say so, naming the line.
+- **The rest of the block builds the box**: one `cube`, with its own `size`, `position`,
+  `orientation`, colour, material properties and `name`, all of which the result keeps. The block
+  takes the statements a `group` does, so a `translate`, `rotate`, `scale` (or `position`,
+  `orientation`, `size` as commands), a `color`, a `define`, a custom block or a loop may come
+  before the cube or make it. A `scale` inside the block resizes the box and not the rounding:
+  `scale 3 1 1` before a unit cube is a 3 x 1 x 1 box rounded by `radius` all round. Transforms
+  outside the block move, turn and scale the finished shape, rounding included, as they would
+  any shape.
+- `radius` and `segments` may be written anywhere in the block, once each, and are read before
+  its other lines, in the scope the `bevel` is written in: a `define` inside the block is not
+  in sight of them.
+- It is a shape like any other: `define tile bevel { … }` is a value to place again, with
+  `.bounds` and `.volume`.
+
+The result is **one closed mesh**: 8 corner patches (eighths of a sphere), 12 edge strips
+(quarters of a cylinder) and 6 flat faces sharing their vertices, `8n² + 24n + 12` triangles at
+`n` segments. A boolean cuts it and cuts with it under either CSG engine, the printable STL
+reports one body with no open edges, and the USDZ, GLB and STL downloads and both viewers take
+it as they take a cube. Its normals are smooth across the rounding and flat on the faces, so no
+seam shows.
+
+What it refuses, each with an error naming the `bevel`'s line and the reason (nothing is drawn
+in place of what was asked for):
+
+| Script                                                      | Error                                                                                                                               |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| No `radius`                                                 | `` `bevel` (line 1) needs a `radius` ``                                                                                             |
+| `radius` of 0 or less, or not a number                      | `` `bevel` (line 1) needs a `radius` above 0, not 0 ``                                                                              |
+| `radius` over half the shortest side                        | `` `bevel` (line 1) has a `radius` of 0.4, more than half the cube's shortest side — the most a cube of 2 x 1 x 0.6 takes is 0.3 `` |
+| `segments` that is not a whole number of at least 1         | `` `bevel` (line 1) needs `segments` to be a whole number from 1 to 64, not 2.5 ``                                                  |
+| `radius` or `segments` twice                                | a parse error at the second: `` `bevel` takes one `radius` ``                                                                       |
+| Any shape that is not a `cube`                              | `` `bevel` (line 1) rounds a `cube` only, for now ``                                                                                |
+| No shape, or more than one                                  | `` `bevel` (line 1) rounds one `cube`, and its block built 2 shapes ``                                                              |
+| A cube skewed (an uneven `scale` before a rotation) or flat | `` `bevel` (line 1) cannot round a cube that is skewed or flattened ``                                                              |
+
+"Not a `cube`" is every other primitive, every builder, a boolean's result, and a cube that
+became a value first (`define box cube`, then `box` in the block): only a `cube` statement, which
+a custom block or a loop may hold, is known to be a box. Extruded shapes, a choice of edges and
+concave shapes are not implemented.
+
+`bevel` is not a reserved word. A script that defines a value, a function or a custom block named
+`bevel` keeps its own meaning for it, and only `bevel {` with no such definition in sight is this
+block. The geometry on its own is `roundedBoxGeometry(size, radius, segments)` in
+`src/shapescript/bevel.ts`; the package exports nothing new for it.
 
 ## Units and path semantics — same as upstream
 

@@ -126,6 +126,7 @@ imports, svgpath and object values are refused by name;
 text "Hello" makes glyph outlines (built-in font; font is ignored) from x 0 on baseline y 0, one unit per line — fill or
 extrude it for faces/solids, a text block with size and one "line" per line, t.bounds.width to centre it;
 minkowski { a b } sums shapes, inset(mesh d) offsets a mesh value's faces (together they round edges),
+bevel { radius R / segments N / one cube } (one per line) rounds that cube's edges and corners within its size,
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,
 functions may build shapes, and mesh { polygon { … } } with one point per line builds a mesh from explicit faces;

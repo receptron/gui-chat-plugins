@@ -39,6 +39,7 @@ import {
   FillNode,
   HullNode,
   MinkowskiNode,
+  BevelNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -85,6 +86,13 @@ import {
 } from "./meshValues";
 import { disposeObject3D, disposeScratch } from "./dispose";
 import { minkowskiSum } from "./minkowski";
+import {
+  MAX_BEVEL_SEGMENTS,
+  bevelRadiusFits,
+  boxPlacement,
+  maxBevelRadius,
+  roundedBoxGeometry,
+} from "./bevel";
 import { at, defined } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
@@ -275,6 +283,24 @@ function markPathValue<T extends THREE.Object3D>(object: T): T {
 function isPathValue(object: THREE.Object3D): boolean {
   return object.userData[PATH_VALUE_KEY] === true;
 }
+/** What each `cube` statement's mesh was built as, which is how `bevel`
+ *  knows that what its block built is a box, and which box. Kept beside the
+ *  mesh and not in its `userData`, which the GLB export writes out. A box
+ *  that became a value, or a boolean's result, is a new mesh and is not
+ *  here. */
+const CUBES = new WeakMap<
+  THREE.Object3D,
+  {
+    /** Its `size`. */
+    size: Vector3;
+    /** The transform it was placed with, as written. A mesh holds a
+     *  position, a turn and a scale, which cannot say a skew (an uneven
+     *  scale applied after a rotation): the mesh is then some other box,
+     *  and only this still tells. */
+    placed: THREE.Matrix4;
+  }
+>();
+
 const FLAT_PRIMITIVES: ReadonlySet<ShapePrimitive> = new Set([
   "circle",
   "square",
@@ -1009,6 +1035,8 @@ export class Converter {
         return this.convertHull(node);
       case "minkowski":
         return this.convertMinkowski(node);
+      case "bevel":
+        return this.convertBevel(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -1548,6 +1576,16 @@ export class Converter {
       return this.placeValue(this.polygonValue(node), { charged: true });
     return this.withShapeOptions(node.properties, () => {
       const mesh = this.finishMesh(this.createGeometry(node), node, false);
+      if (node.primitive === "cube") {
+        const { width, height, depth } = (mesh.geometry as THREE.BoxGeometry)
+          .parameters;
+        // `applyMatrix4` left the mesh's `matrix` as the product it then
+        // took apart: the transform as written, skew and all.
+        CUBES.set(mesh, {
+          size: [width, height, depth],
+          placed: mesh.matrix.clone(),
+        });
+      }
       return FLAT_PRIMITIVES.has(node.primitive) ? markPathValue(mesh) : mesh;
     });
   }
@@ -3764,6 +3802,115 @@ export class Converter {
     });
   }
 
+  /** `bevel { radius r; segments n; cube { … } }`: the box its block builds,
+   *  with every edge and corner rounded to `radius` inside the box's own
+   *  sides, so the result is as wide, tall and deep as the box was.
+   *
+   *  - The block builds one `cube`, by whatever statements: its own `size`,
+   *    `position` and `orientation`, a `translate`, `rotate` or `scale`
+   *    before it, a custom block or a loop that makes it. Anything else it
+   *    could build (another primitive, a builder, a boolean's result, two
+   *    shapes, a cube skewed by an uneven scale applied after a rotation) is
+   *    refused, naming the line.
+   *  - `radius` is in the block's own units: a `scale` inside the block
+   *    resizes the box and not the rounding, while one outside it scales
+   *    both, as it would any shape. More than 0, and at most half the box's
+   *    shortest side.
+   *  - `segments` is how many steps a quarter turn is drawn in, a whole
+   *    number from 1 (a chamfer). Without it, a quarter of `detail`, as a
+   *    `roundrect`'s corner is drawn. Above `MAX_BEVEL_SEGMENTS` it is drawn
+   *    at that and the result says so.
+   *  - Both are read before the block's other lines, in the scope the
+   *    `bevel` is written in.
+   *
+   *  The result takes the cube's material and name, and is one closed mesh
+   *  like the cube, so a boolean and every export read it as a solid. */
+  private convertBevel(node: BevelNode): THREE.Mesh {
+    const where =
+      node.line === undefined ? "`bevel`" : `\`bevel\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+
+    if (node.radius === undefined)
+      throw refuse("needs a `radius` (a line such as `radius 0.1`)");
+    const radius = this.evaluator.evaluateToNumber(node.radius);
+    if (!Number.isFinite(radius) || radius <= 0)
+      throw refuse(`needs a \`radius\` above 0, not ${radius}`);
+    const segments = this.bevelSegments(node, where, refuse);
+
+    const temporary = new THREE.Group();
+    // As in `buildFromChildren`: the cube is charged while it exists, and
+    // refunded when it is disposed.
+    const chargedBeforeOperands = this.vertexCount;
+    let geometry: THREE.BufferGeometry;
+    let material: THREE.Material;
+    let name: string;
+    try {
+      const { operands } = this.buildOperands(temporary, node.children);
+      const only = operands.length === 1 ? operands[0] : undefined;
+      if (!only)
+        throw refuse(
+          `rounds one \`cube\`, and its block built ${operands.length === 0 ? "nothing" : `${operands.length} shapes`}`,
+        );
+      const cube = CUBES.get(only);
+      if (!cube || !(only as THREE.Mesh).isMesh)
+        throw refuse(
+          "rounds a `cube` only, for now — its block built another shape (another primitive, a builder, a boolean's result or a shape used by name)",
+        );
+      const placement =
+        boxPlacement(cube.placed) && boxPlacement(only.matrixWorld);
+      if (!placement)
+        throw refuse(
+          "cannot round a cube that is skewed or flattened — an uneven `scale` has to come after every `rotate` and `orientation` (the cube's own `size` always does)",
+        );
+      const size = cube.size.map(
+        (side, axis) => Math.abs(side) * at(placement.scale, axis),
+      ) as Vector3;
+      if (!bevelRadiusFits(radius, size))
+        throw refuse(
+          `has a \`radius\` of ${radius}, more than half the cube's shortest side — the most a cube of ${size.map(readable).join(" x ")} takes is ${readable(maxBevelRadius(size))}`,
+        );
+      this.chargeEstimate(4 * (segments + 1) * (segments + 2));
+      geometry = roundedBoxGeometry(size, radius, segments).applyMatrix4(
+        placement.rigid,
+      );
+      const [own] = materialsOf(only as THREE.Mesh);
+      material = defined(own, "the cube's material").clone();
+      ({ name } = only);
+    } finally {
+      disposeObject3D(temporary);
+      this.vertexCount = chargedBeforeOperands;
+    }
+    const mesh = this.makeMesh(geometry, material);
+    mesh.name = name;
+    this.applyCurrentTransform(mesh);
+    return mesh;
+  }
+
+  /** A `bevel`'s `segments`: what it names, or a quarter of `detail`. */
+  private bevelSegments(
+    node: BevelNode,
+    where: string,
+    refuse: (why: string) => Error,
+  ): number {
+    if (node.segments === undefined)
+      return Math.min(
+        MAX_BEVEL_SEGMENTS,
+        Math.max(1, Math.floor(this.detailLevel / 4)),
+      );
+    const segments = this.evaluator.evaluateToNumber(node.segments);
+    if (!Number.isInteger(segments) || segments < 1)
+      throw refuse(
+        `needs \`segments\` to be a whole number from 1 to ${MAX_BEVEL_SEGMENTS}, not ${segments}`,
+      );
+    if (segments > MAX_BEVEL_SEGMENTS) {
+      this.warn(
+        `${where} was drawn with ${MAX_BEVEL_SEGMENTS} segments, the most a quarter turn is drawn in, not the ${segments} it asked for`,
+      );
+      return MAX_BEVEL_SEGMENTS;
+    }
+    return segments;
+  }
+
   private convertHull(node: HullNode): THREE.Object3D {
     return this.buildFromChildren(node, (meshes) => {
       const points: THREE.Vector3[] = [];
@@ -3891,6 +4038,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "fill",
   "hull",
   "minkowski",
+  "bevel",
   "text",
   "mesh",
   "path",
@@ -4032,6 +4180,12 @@ function mergeMeshGeometries(
   if (!merged) throw new Error("Could not combine the shapes into one mesh");
   if (prepared.length > 1) prepared.forEach((part) => part.dispose());
   return merged;
+}
+
+/** A length in a message: to six significant digits, without the noise a
+ *  size that came through a matrix carries. */
+function readable(length: number): string {
+  return String(Number(length.toPrecision(6)));
 }
 
 /** `print` output, one value per space, tuples in parentheses. */

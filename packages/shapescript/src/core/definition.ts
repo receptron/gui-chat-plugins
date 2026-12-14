@@ -176,6 +176,17 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       }
   }
   fillet(cone { color red } 0.1)
+- bevel (not upstream's: rounds the edges and corners of the one cube its block builds, inside the cube's
+  own size; radius is more than 0 and at most half the cube's shortest side; segments, optional, is the
+  steps in a quarter turn, 1 for a chamfer; the result is a solid for CSG and printing):
+  bevel {
+      radius 0.1
+      segments 6
+      cube {
+          size 2 1 1
+          color red
+      }
+  }
 - extrude … along (a section swept along a path, capped at the ends of an open path):
   extrude {
       circle { size 0.1 }
