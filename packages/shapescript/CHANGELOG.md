@@ -133,6 +133,36 @@
     straight `extrude` only, for now" and "rounds one `cube` or `extrude`, and its block built
     …".
   - A new sample, "Rounded Rims", and the tool description says how to write one.
+- **`tube` draws a round tube through points in space, with a radius at each.** A new block, and
+  an extension of this package (upstream ShapeScript has none), for branches, cables, pipes and
+  horns: `tube { smooth; point 0 0 0 radius 0.3; point 0.1 1 0 radius 0.2; point 0.6 2 0 radius 0 }`,
+  one statement a line (README, "Tubes: `tube`").
+  - Each `point x y z radius r` is a place and the radius there (a radius, not a diameter). A
+    `radius` line of the block's own serves the points that name none; the first and the last
+    may be 0, which ends the tube in a point, and any other end is a flat cap. Points may come
+    from a `for` loop. `position`, `orientation`, `size`, the material and `name` are the
+    shape's own.
+  - `smooth` draws a curve through the points (it passes through each) and eases the radius
+    between them without passing either; `smooth n` is the pieces between two points, a quarter
+    of `detail` without a number, at most 32. Without `smooth` the pieces are straight and each
+    bend is mitred, so a pipe keeps its width through a corner. `sides` is the sides round:
+    `detail` without one, at most 64.
+  - The ring's frame is carried along the tube, turned at each bend by that bend alone: no
+    twist, and no flip where the tube passes the vertical.
+  - What cannot be drawn is refused before anything is built, naming the `tube`'s line, the
+    points by number and line, and the reason: fewer than two points or more than 1024, a
+    missing, negative or mid-tube zero radius, two points at one place, a turn over 0.75
+    half-turns at one point, and a bend too tight for the tube's thickness (the mitres at the
+    two ends of a piece need more than its length), for a `smooth` curve as for straight
+    pieces. Over the vertex budget it says what the tube would take and what to lower. `sides`
+    and `smooth` over their most are drawn at it, with a warning.
+  - The result is one closed mesh, smooth along and round the tube and creased at a joint that
+    turns more than 30°: a boolean cuts it and cuts with it under both CSG engines, and the
+    printable STL reports one body with no open edges.
+  - `tube` is not a reserved word, nor are `smooth`, `radius` and `sides`: a script's own value,
+    function or custom block named `tube` keeps its meaning, and a path's and a polygon's
+    `point` are as they were.
+  - A new sample, "Branches and Cables", and the tool description says how to write one.
 
 ## 8.4.1
 

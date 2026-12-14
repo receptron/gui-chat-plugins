@@ -282,7 +282,7 @@ the rules admit and the composite index serves.
   `glow`, `material NAME`; `texture` is accepted with a warning
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
-  ([not upstream's](#rounded-boxes-bevel))
+  ([not upstream's](#rounded-boxes-bevel)) and `tube` ([not upstream's](#tubes-tube))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
 - **Control flow**: `for … in …`, `if` / `else`, `switch` / `case`
@@ -949,6 +949,131 @@ segments)` over a `convexOutline(points)`, in `src/shapescript/bevelPrism.ts`.
 
 Not implemented: a choice of edges, a radius for each edge, concave outlines and outlines with
 holes, an extrusion `along` a path, and any shape that is neither a `cube` nor an `extrude`.
+
+## Tubes: `tube`
+
+`tube` is **an extension of this package: upstream ShapeScript has no such block**, and a script
+that uses it does not open in the upstream app. It draws a round tube through points in space,
+as thick at each as that point says: a branch, a cable, a pipe, a horn.
+
+```text
+tube {
+    smooth
+    color (0.45 0.3 0.18)
+    point 0 0 0 radius 0.3
+    point 0.1 1 0 radius 0.2
+    point 0.6 1.8 0.3 radius 0.1
+    point 0.8 2.6 0.2 radius 0
+}
+```
+
+One statement a line, as everywhere.
+
+- **`point x y z radius r`** is a place the tube passes through, in the tube's own space, and its
+  radius there. It is a **radius**, not a diameter as a `size` is: `radius 0.5` is a tube 1 wide.
+  The place is one to three numbers (a missing `y` or `z` is 0, as in a path) or one vector
+  (`point tip radius 0.1`); the radius is one expression (`radius 0.3 - i / 20`). At least two
+  points, at most 1024 (`MAX_TUBE_POINTS`), in the order the tube runs.
+- **`radius r`** on a line of its own is the radius of every point that names none: a cable is one
+  `radius` and a list of places. A point with neither is an error.
+- **The ends.** Each end is closed by a flat cap, square to the tube there. The first and the
+  last point may have a radius of 0, which ends the tube in a point with no cap (a branch's tip,
+  a thorn, a cone). No other point may: a tube does not pinch shut in the middle.
+- **`smooth`** draws a curve through the points in place of straight pieces: it passes through
+  every one (a centripetal Catmull-Rom spline, which does not loop or overshoot between points
+  unevenly spaced), and the radius is eased from each point's to the next's without passing
+  either, so a taper stays a taper. `smooth n` draws `n` pieces between each two points, a whole
+  number from 1 to 32 (`MAX_TUBE_STEPS`; above that it is drawn at 32 and the result's warnings
+  say so); bare `smooth` draws a quarter of `detail` (8 at the default `detail` of 32). Once,
+  and not inside a loop.
+- **`sides`** is how many sides the tube has round: a whole number from 3 to 64
+  (`MAX_TUBE_SIDES`; above it, drawn at 64 with a warning). Without it, `detail`, up to 64.
+- **Loops and definitions**: `for … in … { point … }` and `define` are read inside the block as
+  inside a path, so a helix or a hanging cable is a loop. Nothing else goes in a loop there.
+- **The shape's own options** are those of any builder: `position`, `orientation`, `size` (which
+  scales the finished tube), `color` and the material properties, `detail`, `name`. The options
+  are read first, then the points in order. Transforms outside the block apply as to any shape.
+- It is a shape like any other: `define branch tube { … }` is a value to place again, with
+  `.bounds` and `.volume`.
+
+**Without `smooth`** the tube is straight from point to point, and each bend is **mitred**: the
+ring there lies in the plane that halves the turn and is the oval both pieces cut it in, so a
+pipe stays its full width right up to the corner and through it, as a mitred picture frame does
+(a ring simply turned to face the bend would pinch the tube by the cosine of half the turn).
+
+**The frame is carried, not looked up.** Each ring starts from the same side of the tube as the
+ring before it: the first ring's start is turned at each bend by that bend alone, the least
+rotation that takes one piece's direction to the next. No up direction is consulted on the way,
+so the sides run straight along the tube with no twist, and nothing flips where the tube passes
+the vertical or any other direction. The one choice made is the first ring's start, from the
+first piece only: toward the axis it leans on least (X before Y before Z in a tie), so a tube
+that starts up `+Y` starts its ring at `+X`.
+
+The result is **one closed mesh**: `2 x sides` triangles for each piece (`sides` where it runs to
+a point) and `sides` for each cap. A boolean cuts it and cuts with it under either CSG engine,
+the printable STL reports one body with no open edges, and the USDZ, GLB and STL downloads and
+both viewers take it as they take a cylinder. Its normals are smooth round the tube and along
+it; a joint that turns by more than 30°, in direction or in taper (a cylinder that runs into a
+cone), keeps a crease, with a vertex for each side at one place, as a cube's edge has.
+
+**What limits a bend.** A tube cannot turn tighter than it is thick without passing through
+itself, and three rules refuse that before anything is drawn, each naming the points:
+
+- **No two points in a row at one place.**
+- **No turn over 0.75 half-turns (135°) at one point** (`MAX_TUBE_TURN`): past that the tube is
+  doubling back. Put points round the bend, use `smooth`, or end the tube and start another.
+- **Room for the mitres.** A mitre at a turn of `a` reaches `radius x tan(a / 2)` along the tube
+  on both sides of its point. Between two points, the thicker end's radius times the sum of the
+  two ends' `tan(a / 2)` has to be less than the distance between them. A right angle needs each
+  of its legs longer than the radius; for a curve drawn finely this is the plain rule that the
+  bend's radius is more than the tube's.
+
+A `smooth` curve is checked the same way after it is drawn, so a curve can be refused where its
+points looked far enough apart (a hairpin), and can be drawn where straight pieces could not (it
+rounds a turn that was too sharp at one point). The remedy the error names is always one of:
+lower the `radius` there, move the points apart, make the bend gentler.
+
+What it refuses, each with an error naming the `tube`'s line, the points by number and line, and
+the reason (nothing is drawn in place of what was asked for):
+
+| Script                                              | Error                                                                                                                                                                                           |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fewer than two points                               | `` `tube` (line 1) needs at least two `point` lines, and its block has one ``                                                                                                                   |
+| A point with no radius, and no `radius` line        | `` `tube` (line 1) has no radius for point 2 (line 3) — write `point x y z radius r`, or give the tube a `radius` line for the points that name none ``                                         |
+| A negative radius                                   | `` `tube` (line 1) has a `radius` of -0.5 at point 2 (line 3) — a radius is 0 or more ``                                                                                                        |
+| A radius of 0 between the ends                      | `` `tube` (line 1) has a `radius` of 0 at point 2 (line 3) — only the first and the last point may have none, which ends the tube in a point ``                                                 |
+| Two points, both of radius 0                        | `` `tube` (line 1) has a `radius` of 0 at both of its two points, which leaves nothing to draw ``                                                                                               |
+| A place that is not up to three finite numbers      | `` `tube` (line 1) needs up to three finite numbers for the place of point 2 (line 4) ``                                                                                                        |
+| Two points in a row at one place                    | `` `tube` (line 1) has point 3 (line 5) at the same place as point 2 (line 4) — leave one of them out ``                                                                                        |
+| A turn over 0.75 half-turns at one point            | `` `tube` (line 1) turns back on itself at point 2 (line 4): a turn of 1 half-turns, and the most a tube takes at one place is 0.75 ``                                                          |
+| A bend too tight for the radius                     | `` `tube` (line 1) is too thick for its bend between point 1 (line 3) and point 2 (line 4): at a radius of 0.5 the turns at the two ends take up 0.5 of the 0.3 between them ``                 |
+| The same, of a `smooth` curve                       | `` `tube` (line 1) is too thick for its bend between point … and point …: at a radius of 0.5 the curve's turns take up … of the … between two of its steps ``                                   |
+| `sides` or `smooth` not a whole number in its range | `` `tube` (line 1) needs `sides` to be a whole number from 3 to 64, not 2 ``                                                                                                                    |
+| More than 1024 points                               | `` `tube` (line 1) has more than 1024 points, the most a tube takes — draw it as several tubes, or with fewer points and `smooth` ``                                                            |
+| More vertices than the budget has left              | `` `tube` (line 1) exceeds 1000 vertices: 10 points in 8 pieces each at 32 sides may take 4738 — lower `sides`, `smooth` or `detail`, or use fewer points `` (here for a host's budget of 1000) |
+| Anything else in the block (a shape, a `curve`)     | a parse error at it: ``Unexpected `cube` in a `tube` — it takes `point x y z radius r` lines, `for` loops of them, `smooth`, `radius`, `sides` and a shape's own options``                      |
+| `smooth` twice                                      | a parse error at the second: `` `tube` takes one `smooth` ``                                                                                                                                    |
+
+The vertex budget (5,000,000 for a script unless the host sets another, less what the script has
+drawn already) is counted before the tube is built, at the most it could take: two rings at
+every station (a crease) and both caps.
+
+`tube` is not a reserved word, and neither are `smooth`, `radius` and `sides`. A script that
+defines a value, a function or a custom block named `tube` keeps its own meaning for it, and only
+`tube {` with no such definition in sight is this block; `point` in a path or a polygon is what
+it was (`radius` after a path's point is not read). Inside a tube's `point` line the word
+`radius` always begins the radius, so a value named `radius` can be the radius
+(`point 0 0 0 radius radius`) but not a coordinate. The geometry on its own is
+`tubeGeometry(stations, sides)`, with `smoothTube(points, steps)` and `tubeProblem(stations)`, in
+`src/shapescript/tube.ts`; the package exports nothing new for it.
+
+Not implemented: a tube that closes on itself (a ring; a `torus` is one, and an
+`extrude … along` a closed path), rounded ends (a `sphere` at the end is one), a section that is
+not round or that turns along the tube (`extrude … along` sweeps any section, at one size), a
+radius of 0 between the ends, branches as one mesh (a tree is one tube a branch, overlapping;
+`union` joins them for printing), and a check that a tube does not pass through an earlier part
+of itself far from the bend: that is drawn as written, and a boolean or a print of it may fail
+as of any self-intersecting shape.
 
 ## Units and path semantics — same as upstream
 

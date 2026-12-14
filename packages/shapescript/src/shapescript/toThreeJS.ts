@@ -40,6 +40,8 @@ import {
   HullNode,
   MinkowskiNode,
   BevelNode,
+  TubeNode,
+  TubeCommand,
   DetailNode,
   CameraNode,
   LightNode,
@@ -101,6 +103,21 @@ import {
   roundedPrismGeometry,
   roundedPrismVertexBound,
 } from "./bevelPrism";
+import {
+  MAX_TUBE_POINTS,
+  MAX_TUBE_SIDES,
+  MAX_TUBE_STEPS,
+  MAX_TUBE_TURN,
+  MIN_TUBE_SIDES,
+  coincidentPoint,
+  smoothTube,
+  tubeGeometry,
+  tubeProblem,
+  tubeStationCount,
+  tubeVertexBound,
+  type TubePoint,
+  type TubeStation,
+} from "./tube";
 import { at, defined } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
@@ -1082,6 +1099,8 @@ export class Converter {
         return this.convertMinkowski(node);
       case "bevel":
         return this.convertBevel(node);
+      case "tube":
+        return this.convertTube(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -4101,6 +4120,227 @@ export class Converter {
     return segments;
   }
 
+  /** `tube { point x y z radius r … }`: a round tube through the block's
+   *  points, as thick at each as its `radius` says, closed at both ends.
+   *
+   *  - Each `point` is a place in the tube's own space and the radius there
+   *    (a radius, not a diameter as a `size` is). A point that names none
+   *    takes the block's `radius`. The first and the last may have a radius
+   *    of 0, which ends the tube in a point; any other end is a flat cap.
+   *  - `smooth` draws a curve through the points in place of straight
+   *    pieces, in `smooth n` pieces between each two (a quarter of `detail`
+   *    without a number), with the radius eased from point to point.
+   *  - `sides` is how many sides the tube has round: `detail` without one.
+   *  - `position`, `orientation`, `size`, the material and `name` are the
+   *    shape's own, as any builder's.
+   *
+   *  The options are read first, then the points in order. What cannot be
+   *  drawn is refused, naming the line and the point: see `tubeProblem`. */
+  private convertTube(node: TubeNode): THREE.Mesh {
+    const where =
+      node.line === undefined ? "`tube`" : `\`tube\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    return this.withShapeOptions(node.properties, () => {
+      const sides = this.tubeCount(
+        node.properties.sides,
+        "sides",
+        [MIN_TUBE_SIDES, MAX_TUBE_SIDES],
+        this.detailLevel,
+        where,
+        refuse,
+      );
+      const steps = node.smooth
+        ? this.tubeCount(
+            node.smooth.steps,
+            "smooth",
+            [1, MAX_TUBE_STEPS],
+            Math.floor(this.detailLevel / 4),
+            where,
+            refuse,
+          )
+        : 1;
+      const points = this.tubePoints(node, refuse);
+      const named = (i: number): string => {
+        const line = at(points, i).line;
+        return `point ${i + 1}${line === undefined ? "" : ` (line ${line})`}`;
+      };
+
+      if (points.length < 2)
+        throw refuse(
+          `needs at least two \`point\` lines, and its block has ${points.length === 0 ? "none" : "one"}`,
+        );
+      points.forEach((point, i) => {
+        if (!Number.isFinite(point.radius) || point.radius < 0)
+          throw refuse(
+            `has a \`radius\` of ${point.radius} at ${named(i)} — a radius is 0 or more`,
+          );
+        if (point.radius === 0 && i !== 0 && i !== points.length - 1)
+          throw refuse(
+            `has a \`radius\` of 0 at ${named(i)} — only the first and the last point may have none, which ends the tube in a point`,
+          );
+      });
+      if (points.length === 2 && points.every((point) => point.radius === 0))
+        throw refuse(
+          "has a `radius` of 0 at both of its two points, which leaves nothing to draw",
+        );
+      const twice = coincidentPoint(points);
+      if (twice !== undefined)
+        throw refuse(
+          `has ${named(twice)} at the same place as ${named(twice - 1)} — leave one of them out`,
+        );
+
+      const bound = tubeVertexBound(
+        tubeStationCount(points.length, steps),
+        sides,
+      );
+      if (this.vertexCount + bound > this.maxVertices)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxVertices} vertices: ${points.length} points${steps > 1 ? ` in ${steps} pieces each` : ""} at ${sides} sides may take ${bound} — lower \`sides\`${steps > 1 ? ", `smooth`" : ""} or \`detail\`, or use fewer points`,
+        );
+      const stations: TubeStation[] =
+        steps > 1
+          ? smoothTube(points, steps)
+          : points.map((point, i) => ({ ...point, source: i, exact: true }));
+
+      const problem = tubeProblem(stations);
+      if (problem) {
+        /** Where a station is, in the script's points. */
+        const placed = (i: number): string => {
+          const { source, exact } = at(stations, i);
+          return exact
+            ? `at ${named(source)}`
+            : `between ${named(source)} and ${named(source + 1)}`;
+        };
+        if (problem.kind === "reversal")
+          throw refuse(
+            `turns back on itself ${placed(problem.at)}: a turn of ${readable(problem.turn)} half-turns${steps > 1 ? " in the curve `smooth` draws" : ""}, and the most a tube takes at one place is ${MAX_TUBE_TURN} — put points round the bend, or end the tube there and start another`,
+          );
+        if (problem.kind === "tight") {
+          const from = at(stations, problem.from);
+          const to = at(stations, problem.from + 1);
+          const span =
+            from.exact && to.exact
+              ? `between ${named(from.source)} and ${named(to.source)}`
+              : `between ${named(from.source)} and ${named(from.source + 1)}`;
+          throw refuse(
+            `is too thick for its bend ${span}: at a radius of ${readable(problem.radius)} the ${steps > 1 ? "curve's turns" : "turns at the two ends"} take up ${readable(problem.needed)} of the ${readable(problem.length)} between ${steps > 1 ? "two of its steps" : "them"} — lower the \`radius\` there, move the points apart or make the bend gentler`,
+          );
+        }
+        // Two samples of a curve through distinct points at one place.
+        throw refuse(
+          `has two points too close together ${placed(problem.at)} — move them apart`,
+        );
+      }
+      return this.finishMesh(tubeGeometry(stations, sides), node);
+    });
+  }
+
+  /** A whole number a `tube` counts with (`sides`, `smooth`'s steps): what
+   *  the script names, or `fallback`, within `[least, most]`. Over the most
+   *  it is drawn at the most and the result says so; anything else that is
+   *  not a whole number in range is refused. */
+  private tubeCount(
+    expression: number | Expression | undefined,
+    option: "sides" | "smooth",
+    [least, most]: [number, number],
+    fallback: number,
+    where: string,
+    refuse: (why: string) => Error,
+  ): number {
+    if (expression === undefined)
+      return Math.min(most, Math.max(least, fallback));
+    const count = this.evaluateNumber(expression);
+    if (!Number.isInteger(count) || count < least)
+      throw refuse(
+        `needs \`${option}\` to be a whole number from ${least} to ${most}, not ${count}`,
+      );
+    if (count > most) {
+      this.warn(
+        option === "sides"
+          ? `${where} was drawn with ${most} sides, the most a tube has, not the ${count} it asked for`
+          : `${where} was drawn in ${most} pieces between points, the most \`smooth\` takes, not the ${count} it asked for`,
+      );
+      return most;
+    }
+    return count;
+  }
+
+  /** A `tube`'s points as written, in order, with the line of each. */
+  private tubePoints(
+    node: TubeNode,
+    refuse: (why: string) => Error,
+  ): (TubePoint & { line: number | undefined })[] {
+    const own =
+      node.properties.radius === undefined
+        ? undefined
+        : this.evaluateNumber(node.properties.radius);
+    const points: (TubePoint & { line: number | undefined })[] = [];
+    const run = (command: TubeCommand): void => {
+      if (++this.pathCommandCount > this.maxLoopIterations)
+        throw new ShapeScriptLimitError(
+          `ShapeScript tube exceeds ${this.maxLoopIterations} commands`,
+        );
+      switch (command.type) {
+        case "define":
+          this.handleDefine(command);
+          break;
+        case "for":
+          this.symbols.pushScope();
+          try {
+            for (const value of this.iterations(command.iterable)) {
+              this.symbols.set(command.variable, value);
+              for (const each of command.commands) run(each);
+            }
+          } finally {
+            this.symbols.popScope();
+          }
+          break;
+        case "point": {
+          const ordinal = points.length + 1;
+          const called = `point ${ordinal}${command.line === undefined ? "" : ` (line ${command.line})`}`;
+          if (ordinal > MAX_TUBE_POINTS)
+            throw refuse(
+              `has more than ${MAX_TUBE_POINTS} points, the most a tube takes — draw it as several tubes, or with fewer points and \`smooth\``,
+            );
+          // Each expression once, in order: `point rnd 0 0` draws one number.
+          const values = command.coordinates.map((coordinate) =>
+            this.evaluator.evaluate(coordinate),
+          );
+          const first = values[0];
+          const numbers: unknown[] =
+            values.length === 1 && Array.isArray(first) ? first : values;
+          if (
+            numbers.length > 3 ||
+            !numbers.every(
+              (number) => typeof number === "number" && Number.isFinite(number),
+            )
+          )
+            throw refuse(
+              `needs up to three finite numbers for the place of ${called}`,
+            );
+          const [x = 0, y = 0, z = 0] = numbers as number[];
+          const radius =
+            command.radius === undefined
+              ? own
+              : this.evaluateNumber(command.radius);
+          if (radius === undefined)
+            throw refuse(
+              `has no radius for ${called} — write \`point x y z radius r\`, or give the tube a \`radius\` line for the points that name none`,
+            );
+          points.push({ position: [x, y, z], radius, line: command.line });
+          break;
+        }
+      }
+    };
+    this.symbols.pushScope();
+    try {
+      for (const command of node.commands) run(command);
+    } finally {
+      this.symbols.popScope();
+    }
+    return points;
+  }
+
   private convertHull(node: HullNode): THREE.Object3D {
     return this.buildFromChildren(node, (meshes) => {
       const points: THREE.Vector3[] = [];
@@ -4229,6 +4469,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "hull",
   "minkowski",
   "bevel",
+  "tube",
   "text",
   "mesh",
   "path",

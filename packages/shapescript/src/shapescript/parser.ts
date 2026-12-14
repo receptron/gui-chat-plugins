@@ -35,6 +35,9 @@ import {
   HullNode,
   MinkowskiNode,
   BevelNode,
+  TubeNode,
+  TubeCommand,
+  TubePointCommand,
   TextNode,
   ShapeProperties,
   ShapePrimitive,
@@ -1109,6 +1112,8 @@ export class Parser {
     // `define lid bevel { … }`: as a value like any other shape.
     if (this.isBevelBlock(token))
       return { type: "shape", node: this.parseBevel() };
+    if (this.isTubeBlock(token))
+      return { type: "shape", node: this.parseTube() };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1797,6 +1802,7 @@ export class Parser {
       this.blocks.has(name) ||
       isSceneBlock(name) ||
       this.isBevelBlock(token) ||
+      this.isTubeBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2158,15 +2164,119 @@ export class Parser {
    *  meaning of its own. It is not a keyword (upstream has none), so a script
    *  that names a value, a function or a block `bevel` keeps its name. */
   private isBevelBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "bevel");
+  }
+
+  /** `name {` at the current token, where the script has given `name` no
+   *  meaning of its own: one of this package's blocks that upstream lacks. */
+  private isOwnBlock(token: Token, name: string): boolean {
     return (
       token === this.current() &&
       token.type === TokenType.IDENTIFIER &&
-      token.value === "bevel" &&
+      token.value === name &&
       this.peek().type === TokenType.LBRACE &&
-      !this.values.has("bevel") &&
-      !this.blocks.has("bevel") &&
-      !this.callable.has("bevel")
+      !this.values.has(name) &&
+      !this.blocks.has(name) &&
+      !this.callable.has(name)
     );
+  }
+
+  /** `tube {`, on the same terms as `bevel {`: not a keyword, so a script's
+   *  own `tube` value, function or block keeps its name. */
+  private isTubeBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "tube");
+  }
+
+  /** `tube { … }`, one statement a line: `point x y z radius r` lines, the
+   *  `for` loops and `define`s that make them, `smooth` (once, and not in a
+   *  loop), and the options any shape takes (`position`, `orientation`,
+   *  `size`, colour and material, `detail`, `name`) with `radius` and
+   *  `sides`. */
+  private parseTube(): TubeNode {
+    const { line } = this.advance(); // consume 'tube'
+    const node: TubeNode = { type: "tube", line, properties: {}, commands: [] };
+    node.commands = this.parseTubeBody(node);
+    return node;
+  }
+
+  /** `{ … }` of a tube, or of a `for` inside one (no `tube`: a loop holds
+   *  points and not the tube's options). */
+  private parseTubeBody(tube?: TubeNode): TubeCommand[] {
+    this.expect(TokenType.LBRACE);
+    const commands = this.scoped(() => {
+      this.skipNewlines();
+      const parsed: TubeCommand[] = [];
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        if (token.type === TokenType.POINT) parsed.push(this.parseTubePoint());
+        else if (token.type === TokenType.DEFINE)
+          parsed.push(this.parseDefine());
+        else if (token.type === TokenType.FOR) {
+          this.advance();
+          const { variable, iterable } = this.parseLoopHeader();
+          const body = this.scoped(() => {
+            this.bindName(variable);
+            return this.parseTubeBody();
+          });
+          parsed.push({ type: "for", variable, iterable, commands: body });
+        } else if (tube && this.isWord(token, "smooth")) {
+          if (tube.smooth)
+            throw new ParseError(
+              "`tube` takes one `smooth`",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          tube.smooth = this.startsValue()
+            ? { steps: this.parseExpression() }
+            : {};
+        } else if (!tube || !this.parseProperty(tube.properties))
+          throw new ParseError(
+            tube
+              ? `Unexpected \`${String(token.value)}\` in a \`tube\` — it takes \`point x y z radius r\` lines, \`for\` loops of them, \`smooth\`, \`radius\`, \`sides\` and a shape's own options`
+              : `Unexpected \`${String(token.value)}\` in a \`tube\`'s loop — it holds \`point x y z radius r\` lines, \`define\`s and further loops`,
+            token.line,
+            token.column,
+          );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+      return parsed;
+    });
+    this.expect(TokenType.RBRACE);
+    return commands;
+  }
+
+  private isWord(token: Token, word: string): boolean {
+    return token.type === TokenType.IDENTIFIER && token.value === word;
+  }
+
+  /** `point x [y [z]] [radius r]` in a tube. The coordinates are read as a
+   *  path's are, up to three; the word `radius` ends them, and what follows
+   *  it is one expression. */
+  private parseTubePoint(): TubePointCommand {
+    const { line, column } = this.advance(); // consume 'point'
+    const command: TubePointCommand = { type: "point", line, coordinates: [] };
+    while (
+      command.coordinates.length < 3 &&
+      this.startsValue() &&
+      !this.isWord(this.current(), "radius")
+    )
+      command.coordinates.push(this.parsePathValue());
+    if (command.coordinates.length === 0)
+      throw new ParseError(
+        "A `tube`'s `point` needs coordinates — `point x y z radius r`",
+        line,
+        column,
+      );
+    if (this.isWord(this.current(), "radius")) {
+      this.advance();
+      command.radius = this.parseExpression();
+    }
+    return command;
   }
 
   /** `bevel { radius r; segments n; … }`, one statement a line. `radius` and
@@ -2644,6 +2754,7 @@ export class Parser {
         if (!this.blocks.has(name)) {
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
+          if (this.isTubeBlock(token)) return this.parseTube();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)
