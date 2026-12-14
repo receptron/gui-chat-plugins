@@ -162,6 +162,7 @@ import {
   type TextureProjection,
   type TextureAssets,
 } from "./textures";
+import { applyGrain, grainNoiseTexture, type Grain } from "./grain";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
@@ -283,6 +284,8 @@ const SPHERES = new WeakSet<THREE.BufferGeometry>();
  *  the script is converted: in its `userData`, which a clone keeps. Taken
  *  out again before the conversion returns. */
 const TEXTURE_KEY = "texture";
+/** Where a material that is to be grained holds its grain, likewise. */
+const GRAIN_KEY = "grain";
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
@@ -773,6 +776,12 @@ type MaterialState = {
    *  for it. Drawn in place of the colour, which stays what the shape falls
    *  back to; a later `color` ends it, as a later `texture ""` does. */
   texture?: string | undefined;
+  /** Wood grain drawn over the colour (`grain y`, `material wood`). A colour
+   *  does not end it; a texture in force is drawn in its place. */
+  grain?: Grain | undefined;
+  /** The opacity of the preset in force (`material glass`), 1 when absent:
+   *  set by a preset, not multiplied, so the next preset starts afresh. */
+  presetOpacity?: number | undefined;
 };
 
 type TransformState = {
@@ -993,6 +1002,7 @@ export class Converter {
     try {
       this.addChildren(group, nodes);
       const textures = this.finishTextures(group);
+      this.finishGrains(group);
       if (textures.length > 0) scriptTextures.set(group, textures);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
@@ -2430,6 +2440,8 @@ export class Converter {
       state.glow = this.glowColor(this.evaluator.evaluate(properties.glow));
     if (properties.texture !== undefined)
       this.applyTextureName(state, this.evaluator.evaluate(properties.texture));
+    if (properties.grain !== undefined)
+      state.grain = this.evaluator.evaluateGrain(properties.grain) ?? undefined;
     return state;
   }
 
@@ -2559,6 +2571,27 @@ export class Converter {
     return used;
   }
 
+  /** Once the model is built, and after its textures: draw each grain on the
+   *  materials that asked for it, unless a picture was put there. One noise
+   *  texture a model, whatever its seeds, released with the model
+   *  (`disposeObject3D`); none with `drawTextures: false`, where the wood
+   *  keeps its colour alone. */
+  private finishGrains(group: THREE.Group): void {
+    let noise: THREE.Texture | undefined;
+    group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const material of materialsOf(mesh)) {
+        const grain = material.userData[GRAIN_KEY] as Grain | undefined;
+        if (grain === undefined) continue;
+        Reflect.deleteProperty(material.userData, GRAIN_KEY);
+        const standard = material as THREE.MeshStandardMaterial;
+        if (this.options.drawTextures === false || standard.map) continue;
+        applyGrain(standard, (noise ??= grainNoiseTexture()), grain);
+      }
+    });
+  }
+
   private applyMaterialValue(state: MaterialState, value: Value): void {
     if (
       typeof value !== "object" ||
@@ -2576,6 +2609,9 @@ export class Converter {
     if (material.glow) state.glow = this.glowColor(material.glow);
     if (material.texture !== undefined)
       this.applyTextureName(state, material.texture);
+    if (material.grain !== undefined) state.grain = material.grain ?? undefined;
+    if (material.presetOpacity !== undefined)
+      state.presetOpacity = material.presetOpacity;
   }
 
   private createMaterial(
@@ -2589,7 +2625,10 @@ export class Converter {
       node.properties,
       base ?? this.currentTransform().material,
     );
-    const opacity = Math.max(0, state.alpha * state.opacity);
+    const opacity = Math.max(
+      0,
+      state.alpha * state.opacity * (state.presetOpacity ?? 1),
+    );
     return new THREE.MeshStandardMaterial({
       // Vertex colours multiply the material colour, so a coloured mesh keeps its own.
       color: vertexColors
@@ -2614,6 +2653,12 @@ export class Converter {
         ...(state.texture === undefined || vertexColors
           ? {}
           : { [TEXTURE_KEY]: state.texture }),
+        // Likewise; a texture in force is drawn in the grain's place.
+        ...(state.grain === undefined ||
+        state.texture !== undefined ||
+        vertexColors
+          ? {}
+          : { [GRAIN_KEY]: state.grain }),
       },
     });
   }
@@ -3264,6 +3309,10 @@ export class Converter {
         break;
       case "material":
         this.applyMaterialValue(state, this.evaluator.evaluate(node.value));
+        break;
+      case "grain":
+        if (node.grain)
+          state.grain = this.evaluator.evaluateGrain(node.grain) ?? undefined;
         break;
     }
   }

@@ -281,8 +281,26 @@
   model is two textures of one copy of the pixels, counted once against the budget. The warning
   "is drawn on a `sphere` only so far" is gone; a shape with no normals (none a script builds
   today) is reported instead. `scripts/verify-textures.ts` reads the projection pixel by pixel
-  in both viewers. A new sample, "Projected Texture". A scale and a grain direction a script
-  sets are planned, not here (PLAN.md, phase 3).
+  in both viewers. A new sample, "Projected Texture".
+- **Material presets and wood grain.** `material wood`, `material metal`, `material ceramic` and
+  `material glass` are material values a script has without defining them: each sets a whole
+  material (colour, metallicity, roughness, opacity), and the `color`, `roughness`,
+  `metallicity`, `opacity` and `glow` after it change it. `grain x|y|z [scale S] [seed N]` (and
+  `grain none`) draws wood over the colour, as a command, a shape's property or a line of
+  `material { … }`: growth rings around a line along that axis of the shape's own frame, so a
+  board shows lines down its sides and arcs on its ends, turns with the shape and is not
+  stretched by its `size`. A seed is the grain's own number: the same seed is the same piece of
+  wood, and the script's `seed` and `rnd` neither change it nor are changed by it. None of the
+  names is a keyword: a script that defines `wood`, `metal`, `ceramic`, `glass` or `grain` keeps
+  its own, and a name that was undefined before is the only one that changes meaning. The grain
+  is in the material's shader and changes no geometry; where no texture is drawn
+  (`drawTextures: false`, validation, `./render`, GLB, USDZ, STL) the wood is its plain colour and
+  nothing is reported, and the presets' numbers are written as any material's are. No new
+  dependency, and nothing asked of a host. `MATERIAL_PRESETS`, `grainOf`, `grainUniforms` and
+  `GRAIN_RING` are exported. The sample "Wooden Chair" is now of `material wood`, each board's
+  grain along its length (its shapes are unchanged), and a new sample, "Chair and Material
+  Swatches", sets the four presets beside it. `scripts/verify-textures.ts` reads the grain and
+  the glass pixel by pixel in both viewers. See the README's "Material presets and wood grain".
 
 ## 8.4.1
 

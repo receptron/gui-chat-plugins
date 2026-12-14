@@ -135,6 +135,7 @@ mirror { shapes } (axis x|y|z, replace optional) adds their reflection in a plan
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,
 functions may build shapes, and mesh { polygon { … } } with one point per line builds a mesh from explicit faces;
+material wood / metal / ceramic / glass are preset materials that later color, roughness, metallicity and opacity lines change, and grain x|y|z (scale S, seed N optional) draws wood grain along that axis of the shape's own frame;
 texture "test-pattern" draws a generated grid on a sphere and projects it on any other shape (any other texture name is drawn only if the host supplied it, and reported otherwise), a root-level
 camera block (position X Y Z, orientation ROLL YAW PITCH, fov N: one field per line) is where the view opens,
 and root-level light blocks (color, position, orientation, spread, penumbra: one field per line) light it.

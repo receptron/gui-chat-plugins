@@ -29,7 +29,10 @@
 // the picture is one unit wide whatever the shape's size. The boolean's cut
 // face, which is the other shape's and has no texture, is in its colour.
 //
+// Then wood grain and the material presets (`GRAIN_SCENES`, below).
+//
 // With a directory, each picture is saved there (not into the repository).
+// `--only <text>` runs the scenes whose name holds the text.
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -38,6 +41,7 @@ import { parseArgs } from "node:util";
 import puppeteer, { type Page } from "puppeteer";
 import { build } from "vite";
 import { textureAssetToJson } from "../src/shapescript/textures";
+import { samples } from "../src/core/samples";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const VIEW = join(PACKAGE, "..", "shapescript-mcp", "dist", "view.html");
@@ -88,9 +92,160 @@ interface Scene {
   textures?: Record<string, unknown>;
   /** Where to look from, in place of `CAMERA`'s position. */
   from?: Xyz;
+  /** Where to look at, in place of the origin (the points read are placed
+   *  for a camera that looks at the origin). */
+  target?: Xyz;
   /** What to read, for a scene that is not one of the three spheres. */
   points?: Point[];
+  /** Points of the model to read instead, and what is wrong with their
+   *  colours, if anything: `earlier` holds what the same viewer showed at the
+   *  points of the scenes before this one, by name. */
+  read?: Xyz[];
+  judge?: (colours: Rgb[], earlier: Map<string, Rgb[]>) => string[];
 }
+
+// Wood grain (`grain`, `material wood`) and the presets. A cube of side 2 is
+// seen from +Z, and its front face is read along two lines through its
+// middle, 81 points each over 1.6 units: left to right, then bottom to top.
+// A line across the grain crosses a growth ring every `scale` × 0.05 units,
+// and a line along it follows one, so the first is rough and the second is
+// smooth. That is checked for a grain along y, along x, and along the y of a
+// cube rolled a quarter turn; then that the rings are as wide as `scale` says
+// whatever the cube's `size`, that the same seed draws the same pixels and
+// another seed others, and that `grain none` leaves the colour alone. Glass is
+// a pane with a red cube behind it, which shows through; through a ceramic
+// pane it does not.
+const LINE = Array.from({ length: 81 }, (_, i) => -0.8 + i * 0.02);
+const FRONT_LINES: Xyz[] = [
+  ...LINE.map((a): Xyz => [a, 0.013, 1]),
+  ...LINE.map((b): Xyz => [0.013, b, 1]),
+];
+const light = ([r, g, b]: Rgb) => (r + g + b) / 3;
+/** How much a line's brightness changes from one point to the next. */
+const roughness = (line: Rgb[]) =>
+  line
+    .slice(1)
+    .reduce(
+      (sum, c, i) => sum + Math.abs(light(c) - light(line[i] as Rgb)),
+      0,
+    ) /
+  (line.length - 1);
+/** How many times a line's brightness crosses its mean: twice a ring. */
+const crossings = (line: Rgb[]) => {
+  const mean = line.reduce((sum, c) => sum + light(c), 0) / line.length;
+  return line
+    .slice(1)
+    .filter((c, i) => light(c) > mean !== light(line[i] as Rgb) > mean).length;
+};
+const linesOf = (colours: Rgb[]) => ({
+  across: colours.slice(0, LINE.length),
+  up: colours.slice(LINE.length),
+});
+const says = (what: string, holds: boolean, seen: unknown): string[] =>
+  holds ? [] : [`${what} (${JSON.stringify(seen)})`];
+/** A cube of side 2 with `lines` before it, and how its grain is to run on
+ *  the front face as it is seen. */
+const grained = (
+  name: string,
+  script: string,
+  runs: "up" | "across" | "nowhere",
+  more: Scene["judge"] = () => [],
+): Scene => ({
+  name,
+  script,
+  from: [0, 0, 3],
+  read: FRONT_LINES,
+  judge: (colours, earlier) => {
+    const { across, up } = linesOf(colours);
+    const seen = { across: roughness(across), up: roughness(up) };
+    const [rough, smooth] =
+      runs === "across" ? [seen.up, seen.across] : [seen.across, seen.up];
+    return [
+      ...(runs === "nowhere"
+        ? says("the face is plain", rough < 1 && smooth < 1, seen)
+        : says(
+            `the grain runs ${runs}: rough across it, smooth along it`,
+            rough > 1.5 && rough > 2.5 * smooth,
+            seen,
+          )),
+      ...(more(colours, earlier) ?? []),
+    ];
+  },
+});
+const WOOD = "material wood\n";
+const BASE = "grain-y";
+const baseOf = (earlier: Map<string, Rgb[]>) =>
+  linesOf(earlier.get(BASE) ?? []).across;
+const GRAIN_SCENES: Scene[] = [
+  grained(BASE, `${WOOD}grain y scale 2\ncube { size 2 }`, "up", (colours) => {
+    // 1.6 units of rings 0.1 wide: 16 rings, each crossed twice.
+    const count = crossings(linesOf(colours).across);
+    return says(
+      "a ring is scale × 0.05 wide, whatever the size",
+      count >= 20 && count <= 44,
+      count,
+    );
+  }),
+  grained("grain-x", `${WOOD}grain x scale 2\ncube { size 2 }`, "across"),
+  grained(
+    "grain-rolled",
+    `cube {\n size 2\n orientation 0.5\n ${WOOD} grain y scale 2\n}`,
+    "across",
+  ),
+  grained(
+    "grain-again",
+    `seed 9\n${WOOD}grain y scale 2 seed 0\ncube { size 2 }`,
+    "up",
+    (colours, earlier) =>
+      says(
+        "the same seed draws the same pixels",
+        JSON.stringify(colours) === JSON.stringify(earlier.get(BASE)),
+        null,
+      ),
+  ),
+  grained(
+    "grain-seed",
+    `${WOOD}grain y scale 2 seed 1\ncube { size 2 }`,
+    "up",
+    (colours, earlier) => {
+      const base = baseOf(earlier);
+      const differ =
+        linesOf(colours).across.reduce(
+          (sum, c, i) => sum + Math.abs(light(c) - light(base[i] ?? c)),
+          0,
+        ) / LINE.length;
+      return says("another seed draws another piece", differ > 3, differ);
+    },
+  ),
+  grained(
+    "grain-wide",
+    `${WOOD}grain y scale 6\ncube { size 2 }`,
+    "up",
+    (colours, earlier) => {
+      const [wide, base] = [
+        crossings(linesOf(colours).across),
+        crossings(baseOf(earlier)),
+      ];
+      return says("three times the scale has fewer rings", wide < 0.6 * base, [
+        wide,
+        base,
+      ]);
+    },
+  ),
+  grained("grain-none", `${WOOD}grain none\ncube { size 2 }`, "nowhere"),
+  ...(["glass", "ceramic"] as const).map((preset): Scene => ({
+    name: `pane-${preset}`,
+    script: `color 1 0 0\ncube {\n position 0 0 -1\n size 1\n}\nmaterial ${preset}\ncube { size 2 2 0.2 }`,
+    from: [0, 0, 3],
+    read: [[0, 0, 0.1]],
+    judge: ([centre]) => {
+      const [r, g] = centre as Rgb;
+      return preset === "glass"
+        ? says("the red cube shows through the glass", r > 1.3 * g, centre)
+        : says("nothing shows through the ceramic", r < 1.2 * g, centre);
+    },
+  })),
+];
 
 /** The four points read on a flat face the grid is projected on. `place`
  *  takes a point of the picture, rightwards and upwards from its centre in
@@ -182,12 +337,34 @@ const SCENES: Scene[] = [
     from: [0, 0, 3],
     points: onFace("the front", (a, b) => [b, -a, 1]),
   },
+  ...GRAIN_SCENES,
+  // The two samples, to look at (with a directory): they must draw, and
+  // report nothing.
+  ...(
+    [
+      ["sample-chair", "BevelChair", [1.7, 1.9, 2.4], [0, 0.9, 0]],
+      ["sample-swatches", "Material Presets", [2.6, 1.6, 2.6], [0.5, 0.7, 0]],
+      [
+        "sample-swatches-near",
+        "Material Presets",
+        [1.9, 0.9, 1.6],
+        [1.15, 0.2, 0.2],
+      ],
+    ] as const
+  ).map(([name, sample, from, target]): Scene => ({
+    name,
+    script: String(samples.find((one) => one.name === sample)?.args.script),
+    from: [...from],
+    target: [...target],
+    read: [],
+    judge: () => [],
+  })),
 ];
 
-const cameraOf = ({ from }: Scene): typeof CAMERA =>
-  from
-    ? { ...CAMERA, position: { x: from[0], y: from[1], z: from[2] } }
-    : CAMERA;
+const cameraOf = ({ from, target }: Scene): typeof CAMERA => ({
+  position: from ? { x: from[0], y: from[1], z: from[2] } : CAMERA.position,
+  target: target ? { x: target[0], y: target[1], z: target[2] } : CAMERA.target,
+});
 
 /** Where a point of the model is in the picture taken from `from` (looking
  *  at the origin, +Y up, at the viewers' 50°): rightwards and downwards
@@ -465,7 +642,10 @@ function problemsOf(scene: Scene, colours: Rgb[], said: string): string[] {
 }
 
 const { values: options, positionals } = parseArgs({
-  options: { gpu: { type: "boolean", default: false } },
+  options: {
+    gpu: { type: "boolean", default: false },
+    only: { type: "string", default: "" },
+  },
   allowPositionals: true,
 });
 const out = positionals[0] ? resolve(positionals[0]) : undefined;
@@ -479,6 +659,8 @@ const browser = await puppeteer.launch({
     : ["--enable-unsafe-swiftshader", "--use-gl=swiftshader"],
 });
 let failed = false;
+/** What each viewer showed at the points read, by scene. */
+const shownBy: Record<string, Map<string, Rgb[]>> = {};
 try {
   const bench = await browser.newPage();
   // The first WebGL context of a browser may be lost while its graphics
@@ -486,7 +668,9 @@ try {
   await bench.evaluate(
     'document.createElement("canvas").getContext("webgl2") !== null',
   );
-  for (const scene of SCENES) {
+  for (const scene of SCENES.filter(({ name }) =>
+    name.includes(options.only),
+  )) {
     for (const viewer of [mcp, vue]) {
       const page = await browser.newPage();
       await page.setViewport(FRAME);
@@ -504,13 +688,26 @@ try {
           join(out, `${scene.name}-${viewer.name}.png`),
           Buffer.from(png, "base64"),
         );
-      const offsets = scene.points
-        ? scene.points.map(({ at }) => offsetOf(at, scene.from ?? [4, 0, 0]))
+      const read = scene.read ?? scene.points?.map(({ at }) => at);
+      const offsets = read
+        ? read.map((at) => offsetOf(at, scene.from ?? [4, 0, 0]))
         : OFFSETS;
       const { colours } = (await bench.evaluate(
         `(${SAMPLES})(${JSON.stringify(`data:image/png;base64,${png}`)}, ${JSON.stringify(offsets)})`,
       )) as { colours: Rgb[] };
-      const problems = [...errors, ...problemsOf(scene, colours, said)];
+      const earlier = (shownBy[viewer.name] ??= new Map<string, Rgb[]>());
+      const problems = [
+        ...errors,
+        ...(scene.judge
+          ? [
+              ...scene.judge(colours, earlier),
+              ...(/Not rendered|not drawn/i.test(said)
+                ? [`something is reported (${JSON.stringify(said)})`]
+                : []),
+            ]
+          : problemsOf(scene, colours, said)),
+      ];
+      earlier.set(scene.name, colours);
       console.log(
         `${problems.length ? "FAILED" : "ok    "} ${scene.name} in ${viewer.name}${problems.map((problem) => `\n         ${problem}`).join("")}`,
       );
