@@ -162,8 +162,11 @@ export interface ViewerLighting {
    *  `settings` overrides STUDIO_LIGHTING, one switch at a time. */
   setMode(mode: LightingMode, settings?: Partial<StudioSettings>): void;
   /** The model the lights are for, or null when it is taken away: the ground
-   *  and the shadow are fitted to it. Call it before disposing the model. */
-  setSubject(subject: THREE.Object3D | null): void;
+   *  and the shadow are fitted to it. Call it before disposing the model.
+   *  `drawn` is what the scene holds in the model's place, where that is
+   *  another tree (`createModelDisplay`): its meshes cast the shadow, and the
+   *  ground is fitted to the model all the same. */
+  setSubject(subject: THREE.Object3D | null, drawn?: THREE.Object3D): void;
   /** The script's own lights (`sceneInfoOf(model).lights`), or null for
    *  none, in place of the ones given before. Under the default rig they are
    *  lit at once: ambient ones beside the default lights, and any other kind
@@ -214,6 +217,8 @@ export function createViewerLighting(
 
   let mode: LightingMode = "default";
   let subject: THREE.Object3D | null = null;
+  /** What casts the subject's shadow: the subject, or what is drawn for it. */
+  let casting: THREE.Object3D | null = null;
   let studio: Studio | undefined;
   /** The script's lights, in the scene whichever rig is entered. */
   let scripted: THREE.Light[] = [];
@@ -270,7 +275,7 @@ export function createViewerLighting(
       ground.visible = false;
       return;
     }
-    subject.traverse((object) => {
+    (casting ?? subject).traverse((object) => {
       if (!(object as THREE.Mesh).isMesh || object.castShadow) return;
       object.castShadow = true;
       studio?.casters.push(object);
@@ -376,9 +381,10 @@ export function createViewerLighting(
         arrange();
       }
     },
-    setSubject(next) {
+    setSubject(next, drawn) {
       uncast();
       subject = next;
+      casting = next ? (drawn ?? next) : null;
       fit();
     },
     setScript(lights) {
@@ -391,6 +397,7 @@ export function createViewerLighting(
       leave();
       unscript();
       subject = null;
+      casting = null;
       mode = "default";
       scene.remove(hemisphere, key, fill);
       hemisphere.dispose();

@@ -160,10 +160,17 @@ interface Held {
 
 const held = new WeakMap<THREE.Mesh, Held>();
 
-/** Point every mesh under `root` whose geometry or material repeats an earlier
- *  one at that earlier object. Answers what puts the tree back as it was. */
-function share(root: THREE.Object3D): Restore {
-  const restores: Restore[] = [];
+/** Tells which geometries and which materials are the same in content. */
+export interface Sharer {
+  /** The first geometry given with this one's content: itself, where it is
+   *  the first or is not described completely. */
+  geometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry;
+  /** The first material given with this one's content, likewise. */
+  material(material: THREE.Material): THREE.Material;
+}
+
+/** A `Sharer` that has seen nothing yet. It reads, and changes nothing. */
+export function createSharer(): Sharer {
   const buckets = new Map<
     number,
     { parts: Part[]; geometry: THREE.BufferGeometry }[]
@@ -171,33 +178,39 @@ function share(root: THREE.Object3D): Restore {
   const seenGeometries = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const materials = new Map<string, THREE.Material>();
 
-  const sharedGeometry = (
-    geometry: THREE.BufferGeometry,
-  ): THREE.BufferGeometry => {
-    const seen = seenGeometries.get(geometry);
-    if (seen) return seen;
-    let first = geometry;
-    const parts = partsOf(geometry);
-    if (parts) {
-      const hash = hashParts(parts);
-      const bucket = buckets.get(hash) ?? [];
-      const match = bucket.find((entry) => sameParts(entry.parts, parts));
-      if (match) first = match.geometry;
-      else bucket.push({ parts, geometry });
-      buckets.set(hash, bucket);
-    }
-    seenGeometries.set(geometry, first);
-    return first;
+  return {
+    geometry(geometry) {
+      const seen = seenGeometries.get(geometry);
+      if (seen) return seen;
+      let first = geometry;
+      const parts = partsOf(geometry);
+      if (parts) {
+        const hash = hashParts(parts);
+        const bucket = buckets.get(hash) ?? [];
+        const match = bucket.find((entry) => sameParts(entry.parts, parts));
+        if (match) first = match.geometry;
+        else bucket.push({ parts, geometry });
+        buckets.set(hash, bucket);
+      }
+      seenGeometries.set(geometry, first);
+      return first;
+    },
+    material(material) {
+      const key = materialKey(material);
+      if (key === null) return material;
+      const first = materials.get(key);
+      if (first) return first;
+      materials.set(key, material);
+      return material;
+    },
   };
+}
 
-  const sharedMaterial = (material: THREE.Material): THREE.Material => {
-    const key = materialKey(material);
-    if (key === null) return material;
-    const first = materials.get(key);
-    if (first) return first;
-    materials.set(key, material);
-    return material;
-  };
+/** Point every mesh under `root` whose geometry or material repeats an earlier
+ *  one at that earlier object. Answers what puts the tree back as it was. */
+function share(root: THREE.Object3D): Restore {
+  const restores: Restore[] = [];
+  const { geometry: sharedGeometry, material: sharedMaterial } = createSharer();
 
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;

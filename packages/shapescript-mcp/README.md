@@ -68,6 +68,11 @@ under either. To compare with the plugin's View from the same place, a host may 
 in place of its fitted view (the angle of view is the same 50° in both; the frame's shape is the
 host's). `yarn dev`'s **lighting comparison** button does this with `STUDIO_COMPARISON`.
 
+Shapes that repeat (a `scatter`'s copies, what a loop builds again) are drawn as instances, one
+draw call a kind, as in the plugin's View and by the same module (`createModelDisplay`; the
+plugin's README, "Repeated shapes are drawn as instances", says what is left a mesh of its own
+and what was measured). It is display only: the model, its report and the downloads are the same.
+
 A script's own `light` blocks light the model here as in the plugin's View (a subset of
 upstream's, in the plugin's README under "The script's own lights": `color` with its alpha as
 the brightness, `position`, `orientation`, `spread`, `penumbra`; ambient, directional, point and

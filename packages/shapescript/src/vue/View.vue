@@ -218,7 +218,7 @@ import {
   type ScriptCamera,
 } from "../shapescript/toThreeJS";
 import { shapeReportOf, type ShapeReport } from "../shapescript/report";
-import { removeAndDispose, disposeObject3D } from "../shapescript/dispose";
+import { disposeObject3D } from "../shapescript/dispose";
 import {
   createViewerLighting,
   VIEWER_FOV,
@@ -226,6 +226,7 @@ import {
 } from "../display/lighting";
 import { readViewpoint, type Viewpoint } from "../display/comparison";
 import { createViewerCamera, type ViewerCamera } from "../display/camera";
+import { createModelDisplay, type ModelDisplay } from "../display/instancing";
 import {
   shapeScriptToUsdz,
   USDZ_EXTENSION,
@@ -472,7 +473,10 @@ let scriptCamera: ScriptCamera | null = null;
 let animationId: number;
 let gridHelper: THREE.GridHelper;
 let lighting: ViewerLighting | undefined;
-let sceneObjects: THREE.Object3D[] = [];
+/** The model drawn (one, or none) with what the scene holds for it: the model
+ *  itself, or a tree beside it where its repeated shapes are instances. The
+ *  camera, the ground and the report read the model. */
+let sceneObjects: ModelDisplay[] = [];
 let cameraChangeTimeout: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
@@ -647,7 +651,12 @@ function handleResize() {
 function clearScene() {
   // Before the model goes: the lights hold it, to fit the ground under it.
   lighting?.setSubject(null);
-  sceneObjects.forEach((obj) => removeAndDispose(scene, obj));
+  for (const display of sceneObjects) {
+    scene?.remove(display.object);
+    // What the display made, then what the model holds (which it drew with).
+    display.dispose();
+    disposeObject3D(display.source);
+  }
   sceneObjects = [];
 }
 
@@ -655,9 +664,10 @@ function renderScript(script: string) {
   const group = astToThreeJS(parseShapeScript(script), {
     wireframe: showWireframe.value,
   });
-  scene.add(group);
-  sceneObjects.push(group);
-  lighting?.setSubject(group);
+  const display = createModelDisplay(group);
+  scene.add(display.object);
+  sceneObjects.push(display);
+  lighting?.setSubject(group, display.object);
   const info = sceneInfoOf(group);
   scriptCamera = info.camera ?? null;
   // The script's own `light` blocks: lit under the default lights, and kept
@@ -702,7 +712,7 @@ function loadShapeScript() {
   // again (an edit may have moved or resized it), and one the user turned
   // stays where they left it.
   viewerCamera?.setScript(scriptCamera);
-  viewerCamera?.setSubject(sceneObjects[0] ?? null);
+  viewerCamera?.setSubject(sceneObjects[0]?.source ?? null);
 }
 
 function animate() {
@@ -872,12 +882,12 @@ function cleanup() {
   if (copiedTimeout !== null) {
     clearTimeout(copiedTimeout);
   }
-  // The lights first: they hold the model, and their environment and shadow
-  // maps are the renderer's to free while it is still there.
+  // The model (which lets go of the lights' hold on it), then the lights:
+  // their environment and shadow maps are the renderer's to free while it is
+  // still there.
+  clearScene();
   lighting?.dispose();
   lighting = undefined;
-  sceneObjects.forEach((obj) => removeAndDispose(scene, obj));
-  sceneObjects = [];
   if (animationId) {
     cancelAnimationFrame(animationId);
   }
