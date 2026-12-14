@@ -1035,4 +1035,65 @@ difference {
 }`,
     },
   },
+  {
+    name: "Smooth Materials",
+    args: {
+      title: "Penguin",
+      script: `// A penguin: one closed body in three materials. A ball or capsule line may
+// end with a material of its own (color, material, roughness …). The surface
+// is that part's wherever it is the nearest part, so the line between two
+// materials runs through the middle of their fillet, and nothing is split
+define coat material {
+    color 0.07 0.08 0.11
+    roughness 0.5
+}
+define down material {
+    color 0.96 0.96 0.93
+    roughness 0.75
+}
+define horn material {
+    color 0.98 0.58 0.12
+    roughness 0.4
+}
+
+smoothUnion {
+    material coat
+    blend 0.14
+    // the line between two materials follows the grid: finer is crisper
+    resolution 112
+    // body and head
+    capsule 0 0.75 0 0 1.25 0 radius 0.62
+    ball 0 1.95 0.02 radius 0.46
+    // belly and face: in front of the body, so the front is theirs
+    capsule 0 0.72 0.17 0 1.2 0.15 radius 0.54 material down
+    ball 0 1.9 0.2 radius 0.33 material down
+    // beak
+    capsule 0 1.86 0.5 0 1.82 0.74 radius 0.08 material horn
+    for side in (-1 1) {
+        // a wing and a foot
+        capsule side * 0.64 1.4 0 side * 0.84 0.7 0.05 radius 0.12
+        capsule side * 0.26 0.1 0.15 side * 0.36 0.08 0.6 radius 0.13 material horn
+    }
+}
+for side in (-1 1) {
+    sphere {
+        position side * 0.17 2.03 0.45
+        size 0.09
+        color 0.02 0.02 0.02
+        roughness 0.2
+    }
+}
+
+// In a smoothDifference the wall a cut leaves is the cut's: a glazed bowl
+smoothDifference {
+    position 1.7 0.5 0.3
+    color 0.35 0.6 0.8
+    roughness 0.3
+    blend 0.06
+    resolution 64
+    ball 0 0 0 radius 0.5
+    ball 0 0.3 0 radius 0.45 color 0.97 0.97 0.95
+}`,
+    },
+  },
 ];

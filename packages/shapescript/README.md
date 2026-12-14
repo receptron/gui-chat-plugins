@@ -1617,11 +1617,64 @@ The sample "Bowl, Pebble and Shell" is one of each, the hollow one cut open to s
 In `src/shapescript/smoothUnion.ts` the body is a last argument, `{ operation, shell }`, of
 `smoothUnionGrid` and `smoothUnionDistance`, and the grid carries it to `smoothUnionGeometry`.
 
+### A material for a part
+
+A `ball` or `capsule` line of any of the three blocks may end with a material of its own, after
+its radius. The body is still one closed mesh.
+
+```text
+smoothUnion {
+    color 0.07 0.08 0.11
+    blend 0.14
+    resolution 96
+    capsule 0 0.75 0 0 1.25 0 radius 0.62
+    capsule 0 0.72 0.17 0 1.2 0.15 radius 0.54 color 0.96 0.96 0.93
+    capsule 0 1.86 0.5 0 1.82 0.74 radius 0.08 color 0.98 0.58 0.12 roughness 0.4
+}
+```
+
+- **What a line takes**: `color`, `material` (a value made with `material { … }`, which is how a
+  part has a `grain` or a `noise`), `opacity`, `metallicity`, `roughness`, `glow` and `texture`,
+  each once, in any order, over the block's own material. A part without any has the block's.
+- **Which part a place is.** Each triangle has the material of the part **nearest its middle**,
+  as the block reads its parts: in a `smoothUnion` the part whose surface it is, in a
+  `smoothDifference` the cut's on the wall a cut leaves, in a `smoothIntersection` each face its
+  own part's, and both surfaces of a `shell`. Where two are as near, the part written first. So
+  the line between two materials runs through the middle of their fillet, the same every time
+  the script is drawn, and a part inside another shows nowhere.
+- **Nothing is split, and nothing moves.** The vertices, their normals and the triangles are the
+  ones the block draws without the materials; only the order of the triangles changes, one group
+  a material, with the vertices on a line shared by both sides. A boolean, a print and every
+  export read the same closed body: GLB and USDZ write one mesh with a material for each, an STL
+  has no materials. A block with no such line is drawn exactly as before, index for index.
+- **The line follows the triangles**, within a cell of where the two parts are equally near, so
+  it is as jagged as the grid is coarse: raise `resolution` for a crisper one.
+- **Bounded.** Parts with the same material share one, and a block is drawn in at most 32
+  (`MAX_SMOOTH_MATERIALS`); a material no triangle has is not made. Only the parts nearest a
+  triangle's own corners are measured for it: at most two distances a vertex and four a
+  triangle, whatever the number of parts.
+- A texture is projected onto its part as onto any shape without a layout of its own, and its
+  pixels, a grain's and a noise's are let go with the model, as any shape's are.
+
+| Script                              | Error                                                                                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An option twice on a line           | a parse error at the second: ``A `smoothUnion`'s `ball` takes one `color` ``                                                                                                                      |
+| More than 32 materials in one block | `` `smoothUnion` (line 1) has more than 32 materials, the most a smooth union is drawn in: part 32 (line 5, a `ball`) is one more — give parts the same material, or draw it as several blocks `` |
+
+The sample "Penguin" is one `smoothUnion` in three materials, and a bowl glazed inside. In
+`src/shapescript/smoothUnion.ts` the materials are a last argument of `smoothUnionGeometry`, the
+slot of each part (`test/test_smooth_materials.ts`).
+
+Not implemented for materials: a line drawn across the triangles (the mesh would have to be cut
+along it), a soft edge between two materials, and a body kept as a value
+(`define body smoothUnion { … }`) with more than one: a value has a colour and no materials, so
+it keeps its first, as a boolean's result does. Write it in a block of the script's own
+(`define body { smoothUnion { … } }`) to place it again with all of them.
+
 Not implemented: shapes other than balls and capsules (an ellipsoid, a box, a capsule with a
 radius at each end, any mesh), a body of several parts in a `smoothDifference` (its first part
 is the body: cut a finished `smoothUnion` with `difference`), blocks inside one another, a wall
-measured outward, a material for each part with a boundary between
-them, a blend for each part, a grid finer where the surface curves (the cells are one size
+measured outward, a blend for each part, a grid finer where the surface curves (the cells are one size
 throughout), features kept sharp (Dual Contouring: at `blend 0` a rim is rounded within a cell),
 and vertices moved onto the surface after
 they are found (each is where the function, taken as straight along its edge, is 0: measured,

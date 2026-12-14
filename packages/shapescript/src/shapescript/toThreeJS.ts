@@ -834,6 +834,37 @@ function setNoise(state: MaterialState, noise: Noise | null): void {
   if (noise) state.grain = undefined;
 }
 
+/** The most materials one smooth body is drawn in: each is a draw of its
+ *  own in a viewer and a material of its own in a file. */
+export const MAX_SMOOTH_MATERIALS = 32;
+
+/** Whether a line of a smooth body's parts has a material of its own. */
+function smoothPartsHaveMaterial(commands: SmoothUnionCommand[]): boolean {
+  return commands.some((command) =>
+    command.type === "for"
+      ? smoothPartsHaveMaterial(command.commands)
+      : command.type !== "define" && command.material !== undefined,
+  );
+}
+
+/** A material state as text: two states that draw the same are the same
+ *  text, so the parts of a smooth body that have them share a material. */
+function materialKey(state: MaterialState): string {
+  return JSON.stringify([
+    state.color?.toArray() ?? null,
+    state.alpha,
+    state.opacity,
+    state.metallicity ?? null,
+    state.roughness ?? null,
+    state.glow?.toArray() ?? null,
+    state.smoothing ?? null,
+    state.texture ?? null,
+    state.grain ?? null,
+    state.noise ?? null,
+    state.presetOpacity ?? null,
+  ]);
+}
+
 function cloneMaterialState(material: MaterialState): MaterialState {
   return {
     ...material,
@@ -5275,7 +5306,26 @@ export class Converter {
           resolution = MAX_SMOOTH_RESOLUTION;
         }
       }
-      const parts = this.smoothParts(node, refuse);
+      // The block's own material, read before its parts' when a part line
+      // has one, and each material a slot: the block's is slot 0.
+      const own = smoothPartsHaveMaterial(node.commands)
+        ? this.materialFor(node.properties, this.currentTransform().material)
+        : undefined;
+      const parts = this.smoothParts(node, refuse, own);
+      const states = own ? [own] : [];
+      const keys = states.map(materialKey);
+      const slots = parts.map((part) => {
+        if (!part.material) return 0;
+        const key = materialKey(part.material);
+        const slot = keys.indexOf(key);
+        if (slot >= 0) return slot;
+        if (keys.length === MAX_SMOOTH_MATERIALS)
+          throw refuse(
+            `has more than ${MAX_SMOOTH_MATERIALS} materials, the most a smooth ${operation} is drawn in: ${part.called} is one more — give parts the same material, or draw it as several blocks`,
+          );
+        states.push(part.material);
+        return keys.push(key) - 1;
+      });
       if (parts.length === 0)
         throw refuse(
           "needs at least one `ball` or `capsule` line, and its block has none",
@@ -5363,7 +5413,13 @@ export class Converter {
       const left = this.maxVertices - this.vertexCount;
       let geometry: THREE.BufferGeometry;
       try {
-        geometry = smoothUnionGeometry(parts, blend, grid, left);
+        geometry = smoothUnionGeometry(
+          parts,
+          blend,
+          grid,
+          left,
+          keys.length > 1 ? slots : undefined,
+        );
       } catch (error) {
         if (!(error instanceof SmoothUnionOverflow)) throw error;
         // Vertices go as the square of the resolution, and as many again are
@@ -5399,21 +5455,47 @@ export class Converter {
         this.warn(
           `${where} is solid: its \`shell\` (${readable(shell)}) leaves no hollow its grid can draw (a cell is ${readable(grid.cell)}) — lower \`shell\`, or take the line out`,
         );
-      return this.finishMesh(geometry, node);
+      if (!own) return this.finishMesh(geometry, node);
+      // The block's material was read once, before its parts: the mesh is
+      // made of the states, and of the slots that have a triangle (a part
+      // inside another has none). One slot is one material and no group.
+      const drawn = (geometry.userData.slots as number[] | undefined) ?? [0];
+      Reflect.deleteProperty(geometry.userData, "slots");
+      const materials = drawn.map((slot) =>
+        this.createMaterial({ properties: {} }, at(states, slot)),
+      );
+      let mesh: THREE.Mesh | undefined;
+      try {
+        mesh = this.makeMesh(
+          geometry,
+          materials.length === 1 ? at(materials, 0) : materials,
+        );
+        this.applyExplicitTransforms(mesh, node.properties, true);
+        this.applyCurrentTransform(mesh);
+        return mesh;
+      } catch (error) {
+        if (mesh) disposeObject3D(mesh);
+        throw error;
+      }
     });
   }
 
   /** A `smoothUnion`'s parts as written, in order, each with what an error
-   *  calls it. */
+   *  calls it, and its own material where its line has one: `base` (the
+   *  block's) with the line's options over it. */
   private smoothParts(
     node: SmoothUnionNode,
     refuse: (why: string) => Error,
-  ): (SmoothPart & { called: string })[] {
+    base?: MaterialState,
+  ): (SmoothPart & { called: string; material?: MaterialState })[] {
     const own =
       node.properties.radius === undefined
         ? undefined
         : this.evaluateNumber(node.properties.radius);
-    const parts: (SmoothPart & { called: string })[] = [];
+    const parts: (SmoothPart & {
+      called: string;
+      material?: MaterialState;
+    })[] = [];
     const run = (command: SmoothUnionCommand): void => {
       if (++this.pathCommandCount > this.maxLoopIterations)
         throw new ShapeScriptLimitError(
@@ -5470,15 +5552,20 @@ export class Converter {
               `has a \`radius\` of ${radius} at ${called} — a radius is more than 0`,
             );
           const [x = 0, y = 0, z = 0, ...end] = numbers as number[];
+          const material =
+            command.material && base
+              ? { material: this.materialFor(command.material, base) }
+              : {};
           parts.push(
             command.type === "ball"
-              ? { kind: "ball", centre: [x, y, z], radius, called }
+              ? { kind: "ball", centre: [x, y, z], radius, called, ...material }
               : {
                   kind: "capsule",
                   from: [x, y, z],
                   to: end as SmoothVector,
                   radius,
                   called,
+                  ...material,
                 },
           );
           break;

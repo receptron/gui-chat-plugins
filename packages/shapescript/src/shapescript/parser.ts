@@ -43,6 +43,7 @@ import {
   SmoothUnionNode,
   SmoothUnionCommand,
   SmoothPartCommand,
+  SmoothPartMaterial,
   DeformNode,
   ModifierNode,
   AxisName,
@@ -81,6 +82,20 @@ const unsupportedMessage = (name: string): string | undefined =>
 
 /** This package's deformation and modifier blocks, which upstream has none
  *  of. */
+/** What a `ball` or `capsule` line of a smooth body takes after its radius:
+ *  the material options that are keywords, so each ends the one before it. */
+const SMOOTH_PART_MATERIAL: Partial<
+  Record<TokenType, keyof SmoothPartMaterial>
+> = {
+  [TokenType.COLOR]: "color",
+  [TokenType.OPACITY]: "opacity",
+  [TokenType.MATERIAL]: "material",
+  [TokenType.METALLICITY]: "metallicity",
+  [TokenType.ROUGHNESS]: "roughness",
+  [TokenType.GLOW]: "glow",
+  [TokenType.TEXTURE]: "texture",
+};
+
 const DEFORM_KINDS = ["bend", "twist", "taper"] as const;
 const MODIFIER_KINDS = ["mirror", "solidify"] as const;
 type OwnBlockKind = DeformNode["kind"] | ModifierNode["kind"];
@@ -2575,6 +2590,21 @@ export class Parser {
     if (this.isWord(this.current(), "radius")) {
       this.advance();
       command.radius = this.parseExpression();
+    }
+    // The part's own material: each of a shape's material options that is a
+    // keyword, once, to the end of the line.
+    for (;;) {
+      const token = this.current();
+      const option = SMOOTH_PART_MATERIAL[token.type];
+      if (option === undefined) break;
+      const material = (command.material ??= {});
+      if (material[option] !== undefined)
+        throw new ParseError(
+          `A \`${name}\`'s \`${type}\` takes one \`${option}\``,
+          token.line,
+          token.column,
+        );
+      this.parseProperty(material);
     }
     return command;
   }
