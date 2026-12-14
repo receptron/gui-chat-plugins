@@ -552,6 +552,11 @@ export interface SmoothUnionNode {
   blend?: Expression;
   /** `resolution n`: the cells along the longest side of the parts' box. */
   resolution?: Expression;
+  /** `smoothDifference` (the first part, less the rest) or
+   *  `smoothIntersection` (what every part holds); a union without. */
+  operation?: "difference" | "intersection";
+  /** `shell t`: the body hollow, with a wall at least `t` thick. */
+  shell?: Expression;
   /** The block's own options: placement, material, and here `radius` (of the
    *  parts that name none). */
   properties: ShapeProperties;

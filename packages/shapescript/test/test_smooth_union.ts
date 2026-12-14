@@ -4,8 +4,9 @@
 // body is the negative side of, and the mesh on its own: closed by its own
 // indices, facing out, on the function's surface, with the volume its parts
 // have. Then the block in a script: what it takes, what it refuses and why,
-// and that a boolean and every export read it as a solid. Last the sample, a
-// teddy bear, with its ears moved.
+// and that a boolean and every export read it as a solid. Then the sample, a
+// teddy bear, with its ears moved. Last `smoothDifference`,
+// `smoothIntersection` and `shell`, which are the same function turned over.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -17,10 +18,12 @@ import {
   MAX_SMOOTH_WORK,
   MIN_SMOOTH_RESOLUTION,
   SmoothUnionOverflow,
+  smoothAxisGap,
   smoothResolutionWithin,
   smoothUnionDistance,
   smoothUnionGeometry,
   smoothUnionGrid,
+  type SmoothHow,
   type SmoothPart,
   type SmoothVector,
 } from "../src/shapescript/smoothUnion";
@@ -1150,7 +1153,7 @@ describe("what smoothUnion refuses", () => {
       assert.throws(() => parseShapeScript(script), why);
     parse(
       union("blend 0", "sphere"),
-      /Unexpected `sphere` in a `smoothUnion` — it takes `ball x y z radius r` and `capsule x y z x y z radius r` lines, `for` loops of them, `blend`, `resolution`, `radius` and a shape's own options/,
+      /Unexpected `sphere` in a `smoothUnion` — it takes `ball x y z radius r` and `capsule x y z x y z radius r` lines, `for` loops of them, `blend`, `resolution`, `shell`, `radius` and a shape's own options/,
     );
     parse(
       union("blend 0", "for i in 1 to 2 {", " blend 1", "}"),
@@ -1569,3 +1572,684 @@ function volumeBelow(geometry: THREE.BufferGeometry, height = 1.2): number {
   }
   return volume;
 }
+
+// `smoothDifference`, `smoothIntersection` and `shell`: the function, the
+// grid and the mesh, then the blocks in a script, in print and as a sample.
+
+/** A ball, a ball that overlaps it and a capsule through both: parts that
+ *  share a place, and that leave some of the first. */
+const TRIO: SmoothPart[] = [
+  ball(0, 0, 0, 1),
+  ball(0.7, 0.2, 0, 0.8),
+  capsule([-0.2, 0.3, -1], [0.4, 0.2, 1], 0.6),
+];
+const DIFFERENCE: SmoothHow = { operation: "difference" };
+const INTERSECTION: SmoothHow = { operation: "intersection" };
+/** Every body but the plain union, solid and hollow. */
+const HOWS: SmoothHow[] = [
+  DIFFERENCE,
+  INTERSECTION,
+  { shell: 0.12 },
+  { ...DIFFERENCE, shell: 0.12 },
+  { ...INTERSECTION, shell: 0.12 },
+];
+const shaped = (
+  parts: readonly SmoothPart[],
+  blend: number,
+  resolution: number,
+  how: SmoothHow,
+): THREE.BufferGeometry =>
+  smoothUnionGeometry(
+    parts,
+    blend,
+    smoothUnionGrid(parts, blend, resolution, how),
+  );
+
+/** Places at random in a box 3 across about the origin. The same every
+ *  time. */
+function places(count: number): SmoothVector[] {
+  let state = 7;
+  const next = (): number =>
+    (state = (state * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: count }, () => [
+    next() * 3 - 1.5,
+    next() * 3 - 1.5,
+    next() * 3 - 1.5,
+  ]);
+}
+
+/** Each of the trio's own distances at a place, read as a difference or an
+ *  intersection reads it: the cuts of a difference from their insides. */
+const readAs = (
+  operation: "difference" | "intersection",
+  place: SmoothVector,
+): number[] =>
+  TRIO.map(
+    (part, i) =>
+      (operation === "difference" && i > 0 ? -1 : 1) *
+      smoothUnionDistance([part], 0, place),
+  );
+
+describe("the function of a difference, an intersection and a shell", () => {
+  it("is the plain body at a blend of 0, and wherever one surface at most is within the blend", () => {
+    let blended = 0;
+    for (const place of places(3000))
+      for (const operation of ["difference", "intersection"] as const) {
+        const each = readAs(operation, place);
+        const plain = Math.max(...each);
+        const how = { operation };
+        near([smoothUnionDistance(TRIO, 0, place, how)], [plain], 1e-12);
+        const drawn = smoothUnionDistance(TRIO, 0.2, place, how);
+        if (each.filter((distance) => distance > -0.2).length < 2)
+          near([drawn], [plain], 1e-12);
+        else {
+          // A blend only takes away: the body is inside the plain one.
+          assert.ok(drawn > plain);
+          near(
+            [drawn],
+            [Math.hypot(...each.map((d) => Math.max(0.2 + d, 0))) - 0.2],
+            1e-12,
+          );
+          blended++;
+        }
+      }
+    assert.ok(blended > 500, `${blended}`);
+  });
+
+  it("does not depend on the order of the parts, but for a difference's first", () => {
+    const [first, second, third] = TRIO as [SmoothPart, SmoothPart, SmoothPart];
+    for (const place of places(300)) {
+      near(
+        [smoothUnionDistance([first, third, second], 0.3, place, DIFFERENCE)],
+        [smoothUnionDistance(TRIO, 0.3, place, DIFFERENCE)],
+        1e-12,
+      );
+      near(
+        [smoothUnionDistance([third, first, second], 0.3, place, INTERSECTION)],
+        [smoothUnionDistance(TRIO, 0.3, place, INTERSECTION)],
+        1e-12,
+      );
+    }
+    assert.notEqual(
+      smoothUnionDistance([second, first, third], 0.3, [0, 0, 0], DIFFERENCE),
+      smoothUnionDistance(TRIO, 0.3, [0, 0, 0], DIFFERENCE),
+    );
+  });
+
+  it("of a shell is the body less a hollow, and the wall is no thinner than the shell", () => {
+    // A ball alone: the wall is the shell, exactly.
+    for (const [x, y, z] of places(200)) {
+      const far = Math.hypot(x, y, z);
+      near(
+        [
+          smoothUnionDistance([ball(0, 0, 0, 1)], 0.3, [x, y, z], {
+            shell: 0.25,
+          }),
+        ],
+        [Math.max(far - 1, 0.75 - far)],
+        1e-12,
+      );
+    }
+    const directions = places(12).map(([x, y, z]) => {
+      const length = Math.hypot(x, y, z);
+      return [x / length, y / length, z / length] as SmoothVector;
+    });
+    for (const how of [{}, DIFFERENCE, INTERSECTION] as SmoothHow[]) {
+      let hollow = 0;
+      for (const place of places(4000)) {
+        const body = smoothUnionDistance(TRIO, 0.2, place, how);
+        const wall = smoothUnionDistance(TRIO, 0.2, place, {
+          ...how,
+          shell: 0.12,
+        });
+        // Outside, the shell is the body: its outer surface does not move.
+        if (body >= 0) assert.equal(wall, body);
+        if (!(wall > 0 && body < 0)) continue;
+        hollow++;
+        // In the hollow: everywhere within the shell of here is the body.
+        for (const [dx, dy, dz] of directions) {
+          const [x, y, z] = place;
+          const within: SmoothVector = [
+            x + dx * 0.1199,
+            y + dy * 0.1199,
+            z + dz * 0.1199,
+          ];
+          assert.ok(smoothUnionDistance(TRIO, 0.2, within, how) < 0);
+        }
+      }
+      assert.ok(hollow > 5, `${how.operation}: ${hollow}`);
+    }
+  });
+
+  it("measures how far apart two parts' axes are", () => {
+    const along = capsule([-1, 0, 0], [1, 0, 0], 1);
+    assert.equal(smoothAxisGap(ball(0, 0, 0, 1), ball(3, 4, 0, 2)), 5);
+    near([smoothAxisGap(ball(0, 2, 0, 1), along)], [2]);
+    near([smoothAxisGap(along, ball(3, 0, 0, 1))], [2]);
+    // Two that cross, two side by side, and two end to end.
+    near([smoothAxisGap(along, capsule([0, -1, 0.5], [0, 1, 0.5], 1))], [0.5]);
+    near([smoothAxisGap(along, capsule([-3, 2, 0], [5, 2, 0], 1))], [2]);
+    near([smoothAxisGap(along, capsule([2, 0, 0], [4, 0, 0], 1))], [1]);
+    // Any two: no two places on them are nearer, and some two are as near.
+    const parts = scatter(24);
+    const steps = Array.from({ length: 81 }, (_, i) => i / 80);
+    const on = (part: SmoothPart, t: number): THREE.Vector3 =>
+      part.kind === "ball"
+        ? new THREE.Vector3(...part.centre)
+        : new THREE.Vector3(...part.from).lerp(
+            new THREE.Vector3(...part.to),
+            t,
+          );
+    for (const one of parts)
+      for (const other of parts) {
+        let nearest = Infinity;
+        for (const s of steps)
+          for (const t of steps)
+            nearest = Math.min(nearest, on(one, s).distanceTo(on(other, t)));
+        const gap = smoothAxisGap(one, other);
+        assert.ok(gap <= nearest + 1e-9, `${gap} over ${nearest}`);
+        assert.ok(gap > nearest - 0.08, `${gap} under ${nearest}`);
+      }
+  });
+});
+
+describe("the grid of a difference and an intersection", () => {
+  const parts = [ball(0, 0, 0, 1), ball(1, 0, 0, 1), ball(0.5, 3, 0, 2.5)];
+
+  it("is the first part's box, or the box every part shares, with no room for a blend", () => {
+    const cut = smoothUnionGrid(parts, 0.5, 10, DIFFERENCE);
+    assert.deepEqual(cut.box, { min: [-1, -1, -1], max: [1, 1, 1] });
+    near([cut.cell], [0.2]);
+    assert.deepEqual(cut.cells, [12, 12, 12]);
+    const shared = smoothUnionGrid(parts, 0.5, 10, INTERSECTION);
+    assert.deepEqual(shared.box, { min: [0, 0.5, -1], max: [1, 1, 1] });
+    near([shared.cell], [0.2]);
+    assert.deepEqual(shared.cells, [7, 5, 12]);
+    // A shell changes neither: the outer surface is the body's.
+    assert.deepEqual(
+      smoothUnionGrid(parts, 0.5, 10, { ...DIFFERENCE, shell: 0.3 }).cells,
+      cut.cells,
+    );
+  });
+
+  it("has its outermost points outside the body, by a cell", () => {
+    for (const how of HOWS.filter((each) => each.operation)) {
+      const grid = smoothUnionGrid(TRIO, 0.3, 9, how);
+      const [nx, ny, nz] = grid.cells;
+      let least = Infinity;
+      for (let i = 0; i <= nx; i++)
+        for (let j = 0; j <= ny; j++)
+          for (let k = 0; k <= nz; k++) {
+            if (i % nx && j % ny && k % nz) continue;
+            const place = [i, j, k].map(
+              (n, a) => at(grid.origin, a) + n * grid.cell,
+            ) as SmoothVector;
+            least = Math.min(least, smoothUnionDistance(TRIO, 0.3, place, how));
+          }
+      assert.ok(least > grid.cell * 0.999, `${least} of ${grid.cell}`);
+    }
+  });
+
+  it("counts a part read turned over at every point, and a cut where it reaches", () => {
+    const shared = smoothUnionGrid(parts, 0.1, 20, INTERSECTION);
+    assert.equal(shared.work, shared.points * 4);
+    const pair = [ball(0, 0, 0, 1), ball(1, 0, 0, 0.2)];
+    const cut = smoothUnionGrid(pair, 0.1, 20, DIFFERENCE);
+    assert.ok(cut.work > cut.points * 2);
+    assert.ok(cut.work < cut.points * 2.2, `${cut.work} of ${cut.points}`);
+    // A shell's hollow grows a cut, and it is measured that much further.
+    const hollow = smoothUnionGrid(pair, 0.1, 20, {
+      ...DIFFERENCE,
+      shell: 0.3,
+    });
+    assert.ok(hollow.work > cut.work);
+    assert.equal(
+      smoothResolutionWithin(pair, 0.1, 256, cut.work, DIFFERENCE),
+      20,
+    );
+  });
+});
+
+describe("the mesh of a difference, an intersection and a shell", () => {
+  it("closes, indexed, with no vertex on another, whatever the body", () => {
+    for (const how of HOWS)
+      for (const [blend, resolution] of [
+        [0, 28],
+        [0.2, 28],
+        [0.2, 9],
+        [0.6, 16],
+      ] as const) {
+        const geometry = shaped(TRIO, blend, resolution, how);
+        const said = `${JSON.stringify(how)} blend ${blend} at ${resolution}`;
+        assert.ok(geometry.index, said);
+        const surface = surfaceOf(geometry);
+        assert.equal(surface.open, 0, said);
+        assert.equal(surface.unused, 0, said);
+        assert.equal(coincident(geometry), 0, said);
+        if (count(geometry) > 0) {
+          assert.ok(volumeOf(geometry) > 0, said);
+          assert.ok(leastArea(geometry) > 0, said);
+        }
+        geometry.dispose();
+      }
+  });
+
+  it("puts every vertex on the function's surface, and faces every triangle out", () => {
+    for (const how of HOWS) {
+      const grid = smoothUnionGrid(TRIO, 0.2, 40, how);
+      const geometry = smoothUnionGeometry(TRIO, 0.2, grid);
+      const normals = geometry.getAttribute("normal");
+      let worst = 0;
+      for (let i = 0; i < normals.count; i++)
+        worst = Math.max(
+          worst,
+          Math.abs(
+            smoothUnionDistance(TRIO, 0.2, pointOf(geometry, i).toArray(), how),
+          ),
+        );
+      assert.ok(worst < grid.cell * 0.2, `${worst / grid.cell} of a cell`);
+      for (const triangle of trianglesOf(geometry)) {
+        const [a, b, c] = triangle.map((i) => pointOf(geometry, i)) as [
+          THREE.Vector3,
+          THREE.Vector3,
+          THREE.Vector3,
+        ];
+        const facing = b.sub(a).cross(c.sub(a));
+        for (const i of triangle)
+          assert.ok(
+            new THREE.Vector3().fromBufferAttribute(normals, i).dot(facing) > 0,
+            JSON.stringify(how),
+          );
+      }
+      geometry.dispose();
+    }
+  });
+
+  it("has the volume its parts leave, less what a blend rounds off", () => {
+    const pair = [ball(0, 0, 0, 1), ball(1, 0, 0, 1)];
+    const lens = 2 * BALL_VOLUME - twoBalls(1);
+    for (const [how, exact] of [
+      [DIFFERENCE, BALL_VOLUME - lens],
+      [INTERSECTION, lens],
+    ] as const) {
+      const [plain, rounded] = [0, 0.2].map((blend) => {
+        const geometry = shaped(pair, blend, 64, how);
+        assert.deepEqual(surfaceOf(geometry), {
+          open: 0,
+          bodies: 1,
+          euler: 2,
+          unused: 0,
+        });
+        const volume = volumeOf(geometry);
+        geometry.dispose();
+        return volume;
+      }) as [number, number];
+      assert.ok(Math.abs(plain - exact) < exact * 0.01, `${plain} of ${exact}`);
+      assert.ok(rounded < plain * 0.99 && rounded > plain * 0.8, `${rounded}`);
+    }
+  });
+
+  it("draws a shell as a body round a hollow, and says how much of the grid is hollow", () => {
+    const whole = shaped([ball(0, 0, 0, 1)], 0, 48, {});
+    const hollow = shaped([ball(0, 0, 0, 1)], 0, 48, { shell: 0.25 });
+    // Two closed surfaces, the inner one facing in: its volume is taken off.
+    assert.deepEqual(surfaceOf(hollow), {
+      open: 0,
+      bodies: 2,
+      euler: 4,
+      unused: 0,
+    });
+    const exact = BALL_VOLUME * (1 - 0.75 ** 3);
+    assert.ok(Math.abs(volumeOf(hollow) - exact) < exact * 0.01);
+    near(sizeOf(hollow), sizeOf(whole), 1e-6);
+    assert.ok(hollow.userData.hollow > 20_000, `${hollow.userData.hollow}`);
+    assert.equal(whole.userData.hollow, 0);
+    // A shell as thick as the part leaves the part.
+    const thick = shaped([ball(0, 0, 0, 1)], 0, 48, { shell: 1 });
+    assert.equal(thick.userData.hollow, 0);
+    assert.equal(count(thick), count(whole));
+    for (const geometry of [whole, hollow, thick]) geometry.dispose();
+  });
+
+  it("is the union's own mesh where nothing asks for another", () => {
+    const plain = meshOf(BEAR, 0.16, 32);
+    const asked = shaped(BEAR, 0.16, 32, { operation: "union", shell: 0 });
+    assert.deepEqual(
+      asked.getAttribute("position").array,
+      plain.getAttribute("position").array,
+    );
+    assert.deepEqual(asked.index?.array, plain.index?.array);
+    plain.dispose();
+    asked.dispose();
+  });
+
+  it("is empty where nothing is left, or nothing a grid point is in", () => {
+    for (const [parts, how] of [
+      [[ball(0, 0, 0, 1), ball(0, 0, 0, 2)], DIFFERENCE],
+      [[ball(0, 0, 0, 1), ball(1.99, 0, 0, 1)], INTERSECTION],
+    ] as const) {
+      const geometry = shaped(parts, 0, 8, how);
+      assert.equal(count(geometry), 0);
+      assert.equal(geometry.index?.count, 0);
+      geometry.dispose();
+    }
+  });
+});
+
+/** `<name> { <lines> }`, one statement a line. */
+const blockOf = (name: string, ...lines: string[]) =>
+  `${name} {\n ${lines.join("\n ")}\n}`;
+const BOWL = blockOf(
+  "smoothDifference",
+  "blend 0.1",
+  "resolution 40",
+  "ball 0 0 0 radius 1",
+  "ball 0 1 0 radius 1",
+);
+const LENS = blockOf(
+  "smoothIntersection",
+  "blend 0.1",
+  "resolution 40",
+  "ball 0 0 0 radius 1",
+  "ball 1 0 0 radius 1",
+);
+const HOLLOW = blockOf(
+  "smoothUnion",
+  "blend 0.3",
+  "shell 0.2",
+  "resolution 40",
+  "ball 0 0 0 radius 1",
+  "ball 1.2 0 0 radius 0.6",
+);
+const HOLLOW_PARTS = [ball(0, 0, 0, 1), ball(1.2, 0, 0, 0.6)];
+const warningsOf = (script: string): string[] =>
+  build(script, (_, warnings) => warnings);
+
+describe("smoothDifference, smoothIntersection and shell in a script", () => {
+  it("draw the first part less the rest, what every part holds, and a hollow body", () => {
+    for (const [script, parts, blend, how, size] of [
+      [
+        BOWL,
+        [ball(0, 0, 0, 1), ball(0, 1, 0, 1)],
+        0.1,
+        DIFFERENCE,
+        [2, 1.5, 2],
+      ],
+      [
+        LENS,
+        [ball(0, 0, 0, 1), ball(1, 0, 0, 1)],
+        0.1,
+        INTERSECTION,
+        [1, 1.73, 1.73],
+      ],
+      [HOLLOW, HOLLOW_PARTS, 0.3, { shell: 0.2 }, [2.8, 2, 2]],
+    ] as const) {
+      assert.deepEqual(warningsOf(script), [], script);
+      solid(script, (world) => {
+        const drawn = shaped(parts, blend, 40, how);
+        assert.equal(count(world), count(drawn));
+        near([volumeOf(world)], [volumeOf(drawn)], 1e-6);
+        drawn.dispose();
+        assert.equal(surfaceOf(world).open, 0);
+        // A blend rounds a rim and an edge off, by less than itself.
+        sizeOf(world).forEach((side, a) =>
+          assert.ok(
+            side < at(size, a) + 0.01 && side > at(size, a) - 0.1,
+            `${side} of ${at(size, a)}`,
+          ),
+        );
+      });
+    }
+  });
+
+  it("take what a smoothUnion takes: a radius of the block's, loops, a place", () => {
+    solid(
+      blockOf(
+        "smoothDifference",
+        "blend 0.05",
+        "radius 1",
+        "position 5 0 0",
+        "ball 0 0 0",
+        "for side in (-1 1) {",
+        " capsule side 0 -2 side 0 2 radius 0.4",
+        "}",
+      ),
+      (world) => {
+        assert.equal(surfaceOf(world).open, 0);
+        const box = boxOf(world);
+        near([box.min.y, box.max.y], [-1, 1], 0.01);
+        // A groove down each side takes the ball's widest: it is narrower,
+        // by the same on both sides.
+        const wide = box.max.x - box.min.x;
+        assert.ok(wide < 1.9 && wide > 1.7, `${wide}`);
+        near([(box.min.x + box.max.x) / 2], [5], 0.01);
+      },
+    );
+  });
+
+  it("warn of a wall thinner than a cell, and say the resolution that draws it", () => {
+    const shell = (resolution: number) =>
+      blockOf(
+        "smoothUnion",
+        "blend 0",
+        `resolution ${resolution}`,
+        "shell 0.05",
+        "ball 0 0 0 radius 1",
+      );
+    assert.deepEqual(warningsOf(shell(10)), [
+      "`smoothUnion` (line 1) has a wall thinner than its grid draws: its `shell` is 0.05 thick, less than a cell (0.2), and may be holed or missing — raise `resolution` to 40 or more, or make it thicker",
+    ]);
+    assert.deepEqual(warningsOf(shell(40)), []);
+    // What a cut leaves behind it, and under the surface where it is inside.
+    const cut = (...cutters: string[]) =>
+      warningsOf(
+        blockOf(
+          "smoothDifference",
+          "blend 0",
+          "resolution 10",
+          "ball 0 0 0 radius 1",
+          ...cutters,
+        ),
+      );
+    assert.deepEqual(cut("ball 0 0.1 0 radius 0.95"), [
+      "`smoothDifference` (line 1) has a wall thinner than its grid draws: what part 2 (line 5, a `ball`) leaves of part 1 (line 4, a `ball`) is 0.15 thick, less than a cell (0.2), and may be holed or missing — raise `resolution` to 14 or more, or make it thicker",
+    ]);
+    assert.match(
+      at(cut("ball 0 0 0 radius 0.5", "ball 0.4 0 0 radius 0.5"), 0),
+      /what part 3 \(line 6, a `ball`\) leaves of part 1 \(line 4, a `ball`\) is 0\.1 thick, less than a cell \(0\.2\)/,
+    );
+    assert.deepEqual(cut("ball 0 0 0 radius 0.5", "ball 2 0 0 radius 1.5"), []);
+    // What two parts of an intersection share.
+    const shared = warningsOf(
+      blockOf(
+        "smoothIntersection",
+        "blend 0",
+        "resolution 4",
+        "ball 0 0 0 radius 1",
+        "ball 1.1 1.1 0 radius 1",
+      ),
+    );
+    assert.equal(shared.length, 1);
+    assert.match(
+      at(shared, 0),
+      /^`smoothIntersection` \(line 1\) has a wall thinner than its grid draws: what part 1 \(line 4, a `ball`\) and part 2 \(line 5, a `ball`\) share is 0\.444\d* thick, less than a cell \(0\.5\), and may be holed or missing — raise `resolution` to 5 or more, or make it thicker$/,
+    );
+  });
+
+  it("say that a shell as thick as its body leaves it solid", () => {
+    build(
+      blockOf("smoothUnion", "blend 0", "shell 1.5", "ball 0 0 0 radius 1"),
+      (meshes, warnings) => {
+        assert.deepEqual(surfaceOf(at(meshes, 0).geometry), {
+          open: 0,
+          bodies: 1,
+          euler: 2,
+          unused: 0,
+        });
+        assert.deepEqual(warnings, [
+          "`smoothUnion` (line 1) is solid: its `shell` (1.5) leaves no hollow its grid can draw (a cell is 0.0416667) — lower `shell`, or take the line out",
+        ]);
+      },
+    );
+    assert.deepEqual(
+      warningsOf(
+        blockOf("smoothUnion", "blend 0", "shell 0", "ball 0 0 0 radius 1"),
+      ),
+      [],
+    );
+  });
+
+  it("refuse what leaves nothing, with what to change", () => {
+    refused(
+      blockOf("smoothDifference", "ball 0 0 0 radius 1"),
+      /`smoothDifference` \(line 1\) needs a `blend` line: .* or `blend 0` for a plain difference/,
+    );
+    refused(
+      blockOf(
+        "smoothIntersection",
+        "blend 0",
+        "shell -1",
+        "ball 0 0 0 radius 1",
+      ),
+      /`smoothIntersection` \(line 1\) needs `shell` to be 0 or more, not -1 — it is how thick the wall of the hollow body is, and 0 is solid/,
+    );
+    refused(
+      blockOf(
+        "smoothIntersection",
+        "blend 0.1",
+        "ball 0 0 0 radius 1",
+        "ball 2.5 0 0 radius 1",
+      ),
+      /`smoothIntersection` \(line 1\) has nothing to draw: part 1 \(line 3, a `ball`\) and part 2 \(line 4, a `ball`\) are 0\.5 apart, and an intersection is what every part holds — move them together, or join them with `smoothUnion`/,
+    );
+    refused(
+      blockOf(
+        "smoothDifference",
+        "blend 0",
+        "ball 0 0 0 radius 1",
+        "ball 0 0 0 radius 2",
+      ),
+      /`smoothDifference` \(line 1\) has nothing its grid can draw: the parts after part 1 \(line 3, a `ball`\) cut all of it away, or what is left is thinner than a cell \(0\.0416667\) — raise `resolution` or move the parts/,
+    );
+    refused(
+      blockOf(
+        "smoothIntersection",
+        "blend 0.5",
+        "resolution 8",
+        "ball 0 0 0 radius 1",
+        "ball 1.8 0 0 radius 1",
+      ),
+      /`smoothIntersection` \(line 1\) has nothing its grid can draw: its parts share no place, or what is left is thinner than a cell \(0\.25\), and a `blend` \(0\.5\) takes more — lower it, raise `resolution`, or move the parts/,
+    );
+    refused(
+      blockOf("smoothDifference", "blend 0", "resolution 2.5", "ball 0 0 0"),
+      /`smoothDifference` \(line 1\) needs `resolution` to be a whole number/,
+    );
+  });
+
+  it("read their own names in what the parser refuses, and leave a script's own alone", () => {
+    const parse = (script: string, why: RegExp) =>
+      assert.throws(() => parseShapeScript(script), why);
+    parse(
+      blockOf("smoothDifference", "blend 0", "sphere"),
+      /Unexpected `sphere` in a `smoothDifference` — it takes/,
+    );
+    parse(
+      blockOf("smoothIntersection", "shell 0.1", "shell 0.2"),
+      /`smoothIntersection` takes one `shell`/,
+    );
+    parse(blockOf("smoothUnion", "shell"), /`shell` needs a thickness/);
+    parse(
+      blockOf("smoothDifference", "blend 0", "capsule"),
+      /A `smoothDifference`'s `capsule` needs its two ends/,
+    );
+    build(
+      "define smoothDifference 3\ndefine shell 2\ncube {\n size smoothDifference shell 1\n}",
+      (meshes) => near(sizeOf(at(meshes, 0).geometry), [3, 2, 1]),
+    );
+    build(
+      "define smoothIntersection {\n sphere\n}\nsmoothIntersection {\n size 2\n}",
+      (meshes) => near(sizeOf(at(meshes, 0).geometry), [1, 1, 1], 1e-3),
+    );
+  });
+
+  it("are cut as solids by both engines, a hollow one into a cup", async () => {
+    await loadManifold();
+    for (const engine of ["three-bvh-csg", "manifold"] as const)
+      solid(
+        `difference {\n ${inset(HOLLOW)}\n cube {\n  position 0 2 0\n  size 4\n }\n}`,
+        (world) => {
+          near(sizeOf(world), [2.8, 1, 2], 0.01);
+          const whole = shaped(HOLLOW_PARTS, 0.3, 40, { shell: 0.2 });
+          const half = volumeOf(whole) / 2;
+          whole.dispose();
+          assert.ok(Math.abs(volumeOf(world) - half) < half * 0.01);
+        },
+        engine,
+      );
+  });
+
+  it("print closed: a bowl, a lens, and a body with one sealed hollow", async () => {
+    for (const [script, cavities] of [
+      [BOWL, 0],
+      [LENS, 0],
+      [BOWL.replace("blend 0.1", "blend 0"), 0],
+      [LENS.replace("blend 0.1", "blend 0"), 0],
+      [HOLLOW, 1],
+      [BOWL.replace("blend 0.1", "blend 0.1\n shell 0.1"), 1],
+      [`scale -1 1 1\n${HOLLOW}`, 1],
+    ] as const) {
+      const { report } = await shapeScriptToPrintableStl(script);
+      assert.equal(report.bodies, 1, script);
+      assert.equal(report.cavities, cavities, script);
+      // No hole through any; the kernel counts a sealed hollow as one less.
+      assert.equal(report.genus + cavities, 0, script);
+      assert.deepEqual(report.warnings, [], script);
+      assert.equal(report.nonManifoldEdges, 0, script);
+      assert.deepEqual(report.skipped, [], script);
+    }
+    const { report } = await shapeScriptToPrintableStl(HOLLOW, {
+      unitScale: 10,
+    });
+    const drawn = shaped(HOLLOW_PARTS, 0.3, 40, { shell: 0.2 });
+    const exact = volumeOf(drawn) * 1000;
+    assert.ok(Math.abs(report.volumeMm3 - exact) < exact * 1e-4);
+    assert.equal(report.triangles, (drawn.index?.count ?? 0) / 3);
+    drawn.dispose();
+  });
+});
+
+describe("the bowl, the pebble and the shell", () => {
+  const SAMPLE = (
+    samples.find((sample) => sample.name === "Smooth Difference")?.args as {
+      script: string;
+    }
+  ).script;
+
+  it("is a sample the tool takes, with nothing to report", async () => {
+    const result = await executePresentShapeScript(
+      {} as never,
+      { title: "Bowl, Pebble and Shell", script: SAMPLE } as never,
+    );
+    assert.ok(!("error" in result && result.error), JSON.stringify(result));
+    build(SAMPLE, (meshes, warnings) => {
+      assert.deepEqual(warnings, []);
+      assert.equal(meshes.length, 3);
+      for (const mesh of meshes.slice(0, 2))
+        assert.deepEqual(surfaceOf(mesh.geometry), {
+          open: 0,
+          bodies: 1,
+          euler: 2,
+          unused: 0,
+        });
+    });
+  });
+
+  it("prints as three bodies, the cut one open to its hollow", async () => {
+    const { report } = await shapeScriptToPrintableStl(SAMPLE);
+    assert.equal(report.bodies, 3);
+    assert.equal(report.cavities, 0);
+    assert.equal(report.nonManifoldEdges, 0);
+    assert.deepEqual(report.skipped, []);
+  });
+});

@@ -27,6 +27,15 @@
 //   walked a layer at a time and two layers are held, so memory is the grid's
 //   cross-section and the mesh, and the mesh stops at the vertices it may have.
 //
+// - **The other bodies** (`SmoothHow`). An intersection is the same function
+//   with every distance turned over, and turned back: `√Σ max(b + d, 0)² − b`,
+//   what every part holds, less a fillet in its creases. A difference is the
+//   intersection of its first part and the outsides of the rest. A shell is
+//   the body less the same body made of parts `shell` smaller (and of cuts
+//   `shell` larger): the function only rises with a distance, and a distance
+//   changes by no more than a step, so every place within `shell` of the
+//   hollow is in the body. The wall is nowhere thinner than `shell`.
+//
 // Nothing here knows the script: lengths are the caller's units and parts are
 // counted from 0.
 
@@ -40,6 +49,15 @@ export type SmoothVector = [number, number, number];
 export type SmoothPart =
   | { kind: "ball"; centre: SmoothVector; radius: number }
   | { kind: "capsule"; from: SmoothVector; to: SmoothVector; radius: number };
+
+/** Which body the parts make, and how thick its wall is when it is hollow
+ *  (0, or none, is solid). Of a difference the first part is the body and the
+ *  rest are cut from it. */
+export type SmoothOperation = "union" | "difference" | "intersection";
+export interface SmoothHow {
+  operation?: SmoothOperation;
+  shell?: number;
+}
 
 /** The cells along the longest side of the parts' box: the fewest, the most,
  *  and how many when a block names none. */
@@ -75,8 +93,11 @@ export interface SmoothGrid {
    *  one for each part at each point near enough for that part to matter
    *  there (a distance measured). */
   work: number;
-  /** The parts' own box, with no room for the blend. */
+  /** The parts' own box, with no room for the blend: of a difference its
+   *  first part's, of an intersection the box every part's box shares. */
   box: { min: SmoothVector; max: SmoothVector };
+  /** The body the grid was made for. */
+  how: SmoothHow;
 }
 
 const AXES = [0, 1, 2] as const;
@@ -101,17 +122,36 @@ function boxOf(part: SmoothPart): { min: SmoothVector; max: SmoothVector } {
   };
 }
 
-/** The grid's points a part is measured at, as the first and the last along
- *  each axis: those within the blend and a cell of the part's box, and one
- *  more for rounding. A part's distance at any other point is more than the
- *  blend and a cell, where it changes neither the surface nor a vertex. */
+/** 1 for a part whose distance the function reads as it is, −1 for one it
+ *  reads turned over: every part of an intersection, and the first of a
+ *  difference. The result is turned back (`signOf`). */
+const turnOf = (
+  operation: SmoothOperation | undefined,
+  part: number,
+): number =>
+  operation === "intersection" || (operation === "difference" && part === 0)
+    ? -1
+    : 1;
+const signOf = ({ operation = "union" }: SmoothHow): number =>
+  operation === "union" ? 1 : -1;
+
+/** The grid's points part `index` is measured at, as the first and the last
+ *  along each axis: those within the blend and a cell of the part's box (and
+ *  of a cut, the shell its hollow grows it by), and one more for rounding. A
+ *  part's distance at any other point is more than the blend and a cell,
+ *  where it changes neither the surface nor a vertex. A part read turned
+ *  over matters everywhere outside it, and is measured at every point. */
 function reachOf(
   part: SmoothPart,
+  index: number,
   blend: number,
-  grid: Pick<SmoothGrid, "cell" | "origin" | "cells">,
+  grid: Pick<SmoothGrid, "cell" | "origin" | "cells" | "how">,
 ): [number, number][] {
+  if (turnOf(grid.how.operation, index) < 0)
+    return AXES.map((a) => [0, grid.cells[a]]);
   const box = boxOf(part);
-  const reach = blend + grid.cell;
+  const reach =
+    blend + grid.cell + (signOf(grid.how) < 0 ? (grid.how.shell ?? 0) : 0);
   return AXES.map((a) => [
     Math.max(0, Math.floor((box.min[a] - reach - grid.origin[a]) / grid.cell)),
     Math.min(
@@ -132,24 +172,38 @@ function reachOf(
  *  outermost points are outside the body by a cell, and the mesh closes
  *  inside the grid.
  *
+ *  A difference is inside its first part and an intersection inside every
+ *  part, blend or none, so their box is the first part's, or the box every
+ *  part's box shares (there is one where every two parts overlap: see
+ *  `smoothAxisGap`), with no room.
+ *
  *  Nothing is measured here: the answer is arithmetic on the parts' boxes. */
 export function smoothUnionGrid(
   parts: readonly SmoothPart[],
   blend: number,
   resolution: number,
+  how: SmoothHow = {},
 ): SmoothGrid {
-  const min: SmoothVector = [Infinity, Infinity, Infinity];
-  const max: SmoothVector = [-Infinity, -Infinity, -Infinity];
-  for (const part of parts) {
+  const { operation = "union" } = how;
+  const [least, most, start] =
+    operation === "intersection"
+      ? [Math.max, Math.min, -Infinity]
+      : [Math.min, Math.max, Infinity];
+  const min: SmoothVector = [start, start, start];
+  const max: SmoothVector = [-start, -start, -start];
+  for (const part of operation === "difference" ? parts.slice(0, 1) : parts) {
     const box = boxOf(part);
     for (const a of AXES) {
-      min[a] = Math.min(min[a], box.min[a]);
-      max[a] = Math.max(max[a], box.max[a]);
+      min[a] = least(min[a], box.min[a]);
+      max[a] = most(max[a], box.max[a]);
     }
   }
   const longest = Math.max(...AXES.map((a) => max[a] - min[a]));
   const cell = longest / resolution;
-  const room = blend * (1 - 1 / Math.sqrt(Math.max(1, parts.length)));
+  const room =
+    operation === "union"
+      ? blend * (1 - 1 / Math.sqrt(Math.max(1, parts.length)))
+      : 0;
   const cells = AXES.map(
     (a) => Math.ceil((max[a] - min[a] + 2 * room) / cell - 1e-9) + 2,
   ) as SmoothVector;
@@ -158,12 +212,37 @@ export function smoothUnionGrid(
   ) as SmoothVector;
   const points = (cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1);
   let work = points;
-  for (const part of parts)
-    work += reachOf(part, blend, { cell, origin, cells }).reduce(
+  parts.forEach((part, i) => {
+    work += reachOf(part, i, blend, { cell, origin, cells, how }).reduce(
       (count, [first, last]) => count * Math.max(0, last - first + 1),
       1,
     );
-  return { cell, origin, cells, points, work, box: { min, max } };
+  });
+  return { cell, origin, cells, points, work, box: { min, max }, how };
+}
+
+/** How far apart the axes of two parts are at their nearest: a ball's is its
+ *  centre. Less the two radii, it is the gap between them; where that is
+ *  below 0 they overlap by as much, and what both hold is that thick. */
+export function smoothAxisGap(one: SmoothPart, other: SmoothPart): number {
+  const [p, pEnd] = endsOf(one);
+  const [q, qEnd] = endsOf(other);
+  const dot = (u: SmoothVector, v: SmoothVector) =>
+    u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const clamp = (t: number) => Math.min(1, Math.max(0, t));
+  const u = AXES.map((a) => pEnd[a] - p[a]) as SmoothVector;
+  const v = AXES.map((a) => qEnd[a] - q[a]) as SmoothVector;
+  const between = AXES.map((a) => p[a] - q[a]) as SmoothVector;
+  const [uu, vv, uv] = [dot(u, u), dot(v, v), dot(u, v)];
+  const [ub, vb] = [dot(u, between), dot(v, between)];
+  const across = uu * vv - uv * uv;
+  // How far along each axis its nearest place to the other is, from 0 to 1:
+  // of two lines first (of two side by side, from an end), then held to the
+  // other's ends, and the first's nearest to that.
+  let s = uu > 0 && across > 0 ? clamp((uv * vb - ub * vv) / across) : 0;
+  const t = vv > 0 ? clamp((uv * s + vb) / vv) : 0;
+  s = uu > 0 ? clamp((uv * t - ub) / uu) : 0;
+  return Math.hypot(...AXES.map((a) => between[a] + u[a] * s - v[a] * t));
 }
 
 /** The finest resolution, up to `most`, whose grid is within `work`; or
@@ -173,9 +252,10 @@ export function smoothResolutionWithin(
   blend: number,
   most: number,
   work = MAX_SMOOTH_WORK,
+  how: SmoothHow = {},
 ): number | undefined {
   const fits = (resolution: number) =>
-    smoothUnionGrid(parts, blend, resolution).work <= work;
+    smoothUnionGrid(parts, blend, resolution, how).work <= work;
   if (!fits(MIN_SMOOTH_RESOLUTION)) return undefined;
   let low = MIN_SMOOTH_RESOLUTION;
   let high = Math.max(low, most);
@@ -212,10 +292,10 @@ export function smoothUnionDistance(
   parts: readonly SmoothPart[],
   blend: number,
   [x, y, z]: SmoothVector,
+  how: SmoothHow = {},
 ): number {
-  let nearest = Infinity;
-  let sum = 0;
-  for (const part of parts) {
+  const sign = signOf(how);
+  const turned = parts.map((part, i) => {
     const [from, to] = endsOf(part);
     const [ax, ay, az] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     const [px, py, pz] = [x - from[0], y - from[1], z - from[2]];
@@ -225,12 +305,26 @@ export function smoothUnionDistance(
       squared > 0
         ? Math.min(1, Math.max(0, (px * ax + py * ay + pz * az) / squared))
         : 0;
-    const distance =
-      Math.hypot(px - ax * t, py - ay * t, pz - az * t) - part.radius;
-    nearest = Math.min(nearest, distance);
-    if (distance < blend) sum += (blend - distance) ** 2;
-  }
-  return blend > 0 && nearest < blend ? blend - Math.sqrt(sum) : nearest;
+    return (
+      turnOf(how.operation, i) *
+      (Math.hypot(px - ax * t, py - ay * t, pz - az * t) - part.radius)
+    );
+  });
+  /** The body of the parts, each `shift` further off. */
+  const body = (shift: number): number => {
+    let nearest = Infinity;
+    let sum = 0;
+    for (const each of turned) {
+      const distance = each + shift;
+      nearest = Math.min(nearest, distance);
+      if (distance < blend) sum += (blend - distance) ** 2;
+    }
+    return (
+      sign * (blend > 0 && nearest < blend ? blend - Math.sqrt(sum) : nearest)
+    );
+  };
+  const shell = how.shell ?? 0;
+  return shell > 0 ? Math.max(body(0), -body(sign * shell)) : body(0);
 }
 
 /** The mesh ran past the vertices it may have, `layer` layers into a grid of
@@ -260,7 +354,9 @@ interface Layer {
  *  closed, indexed mesh whose triangles face out, with a normal at each
  *  vertex. Throws a `SmoothUnionOverflow` rather than make more than
  *  `maxVertices` vertices. Empty (no vertex, no triangle) when no grid point
- *  is inside the body: every part is thinner than a cell. */
+ *  is inside the body: every part is thinner than a cell, or the parts of a
+ *  difference or an intersection leave nothing. `userData.hollow` is how
+ *  many of the grid's points are in a shell's hollow. */
 export function smoothUnionGeometry(
   parts: readonly SmoothPart[],
   blend: number,
@@ -273,7 +369,12 @@ export function smoothUnionGeometry(
   const stride = nx + 1;
   const layerSize = stride * (ny + 1);
   const packed = pack(parts);
-  const reaches = parts.map((part) => reachOf(part, blend, grid));
+  const reaches = parts.map((part, i) => reachOf(part, i, blend, grid));
+  const sign = signOf(grid.how);
+  // A shell's hollow is the same body with every distance moved by `shift`.
+  const shift = sign * (grid.how.shell ?? 0);
+  const shelled = shift !== 0;
+  let hollow = 0;
 
   const newLayer = (): Layer => ({
     value: new Float64Array(layerSize),
@@ -288,6 +389,9 @@ export function smoothUnionGeometry(
   // measured: the sum of `(blend − d)²`, and of `(blend − d) × ∇d`.
   const sum = new Float64Array(layerSize);
   const pull = new Float64Array(layerSize * 3);
+  // The same two sums for a shell's hollow.
+  const sumIn = new Float64Array(shelled ? layerSize : 0);
+  const pullIn = new Float64Array(shelled ? layerSize * 3 : 0);
 
   /** Measure layer `k` into `layer`. */
   const measure = (k: number, layer: Layer): void => {
@@ -296,6 +400,8 @@ export function smoothUnionGeometry(
     gradient.fill(0);
     sum.fill(0);
     pull.fill(0);
+    sumIn.fill(0);
+    pullIn.fill(0);
     const z = oz + k * cell;
     for (let p = 0; p < parts.length; p++) {
       const [[i0, i1], [j0, j1], [k0, k1]] = reaches[p] as [
@@ -304,6 +410,7 @@ export function smoothUnionGeometry(
         [number, number],
       ];
       if (k < k0 || k > k1) continue;
+      const turn = turnOf(grid.how.operation, p);
       const base = p * PACKED;
       const ax = packed[base] as number;
       const ay = packed[base + 1] as number;
@@ -325,8 +432,8 @@ export function smoothUnionGeometry(
           const qy = py - by * t;
           const qz = pz - bz * t;
           const length = Math.sqrt(qx * qx + qy * qy + qz * qz);
-          const distance = length - radius;
-          const unit = length > 0 ? 1 / length : 0;
+          const distance = turn * (length - radius);
+          const unit = length > 0 ? turn / length : 0;
           const n = j * stride + i;
           if (distance < (value[n] as number)) {
             value[n] = distance;
@@ -341,6 +448,14 @@ export function smoothUnionGeometry(
             pull[n * 3 + 1] = (pull[n * 3 + 1] as number) + qy * weight;
             pull[n * 3 + 2] = (pull[n * 3 + 2] as number) + qz * weight;
           }
+          if (shelled && distance + shift < blend) {
+            const within = blend - distance - shift;
+            const weight = within * unit;
+            sumIn[n] = (sumIn[n] as number) + within ** 2;
+            pullIn[n * 3] = (pullIn[n * 3] as number) + qx * weight;
+            pullIn[n * 3 + 1] = (pullIn[n * 3 + 1] as number) + qy * weight;
+            pullIn[n * 3 + 2] = (pullIn[n * 3 + 2] as number) + qz * weight;
+          }
         }
       }
     }
@@ -353,12 +468,40 @@ export function smoothUnionGeometry(
           // No part within a cell and the blend: outside, and on no edge the
           // surface crosses, so how far outside is never read.
           value[n] = cell;
-        } else if (blend > 0 && nearest < blend) {
-          const reach = Math.sqrt(sum[n] as number);
-          value[n] = blend - reach;
-          gradient[n * 3] = (pull[n * 3] as number) / reach;
-          gradient[n * 3 + 1] = (pull[n * 3 + 1] as number) / reach;
-          gradient[n * 3 + 2] = (pull[n * 3 + 2] as number) / reach;
+        } else {
+          // The hollow's own function and gradient, read before the body's
+          // replace what both are made from.
+          let wall = -Infinity;
+          let inward: number[] = [];
+          if (shelled) {
+            const blended = blend > 0 && nearest + shift < blend;
+            const reach = blended ? Math.sqrt(sumIn[n] as number) : 1;
+            const from = blended ? pullIn : gradient;
+            wall = -sign * (blended ? blend - reach : nearest + shift);
+            inward = [0, 1, 2].map(
+              (a) => (-sign * (from[n * 3 + a] as number)) / reach,
+            );
+          }
+          if (blend > 0 && nearest < blend) {
+            const reach = Math.sqrt(sum[n] as number);
+            value[n] = blend - reach;
+            gradient[n * 3] = (pull[n * 3] as number) / reach;
+            gradient[n * 3 + 1] = (pull[n * 3 + 1] as number) / reach;
+            gradient[n * 3 + 2] = (pull[n * 3 + 2] as number) / reach;
+          }
+          if (sign < 0) {
+            value[n] = -(value[n] as number);
+            for (let a = 0; a < 3; a++)
+              gradient[n * 3 + a] = -(gradient[n * 3 + a] as number);
+          }
+          // A shell is where the body is and its hollow is not.
+          if (wall > (value[n] as number)) {
+            // On the hollow's own surface is in the wall: a hollow that is
+            // one point of the grid, at a part's very middle, is none.
+            value[n] = wall === 0 ? -Number.MIN_VALUE : wall;
+            gradient.set(inward, n * 3);
+            if (wall > 0) hollow++;
+          }
         }
         // The grid's outermost points are outside by construction
         // (`smoothUnionGrid`). Held to it, so that no rounding anywhere can
@@ -530,5 +673,6 @@ export function smoothUnionGeometry(
     new THREE.BufferAttribute(new Float32Array(vertices * 2), 2),
   );
   geometry.setIndex(new THREE.BufferAttribute(indices.slice(0, corners), 1));
+  geometry.userData.hollow = hollow;
   return geometry;
 }
