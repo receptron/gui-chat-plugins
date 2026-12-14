@@ -383,6 +383,17 @@
   is drawn exactly as before**; only its sections are now kept beside its mesh. None of the
   block's words is a keyword. No new dependency, and nothing new exported. A new sample,
   "Sports Car". See the README's "Subdivision surfaces: `subdivision`".
+- **Lattice deformation (a prototype).** `lattice { … }` stands a box of control points round
+  the shapes its block builds (`divisions`, 1 to 8 parts an axis, 2 without the line) and each
+  `move i j k dx dy dz` line moves one, numbered from 1: the shapes follow as a Bézier volume,
+  most near the control point and not at all on the box's far faces. It runs through the
+  pipeline `bend`, `twist` and `taper` share (`segments` cuts coarse shapes first, shapes keep
+  their materials, a closed shape stays closed, normals are carried by the rule's derivative).
+  Numbers are checked before a vertex moves (whole divisions and control points in range,
+  finite offsets, one `move` a control point), a move that folds the shape through itself is
+  refused, and the work is counted and refused over 100,000,000 weights (`MAX_LATTICE_WORK`).
+  None of its words is a keyword, and nothing new is exported. A new sample, "Stylized Face",
+  with a `cheek` and a `jaw` number to edit. See the README's "Lattice deformation: `lattice`".
 
 ## 8.4.1
 

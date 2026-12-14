@@ -133,6 +133,7 @@ tube { point X Y Z radius R (one per line) / smooth / sides N } is a round tube 
 smoothUnion { blend B / resolution N / ball X Y Z radius R / capsule X1 Y1 Z1 X2 Y2 Z2 radius R (one per line) } joins balls and round-ended rods into one smooth body (animals, figures; smoothDifference is the first part less the rest, smoothIntersection what all hold, a shell T line makes any hollow, and a part's line may end with its own color or material: ball X Y Z radius R color 1 1 1),
 subdivision { levels N / ends round / crease rail I sharpness S / one loft of path sections (one per line) } draws that loft as a smooth surface through sections of the same number of points (car bodies, hulls; the points are control points, the surface lies inside them),
 bend { angle A / shapes }, twist { angle A / shapes } and taper { factor F / shapes } (one per line; axis x|y|z, segments N optional) deform their shapes along an axis and nest,
+lattice { divisions L M N / move I J K DX DY DZ (one per control point, numbered from 1) / shapes } reshapes its shapes by moving control points of the box round them (faces, local edits),
 mirror { shapes } (axis x|y|z, replace optional) adds their reflection in a plane of the block and solidify { thickness T / open surfaces } makes a fill or an open wall a solid,
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,

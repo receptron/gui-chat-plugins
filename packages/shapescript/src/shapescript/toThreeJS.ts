@@ -173,8 +173,17 @@ import {
   sliceGeometry,
   slicedTriangleBound,
   type DeformAxis,
+  type DeformBounds,
+  type DeformMove,
   type Deformation,
 } from "./deform";
+import {
+  MAX_LATTICE_DIVISIONS,
+  MAX_LATTICE_WORK,
+  latticeDeformer,
+  type Lattice,
+  type LatticeMove,
+} from "./lattice";
 import { mirrorGeometry } from "./mirror";
 import {
   solidifiedTriangleCount,
@@ -182,7 +191,7 @@ import {
   surfaceOf,
   type Surface,
 } from "./solidify";
-import { at, defined } from "./at";
+import { at, defined, triangleOf } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
 import {
@@ -4671,7 +4680,11 @@ export class Converter {
    *  block of two colours is two colours bent. One shape is that mesh, and
    *  more are a group. A closed shape stays closed, so a boolean and every
    *  export read the result as the solid it was. Blocks nest, and the inner
-   *  is done first: what the outer deforms is the inner's result. */
+   *  is done first: what the outer deforms is the inner's result.
+   *
+   *  `lattice { … }` goes the same way with another rule (`lattice.ts`): no
+   *  axis and no amount, but a box of control points round the shapes
+   *  (`latticeOf`), and `segments` cuts along all three axes. */
   private convertDeform(node: DeformNode): THREE.Object3D {
     const { kind } = node;
     const where =
@@ -4681,7 +4694,7 @@ export class Converter {
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     const axisName = node.axis ?? "y";
     const axis = AXIS_INDEX[axisName];
-    const amount = this.deformAmount(node, refuse);
+    const amount = kind === "lattice" ? 0 : this.deformAmount(node, refuse);
     const toward = node.toward ?? {
       axis: axisName === "x" ? ("y" as const) : ("x" as const),
       negative: false,
@@ -4722,29 +4735,41 @@ export class Converter {
       const bounds = defined(deformBounds(parts), "the shapes' bounds");
       const low = bounds.min[axis];
       const high = bounds.max[axis];
-      if (!(high - low > 0) || !Number.isFinite(high - low))
-        throw refuse(
-          `needs shapes with some length along ${axisName}, and these have none — give it another \`axis\`, or turn the shapes`,
-        );
-      const deformation: Deformation = {
-        kind,
-        axis,
-        toward: AXIS_INDEX[toward.axis],
-        towardSign: toward.negative ? -1 : 1,
-        amount,
-        low,
-        high,
-      };
-      const tight = kind === "bend" && bendProblem(deformation, bounds);
-      if (tight)
-        throw refuse(
-          `curls tighter than its shapes are wide: ${readable(Math.abs(amount) / Math.PI)} half-turns over a length of ${readable(high - low)} is an arc of radius ${readable(tight.radius)}, and the shapes reach ${readable(tight.reach)} from the block's ${axisName} axis toward its middle — lower the \`angle\`, make the shapes longer or thinner, or move them so the axis runs along their inside`,
-        );
+      let rule: Deformation | DeformMove;
+      // A lattice's: the control points it moved, and the vertices it has
+      // folded through so far.
+      let moved = 0;
+      let folds = (): number => 0;
+      if (kind === "lattice") {
+        const lattice = this.latticeOf(node, bounds, refuse);
+        moved = lattice.moves.length;
+        ({ move: rule, folds } = latticeDeformer(lattice));
+      } else {
+        if (!(high - low > 0) || !Number.isFinite(high - low))
+          throw refuse(
+            `needs shapes with some length along ${axisName}, and these have none — give it another \`axis\`, or turn the shapes`,
+          );
+        rule = {
+          kind,
+          axis,
+          toward: AXIS_INDEX[toward.axis],
+          towardSign: toward.negative ? -1 : 1,
+          amount,
+          low,
+          high,
+        };
+        const tight = kind === "bend" && bendProblem(rule, bounds);
+        if (tight)
+          throw refuse(
+            `curls tighter than its shapes are wide: ${readable(Math.abs(amount) / Math.PI)} half-turns over a length of ${readable(high - low)} is an arc of radius ${readable(tight.radius)}, and the shapes reach ${readable(tight.reach)} from the block's ${axisName} axis toward its middle — lower the \`angle\`, make the shapes longer or thinner, or move them so the axis runs along their inside`,
+          );
+      }
 
       const cuts = deformCuts(kind, axis, bounds, segments);
       // Vertices made so far, which the budget has not been charged yet.
       let held = 0;
       meshes.forEach((mesh, i) => {
+        this.checkDuration();
         // Cut by one set of planes after another, each counted before it is
         // made.
         let geometry = at(parts, i);
@@ -4770,9 +4795,21 @@ export class Converter {
             : mesh.material.clone(),
           name: mesh.name,
         });
-        if (!deformGeometry(geometry, deformation))
+        // A lattice's work, counted before it is done: a weight a vertex for
+        // each control point that moved.
+        if (held * moved > MAX_LATTICE_WORK)
+          throw new ShapeScriptLimitError(
+            `${where} is more than is moved: ${held} vertices by ${moved} moved control points are ${held * moved} weights, and the most is ${MAX_LATTICE_WORK} — move fewer control points, or lower the \`detail\`, \`resolution\` or \`segments\` of its shapes`,
+          );
+        if (!deformGeometry(geometry, rule))
           throw refuse(
-            "moved its shapes out of reach of numbers — make the shapes or the `factor` smaller",
+            kind === "lattice"
+              ? "moved its shapes out of reach of numbers — make the shapes or the `move`s smaller"
+              : "moved its shapes out of reach of numbers — make the shapes or the `factor` smaller",
+          );
+        if (folds() > 0)
+          throw refuse(
+            `folds its shapes through themselves at ${folds()} of ${mesh.name ? `\`${mesh.name}\`'s` : "a shape's"} vertices: a control point was moved past its neighbours — make the \`move\`s smaller, or move the neighbouring control points with it`,
           );
       });
     } catch (error) {
@@ -5039,6 +5076,89 @@ export class Converter {
     };
   }
 
+  /** A `lattice`'s box and what its lines say of it: `divisions`, the parts
+   *  the box round the shapes is divided in (one number, or one for each of
+   *  x, y and z; 2 without the line), and a `move i j k dx dy dz` for each
+   *  control point that moves, numbered from 1 at the low end of each axis
+   *  to its divisions and one, by `dx dy dz` in the block's units. Every
+   *  number is checked before a vertex moves: whole numbers in range, finite
+   *  offsets, a control point moved once. */
+  private latticeOf(
+    node: DeformNode,
+    bounds: DeformBounds,
+    refuse: (why: string) => Error,
+  ): Lattice {
+    const flat = (["x", "y", "z"] as const).find(
+      (_, k) => !(at(bounds.max, k) - at(bounds.min, k) > 0),
+    );
+    if (flat)
+      throw refuse(
+        `needs shapes with some size along x, y and z, and these have none along ${flat} — its box of control points is the shapes' own`,
+      );
+    const numbers = (expressions: readonly Expression[]): unknown[] =>
+      expressions.flatMap((expression) => {
+        const value: unknown = this.evaluator.evaluate(expression);
+        return Array.isArray(value) ? (value as unknown[]) : [value];
+      });
+    const whole = (value: unknown, most: number): value is number =>
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 1 &&
+      value <= most;
+
+    const given = numbers(node.divisions ?? []);
+    const parts = given.length === 1 ? [given[0], given[0], given[0]] : given;
+    if (
+      node.divisions !== undefined &&
+      (parts.length !== 3 ||
+        !parts.every((each) => whole(each, MAX_LATTICE_DIVISIONS)))
+    )
+      throw refuse(
+        `needs \`divisions\` to be one whole number from 1 to ${MAX_LATTICE_DIVISIONS}, or three (along x, y and z), not ${given.map(String).join(" ")}`,
+      );
+    const divisions = (
+      node.divisions === undefined ? [2, 2, 2] : parts
+    ) as Lattice["divisions"];
+
+    const moves: LatticeMove[] = [];
+    const seen = new Set<string>();
+    for (const command of node.moves ?? []) {
+      const called = `\`move\`${command.line === undefined ? "" : ` (line ${command.line})`}`;
+      const values = numbers(command.values);
+      if (
+        values.length !== 6 ||
+        !values.every((each) => typeof each === "number")
+      )
+        throw refuse(
+          `has a ${called} of ${values.length} values — it takes six numbers: a control point's place along x, y and z, from 1, and how far it moves along each (\`move 1 2 3 0.1 0 0\`)`,
+        );
+      const [i, j, k, ...offset] = values as number[];
+      if (
+        ![i, j, k].every((each, axis) => whole(each, at(divisions, axis) + 1))
+      )
+        throw refuse(
+          `has a ${called} that names control point ${[i, j, k].join(" ")}, and its box has ${divisions.map((each) => each + 1).join(" by ")}: they are numbered 1 to ${divisions.map((each) => each + 1).join(", ")} along x, y and z`,
+        );
+      if (!offset.every(Number.isFinite))
+        throw refuse(
+          `has a ${called} that moves its control point by ${offset.join(" ")} — the three are numbers, in the block's units`,
+        );
+      const key = [i, j, k].join(" ");
+      if (seen.has(key))
+        throw refuse(
+          `has a second ${called} for control point ${key} — a control point takes one \`move\`: add the two together`,
+        );
+      seen.add(key);
+      // A control point moved by nothing moves nothing: no work for it.
+      if (offset.some((each) => each !== 0))
+        moves.push({
+          index: triangleOf([i, j, k].map((each) => (each ?? 1) - 1)),
+          offset: triangleOf(offset),
+        });
+    }
+    return { bounds, divisions, moves };
+  }
+
   /** A deformation's amount: a `bend`'s or a `twist`'s `angle` in radians,
    *  or a `taper`'s `factor`. */
   private deformAmount(
@@ -5082,7 +5202,7 @@ export class Converter {
     refuse: (why: string) => Error,
   ): number {
     if (node.segments === undefined)
-      return node.kind === "taper"
+      return node.kind === "taper" || node.kind === "lattice"
         ? 1
         : Math.min(
             MAX_DEFORM_SEGMENTS,

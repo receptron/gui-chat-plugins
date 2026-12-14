@@ -314,6 +314,25 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+- lattice (not upstream's: reshapes whatever its block builds, to edit a face or a body part by part without
+  rebuilding it. A box of control points stands round the block's shapes, divisions parts along x, y and z
+  (one number or three, each 1 to 8, default 2), so divisions 2 3 2 has 3 by 4 by 3 control points, numbered
+  from 1 at the low end of each axis. move i j k dx dy dz pulls control point i j k by dx dy dz, in the
+  block's units, and the shapes follow smoothly: most near it, less farther off. One move a control point.
+  Keep each number in a define, so an edit is one number; move a left and a right control point by opposite
+  x for a symmetric change. A move past the neighbouring control points folds the shape and is refused.
+  segments n, optional, first cuts coarse shapes such as a cube in n parts along each axis):
+  define cheek 0.2
+  lattice {
+      divisions 2 3 2
+      move 1 2 3 -cheek 0 0
+      move 3 2 3 cheek 0 0
+      smoothUnion {
+          blend 0.2
+          ball 0 1.3 0 radius 0.8
+          ball 0 0.8 0.2 radius 0.6
+      }
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the

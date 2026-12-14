@@ -98,7 +98,7 @@ const SMOOTH_PART_MATERIAL: Partial<
   [TokenType.TEXTURE]: "texture",
 };
 
-const DEFORM_KINDS = ["bend", "twist", "taper"] as const;
+const DEFORM_KINDS = ["bend", "twist", "taper", "lattice"] as const;
 const MODIFIER_KINDS = ["mirror", "solidify"] as const;
 type OwnBlockKind = DeformNode["kind"] | ModifierNode["kind"];
 const OWN_BLOCK_OPTION_NAMES = [
@@ -110,6 +110,8 @@ const OWN_BLOCK_OPTION_NAMES = [
   "replace",
   "thickness",
   "offset",
+  "divisions",
+  "move",
 ] as const;
 type OwnBlockOption = (typeof OWN_BLOCK_OPTION_NAMES)[number];
 /** The options each takes. */
@@ -117,6 +119,7 @@ const OWN_BLOCK_OPTIONS: Record<OwnBlockKind, readonly OwnBlockOption[]> = {
   bend: ["angle", "axis", "toward", "segments"],
   twist: ["angle", "axis", "segments"],
   taper: ["factor", "axis", "segments"],
+  lattice: ["divisions", "move", "segments"],
   mirror: ["axis", "replace"],
   solidify: ["thickness", "offset"],
 };
@@ -125,6 +128,7 @@ const OWN_BLOCK_VERB: Record<OwnBlockKind, string> = {
   bend: "deforms",
   twist: "deforms",
   taper: "deforms",
+  lattice: "deforms",
   mirror: "mirrors",
   solidify: "thickens",
 };
@@ -2814,7 +2818,8 @@ export class Parser {
           this.isWord(token, name),
         );
         if (option !== undefined && own.includes(option)) {
-          if (given.has(option))
+          // (A lattice's `move` is a line for each control point.)
+          if (given.has(option) && option !== "move")
             throw new ParseError(
               `\`${kind}\` takes one \`${option}\``,
               token.line,
@@ -2822,7 +2827,7 @@ export class Parser {
             );
           given.add(option);
           this.advance();
-          this.parseOwnBlockOption(node, option);
+          this.parseOwnBlockOption(node, option, token);
           this.expectEndOfStatement();
         } else if (
           option !== undefined &&
@@ -2857,11 +2862,27 @@ export class Parser {
   private parseOwnBlockOption(
     node: DeformNode | ModifierNode,
     option: OwnBlockOption,
+    word: Token,
   ): void {
     if (option === "axis") {
       node.axis = this.parseAxisName(node.kind, option);
     } else if (node.type === "deform") {
-      if (option === "toward") {
+      if (option === "divisions" || option === "move") {
+        // Numbers to the end of the line, read as a path's coordinates are.
+        const values: Expression[] = [];
+        while (this.current().line === word.line && this.startsValue())
+          values.push(this.parsePathValue());
+        if (values.length === 0)
+          throw new ParseError(
+            option === "move"
+              ? "A `lattice`'s `move` needs a control point and how far it moves — `move 1 2 3 0.1 0 0`"
+              : "A `lattice`'s `divisions` needs the parts its box is divided in — `divisions 2`, or `divisions 2 3 2` for x, y and z",
+            word.line,
+            word.column,
+          );
+        if (option === "divisions") node.divisions = values;
+        else (node.moves ??= []).push({ line: word.line, values });
+      } else if (option === "toward") {
         const negative = this.current().type === TokenType.MINUS;
         if (negative || this.current().type === TokenType.PLUS) this.advance();
         node.toward = { axis: this.parseAxisName(node.kind, option), negative };
