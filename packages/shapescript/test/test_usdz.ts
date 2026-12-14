@@ -309,6 +309,7 @@ describe("exportShapeScriptUsdz tool", () => {
       "path",
       "title",
       "time",
+      "animation",
     ]);
     assert.deepEqual(EXPORT_USDZ_SCHEMA.required, []);
   });

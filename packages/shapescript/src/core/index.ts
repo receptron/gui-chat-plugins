@@ -61,7 +61,9 @@ export {
   STL_EXTENSION,
 } from "../export/stl";
 export { exportShapeScript } from "../export/model";
-export type { ExportOptions } from "../export/model";
+export type { ExportOptions, ClipExportOptions } from "../export/model";
+export { USDZ_TIME_CODES_PER_SECOND, CLIP_NAME } from "../export/clip";
+export type { SerialiseOptions } from "../export/clip";
 export {
   resolveShapeSource,
   executeExportShapeScriptUsdz,
@@ -269,8 +271,18 @@ export {
   poseTimeOf,
   poseModelAt,
   describePoseAt,
+  // A model's whole motion as samples a file plays: what a GLB's animation
+  // and a USDZ's time samples are both written from.
+  samplePoseClip,
+  describePoseClip,
+  CLIP_TICK_RATES,
+  CLIP_SAMPLE_RATE,
+  MAX_CLIP_TICKS,
+  MAX_CLIP_SAMPLES,
 } from "../shapescript/pose";
 export type {
+  PoseClip,
+  PoseClipTrack,
   PoseAt,
   ModelAnimation,
   PoseTrack,

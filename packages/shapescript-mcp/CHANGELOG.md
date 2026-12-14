@@ -33,6 +33,10 @@ the script has it and the viewer draws it: …`). The caption said "flat-shaded,
   refused, and a model that does not move is as without one. The view's **Download** gives the
   model as it stood when the format was picked, playing or not, from a model of its own: the one
   on screen plays on. `share_shapescript` and `show_shapescript` take no time.
+- The view's **Download** of a model that moves has **USDZ (animated)** and **GLB (animated)**:
+  the file stands as the plain one does and plays the whole motion as well, by the plugin's
+  `animation: true`. A model that stands still is offered what it always was, and the plain
+  items are unchanged.
 - `_meta.shape.camera` (`{ position, target }`), where a host sends one, is where the view first
   looks from and returns to on **Reset view**, in place of the fitted view. The server sends
   none. `yarn dev`'s stand-in host has a **lighting comparison** button that presents the

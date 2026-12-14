@@ -25,6 +25,9 @@ export interface Messages {
   downloadGlb: string;
   /** Hint beside "STL" in the Download menu. */
   downloadStl: string;
+  /** Hint beside "USDZ (animated)" and "GLB (animated)", offered only for a
+   *  model that moves: the file plays the whole motion. */
+  downloadAnimated: string;
   exportError: string;
   /** Copies the ShapeScript source to the clipboard. */
   copyScript: string;

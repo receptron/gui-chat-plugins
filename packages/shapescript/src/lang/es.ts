@@ -18,6 +18,7 @@ const es: Messages = {
   downloadUsdz: "AR Quick Look",
   downloadGlb: "Web y motores de juego",
   downloadStl: "Impresión 3D",
+  downloadAnimated: "Con todo el movimiento, para reproducir",
   exportError: "Error al exportar:",
   copyScript: "Copiar",
   copied: "Copiado",

@@ -7,7 +7,12 @@
 
 import * as THREE from "three";
 import { USDZExporter } from "three/examples/jsm/exporters/USDZExporter.js";
-import { exportShapeScript, type ExportOptions } from "./model";
+import { exportShapeScript, type ClipExportOptions } from "./model";
+import {
+  animationClipOf,
+  USDZ_TIME_CODES_PER_SECOND,
+  type SerialiseOptions,
+} from "./clip";
 import { withSharedResources } from "./share";
 import { withoutTextures } from "../shapescript/textures";
 
@@ -24,19 +29,40 @@ export const USDZ_EXTENSION = ".usdz";
  *
  *  A shape placed many times is written once, as it is in a GLB (`./share`):
  *  the exporter keeps one geometry file per geometry OBJECT and one material
- *  per material object, and every prim that draws them refers to those. */
+ *  per material object, and every prim that draws them refers to those.
+ *
+ *  With a `clip` (the tree's motion, `samplePoseClip`) each prim that moves
+ *  has time samples on its translate, orient and scale in place of one
+ *  matrix, and the stage says where its time starts and ends, at
+ *  `USDZ_TIME_CODES_PER_SECOND`. A channel that does not move is the value
+ *  the tree stands at. */
 export async function sceneToUsdz(
   object: THREE.Object3D,
+  { clip }: SerialiseOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   // No picture is written, as in a GLB: a textured shape is written in its
   // plain colour, from a copy, so a tree that is on screen keeps its pictures
   // while this is awaited.
   const plain = withoutTextures(object);
-  const { root, dispose } = withPlainColours(plain.root);
+  // The clip is tied to the copy before any mesh of it is split by colour:
+  // until then the copy has the shape of the tree handed in.
+  let animation: THREE.AnimationClip | undefined;
+  const { root, dispose } = withPlainColours(plain.root, (copy) => {
+    if (clip) animation = animationClipOf(clip, object, copy);
+  });
   try {
     const exporter = new USDZExporter();
     const buffer = await withSharedResources(root, (shared) =>
-      exporter.parseAsync(shared, { quickLookCompatible: true }),
+      exporter.parseAsync(
+        shared,
+        animation
+          ? {
+              quickLookCompatible: true,
+              animations: [animation],
+              animationFrameRate: USDZ_TIME_CODES_PER_SECOND,
+            }
+          : { quickLookCompatible: true },
+      ),
     );
     return new Uint8Array(buffer);
   } finally {
@@ -56,13 +82,18 @@ const COLOUR_KEY_SCALE = 1000;
  *  the material's `diffuseColor`, which is white under vertex colours, so a
  *  coloured model came out white. Geometries and materials created here are
  *  released by `dispose`; the originals are shared and untouched. */
-function withPlainColours(object: THREE.Object3D): {
+function withPlainColours(
+  object: THREE.Object3D,
+  copied: (copy: THREE.Object3D) => void,
+): {
   root: THREE.Object3D;
   dispose: () => void;
 } {
   // Wrapped so a vertex-coloured mesh handed in on its own has a parent to be
   // swapped out of.
-  const root = new THREE.Group().add(object.clone());
+  const copy = object.clone();
+  copied(copy);
+  const root = new THREE.Group().add(copy);
   const created: { dispose(): void }[] = [];
   const meshes: THREE.Mesh[] = [];
   root.traverse((child) => {
@@ -171,7 +202,7 @@ function facesOf(
 /** Parse, evaluate and export one ShapeScript source as a USDZ archive. */
 export function shapeScriptToUsdz(
   script: string,
-  options: ExportOptions = {},
+  options: ClipExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   return exportShapeScript(script, sceneToUsdz, options);
 }

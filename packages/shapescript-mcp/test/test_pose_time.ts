@@ -149,6 +149,14 @@ describe("the view's download of a model that moves", () => {
     const read = click.indexOf("const time = playing?.time;");
     assert.ok(read >= 0 && read < click.indexOf("await"));
     assert.match(click, /format\.make\(shape\.script, \{ time \}\)/);
+    // The whole motion is written only by an item that says so, which a
+    // model that stands still is not offered.
+    assert.match(
+      click,
+      /"animated" in format\s+\? format\.make\(shape\.script, \{ time, animation: true \}\)/,
+    );
+    assert.match(view, /if \("animated" in format && !playing\) continue;/);
+    assert.equal(view.split("animation: true").length - 1, 1);
     // The file is made from the script: the stage and its model are not
     // handed to it, and nothing seeks them.
     assert.doesNotMatch(click, /stage|seek/);

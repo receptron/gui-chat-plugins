@@ -98,8 +98,8 @@
             data-testid="shapescript-download-menu-panel"
           >
             <button
-              v-for="format in DOWNLOAD_FORMATS"
-              :key="format.extension"
+              v-for="format in downloadFormats"
+              :key="format.testId"
               class="download-menu-item"
               :disabled="!canExport"
               :data-testid="`shapescript-download-${format.testId}`"
@@ -388,12 +388,16 @@ interface DownloadFormat {
   mimeType: string;
   serialise: (
     script: string,
-    options?: { time?: number },
+    options?: { time?: number; animation?: boolean },
   ) => Promise<Uint8Array<ArrayBuffer>>;
+  /** The file plays the model's whole motion: offered only for a model that
+   *  moves, and only this item asks for it. */
+  animated?: true;
 }
 
 /** The formats the Download menu offers, in menu order: USDZ for AR Quick
- *  Look, GLB for the web and game engines, STL for slicers. */
+ *  Look, GLB for the web and game engines, STL for slicers, and for a model
+ *  that moves the two that can play, with its motion. */
 const DOWNLOAD_FORMATS: readonly DownloadFormat[] = [
   {
     name: "USDZ",
@@ -419,7 +423,33 @@ const DOWNLOAD_FORMATS: readonly DownloadFormat[] = [
     mimeType: STL_MIME_TYPE,
     serialise: shapeScriptToStl,
   },
+  {
+    name: "USDZ (animated)",
+    label: "downloadAnimated",
+    testId: "usdz-animated",
+    extension: USDZ_EXTENSION,
+    mimeType: USDZ_MIME_TYPE,
+    serialise: shapeScriptToUsdz,
+    animated: true,
+  },
+  {
+    name: "GLB (animated)",
+    label: "downloadAnimated",
+    testId: "glb-animated",
+    extension: GLB_EXTENSION,
+    mimeType: GLB_MIME_TYPE,
+    serialise: shapeScriptToGlb,
+    animated: true,
+  },
 ];
+
+/** The menu's items for the model drawn: a model that stands still is
+ *  offered what it always was. */
+const downloadFormats = computed(() =>
+  DOWNLOAD_FORMATS.filter(
+    (format) => !format.animated || playbackDuration.value > 0,
+  ),
+);
 
 /** Download is offered only for a model there is something to export
  *  from: an applied, non-empty, valid script with no unapplied edits. An
@@ -947,7 +977,9 @@ function triggerBlobDownload(
  *  A model that moves is downloaded as it stood when the format was picked:
  *  the playback's time is read here, before anything is awaited, and the
  *  file is made from a model of its own, built from the script and stood at
- *  that time. The one on screen is not touched, and goes on playing. */
+ *  that time. The one on screen is not touched, and goes on playing. An
+ *  "(animated)" item's file stands the same way, and plays the whole motion
+ *  as well. */
 async function downloadModel(format: DownloadFormat) {
   // First, and never after an await: the time of the click.
   const time = playback?.time;
@@ -963,7 +995,10 @@ async function downloadModel(format: DownloadFormat) {
     // always was.)
     const bytes = await (time === undefined
       ? format.serialise(script)
-      : format.serialise(script, { time }));
+      : format.serialise(
+          script,
+          format.animated ? { time, animation: true } : { time },
+        ));
     triggerBlobDownload(
       bytes,
       `${slugify(props.selectedResult.title)}${format.extension}`,

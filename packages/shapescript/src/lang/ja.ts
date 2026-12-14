@@ -18,6 +18,7 @@ const ja: Messages = {
   downloadUsdz: "AR Quick Look",
   downloadGlb: "Web・ゲームエンジン向け",
   downloadStl: "3D プリント向け",
+  downloadAnimated: "動き全体を再生できる形で含む",
   exportError: "エクスポートに失敗しました:",
   copyScript: "コピー",
   copied: "コピーしました",

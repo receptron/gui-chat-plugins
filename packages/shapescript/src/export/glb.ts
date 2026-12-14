@@ -11,7 +11,8 @@
 
 import type * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { exportShapeScript, type ExportOptions } from "./model";
+import { exportShapeScript, type ClipExportOptions } from "./model";
+import { animationClipOf, type SerialiseOptions } from "./clip";
 import { withSharedResources } from "./share";
 import { withoutTextures } from "../shapescript/textures";
 
@@ -60,9 +61,15 @@ function ensureFileReader(): void {
 
 /** Serialise an already-built Three.js object tree to a GLB. A shape placed
  *  many times is written once: every node that draws it points at the one
- *  mesh (`./share`). The tree itself is as it was when this returns. */
+ *  mesh (`./share`). The tree itself is as it was when this returns.
+ *
+ *  With a `clip` (the tree's motion, `samplePoseClip`) the file has one
+ *  animation as well: a sampler each for the translation, the rotation and
+ *  the scale of each node that moves, going evenly between samples
+ *  (`LINEAR`). The nodes stand as the tree stands. */
 export async function sceneToGlb(
   object: THREE.Object3D,
+  { clip }: SerialiseOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   ensureFileReader();
   const exporter = new GLTFExporter();
@@ -72,7 +79,15 @@ export async function sceneToGlb(
   const plain = withoutTextures(object);
   try {
     const result = await withSharedResources(plain.root, (shared) =>
-      exporter.parseAsync(shared, { binary: true }),
+      exporter.parseAsync(
+        shared,
+        clip
+          ? {
+              binary: true,
+              animations: [animationClipOf(clip, object, plain.root)],
+            }
+          : { binary: true },
+      ),
     );
     return new Uint8Array(result as ArrayBuffer);
   } finally {
@@ -83,7 +98,7 @@ export async function sceneToGlb(
 /** Parse, evaluate and export one ShapeScript source as a GLB. */
 export function shapeScriptToGlb(
   script: string,
-  options: ExportOptions = {},
+  options: ClipExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   return exportShapeScript(script, sceneToGlb, options);
 }

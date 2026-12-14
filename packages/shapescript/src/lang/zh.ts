@@ -18,6 +18,7 @@ const zh: Messages = {
   downloadUsdz: "AR Quick Look",
   downloadGlb: "网页与游戏引擎",
   downloadStl: "3D 打印",
+  downloadAnimated: "包含完整动作，可播放",
   exportError: "导出失败:",
   copyScript: "复制",
   copied: "已复制",

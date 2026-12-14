@@ -187,6 +187,23 @@ const FORMATS = [
     mimeType: STL_MIME_TYPE,
     make: shapeScriptToStl,
   },
+  // Offered only for a model that moves: the file plays its whole motion.
+  {
+    label: "USDZ (animated)",
+    note: "with the whole motion, to play",
+    extension: USDZ_EXTENSION,
+    mimeType: USDZ_MIME_TYPE,
+    make: shapeScriptToUsdz,
+    animated: true,
+  },
+  {
+    label: "GLB (animated)",
+    note: "with the whole motion, to play",
+    extension: GLB_EXTENSION,
+    mimeType: GLB_MIME_TYPE,
+    make: shapeScriptToGlb,
+    animated: true,
+  },
 ] as const;
 
 /** True when the model shown has surfaces: an STL holds nothing else. */
@@ -200,12 +217,14 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   if (open) return open.remove();
   const menu = el("div", "menu");
   for (const format of FORMATS) {
+    // A model that stands still is offered what it always was.
+    if ("animated" in format && !playing) continue;
     const item = el("button", "", format.label);
     item.type = "button";
     item.dataset.format = format.label;
     // Lines alone make an STL or a USDZ with nothing in it (both hold
     // surfaces only): not offered, and said why. A GLB holds lines.
-    const empty = format.label !== "GLB" && !surfaced;
+    const empty = format.extension !== GLB_EXTENSION && !surfaced;
     item.disabled = empty;
     item.append(
       el("small", "", empty ? "this model has no surfaces" : format.note),
@@ -219,9 +238,13 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
       button.disabled = true;
       try {
         // (A model that stands still is asked for as it always was.)
+        // An "(animated)" item's file stands the same way, and plays the
+        // whole motion as well.
         const bytes = await (time === undefined
           ? format.make(shape.script)
-          : format.make(shape.script, { time }));
+          : "animated" in format
+            ? format.make(shape.script, { time, animation: true })
+            : format.make(shape.script, { time }));
         await give(
           bytes,
           `${slug(shape.title)}${format.extension}`,

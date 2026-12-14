@@ -13,7 +13,13 @@ import {
   type ConversionOptions,
 } from "../shapescript/toThreeJS";
 import { disposeObject3D } from "../shapescript/dispose";
-import { poseModelAt, type PoseAt } from "../shapescript/pose";
+import {
+  poseModelAt,
+  samplePoseClip,
+  type PoseAt,
+  type PoseClip,
+} from "../shapescript/pose";
+import type { SerialiseOptions } from "./clip";
 
 /** The conversion knobs an export accepts — everything but `wireframe`, which
  *  an export always turns off, and `drawTextures`, likewise: no export
@@ -31,6 +37,19 @@ export type ExportOptions = Omit<
   onPosed?: (pose: PoseAt) => void;
 };
 
+/** What a format that can play takes as well: GLB and USDZ. */
+export type ClipExportOptions = ExportOptions & {
+  /** `true` to write the model's whole motion into the file as one
+   *  animation, sampled by `samplePoseClip`. The file's own pose is still
+   *  the one `time` names (or the first): what a viewer that plays nothing
+   *  shows. Absent or false, the file is a still model, as it always was. A
+   *  model that does not move is written still either way. */
+  animation?: boolean;
+  /** Told what was sampled, when `animation` was asked for: undefined for a
+   *  model that does not move. */
+  onClip?: (clip: PoseClip | undefined) => void;
+};
+
 /** Turn a serialiser of Three.js trees into a serialiser of ShapeScript.
  *
  *  The model is built here, from the script, and is nobody else's: an export
@@ -38,10 +57,13 @@ export type ExportOptions = Omit<
  *  viewer goes on playing while its download is made. */
 export async function exportShapeScript(
   script: string,
-  serialise: (object: THREE.Object3D) => Promise<Uint8Array<ArrayBuffer>>,
-  options: ExportOptions = {},
+  serialise: (
+    object: THREE.Object3D,
+    options?: SerialiseOptions,
+  ) => Promise<Uint8Array<ArrayBuffer>>,
+  options: ClipExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const { time, onPosed, ...conversion } = options;
+  const { time, onPosed, animation, onClip, ...conversion } = options;
   await ensureCsgEngine(conversion.csgEngine);
   const group = astToThreeJS(parseShapeScript(script), {
     ...conversion,
@@ -49,9 +71,14 @@ export async function exportShapeScript(
     drawTextures: false,
   });
   try {
+    // The motion is read first, and leaves the model as built: the pose the
+    // file itself stands in is the same with or without it.
+    const clip = animation ? samplePoseClip(group) : undefined;
+    if (animation) onClip?.(clip);
     const pose = poseModelAt(group, time);
     if (pose) onPosed?.(pose);
-    return await serialise(group);
+    // (No motion, no second argument: the serialiser is called as it was.)
+    return await (clip ? serialise(group, { clip }) : serialise(group));
   } finally {
     disposeObject3D(group);
   }

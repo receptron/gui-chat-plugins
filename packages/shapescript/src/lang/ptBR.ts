@@ -18,6 +18,7 @@ const ptBR: Messages = {
   downloadUsdz: "AR Quick Look",
   downloadGlb: "Web e motores de jogos",
   downloadStl: "Impressão 3D",
+  downloadAnimated: "Com todo o movimento, para reproduzir",
   exportError: "Falha na exportação:",
   copyScript: "Copiar",
   copied: "Copiado",
