@@ -292,6 +292,7 @@ the rules admit and the composite index serves.
   ([not upstream's](#deformations-bend-twist-taper)) and `lattice`
   ([not upstream's](#lattice-deformation-lattice))
 - **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
+- **Scattering**: `scatter` ([not upstream's](#scattering-scatter))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
 - **Control flow**: `for … in …`, `if` / `else`, `switch` / `case`
@@ -2111,6 +2112,104 @@ sample "Seashell" is a shell with its turns, growth, height and ribs to edit.
 Not implemented: creases and flat shading, a seam that joins with a twist (a Möbius band is
 drawn open), finer triangles where the surface curves, a check that a surface does not pass
 through itself, `if` and loops as statements in the block (they are expressions in a `define`).
+
+## Scattering: `scatter`
+
+`scatter` is **an extension of this package: upstream ShapeScript has no such block**. It places
+many copies of the shapes its block builds over the surface of other shapes: blossoms on twigs,
+grass on a hill, pebbles on a path. One statement a line:
+
+```
+scatter {
+    count 200
+    seed 7
+    align
+    size 0.7 1.3
+    turn 1
+    surface {
+        sphere { size 4 }
+    }
+    cone {
+        color 1 0.75 0.85
+        position 0 0.15 0
+        size 0.1 0.3 0.1
+    }
+}
+```
+
+- **`surface { … }`**, once, builds the shapes scattered over, by whatever statements a `group`
+  takes. **They are not drawn**: a surface is somewhere to put things. To see it, place it as
+  well; a block or a value by name (`define hill { … }`) is written once and used for both.
+- **Everything else in the block** builds what is copied: one shape, or several, which are then
+  copied together. It is built once.
+- **`count n`** is how many copies: a whole number from 1 to 100,000 (`MAX_SCATTER_COUNT`).
+- **By area.** A copy goes on a triangle of the surface by the triangle's share of the
+  surface's area, and anywhere on the triangle as likely as anywhere else. The area is the one
+  a triangle has where its shape is placed: a shape stretched by `size`, `scale` or a block's
+  transform is weighed as it is drawn, so copies are as dense on it as on its neighbours.
+- **`seed s`** starts the scatter's own generator (0 without the line), and **the same script
+  gives the same places every time, on every machine**. Inside a `scatter` the line is the
+  scatter's own: it neither reads nor moves the script's `seed` and `rnd`. A copy takes its
+  numbers in one order whatever the options, so adding `align`, `size` or `turn` moves no copy,
+  and a higher `count` adds copies to the ones there were.
+- **`align`**, a word on its own, turns each copy's +Y to the surface's normal where it stands
+  (the normals of the triangle's corners, weighed as the place is; the way the triangle faces
+  where a shape has none). Build the copy standing on the block's origin, along +Y. Without the
+  line every copy stands as it was built.
+- **`size a b`** scales each copy by a number from `a` to `b` of the seed's choosing, and
+  `size a` every copy by `a` (1 without the line). In a `scatter` the line is the copies' size,
+  not the result's.
+- **`turn t`** turns each copy about its own +Y by up to `t` half-turns either way: 0 (as
+  built, without the line) to 1 (any way round).
+- `position` and `orientation` place the result. The options are read first, in the scope the
+  block is written in.
+
+**One geometry.** A copy is not a new shape: it is the block's objects again, drawing with the
+very geometry and materials of the first, at its own place, turn and scale. A thousand
+blossoms hold one blossom's vertices. A block of one shape is one mesh a copy; of several, a
+group of them a copy (join them with `union` for one mesh, which keeps their colours). The GLB
+and the USDZ write the shape once and place it `count` times; an STL, a print and a boolean
+read every copy where it stands. The copies are separate meshes: instanced drawing on the GPU
+is not done yet.
+
+**Nesting.** A `scatter` may stand in another's `surface` (blossoms over twigs that were
+themselves scattered over boughs) or in another's block (each copy is then the inner scatter
+whole). A block used in two places with one seed gives the same copies in both, which is how
+the twigs drawn are the twigs the blossoms stand on.
+
+What is refused, on the line of the `scatter`, with the reason:
+
+| Script                              | Error                                                                                                                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No `count`, or not a whole number   | `` `scatter` (line 1) needs a `count` … ``, ``… needs `count` to be a whole number from 1 to 100000, not 2.5``                                           |
+| No surface, or nothing on it        | `` `scatter` (line 1) needs a `surface { … }` block inside it: … ``, `` … has nothing to scatter over — put shapes inside its `surface { … }` ``         |
+| Nothing to copy                     | `` `scatter` (line 1) has nothing to scatter — put the shapes to copy inside its block, beside the `surface { … }` ``                                    |
+| A line (a bare `path`)              | `` `scatter` (line 1) scatters over shapes with faces, and its `surface` drew a line (a bare `path`) — `fill` or `extrude` it first ``                   |
+| A surface of no area, or not finite | `` `scatter` (line 1) has a `surface` with no area to scatter over, or one out of reach of numbers — … ``                                                |
+| A `size` or a `turn` out of range   | ``… needs `size` to be one number above 0, or the least and the most (`size 0.7 1.3`), not 2 1``, ``… needs `turn` from 0 … to 1 …, not 1.5``            |
+| More than the budget                | `` `scatter` (line 1) exceeds 100000 objects: 300 copies of its 401 objects are 120300, and … are left — … ``, `… exceeds 20000 vertices: 1000 copies …` |
+| An option twice, or a bare `size`   | a parse error at it: `` `scatter` takes one `count` ``, ``A `scatter`'s `size` needs what each copy is scaled by — …``                                   |
+
+**Bounded work.** The numbers are checked before anything is built, and everything is counted
+before a copy is made: the surface's triangles and the copies' objects (refused over
+100,000,000 steps, `MAX_SCATTER_WORK`), the objects against the conversion's own count
+(`maxNodes`, 100,000), and the vertices the copies draw against the vertex budget, each copy's
+though they are stored once. A `scatter` inside the block is copied whole, so its copies are
+counted again in each: 300 copies of 400 are 120,000 objects, refused before one is made. What
+the block built on the way (the surface, the first of the copies) is not charged once it is
+done. The surface is read where it is, with no copy of it made.
+
+`scatter`, `count`, `align`, `turn` and `surface` are not reserved words: a script's own value,
+function or block named `scatter` keeps its meaning. The places on their own are
+`scatterPlaces` in `src/shapescript/scatter.ts`; the package exports nothing new. The sample
+"Cherry Blossom Tree" scatters twigs over boughs, 2,200 blossoms over the twigs and fallen
+petals over the lawn, with three counts and three seeds to edit.
+
+Not implemented: displaced terrain, instanced drawing on the GPU (the copies are meshes of
+their own that share a geometry), several kinds of copy chosen among by the seed, a density
+that varies over the surface (a map, a slope or a height limit), a least distance between
+copies, copies kept from passing through one another, and a tilt between upright and the
+normal.
 
 ## Modifiers: `mirror`, `solidify`
 

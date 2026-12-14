@@ -49,6 +49,7 @@ import {
   ParametricNode,
   DeformNode,
   ModifierNode,
+  ScatterNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -194,6 +195,14 @@ import {
   type LatticeMove,
 } from "./lattice";
 import { mirrorGeometry } from "./mirror";
+import {
+  MAX_SCATTER_COUNT,
+  MAX_SCATTER_WORK,
+  scatterPlaces,
+  scatterSurface,
+  scatterWork,
+  triangleCount as surfaceTriangleCount,
+} from "./scatter";
 import {
   solidifiedTriangleCount,
   solidifyGeometry,
@@ -1407,6 +1416,8 @@ export class Converter {
         return this.convertDeform(node);
       case "modifier":
         return this.convertModifier(node);
+      case "scatter":
+        return this.convertScatter(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -5087,6 +5098,198 @@ export class Converter {
     };
   }
 
+  /** `scatter { … }`: copies of the shapes the block builds, over the
+   *  triangles of the shapes its `surface { … }` builds (`scatter.ts`, which
+   *  says where each goes and why the same script gives the same places).
+   *
+   *  The surface is where the copies go and is not drawn: a script that
+   *  wants it drawn places it as well. Both it and what is copied are built
+   *  in the block's own space, by whatever statements; the options are read
+   *  first, in the scope the block is written in.
+   *
+   *  A copy is no new shape. It is the block's objects again, with the very
+   *  geometry and materials of the first, at a place, a turn and one scale:
+   *  a thousand petals are one petal's vertices, and an export writes the
+   *  petal once (`export/share.ts`). A block of one shape is that mesh a
+   *  copy, and of more a group of them a copy.
+   *
+   *  Everything is counted before a copy is made: the surface's triangles
+   *  and the copies' objects against `MAX_SCATTER_WORK`, the objects against
+   *  the conversion's own count, and the vertices the copies draw (each
+   *  copy's, though they are stored once: a boolean, a print and an STL read
+   *  every copy) against the vertex budget. A `scatter` in the block is
+   *  copied whole, so its copies are counted again in each of these. */
+  private convertScatter(node: ScatterNode): THREE.Object3D {
+    const where =
+      node.line === undefined ? "`scatter`" : `\`scatter\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const options = this.scatterOptions(node, refuse);
+    const { count } = options;
+    if (!node.surface)
+      throw refuse(
+        "needs a `surface { … }` block inside it: the shapes its copies are scattered over (they are not drawn — place them as well to see them)",
+      );
+
+    const ground = new THREE.Group();
+    const source = new THREE.Group();
+    const result = new THREE.Group();
+    // As in `convertDeform`: what the block builds is charged while it
+    // exists, and what is left is the copies.
+    const chargedBeforeOperands = this.vertexCount;
+    let drawn: number;
+    try {
+      const over = this.buildOperands(ground, node.surface.children);
+      if (over.lines.length > 0)
+        throw refuse(
+          "scatters over shapes with faces, and its `surface` drew a line (a bare `path`) — `fill` or `extrude` it first",
+        );
+      if (over.meshes.length === 0)
+        throw refuse(
+          "has nothing to scatter over — put shapes inside its `surface { … }`",
+        );
+      const copied = this.buildOperands(source, node.children);
+      if (copied.lines.length > 0)
+        throw refuse(
+          "copies shapes with faces, and its block drew a line (a bare `path`) — `fill` or `extrude` it first",
+        );
+      if (copied.meshes.length === 0)
+        throw refuse(
+          "has nothing to scatter — put the shapes to copy inside its block, beside the `surface { … }`",
+        );
+
+      // One shape is that shape a copy: no group round it.
+      const only =
+        source.children.length === 1 ? at(source.children, 0) : undefined;
+      let objects = 0;
+      (only ?? source).traverse(() => objects++);
+      const vertices = copied.meshes.reduce(
+        (sum, mesh) => sum + mesh.geometry.getAttribute("position").count,
+        0,
+      );
+      const triangles = over.meshes.reduce(
+        (sum, mesh) => sum + surfaceTriangleCount(mesh.geometry),
+        0,
+      );
+      const work = scatterWork(triangles, count, objects);
+      if (work > MAX_SCATTER_WORK)
+        throw new ShapeScriptLimitError(
+          `${where} is more than is scattered: ${triangles} triangles of its surface and ${count} copies of ${objects} objects are ${work} steps, and the most is ${MAX_SCATTER_WORK} — lower \`count\`, or the \`detail\` of its surface`,
+        );
+      if (this.nodeCount + count * objects > this.maxNodes)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxNodes} objects: ${count} copies of ${objects === 1 ? "its shape" : `its ${objects} objects`} are ${count * objects}, and ${Math.max(0, this.maxNodes - this.nodeCount)} are left — lower \`count\`, copy fewer shapes${objects > copied.meshes.length || copied.meshes.length > 1 ? " (a `scatter` inside it is copied whole)" : ""}, or join them with \`union\``,
+        );
+      drawn = count * vertices;
+      if (chargedBeforeOperands + drawn > this.maxVertices)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxVertices} vertices: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxVertices - chargedBeforeOperands)} are left — lower \`count\`, or the \`detail\` of the shapes it copies`,
+        );
+
+      const surface = scatterSurface(over.meshes);
+      if (!surface)
+        throw refuse(
+          "has a `surface` with no area to scatter over, or one out of reach of numbers — give it shapes with faces of some size",
+        );
+      this.checkDuration();
+      const moved = new THREE.Vector3();
+      for (const place of scatterPlaces(surface, options)) {
+        const copy = (only ?? source).clone();
+        if (only) {
+          // Its own placement, then the copy's: a turn and one scale after a
+          // placement is a placement still, so nothing is skewed.
+          copy.position
+            .copy(place.position)
+            .add(
+              moved
+                .copy(only.position)
+                .multiplyScalar(place.scale)
+                .applyQuaternion(place.quaternion),
+            );
+          copy.quaternion.copy(place.quaternion).multiply(only.quaternion);
+          copy.scale.copy(only.scale).multiplyScalar(place.scale);
+        } else {
+          copy.position.copy(place.position);
+          copy.quaternion.copy(place.quaternion);
+          copy.scale.setScalar(place.scale);
+        }
+        // (`toJSON`, which the render page is sent, writes the matrix.)
+        copy.updateMatrix();
+        result.add(copy);
+      }
+      this.nodeCount += count * objects;
+    } catch (error) {
+      disposeObject3D(source);
+      throw error;
+    } finally {
+      disposeObject3D(ground);
+      this.vertexCount = chargedBeforeOperands;
+    }
+    // What the copies draw with is the first's, and the result's now.
+    disposeScratch([source], result);
+    this.vertexCount += drawn;
+    this.applyExplicitTransforms(result, node.properties);
+    this.applyCurrentTransform(result);
+    return result;
+  }
+
+  /** A `scatter`'s numbers, each checked before anything is built: `count`,
+   *  a whole number of copies; `seed`, where its own generator starts (0
+   *  without the line); `size`, what a copy is scaled by (one number, or the
+   *  least and the most; 1 without the line); `turn`, the most a copy is
+   *  turned about its own up, either way, in half-turns (0 without). */
+  private scatterOptions(
+    node: ScatterNode,
+    refuse: (why: string) => Error,
+  ): {
+    count: number;
+    seed: number;
+    align: boolean;
+    size: [number, number];
+    turn: number;
+  } {
+    if (node.count === undefined)
+      throw refuse(
+        "needs a `count` (a line such as `count 200`: how many copies it makes)",
+      );
+    const count = this.evaluator.evaluateToNumber(node.count);
+    if (!Number.isInteger(count) || count < 1 || count > MAX_SCATTER_COUNT)
+      throw refuse(
+        `needs \`count\` to be a whole number from 1 to ${MAX_SCATTER_COUNT}, not ${count}`,
+      );
+    const seed =
+      node.seed === undefined ? 0 : this.evaluator.evaluateToNumber(node.seed);
+    if (!Number.isFinite(seed))
+      throw refuse(`needs \`seed\` to be a number, not ${seed}`);
+    const sizes = (node.size ?? []).flatMap((expression) => {
+      const value: unknown = this.evaluator.evaluate(expression);
+      return Array.isArray(value) ? (value as unknown[]) : [value];
+    });
+    const [least = 1, most = least] = sizes as number[];
+    if (
+      sizes.length > 2 ||
+      ![least, most].every(
+        (each) => typeof each === "number" && Number.isFinite(each) && each > 0,
+      ) ||
+      least > most
+    )
+      throw refuse(
+        `needs \`size\` to be one number above 0, or the least and the most (\`size 0.7 1.3\`), not ${sizes.map(String).join(" ")}`,
+      );
+    const turn =
+      node.turn === undefined ? 0 : this.evaluator.evaluateToNumber(node.turn);
+    if (!Number.isFinite(turn) || turn < 0 || turn > 1)
+      throw refuse(
+        `needs \`turn\` from 0 (every copy as it was built) to 1 (turned any way round), in half-turns, not ${turn}`,
+      );
+    return {
+      count,
+      seed,
+      align: node.align === true,
+      size: [least, most],
+      turn: turn * Math.PI,
+    };
+  }
+
   /** A `lattice`'s box and what its lines say of it: `divisions`, the parts
    *  the box round the shapes is divided in (one number, or one for each of
    *  x, y and z; 2 without the line), and a `move i j k dx dy dz` for each
@@ -6285,6 +6488,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "parametric",
   "deform",
   "modifier",
+  "scatter",
   "text",
   "mesh",
   "path",

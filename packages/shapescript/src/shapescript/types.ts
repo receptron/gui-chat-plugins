@@ -171,6 +171,7 @@ export type SceneNode =
   | ParametricNode
   | DeformNode
   | ModifierNode
+  | ScatterNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -726,6 +727,34 @@ export interface ModifierNode {
   /** `position`, `orientation` and `size`, which place the result. */
   properties: ShapeProperties;
   /** Everything else in the block, which builds what is modified. */
+  children: SceneNode[];
+}
+
+/** `scatter { count n; seed s; align; size a b; turn t; surface { … }; … }`:
+ *  copies of the shapes the block builds, placed over the triangles of the
+ *  shapes its `surface` builds, each triangle by its share of the area. Not
+ *  upstream's: an extension of this package. */
+export interface ScatterNode {
+  type: "scatter";
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** How many copies. */
+  count?: Expression;
+  /** Where the scatter's own generator starts: 0 when absent. Not the
+   *  script's `seed`. */
+  seed?: Expression;
+  /** A copy's up (+Y) turned to the surface's normal where it stands. */
+  align?: true;
+  /** What a copy is scaled by: one number, or the least and the most. */
+  size?: Expression[];
+  /** The most a copy is turned about its own up, either way, in half-turns. */
+  turn?: Expression;
+  /** `surface { … }`: the shapes scattered over, which are not drawn. */
+  surface?: { line?: number; children: SceneNode[] };
+  /** `position` and `orientation`, which place the result. */
+  properties: ShapeProperties;
+  /** Everything else in the block, which builds what is copied. */
   children: SceneNode[];
 }
 

@@ -349,6 +349,29 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           ball 0 0.8 0.2 radius 0.6
       }
   }
+- scatter (not upstream's: many copies of the shapes its block builds — blossoms, leaves, grass, pebbles, trees
+  on a hill — over the shapes in its surface { … }, which are not drawn: place them as well to see them.
+  count is how many. Places are chosen by area, and the same seed gives the same places every time; seed is
+  the scatter's own, not the script's. align turns each copy's +Y to the surface's normal, so build the copy
+  standing on the origin along +Y; without it copies stand as built. size a b scales each copy between a and
+  b, and turn t turns each about its own +Y by up to t half-turns either way (turn 1 is any way round).
+  Every copy draws with one geometry, so a detailed copy costs little. A scatter may stand in another's
+  surface or block. Give the surface and the copy by name (define a block) to draw the surface too):
+  scatter {
+      count 200
+      seed 7
+      align
+      size 0.7 1.3
+      turn 1
+      surface {
+          sphere { size 4 }
+      }
+      cone {
+          color 1 0.75 0.85
+          position 0 0.15 0
+          size 0.1 0.3 0.1
+      }
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the
