@@ -793,7 +793,8 @@ the tool result message.
 ## Rounded boxes: `bevel`
 
 `bevel` is **an extension of this package: upstream ShapeScript has no such block**, and a script
-that uses it does not open in the upstream app. It rounds the edges and corners of a box.
+that uses it does not open in the upstream app. It rounds the edges and corners of a box, or the
+rims of a straight extrusion ([below](#rounded-rims-an-extrude-in-the-block)).
 
 ```text
 bevel {
@@ -849,19 +850,105 @@ in place of what was asked for):
 | `radius` over half the shortest side                        | `` `bevel` (line 1) has a `radius` of 0.4, more than half the cube's shortest side — the most a cube of 2 x 1 x 0.6 takes is 0.3 `` |
 | `segments` that is not a whole number of at least 1         | `` `bevel` (line 1) needs `segments` to be a whole number from 1 to 64, not 2.5 ``                                                  |
 | `radius` or `segments` twice                                | a parse error at the second: `` `bevel` takes one `radius` ``                                                                       |
-| Any shape that is not a `cube`                              | `` `bevel` (line 1) rounds a `cube` only, for now ``                                                                                |
-| No shape, or more than one                                  | `` `bevel` (line 1) rounds one `cube`, and its block built 2 shapes ``                                                              |
+| Any shape that is not a `cube` or an `extrude`              | `` `bevel` (line 1) rounds a `cube` or a straight `extrude` only, for now ``                                                        |
+| No shape, or more than one                                  | `` `bevel` (line 1) rounds one `cube` or `extrude`, and its block built 2 shapes ``                                                 |
 | A cube skewed (an uneven `scale` before a rotation) or flat | `` `bevel` (line 1) cannot round a cube that is skewed or flattened ``                                                              |
 
-"Not a `cube`" is every other primitive, every builder, a boolean's result, and a cube that
-became a value first (`define box cube`, then `box` in the block): only a `cube` statement, which
-a custom block or a loop may hold, is known to be a box. Extruded shapes, a choice of edges and
-concave shapes are not implemented.
+"Not a `cube` or an `extrude`" is every other primitive, every other builder, a boolean's result,
+and a cube or an extrude that became a value first (`define box cube`, then `box` in the block):
+only a `cube` or an `extrude` statement, which a custom block or a loop may hold, is known to be
+a box or an extrusion.
 
 `bevel` is not a reserved word. A script that defines a value, a function or a custom block named
 `bevel` keeps its own meaning for it, and only `bevel {` with no such definition in sight is this
 block. The geometry on its own is `roundedBoxGeometry(size, radius, segments)` in
 `src/shapescript/bevel.ts`; the package exports nothing new for it.
+
+### Rounded rims: an `extrude` in the block
+
+With one `extrude` in place of the cube, `bevel` rounds the extrusion's **rims**.
+
+```text
+bevel {
+    radius 0.1
+    segments 6
+    extrude {
+        size 2 2 0.5
+        polygon {
+            sides 6
+        }
+    }
+}
+```
+
+**Which edges.** An extrusion has two kinds of edge, and `bevel` rounds one of them:
+
+- **The rims are rounded**: the edges where the two flat ends meet the side walls. Both ends,
+  all the way round, with the one `radius`. The hexagonal slab above has 12 such edges, 6 an
+  end.
+- **The side edges are not**: the edges that run the length of the extrusion, one for each
+  corner of the outline (6 above). They are the outline's own corners and stay as the outline
+  has them: sharp for a `square` or a `polygon`, round already for a `circle`, a `roundrect` or
+  a path with `curve` points. To round them, round the outline.
+
+There is no choosing among the rims (one end only, or some sides), and no radius of its own for
+an edge.
+
+The rounding is cut from the extrusion and nothing is added: the result has the extrusion's
+bounding box, the wall between the two rims is the extrusion's wall, and each flat end is the
+outline drawn in by `radius` on every side. Where two sides of the outline meet at a sharp
+corner, their roundings meet in a mitre along it.
+
+**What can be rounded** is a _straight_ extrusion of _one closed, convex outline with no hole_:
+
+- the `extrude` extrudes along its own Z, by its `size`'s third number (1 without one), and has
+  no `along`;
+- its outline is one `square`, `circle`, `polygon`, `roundrect`, or one closed path that turns
+  the same way at every point (drawn clockwise or counter-clockwise, with `point`s, `curve`s or
+  both). Points in the middle of a straight side do no harm;
+- the extrude's `position`, `orientation`, `size` and material, a path's own `position`,
+  `orientation` and `size`, and transforms inside the block all apply, as for the cube. A
+  `scale` or a `size` resizes the extrusion and not the rounding.
+
+**`radius`** has two limits here, and both are refused beyond, never trimmed:
+
+- **at most half the depth**. At exactly half, the two rims' roundings meet and no straight wall
+  is left;
+- **less than the inset at which a side of the outline closes up**, so that each end keeps a
+  flat part with every side of the outline on it. That inset is half the width of a `square`,
+  half the shorter side of a rectangle, the inradius of a triangle or a regular `polygon`, and
+  about the radius of a `circle`; the error names it for the outline at hand. Unlike the cube's,
+  this limit is not itself allowed: at it an end would lose a side, or all of them.
+
+`segments` is as for the cube. The result is **one closed mesh**: for an outline of `s` sides at
+`n` segments, `4s(n + 1) - 4` triangles (2 flat ends, 2 rims of `n` strips and the wall), or
+`2s` fewer at a radius of half the depth. A boolean cuts it and cuts with it under either CSG
+engine, and the printable STL reports one body with no open edges. Its normals are smooth round
+each rim and flat on the ends and walls; across a corner of the outline that turns by 30° or
+less (a `circle` at a `detail` of 12 or more) they are smooth too, and a sharper corner keeps
+its crease, with a vertex for each side at one place, as a cube's edge has.
+
+What it refuses of an extrude, as above with the `bevel`'s line and the reason:
+
+| Script                                                          | Error                                                                                                                                                                |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extrude { … along path }`                                      | `` `bevel` (line 1) rounds a straight `extrude` only, for now — this one is swept `along` a path ``                                                                  |
+| An open path (a wall), alone or beside an outline               | `` `bevel` (line 1) cannot round an `extrude` of an open path, which is a wall with no ends to round — close the path (end it on its first point) ``                 |
+| Several outlines in one extrude                                 | `` `bevel` (line 1) rounds an `extrude` of one outline, and this one has 2 — round each in a `bevel` of its own ``                                                   |
+| An outline with a hole (a letter `o`, a ring)                   | `` `bevel` (line 1) cannot round an `extrude` whose outline has a hole, for now — round the outline without it and cut the hole from the result with `difference` `` |
+| A concave outline (an L, a star, a dent)                        | `` `bevel` (line 1) cannot round an `extrude` whose outline is concave (it turns inward somewhere), for now ``                                                       |
+| An outline that crosses itself (a star drawn through itself)    | `` `bevel` (line 1) cannot round an `extrude` whose outline crosses itself ``                                                                                        |
+| `radius` over half the depth                                    | `` `bevel` (line 1) has a `radius` of 0.3, more than half the extrusion's depth — the most an `extrude` 0.5 deep takes is 0.25 ``                                    |
+| `radius` at or over the outline's limit                         | `` `bevel` (line 1) has a `radius` of 0.5, which leaves the ends no flat part — a side of the outline closes up at 0.5, and the radius has to be less than that ``   |
+| An extrude skewed (an uneven `scale` before a rotation) or flat | `` `bevel` (line 1) cannot round an `extrude` that is skewed or flattened ``                                                                                         |
+
+A hole is cut afterwards: `difference { bevel { … } cylinder { … } }`, a line each. A concave
+shape can be a `union` of convex ones, each in a `bevel` of its own, though the rims then meet
+where the pieces do. The geometry on its own is `roundedPrismGeometry(outline, depth, radius,
+segments)` over a `convexOutline(points)`, in `src/shapescript/bevelPrism.ts`.
+
+Not implemented: a choice of edges, a radius for each edge, concave outlines and outlines with
+holes, an extrusion `along` a path, and any shape that is neither a `cube` nor an `extrude`.
 
 ## Units and path semantics — same as upstream
 

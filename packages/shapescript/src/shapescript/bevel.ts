@@ -1,5 +1,6 @@
 // `bevel { radius r … cube { … } }`: a box whose edges and corners are
-// rounded, inside the box it was given.
+// rounded, inside the box it was given. (An `extrude` in the block is
+// `bevelPrism.ts`.)
 //
 // The solid is a box shrunk by the radius on every side, grown again by a
 // ball of that radius. Its surface is therefore three kinds of piece:

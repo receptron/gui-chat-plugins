@@ -482,35 +482,34 @@ describe("what bevel refuses", () => {
     );
   });
 
-  it("anything but one cube", () => {
+  it("anything but one cube (or one extrude: test_bevel_extrude.ts)", () => {
     for (const other of [
       "sphere",
       "cylinder",
-      "extrude {\n  square\n }",
       "difference {\n  cube\n  sphere\n }",
       "hull {\n  cube\n }",
       "square",
     ])
       refused(
         `bevel {\n radius 0.1\n ${other}\n}`,
-        /`bevel` \(line 1\) rounds a `cube` only, for now/,
+        /`bevel` \(line 1\) rounds a `cube` or a straight `extrude` only, for now/,
       );
     refused(
       "bevel {\n radius 0.1\n path {\n  point 0 0\n  point 1 0\n }\n}",
-      /rounds a `cube` only/,
+      /rounds a `cube` or a straight `extrude` only/,
     );
     refused(
       "bevel {\n radius 0.1\n cube\n cube {\n  position 2 0 0\n }\n}",
-      /rounds one `cube`, and its block built 2 shapes/,
+      /rounds one `cube` or `extrude`, and its block built 2 shapes/,
     );
     refused(
       "bevel {\n radius 0.1\n}",
-      /rounds one `cube`, and its block built nothing/,
+      /rounds one `cube` or `extrude`, and its block built nothing/,
     );
     // A cube that became a value is a mesh like any other by then.
     refused(
       "define box cube\nbevel {\n radius 0.1\n box\n}",
-      /`bevel` \(line 2\) rounds a `cube` only/,
+      /`bevel` \(line 2\) rounds a `cube` or a straight `extrude` only/,
     );
   });
 

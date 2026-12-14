@@ -93,6 +93,14 @@ import {
   maxBevelRadius,
   roundedBoxGeometry,
 } from "./bevel";
+import {
+  convexOutline,
+  outlineCollapse,
+  rimRadiusFitsDepth,
+  rimRadiusFitsOutline,
+  roundedPrismGeometry,
+  roundedPrismVertexBound,
+} from "./bevelPrism";
 import { at, defined } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
@@ -300,6 +308,43 @@ const CUBES = new WeakMap<
     placed: THREE.Matrix4;
   }
 >();
+
+/** An outline an `extrude` extruded: the points it was drawn through, and
+ *  the number of holes in it. */
+interface ExtrudedOutline {
+  points: [number, number][];
+  holes: number;
+}
+
+type ExtrudeRecord =
+  /** Swept `along` a path: not straight. */
+  | { along: true }
+  | {
+      along: false;
+      /** The closed outlines it extruded. */
+      outlines: ExtrudedOutline[];
+      /** The open paths it extruded to walls. */
+      walls: number;
+      /** Its length along Z, centred on the outlines' plane. */
+      depth: number;
+      /** Where the outlines' plane lies in the mesh: the path's own
+       *  placement, when it has one. */
+      frame: THREE.Matrix4 | undefined;
+      /** The transform the mesh was placed with, as written (see `CUBES`). */
+      placed: THREE.Matrix4;
+    };
+
+/** What each `extrude`'s mesh was built from, which is how `bevel` knows
+ *  that what its block built is a straight extrusion, and of what. Kept
+ *  beside the mesh, as `CUBES` is. */
+const EXTRUDES = new WeakMap<THREE.Object3D, ExtrudeRecord>();
+
+function outlineOf(shape: THREE.Shape, curveSegments: number): ExtrudedOutline {
+  return {
+    points: shape.getPoints(curveSegments).map((point) => [point.x, point.y]),
+    holes: shape.holes.length,
+  };
+}
 
 const FLAT_PRIMITIVES: ReadonlySet<ShapePrimitive> = new Set([
   "circle",
@@ -3057,15 +3102,23 @@ export class Converter {
 
   private convertExtrude(node: ExtrudeNode): THREE.Mesh {
     return this.withShapeOptions(node.properties, () => {
-      if (node.along) return this.convertExtrudeAlong(node, node.along);
+      if (node.along) {
+        const swept = this.convertExtrudeAlong(node, node.along);
+        EXTRUDES.set(swept, { along: true });
+        return swept;
+      }
       const { depth, properties } = this.extrudeProperties(node);
       if (!node.path) {
-        return this.buildFromChildren(
+        const outlines: ExtrudedOutline[] = [];
+        let openPaths = 0;
+        const built = this.buildFromChildren(
           { children: node.children ?? [], properties },
           (meshes, lines) => {
             const shapes = meshes.flatMap((mesh) => this.planarShapes(mesh));
             if (!shapes.length && !lines.length)
               throw new Error("Extrude requires a path or planar shape");
+            outlines.push(...shapes.map((shape) => outlineOf(shape, 1)));
+            openPaths = lines.length;
             for (const shape of shapes) this.chargePathEstimate(shape, 1, 12);
             const solids = shapes.length
               ? [
@@ -3086,6 +3139,15 @@ export class Converter {
             return mergeOwnedParts(parts);
           },
         );
+        EXTRUDES.set(built, {
+          along: false,
+          outlines,
+          walls: openPaths,
+          depth,
+          frame: undefined,
+          placed: built.matrix.clone(),
+        });
+        return built;
       }
       return this.withPathDetail(() => {
         const path = defined(node.path, "the fill's path");
@@ -3099,7 +3161,8 @@ export class Converter {
         );
         // An open path extrudes to a wall along it; a closed one to a solid
         // centred on the profile plane (±depth / 2), as upstream extrudes.
-        const geometry = isClosedPath(points)
+        const closed = isClosedPath(points);
+        const geometry = closed
           ? new THREE.ExtrudeGeometry(
               this.requireEnclosedArea(shape, "extrude"),
               { depth, bevelEnabled: false, curveSegments },
@@ -3108,7 +3171,20 @@ export class Converter {
               this.finitePoints(shape.getPoints(curveSegments)),
               depth,
             );
-        return this.finishMesh(this.placePath(geometry, path), { properties });
+        const frame = this.pathFrame(path);
+        const built = this.finishMesh(
+          frame ? geometry.applyMatrix4(frame) : geometry,
+          { properties },
+        );
+        EXTRUDES.set(built, {
+          along: false,
+          outlines: closed ? [outlineOf(shape, curveSegments)] : [],
+          walls: closed ? 0 : 1,
+          depth,
+          frame,
+          placed: built.matrix.clone(),
+        });
+        return built;
       });
     });
   }
@@ -3197,11 +3273,19 @@ export class Converter {
     geometry: T,
     pathNode: PathNode,
   ): T {
+    const frame = this.pathFrame(pathNode);
+    return frame ? geometry.applyMatrix4(frame) : geometry;
+  }
+
+  /** The path's own `position` / `orientation` / `size` as one matrix, read
+   *  once (its expressions may draw random numbers). Nothing for a path with
+   *  no properties. */
+  private pathFrame(pathNode: PathNode): THREE.Matrix4 | undefined {
     const properties = pathNode.properties;
-    if (!properties) return geometry;
+    if (!properties) return undefined;
     const frame = new THREE.Matrix4();
     this.applyPlacement(frame, properties);
-    return geometry.applyMatrix4(frame);
+    return frame;
   }
 
   /** Run the path's commands and return its points in path space.
@@ -3804,7 +3888,12 @@ export class Converter {
 
   /** `bevel { radius r; segments n; cube { … } }`: the box its block builds,
    *  with every edge and corner rounded to `radius` inside the box's own
-   *  sides, so the result is as wide, tall and deep as the box was.
+   *  sides, so the result is as wide, tall and deep as the box was. Or
+   *  `bevel { radius r; segments n; extrude { … } }`: the straight extrusion
+   *  of a convex outline its block builds, with the rim of its two ends
+   *  rounded, as large as the extrusion was (`bevelledExtrusion`). What
+   *  follows is said of the cube and holds for the extrude, but for the
+   *  radius's limit.
    *
    *  - The block builds one `cube`, by whatever statements: its own `size`,
    *    `position` and `orientation`, a `translate`, `rotate` or `scale`
@@ -3849,30 +3938,23 @@ export class Converter {
       const only = operands.length === 1 ? operands[0] : undefined;
       if (!only)
         throw refuse(
-          `rounds one \`cube\`, and its block built ${operands.length === 0 ? "nothing" : `${operands.length} shapes`}`,
+          `rounds one \`cube\` or \`extrude\`, and its block built ${operands.length === 0 ? "nothing" : `${operands.length} shapes`}`,
         );
       const cube = CUBES.get(only);
-      if (!cube || !(only as THREE.Mesh).isMesh)
+      const extruded = EXTRUDES.get(only);
+      if (!(only as THREE.Mesh).isMesh || (!cube && !extruded))
         throw refuse(
-          "rounds a `cube` only, for now — its block built another shape (another primitive, a builder, a boolean's result or a shape used by name)",
+          "rounds a `cube` or a straight `extrude` only, for now — its block built another shape (another primitive, another builder, a boolean's result or a shape used by name)",
         );
-      const placement =
-        boxPlacement(cube.placed) && boxPlacement(only.matrixWorld);
-      if (!placement)
-        throw refuse(
-          "cannot round a cube that is skewed or flattened — an uneven `scale` has to come after every `rotate` and `orientation` (the cube's own `size` always does)",
-        );
-      const size = cube.size.map(
-        (side, axis) => Math.abs(side) * at(placement.scale, axis),
-      ) as Vector3;
-      if (!bevelRadiusFits(radius, size))
-        throw refuse(
-          `has a \`radius\` of ${radius}, more than half the cube's shortest side — the most a cube of ${size.map(readable).join(" x ")} takes is ${readable(maxBevelRadius(size))}`,
-        );
-      this.chargeEstimate(4 * (segments + 1) * (segments + 2));
-      geometry = roundedBoxGeometry(size, radius, segments).applyMatrix4(
-        placement.rigid,
-      );
+      geometry = cube
+        ? this.bevelledBox(cube, only, radius, segments, refuse)
+        : this.bevelledExtrusion(
+            defined(extruded, "the extrusion"),
+            only,
+            radius,
+            segments,
+            refuse,
+          );
       const [own] = materialsOf(only as THREE.Mesh);
       material = defined(own, "the cube's material").clone();
       ({ name } = only);
@@ -3884,6 +3966,114 @@ export class Converter {
     mesh.name = name;
     this.applyCurrentTransform(mesh);
     return mesh;
+  }
+
+  /** The `cube` a `bevel`'s block built, every edge and corner rounded, in
+   *  the block's space. */
+  private bevelledBox(
+    cube: { size: Vector3; placed: THREE.Matrix4 },
+    built: THREE.Object3D,
+    radius: number,
+    segments: number,
+    refuse: (why: string) => Error,
+  ): THREE.BufferGeometry {
+    const placement =
+      boxPlacement(cube.placed) && boxPlacement(built.matrixWorld);
+    if (!placement)
+      throw refuse(
+        "cannot round a cube that is skewed or flattened — an uneven `scale` has to come after every `rotate` and `orientation` (the cube's own `size` always does)",
+      );
+    const size = cube.size.map(
+      (side, axis) => Math.abs(side) * at(placement.scale, axis),
+    ) as Vector3;
+    if (!bevelRadiusFits(radius, size))
+      throw refuse(
+        `has a \`radius\` of ${radius}, more than half the cube's shortest side — the most a cube of ${size.map(readable).join(" x ")} takes is ${readable(maxBevelRadius(size))}`,
+      );
+    this.chargeEstimate(4 * (segments + 1) * (segments + 2));
+    return roundedBoxGeometry(size, radius, segments).applyMatrix4(
+      placement.rigid,
+    );
+  }
+
+  /** The `extrude` a `bevel`'s block built, the rim of its two ends rounded,
+   *  in the block's space.
+   *
+   *  The rims are the edges where the flat ends meet the side walls, both
+   *  ends and all the way round. The edges along the extrusion are the
+   *  outline's own corners and stay as the outline has them.
+   *
+   *  What can be rounded is a straight extrusion of one closed, convex
+   *  outline with no hole: not one swept `along` a path, not an open path's
+   *  wall, not several outlines, not a dent. The radius is at most half the
+   *  extrusion's depth, and less than the inset at which a side of the
+   *  outline closes up, so that each end keeps a flat part with every side
+   *  of the outline. Each of these is refused with its reason. */
+  private bevelledExtrusion(
+    extruded: ExtrudeRecord,
+    built: THREE.Object3D,
+    radius: number,
+    segments: number,
+    refuse: (why: string) => Error,
+  ): THREE.BufferGeometry {
+    if (extruded.along)
+      throw refuse(
+        "rounds a straight `extrude` only, for now — this one is swept `along` a path",
+      );
+    const [outline] = extruded.outlines;
+    if (extruded.walls > 0 || !outline)
+      throw refuse(
+        "cannot round an `extrude` of an open path, which is a wall with no ends to round — close the path (end it on its first point)",
+      );
+    if (extruded.outlines.length > 1)
+      throw refuse(
+        `rounds an \`extrude\` of one outline, and this one has ${extruded.outlines.length} — round each in a \`bevel\` of its own`,
+      );
+    if (outline.holes > 0)
+      throw refuse(
+        "cannot round an `extrude` whose outline has a hole, for now — round the outline without it and cut the hole from the result with `difference`",
+      );
+
+    const { frame } = extruded;
+    const placement =
+      boxPlacement(
+        frame ? extruded.placed.clone().multiply(frame) : extruded.placed,
+      ) &&
+      boxPlacement(
+        frame ? built.matrixWorld.clone().multiply(frame) : built.matrixWorld,
+      );
+    if (!placement)
+      throw refuse(
+        "cannot round an `extrude` that is skewed or flattened — an uneven `scale` has to come after every `rotate` and `orientation` (the extrude's own `size` always does)",
+      );
+    const [scaleX, scaleY, scaleZ] = placement.scale;
+    const convex = convexOutline(
+      outline.points.map(([x, y]) => [x * scaleX, y * scaleY]),
+    );
+    if (convex === "concave")
+      throw refuse(
+        "cannot round an `extrude` whose outline is concave (it turns inward somewhere), for now — only a convex outline, such as a `square`, `circle`, `polygon`, `roundrect` or a path that always turns the same way",
+      );
+    if (convex === "crossing")
+      throw refuse("cannot round an `extrude` whose outline crosses itself");
+    if (convex === "degenerate")
+      throw refuse("cannot round an `extrude` whose outline encloses no area");
+
+    const depth = Math.abs(extruded.depth) * scaleZ;
+    if (!rimRadiusFitsDepth(radius, depth))
+      throw refuse(
+        `has a \`radius\` of ${radius}, more than half the extrusion's depth — the most an \`extrude\` ${readable(depth)} deep takes is ${readable(depth / 2)}`,
+      );
+    if (!rimRadiusFitsOutline(radius, convex))
+      throw refuse(
+        `has a \`radius\` of ${radius}, which leaves the ends no flat part — a side of the outline closes up at ${readable(outlineCollapse(convex))}, and the radius has to be less than that`,
+      );
+    this.chargeEstimate(
+      roundedPrismVertexBound(convex.points.length, segments),
+    );
+    return roundedPrismGeometry(convex, depth, radius, segments).applyMatrix4(
+      placement.rigid,
+    );
   }
 
   /** A `bevel`'s `segments`: what it names, or a quarter of `detail`. */
