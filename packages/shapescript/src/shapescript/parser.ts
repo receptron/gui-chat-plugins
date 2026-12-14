@@ -38,6 +38,8 @@ import {
   TubeNode,
   TubeCommand,
   TubePointCommand,
+  DeformNode,
+  AxisName,
   TextNode,
   ShapeProperties,
   ShapePrimitive,
@@ -70,6 +72,23 @@ const unsupportedMessage = (name: string): string | undefined =>
   Object.prototype.hasOwnProperty.call(UNSUPPORTED_COMMANDS, name)
     ? UNSUPPORTED_COMMANDS[name]
     : undefined;
+
+/** This package's deformation blocks, which upstream has none of. */
+const DEFORM_KINDS = ["bend", "twist", "taper"] as const;
+const DEFORM_OPTION_NAMES = [
+  "angle",
+  "factor",
+  "axis",
+  "toward",
+  "segments",
+] as const;
+type DeformOption = (typeof DEFORM_OPTION_NAMES)[number];
+/** The options each takes. */
+const DEFORM_OPTIONS: Record<DeformNode["kind"], readonly DeformOption[]> = {
+  bend: ["angle", "axis", "toward", "segments"],
+  twist: ["angle", "axis", "segments"],
+  taper: ["factor", "axis", "segments"],
+};
 
 // Lexer/Tokenizer
 class Lexer {
@@ -1114,6 +1133,9 @@ export class Parser {
       return { type: "shape", node: this.parseBevel() };
     if (this.isTubeBlock(token))
       return { type: "shape", node: this.parseTube() };
+    const deformValue = this.deformBlock(token);
+    if (deformValue)
+      return { type: "shape", node: this.parseDeform(deformValue) };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1803,6 +1825,7 @@ export class Parser {
       isSceneBlock(name) ||
       this.isBevelBlock(token) ||
       this.isTubeBlock(token) ||
+      this.deformBlock(token) !== undefined ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2277,6 +2300,109 @@ export class Parser {
       command.radius = this.parseExpression();
     }
     return command;
+  }
+
+  /** `bend {`, `twist {` or `taper {`, on the same terms as `bevel {`: none
+   *  is a keyword, so a script's own value, function or block of the name
+   *  keeps its meaning. */
+  private deformBlock(token: Token): DeformNode["kind"] | undefined {
+    return DEFORM_KINDS.find((kind) => this.isOwnBlock(token, kind));
+  }
+
+  /** `bend { angle a; axis y; toward x; segments n; … }`, `twist { angle a;
+   *  axis y; segments n; … }` and `taper { factor f; axis y; segments n; … }`,
+   *  one statement a line. The options are each given once; `position`,
+   *  `orientation` and `size` place the result, as a builder's do; every
+   *  other line is a statement as in a `group`, and together they build what
+   *  is deformed. */
+  private parseDeform(kind: DeformNode["kind"]): DeformNode {
+    const { line } = this.advance(); // consume the block's name
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const node: DeformNode = {
+      type: "deform",
+      kind,
+      line,
+      properties: {},
+      children: [],
+    };
+    const own = DEFORM_OPTIONS[kind];
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const option = DEFORM_OPTION_NAMES.find((name) =>
+          this.isWord(token, name),
+        );
+        if (option !== undefined && own.includes(option)) {
+          if (node[option] !== undefined)
+            throw new ParseError(
+              `\`${kind}\` takes one \`${option}\``,
+              token.line,
+              token.column,
+            );
+          this.advance();
+          this.parseDeformOption(node, option);
+          this.expectEndOfStatement();
+        } else if (
+          option !== undefined &&
+          !this.values.has(option) &&
+          !this.blocks.has(option) &&
+          !this.callable.has(option)
+        ) {
+          throw new ParseError(
+            `\`${kind}\` has no \`${option}\` — it takes ${own.map((name) => `\`${name}\``).join(", ")}, \`position\`, \`orientation\`, \`size\` and the shapes it deforms`,
+            token.line,
+            token.column,
+          );
+        } else if (
+          token.type === TokenType.POSITION ||
+          token.type === TokenType.ROTATION ||
+          token.type === TokenType.ORIENTATION ||
+          token.type === TokenType.SIZE
+        ) {
+          this.parseProperty(node.properties);
+          this.expectEndOfStatement();
+        } else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** What follows a deformation's option word. */
+  private parseDeformOption(node: DeformNode, option: DeformOption): void {
+    if (option === "axis") {
+      node.axis = this.parseAxisName(node.kind, option);
+    } else if (option === "toward") {
+      const negative = this.current().type === TokenType.MINUS;
+      if (negative || this.current().type === TokenType.PLUS) this.advance();
+      node.toward = { axis: this.parseAxisName(node.kind, option), negative };
+    } else node[option] = this.parseExpression();
+  }
+
+  /** The `x`, `y` or `z` after a deformation's `axis` or `toward`: a name,
+   *  not a value, so a script's own `x` does not change it. */
+  private parseAxisName(kind: string, option: string): AxisName {
+    const token = this.current();
+    const name =
+      token.type === TokenType.IDENTIFIER
+        ? String(token.value).toLowerCase()
+        : "";
+    if (name !== "x" && name !== "y" && name !== "z")
+      throw new ParseError(
+        `\`${kind}\` needs \`${option}\` to name an axis — \`${option} x\`, \`${option} y\` or \`${option} z\``,
+        token.line,
+        token.column,
+      );
+    this.advance();
+    return name;
   }
 
   /** `bevel { radius r; segments n; … }`, one statement a line. `radius` and
@@ -2755,6 +2881,8 @@ export class Parser {
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();
+          const deform = this.deformBlock(token);
+          if (deform) return this.parseDeform(deform);
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

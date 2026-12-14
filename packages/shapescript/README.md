@@ -283,6 +283,8 @@ the rules admit and the composite index serves.
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
   ([not upstream's](#rounded-boxes-bevel)) and `tube` ([not upstream's](#tubes-tube))
+- **Deformations**: `bend`, `twist`, `taper`
+  ([not upstream's](#deformations-bend-twist-taper))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
 - **Control flow**: `for … in …`, `if` / `else`, `switch` / `case`
@@ -1074,6 +1076,142 @@ radius of 0 between the ends, branches as one mesh (a tree is one tube a branch,
 `union` joins them for printing), and a check that a tube does not pass through an earlier part
 of itself far from the bend: that is drawn as written, and a boolean or a print of it may fail
 as of any self-intersecting shape.
+
+## Deformations: `bend`, `twist`, `taper`
+
+`bend`, `twist` and `taper` are **extensions of this package: upstream ShapeScript has no such
+blocks**, and a script that uses one does not open in the upstream app. Each deforms the shapes
+its block builds along one of the block's axes. One statement a line:
+
+```
+bend {
+    angle 0.5
+    cube {
+        position 0 1.5 0
+        size 0.6 3 0.6
+    }
+}
+```
+
+| Block   | Its amount | What it does                                                                                                                                                                                        |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bend`  | `angle a`  | Curls the axis into an arc of `a` half-turns, the far end over toward one side. The line the axis was keeps its length: what is inside the bend is squeezed along it, what is outside is stretched. |
+| `twist` | `angle a`  | Turns each cross-section about the axis: by nothing at the low end, by `a` half-turns at the far end. Positive turns the way `rotate` about that axis does.                                         |
+| `taper` | `factor f` | Scales each cross-section about the axis: by 1 at the low end, by `f` at the far end. Above 0; over 1 flares.                                                                                       |
+
+- **The block is a space of its own**, as a `group`'s. Its lines build shapes there by whatever
+  statements (primitives, builders, booleans, custom blocks, loops, `translate` / `rotate` /
+  `scale`, `color`), and those are what is deformed. **The axis is the block's own, through its
+  origin**: `axis x`, `axis y` or `axis z`, `y` without the line. A shape that stands off the
+  axis is swung round it by a `twist`, moved in or out by a `taper`, and for a `bend` lies inside
+  or outside the arc.
+- **The span** runs from the lowest place the shapes reach on the axis to the highest, all the
+  block's shapes together, so several shapes deform as one. **The low end stays as it is**; the
+  whole of the amount is reached at the high end.
+- **`angle`** is in half-turns, as everywhere: `0.5` is a quarter turn. It is the whole turn over
+  the span, not a turn per unit. A `bend` takes from -2 to 2 (`MAX_BEND_ANGLE`; at 2 the shape is
+  a whole circle and its two ends meet face to face, not joined), a `twist` from -64 to 64
+  (`MAX_TWIST_ANGLE`).
+- **`toward`** (a `bend`'s) is the side the far end curls to: `toward x`, `toward -x`,
+  `toward z` …, any axis but the bend's own. Without it, `x`, or `y` when the bend runs along
+  `x`. A negative `angle` curls the other way.
+- **`segments`** is the resolution: how many parts the shapes are cut in along the axis before
+  they are moved, a whole number from 1 to 256 (`MAX_DEFORM_SEGMENTS`; over it the block is cut
+  in 256, with a warning). A `cube` has no vertices between its ends, and would only shear;
+  cut in 12 it bends in 12 straight parts. Without the line, a `bend` or a `twist` is cut as a
+  circle's arc of the same turn is drawn at the `detail` in force (a quarter turn in 8 at the
+  default `detail` of 32), and a `taper` is not cut at all: a box's straight sides stay
+  straight, so a tapered cube is still 12 triangles. A `twist` is cut across its axis too, each
+  of the other two ways, in parts as long as the ones along it (never more of them than
+  `segments`, nor than 16): its faces become surfaces like a propeller's blade, which strips
+  across the axis alone would fold along their diagonals. The cuts are evenly spaced planes, so
+  a shape that has vertices enough already (a `sphere`) is cut where they fall as well.
+- **`position`, `orientation` and `size`** in the block place the result, as a builder's do; so
+  do the transforms in force outside it. The options are read before the block's other lines, in
+  the scope the block is written in, so `detail` or a `define` inside the block does not reach
+  them.
+- **Each shape stays a mesh of its own**, with its material (colour, opacity, metal, roughness,
+  glow, vertex colours, `smoothing 0`) and its `name`: a block of two colours is two colours
+  bent. One shape is that mesh; more are a group.
+- It is a shape like any other: `define horn taper { … }` is a value, a function may build one,
+  and a boolean takes one as an operand.
+
+**Order.** Blocks nest, and **the inner is done first**: the outer deforms the inner's result,
+and measures its span on that result.
+
+```
+bend {              // 3. the twisted, tapered post, bent over
+    angle 0.5
+    twist {         // 2. the tapered post, twisted
+        angle 1
+        taper {     // 1. the post, tapered
+            factor 0.5
+            cube {
+                position 0 1.5 0
+                size 0.6 3 0.6
+            }
+        }
+    }
+}
+```
+
+The order matters wherever the two do not commute. Tapered then bent, a post is an arc whose
+far end is thinner; bent then tapered along `y`, the arc itself is drawn in toward the axis. A
+`twist` and a `taper` along one axis give the same shape either way. Two blocks side by side
+are two deformations, each of its own shapes.
+
+**Closed stays closed.** A cut edge gets one new vertex, the same from both triangles that
+share it, and a vertex moves by where it is alone, so a closed mesh comes out closed with its
+triangles facing out (a mirrored shape's too): a boolean cuts a deformed solid and cuts with it
+under both CSG engines, a deformation takes a boolean's result, and the printable STL reports
+one body. **Normals are carried, not recomputed**: each vertex keeps the normal it had, taken
+through the deformation, so a face that was flat is shaded as the curve it became and an edge
+that was sharp stays sharp. A bent cube's faces are smooth along the bend and still meet in
+creases.
+
+What is refused, each with an error naming the block's line and the reason:
+
+| Script                                           | Error                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No `angle` (`bend`, `twist`)                     | `` `bend` (line 1) needs an `angle` (a line such as `angle 0.5`: the whole turn, in half-turns) ``                                                                                                                                                                                                   |
+| An `angle` out of range                          | `` `bend` (line 1) needs an `angle` from -2 to 2 half-turns, not 2.5 — at 2 it is a whole circle ``                                                                                                                                                                                                  |
+| No `factor` (`taper`), or one not above 0        | `` `taper` (line 1) needs a `factor` above 0, not 0 — for a point, a small one such as 0.01 ``                                                                                                                                                                                                       |
+| `segments` not a whole number from 1             | `` `twist` (line 1) needs `segments` to be a whole number from 1 to 256, not 2.5 ``                                                                                                                                                                                                                  |
+| A bend toward its own axis                       | `` `bend` (line 1) runs along y, so it cannot curl `toward y` — name one of the other two axes ``                                                                                                                                                                                                    |
+| A bend tighter than the shapes are wide          | `` `bend` (line 1) curls tighter than its shapes are wide: 1 half-turns over a length of 1 is an arc of radius 0.31831, and the shapes reach 1 from the block's y axis toward its middle — lower the `angle`, make the shapes longer or thinner, or move them so the axis runs along their inside `` |
+| Nothing in the block                             | `` `twist` (line 1) has nothing to deform — put the shapes inside its block ``                                                                                                                                                                                                                       |
+| A line (a bare `path`)                           | `` `bend` (line 1) deforms shapes with faces, and its block drew a line (a bare `path`) — `fill` or `extrude` it first ``                                                                                                                                                                            |
+| Shapes with no length along the axis             | `` `twist` (line 1) needs shapes with some length along z, and these have none — give it another `axis`, or turn the shapes ``                                                                                                                                                                       |
+| More vertices than the budget has left           | `` `bend` (line 1) exceeds 4000 vertices: its shapes cut in 200 segments take 9588 or more — lower `segments`, or the `detail` of the shapes `` (here for a host's budget of 4000)                                                                                                                   |
+| An `axis` or `toward` that is not `x`, `y`, `z`  | a parse error at it: `` `twist` needs `axis` to name an axis — `axis x`, `axis y` or `axis z` ``                                                                                                                                                                                                     |
+| An option twice, or another deformation's option | a parse error at it: `` `bend` takes one `angle` ``, `` `taper` has no `angle` — it takes `factor`, `axis`, `segments`, `position`, `orientation`, `size` and the shapes it deforms ``                                                                                                               |
+
+**What limits a bend.** The arc's radius is the span's length over the angle in radians. On the
+inside of the bend the shape is squeezed along the arc, and at the arc's middle to nothing: so
+the shapes must stop short of the middle, on the side the bend curls to. A shape centred on the
+axis can reach half its width, so keep what is bent long and thin for its angle; or move it in
+the block so that the axis runs along its inside face, and all of it is outside the arc.
+
+The cuts are counted before they are made (a triangle a plane passes through becomes three), set
+by set, against the vertex budget (5,000,000 for a script unless the host sets another, less what
+the script has drawn already). The shapes the block built are not counted once they are
+replaced.
+
+`bend`, `twist` and `taper` are not reserved words, and neither are `angle`, `factor`, `axis`,
+`toward` and `segments`. A script that defines a value, a function or a custom block named
+`twist` keeps its own meaning for it, and only `twist {` with no such definition in sight is
+this block. Inside a block its option words begin its options (`angle angle` is the option, then
+a script's value); `x`, `y` and `z` after `axis` and `toward` are names, not values. The
+geometry on its own is `sliceGeometry`, `deformCuts`, `deformer` and `deformGeometry` in
+`src/shapescript/deform.ts`, which all three share; the package exports nothing new for it.
+
+Not implemented: `mirror` and `solidify`; a span that is part of the shape (a bend that starts
+halfway up: build the straight part outside the block); a `factor` of 0 (a point); a taper or a
+twist that is not linear along the axis; a bend's ends joined into a ring at 2 half-turns (a
+`torus`, or an `extrude … along` a closed path, is one); cuts where the shape needs them only
+(they are planes through everything in the block); and a check that a deformed shape does not
+pass through itself, which is drawn as written, and a boolean or a print of it may fail as of
+any self-intersecting shape.
 
 ## Units and path semantics — same as upstream
 

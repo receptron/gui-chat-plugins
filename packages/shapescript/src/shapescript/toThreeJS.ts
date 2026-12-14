@@ -42,6 +42,7 @@ import {
   BevelNode,
   TubeNode,
   TubeCommand,
+  DeformNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -118,6 +119,19 @@ import {
   type TubePoint,
   type TubeStation,
 } from "./tube";
+import {
+  MAX_BEND_ANGLE,
+  MAX_DEFORM_SEGMENTS,
+  MAX_TWIST_ANGLE,
+  bendProblem,
+  deformBounds,
+  deformCuts,
+  deformGeometry,
+  sliceGeometry,
+  slicedTriangleBound,
+  type DeformAxis,
+  type Deformation,
+} from "./deform";
 import { at, defined } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
@@ -550,6 +564,22 @@ function operandGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
     for (const group of source.groups)
       geometry.addGroup(group.start, group.count, group.materialIndex ?? 0);
   else geometry.addGroup(0, count, 0);
+  geometry.applyMatrix4(mesh.matrixWorld);
+  if (mesh.matrixWorld.determinant() < 0) reverseWinding(geometry);
+  return geometry;
+}
+
+const AXIS_INDEX: Record<"x" | "y" | "z", DeformAxis> = { x: 0, y: 1, z: 2 };
+
+/** A mesh's geometry in the space of the block that built it, for a
+ *  deformation: a copy, every attribute kept, with a normal at each vertex.
+ *  The material groups are kept only where the mesh has a material for each
+ *  (see `operandGeometry`), and a mirrored mesh's triangles are turned back
+ *  to face out. */
+function blockSpaceGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const geometry = mesh.geometry.clone();
+  if (!Array.isArray(mesh.material)) geometry.clearGroups();
+  if (!geometry.hasAttribute("normal")) geometry.computeVertexNormals();
   geometry.applyMatrix4(mesh.matrixWorld);
   if (mesh.matrixWorld.determinant() < 0) reverseWinding(geometry);
   return geometry;
@@ -1101,6 +1131,8 @@ export class Converter {
         return this.convertBevel(node);
       case "tube":
         return this.convertTube(node);
+      case "deform":
+        return this.convertDeform(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -4120,6 +4152,239 @@ export class Converter {
     return segments;
   }
 
+  /** `bend { … }`, `twist { … }` and `taper { … }`: the shapes the block
+   *  builds, deformed along one of the block's axes (`deform.ts`, which says
+   *  what each does).
+   *
+   *  - The block is a space of its own, as a `group`'s: its lines build
+   *    shapes there, by whatever statements, and the axis is the block's own,
+   *    through its origin. A shape that stands off the axis is swung round it
+   *    by a `twist` and moved in or out by a `taper`.
+   *  - The span runs from the lowest place the shapes reach on the axis to
+   *    the highest, all of them together: several shapes deform as one.
+   *  - `angle` (`bend`, `twist`) is the whole turn over the span, in
+   *    half-turns as a `rotate`'s and turning the way a `rotate` about the
+   *    axis does. `factor` (`taper`) is what the far end is scaled by.
+   *  - `segments` is the parts the shapes are cut in along the axis first,
+   *    so that a cube has somewhere to bend (a `twist` cuts across the axis
+   *    as finely too: `deformCuts`). Without it, a `bend` or a `twist` is
+   *    cut as a circle of the same turn would be drawn at the `detail` in
+   *    force, and a `taper` is not cut: its straight sides stay straight.
+   *  - `position`, `orientation` and `size` place the result. The options
+   *    are read before the block's other lines, in the scope the block is
+   *    written in.
+   *
+   *  Each shape stays a mesh of its own, with its material and name, so a
+   *  block of two colours is two colours bent. One shape is that mesh, and
+   *  more are a group. A closed shape stays closed, so a boolean and every
+   *  export read the result as the solid it was. Blocks nest, and the inner
+   *  is done first: what the outer deforms is the inner's result. */
+  private convertDeform(node: DeformNode): THREE.Object3D {
+    const { kind } = node;
+    const where =
+      node.line === undefined
+        ? `\`${kind}\``
+        : `\`${kind}\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const axisName = node.axis ?? "y";
+    const axis = AXIS_INDEX[axisName];
+    const amount = this.deformAmount(node, refuse);
+    const toward = node.toward ?? {
+      axis: axisName === "x" ? ("y" as const) : ("x" as const),
+      negative: false,
+    };
+    if (kind === "bend" && toward.axis === axisName)
+      throw refuse(
+        `runs along ${axisName}, so it cannot curl \`toward ${axisName}\` — name one of the other two axes`,
+      );
+    const segments = this.deformSegments(node, amount, where, refuse);
+
+    const temporary = new THREE.Group();
+    // As in `buildFromChildren`: the block's shapes are charged while they
+    // exist, and refunded when they are disposed.
+    const chargedBeforeOperands = this.vertexCount;
+    const made: {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material | THREE.Material[];
+      name: string;
+    }[] = [];
+    const parts: THREE.BufferGeometry[] = [];
+    /** Free what was made and never became a mesh. */
+    const discard = (unused: typeof made): void => {
+      for (const { geometry, material } of unused) {
+        geometry.dispose();
+        for (const each of Array.isArray(material) ? material : [material])
+          each.dispose();
+      }
+    };
+    try {
+      const { meshes, lines } = this.buildOperands(temporary, node.children);
+      if (lines.length > 0)
+        throw refuse(
+          "deforms shapes with faces, and its block drew a line (a bare `path`) — `fill` or `extrude` it first",
+        );
+      if (meshes.length === 0)
+        throw refuse("has nothing to deform — put the shapes inside its block");
+      for (const mesh of meshes) parts.push(blockSpaceGeometry(mesh));
+      const bounds = defined(deformBounds(parts), "the shapes' bounds");
+      const low = bounds.min[axis];
+      const high = bounds.max[axis];
+      if (!(high - low > 0) || !Number.isFinite(high - low))
+        throw refuse(
+          `needs shapes with some length along ${axisName}, and these have none — give it another \`axis\`, or turn the shapes`,
+        );
+      const deformation: Deformation = {
+        kind,
+        axis,
+        toward: AXIS_INDEX[toward.axis],
+        towardSign: toward.negative ? -1 : 1,
+        amount,
+        low,
+        high,
+      };
+      const tight = kind === "bend" && bendProblem(deformation, bounds);
+      if (tight)
+        throw refuse(
+          `curls tighter than its shapes are wide: ${readable(Math.abs(amount) / Math.PI)} half-turns over a length of ${readable(high - low)} is an arc of radius ${readable(tight.radius)}, and the shapes reach ${readable(tight.reach)} from the block's ${axisName} axis toward its middle — lower the \`angle\`, make the shapes longer or thinner, or move them so the axis runs along their inside`,
+        );
+
+      const cuts = deformCuts(kind, axis, bounds, segments);
+      // Vertices made so far, which the budget has not been charged yet.
+      let held = 0;
+      meshes.forEach((mesh, i) => {
+        // Cut by one set of planes after another, each counted before it is
+        // made.
+        let geometry = at(parts, i);
+        for (const each of cuts) {
+          const vertices =
+            3 * slicedTriangleBound(geometry, each.axis, each.cuts);
+          const before = geometry;
+          try {
+            if (this.vertexCount + held + vertices > this.maxVertices)
+              throw new ShapeScriptLimitError(
+                `${where} exceeds ${this.maxVertices} vertices: its shapes cut in ${segments} segments take ${held + vertices} or more — lower \`segments\`, or the \`detail\` of the shapes`,
+              );
+            geometry = sliceGeometry(before, each.axis, each.cuts, each.snap);
+          } finally {
+            if (before !== at(parts, i)) before.dispose();
+          }
+        }
+        held += geometry.getAttribute("position").count;
+        made.push({
+          geometry,
+          material: Array.isArray(mesh.material)
+            ? mesh.material.map((each) => each.clone())
+            : mesh.material.clone(),
+          name: mesh.name,
+        });
+        if (!deformGeometry(geometry, deformation))
+          throw refuse(
+            "moved its shapes out of reach of numbers — make the shapes or the `factor` smaller",
+          );
+      });
+    } catch (error) {
+      discard(made);
+      throw error;
+    } finally {
+      parts.forEach((part) => part.dispose());
+      disposeObject3D(temporary);
+      this.vertexCount = chargedBeforeOperands;
+    }
+
+    const result = new THREE.Group();
+    try {
+      made.forEach(({ geometry, material, name }, i) => {
+        let mesh: THREE.Mesh;
+        try {
+          mesh = this.makeMesh(geometry, material);
+        } catch (error) {
+          // `makeMesh` freed this one; the ones after it are still held.
+          discard(made.slice(i + 1));
+          throw error;
+        }
+        mesh.name = name;
+        result.add(mesh);
+      });
+      // One shape is that shape: no group round it.
+      const only =
+        result.children.length === 1 ? result.children[0] : undefined;
+      const placed = only ?? result;
+      if (only) result.remove(only);
+      this.applyExplicitTransforms(placed, node.properties, true);
+      this.applyCurrentTransform(placed);
+      return placed;
+    } catch (error) {
+      disposeObject3D(result);
+      throw error;
+    }
+  }
+
+  /** A deformation's amount: a `bend`'s or a `twist`'s `angle` in radians,
+   *  or a `taper`'s `factor`. */
+  private deformAmount(
+    node: DeformNode,
+    refuse: (why: string) => Error,
+  ): number {
+    if (node.kind === "taper") {
+      if (node.factor === undefined)
+        throw refuse(
+          "needs a `factor` (a line such as `factor 0.5`: what the far end is scaled by)",
+        );
+      const factor = this.evaluator.evaluateToNumber(node.factor);
+      if (!Number.isFinite(factor) || factor <= 0)
+        throw refuse(
+          `needs a \`factor\` above 0, not ${factor} — for a point, a small one such as 0.01`,
+        );
+      return factor;
+    }
+    if (node.angle === undefined)
+      throw refuse(
+        "needs an `angle` (a line such as `angle 0.5`: the whole turn, in half-turns)",
+      );
+    const angle = this.evaluator.evaluateToNumber(node.angle);
+    const most = node.kind === "bend" ? MAX_BEND_ANGLE : MAX_TWIST_ANGLE;
+    if (!Number.isFinite(angle) || Math.abs(angle) > most)
+      throw refuse(
+        node.kind === "bend"
+          ? `needs an \`angle\` from -${most} to ${most} half-turns, not ${angle} — at ${most} it is a whole circle`
+          : `needs an \`angle\` from -${most} to ${most} half-turns, not ${angle}`,
+      );
+    return angle * Math.PI;
+  }
+
+  /** The parts a deformation's shapes are cut in along its axis: what
+   *  `segments` names; or, for a turn, what a circle's arc of that turn is
+   *  drawn in at the `detail` in force; or 1, for a `taper`. */
+  private deformSegments(
+    node: DeformNode,
+    amount: number,
+    where: string,
+    refuse: (why: string) => Error,
+  ): number {
+    if (node.segments === undefined)
+      return node.kind === "taper"
+        ? 1
+        : Math.min(
+            MAX_DEFORM_SEGMENTS,
+            Math.max(
+              1,
+              Math.ceil((this.detailLevel * Math.abs(amount)) / (2 * Math.PI)),
+            ),
+          );
+    const segments = this.evaluator.evaluateToNumber(node.segments);
+    if (!Number.isInteger(segments) || segments < 1)
+      throw refuse(
+        `needs \`segments\` to be a whole number from 1 to ${MAX_DEFORM_SEGMENTS}, not ${segments}`,
+      );
+    if (segments > MAX_DEFORM_SEGMENTS) {
+      this.warn(
+        `${where} was cut in ${MAX_DEFORM_SEGMENTS} segments, the most its shapes are cut in, not the ${segments} it asked for`,
+      );
+      return MAX_DEFORM_SEGMENTS;
+    }
+    return segments;
+  }
+
   /** `tube { point x y z radius r … }`: a round tube through the block's
    *  points, as thick at each as its `radius` says, closed at both ends.
    *
@@ -4470,6 +4735,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "minkowski",
   "bevel",
   "tube",
+  "deform",
   "text",
   "mesh",
   "path",

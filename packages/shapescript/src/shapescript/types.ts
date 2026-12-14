@@ -135,6 +135,7 @@ export type SceneNode =
   | MinkowskiNode
   | BevelNode
   | TubeNode
+  | DeformNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -486,6 +487,33 @@ export interface TubeForCommand {
   iterable: Expression;
   commands: TubeCommand[];
 }
+
+/** `bend { angle a … }`, `twist { angle a … }`, `taper { factor f … }`: the
+ *  shapes the block builds, deformed along one of its axes. Not upstream's:
+ *  an extension of this package. */
+export interface DeformNode {
+  type: "deform";
+  kind: "bend" | "twist" | "taper";
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** The axis the shapes are deformed along: `y` when absent. */
+  axis?: AxisName;
+  /** `bend`: the side the far end curls to. */
+  toward?: { axis: AxisName; negative: boolean };
+  /** `bend` and `twist`: the whole turn, in half-turns. */
+  angle?: Expression;
+  /** `taper`: what the far end is scaled by. */
+  factor?: Expression;
+  /** Parts the shapes are cut in along the axis before they are deformed. */
+  segments?: Expression;
+  /** `position`, `orientation` and `size`, which place the result. */
+  properties: ShapeProperties;
+  /** Everything else in the block, which builds what is deformed. */
+  children: SceneNode[];
+}
+
+export type AxisName = "x" | "y" | "z";
 
 /** `text "Hello"` / `text { size 0.5 … "Hello" }`: glyph outlines laid out
  *  from the origin — the left margin at x = 0, the first baseline at y = 0. */

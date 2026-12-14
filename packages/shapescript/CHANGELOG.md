@@ -163,6 +163,36 @@
     function or custom block named `tube` keeps its meaning, and a path's and a polygon's
     `point` are as they were.
   - A new sample, "Branches and Cables", and the tool description says how to write one.
+- **`bend`, `twist` and `taper` deform the shapes their block builds, along an axis.** Three new
+  blocks, extensions of this package (upstream ShapeScript has none):
+  `bend { angle 0.5; cube { position 0 1.5 0; size 0.6 3 0.6 } }`, one statement a line (README,
+  "Deformations: `bend`, `twist`, `taper`").
+  - `bend { angle a }` curls the axis into an arc of `a` half-turns, the far end over
+    `toward x` (or another side); `twist { angle a }` turns each cross-section about the axis, up
+    to `a` at the far end, the way `rotate` turns; `taper { factor f }` scales each
+    cross-section, up to `f` at the far end. The axis is the block's own through its origin,
+    `axis x`, `y` (without the line) or `z`; the span is the shapes' whole reach along it, and
+    the low end stays as it is.
+  - `segments` is the resolution: the parts the shapes are cut in along the axis first, so that
+    a `cube` has somewhere to bend. Without it a turn is cut as a circle's arc is drawn at
+    `detail`, and a `taper` not at all. A `twist` is cut across its axis as well.
+  - The block takes whatever statements build shapes, and deforms several as one. Each stays a
+    mesh of its own with its material and name. `position`, `orientation` and `size` place the
+    result, as do the transforms outside.
+  - Blocks nest, the inner done first: `bend { … twist { … taper { … } } }` tapers, then twists,
+    then bends.
+  - A closed shape stays closed: a boolean cuts it and cuts with it under both CSG engines, a
+    boolean's result can be deformed, and the printable STL reports one body. Normals are carried
+    through the deformation and not recomputed, so a bent cube's faces are smooth along the bend
+    and its edges still creased.
+  - What cannot be drawn is refused, naming the block's line and the reason: no `angle` or
+    `factor`, one out of range (a bend takes 2 half-turns, a twist 64, a factor is above 0), a
+    bend tighter than its shapes are wide (with the arc's radius and the shapes' reach), an empty
+    block, a bare path's line, shapes with no length along the axis, and more vertices than the
+    budget, counted before they are made. `segments` over 256 is cut in 256, with a warning.
+  - None of `bend`, `twist`, `taper`, `angle`, `factor`, `axis`, `toward` and `segments` is a
+    reserved word: a script's own value, function or custom block of the name keeps its meaning.
+  - A new sample, "Bent, Twisted and Tapered", and the tool description says how to write one.
 
 ## 8.4.1
 

@@ -214,6 +214,26 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       point 0.6 1.8 0.3 radius 0.1
       point 0.8 2.6 0.2 radius 0
   }
+- bend, twist, taper (not upstream's: each deforms the shapes its block builds along an axis, y unless an
+  axis x / axis z line says another, through the block's own origin. The low end stays as it is. angle is the
+  whole turn in half-turns, as a rotate's: a bend curls the far end over toward x (toward z, toward -x … for
+  another side), a twist turns it about the axis. factor is what a taper scales the far end by, above 0.
+  segments, optional, is the parts the shapes are cut in along the axis, so a cube bends too. position,
+  orientation and size place the result. Blocks nest, the inner done first. A bend cannot curl tighter than
+  the shapes are wide: keep them thin and long, or lower the angle):
+  bend {
+      angle 0.5
+      twist {
+          angle 1
+          taper {
+              factor 0.5
+              cube {
+                  position 0 1.5 0
+                  size 0.6 3 0.6
+              }
+          }
+      }
+  }
 - extrude … along (a section swept along a path, capped at the ends of an open path):
   extrude {
       circle { size 0.1 }
