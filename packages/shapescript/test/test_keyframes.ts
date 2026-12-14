@@ -336,6 +336,212 @@ animate {
       },
     ));
 
+  // (A review of #81.) A turn inside a frame scaled more one way than another
+  // is a shear, which a position, a rotation and a scale cannot hold: the
+  // pose was read back as those three, and the cube's first column at 0.5 was
+  // [1.155, -1.061], another shape. The frame stands on a group of its own.
+  it("keeps a frame scaled more one way than another, turned inside it", () =>
+    build(
+      `scale 2 1 1
+animate {
+    key 0 orientation 0
+    key 1 orientation 0.5
+    cube
+}`,
+      (root) => {
+        const s = Math.SQRT1_2;
+        // The frame's scale after the block's eighth of a turn (clockwise).
+        near(
+          at(poseAt(root, 0.5), 0),
+          [2 * s, -s, 0, 0, 2 * s, s, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          1e-15,
+        );
+        near(
+          at(poseAt(root, 0), 0),
+          [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        );
+        near(
+          at(poseAt(root, 1), 0),
+          [0, -1, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          1e-15,
+        );
+        // The frame is a group of its own, its matrix as written and never
+        // recomputed; the keyed group inside holds the pose alone.
+        const stand = at(root.children, 0);
+        const keyed = at(stand.children, 0);
+        assert.equal(stand.matrixAutoUpdate, false);
+        assert.deepEqual(
+          [...stand.matrix.elements],
+          [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        );
+        assert.equal(animationOf(root)?.tracks[0]?.target, keyed);
+        assert.equal(animationOf(root)?.tracks[0]?.frame, undefined);
+        assert.deepEqual(keyed.scale.toArray(), [1, 1, 1]);
+      },
+    ));
+
+  it("keeps a skewed frame, and one mirrored, at every time", () => {
+    const frames = [
+      "rotate 0.1 0.2 0.3\nscale 1 3 0.5\nrotate 0.25\ntranslate 1 2 3",
+      "translate 4 0 0\nscale -1 1 1",
+      "scale 2 1 1",
+    ];
+    for (const frame of frames) {
+      // The same placement as a matrix: the frame's, then the pose's.
+      const expected = (time: number): number[] =>
+        build(`${frame}\ncube`, (still) => {
+          const framed =
+            frame === frames[0]
+              ? new THREE.Matrix4()
+                  .makeRotationFromQuaternion(
+                    new THREE.Quaternion().setFromEuler(
+                      new THREE.Euler(
+                        -0.3 * Math.PI,
+                        -0.2 * Math.PI,
+                        -0.1 * Math.PI,
+                        "ZYX",
+                      ),
+                    ),
+                  )
+                  .multiply(new THREE.Matrix4().makeScale(1, 3, 0.5))
+                  .multiply(new THREE.Matrix4().makeRotationZ(-0.25 * Math.PI))
+                  .multiply(new THREE.Matrix4().makeTranslation(1, 2, 3))
+              : at(meshesOf(still), 0).matrixWorld.clone();
+          const share = time / 2;
+          const pose = new THREE.Matrix4().compose(
+            new THREE.Vector3(share, 2 * share, 0),
+            new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(
+                -0.7 * share * Math.PI,
+                -0.4 * share * Math.PI,
+                -0.3 * share * Math.PI,
+                "ZYX",
+              ),
+            ),
+            new THREE.Vector3(1 + share, 1, 1 + 2 * share),
+          );
+          return [...framed.multiply(pose).elements];
+        });
+      build(
+        `${frame}
+animate {
+    key 0 position 0 0 0 orientation 0 size 1
+    key 2 position 1 2 0 orientation 0.3 0.4 0.7 size 2 1 3
+    cube
+}`,
+        (root) => {
+          for (const time of [0, 0.5, 1.3, 2])
+            near(at(poseAt(root, time), 0), expected(time), 1e-12);
+        },
+      );
+    }
+  });
+
+  it("carries a block inside a frame that is kept apart", () =>
+    build(
+      `scale 2 1 1
+animate {
+    key 0 orientation 0
+    key 1 orientation 0.5
+    translate 0 2 0
+    scale 1 3 1
+    animate {
+        key 0 orientation 0
+        key 1 orientation 0.5
+        cube { position 0 1 0 }
+    }
+}`,
+      (root) => {
+        near(middleAt(root, 0), [0, 5, 0]);
+        // The inner quarter turn puts its cube at 1 0 0 of its own frame,
+        // which is 1 2 0 of the outer block; the outer quarter turn makes
+        // that 2 -1 0, and the outer frame doubles x.
+        near(middleAt(root, 1), [4, -1, 0], 1e-14);
+        assert.equal(animationOf(root)?.tracks.length, 2);
+      },
+    ));
+
+  it("writes a frame kept apart to every export, as it stands", async () => {
+    const root = astToThreeJS(
+      parseShapeScript(`scale 2 1 1
+animate {
+    key 0 orientation 0
+    key 1 orientation 0.5
+    cube
+}`),
+    );
+    try {
+      const nodes = async (): Promise<{ matrix?: number[] }[]> => {
+        const glb = await sceneToGlb(root);
+        const length = new DataView(glb.buffer, glb.byteOffset).getUint32(
+          12,
+          true,
+        );
+        const json = new TextDecoder().decode(glb.subarray(20, 20 + length));
+        return (JSON.parse(json) as { nodes: { matrix?: number[] }[] }).nodes;
+      };
+      const framed = (found: { matrix?: number[] }[]): number[][] =>
+        found
+          .map((node) => node.matrix)
+          .filter((matrix): matrix is number[] => matrix?.[0] === 2);
+      assert.equal(framed(await nodes()).length, 1);
+      seekPose(root, 0.5);
+      assert.deepEqual(framed(await nodes()), [
+        [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      ]);
+      // The STL is of the sheared cube: a square on its corner, twice as
+      // wide as tall.
+      const stl = await sceneToStl(root);
+      const view = new DataView(stl.buffer, stl.byteOffset, stl.byteLength);
+      const bounds = new THREE.Box3();
+      for (let triangle = 0; triangle < view.getUint32(80, true); triangle++)
+        for (let corner = 0; corner < 3; corner++) {
+          const from = 84 + triangle * 50 + 12 + corner * 12;
+          bounds.expandByPoint(
+            new THREE.Vector3(
+              view.getFloat32(from, true),
+              view.getFloat32(from + 4, true),
+              view.getFloat32(from + 8, true),
+            ),
+          );
+        }
+      const s = Math.SQRT1_2;
+      near(
+        [...bounds.min.toArray(), ...bounds.max.toArray()],
+        [-2 * s, -s, -0.5, 2 * s, s, 0.5],
+        1e-6,
+      );
+    } finally {
+      disposeObject3D(root);
+    }
+  });
+
+  it("copies a frame kept apart as it stands, in a `scatter`", () =>
+    build(
+      `scatter {
+    count 3
+    surface { cube { size 10 0.1 10 } }
+    scale 2 1 1
+    animate {
+        key 0 orientation 0.25
+        key 1 orientation 0.5
+        cube
+    }
+}`,
+      (root) => {
+        const s = Math.SQRT1_2;
+        const meshes = meshesOf(root);
+        assert.equal(meshes.length, 3);
+        for (const mesh of meshes) {
+          // Each copy's own placement is a move (no `size`, no `turn`, and
+          // not aligned), so its shape is the frame's and the first key's.
+          const shape = [...mesh.matrixWorld.elements];
+          near(shape.slice(0, 2), [2 * s, -s], 1e-12);
+          near(shape.slice(4, 6), [2 * s, s], 1e-12);
+        }
+      },
+    ));
+
   it("moves each call of a block of the script's own", () =>
     build(
       `define wag {
@@ -626,6 +832,52 @@ describe("what is refused", () => {
         ),
       /more than 4 objects/,
     ));
+
+  it("counts the group a frame is kept apart on", () => {
+    const blocks = (frame: string) =>
+      `${frame}\nfor i in 1 to 2 {\n animate {\n key 0 size 1\n }\n}`;
+    const within = { maxNodes: 3 };
+    // A frame of one scale is in the block's own group: two objects.
+    build(blocks("scale 2"), () => undefined, within);
+    assert.throws(
+      () => build(blocks("scale 2 1 1"), () => undefined, within),
+      /more than 3 objects/,
+    );
+    build(blocks("scale 2 1 1"), () => undefined, { maxNodes: 4 });
+  });
+
+  // (A review of #81.) A key past what a 32-bit float holds is a number to
+  // the script and Infinity to a renderer and to every file.
+  it("refuses a key, or a line, past what a model's numbers hold", () => {
+    refused(
+      block("key 0 position 0", "key 1 position 1e39 0 0"),
+      /`position` of its `key` on line 3 within what a model's numbers hold.*not 1e\+39 0 0/,
+    );
+    refused(
+      block("key 0 orientation 0 -4e38"),
+      /`orientation` of its `key` on line 2 within what a model's numbers hold/,
+    );
+    refused(
+      block("key 0 size 1 1 1e300"),
+      /`size` of its `key` on line 2 within what a model's numbers hold/,
+    );
+    refused(
+      block("position 0 5e38 0", "key 0 size 1"),
+      /`position` of its `position` line within what a model's numbers hold/,
+    );
+    refused(
+      block("size 1e39", "key 0 position 0"),
+      /`size` of its `size` line within what a model's numbers hold/,
+    );
+    // The most a 32-bit float holds is a key still.
+    build(block("key 0 position 3.4e38 -3.4e38 0"), (root) =>
+      assert.ok(
+        new Float32Array(at(root.children, 0).position.toArray()).every(
+          Number.isFinite,
+        ),
+      ),
+    );
+  });
 });
 
 describe("a script without the block", () => {

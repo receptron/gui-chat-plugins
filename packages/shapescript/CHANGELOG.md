@@ -472,7 +472,11 @@
   the block is unchanged; nothing new is needed to run. On `.`: `animationOf` (the duration and
   the tracks), `seekPose` and `poseModel` (stand the model as at a time, which writes the keyed
   groups' placements and rebuilds nothing; the same time is the same pose, however reached) and
-  `clampPoseTime`. The viewers do not play it yet, and the tools take no time yet. A new sample,
+  `clampPoseTime`. A block written where the scale is more one way than another (`scale 2 1 1`),
+  or skewed or mirrored, has that frame on a group of its own around the keyed one (its matrix as
+  written, `matrixAutoUpdate` off, one more object of the model's), since a turn inside such a
+  frame is a shear that a position, a rotation and a scale cannot hold. A key or a line of an
+  `animate` past what a 32-bit float holds (about 3.4e38) is refused. The viewers do not play it yet, and the tools take no time yet. A new sample,
   "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
 
 ## 8.4.1

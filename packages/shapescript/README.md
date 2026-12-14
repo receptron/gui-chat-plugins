@@ -2377,6 +2377,14 @@ animate {
 - **The joint** is the block's own origin: its shapes are built about it, as a boolean's are, and
   the `translate`, `rotate` and `scale` in force where the block is written say where the joint
   is in its parent, which no key changes. An `animate` inside another is in that one's space.
+  A frame that is a move, a turn and one scale is part of the block's own group's placement. Any
+  other (`scale 2 1 1`, a skew, a mirror) is kept exactly, on a group of its own around the keyed
+  one: a turn inside it is a shear, which a position, a rotation and a scale cannot hold. That
+  group's matrix is the frame and is not recomputed (`matrixAutoUpdate` is off), it is one more
+  object against the model's count, and a track's `target` is the keyed group inside it.
+- **Numbers** of a key, and of the block's own `position` and `size` lines, are within what a
+  32-bit float holds (about 3.4e38 either way), as a renderer and every file keep them: one past
+  it is refused.
 - **Time** runs from 0 to the model's latest key (`animationOf(model).duration`), and a time
   outside is the nearer end (one that is no number is 0). A pose depends on its time alone: the
   same time gives the same numbers whatever was sought before.

@@ -35,7 +35,9 @@ export interface PoseTrack {
   line?: number;
   /** Where the block stands in its parent (the nearest `animate` around it,
    *  else the model): the `translate`, `rotate` and `scale` in force where it
-   *  was written. Never keyed. Absent for none. */
+   *  was written. Never keyed. Absent for none, and for a frame that is not a
+   *  placement with one scale (`frameKeepsShape`): the converter stands that
+   *  one on a group of its own around the target, whose matrix it is. */
   frame?: THREE.Matrix4;
   ease: PoseEase;
   /** The block's own `position`, `orientation` and `size`: what a channel
@@ -75,6 +77,33 @@ export function orientationQuaternion(
 ): THREE.Quaternion {
   return into.setFromEuler(
     EULER.set(-pitch * Math.PI, -yaw * Math.PI, -roll * Math.PI, "ZYX"),
+  );
+}
+
+/** How far a frame's axes may be from square and of one length, as a share of
+ *  their length squared, and still be read as a turn and one scale: what the
+ *  turns of a script leave of rounding, and no more. */
+const FRAME_SLACK = 1e-12;
+
+/** Whether a frame is a move, a turn and ONE scale, not mirrored: the frames
+ *  whose product with any position, rotation and scale is a position, a
+ *  rotation and a scale again, so a pose in one can be written to a group as
+ *  those three. Any other (`scale 2 1 1`, a skew) makes a shear of a turn
+ *  inside it, which the three cannot hold: reading the product back as them
+ *  drops it, and the block is drawn the wrong shape. */
+export function frameKeepsShape(frame: THREE.Matrix4): boolean {
+  const [x, y, z] = AXES;
+  frame.extractBasis(x, y, z);
+  const length = x.lengthSq();
+  if (!(length > 0) || !Number.isFinite(length)) return false;
+  const slack = length * FRAME_SLACK;
+  return (
+    Math.abs(y.lengthSq() - length) <= slack &&
+    Math.abs(z.lengthSq() - length) <= slack &&
+    Math.abs(x.dot(y)) <= slack &&
+    Math.abs(y.dot(z)) <= slack &&
+    Math.abs(z.dot(x)) <= slack &&
+    frame.determinant() > 0
   );
 }
 
@@ -144,6 +173,11 @@ const POSITION = new THREE.Vector3();
 const QUATERNION = new THREE.Quaternion();
 const SCALE = new THREE.Vector3();
 const MATRIX = new THREE.Matrix4();
+const AXES = [
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+] as const;
 const NUMBERS: [number, number, number] = [0, 0, 0];
 
 /** A model's tracks, and where its last seek left them. */
@@ -199,6 +233,7 @@ class Pose implements ModelAnimation {
     if (frame) {
       // As the converter places any shape: its own placement, then the frame
       // it was written in, read back as a position, a rotation and a scale.
+      // Nothing is lost in the reading: a track's frame keeps shape.
       MATRIX.compose(POSITION, QUATERNION, SCALE).premultiply(frame);
       MATRIX.decompose(target.position, target.quaternion, target.scale);
     } else {

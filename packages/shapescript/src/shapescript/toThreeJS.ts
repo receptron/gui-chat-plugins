@@ -209,6 +209,7 @@ import {
 } from "./scatter";
 import {
   MAX_POSE_KEYS,
+  frameKeepsShape,
   orientationQuaternion,
   setAnimation,
   standAtStart,
@@ -5179,9 +5180,12 @@ export class Converter {
           "has nothing to scatter — put the shapes to copy inside its block, beside the `surface { … }`",
         );
 
-      // One shape is that shape a copy: no group round it.
-      const only =
+      // One shape is that shape a copy: no group round it. (Not one whose
+      // matrix is not its position, rotation and scale: an `animate`'s
+      // frame, which is copied in the group as it stands.)
+      const lone =
         source.children.length === 1 ? at(source.children, 0) : undefined;
+      const only = lone?.matrixAutoUpdate ? lone : undefined;
       let objects = 0;
       (only ?? source).traverse(() => objects++);
       const vertices = copied.meshes.reduce(
@@ -5262,6 +5266,14 @@ export class Converter {
    *  `translate`, `rotate` and `scale` in force) is its frame, which no key
    *  changes. An `animate` inside is in this one's space, and is carried.
    *
+   *  A frame that is a move, a turn and one scale goes into the group's own
+   *  placement with the pose. Any other (`scale 2 1 1`, a skew) would make a
+   *  shear of a turn inside it, which a position, a rotation and a scale
+   *  cannot hold, so it stands on a group of its own around the keyed one:
+   *  its matrix is the frame, exactly, and is never recomputed (its position,
+   *  rotation and scale are not read). That group is one more object of the
+   *  model's, and is charged as one.
+   *
    *  The model is built standing at time 0, and so is anything that reads
    *  the block's shapes while the script runs. */
   private convertAnimate(node: AnimateNode): THREE.Group {
@@ -5272,11 +5284,21 @@ export class Converter {
     const { properties } = node;
     const turned = properties.orientation ?? properties.rotation;
     const rest: PoseTrack["rest"] = {
-      position: new THREE.Vector3(...this.evaluateVector3(properties.position)),
+      position: new THREE.Vector3(
+        ...this.animateNumbers(
+          this.evaluateVector3(properties.position),
+          "position",
+          refuse,
+        ),
+      ),
       quaternion: turned ? this.rotationOf(turned) : new THREE.Quaternion(),
       scale: new THREE.Vector3(...this.animateSize(properties.size, refuse)),
     };
     const frame = this.currentTransform().matrix.clone();
+    const placed = frame.equals(new THREE.Matrix4());
+    const apart = !placed && !frameKeepsShape(frame);
+    // Before anything is built, so a model over its budget leaves nothing.
+    if (apart) this.chargeNode();
     const group = new THREE.Group();
     this.inScope(group, () => {
       this.resetFrame();
@@ -5285,14 +5307,35 @@ export class Converter {
     const track: PoseTrack = {
       target: group,
       ...(node.line === undefined ? {} : { line: node.line }),
-      ...(frame.equals(new THREE.Matrix4()) ? {} : { frame }),
+      ...(placed || apart ? {} : { frame }),
       ease: node.ease ?? "linear",
       rest,
       ...channels,
     };
     standAtStart(track);
     this.tracks.push(track);
-    return group;
+    if (!apart) return group;
+    const stand = new THREE.Group();
+    stand.matrixAutoUpdate = false;
+    stand.matrix.copy(frame);
+    return stand.add(group);
+  }
+
+  /** A position, an orientation or a size of an `animate`, checked against
+   *  what a model's numbers hold: a renderer and every file keep them as
+   *  32-bit floats, where a number past about 3.4e38 is Infinity, and a
+   *  group placed there takes the whole model's bounds with it. */
+  private animateNumbers(
+    numbers: Vector3,
+    name: PoseChannelName,
+    refuse: (why: string) => Error,
+    at = `its \`${name}\` line`,
+  ): Vector3 {
+    if (!numbers.every((each) => Number.isFinite(Math.fround(each))))
+      throw refuse(
+        `needs the \`${name}\` of ${at} within what a model's numbers hold (about 3.4e38 either way), not ${numbers.join(" ")}`,
+      );
+    return numbers;
   }
 
   /** An `animate`'s keys as channels, each checked: a time is a number from
@@ -5349,7 +5392,7 @@ export class Converter {
         const values: Vector3 =
           name === "size"
             ? this.animateSize([x, y ?? x, z ?? x], refuse, at)
-            : [x, y ?? 0, z ?? 0];
+            : this.animateNumbers([x, y ?? 0, z ?? 0], name, refuse, at);
         const channel = (built[name] ??= { times: [], values: [] });
         channel.times.push(time);
         channel.values.push(...values);
@@ -5380,7 +5423,7 @@ export class Converter {
       throw refuse(
         `needs the \`size\` of ${at} above 0, not ${size.join(" ")}`,
       );
-    return size;
+    return this.animateNumbers(size, "size", refuse, at);
   }
 
   /** The model's animation: the `animate` blocks whose groups are in it. One
