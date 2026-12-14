@@ -45,6 +45,7 @@ import {
   TubeCommand,
   SmoothUnionNode,
   SmoothUnionCommand,
+  SubdivisionNode,
   DeformNode,
   ModifierNode,
   DetailNode,
@@ -143,6 +144,22 @@ import {
   type SmoothPart,
   type SmoothVector,
 } from "./smoothUnion";
+import {
+  DEFAULT_SUBDIVISION_LEVELS,
+  MAX_SUBDIVISION_LEVELS,
+  MAX_SUBDIVISION_TRIANGLES,
+  alignSections,
+  loftControlMesh,
+  controlVolume,
+  loftUv,
+  subdivide,
+  subdivisionGeometry,
+  subdivisionSize,
+  subdivisionTopology,
+  turnedOver,
+  type LoftCrease,
+  type SubdivisionPoint,
+} from "./subdivision";
 import {
   MAX_BEND_ANGLE,
   MAX_DEFORM_SEGMENTS,
@@ -444,6 +461,43 @@ function outlineOf(shape: THREE.Shape, curveSegments: number): ExtrudedOutline {
     points: shape.getPoints(curveSegments).map((point) => [point.x, point.y]),
     holes: shape.holes.length,
   };
+}
+
+/** How the mesh of a closed `path` written in a builder holds the path's
+ *  points: the first `count` of its vertices, from the path's first point,
+ *  in the order written or (`reversed`) against it. Which is how a
+ *  `subdivision` numbers a section's points as the script wrote them; the
+ *  outline read back from the triangles (`profileOf`) starts anywhere. Kept
+ *  beside the mesh, as `CUBES` is, so a path that became a value is not
+ *  here. */
+const WRITTEN_RINGS = new WeakMap<
+  THREE.Object3D,
+  { count: number; reversed: boolean }
+>();
+
+/** A loft's sections before they are joined and cut into triangles: its
+ *  control mesh. Each is the section's points in order, in the space of the
+ *  loft's geometry: as written where that is known, and otherwise as the
+ *  loft read them. Kept beside the loft's mesh, as `CUBES` is. */
+const LOFTS = new WeakMap<THREE.Object3D, { sections: THREE.Vector3[][] }>();
+
+/** A `loft` operand's ring as its `path` wrote it, from the first point, or
+ *  nothing where that is not known (a primitive, a value, a path with a
+ *  point twice). */
+function writtenSection(
+  operand: THREE.Mesh | THREE.Line,
+): THREE.Vector3[] | undefined {
+  const written = WRITTEN_RINGS.get(operand);
+  if (!written || !(operand as THREE.Mesh).isMesh) return undefined;
+  const position = operand.geometry.getAttribute("position");
+  if (written.count < 3 || position.count !== written.count) return undefined;
+  operand.updateWorldMatrix(true, false);
+  const ring = Array.from({ length: written.count }, (_, i) =>
+    new THREE.Vector3()
+      .fromBufferAttribute(position, i)
+      .applyMatrix4(operand.matrixWorld),
+  );
+  return written.reversed ? [at(ring, 0), ...ring.slice(1).reverse()] : ring;
 }
 
 const FLAT_PRIMITIVES: ReadonlySet<ShapePrimitive> = new Set([
@@ -1325,6 +1379,8 @@ export class Converter {
         return this.convertTube(node);
       case "smoothUnion":
         return this.convertSmoothUnion(node);
+      case "subdivision":
+        return this.convertSubdivision(node);
       case "deform":
         return this.convertDeform(node);
       case "modifier":
@@ -1420,6 +1476,15 @@ export class Converter {
         this.createMaterial({ properties: {} }),
       );
       this.applyCurrentTransform(mesh);
+      // `ShapeGeometry` writes the outline's points first and in order,
+      // from the first, turned over when they run anticlockwise.
+      const outline = shape.extractPoints(SHAPE_GEOMETRY_CURVE_SEGMENTS).shape;
+      const first = outline[0];
+      const last = outline[outline.length - 1];
+      WRITTEN_RINGS.set(mesh, {
+        count: outline.length - (first && last && first.equals(last) ? 1 : 0),
+        reversed: !THREE.ShapeUtils.isClockWise(outline),
+      });
       return markPathValue(mesh);
     });
   }
@@ -4114,13 +4179,22 @@ export class Converter {
   }
 
   private buildLoft(node: LoftNode): THREE.Object3D {
-    return this.buildFromChildren(node, (_meshes, _lines, operands) => {
+    let sections: THREE.Vector3[][] = [];
+    const loft = this.buildFromChildren(node, (_meshes, _lines, operands) => {
       const profiles = operands.map(loftSection);
       const vertices =
         profiles.length * Math.max(0, ...profiles.map((ring) => ring.length));
       this.chargeEstimate(vertices);
-      return loftGeometry(profiles);
+      const geometry = loftGeometry(profiles);
+      // The control mesh, for a `subdivision`: the loft itself is drawn from
+      // `profiles`, as it always was.
+      sections = operands.map(
+        (operand, i) => writtenSection(operand) ?? at(profiles, i),
+      );
+      return geometry;
     });
+    LOFTS.set(loft, { sections });
+    return loft;
   }
 
   /** A flat child's faces as shapes, holes included, so a filled letter
@@ -5250,6 +5324,207 @@ export class Converter {
     return points;
   }
 
+  /** `subdivision { levels n; ends round; crease …; loft { … } }`: the one
+   *  `loft` its block builds, as the Catmull–Clark surface of the loft's
+   *  control mesh (its sections' points, a quad between each two on
+   *  neighbouring sections, a polygon at each end) and not of its triangles.
+   *
+   *  - The sections are aligned first (`alignSections`): wound one way, and
+   *    each started at the point that goes with the one before's first, so
+   *    where a section's outline happens to start does not twist the body.
+   *    Every section has the same number of points; a `loft` on its own
+   *    still takes any, and is drawn as it always was.
+   *  - `levels` is how many times the surface is divided, a whole number
+   *    from 0 (the loft itself, aligned) to `MAX_SUBDIVISION_LEVELS`, 2
+   *    without the line. Above the most it is drawn at the most and the
+   *    result says so.
+   *  - `ends flat` (as without the line) keeps the two ends flat, with a
+   *    sharp rim; `ends round` rounds them over.
+   *  - `crease rail i` is a sharp line along the loft through point `i` of
+   *    every section, and `crease section k` one round section `k`, both
+   *    from 1, in the first section's order and the order written.
+   *    `sharpness s` after the numbers is how many levels it stays sharp;
+   *    without it, at every level.
+   *
+   *  The triangles and the vertices are counted from the control mesh before
+   *  any is made, and refused with the `levels` that fit. The result takes
+   *  the loft's material and name, and is one closed mesh, so a boolean and
+   *  every export read it as a solid. */
+  private convertSubdivision(node: SubdivisionNode): THREE.Mesh {
+    const where =
+      node.line === undefined
+        ? "`subdivision`"
+        : `\`subdivision\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+
+    let levels = DEFAULT_SUBDIVISION_LEVELS;
+    if (node.levels !== undefined) {
+      levels = this.evaluator.evaluateToNumber(node.levels);
+      if (!Number.isInteger(levels) || levels < 0)
+        throw refuse(
+          `needs \`levels\` to be a whole number from 0 to ${MAX_SUBDIVISION_LEVELS}, not ${levels}`,
+        );
+      if (levels > MAX_SUBDIVISION_LEVELS) {
+        this.warn(
+          `${where} was drawn at ${MAX_SUBDIVISION_LEVELS} levels, the most a subdivision has, not the ${levels} it asked for`,
+        );
+        levels = MAX_SUBDIVISION_LEVELS;
+      }
+    }
+
+    const temporary = new THREE.Group();
+    // As in `buildFromChildren`: the loft is charged while it exists, and
+    // refunded when it is disposed.
+    const chargedBeforeOperands = this.vertexCount;
+    let geometry: THREE.BufferGeometry;
+    let material: THREE.Material;
+    let name: string;
+    try {
+      const { operands } = this.buildOperands(temporary, node.children);
+      const only = operands.length === 1 ? operands[0] : undefined;
+      if (!only)
+        throw refuse(
+          `smooths one \`loft\`, and its block built ${operands.length === 0 ? "nothing" : `${operands.length} shapes`}`,
+        );
+      const loft = LOFTS.get(only);
+      if (!(only as THREE.Mesh).isMesh || !loft)
+        throw refuse(
+          "smooths a `loft` only, for now — its block built another shape (a primitive, another builder, a boolean's result or a shape used by name)",
+        );
+      // In the block's own space, whatever the loft was placed with.
+      const written = loft.sections.map((ring) =>
+        ring.map(
+          (point) =>
+            point
+              .clone()
+              .applyMatrix4(only.matrixWorld)
+              .toArray() as SubdivisionPoint,
+        ),
+      );
+      const points = at(written, 0).length;
+      const odd = written.findIndex((ring) => ring.length !== points);
+      if (odd !== -1)
+        throw refuse(
+          `needs every section of its loft to have the same number of points, and section 1 has ${points} where section ${odd + 1} has ${at(written, odd).length} — they are the surface's control points, joined one to one from section to section: write each section as a \`path\` of as many points`,
+        );
+      const creases = this.subdivisionCreases(
+        node,
+        written.length,
+        points,
+        refuse,
+      );
+
+      let control = loftControlMesh(alignSections(written).sections, creases);
+      const topology = subdivisionTopology(control);
+      const hardEdges =
+        creases.reduce(
+          (sum, crease) =>
+            sum +
+            (crease.sharpness < levels + 1
+              ? 0
+              : crease.along === "rail"
+                ? written.length - 1
+                : points),
+          0,
+        ) + topology.boundaryEdges;
+      const fits = (n: number): boolean => {
+        const size = subdivisionSize(topology, n, hardEdges);
+        return (
+          size.triangles <= MAX_SUBDIVISION_TRIANGLES &&
+          this.vertexCount + size.vertices <= this.maxVertices
+        );
+      };
+      if (!fits(levels)) {
+        const size = subdivisionSize(topology, levels, hardEdges);
+        let most = levels - 1;
+        while (most >= 0 && !fits(most)) most--;
+        throw new ShapeScriptLimitError(
+          `${where} is more than is drawn: ${written.length} sections of ${points} points at \`levels\` ${levels} are ${size.triangles} triangles and up to ${size.vertices} vertices, and the most is ${size.triangles > MAX_SUBDIVISION_TRIANGLES ? `${MAX_SUBDIVISION_TRIANGLES} triangles` : `${this.maxVertices} vertices in all, of which ${Math.max(0, this.maxVertices - this.vertexCount)} are left`} — ${
+            most >= 0
+              ? `\`levels\` ${most} fits`
+              : "use fewer sections, or sections of fewer points"
+          }`,
+        );
+      }
+
+      const volume = controlVolume(control);
+      const extent = written
+        .flat()
+        .reduce((most, point) => Math.max(most, ...point.map(Math.abs)), 0);
+      if (!(Math.abs(volume) > 1e-9 * Math.max(extent, 1e-12) ** 3))
+        throw refuse(
+          "has a loft whose sections enclose no volume — set them apart along the loft",
+        );
+      // Faces out, whichever way the sections run and under a mirror.
+      if (volume < 0) control = turnedOver(control);
+      geometry =
+        levels === 0
+          ? loftGeometry(
+              alignSections(written).sections.map((ring) =>
+                ring.map((point) => new THREE.Vector3(...point)),
+              ),
+            )
+          : subdivisionGeometry(subdivide(control, levels), loftUv);
+      const [own] = materialsOf(only as THREE.Mesh);
+      material = defined(own, "the loft's material").clone();
+      ({ name } = only);
+    } finally {
+      disposeObject3D(temporary);
+      this.vertexCount = chargedBeforeOperands;
+    }
+    const mesh = this.makeMesh(geometry, material);
+    mesh.name = name;
+    this.applyCurrentTransform(mesh);
+    return mesh;
+  }
+
+  /** A `subdivision`'s `crease` lines as creases of its loft's control
+   *  mesh, numbered from 0. `ends flat` is a crease round the first section
+   *  and the last. */
+  private subdivisionCreases(
+    node: SubdivisionNode,
+    sections: number,
+    points: number,
+    refuse: (why: string) => Error,
+  ): LoftCrease[] {
+    const creases: LoftCrease[] = [];
+    if (node.ends !== "round")
+      creases.push(
+        { along: "section", index: 0, sharpness: Infinity },
+        { along: "section", index: sections - 1, sharpness: Infinity },
+      );
+    for (const command of node.creases) {
+      const called = `\`crease ${command.along}\`${command.line === undefined ? "" : ` (line ${command.line})`}`;
+      const most = command.along === "rail" ? points : sections;
+      const sharpness =
+        command.sharpness === undefined
+          ? Infinity
+          : this.evaluator.evaluateToNumber(command.sharpness);
+      if (!(sharpness > 0))
+        throw refuse(
+          `has a ${called} with a \`sharpness\` of ${sharpness} — it is above 0: the levels the crease stays sharp for (leave it out for a crease that is sharp at every level)`,
+        );
+      for (const index of command.indices.flatMap((expression) => {
+        const value: unknown = this.evaluator.evaluate(expression);
+        return Array.isArray(value) ? (value as unknown[]) : [value];
+      })) {
+        if (
+          typeof index !== "number" ||
+          !Number.isInteger(index) ||
+          index < 1 ||
+          index > most
+        )
+          throw refuse(
+            command.along === "rail"
+              ? `has a ${called} that names rail ${String(index)}, and its loft's sections have ${points} points: rails are numbered 1 to ${points}, by the points of the first section in order`
+              : `has a ${called} that names section ${String(index)}, and its loft has ${sections}: sections are numbered 1 to ${sections}, in the order written`,
+          );
+        creases.push({ along: command.along, index: index - 1, sharpness });
+      }
+    }
+    return creases;
+  }
+
   /** `smoothUnion { blend b; ball x y z radius r; capsule … }`: the block's
    *  balls and capsules as one body, filleted where they meet.
    *
@@ -5711,6 +5986,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "bevel",
   "tube",
   "smoothUnion",
+  "subdivision",
   "deform",
   "modifier",
   "text",

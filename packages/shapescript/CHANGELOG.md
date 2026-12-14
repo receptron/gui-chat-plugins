@@ -362,6 +362,25 @@
   line between two materials follows the triangles, within a cell of where the parts are
   equally near. A body kept as a value keeps one colour, as a boolean's result does. A new
   sample, "Penguin". See the README's "A material for a part".
+- **Subdivision surfaces.** `subdivision { … }` draws the one `loft` its block builds as the
+  Catmull–Clark surface of the loft's control mesh: its sections' points, a quad between each
+  two on neighbouring sections and a polygon at each end, before any of it is cut into
+  triangles. A car body, a hull or a bottle is a few sections of the same number of points. The
+  sections are aligned first, each wound as the one before it and started at the point that
+  goes with the one before's first, so where a path starts and which way it runs does not twist
+  the body. `levels N` is how many times it is divided (0 to 5, 2 without the line); `ends flat`
+  (as without the line) keeps the ends flat with a sharp rim and `ends round` rounds them over;
+  `crease rail I` and `crease section K` are sharp lines along the loft and round a section,
+  with `sharpness S` for one that is rounded after `S` levels. A boundary is a crease that is
+  sharp for good, and what is not a manifold (an edge of three faces, faces that face opposite
+  ways, two sheets at a point) is refused before a level is built. The triangles and a bound on
+  the vertices are counted from the sections alone and refused over 1,000,000 triangles
+  (`MAX_SUBDIVISION_TRIANGLES`) or the host's vertex budget, with the `levels` that fit. The
+  mesh is closed and indexed with a normal at each vertex, apart on the two sides of a crease
+  that is still sharp: a solid for a boolean, a print and every export. **A `loft` on its own
+  is drawn exactly as before**; only its sections are now kept beside its mesh. None of the
+  block's words is a keyword. No new dependency, and nothing new exported. A new sample,
+  "Sports Car". See the README's "Subdivision surfaces: `subdivision`".
 
 ## 8.4.1
 

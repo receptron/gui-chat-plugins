@@ -266,6 +266,34 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       ball 0 0 0 radius 0.6
       ball 0 0.25 0 radius 0.5
   }
+- subdivision (not upstream's: the ONE loft in its block drawn as a smooth surface, for a car body, a hull, a
+  bottle, a helmet from a few sections. Every section is a path of the SAME number of points, written in
+  the same order; they are control points, joined one to one to the next section's, and the surface is drawn
+  toward them and inside them, not through them, so write sections a little larger than the body. Where a
+  path starts and which way it runs does not twist it. levels, optional (default 2, 0 to 5), is how finely it
+  is drawn: 3 for a finished model. ends round rounds the two ends into a nose and a tail; without it they
+  are flat with a sharp rim. crease rail i is a sharp line along the loft through point i of every section
+  and crease section k one round section k, both from 1, with sharpness s after the numbers for a soft edge
+  (1) or a firmer one (2). Give color and position to the loft. The result is a solid for CSG and printing):
+  subdivision {
+      levels 3
+      ends round
+      crease rail 1 2 sharpness 2
+      loft {
+          color 0.8 0.05 0.07
+          for z in (2 0 -2) {
+              path {
+                  position 0 0 z
+                  point -0.8 0.15
+                  point 0.8 0.15
+                  point 0.95 0.6
+                  point 0 0.9 - 0.1 * abs(z)
+                  point -0.95 0.6
+                  point -0.8 0.15
+              }
+          }
+      }
+  }
 - bend, twist, taper (not upstream's: each deforms the shapes its block builds along an axis, y unless an
   axis x / axis z line says another, through the block's own origin. The low end stays as it is. angle is the
   whole turn in half-turns, as a rotate's: a bend curls the far end over toward x (toward z, toward -x … for
