@@ -29,19 +29,20 @@ export async function sceneToUsdz(
   object: THREE.Object3D,
 ): Promise<Uint8Array<ArrayBuffer>> {
   // No picture is written, as in a GLB: a textured shape is written in its
-  // plain colour. (The clone below shares the tree's materials.)
-  return withoutTextures(object, async () => {
-    const { root, dispose } = withPlainColours(object);
-    try {
-      const exporter = new USDZExporter();
-      const buffer = await withSharedResources(root, (shared) =>
-        exporter.parseAsync(shared, { quickLookCompatible: true }),
-      );
-      return new Uint8Array(buffer);
-    } finally {
-      dispose();
-    }
-  });
+  // plain colour, from a copy, so a tree that is on screen keeps its pictures
+  // while this is awaited.
+  const plain = withoutTextures(object);
+  const { root, dispose } = withPlainColours(plain.root);
+  try {
+    const exporter = new USDZExporter();
+    const buffer = await withSharedResources(root, (shared) =>
+      exporter.parseAsync(shared, { quickLookCompatible: true }),
+    );
+    return new Uint8Array(buffer);
+  } finally {
+    dispose();
+    plain.dispose();
+  }
 }
 
 /** Colour precision when grouping faces: three decimals tell colours apart

@@ -20,42 +20,10 @@ import {
   readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
-  textureAssetFromJson,
-  type TextureAsset,
-  type TextureAssets,
-  type Viewpoint,
 } from "@gui-chat-plugin/shapescript";
+import { texturesIn } from "../textures";
+import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
-
-/** A model to show; `url` is its own page, once it is shared. `camera` is
- *  where to look at it from, in place of the fitted view: the server sends
- *  none, a host comparing pictures with another viewer's may. */
-type Shape = {
-  title: string;
-  script: string;
-  url?: string;
-  camera?: Viewpoint;
-  /** The pictures the script's `texture "name"` may draw: the server's, sent
-   *  with the model. A page that shows a shared model has none. */
-  textures?: TextureAssets;
-};
-
-/** The textures a server sent (`_meta.shape.textures`), those that are
- *  drawable pixels; nothing where it sent none. */
-const texturesIn = (value: unknown): TextureAssets | undefined => {
-  if (!value || typeof value !== "object") return undefined;
-  const found: Record<string, TextureAsset> = {};
-  for (const [name, json] of Object.entries(value)) {
-    const asset = textureAssetFromJson(json);
-    if (asset) found[name] = asset;
-  }
-  return Object.keys(found).length ? found : undefined;
-};
-/** Which textures a model came with: their names and sizes. */
-const texturesKey = (shape: Shape): string =>
-  Object.entries(shape.textures ?? {})
-    .map(([name, { width, height }]) => `${name}/${width}/${height}`)
-    .join("|");
 
 /** A shared model, as the server writes it into its page. */
 type Page = Shape & {
@@ -364,12 +332,9 @@ function headline(shape: Shape, summary: string): void {
 
 function show(shape: Shape): void {
   // The same model told twice (what was asked, then what was answered) is
-  // built once.
-  if (
-    shown?.script === shape.script &&
-    shown.title === shape.title &&
-    texturesKey(shown) === texturesKey(shape)
-  ) {
+  // built once. The same by what is drawn: a model sent again with other
+  // pictures under the same names, or to be seen from another place, is not.
+  if (shown && sameDrawing(shown, shape)) {
     // (The same model, now shared: only its bar changes.)
     if (shown.url !== shape.url) {
       shown = shape;

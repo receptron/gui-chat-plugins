@@ -167,6 +167,7 @@ export {
   textureAssetProblem,
   textureAssetToJson,
   textureAssetFromJson,
+  textureAssetJsonBytes,
   TEST_PATTERN_TEXTURE,
   MAX_TEXTURE_SIZE,
   MAX_TEXTURE_BYTES,

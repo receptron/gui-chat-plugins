@@ -67,13 +67,17 @@ export async function sceneToGlb(
   ensureFileReader();
   const exporter = new GLTFExporter();
   // No picture is written: baking one takes a canvas, which a server has
-  // not, so a textured shape is written in its plain colour everywhere.
-  const result = await withoutTextures(object, () =>
-    withSharedResources(object, (shared) =>
+  // not, so a textured shape is written in its plain colour everywhere. From
+  // a copy: the tree handed in may be on screen while this is awaited.
+  const plain = withoutTextures(object);
+  try {
+    const result = await withSharedResources(plain.root, (shared) =>
       exporter.parseAsync(shared, { binary: true }),
-    ),
-  );
-  return new Uint8Array(result as ArrayBuffer);
+    );
+    return new Uint8Array(result as ArrayBuffer);
+  } finally {
+    plain.dispose();
+  }
 }
 
 /** Parse, evaluate and export one ShapeScript source as a GLB. */

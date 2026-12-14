@@ -181,39 +181,51 @@ export function applyTexture(
   material.needsUpdate = true;
 }
 
-/** Run `run` with every picture under `root` taken off and each shape in its
- *  plain colour, then put the pictures back: for a serialiser that cannot
- *  write one. The textures themselves are untouched. */
-export async function withoutTextures<T>(
-  root: THREE.Object3D,
-  run: () => Promise<T>,
-): Promise<T> {
-  const taken = new Map<
-    THREE.MeshStandardMaterial,
-    { map: THREE.Texture; colour: THREE.Color }
-  >();
+/** `root` as a serialiser that cannot write a picture is to read it: every
+ *  shape in its plain colour, with no picture on it. `root` itself when it
+ *  holds none; otherwise a copy of the tree whose textured materials are
+ *  copies without their pictures (the geometries, the other materials and
+ *  the textures are shared, and untouched). The tree handed in is never
+ *  changed, so one that is on screen goes on being drawn with its pictures
+ *  however long the serialiser takes. `dispose` releases the copies. */
+export function withoutTextures(root: THREE.Object3D): {
+  root: THREE.Object3D;
+  dispose: () => void;
+} {
+  const pictured = (material: THREE.Material): boolean =>
+    plainColours.has(material) &&
+    Boolean((material as THREE.MeshStandardMaterial).map);
+  let any = false;
   root.traverse((object) => {
     const { material } = object as Partial<THREE.Mesh>;
-    for (const each of [material ?? []].flat()) {
-      const standard = each as THREE.MeshStandardMaterial;
-      const plain = plainColours.get(standard);
-      if (!plain || !standard.map || taken.has(standard)) continue;
-      taken.set(standard, {
-        map: standard.map,
-        colour: standard.color.clone(),
-      });
-      standard.map = null;
-      standard.color.copy(plain);
-    }
+    any ||= [material ?? []].flat().some(pictured);
   });
-  try {
-    return await run();
-  } finally {
-    for (const [material, { map, colour }] of taken) {
-      material.map = map;
-      material.color.copy(colour);
+  if (!any) return { root, dispose: () => undefined };
+
+  const plain = new Map<THREE.Material, THREE.Material>();
+  const plainOf = (material: THREE.Material): THREE.Material => {
+    if (!pictured(material)) return material;
+    let made = plain.get(material);
+    if (!made) {
+      const copy = (material as THREE.MeshStandardMaterial).clone();
+      copy.map = null;
+      copy.color.copy(plainColours.get(material) as THREE.Color);
+      plain.set(material, (made = copy));
     }
-  }
+    return made;
+  };
+  const copy = root.clone();
+  copy.traverse((object) => {
+    const mesh = object as Partial<THREE.Mesh>;
+    if (!mesh.material) return;
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(plainOf)
+      : plainOf(mesh.material);
+  });
+  return {
+    root: copy,
+    dispose: () => plain.forEach((material) => material.dispose()),
+  };
 }
 
 /** An asset as JSON: for a host that hands pictures to a viewer in another
@@ -233,19 +245,43 @@ export function textureAssetToJson(asset: TextureAsset): TextureAssetJson {
   return { width: asset.width, height: asset.height, rgba: btoa(binary) };
 }
 
+/** The pixel bytes a JSON value says its picture holds, read from its size
+ *  alone, or null for a size no picture is drawn at (`MAX_TEXTURE_SIZE`):
+ *  what a reader counts against a budget before it decodes anything. */
+export function textureAssetJsonBytes(value: unknown): number | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { width, height } = value as Partial<TextureAssetJson>;
+  const side = (n: unknown): n is number =>
+    typeof n === "number" &&
+    Number.isInteger(n) &&
+    n >= 1 &&
+    n <= MAX_TEXTURE_SIZE;
+  return side(width) && side(height) ? width * height * 4 : null;
+}
+
 /** The asset a JSON value says, or null for one that is not a drawable
- *  asset. */
-export function textureAssetFromJson(value: unknown): TextureAsset | null {
-  const { width, height, rgba } = (value ?? {}) as Partial<TextureAssetJson>;
-  if (typeof rgba !== "string") return null;
+ *  asset, or that holds more than `mostBytes` of pixels. Nothing is decoded
+ *  until the size it states is one that is drawn and its text is exactly as
+ *  long as that many pixels are in base64 (padded, as `textureAssetToJson`
+ *  writes it): what a value costs to read is bounded by what it may hold. */
+export function textureAssetFromJson(
+  value: unknown,
+  mostBytes = Infinity,
+): TextureAsset | null {
+  const bytes = textureAssetJsonBytes(value);
+  if (bytes === null || bytes > mostBytes) return null;
+  const { width, height, rgba } = value as Partial<TextureAssetJson>;
+  if (typeof rgba !== "string" || rgba.length !== Math.ceil(bytes / 3) * 4)
+    return null;
   let binary: string;
   try {
     binary = atob(rgba);
   } catch {
     return null;
   }
-  const data = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i);
+  if (binary.length !== bytes) return null;
+  const data = new Uint8Array(bytes);
+  for (let i = 0; i < bytes; i++) data[i] = binary.charCodeAt(i);
   const asset = { width, height, data } as TextureAsset;
   return textureAssetProblem(asset) === null ? asset : null;
 }

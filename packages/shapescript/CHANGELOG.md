@@ -255,10 +255,15 @@
   sphere) are reported and drawn in the shape's colour; the message for a name with no picture
   now says "was not supplied by the host" where it said "is not supported". The View, the
   Preview and the MCP view draw textures; GLB and USDZ are written without them, in the plain
-  colour (`sceneToGlb` and `sceneToUsdz` take them off a model on screen for the write), and STL,
+  colour (`sceneToGlb` and `sceneToUsdz` write a model on screen from a copy without them, so the
+  model keeps its pictures while the write is awaited), and STL,
   the `./render` pictures, validation and what is shared are as before.
   `sceneInfoOf(group).textures` lists the names drawn, `drawTextures: false` builds without the
-  pictures, and `disposeObject3D` is exported: a model's textures go with it. The README's
+  pictures, and `disposeObject3D` is exported: a model's textures go with it.
+  `textureAssetFromJson` reads an asset another realm sent, and decodes nothing until its stated
+  size is one that is drawn (within a budget, when given one) and its base64 is exactly that
+  long. A host's own `test-pattern` that cannot be drawn is drawn in the colour, never in the
+  generated grid. The README's
   "Textures" says what is and is not supported. Which meridian upstream centres the picture on
   was not confirmed.
 

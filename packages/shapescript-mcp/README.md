@@ -122,8 +122,14 @@ the server and the view read no file and fetch nothing for one, and a name with 
 the `Not rendered` line and drawn in the shape's colour. The engine's generated `test-pattern`
 needs no deployment. The pictures a shown model draws go to the view inside the tool's answer
 (`_meta.shape.textures`, base64), up to `MOST_VIEW_TEXTURE_BYTES` of pixels a model (1 MiB, one
-512 × 512 picture); one past that stays behind, is said so on the `Not rendered` line, and its
-shape is in its colour in the view. The four-view sheet and the card show the plain colour, which
+512 × 512 picture); one past that stays behind (its name goes with `null`), is said so on the
+`Not rendered` line, is not among the textures the answer says the view draws, and its shape is
+in its colour in the view. That holds for a deployment's own `test-pattern` too: one that is too
+large, or that the engine cannot draw, is in the colour in the view, not in the generated grid.
+The view reads what it is sent as a stranger's: a picture's stated size is checked, and counted
+against the same `MOST_VIEW_TEXTURE_BYTES` for all of a model's pictures together, before any of
+it is decoded. A model told again is built again when its pictures' pixels or its camera differ,
+not only its script. The four-view sheet and the card show the plain colour, which
 the answer says, and so do the downloads (no export carries a picture). A shared model's page is
 given no pictures: there only `test-pattern` is drawn, and any other texture is reported.
 

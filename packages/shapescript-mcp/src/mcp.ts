@@ -14,6 +14,7 @@ import {
   parseShapeScript,
   sceneInfoOf,
   shapeReportOf,
+  TEST_PATTERN_TEXTURE,
   textureAssetToJson,
   TOOL_DEFINITION,
   type ShapeReport,
@@ -22,6 +23,7 @@ import {
   type TextureAssets,
 } from "@gui-chat-plugin/shapescript";
 import { renderCard, renderSheet, SHEET_CAPTION } from "./render";
+import { MOST_VIEW_TEXTURE_BYTES, named, type TexturesJson } from "./textures";
 import {
   addressOf,
   makerAddressOf,
@@ -74,11 +76,7 @@ export const SHOW_TOOL = "show_shapescript";
  *  model shipped with the engine is under 10 kB. */
 export const MOST_SCRIPT_BYTES = 200_000;
 
-/** The most pixel bytes of a deployment's textures (`McpEnv.textures`) that
- *  go to the view with one model: a 512 × 512 picture. They travel in the
- *  tool's answer, as base64. A texture past this stays behind, is said so,
- *  and the view draws its shape in its plain colour. */
-export const MOST_VIEW_TEXTURE_BYTES = 512 * 512 * 4;
+export { MOST_VIEW_TEXTURE_BYTES };
 
 const INSTRUCTIONS: string[] = [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL.",
@@ -327,8 +325,9 @@ type Built =
       /** Commands the engine took and did not draw (a texture with no asset,
        *  a camera), and textures too large to send to the view. */
       skipped: string[];
-      /** The deployment's textures the model draws, for the view. */
-      textures: Record<string, TextureAssetJson>;
+      /** The deployment's textures the model draws, for the view: null for
+       *  one that stays behind. */
+      textures: TexturesJson;
     };
 
 /** What goes to the view of a model that built: `_meta.shape`. */
@@ -436,26 +435,46 @@ async function build(
     const report = shapeReportOf(group);
     const lines = [describeShapeReport(report)];
     // The deployment's textures the model draws go to the view, while they
-    // fit. (The generated pattern is the view's own.)
-    const textures: Record<string, TextureAssetJson> = {};
+    // fit; one that does not goes as null, so the view draws nothing else
+    // under its name. (The generated pattern is the view's own.)
+    const textures = named<TextureAssetJson | null>();
     const skipped = [...info.warnings];
+    /** The textures the view does draw: those sent, and its own pattern. */
+    const drawn: string[] = [];
     let bytes = 0;
     for (const name of info.textures ?? []) {
       const asset = Object.hasOwn(assets, name) ? assets[name] : undefined;
-      if (!asset) continue;
+      if (!asset) {
+        drawn.push(name);
+        continue;
+      }
       if (bytes + asset.data.length > MOST_VIEW_TEXTURE_BYTES) {
         skipped.push(
           `texture "${name}" is too large to send to the view (${MOST_VIEW_TEXTURE_BYTES} bytes of pixels a model at most) — the shape is drawn with its colour instead`,
         );
+        textures[name] = null;
         continue;
       }
       bytes += asset.data.length;
       textures[name] = textureAssetToJson(asset);
+      drawn.push(name);
     }
+    // A deployment's own `test-pattern` that the engine would not draw (not
+    // pixels, too large, past the budget) is reported above and drawn in the
+    // plain colour here; the view, told nothing, would draw the generated
+    // pattern under that name. It is told.
+    if (
+      Object.hasOwn(assets, TEST_PATTERN_TEXTURE) &&
+      !Object.hasOwn(textures, TEST_PATTERN_TEXTURE) &&
+      info.warnings.some((warning) =>
+        warning.startsWith(`texture "${TEST_PATTERN_TEXTURE}" `),
+      )
+    )
+      textures[TEST_PATTERN_TEXTURE] = null;
     if (skipped.length) lines.push(`Not rendered: ${skipped.join("; ")}`);
-    if (info.textures?.length)
+    if (drawn.length)
       lines.push(
-        `Textures: ${info.textures.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place.`,
+        `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place.`,
       );
     if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
     // A picture that could not be drawn is a report without one.

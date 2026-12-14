@@ -38,8 +38,17 @@
   other. The pictures a shown model draws go to the view in the answer (`_meta.shape.textures`),
   up to `MOST_VIEW_TEXTURE_BYTES` of pixels; one past that, and a name with no picture, are on the
   `Not rendered` line and drawn in the shape's colour. The four-view sheet, the card and the
-  downloads show the plain colour, and the answer says which textures the view draws. A shared
-  model's page is given no pictures. The view releases a model's textures with it.
+  downloads show the plain colour, and the answer says which textures the view draws: those that
+  were sent and the generated pattern, not one that stayed behind. A deployment's own
+  `test-pattern` that is not sent is drawn in the colour in the view too (its name goes with
+  `null`), not in the generated grid. The view checks each picture's stated size, and the total
+  against `MOST_VIEW_TEXTURE_BYTES`, before decoding any, and keeps them by name in a dictionary
+  with no prototype. A shared model's page is given no pictures. The view releases a model's
+  textures with it.
+
+- The view builds a model it is told of again when what would be drawn differs: other pixels
+  under the same texture names and sizes, or another `camera`. It compared the script and the
+  title alone, so a model sent again from another viewpoint stayed where it was.
 
 ## 0.2.0
 

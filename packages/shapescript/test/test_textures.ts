@@ -24,13 +24,14 @@ import {
   setTextureAssets,
   testPatternTexture,
   textureAssetFromJson,
+  textureAssetJsonBytes,
   textureAssetToJson,
   textureAssets,
   type TextureAsset,
 } from "../src/shapescript/textures";
 import { disposeObject3D } from "../src/shapescript/dispose";
 import { sceneToGlb, shapeScriptToGlb } from "../src/export/glb";
-import { shapeScriptToUsdz } from "../src/export/usdz";
+import { sceneToUsdz, shapeScriptToUsdz } from "../src/export/usdz";
 import { shapeScriptToStl } from "../src/export/stl";
 import { executePresentShapeScript } from "../src/core/index";
 import { at } from "../src/shapescript/at";
@@ -286,6 +287,30 @@ describe("where a texture comes from", () => {
     });
     assert.equal(widthOf(hosts.material), 4);
     disposeObject3D(hosts.group);
+  });
+
+  it("draws the colour, not the generated pattern, where the host's own pattern cannot be drawn", () => {
+    // The host's picture takes the name: one that is too large is reported
+    // like any other, and the generated one does not come back under it.
+    const large = {
+      width: MAX_TEXTURE_SIZE + 1,
+      height: 1,
+      data: new Uint8Array((MAX_TEXTURE_SIZE + 1) * 4),
+    };
+    for (const options of [{}, { drawTextures: false }]) {
+      const built = only(`texture "${TEST_PATTERN_TEXTURE}"\nsphere`, {
+        textures: { [TEST_PATTERN_TEXTURE]: large },
+        ...options,
+      });
+      assert.equal(built.material.map, null);
+      assert.equal(built.warnings.length, 1);
+      assert.match(
+        at(built.warnings, 0),
+        /^texture "test-pattern" cannot be drawn: it is 2049 × 1 pixels/,
+      );
+      assert.equal(sceneInfoOf(built.group).textures, undefined);
+      disposeObject3D(built.group);
+    }
   });
 
   it("is never a file, an address, or anything else a name could be mistaken for", () => {
@@ -616,6 +641,57 @@ describe("a textured model's exports", () => {
     disposeObject3D(group);
   });
 
+  it("never takes the picture off a model on screen, not even while the write is awaited", async () => {
+    // A frame may be drawn at any await of an export: the material is
+    // watched for the whole of each, not only looked at before and after.
+    for (const write of [sceneToGlb, sceneToUsdz]) {
+      const { group, mesh, material } = only(script, { textures });
+      const map = material.map;
+      assert.ok(map);
+      const changes: string[] = [];
+      let held: THREE.Texture | null = map;
+      Object.defineProperty(material, "map", {
+        configurable: true,
+        get: () => held,
+        set: (next: THREE.Texture | null) => {
+          changes.push(next ? "put on" : "taken off");
+          held = next;
+        },
+      });
+      const colour = material.color;
+      const copy = colour.copy.bind(colour);
+      colour.copy = (from) => {
+        changes.push("recoloured");
+        return copy(from);
+      };
+      const writing = write(group);
+      // Between the call and its answer: as it was.
+      assert.equal(mesh.material, material);
+      assert.equal(material.map, map);
+      assert.deepEqual(colour.toArray(), [1, 1, 1]);
+      await writing;
+      assert.deepEqual(changes, []);
+      assert.equal(mesh.material, material);
+      assert.equal(material.map, map);
+      Reflect.deleteProperty(material, "map");
+      material.map = map;
+      disposeObject3D(group);
+    }
+  });
+
+  it("writes two exports of one model at once, each without the picture", async () => {
+    const { group, material } = only(script, { textures });
+    const map = material.map;
+    const [one, other] = await Promise.all([
+      sceneToGlb(group),
+      sceneToGlb(group),
+    ]);
+    assert.deepEqual(one, other);
+    assert.equal(glbJson(one).images, undefined);
+    assert.equal(material.map, map);
+    disposeObject3D(group);
+  });
+
   it("writes a USDZ and an STL as the script without the texture does", async () => {
     // (A USDZ is an archive of stored text: read as it stands. Its files are
     // named by object ids, so two exports are never the same bytes.)
@@ -648,6 +724,72 @@ describe("an asset as JSON, for a viewer in another realm", () => {
       { ...json, width: MAX_TEXTURE_SIZE + 1 },
     ])
       assert.equal(textureAssetFromJson(bad), null);
+  });
+
+  it("is not decoded until its size is one that is drawn and its text is that long", () => {
+    // Counted by what reaches the decoder.
+    const decode = globalThis.atob;
+    let decoded = 0;
+    globalThis.atob = (text) => {
+      decoded++;
+      return decode(text);
+    };
+    try {
+      const json = textureAssetToJson(flat(2, 2));
+      const long = "A".repeat(4_000_000);
+      for (const bad of [
+        // A size no picture is drawn at, whatever comes with it.
+        { width: MAX_TEXTURE_SIZE + 1, height: 1, rgba: long },
+        { width: 1e9, height: 1e9, rgba: long },
+        { width: 0, height: 2, rgba: json.rgba },
+        { width: 2.5, height: 2, rgba: json.rgba },
+        { width: "2", height: 2, rgba: json.rgba },
+        { width: NaN, height: 2, rgba: json.rgba },
+        // More text, or less, than the pixels it says.
+        { width: 2, height: 2, rgba: long },
+        { width: 2, height: 2, rgba: json.rgba + "AAAA" },
+        { width: 2, height: 2, rgba: json.rgba.slice(4) },
+        { width: 2, height: 2, rgba: 7 },
+      ])
+        assert.equal(
+          textureAssetFromJson(bad),
+          null,
+          JSON.stringify(bad.width),
+        );
+      // Past what the reader has room for: its size says so.
+      assert.equal(textureAssetFromJson(json, 15), null);
+      assert.equal(textureAssetJsonBytes(json), 16);
+      assert.equal(textureAssetJsonBytes({ width: 4096, height: 1 }), null);
+      assert.equal(decoded, 0);
+      assert.deepEqual(textureAssetFromJson(json, 16), flat(2, 2));
+      assert.equal(decoded, 1);
+      // The right length, and not the right bytes (padding where data goes).
+      assert.equal(
+        textureAssetFromJson({
+          width: 2,
+          height: 2,
+          rgba: "=".repeat(json.rgba.length),
+        }),
+        null,
+      );
+    } finally {
+      globalThis.atob = decode;
+    }
+  });
+
+  it("is looked up by names that are an object's own, whatever they spell", () => {
+    for (const name of ["__proto__", "constructor", "toString"]) {
+      const none = only(`texture "${name}"\nsphere`);
+      assert.equal(none.material.map, null, name);
+      assert.match(at(none.warnings, 0), /was not supplied by the host/);
+      disposeObject3D(none.group);
+      const assets = Object.create(null) as Record<string, TextureAsset>;
+      assets[name] = flat(2, 2);
+      const has = only(`texture "${name}"\nsphere`, { textures: assets });
+      assert.ok(has.material.map, name);
+      assert.deepEqual(has.warnings, []);
+      disposeObject3D(has.group);
+    }
   });
 });
 

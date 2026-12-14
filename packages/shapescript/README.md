@@ -723,7 +723,9 @@ built, which copies the pixels it draws.
 **One name needs no host**: `texture "test-pattern"` is a generated grid (`testPatternTexture()`,
 256 × 128: eight columns of hues from red at the left, four rows from light at the top, a white
 square in each cell's top left corner), for checking how a picture lies. A host's asset of the same
-name takes its place. The sample "Textured Globe" uses it.
+name takes its place, drawable or not: a host's `test-pattern` that cannot be drawn (below) is
+reported and the shape is in its colour, not in the generated grid. The sample "Textured Globe"
+uses it.
 
 **How it lies on a sphere**: as a map of the Earth does. The top row is at the north pole (+Y),
 the picture's centre faces +X, and it runs eastward (towards -Z from there), so it is not
@@ -746,7 +748,12 @@ metallicity and glow apply as before. `texture` is also a shape's own property
   a shape made from a sphere (a boolean's result, one stored with `define`, a mirrored or deformed
   one). Other shapes' texture coordinates are not checked yet.
 
-`sceneInfoOf(group).textures` lists the names drawn. Not supported: `background "file"`, normal
+`sceneInfoOf(group).textures` lists the names drawn. `textureAssetToJson` and
+`textureAssetFromJson` carry an asset to a viewer in another realm; the reader decodes nothing
+until the size a value states is one that is drawn (and, given a budget, within it:
+`textureAssetJsonBytes` is that size alone) and its base64 is exactly as long as those pixels. A
+`sceneToGlb` or `sceneToUsdz` of a model on screen writes from a copy without the pictures: the
+model itself is not changed while the write is awaited. Not supported: `background "file"`, normal
 maps, tiling, offsets, and anything else of upstream's texture handling not named here.
 
 **Where it is drawn**:
