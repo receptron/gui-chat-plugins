@@ -728,7 +728,8 @@ difference {
       script: `// texture draws a picture on a sphere: north up, the picture's centre
 // facing +X. "test-pattern" is a generated grid that needs no file; any
 // other name is a picture the host supplied, and a name it has none for
-// is reported and drawn in the shape's colour
+// is reported and drawn in the shape's colour. (On any other shape the
+// picture is projected: the sample "Projected Texture")
 
 detail 64
 
@@ -742,6 +743,54 @@ color (0.75 0.75 0.78)
 cylinder {
     position 0 -1.3 0
     size 1.2 0.6 1.2
+}`,
+    },
+  },
+  {
+    name: "Projected Texture",
+    args: {
+      title: "Projected Texture",
+      script: `// On any shape but a sphere, texture projects its picture along the three
+// axes of the shape's own frame: one picture a unit whatever the shape's
+// size, turning and moving with the shape. Nothing about the shape changes
+
+texture "test-pattern"
+
+// A box: the picture at the same scale on every face
+cube {
+    position -2.2 0 0
+    size 1.5
+}
+
+// A bevelled box: its rounds blend the three projections
+bevel {
+    radius 0.25
+    cube {
+        size 1.5
+    }
+}
+
+// An extrusion, and a hole cut by a shape with no texture: the cut is
+// in the cutter's colour
+difference {
+    extrude {
+        position 2.2 0 0
+        size 1.5 1.5 0.5
+        square
+    }
+    cylinder {
+        position 2.2 0 0
+        orientation 0 0 0.5
+        size 0.7 1
+        color 0.9
+    }
+}
+
+// Rolled a quarter turn: the picture turns with the box
+cube {
+    position 0 1.7 0
+    orientation 0.5
+    size 1 2 1
 }`,
     },
   },

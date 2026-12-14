@@ -280,6 +280,7 @@ the rules admit and the composite index serves.
   `detail`, `smoothing`, `name`
 - **Materials** (as properties or scoped commands): `color`, `opacity`, `metallicity`, `roughness`,
   `glow`, `material NAME`; `texture "NAME"` draws a picture the host supplied, on a sphere
+  by its own coordinates and on any other shape by projection
   ([a subset](#textures-pictures-the-host-supplies))
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
@@ -692,7 +693,8 @@ was. What the measurements said, and why it stays an experiment, is in
 
 ## Textures: pictures the host supplies
 
-`texture "NAME"` draws a picture on a `sphere`. The picture is never the script's to load: a name
+`texture "NAME"` draws a picture on a shape: on a `sphere` as a map lies on a globe, and on any
+other shape by projecting it along three axes. The picture is never the script's to load: a name
 is looked up, as written, among pictures the host put in memory beforehand. Nothing reads a file
 or a network address on a script's behalf, so `texture "/etc/passwd"` or
 `texture "https://…/wood.png"` is a name with no picture, like any other.
@@ -734,6 +736,38 @@ mirrored seen from outside. These are three.js's sphere coordinates, checked ver
 (`scripts/verify-textures.ts`). Which meridian upstream puts the picture's centre on was not
 confirmed against upstream's code, so a sphere may be turned about Y from upstream's.
 
+**How it lies on every other shape**: projected along the three axes (a triplanar projection),
+which needs no texture coordinates. This is this plugin's own; upstream lays a picture by each
+shape's coordinates, so a script's cube is not textured here as it is there. A `sphere` written
+as one is the only shape laid by its coordinates; a cube, a cylinder, an extrusion, a lathe, a
+tube, a `bevel`'s or a boolean's result, a `mirror`ed or deformed shape, and a sphere that became
+one of those or was stored with `define`, are all projected.
+
+- **The frame** is the shape's own: the axes it was built along, before its `orientation` and
+  `position`. So the picture turns and moves with the shape, and **turning a shape turns its
+  grain**: a plank rolled a quarter turn has its picture a quarter turn round. A builder's or a
+  boolean's result is one shape, projected in the frame of its block, so the picture runs
+  unbroken across the parts it was made from.
+- **The scale** is the model's: one picture covers one unit by one unit, whatever its own
+  proportions, and tiles from there. `size` does not stretch it, on the shape or on a block
+  around it: `cube { size 2 }` has four pictures a face, and a unit cube has one, centred.
+- **Which way up**: a face is drawn as it is seen from outside, never mirrored. On the four sides
+  the picture's top is towards +Y; on the top and the bottom it is towards -Z.
+- **Between the axes**: a face across an axis is drawn by that axis alone. A slope or a round
+  blends the three by the fourth power of its normal, so a bevel's rounds pass from one face's
+  picture to the next's.
+- **In a boolean**, each face keeps its shape's material: the faces of a textured shape are
+  projected, and the cut a plain shape made is in that shape's colour.
+
+The projection is in the material's shader and nowhere else. A shape's vertices, normals, texture
+coordinates and triangles are the same with a texture as without (`test/test_textures.ts`), so
+what is measured, cut, printed and exported does not change. It is checked pixel by pixel in both
+viewers (`scripts/verify-textures.ts`): the scale, which way up, a `size` that stretches the
+shape and not the picture, a bevel, a boolean's two materials, and a rolled cube. Not yet there:
+a scale and a grain direction a script can set (planned as fields of a material, in
+[PLAN.md](./PLAN.md), phase 3), and a picture's own proportions. The sample "Projected Texture"
+shows it.
+
 **The colour and the texture**: a texture is drawn as it is, in place of the colour (not tinted by
 it), until a later `color` or `texture ""`, and ends with its block. Opacity, roughness,
 metallicity and glow apply as before. `texture` is also a shape's own property
@@ -744,9 +778,11 @@ metallicity and glow apply as before. `texture` is also a shape's own property
 
 - a name the host supplied no picture for;
 - an asset that is not RGBA bytes of its stated size, or is larger than the limits;
-- a texture on any shape but a `sphere` written as one: a cube, a cylinder, a builder's result, and
-  a shape made from a sphere (a boolean's result, one stored with `define`, a mirrored or deformed
-  one). Other shapes' texture coordinates are not checked yet.
+- a texture on a shape with no normals, which nothing can be projected onto (no shape a script
+  builds today is one).
+
+A mesh whose polygons carry their own colours keeps them, with no texture and nothing reported,
+as before.
 
 `sceneInfoOf(group).textures` lists the names drawn. `textureAssetToJson` and
 `textureAssetFromJson` carry an asset to a viewer in another realm; the reader decodes nothing
@@ -754,7 +790,7 @@ until the size a value states is one that is drawn (and, given a budget, within 
 `textureAssetJsonBytes` is that size alone) and its base64 is exactly as long as those pixels. A
 `sceneToGlb` or `sceneToUsdz` of a model on screen writes from a copy without the pictures: the
 model itself is not changed while the write is awaited. Not supported: `background "file"`, normal
-maps, tiling, offsets, and anything else of upstream's texture handling not named here.
+maps, a tiling or an offset the script sets, and anything else of upstream's texture handling not named here.
 
 **Where it is drawn**:
 
@@ -773,7 +809,9 @@ A shared script that names `test-pattern` draws it wherever it is opened; one th
 picture draws it only where a host supplies a picture of that name, and elsewhere is reported and
 drawn in its colour. Bundling pictures with a shared model is not implemented.
 
-**Disposal**: a built model has one `THREE.DataTexture` per name, which goes with the model:
+**Disposal**: a built model has one copy of a name's pixels and one `THREE.Texture` for each way
+the name is laid in it (on a sphere, projected: two at most, sharing the pixels, which count once
+against the 32 MiB), which go with the model:
 `disposeObject3D(group)` (exported) releases its geometries, materials and textures, and is what
 the View, the Preview and the MCP view call when a model is replaced or the view goes. A
 conversion with `drawTextures: false`, or one that fails, makes no texture. An export of a model
@@ -1581,8 +1619,8 @@ x = 0, first baseline at y = 0, one world unit per line, `size` scaling it, `wra
 Helvetica-like face (Helvetiker; `font` is accepted and skipped with a warning, and a character
 the face lacks draws as `?`). Bare `text` draws outlines; `fill` and `extrude` turn it into faces
 and solids, holes included, and it is a value with `.bounds`. `import`, `svgpath`, `object` values
-and paths as values are refused with a message naming the feature. A texture is drawn on a
-sphere when the host supplied a picture of its name
+and paths as values are refused with a message naming the feature. A texture is drawn when
+the host supplied a picture of its name, laid on a sphere and projected on any other shape
 ([a subset](#textures-pictures-the-host-supplies)); any other texture, a background image and
 normal maps are accepted and skipped with a warning that the
 tool result and the View both report; a `camera` block is where the viewers look from

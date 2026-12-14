@@ -1,10 +1,12 @@
 // `texture "name"`: the pictures are the host's, in memory and by name, and
 // a script reaches no other. What is checked: how a picture lies on a sphere
 // (upstream's Earth example, with a generated pattern standing in for the
-// photograph), what is reported and drawn in the plain colour instead (a name
-// with no asset, an asset that is not pixels or is too large, a shape that
-// is not a sphere), that the textures go when the model does, and that the
-// exports carry none.
+// photograph), that every other shape has the picture projected on it along
+// three axes by its material alone (no geometry differs for it; how it then
+// looks is `scripts/verify-textures.ts`, in a browser), what is reported and
+// drawn in the plain colour instead (a name with no asset, an asset that is
+// not pixels or is too large), that the textures go when the model does, and
+// that the exports carry none.
 
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -27,13 +29,15 @@ import {
   textureAssetJsonBytes,
   textureAssetToJson,
   textureAssets,
+  textureProjectionOf,
   type TextureAsset,
 } from "../src/shapescript/textures";
+import { loadManifold } from "../src/shapescript/manifoldModule";
 import { disposeObject3D } from "../src/shapescript/dispose";
 import { sceneToGlb, shapeScriptToGlb } from "../src/export/glb";
 import { sceneToUsdz, shapeScriptToUsdz } from "../src/export/usdz";
 import { shapeScriptToStl } from "../src/export/stl";
-import { executePresentShapeScript } from "../src/core/index";
+import { executePresentShapeScript, samples } from "../src/core/index";
 import { at } from "../src/shapescript/at";
 
 const EARTH = readFileSync(
@@ -422,7 +426,6 @@ describe("where a texture comes from", () => {
 
 describe("what a texture is drawn on", () => {
   const textures = { t: flat(2, 2), u: flat(2, 2) };
-  const TOLD = /^texture "t" is drawn on a `sphere` only so far/;
 
   it("is a sphere wherever the script writes one: in a group, a loop, a custom shape", () => {
     const group = model(
@@ -443,36 +446,74 @@ ball { position 0 3 }`,
     assert.equal(meshes.length, 4);
     for (const mesh of meshes) assert.ok(materialOf(mesh).map);
     assert.deepEqual(sceneInfoOf(group).warnings, []);
+
+    for (const mesh of meshesOf(group)) {
+      const { map } = materialOf(mesh);
+      assert.equal(textureProjectionOf(materialOf(mesh)), "uv");
+      // Around the sphere and no further: not up past a pole.
+      assert.equal(map?.wrapS, THREE.RepeatWrapping);
+      assert.equal(map?.wrapT, THREE.ClampToEdgeWrapping);
+      assert.equal(
+        materialOf(mesh).customProgramCacheKey(),
+        new THREE.MeshStandardMaterial().customProgramCacheKey(),
+        "a sphere's material is a plain one's program",
+      );
+    }
     disposeObject3D(group);
   });
 
-  it("is not any other shape, nor one made from a sphere: each keeps its colour and is reported", () => {
+  it("is any other shape, and one made from a sphere, by projection: nothing is reported", () => {
     for (const script of [
       'texture "t"\ncube',
       'texture "t"\ncylinder',
       'texture "t"\nicosphere',
       'cube { texture "t" }',
+      'texture "t"\nextrude {\n size 2 2 0.5\n square\n}',
+      'texture "t"\nextrude {\n circle\n along square\n}',
+      'texture "t"\nlathe {\n path {\n  point 0 0\n  point 1 0\n  point 0 1\n }\n}',
+      'texture "t"\nbevel {\n radius 0.1\n cube\n}',
+      'texture "t"\nbevel {\n radius 0.1\n extrude {\n  square\n }\n}',
       'texture "t"\ndifference {\n sphere\n cube { position 0.5 }\n}',
+      'texture "t"\nunion {\n cube\n cylinder { size 0.5 2 }\n}',
       'texture "t"\ndefine ball sphere\nball',
       'texture "t"\nmirror {\n axis x\n sphere { position 1 }\n}',
       'texture "t"\ntwist {\n angle 0.25\n sphere\n}',
     ]) {
       const group = model(script, { textures });
-      for (const mesh of meshesOf(group)) {
+      const meshes = meshesOf(group);
+      assert.ok(meshes.length > 0, script);
+      for (const mesh of meshes) {
         for (const material of [mesh.material].flat()) {
-          assert.equal(
-            (material as THREE.MeshStandardMaterial).map,
-            null,
-            script,
-          );
+          const { map } = material as THREE.MeshStandardMaterial;
+          assert.equal(textureProjectionOf(material), "triplanar", script);
+          // The picture tiles both ways.
+          assert.equal(map?.wrapS, THREE.RepeatWrapping, script);
+          assert.equal(map?.wrapT, THREE.RepeatWrapping, script);
           assert.equal("texture" in material.userData, false, script);
         }
       }
       const { warnings, textures: used } = sceneInfoOf(group);
-      assert.equal(warnings.length, 1, script);
-      assert.match(at(warnings, 0), TOLD, script);
-      assert.equal(used, undefined, script);
+      assert.deepEqual(warnings, [], script);
+      assert.deepEqual(used, ["t"], script);
       disposeObject3D(group);
+    }
+  });
+
+  it("is, in a boolean of two materials, the faces of the shape that has it", async () => {
+    await loadManifold();
+    for (const csgEngine of ["three-bvh-csg", "manifold"] as const) {
+      const { mesh, warnings } = only(
+        'difference {\n cube {\n  size 2\n  texture "t"\n }\n cube {\n  position 1\n  color 1 0 0\n }\n}',
+        { textures, csgEngine },
+      );
+      const materials = [mesh.material].flat() as THREE.MeshStandardMaterial[];
+      assert.deepEqual(materials.map(textureProjectionOf), [
+        "triplanar",
+        undefined,
+      ]);
+      assert.deepEqual(at(materials, 1).color.toArray(), [1, 0, 0]);
+      assert.deepEqual(warnings, []);
+      disposeObject3D(mesh);
     }
   });
 
@@ -518,15 +559,168 @@ ball { position 0 3 }`,
     disposeObject3D(scoped);
   });
 
-  it("builds the same shapes with or without it", () => {
-    const plain = only("sphere { size 2 }");
-    const drawn = only('sphere { size 2\n texture "t" }', { textures });
-    assert.deepEqual(
-      drawn.mesh.geometry.getAttribute("position").array,
-      plain.mesh.geometry.getAttribute("position").array,
+  it("builds the same shapes with or without it: a projection changes no geometry", () => {
+    for (const shape of [
+      "sphere { size 2 }",
+      "cube { size 2 1 1 }",
+      "extrude {\n size 2 2 0.5\n square\n}",
+      "bevel {\n radius 0.1\n cube\n}",
+      "difference {\n cube\n cylinder { size 0.5 2 }\n}",
+    ]) {
+      const plain = only(shape);
+      const drawn = only(`texture "t"\n${shape}`, { textures });
+      assert.ok(materialOf(drawn.mesh).map, shape);
+      const [was, is] = [plain.mesh.geometry, drawn.mesh.geometry];
+      assert.deepEqual(
+        Object.keys(is.attributes),
+        Object.keys(was.attributes),
+        shape,
+      );
+      for (const name of Object.keys(was.attributes))
+        assert.deepEqual(
+          is.getAttribute(name).array,
+          was.getAttribute(name).array,
+          `${shape}: ${name}`,
+        );
+      assert.deepEqual(is.index?.array, was.index?.array, shape);
+      assert.deepEqual(is.groups, was.groups, shape);
+      assert.deepEqual(drawn.mesh.matrix, plain.mesh.matrix, shape);
+      disposeObject3D(plain.group);
+      disposeObject3D(drawn.group);
+    }
+  });
+});
+
+describe("a projected texture", () => {
+  const textures = { t: flat(2, 2) };
+  /** A material's program as three.js would compile it: the standard
+   *  material's shaders, through the material's own hook. */
+  const programOf = (material: THREE.Material) => {
+    const shader = {
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+    };
+    material.onBeforeCompile(
+      shader as THREE.WebGLProgramParametersWithUniforms,
+      undefined as never,
     );
-    disposeObject3D(plain.group);
-    disposeObject3D(drawn.group);
+    return shader;
+  };
+
+  it("is drawn by a program of its own, which reads the picture along the three axes and not by texture coordinates", () => {
+    const { group, material } = only('texture "t"\ncube', { textures });
+    const standard = THREE.ShaderLib.standard;
+    const { vertexShader, fragmentShader } = programOf(material);
+    // (What the hook hangs on is still in three.js's shaders: an upgrade
+    // that renames one would leave the picture laid by the cube's own
+    // coordinates, and this says so.)
+    assert.match(standard.vertexShader, /#include <begin_vertex>/);
+    assert.match(standard.fragmentShader, /#include <map_fragment>/);
+    assert.match(vertexShader, /vTriplanarPosition = position \* /);
+    assert.match(vertexShader, /vTriplanarNormal = normal \/ /);
+    assert.doesNotMatch(fragmentShader, /#include <map_fragment>/);
+    assert.equal(fragmentShader.match(/texture2D\(map, /g)?.length, 3);
+    // And is not taken for a plain material's program, nor a sphere's.
+    const sphere = only('texture "t"\nsphere', { textures });
+    const key = material.customProgramCacheKey();
+    assert.notEqual(
+      key,
+      new THREE.MeshStandardMaterial().customProgramCacheKey(),
+    );
+    assert.notEqual(key, sphere.material.customProgramCacheKey());
+    assert.deepEqual(programOf(sphere.material), {
+      vertexShader: standard.vertexShader,
+      fragmentShader: standard.fragmentShader,
+    });
+    disposeObject3D(group);
+    disposeObject3D(sphere.group);
+  });
+
+  it("shares one copy of the pixels with a sphere of the same name, each laid its own way, both released with the model", () => {
+    for (const script of [
+      'texture "t"\nsphere\ncube { position 2 }\ncube { position 4 }',
+      'texture "t"\ncube { position 2 }\nsphere\ncube { position 4 }',
+    ]) {
+      const group = model(script, { textures });
+      const maps = new Map(
+        meshesOf(group).map((mesh) => [
+          materialOf(mesh).map as THREE.Texture,
+          textureProjectionOf(materialOf(mesh)),
+        ]),
+      );
+      assert.deepEqual([...maps.values()].sort(), ["triplanar", "uv"], script);
+      const [one, other] = [...maps.keys()];
+      assert.equal(one?.source, other?.source, "one copy of the pixels");
+      for (const [map, projection] of maps)
+        assert.equal(
+          map.wrapT,
+          projection === "uv"
+            ? THREE.ClampToEdgeWrapping
+            : THREE.RepeatWrapping,
+          script,
+        );
+      assert.deepEqual(sceneInfoOf(group).textures, ["t"]);
+      let released = 0;
+      for (const map of maps.keys())
+        map.addEventListener("dispose", () => released++);
+      disposeObject3D(group);
+      assert.equal(released, 2, script);
+    }
+  });
+
+  it("is what the sample shows: a box, a bevel, an extrusion cut by a plain shape, a rolled box", () => {
+    const sample = samples.find(({ name }) => name === "Projected Texture");
+    const group = model(String(sample?.args.script));
+    const laid = meshesOf(group).map((mesh) =>
+      [mesh.material].flat().map(textureProjectionOf),
+    );
+    assert.deepEqual(laid, [
+      ["triplanar"],
+      ["triplanar"],
+      ["triplanar", undefined],
+      ["triplanar"],
+    ]);
+    assert.deepEqual(sceneInfoOf(group).warnings, []);
+    disposeObject3D(group);
+  });
+
+  it("counts a name's pixels once against the budget, however it is laid", () => {
+    // Two pictures fill the budget: each on a sphere and on a cube.
+    const side = MAX_TEXTURE_SIZE;
+    const group = model(
+      'texture "a"\nsphere\ncube\ntexture "b"\nsphere\ncube',
+      { textures: { a: flat(side, side), b: flat(side, side) } },
+    );
+    assert.deepEqual(sceneInfoOf(group).warnings, []);
+    assert.deepEqual(sceneInfoOf(group).textures, ["a", "b"]);
+    disposeObject3D(group);
+  });
+
+  it("is written by no export: a GLB and a USDZ have the shape in its colour, and the model on screen keeps its projection", async () => {
+    const script = 'color 1 0 0\ntexture "t"\ncube';
+    assert.deepEqual(
+      await shapeScriptToGlb(script, { textures }),
+      await shapeScriptToGlb("color 1 0 0\ncube"),
+    );
+    assert.deepEqual(
+      await shapeScriptToStl(script, { textures }),
+      await shapeScriptToStl("cube"),
+    );
+    const { group, material } = only(script, { textures });
+    const key = material.customProgramCacheKey();
+    const json = glbJson(await sceneToGlb(group));
+    assert.equal(json.images, undefined);
+    assert.deepEqual(
+      at(json.materials ?? [], 0).pbrMetallicRoughness?.baseColorFactor,
+      [1, 0, 0, 1],
+    );
+    const usdz = new TextDecoder("latin1").decode(await sceneToUsdz(group));
+    assert.match(usdz, /color3f inputs:diffuseColor = \(1, 0, 0\)/);
+    assert.doesNotMatch(usdz, /\.png|inputs:diffuseColor\.connect/);
+    assert.equal(textureProjectionOf(material), "triplanar");
+    assert.equal(material.customProgramCacheKey(), key);
+    assert.deepEqual(material.color.toArray(), [1, 1, 1]);
+    disposeObject3D(group);
   });
 });
 
@@ -539,14 +733,24 @@ describe("a model built without its pictures (`drawTextures: false`)", () => {
     const undrawn = model(script, { textures, drawTextures: false });
     assert.deepEqual(sceneInfoOf(undrawn), sceneInfoOf(drawn));
     assert.deepEqual(sceneInfoOf(undrawn).textures, ["t"]);
-    assert.equal(sceneInfoOf(undrawn).warnings.length, 2);
+    assert.equal(sceneInfoOf(undrawn).warnings.length, 1);
     assert.deepEqual(
-      meshesOf(drawn).map((mesh) => materialOf(mesh).map !== null),
-      [true, false, true],
+      meshesOf(drawn).map((mesh) => textureProjectionOf(materialOf(mesh))),
+      // (The name with no asset changes nothing: "t" is still in force.)
+      ["uv", "triplanar", "uv"],
     );
+    const plain = new THREE.MeshStandardMaterial();
     for (const mesh of meshesOf(undrawn)) {
-      assert.equal(materialOf(mesh).map, null);
-      assert.deepEqual(materialOf(mesh).color.toArray(), [1, 0, 0]);
+      const material = materialOf(mesh);
+      assert.equal(material.map, null);
+      assert.deepEqual(material.color.toArray(), [1, 0, 0]);
+      // Nor is anything projected: the material is a plain one's program.
+      assert.equal(textureProjectionOf(material), undefined);
+      assert.equal(
+        material.customProgramCacheKey(),
+        plain.customProgramCacheKey(),
+      );
+      assert.equal("texture" in material.userData, false);
     }
     disposeObject3D(drawn);
     disposeObject3D(undrawn);
@@ -809,9 +1013,7 @@ describe("presentShapeScript and a texture", () => {
       await run(`texture "${TEST_PATTERN_TEXTURE}"\nsphere`),
       /texture/,
     );
-    assert.match(
-      await run('texture "Earth.png"\ncube'),
-      /drawn on a `sphere` only so far/,
-    );
+    // On a cube too: projected, with nothing to tell.
+    assert.doesNotMatch(await run('texture "Earth.png"\ncube'), /texture/);
   });
 });

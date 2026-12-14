@@ -152,11 +152,14 @@ import { loadedManifold, loadManifold } from "./manifoldModule";
 import {
   MAX_TEXTURE_BYTES,
   applyTexture,
+  applyTriplanarTexture,
   findTextureAsset,
   textureAssetProblem,
   textureAssets,
   textureFromAsset,
+  wrapTextureFor,
   type TextureAsset,
+  type TextureProjection,
   type TextureAssets,
 } from "./textures";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
@@ -270,10 +273,11 @@ const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
 const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
 /** The texture names of each converted root: kept out of `userData` too. */
 const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
-/** The geometries `sphere` statements built: the one shape whose texture
- *  coordinates are checked, so the one a texture is drawn on. A shape made
- *  from a sphere (a boolean's result, a stored value, a mirrored or deformed
- *  one) has a geometry of its own and is not here. */
+/** The geometries `sphere` statements built: the one shape whose own texture
+ *  coordinates are checked, so the one a texture is laid on by them. A shape
+ *  made from a sphere (a boolean's result, a stored value, a mirrored or
+ *  deformed one) has a geometry of its own and is not here: its texture is
+ *  projected, as any other shape's is. */
 const SPHERES = new WeakSet<THREE.BufferGeometry>();
 /** Where a material that is to be textured holds the texture's name while
  *  the script is converted: in its `userData`, which a clone keeps. Taken
@@ -2475,44 +2479,63 @@ export class Converter {
   }
 
   /** Once the model is built: put each texture on the materials that asked
-   *  for it, and answer the names used. A texture is drawn on a `sphere` as
-   *  the script wrote it and on nothing else so far; any other shape that
-   *  asked is reported and keeps its colour, as does everything past the
-   *  byte budget. One texture object per name, which the model's disposal
-   *  releases (`disposeObject3D`). */
+   *  for it, and answer the names used. A `sphere` as the script wrote it is
+   *  drawn by its own texture coordinates; every other shape has the picture
+   *  projected along the three axes of its own frame, in the shader, so no
+   *  geometry is read past its attribute names and none is changed. A shape
+   *  with no normals cannot be projected onto: it is reported and keeps its
+   *  colour, as does everything past the byte budget. One copy of the
+   *  pixels a name, and one texture object for each way it is laid, which
+   *  the model's disposal releases (`disposeObject3D`). */
   private finishTextures(group: THREE.Group): string[] {
-    // Whether every mesh a material is on is a sphere: a clone of a mesh
-    // shares its material.
-    const asked = new Map<THREE.MeshStandardMaterial, boolean>();
+    // How each material's picture is to be laid, from every mesh the
+    // material is on (a clone of a mesh shares its material): null where
+    // one of them cannot take it, and projected where they differ.
+    const asked = new Map<
+      THREE.MeshStandardMaterial,
+      TextureProjection | null
+    >();
     group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       for (const material of materialsOf(mesh)) {
         if (typeof material.userData[TEXTURE_KEY] !== "string") continue;
         const standard = material as THREE.MeshStandardMaterial;
+        const before = asked.get(standard);
+        const here = !mesh.geometry.hasAttribute("normal")
+          ? null
+          : !Array.isArray(mesh.material) && SPHERES.has(mesh.geometry)
+            ? "uv"
+            : "triplanar";
         asked.set(
           standard,
-          (asked.get(standard) ?? true) &&
-            !Array.isArray(mesh.material) &&
-            SPHERES.has(mesh.geometry),
+          before === undefined || before === here
+            ? here
+            : before === null || here === null
+              ? null
+              : "triplanar",
         );
       }
     });
-    const made = new Map<string, THREE.DataTexture | null>();
+    const made = new Map<
+      string,
+      Partial<Record<TextureProjection, THREE.Texture>>
+    >();
     const used: string[] = [];
     let bytes = 0;
-    for (const [material, onSphere] of asked) {
+    for (const [material, projection] of asked) {
       const name = String(material.userData[TEXTURE_KEY]);
       Reflect.deleteProperty(material.userData, TEXTURE_KEY);
       const asset = this.textureAssets.get(name);
       if (!asset) continue;
-      if (!onSphere) {
+      if (projection === null) {
         this.warn(
-          `texture "${name}" is drawn on a \`sphere\` only so far — any other shape, and a shape made from a sphere (a boolean's result, one stored with \`define\`, a mirrored or deformed one), is drawn with its colour instead`,
+          `texture "${name}" cannot be projected onto a shape that has no normals — the shape is drawn with its colour instead`,
         );
         continue;
       }
-      if (!made.has(name)) {
+      let laid = made.get(name);
+      if (!laid) {
         if (bytes + asset.data.length > MAX_TEXTURE_BYTES) {
           this.warn(
             `texture "${name}" was not drawn: the script's textures hold more than ${MAX_TEXTURE_BYTES} bytes of pixels together — the shape is drawn with its colour instead`,
@@ -2522,15 +2545,16 @@ export class Converter {
         }
         bytes += asset.data.length;
         used.push(name);
-        made.set(
-          name,
-          this.options.drawTextures === false
-            ? null
-            : textureFromAsset(asset, name),
-        );
+        made.set(name, (laid = {}));
       }
-      const texture = made.get(name);
-      if (texture) applyTexture(material, texture);
+      if (this.options.drawTextures === false) continue;
+      const other = laid.uv ?? laid.triplanar;
+      const texture = (laid[projection] ??= wrapTextureFor(
+        other ? other.clone() : textureFromAsset(asset, name),
+        projection,
+      ));
+      if (projection === "uv") applyTexture(material, texture);
+      else applyTriplanarTexture(material, texture);
     }
     return used;
   }
