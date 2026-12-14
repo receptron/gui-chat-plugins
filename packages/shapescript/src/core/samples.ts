@@ -1,5 +1,145 @@
 import type { ToolSample } from "gui-chat-protocol";
 
+/** The chair, which two samples show: on its own, and beside the swatches. */
+const CHAIR = `// A chair of boards. bevel's edges line rounds only the four edges that
+// run along one axis of a cube: each board's long edges are eased and its
+// two ends stay square, so it stands flat and meets the next board flush.
+// material wood is a preset (a colour, a roughness and a grain); grain names
+// the axis of the board's own that its grain runs along, how large it is
+// drawn, and with seed which piece of wood it is
+
+define ease 0.015
+
+// Upright boards: the edges, and the grain, along y
+define post {
+    option length 1
+    option width 0.1
+    option depth 0.1
+    option piece 0
+    bevel {
+        radius ease
+        segments 3
+        edges y
+        cube {
+            position 0 length / 2 0
+            size width length depth
+            material wood
+            grain y scale 0.4 seed piece
+        }
+    }
+}
+
+// Boards across the chair: along x
+define rail {
+    option length 1
+    option height 0.08
+    option piece 0
+    bevel {
+        radius ease
+        segments 3
+        edges x
+        cube {
+            size length height 0.04
+            material wood
+            grain x scale 0.4 seed piece
+        }
+    }
+}
+
+// Boards from front to back: along z
+define stretcher {
+    option length 1
+    option piece 0
+    bevel {
+        radius ease
+        segments 3
+        edges z
+        cube {
+            size 0.04 0.08 length
+            material wood
+            grain z scale 0.4 seed piece
+        }
+    }
+}
+
+// Front legs to the seat, back legs on up to carry the back
+for x in (-0.4 0.4) {
+    post {
+        position x 0 0.4
+        length 0.84
+        piece x
+    }
+    post {
+        position x 0 -0.4
+        length 1.9
+        piece x + 2
+    }
+    stretcher {
+        position x 0.78 0
+        length 0.7
+        piece x
+    }
+    stretcher {
+        position x 0.3 0
+        length 0.7
+        piece x + 2
+    }
+}
+rail {
+    position 0 0.78 0.4
+    length 0.7
+    piece 1
+}
+rail {
+    position 0 0.78 -0.4
+    length 0.7
+    piece 2
+}
+
+// The back: two rails and the slats between them
+rail {
+    position 0 1.78 -0.4
+    length 0.7
+    height 0.16
+    piece 3
+}
+rail {
+    position 0 1.1 -0.4
+    length 0.7
+    piece 4
+}
+for x in (-0.2 0 0.2) {
+    post {
+        position x 1.14 -0.4
+        length 0.56
+        width 0.09
+        depth 0.03
+        piece x + 5
+    }
+}
+
+// The seat is an extrude laid flat, its own +z up. rim +z rounds the rim of
+// that end only: soft to sit on, square underneath where it rests on the frame.
+// Its grain runs along its own x, from side to side, in a lighter wood: a
+// color after the preset changes the colour and keeps the grain
+bevel {
+    radius 0.03
+    segments 6
+    rim +z
+    extrude {
+        position 0 0.88 0.05
+        orientation 0 0 0.5
+        size 1 1 0.08
+        material wood
+        color (0.8 0.6 0.4)
+        grain x scale 0.4 seed 9
+        roundrect {
+            size 0.9 0.8
+            radius 0.06
+        }
+    }
+}`;
+
 export const samples: ToolSample[] = [
   {
     name: "Basic Shapes",
@@ -214,122 +354,46 @@ difference {
     name: "BevelChair",
     args: {
       title: "Wooden Chair",
-      script: `// A chair of boards. bevel's edges line rounds only the four edges that
-// run along one axis of a cube: each board's long edges are eased and its
-// two ends stay square, so it stands flat and meets the next board flush
+      script: CHAIR,
+    },
+  },
+  {
+    name: "Material Presets",
+    args: {
+      title: "Chair and Material Swatches",
+      script: `${CHAIR}
 
-define wood (0.72 0.52 0.33)
-define ease 0.015
-
-// Upright boards: the edges along y
-define post {
-    option length 1
-    option width 0.1
-    option depth 0.1
-    bevel {
-        radius ease
-        segments 3
-        edges y
-        cube {
-            position 0 length / 2 0
-            size width length depth
-            color wood
-        }
-    }
+// The four presets, as swatches beside the chair. Each is a whole material:
+// one after another leaves nothing of the one before
+detail 48
+material wood
+grain y scale 0.4
+sphere {
+    position 0.9 0.2 0.6
+    size 0.4
 }
-
-// Boards across the chair: the edges along x
-define rail {
-    option length 1
-    option height 0.08
-    bevel {
-        radius ease
-        segments 3
-        edges x
-        cube {
-            size length height 0.04
-            color wood
-        }
-    }
+material metal
+sphere {
+    position 1.4 0.2 0.6
+    size 0.4
+}
+material ceramic
+sphere {
+    position 0.9 0.2 0.1
+    size 0.4
+}
+material glass
+sphere {
+    position 1.4 0.2 0.1
+    size 0.4
 }
 
-// Boards from front to back: the edges along z
-define stretcher {
-    option length 1
-    bevel {
-        radius ease
-        segments 3
-        edges z
-        cube {
-            size 0.04 0.08 length
-            color wood
-        }
-    }
-}
-
-// Front legs to the seat, back legs on up to carry the back
-for x in (-0.4 0.4) {
-    post {
-        position x 0 0.4
-        length 0.84
-    }
-    post {
-        position x 0 -0.4
-        length 1.9
-    }
-    stretcher {
-        position x 0.78 0
-        length 0.7
-    }
-    stretcher {
-        position x 0.3 0
-        length 0.7
-    }
-}
-rail {
-    position 0 0.78 0.4
-    length 0.7
-}
-rail {
-    position 0 0.78 -0.4
-    length 0.7
-}
-
-// The back: two rails and the slats between them
-rail {
-    position 0 1.78 -0.4
-    length 0.7
-    height 0.16
-}
-rail {
-    position 0 1.1 -0.4
-    length 0.7
-}
-for x in (-0.2 0 0.2) {
-    post {
-        position x 1.14 -0.4
-        length 0.56
-        width 0.09
-        depth 0.03
-    }
-}
-
-// The seat is an extrude laid flat, its own +z up. rim +z rounds the rim of
-// that end only: soft to sit on, square underneath where it rests on the frame
-bevel {
-    radius 0.03
-    segments 6
-    rim +z
-    extrude {
-        position 0 0.88 0.05
-        orientation 0 0 0.5
-        size 1 1 0.08
-        color (0.8 0.6 0.4)
-        roundrect {
-            size 0.9 0.8
-            radius 0.06
-        }
-    }
+// The properties after a preset change it: tinted, frosted glass
+color (0.45 0.75 0.5)
+roughness 0.35
+sphere {
+    position 1.15 0.2 -0.4
+    size 0.4
 }`,
     },
   },

@@ -764,9 +764,8 @@ coordinates and triangles are the same with a texture as without (`test/test_tex
 what is measured, cut, printed and exported does not change. It is checked pixel by pixel in both
 viewers (`scripts/verify-textures.ts`): the scale, which way up, a `size` that stretches the
 shape and not the picture, a bevel, a boolean's two materials, and a rolled cube. Not yet there:
-a scale and a grain direction a script can set (planned as fields of a material, in
-[PLAN.md](./PLAN.md), phase 3), and a picture's own proportions. The sample "Projected Texture"
-shows it.
+a scale and a direction a script can set for a picture (wood has both: "Material presets and wood
+grain", below), and a picture's own proportions. The sample "Projected Texture" shows it.
 
 **The colour and the texture**: a texture is drawn as it is, in place of the colour (not tinted by
 it), until a later `color` or `texture ""`, and ends with its block. Opacity, roughness,
@@ -816,6 +815,70 @@ against the 32 MiB), which go with the model:
 the View, the Preview and the MCP view call when a model is replaced or the view goes. A
 conversion with `drawTextures: false`, or one that fails, makes no texture. An export of a model
 on screen takes the pictures off for the write and puts them back.
+
+## Material presets and wood grain
+
+Not upstream's: an extension of this package. Neither adds a dependency or needs anything of the
+host.
+
+```
+material wood        // also: metal, ceramic, glass
+grain x scale 0.4 seed 3
+cube { size 1 0.1 0.1 }
+```
+
+**Presets.** `wood`, `metal`, `ceramic` and `glass` are material values a script has without
+defining them, used wherever a material is (`material wood` as a command or a shape's property,
+`define oak wood`):
+
+| Preset    | colour         | metallicity | roughness | opacity | grain |
+| --------- | -------------- | ----------- | --------- | ------- | ----- |
+| `wood`    | 0.72 0.5 0.3   | 0           | 0.6       | 1       | `y`   |
+| `metal`   | 0.78 0.79 0.81 | 1           | 0.3       | 1       | none  |
+| `ceramic` | 0.94 0.93 0.9  | 0           | 0.12      | 1       | none  |
+| `glass`   | 0.82 0.93 0.95 | 0           | 0.05      | 0.3     | none  |
+
+Each is a whole material, so one after another leaves nothing of the one before (wood after glass
+is opaque; metal after wood has no grain), and it ends with its block. The properties after one
+change it as they change any material: `color`, `roughness`, `metallicity`, `glow`, `grain`, and
+`opacity`, which multiplies as everywhere (`material glass` then `opacity 0.5` is 0.15). A `color`
+keeps the grain and the glass's opacity. The names are not keywords: a script that defines `wood`,
+`metal`, `ceramic` or `glass` (a colour, a material, a block, a function, an option) uses its own.
+
+**`grain AXIS [scale S] [seed N]`** draws wood over the colour, wherever `texture` is written (a
+command, a shape's property, a line of `material { … }`). The wood is a solid, not a picture: growth
+rings around a line along `x`, `y` or `z` of the shape's own frame (before its `orientation`), so a
+board shows lines down its sides and arcs on its ends, and turning the shape turns its grain. Give
+each board the axis of its length.
+
+- `scale`: 1 when absent, where a growth ring is about 0.05 units wide (`GRAIN_RING`); greater
+  than 0. A shape's `size` does not stretch it.
+- `seed`: which piece of wood, 0 when absent. The same seed is the same piece on every machine;
+  boards that share a definition look alike until their seeds differ. It is the grain's own number:
+  the script's `seed` and `rnd` do not change it, and it draws nothing from `rnd`.
+- A line says the whole grain (`grain z` after `grain x scale 2` has scale 1). `grain none` ends it.
+  `grain` is not a keyword either: a script's own `grain` value, function or block keeps its name.
+- A `texture` in force is drawn in the grain's place. A mesh with its own vertex colours has none.
+
+**Where it is drawn.** The presets are the existing colour, metallicity, roughness and opacity, so
+every viewer and format shows them as it shows those (glass is `opacity`: see-through in the
+viewers and a GLB, `opacity` in a USDZ, solid in an STL; a metal has reflections under Studio
+lighting and highlights alone under the default lights). The grain is in the material's shader,
+like a projected texture, and changes no geometry:
+
+| Where                                                       | Grain                             |
+| ----------------------------------------------------------- | --------------------------------- |
+| The View, the Preview, the MCP view                         | drawn                             |
+| `executePresentShapeScript`, and `drawTextures: false`      | not drawn; nothing is reported    |
+| GLB, USDZ, STL, `./render`, the MCP server's sheet and card | the wood's plain colour, no image |
+
+`grainOf(material)` is the grain drawn on a material, `grainUniforms` what its shader is given,
+`MATERIAL_PRESETS` the table above. A model holds one small noise texture for all its grains,
+released with it (`disposeObject3D`). `test/test_material_presets.ts` checks the values, the
+names a script defines itself and the seed; `scripts/verify-textures.ts` reads the grain's
+direction, scale and seed and the glass pixel by pixel in both viewers. The samples "Wooden Chair"
+(each board cut along its length) and "Chair and Material Swatches" show them. Not there: grain
+baked into an export, a bump, other procedural materials, refraction.
 
 ## Builders and additional expressions
 

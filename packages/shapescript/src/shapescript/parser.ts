@@ -35,6 +35,7 @@ import {
   HullNode,
   MinkowskiNode,
   BevelNode,
+  GrainSpec,
   TubeNode,
   TubeCommand,
   TubePointCommand,
@@ -788,6 +789,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
     const value = properties[key];
     if (value !== undefined) material[key] = value as Expression;
   }
+  if (properties.grain) material.grain = properties.grain;
   return material;
 }
 
@@ -1428,6 +1430,10 @@ export class Parser {
           this.parseExpression();
         return true;
       case TokenType.IDENTIFIER: {
+        if (this.isGrainLine(token)) {
+          properties.grain = this.parseGrain();
+          return true;
+        }
         const key = String(token.value);
         if (
           ![
@@ -1843,6 +1849,7 @@ export class Parser {
     return (
       this.blocks.has(name) ||
       isSceneBlock(name) ||
+      this.isGrainLine(token) ||
       this.isBevelBlock(token) ||
       this.isTubeBlock(token) ||
       this.deformBlock(token) !== undefined ||
@@ -1954,6 +1961,52 @@ export class Parser {
       property,
       value: this.parseVectorOrExpression(),
     };
+  }
+
+  /** `grain` at the start of a line, where the script has given the word no
+   *  meaning of its own and an axis (or `none`) follows it: not a keyword, so
+   *  a value, a function or a block named `grain` is still the script's. */
+  private isGrainLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "grain") &&
+      next.type === TokenType.IDENTIFIER &&
+      ["x", "y", "z", "none"].includes(String(next.value)) &&
+      !this.values.has("grain") &&
+      !this.blocks.has("grain") &&
+      !this.callable.has("grain")
+    );
+  }
+
+  /** `grain x [scale s] [seed n]`, or `grain none`. The axis is a name, not a
+   *  value (as a `bevel`'s `edges` is); `scale` and `seed`, in either order,
+   *  each take one expression. */
+  private parseGrain(): GrainSpec {
+    this.advance(); // consume 'grain'
+    const grain: GrainSpec = {
+      axis: String(this.advance().value) as GrainSpec["axis"],
+    };
+    for (;;) {
+      const token = this.current();
+      const option =
+        token.type === TokenType.SCALE
+          ? "scale"
+          : token.type === TokenType.SEED
+            ? "seed"
+            : undefined;
+      if (!option) return grain;
+      if (grain.axis === "none" || grain[option] !== undefined)
+        throw new ParseError(
+          grain.axis === "none"
+            ? "`grain none` takes nothing after it"
+            : `\`grain\` takes one \`${option}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      grain[option] = this.parseExpression();
+    }
   }
 
   /** `camera { name value … }` or `light { name value … }`: one field a
@@ -3036,6 +3089,13 @@ export class Parser {
         // Custom shape invocation (e.g., "cog { teeth 8 }")
         const name = token.value as string;
         if (!this.blocks.has(name)) {
+          if (this.isGrainLine(token))
+            return {
+              type: "material",
+              property: "grain",
+              value: { type: "number", value: 0 },
+              grain: this.parseGrain(),
+            };
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();

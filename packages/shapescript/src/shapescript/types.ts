@@ -117,6 +117,19 @@ export interface MaterialProperties {
   roughness?: number | Expression;
   glow?: Color | Expression;
   texture?: Expression;
+  grain?: GrainSpec;
+}
+
+/** `grain x`, `grain y scale 0.5 seed 3` or `grain none`: wood grain drawn
+ *  over the colour, running along an axis of the shape's own. Not upstream's:
+ *  an extension of this package. */
+export interface GrainSpec {
+  /** The axis the grain runs along; `none` ends a grain in force. */
+  axis: AxisName | "none";
+  /** How large the pattern is drawn: 1 when absent. */
+  scale?: Expression;
+  /** Which piece of wood: 0 when absent. Not the script's `seed`. */
+  seed?: Expression;
 }
 
 export type SceneNode =
@@ -301,8 +314,16 @@ export interface BackgroundNode {
 export interface MaterialNode {
   type: "material";
   property:
-    "opacity" | "metallicity" | "roughness" | "glow" | "texture" | "material";
+    | "opacity"
+    | "metallicity"
+    | "roughness"
+    | "glow"
+    | "texture"
+    | "material"
+    | "grain";
   value: Expression;
+  /** What a `grain` line says (its `value` is unused). */
+  grain?: GrainSpec;
 }
 
 /** `smoothing N` — 0 draws every edge sharp (flat shading); anything else smooth. */

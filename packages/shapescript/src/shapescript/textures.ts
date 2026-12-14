@@ -182,6 +182,20 @@ export function applyTexture(
   material.needsUpdate = true;
 }
 
+/** Put `texture` on `material` for a shader of the caller's to read over the
+ *  colour, which stays (wood grain, `grain.ts`): not a picture, and laid no
+ *  way (`textureProjectionOf` is undefined). `withoutTextures` takes it off
+ *  like one. */
+export function applyOverlayTexture(
+  material: THREE.MeshStandardMaterial,
+  texture: THREE.Texture,
+): void {
+  plainColours.set(material, material.color.clone());
+  projections.delete(material);
+  material.map = texture;
+  material.needsUpdate = true;
+}
+
 /** How a material's picture is laid on its shape: by the shape's own texture
  *  coordinates (`uv`: a sphere's), or projected along the three axes
  *  (`triplanar`). */

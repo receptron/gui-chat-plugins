@@ -3,9 +3,11 @@ import {
   Vector3,
   Color,
   DefineNode,
+  GrainSpec,
   MaterialExpr,
   SceneNode,
 } from "./types";
+import { GRAIN_RING, type Grain } from "./grain";
 import {
   type MeshValue,
   type PolygonValue,
@@ -57,6 +59,11 @@ export interface MaterialValue {
   roughness?: number;
   glow?: RGBA;
   texture?: string;
+  /** Wood grain over the colour; null ends one in force. */
+  grain?: Grain | null;
+  /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
+   *  `opacity` multiplies, so one preset after another starts afresh. */
+  presetOpacity?: number;
 }
 
 export type RGBA = [number, number, number, number];
@@ -109,6 +116,47 @@ const NAMED_COLORS: Record<string, [number, number, number]> = {
   grey: [0.5, 0.5, 0.5],
 };
 
+/** The materials a script has without defining them: `material wood`. Each
+ *  is whole (colour, metallicity, roughness, opacity and grain), so one after
+ *  another leaves nothing of the one before, and each is what `material { … }`
+ *  makes: the properties after it (`color`, `roughness`, `metallicity`,
+ *  `opacity`, `glow`, `grain`) change it as they change any material. Not
+ *  upstream's. A script may `define wood …` over them, as over a colour. */
+export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
+  wood: {
+    kind: "material",
+    color: [0.72, 0.5, 0.3, 1],
+    metallicity: 0,
+    roughness: 0.6,
+    presetOpacity: 1,
+    grain: { axis: "y", scale: 1, seed: 0 },
+  },
+  metal: {
+    kind: "material",
+    color: [0.78, 0.79, 0.81, 1],
+    metallicity: 1,
+    roughness: 0.3,
+    presetOpacity: 1,
+    grain: null,
+  },
+  ceramic: {
+    kind: "material",
+    color: [0.94, 0.93, 0.9, 1],
+    metallicity: 0,
+    roughness: 0.12,
+    presetOpacity: 1,
+    grain: null,
+  },
+  glass: {
+    kind: "material",
+    color: [0.82, 0.93, 0.95, 1],
+    metallicity: 0,
+    roughness: 0.05,
+    presetOpacity: 0.3,
+    grain: null,
+  },
+};
+
 /** Upstream's `rnd` generator, bit for bit: a 32-bit LCG kept in a double,
  *  `x = (x * 1664525 + 1013904223) mod 2^32`, returning `x / 2^32`. Matching
  *  it means `seed 57` scatters shapes exactly as it does in the upstream app.
@@ -155,6 +203,8 @@ export class SymbolTable {
     }))
       this.set(name, value);
     for (const [name, value] of Object.entries(NAMED_COLORS))
+      this.set(name, value);
+    for (const [name, value] of Object.entries(MATERIAL_PRESETS))
       this.set(name, value);
   }
 
@@ -982,7 +1032,26 @@ export class Evaluator {
     if (roughness !== undefined)
       material.roughness = this.evaluateToNumber(roughness);
     if (texture) material.texture = String(this.evaluate(texture));
+    if (expr.properties.grain)
+      material.grain = this.evaluateGrain(expr.properties.grain);
     return material;
+  }
+
+  /** A `grain` line as values: null for `grain none`. Its `seed` is a number
+   *  of its own and draws nothing from the `rnd` sequence. */
+  evaluateGrain(spec: GrainSpec): Grain | null {
+    if (spec.axis === "none") return null;
+    const scale =
+      spec.scale === undefined ? 1 : toNumber(this.evaluate(spec.scale));
+    const seed =
+      spec.seed === undefined ? 0 : toNumber(this.evaluate(spec.seed));
+    if (!Number.isFinite(scale) || scale <= 0)
+      throw new Error(
+        `\`grain\` needs a \`scale\` greater than 0 (1 draws a growth ring about ${GRAIN_RING} wide), not ${scale}`,
+      );
+    if (!Number.isFinite(seed))
+      throw new Error(`\`grain\` needs a finite number for its \`seed\``);
+    return { axis: spec.axis, scale, seed };
   }
 
   /** `inset(mesh distance)`: a new mesh value with the faces moved inward.

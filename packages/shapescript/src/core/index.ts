@@ -177,6 +177,10 @@ export type {
   TextureAssets,
   TextureAssetJson,
 } from "../shapescript/textures";
+// The material presets (`material wood`) and wood grain (`grain y`).
+export { MATERIAL_PRESETS } from "../shapescript/evaluator";
+export { GRAIN_RING, grainOf, grainUniforms } from "../shapescript/grain";
+export type { Grain } from "../shapescript/grain";
 // Releases a built model: its geometries, its materials and its textures.
 export { disposeObject3D } from "../shapescript/dispose";
 // The report of a built model: what the tool returns to the agent, and what
