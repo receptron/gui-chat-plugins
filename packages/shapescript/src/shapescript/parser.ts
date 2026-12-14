@@ -2468,14 +2468,17 @@ export class Parser {
     return name;
   }
 
-  /** `bevel { radius r; segments n; … }`, one statement a line. `radius` and
-   *  `segments` are the block's own options, each given once; every other
-   *  line is a statement as in a `group`, and together they build the box. */
+  /** `bevel { radius r; segments n; edges x; … }`, one statement a line.
+   *  `radius`, `segments` and the selection (`edges` of a cube, `rim` of an
+   *  extrude) are the block's own options, each given once; every other line
+   *  is a statement as in a `group`, and together they build the box. */
   private parseBevel(): BevelNode {
     const { line } = this.advance(); // consume 'bevel'
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     const node: BevelNode = { type: "bevel", line, children: [] };
+    // (Not `node.edges`: `edges all` and `rim both` leave nothing there.)
+    const given = new Set<"edges" | "rim">();
     this.scoped(() => {
       while (
         this.current().type !== TokenType.RBRACE &&
@@ -2497,6 +2500,30 @@ export class Parser {
           this.advance();
           node[option] = this.parseExpression();
           this.expectEndOfStatement();
+        } else if (this.isBevelSelection(token, "edges")) {
+          if (given.has("edges"))
+            throw new ParseError(
+              "`bevel` takes one `edges`",
+              token.line,
+              token.column,
+            );
+          given.add("edges");
+          this.advance();
+          const edges = this.parseBevelEdges();
+          if (edges !== undefined) node.edges = edges;
+          this.expectEndOfStatement();
+        } else if (this.isBevelSelection(token, "rim")) {
+          if (given.has("rim"))
+            throw new ParseError(
+              "`bevel` takes one `rim`",
+              token.line,
+              token.column,
+            );
+          given.add("rim");
+          this.advance();
+          const rim = this.parseBevelRim();
+          if (rim !== undefined) node.rim = rim;
+          this.expectEndOfStatement();
         } else {
           const child = this.parseStatementLine();
           if (child) node.children.push(child);
@@ -2506,6 +2533,74 @@ export class Parser {
     });
     this.expect(TokenType.RBRACE);
     return node;
+  }
+
+  /** `edges` or `rim` at the start of a `bevel`'s line, where the script has
+   *  given the word no meaning of its own: neither is a keyword, so a value,
+   *  a function or a block of the name is still the script's, in a `bevel`
+   *  too. */
+  private isBevelSelection(token: Token, word: "edges" | "rim"): boolean {
+    return (
+      this.isWord(token, word) &&
+      !this.values.has(word) &&
+      !this.blocks.has(word) &&
+      !this.callable.has(word)
+    );
+  }
+
+  /** What follows a `bevel`'s `edges`: the axis the rounded edges run along
+   *  (a name, not a value, as a deformation's `axis` is), or `all`. */
+  private parseBevelEdges(): AxisName | undefined {
+    const token = this.current();
+    const name =
+      token.type === TokenType.IDENTIFIER
+        ? String(token.value).toLowerCase()
+        : "";
+    if (name !== "x" && name !== "y" && name !== "z" && name !== "all")
+      throw new ParseError(
+        "`bevel` needs `edges` to name the axis the rounded edges run along — `edges x`, `edges y` or `edges z` (or `edges all`, which is what it does without the line)",
+        token.line,
+        token.column,
+      );
+    this.advance();
+    const more = this.current();
+    if (
+      more.type === TokenType.IDENTIFIER &&
+      ["x", "y", "z", "all"].includes(String(more.value).toLowerCase())
+    )
+      throw new ParseError(
+        "`bevel` rounds the edges along one axis or all of them, not along two — `edges x`, `edges y`, `edges z` or no `edges` line",
+        more.line,
+        more.column,
+      );
+    return name === "all" ? undefined : name;
+  }
+
+  /** What follows a `bevel`'s `rim`: `+z` or `-z`, the end of the extrusion
+   *  whose rim is rounded, or `both`. */
+  private parseBevelRim(): "+z" | "-z" | undefined {
+    const token = this.current();
+    const expected = (): ParseError =>
+      new ParseError(
+        "`bevel` needs `rim` to name an end of the extrusion — `rim +z` or `rim -z` (or `rim both`, which is what it does without the line); an `extrude` runs along its own Z",
+        token.line,
+        token.column,
+      );
+    if (this.isWord(token, "both")) {
+      this.advance();
+      return undefined;
+    }
+    const negative = token.type === TokenType.MINUS;
+    if (!negative && token.type !== TokenType.PLUS) throw expected();
+    this.advance();
+    const axis = this.current();
+    if (
+      axis.type !== TokenType.IDENTIFIER ||
+      String(axis.value).toLowerCase() !== "z"
+    )
+      throw expected();
+    this.advance();
+    return negative ? "-z" : "+z";
   }
 
   private isAlongOption(token: Token): boolean {

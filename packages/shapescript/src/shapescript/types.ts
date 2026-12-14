@@ -447,6 +447,14 @@ export interface BevelNode {
   radius?: Expression;
   /** Steps a quarter turn is drawn in; from `detail` when absent. */
   segments?: Expression;
+  /** `edges x`, `edges y` or `edges z`: of a cube, the four edges that run
+   *  along that axis of the cube's own, and no others. Absent (or `edges
+   *  all`) for every edge and corner. */
+  edges?: AxisName;
+  /** `rim +z` or `rim -z`: of an extrude, the rim of the end that faces that
+   *  way along the extrusion, and not the other's. Absent (or `rim both`) for
+   *  both. */
+  rim?: "+z" | "-z";
   /** Everything else in the block, which builds the box or the extrusion. */
   children: SceneNode[];
 }

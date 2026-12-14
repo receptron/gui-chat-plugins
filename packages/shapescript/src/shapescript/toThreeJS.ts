@@ -39,6 +39,7 @@ import {
   FillNode,
   HullNode,
   MinkowskiNode,
+  AxisName,
   BevelNode,
   TubeNode,
   TubeCommand,
@@ -93,6 +94,10 @@ import { minkowskiSum } from "./minkowski";
 import {
   MAX_BEVEL_SEGMENTS,
   bevelRadiusFits,
+  edgeBevelRadiusFits,
+  edgeRoundedBoxGeometry,
+  edgeRoundedBoxVertexBound,
+  maxEdgeBevelRadius,
   boxPlacement,
   maxBevelRadius,
   roundedBoxGeometry,
@@ -103,6 +108,7 @@ import {
   rimRadiusFitsDepth,
   rimRadiusFitsOutline,
   roundedPrismGeometry,
+  type RoundedRims,
   roundedPrismVertexBound,
 } from "./bevelPrism";
 import {
@@ -4050,13 +4056,24 @@ export class Converter {
         throw refuse(
           "rounds a `cube` or a straight `extrude` only, for now — its block built another shape (another primitive, another builder, a boolean's result or a shape used by name)",
         );
+      // Each shape has its own way of saying which edges: the other's is
+      // refused, with the one that serves.
+      if (cube && node.rim !== undefined)
+        throw refuse(
+          "has a `rim` line, which chooses an end of an `extrude` — of a `cube`, `edges x`, `edges y` or `edges z` chooses the four edges along that axis",
+        );
+      if (!cube && node.edges !== undefined)
+        throw refuse(
+          "has an `edges` line, which chooses the edges of a `cube` along one axis — of an `extrude`, `rim +z` or `rim -z` chooses the end whose rim is rounded, and the edges along it are the outline's own (round them in the outline, with a `roundrect` or curved points)",
+        );
       geometry = cube
-        ? this.bevelledBox(cube, only, radius, segments, refuse)
+        ? this.bevelledBox(cube, only, radius, segments, node.edges, refuse)
         : this.bevelledExtrusion(
             defined(extruded, "the extrusion"),
             only,
             radius,
             segments,
+            node.rim ?? "both",
             refuse,
           );
       const [own] = materialsOf(only as THREE.Mesh);
@@ -4073,12 +4090,17 @@ export class Converter {
   }
 
   /** The `cube` a `bevel`'s block built, every edge and corner rounded, in
-   *  the block's space. */
+   *  the block's space. With `edges`, only the four edges that run along
+   *  that axis of the cube's own (the axis its `size` is given along,
+   *  wherever the cube was turned to): the other eight stay sharp, and the
+   *  radius is then at most half the shorter side across the rounded
+   *  edges, however short the cube is along them. */
   private bevelledBox(
     cube: { size: Vector3; placed: THREE.Matrix4 },
     built: THREE.Object3D,
     radius: number,
     segments: number,
+    edges: AxisName | undefined,
     refuse: (why: string) => Error,
   ): THREE.BufferGeometry {
     const placement =
@@ -4090,6 +4112,17 @@ export class Converter {
     const size = cube.size.map(
       (side, axis) => Math.abs(side) * at(placement.scale, axis),
     ) as Vector3;
+    if (edges !== undefined) {
+      const axis = ["x", "y", "z"].indexOf(edges);
+      if (!edgeBevelRadiusFits(radius, size, axis))
+        throw refuse(
+          `has a \`radius\` of ${radius}, more than half the cube's shorter side across its ${edges} edges — with \`edges ${edges}\` the most a cube of ${size.map(readable).join(" x ")} takes is ${readable(maxEdgeBevelRadius(size, axis))}`,
+        );
+      this.chargeEstimate(edgeRoundedBoxVertexBound(segments));
+      return edgeRoundedBoxGeometry(size, radius, segments, axis).applyMatrix4(
+        placement.rigid,
+      );
+    }
     if (!bevelRadiusFits(radius, size))
       throw refuse(
         `has a \`radius\` of ${radius}, more than half the cube's shortest side — the most a cube of ${size.map(readable).join(" x ")} takes is ${readable(maxBevelRadius(size))}`,
@@ -4112,12 +4145,18 @@ export class Converter {
    *  wall, not several outlines, not a dent. The radius is at most half the
    *  extrusion's depth, and less than the inset at which a side of the
    *  outline closes up, so that each end keeps a flat part with every side
-   *  of the outline. Each of these is refused with its reason. */
+   *  of the outline. Each of these is refused with its reason.
+   *
+   *  With `rim +z` or `rim -z` only the end that faces that way along the
+   *  extrusion's own Z is rounded (the outline's plane's, wherever the
+   *  extrude was turned to), the other keeps its sharp rim, and the radius
+   *  may be the whole depth. */
   private bevelledExtrusion(
     extruded: ExtrudeRecord,
     built: THREE.Object3D,
     radius: number,
     segments: number,
+    rim: RoundedRims,
     refuse: (why: string) => Error,
   ): THREE.BufferGeometry {
     if (extruded.along)
@@ -4139,13 +4178,13 @@ export class Converter {
       );
 
     const { frame } = extruded;
+    const world = frame
+      ? built.matrixWorld.clone().multiply(frame)
+      : built.matrixWorld;
     const placement =
       boxPlacement(
         frame ? extruded.placed.clone().multiply(frame) : extruded.placed,
-      ) &&
-      boxPlacement(
-        frame ? built.matrixWorld.clone().multiply(frame) : built.matrixWorld,
-      );
+      ) && boxPlacement(world);
     if (!placement)
       throw refuse(
         "cannot round an `extrude` that is skewed or flattened — an uneven `scale` has to come after every `rotate` and `orientation` (the extrude's own `size` always does)",
@@ -4164,9 +4203,11 @@ export class Converter {
       throw refuse("cannot round an `extrude` whose outline encloses no area");
 
     const depth = Math.abs(extruded.depth) * scaleZ;
-    if (!rimRadiusFitsDepth(radius, depth))
+    if (!rimRadiusFitsDepth(radius, depth, rim))
       throw refuse(
-        `has a \`radius\` of ${radius}, more than half the extrusion's depth — the most an \`extrude\` ${readable(depth)} deep takes is ${readable(depth / 2)}`,
+        rim === "both"
+          ? `has a \`radius\` of ${radius}, more than half the extrusion's depth — the most an \`extrude\` ${readable(depth)} deep takes is ${readable(depth / 2)}`
+          : `has a \`radius\` of ${radius}, more than the extrusion's depth — with \`rim ${rim}\` the most an \`extrude\` ${readable(depth)} deep takes is ${readable(depth)}`,
       );
     if (!rimRadiusFitsOutline(radius, convex))
       throw refuse(
@@ -4175,9 +4216,19 @@ export class Converter {
     this.chargeEstimate(
       roundedPrismVertexBound(convex.points.length, segments),
     );
-    return roundedPrismGeometry(convex, depth, radius, segments).applyMatrix4(
-      placement.rigid,
-    );
+    // A mirrored extrusion is placed turned round, not mirrored
+    // (`boxPlacement`), which swaps its two ends: the rim asked for is then
+    // the other one of the mesh as it is built here.
+    const swapped = rim === "+z" ? "-z" : "+z";
+    const rims: RoundedRims =
+      rim === "both" || world.determinant() > 0 ? rim : swapped;
+    return roundedPrismGeometry(
+      convex,
+      depth,
+      radius,
+      segments,
+      rims,
+    ).applyMatrix4(placement.rigid);
   }
 
   /** A `bevel`'s `segments`: what it names, or a quarter of `detail`. */

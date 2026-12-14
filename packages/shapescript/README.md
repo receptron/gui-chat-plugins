@@ -797,7 +797,8 @@ the tool result message.
 
 `bevel` is **an extension of this package: upstream ShapeScript has no such block**, and a script
 that uses it does not open in the upstream app. It rounds the edges and corners of a box, or the
-rims of a straight extrusion ([below](#rounded-rims-an-extrude-in-the-block)).
+rims of a straight extrusion ([below](#rounded-rims-an-extrude-in-the-block)), and a line more
+chooses which of them ([`edges` and `rim`](#choosing-the-edges-edges-and-rim)).
 
 ```text
 bevel {
@@ -894,8 +895,9 @@ bevel {
   has them: sharp for a `square` or a `polygon`, round already for a `circle`, a `roundrect` or
   a path with `curve` points. To round them, round the outline.
 
-There is no choosing among the rims (one end only, or some sides), and no radius of its own for
-an edge.
+A `rim +z` or `rim -z` line rounds one end's rim and leaves the other sharp
+([below](#choosing-the-edges-edges-and-rim)). There is no choosing some sides of a rim, and no
+radius of its own for an edge.
 
 The rounding is cut from the extrusion and nothing is added: the result has the extrusion's
 bounding box, the wall between the two rims is the extrusion's wall, and each flat end is the
@@ -950,8 +952,95 @@ shape can be a `union` of convex ones, each in a `bevel` of its own, though the 
 where the pieces do. The geometry on its own is `roundedPrismGeometry(outline, depth, radius,
 segments)` over a `convexOutline(points)`, in `src/shapescript/bevelPrism.ts`.
 
-Not implemented: a choice of edges, a radius for each edge, concave outlines and outlines with
-holes, an extrusion `along` a path, and any shape that is neither a `cube` nor an `extrude`.
+### Choosing the edges: `edges` and `rim`
+
+Without either line a `bevel` rounds what it always did: every edge and corner of a cube, both
+rims of an extrude. One more line in the block rounds some of them and leaves the rest sharp,
+which is what a part needs where it meets the next one: a board with eased long edges and
+square ends, a watch case rounded on top and flat at the back.
+
+```text
+bevel {
+    radius 0.02
+    edges y
+    cube {
+        size 0.1 0.9 0.1
+    }
+}
+
+bevel {
+    radius 0.3
+    rim +z
+    extrude {
+        size 4 4 1
+        circle
+    }
+}
+```
+
+**`edges x`, `edges y` or `edges z`, of a cube**: the four edges that run along that axis, and
+no others. The other eight edges and the eight corners stay sharp, so the two faces across the
+axis stay flat and keep their full size: the leg above stands on a 0.1 x 0.1 foot.
+
+- The axis is **the cube's own**: the one its `size`'s first, second or third number is along,
+  wherever the cube is turned to. `edges z` of a cube with `orientation 0 0 0.5`, or after a
+  `rotate` in the block, rounds the edges along the cube's Z, which then stands along the
+  world's Y. A script's own value named `x`, `y` or `z` does not change the line: it names an
+  axis.
+- **`radius`** is at most half the _shorter of the two sides across the edges_. The side along
+  them does not count, so a plate `size 2 1 0.1` takes `radius 0.4` with `edges z` (round
+  corners on a thin plate), which the whole cube refuses. At exactly half, the two flat sides
+  across that side have no width left (a slot's section), and at half of both the result is a
+  cylinder along the axis.
+- The result is one closed mesh, a rounded rectangle carried along the axis: `16n + 12`
+  triangles at `n` segments. Its normals turn with the rounding and are flat on the four sides,
+  with no seam between; each end meets the sides in a crease, as a cube's faces do.
+- One axis, or all: `edges x y` is refused. Rounding the edges along two axes and not the third
+  is not implemented.
+
+**`rim +z` or `rim -z`, of an extrude**: the rim of the end that faces that way, and not the
+other's, which keeps its sharp edge and the outline's full size.
+
+- The end is **the extrude's own**: an extrude runs along its own Z, and `+z` is the end its
+  outline's plane faces, wherever the extrude is turned to. `rim +z` of an extrude with
+  `orientation 0 0 0.5` rounds the end that then faces up. An extrude mirrored by a negative
+  `scale` or `size` in the block has the rim rounded that its `+z` end became.
+- **`radius`** is then at most the _whole_ depth (at exactly that, no straight wall is left: a
+  dome on the outline). The outline's limit is as it was: less than the inset at which a side
+  closes up.
+- The result is one closed mesh of `2s(n + 2) - 4` triangles for an outline of `s` sides at `n`
+  segments (`2s` fewer with no wall). The sharp end meets the walls in a crease.
+
+`edges all` and `rim both` say what the block does without them. Each line may be written once,
+anywhere in the block. Both results are cut by a boolean and cut with it under either CSG
+engine, and the printable STL reports one body with no open edges, as for the whole `bevel`.
+The samples "Wooden Chair" and "Wristwatch" are built of nothing else: a custom block for each
+kind of part (`define post { option length 1; bevel { edges y; … } }`, a line each), placed
+again and again, and each prints as one piece.
+
+What the two lines refuse:
+
+| Script                                     | Error                                                                                                                                                                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edges` with no axis, or `edges w`         | a parse error at it: `` `bevel` needs `edges` to name the axis the rounded edges run along — `edges x`, `edges y` or `edges z` (or `edges all`, which is what it does without the line) ``                                |
+| `edges x y`                                | a parse error at the second: `` `bevel` rounds the edges along one axis or all of them, not along two ``                                                                                                                  |
+| `rim z`, `rim +x`, `rim top`               | a parse error at it: `` `bevel` needs `rim` to name an end of the extrusion — `rim +z` or `rim -z` (or `rim both`, which is what it does without the line); an `extrude` runs along its own Z ``                          |
+| `edges` or `rim` twice                     | a parse error at the second: `` `bevel` takes one `edges` ``                                                                                                                                                              |
+| `rim +z` with a `cube`                     | `` `bevel` (line 1) has a `rim` line, which chooses an end of an `extrude` — of a `cube`, `edges x`, `edges y` or `edges z` chooses the four edges along that axis ``                                                     |
+| `edges z` with an `extrude`                | `` `bevel` (line 1) has an `edges` line, which chooses the edges of a `cube` along one axis — of an `extrude`, `rim +z` or `rim -z` chooses the end whose rim is rounded, and the edges along it are the outline's own `` |
+| `radius` over half the shorter side across | `` `bevel` (line 1) has a `radius` of 0.6, more than half the cube's shorter side across its x edges — with `edges x` the most a cube of 5 x 1 x 2 takes is 0.5 ``                                                        |
+| `radius` over the depth, with one rim      | `` `bevel` (line 1) has a `radius` of 1.2, more than the extrusion's depth — with `rim -z` the most an `extrude` 1 deep takes is 1 ``                                                                                     |
+
+Everything a `bevel` refused without the lines it refuses with them, in the same words. Neither
+`edges` nor `rim` is a reserved word: a script that defines a value, a function or a custom
+block of either name keeps its meaning, inside a `bevel` too, where the word then does not
+begin this line. The geometry on its own is `edgeRoundedBoxGeometry(size, radius, segments,
+axis)` in `src/shapescript/bevel.ts` and `roundedPrismGeometry`'s last argument, `"both"`,
+`"+z"` or `"-z"`.
+
+Not implemented: the edges of a cube along two axes and not the third, single edges, some sides
+of a rim, a radius for each edge, concave outlines and outlines with holes, an extrusion `along`
+a path, and any shape that is neither a `cube` nor an `extrude`.
 
 ## Tubes: `tube`
 
