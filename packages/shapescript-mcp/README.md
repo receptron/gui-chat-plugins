@@ -36,7 +36,12 @@ is turned, floating or out of place before it answers.
 It is drawn by `src/render.ts` without a browser: a z-buffer rasteriser over the model's triangles
 and a PNG written by hand (the platform's `CompressionStream`), so it runs in a worker. Flat
 shading, each triangle its material's or its vertices' colour; transparency and bare paths are left
-out. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets the report without a picture, and is told so. The model is built
+out, as are the script's `camera`, its `light`s, its `background`, wood grain, noise, textures and
+reflections. The sentences name which of these **this model** has (`Not in this picture, though the
+script has it and the viewer draws it: …`, by the plugin's `describeOmissions` with `SHEET_DRAWS`),
+so a plain brown table is not read as a script that forgot its grain; a model with none of them gets
+no such line. A viewer-quality still is the plugin's `renderShapeScript` with `quality: "viewer"`,
+which needs a browser and so is not this server's. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets the report without a picture, and is told so. The model is built
 once for both.
 
 Whether a host hands the picture to its model is the host's: MCP allows an image in a tool's

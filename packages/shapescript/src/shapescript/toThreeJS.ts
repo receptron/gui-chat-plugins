@@ -228,7 +228,7 @@ import {
   type TextureProjection,
   type TextureAssets,
 } from "./textures";
-import { applyGrain, grainNoiseTexture, type Grain } from "./grain";
+import { applyGrain, grainNoiseTexture, noteGrain, type Grain } from "./grain";
 import { applyNoise, NOISE_CELL, type Noise } from "./noise";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
@@ -2773,7 +2773,12 @@ export class Converter {
         if (grain === undefined) continue;
         Reflect.deleteProperty(material.userData, GRAIN_KEY);
         const standard = material as THREE.MeshStandardMaterial;
-        if (this.options.drawTextures === false || standard.map) continue;
+        if (standard.map) continue;
+        if (this.options.drawTextures === false) {
+          // Its own all the same (`grainAskedOf`), as a noise is.
+          noteGrain(standard, grain);
+          continue;
+        }
         applyGrain(standard, (noise ??= grainNoiseTexture()), grain);
       }
     });

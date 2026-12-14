@@ -32,5 +32,24 @@ export {
   renderOptionsFrom,
   savedMessage,
 } from "./tool";
-export type { RenderToolDeps, RenderToolResult } from "./tool";
+export type {
+  RenderToolDeps,
+  RenderToolResult,
+  RenderToolRenderers,
+} from "./tool";
+// The still as the viewers draw it (`quality: "viewer"`), and what the sheet
+// says it left out.
+export {
+  SHEET_DRAWS,
+  sheetOmissions,
+  stillMessage,
+  stillOptionsFrom,
+} from "./tool";
+export {
+  renderShapeScriptStill,
+  StillUnavailableError,
+  STILL_PAGE_FILE,
+} from "./still";
+export type { RenderShapeScriptStillOptions } from "./still";
+export type { StillDrawn, StillRequest } from "./stillScene";
 export { renderShapeThumbnail } from "./thumbnail";

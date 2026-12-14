@@ -249,6 +249,14 @@ export type {
   ViewerCamera,
   ViewerCameraOptions,
 } from "../display/camera";
+// What a model asks of a renderer beyond its triangles, and what a picture
+// that draws only some of it left out, in words.
+export {
+  sceneEffectsOf,
+  omittedEffects,
+  describeOmissions,
+} from "../display/effects";
+export type { SceneEffects, DrawnEffects } from "../display/effects";
 export {
   createModelDisplay,
   instanceable,

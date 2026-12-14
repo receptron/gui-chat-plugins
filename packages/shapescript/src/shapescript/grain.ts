@@ -165,6 +165,18 @@ export function grainOf(material: THREE.Material): Grain | undefined {
     : undefined;
 }
 
+/** The grain the script gave `material`, or undefined for a material with
+ *  none: there whether or not it is drawn (`grainOf`), so what draws a model
+ *  built with `drawTextures: false` can say the wood is left out. */
+export function grainAskedOf(material: THREE.Material): Grain | undefined {
+  return grains.get(material);
+}
+
+/** Give `material` a grain that is not drawn: its colour stays alone. */
+export function noteGrain(material: THREE.Material, grain: Grain): void {
+  grains.set(material, grain);
+}
+
 /** Draw `grain` over the colour of `material`, reading `noise`
  *  (`grainNoiseTexture`). Every grained material shares one program; the
  *  grain is in its uniforms. The shape needs positions and nothing else. A

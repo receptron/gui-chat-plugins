@@ -20,6 +20,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+import type { Object3D } from "three";
 import {
   astToThreeJS,
   ensureCsgEngine,
@@ -83,6 +84,9 @@ export interface RenderShapeScriptOptions {
   projection: "perspective" | "orthographic";
   /** The CSG engine for this render; the package default when omitted. */
   csgEngine?: CsgEngine;
+  /** Handed the model as built here, before it is drawn: for what is said
+   *  beside the picture (what the sheet leaves out of this model). */
+  onBuilt?: (model: Object3D) => void;
   /** Reported for a fault that did not fail the render — currently only a browser
    *  that would not close. Optional because this package has no logger of its own:
    *  each host passes its own, and one that passes none loses the line rather than
@@ -123,7 +127,7 @@ export function safeWarn(
 // ESM. Each branch runs only in the build that has it.
 declare const __filename: string | undefined;
 
-function moduleUrl(): string {
+export function moduleUrl(): string {
   const url = (import.meta as { url?: string } | undefined)?.url;
   if (typeof url === "string" && url.length > 0) return url;
   if (typeof __filename === "string") return pathToFileURL(__filename).href;
@@ -203,7 +207,7 @@ interface BrowserLike {
  *  Resolving our own `package.json` first re-anchors the search at wherever the
  *  package actually lives. Falling back to the module's own URL keeps a host
  *  that somehow cannot see the package name working exactly as before. */
-function packageRequire(): ReturnType<typeof createRequire> {
+export function packageRequire(): ReturnType<typeof createRequire> {
   try {
     return createRequire(
       require.resolve("@gui-chat-plugin/shapescript/package.json"),
@@ -232,23 +236,47 @@ function threeModulePath(): string {
 // reserved by RFC 2606: it can never become a real host.
 const RENDER_ORIGIN = "https://shapescript.invalid";
 const PAGE_URL = `${RENDER_ORIGIN}/render.html`;
-const THREE_URL = "./three.module.js";
+export const THREE_URL = "./three.module.js";
+
+/** What one intercepted request is answered with. */
+export interface RenderAsset {
+  contentType: string;
+  body: string;
+}
+
+/** What a page has beside it besides three, by the request's path: null for
+ *  a path that is not the page's own. */
+export type RenderAssets = (
+  pathname: string,
+) => RenderAsset | null | Promise<RenderAsset | null>;
+
+/** The parts of a scene's JSON (`sceneChunks`) as what the sheet's page has
+ *  beside it: `/scene/<i>`, nothing else. */
+export function sceneAssets(scene: readonly string[]): RenderAssets {
+  return (pathname) => {
+    const part = /^\/scene\/(\d+)$/.exec(pathname);
+    const body = part ? scene[Number(part[1])] : undefined;
+    return body === undefined
+      ? null
+      : { contentType: "application/json; charset=utf-8", body };
+  };
+}
 
 /** The body for one intercepted request, or null to refuse it. Only the page
- *  itself and three's own build files are served: a model can carry no URLs, so
- *  any other request is a bug rather than a resource, and failing closed is what
- *  keeps the render offline.
+ *  itself, what its own job put beside it (`beside`) and three's own build
+ *  files are served: a model can carry no URLs, so any other request is a bug
+ *  rather than a resource, and failing closed is what keeps the render offline.
  *
  *  The origin is compared as a parsed ORIGIN, never as a string prefix:
  *  `https://shapescript.invalid.example.com/` starts with the origin text but
  *  is a different — and real — host (CodeQL js/incomplete-url-substring-sanitization
  *  on #3056). */
-async function assetFor(
+export async function assetFor(
   url: string,
   html: string,
-  scene: readonly string[],
+  beside: RenderAssets,
   buildDir: string,
-): Promise<{ contentType: string; body: string } | null> {
+): Promise<RenderAsset | null> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -259,14 +287,8 @@ async function assetFor(
   const name = path.posix.basename(parsed.pathname);
   if (name === "render.html")
     return { contentType: "text/html; charset=utf-8", body: html };
-  // A part of the scene JSON (`sceneChunks`): `/scene/<i>`, nothing else.
-  const part = /^\/scene\/(\d+)$/.exec(parsed.pathname);
-  if (part) {
-    const body = scene[Number(part[1])];
-    return body === undefined
-      ? null
-      : { contentType: "application/json; charset=utf-8", body };
-  }
+  const own = await beside(parsed.pathname);
+  if (own) return own;
   if (!/^three[\w.-]*\.js$/.test(name)) return null;
   return {
     contentType: "text/javascript; charset=utf-8",
@@ -279,7 +301,7 @@ async function assetFor(
 async function serveRenderAssets(
   page: PageLike,
   html: string,
-  scene: readonly string[],
+  beside: RenderAssets,
 ): Promise<void> {
   const buildDir = path.dirname(threeModulePath());
   await page.setRequestInterception(true);
@@ -288,7 +310,7 @@ async function serveRenderAssets(
       // An aborted request whose page has already closed rejects; the render
       // either finished (nothing left to serve) or failed for its own reason.
       try {
-        const asset = await assetFor(request.url(), html, scene, buildDir);
+        const asset = await assetFor(request.url(), html, beside, buildDir);
         await (asset
           ? request.respond({ status: 200, ...asset })
           : request.abort());
@@ -299,37 +321,32 @@ async function serveRenderAssets(
   });
 }
 
+/** One page to draw in the headless browser: its HTML, what it fetches
+ *  beside itself, and the global it sets when it is done. */
+export interface RenderPageJob {
+  html: string;
+  beside: RenderAssets;
+  /** The name of the `window` property the page sets last. */
+  result: string;
+  onWarning?: (message: string) => void;
+}
+
+/** Throws `RenderUnavailableError` on a host with no browser driver to load:
+ *  the half of "unavailable" that is known before a model is built. */
+export async function requireLauncher(): Promise<void> {
+  if (!(await loadLauncher())) throw new RenderUnavailableError(CHROMIUM_HINT);
+}
+
 /**
- * Render `script` to a PNG contact sheet, returned base64-encoded.
+ * Draw one page, and answer with what it left in `job.result`.
  *
- * Throws `RenderUnavailableError` when no browser is installed, and a plain
- * Error when the script itself fails to parse / build (the same diagnostics
- * `presentShapeScript` returns) or the page never produces an image.
+ * Throws `RenderUnavailableError` when no browser can be started, and a plain
+ * Error, with the page's own message where it had one, when the page never
+ * sets its result.
  */
-export async function renderShapeScriptSheet(
-  options: RenderShapeScriptOptions,
-): Promise<string> {
+export async function runRenderPage(job: RenderPageJob): Promise<unknown> {
   const launcher = await loadLauncher();
   if (!launcher) throw new RenderUnavailableError(CHROMIUM_HINT);
-
-  // Build + serialise before launching a browser: a bad script should cost a
-  // parse, not a browser start.
-  await ensureCsgEngine(options.csgEngine);
-  // Without its textures: the scene crosses to the page as JSON, and the
-  // sheet shows a textured shape in its plain colour.
-  const model = astToThreeJS(parseShapeScript(options.script), {
-    drawTextures: false,
-    ...(options.csgEngine ? { csgEngine: options.csgEngine } : {}),
-  });
-  // The scene is served in parts, not inlined: one response of ~100 MB or more
-  // is never delivered to the page, which then fails with "Navigating frame was
-  // detached" — every large lattice did (see SCENE_CHUNK_CHARS).
-  const scene = sceneChunks(model.toJSON());
-  const html = buildRenderPage({
-    ...options,
-    threeUrl: THREE_URL,
-    sceneParts: scene.length,
-  });
 
   let browser: BrowserLike;
   try {
@@ -348,18 +365,19 @@ export async function renderShapeScriptSheet(
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 800, height: 600 });
-    // A script error leaves `__shapeSheet` unset, and the wait below would then
+    // A script error leaves the result unset, and the wait below would then
     // report only a timeout. Surfacing the real message is the difference
     // between a diagnosable failure and a mystery.
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await serveRenderAssets(page, html, scene);
+    await serveRenderAssets(page, job.html, job.beside);
     await page.goto(PAGE_URL, {
       waitUntil: "load",
       timeout: NAVIGATION_TIMEOUT_MS,
     });
+    const result = `window[${JSON.stringify(job.result)}]`;
     try {
-      await page.waitForFunction("typeof window.__shapeSheet === 'string'", {
+      await page.waitForFunction(`typeof ${result} !== 'undefined'`, {
         timeout: RENDER_TIMEOUT_MS,
       });
     } catch (err) {
@@ -369,14 +387,7 @@ export async function renderShapeScriptSheet(
           : errorMessage(err);
       throw new Error(symptom, { cause: err });
     }
-    const dataUrl = await page.evaluate("window.__shapeSheet");
-    if (
-      typeof dataUrl !== "string" ||
-      !dataUrl.startsWith("data:image/png;base64,")
-    ) {
-      throw new Error("the render page produced no image");
-    }
-    return dataUrl.slice("data:image/png;base64,".length);
+    return await page.evaluate(result);
   } finally {
     // A failed close leaks a browser process but does not invalidate the render
     // that just succeeded, so it must not replace the result with an error. The
@@ -385,10 +396,60 @@ export async function renderShapeScriptSheet(
     await browser
       .close()
       .catch((err: unknown) =>
-        safeWarn(
-          options.onWarning,
-          `chromium close failed: ${errorMessage(err)}`,
-        ),
+        safeWarn(job.onWarning, `chromium close failed: ${errorMessage(err)}`),
       );
   }
+}
+
+/** The base64 of a PNG the page answered with as a data URL. */
+export function pngOf(dataUrl: unknown): string {
+  const head = "data:image/png;base64,";
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith(head))
+    throw new Error("the render page produced no image");
+  return dataUrl.slice(head.length);
+}
+
+/**
+ * Render `script` to a PNG contact sheet, returned base64-encoded.
+ *
+ * Throws `RenderUnavailableError` when no browser is installed, and a plain
+ * Error when the script itself fails to parse / build (the same diagnostics
+ * `presentShapeScript` returns) or the page never produces an image.
+ */
+export async function renderShapeScriptSheet(
+  options: RenderShapeScriptOptions,
+): Promise<string> {
+  await requireLauncher();
+
+  // Build + serialise before launching a browser: a bad script should cost a
+  // parse, not a browser start.
+  await ensureCsgEngine(options.csgEngine);
+  // Without its textures: the scene crosses to the page as JSON, and the
+  // sheet shows a textured shape in its plain colour.
+  const model = astToThreeJS(parseShapeScript(options.script), {
+    drawTextures: false,
+    ...(options.csgEngine ? { csgEngine: options.csgEngine } : {}),
+  });
+  options.onBuilt?.(model);
+  // The scene is served in parts, not inlined: one response of ~100 MB or more
+  // is never delivered to the page, which then fails with "Navigating frame was
+  // detached" — every large lattice did (see SCENE_CHUNK_CHARS).
+  const scene = sceneChunks(model.toJSON());
+  const { views, width, height, zoom, projection, onWarning } = options;
+  return pngOf(
+    await runRenderPage({
+      html: buildRenderPage({
+        views,
+        width,
+        height,
+        zoom,
+        projection,
+        threeUrl: THREE_URL,
+        sceneParts: scene.length,
+      }),
+      beside: sceneAssets(scene),
+      result: "__shapeSheet",
+      ...(onWarning ? { onWarning } : {}),
+    }),
+  );
 }

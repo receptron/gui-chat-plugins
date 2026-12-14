@@ -10,8 +10,10 @@
 import type { Object3D } from "three";
 import {
   astToThreeJS,
+  describeOmissions,
   describeShapeReport,
   parseShapeScript,
+  sceneEffectsOf,
   sceneInfoOf,
   shapeReportOf,
   TEST_PATTERN_TEXTURE,
@@ -22,7 +24,7 @@ import {
   type TextureAssetJson,
   type TextureAssets,
 } from "@gui-chat-plugin/shapescript";
-import { renderCard, renderSheet, SHEET_CAPTION } from "./render";
+import { renderCard, renderSheet, SHEET_CAPTION, SHEET_DRAWS } from "./render";
 import { MOST_VIEW_TEXTURE_BYTES, named, type TexturesJson } from "./textures";
 import {
   addressOf,
@@ -320,6 +322,9 @@ type Built =
       described: string;
       report: ShapeReport;
       sheet: Uint8Array | null;
+      /** What the sheet left out of this model, in a sentence: "" for a
+       *  model it shows whole. */
+      omitted: string;
       /** The picture a shared model's address shows, when it was asked for. */
       card: Uint8Array | null;
       /** Commands the engine took and did not draw (a texture with no asset,
@@ -487,6 +492,11 @@ async function build(
       described: lines.join("\n"),
       report,
       sheet,
+      // (Its textures are said above, by name, with what the view draws.)
+      omitted: describeOmissions(
+        { ...sceneEffectsOf(group), textures: [] },
+        SHEET_DRAWS,
+      ),
       card,
       skipped,
       textures,
@@ -504,7 +514,10 @@ const withPicture = (
 ): ToolResult => ({
   content: built.sheet
     ? [
-        { type: "text", text: `${words}\n${SHEET_CAPTION}` },
+        {
+          type: "text",
+          text: `${words}\n${SHEET_CAPTION}${built.omitted ? `\n${built.omitted}` : ""}`,
+        },
         pictured(built.sheet),
       ]
     : [{ type: "text", text: `${words}\n${NO_SHEET}` }],

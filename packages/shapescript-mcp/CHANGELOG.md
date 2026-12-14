@@ -2,6 +2,13 @@
 
 ## 0.2.1
 
+- The sentences beside the four-view picture say what it left out of the model at hand: the
+  script's `camera`, its `light`s, its `background`, wood grain, noise, `opacity` below 1,
+  reflections on metal, bare paths, each only where the model has it (`Not in this picture, though
+the script has it and the viewer draws it: …`). The caption said "flat-shaded, with transparency
+  and bare paths left out" of every model, and a grained table drawn plain read as a script
+  without its grain. A model with none of these gets no such line, and the picture is unchanged.
+  `SHEET_DRAWS` is what the sheet draws, for the plugin's `describeOmissions`.
 - The view has a **Studio light** button, off unless pressed: the studio lights of
   `@gui-chat-plugin/shapescript` 8.5.0 (an environment map made in the page, tone mapping, a
   shadow on a ground), to compare with the default ones. Display only; the report and the

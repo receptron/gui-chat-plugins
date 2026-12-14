@@ -7,6 +7,7 @@
 // Worker, node). It is not the view's renderer: flat shading, no transparency,
 // no lines. Enough to see what is where and which way it faces.
 import * as THREE from "three";
+import type { DrawnEffects } from "@gui-chat-plugin/shapescript";
 
 /** One direction a model is looked at from. `toward` is where the camera
  *  looks, `up` what is upward in the picture. */
@@ -42,6 +43,21 @@ export const LOOKS: readonly Look[] = [
 
 /** What the picture shows, for the sentence that goes with it. */
 export const SHEET_CAPTION = `The picture is the model as built, in four views, left to right and top to bottom: ${LOOKS.map((look, at) => `${at + 1}) ${look.name}`).join("; ")}. Every view is orthographic and scaled alike, flat-shaded, with transparency and bare paths left out.`;
+
+/** What the sheet draws of what a model asks of a renderer: its triangles in
+ *  their plain colours, and nothing else. The caption says so of every
+ *  model; `describeOmissions` with this says what that left out of one. */
+export const SHEET_DRAWS: DrawnEffects = {
+  camera: false,
+  lights: false,
+  background: false,
+  grain: false,
+  noise: false,
+  textures: false,
+  blended: false,
+  reflections: false,
+  paths: false,
+};
 
 export interface SheetOptions {
   /** Pixels of one view. The sheet is two views wide and two high. */

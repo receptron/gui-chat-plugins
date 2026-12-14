@@ -15,6 +15,19 @@ import {
   safeWarn,
 } from "./renderer";
 import type { ViewAngle } from "./page";
+import { renderShapeScriptStill, StillUnavailableError } from "./still";
+import type { StillDrawn } from "./stillScene";
+import type { Object3D } from "three";
+import {
+  describeOmissions,
+  sceneEffectsOf,
+  type DrawnEffects,
+  type SceneEffects,
+} from "../display/effects";
+import type { LightingMode } from "../display/lighting";
+import { describeShapeReport, shapeReportOf } from "../shapescript/report";
+import { TEST_PATTERN_TEXTURE } from "../shapescript/textures";
+import { sceneInfoOf } from "../shapescript/toThreeJS";
 
 const DEFAULT_AZIMUTH = 30;
 const DEFAULT_ELEVATION = 25;
@@ -27,6 +40,25 @@ const MIN_TILE = 160;
 // Not a true 90: a hair off vertical keeps a little of the sides visible, which
 // is what tells the reader how tall the model is.
 const TOP_ELEVATION = 85;
+// The still is one picture, so it gets the pixels the sheet spends on four.
+const DEFAULT_STILL_WIDTH = 960;
+const DEFAULT_STILL_HEIGHT = 540;
+const MAX_STILL = 1600;
+
+/** What the sheet's page draws of a model's effects (`./page`): the scene as
+ *  JSON under a headlight, so the colours, a see-through material, a
+ *  background and bare paths, and nothing that is the viewers' own code. */
+export const SHEET_DRAWS: DrawnEffects = {
+  camera: false,
+  lights: false,
+  background: true,
+  grain: false,
+  noise: false,
+  textures: false,
+  blended: true,
+  reflections: false,
+  paths: true,
+};
 
 /** Milliseconds a host must allow this tool before its own transport gives up.
  *  Covers whatever RENDER_BUDGET_MS covers — launch, page load and render — plus
@@ -46,10 +78,10 @@ export const MANAGE_TOOL_TIMEOUT_MS = RENDER_TOOL_TIMEOUT_MS + 60_000;
 export const RENDER_SHAPE_SCRIPT_TOOL_NAME = "renderShapeScript";
 
 export const RENDER_SHAPE_SCRIPT_DESCRIPTION =
-  "Render a ShapeScript model to a PNG image and save it, so you can LOOK at the model you wrote and check it before showing it to the user. Returns the image path — read that file to see the result. By default it renders four camera angles onto one sheet, because a single view cannot settle what is in front of what. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file.";
+  "Render a ShapeScript model to a PNG image and save it, so you can LOOK at the model you wrote and check it before showing it to the user. Returns the image path — read that file to see the result. By default it renders four camera angles onto one sheet, because a single view cannot settle what is in front of what; the sheet is for shape and layout, and its message names what of the model it leaves out. `quality: 'viewer'` renders one still as the user's viewer draws it (the script's camera and lights, wood grain, noise) with the model's report, for judging materials, lighting and composition. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file.";
 
 export const RENDER_SHAPE_SCRIPT_PROMPT =
-  "Use renderShapeScript to CHECK a 3D model you wrote before presenting it — it saves a PNG and returns the path, which you then read to see what the model actually looks like. Fix what you see and re-render. Rendering needs a local headless browser; if it reports one is missing, say so and continue with presentShapeScript rather than retrying.";
+  "Use renderShapeScript to CHECK a 3D model you wrote before presenting it — it saves a PNG and returns the path, which you then read to see what the model actually looks like. Fix what you see and re-render. Get the shape right on the default sheet first; then, where materials, lights or the camera matter, render with `quality: 'viewer'` and correct those from the still. Rendering needs a local headless browser; if it reports one is missing, say so and continue with presentShapeScript rather than retrying.";
 
 /** The tool's JSON schema, in the shape both a gui-chat-protocol `ToolDefinition`
  *  (`parameters`) and an MCP tool (`inputSchema`) take. */
@@ -78,6 +110,18 @@ export const RENDER_SHAPE_SCRIPT_SCHEMA = {
       type: "number",
       description: `Multiplier on the automatic framing, which fits the whole model. 1 = fit (default), 2 = twice as close, 0.5 = further out. Prefer this over guessing a camera distance: it means the same thing at any model scale.`,
     },
+    quality: {
+      type: "string",
+      enum: ["sheet", "viewer"],
+      description:
+        "`sheet` (default) is the plain sheet: colours under a light of its own, without the script's `camera`, `light`s, wood grain or noise — its message lists what it left out of this model. `viewer` is ONE still drawn by the viewer's own code: the script's `camera` (or the fitted view the viewer opens with), its `light`s, grain, noise and opacity, returned with the model's report. Use it once the shape is right, to check and correct materials, lighting and composition. Where the still cannot be drawn the sheet is returned instead, and the message says so. With `viewer`, `views` and `projection` are not used; `azimuth` or `elevation`, if given, looks at the whole model from that side instead of from the script's camera.",
+    },
+    lighting: {
+      type: "string",
+      enum: ["default", "studio"],
+      description:
+        "Only with `quality: 'viewer'`. `default` is the lights the viewer opens with, where the script's own `light` blocks are lit. `studio` is the viewer's Studio Lighting: a room to reflect, tone mapping and a shadow on the ground, with the script's lights off — use it to judge metal and gloss.",
+    },
     views: {
       type: "string",
       enum: ["quad", "single"],
@@ -92,19 +136,19 @@ export const RENDER_SHAPE_SCRIPT_SCHEMA = {
     },
     width: {
       type: "number",
-      description: `Pixel width of ONE view. Default ${DEFAULT_TILE}, clamped to ${MIN_TILE}–${MAX_TILE}.`,
+      description: `Pixel width of ONE view. Default ${DEFAULT_TILE}, clamped to ${MIN_TILE}–${MAX_TILE}. With quality 'viewer', of the still: default ${DEFAULT_STILL_WIDTH}, up to ${MAX_STILL}.`,
     },
     height: {
       type: "number",
-      description: `Pixel height of ONE view. Default ${DEFAULT_TILE}, clamped to ${MIN_TILE}–${MAX_TILE}.`,
+      description: `Pixel height of ONE view. Default ${DEFAULT_TILE}, clamped to ${MIN_TILE}–${MAX_TILE}. With quality 'viewer', of the still: default ${DEFAULT_STILL_HEIGHT}, up to ${MAX_STILL}.`,
     },
   },
   required: [] as string[],
 };
 
-function clampTile(value: unknown, fallback: number): number {
+function clampTile(value: unknown, fallback: number, most = MAX_TILE): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(MAX_TILE, Math.max(MIN_TILE, Math.round(value)));
+  return Math.min(most, Math.max(MIN_TILE, Math.round(value)));
 }
 
 function num(value: unknown, fallback: number): number {
@@ -179,7 +223,9 @@ async function resolveScript(
 }
 
 /** What one call did. `rendered: false` means the tool answered without an image
- *  — today only a host with no usable browser.
+ *  — today only a host with no usable browser. `quality` is the picture that
+ *  was saved: the sheet where a still was asked for and could not be drawn,
+ *  and `fallback` is then why.
  *
  *  The flag exists because the two outcomes look identical from the outside: both
  *  return a sentence for the model. Before the extraction the host logged
@@ -192,6 +238,8 @@ export interface RenderToolResult {
   /** The sentence the agent reads — the saved path, or why there is none. */
   message: string;
   rendered: boolean;
+  quality?: "sheet" | "viewer";
+  fallback?: string;
 }
 
 /**
@@ -235,23 +283,203 @@ export function savedMessage(
   return `Saved render to ${imagePath} (${count}: ${captions}). Read that file to see the model.`;
 }
 
+/** The still's options for one call, defaulted and clamped as the sheet's
+ *  are. An angle the caller did not give stays absent: that is what says
+ *  "look from the script's camera". */
+export function stillOptionsFrom(
+  args: Record<string, unknown>,
+  script: string,
+  onWarning?: (message: string) => void,
+) {
+  const lighting: LightingMode =
+    args.lighting === "studio" ? "studio" : "default";
+  const angle = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  const azimuth = angle(args.azimuth);
+  const elevation = angle(args.elevation);
+  return {
+    script,
+    width: clampTile(args.width, DEFAULT_STILL_WIDTH, MAX_STILL),
+    height: clampTile(args.height, DEFAULT_STILL_HEIGHT, MAX_STILL),
+    lighting,
+    zoom: Math.max(num(args.zoom, DEFAULT_ZOOM), 0.01),
+    ...(azimuth === undefined ? {} : { azimuth }),
+    ...(elevation === undefined ? {} : { elevation }),
+    ...(onWarning ? { onWarning } : {}),
+  };
+}
+
+/** What is known of a model once it is built: what it asks of a renderer,
+ *  and the report every other tool gives of it. */
+export interface Diagnosis {
+  effects: SceneEffects;
+  report: string;
+}
+
+function diagnose(model: Object3D): Diagnosis {
+  const info = sceneInfoOf(model);
+  const lines = [describeShapeReport(shapeReportOf(model))];
+  if (info.warnings.length)
+    lines.push(`Not rendered: ${info.warnings.join("; ")}`);
+  if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
+  return { effects: sceneEffectsOf(model), report: lines.join("\n") };
+}
+
+/** What the sheet left out of this model, and where to see it: "" for a
+ *  model the sheet shows whole. */
+export function sheetOmissions(effects: SceneEffects): string {
+  const omitted = describeOmissions(effects, SHEET_DRAWS);
+  return omitted
+    ? `${omitted} The sheet is for shape and layout; render with quality "viewer" to see those.`
+    : "";
+}
+
+const counted = (count: number, one: string, many: string): string =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** What the model is told about a still that was drawn: what the page says
+ *  is in it, what is not, and the model's report. */
+export function stillMessage(
+  imagePath: string,
+  size: { width: number; height: number },
+  drawn: StillDrawn,
+  asked: LightingMode,
+  diagnosis: Diagnosis,
+): string {
+  const camera = {
+    script: `the script's \`camera\` (fov ${Math.round(drawn.fov)}°)`,
+    angle: "the whole model from the side asked for",
+    fitted: "the fitted view the viewer opens with",
+  }[drawn.camera];
+  const shown = [
+    camera,
+    drawn.lighting === "studio"
+      ? "studio lighting"
+      : drawn.scriptLights > 0
+        ? `the script's ${counted(drawn.scriptLights, "light", "lights")}`
+        : "the viewer's default lights",
+    ...(drawn.grain
+      ? [`wood grain on ${counted(drawn.grain, "material", "materials")}`]
+      : []),
+    ...(drawn.noise
+      ? [`noise on ${counted(drawn.noise, "material", "materials")}`]
+      : []),
+  ];
+  const { effects } = diagnosis;
+  const omitted = describeOmissions(
+    {
+      ...effects,
+      // The page has the generated pattern and no other picture.
+      textures: effects.textures.filter(
+        (name) => name !== TEST_PATTERN_TEXTURE,
+      ),
+    },
+    {
+      camera: drawn.camera === "script",
+      lights: drawn.lighting === "default",
+      background: true,
+      grain: true,
+      noise: true,
+      textures: false,
+      blended: true,
+      reflections: drawn.lighting === "studio",
+      paths: true,
+    },
+  );
+  const lines = [
+    `Saved viewer still to ${imagePath} (${size.width} x ${size.height}, drawn as the user's viewer draws it: ${shown.join("; ")}). Read that file to see the model, then correct its materials, lights or camera in the script and render again.`,
+  ];
+  if (asked === "studio" && drawn.lighting !== "studio")
+    lines.push(
+      "The studio lighting could not be made in this browser: this is under the default lights.",
+    );
+  if (omitted)
+    lines.push(
+      effects.metal > 0 && drawn.lighting === "default"
+        ? `${omitted} lighting "studio" gives metal a room to reflect.`
+        : omitted,
+    );
+  lines.push(diagnosis.report);
+  return lines.join("\n");
+}
+
+/** The two renderers a call may use. A test gives its own: the real ones
+ *  need a browser. */
+export interface RenderToolRenderers {
+  sheet: typeof renderShapeScriptSheet;
+  still: typeof renderShapeScriptStill;
+}
+
+const RENDERERS: RenderToolRenderers = {
+  sheet: renderShapeScriptSheet,
+  still: renderShapeScriptStill,
+};
+
 export async function executeRenderShapeScript(
   deps: RenderToolDeps,
   args: Record<string, unknown>,
+  renderers: RenderToolRenderers = RENDERERS,
 ): Promise<RenderToolResult> {
   const script = await resolveScript(deps, args);
-  const views = viewAngles(
-    num(args.azimuth, DEFAULT_AZIMUTH),
-    num(args.elevation, DEFAULT_ELEVATION),
-    args.views === "single",
-  );
-  try {
-    const base64 = await renderShapeScriptSheet(
-      renderOptionsFrom(args, script, views, deps.onWarning),
+  let diagnosis: Diagnosis | undefined;
+  const onBuilt = (model: Object3D): void => {
+    diagnosis = diagnose(model);
+  };
+  /** The sheet and what goes with it; after `lead`, and with the report,
+   *  when it stands in for a still that could not be drawn. */
+  const sheet = async (lead?: string): Promise<string> => {
+    const views = viewAngles(
+      num(args.azimuth, DEFAULT_AZIMUTH),
+      num(args.elevation, DEFAULT_ELEVATION),
+      args.views === "single",
     );
+    const base64 = await renderers.sheet({
+      ...renderOptionsFrom(args, script, views, deps.onWarning),
+      onBuilt,
+    });
+    const lines = [savedMessage(await deps.saveImage(base64), views)];
+    if (lead) lines.unshift(lead);
+    const omitted = diagnosis ? sheetOmissions(diagnosis.effects) : "";
+    if (omitted) lines.push(omitted);
+    if (lead && diagnosis) lines.push(diagnosis.report);
+    return lines.join("\n");
+  };
+  try {
+    if (args.quality !== "viewer")
+      return { message: await sheet(), rendered: true, quality: "sheet" };
+    const options = stillOptionsFrom(args, script, deps.onWarning);
+    let still: Awaited<ReturnType<RenderToolRenderers["still"]>>;
+    try {
+      still = await renderers.still({ ...options, onBuilt });
+    } catch (err) {
+      // The still is the extra: a host that cannot draw it keeps what it
+      // always had. A script that does not build, a host with no browser and
+      // a page that timed out are not this, and go the way they always went.
+      if (!(err instanceof StillUnavailableError)) throw err;
+      safeWarn(
+        deps.onWarning,
+        `renderShapeScript: no viewer still, the sheet instead — ${err.message}`,
+      );
+      return {
+        message: await sheet(
+          `The viewer still could not be drawn here (${err.message}), so this is the plain sheet instead.`,
+        ),
+        rendered: true,
+        quality: "sheet",
+        fallback: err.message,
+      };
+    }
+    if (!diagnosis) throw new Error("the still came with no report");
     return {
-      message: savedMessage(await deps.saveImage(base64), views),
+      message: stillMessage(
+        await deps.saveImage(still.png),
+        options,
+        still.drawn,
+        options.lighting,
+        diagnosis,
+      ),
       rendered: true,
+      quality: "viewer",
     };
   } catch (err) {
     if (err instanceof RenderUnavailableError) {

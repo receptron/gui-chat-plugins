@@ -443,6 +443,27 @@
   `surface`. The work is what a `parametric` already counts before it starts, and the line's
   numbers are checked first. Nothing new is exported. A new sample, "Pine Lake". See the
   README's "Terrain: `displace`".
+- **`renderShapeScript` can hand the assistant the viewers' own picture.** `quality: "viewer"`
+  (opt-in; the four-view sheet is still the default, unchanged) renders one still by the code the
+  View draws with: the script's `camera` or the fitted view, its `light` blocks under the default
+  lights or `lighting: "studio"`, wood grain, noise, opacity and the `background`. It comes with
+  what the page drew, what it did not, and the model's report, so materials, lights and
+  composition can be corrected from it. The same optional headless Chromium as the sheet, offline
+  as the sheet is, and nothing new to install: the page is `dist/still-page.js`, built with the
+  package (three left to the page's import map). Where the still cannot be drawn the call answers
+  with the sheet and says why (`RenderToolResult.quality`, `fallback`); a host with no browser
+  answers as before. On `./render`: `renderShapeScriptStill`, `StillUnavailableError`,
+  `stillOptionsFrom`, `stillMessage`. `azimuth` or `elevation` with it looks from that side in
+  place of the script's camera.
+- **The sheet says what it left out of the model.** Its message ends with what this model has that
+  the sheet does not draw (the script's `camera` and `light`s, wood grain, noise, textures,
+  reflections on metal), and is as it was for a model the sheet shows whole. On `.`:
+  `sceneEffectsOf` (what a built model asks of a renderer) and `describeOmissions` (what a picture
+  that draws only some of it left out); on `./render`, `SHEET_DRAWS` and `sheetOmissions`. A model
+  built with `drawTextures: false` still knows its grain (not drawn, and `grainOf` is undefined
+  there as before). `fitFraming` takes the side to see from as an optional fourth argument.
+  `RenderShapeScriptOptions.onBuilt` is handed the model the sheet was built from. See the README's
+  "Looking at a model".
 
 ## 8.4.1
 
