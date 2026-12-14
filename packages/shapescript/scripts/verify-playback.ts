@@ -23,8 +23,20 @@
 // was when its model is built again (wireframe), and unmounts cleanly while
 // playing. Any error the page reports fails the run.
 //
+// A time asked for, in each viewer and by the tools:
+//
+//   - a result that names a time opens standing there, paused, with the
+//     picture a seek to that time gives, and plays on from there
+//   - a download picked while the model plays is the model as it stood at
+//     the click (the file `shapeScriptToStl` makes at that time), and the
+//     model on screen goes on playing; picked at the start, it is the file
+//     it always was
+//   - `renderShapeScript` with a `time`: the sheet and the viewer still are
+//     of that pose, and without one the sheet is the picture it always was
+//
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
-// each of the lights. Exits 1 where something is not as said above.
+// each of the lights, and the tool's pictures at 0 and at 1 second. Exits 1
+// where something is not as said above.
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -33,6 +45,8 @@ import { parseArgs } from "node:util";
 import puppeteer, { type Page } from "puppeteer";
 import { build } from "vite";
 import { samples } from "../src/core/samples";
+import { shapeScriptToStl } from "../src/export/stl";
+import { executeRenderShapeScript } from "../src/render/tool";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const VIEW = join(PACKAGE, "..", "shapescript-mcp", "dist", "view.html");
@@ -85,7 +99,10 @@ const resultOf = (shape, uuid) => ({
   toolName: "presentShapeScript",
   message: "",
   title: shape.title,
-  data: { script: shape.script },
+  data: {
+    script: shape.script,
+    ...(shape.time === undefined ? {} : { time: shape.time }),
+  },
 });
 const selectedResult = ref(resultOf(window.shape, "playback-1"));
 let shown = 1;
@@ -147,7 +164,25 @@ interface Viewer {
   reset: string;
   /** True while the row says the model is playing. */
   playing: string;
+  /** The Download menu's button, and its STL item once it is open. */
+  menu: string;
+  stl: string;
 }
+
+/** Keeps what a page hands the browser to save, in place of saving it. */
+const KEEP_FILES = `
+window.__files = [];
+{
+  const make = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (blob) => {
+    window.__files.push(blob);
+    return make(blob);
+  };
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (!this.download) click.call(this);
+  };
+}`;
 const VIEWERS: Record<Viewer["name"], Viewer> = {
   vue: {
     name: "vue",
@@ -159,6 +194,8 @@ const VIEWERS: Record<Viewer["name"], Viewer> = {
     studio: '[data-testid="shapescript-studio-lighting"]',
     reset: '[data-testid="shapescript-reset-camera"]',
     playing: `document.querySelector('[data-testid="shapescript-play"]').title === "Pause"`,
+    menu: '[data-testid="shapescript-download-menu"]',
+    stl: '[data-testid="shapescript-download-stl"]',
   },
   mcp: {
     name: "mcp",
@@ -170,6 +207,8 @@ const VIEWERS: Record<Viewer["name"], Viewer> = {
     studio: "#light",
     reset: "#reset",
     playing: `document.querySelector("#playback").dataset.playing === "true"`,
+    menu: "#get",
+    stl: '#menu button[data-format="STL"]',
   },
 };
 
@@ -196,6 +235,8 @@ const vueStyle = readFileSync(VUE_STYLE, "utf8");
 interface Shape {
   title: string;
   script: string;
+  /** The time the tool was asked for: where the viewer opens. */
+  time?: number;
 }
 
 async function open(
@@ -219,7 +260,7 @@ async function open(
   if (viewer.name === "mcp") {
     // As ChatGPT's bridge hands the view what the tool answered.
     await tab.evaluateOnNewDocument(
-      `window.openai = { toolResponseMetadata: { shape: ${JSON.stringify(shape)} } };`,
+      `window.openai = { toolResponseMetadata: { shape: ${JSON.stringify(shape)} } };${KEEP_FILES}`,
     );
     await tab.goto(pathToFileURL(VIEW).href, { waitUntil: "load" });
     await tab.waitForFunction("document.body.dataset.shown !== undefined");
@@ -228,7 +269,7 @@ async function open(
     await tab.addStyleTag({
       content: `${vueStyle}\nbody { margin: 0; }\n#app { height: 100vh; }`,
     });
-    await tab.evaluate(`window.shape = ${JSON.stringify(shape)};`);
+    await tab.evaluate(`window.shape = ${JSON.stringify(shape)};${KEEP_FILES}`);
     await tab.addScriptTag({ content: vueHost, type: "module" });
     await tab.waitForFunction(
       `document.querySelector(${JSON.stringify(viewer.canvas)}) !== null`,
@@ -576,12 +617,227 @@ async function others(viewer: Viewer): Promise<void> {
   }
 }
 
+/** A result that names a time: the viewer opens standing there, paused. */
+async function opened(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, a time asked for`;
+  // The picture a seek to 1 second gives, in a view opened standing still.
+  const sought = await open(viewer, LAMP, true);
+  let wanted: Buffer;
+  try {
+    await seek(sought.tab, viewer, 1);
+    wanted = await picture(sought.tab, viewer);
+  } finally {
+    await sought.tab.close();
+  }
+  const { tab, errors } = await open(viewer, { ...LAMP, time: 1 });
+  try {
+    check(name, "it opens paused", !(await isPlaying(tab, viewer)));
+    check(
+      name,
+      "at the time asked for",
+      (await timeOf(tab, viewer)) === 1 &&
+        (await labelOf(tab, viewer)) === "1.0 / 4.0 s",
+      await labelOf(tab, viewer),
+    );
+    check(
+      name,
+      "with the picture a seek to that time gives",
+      wanted.equals(await picture(tab, viewer)),
+    );
+    await press(tab, viewer.play);
+    await wait(300);
+    const later = await timeOf(tab, viewer);
+    check(
+      name,
+      "and plays on from there",
+      (await isPlaying(tab, viewer)) && later > 1 && later < 3,
+      `${later.toFixed(2)} s`,
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
+/** True when two binary STLs are the same triangles, to a float's rounding. */
+function sameStl(one: Uint8Array, other: Uint8Array): boolean {
+  if (one.byteLength !== other.byteLength) return false;
+  const a = new DataView(one.buffer, one.byteOffset, one.byteLength);
+  const b = new DataView(other.buffer, other.byteOffset, other.byteLength);
+  const count = a.getUint32(80, true);
+  if (count !== b.getUint32(80, true)) return false;
+  for (let triangle = 0; triangle < count; triangle++)
+    for (let number = 0; number < 12; number++) {
+      const at = 84 + triangle * 50 + number * 4;
+      if (Math.abs(a.getFloat32(at, true) - b.getFloat32(at, true)) > 1e-4)
+        return false;
+    }
+  return true;
+}
+
+/** A download picked while the model plays: the model as it stood then. */
+async function downloads(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, download`;
+  const { tab, errors } = await open(viewer, LAMP);
+  /** Picks STL, and answers the time the control showed at that click and
+   *  the file the page made. */
+  const pick = async (): Promise<{ clicked: number; file: Uint8Array }> => {
+    await tab.evaluate("window.__files.length = 0");
+    await press(tab, viewer.menu);
+    await tab.waitForFunction(
+      `document.querySelector(${JSON.stringify(viewer.stl)}) !== null`,
+    );
+    // In one task of the page: the time it shows, and the click.
+    const clicked = Number(
+      await tab.evaluate(
+        `(() => {
+          const at = document.querySelector(${JSON.stringify(viewer.time)}).value;
+          document.querySelector(${JSON.stringify(viewer.stl)}).click();
+          return at;
+        })()`,
+      ),
+    );
+    await tab.waitForFunction("window.__files.length > 0");
+    const file = new Uint8Array(
+      (await tab.evaluate(
+        "window.__files[0].arrayBuffer().then((bytes) => Array.from(new Uint8Array(bytes)))",
+      )) as number[],
+    );
+    return { clicked, file };
+  };
+  try {
+    const first = await shapeScriptToStl(LAMP.script);
+    await wait(500);
+    const { clicked, file } = await pick();
+    check(
+      name,
+      "it was playing when the format was picked",
+      clicked > 0 && clicked < 4,
+      `${clicked.toFixed(3)} s`,
+    );
+    check(
+      name,
+      "the file is the model as it stood at the click",
+      sameStl(file, await shapeScriptToStl(LAMP.script, { time: clicked })),
+    );
+    check(name, "which is not its first pose", !sameStl(file, first));
+    await wait(200);
+    check(
+      name,
+      "and the model on screen went on playing",
+      (await isPlaying(tab, viewer)) && (await timeOf(tab, viewer)) !== clicked,
+    );
+    // Standing at the start: the file every download was before.
+    await press(tab, viewer.play);
+    await seek(tab, viewer, 0);
+    const atStart = await pick();
+    check(
+      name,
+      "picked at the start, it is the file it always was",
+      atStart.clicked === 0 && sameStl(atStart.file, first),
+    );
+    check(
+      name,
+      "the model on screen stays where it stood",
+      (await timeOf(tab, viewer)) === 0 && !(await isPlaying(tab, viewer)),
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
+/** `renderShapeScript` as a host calls it, with a `time` and without. */
+async function tools(): Promise<void> {
+  const name = "renderShapeScript";
+  const saved: string[] = [];
+  const render = async (
+    args: Record<string, unknown>,
+  ): Promise<{ png: string; message: string; quality?: string }> => {
+    const result = await executeRenderShapeScript(
+      {
+        readShape: () => Promise.reject(new Error("no files")),
+        saveImage: (base64) => {
+          saved.push(base64);
+          return Promise.resolve(`picture ${saved.length}`);
+        },
+      },
+      { script: LAMP.script, ...args },
+    );
+    return {
+      png: saved[saved.length - 1] ?? "",
+      message: result.message,
+      ...(result.quality ? { quality: result.quality } : {}),
+    };
+  };
+  const keep = (file: string, png: string): void =>
+    writeFileSync(join(out, file), Buffer.from(png, "base64"));
+
+  const plain = await render({});
+  const sheetStart = await render({ time: 0 });
+  const sheetOne = await render({ time: 1 });
+  keep("tool-sheet-0s.png", sheetStart.png);
+  keep("tool-sheet-1s.png", sheetOne.png);
+  check(
+    name,
+    "the sheet without a time is the sheet at time 0",
+    plain.png !== "" && plain.png === sheetStart.png,
+  );
+  check(name, "and says nothing of a pose", !/Posed/.test(plain.message));
+  check(name, "the sheet at 1 second is another", sheetOne.png !== plain.png);
+  check(
+    name,
+    "and says its pose",
+    sheetOne.message.includes("Posed at 1 s of 4 s."),
+  );
+
+  const stillStart = await render({ quality: "viewer", time: 0 });
+  const stillOne = await render({ quality: "viewer", time: 1 });
+  const stillEnd = await render({ quality: "viewer", time: 4 });
+  keep("tool-still-0s.png", stillStart.png);
+  keep("tool-still-1s.png", stillOne.png);
+  check(
+    name,
+    "the viewer still is drawn (no fallback to the sheet)",
+    stillOne.quality === "viewer",
+    stillOne.message.split("\n")[0],
+  );
+  check(
+    name,
+    "the still at 1 second is another than at 0",
+    stillOne.png !== stillStart.png,
+  );
+  check(
+    name,
+    "the still at the end of the swing is the still at its start",
+    stillEnd.png === stillStart.png,
+  );
+  check(
+    name,
+    "the still says its pose, with the report",
+    /\nPosed at 1 s of 4 s\.\nSize /.test(stillOne.message),
+  );
+}
+
 try {
   for (const viewer of [VIEWERS.vue, VIEWERS.mcp]) {
     await lamp(viewer);
     await reduced(viewer);
     await others(viewer);
+    await opened(viewer);
+    await downloads(viewer);
   }
+  await tools();
 } finally {
   await browser.close();
 }

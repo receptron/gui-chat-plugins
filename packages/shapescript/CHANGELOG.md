@@ -476,8 +476,7 @@
   or skewed or mirrored, has that frame on a group of its own around the keyed one (its matrix as
   written, `matrixAutoUpdate` off, one more object of the model's), since a turn inside such a
   frame is a shear that a position, a rotation and a scale cannot hold. A key or a line of an
-  `animate` past what a 32-bit float holds (about 3.4e38) is refused. The tools take no time
-  yet. A new sample, "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
+  `animate` past what a 32-bit float holds (about 3.4e38) is refused. A new sample, "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
 - **The View plays a model that moves.** Under the viewport of a model with keys after time 0:
   a play/pause button, the time to drag (seconds) and `1.2 / 4.0 s`. It plays as it opens, round
   again past the end, and stands paused at the start for somebody who asked their system for
@@ -500,6 +499,28 @@
     with at most 256 key times read (the same ones each time). A part that swings out and back
     between two of those may be cut off for that moment. See the README's limits.
   - `scripts/verify-playback.ts` tries all of this in headless Chrome, in both viewers.
+- **A time, wherever a model is taken without being played.** `presentShapeScript`,
+  `renderShapeScript` (the sheet and the viewer still), `exportShapeScriptUsdz` and
+  `exportShapeScriptStl` take an optional `time` in seconds and read the model's pose then, by
+  the one evaluator. Without it each call is exactly what it was. A time past the end is the
+  last pose and is said to be; what is not a time is refused as an argument; a model that does
+  not move is as without one, and the answer says so. A file holds the pose, still: no clip of
+  the motion is written yet. See the README's "At a time".
+  - `presentShapeScript`: the report is of that pose (`jsonData.pose`), and `data.time` opens
+    the View standing there, paused.
+  - The viewer still at a time is fitted as the viewers' playback is, to the whole motion, so
+    stills at different times are seen from one place; without `time` it is fitted as before.
+  - **The Download menu gives the model as it stood when the format was picked**, playing or
+    not (it gave the first pose). The time is read at the click and the file is made from a
+    model of its own, built from the script; the one on screen is not touched and plays on. A
+    View standing at the start downloads the file it always did.
+  - On `.`: `poseTimeOf` (an argument as a time), `poseModelAt` (stand a model at an optional
+    time, and say where: `PoseAt`) and `describePoseAt`. `ExportOptions` (`shapeScriptToUsdz`,
+    `Glb`, `Stl`, `PrintableStl`) takes `time` and `onPosed`; `RenderShapeScriptOptions`,
+    `RenderShapeScriptStillOptions` and `StillRequest` take `time`; the export tools' results
+    carry `pose`.
+  - The View keeps whatever else a result's `data` carries when it writes the script back (an
+    applied edit, a file read again): it wrote `script` and `filePath` alone.
 
 ## 8.4.1
 

@@ -28,6 +28,7 @@ import type { LightingMode } from "../display/lighting";
 import { describeShapeReport, shapeReportOf } from "../shapescript/report";
 import { TEST_PATTERN_TEXTURE } from "../shapescript/textures";
 import { sceneInfoOf } from "../shapescript/toThreeJS";
+import { describePoseAt, poseModelAt, poseTimeOf } from "../shapescript/pose";
 
 const DEFAULT_AZIMUTH = 30;
 const DEFAULT_ELEVATION = 25;
@@ -105,6 +106,11 @@ export const RENDER_SHAPE_SCRIPT_SCHEMA = {
     elevation: {
       type: "number",
       description: `Camera height in degrees above the horizon, 90 = straight down. Default ${DEFAULT_ELEVATION}. Avoid 0 and 90 for the main view — an axis-aligned shot flattens depth.`,
+    },
+    time: {
+      type: "number",
+      description:
+        "Optional, for a model with `animate` blocks: seconds into its motion to render it at (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose. Render a few times to check a motion: the start, the end and where parts come closest. With quality 'viewer' the still is then framed as the viewer frames the playback, to the whole motion, so stills at different times are seen from one place.",
     },
     zoom: {
       type: "number",
@@ -267,8 +273,16 @@ export function renderOptionsFrom(
       args.projection === "orthographic"
         ? ("orthographic" as const)
         : ("perspective" as const),
+    ...timeOption(args),
     ...(onWarning ? { onWarning } : {}),
   };
+}
+
+/** A call's `time` as the renderers take it: nothing for a call without one,
+ *  which is then exactly the call it was before there was a time. */
+function timeOption(args: Record<string, unknown>): { time?: number } {
+  const time = poseTimeOf(args.time);
+  return time === undefined ? {} : { time };
 }
 
 /** What the model is told about a sheet that WAS produced. The captions are
@@ -305,6 +319,7 @@ export function stillOptionsFrom(
     zoom: Math.max(num(args.zoom, DEFAULT_ZOOM), 0.01),
     ...(azimuth === undefined ? {} : { azimuth }),
     ...(elevation === undefined ? {} : { elevation }),
+    ...timeOption(args),
     ...(onWarning ? { onWarning } : {}),
   };
 }
@@ -314,15 +329,25 @@ export function stillOptionsFrom(
 export interface Diagnosis {
   effects: SceneEffects;
   report: string;
+  /** Where the model stands for the picture and the report, in a sentence:
+   *  absent for a call that gave no `time`. */
+  pose?: string;
 }
 
-function diagnose(model: Object3D): Diagnosis {
+/** `time` is the call's: the renderers stood the model there before handing
+ *  it over, and standing it there again changes nothing and says where. */
+function diagnose(model: Object3D, time: number | undefined): Diagnosis {
+  const pose = poseModelAt(model, time);
   const info = sceneInfoOf(model);
   const lines = [describeShapeReport(shapeReportOf(model))];
   if (info.warnings.length)
     lines.push(`Not rendered: ${info.warnings.join("; ")}`);
   if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
-  return { effects: sceneEffectsOf(model), report: lines.join("\n") };
+  return {
+    effects: sceneEffectsOf(model),
+    report: lines.join("\n"),
+    ...(pose ? { pose: describePoseAt(pose) } : {}),
+  };
 }
 
 /** What the sheet left out of this model, and where to see it: "" for a
@@ -399,6 +424,7 @@ export function stillMessage(
         ? `${omitted} lighting "studio" gives metal a room to reflect.`
         : omitted,
     );
+  if (diagnosis.pose) lines.push(diagnosis.pose);
   lines.push(diagnosis.report);
   return lines.join("\n");
 }
@@ -420,10 +446,13 @@ export async function executeRenderShapeScript(
   args: Record<string, unknown>,
   renderers: RenderToolRenderers = RENDERERS,
 ): Promise<RenderToolResult> {
+  // Before anything is read or built: a `time` that is not one is the
+  // caller's mistake, whatever the script.
+  const time = poseTimeOf(args.time);
   const script = await resolveScript(deps, args);
   let diagnosis: Diagnosis | undefined;
   const onBuilt = (model: Object3D): void => {
-    diagnosis = diagnose(model);
+    diagnosis = diagnose(model, time);
   };
   /** The sheet and what goes with it; after `lead`, and with the report,
    *  when it stands in for a still that could not be drawn. */
@@ -441,6 +470,7 @@ export async function executeRenderShapeScript(
     if (lead) lines.unshift(lead);
     const omitted = diagnosis ? sheetOmissions(diagnosis.effects) : "";
     if (omitted) lines.push(omitted);
+    if (diagnosis?.pose) lines.push(diagnosis.pose);
     if (lead && diagnosis) lines.push(diagnosis.report);
     return lines.join("\n");
   };

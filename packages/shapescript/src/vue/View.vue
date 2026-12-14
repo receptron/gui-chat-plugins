@@ -386,7 +386,10 @@ interface DownloadFormat {
   testId: string;
   extension: string;
   mimeType: string;
-  serialise: (script: string) => Promise<Uint8Array<ArrayBuffer>>;
+  serialise: (
+    script: string,
+    options?: { time?: number },
+  ) => Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** The formats the Download menu offers, in menu order: USDZ for AR Quick
@@ -585,7 +588,8 @@ async function refreshFromDisk(): Promise<void> {
     editableScript.value = script;
     emit("updateResult", {
       ...props.selectedResult,
-      data: { script, filePath },
+      // (Whatever else the result carries, its `time`, stays.)
+      data: { ...props.selectedResult.data, script, filePath },
     });
   } catch {
     // Keep the script the result carries.
@@ -755,6 +759,15 @@ function holdPlayback(held: boolean) {
   playback?.hold(held);
 }
 
+/** The time the result asks to be shown at, or none: `data` comes back from
+ *  a session's JSONL unchecked, so anything but a time is none. */
+function openingTime(): number | undefined {
+  const time = props.selectedResult.data?.time;
+  return typeof time === "number" && Number.isFinite(time) && time >= 0
+    ? time
+    : undefined;
+}
+
 function renderScript(script: string, before: PlaybackState | null) {
   const group = astToThreeJS(parseShapeScript(script), {
     wireframe: showWireframe.value,
@@ -771,10 +784,15 @@ function renderScript(script: string, before: PlaybackState | null) {
   // as the camera is (`loadShapeScript`).
   lighting?.setSubject(group, display.object, modelReach);
   // Somebody who asked for less motion sees the model at its start, and
-  // plays it when they choose.
+  // plays it when they choose. A result that names a time (`data.time`, the
+  // tool's `time`) opens standing there, paused, the first time it is built.
+  const opening = openingTime();
   playback = createModelPlayback(
     display,
-    before ?? { reducedMotion: prefersReducedMotion() },
+    before ??
+      (opening === undefined
+        ? { reducedMotion: prefersReducedMotion() }
+        : { time: opening, playing: false }),
   );
   playback?.listen(showPlayback);
   showPlayback();
@@ -924,8 +942,15 @@ function triggerBlobDownload(
  *  host with neither. The buttons are disabled unless `canExport`, and this
  *  re-checks so a stale click cannot export a model that differs from the one
  *  on screen. The scene is rebuilt solid rather than reusing the on-screen
- *  objects, which may be wireframe. */
+ *  objects, which may be wireframe.
+ *
+ *  A model that moves is downloaded as it stood when the format was picked:
+ *  the playback's time is read here, before anything is awaited, and the
+ *  file is made from a model of its own, built from the script and stood at
+ *  that time. The one on screen is not touched, and goes on playing. */
 async function downloadModel(format: DownloadFormat) {
+  // First, and never after an await: the time of the click.
+  const time = playback?.time;
   // The same close as Escape: picking a format removes the focused item, so
   // focus goes back to the trigger rather than to the document body.
   closeDownloadMenu();
@@ -934,7 +959,11 @@ async function downloadModel(format: DownloadFormat) {
   exporting.value = true;
   exportError.value = null;
   try {
-    const bytes = await format.serialise(script);
+    // (A model that stands still has no playback, and is asked for as it
+    // always was.)
+    const bytes = await (time === undefined
+      ? format.serialise(script)
+      : format.serialise(script, { time }));
     triggerBlobDownload(
       bytes,
       `${slugify(props.selectedResult.title)}${format.extension}`,
@@ -1078,7 +1107,11 @@ async function applyScript() {
   // Update the result (preserve existing viewState); the watch re-renders.
   const updatedResult: ToolResult<PresentShapeScriptData> = {
     ...props.selectedResult,
-    data: filePath ? { script, filePath } : { script },
+    data: {
+      ...props.selectedResult.data,
+      script,
+      ...(filePath ? { filePath } : {}),
+    },
   };
   emit("updateResult", updatedResult);
 }

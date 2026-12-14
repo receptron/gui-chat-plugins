@@ -83,8 +83,18 @@ A model that moves (`animate` blocks with keys after time 0) has a row under it:
 and stands paused at the start for somebody who asked their system for less motion. It is drawn
 only while it plays or something changes, as a still model is drawn only when something changes.
 The playback is the plugin View's own (`createModelPlayback`; the plugin's README, "Playing
-it"). Display only: the report, the four-view sheet and the downloads are the first pose. A model
-that stands still has no such row.
+it"). A model that stands still has no such row.
+
+`check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
+the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
+`poseModelAt`; the answer says `Posed at 1 s of 4 s.`), and `present_shapescript` sends it as
+`_meta.shape.time`, where the view opens standing, paused, in place of playing. Without `time`
+both are what they were: the first pose, and a view that plays as it opens. A time past the end
+is the last pose; one that is no time is refused (`INVALID_ARGUMENT`); a model that does not
+move is as without one. **Download** gives the model as it stood when the format was picked,
+playing or not: the time is read at the click, and the file is made from a model of its own, so
+the one on screen plays on. `share_shapescript` and `show_shapescript` take no time: a shared
+model's card and its sheet are the first pose. (The plugin's README, "At a time".)
 
 A script's own `light` blocks light the model here as in the plugin's View (a subset of
 upstream's, in the plugin's README under "The script's own lights": `color` with its alpha as

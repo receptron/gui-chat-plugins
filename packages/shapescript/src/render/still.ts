@@ -21,6 +21,7 @@ import { isRecord } from "../core/contract";
 import type { LightingMode } from "../display/lighting";
 import { disposeObject3D } from "../shapescript/dispose";
 import { parseShapeScript } from "../shapescript/parser";
+import { poseModelAt } from "../shapescript/pose";
 import {
   astToThreeJS,
   ensureCsgEngine,
@@ -51,6 +52,8 @@ export interface RenderShapeScriptStillOptions {
   azimuth?: number;
   elevation?: number;
   zoom: number;
+  /** See `StillRequest`: seconds into the model's motion to draw it at. */
+  time?: number;
   /** The engine the model is checked with here. The page draws with
    *  three-bvh-csg whichever this is: manifold's WebAssembly is not in it. */
   csgEngine?: CsgEngine;
@@ -171,12 +174,16 @@ export async function renderShapeScriptStill(
     ...(options.csgEngine ? { csgEngine: options.csgEngine } : {}),
   });
   try {
+    // The report is of the pose the page draws: the same time, by the same
+    // evaluator.
+    poseModelAt(model, options.time);
     options.onBuilt?.(model);
   } finally {
     disposeObject3D(model);
   }
 
-  const { script, width, height, lighting, azimuth, elevation, zoom } = options;
+  const { script, width, height, lighting, azimuth, elevation, zoom, time } =
+    options;
   const answer = await runRenderPage({
     html: buildStillPage(THREE_URL),
     beside: stillAssets(
@@ -188,6 +195,7 @@ export async function renderShapeScriptStill(
         zoom,
         ...(azimuth === undefined ? {} : { azimuth }),
         ...(elevation === undefined ? {} : { elevation }),
+        ...(time === undefined ? {} : { time }),
       },
       pageScript,
     ),

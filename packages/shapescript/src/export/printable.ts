@@ -23,6 +23,7 @@ import {
   type CsgOperand,
 } from "../shapescript/toThreeJS";
 import { disposeObject3D } from "../shapescript/dispose";
+import { poseModelAt } from "../shapescript/pose";
 import type { ExportOptions } from "./model";
 import { at } from "../shapescript/at";
 import { loadManifold } from "../shapescript/manifoldModule";
@@ -69,7 +70,7 @@ export async function shapeScriptToPrintableStl(
   script: string,
   options: PrintableOptions = {},
 ): Promise<{ stl: Uint8Array<ArrayBuffer>; report: PrintReport }> {
-  const { unitScale = 1, ...conversion } = options;
+  const { unitScale = 1, time, onPosed, ...conversion } = options;
   if (!(Number.isFinite(unitScale) && unitScale > 0))
     throw new Error("`unitScale` must be a positive number of millimetres");
   // Loaded before the conversion: the CSG evaluator it is handed runs
@@ -78,7 +79,17 @@ export async function shapeScriptToPrintableStl(
   const owned = new Owned();
   const skipped: PrintReport["skipped"] = [];
   try {
-    const solids = solidsOfScript(wasm, script, conversion, owned, skipped);
+    const solids = solidsOfScript(
+      wasm,
+      script,
+      conversion,
+      owned,
+      skipped,
+      (group) => {
+        const pose = poseModelAt(group, time);
+        if (pose) onPosed?.(pose);
+      },
+    );
     return solidsToStl(wasm, solids, unitScale, owned, skipped);
   } finally {
     owned.free();
@@ -91,9 +102,11 @@ export async function shapeScriptToPrintableStl(
 function solidsOfScript(
   wasm: ManifoldToplevel,
   script: string,
-  conversion: ExportOptions,
+  conversion: Omit<ExportOptions, "time" | "onPosed">,
   owned: Owned,
   skipped: PrintReport["skipped"],
+  /** Stands the model as it is to be printed, before its parts are read. */
+  pose: (group: THREE.Object3D) => void,
 ): Manifold[] {
   const group = astToThreeJS(parseShapeScript(script), {
     ...conversion,
@@ -102,6 +115,7 @@ function solidsOfScript(
     csgEvaluator: manifoldCsg(wasm, owned, skipped),
   });
   try {
+    pose(group);
     group.updateMatrixWorld(true);
     return partsOf(wasm, group, owned, skipped);
   } finally {
