@@ -287,4 +287,93 @@ difference {
 }`,
     },
   },
+  {
+    name: "Deform",
+    args: {
+      title: "Bent, Twisted and Tapered",
+      script: `// bend, twist and taper deform the shapes in their block along an axis
+// (y unless the block names another). The low end stays as it is
+
+// A twisted column: its top is half a turn round from its foot
+twist {
+    position -3 0 0
+    angle 1
+    color (0.8 0.78 0.7)
+    cube {
+        position 0 1.5 0
+        size 0.8 3 0.8
+    }
+}
+
+// A tapered leg: its top is 0.4 the size of its foot
+taper {
+    position -1.5 0 0
+    factor 0.4
+    color (0.55 0.35 0.2)
+    cylinder {
+        position 0 1.5 0
+        size 0.7 3 0.7
+    }
+}
+
+// A bent pipe: a quarter turn, toward x. segments is how many parts the
+// arc is drawn in
+bend {
+    angle 0.5
+    segments 12
+    color (0.3 0.5 0.7)
+    cylinder {
+        position 0 1.5 0
+        size 0.5 3 0.5
+    }
+}
+
+// Nested blocks, the inner first: tapered, then twisted, then bent
+bend {
+    position 3.5 0 0
+    angle 0.6
+    twist {
+        angle 2
+        taper {
+            factor 0.2
+            color (0.85 0.7 0.3)
+            cube {
+                position 0 1.5 0
+                size 0.7 3 0.7
+            }
+        }
+    }
+}
+
+// Along another axis: a strip that lies along x, bent up toward y
+bend {
+    position -3 0.05 2.5
+    axis x
+    angle 0.5
+    color (0.7 0.72 0.75)
+    cube {
+        position 1.5 0 0
+        size 3 0.1 0.8
+    }
+}
+
+// A deformed shape is still a solid: a twisted bar with a hole through it
+difference {
+    twist {
+        position 3 0 2.5
+        angle 0.5
+        color (0.75 0.35 0.3)
+        cube {
+            position 0 1 0
+            size 0.8 2 0.8
+        }
+    }
+    cylinder {
+        position 3 1 2.5
+        orientation 0 0 0.5
+        size 0.4 2 0.4
+    }
+}`,
+    },
+  },
 ];
