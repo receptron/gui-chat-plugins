@@ -415,8 +415,9 @@ lighting.dispose(); // before disposing the renderer
 metal and a row of paint, each from roughness 0 to 1, and three solids standing on the ground)
 and the fixed viewpoint to see it from, `HOME_VIEWPOINT`. A host names it to get it: for the View
 as the result's `viewState.initialCamera`, for the MCP view as `_meta.shape.camera`. The angle of
-view is `VIEWER_FOV` (50°) in both. Ambient occlusion is not part of the rig, and thumbnails and
-`./render` keep their own lights.
+view is `VIEWER_FOV` (50°) in both. Ambient occlusion is not part of the rig: it was tried in a
+developer's script and left there (`scripts/measure-studio-effects.ts`,
+[below](#the-scripts-own-lights)). Thumbnails and `./render` keep their own lights.
 
 ### Where the camera stands
 
@@ -561,7 +562,7 @@ It is a subset of upstream's light
 | `position x y z`             | Where a point light or a spotlight stands, in the script's units. One value is X alone, as every `position`.                                                                                                                |
 | `orientation roll yaw pitch` | Which way a directional light or a spotlight shines, with every orientation's units and signs: half-turns, clockwise. A light that is not turned shines down -Z, as a camera looks; the same values turn both the same way. |
 | `spread`                     | A spotlight's alone: the whole angle of its cone in half-turns, from 0 to 1. 0.25 (45°) without one, as upstream (`SCRIPT_LIGHT_SPREAD`).                                                                                   |
-| `penumbra`                   | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one (`SCRIPT_LIGHT_PENUMBRA`).                            |
+| `penumbra`                   | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one, as upstream (`SCRIPT_LIGHT_PENUMBRA`).               |
 | anything else (`shadow`, …)  | Named in a warning and not used.                                                                                                                                                                                            |
 
 Which of `position` and `orientation` a light has says what kind it is, as upstream:
@@ -610,9 +611,10 @@ What is upstream's here was checked against its Lights page: an empty block is a
 light added to the default lighting, an orientation alone is directional and shines down -Z
 turned as a camera is, a position alone is a point light, both make a spotlight, a light that is
 not ambient replaces the default lighting, at most 8 of those, the alpha of `color` as the
-brightness, and `spread` as the whole cone in half-turns from 0 to 1 with 0.25 the default. What
-is this package's own choice, and not checked against upstream: the default `penumbra` of 1, how
-bright a light of alpha 1 is, and that lights do not dim with distance. Thumbnails (`Preview`)
+brightness, `spread` as the whole cone in half-turns from 0 to 1 with 0.25 the default, and the
+default `penumbra` of 1. What is this package's own choice, and not upstream's: how bright a
+light of alpha 1 is (`SCRIPT_LIGHT_INTENSITY`), and that lights do not dim with distance (no
+falloff). Thumbnails (`Preview`)
 and `./render` do not read the lights and keep their own.
 
 For developers, `scripts/compare-lighting.ts` repeats the comparison in the built MCP view and in
@@ -656,6 +658,32 @@ and so do their fitted views and their views from a script's camera. What still 
 opens with its grid on and stands on the host theme's ground (its own dark one without a theme),
 and the page has no icon font (the host loads Material Icons; the toolbar is outside the
 pictures).
+
+`scripts/measure-studio-effects.ts` measures what each part of the studio rig does and costs, and
+tries ambient occlusion beside them. It needs no build (its page is bundled from the sources in
+memory), only Puppeteer's Chromium:
+
+```sh
+yarn tsx packages/shapescript/scripts/measure-studio-effects.ts <output directory> [--runs 3] [--frames 90] [--gpu]
+```
+
+It draws the same four models from the same fixed viewpoints on a canvas made as both viewers
+make theirs (800 x 441, antialiased, transparent), under `createViewerLighting`, seven ways: the
+default lights; the studio rig whole; the rig without tone mapping, without the ground shadow,
+and with the shadow's edge not blurred (`shadowRadius: 0`); the rig through Three.js's
+post-processing chain with no effect in it (`EffectComposer`, `RenderPass`, `OutputPass`); and
+that chain with its ambient occlusion pass (`GTAOPass`). For each it times the first frame and
+every frame of one turn of the camera about the model, each frame finished before the next is
+begun, and writes `<model>-<way>.png`, `<model>-ao-occlusion.png` (the occlusion alone) and
+`results.json`. It prints the timings (medians of the runs), how each picture differs from the
+one it is compared with (pixels, alpha, the outline, brightness), and what the chain and the AO
+pass would add to a bundle that already holds three. The default lights are drawn again last and
+must give their first picture, pixel for pixel, or it exits 1.
+
+**The ambient occlusion is in that script's page alone.** Neither viewer imports the
+post-processing chain, `StudioSettings` has no switch for it, and the default display is as it
+was. What the measurements said, and why it stays an experiment, is in
+[PLAN.md](./PLAN.md) (phase 1).
 
 ## Builders and additional expressions
 
