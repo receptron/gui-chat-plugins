@@ -627,6 +627,15 @@ export interface ParametricNode {
   /** `point x y z`: the place of the surface at `u`, `v`. Three expressions,
    *  or one that is a vector. Absent in a block that wrote none. */
   point?: { line?: number; coordinates: Expression[] };
+  /** `displace h [scale s] [seed n]`: the surface moved along its own
+   *  normals by a seeded noise, from 0 to `h` (a terrain's hills). `scale`
+   *  and `seed` are a `noise` line's: 1 and 0 when absent. */
+  displace?: {
+    line?: number;
+    height: Expression;
+    scale?: Expression;
+    seed?: Expression;
+  };
   /** The block's own options: placement, material and `name`. */
   properties: ShapeProperties;
 }

@@ -13,6 +13,7 @@
 
 import * as THREE from "three";
 import { at } from "./at";
+import { noiseValueAt, type Noise } from "./noise";
 
 /** Segments along a parameter when the block names none. */
 export const DEFAULT_PARAMETRIC_SEGMENTS = 32;
@@ -246,6 +247,41 @@ export function parametricSurface(
       uvs.set([i / su, j / sv], k * 2);
     }
   return { positions: Float32Array.from(p), normals, uvs, indices, closed };
+}
+
+/** `displace h [scale s] [seed n]`: how far a surface is raised, and by
+ *  which noise (a `noise` line's `scale` and `seed`). */
+export interface ParametricDisplacement extends Pick<Noise, "scale" | "seed"> {
+  height: number;
+}
+
+/** A surface's grid of points, each moved along the surface's normal there
+ *  by `height` times the noise at the point (`noiseValueAt`: 0 to 1, the
+ *  same bits on every machine): a plane becomes hills, a ball a rock.
+ *
+ *  The noise is read where the point is and nowhere else, so the two sides
+ *  of a seam and the points of a pole, which are at one place with one
+ *  normal, are moved alike and stay joined, and a part of a larger grid has
+ *  the hills that part of the whole has. The result is points for
+ *  `parametricSurface`, which gives the hills normals of their own. The work
+ *  is the grid's points, a fixed number of steps each. */
+export function displacedPoints(
+  surface: Pick<ParametricSurface, "positions" | "normals">,
+  { height, scale, seed }: ParametricDisplacement,
+): Float64Array {
+  const { positions, normals } = surface;
+  const points = new Float64Array(positions.length);
+  for (let k = 0; k < positions.length; k += 3) {
+    const point: Vector = [
+      at(positions, k),
+      at(positions, k + 1),
+      at(positions, k + 2),
+    ];
+    const raised = height * noiseValueAt({ scale, seed }, point);
+    for (let axis = 0; axis < 3; axis++)
+      points[k + axis] = at(point, axis) + raised * at(normals, k + axis);
+  }
+  return points;
 }
 
 /** A surface as an indexed geometry, with normals and uv. */

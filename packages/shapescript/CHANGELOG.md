@@ -433,6 +433,16 @@
   triangles are the cost, ×1.0 to ×1.3. `scripts/measure-instancing.ts` measures
   it, and the README's "Repeated shapes are drawn as instances" has the method and what the
   numbers do not say. Thumbnails and `./render` draw as before.
+- **Terrain.** A `displace h [scale s] [seed n]` line in a `parametric` raises its surface along
+  its own normals by a seeded noise, 0 to `h`: a field becomes hills, a ball a rock. The grid is
+  the `parametric`'s and the noise is `noise`'s (its `scale` and `seed`, with its defaults; the
+  same seed is the same hills on every machine, and the script's `seed` and `rnd` are not
+  touched), so the one new word is `displace`, which is not a keyword. The hills have normals of
+  their own and the grid's uv, vertices and triangles; a seam and a pole stay joined; a block
+  over part of a range has the hills of the whole; and a `scatter` takes the result as its
+  `surface`. The work is what a `parametric` already counts before it starts, and the line's
+  numbers are checked first. Nothing new is exported. A new sample, "Pine Lake". See the
+  README's "Terrain: `displace`".
 
 ## 8.4.1
 
