@@ -199,6 +199,21 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           polygon { sides 6 }
       }
   }
+- tube (not upstream's: a round tube through points in 3D with a radius at each, for branches, cables, pipes
+  and horns; capped at both ends, a solid for CSG and printing. Each line is point x y z radius r: a radius,
+  not a diameter. A radius line of the block's own serves the points that name none; a first or last radius
+  of 0 ends the tube in a point. smooth draws a curve through the points; without it the pieces are straight
+  and each bend is mitred. sides, optional, is the sides round. Points may come from a for loop. Keep every
+  bend wider than the tube is thick and no turn at one point over 0.75 half-turns: a tighter one is refused,
+  naming the points):
+  tube {
+      smooth
+      color (0.45 0.3 0.18)
+      point 0 0 0 radius 0.3
+      point 0.1 1 0 radius 0.2
+      point 0.6 1.8 0.3 radius 0.1
+      point 0.8 2.6 0.2 radius 0
+  }
 - extrude … along (a section swept along a path, capped at the ends of an open path):
   extrude {
       circle { size 0.1 }

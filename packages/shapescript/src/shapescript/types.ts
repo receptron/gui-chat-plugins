@@ -134,6 +134,7 @@ export type SceneNode =
   | HullNode
   | MinkowskiNode
   | BevelNode
+  | TubeNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -446,6 +447,44 @@ export interface BevelNode {
   segments?: Expression;
   /** Everything else in the block, which builds the box or the extrusion. */
   children: SceneNode[];
+}
+
+/** `tube { point x y z radius r … }`: a round tube through points in space,
+ *  with a radius at each. Not upstream's: an extension of this package. */
+export interface TubeNode {
+  type: "tube";
+  /** 1-based line of the `tube` keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** `smooth` / `smooth n`: a curve through the points, drawn in `steps`
+   *  pieces between each two (from `detail` when it names none). Absent for
+   *  straight pieces from point to point. */
+  smooth?: { steps?: Expression };
+  /** The block's own options: placement, material, `detail`, and here
+   *  `radius` (of the points that name none) and `sides` (round the tube). */
+  properties: ShapeProperties;
+  /** The points, and the loops and definitions that make them. */
+  commands: TubeCommand[];
+}
+
+export type TubeCommand = DefineNode | TubePointCommand | TubeForCommand;
+
+/** `point x [y [z]] [radius r]` inside a tube. */
+export interface TubePointCommand {
+  type: "point";
+  /** 1-based line of the `point`. */
+  line?: number;
+  /** One to three coordinates (the missing ones are 0), or one expression
+   *  that is a vector. */
+  coordinates: Expression[];
+  radius?: Expression;
+}
+
+export interface TubeForCommand {
+  type: "for";
+  variable: string;
+  iterable: Expression;
+  commands: TubeCommand[];
 }
 
 /** `text "Hello"` / `text { size 0.5 … "Hello" }`: glyph outlines laid out

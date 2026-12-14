@@ -210,4 +210,81 @@ difference {
 }`,
     },
   },
+  {
+    name: "Tube",
+    args: {
+      title: "Branches and Cables",
+      script: `// tube draws a round tube through points in space, with a radius at each
+
+define bark (0.45 0.3 0.18)
+
+// A tree: a trunk and two branches. smooth draws a curve through the
+// points, and a last radius of 0 ends each in a point
+tube {
+    color bark
+    smooth
+    point 0 0 0 radius 0.35
+    point 0.05 1 0 radius 0.25
+    point -0.1 2 0.1 radius 0.18
+    point 0 3 0 radius 0
+}
+tube {
+    color bark
+    smooth
+    point 0.02 0.9 0 radius 0.16
+    point 0.7 1.5 0.2 radius 0.1
+    point 1.1 2.3 0.3 radius 0
+}
+tube {
+    color bark
+    smooth
+    point -0.05 1.6 0.05 radius 0.12
+    point -0.6 2 -0.3 radius 0.07
+    point -0.8 2.7 -0.5 radius 0
+}
+
+// A cable: the block's own radius serves every point that names none
+tube {
+    position 2 0 0
+    color (0.15 0.15 0.18)
+    radius 0.06
+    sides 12
+    smooth
+    point 0 0.06 0
+    point 1 0.06 0.4
+    point 1.2 0.8 0
+    point 2 1.2 -0.4
+    point 2.2 2 0
+}
+
+// Points from a loop: a spring
+tube {
+    position -2.5 0 0
+    color (0.7 0.72 0.75)
+    radius 0.07
+    sides 10
+    for i in 0 to 60 {
+        point 0.5 * cos(i / 4) i / 20 0.5 * sin(i / 4)
+    }
+}
+
+// Without smooth the pieces are straight and each bend is mitred. A tube is
+// a solid: a thinner one, a little longer at both ends, hollows a pipe
+difference {
+    tube {
+        color (0.8 0.5 0.25)
+        radius 0.3
+        point -1.5 0.3 2.5
+        point 0 0.3 2.5
+        point 0 1.8 2.5
+    }
+    tube {
+        radius 0.22
+        point -1.6 0.3 2.5
+        point 0 0.3 2.5
+        point 0 1.9 2.5
+    }
+}`,
+    },
+  },
 ];
