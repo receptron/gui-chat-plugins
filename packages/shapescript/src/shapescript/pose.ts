@@ -209,6 +209,25 @@ class Pose implements ModelAnimation {
     return at;
   }
 
+  /** The whole motion as samples (`samplePoseClip`). Reading it stands the
+   *  groups at one time after another; they are stood back where they were,
+   *  to the bit, since a pose depends on its time alone. */
+  clip(): PoseClip | undefined {
+    try {
+      return sampleClip(this.tracks, this.duration, (index, time) =>
+        this.place(
+          this.tracks[index] as PoseTrack,
+          time,
+          this.hints[index] as [number, number, number],
+        ),
+      );
+    } finally {
+      const stood = this.applied ?? 0;
+      this.applied = undefined;
+      this.seek(stood);
+    }
+  }
+
   private place(
     track: PoseTrack,
     time: number,
@@ -337,4 +356,305 @@ export function describePoseAt(at: PoseAt): string {
       ? ` (\`time\` ${seconds(at.asked)} is past the end, so this is the last pose)`
       : "";
   return `Posed at ${seconds(at.time)} s of ${seconds(at.duration)} s${past}.`;
+}
+
+// ── A model's whole motion, as samples for a file ──────────────────────────
+//
+// A file that plays (a GLB's animation, a USDZ's time samples) cannot hold a
+// pose evaluator: it holds values at times, and a player goes evenly between
+// them (a straight line for a position and a scale, the shortest turn for a
+// rotation). `samplePoseClip` reads this module's own poses at times chosen
+// so that going evenly between them is the motion: every key, the moment
+// before a `hold` jumps, and steps between keys wherever the motion is not
+// even (a turn, an `ease smooth`). It is the one sampler both formats write
+// from, and it is bounded: by ticks, by samples, and it says so when a
+// motion does not fit.
+
+/** The ticks a second a clip's times are whole numbers of: the first that
+ *  keeps the clip within `MAX_CLIP_TICKS`. 600 divides by 24, 25, 30 and 60. */
+export const CLIP_TICK_RATES: readonly number[] = [600, 60];
+
+/** The most ticks a clip is long. Below it every tick is a time of its own
+ *  both as a GLB's 32-bit float seconds and as a USDZ's seven-digit time
+ *  code at 60 a second; past it two would be written as one. */
+export const MAX_CLIP_TICKS = 4_000_000;
+
+/** The most samples one clip holds, over all its tracks. */
+export const MAX_CLIP_SAMPLES = 65_536;
+
+/** Samples a second where the motion between two keys is a curve. */
+export const CLIP_SAMPLE_RATE = 60;
+
+/** The turn between two samples, in half-turns: what is asked for (15°), and
+ *  the most there may be (60°). A player turns the shortest way between two
+ *  samples, so a turn sampled a half-turn apart or more plays as another. */
+const CLIP_TURN = 1 / 12;
+const CLIP_TURN_LIMIT = 1 / 3;
+
+/** The steepest `ease smooth` is, against an even pace. */
+const SMOOTH_PEAK = 1.5;
+
+/** How far a channel's numbers may differ and be one value in a file, as a
+ *  share of their size: below what 32-bit floats and seven digits keep. */
+const CLIP_STILL = 1e-7;
+
+/** One group's samples. A channel is absent when it stays as it is. */
+export interface PoseClipTrack {
+  /** The group the samples place: a `PoseTrack`'s target. */
+  target: THREE.Object3D;
+  /** Seconds, each later than the one before, from 0 to the clip's duration:
+   *  each a whole number of ticks. */
+  times: number[];
+  /** `x y z` a time: the group's own position in its parent. */
+  position?: number[];
+  /** `x y z w` a time, each on the side of the one before (of the two
+   *  quaternions one rotation has). */
+  quaternion?: number[];
+  /** The three scales a time. */
+  scale?: number[];
+}
+
+/** A model's whole motion as samples: read with `samplePoseClip`. */
+export interface PoseClip {
+  /** Seconds: the model's duration, as a whole number of ticks. */
+  duration: number;
+  /** Ticks a second: one of `CLIP_TICK_RATES`. */
+  tickRate: number;
+  /** One for each group that moves, in the order of the model's tracks. */
+  tracks: PoseClipTrack[];
+  /** Every track's sample count, added up. */
+  samples: number;
+}
+
+/** A stretch between two times of a track where none of its channels passes
+ *  a key, and how many samples it is to end with. */
+interface ClipStretch {
+  from: number;
+  to: number;
+  fromTick: number;
+  toTick: number;
+  /** A `hold`: the value of `from` until one tick before `to`. */
+  held: boolean;
+  /** The fewest steps (the turn limit), and the steps asked for. */
+  must: number;
+  want: number;
+}
+
+function clipTickRate(duration: number): number {
+  const rate = CLIP_TICK_RATES.find(
+    (each) => duration * each <= MAX_CLIP_TICKS,
+  );
+  if (rate === undefined) {
+    const slowest = CLIP_TICK_RATES[CLIP_TICK_RATES.length - 1] as number;
+    throw new Error(
+      `This motion is too long to write as an animation: ${seconds(duration)} s, and the most is ${seconds(MAX_CLIP_TICKS / slowest)} s. Export a still pose (\`time\`) instead.`,
+    );
+  }
+  return rate;
+}
+
+/** The stretches of one track, earliest first. */
+function clipStretches(
+  track: PoseTrack,
+  duration: number,
+  tickOf: (time: number) => number,
+): ClipStretch[] {
+  const knots = new Set([0, duration]);
+  for (const name of CHANNELS)
+    for (const time of track[name]?.times ?? []) knots.add(time);
+  const times = [...knots].sort((a, b) => a - b);
+  const held = track.ease === "hold";
+  const peak = track.ease === "smooth" ? SMOOTH_PEAK : 1;
+  const before: [number, number, number] = [0, 0, 0];
+  const after: [number, number, number] = [0, 0, 0];
+  const stretches: ClipStretch[] = [];
+  for (let index = 1; index < times.length; index++) {
+    const from = times[index - 1] as number;
+    const to = times[index] as number;
+    const fromTick = tickOf(from);
+    const toTick = tickOf(to);
+    let moves = false;
+    let turn = 0;
+    let axes = 0;
+    for (const name of CHANNELS) {
+      const channel = track[name];
+      if (!channel) continue;
+      // Within a stretch a channel is between two keys of its own and goes
+      // one way, so its two ends tell how far.
+      sample(channel, "linear", from, 0, before);
+      sample(channel, "linear", to, 0, after);
+      for (let axis = 0; axis < 3; axis++) {
+        const change = Math.abs(
+          (after[axis] as number) - (before[axis] as number),
+        );
+        if (!(change > 0)) continue;
+        moves = true;
+        if (name !== "orientation") continue;
+        turn = Math.max(turn, change);
+        axes += 1;
+      }
+    }
+    // A step is a tick at least, and a `hold` is its two ends.
+    const most = Math.max(1, toTick - fromTick);
+    const steps = (count: number): number =>
+      held ? 1 : Math.min(most, Math.max(1, Math.ceil(count)));
+    // A turn between two keys a tick apart or less is a jump, and is played
+    // as one. Over more ticks it is a turn, and one too fast for its ticks
+    // would play as another turn: refused, not written wrong.
+    if (!held && most > 1 && (turn * peak) / CLIP_TURN_LIMIT > most)
+      throw new Error(
+        `This motion turns too fast to write as an animation: the \`animate\` block${track.line === undefined ? "" : ` at line ${track.line}`} turns ${seconds(turn / 2)} times between ${seconds(from)} s and ${seconds(to)} s. Export a still pose (\`time\`) instead.`,
+      );
+    // Not even between two samples: an eased pace, and a turn about more
+    // than one axis (roll, yaw and pitch each go evenly; their product does
+    // not turn about one line).
+    const curved = moves && (track.ease === "smooth" || axes > 1);
+    stretches.push({
+      from,
+      to,
+      fromTick,
+      toTick,
+      held,
+      must: steps((turn * peak) / CLIP_TURN_LIMIT),
+      want: steps(
+        Math.max(
+          (turn * peak) / CLIP_TURN,
+          curved ? (to - from) * CLIP_SAMPLE_RATE : 0,
+        ),
+      ),
+    });
+  }
+  return stretches;
+}
+
+/** Whether a channel's samples differ by more than a file keeps. */
+function clipMoves(values: readonly number[], size: number): boolean {
+  for (let index = size; index < values.length; index++) {
+    const first = values[index % size] as number;
+    const here = values[index] as number;
+    if (Math.abs(here - first) > CLIP_STILL * Math.max(1, Math.abs(first)))
+      return true;
+  }
+  return false;
+}
+
+/** `model`'s whole motion as samples a file can play: undefined for a model
+ *  that does not move (no `animate` block with a key after time 0, or keys
+ *  that all say the same). The model is left standing as it stood.
+ *
+ *  What a player shows between two samples is this module's pose, to a
+ *  file's own precision, at every key and wherever the motion is even (a
+ *  position, a size, a turn about one axis, under `ease linear`). Elsewhere
+ *  it is as near as `CLIP_SAMPLE_RATE` samples a second and `CLIP_TURN` a
+ *  step bring it. A `hold` jumps over one tick, not in no time. A key is
+ *  written at the tick nearest it, and two keys of one block within a tick
+ *  are written as the later.
+ *
+ *  Throws for a motion that does not fit: longer than `MAX_CLIP_TICKS`,
+ *  turning further than `CLIP_TURN_LIMIT` a tick, or turning so far that
+ *  samples `CLIP_TURN_LIMIT` apart are more than `MAX_CLIP_SAMPLES`. Within
+ *  that, a motion that asks for more samples than
+ *  the most is given fewer between its keys, every stretch by one share. */
+export function samplePoseClip(model: THREE.Object3D): PoseClip | undefined {
+  const pose = POSES.get(model);
+  if (!pose || !(pose.duration > 0)) return undefined;
+  return pose.clip();
+}
+
+function sampleClip(
+  tracks: readonly PoseTrack[],
+  duration: number,
+  place: (index: number, time: number) => void,
+): PoseClip | undefined {
+  const tickRate = clipTickRate(duration);
+  const endTick = Math.max(1, Math.round(duration * tickRate));
+  const tickOf = (time: number): number =>
+    time >= duration ? endTick : Math.min(endTick, Math.round(time * tickRate));
+  const plans = tracks.map((track) => clipStretches(track, duration, tickOf));
+  // Each track opens with a sample at 0, and a `hold` stretch ends with two.
+  let must = 0;
+  let more = 0;
+  for (const stretches of plans) {
+    must += 1;
+    for (const stretch of stretches) {
+      must += stretch.held ? 2 : stretch.must;
+      more += stretch.want - stretch.must;
+    }
+  }
+  if (must > MAX_CLIP_SAMPLES)
+    throw new Error(
+      `This motion is too much to write as an animation: it takes ${must} samples at least, and the most is ${MAX_CLIP_SAMPLES}. Fewer keys or fewer turns fit; or export a still pose (\`time\`) instead.`,
+    );
+  const share = more > 0 ? Math.min(1, (MAX_CLIP_SAMPLES - must) / more) : 0;
+
+  const clip: PoseClip = {
+    duration: endTick / tickRate,
+    tickRate,
+    tracks: [],
+    samples: 0,
+  };
+  tracks.forEach(({ target }, index) => {
+    const ticks: number[] = [];
+    const position: number[] = [];
+    const quaternion: number[] = [];
+    const scale: number[] = [];
+    /** The pose at `time`, written at `tick`: over the sample before when
+     *  that is the same tick (two keys within one). */
+    const read = (tick: number, time: number): void => {
+      place(index, time);
+      const slot = ticks.length - (ticks[ticks.length - 1] === tick ? 1 : 0);
+      ticks[slot] = tick;
+      target.position.toArray(position, slot * 3);
+      target.scale.toArray(scale, slot * 3);
+      // One rotation has two quaternions: the one on the side of the sample
+      // before is written, for a player that does not look for the shorter
+      // way itself.
+      const turn = target.quaternion.toArray();
+      let side = 0;
+      if (slot > 0)
+        turn.forEach((value, axis) => {
+          side += (quaternion[(slot - 1) * 4 + axis] as number) * value;
+        });
+      turn.forEach((value, axis) => {
+        quaternion[slot * 4 + axis] = side < 0 ? -value : value;
+      });
+    };
+    read(0, 0);
+    for (const stretch of plans[index] as ClipStretch[]) {
+      const { from, to, fromTick, toTick } = stretch;
+      if (stretch.held) {
+        if (toTick - 1 > fromTick) read(toTick - 1, from);
+      } else {
+        const steps =
+          stretch.must + Math.floor((stretch.want - stretch.must) * share);
+        // Between two keys a sample is the pose AT its tick; a key's is the
+        // pose at the key, written at the tick nearest it.
+        for (let step = 1; step < steps; step++) {
+          const tick =
+            fromTick + Math.round(((toTick - fromTick) * step) / steps);
+          read(tick, tick / tickRate);
+        }
+      }
+      read(toTick, to);
+    }
+    const moving: PoseClipTrack = {
+      target,
+      times: ticks.map((tick) => tick / tickRate),
+    };
+    if (clipMoves(position, 3)) moving.position = position;
+    if (clipMoves(quaternion, 4)) moving.quaternion = quaternion;
+    if (clipMoves(scale, 3)) moving.scale = scale;
+    if (!moving.position && !moving.quaternion && !moving.scale) return;
+    clip.tracks.push(moving);
+    clip.samples += ticks.length;
+  });
+  return clip.tracks.length > 0 ? clip : undefined;
+}
+
+/** A clip in a sentence, for the agent that asked for the animation. */
+export function describePoseClip(clip: PoseClip | undefined): string {
+  if (!clip)
+    return "`animation` was asked for, but this model does not move (no `animate` block with a key after time 0): the file is a still model.";
+  const parts = clip.tracks.length;
+  return `The file plays the whole motion: one animation of ${seconds(clip.duration)} s, ${parts} moving part${parts === 1 ? "" : "s"}, ${clip.samples} samples.`;
 }

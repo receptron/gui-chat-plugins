@@ -18,6 +18,7 @@ const ko: Messages = {
   downloadUsdz: "AR Quick Look",
   downloadGlb: "웹 및 게임 엔진용",
   downloadStl: "3D 프린팅용",
+  downloadAnimated: "전체 움직임 포함, 재생 가능",
   exportError: "내보내기 실패:",
   copyScript: "복사",
   copied: "복사됨",

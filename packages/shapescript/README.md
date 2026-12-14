@@ -64,7 +64,8 @@ for i in 1 to count {
 ## USDZ export
 
 `exportShapeScriptUsdz` writes a model out as a USDZ archive (AR Quick Look on Apple devices, or
-any USD viewer). A host wires it against the same `{ files: { artifacts, byPath? } }` context shape
+any USD viewer): a still model, at an optional `time`, and with `animation: true` one that plays
+its whole motion ("The whole motion in a GLB or a USDZ"). A host wires it against the same `{ files: { artifacts, byPath? } }` context shape
 `executeShapeScriptDispatch` takes — a full `FileOps`, or just `read` / `write` / `exists`
 (`ShapeFileOps`) — no browser, no `node:*`:
 
@@ -2415,7 +2416,7 @@ each is exactly what it was**: nothing is posed, and no line is added to what it
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `presentShapeScript`                                 | The report is of that pose (`jsonData.pose` says where), and `data.time` opens the View standing there, paused. |
 | `renderShapeScript`                                  | The sheet and the viewer still (`quality: "viewer"`) are of that pose, as is the report beside the still.       |
-| `exportShapeScriptUsdz`, `exportShapeScriptStl`      | The file is that pose, as a still model; for the STL, the one solid and its print report.                       |
+| `exportShapeScriptUsdz`, `exportShapeScriptStl`      | The file stands in that pose; for the STL, the one solid and its print report.                                  |
 | `shapeScriptToUsdz` / `Glb` / `Stl` / `PrintableStl` | `{ time }` in the options; `onPosed` is told where the model was stood.                                         |
 | `renderShapeScriptSheet`, `renderShapeScriptStill`   | `time` in the options.                                                                                          |
 | The View's and the MCP view's **Download**           | The model as it stood when the format was picked, playing or not.                                               |
@@ -2424,8 +2425,7 @@ each is exactly what it was**: nothing is posed, and no line is added to what it
   (`Posed at 2 s of 2 s (…past the end…)`). What is not a time (negative, not a number) is
   refused as an argument, before anything is built. A model that does not move is as it is
   without `time`, and the answer says that it does not move.
-- **A file is still.** It holds the pose and no keys: a clip of the whole motion in a GLB or a
-  USDZ is not written yet.
+- **A file is still** unless its motion is asked for (below): it holds the pose and no keys.
 - **The viewer still at a time is a frame of the playback**: the camera, the ground and the
   shadow are fitted to the room the whole motion takes (`motionBounds`), as the viewers' are,
   so stills at different times are seen from one place. Without `time` it is fitted to the
@@ -2500,9 +2500,66 @@ moving arm, with less motion asked for, and unmounting while playing; then a res
 time, a download picked while it plays (the file is the pose at the click, and the playback
 goes on), and `renderShapeScript`'s sheet and viewer still at a time.
 
-Not yet: a time for the tools and the downloads, animation written into a GLB or USDZ, a choice
-not to loop, keys from a loop, an ease for each key, a repeat of a block's own, colours and
-materials, skeletons and physics.
+Not yet: a choice not to loop, keys from a loop, an ease for each key, a repeat of a block's
+own, colours and materials, skeletons, skinning and physics.
+
+### The whole motion in a GLB or a USDZ
+
+Asked for, a GLB or a USDZ plays: **`animation: true`**, never the default. Without it every
+file is the still model it was, with or without `time`.
+
+| Where                                      | To ask                                                                |
+| ------------------------------------------ | --------------------------------------------------------------------- |
+| `shapeScriptToGlb`, `shapeScriptToUsdz`    | `{ animation: true }`; `onClip` is told what was sampled.             |
+| `sceneToGlb`, `sceneToUsdz`                | `{ clip: samplePoseClip(model) }`, for a model already built.         |
+| `exportShapeScriptUsdz`                    | `animation: true`; the answer says how long, how many parts, samples. |
+| The View's and the MCP view's **Download** | **USDZ (animated)** and **GLB (animated)**, for a model that moves.   |
+
+```ts
+const glb = await shapeScriptToGlb(script, { animation: true }); // plays the whole motion
+const posed = await shapeScriptToGlb(script, { animation: true, time: 1.5 }); // and stands at 1.5 s
+```
+
+- **The file's own pose is unchanged**: the first, or the one at `time`. A viewer that plays
+  nothing shows that; one that plays shows the motion from 0 to the model's duration. A model
+  that does not move is written still, and `onClip` and the tool's answer say so. An STL holds
+  no motion.
+- **One sampler for both formats**, `samplePoseClip(model)` in `pose.ts`: it reads the pose
+  evaluator at chosen times and leaves the model standing as it stood, to the bit. A GLB gets
+  one animation, `motion`, with a `LINEAR` sampler for each moving node's translation, rotation
+  or scale; a USDZ gets time samples on each moving prim's `xformOp:translate`, `orient` and
+  `scale`, with the stage's `startTimeCode`, `endTimeCode` and 60 time codes a second. A channel
+  that stays is not written. A block is written in its parent's space, so a joint inside a joint
+  is carried by the file's own tree, as in the model.
+- **What is sampled.** A player goes evenly between two samples: a straight line for a position
+  and a scale, the shorter turn for a rotation. So the samples are every key; under `ease hold`,
+  the old value one tick before each key (a jump takes one tick, not no time); and between keys:
+  - nothing more where the motion is even (a position, a size, a turn about one axis, under
+    `ease linear`) and no further than 15° a step for a turn. `orientation 0` to `orientation 4`
+    is 48 steps, not two samples a player would see as no turn;
+  - 60 a second under `ease smooth`, and for a turn about more than one axis.
+
+  Each rotation is written on the side of the one before, of the two quaternions it has.
+
+- **Time is in ticks**: 600 a second (60 for a motion over 6,666 s), so that every sample is a
+  time of its own both as a GLB's 32-bit seconds and as a USDZ's seven-digit time codes. A key is
+  written at the tick nearest it (at most 1/1200 s away), with the pose at the key itself; two
+  keys of one block within a tick are written as the later.
+- **It is bounded, and says when a motion does not fit.** A clip holds 65,536 samples at most
+  (`MAX_CLIP_SAMPLES`), over all its blocks: a motion that asks for more is given fewer between
+  its keys, every stretch by one share, down to the keys and a step each 60° of turn. Refused,
+  with a sentence that names `time` as the way to a still file: a motion over 66,666 s, one whose
+  keys and turns alone are more samples than the most, and a turn of more than 60° a tick (100
+  turns a second), which no player could tell from another turn.
+- **How near.** The sample "Swinging Desk Lamp" (three joints, `ease smooth`, 2.6 high), read
+  back and played, is within 0.0001 of the pose evaluator at its keys and between them, in both
+  formats (`test/test_animation_export.ts`).
+
+Checked by reading the files back with what the package already has: a GLB by three's
+`GLTFLoader` and `AnimationMixer`, a USDZ by its archive's text, interpolated as a USD stage
+does. **Not checked**: AR Quick Look, Blender, a game engine or any other player on a device.
+A USDZ's time samples are standard USD, and whether Quick Look plays them on its own or loops
+them is its to decide: the file asks for neither.
 
 ## Repeated shapes are drawn as instances
 

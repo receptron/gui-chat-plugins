@@ -521,6 +521,29 @@
     carry `pose`.
   - The View keeps whatever else a result's `data` carries when it writes the script back (an
     applied edit, a file read again): it wrote `script` and `filePath` alone.
+- **The whole motion in a GLB or a USDZ, when asked for.** `shapeScriptToGlb` and
+  `shapeScriptToUsdz` take `animation: true`, `exportShapeScriptUsdz` takes `animation`, and the
+  Download menu of a model that moves has **USDZ (animated)** and **GLB (animated)**. Without it
+  every file is the still model it was. With it the file still stands in its first pose, or the
+  one at `time`, and plays the motion from 0 to its end: one animation in a GLB, time samples on
+  each moving prim in a USDZ. A model that does not move is written still, and the answer says
+  so. See the README's "The whole motion in a GLB or a USDZ".
+  - Both are written from one sampler, `samplePoseClip` on `.`, which reads the pose evaluator
+    and leaves the model as it stood: every key, the value before each `hold` jump, a step each
+    15° of a turn, and 60 samples a second where the motion between keys is a curve.
+  - Times are whole ticks (600 a second), which a GLB's 32-bit seconds and a USDZ's seven-digit
+    time codes both keep apart. A clip holds 65,536 samples at most: a longer motion gets fewer
+    between its keys, and one that cannot fit (over 66,666 s, or turning more than 60° a tick)
+    is refused with a sentence, not written wrong.
+  - On `.`: `samplePoseClip`, `describePoseClip`, `PoseClip`, `PoseClipTrack`,
+    `CLIP_TICK_RATES`, `CLIP_SAMPLE_RATE`, `MAX_CLIP_TICKS`, `MAX_CLIP_SAMPLES`,
+    `ClipExportOptions` (`animation`, `onClip`), `SerialiseOptions` (`sceneToGlb` and
+    `sceneToUsdz` take `{ clip }`), `USDZ_TIME_CODES_PER_SECOND` and `CLIP_NAME`. The USDZ
+    tool's result carries `animation`. One new message (`downloadAnimated`) in all eight
+    languages.
+  - Read back and played in the tests (three's `GLTFLoader` and mixer; a USDZ's own text), the
+    sample lamp is within 0.0001 of the pose evaluator. Not tried in AR Quick Look or any other
+    player.
 
 ## 8.4.1
 

@@ -93,7 +93,9 @@ both are what they were: the first pose, and a view that plays as it opens. A ti
 is the last pose; one that is no time is refused (`INVALID_ARGUMENT`); a model that does not
 move is as without one. **Download** gives the model as it stood when the format was picked,
 playing or not: the time is read at the click, and the file is made from a model of its own, so
-the one on screen plays on. `share_shapescript` and `show_shapescript` take no time: a shared
+the one on screen plays on. For a model that moves the menu also has **USDZ (animated)** and
+**GLB (animated)**: the same file, which plays the whole motion as well (the plugin's README,
+"The whole motion in a GLB or a USDZ"). `share_shapescript` and `show_shapescript` take no time: a shared
 model's card and its sheet are the first pose. (The plugin's README, "At a time".)
 
 A script's own `light` blocks light the model here as in the plugin's View (a subset of
