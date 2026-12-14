@@ -634,11 +634,13 @@ export interface SubdivisionCreaseCommand {
 }
 
 /** `bend { angle a … }`, `twist { angle a … }`, `taper { factor f … }`: the
- *  shapes the block builds, deformed along one of its axes. Not upstream's:
- *  an extension of this package. */
+ *  shapes the block builds, deformed along one of its axes; and `lattice {
+ *  divisions l m n; move i j k dx dy dz … }`: deformed by the moved control
+ *  points of the box round them. Not upstream's: an extension of this
+ *  package. */
 export interface DeformNode {
   type: "deform";
-  kind: "bend" | "twist" | "taper";
+  kind: "bend" | "twist" | "taper" | "lattice";
   /** 1-based line of the block's keyword; absent in a tree not parsed from
    *  source. */
   line?: number;
@@ -652,10 +654,23 @@ export interface DeformNode {
   factor?: Expression;
   /** Parts the shapes are cut in along the axis before they are deformed. */
   segments?: Expression;
+  /** `lattice`: the parts its box is divided in, one number or one an axis. */
+  divisions?: Expression[];
+  /** `lattice`: its `move` lines, in order. */
+  moves?: LatticeMoveCommand[];
   /** `position`, `orientation` and `size`, which place the result. */
   properties: ShapeProperties;
   /** Everything else in the block, which builds what is deformed. */
   children: SceneNode[];
+}
+
+/** One `move i j k dx dy dz` line of a `lattice`: a control point, numbered
+ *  from 1 along each axis, and how far it moves. */
+export interface LatticeMoveCommand {
+  /** 1-based line of the `move`. */
+  line?: number;
+  /** The six numbers, or tuples that hold them. */
+  values: Expression[];
 }
 
 export type AxisName = "x" | "y" | "z";

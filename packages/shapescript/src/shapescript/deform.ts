@@ -136,7 +136,7 @@ export function sliceCuts(
  *  millionth of the shapes' reach on that axis, and no less than what a
  *  32-bit position that far from the origin can tell apart. */
 export function deformCuts(
-  kind: DeformKind,
+  kind: DeformKind | "lattice",
   axis: DeformAxis,
   bounds: DeformBounds,
   segments: number,
@@ -153,6 +153,9 @@ export function deformCuts(
       ),
     };
   };
+  // A lattice moves points along every axis: it is cut as finely along each.
+  if (kind === "lattice")
+    return ([0, 1, 2] as DeformAxis[]).map((each) => cut(each, segments));
   const along = cut(axis, segments);
   if (kind !== "twist") return [along];
   const parts = along.cuts.length + 1;
@@ -428,11 +431,15 @@ export function bendProblem(
     : { radius: 1 / Math.abs(curvature), reach };
 }
 
-/** The rule a deformation moves a point by: `point` and `normal` (which may
- *  be the same length-3 arrays read and written) in place. */
-export function deformer(
-  deformation: Deformation,
-): (point: Float32Array | number[], normal?: Float32Array | number[]) => void {
+/** A rule that moves a point: `point` and `normal` (length-3 arrays, read
+ *  and written) in place. */
+export type DeformMove = (
+  point: Float32Array | number[],
+  normal?: Float32Array | number[],
+) => void;
+
+/** The rule a deformation moves a point by. */
+export function deformer(deformation: Deformation): DeformMove {
   const { kind, axis, amount, low, high } = deformation;
   const length = high - low;
   // With the axis, a right-handed set: a turn about the axis takes `u`
@@ -502,16 +509,18 @@ export function deformer(
   };
 }
 
-/** Move every vertex of `geometry` by `deformation`, and carry its normal
- *  with it. In place. Whether every vertex came out somewhere finite. */
+/** Move every vertex of `geometry` by `deformation` (or by a rule of
+ *  another kind, such as a lattice's), and carry its normal with it. In
+ *  place. Whether every vertex came out somewhere finite. */
 export function deformGeometry(
   geometry: THREE.BufferGeometry,
-  deformation: Deformation,
+  deformation: Deformation | DeformMove,
 ): boolean {
   const position = geometry.getAttribute("position");
   if (!position) return true;
   const normals = geometry.getAttribute("normal");
-  const move = deformer(deformation);
+  const move =
+    typeof deformation === "function" ? deformation : deformer(deformation);
   const point = [0, 0, 0];
   const normal = [0, 0, 0];
   let finite = true;

@@ -289,7 +289,8 @@ the rules admit and the composite index serves.
   ([not upstream's](#smooth-unions-smoothunion)) and `subdivision`
   ([not upstream's](#subdivision-surfaces-subdivision))
 - **Deformations**: `bend`, `twist`, `taper`
-  ([not upstream's](#deformations-bend-twist-taper))
+  ([not upstream's](#deformations-bend-twist-taper)) and `lattice`
+  ([not upstream's](#lattice-deformation-lattice))
 - **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
@@ -1962,6 +1963,81 @@ twist that is not linear along the axis; a bend's ends joined into a ring at 2 h
 (they are planes through everything in the block); and a check that a deformed shape does not
 pass through itself, which is drawn as written, and a boolean or a print of it may fail as of
 any self-intersecting shape.
+
+## Lattice deformation: `lattice`
+
+`lattice` is **an extension of this package: upstream ShapeScript has no such block**. It is a
+prototype of free-form deformation: a box of control points stands round the shapes its block
+builds, and moving a control point reshapes them smoothly. It is for local edits of a finished
+shape (a face's cheeks and jaw) by a number each, without rebuilding the shape. One statement a
+line:
+
+```
+define cheek 0.2
+lattice {
+    divisions 2 3 2
+    move 1 2 3 -cheek 0 0
+    move 3 2 3 cheek 0 0
+    smoothUnion {
+        blend 0.2
+        ball 0 1.3 0 radius 0.8
+        ball 0 0.8 0.2 radius 0.6
+    }
+}
+```
+
+- **The box** is the bounds of the block's shapes, all together. **`divisions`** is the parts it
+  is divided in along x, y and z: one whole number for all three or one for each, 1 to 8
+  (`MAX_LATTICE_DIVISIONS`), 2 without the line. There is a control point at every corner of
+  every part, so `divisions 2 3 2` has 3 by 4 by 3 of them, **numbered from 1** at the low end of
+  each axis.
+- **`move i j k dx dy dz`** moves control point `i j k` by `dx dy dz`, in the block's units. A
+  control point takes one `move`. Each number is an expression, so a `define` above the block is
+  a control to edit; like the block's other options, the lines are read before the block's
+  shapes, in the scope the block is written in.
+- **What moves.** A point of a shape moves by the offsets of the control points, each weighed by
+  the product of three Bernstein polynomials of the point's place in the box (a Bézier volume).
+  A control point pulls most near itself and smoothly less farther off, and not at all on the
+  box's faces it is not on: with 3 control points along an axis, the middle one's pull is half
+  at most. Nothing moves with no `move`, and the result stays inside the box the moved control
+  points span. Moving a left and a right control point by opposite `dx` keeps a symmetric shape
+  symmetric.
+- **`segments n`** cuts the shapes in `n` parts along each axis first, as a `bend`'s does along
+  one, for a shape with few vertices (a `cube`). Without it nothing is cut.
+- The rest is [the deformations'](#deformations-bend-twist-taper), whose pipeline this is:
+  several shapes deform as one and stay meshes of their own with their materials, `position`,
+  `orientation` and `size` place the result, blocks nest with the inner done first, a closed
+  shape stays closed (for a boolean, a print and every export), and **normals are carried**
+  through the rule (by the inverse transpose of its derivative), not recomputed.
+
+What is refused, on the line of the `lattice`, with the reason:
+
+| Script                                         | Error                                                                                                                                                                         |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `divisions` not whole numbers from 1 to 8      | `` `lattice` (line 1) needs `divisions` to be one whole number from 1 to 8, or three (along x, y and z), not 9 ``                                                             |
+| A `move` without six numbers                   | `` `lattice` (line 1) has a `move` (line 2) of 5 values — it takes six numbers: … ``                                                                                          |
+| A control point there is not                   | `` `lattice` (line 1) has a `move` (line 3) that names control point 1 5 1, and its box has 3 by 4 by 3: they are numbered 1 to 3, 4, 3 along x, y and z ``                   |
+| An offset that is not finite                   | `` `lattice` (line 1) has a `move` (line 2) that moves its control point by Infinity 0 0 — the three are numbers, in the block's units ``                                     |
+| A control point moved twice                    | `` `lattice` (line 1) has a second `move` (line 3) for control point 1 1 1 — a control point takes one `move`: add the two together ``                                        |
+| A move that folds the shape through itself     | `` `lattice` (line 1) folds its shapes through themselves at 17 of a shape's vertices: a control point was moved past its neighbours — make the `move`s smaller, or … ``      |
+| Flat shapes, or none                           | `` `lattice` (line 1) needs shapes with some size along x, y and z, and these have none along z — … ``, `` `lattice` (line 1) has nothing to deform — … ``                    |
+| More than the budget                           | `` `lattice` (line 1) exceeds 20000 vertices: its shapes cut in 64 segments take … ``, `` `lattice` (line 1) is more than is moved: … weights, and the most is 100000000 … `` |
+| A line it cannot read, or a block option twice | a parse error at it: `` A `lattice`'s `move` needs a control point and how far it moves — `move 1 2 3 0.1 0 0` ``, `` `lattice` takes one `divisions` ``                      |
+
+**Bounded work.** Every number is checked before a vertex moves. The work is a weight a vertex
+for each control point that moved (at most 729), counted before it is done and refused over
+100,000,000 (`MAX_LATTICE_WORK`); cuts are counted against the vertex budget as a `bend`'s are.
+A fold is found where the rule's derivative turns space inside out at a vertex, so one between
+vertices is not seen.
+
+`lattice`, `divisions` and `move` are not reserved words: a script's own value, function or
+block named `lattice` keeps its meaning. The rule on its own is `latticeDeformer` in
+`src/shapescript/lattice.ts`; the package exports nothing new. The sample "Stylized Face" is a
+face with a `cheek` and a `jaw` number to edit.
+
+Not implemented: named control points and `move`s made in a loop; a symmetry option; a box
+other than the shapes' bounds; weights with local support (B-splines), so every `move` reaches
+across the box a little; a lattice over part of a shape.
 
 ## Modifiers: `mirror`, `solidify`
 

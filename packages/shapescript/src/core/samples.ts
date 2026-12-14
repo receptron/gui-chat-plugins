@@ -1228,4 +1228,69 @@ for side in (-1 1) {
 }`,
     },
   },
+  {
+    name: "Lattice",
+    args: {
+      title: "Stylized Face",
+      script: `// A stylized face to edit by two numbers. lattice puts a box of control
+// points round the shapes in its block, and each move line pulls one of
+// them: the face follows smoothly, and stays the closed body it was
+define cheek 0.25  // how far each cheek is pushed out; below 0 hollows them
+define jaw 0.2     // how much wider and squarer the jaw is; below 0 narrows it
+
+define skin material {
+    color 0.93 0.72 0.6
+    roughness 0.6
+}
+
+lattice {
+    // 3 control points across (x), 4 up (y), 3 deep (z), numbered from 1:
+    // x 1 and 3 are the two sides, y 1 is the chin's level and y 4 the
+    // crown's, z 3 is the front
+    divisions 2 3 2
+    // cheeks: the front control points beside the mouth
+    move 1 2 3 -cheek 0 0
+    move 3 2 3 cheek 0 0
+    // jaw: the lowest control points at the sides, out and a little down
+    move 1 1 2 -jaw -jaw / 2 0
+    move 3 1 2 jaw -jaw / 2 0
+    move 1 1 3 -jaw 0 0
+    move 3 1 3 jaw 0 0
+
+    smoothUnion {
+        material skin
+        blend 0.2
+        resolution 72
+        // skull, face and chin
+        ball 0 1.3 0 radius 0.82
+        ball 0 0.85 0.2 radius 0.6
+        capsule -0.14 0.42 0.46 0.14 0.42 0.46 radius 0.25
+        // nose
+        capsule 0 1.05 0.84 0 0.82 0.98 radius 0.09
+        for side in (-1 1) {
+            // an ear and a brow
+            capsule side * 0.84 1.2 -0.05 side * 0.86 0.98 -0.02 radius 0.1
+            capsule side * 0.2 1.32 0.74 side * 0.44 1.33 0.64 radius 0.07
+        }
+    }
+    for side in (-1 1) {
+        sphere {
+            position side * 0.3 1.14 0.7
+            size 0.2
+            color 0.1 0.12 0.16
+            roughness 0.15
+        }
+    }
+    // mouth
+    tube {
+        color 0.7 0.3 0.3
+        smooth
+        radius 0.045
+        point -0.2 0.6 0.7
+        point 0 0.55 0.77
+        point 0.2 0.6 0.7
+    }
+}`,
+    },
+  },
 ];
