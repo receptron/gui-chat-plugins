@@ -135,9 +135,11 @@ import {
   MAX_SMOOTH_WORK,
   MIN_SMOOTH_RESOLUTION,
   SmoothUnionOverflow,
+  smoothAxisGap,
   smoothResolutionWithin,
   smoothUnionGeometry,
   smoothUnionGrid,
+  type SmoothHow,
   type SmoothPart,
   type SmoothVector,
 } from "./smoothUnion";
@@ -5229,22 +5231,36 @@ export class Converter {
    *  - `position`, `orientation`, `size`, the material and `name` are the
    *    shape's own, as any builder's.
    *
+   *  - `smoothDifference` is the first part less the rest, and
+   *    `smoothIntersection` what every part holds, with the same fillet in
+   *    their creases. `shell t` hollows any of the three, leaving a wall at
+   *    least `t` thick.
+   *
    *  The work is counted from the parts' boxes before anything is measured,
    *  and what is too much is refused with the resolution that is not. */
   private convertSmoothUnion(node: SmoothUnionNode): THREE.Mesh {
+    const operation = node.operation ?? "union";
+    const block = `smooth${operation[0]?.toUpperCase()}${operation.slice(1)}`;
     const where =
       node.line === undefined
-        ? "`smoothUnion`"
-        : `\`smoothUnion\` (line ${node.line})`;
+        ? `\`${block}\``
+        : `\`${block}\` (line ${node.line})`;
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     return this.withShapeOptions(node.properties, () => {
       if (node.blend === undefined)
         throw refuse(
-          "needs a `blend` line: how near two of its parts' surfaces come before a fillet joins them — `blend 0.2`, or `blend 0` for a plain union",
+          `needs a \`blend\` line: how near two of its parts' surfaces come before a fillet joins them — \`blend 0.2\`, or \`blend 0\` for a plain ${operation}`,
         );
       const blend = this.evaluateNumber(node.blend);
       if (blend < 0)
         throw refuse(`needs \`blend\` to be 0 or more, not ${blend}`);
+      const shell =
+        node.shell === undefined ? 0 : this.evaluateNumber(node.shell);
+      if (!(shell >= 0 && Number.isFinite(shell)))
+        throw refuse(
+          `needs \`shell\` to be 0 or more, not ${shell} — it is how thick the wall of the hollow body is, and 0 is solid`,
+        );
+      const how: SmoothHow = { operation, shell };
       let resolution = DEFAULT_SMOOTH_RESOLUTION;
       if (node.resolution !== undefined) {
         resolution = this.evaluateNumber(node.resolution);
@@ -5254,7 +5270,7 @@ export class Converter {
           );
         if (resolution > MAX_SMOOTH_RESOLUTION) {
           this.warn(
-            `${where} was drawn at a resolution of ${MAX_SMOOTH_RESOLUTION}, the finest a smooth union has, not the ${resolution} it asked for`,
+            `${where} was drawn at a resolution of ${MAX_SMOOTH_RESOLUTION}, the finest a smooth ${operation} has, not the ${resolution} it asked for`,
           );
           resolution = MAX_SMOOTH_RESOLUTION;
         }
@@ -5265,7 +5281,39 @@ export class Converter {
           "needs at least one `ball` or `capsule` line, and its block has none",
         );
 
-      const grid = smoothUnionGrid(parts, blend, resolution);
+      // The thinnest wall the parts leave, from their radii and how far
+      // apart their axes are: a shell's, what two parts of an intersection
+      // share, and what a cut leaves of a difference's first part (between
+      // the cut and the surface where it is inside, behind it otherwise).
+      let wall =
+        shell > 0 ? { called: "its `shell`", thick: shell } : undefined;
+      const thinner = (called: string, thick: number): void => {
+        if (thick > 0 && !(wall && wall.thick <= thick))
+          wall = { called, thick };
+      };
+      parts.forEach((part, i) => {
+        if (operation === "difference" && i > 0) {
+          const body = at(parts, 0);
+          const gap = smoothAxisGap(body, part);
+          const skin = body.radius - part.radius - gap;
+          thinner(
+            `what ${part.called} leaves of ${body.called}`,
+            skin > 0 ? skin : skin + 2 * gap,
+          );
+        }
+        if (operation !== "intersection") return;
+        for (const other of parts.slice(0, i)) {
+          const shared =
+            other.radius + part.radius - smoothAxisGap(other, part);
+          if (shared <= 0)
+            throw refuse(
+              `has nothing to draw: ${other.called} and ${part.called} are ${readable(-shared)} apart, and an intersection is what every part holds — move them together, or join them with \`smoothUnion\``,
+            );
+          thinner(`what ${other.called} and ${part.called} share`, shared);
+        }
+      });
+
+      const grid = smoothUnionGrid(parts, blend, resolution, how);
       const longest = grid.cell * resolution;
       const away = Math.max(...grid.box.min.map(Math.abs), ...grid.box.max);
       if (away > MAX_SMOOTH_OFFSET * longest)
@@ -5273,10 +5321,16 @@ export class Converter {
           `is ${readable(longest)} across and reaches ${readable(away)} from its block's origin, too far for its vertices to be told apart — write its parts about the origin and place the block with \`position\``,
         );
       if (grid.work > MAX_SMOOTH_WORK) {
-        const fits = smoothResolutionWithin(parts, blend, resolution);
+        const fits = smoothResolutionWithin(
+          parts,
+          blend,
+          resolution,
+          MAX_SMOOTH_WORK,
+          how,
+        );
         const [x, y, z] = grid.cells;
         throw new ShapeScriptLimitError(
-          `${where} is more than a smooth union measures: ${parts.length === 1 ? "1 part" : `${parts.length} parts`} at \`resolution\` ${resolution} ${parts.length === 1 ? "is" : "are"} a grid of ${x + 1} × ${y + 1} × ${z + 1} points and ${grid.work} steps of work, and the most is ${MAX_SMOOTH_WORK} — ${
+          `${where} is more than a smooth ${operation} measures: ${parts.length === 1 ? "1 part" : `${parts.length} parts`} at \`resolution\` ${resolution} ${parts.length === 1 ? "is" : "are"} a grid of ${x + 1} × ${y + 1} × ${z + 1} points and ${grid.work} steps of work, and the most is ${MAX_SMOOTH_WORK} — ${
             fits === undefined
               ? `lower \`blend\` (${readable(blend)}), which the grid makes room for on every side`
               : `lower \`resolution\` to ${fits} or less`
@@ -5289,15 +5343,21 @@ export class Converter {
           least === undefined || part.radius < least.radius ? part : least,
         undefined,
       );
-      const needed =
-        thinnest === undefined ? 0 : Math.ceil(longest / thinnest.radius);
-      const finer =
-        needed <= MAX_SMOOTH_RESOLUTION
+      /** What to change for the grid to draw something `size` thick. */
+      const finerFor = (size: number): string => {
+        const needed = Math.ceil(longest / size);
+        return needed <= MAX_SMOOTH_RESOLUTION
           ? `raise \`resolution\` to ${needed} or more, or make it thicker`
           : `make it thicker (a \`resolution\` of ${needed} would draw it, and the finest is ${MAX_SMOOTH_RESOLUTION})`;
+      };
+      const finer = finerFor(thinnest?.radius ?? Infinity);
       if (thinnest !== undefined)
         this.warn(
           `${where} has ${thin.length === 1 ? "a part" : `${thin.length} parts`} thinner than its grid draws: ${thinnest.called} has a radius of ${readable(thinnest.radius)}, less than a cell (${readable(grid.cell)}), and may be missing or in pieces — ${finer}`,
+        );
+      if (wall && wall.thick < grid.cell)
+        this.warn(
+          `${where} has a wall thinner than its grid draws: ${wall.called} is ${readable(wall.thick)} thick, less than a cell (${readable(grid.cell)}), and may be holed or missing — ${finerFor(wall.thick)}`,
         );
 
       const left = this.maxVertices - this.vertexCount;
@@ -5322,9 +5382,23 @@ export class Converter {
       if (geometry.getAttribute("position").count === 0) {
         geometry.dispose();
         throw refuse(
-          `has no part its grid can draw: every one is thinner than a cell (${readable(grid.cell)}) and none holds a point of the grid — ${finer}`,
+          operation === "union"
+            ? `has no part its grid can draw: every one is thinner than a cell (${readable(grid.cell)}) and none holds a point of the grid — ${finer}`
+            : `has nothing its grid can draw: ${
+                operation === "difference"
+                  ? `the parts after ${at(parts, 0).called} cut all of it away`
+                  : "its parts share no place"
+              }, or what is left is thinner than a cell (${readable(grid.cell)})${
+                blend > 0
+                  ? `, and a \`blend\` (${readable(blend)}) takes more — lower it, raise \`resolution\`,`
+                  : " — raise `resolution`"
+              } or move the parts`,
         );
       }
+      if (shell > 0 && geometry.userData.hollow === 0)
+        this.warn(
+          `${where} is solid: its \`shell\` (${readable(shell)}) leaves no hollow its grid can draw (a cell is ${readable(grid.cell)}) — lower \`shell\`, or take the line out`,
+        );
       return this.finishMesh(geometry, node);
     });
   }

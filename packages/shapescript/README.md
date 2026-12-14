@@ -285,7 +285,8 @@ the rules admit and the composite index serves.
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
   ([not upstream's](#rounded-boxes-bevel)), `tube` ([not upstream's](#tubes-tube)) and
-  `smoothUnion` ([not upstream's](#smooth-unions-smoothunion))
+  `smoothUnion`, `smoothDifference` and `smoothIntersection`
+  ([not upstream's](#smooth-unions-smoothunion))
 - **Deformations**: `bend`, `twist`, `taper`
   ([not upstream's](#deformations-bend-twist-taper))
 - **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
@@ -1535,7 +1536,7 @@ What it cannot draw is refused, on the line of the `smoothUnion`, with what to c
 | Every part thinner than a cell, and none drawn | `` `smoothUnion` (line 1) has no part its grid can draw: every one is thinner than a cell (2.495) and none holds a point of the grid — make it thicker (a `resolution` of 3992 would draw it, and the finest is 256) ``                          |
 | Parts far from the block's origin              | `` `smoothUnion` (line 1) is 2 across and reaches 1001 from its block's origin, too far for its vertices to be told apart — write its parts about the origin and place the block with `position` `` (more than 64 times its own size away)       |
 | More than 1024 parts                           | `` `smoothUnion` (line 1) has more than 1024 parts, the most a smooth union takes — draw it as several, joined by a `union` ``                                                                                                                   |
-| Anything else in the block (a shape)           | a parse error at it: ``Unexpected `sphere` in a `smoothUnion` — it takes `ball x y z radius r` and `capsule x y z x y z radius r` lines, `for` loops of them, `blend`, `resolution`, `radius` and a shape's own options``                        |
+| Anything else in the block (a shape)           | a parse error at it: ``Unexpected `sphere` in a `smoothUnion` — it takes `ball x y z radius r` and `capsule x y z x y z radius r` lines, `for` loops of them, `blend`, `resolution`, `shell`, `radius` and a shape's own options``               |
 
 **Detail finer than a cell is lost, and reported.** A part whose radius is less than a cell may
 be missing or in pieces. The body is drawn all the same (closed, as always), with a warning that
@@ -1556,11 +1557,73 @@ eyes, a nose and pads as ordinary shapes. Its ears are three `define`s; moving o
 leaves them joined to the head without a fold, and leaves the rest of the bear as it was
 (`test/test_smooth_union.ts`).
 
+### `smoothDifference`, `smoothIntersection` and `shell`
+
+Two more blocks of the same lines, and one more line for any of the three. They are extensions
+too, read on the same terms (`smoothDifference`, `smoothIntersection` and `shell` are not
+reserved), and everything above holds for them but what is said here.
+
+```text
+smoothDifference {
+    blend 0.08
+    ball 0 0 0 radius 0.6
+    ball 0 0.25 0 radius 0.5
+}
+```
+
+- **`smoothDifference`** is its **first part, less every part after it**: a bowl, a socket, a
+  groove. `blend` rounds the rim a cut leaves, and the cuts may be written in any order.
+- **`smoothIntersection`** is what **every part holds**: a lens, a pebble. `blend` rounds its
+  edges. Every two parts must overlap.
+- **`shell t`**, in any of the three, makes the body hollow. The outer surface does not move, and
+  the wall is **nowhere thinner than `t`**: exactly `t` on a part alone, more where parts meet. A
+  part no thicker than the wall stays solid. The hollow is sealed: cut the body with `difference`
+  to open it, or to let resin or powder out of a print. `shell 0` is solid.
+- A blend only takes away from these two bodies (it only adds to a union), so neither is ever
+  outside its plain counterpart, and `blend 0` is the plain one, creased.
+- The grid is the first part's box (a difference) or the box every part's box shares (an
+  intersection), with no room for the blend, and `resolution` is the cells along its longest
+  side. A part read from its outside (every part of an intersection, the first of a difference)
+  is measured at every point of the grid, and the work is counted so.
+
+**How they are made.** An intersection is the union's function with every distance turned over,
+and turned back: `f = √( Σ max(b + d, 0)² ) − b` where some part's surface is within `b`, the
+farthest `d` elsewhere. A difference is the intersection of its first part and the outsides of
+the rest. A shell's hollow is the same body made of parts `t` smaller and cuts `t` larger. The
+function only rises with a distance, and a distance changes by no more than the step taken, so
+every place within `t` of the hollow is inside the body: that is the wall's least thickness,
+whatever the parts and the blend. The mesh is the same Marching Cubes: closed and indexed, a
+hollow body as two closed surfaces with the inner one facing in. A print reports it as one body
+with one cavity (`cavities: 1`).
+
+**Thin features are reported before they are lost**, from the parts' radii and how far apart
+their axes are, with the resolution that draws them:
+
+| Script                                                 | Warning or error                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A `shell` thinner than a cell                          | `` `smoothUnion` (line 1) has a wall thinner than its grid draws: its `shell` is 0.05 thick, less than a cell (0.2), and may be holed or missing — raise `resolution` to 40 or more, or make it thicker ``                                                                             |
+| A cut that leaves less than a cell behind it           | ``… what part 2 (line 5, a `ball`) leaves of part 1 (line 4, a `ball`) is 0.15 thick, less than a cell (0.2), …`` (the same for a cut inside the body, less than a cell under its surface)                                                                                             |
+| Two parts of an intersection that share less           | ``… what part 1 (line 4, a `ball`) and part 2 (line 5, a `ball`) share is 0.444366 thick, less than a cell (0.5), …``                                                                                                                                                                  |
+| A `shell` that leaves no hollow                        | `` `smoothUnion` (line 1) is solid: its `shell` (1.5) leaves no hollow its grid can draw (a cell is 0.0416667) — lower `shell`, or take the line out ``                                                                                                                                |
+| Two parts of an intersection that do not overlap       | an error: `` `smoothIntersection` (line 1) has nothing to draw: part 1 (line 3, a `ball`) and part 2 (line 4, a `ball`) are 0.5 apart, and an intersection is what every part holds — move them together, or join them with `smoothUnion` ``                                           |
+| Nothing left, or nothing a point of the grid is inside | an error: `` `smoothDifference` (line 1) has nothing its grid can draw: the parts after part 1 (line 3, a `ball`) cut all of it away, or what is left is thinner than a cell (0.0416667) — raise `resolution` or move the parts `` (with a blend: ``lower it, raise `resolution`, …``) |
+| A `shell` below 0                                      | an error: `` `smoothIntersection` (line 1) needs `shell` to be 0 or more, not -1 — it is how thick the wall of the hollow body is, and 0 is solid ``                                                                                                                                   |
+
+Only the thinnest wall is named. The measure is of the parts' own surfaces: a blend takes a
+little more, and a wall three or more parts leave between them is not looked for. A cell's
+width of wall is what the grid needs; what a printer needs is for its slicer to say.
+
+The sample "Bowl, Pebble and Shell" is one of each, the hollow one cut open to show its wall.
+In `src/shapescript/smoothUnion.ts` the body is a last argument, `{ operation, shell }`, of
+`smoothUnionGrid` and `smoothUnionDistance`, and the grid carries it to `smoothUnionGeometry`.
+
 Not implemented: shapes other than balls and capsules (an ellipsoid, a box, a capsule with a
-radius at each end, any mesh), a difference or an intersection inside the block (cut the
-finished body with `difference`), a shell, a material for each part with a boundary between
+radius at each end, any mesh), a body of several parts in a `smoothDifference` (its first part
+is the body: cut a finished `smoothUnion` with `difference`), blocks inside one another, a wall
+measured outward, a material for each part with a boundary between
 them, a blend for each part, a grid finer where the surface curves (the cells are one size
-throughout), features kept sharp (Dual Contouring), and vertices moved onto the surface after
+throughout), features kept sharp (Dual Contouring: at `blend 0` a rim is rounded within a cell),
+and vertices moved onto the surface after
 they are found (each is where the function, taken as straight along its edge, is 0: measured,
 within 0.15 of a cell where parts blend and within a few hundredths on a ball alone).
 

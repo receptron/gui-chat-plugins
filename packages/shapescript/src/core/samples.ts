@@ -988,4 +988,51 @@ sphere {
 }`,
     },
   },
+  {
+    name: "Smooth Difference",
+    args: {
+      title: "Bowl, Pebble and Shell",
+      script: `// smoothDifference is its first part less the rest, smoothIntersection what
+// every part holds, and a shell line makes any of them hollow. blend rounds
+// the creases each would leave
+define clay (0.8 0.45 0.3)
+
+// A bowl: a ball with a ball cut from it. The blend rounds its rim
+smoothDifference {
+    position -1.5 0 0
+    color clay
+    blend 0.08
+    resolution 64
+    ball 0 0 0 radius 0.6
+    ball 0 0.25 0 radius 0.5
+}
+
+// A pebble: what two balls share, its edge rounded
+smoothIntersection {
+    color 0.55 0.6 0.65
+    roughness 0.4
+    blend 0.15
+    resolution 64
+    ball 0 -0.55 0 radius 1
+    ball 0 0.55 0 radius 1
+}
+
+// A hollow gourd, cut open to show its wall: nowhere thinner than the shell
+difference {
+    position 1.5 0 0
+    smoothUnion {
+        color 0.9 0.8 0.5
+        blend 0.2
+        shell 0.06
+        resolution 64
+        ball 0 -0.15 0 radius 0.45
+        ball 0 0.4 0 radius 0.28
+    }
+    cube {
+        position 0 0 0.5
+        size 2 2 1
+    }
+}`,
+    },
+  },
 ];

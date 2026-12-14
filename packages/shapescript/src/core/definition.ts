@@ -252,6 +252,17 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           capsule side * 0.58 1.25 0.1 side * 0.98 0.72 0.42 radius 0.19
       }
   }
+- smoothDifference, smoothIntersection, shell (not upstream's: the same block and lines as smoothUnion.
+  smoothDifference is its FIRST part less every part after it, with the rim rounded by blend: a bowl, a
+  socket, a groove. smoothIntersection is what every part holds, its edges rounded: a lens, a pebble; every
+  two parts must overlap. A shell t line in any of the three makes the body hollow with a sealed wall at
+  least t thick: keep t over the longest side / resolution, and cut the body with difference to open it):
+  smoothDifference {
+      blend 0.08
+      resolution 64
+      ball 0 0 0 radius 0.6
+      ball 0 0.25 0 radius 0.5
+  }
 - bend, twist, taper (not upstream's: each deforms the shapes its block builds along an axis, y unless an
   axis x / axis z line says another, through the block's own origin. The low end stays as it is. angle is the
   whole turn in half-turns, as a rotate's: a bend curls the far end over toward x (toward z, toward -x … for

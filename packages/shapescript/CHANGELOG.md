@@ -335,6 +335,19 @@
   `capsule`, `blend` and `resolution` are not keywords: a script that defines them keeps its own.
   No new dependency, and nothing new exported. A new sample, "Teddy Bear", whose ears can be moved
   and resized and stay joined. See the README's "Smooth unions: `smoothUnion`".
+- **Smooth differences, intersections and shells.** `smoothDifference { … }` is its first part
+  less every part after it, and `smoothIntersection { … }` what every part holds, of the same
+  `ball` and `capsule` lines with `blend` rounding the rim or the edge each leaves. A `shell T`
+  line in any of the three makes the body hollow, with a sealed wall nowhere thinner than `T`
+  and the outer surface where it was. They are the union's function with distances turned over,
+  on the same grid, bounds and Marching Cubes: closed and indexed, a hollow body as one body
+  with one cavity in a print. A `smoothUnion` without a `shell` is drawn as before, vertex for
+  vertex. A wall thinner than a cell (a shell's, what a cut leaves, what two parts share) is
+  reported with the resolution that draws it; a shell that leaves no hollow is reported; an
+  intersection of parts that do not overlap, and a body with nothing left, are refused with what
+  to change. None of the three words is a keyword. A new sample, "Bowl, Pebble and Shell". The
+  one changed message: what a `smoothUnion` says of a line it does not take now lists `shell`.
+  See the README's "`smoothDifference`, `smoothIntersection` and `shell`".
 
 ## 8.4.1
 

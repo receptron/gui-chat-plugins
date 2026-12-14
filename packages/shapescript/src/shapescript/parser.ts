@@ -2457,32 +2457,40 @@ export class Parser {
     return command;
   }
 
-  /** `smoothUnion {`, on the same terms as `bevel {`: not a keyword, so a
-   *  script's own `smoothUnion` value, function or block keeps its name. */
+  /** `smoothUnion {`, `smoothDifference {` or `smoothIntersection {`, on the
+   *  same terms as `bevel {`: none is a keyword, so a script's own value,
+   *  function or block of the name keeps it. */
   private isSmoothUnionBlock(token: Token): boolean {
-    return this.isOwnBlock(token, "smoothUnion");
+    return ["smoothUnion", "smoothDifference", "smoothIntersection"].some(
+      (name) => this.isOwnBlock(token, name),
+    );
   }
 
   /** `smoothUnion { … }`, one statement a line: `ball x y z radius r` and
    *  `capsule x y z x y z radius r` lines, the `for` loops and `define`s
-   *  that make them, `blend` and `resolution` (once each, and not in a
+   *  that make them, `blend`, `resolution` and `shell` (once each, not in a
    *  loop), and the options any shape takes (`position`, `orientation`,
    *  `size`, colour and material, `name`) with `radius`. */
   private parseSmoothUnion(): SmoothUnionNode {
-    const { line } = this.advance(); // consume 'smoothUnion'
+    const { line, value } = this.advance(); // consume the block's name
     const node: SmoothUnionNode = {
       type: "smoothUnion",
       line,
       properties: {},
       commands: [],
     };
-    node.commands = this.parseSmoothUnionBody(node);
+    if (value === "smoothDifference") node.operation = "difference";
+    if (value === "smoothIntersection") node.operation = "intersection";
+    node.commands = this.parseSmoothUnionBody(String(value), node);
     return node;
   }
 
   /** `{ … }` of a `smoothUnion`, or of a `for` inside one (no `block`: a
    *  loop holds parts and not the block's options). */
-  private parseSmoothUnionBody(block?: SmoothUnionNode): SmoothUnionCommand[] {
+  private parseSmoothUnionBody(
+    name: string,
+    block?: SmoothUnionNode,
+  ): SmoothUnionCommand[] {
     this.expect(TokenType.LBRACE);
     const commands = this.scoped(() => {
       this.skipNewlines();
@@ -2492,11 +2500,11 @@ export class Parser {
         this.current().type !== TokenType.EOF
       ) {
         const token = this.current();
-        const option = (["blend", "resolution"] as const).find((word) =>
-          this.isWord(token, word),
+        const option = (["blend", "resolution", "shell"] as const).find(
+          (word) => this.isWord(token, word),
         );
         if (this.isWord(token, "ball") || this.isWord(token, "capsule"))
-          parsed.push(this.parseSmoothPart());
+          parsed.push(this.parseSmoothPart(name));
         else if (token.type === TokenType.DEFINE)
           parsed.push(this.parseDefine());
         else if (token.type === TokenType.FOR) {
@@ -2504,13 +2512,13 @@ export class Parser {
           const { variable, iterable } = this.parseLoopHeader();
           const body = this.scoped(() => {
             this.bindName(variable);
-            return this.parseSmoothUnionBody();
+            return this.parseSmoothUnionBody(name);
           });
           parsed.push({ type: "for", variable, iterable, commands: body });
         } else if (block && option) {
           if (block[option] !== undefined)
             throw new ParseError(
-              `\`smoothUnion\` takes one \`${option}\``,
+              `\`${name}\` takes one \`${option}\``,
               token.line,
               token.column,
             );
@@ -2519,7 +2527,9 @@ export class Parser {
             throw new ParseError(
               option === "blend"
                 ? "`blend` needs a length — `blend 0.2`"
-                : "`resolution` needs a whole number — `resolution 48`",
+                : option === "shell"
+                  ? "`shell` needs a thickness — `shell 0.1`"
+                  : "`resolution` needs a whole number — `resolution 48`",
               token.line,
               token.column,
             );
@@ -2527,8 +2537,8 @@ export class Parser {
         } else if (!block || !this.parseProperty(block.properties))
           throw new ParseError(
             block
-              ? `Unexpected \`${String(token.value)}\` in a \`smoothUnion\` — it takes \`ball x y z radius r\` and \`capsule x y z x y z radius r\` lines, \`for\` loops of them, \`blend\`, \`resolution\`, \`radius\` and a shape's own options`
-              : `Unexpected \`${String(token.value)}\` in a \`smoothUnion\`'s loop — it holds \`ball\` and \`capsule\` lines, \`define\`s and further loops`,
+              ? `Unexpected \`${String(token.value)}\` in a \`${name}\` — it takes \`ball x y z radius r\` and \`capsule x y z x y z radius r\` lines, \`for\` loops of them, \`blend\`, \`resolution\`, \`shell\`, \`radius\` and a shape's own options`
+              : `Unexpected \`${String(token.value)}\` in a \`${name}\`'s loop — it holds \`ball\` and \`capsule\` lines, \`define\`s and further loops`,
             token.line,
             token.column,
           );
@@ -2544,7 +2554,7 @@ export class Parser {
   /** `ball x [y [z]] [radius r]` or `capsule x y z x y z [radius r]` in a
    *  `smoothUnion`. The coordinates are read as a path's are; the word
    *  `radius` ends them, and what follows it is one expression. */
-  private parseSmoothPart(): SmoothPartCommand {
+  private parseSmoothPart(name: string): SmoothPartCommand {
     const { line, column, value } = this.advance(); // consume the part's name
     const type = value === "ball" ? "ball" : "capsule";
     const command: SmoothPartCommand = { type, line, coordinates: [] };
@@ -2557,8 +2567,8 @@ export class Parser {
     if (command.coordinates.length === 0)
       throw new ParseError(
         type === "ball"
-          ? "A `smoothUnion`'s `ball` needs a centre — `ball x y z radius r`"
-          : "A `smoothUnion`'s `capsule` needs its two ends — `capsule x y z x y z radius r`",
+          ? `A \`${name}\`'s \`ball\` needs a centre — \`ball x y z radius r\``
+          : `A \`${name}\`'s \`capsule\` needs its two ends — \`capsule x y z x y z radius r\``,
         line,
         column,
       );
