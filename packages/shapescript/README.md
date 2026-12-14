@@ -2061,7 +2061,9 @@ parametric {
   every other line uses: its operators and functions, the script's values and functions. Nothing
   else is run. **`u` and `v`** are the block's own values, whatever the script calls so outside.
 - **`define`** lines in the block are read again at every point, before `point`, so a formula's
-  parts have names. They are numbers, vectors or functions, and only `point` sees them.
+  parts have names. They are numbers, vectors or functions, and only `point` sees them. Each
+  point reads them afresh: a `define a (a + 1)` is one more than the script's `a` at every point,
+  not one more a point.
 - **`range u a b`** and **`range v a b`** are where a parameter starts and ends: 0 to 1 without
   the line. `sin` and `cos` take radians, so a full turn is `range u 0 2 * pi`.
 - **`segments n`** or **`segments n m`** is the parts the surface is drawn in along `u` and `v`:
@@ -2087,6 +2089,7 @@ What is refused, on the line of the `parametric`, with the reason:
 | Script                                | Error                                                                                                                                                                |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A point that is not finite            | `` `parametric` (line 1) has a `point` (line 2) that is not three finite numbers at u = 0, v = 0: it is 0 Infinity 0 — a division by 0, … ``                         |
+| A point past a 32-bit number's range  | `` `parametric` (line 1) has a `point` (line 2) too far away to draw at u = 0, v = 0: it is 0 0 1e+40 — a coordinate of a surface is at most about 3.4e38 ``         |
 | `segments` not whole, or out of range | `` `parametric` (line 1) needs `segments` to be one whole number from 1 to 1024, or two (along u and v), not 0 ``                                                    |
 | A range of no length, or not finite   | `` `parametric` (line 1) needs `range u` to be two different finite numbers, where u starts and where it ends, not 2 2 ``                                            |
 | A `wrap` that does not come back      | `` `parametric` (line 1) cannot `wrap u`: its surface does not come back to where it started — at u = 1 it is 1 from where it is at u = 0 (at v step 1). … ``        |
@@ -2097,7 +2100,8 @@ What is refused, on the line of the `parametric`, with the reason:
 **Bounded work.** The points the formula is asked for, `(segments u + 1) × (segments v + 1)`,
 and the vertices (one a point) are counted from `segments` alone and refused over 250,000
 points (`MAX_PARAMETRIC_SAMPLES`) or the host's vertex budget, before the formula is asked for a
-point or an array is made. Every number of every point is checked to be finite as it is read.
+point or an array is made. Every number of every point is checked to be finite as it is read,
+and to be one the geometry's 32-bit numbers hold.
 
 `parametric`, `range`, `segments` and `wrap` are not reserved words: a script's own value,
 function or block named `parametric` keeps its meaning. The surface on its own is

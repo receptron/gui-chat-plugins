@@ -381,6 +381,38 @@ describe("a parametric block in a script", () => {
     });
   });
 
+  it("reads a define afresh at each point: none sees the point before's", () => {
+    // `a` is the script's 0 plus 1 at every point, not one more a point.
+    const script = `define a 0\n${block(
+      "segments 2",
+      "define a (a + 1)",
+      "point u v a",
+    )}\ncube {\n size a + 1\n}`;
+    build(script, (meshes) => {
+      const position = at(meshes, 0).getAttribute("position");
+      assert.equal(position.count, 9);
+      for (let i = 0; i < position.count; i++)
+        assert.equal(position.getZ(i), 1, `point ${i}`);
+      // And the script's own `a` is as it was, after the block.
+      assert.deepEqual(boxOf(at(meshes, 1)).max.toArray(), [0.5, 0.5, 0.5]);
+    });
+  });
+
+  it("closes a seam exactly, its defines read at both sides of it", () => {
+    build(block(...RING, "segments 12 6"), (meshes) => {
+      const geometry = at(meshes, 0);
+      const position = geometry.getAttribute("position");
+      const place = (i: number, j: number): number[] =>
+        new THREE.Vector3().fromBufferAttribute(position, j * 13 + i).toArray();
+      // sin(2π) is not 0: the ends are made the very numbers of the starts.
+      for (let j = 0; j <= 6; j++)
+        assert.deepEqual(place(12, j), place(0, j), `row ${j}`);
+      for (let i = 0; i <= 12; i++)
+        assert.deepEqual(place(i, 6), place(i, 0), `column ${i}`);
+      assert.equal(openEdges(geometry), 0);
+    });
+  });
+
   it("takes segments, ranges either way round, and a shape's own options", () => {
     build(
       block(
@@ -462,6 +494,25 @@ describe("what a parametric refuses", () => {
       [['point u v "a"'], /not three finite numbers .* it is 0 0 a/],
     ] as [string[], RegExp][])
       refused(block(...lines), why);
+  });
+
+  it("a point a geometry's 32-bit numbers cannot hold, before one is written", () => {
+    const far = "10000000000000000000000000000000000000000";
+    assert.equal(Math.fround(Number(far)), Infinity);
+    for (const lines of [
+      [`point u v ${far}`],
+      [`point -${far} * (u + 1) v 0`],
+      [`define far ${far}`, "point (u far v)"],
+    ])
+      refused(
+        block("segments 2", ...lines),
+        /`parametric` \(line 1\) has a `point` \(line \d\) too far away to draw at u = 0, v = 0: it is .*1e\+40.* — a coordinate of a surface is at most about 3\.4e38/,
+      );
+    // What they do hold is drawn, every number of it finite.
+    build(block("segments 2", "point u * 3e38 v * 3e38 0"), (meshes) => {
+      const { array } = at(meshes, 0).getAttribute("position");
+      assert.ok([...array].every(Number.isFinite));
+    });
   });
 
   it("numbers that are not a parametric's, each with the reason", () => {

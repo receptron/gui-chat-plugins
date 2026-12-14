@@ -5464,14 +5464,16 @@ export class Converter {
    *    (or one that is a vector), in the language's own expressions and
    *    functions, evaluated by the script's evaluator as any other line's.
    *    `u` and `v` are the block's own values, set at each point, and the
-   *    block's `define`s are read again at each, before `point`.
+   *    block's `define`s are read again at each, before `point`, in a scope
+   *    of that point's own: nothing a point defined is there at the next.
    *  - `range u a b` is where `u` starts and ends (0 to 1 without the line),
    *    `segments n [m]` the parts along `u` and `v`, and `wrap u` says `u`
    *    comes back to where it started: the seam is checked and closed.
    *  - The options are read first, in the scope the block is written in,
    *    where `u` and `v` are not the block's.
    *
-   *  Every number is checked to be finite, and the points and vertices are
+   *  Every number is checked to be finite, as it is and as the 32-bit number
+   *  a geometry keeps, and the points and vertices are
    *  counted from `segments` and refused before a point is asked for or an
    *  array made. The surface is in `parametric.ts`. */
   private convertParametric(node: ParametricNode): THREE.Mesh {
@@ -5546,36 +5548,50 @@ export class Converter {
 
       const points = new Float64Array(size.samples * 3);
       const called = `\`point\`${point.line === undefined ? "" : ` (line ${point.line})`}`;
-      this.symbols.pushScope();
-      try {
-        for (let j = 0; j <= sv; j++) {
-          const v = j === sv ? v1 : v0 + ((v1 - v0) * j) / sv;
-          for (let i = 0; i <= su; i++) {
-            const u = i === su ? u1 : u0 + ((u1 - u0) * i) / su;
-            this.symbols.set("u", u);
-            this.symbols.set("v", v);
-            for (const define of node.defines) this.evaluator.define(define);
-            const values = point.coordinates.map((coordinate) =>
-              this.evaluator.evaluate(coordinate),
-            );
-            const first = values[0];
-            const numbers: unknown[] =
-              values.length === 1 && Array.isArray(first) ? first : values;
-            if (
-              numbers.length !== 3 ||
-              !numbers.every(
-                (number) =>
-                  typeof number === "number" && Number.isFinite(number),
-              )
-            )
-              throw refuse(
-                `has a ${called} that is not three finite numbers at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"} — a division by 0, a root or a logarithm of a negative number, or a value that is not a number`,
-              );
-            points.set(numbers as number[], (j * (su + 1) + i) * 3);
-          }
+      // A scope a point: a `define` reads the script's values and this
+      // point's `u` and `v`, never what it was at the point before.
+      const sample = (u: number, v: number): unknown[] => {
+        this.symbols.pushScope();
+        try {
+          this.symbols.set("u", u);
+          this.symbols.set("v", v);
+          for (const define of node.defines) this.evaluator.define(define);
+          const values = point.coordinates.map((coordinate) =>
+            this.evaluator.evaluate(coordinate),
+          );
+          const first = values[0];
+          return values.length === 1 && Array.isArray(first) ? first : values;
+        } finally {
+          this.symbols.popScope();
         }
-      } finally {
-        this.symbols.popScope();
+      };
+      for (let j = 0; j <= sv; j++) {
+        const v = j === sv ? v1 : v0 + ((v1 - v0) * j) / sv;
+        for (let i = 0; i <= su; i++) {
+          const u = i === su ? u1 : u0 + ((u1 - u0) * i) / su;
+          const numbers = sample(u, v);
+          const place = `at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"}`;
+          if (
+            numbers.length !== 3 ||
+            !numbers.every(
+              (number) => typeof number === "number" && Number.isFinite(number),
+            )
+          )
+            throw refuse(
+              `has a ${called} that is not three finite numbers ${place} — a division by 0, a root or a logarithm of a negative number, or a value that is not a number`,
+            );
+          // A geometry's numbers are 32-bit: one past their range would be
+          // written there as Infinity.
+          if (
+            !(numbers as number[]).every((number) =>
+              Number.isFinite(Math.fround(number)),
+            )
+          )
+            throw refuse(
+              `has a ${called} too far away to draw ${place} — a coordinate of a surface is at most about 3.4e38`,
+            );
+          points.set(numbers as number[], (j * (su + 1) + i) * 3);
+        }
       }
 
       const surface = parametricSurface(points, { segments, wrap });
