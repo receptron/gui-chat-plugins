@@ -2389,8 +2389,8 @@ animate {
   outside is the nearer end (one that is no number is 0). A pose depends on its time alone: the
   same time gives the same numbers whatever was sought before.
 - **The model as built stands at time 0**, so the report, the size, the views, the thumbnails and
-  every download of a script with `animate` are those of its first pose, and a script without one
-  is what it always was. A block that makes one shape of what it holds, or copies it (a boolean, a
+  every export of a script with `animate` are those of its first pose unless a time is asked for
+  ("At a time", below), and a script without one is what it always was. A block that makes one shape of what it holds, or copies it (a boolean, a
   builder, a modifier, a `scatter`, a shape as a value), reads an `animate` inside it at time 0,
   and a warning says it does not move.
 
@@ -2405,6 +2405,47 @@ poseModel(model, 1.5); // and the world matrices, for bounds or an export
 const glb = await sceneToGlb(model); // the model as it stands at 1.5
 ```
 
+### At a time
+
+Whatever takes a model without playing it takes an optional `time`, in seconds, and reads the
+model's pose then, by that one evaluator (`poseModelAt`, over `poseModel`). **Without `time`
+each is exactly what it was**: nothing is posed, and no line is added to what it says.
+
+| Where                                                | With `time`                                                                                                     |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `presentShapeScript`                                 | The report is of that pose (`jsonData.pose` says where), and `data.time` opens the View standing there, paused. |
+| `renderShapeScript`                                  | The sheet and the viewer still (`quality: "viewer"`) are of that pose, as is the report beside the still.       |
+| `exportShapeScriptUsdz`, `exportShapeScriptStl`      | The file is that pose, as a still model; for the STL, the one solid and its print report.                       |
+| `shapeScriptToUsdz` / `Glb` / `Stl` / `PrintableStl` | `{ time }` in the options; `onPosed` is told where the model was stood.                                         |
+| `renderShapeScriptSheet`, `renderShapeScriptStill`   | `time` in the options.                                                                                          |
+| The View's and the MCP view's **Download**           | The model as it stood when the format was picked, playing or not.                                               |
+
+- **The time** is 0 or more; one past the model's end is its last pose, and the answer says so
+  (`Posed at 2 s of 2 s (…past the end…)`). What is not a time (negative, not a number) is
+  refused as an argument, before anything is built. A model that does not move is as it is
+  without `time`, and the answer says that it does not move.
+- **A file is still.** It holds the pose and no keys: a clip of the whole motion in a GLB or a
+  USDZ is not written yet.
+- **The viewer still at a time is a frame of the playback**: the camera, the ground and the
+  shadow are fitted to the room the whole motion takes (`motionBounds`), as the viewers' are,
+  so stills at different times are seen from one place. Without `time` it is fitted to the
+  model's own box, as before. The sheet is fitted to the pose it draws.
+- **A download never touches the model on screen.** The time is read at the click, before
+  anything is awaited; the file is made from a model of its own, built from the script and
+  stood at that time, while the one on screen goes on playing. A viewer standing at the start
+  downloads the file it always did.
+- The View's own summary under the viewport (size, meshes, triangles) is still the model at
+  time 0, whatever time it shows.
+- Not taken: `manageShapeScript` (a gallery card is the first pose), and the MCP server's
+  `share_shapescript` and `show_shapescript`.
+
+```ts
+const time = poseTimeOf(args.time); // undefined for none; throws for what is not a time
+const pose = poseModelAt(model, time); // undefined, and nothing touched, for none
+if (pose) say(describePoseAt(pose)); // "Posed at 1.5 s of 4 s."
+const stl = await shapeScriptToStl(script, { time: 1.5 });
+```
+
 ### Playing it
 
 The View and the MCP view play a model that moves (one with keys after time 0), by one module.
@@ -2416,7 +2457,11 @@ stands still has no such row, and is drawn, fitted and lit as it always was.
   they play it.
 - While the time is dragged no time passes; let go, a model that was playing goes on from there.
   In the View, the same result built again (an edit, the wireframe) goes on from where it was.
-- **Display only.** The report, the size and every download are still the model at time 0.
+- **Display only.** The report and the size are still the model at time 0. A download is the
+  model as it stood when its format was picked ("At a time", above): made from the script, not
+  from what is on screen, which goes on playing.
+- A result that names a time (`data.time`, from the tool's `time`) opens standing there, paused,
+  whatever the system says of motion; Play goes on from there.
 - **The camera does not follow the motion.** It, and the studio's ground and shadow, are fitted
   to about the room the model takes over the whole of its motion (`motionBounds`), so the view
   is the same whenever it is reset or resized. A camera the user turned, a host's viewpoint and
@@ -2451,7 +2496,9 @@ playback?.dispose(); // before the display and the model
 Nothing in it touches the DOM or keeps a timer. `scripts/verify-playback.ts` tries it in headless
 Chrome in both built viewers, on the lamp sample: play, pause, a seek and a real drag, the same
 picture at the same time however reached, under both lights, with still instances beside a
-moving arm, with less motion asked for, and unmounting while playing.
+moving arm, with less motion asked for, and unmounting while playing; then a result opened at a
+time, a download picked while it plays (the file is the pose at the click, and the playback
+goes on), and `renderShapeScript`'s sheet and viewer still at a time.
 
 Not yet: a time for the tools and the downloads, animation written into a GLB or USDZ, a choice
 not to loop, keys from a loop, an ease for each key, a repeat of a block's own, colours and

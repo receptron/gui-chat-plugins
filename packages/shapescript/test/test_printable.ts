@@ -363,9 +363,11 @@ describe("exportShapeScriptStl", () => {
     assert.deepEqual(Object.keys(EXPORT_STL_SCHEMA.properties).sort(), [
       "path",
       "script",
+      "time",
       "title",
       "unitScale",
     ]);
+    assert.deepEqual(EXPORT_STL_SCHEMA.required, []);
   });
 
   it("saves the STL under artifacts/shapes/ and answers the report", async () => {

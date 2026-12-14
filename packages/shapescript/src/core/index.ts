@@ -265,8 +265,13 @@ export {
   poseModel,
   clampPoseTime,
   MAX_POSE_KEYS,
+  // A tool's or a download's optional `time`: one way in for all of them.
+  poseTimeOf,
+  poseModelAt,
+  describePoseAt,
 } from "../shapescript/pose";
 export type {
+  PoseAt,
   ModelAnimation,
   PoseTrack,
   PoseChannel,

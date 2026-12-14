@@ -9,6 +9,7 @@ import { stlArtifactPath } from "../core/paths";
 import { DEFAULT_MAX_DURATION_MS } from "../shapescript/toThreeJS";
 import { shapeScriptToPrintableStl, type PrintReport } from "./printable";
 import { resolveShapeSource } from "./tool";
+import { describePoseAt, poseTimeOf, type PoseAt } from "../shapescript/pose";
 
 export const EXPORT_STL_TOOL_NAME = "exportShapeScriptStl";
 
@@ -17,7 +18,7 @@ export const EXPORT_STL_TOOL_NAME = "exportShapeScriptStl";
 export const EXPORT_STL_TOOL_TIMEOUT_MS = DEFAULT_MAX_DURATION_MS + 60_000;
 
 export const EXPORT_STL_DESCRIPTION =
-  "Export a ShapeScript model as a binary STL for 3D printing and save it under artifacts/shapes/. Every top-level solid is merged into one watertight solid (no `union` needed), written in millimetres, Z up, resting on Z = 0. `unitScale` is millimetres per ShapeScript unit (default 1, so `cube` is a 1 mm cube). Parts that are not closed solids (a flat circle, fill, open path, text outline) are skipped and listed. Returns the saved path and a printability report: size in mm, parts merged and skipped, bodies, genus, volume, non-manifold edges and warnings. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file.";
+  "Export a ShapeScript model as a binary STL for 3D printing and save it under artifacts/shapes/. Every top-level solid is merged into one watertight solid (no `union` needed), written in millimetres, Z up, resting on Z = 0. `unitScale` is millimetres per ShapeScript unit (default 1, so `cube` is a 1 mm cube). Parts that are not closed solids (a flat circle, fill, open path, text outline) are skipped and listed. Returns the saved path and a printability report: size in mm, parts merged and skipped, bodies, genus, volume, non-manifold edges and warnings. A model that moves is printed as one still pose: its first, or the one at `time` seconds. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file.";
 
 export const EXPORT_STL_PROMPT =
   "Use exportShapeScriptStl when the user wants to 3D-print a model or needs an STL for a slicer. Ask what size they want if it matters, and pass `unitScale` (mm per ShapeScript unit) rather than rewriting the script. Relay the report's warnings: non-manifold edges mean parts only touch and should overlap, more than one body means loose pieces, skipped parts are flat or open and will not print. Fix the model and export again when the user wants a clean print. For a lattice or any model of hundreds of parts, write the parts without a `union` block: this export merges them into one solid, and the preview cannot evaluate such a union in time. For thousands of parts, write `detail 8`: time and file size grow with triangle count (a 20 x 20 x 20 lattice: about 30 s and 90 MB at detail 8, 54 s and 175 MB at 12), and below 8 the parts get coarse without exporting faster.";
@@ -44,6 +45,11 @@ export const EXPORT_STL_SCHEMA = {
       type: "number",
       description: "Millimetres per ShapeScript unit. Default 1.",
     },
+    time: {
+      type: "number",
+      description:
+        "Optional, for a model with `animate` blocks: seconds into its motion to print it at (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose.",
+    },
   },
   required: [] as string[],
 };
@@ -54,6 +60,8 @@ export interface ExportStlResult {
   filePath: string;
   bytes: number;
   report: PrintReport;
+  /** Where the model was stood, when the call gave a `time`. */
+  pose?: PoseAt;
 }
 
 function unitScaleOf(value: unknown): number | undefined {
@@ -86,17 +94,27 @@ export async function executeExportShapeScriptStl(
   args: Record<string, unknown>,
 ): Promise<ExportStlResult> {
   const unitScale = unitScaleOf(args.unitScale);
+  const time = poseTimeOf(args.time);
   const { script, title } = await resolveShapeSource(context, args);
-  const { stl, report } = await shapeScriptToPrintableStl(
-    script,
-    unitScale === undefined ? {} : { unitScale },
-  );
+  let pose: PoseAt | undefined;
+  const { stl, report } = await shapeScriptToPrintableStl(script, {
+    ...(unitScale === undefined ? {} : { unitScale }),
+    ...(time === undefined
+      ? {}
+      : {
+          time,
+          onPosed: (at: PoseAt) => {
+            pose = at;
+          },
+        }),
+  });
   const { relPath, filePath } = stlArtifactPath(title);
   await context.files.artifacts.write(relPath, stl);
   return {
-    message: `Saved STL to ${filePath} (${stl.byteLength} bytes).\n${describePrintReport(report)}`,
+    message: `Saved STL to ${filePath} (${stl.byteLength} bytes).${pose ? `\n${describePoseAt(pose)}` : ""}\n${describePrintReport(report)}`,
     filePath,
     bytes: stl.byteLength,
     report,
+    ...(pose ? { pose } : {}),
   };
 }

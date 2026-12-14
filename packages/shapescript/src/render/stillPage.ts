@@ -16,6 +16,8 @@
 import * as THREE from "three";
 import { createModelDisplay } from "../display/instancing";
 import { createViewerLighting } from "../display/lighting";
+import { motionBounds } from "../display/playback";
+import { poseModelAt } from "../shapescript/pose";
 import { grainOf } from "../shapescript/grain";
 import { noiseDrawnOn } from "../shapescript/noise";
 import { parseShapeScript } from "../shapescript/parser";
@@ -53,9 +55,19 @@ async function draw(): Promise<StillAnswer> {
       )
     : null;
   const lighting = createViewerLighting(scene, renderer);
+  // A still at a time is a frame of the viewers' playback, fitted as that is:
+  // to the room the whole motion takes. (The model is at time 0 again after
+  // the reading.) With no time, nothing here differs from before.
+  const reach = request.time === undefined ? null : motionBounds(model);
   const display = createModelDisplay(model);
   scene.add(display.object);
-  lighting.setSubject(model, display.object);
+  lighting.setSubject(model, display.object, reach);
+  if (request.time !== undefined) {
+    // The one evaluator, then what is drawn brought up to it, as a frame of a
+    // playback is.
+    poseModelAt(model, request.time);
+    display.sync();
+  }
   lighting.setScript(info.lights ?? null);
   if (request.lighting === "studio") {
     try {
@@ -66,7 +78,7 @@ async function draw(): Promise<StillAnswer> {
   }
 
   const aspect = request.width / request.height;
-  const view = stillCamera(model, info.camera, request, aspect);
+  const view = stillCamera(reach ?? model, info.camera, request, aspect);
   const camera = new THREE.PerspectiveCamera(
     view.fov,
     aspect,

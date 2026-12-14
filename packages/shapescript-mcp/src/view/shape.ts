@@ -14,6 +14,10 @@ export type Shape = {
   /** The pictures the script's `texture "name"` may draw: the server's, sent
    *  with the model. A page that shows a shared model has none. */
   textures?: TextureAssets;
+  /** Seconds into its motion to show a model that moves at: it opens
+   *  standing there, paused, in place of playing from the start. The tool's
+   *  `time`, when the call gave one. */
+  time?: number;
 };
 
 const samePoint = (
@@ -35,9 +39,11 @@ export const sameViewpoint = (
 
 /** True when `b` would be drawn exactly as `a` was: the same script under the
  *  same title, seen from the same place, with the same pictures — every
- *  pixel of them. (Where it is shared, `url`, is not part of the drawing.) */
+ *  pixel of them — and opened at the same time. (Where it is shared, `url`,
+ *  is not part of the drawing.) */
 export const sameDrawing = (a: Shape, b: Shape): boolean =>
   a.script === b.script &&
   a.title === b.title &&
+  a.time === b.time &&
   sameViewpoint(a.camera, b.camera) &&
   sameTextures(a.textures, b.textures);

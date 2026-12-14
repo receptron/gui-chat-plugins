@@ -25,7 +25,14 @@ the script has it and the viewer draws it: …`). The caption said "flat-shaded,
   `createModelPlayback`. It plays as it opens, round again, and stands paused at the start under
   `prefers-reduced-motion`. Frames are drawn only while it plays; a still model has no row and is
   drawn as before. The camera and the studio's ground and shadow are fitted to the whole motion.
-  Display only: the report, the sheet and the downloads are the first pose.
+  Display only: the report and the sheet are the first pose.
+- `check_shapescript` and `present_shapescript` take an optional `time` in seconds: the report
+  and the sheet are of the model's pose then (`Posed at 1 s of 4 s.`, and `pose` in the
+  structured content), and the view opens standing there, paused (`_meta.shape.time`). Without
+  it both are what they were. A time past the end is the last pose, one that is no time is
+  refused, and a model that does not move is as without one. The view's **Download** gives the
+  model as it stood when the format was picked, playing or not, from a model of its own: the one
+  on screen plays on. `share_shapescript` and `show_shapescript` take no time.
 - `_meta.shape.camera` (`{ position, target }`), where a host sends one, is where the view first
   looks from and returns to on **Reset view**, in place of the fitted view. The server sends
   none. `yarn dev`'s stand-in host has a **lighting comparison** button that presents the

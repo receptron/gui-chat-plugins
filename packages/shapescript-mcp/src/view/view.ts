@@ -191,6 +191,9 @@ const FORMATS = [
 
 /** True when the model shown has surfaces: an STL holds nothing else. */
 let surfaced = true;
+/** The playback of the model shown, where it moves: what a download reads
+ *  the time of. */
+let playing: ModelPlayback | null = null;
 
 function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
@@ -208,10 +211,17 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
       el("small", "", empty ? "this model has no surfaces" : format.note),
     );
     item.onclick = async () => {
+      // First, and never after an await: the time of the click. A model
+      // that moves is downloaded as it stood then, from a model of its own
+      // built from the script; the one on screen goes on playing.
+      const time = playing?.time;
       menu.remove();
       button.disabled = true;
       try {
-        const bytes = await format.make(shape.script);
+        // (A model that stands still is asked for as it always was.)
+        const bytes = await (time === undefined
+          ? format.make(shape.script)
+          : format.make(shape.script, { time }));
         await give(
           bytes,
           `${slug(shape.title)}${format.extension}`,
@@ -338,6 +348,7 @@ let unheard: (() => void) | undefined;
 /** Under a model that moves: play or pause, and the time in seconds, to
  *  drag. No row for a model that stands still (`playback` null). */
 function transport(playback: ModelPlayback | null): void {
+  playing = playback;
   unheard?.();
   unheard = undefined;
   document.getElementById("playback")?.remove();
@@ -403,7 +414,7 @@ function show(shape: Shape): void {
       }
     }
     stage.supply(shape.textures);
-    const drawn = stage.draw(shape.script, shape.camera);
+    const drawn = stage.draw(shape.script, shape.camera, shape.time);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
     transport(drawn.playback);
@@ -448,6 +459,11 @@ const shapeIn = (value: unknown): Shape | null => {
           : {}),
         ...(camera ? { camera } : {}),
         ...(textures ? { textures } : {}),
+        ...(typeof shape.time === "number" &&
+        Number.isFinite(shape.time) &&
+        shape.time >= 0
+          ? { time: shape.time }
+          : {}),
       }
     : null;
 };

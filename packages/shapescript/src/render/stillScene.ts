@@ -8,6 +8,7 @@ import {
   fitFraming,
   framingOf,
   scriptFraming,
+  type Framed,
   type Framing,
 } from "../display/camera";
 import { VIEWER_FOV, type LightingMode } from "../display/lighting";
@@ -28,6 +29,12 @@ export interface StillRequest {
   /** Multiplier on a fitted view's distance. A script camera stands where
    *  the script put it. */
   zoom: number;
+  /** Seconds into the model's motion to draw it at: a frame of what the
+   *  viewers play, so the camera, the ground and the shadow are fitted to the
+   *  room the whole motion takes (`motionBounds`), as theirs are, and stills
+   *  at different times are seen from one place. Absent, the model is drawn
+   *  as built and fitted to its own box, as before there was a time. */
+  time?: number;
 }
 
 /** What the page says it drew: read off the scene it made, not assumed. */
@@ -60,7 +67,8 @@ const MOST_ELEVATION = 89;
 /** Where the still's camera stands, first to last: the side the caller
  *  named, the script's own `camera`, the view both viewers open with. */
 export function stillCamera(
-  model: THREE.Object3D | null,
+  /** What is fitted: the model, or the room its motion takes. */
+  model: Framed,
   script: ScriptCamera | undefined,
   request: Pick<StillRequest, "azimuth" | "elevation" | "zoom">,
   aspect: number,

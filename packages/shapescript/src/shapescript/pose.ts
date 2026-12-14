@@ -287,3 +287,54 @@ export function poseModel(model: THREE.Object3D, time: number): number {
   model.updateMatrixWorld(true);
   return at;
 }
+
+/** A tool's optional `time` argument, as its seconds: undefined for none
+ *  given (the tool then does what it did before there was one). Throws for
+ *  what is not a time: no number, not finite, or before 0. A time past the
+ *  model's end is one, and is its last pose (`clampPoseTime`). */
+export function poseTimeOf(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    throw new Error("`time` must be a number of seconds, 0 or more");
+  return value;
+}
+
+/** Where a model was stood for a still, a report or an export at a time. */
+export interface PoseAt {
+  /** The time asked for, in seconds. */
+  asked: number;
+  /** The time the model stands at: `asked` kept within 0 and `duration`. */
+  time: number;
+  /** The length of the model's motion: 0 for a model that does not move. */
+  duration: number;
+}
+
+/** Stand `model` as at an optional `time`, for what reads it without playing
+ *  it: a report, a still, an export. With no time nothing is touched and
+ *  nothing is answered: the model is as it was built, at time 0. This is the
+ *  one way the tools and the downloads take a time, by `poseModel`. */
+export function poseModelAt(
+  model: THREE.Object3D,
+  time: number | undefined,
+): PoseAt | undefined {
+  if (time === undefined) return undefined;
+  return {
+    asked: time,
+    time: poseModel(model, time),
+    duration: POSES.get(model)?.duration ?? 0,
+  };
+}
+
+/** Seconds as a sentence writes them: three decimals at most. */
+const seconds = (value: number): string => Number(value.toFixed(3)).toString();
+
+/** A `PoseAt` in a sentence, for the agent that asked for the time. */
+export function describePoseAt(at: PoseAt): string {
+  if (!(at.duration > 0))
+    return "`time` was given, but this model does not move (no `animate` block with a key after time 0): it is as it is without one.";
+  const past =
+    at.asked > at.duration
+      ? ` (\`time\` ${seconds(at.asked)} is past the end, so this is the last pose)`
+      : "";
+  return `Posed at ${seconds(at.time)} s of ${seconds(at.duration)} s${past}.`;
+}

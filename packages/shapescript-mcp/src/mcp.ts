@@ -11,14 +11,18 @@ import type { Object3D } from "three";
 import {
   astToThreeJS,
   describeOmissions,
+  describePoseAt,
   describeShapeReport,
   parseShapeScript,
+  poseModelAt,
+  poseTimeOf,
   sceneEffectsOf,
   sceneInfoOf,
   shapeReportOf,
   TEST_PATTERN_TEXTURE,
   textureAssetToJson,
   TOOL_DEFINITION,
+  type PoseAt,
   type ShapeReport,
   type ShapeScriptDiagnostic,
   type TextureAssetJson,
@@ -125,6 +129,11 @@ const SCRIPT_INPUT = {
   type: "string",
   description: `The ShapeScript source, as ${GUIDE_TOOL} describes it.`,
 };
+const TIME_INPUT = {
+  type: "number",
+  description:
+    "Optional, for a model with `animate` blocks: seconds into its motion (0 to its latest key; a later time is the last pose). The report and the picture are then of that pose. Leave it out for the model as built, its first pose.",
+};
 // (Every tool only reads: nothing is kept, changed or sent anywhere.)
 const reads = {
   readOnlyHint: true,
@@ -158,7 +167,7 @@ const TOOLS = [
     description: `Builds a ShapeScript model without showing it. Returns the mistake with its line when it does not build, and otherwise the report of what was built: size, mesh and triangle counts, what each CSG block did, and warnings, with a picture of the model in four views for you to look at. Use it for a model of many parts, to see and correct it before the user does; ${PRESENT_TOOL} builds and answers in the same way.`,
     inputSchema: {
       type: "object",
-      properties: { script: SCRIPT_INPUT },
+      properties: { script: SCRIPT_INPUT, time: TIME_INPUT },
       required: ["script"],
       additionalProperties: false,
     },
@@ -177,6 +186,10 @@ const TOOLS = [
           description: "A short title for the model, shown above it.",
         },
         script: SCRIPT_INPUT,
+        time: {
+          ...TIME_INPUT,
+          description: `${TIME_INPUT.description} The view then opens paused at that time, in place of playing from the start.`,
+        },
       },
       required: ["title", "script"],
       additionalProperties: false,
@@ -333,9 +346,13 @@ type Built =
       /** The deployment's textures the model draws, for the view: null for
        *  one that stays behind. */
       textures: TexturesJson;
+      /** Where the model was stood for the report and the picture, when a
+       *  `time` was asked for. */
+      pose?: PoseAt;
     };
 
-/** What goes to the view of a model that built: `_meta.shape`. */
+/** What goes to the view of a model that built: `_meta.shape`. A model that
+ *  moves, asked for at a time, is opened there. */
 const shown = (
   built: Extract<Built, { ok: true }>,
   shape: { title: string; script: unknown; url?: string },
@@ -343,6 +360,7 @@ const shown = (
   shape: {
     ...shape,
     ...(Object.keys(built.textures).length ? { textures: built.textures } : {}),
+    ...(built.pose && built.pose.duration > 0 ? { time: built.pose.time } : {}),
   },
 });
 
@@ -408,7 +426,15 @@ async function build(
   picture: "sheet" | "card" = "sheet",
   /** The deployment's textures (`McpEnv.textures`). */
   assets: TextureAssets = {},
+  /** The call's `time`, as it came: none builds as before there was one. */
+  asked?: unknown,
 ): Promise<Built> {
+  let time: number | undefined;
+  try {
+    time = poseTimeOf(asked);
+  } catch (cause) {
+    return { ok: false, error: diagnosed(cause, "INVALID_ARGUMENT") };
+  }
   if (typeof script !== "string" || script.trim() === "")
     return {
       ok: false,
@@ -436,9 +462,15 @@ async function build(
     return { ok: false, error: diagnosed(cause, "EVALUATION_ERROR") };
   }
   try {
+    // The engine's one evaluator: the report and the picture below read the
+    // model where it stands. With no `time`, nothing is touched.
+    const pose = poseModelAt(group, time);
     const info = sceneInfoOf(group);
     const report = shapeReportOf(group);
-    const lines = [describeShapeReport(report)];
+    const lines = [
+      ...(pose ? [describePoseAt(pose)] : []),
+      describeShapeReport(report),
+    ];
     // The deployment's textures the model draws go to the view, while they
     // fit; one that does not goes as null, so the view draws nothing else
     // under its name. (The generated pattern is the view's own.)
@@ -500,6 +532,7 @@ async function build(
       card,
       skipped,
       textures,
+      ...(pose ? { pose } : {}),
     };
   } finally {
     release(group);
@@ -751,7 +784,7 @@ async function call(
   if (name === SHOW_TOOL && keeps(env)) return open(args, calling);
   if (name === GUIDE_TOOL) return text(guide());
   if (name === CHECK_TOOL) {
-    const built = await build(args.script, "sheet", env.textures);
+    const built = await build(args.script, "sheet", env.textures, args.time);
     if (!built.ok)
       return text(
         `The script does not build${where(built.error)}: ${built.error.message}\nCorrect it and check again.`,
@@ -760,7 +793,13 @@ async function call(
     return withPicture(
       `The script builds.\n${built.described}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.${skippedNote(built)}`,
       built,
-      { structuredContent: { ok: true, report: built.report } },
+      {
+        structuredContent: {
+          ok: true,
+          report: built.report,
+          ...(built.pose ? { pose: built.pose } : {}),
+        },
+      },
     );
   }
   if (name === PRESENT_TOOL) {
@@ -768,7 +807,7 @@ async function call(
       typeof args.title === "string" && args.title.trim()
         ? args.title.trim()
         : "3D model";
-    const built = await build(args.script, "sheet", env.textures);
+    const built = await build(args.script, "sheet", env.textures, args.time);
     if (!built.ok)
       return text(
         `The model was not shown: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
@@ -786,7 +825,7 @@ async function call(
       ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${draft ? ` with { "draft": "${draft}" }` : " with this title and script"}.`
       : "";
     return withPicture(
-      `"${title}" is shown to the user: they can turn it, zoom, read its source and download it as USDZ, GLB or STL from the view.\n${built.described}\n${
+      `"${title}" is shown to the user: they can turn it, zoom, read its source and download it as USDZ, GLB or STL from the view.${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}\n${
         warned
           ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
           : built.sheet
@@ -798,6 +837,7 @@ async function call(
         structuredContent: {
           title,
           report: built.report,
+          ...(built.pose ? { pose: built.pose } : {}),
           ...(draft ? { draft } : {}),
         },
         // The source goes to the view only: the model wrote it and need not

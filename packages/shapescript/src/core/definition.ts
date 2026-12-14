@@ -389,8 +389,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   position, orientation (roll yaw pitch, half-turns) or size is then; between keys it moves evenly, or with
   ease smooth eases out of one and into the next (ease hold stays at each until the next). The block's shapes are built about its
   own origin, the point it turns about: translate to a joint, then open the block. An animate inside another
-  is carried by it — an arm, then a forearm. The model stands as at time 0 wherever it is not played, and
-  ends at its latest key; make the last keys the first ones for a motion that repeats):
+  is carried by it — an arm, then a forearm. The model stands as at time 0 wherever it is not played and no time is asked for
+  (the tools that take a model take an optional time in seconds), and ends at its latest key; make the last keys the first ones for a motion that repeats):
   animate {
       ease smooth
       key 0 orientation -0.1
@@ -543,6 +543,11 @@ for x in -5 to 5 {
         type: "string",
         description:
           "Path to an EXISTING ShapeScript source to present in place, instead of `script` — a `.shape` file this tool saved earlier (`artifacts/shapes/…`) or any other on disk. Provide either `script` or `path`, never both. Edits the user makes in the view write back to that same file.",
+      },
+      time: {
+        type: "number",
+        description:
+          "Optional, for a model with `animate` blocks: seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
       },
     },
     required: ["title"],

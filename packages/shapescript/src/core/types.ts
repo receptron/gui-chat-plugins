@@ -1,5 +1,6 @@
 import type { ToolResult } from "gui-chat-protocol";
 import type { ShapeReport } from "../shapescript/report";
+import type { PoseAt } from "../shapescript/pose";
 
 export interface PresentShapeScriptData {
   script: string;
@@ -9,6 +10,10 @@ export interface PresentShapeScriptData {
    *  View saves edits back to THIS path — without it, "Apply Changes" only
    *  updates the conversation's copy. */
   filePath?: string | undefined;
+  /** The time, in seconds, the call asked to show a model that moves at: the
+   *  View opens standing there, paused, in place of playing from the start.
+   *  Absent for a call that gave none, and for a model that does not move. */
+  time?: number | undefined;
 }
 
 /** Args the LLM passes when invoking the tool. Two shapes share this type: the
@@ -20,6 +25,9 @@ export interface PresentShapeScriptArgs {
   title: string;
   script?: string;
   path?: string;
+  /** Seconds into the model's motion to report and show it at. Optional: a
+   *  call without it is what it always was. */
+  time?: number;
 }
 
 export type PresentShapeScriptResult = ToolResult<PresentShapeScriptData>;
@@ -45,6 +53,8 @@ export type PresentShapeScriptRenderedResult = ToolResult<
  *  itself, again after every edit, and reports what it built. */
 export interface PresentShapeScriptJsonData {
   report: ShapeReport;
+  /** Where the model was stood for that report, when the call gave a `time`. */
+  pose?: PoseAt;
 }
 
 export interface ShapeScriptDiagnostic {

@@ -24,6 +24,12 @@ import {
   type ShapeReport,
 } from "../shapescript/report";
 import { ParseError } from "../shapescript/types";
+import {
+  describePoseAt,
+  poseModelAt,
+  poseTimeOf,
+  type PoseAt,
+} from "../shapescript/pose";
 
 /** Host capabilities the ShapeScript core needs, delivered through the GENERIC
  *  gui-chat-protocol runtime — `files.artifacts` (the shared, user-browsable
@@ -60,16 +66,23 @@ const nonEmpty = (value: unknown): value is string =>
  *  maps the cause to a `ShapeScriptDiagnostic`. Returns what the build
  *  reported: commands it skipped and `print` output, and the report of what
  *  was built, all for the agent. */
-function validateGeometry(script: string): {
+function validateGeometry(
+  script: string,
+  time: number | undefined,
+): {
   info: ShapeScriptSceneInfo;
   report: ShapeReport;
+  pose: PoseAt | undefined;
 } {
   // Nothing is drawn here: the warnings are the same without the pictures.
   const group = astToThreeJS(parseShapeScript(script), {
     drawTextures: false,
   });
   try {
-    return { info: sceneInfoOf(group), report: shapeReportOf(group) };
+    // The report is of the pose asked for; with no `time`, of the model as
+    // built, which nothing here touches.
+    const pose = poseModelAt(group, time);
+    return { info: sceneInfoOf(group), report: shapeReportOf(group), pose };
   } finally {
     disposeObject3D(group);
   }
@@ -168,11 +181,15 @@ export const presentShapeScript = async (
     if (!nonEmpty(args.title)) {
       throw new Error("A nonempty visualization title is required");
     }
+    const time = poseTimeOf(args.time);
     const source = await resolveSource(context ?? {}, args);
     code = "EVALUATION_ERROR";
     // Geometry construction is headless: validate the same evaluator/builders
     // the browser uses, then release the temporary scene before returning.
-    const { info, report } = validateGeometry(source.script);
+    const { info, report, pose } = validateGeometry(source.script, time);
+    // The View opens at the time only for a model that has one to stand at.
+    const shown =
+      pose && pose.duration > 0 ? { time: pose.time } : ({} as const);
     // Only a NEW script is written; a `path` result already names its file.
     const filePath =
       source.filePath ??
@@ -182,13 +199,16 @@ export const presentShapeScript = async (
         (filePath
           ? `Saved ShapeScript to ${filePath}`
           : `Created 3D visualization: ${args.title}`) +
+        (pose
+          ? `\n${describePoseAt(pose)}${pose.duration > 0 ? " The report is of that pose, and the view opens paused there." : ""}`
+          : "") +
         `\n${describeShapeReport(report)}` +
         describeSceneInfo(info),
       title: args.title,
       data: filePath
-        ? { script: source.script, filePath }
-        : { script: source.script },
-      jsonData: { report },
+        ? { script: source.script, filePath, ...shown }
+        : { script: source.script, ...shown },
+      jsonData: pose ? { report, pose } : { report },
       instructions: report.warnings.length
         ? WARNED_ACK + PRESENT_ACK
         : PRESENT_ACK,

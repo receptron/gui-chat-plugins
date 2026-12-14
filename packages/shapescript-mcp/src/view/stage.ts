@@ -40,8 +40,9 @@ export interface Stage {
    *  `view` where a host named one (the same picture as another viewer's from
    *  there), else from the script's own `camera` where it has one, and fitted
    *  to the frame otherwise. Throws what the engine throws for a script that
-   *  does not build. */
-  draw(script: string, view?: Viewpoint): Drawn;
+   *  does not build. A model that moves opens standing at `time` (seconds),
+   *  paused, where one is given, in place of playing from the start. */
+  draw(script: string, view?: Viewpoint, time?: number): Drawn;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
@@ -142,7 +143,7 @@ export function makeStage(holder: HTMLElement): Stage {
     supply(textures) {
       assets = textures;
     },
-    draw(script, home) {
+    draw(script, home, time) {
       const group = astToThreeJS(
         parseShapeScript(script),
         assets ? { textures: assets } : {},
@@ -157,9 +158,12 @@ export function makeStage(holder: HTMLElement): Stage {
       display = createModelDisplay(group);
       scene.add(display.object);
       lighting.setSubject(group, display.object, reach);
-      playback = createModelPlayback(display, {
-        reducedMotion: prefersReducedMotion(window),
-      });
+      playback = createModelPlayback(
+        display,
+        time === undefined
+          ? { reducedMotion: prefersReducedMotion(window) }
+          : { time, playing: false },
+      );
       playback?.listen(redraw);
       const info = sceneInfoOf(group);
       // The script's own `light` blocks: lit under the default lights, and

@@ -308,7 +308,9 @@ describe("exportShapeScriptUsdz tool", () => {
       "script",
       "path",
       "title",
+      "time",
     ]);
+    assert.deepEqual(EXPORT_USDZ_SCHEMA.required, []);
   });
 
   // The conversion may use its whole budget and the serialisation runs after

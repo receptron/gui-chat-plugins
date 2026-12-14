@@ -27,6 +27,7 @@ import {
   type CsgEngine,
 } from "../shapescript/toThreeJS";
 import { parseShapeScript } from "../shapescript/parser";
+import { poseModelAt } from "../shapescript/pose";
 import { isRecord } from "../core/contract";
 import { buildRenderPage, type ViewAngle, sceneChunks } from "./page";
 
@@ -84,7 +85,10 @@ export interface RenderShapeScriptOptions {
   projection: "perspective" | "orthographic";
   /** The CSG engine for this render; the package default when omitted. */
   csgEngine?: CsgEngine;
-  /** Handed the model as built here, before it is drawn: for what is said
+  /** Seconds into the model's motion to draw it at (`poseModel`). Absent, the
+   *  model is drawn as built, at time 0. */
+  time?: number;
+  /** Handed the model as built here (stood at `time`), before it is drawn: for what is said
    *  beside the picture (what the sheet leaves out of this model). */
   onBuilt?: (model: Object3D) => void;
   /** Reported for a fault that did not fail the render — currently only a browser
@@ -430,6 +434,9 @@ export async function renderShapeScriptSheet(
     drawTextures: false,
     ...(options.csgEngine ? { csgEngine: options.csgEngine } : {}),
   });
+  // Stood where it is asked for before it is read: the scene crosses to the
+  // page as it stands, with every matrix written.
+  poseModelAt(model, options.time);
   options.onBuilt?.(model);
   // The scene is served in parts, not inlined: one response of ~100 MB or more
   // is never delivered to the page, which then fails with "Navigating frame was
