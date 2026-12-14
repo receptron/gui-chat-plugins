@@ -721,4 +721,28 @@ difference {
 }`,
     },
   },
+  {
+    name: "Texture",
+    args: {
+      title: "Textured Globe",
+      script: `// texture draws a picture on a sphere: north up, the picture's centre
+// facing +X. "test-pattern" is a generated grid that needs no file; any
+// other name is a picture the host supplied, and a name it has none for
+// is reported and drawn in the shape's colour
+
+detail 64
+
+texture "test-pattern"
+sphere {
+    size 2
+}
+
+// A colour takes the texture's place again
+color (0.75 0.75 0.78)
+cylinder {
+    position 0 -1.3 0
+    size 1.2 0.6 1.2
+}`,
+    },
+  },
 ];

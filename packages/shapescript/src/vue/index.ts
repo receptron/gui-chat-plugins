@@ -135,7 +135,7 @@ mirror { shapes } (axis x|y|z, replace optional) adds their reflection in a plan
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,
 functions may build shapes, and mesh { polygon { … } } with one point per line builds a mesh from explicit faces;
-textures are accepted but not drawn (the result reports them), a root-level
+texture "test-pattern" draws a generated grid on a sphere (any other texture name is drawn only if the host supplied it, and reported otherwise), a root-level
 camera block (position X Y Z, orientation ROLL YAW PITCH, fov N: one field per line) is where the view opens,
 and root-level light blocks (color, position, orientation, spread, penumbra: one field per line) light it.
 If presentShapeScript returns an error diagnostic, correct the script and retry; no visualization was created.
@@ -180,6 +180,14 @@ export { View, Preview };
 // Re-export ShapeScript utilities
 export { parseShapeScript } from "../shapescript/parser";
 export { astToThreeJS } from "../shapescript/toThreeJS";
+// The pictures the View and the Preview draw for `texture "name"`: set by
+// the host, in the page, before a model is shown.
+export {
+  setTextureAssets,
+  testPatternTexture,
+  TEST_PATTERN_TEXTURE,
+} from "../shapescript/textures";
+export type { TextureAsset, TextureAssets } from "../shapescript/textures";
 export type { SceneNode } from "../shapescript/types";
 
 export default { plugin };

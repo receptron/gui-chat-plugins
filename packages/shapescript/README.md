@@ -279,7 +279,8 @@ the rules admit and the composite index serves.
 - **Properties**: `position X Y Z`, `orientation ROLL YAW PITCH` (alias `rotation`), `size X Y Z`,
   `detail`, `smoothing`, `name`
 - **Materials** (as properties or scoped commands): `color`, `opacity`, `metallicity`, `roughness`,
-  `glow`, `material NAME`; `texture` is accepted with a warning
+  `glow`, `material NAME`; `texture "NAME"` draws a picture the host supplied, on a sphere
+  ([a subset](#textures-pictures-the-host-supplies))
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
 - **Builders**: `extrude`, `loft`, `lathe`, `fill`, `hull`, `minkowski`, and `bevel`
   ([not upstream's](#rounded-boxes-bevel)) and `tube` ([not upstream's](#tubes-tube))
@@ -688,6 +689,95 @@ must give their first picture, pixel for pixel, or it exits 1.
 post-processing chain, `StudioSettings` has no switch for it, and the default display is as it
 was. What the measurements said, and why it stays an experiment, is in
 [PLAN.md](./PLAN.md) (phase 1).
+
+## Textures: pictures the host supplies
+
+`texture "NAME"` draws a picture on a `sphere`. The picture is never the script's to load: a name
+is looked up, as written, among pictures the host put in memory beforehand. Nothing reads a file
+or a network address on a script's behalf, so `texture "/etc/passwd"` or
+`texture "https://…/wood.png"` is a name with no picture, like any other.
+
+```ts
+import {
+  setTextureAssets,
+  astToThreeJS,
+  parseShapeScript,
+} from "@gui-chat-plugin/shapescript";
+
+// Package-wide: every conversion in this JavaScript realm (the tool, the View, the Preview).
+setTextureAssets({ "Earth.png": { width, height, data } }); // null leaves none
+// Or for one conversion, in place of the package-wide set:
+astToThreeJS(parseShapeScript(script), { textures: { "Earth.png": asset } });
+```
+
+**What a host supplies** (`TextureAsset`): `width`, `height`, and `data`, a `Uint8Array` or
+`Uint8ClampedArray` of `width × height × 4` bytes — red, green, blue, alpha, sRGB, rows from the
+top. A browser's `ImageData` is one as it stands. Encoded files (PNG, JPEG) are not taken: the
+core has no decoder and no DOM, so a host decodes with what it has (`createImageBitmap` and a
+canvas in a page, an image library on a server). The alpha is carried and not drawn. A picture is
+at most 2048 pixels on a side (`MAX_TEXTURE_SIZE`), and the pictures one script draws hold at most
+32 MiB of pixels together (`MAX_TEXTURE_BYTES`). A host whose tool runs on a server and whose
+View runs in a page sets the assets in both; the assets are held, not copied, until a model is
+built, which copies the pixels it draws.
+
+**One name needs no host**: `texture "test-pattern"` is a generated grid (`testPatternTexture()`,
+256 × 128: eight columns of hues from red at the left, four rows from light at the top, a white
+square in each cell's top left corner), for checking how a picture lies. A host's asset of the same
+name takes its place, drawable or not: a host's `test-pattern` that cannot be drawn (below) is
+reported and the shape is in its colour, not in the generated grid. The sample "Textured Globe"
+uses it.
+
+**How it lies on a sphere**: as a map of the Earth does. The top row is at the north pole (+Y),
+the picture's centre faces +X, and it runs eastward (towards -Z from there), so it is not
+mirrored seen from outside. These are three.js's sphere coordinates, checked vertex by vertex in
+`test/test_textures.ts` with upstream's `Earth.shape`, and in both viewers pixel by pixel
+(`scripts/verify-textures.ts`). Which meridian upstream puts the picture's centre on was not
+confirmed against upstream's code, so a sphere may be turned about Y from upstream's.
+
+**The colour and the texture**: a texture is drawn as it is, in place of the colour (not tinted by
+it), until a later `color` or `texture ""`, and ends with its block. Opacity, roughness,
+metallicity and glow apply as before. `texture` is also a shape's own property
+(`sphere { texture "a" }`) and a field of a `material { … }` value.
+
+**What is reported and drawn in the shape's plain colour instead** (a warning in
+`sceneInfoOf(group).warnings`, the tool result and the viewers; never an error):
+
+- a name the host supplied no picture for;
+- an asset that is not RGBA bytes of its stated size, or is larger than the limits;
+- a texture on any shape but a `sphere` written as one: a cube, a cylinder, a builder's result, and
+  a shape made from a sphere (a boolean's result, one stored with `define`, a mirrored or deformed
+  one). Other shapes' texture coordinates are not checked yet.
+
+`sceneInfoOf(group).textures` lists the names drawn. `textureAssetToJson` and
+`textureAssetFromJson` carry an asset to a viewer in another realm; the reader decodes nothing
+until the size a value states is one that is drawn (and, given a budget, within it:
+`textureAssetJsonBytes` is that size alone) and its base64 is exactly as long as those pixels. A
+`sceneToGlb` or `sceneToUsdz` of a model on screen writes from a copy without the pictures: the
+model itself is not changed while the write is awaited. Not supported: `background "file"`, normal
+maps, tiling, offsets, and anything else of upstream's texture handling not named here.
+
+**Where it is drawn**:
+
+| Where                                                                                    | Textures                                                                                              |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The View and the Preview (`./vue`)                                                       | drawn, from `setTextureAssets` in the page (also exported from `./vue`) and `test-pattern`            |
+| The MCP view (`@gui-chat-plugin/shapescript-mcp`)                                        | drawn: `test-pattern`, and the deployment's `McpEnv.textures` that fit in the answer (see its README) |
+| `executePresentShapeScript` (validation)                                                 | not drawn; the same warnings, from `setTextureAssets` where the tool runs                             |
+| GLB, USDZ (`shapeScriptTo…`, `sceneTo…`, the tools, the downloads)                       | not written: a textured shape is exported in its plain colour, with no image in the file              |
+| STL, printable STL                                                                       | geometry only, as before                                                                              |
+| `./render` (the contact sheet and thumbnails), the MCP server's four-view sheet and card | plain colour                                                                                          |
+| The gallery and a shared model's page                                                    | the script alone is shared; no picture travels with it (below)                                        |
+
+**Sharing**: `manageShapeScript` and the MCP server's sharing publish the script and nothing else.
+A shared script that names `test-pattern` draws it wherever it is opened; one that names a host's
+picture draws it only where a host supplies a picture of that name, and elsewhere is reported and
+drawn in its colour. Bundling pictures with a shared model is not implemented.
+
+**Disposal**: a built model has one `THREE.DataTexture` per name, which goes with the model:
+`disposeObject3D(group)` (exported) releases its geometries, materials and textures, and is what
+the View, the Preview and the MCP view call when a model is replaced or the view goes. A
+conversion with `drawTextures: false`, or one that fails, makes no texture. An export of a model
+on screen takes the pictures off for the write and puts them back.
 
 ## Builders and additional expressions
 
@@ -1491,7 +1581,9 @@ x = 0, first baseline at y = 0, one world unit per line, `size` scaling it, `wra
 Helvetica-like face (Helvetiker; `font` is accepted and skipped with a warning, and a character
 the face lacks draws as `?`). Bare `text` draws outlines; `fill` and `extrude` turn it into faces
 and solids, holes included, and it is a value with `.bounds`. `import`, `svgpath`, `object` values
-and paths as values are refused with a message naming the feature. Textures and
+and paths as values are refused with a message naming the feature. A texture is drawn on a
+sphere when the host supplied a picture of its name
+([a subset](#textures-pictures-the-host-supplies)); any other texture, a background image and
 normal maps are accepted and skipped with a warning that the
 tool result and the View both report; a `camera` block is where the viewers look from
 ([a subset](#the-scripts-own-camera)) and `light` blocks light them
@@ -1542,4 +1634,5 @@ yarn build      # vite build + d.ts emit
 yarn typecheck  # vue-tsc --noEmit
 yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion
+yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 ```

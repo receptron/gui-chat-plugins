@@ -20,19 +20,10 @@ import {
   readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
-  type Viewpoint,
 } from "@gui-chat-plugin/shapescript";
+import { texturesIn } from "../textures";
+import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
-
-/** A model to show; `url` is its own page, once it is shared. `camera` is
- *  where to look at it from, in place of the fitted view: the server sends
- *  none, a host comparing pictures with another viewer's may. */
-type Shape = {
-  title: string;
-  script: string;
-  url?: string;
-  camera?: Viewpoint;
-};
 
 /** A shared model, as the server writes it into its page. */
 type Page = Shape & {
@@ -341,8 +332,9 @@ function headline(shape: Shape, summary: string): void {
 
 function show(shape: Shape): void {
   // The same model told twice (what was asked, then what was answered) is
-  // built once.
-  if (shown?.script === shape.script && shown.title === shape.title) {
+  // built once. The same by what is drawn: a model sent again with other
+  // pictures under the same names, or to be seen from another place, is not.
+  if (shown && sameDrawing(shown, shape)) {
     // (The same model, now shared: only its bar changes.)
     if (shown.url !== shape.url) {
       shown = shape;
@@ -364,6 +356,7 @@ function show(shape: Shape): void {
         studio = false;
       }
     }
+    stage.supply(shape.textures);
     const drawn = stage.draw(shape.script, shape.camera);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
@@ -394,6 +387,7 @@ function show(shape: Shape): void {
 const shapeIn = (value: unknown): Shape | null => {
   const shape = (value ?? {}) as Partial<Shape>;
   const camera = readViewpoint(shape.camera);
+  const textures = texturesIn(shape.textures);
   return typeof shape.script === "string" && shape.script.trim() !== ""
     ? {
         script: shape.script,
@@ -405,6 +399,7 @@ const shapeIn = (value: unknown): Shape | null => {
           ? { url: shape.url }
           : {}),
         ...(camera ? { camera } : {}),
+        ...(textures ? { textures } : {}),
       }
     : null;
 };

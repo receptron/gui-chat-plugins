@@ -1,7 +1,8 @@
 // GLB (binary glTF) export of a ShapeScript model — the format the web, game
 // engines and most 3D tools read natively. Like the USDZ exporter it is
 // browser-safe: three's `GLTFExporter` reaches for a canvas only to bake
-// textures, and the converter's materials are untextured plain colours. It
+// textures, and a model is written without its textures, in plain colours
+// (`withoutTextures`). It
 // is Node-safe too, by way of one shim (below): the exporter merges its
 // buffers through `FileReader`, which browsers have and Node does not.
 // Vertex-coloured meshes (a `mesh { }` of coloured polygons, a `minkowski`
@@ -12,6 +13,7 @@ import type * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { exportShapeScript, type ExportOptions } from "./model";
 import { withSharedResources } from "./share";
+import { withoutTextures } from "../shapescript/textures";
 
 /** The MIME type a `.glb` is served / downloaded as (Khronos' registration). */
 export const GLB_MIME_TYPE = "model/gltf-binary";
@@ -64,10 +66,18 @@ export async function sceneToGlb(
 ): Promise<Uint8Array<ArrayBuffer>> {
   ensureFileReader();
   const exporter = new GLTFExporter();
-  const result = await withSharedResources(object, (shared) =>
-    exporter.parseAsync(shared, { binary: true }),
-  );
-  return new Uint8Array(result as ArrayBuffer);
+  // No picture is written: baking one takes a canvas, which a server has
+  // not, so a textured shape is written in its plain colour everywhere. From
+  // a copy: the tree handed in may be on screen while this is awaited.
+  const plain = withoutTextures(object);
+  try {
+    const result = await withSharedResources(plain.root, (shared) =>
+      exporter.parseAsync(shared, { binary: true }),
+    );
+    return new Uint8Array(result as ArrayBuffer);
+  } finally {
+    plain.dispose();
+  }
 }
 
 /** Parse, evaluate and export one ShapeScript source as a GLB. */

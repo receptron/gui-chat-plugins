@@ -1,14 +1,15 @@
 // USDZ export of a ShapeScript model — the pure part, shared by the
 // `exportShapeScriptUsdz` tool (server) and the View's Download menu (USDZ)
 // (browser). It is browser-safe on purpose: three's `USDZExporter` needs a
-// canvas only to bake TEXTURES, and the converter emits untextured
-// `MeshStandardMaterial`s with plain colours, so no `document` is touched on
-// either side. That is what lets one function serve both hosts and both ends.
+// canvas only to bake TEXTURES, and a model is written without its textures,
+// as `MeshStandardMaterial`s with plain colours, so no `document` is touched
+// on either side. That is what lets one function serve both hosts and both ends.
 
 import * as THREE from "three";
 import { USDZExporter } from "three/examples/jsm/exporters/USDZExporter.js";
 import { exportShapeScript, type ExportOptions } from "./model";
 import { withSharedResources } from "./share";
+import { withoutTextures } from "../shapescript/textures";
 
 /** The MIME type a `.usdz` is served / downloaded as (Apple's registration). */
 export const USDZ_MIME_TYPE = "model/vnd.usdz+zip";
@@ -27,7 +28,11 @@ export const USDZ_EXTENSION = ".usdz";
 export async function sceneToUsdz(
   object: THREE.Object3D,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const { root, dispose } = withPlainColours(object);
+  // No picture is written, as in a GLB: a textured shape is written in its
+  // plain colour, from a copy, so a tree that is on screen keeps its pictures
+  // while this is awaited.
+  const plain = withoutTextures(object);
+  const { root, dispose } = withPlainColours(plain.root);
   try {
     const exporter = new USDZExporter();
     const buffer = await withSharedResources(root, (shared) =>
@@ -36,6 +41,7 @@ export async function sceneToUsdz(
     return new Uint8Array(buffer);
   } finally {
     dispose();
+    plain.dispose();
   }
 }
 

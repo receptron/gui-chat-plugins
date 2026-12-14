@@ -243,6 +243,30 @@
     it does not take, unless the script defines them.
   - A new sample, "Mirrored and Solidified", and the tool description says how to write one.
 
+- **`texture "name"` draws a picture the host supplied, on a sphere.** It used to be skipped with
+  a warning whatever it named. A name is looked up among pictures the host put in memory
+  (`setTextureAssets`, or `textures` in a conversion's options: `{ width, height, data }`, RGBA
+  bytes from the top row, at most 2048 a side and 32 MiB a script) and nowhere else: no file and
+  no address is read for a script. `test-pattern` is a generated grid that needs no host
+  (`testPatternTexture`), and the new sample "Textured Globe" uses it. On a `sphere` the picture
+  lies as a map of the Earth does (north at +Y, its centre facing +X, eastward towards -Z), drawn
+  in place of the colour until a later `color` or `texture ""`. A name with no picture, an asset
+  that is not pixels or is too large, and a texture on any other shape (or on a shape made from a
+  sphere) are reported and drawn in the shape's colour; the message for a name with no picture
+  now says "was not supplied by the host" where it said "is not supported". The View, the
+  Preview and the MCP view draw textures; GLB and USDZ are written without them, in the plain
+  colour (`sceneToGlb` and `sceneToUsdz` write a model on screen from a copy without them, so the
+  model keeps its pictures while the write is awaited), and STL,
+  the `./render` pictures, validation and what is shared are as before.
+  `sceneInfoOf(group).textures` lists the names drawn, `drawTextures: false` builds without the
+  pictures, and `disposeObject3D` is exported: a model's textures go with it.
+  `textureAssetFromJson` reads an asset another realm sent, and decodes nothing until its stated
+  size is one that is drawn (within a budget, when given one) and its base64 is exactly that
+  long. A host's own `test-pattern` that cannot be drawn is drawn in the colour, never in the
+  generated grid. The README's
+  "Textures" says what is and is not supported. Which meridian upstream centres the picture on
+  was not confirmed.
+
 ## 8.4.1
 
 - Fix: `orientation` as a command inside a block (`group { orientation … }`, a custom shape's

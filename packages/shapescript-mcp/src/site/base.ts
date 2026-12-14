@@ -2,6 +2,7 @@
 // that keeps what people share (@gui-chat-plugin/mcp-site): one of its
 // kinds, the 3D model.
 import type { Database, Kind, Site, SiteEnv } from "@gui-chat-plugin/mcp-site";
+import type { TextureAssets } from "@gui-chat-plugin/shapescript";
 
 /** What a deployment gives the server. */
 export interface Env extends SiteEnv {
@@ -21,6 +22,11 @@ export interface Env extends SiteEnv {
    *  shared model is opened; with an X app too, one is shared. Without it
    *  the server shows models and keeps nothing. */
   site?: Site;
+  /** The pictures a script's `texture "name"` may draw, by name: pixels the
+   *  deployment holds in memory (`TextureAsset`). A script reaches no other
+   *  picture. Those a shown model uses go to the view with it
+   *  (`_meta.shape.textures`), up to `MOST_VIEW_TEXTURE_BYTES` of pixels. */
+  textures?: TextureAssets;
 }
 
 /** The 3D model as a site keeps it: `Kind.key`. Never changed. */
