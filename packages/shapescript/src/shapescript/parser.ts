@@ -49,6 +49,7 @@ import {
   SmoothPartMaterial,
   DeformNode,
   ModifierNode,
+  ScatterNode,
   AxisName,
   TextNode,
   ShapeProperties,
@@ -1191,6 +1192,8 @@ export class Parser {
     const modifierValue = this.modifierBlock(token);
     if (modifierValue)
       return { type: "shape", node: this.parseModifier(modifierValue) };
+    if (this.isScatterBlock(token))
+      return { type: "shape", node: this.parseScatter() };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1895,6 +1898,7 @@ export class Parser {
       this.isParametricBlock(token) ||
       this.deformBlock(token) !== undefined ||
       this.modifierBlock(token) !== undefined ||
+      this.isScatterBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -3025,6 +3029,108 @@ export class Parser {
       node[option] = this.parseExpression();
   }
 
+  /** `scatter {`, on the same terms as `bevel {`: not a keyword, so a
+   *  script's own `scatter` value, function or block keeps its name. */
+  private isScatterBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "scatter");
+  }
+
+  /** `scatter { count n; seed s; align; size a [b]; turn t; surface { … };
+   *  … }`, one statement a line. The options are the block's own, each given
+   *  once: here `seed` and `size` are the scatter's (where its generator
+   *  starts, and what a copy is scaled by), not the script's command and a
+   *  shape's option. `surface { … }` holds statements as a `group` does, and
+   *  builds what is scattered over; `position` and `orientation` place the
+   *  result; every other line is a statement as in a `group`, and together
+   *  they build what is copied. */
+  private parseScatter(): ScatterNode {
+    const { line } = this.advance(); // consume 'scatter'
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const node: ScatterNode = {
+      type: "scatter",
+      line,
+      properties: {},
+      children: [],
+    };
+    const once = (token: Token, taken: boolean, what: string): void => {
+      if (taken)
+        throw new ParseError(
+          `\`scatter\` takes one \`${what}\``,
+          token.line,
+          token.column,
+        );
+    };
+    /** Statements to the closing brace, as a `group`'s. */
+    const statements = (into: SceneNode[], own: () => boolean): void =>
+      this.scoped(() => {
+        while (
+          this.current().type !== TokenType.RBRACE &&
+          this.current().type !== TokenType.EOF
+        ) {
+          if (!own()) {
+            const child = this.parseStatementLine();
+            if (child) into.push(child);
+          }
+          this.skipNewlines();
+        }
+      });
+    statements(node.children, () => {
+      const token = this.current();
+      if (
+        this.isWord(token, "surface") &&
+        this.peek().type === TokenType.LBRACE
+      ) {
+        once(token, node.surface !== undefined, "surface");
+        this.advance();
+        this.expect(TokenType.LBRACE);
+        this.skipNewlines();
+        const children: SceneNode[] = [];
+        statements(children, () => false);
+        this.expect(TokenType.RBRACE);
+        node.surface = { line: token.line, children };
+      } else if (this.isWord(token, "count") || this.isWord(token, "turn")) {
+        const option = token.value === "count" ? "count" : "turn";
+        once(token, node[option] !== undefined, option);
+        this.advance();
+        node[option] = this.parseExpression();
+      } else if (token.type === TokenType.SEED) {
+        once(token, node.seed !== undefined, "seed");
+        this.advance();
+        node.seed = this.parseExpression();
+      } else if (this.isWord(token, "align")) {
+        once(token, node.align !== undefined, "align");
+        this.advance();
+        // A word on its own: nothing follows it.
+        node.align = true;
+      } else if (token.type === TokenType.SIZE) {
+        once(token, node.size !== undefined, "size");
+        this.advance();
+        // Numbers to the end of the line, read as a path's coordinates are.
+        const values: Expression[] = [];
+        while (this.current().line === token.line && this.startsValue())
+          values.push(this.parsePathValue());
+        if (values.length === 0)
+          throw new ParseError(
+            "A `scatter`'s `size` needs what each copy is scaled by — `size 1.5`, or `size 0.7 1.3` for the least and the most",
+            token.line,
+            token.column,
+          );
+        node.size = values;
+      } else if (
+        token.type === TokenType.POSITION ||
+        token.type === TokenType.ROTATION ||
+        token.type === TokenType.ORIENTATION
+      ) {
+        this.parseProperty(node.properties);
+      } else return false;
+      this.expectEndOfStatement();
+      return true;
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
   /** The `x`, `y` or `z` after a deformation's `axis` or `toward`: a name,
    *  not a value, so a script's own `x` does not change it. */
   private parseAxisName(kind: string, option: string): AxisName {
@@ -3635,6 +3741,7 @@ export class Parser {
           if (deform) return this.parseDeform(deform);
           const modifier = this.modifierBlock(token);
           if (modifier) return this.parseModifier(modifier);
+          if (this.isScatterBlock(token)) return this.parseScatter();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

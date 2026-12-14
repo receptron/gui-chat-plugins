@@ -1328,4 +1328,160 @@ solidify {
 }`,
     },
   },
+  {
+    name: "Scatter",
+    args: {
+      title: "Cherry Blossom Tree",
+      script: `// A cherry tree in blossom. scatter copies the shapes in its block over the
+// shapes in its surface block: a triangle gets copies by its share of the
+// area, and the same seed gives the same tree every time.
+// Change a count or a seed
+define twigCount 150      // twigs on the boughs
+define blossomCount 2200  // blossoms on the twigs
+define fallen 260         // petals on the ground
+
+define bark (0.33 0.22 0.19)
+define petalPink (1 0.78 0.86)
+detail 12
+
+// The trunk: drawn, and nothing grows from it
+tube {
+    color bark
+    smooth
+    sides 12
+    point 0.1 0 0 radius 0.42
+    point 0 0.5 0.03 radius 0.3
+    point -0.08 1.2 0 radius 0.25
+    point 0.02 1.9 0.05 radius 0.2
+}
+
+// The boughs: drawn here, and below the surface the twigs grow from
+define boughs {
+    color bark
+    tube {
+        smooth
+        point 0 1.75 0.03 radius 0.19
+        point 0.7 2.4 0.25 radius 0.13
+        point 1.5 2.75 0.5 radius 0.08
+        point 2.3 2.85 0.7 radius 0.03
+    }
+    tube {
+        smooth
+        point 0 1.8 0.05 radius 0.18
+        point -0.6 2.5 -0.2 radius 0.12
+        point -1.4 3 -0.3 radius 0.07
+        point -2.2 3.15 -0.2 radius 0.03
+    }
+    tube {
+        smooth
+        point 0 1.8 0 radius 0.17
+        point 0.15 2.6 -0.6 radius 0.11
+        point 0.4 3.2 -1.3 radius 0.07
+        point 0.5 3.5 -2 radius 0.03
+    }
+    tube {
+        smooth
+        point 0 1.85 0.05 radius 0.16
+        point -0.2 2.7 0.6 radius 0.1
+        point -0.5 3.3 1.2 radius 0.06
+        point -0.8 3.6 1.8 radius 0.03
+    }
+    tube {
+        smooth
+        point 0.02 1.9 0.05 radius 0.17
+        point 0.1 2.8 0.05 radius 0.11
+        point 0.3 3.6 -0.1 radius 0.06
+        point 0.35 4.2 0 radius 0.03
+    }
+}
+boughs
+
+// A twig is built along its own +Y, and align turns that to the bough's
+// surface where it stands. size and turn vary each copy by the seed. The
+// block is used twice below, and one seed gives the same twigs both times:
+// the twigs drawn are the very twigs the blossoms stand on
+define twigs {
+    scatter {
+        count twigCount
+        seed 4
+        align
+        size 0.6 1.5
+        turn 1
+        surface {
+            boughs
+        }
+        tube {
+            color bark
+            sides 5
+            smooth
+            point 0 -0.03 0 radius 0.03
+            point 0.06 0.3 0 radius 0.022
+            point 0.02 0.62 0.08 radius 0.012
+            point 0.1 0.9 0.1 radius 0
+        }
+    }
+}
+twigs
+
+// Blossoms over the twigs: a scatter may stand in another's surface. Five
+// petals and a heart are joined once, and every blossom draws with that one
+// geometry and its materials
+scatter {
+    count blossomCount
+    seed 9
+    align
+    size 0.7 1.3
+    turn 1
+    surface {
+        twigs
+    }
+    detail 8
+    union {
+        for i in 1 to 5 {
+            rotate 0 0.4 0
+            sphere {
+                color petalPink
+                roughness 0.6
+                position 0.085 0.045 0
+                orientation 0.07 0 0
+                size 0.15 0.022 0.11
+            }
+        }
+        sphere {
+            color 0.86 0.3 0.45
+            position 0 0.045 0
+            size 0.05 0.035 0.05
+        }
+    }
+}
+
+// The lawn, and the petals fallen on it: with no align they lie as they
+// were built, each turned its own way. The circle is only somewhere to
+// scatter over, and is not drawn
+detail 48
+cylinder {
+    color 0.42 0.6 0.36
+    position 0 -0.1 0
+    size 7 0.2 7
+}
+scatter {
+    count fallen
+    seed 21
+    size 0.6 1.2
+    turn 1
+    surface {
+        circle {
+            orientation 0 0 -0.5
+            size 6.4
+        }
+    }
+    detail 8
+    sphere {
+        color petalPink
+        position 0 0.012 0
+        size 0.15 0.012 0.1
+    }
+}`,
+    },
+  },
 ];

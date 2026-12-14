@@ -135,6 +135,7 @@ subdivision { levels N / ends round / crease rail I sharpness S / one loft of pa
 parametric { range u A B / range v A B / wrap u v / segments N M / define lines / point X Y Z (one per line) } draws the surface a formula of its own u and v gives (shells, waves; u and v run 0 to 1 without a range, wrap closes a parameter that makes a full turn, and an open surface goes in solidify),
 bend { angle A / shapes }, twist { angle A / shapes } and taper { factor F / shapes } (one per line; axis x|y|z, segments N optional) deform their shapes along an axis and nest,
 lattice { divisions L M N / move I J K DX DY DZ (one per control point, numbered from 1) / shapes } reshapes its shapes by moving control points of the box round them (faces, local edits),
+scatter { count N / seed S / align / size A B / turn T / surface { shapes } / shapes } (one per line) places N copies of its shapes over the surface's shapes by area, the same for the same seed (blossoms, grass, pebbles; align stands each copy's +Y on the surface, the surface is not drawn, and every copy shares one geometry),
 mirror { shapes } (axis x|y|z, replace optional) adds their reflection in a plane of the block and solidify { thickness T / open surfaces } makes a fill or an open wall a solid,
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,

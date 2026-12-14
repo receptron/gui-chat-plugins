@@ -406,6 +406,18 @@
   (`MAX_PARAMETRIC_SAMPLES`) or the host's vertex budget before the formula is asked for one,
   and every number is checked to be finite, as a geometry's 32-bit number too. None of its words is a keyword, and nothing new is
   exported. A new sample, "Seashell". See the README's "Parametric surfaces: `parametric`".
+- **Scattering.** `scatter { … }` places `count` copies of the shapes its block builds over the
+  shapes its `surface { … }` builds (which are not drawn): each triangle by its share of the
+  area as its shape is placed, from a generator of the scatter's own, so the same `seed` gives
+  the same places every time and the script's `seed` and `rnd` are not touched. `align` turns a
+  copy's +Y to the surface's normal, `size a b` and `turn t` vary each copy by the seed. Every
+  copy draws with the first's geometry and materials (a GLB and a USDZ write the shape once; an
+  STL, a print and a boolean read every copy), and scatters nest, in a surface or in a block.
+  Numbers are checked first, and the surface's triangles, the copies' objects and the vertices
+  they draw are counted before a copy is made (`MAX_SCATTER_COUNT`, `MAX_SCATTER_WORK`, the
+  node and vertex budgets), a nested scatter's copies with them. None of its words is a
+  keyword, and nothing new is exported. A new sample, "Cherry Blossom Tree". Terrain and
+  instanced drawing are not in it. See the README's "Scattering: `scatter`".
 
 ## 8.4.1
 
