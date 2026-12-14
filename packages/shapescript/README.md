@@ -1825,8 +1825,7 @@ primitive, a boolean's result), sections of different numbers of points, a loft 
 ring, a crease along part of a rail or with a sharpness that changes along it, a loft's
 `name`, a material for a part of the surface, vertices moved to the limit surface (they are
 where the last level leaves them, inside it by less each level), triangles finer where the
-surface curves, and lattice deformation and surfaces from a formula (the rest of the plan's
-phase 5).
+surface curves.
 
 ## Deformations: `bend`, `twist`, `taper`
 
@@ -2038,6 +2037,80 @@ face with a `cheek` and a `jaw` number to edit.
 Not implemented: named control points and `move`s made in a loop; a symmetry option; a box
 other than the shapes' bounds; weights with local support (B-splines), so every `move` reaches
 across the box a little; a lattice over part of a shape.
+
+## Parametric surfaces: `parametric`
+
+`parametric` is **an extension of this package: upstream ShapeScript has no such block**. It is
+a prototype of surfaces from a formula: `point` says where the surface is at two parameters, `u`
+and `v`, and the block draws it. It is for what no primitive or builder is (a shell, a wave, a
+petal). One statement a line:
+
+```
+parametric {
+    range u 0 2 * pi
+    range v 0 2 * pi
+    wrap u v
+    segments 64 24
+    define out 1 + 0.35 * cos(v)
+    point out * cos(u) 0.35 * sin(v) out * sin(u)
+}
+```
+
+- **`point x y z`**, once, is the formula: three expressions (read as a path's coordinates are),
+  or one that is a vector. They are the language's own expressions, evaluated by the evaluator
+  every other line uses: its operators and functions, the script's values and functions. Nothing
+  else is run. **`u` and `v`** are the block's own values, whatever the script calls so outside.
+- **`define`** lines in the block are read again at every point, before `point`, so a formula's
+  parts have names. They are numbers, vectors or functions, and only `point` sees them. Each
+  point reads them afresh: a `define a (a + 1)` is one more than the script's `a` at every point,
+  not one more a point.
+- **`range u a b`** and **`range v a b`** are where a parameter starts and ends: 0 to 1 without
+  the line. `sin` and `cos` take radians, so a full turn is `range u 0 2 * pi`.
+- **`segments n`** or **`segments n m`** is the parts the surface is drawn in along `u` and `v`:
+  whole numbers from 1 to 1024 (`MAX_PARAMETRIC_SEGMENTS`), 32 without the line.
+- **`wrap u`**, **`wrap v`** or **`wrap u v`** says a parameter comes back to where it started.
+  The seam is checked (within a millionth of the surface's size) and then closed exactly; a
+  surface that does not come back is refused, with how far apart its two ends are.
+- **Poles.** An end of a parameter where every point is at one place (a ball's top) is made one
+  point: its triangles with no area are left out and it has one normal.
+- **Closed or open.** A surface with no edge left (each parameter wraps, or ends in a point at
+  both ends) is a solid, turned faces out whichever way it was written: a boolean, a print and
+  every export read it as one. Any other is an open surface, seen from the side `du × dv`
+  points to, as a `fill` is; swap a range's ends to turn it over, or put it in
+  [`solidify`](#solidify) for a wall.
+- **Normals and uv.** A vertex's normal is square to the surface's two directions there, each
+  measured from the point before to the point after, across a seam; the surface is smooth, with
+  no crease. uv is 0 to 1 along `u` and along `v`, and a seam has a vertex for each side.
+- `position`, `orientation`, `size`, a colour or material and `name` are the shape's own. The
+  options (`range`, `segments`) are read first, where the block is written: no `u` there.
+
+What is refused, on the line of the `parametric`, with the reason:
+
+| Script                                | Error                                                                                                                                                                |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A point that is not finite            | `` `parametric` (line 1) has a `point` (line 2) that is not three finite numbers at u = 0, v = 0: it is 0 Infinity 0 — a division by 0, … ``                         |
+| A point past a 32-bit number's range  | `` `parametric` (line 1) has a `point` (line 2) too far away to draw at u = 0, v = 0: it is 0 0 1e+40 — a coordinate of a surface is at most about 3.4e38 ``         |
+| `segments` not whole, or out of range | `` `parametric` (line 1) needs `segments` to be one whole number from 1 to 1024, or two (along u and v), not 0 ``                                                    |
+| A range of no length, or not finite   | `` `parametric` (line 1) needs `range u` to be two different finite numbers, where u starts and where it ends, not 2 2 ``                                            |
+| A `wrap` that does not come back      | `` `parametric` (line 1) cannot `wrap u`: its surface does not come back to where it started — at u = 1 it is 1 from where it is at u = 0 (at v step 1). … ``        |
+| No surface                            | `` `parametric` (line 1) draws no surface: its `point` (line 2) is at one place, or along one line, for every u and v — … ``                                         |
+| More than the budget                  | `` `parametric` (line 1) is more than is drawn: `segments` 1024 1024 are 1050625 points of its formula, and the most is 250000 — … ``, `… exceeds 20000 vertices: …` |
+| A line it cannot read, or one twice   | a parse error at it: `` A `parametric`'s `range` names a parameter and where it starts and ends — `range u 0 2 * pi` ``, `` `parametric` takes one `point` ``        |
+
+**Bounded work.** The points the formula is asked for, `(segments u + 1) × (segments v + 1)`,
+and the vertices (one a point) are counted from `segments` alone and refused over 250,000
+points (`MAX_PARAMETRIC_SAMPLES`) or the host's vertex budget, before the formula is asked for a
+point or an array is made. Every number of every point is checked to be finite as it is read,
+and to be one the geometry's 32-bit numbers hold.
+
+`parametric`, `range`, `segments` and `wrap` are not reserved words: a script's own value,
+function or block named `parametric` keeps its meaning. The surface on its own is
+`parametricSurface` in `src/shapescript/parametric.ts`; the package exports nothing new. The
+sample "Seashell" is a shell with its turns, growth, height and ribs to edit.
+
+Not implemented: creases and flat shading, a seam that joins with a twist (a Möbius band is
+drawn open), finer triangles where the surface curves, a check that a surface does not pass
+through itself, `if` and loops as statements in the block (they are expressions in a `define`).
 
 ## Modifiers: `mirror`, `solidify`
 

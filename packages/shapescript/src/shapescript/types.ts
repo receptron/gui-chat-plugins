@@ -168,6 +168,7 @@ export type SceneNode =
   | TubeNode
   | SmoothUnionNode
   | SubdivisionNode
+  | ParametricNode
   | DeformNode
   | ModifierNode
   | TextNode
@@ -600,6 +601,33 @@ export interface SmoothUnionForCommand {
   variable: string;
   iterable: Expression;
   commands: SmoothUnionCommand[];
+}
+
+/** `parametric { range u a b; segments n m; wrap u; point x y z }`: a surface
+ *  drawn from a formula of two parameters, `u` and `v`. Not upstream's: an
+ *  extension of this package. */
+export interface ParametricNode {
+  type: "parametric";
+  /** 1-based line of the `parametric` keyword; absent in a tree not parsed
+   *  from source. */
+  line?: number;
+  /** `range u a b` and `range v a b`: where each parameter starts and ends.
+   *  0 to 1 when absent. */
+  rangeU?: [Expression, Expression];
+  rangeV?: [Expression, Expression];
+  /** `segments n` or `segments n m`: the parts along u and along v. */
+  segments?: Expression[];
+  /** `wrap u`, `wrap v`, `wrap u v`: the parameters that come back to where
+   *  they started. */
+  wrap?: { u?: true; v?: true };
+  /** The block's `define`s, in order: read at every point, where `u` and
+   *  `v` have their values, before `point`. */
+  defines: DefineNode[];
+  /** `point x y z`: the place of the surface at `u`, `v`. Three expressions,
+   *  or one that is a vector. Absent in a block that wrote none. */
+  point?: { line?: number; coordinates: Expression[] };
+  /** The block's own options: placement, material and `name`. */
+  properties: ShapeProperties;
 }
 
 /** `subdivision { levels n … loft { … } }`: the one `loft` its body builds,

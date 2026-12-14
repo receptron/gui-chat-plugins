@@ -1293,4 +1293,39 @@ lattice {
 }`,
     },
   },
+  {
+    name: "Parametric",
+    args: {
+      title: "Seashell",
+      script: `// A seashell from one formula. parametric draws the surface a formula of two
+// parameters gives: u runs along the spiral, from the tip to the mouth, and
+// v round the whorl; point is where the surface is at each u and v.
+// Change a number and the shell follows
+define turns 4.5 // whorls of the spiral
+define growth 1.7 // how many times larger each whorl is than the one before
+define spire 1.4 // how tall the shell stands
+define width 0.62 // how thick a whorl is, beside how far out it is
+define ribs 14 // ridges on each whorl (0 for a smooth shell)
+define ribDepth 0.035
+
+// solidify gives the surface, open at the mouth, a wall with an inside
+solidify {
+    thickness 0.03
+    offset 1
+    parametric {
+        color 0.97 0.84 0.7
+        roughness 0.35
+        range v 0 2 * pi
+        wrap v
+        segments 288 32
+        // how large the shell is at u: 1 at the mouth
+        define grown pow(growth, turns * (u - 1))
+        define turn u * turns * 2 * pi
+        define whorl width * grown * (1 + ribDepth * cos(ribs * turn))
+        define out grown + whorl * cos(v)
+        point out * cos(turn) spire * (1 - grown) + whorl * sin(v) out * sin(turn)
+    }
+}`,
+    },
+  },
 ];
