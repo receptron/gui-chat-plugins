@@ -476,8 +476,27 @@
   or skewed or mirrored, has that frame on a group of its own around the keyed one (its matrix as
   written, `matrixAutoUpdate` off, one more object of the model's), since a turn inside such a
   frame is a shear that a position, a rotation and a scale cannot hold. A key or a line of an
-  `animate` past what a 32-bit float holds (about 3.4e38) is refused. The viewers do not play it yet, and the tools take no time yet. A new sample,
-  "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
+  `animate` past what a 32-bit float holds (about 3.4e38) is refused. The tools take no time
+  yet. A new sample, "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
+- **The View plays a model that moves.** Under the viewport of a model with keys after time 0:
+  a play/pause button, the time to drag (seconds) and `1.2 / 4.0 s`. It plays as it opens, round
+  again past the end, and stands paused at the start for somebody who asked their system for
+  less motion (`prefers-reduced-motion`). A drag holds the time under the pointer; the same
+  result built again (an edit, the wireframe) goes on from where it was. A model that stands
+  still has no such row and is drawn, fitted and lit exactly as before. Display only: the
+  report and the downloads are still the first pose. Three new messages (`play`, `pause`,
+  `playbackTime`) in all eight languages.
+  - On `.`, shared with the MCP view: `createModelPlayback(display, { reducedMotion })` (null
+    for a model with nothing to play; `play`, `pause`, `seek`, `hold`, `frame(now)`, `listen`,
+    `dispose`; no DOM and no timer of its own), `prefersReducedMotion`, `motionBounds` and
+    `playbackLabel`.
+  - `ModelDisplay.sync()`: what an `animate` block moves is never in a run of instances and
+    follows the pose; the still shapes of the same model stay instanced.
+  - The camera and the studio's ground and shadow are fitted to everywhere the model goes
+    (`motionBounds`), so a reset or a resize mid-playback gives the same view and no pose leaves
+    the shadow: `ViewerCamera.setSubject` takes that box in place of a model, and
+    `ViewerLighting.setSubject` as a third argument.
+  - `scripts/verify-playback.ts` tries all of this in headless Chrome, in both viewers.
 
 ## 8.4.1
 

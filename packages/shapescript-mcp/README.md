@@ -78,6 +78,14 @@ draw call a kind, as in the plugin's View and by the same module (`createModelDi
 plugin's README, "Repeated shapes are drawn as instances", says what is left a mesh of its own
 and what was measured). It is display only: the model, its report and the downloads are the same.
 
+A model that moves (`animate` blocks with keys after time 0) has a row under it: **Play** or
+**Pause**, the time to drag, in seconds, and `1.2 / 4.0 s`. It plays as it opens and round again,
+and stands paused at the start for somebody who asked their system for less motion. It is drawn
+only while it plays or something changes, as a still model is drawn only when something changes.
+The playback is the plugin View's own (`createModelPlayback`; the plugin's README, "Playing
+it"). Display only: the report, the four-view sheet and the downloads are the first pose. A model
+that stands still has no such row.
+
 A script's own `light` blocks light the model here as in the plugin's View (a subset of
 upstream's, in the plugin's README under "The script's own lights": `color` with its alpha as
 the brightness, `position`, `orientation`, `spread`, `penumbra`; ambient, directional, point and

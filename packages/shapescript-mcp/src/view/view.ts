@@ -15,11 +15,13 @@ import {
   STL_MIME_TYPE,
   USDZ_EXTENSION,
   USDZ_MIME_TYPE,
+  playbackLabel,
   shapeScriptToGlb,
   shapeScriptToStl,
   readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
+  type ModelPlayback,
 } from "@gui-chat-plugin/shapescript";
 import { texturesIn } from "../textures";
 import { sameDrawing, type Shape } from "./shape";
@@ -330,6 +332,50 @@ function headline(shape: Shape, summary: string): void {
   );
 }
 
+/** Stops the row under the model being told of a playback that is gone. */
+let unheard: (() => void) | undefined;
+
+/** Under a model that moves: play or pause, and the time in seconds, to
+ *  drag. No row for a model that stands still (`playback` null). */
+function transport(playback: ModelPlayback | null): void {
+  unheard?.();
+  unheard = undefined;
+  document.getElementById("playback")?.remove();
+  if (!playback) return;
+  const row = el("div", "playback");
+  const play = el("button", "play");
+  play.type = "button";
+  play.onclick = () => (playback.playing ? playback.pause() : playback.play());
+  const time = el("input", "time");
+  time.type = "range";
+  time.min = "0";
+  time.max = String(playback.duration);
+  time.step = "any";
+  time.setAttribute("aria-label", "Time (seconds)");
+  time.oninput = () => playback.seek(Number(time.value));
+  // While the time is dragged it does not pass, so the model stays under the
+  // pointer; let go, a model that was playing goes on from there.
+  time.onpointerdown = () => playback.hold(true);
+  time.onpointerup =
+    time.onpointercancel =
+    time.onchange =
+    time.onblur =
+      () => playback.hold(false);
+  const clock = el("span", "clock");
+  const told = (): void => {
+    const words = playbackLabel(playback.time, playback.duration);
+    play.textContent = playback.playing ? "Pause" : "Play";
+    time.value = String(playback.time);
+    time.setAttribute("aria-valuetext", words);
+    clock.textContent = words;
+    row.dataset.playing = String(playback.playing);
+  };
+  told();
+  unheard = playback.listen(told);
+  row.append(play, time, clock);
+  holder.after(row);
+}
+
 function show(shape: Shape): void {
   // The same model told twice (what was asked, then what was answered) is
   // built once. The same by what is drawn: a model sent again with other
@@ -360,6 +406,7 @@ function show(shape: Shape): void {
     const drawn = stage.draw(shape.script, shape.camera);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
+    transport(drawn.playback);
     tell(
       [
         ...drawn.report.warnings,
@@ -375,6 +422,7 @@ function show(shape: Shape): void {
     // is not the model the title, the source and the downloads are now of.
     stage?.dispose();
     stage = undefined;
+    transport(null);
     headline(shape, "");
     tell(
       `The model could not be drawn here: ${error instanceof Error ? error.message : String(error)}`,
@@ -444,6 +492,7 @@ app.addEventListener("toolcancelled", () => {
 window.addEventListener("openai:set_globals", () => void fromBridge());
 // The host is taking the view away: what it held on the graphics card goes.
 app.onteardown = () => {
+  transport(null);
   stage?.dispose();
   stage = undefined;
   return {};

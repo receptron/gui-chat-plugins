@@ -1,0 +1,592 @@
+// Try the playback of a model that moves in a real browser, in both built
+// viewers: the plugin's View and the MCP view. For developers: nothing ships
+// it. Needs Puppeteer's Chromium, and both viewers built (`yarn build` here
+// and in ../shapescript-mcp).
+//
+//   yarn tsx scripts/verify-playback.ts <output directory> [--gpu]
+//
+// The sample "Swinging Desk Lamp" in each viewer:
+//
+//   - it plays as it opens: the time beside the control moves on and the
+//     picture changes; Pause stops both, Play starts them again
+//   - the time control puts the model at a time in seconds, by its value and
+//     by a real drag of the pointer, during which no time passes
+//   - at a time the picture is the same however it was reached (a seek away
+//     and back), under the default lights and the studio ones (a shadow)
+//   - somebody who asked their system for less motion sees it standing at
+//     the start, paused, and can play it
+//   - the view is the same when it is reset during the playback
+//
+// and besides: a model with still repeated shapes beside a moving arm (the
+// still ones drawn as instances) moves and comes back the same; a model that
+// stands still has no playback row; the plugin's View goes on from where it
+// was when its model is built again (wireframe), and unmounts cleanly while
+// playing. Any error the page reports fails the run.
+//
+// Into the directory: a picture of each viewer at 0 and at 1 second, under
+// each of the lights. Exits 1 where something is not as said above.
+
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import puppeteer, { type Page } from "puppeteer";
+import { build } from "vite";
+import { samples } from "../src/core/samples";
+
+const PACKAGE = join(import.meta.dirname, "..");
+const VIEW = join(PACKAGE, "..", "shapescript-mcp", "dist", "view.html");
+const VUE_VIEW = join(PACKAGE, "dist", "vue.js");
+const VUE_STYLE = join(PACKAGE, "dist", "style.css");
+
+const { values: options, positionals } = parseArgs({
+  options: { gpu: { type: "boolean", default: false } },
+  allowPositionals: true,
+});
+const out = resolve(positionals[0] ?? "playback-check");
+mkdirSync(out, { recursive: true });
+for (const built of [VIEW, VUE_VIEW, VUE_STYLE]) statSync(built);
+
+const LAMP = samples.find((sample) => sample.name === "Keyframes")?.args as {
+  title: string;
+  script: string;
+};
+/** Six still boxes (one run of instances) beside an arm that swings and
+ *  carries two more of the same box. */
+const MIXED = {
+  title: "Still boxes and a swinging arm",
+  script: `for i in 1 to 6 {
+    cube {
+        position i - 3.5 0 0
+        size 0.5
+    }
+}
+animate {
+    key 0 orientation -0.2
+    key 2 orientation 0.2
+    cube {
+        position 0 1.5 0
+        size 0.5
+    }
+    cube {
+        position 0 2.5 0
+        size 0.5
+    }
+}`,
+};
+const STILL = { title: "A cube", script: "cube { size 2 }" };
+
+const VUE_HOST = `
+import { createApp, h, ref } from "vue";
+import { PLUGIN_RUNTIME_KEY } from "gui-chat-protocol/vue";
+import { View } from ${JSON.stringify(VUE_VIEW.replaceAll("\\", "/"))};
+const resultOf = (shape, uuid) => ({
+  uuid,
+  toolName: "presentShapeScript",
+  message: "",
+  title: shape.title,
+  data: { script: shape.script },
+});
+const selectedResult = ref(resultOf(window.shape, "playback-1"));
+let shown = 1;
+window.showShape = (shape) => {
+  selectedResult.value = resultOf(shape, "playback-" + ++shown);
+};
+const app = createApp({
+  render: () =>
+    h(View, {
+      selectedResult: selectedResult.value,
+      onUpdateResult: (next) => {
+        selectedResult.value = next;
+      },
+    }),
+}).provide(PLUGIN_RUNTIME_KEY, {
+  locale: ref("en"),
+  dispatch: () => Promise.reject(new Error("no host")),
+});
+app.mount("#app");
+window.unmountView = () => app.unmount();
+`;
+
+async function bundle(code: string): Promise<string> {
+  const name = "virtual:playback-host";
+  const made = await build({
+    configFile: false,
+    root: PACKAGE,
+    logLevel: "error",
+    plugins: [
+      {
+        name: "verify-playback-entry",
+        resolveId: (id) => (id === name ? `\0${id}` : null),
+        load: (id) => (id === `\0${name}` ? code : null),
+      },
+    ],
+    build: {
+      write: false,
+      rolldownOptions: { input: name, external: ["manifold-3d"] },
+    },
+  });
+  const chunks = [made]
+    .flat()
+    .flatMap((one) => ("output" in one ? one.output : []))
+    .filter((one) => one.type === "chunk");
+  if (chunks.length !== 1)
+    throw new Error(`the bundle is ${chunks.length} modules, not one`);
+  return (chunks[0] as { code: string }).code;
+}
+
+/** Where each viewer keeps what the checks read and press. */
+interface Viewer {
+  name: "vue" | "mcp";
+  canvas: string;
+  row: string;
+  play: string;
+  time: string;
+  label: string;
+  studio: string;
+  reset: string;
+  /** True while the row says the model is playing. */
+  playing: string;
+}
+const VIEWERS: Record<Viewer["name"], Viewer> = {
+  vue: {
+    name: "vue",
+    canvas: '[data-testid="shapescript-viewport"] canvas',
+    row: '[data-testid="shapescript-playback"]',
+    play: '[data-testid="shapescript-play"]',
+    time: '[data-testid="shapescript-playback-time"]',
+    label: '[data-testid="shapescript-playback-label"]',
+    studio: '[data-testid="shapescript-studio-lighting"]',
+    reset: '[data-testid="shapescript-reset-camera"]',
+    playing: `document.querySelector('[data-testid="shapescript-play"]').title === "Pause"`,
+  },
+  mcp: {
+    name: "mcp",
+    canvas: "#stage canvas",
+    row: "#playback",
+    play: "#play",
+    time: "#time",
+    label: "#clock",
+    studio: "#light",
+    reset: "#reset",
+    playing: `document.querySelector("#playback").dataset.playing === "true"`,
+  },
+};
+
+const failures: string[] = [];
+const lines: string[] = [];
+let checks = 0;
+function check(viewer: string, what: string, ok: boolean, saw = ""): void {
+  checks++;
+  const line = `${ok ? "ok  " : "FAIL"} ${viewer}: ${what}${saw ? ` (${saw})` : ""}`;
+  lines.push(line);
+  console.log(line);
+  if (!ok) failures.push(line);
+}
+
+const browser = await puppeteer.launch({
+  headless: true,
+  args: options.gpu
+    ? []
+    : ["--enable-unsafe-swiftshader", "--use-gl=swiftshader"],
+});
+const vueHost = await bundle(VUE_HOST);
+const vueStyle = readFileSync(VUE_STYLE, "utf8");
+
+interface Shape {
+  title: string;
+  script: string;
+}
+
+async function open(
+  viewer: Viewer,
+  shape: Shape,
+  reducedMotion = false,
+): Promise<{ tab: Page; errors: string[] }> {
+  const tab = await browser.newPage();
+  const errors: string[] = [];
+  tab.on("pageerror", (error) => errors.push(String(error)));
+  tab.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await tab.setViewport({ width: 800, height: 520 });
+  await tab.emulateMediaFeatures([
+    {
+      name: "prefers-reduced-motion",
+      value: reducedMotion ? "reduce" : "no-preference",
+    },
+  ]);
+  if (viewer.name === "mcp") {
+    // As ChatGPT's bridge hands the view what the tool answered.
+    await tab.evaluateOnNewDocument(
+      `window.openai = { toolResponseMetadata: { shape: ${JSON.stringify(shape)} } };`,
+    );
+    await tab.goto(pathToFileURL(VIEW).href, { waitUntil: "load" });
+    await tab.waitForFunction("document.body.dataset.shown !== undefined");
+  } else {
+    await tab.setContent('<!doctype html><div id="app"></div>');
+    await tab.addStyleTag({
+      content: `${vueStyle}\nbody { margin: 0; }\n#app { height: 100vh; }`,
+    });
+    await tab.evaluate(`window.shape = ${JSON.stringify(shape)};`);
+    await tab.addScriptTag({ content: vueHost, type: "module" });
+    await tab.waitForFunction(
+      `document.querySelector(${JSON.stringify(viewer.canvas)}) !== null`,
+    );
+  }
+  return { tab, errors };
+}
+
+const nextFrames = (tab: Page, frames = 3): Promise<unknown> =>
+  tab.evaluate(
+    `new Promise((done) => {
+      let left = ${frames};
+      const step = () => (--left > 0 ? requestAnimationFrame(step) : done(null));
+      requestAnimationFrame(step);
+    })`,
+  );
+
+const timeOf = async (tab: Page, viewer: Viewer): Promise<number> =>
+  Number(
+    await tab.evaluate(
+      `document.querySelector(${JSON.stringify(viewer.time)}).value`,
+    ),
+  );
+const labelOf = (tab: Page, viewer: Viewer): Promise<string> =>
+  tab.evaluate(
+    `document.querySelector(${JSON.stringify(viewer.label)}).textContent.trim()`,
+  ) as Promise<string>;
+const isPlaying = (tab: Page, viewer: Viewer): Promise<boolean> =>
+  tab.evaluate(viewer.playing) as Promise<boolean>;
+const hasRow = (tab: Page, viewer: Viewer): Promise<boolean> =>
+  tab.evaluate(
+    `document.querySelector(${JSON.stringify(viewer.row)}) !== null`,
+  ) as Promise<boolean>;
+
+/** The canvas as it is on the screen, once the frames asked for are drawn. */
+async function picture(tab: Page, viewer: Viewer): Promise<Buffer> {
+  await nextFrames(tab);
+  const canvas = await tab.$(viewer.canvas);
+  if (!canvas) throw new Error("no canvas");
+  return Buffer.from(await canvas.screenshot({ type: "png" }));
+}
+
+/** Puts the time control at `seconds`, as a keyboard or a script would. */
+const seek = (tab: Page, viewer: Viewer, seconds: number): Promise<unknown> =>
+  tab.evaluate(
+    `(() => {
+      const control = document.querySelector(${JSON.stringify(viewer.time)});
+      control.value = String(${seconds});
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`,
+  );
+
+/** Presses a button as the page's own click does. Not by where it is on the
+ *  screen: this page has no icon font, so an icon's name is drawn as words
+ *  that lie over the button beside it. */
+const press = (tab: Page, selector: string): Promise<unknown> =>
+  tab.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((done) => setTimeout(done, ms));
+
+async function lamp(viewer: Viewer): Promise<void> {
+  const { tab, errors } = await open(viewer, LAMP);
+  const name = viewer.name;
+  try {
+    check(
+      name,
+      "a model that moves has a playback row",
+      await hasRow(tab, viewer),
+    );
+    check(name, "it plays as it opens", await isPlaying(tab, viewer));
+    check(
+      name,
+      "its control runs from 0 to its 4 seconds",
+      (await tab.evaluate(
+        `(() => { const c = document.querySelector(${JSON.stringify(viewer.time)}); return c.min + " " + c.max; })()`,
+      )) === "0 4",
+    );
+    const early = await timeOf(tab, viewer);
+    const first = await picture(tab, viewer);
+    await wait(400);
+    const later = await timeOf(tab, viewer);
+    const second = await picture(tab, viewer);
+    check(
+      name,
+      "time passes while it plays",
+      later > early && later - early < 2,
+      `${early.toFixed(2)} s then ${later.toFixed(2)} s`,
+    );
+    check(name, "the picture changes while it plays", !first.equals(second));
+
+    await press(tab, viewer.play);
+    check(name, "Pause pauses", !(await isPlaying(tab, viewer)));
+    const paused = await timeOf(tab, viewer);
+    const still = await picture(tab, viewer);
+    await wait(300);
+    check(
+      name,
+      "no time passes while paused",
+      (await timeOf(tab, viewer)) === paused,
+    );
+    check(
+      name,
+      "the picture stays while paused",
+      still.equals(await picture(tab, viewer)),
+    );
+
+    // A time by its value, and the same picture however it is reached.
+    await seek(tab, viewer, 0);
+    check(
+      name,
+      "the control seeks to 0",
+      (await labelOf(tab, viewer)) === "0.0 / 4.0 s",
+    );
+    const start = await picture(tab, viewer);
+    writeFileSync(join(out, `${name}-default-0s.png`), start);
+    await seek(tab, viewer, 1);
+    check(
+      name,
+      "the control seeks to 1 second",
+      (await labelOf(tab, viewer)) === "1.0 / 4.0 s",
+    );
+    const one = await picture(tab, viewer);
+    writeFileSync(join(out, `${name}-default-1s.png`), one);
+    check(name, "the lamp stands elsewhere at 1 second", !one.equals(start));
+    await seek(tab, viewer, 3.2);
+    await seek(tab, viewer, 1);
+    check(
+      name,
+      "the same time is the same picture, reached from elsewhere",
+      one.equals(await picture(tab, viewer)),
+    );
+    await seek(tab, viewer, 4);
+    check(
+      name,
+      "the end of the swing is its start",
+      start.equals(await picture(tab, viewer)),
+    );
+
+    // The camera: where it was fitted is where a reset puts it, at any time.
+    await seek(tab, viewer, 2);
+    const two = await picture(tab, viewer);
+    await press(tab, viewer.reset);
+    check(
+      name,
+      "resetting the view during the playback leaves it where it was fitted",
+      two.equals(await picture(tab, viewer)),
+    );
+
+    // The studio lights: the shadow follows the pose.
+    await seek(tab, viewer, 0);
+    await press(tab, viewer.studio);
+    const studioStart = await picture(tab, viewer);
+    writeFileSync(join(out, `${name}-studio-0s.png`), studioStart);
+    check(
+      name,
+      "the studio lights are another picture",
+      !studioStart.equals(start),
+    );
+    await seek(tab, viewer, 1);
+    const studioOne = await picture(tab, viewer);
+    writeFileSync(join(out, `${name}-studio-1s.png`), studioOne);
+    check(
+      name,
+      "under the studio lights the lamp moves too",
+      !studioOne.equals(studioStart),
+    );
+    await seek(tab, viewer, 0);
+    check(
+      name,
+      "and comes back the same, shadow and all",
+      studioStart.equals(await picture(tab, viewer)),
+    );
+    await press(tab, viewer.studio);
+    check(
+      name,
+      "the default lights again are as they were",
+      start.equals(await picture(tab, viewer)),
+    );
+
+    // A real drag: the model goes where the pointer is, and no time passes
+    // while it is held, though the model is playing.
+    await press(tab, viewer.play);
+    check(name, "Play plays", await isPlaying(tab, viewer));
+    const control = await tab.$(viewer.time);
+    const box = await control?.boundingBox();
+    if (!box) throw new Error("no time control");
+    const y = box.y + box.height / 2;
+    await tab.mouse.move(box.x + box.width * 0.25, y);
+    await tab.mouse.down();
+    await tab.mouse.move(box.x + box.width * 0.5, y, { steps: 4 });
+    const held = await timeOf(tab, viewer);
+    await wait(300);
+    const heldLater = await timeOf(tab, viewer);
+    check(
+      name,
+      "a drag puts the time under the pointer",
+      Math.abs(held - 2) < 0.25,
+      `${held.toFixed(2)} s at the middle`,
+    );
+    check(name, "no time passes while the control is held", heldLater === held);
+    check(name, "it is still playing while held", await isPlaying(tab, viewer));
+    await tab.mouse.up();
+    await wait(300);
+    const released = await timeOf(tab, viewer);
+    check(
+      name,
+      "let go, it plays on from there",
+      released > held && released - held < 2,
+      `${released.toFixed(2)} s`,
+    );
+
+    if (viewer.name === "vue") {
+      // The model built again (a wireframe) goes on from where it was.
+      await press(tab, viewer.play);
+      await seek(tab, viewer, 1.5);
+      await press(tab, '[data-testid="shapescript-wireframe"]');
+      await nextFrames(tab);
+      check(
+        name,
+        "a model built again stays at its time, paused",
+        (await timeOf(tab, viewer)) === 1.5 && !(await isPlaying(tab, viewer)),
+      );
+      await press(tab, '[data-testid="shapescript-wireframe"]');
+      // Another result starts from its own start; a still one has no row.
+      await tab.evaluate(`window.showShape(${JSON.stringify(STILL)})`);
+      await nextFrames(tab);
+      check(
+        name,
+        "a model that stands still has no playback row",
+        !(await hasRow(tab, viewer)),
+      );
+      await tab.evaluate(`window.showShape(${JSON.stringify(LAMP)})`);
+      await nextFrames(tab);
+      check(
+        name,
+        "another result starts from its own start, playing",
+        (await hasRow(tab, viewer)) &&
+          (await isPlaying(tab, viewer)) &&
+          (await timeOf(tab, viewer)) < 1,
+      );
+      // Unmounted while playing: nothing goes on drawing, and nothing throws.
+      await tab.evaluate("window.unmountView()");
+      await wait(200);
+      check(
+        name,
+        "unmounted while playing, the view is gone",
+        (await tab.evaluate(`document.querySelector("canvas") === null`)) ===
+          true,
+      );
+    }
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
+async function reduced(viewer: Viewer): Promise<void> {
+  const { tab, errors } = await open(viewer, LAMP, true);
+  const name = `${viewer.name}, less motion`;
+  try {
+    check(name, "the playback row is there", await hasRow(tab, viewer));
+    check(name, "it opens paused", !(await isPlaying(tab, viewer)));
+    const first = await picture(tab, viewer);
+    await wait(300);
+    check(name, "it stands at the start", (await timeOf(tab, viewer)) === 0);
+    check(name, "the picture stays", first.equals(await picture(tab, viewer)));
+    await press(tab, viewer.play);
+    await wait(300);
+    check(
+      name,
+      "it plays when asked",
+      (await isPlaying(tab, viewer)) && (await timeOf(tab, viewer)) > 0,
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
+async function others(viewer: Viewer): Promise<void> {
+  const name = viewer.name;
+  const still = await open(viewer, STILL);
+  try {
+    check(
+      name,
+      "a model that stands still opens with no playback row",
+      !(await hasRow(still.tab, viewer)),
+    );
+    const first = await picture(still.tab, viewer);
+    await wait(200);
+    check(
+      name,
+      "and its picture stays",
+      first.equals(await picture(still.tab, viewer)),
+    );
+    check(
+      name,
+      "the page reported no error (still model)",
+      still.errors.length === 0,
+      still.errors.join("; "),
+    );
+  } finally {
+    await still.tab.close();
+  }
+  const mixed = await open(viewer, MIXED, true);
+  try {
+    const { tab } = mixed;
+    for (const lights of ["default", "studio"]) {
+      if (lights === "studio") await press(tab, viewer.studio);
+      const start = await picture(tab, viewer);
+      await seek(tab, viewer, 2);
+      const end = await picture(tab, viewer);
+      writeFileSync(join(out, `${name}-mixed-${lights}-2s.png`), end);
+      check(
+        name,
+        `still instances and a moving arm: the arm moves (${lights} lights)`,
+        !end.equals(start),
+      );
+      await seek(tab, viewer, 0);
+      check(
+        name,
+        `and the whole comes back the same (${lights} lights)`,
+        start.equals(await picture(tab, viewer)),
+      );
+    }
+    check(
+      name,
+      "the page reported no error (mixed model)",
+      mixed.errors.length === 0,
+      mixed.errors.join("; "),
+    );
+  } finally {
+    await mixed.tab.close();
+  }
+}
+
+try {
+  for (const viewer of [VIEWERS.vue, VIEWERS.mcp]) {
+    await lamp(viewer);
+    await reduced(viewer);
+    await others(viewer);
+  }
+} finally {
+  await browser.close();
+}
+writeFileSync(join(out, "results.txt"), `${lines.join("\n")}\n`);
+console.log(
+  `\n${checks - failures.length} of ${checks} checks passed; pictures and results.txt in ${out}`,
+);
+if (failures.length > 0) process.exit(1);

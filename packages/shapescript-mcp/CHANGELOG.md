@@ -20,6 +20,12 @@ the script has it and the viewer draws it: …`). The caption said "flat-shaded,
   wrongly (a material that is not opaque, a projected texture, a mirrored or skewed placement)
   stays a mesh of its own. The plugin's README, "Repeated shapes are drawn as instances", has
   what was measured.
+- The view plays a model that moves (`animate` blocks with keys after time 0): a row under it
+  with **Play**/**Pause**, the time to drag (seconds) and `1.2 / 4.0 s`, by the plugin's
+  `createModelPlayback`. It plays as it opens, round again, and stands paused at the start under
+  `prefers-reduced-motion`. Frames are drawn only while it plays; a still model has no row and is
+  drawn as before. The camera and the studio's ground and shadow are fitted to the whole motion.
+  Display only: the report, the sheet and the downloads are the first pose.
 - `_meta.shape.camera` (`{ position, target }`), where a host sends one, is where the view first
   looks from and returns to on **Reset view**, in place of the fitted view. The server sends
   none. `yarn dev`'s stand-in host has a **lighting comparison** button that presents the

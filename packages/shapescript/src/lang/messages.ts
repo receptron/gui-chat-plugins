@@ -6,6 +6,12 @@ export interface Messages {
   /** Toggle: the opt-in studio lights (environment map, tone mapping, ground
    *  shadow) in place of the default ones. */
   studioLighting: string;
+  /** The playback button of a model that moves, while it stands still. */
+  play: string;
+  /** The same button while the model is playing. */
+  pause: string;
+  /** The accessible name of the time control beside it, in seconds. */
+  playbackTime: string;
   parseError: string;
   editSource: string;
   scriptEditorLabel: string;

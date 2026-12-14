@@ -19,8 +19,14 @@
 // mirrored or skewed placement (an instance cannot
 // flip its faces, and a skew bends its normals), and anything not placed
 // by finite numbers.
+//
+// What moves: a mesh under a keyed `animate` block is never one of a run (a
+// run's matrices are told once), and keeps an object of its own in the tree,
+// which `sync` puts where the model's pose now has it. A model with no
+// `animate` block has none, and is drawn as it always was.
 import * as THREE from "three";
 import { createSharer } from "../export/share";
+import { movedRoots } from "./playback";
 
 /** The fewest meshes that are drawn as one. */
 export const MIN_INSTANCES = 2;
@@ -62,6 +68,10 @@ export interface ModelDisplay {
    *  a `Raycaster` answered from `object`, pass its `object` and its
    *  `instanceId`. Null for an object that is not this display's. */
   sourceOf(object: THREE.Object3D, instanceId?: number): THREE.Object3D | null;
+  /** Brings what is drawn up to the model's pose, after a `seekPose` of the
+   *  source: only what an `animate` block moves is touched. Nothing to do for
+   *  a model that does not move. */
+  sync(): void;
   /** Gives back what this made: the instances' matrices. The source, and
    *  the geometries and materials drawn with, are the caller's still. Take
    *  `object` out of the scene first. */
@@ -198,8 +208,13 @@ function batchable(object: THREE.Object3D): object is THREE.Mesh {
  *  same material (by object, or by content), casting and taking shadow alike.
  *  Only a geometry as long as another is read through, so a model of shapes
  *  that are each their own is not read at all. */
-function runsOf(drawables: readonly THREE.Object3D[]): THREE.Mesh[][] {
-  const candidates = drawables.filter(batchable);
+function runsOf(
+  drawables: readonly THREE.Object3D[],
+  moving: ReadonlySet<THREE.Object3D>,
+): THREE.Mesh[][] {
+  const candidates = drawables
+    .filter(batchable)
+    .filter((mesh) => !moving.has(mesh));
   const sized = new Map<string, Set<THREE.BufferGeometry>>();
   const sizeOf = (geometry: THREE.BufferGeometry): string =>
     `${geometry.getAttribute("position").count}/${geometry.index?.count ?? -1}`;
@@ -293,6 +308,8 @@ export function createModelDisplay(
         if (at === source) return object;
       return null;
     },
+    // (The model itself is in the scene: the renderer reads its pose.)
+    sync() {},
     dispose() {},
   });
 
@@ -306,12 +323,17 @@ export function createModelDisplay(
     });
     return asItIs(count);
   }
-  const runs = runsOf(drawables).filter((run) => run.length >= least);
+  const roots = movedRoots(source);
+  const moving = new Set<THREE.Object3D>();
+  for (const moved of roots) moved.traverse((object) => moving.add(object));
+  const runs = runsOf(drawables, moving).filter((run) => run.length >= least);
   if (runs.length === 0) return asItIs(drawables.length);
 
   const root = new THREE.Group();
   root.name = DISPLAY_NAME;
   root.matrixAutoUpdate = false;
+  /** What stands in for each moving object of the model. */
+  const followers: [THREE.Object3D, THREE.Object3D][] = [];
   try {
     const runOf = new Map<THREE.Object3D, THREE.Mesh[]>();
     for (const run of runs) for (const mesh of run) runOf.set(mesh, run);
@@ -326,6 +348,7 @@ export function createModelDisplay(
         made.push(drawn as THREE.InstancedMesh);
       }
       sources.set(drawn, run ?? object);
+      if (moving.has(object)) followers.push([drawn, object]);
       root.add(drawn);
     }
     root.updateMatrixWorld(true);
@@ -349,11 +372,21 @@ export function createModelDisplay(
       if (!Array.isArray(from)) return from ?? null;
       return (instanceId === undefined ? undefined : from[instanceId]) ?? null;
     },
+    sync() {
+      if (followers.length === 0) return;
+      // The model is not in the scene, so nothing else reads its pose.
+      for (const moved of roots) moved.updateWorldMatrix(false, true);
+      for (const [drawn, object] of followers) {
+        drawn.matrix.copy(object.matrixWorld);
+        drawn.matrixWorldNeedsUpdate = true;
+      }
+    },
     dispose() {
       root.removeFromParent();
       root.clear();
       for (const drawn of made) drawn.dispose();
       made.length = 0;
+      followers.length = 0;
       sources.clear();
     },
   };

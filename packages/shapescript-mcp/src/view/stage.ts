@@ -6,14 +6,18 @@ import {
   VIEWER_FOV,
   astToThreeJS,
   createModelDisplay,
+  createModelPlayback,
   createViewerCamera,
   createViewerLighting,
   disposeObject3D,
+  motionBounds,
   parseShapeScript,
+  prefersReducedMotion,
   sceneInfoOf,
   shapeReportOf,
   type LightingMode,
   type ModelDisplay,
+  type ModelPlayback,
   type ShapeReport,
   type TextureAssets,
   type Viewpoint,
@@ -24,6 +28,11 @@ import {
 export interface Drawn {
   report: ShapeReport;
   skipped: string[];
+  /** The playback of a model that moves (`animate` blocks with keys after
+   *  time 0), which the stage draws each frame of: playing from the start,
+   *  or standing there for somebody who asked for less motion. Null for a
+   *  model that stands still. The stage's own: gone with the model. */
+  playback: ModelPlayback | null;
 }
 
 export interface Stage {
@@ -75,9 +84,13 @@ export function makeStage(holder: HTMLElement): Stage {
   // camera, the ground and the report read the model.
   let model: THREE.Object3D | undefined;
   let display: ModelDisplay | undefined;
+  /** The model's playback, where it moves. */
+  let playback: ModelPlayback | null = null;
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
     if (!model) return;
+    playback?.dispose();
+    playback = null;
     // (The lights hold the model, to fit the ground under it.)
     lighting.setSubject(null);
     if (display) scene.remove(display.object);
@@ -88,17 +101,22 @@ export function makeStage(holder: HTMLElement): Stage {
   };
   let assets: TextureAssets | undefined;
 
-  // Drawn when something changed and while a turn is still settling, not on
-  // every frame of the display: a model stands still, and a conversation may
-  // hold several views.
+  // Drawn when something changed, while a turn is still settling and while a
+  // model that moves is playing, not on every frame of the display: most
+  // models stand still, and a conversation may hold several views.
   let frame = 0;
   const redraw = (): void => {
     if (frame !== 0) return;
-    frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame((now) => {
       frame = 0;
+      // (Its listener asks for the frame after, as does whatever pauses it,
+      // plays it or drags its time.)
+      playback?.frame(now);
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
       renderer.render(scene, camera);
+      // A frame in which no time passed (the first of a playback): the next.
+      if (playback?.playing) redraw();
     });
   };
   // Where the camera stands is by the rules the plugin's View has too (the
@@ -131,9 +149,18 @@ export function makeStage(holder: HTMLElement): Stage {
       );
       clear();
       model = group;
+      // The model stands at time 0 here, as its report is read. A model that
+      // moves has a reach: everywhere its playback takes it, which the
+      // ground, the shadow and the camera are fitted to in place of its box.
+      const report = shapeReportOf(group);
+      const reach = motionBounds(group);
       display = createModelDisplay(group);
       scene.add(display.object);
-      lighting.setSubject(group, display.object);
+      lighting.setSubject(group, display.object, reach);
+      playback = createModelPlayback(display, {
+        reducedMotion: prefersReducedMotion(window),
+      });
+      playback?.listen(redraw);
       const info = sceneInfoOf(group);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
@@ -149,12 +176,12 @@ export function makeStage(holder: HTMLElement): Stage {
       // The script's own `camera`, where it has one: looked from unless the
       // host names a viewpoint, and where Reset then returns to.
       view.setScript(info.camera ?? null);
-      view.setSubject(group);
+      view.setSubject(reach ?? group);
       view.setHome(home ?? null);
       // A model put up is seen from the start, wherever the last was left.
       view.reset();
       redraw();
-      return { report: shapeReportOf(group), skipped: info.warnings };
+      return { report, skipped: info.warnings, playback };
     },
     reset() {
       view.reset();
