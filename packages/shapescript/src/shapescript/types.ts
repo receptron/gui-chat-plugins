@@ -118,6 +118,24 @@ export interface MaterialProperties {
   glow?: Color | Expression;
   texture?: Expression;
   grain?: GrainSpec;
+  noise?: NoiseSpec;
+}
+
+/** `noise color 0.3 0.2 0.1 scale 2 seed 3 bump 0.5`, any of the four and in
+ *  any order, or `noise none`: a solid noise that blends the shape's colour
+ *  towards another and shades the surface as if dented. Not upstream's: an
+ *  extension of this package. */
+export interface NoiseSpec {
+  /** `noise none`: ends a noise in force. */
+  none?: true;
+  /** The colour blended towards; the shape's own (no blend) when absent. */
+  color?: Expression;
+  /** How large the pattern is drawn: 1 when absent. */
+  scale?: Expression;
+  /** Which noise: 0 when absent. Not the script's `seed`. */
+  seed?: Expression;
+  /** How deep the dents seem: 0 (none) when absent. */
+  bump?: Expression;
 }
 
 /** `grain x`, `grain y scale 0.5 seed 3` or `grain none`: wood grain drawn
@@ -320,10 +338,13 @@ export interface MaterialNode {
     | "glow"
     | "texture"
     | "material"
-    | "grain";
+    | "grain"
+    | "noise";
   value: Expression;
   /** What a `grain` line says (its `value` is unused). */
   grain?: GrainSpec;
+  /** What a `noise` line says, likewise. */
+  noise?: NoiseSpec;
 }
 
 /** `smoothing N` — 0 draws every edge sharp (flat shading); anything else smooth. */

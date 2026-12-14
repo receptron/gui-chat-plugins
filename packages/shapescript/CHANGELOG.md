@@ -301,6 +301,23 @@
   grain along its length (its shapes are unchanged), and a new sample, "Chair and Material
   Swatches", sets the four presets beside it. `scripts/verify-textures.ts` reads the grain and
   the glass pixel by pixel in both viewers. See the README's "Material presets and wood grain".
+- **Surface noise.** `noise [color C] [scale S] [seed N] [bump B]` (and `noise none`) draws a solid
+  noise in the material, written wherever `grain` is: the shape's own colour is blended towards
+  `color` where the noise is high, and `bump` shades the surface as if dented by it (the shading's
+  normal alone: no geometry and no outline changes). It is measured in the shape's own frame, so it
+  turns with the shape and is not stretched by its `size`. A seed is the noise's own number: the
+  same seed is the same noise on every machine, and the script's `seed` and `rnd` neither change it
+  nor are changed by it. A noise and a grain take each other's place, a preset ends a noise, and a
+  texture in force is drawn in its place. `noise` and `bump` are not keywords: a script that
+  defines them keeps its own. The noise is one function written in GLSL for the viewers and in
+  TypeScript for everything else (`noiseValueAt`, `noiseBlendAt`, `noiseColorAt`, `noiseHeightAt`,
+  with `noiseOf`, `noiseDrawnOn`, `noiseUniforms`, `noiseFrameScale`, `NOISE_CELL`,
+  `NOISE_OCTAVES` and `NOISE_BLEND` exported), so a later export can bake what the viewers draw.
+  None does yet: where no shader draws it (`drawTextures: false`, validation, `./render`, GLB,
+  USDZ, STL) the shape has its own colour and opacity, without the second colour or the bump, and
+  nothing is reported. No texture, no new dependency, nothing asked of a host. A new sample,
+  "Perfume Bottle" (stone, glass, a frosted neck, a hammered cap). `scripts/verify-textures.ts`
+  holds the shader against the numbers in both viewers. See the README's "Surface noise: `noise`".
 
 ## 8.4.1
 
