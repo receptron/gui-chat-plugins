@@ -133,6 +133,7 @@ export type SceneNode =
   | FillNode
   | HullNode
   | MinkowskiNode
+  | BevelNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -427,6 +428,21 @@ export interface HullNode {
 export interface MinkowskiNode {
   type: "minkowski";
   properties: ShapeProperties;
+  children: SceneNode[];
+}
+
+/** `bevel { radius r … cube { … } }`: the one box its body builds, with its
+ *  edges and corners rounded. Not upstream's: an extension of this package. */
+export interface BevelNode {
+  type: "bevel";
+  /** 1-based line of the `bevel` keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** The rounding's radius, in the block's own units. */
+  radius?: Expression;
+  /** Steps a quarter turn is drawn in; from `detail` when absent. */
+  segments?: Expression;
+  /** Everything else in the block, which builds the box. */
   children: SceneNode[];
 }
 

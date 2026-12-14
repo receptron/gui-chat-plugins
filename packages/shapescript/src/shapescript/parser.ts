@@ -34,6 +34,7 @@ import {
   FillNode,
   HullNode,
   MinkowskiNode,
+  BevelNode,
   TextNode,
   ShapeProperties,
   ShapePrimitive,
@@ -1105,6 +1106,9 @@ export class Parser {
         throw new ParseError("Expected a shape", token.line, token.column);
       return { type: "shape", node };
     }
+    // `define lid bevel { … }`: as a value like any other shape.
+    if (this.isBevelBlock(token))
+      return { type: "shape", node: this.parseBevel() };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1792,6 +1796,7 @@ export class Parser {
     return (
       this.blocks.has(name) ||
       isSceneBlock(name) ||
+      this.isBevelBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2147,6 +2152,61 @@ export class Parser {
       return { type: "extrude", path: children[0], properties };
     }
     return { type: builderType, children, properties };
+  }
+
+  /** `bevel {` at the current token, where the script has given `bevel` no
+   *  meaning of its own. It is not a keyword (upstream has none), so a script
+   *  that names a value, a function or a block `bevel` keeps its name. */
+  private isBevelBlock(token: Token): boolean {
+    return (
+      token === this.current() &&
+      token.type === TokenType.IDENTIFIER &&
+      token.value === "bevel" &&
+      this.peek().type === TokenType.LBRACE &&
+      !this.values.has("bevel") &&
+      !this.blocks.has("bevel") &&
+      !this.callable.has("bevel")
+    );
+  }
+
+  /** `bevel { radius r; segments n; … }`, one statement a line. `radius` and
+   *  `segments` are the block's own options, each given once; every other
+   *  line is a statement as in a `group`, and together they build the box. */
+  private parseBevel(): BevelNode {
+    const { line } = this.advance(); // consume 'bevel'
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const node: BevelNode = { type: "bevel", line, children: [] };
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const option =
+          token.type === TokenType.IDENTIFIER &&
+          (token.value === "radius" || token.value === "segments")
+            ? token.value
+            : undefined;
+        if (option !== undefined) {
+          if (node[option] !== undefined)
+            throw new ParseError(
+              `\`bevel\` takes one \`${option}\``,
+              token.line,
+              token.column,
+            );
+          this.advance();
+          node[option] = this.parseExpression();
+          this.expectEndOfStatement();
+        } else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
   }
 
   private isAlongOption(token: Token): boolean {
@@ -2583,6 +2643,7 @@ export class Parser {
         const name = token.value as string;
         if (!this.blocks.has(name)) {
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
+          if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

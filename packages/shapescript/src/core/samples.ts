@@ -80,4 +80,57 @@ difference {
 }`,
     },
   },
+  {
+    name: "Bevel",
+    args: {
+      title: "Rounded Boxes",
+      script: `// bevel rounds a cube's edges and corners, inside the cube's own size
+
+// A sharp cube, to compare
+cube {
+    position -2.6 0 0
+    size 2 1 1.4
+    color (0.75 0.75 0.78)
+}
+
+// The same cube, rounded
+bevel {
+    radius 0.15
+    segments 8
+    cube {
+        size 2 1 1.4
+        color (0.85 0.55 0.3)
+    }
+}
+
+// One segment is a chamfer
+bevel {
+    radius 0.15
+    segments 1
+    cube {
+        position 2.6 0 0
+        size 2 1 1.4
+        color (0.35 0.6 0.85)
+    }
+}
+
+// A rounded box is a solid: drill it
+difference {
+    bevel {
+        radius 0.25
+        cube {
+            position 0 0 2.2
+            size 2 0.5 1.4
+            color (0.4 0.7 0.45)
+        }
+    }
+    for x in (-0.5 0.5) {
+        cylinder {
+            position x 0 2.2
+            size 0.5 2
+        }
+    }
+}`,
+    },
+  },
 ];

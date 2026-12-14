@@ -94,6 +94,24 @@
   - New on `.`: `ScriptLight`, `ShapeScriptSceneInfo.lights`, `ViewerLighting.setScript`,
     `MAX_SCRIPT_LIGHTS`, `SCRIPT_LIGHT_SPREAD`, `SCRIPT_LIGHT_PENUMBRA`, `SCRIPT_LIGHT_INTENSITY`
     and `SCRIPT_LIGHT_NAME`. Thumbnails and `./render` do not read the lights.
+- **`bevel` rounds a box's edges and corners.** A new block, and an extension of this package
+  (upstream ShapeScript has none): `bevel { radius 0.1; segments 6; cube { size 2 1 1 } }`, one
+  statement a line. The rounding is cut from the box, so the result is exactly the cube's size
+  and stands where the cube stood, with the cube's material and name. `radius` is required, more
+  than 0 and at most half the cube's shortest side; `segments` is the steps in a quarter turn (1
+  is a chamfer), a quarter of `detail` without one, and at most 64: above that it is drawn at 64
+  with a warning naming the line. The block takes a `group`'s statements, so transforms, a
+  colour, a custom block or a loop may place or make the cube; a `scale` inside the block resizes
+  the box and not the rounding. This first step rounds one `cube` only: any other shape, no
+  shape or several, a skewed cube, and a radius or segment count that cannot be used are errors
+  naming the `bevel`'s line and the reason (README, "Rounded boxes: `bevel`").
+  - The result is one closed mesh with shared vertices, smooth across the rounding and flat on
+    the faces: a boolean cuts it and cuts with it under both CSG engines, the printable STL
+    reports one body with no open edges, and the USDZ, GLB and STL exports and both viewers take
+    it as they take a cube.
+  - `bevel` is not a reserved word: a script's own value, function or custom block of that name
+    keeps its meaning.
+  - A new sample, "Rounded Boxes", and the tool description says how to write one.
 
 ## 8.4.1
 
