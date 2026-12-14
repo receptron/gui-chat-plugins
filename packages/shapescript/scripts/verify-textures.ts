@@ -18,6 +18,17 @@
 // - `texture "missing.png"`, which no host supplies: the sphere is drawn in
 //   its colour, and the viewer says the texture was not supplied.
 //
+// Then shapes with no texture coordinates of their own, which have the
+// generated grid projected on them along the three axes, one picture a unit:
+// a cube of side 2 seen from +X and from above, an extrusion whose `size`
+// stretches it, a bevelled cube and a boolean's result seen from +Z, and a
+// cube rolled a quarter turn. On each face looked at, four points are read:
+// right and left of the picture's centre (the fifth and the fourth column, so
+// it is not mirrored), a row lower (darker, so it is upright), and 11/16 of a
+// unit to the right, which is in the NEXT picture's second column only if
+// the picture is one unit wide whatever the shape's size. The boolean's cut
+// face, which is the other shape's and has no texture, is in its colour.
+//
 // With a directory, each picture is saved there (not into the repository).
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -60,11 +71,59 @@ const HOST_ASSET = (() => {
   return textureAssetToJson({ width, height, data });
 })();
 
+type Xyz = [number, number, number];
+/** A point of the model, and what is to be seen there. */
+interface Point {
+  what: string;
+  at: Xyz;
+  /** The hue of one of the grid's columns, in degrees; or the plain
+   *  colour, which is white here. */
+  is: number | "plain";
+  /** The index of a point this one is darker than: a row below it. */
+  darkerThan?: number;
+}
 interface Scene {
   name: string;
   script: string;
   textures?: Record<string, unknown>;
+  /** Where to look from, in place of `CAMERA`'s position. */
+  from?: Xyz;
+  /** What to read, for a scene that is not one of the three spheres. */
+  points?: Point[];
 }
+
+/** The four points read on a flat face the grid is projected on. `place`
+ *  takes a point of the picture, rightwards and upwards from its centre in
+ *  the model's units, to where that is on the model. Columns are 45° of hue
+ *  apart, a cell 1/8 wide and 1/4 high: each point is a cell's middle. */
+const onFace = (
+  face: string,
+  place: (a: number, b: number) => Xyz,
+): Point[] => [
+  {
+    what: `${face}: right of centre is the fifth column`,
+    at: place(1 / 16, 1 / 8),
+    is: 180,
+  },
+  {
+    what: `${face}: left of centre is the fourth column`,
+    at: place(-1 / 16, 1 / 8),
+    is: 135,
+  },
+  {
+    what: `${face}: the row below is the fifth column, darker`,
+    at: place(1 / 16, -1 / 8),
+    is: 180,
+    darkerThan: 0,
+  },
+  {
+    what: `${face}: 11/16 to the right is the next picture's second column`,
+    at: place(11 / 16, 1 / 8),
+    is: 45,
+  },
+];
+const PATTERN = 'texture "test-pattern"\n';
+
 const SCENES: Scene[] = [
   { name: "pattern", script: 'texture "test-pattern"\nsphere { size 2 }' },
   {
@@ -73,7 +132,89 @@ const SCENES: Scene[] = [
     textures: { "host.png": HOST_ASSET },
   },
   { name: "missing", script: 'texture "missing.png"\nsphere { size 2 }' },
+  {
+    name: "box-side",
+    script: `${PATTERN}cube { size 2 }`,
+    from: [3, 0, 0],
+    // Seen from +X, rightwards is -Z.
+    points: onFace("the +X face", (a, b) => [1, b, -a]),
+  },
+  {
+    name: "box-top",
+    script: `${PATTERN}cube { size 2 }`,
+    // From above, a little towards +Z: the picture's top is towards -Z.
+    from: [0, 3, 0.3],
+    points: onFace("the top", (a, b) => [a, 1, -b]),
+  },
+  {
+    name: "extrusion",
+    // A unit square stretched to 2 × 2 by `size`: the picture is not.
+    script: `${PATTERN}extrude {\n size 2 2 0.5\n square\n}`,
+    from: [0, 0, 2.25],
+    points: onFace("the front", (a, b) => [a, b, 0.25]),
+  },
+  {
+    name: "bevel",
+    script: `${PATTERN}bevel {\n radius 0.2\n cube { size 2 }\n}`,
+    from: [0, 0, 3],
+    points: onFace("the front", (a, b) => [a, b, 1]),
+  },
+  {
+    name: "boolean",
+    // A corner cut away by a white cube with no texture.
+    script:
+      'difference {\n cube {\n  size 2\n  texture "test-pattern"\n }\n cube {\n  position 1 -1 1\n  color 1 1 1\n }\n}',
+    from: [0, 0, 3],
+    points: [
+      ...onFace("the front", (a, b): Xyz => [a, b, 1]),
+      {
+        what: "the cut face is the cutter's, in its colour",
+        at: [0.75, -0.75, 0.5],
+        is: "plain",
+      },
+    ],
+  },
+  {
+    name: "rolled",
+    // A quarter turn about Z, clockwise seen from +Z: the picture turns
+    // with the shape, so its right is downwards and its top to the right.
+    script: `${PATTERN}cube {\n size 2\n orientation 0.5\n}`,
+    from: [0, 0, 3],
+    points: onFace("the front", (a, b) => [b, -a, 1]),
+  },
 ];
+
+const cameraOf = ({ from }: Scene): typeof CAMERA =>
+  from
+    ? { ...CAMERA, position: { x: from[0], y: from[1], z: from[2] } }
+    : CAMERA;
+
+/** Where a point of the model is in the picture taken from `from` (looking
+ *  at the origin, +Y up, at the viewers' 50°): rightwards and downwards
+ *  from the picture's centre, as shares of its height. */
+function offsetOf(at: Xyz, from: Xyz): [number, number] {
+  const minus = (a: Xyz, b: Xyz): Xyz => [
+    a[0] - b[0],
+    a[1] - b[1],
+    a[2] - b[2],
+  ];
+  const dot = (a: Xyz, b: Xyz) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a: Xyz, b: Xyz): Xyz => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const unit = (a: Xyz): Xyz => {
+    const length = Math.hypot(...a);
+    return [a[0] / length, a[1] / length, a[2] / length];
+  };
+  const forward = unit(minus([0, 0, 0], from));
+  const right = unit(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  const to = minus(at, from);
+  const span = 2 * dot(to, forward) * Math.tan((25 * Math.PI) / 180);
+  return [dot(to, right) / span, -dot(to, up) / span];
+}
 
 interface Viewer {
   name: string;
@@ -87,8 +228,9 @@ const mcp: Viewer = {
   stage: "#stage",
   shown: "document.body.dataset.shown !== undefined",
   // As ChatGPT's bridge hands the view what the tool answered.
-  async open(page, { name, script, textures }) {
-    const shape = { title: name, script, camera: CAMERA, textures };
+  async open(page, scene) {
+    const { name, script, textures } = scene;
+    const shape = { title: name, script, camera: cameraOf(scene), textures };
     await page.evaluateOnNewDocument(
       `window.openai = { toolResponseMetadata: { shape: ${JSON.stringify(shape)} } };`,
     );
@@ -167,13 +309,14 @@ const vue: Viewer = {
   name: "vue",
   stage: VIEWPORT,
   shown: `document.querySelector(${JSON.stringify(`${VIEWPORT} canvas`)}) !== null`,
-  async open(page, { name, script, textures }) {
+  async open(page, scene) {
+    const { name, script, textures } = scene;
     await page.setContent('<!doctype html><div id="app"></div>');
     await page.addStyleTag({
       content: `${vueStyle}\nbody { margin: 0; }\n#app { height: 100vh; }`,
     });
     await page.evaluate(
-      `window.shape = ${JSON.stringify({ title: name, script, camera: CAMERA, textures })};`,
+      `window.shape = ${JSON.stringify({ title: name, script, camera: cameraOf(scene), textures })};`,
     );
     await page.addScriptTag({ content: vueHost, type: "module" });
   },
@@ -250,10 +393,33 @@ function problemsOf(scene: Scene, colours: Rgb[], said: string): string[] {
     if (!holds) problems.push(`${what} (${JSON.stringify(seen)})`);
   };
   const told = /was not supplied by the host/.test(said);
-  if (scene.name === "pattern") {
-    // Columns are 45° of hue apart: the fourth 135°, the fifth 180°.
-    const near = (colour: Rgb, hue: number) =>
-      Math.abs(hueOf(colour).hue - hue) < 20 && hueOf(colour).saturation > 0.3;
+  // Columns are 45° of hue apart: the fourth 135°, the fifth 180°.
+  const near = (colour: Rgb, hue: number) =>
+    Math.abs(hueOf(colour).hue - hue) < 20 && hueOf(colour).saturation > 0.3;
+  if (scene.points) {
+    scene.points.forEach(({ what, is, darkerThan }, index) => {
+      const colour = colours[index] as Rgb;
+      expect(
+        what,
+        is === "plain"
+          ? hueOf(colour).saturation < 0.15 && Math.min(...colour) > 120
+          : near(colour, is),
+        colour,
+      );
+      if (darkerThan !== undefined) {
+        // A row is 0.14 of lightness below the one above it, at the same
+        // hue: about 0.86 of its red, green and blue together.
+        const above = colours[darkerThan] as Rgb;
+        const light = ([r, g, b]: Rgb) => r + g + b;
+        expect(
+          `${what}: darker than the row above`,
+          light(colour) < 0.93 * light(above),
+          [colour, above],
+        );
+      }
+    });
+    expect("nothing is reported", !/Not rendered|not drawn/i.test(said), said);
+  } else if (scene.name === "pattern") {
     expect(
       "up and to the right is the fifth column",
       near(upRight, 180),
@@ -338,8 +504,11 @@ try {
           join(out, `${scene.name}-${viewer.name}.png`),
           Buffer.from(png, "base64"),
         );
+      const offsets = scene.points
+        ? scene.points.map(({ at }) => offsetOf(at, scene.from ?? [4, 0, 0]))
+        : OFFSETS;
       const { colours } = (await bench.evaluate(
-        `(${SAMPLES})(${JSON.stringify(`data:image/png;base64,${png}`)}, ${JSON.stringify(OFFSETS)})`,
+        `(${SAMPLES})(${JSON.stringify(`data:image/png;base64,${png}`)}, ${JSON.stringify(offsets)})`,
       )) as { colours: Rgb[] };
       const problems = [...errors, ...problemsOf(scene, colours, said)];
       console.log(

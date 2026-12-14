@@ -176,9 +176,117 @@ export function applyTexture(
   texture: THREE.Texture,
 ): void {
   plainColours.set(material, material.color.clone());
+  projections.set(material, "uv");
   material.color.setRGB(1, 1, 1);
   material.map = texture;
   material.needsUpdate = true;
+}
+
+/** How a material's picture is laid on its shape: by the shape's own texture
+ *  coordinates (`uv`: a sphere's), or projected along the three axes
+ *  (`triplanar`). */
+export type TextureProjection = "uv" | "triplanar";
+const projections = new WeakMap<THREE.Material, TextureProjection>();
+
+/** `texture`, set to repeat as `projection` reads it: a projected picture
+ *  tiles both ways, a sphere's stops at the top and the bottom. One name
+ *  laid both ways in a model is two textures of the same pixels
+ *  (`texture.clone()` shares them), each set here. */
+export function wrapTextureFor(
+  texture: THREE.Texture,
+  projection: TextureProjection,
+): THREE.Texture {
+  texture.wrapT =
+    projection === "triplanar"
+      ? THREE.RepeatWrapping
+      : THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** How the picture on `material` is laid, or undefined for a material with
+ *  no picture. */
+export function textureProjectionOf(
+  material: THREE.Material,
+): TextureProjection | undefined {
+  return (material as THREE.MeshStandardMaterial).map
+    ? projections.get(material)
+    : undefined;
+}
+
+// The projection, in the shader and nowhere else: the geometry is not read
+// and not changed. A point is where it is in the shape's own frame, measured
+// in the model's units (the frame's axes, at the lengths the transforms
+// above the shape give them), so a picture is one unit square whatever
+// `size` the shape has, and it turns and moves with the shape.
+const TRIPLANAR_VARYINGS = `
+varying vec3 vTriplanarPosition;
+varying vec3 vTriplanarNormal;
+`;
+const TRIPLANAR_VERTEX = `
+{
+  vec3 triplanarScale = max(
+    vec3(
+      length(modelMatrix[0].xyz),
+      length(modelMatrix[1].xyz),
+      length(modelMatrix[2].xyz)
+    ),
+    vec3(1e-6)
+  );
+  vTriplanarPosition = position * triplanarScale;
+  vTriplanarNormal = normal / triplanarScale;
+}
+`;
+// Each axis draws the picture as it is seen from outside along that axis:
+// upright (+Y up) on the sides, its top towards -Z from above, and never
+// mirrored. A unit cube at its origin has one whole picture a face. A face
+// across an axis is drawn by that axis alone; a slope or a round blends the
+// three by the fourth power of its normal.
+const TRIPLANAR_FRAGMENT = `
+#ifdef USE_MAP
+{
+  vec3 triplanarNormal = normalize(vTriplanarNormal);
+  vec3 triplanarFacing = vec3(
+    triplanarNormal.x < 0.0 ? -1.0 : 1.0,
+    triplanarNormal.y < 0.0 ? -1.0 : 1.0,
+    triplanarNormal.z < 0.0 ? -1.0 : 1.0
+  );
+  vec3 triplanarWeight = pow(abs(triplanarNormal), vec3(4.0));
+  triplanarWeight /= triplanarWeight.x + triplanarWeight.y + triplanarWeight.z;
+  vec3 triplanarAt = vTriplanarPosition;
+  diffuseColor *=
+    texture2D(map, vec2(-triplanarAt.z * triplanarFacing.x, triplanarAt.y) + 0.5) * triplanarWeight.x +
+    texture2D(map, vec2(triplanarAt.x, -triplanarAt.z * triplanarFacing.y) + 0.5) * triplanarWeight.y +
+    texture2D(map, vec2(triplanarAt.x * triplanarFacing.z, triplanarAt.y) + 0.5) * triplanarWeight.z;
+}
+#endif
+`;
+const TRIPLANAR_PROGRAM = "shapescript-triplanar-1";
+
+/** Put `texture` (one that tiles, `wrapTextureFor`) on `material`, projected
+ *  along the three axes of the shape's own frame: for a shape with no
+ *  texture coordinates of its own to trust. Drawn as it is, not tinted, as
+ *  `applyTexture` draws. The shape needs normals and nothing else. A copy of
+ *  the material (`clone`) is not projected: it is a plain material with the
+ *  picture as its map, which `withoutTextures` then takes off. */
+export function applyTriplanarTexture(
+  material: THREE.MeshStandardMaterial,
+  texture: THREE.Texture,
+): void {
+  applyTexture(material, texture);
+  projections.set(material, "triplanar");
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>${TRIPLANAR_VARYINGS}`)
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>${TRIPLANAR_VERTEX}`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>${TRIPLANAR_VARYINGS}`)
+      .replace("#include <map_fragment>", TRIPLANAR_FRAGMENT);
+  };
+  material.customProgramCacheKey = () => TRIPLANAR_PROGRAM;
 }
 
 /** `root` as a serialiser that cannot write a picture is to read it: every

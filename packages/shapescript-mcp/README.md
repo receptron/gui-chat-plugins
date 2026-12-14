@@ -115,7 +115,7 @@ dev server names its own and listens on this machine alone.
 `McpEnv.viewDomains` lists origins for the view's content security policy, for a deployment that
 serves a view of its own that loads from somewhere. The shipped view needs none.
 
-`McpEnv.textures` are the pictures a script's `texture "name"` may draw on a sphere, by name:
+`McpEnv.textures` are the pictures a script's `texture "name"` may draw, by name:
 pixels the deployment holds in memory (`{ width, height, data }`, RGBA bytes from the top row;
 the plugin's README, "Textures", says what is drawn and how). A script reaches no other picture:
 the server and the view read no file and fetch nothing for one, and a name with no picture is on

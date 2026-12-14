@@ -80,12 +80,23 @@ describe("a deployment's textures", () => {
   it("are not sent to a model that draws none of them", async () => {
     for (const script of [
       "sphere",
-      // On a cube it is not drawn.
-      'texture "Earth.png"\ncube',
+      // A colour took its place before any shape.
+      'texture "Earth.png"\ncolor 1 0 0\ncube',
       // The generated pattern is the view's own.
       `texture "${TEST_PATTERN_TEXTURE}"\nsphere`,
     ])
       assert.equal(sent(await callTool(PRESENT_TOOL, script)), undefined);
+  });
+
+  it("go with a model that draws them on a shape that is not a sphere, projected", async () => {
+    for (const script of [
+      'texture "Earth.png"\ncube',
+      'texture "Earth.png"\ndifference {\n cube\n sphere { size 1.2 }\n}',
+    ]) {
+      const result = await callTool(PRESENT_TOOL, script);
+      assert.doesNotMatch(wordsOf(result), /Not rendered/);
+      assert.deepEqual(Object.keys(sent(result) ?? {}), ["Earth.png"], script);
+    }
   });
 
   it("are all a script reaches: any other name is reported, with or without them", async () => {

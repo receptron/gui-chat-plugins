@@ -266,6 +266,23 @@
   generated grid. The README's
   "Textures" says what is and is not supported. Which meridian upstream centres the picture on
   was not confirmed.
+- **A texture on any other shape is projected along three axes.** A cube, a cylinder, an
+  extrusion, a `bevel`'s or a boolean's result, a mirrored or deformed shape and a sphere stored
+  with `define` were reported and drawn in their colour; they now have the picture projected
+  along the axes of the shape's own frame (a triplanar projection, this plugin's own and not
+  upstream's per-shape coordinates), and nothing is reported. One picture covers one unit of the
+  model whatever the shape's `size`, tiled; it turns and moves with the shape, so turning a
+  shape turns its grain; a face is drawn as seen from outside, never mirrored, upright on the
+  sides; a round blends the three; a boolean's faces keep their own shape's material. A `sphere`
+  written as one is laid as before. The projection is in the material's shader
+  (`onBeforeCompile`) and changes no geometry: vertices, normals, texture coordinates and
+  triangles are those of the untextured shape, and GLB, USDZ and STL are written as before, with
+  no picture. `drawTextures: false` makes no texture and no shader. A name laid both ways in one
+  model is two textures of one copy of the pixels, counted once against the budget. The warning
+  "is drawn on a `sphere` only so far" is gone; a shape with no normals (none a script builds
+  today) is reported instead. `scripts/verify-textures.ts` reads the projection pixel by pixel
+  in both viewers. A new sample, "Projected Texture". A scale and a grain direction a script
+  sets are planned, not here (PLAN.md, phase 3).
 
 ## 8.4.1
 
