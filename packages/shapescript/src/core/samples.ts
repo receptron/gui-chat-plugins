@@ -858,4 +858,69 @@ cube {
 }`,
     },
   },
+  {
+    name: "Surface Noise",
+    args: {
+      title: "Perfume Bottle",
+      script: `// A perfume bottle on a stone slab. noise is a solid noise drawn in the
+// material: color is the second colour the shape's own is blended towards,
+// bump shades the surface as if dented, scale is how large it is drawn and
+// seed which noise it is (its own number: no rnd is drawn). No shape changes
+detail 48
+
+// A material with a noise in it: two colours of stone and shallow dents
+define stone material {
+    color 0.8 0.78 0.74
+    roughness 0.7
+    noise color 0.45 0.43 0.4 scale 2.5 seed 7 bump 0.3
+}
+cube {
+    position 0 -0.06 0
+    size 2.2 0.12 1.6
+    material stone
+}
+
+// The perfume, drawn before the glass around it
+cube {
+    position 0 0.45 0
+    size 0.72 0.64 0.32
+    color 0.9 0.55 0.15 0.75
+    roughness 0.1
+}
+
+// Thick glass: a rounded box with its inside cut away
+difference {
+    material glass
+    bevel {
+        radius 0.12
+        cube {
+            position 0 0.55 0
+            size 0.9 1.1 0.5
+        }
+    }
+    cube {
+        position 0 0.58 0
+        size 0.74 0.92 0.34
+    }
+}
+
+// A frosted neck: a bump alone, which leaves the colour as it is
+cylinder {
+    position 0 1.17 0
+    size 0.26 0.16
+    material glass
+    roughness 0.5
+    noise bump 0.6 scale 0.2
+}
+
+// A cap of hammered brass: a darker second colour in the dents
+cylinder {
+    position 0 1.4 0
+    size 0.34 0.3
+    material metal
+    color 0.85 0.68 0.35
+    noise color 0.55 0.4 0.15 scale 0.4 seed 2 bump 0.8
+}`,
+    },
+  },
 ];

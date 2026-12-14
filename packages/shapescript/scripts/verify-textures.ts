@@ -29,7 +29,8 @@
 // the picture is one unit wide whatever the shape's size. The boolean's cut
 // face, which is the other shape's and has no texture, is in its colour.
 //
-// Then wood grain and the material presets (`GRAIN_SCENES`, below).
+// Then wood grain and the material presets (`GRAIN_SCENES`, below), and
+// surface noise (`NOISE_SCENES`).
 //
 // With a directory, each picture is saved there (not into the repository).
 // `--only <text>` runs the scenes whose name holds the text.
@@ -41,6 +42,7 @@ import { parseArgs } from "node:util";
 import puppeteer, { type Page } from "puppeteer";
 import { build } from "vite";
 import { textureAssetToJson } from "../src/shapescript/textures";
+import { noiseBlendAt, noiseHeightAt } from "../src/shapescript/noise";
 import { samples } from "../src/core/samples";
 
 const PACKAGE = join(import.meta.dirname, "..");
@@ -247,6 +249,201 @@ const GRAIN_SCENES: Scene[] = [
   })),
 ];
 
+// Surface noise (`noise`). The same cube and the same two lines. The shader's
+// noise is held against the noise as numbers (`noiseBlendAt`,
+// `noiseHeightAt`: what a test or a bake reads): a white cube blended towards
+// black is as dark along the lines as the numbers say (a correlation), for
+// the cube as it is, scaled by a block, and rolled a quarter turn, where the
+// noise turns with it. The same noise seed draws the same pixels whatever the
+// script's `seed`, another draws another noise, a larger scale has fewer
+// features, and `noise none` leaves the colour alone. A bump alone leaves the
+// colour and shades the face by the slope of the height: darker where the
+// surface rises towards +X and +Y, which face away from the key light
+// (6, 10, 8). Glass with a noise is still seen through.
+const SPECKLE = { scale: 2, seed: 1 };
+/** How well two lists follow each other: Pearson's r. */
+const correlation = (a: number[], b: number[]) => {
+  const mean = (list: number[]) =>
+    list.reduce((sum, value) => sum + value, 0) / list.length;
+  const [ma, mb] = [mean(a), mean(b)];
+  let [ab, aa, bb] = [0, 0, 0];
+  a.forEach((value, i) => {
+    const [da, db] = [value - ma, (b[i] ?? 0) - mb];
+    ab += da * db;
+    aa += da * da;
+    bb += db * db;
+  });
+  return ab / Math.sqrt(aa * bb || 1);
+};
+/** How light the numbers say a white shape blended towards black is at each
+ *  point read, for the point of the shape's own frame `place` gives. */
+const blended = (
+  noise: { scale: number; seed: number },
+  place: (at: Xyz) => Xyz = (at) => at,
+) => FRONT_LINES.map((at) => 1 - noiseBlendAt(noise, place(at)));
+/** A white cube of side 2 blended towards black by `SPECKLE` (or `noise`),
+ *  seen from +Z: its front follows the numbers. */
+const speckled = (
+  name: string,
+  script: string,
+  more: Scene["judge"] = () => [],
+  noise = SPECKLE,
+  place?: (at: Xyz) => Xyz,
+): Scene => ({
+  name,
+  script,
+  from: [0, 0, 3],
+  read: FRONT_LINES,
+  judge: (colours, earlier) => {
+    const lights = colours.map(light);
+    const follows = correlation(lights, blended(noise, place));
+    return [
+      ...says(
+        "the face is as dark as the numbers say",
+        follows > 0.95,
+        follows,
+      ),
+      ...says(
+        "both colours are seen",
+        Math.max(...lights) - Math.min(...lights) > 120,
+        [Math.min(...lights), Math.max(...lights)],
+      ),
+      ...(more(colours, earlier) ?? []),
+    ];
+  },
+});
+const INK = "color 1\nnoise color 0 scale 2 seed 1\n";
+const NOISE_BASE = "noise-two-colours";
+const NOISE_SCENES: Scene[] = [
+  speckled(NOISE_BASE, `${INK}cube { size 2 }`),
+  speckled(
+    "noise-again",
+    `seed 9\n${INK}cube {\n size 2\n position rnd * 0 0 0\n}`,
+    (colours, earlier) =>
+      says(
+        "the same seed draws the same pixels",
+        JSON.stringify(colours) === JSON.stringify(earlier.get(NOISE_BASE)),
+        null,
+      ),
+  ),
+  speckled(
+    "noise-seed",
+    "color 1\nnoise color 0 scale 2 seed 2\ncube { size 2 }",
+    (colours) => {
+      const other = correlation(colours.map(light), blended(SPECKLE));
+      return says("another seed is another noise", other < 0.6, other);
+    },
+    { scale: 2, seed: 2 },
+  ),
+  speckled(
+    "noise-wide",
+    "color 1\nnoise color 0 scale 6 seed 1\ncube { size 2 }",
+    (colours, earlier) => {
+      const [wide, base] = [
+        crossings(linesOf(colours).across) + crossings(linesOf(colours).up),
+        crossings(linesOf(earlier.get(NOISE_BASE) ?? []).across) +
+          crossings(linesOf(earlier.get(NOISE_BASE) ?? []).up),
+      ];
+      return says("three times the scale has fewer features", wide < base, [
+        wide,
+        base,
+      ]);
+    },
+    { scale: 6, seed: 1 },
+  ),
+  // A unit cube in a block twice the size: the noise is not stretched.
+  speckled("noise-scaled", `scale 2\n${INK}cube`),
+  // A quarter turn about Z, clockwise seen from +Z: what is at (x, y) of
+  // the picture is the shape's own (-y, x).
+  speckled(
+    "noise-rolled",
+    `${INK}cube {\n size 2\n orientation 0.5\n}`,
+    (colours) => {
+      const unturned = correlation(colours.map(light), blended(SPECKLE));
+      return says("the noise turns with the shape", unturned < 0.6, unturned);
+    },
+    SPECKLE,
+    ([x, y, z]) => [-y, x, z],
+  ),
+  grained("noise-none", `${INK}noise none\ncube { size 2 }`, "nowhere"),
+  {
+    name: "noise-bump",
+    script: "color 0.8\nnoise bump 1 scale 2 seed 1\ncube { size 2 }",
+    from: [0, 0, 3],
+    read: FRONT_LINES,
+    judge: (colours) => {
+      // Brightness = c + cx × (slope along x) + cy × (slope along y), fitted.
+      const noise = { ...SPECKLE, color: null, bump: 1 };
+      const e = 0.004;
+      const slopes = FRONT_LINES.map(([x, y, z]): [number, number] => [
+        (noiseHeightAt(noise, [x + e, y, z]) -
+          noiseHeightAt(noise, [x - e, y, z])) /
+          (2 * e),
+        (noiseHeightAt(noise, [x, y + e, z]) -
+          noiseHeightAt(noise, [x, y - e, z])) /
+          (2 * e),
+      ]);
+      const lights = colours.map(light);
+      const mean = (list: number[]) =>
+        list.reduce((sum, value) => sum + value, 0) / list.length;
+      const [mx, my, ml] = [
+        mean(slopes.map(([sx]) => sx)),
+        mean(slopes.map(([, sy]) => sy)),
+        mean(lights),
+      ];
+      let [xx, xy, yy, xl, yl] = [0, 0, 0, 0, 0];
+      slopes.forEach(([sx, sy], i) => {
+        const [dx, dy, dl] = [sx - mx, sy - my, (lights[i] ?? 0) - ml];
+        xx += dx * dx;
+        xy += dx * dy;
+        yy += dy * dy;
+        xl += dx * dl;
+        yl += dy * dl;
+      });
+      const det = xx * yy - xy * xy;
+      const [cx, cy] = [(xl * yy - yl * xy) / det, (yl * xx - xl * xy) / det];
+      const fits = correlation(
+        lights,
+        slopes.map(([sx, sy]) => cx * sx + cy * sy),
+      );
+      const tints = colours.map((colour) => hueOf(colour).saturation);
+      return [
+        ...says(
+          "the face is shaded",
+          roughness(colours) > 1,
+          roughness(colours),
+        ),
+        ...says("by the slope of the height", fits > 0.8, fits),
+        ...says(
+          "darker where it rises towards +X and +Y, away from the key light",
+          cx < 0 && cy < 0,
+          [cx, cy],
+        ),
+        ...says(
+          "in its own colour",
+          Math.max(...tints) < 0.1,
+          Math.max(...tints),
+        ),
+      ];
+    },
+  },
+  {
+    name: "noise-glass",
+    script:
+      "color 1 0 0\ncube {\n position 0 0 -1\n size 1\n}\nmaterial glass\nnoise color 1 scale 2 bump 0.5\ncube { size 2 2 0.2 }",
+    from: [0, 0, 3],
+    read: [[0, 0, 0.1]],
+    judge: ([centre]) => {
+      const [r, g] = centre as Rgb;
+      return says(
+        "the red cube shows through the noisy glass",
+        r > 1.3 * g,
+        centre,
+      );
+    },
+  },
+];
+
 /** The four points read on a flat face the grid is projected on. `place`
  *  takes a point of the picture, rightwards and upwards from its centre in
  *  the model's units, to where that is on the model. Columns are 45° of hue
@@ -338,10 +535,13 @@ const SCENES: Scene[] = [
     points: onFace("the front", (a, b) => [b, -a, 1]),
   },
   ...GRAIN_SCENES,
-  // The two samples, to look at (with a directory): they must draw, and
+  ...NOISE_SCENES,
+  // The samples, to look at (with a directory): they must draw, and
   // report nothing.
   ...(
     [
+      ["sample-perfume", "Surface Noise", [1.7, 1.5, 2.6], [0, 0.65, 0]],
+      ["sample-perfume-near", "Surface Noise", [0.7, 1.5, 1.2], [0, 0.95, 0]],
       ["sample-chair", "BevelChair", [1.7, 1.9, 2.4], [0, 0.9, 0]],
       ["sample-swatches", "Material Presets", [2.6, 1.6, 2.6], [0.5, 0.7, 0]],
       [

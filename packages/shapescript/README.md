@@ -878,7 +878,87 @@ released with it (`disposeObject3D`). `test/test_material_presets.ts` checks the
 names a script defines itself and the seed; `scripts/verify-textures.ts` reads the grain's
 direction, scale and seed and the glass pixel by pixel in both viewers. The samples "Wooden Chair"
 (each board cut along its length) and "Chair and Material Swatches" show them. Not there: grain
-baked into an export, a bump, other procedural materials, refraction.
+baked into an export, refraction. A second colour and a bump are `noise`, next.
+
+## Surface noise: `noise`
+
+Not upstream's: an extension of this package. No dependency, no texture, nothing asked of the host.
+
+```
+color 0.8 0.78 0.74
+noise color 0.45 0.43 0.4 scale 2.5 seed 7 bump 0.3
+cube { size 2 0.1 2 }
+```
+
+**`noise [color C] [scale S] [seed N] [bump B]`** (at least one of the four, in any order) is a
+solid noise drawn in the material, written wherever `grain` is (a command, a shape's property, a
+line of `material { … }`). It is a number from 0 to 1 at every point of the shape's own frame, so
+it meets across edges, turns and moves with the shape, and is not stretched by a `size`.
+
+- `color`: the second colour, read as `color` reads one (numbers, a name, a hex, a value). The
+  shape's own colour is blended towards it where the noise is high, by a smooth step between 0.3
+  and 0.7 of the noise (`NOISE_BLEND`), so both colours are seen whole. Its alpha is not used: the
+  opacity is the material's. Without it the colour is left alone (`noise bump 0.5`).
+- `scale`: 1 when absent, where the largest features are about 0.1 units wide (`NOISE_CELL`);
+  greater than 0. Four lattices are summed, each half the size and half the weight of the last.
+- `seed`: which noise, 0 when absent. The same seed is the same noise on every machine. It is the
+  noise's own number: the script's `seed` and `rnd` do not change it, and it draws nothing from
+  `rnd`.
+- `bump`: 0 (none) when absent, up to 4. The surface is shaded as if raised by the noise times
+  `bump` × `scale` × 0.1 units, so the slopes are the same at every scale (0.3 is shallow, 1 rough).
+  Only the shading's normal changes: the outline and the geometry stay as they were.
+- A line says the whole noise (`noise bump 1` after `noise color red` has no colour).
+  `noise none` ends it. A noise and a `grain` take each other's place: of two commands the later
+  one is drawn, and of the two among one shape's own lines (or in one `material { … }`), which are
+  read together, the noise. A preset (`material metal`) ends a noise, and a `color` after a noise
+  keeps it. A `texture` in force is drawn in its place; a mesh with its own vertex colours has none.
+- `noise` and `bump` are not keywords: a script's own `noise` value, function or block keeps its
+  name, and a line is a noise only when `color`, `scale`, `seed`, `bump` or `none` follows the word.
+
+**Where it is drawn, and what is shown where it is not.** The noise is in the material's shader
+(WebGL 2 integer arithmetic, no texture), and the shape's own colour, opacity, metallicity and
+roughness stay the material's. Where no shader draws it, that plain material is what is shown, and
+nothing is reported:
+
+| Where                                                  | Noise                                                                                    |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| The View, the Preview, the MCP view                    | drawn: both colours and the bump                                                         |
+| `executePresentShapeScript`, and `drawTextures: false` | not drawn; `noiseOf` still says what it is                                               |
+| GLB                                                    | the shape's own colour and opacity (`alphaMode: BLEND` below 1); no image, no normal map |
+| USDZ                                                   | the shape's own colour and `inputs:opacity`; no image                                    |
+| STL                                                    | the shape alone                                                                          |
+| `./render`, the MCP server's sheet and card            | the shape's own colour                                                                   |
+
+So a format keeps the first colour, never the second, and never the bump: choose the `color` a
+shape should have without the noise. Transparency is unchanged by a noise in every row (glass with
+a noise is as see-through as glass).
+
+**The noise as numbers.** The same function is written twice, in GLSL for the viewers and in
+TypeScript for anything that has to know it without a GPU, such as an export that bakes it into
+vertex colours or a picture (not done yet). Both hash the same lattice points with the same
+integers, so the TypeScript one is the same bits on every machine and the shader agrees with it to
+a float's precision. A point is where a vertex is in its geometry, times `noiseFrameScale(mesh.matrixWorld)`:
+
+```ts
+const noise = noiseOf(mesh.material); // there with drawTextures: false too
+const [sx, sy, sz] = noiseFrameScale(mesh.matrixWorld);
+const point = [x * sx, y * sy, z * sz] as const;
+noiseValueAt(noise, point); // 0 to 1
+noiseColorAt(noise, [r, g, b], point); // the colour drawn there
+noiseHeightAt(noise, point); // the bump's height, in the model's units
+```
+
+`noiseBlendAt` is the share of the second colour, `noiseUniforms` what the shader is given,
+`noiseDrawnOn(material)` whether a shader draws it. `test/test_surface_noise.ts` pins the numbers,
+the seed and what each format writes; `scripts/verify-textures.ts` holds the shader against the
+numbers in both viewers (the colours along two lines of a face, for a cube as it is, scaled and
+rolled; the bump's shading against the height's slope) and sees through a noisy glass. The sample
+"Perfume Bottle" is a stone slab, glass, a frosted neck and a hammered cap.
+
+Limits: the noise is value noise, whose lattice shows faintly in a deep bump; the bump is shading
+only (no silhouette, no shadowing of itself) and fades, with the colours, to its mean where the
+pattern is finer than pixels; one pattern (no marble veins, no cells); nothing is baked into an
+export.
 
 ## Builders and additional expressions
 

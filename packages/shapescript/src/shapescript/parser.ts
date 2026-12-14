@@ -36,6 +36,7 @@ import {
   MinkowskiNode,
   BevelNode,
   GrainSpec,
+  NoiseSpec,
   TubeNode,
   TubeCommand,
   TubePointCommand,
@@ -790,6 +791,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
     if (value !== undefined) material[key] = value as Expression;
   }
   if (properties.grain) material.grain = properties.grain;
+  if (properties.noise) material.noise = properties.noise;
   return material;
 }
 
@@ -1434,6 +1436,10 @@ export class Parser {
           properties.grain = this.parseGrain();
           return true;
         }
+        if (this.isNoiseLine(token)) {
+          properties.noise = this.parseNoise();
+          return true;
+        }
         const key = String(token.value);
         if (
           ![
@@ -1850,6 +1856,7 @@ export class Parser {
       this.blocks.has(name) ||
       isSceneBlock(name) ||
       this.isGrainLine(token) ||
+      this.isNoiseLine(token) ||
       this.isBevelBlock(token) ||
       this.isTubeBlock(token) ||
       this.deformBlock(token) !== undefined ||
@@ -2006,6 +2013,74 @@ export class Parser {
         );
       this.advance();
       grain[option] = this.parseExpression();
+    }
+  }
+
+  /** Which of a `noise` line's options a token begins, if any. `bump` is a
+   *  word and not a keyword; the others are keywords already. */
+  private noiseOption(
+    token: Token,
+  ): "color" | "scale" | "seed" | "bump" | undefined {
+    if (token.type === TokenType.COLOR) return "color";
+    if (token.type === TokenType.SCALE) return "scale";
+    if (token.type === TokenType.SEED) return "seed";
+    return this.isWord(token, "bump") ? "bump" : undefined;
+  }
+
+  /** `noise` at the start of a line, where the script has given the word no
+   *  meaning of its own and one of its options (or `none`) follows it: not a
+   *  keyword, as `grain` is not. */
+  private isNoiseLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "noise") &&
+      (this.isWord(next, "none") || this.noiseOption(next) !== undefined) &&
+      !this.values.has("noise") &&
+      !this.blocks.has("noise") &&
+      !this.callable.has("noise")
+    );
+  }
+
+  /** `noise [color c] [scale s] [seed n] [bump b]`, at least one of them and
+   *  in any order, or `noise none`. A colour is read as `color` reads one, up
+   *  to the next option; the others each take one expression. */
+  private parseNoise(): NoiseSpec {
+    this.advance(); // consume 'noise'
+    const noise: NoiseSpec = {};
+    if (this.isWord(this.current(), "none")) {
+      this.advance();
+      noise.none = true;
+    }
+    for (;;) {
+      const token = this.current();
+      const option = this.noiseOption(token);
+      if (!option) return noise;
+      if (noise.none || noise[option] !== undefined)
+        throw new ParseError(
+          noise.none
+            ? "`noise none` takes nothing after it"
+            : `\`noise\` takes one \`${option}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      if (option !== "color") {
+        noise[option] = this.parseExpression();
+        continue;
+      }
+      const elements = this.withValueList(true, () => {
+        const read = [this.parseExpression()];
+        while (
+          this.startsComponent() &&
+          this.noiseOption(this.current()) === undefined
+        )
+          read.push(this.parseExpression());
+        return read;
+      });
+      const [first] = elements;
+      noise.color =
+        elements.length > 1 || !first ? { type: "tuple", elements } : first;
     }
   }
 
@@ -3095,6 +3170,13 @@ export class Parser {
               property: "grain",
               value: { type: "number", value: 0 },
               grain: this.parseGrain(),
+            };
+          if (this.isNoiseLine(token))
+            return {
+              type: "material",
+              property: "noise",
+              value: { type: "number", value: 0 },
+              noise: this.parseNoise(),
             };
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();

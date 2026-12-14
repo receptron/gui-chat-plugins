@@ -163,6 +163,7 @@ import {
   type TextureAssets,
 } from "./textures";
 import { applyGrain, grainNoiseTexture, type Grain } from "./grain";
+import { applyNoise, type Noise } from "./noise";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
@@ -286,6 +287,8 @@ const SPHERES = new WeakSet<THREE.BufferGeometry>();
 const TEXTURE_KEY = "texture";
 /** Where a material that is to be grained holds its grain, likewise. */
 const GRAIN_KEY = "grain";
+/** Where a material that is to be noisy holds its noise, likewise. */
+const NOISE_KEY = "noise";
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
@@ -779,6 +782,9 @@ type MaterialState = {
   /** Wood grain drawn over the colour (`grain y`, `material wood`). A colour
    *  does not end it; a texture in force is drawn in its place. */
   grain?: Grain | undefined;
+  /** A noise over the colour (`noise color … bump …`). It and a grain take
+   *  each other's place: the later of the two is the one drawn. */
+  noise?: Noise | undefined;
   /** The opacity of the preset in force (`material glass`), 1 when absent:
    *  set by a preset, not multiplied, so the next preset starts afresh. */
   presetOpacity?: number | undefined;
@@ -791,6 +797,19 @@ type TransformState = {
   base: THREE.Matrix4;
   material: MaterialState;
 };
+
+/** A grain and a noise take each other's place: the later one is drawn
+ *  (of the two among one shape's own lines or in one `material { … }`, which
+ *  are read together, the noise). `grain none` and `noise none` each end
+ *  their own and nothing else. */
+function setGrain(state: MaterialState, grain: Grain | null): void {
+  state.grain = grain ?? undefined;
+  if (grain) state.noise = undefined;
+}
+function setNoise(state: MaterialState, noise: Noise | null): void {
+  state.noise = noise ?? undefined;
+  if (noise) state.grain = undefined;
+}
 
 function cloneMaterialState(material: MaterialState): MaterialState {
   return {
@@ -2441,7 +2460,9 @@ export class Converter {
     if (properties.texture !== undefined)
       this.applyTextureName(state, this.evaluator.evaluate(properties.texture));
     if (properties.grain !== undefined)
-      state.grain = this.evaluator.evaluateGrain(properties.grain) ?? undefined;
+      setGrain(state, this.evaluator.evaluateGrain(properties.grain));
+    if (properties.noise !== undefined)
+      setNoise(state, this.evaluator.evaluateNoise(properties.noise));
     return state;
   }
 
@@ -2582,6 +2603,15 @@ export class Converter {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       for (const material of materialsOf(mesh)) {
+        const surface = material.userData[NOISE_KEY] as Noise | undefined;
+        if (surface !== undefined) {
+          Reflect.deleteProperty(material.userData, NOISE_KEY);
+          const noisy = material as THREE.MeshStandardMaterial;
+          // The noise is the material's either way (`noiseOf`); it is drawn
+          // unless a picture was put there or nothing is to be drawn.
+          if (!noisy.map)
+            applyNoise(noisy, surface, this.options.drawTextures !== false);
+        }
         const grain = material.userData[GRAIN_KEY] as Grain | undefined;
         if (grain === undefined) continue;
         Reflect.deleteProperty(material.userData, GRAIN_KEY);
@@ -2609,7 +2639,8 @@ export class Converter {
     if (material.glow) state.glow = this.glowColor(material.glow);
     if (material.texture !== undefined)
       this.applyTextureName(state, material.texture);
-    if (material.grain !== undefined) state.grain = material.grain ?? undefined;
+    if (material.grain !== undefined) setGrain(state, material.grain);
+    if (material.noise !== undefined) setNoise(state, material.noise);
     if (material.presetOpacity !== undefined)
       state.presetOpacity = material.presetOpacity;
   }
@@ -2659,6 +2690,11 @@ export class Converter {
         vertexColors
           ? {}
           : { [GRAIN_KEY]: state.grain }),
+        ...(state.noise === undefined ||
+        state.texture !== undefined ||
+        vertexColors
+          ? {}
+          : { [NOISE_KEY]: state.noise }),
       },
     });
   }
@@ -3312,7 +3348,11 @@ export class Converter {
         break;
       case "grain":
         if (node.grain)
-          state.grain = this.evaluator.evaluateGrain(node.grain) ?? undefined;
+          setGrain(state, this.evaluator.evaluateGrain(node.grain));
+        break;
+      case "noise":
+        if (node.noise)
+          setNoise(state, this.evaluator.evaluateNoise(node.noise));
         break;
     }
   }

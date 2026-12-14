@@ -4,10 +4,12 @@ import {
   Color,
   DefineNode,
   GrainSpec,
+  NoiseSpec,
   MaterialExpr,
   SceneNode,
 } from "./types";
 import { GRAIN_RING, type Grain } from "./grain";
+import { NOISE_CELL, type Noise } from "./noise";
 import {
   type MeshValue,
   type PolygonValue,
@@ -61,6 +63,8 @@ export interface MaterialValue {
   texture?: string;
   /** Wood grain over the colour; null ends one in force. */
   grain?: Grain | null;
+  /** A noise over the colour; null ends one in force. */
+  noise?: Noise | null;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
    *  `opacity` multiplies, so one preset after another starts afresh. */
   presetOpacity?: number;
@@ -130,6 +134,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     roughness: 0.6,
     presetOpacity: 1,
     grain: { axis: "y", scale: 1, seed: 0 },
+    noise: null,
   },
   metal: {
     kind: "material",
@@ -138,6 +143,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     roughness: 0.3,
     presetOpacity: 1,
     grain: null,
+    noise: null,
   },
   ceramic: {
     kind: "material",
@@ -146,6 +152,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     roughness: 0.12,
     presetOpacity: 1,
     grain: null,
+    noise: null,
   },
   glass: {
     kind: "material",
@@ -154,8 +161,13 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     roughness: 0.05,
     presetOpacity: 0.3,
     grain: null,
+    noise: null,
   },
 };
+
+/** The most a `noise` line's `bump` may be: beyond it the shading is of a
+ *  surface far steeper than any dent, and reads as speckle. */
+export const MAX_NOISE_BUMP = 4;
 
 /** Upstream's `rnd` generator, bit for bit: a 32-bit LCG kept in a double,
  *  `x = (x * 1664525 + 1013904223) mod 2^32`, returning `x / 2^32`. Matching
@@ -1034,7 +1046,41 @@ export class Evaluator {
     if (texture) material.texture = String(this.evaluate(texture));
     if (expr.properties.grain)
       material.grain = this.evaluateGrain(expr.properties.grain);
+    if (expr.properties.noise)
+      material.noise = this.evaluateNoise(expr.properties.noise);
     return material;
+  }
+
+  /** A `noise` line as values: null for `noise none`. Its `seed` is a number
+   *  of its own and draws nothing from the `rnd` sequence; its colour's alpha
+   *  is not used (the opacity is the material's). */
+  evaluateNoise(spec: NoiseSpec): Noise | null {
+    if (spec.none) return null;
+    const number = (expr: Expression | undefined, otherwise: number) =>
+      expr === undefined ? otherwise : toNumber(this.evaluate(expr));
+    const [scale, seed, bump] = [
+      number(spec.scale, 1),
+      number(spec.seed, 0),
+      number(spec.bump, 0),
+    ];
+    if (!Number.isFinite(scale) || scale <= 0)
+      throw new Error(
+        `\`noise\` needs a \`scale\` greater than 0 (1 draws features about ${NOISE_CELL} wide), not ${scale}`,
+      );
+    if (!Number.isFinite(seed))
+      throw new Error(`\`noise\` needs a finite number for its \`seed\``);
+    if (!Number.isFinite(bump) || bump < 0 || bump > MAX_NOISE_BUMP)
+      throw new Error(
+        `\`noise\` needs a \`bump\` from 0 (none) to ${MAX_NOISE_BUMP}, not ${bump}`,
+      );
+    let color: Noise["color"] = null;
+    if (spec.color) {
+      const [r, g, b] = this.evaluateToRGBA(spec.color);
+      if (![r, g, b].every(Number.isFinite))
+        throw new Error(`\`noise\` needs finite numbers for its \`color\``);
+      color = [r, g, b];
+    }
+    return { color, scale, seed, bump };
   }
 
   /** A `grain` line as values: null for `grain none`. Its `seed` is a number

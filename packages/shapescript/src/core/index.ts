@@ -181,6 +181,22 @@ export type {
 export { MATERIAL_PRESETS } from "../shapescript/evaluator";
 export { GRAIN_RING, grainOf, grainUniforms } from "../shapescript/grain";
 export type { Grain } from "../shapescript/grain";
+// Surface noise (`noise color … bump …`): what a material was given, and the
+// noise itself as numbers, for anything that has to know it without a GPU.
+export {
+  NOISE_CELL,
+  NOISE_OCTAVES,
+  NOISE_BLEND,
+  noiseOf,
+  noiseDrawnOn,
+  noiseUniforms,
+  noiseValueAt,
+  noiseBlendAt,
+  noiseColorAt,
+  noiseHeightAt,
+  noiseFrameScale,
+} from "../shapescript/noise";
+export type { Noise, NoisePoint } from "../shapescript/noise";
 // Releases a built model: its geometries, its materials and its textures.
 export { disposeObject3D } from "../shapescript/dispose";
 // The report of a built model: what the tool returns to the agent, and what
