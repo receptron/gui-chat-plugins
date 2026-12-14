@@ -98,6 +98,7 @@ function solidsOfScript(
   const group = astToThreeJS(parseShapeScript(script), {
     ...conversion,
     wireframe: false,
+    drawTextures: false,
     csgEvaluator: manifoldCsg(wasm, owned, skipped),
   });
   try {

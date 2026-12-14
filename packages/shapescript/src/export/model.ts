@@ -15,8 +15,12 @@ import {
 import { disposeObject3D } from "../shapescript/dispose";
 
 /** The conversion knobs an export accepts — everything but `wireframe`, which
- *  an export always turns off. */
-export type ExportOptions = Omit<ConversionOptions, "wireframe">;
+ *  an export always turns off, and `drawTextures`, likewise: no export
+ *  carries a picture, and a textured shape is written in its plain colour. */
+export type ExportOptions = Omit<
+  ConversionOptions,
+  "wireframe" | "drawTextures"
+>;
 
 /** Turn a serialiser of Three.js trees into a serialiser of ShapeScript. */
 export async function exportShapeScript(
@@ -28,6 +32,7 @@ export async function exportShapeScript(
   const group = astToThreeJS(parseShapeScript(script), {
     ...options,
     wireframe: false,
+    drawTextures: false,
   });
   try {
     return await serialise(group);

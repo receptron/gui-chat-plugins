@@ -315,10 +315,12 @@ export async function renderShapeScriptSheet(
   // Build + serialise before launching a browser: a bad script should cost a
   // parse, not a browser start.
   await ensureCsgEngine(options.csgEngine);
-  const model = astToThreeJS(
-    parseShapeScript(options.script),
-    options.csgEngine ? { csgEngine: options.csgEngine } : {},
-  );
+  // Without its textures: the scene crosses to the page as JSON, and the
+  // sheet shows a textured shape in its plain colour.
+  const model = astToThreeJS(parseShapeScript(options.script), {
+    drawTextures: false,
+    ...(options.csgEngine ? { csgEngine: options.csgEngine } : {}),
+  });
   // The scene is served in parts, not inlined: one response of ~100 MB or more
   // is never delivered to the page, which then fails with "Navigating frame was
   // detached" — every large lattice did (see SCENE_CHUNK_CHARS).

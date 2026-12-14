@@ -489,7 +489,9 @@ export function shapePostUrl(id: string, siteUrl = SHAPE_GALLERY_URL): string {
 /** Build and drop the model, so a script the viewer cannot show is refused
  *  here with its diagnostic rather than published broken. */
 function requireBuildable(script: string): void {
-  disposeObject3D(astToThreeJS(parseShapeScript(script)));
+  disposeObject3D(
+    astToThreeJS(parseShapeScript(script), { drawTextures: false }),
+  );
 }
 
 const messageOf = (error: unknown): string =>

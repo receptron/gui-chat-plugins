@@ -20,6 +20,9 @@ import {
   readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
+  textureAssetFromJson,
+  type TextureAsset,
+  type TextureAssets,
   type Viewpoint,
 } from "@gui-chat-plugin/shapescript";
 import { makeStage, type Stage } from "./stage";
@@ -32,7 +35,27 @@ type Shape = {
   script: string;
   url?: string;
   camera?: Viewpoint;
+  /** The pictures the script's `texture "name"` may draw: the server's, sent
+   *  with the model. A page that shows a shared model has none. */
+  textures?: TextureAssets;
 };
+
+/** The textures a server sent (`_meta.shape.textures`), those that are
+ *  drawable pixels; nothing where it sent none. */
+const texturesIn = (value: unknown): TextureAssets | undefined => {
+  if (!value || typeof value !== "object") return undefined;
+  const found: Record<string, TextureAsset> = {};
+  for (const [name, json] of Object.entries(value)) {
+    const asset = textureAssetFromJson(json);
+    if (asset) found[name] = asset;
+  }
+  return Object.keys(found).length ? found : undefined;
+};
+/** Which textures a model came with: their names and sizes. */
+const texturesKey = (shape: Shape): string =>
+  Object.entries(shape.textures ?? {})
+    .map(([name, { width, height }]) => `${name}/${width}/${height}`)
+    .join("|");
 
 /** A shared model, as the server writes it into its page. */
 type Page = Shape & {
@@ -342,7 +365,11 @@ function headline(shape: Shape, summary: string): void {
 function show(shape: Shape): void {
   // The same model told twice (what was asked, then what was answered) is
   // built once.
-  if (shown?.script === shape.script && shown.title === shape.title) {
+  if (
+    shown?.script === shape.script &&
+    shown.title === shape.title &&
+    texturesKey(shown) === texturesKey(shape)
+  ) {
     // (The same model, now shared: only its bar changes.)
     if (shown.url !== shape.url) {
       shown = shape;
@@ -364,6 +391,7 @@ function show(shape: Shape): void {
         studio = false;
       }
     }
+    stage.supply(shape.textures);
     const drawn = stage.draw(shape.script, shape.camera);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
@@ -394,6 +422,7 @@ function show(shape: Shape): void {
 const shapeIn = (value: unknown): Shape | null => {
   const shape = (value ?? {}) as Partial<Shape>;
   const camera = readViewpoint(shape.camera);
+  const textures = texturesIn(shape.textures);
   return typeof shape.script === "string" && shape.script.trim() !== ""
     ? {
         script: shape.script,
@@ -405,6 +434,7 @@ const shapeIn = (value: unknown): Shape | null => {
           ? { url: shape.url }
           : {}),
         ...(camera ? { camera } : {}),
+        ...(textures ? { textures } : {}),
       }
     : null;
 };

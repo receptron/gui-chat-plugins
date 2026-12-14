@@ -32,6 +32,15 @@
   were when pressed again. What of a light is not used is in the notice and on the tool result's
   `Not rendered` line. The report, the four-view sheet and the downloads do not change.
 
+- A script's `texture "name"` is drawn on a sphere in the view (the plugin's README, "Textures"),
+  where every texture was skipped. The engine's generated `test-pattern` needs nothing; any other
+  name is a picture the deployment holds in memory, `McpEnv.textures`, and a script reaches no
+  other. The pictures a shown model draws go to the view in the answer (`_meta.shape.textures`),
+  up to `MOST_VIEW_TEXTURE_BYTES` of pixels; one past that, and a name with no picture, are on the
+  `Not rendered` line and drawn in the shape's colour. The four-view sheet, the card and the
+  downloads show the plain colour, and the answer says which textures the view draws. A shared
+  model's page is given no pictures. The view releases a model's textures with it.
+
 ## 0.2.0
 
 - **Sharing.** A model can be published to a page of its own, `/<X handle>/<id>`, under

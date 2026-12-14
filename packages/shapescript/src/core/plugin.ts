@@ -64,7 +64,10 @@ function validateGeometry(script: string): {
   info: ShapeScriptSceneInfo;
   report: ShapeReport;
 } {
-  const group = astToThreeJS(parseShapeScript(script));
+  // Nothing is drawn here: the warnings are the same without the pictures.
+  const group = astToThreeJS(parseShapeScript(script), {
+    drawTextures: false,
+  });
   try {
     return { info: sceneInfoOf(group), report: shapeReportOf(group) };
   } finally {

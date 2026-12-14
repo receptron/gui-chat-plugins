@@ -157,6 +157,27 @@ export type {
   CsgOperand,
 } from "../shapescript/toThreeJS";
 export type { SceneNode } from "../shapescript/types";
+export type { ConversionOptions } from "../shapescript/toThreeJS";
+// Texture assets: the pictures a host supplies in memory for a script's
+// `texture "name"`, and the generated one to check a mapping with.
+export {
+  setTextureAssets,
+  textureAssets,
+  testPatternTexture,
+  textureAssetProblem,
+  textureAssetToJson,
+  textureAssetFromJson,
+  TEST_PATTERN_TEXTURE,
+  MAX_TEXTURE_SIZE,
+  MAX_TEXTURE_BYTES,
+} from "../shapescript/textures";
+export type {
+  TextureAsset,
+  TextureAssets,
+  TextureAssetJson,
+} from "../shapescript/textures";
+// Releases a built model: its geometries, its materials and its textures.
+export { disposeObject3D } from "../shapescript/dispose";
 // The report of a built model: what the tool returns to the agent, and what
 // the View shows of the script it drew.
 export {

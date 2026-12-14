@@ -149,6 +149,16 @@ import {
 import { at, defined } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
+import {
+  MAX_TEXTURE_BYTES,
+  applyTexture,
+  findTextureAsset,
+  textureAssetProblem,
+  textureAssets,
+  textureFromAsset,
+  type TextureAsset,
+  type TextureAssets,
+} from "./textures";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
@@ -162,8 +172,13 @@ export interface ShapeScriptSceneInfo {
   /** The script's `light` blocks the viewers can use, in the order written:
    *  for a viewer, and no part of the model. Absent for a script with none. */
   lights?: ScriptLight[];
-  /** Commands that were accepted but not rendered (`texture`, `font`, …),
-   *  and what of a `camera` or a `light` was not used. */
+  /** The names of the textures drawn on the model's shapes (or, with
+   *  `drawTextures: false`, that would be), in the order first used. Absent
+   *  for a model with none. */
+  textures?: string[];
+  /** Commands that were accepted but not rendered (`font`, a `texture` the
+   *  host supplied no asset for, …), and what of a `camera` or a `light` was
+   *  not used. */
   warnings: string[];
   /** Every `print`, one line each. */
   logs: string[];
@@ -253,12 +268,25 @@ const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
 /** The script lights of each converted root: kept out of `userData` for the
  *  same reason. */
 const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
+/** The texture names of each converted root: kept out of `userData` too. */
+const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
+/** The geometries `sphere` statements built: the one shape whose texture
+ *  coordinates are checked, so the one a texture is drawn on. A shape made
+ *  from a sphere (a boolean's result, a stored value, a mirrored or deformed
+ *  one) has a geometry of its own and is not here. */
+const SPHERES = new WeakSet<THREE.BufferGeometry>();
+/** Where a material that is to be textured holds the texture's name while
+ *  the script is converted: in its `userData`, which a clone keeps. Taken
+ *  out again before the conversion returns. */
+const TEXTURE_KEY = "texture";
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
   const camera = scriptCameras.get(group);
   const lights = scriptLights.get(group);
+  const textures = scriptTextures.get(group);
   return {
+    ...(textures ? { textures } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
     ...(lights ? { lights } : {}),
@@ -508,6 +536,17 @@ export interface ConversionOptions {
    *  overrides. Defaults to `DEFAULT_RANDOM_SEED`, which is what keeps server
    *  validation and browser rendering on the same branch. */
   randomSeed?: number;
+  /** The pictures the script's `texture "name"` may draw, by name, in place
+   *  of the package-wide set (`setTextureAssets`). The generated
+   *  `test-pattern` is there in either case. A script reaches no other
+   *  picture: a name with no asset is reported and the shape keeps its
+   *  colour. */
+  textures?: TextureAssets;
+  /** `false` builds the model without its pictures: every shape in its plain
+   *  colour, with the same warnings and the same `sceneInfoOf(…).textures`.
+   *  For what cannot draw a picture (an export, a check that only reads the
+   *  report). Defaults to true. */
+  drawTextures?: boolean;
 }
 
 // Conversion runs synchronously on the browser's main thread, and the script is
@@ -726,6 +765,10 @@ type MaterialState = {
   glow: THREE.Color | undefined;
   /** `smoothing` threshold in half-turns; 0 means flat shading. */
   smoothing: number | undefined;
+  /** The name of the texture in force, when the host supplied a usable asset
+   *  for it. Drawn in place of the colour, which stays what the shape falls
+   *  back to; a later `color` ends it, as a later `texture ""` does. */
+  texture?: string | undefined;
 };
 
 type TransformState = {
@@ -903,6 +946,9 @@ export class Converter {
   private camera: ScriptCamera | undefined;
   /** The script's `light` blocks that are used, in the order written. */
   private readonly lights: ScriptLight[] = [];
+  /** Each texture name the script used, and the asset it stands for: null
+   *  for a name with no usable asset, which is reported once. */
+  private readonly textureAssets = new Map<string, TextureAsset | null>();
   /** How many statements deep the one being converted is: 1 for a statement
    *  of the script itself, more inside any block, loop, condition or call. */
   private nodeDepth = 0;
@@ -942,6 +988,8 @@ export class Converter {
 
     try {
       this.addChildren(group, nodes);
+      const textures = this.finishTextures(group);
+      if (textures.length > 0) scriptTextures.set(group, textures);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
@@ -1731,6 +1779,7 @@ export class Converter {
       return this.placeValue(this.polygonValue(node), { charged: true });
     return this.withShapeOptions(node.properties, () => {
       const mesh = this.finishMesh(this.createGeometry(node), node, false);
+      if (node.primitive === "sphere") SPHERES.add(mesh.geometry);
       if (node.primitive === "cube") {
         const { width, height, depth } = (mesh.geometry as THREE.BoxGeometry)
           .parameters;
@@ -2376,13 +2425,16 @@ export class Converter {
     if (properties.glow !== undefined)
       state.glow = this.glowColor(this.evaluator.evaluate(properties.glow));
     if (properties.texture !== undefined)
-      this.warnTexture(this.evaluator.evaluate(properties.texture));
+      this.applyTextureName(state, this.evaluator.evaluate(properties.texture));
     return state;
   }
 
+  /** A colour takes the place of a texture in force, as a texture is drawn
+   *  in place of the colour. */
   private applyColor(state: MaterialState, [r, g, b, a]: RGBA): void {
     state.color = new THREE.Color(r, g, b);
     state.alpha = a;
+    state.texture = undefined;
   }
 
   /** `glow` takes a colour or a brightness; the alpha is ignored upstream. */
@@ -2391,11 +2443,96 @@ export class Converter {
     return new THREE.Color(r, g, b);
   }
 
-  private warnTexture(value: Value): void {
-    if (value === "") return;
-    this.warn(
-      `texture "${String(value)}" is not supported — the shape is drawn with its colour instead`,
-    );
+  /** `texture "name"`: the name is looked up among the assets the host
+   *  supplied, as written — never read as a path. One with no usable asset is
+   *  reported, once, and changes nothing: the shapes keep their colour.
+   *  `texture ""` ends the texture in force. */
+  private applyTextureName(state: MaterialState, value: Value): void {
+    const name = String(value);
+    if (name === "") {
+      state.texture = undefined;
+      return;
+    }
+    let asset = this.textureAssets.get(name);
+    if (asset === undefined) {
+      const found = findTextureAsset(
+        name,
+        this.options.textures ?? textureAssets(),
+      );
+      const problem = found === undefined ? null : textureAssetProblem(found);
+      if (found === undefined)
+        this.warn(
+          `texture "${name}" was not supplied by the host (a texture is a named asset, not a file or an address a script can load) — the shape is drawn with its colour instead`,
+        );
+      else if (problem !== null)
+        this.warn(
+          `texture "${name}" cannot be drawn: ${problem} — the shape is drawn with its colour instead`,
+        );
+      asset = found !== undefined && problem === null ? found : null;
+      this.textureAssets.set(name, asset);
+    }
+    if (asset) state.texture = name;
+  }
+
+  /** Once the model is built: put each texture on the materials that asked
+   *  for it, and answer the names used. A texture is drawn on a `sphere` as
+   *  the script wrote it and on nothing else so far; any other shape that
+   *  asked is reported and keeps its colour, as does everything past the
+   *  byte budget. One texture object per name, which the model's disposal
+   *  releases (`disposeObject3D`). */
+  private finishTextures(group: THREE.Group): string[] {
+    // Whether every mesh a material is on is a sphere: a clone of a mesh
+    // shares its material.
+    const asked = new Map<THREE.MeshStandardMaterial, boolean>();
+    group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const material of materialsOf(mesh)) {
+        if (typeof material.userData[TEXTURE_KEY] !== "string") continue;
+        const standard = material as THREE.MeshStandardMaterial;
+        asked.set(
+          standard,
+          (asked.get(standard) ?? true) &&
+            !Array.isArray(mesh.material) &&
+            SPHERES.has(mesh.geometry),
+        );
+      }
+    });
+    const made = new Map<string, THREE.DataTexture | null>();
+    const used: string[] = [];
+    let bytes = 0;
+    for (const [material, onSphere] of asked) {
+      const name = String(material.userData[TEXTURE_KEY]);
+      Reflect.deleteProperty(material.userData, TEXTURE_KEY);
+      const asset = this.textureAssets.get(name);
+      if (!asset) continue;
+      if (!onSphere) {
+        this.warn(
+          `texture "${name}" is drawn on a \`sphere\` only so far — any other shape, and a shape made from a sphere (a boolean's result, one stored with \`define\`, a mirrored or deformed one), is drawn with its colour instead`,
+        );
+        continue;
+      }
+      if (!made.has(name)) {
+        if (bytes + asset.data.length > MAX_TEXTURE_BYTES) {
+          this.warn(
+            `texture "${name}" was not drawn: the script's textures hold more than ${MAX_TEXTURE_BYTES} bytes of pixels together — the shape is drawn with its colour instead`,
+          );
+          this.textureAssets.set(name, null);
+          continue;
+        }
+        bytes += asset.data.length;
+        used.push(name);
+        made.set(
+          name,
+          this.options.drawTextures === false
+            ? null
+            : textureFromAsset(asset, name),
+        );
+      }
+      const texture = made.get(name);
+      if (texture) applyTexture(material, texture);
+    }
+    return used;
   }
 
   private applyMaterialValue(state: MaterialState, value: Value): void {
@@ -2413,7 +2550,8 @@ export class Converter {
       state.metallicity = material.metallicity;
     if (material.roughness !== undefined) state.roughness = material.roughness;
     if (material.glow) state.glow = this.glowColor(material.glow);
-    if (material.texture !== undefined) this.warnTexture(material.texture);
+    if (material.texture !== undefined)
+      this.applyTextureName(state, material.texture);
   }
 
   private createMaterial(
@@ -2446,7 +2584,13 @@ export class Converter {
       flatShading: state.smoothing !== undefined && state.smoothing <= 0,
       wireframe: this.options.wireframe ?? false,
       // Remembered so a shape kept as a value can carry the colour it was given.
-      userData: { colored: vertexColors || state.color !== undefined },
+      userData: {
+        colored: vertexColors || state.color !== undefined,
+        // Until `finishTextures`, which draws it or reports it.
+        ...(state.texture === undefined || vertexColors
+          ? {}
+          : { [TEXTURE_KEY]: state.texture }),
+      },
     });
   }
 
@@ -3092,7 +3236,7 @@ export class Converter {
         state.glow = this.glowColor(this.evaluator.evaluate(node.value));
         break;
       case "texture":
-        this.warnTexture(this.evaluator.evaluate(node.value));
+        this.applyTextureName(state, this.evaluator.evaluate(node.value));
         break;
       case "material":
         this.applyMaterialValue(state, this.evaluator.evaluate(node.value));

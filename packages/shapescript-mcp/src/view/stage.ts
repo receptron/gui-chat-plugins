@@ -7,11 +7,13 @@ import {
   astToThreeJS,
   createViewerCamera,
   createViewerLighting,
+  disposeObject3D,
   parseShapeScript,
   sceneInfoOf,
   shapeReportOf,
   type LightingMode,
   type ShapeReport,
+  type TextureAssets,
   type Viewpoint,
 } from "@gui-chat-plugin/shapescript";
 
@@ -29,6 +31,10 @@ export interface Stage {
    *  to the frame otherwise. Throws what the engine throws for a script that
    *  does not build. */
   draw(script: string, view?: Viewpoint): Drawn;
+  /** The pictures the models drawn from now on may draw for
+   *  `texture "name"`, as the server sent them, or none; the engine's
+   *  generated `test-pattern` is there besides. */
+  supply(textures: TextureAssets | undefined): void;
   /** Looks at the model again from where it was first seen: the host's
    *  viewpoint, the script's camera, or the fitted view. */
   reset(): void;
@@ -40,20 +46,10 @@ export interface Stage {
   dispose(): void;
 }
 
-/** Releases what a model holds on the graphics card: taking it out of the
- *  scene drops only the reference. */
-function release(root: THREE.Object3D): void {
-  root.traverse((object) => {
-    const held = object as Partial<THREE.Mesh>;
-    held.geometry?.dispose();
-    const materials = Array.isArray(held.material)
-      ? held.material
-      : held.material
-        ? [held.material]
-        : [];
-    for (const material of materials) material.dispose();
-  });
-}
+/** Releases what a model holds on the graphics card (its geometries, its
+ *  materials and their textures): taking it out of the scene drops only the
+ *  reference. */
+const release = disposeObject3D;
 
 /** Throws where the browser gives no WebGL context. */
 export function makeStage(holder: HTMLElement): Stage {
@@ -73,6 +69,7 @@ export function makeStage(holder: HTMLElement): Stage {
   const lighting = createViewerLighting(scene, renderer);
 
   let model: THREE.Object3D | undefined;
+  let assets: TextureAssets | undefined;
 
   // Drawn when something changed and while a turn is still settling, not on
   // every frame of the display: a model stands still, and a conversation may
@@ -107,8 +104,14 @@ export function makeStage(holder: HTMLElement): Stage {
   redraw();
 
   return {
+    supply(textures) {
+      assets = textures;
+    },
     draw(script, home) {
-      const group = astToThreeJS(parseShapeScript(script));
+      const group = astToThreeJS(
+        parseShapeScript(script),
+        assets ? { textures: assets } : {},
+      );
       if (model) {
         // (The lights hold the model, to fit the ground under it.)
         lighting.setSubject(null);

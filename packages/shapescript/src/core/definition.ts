@@ -97,7 +97,7 @@ Materials (as properties or as scoped commands): color, opacity, metallicity, ro
   black blue green cyan red magenta purple yellow white orange gray/grey, hsb(...), and "color red 0.5" to set alpha.
 - opacity multiplies through nested scopes (opacity 0.5 twice = 0.25); glow is an emissive colour; smoothing 0 = flat shading.
 - define shiny material { color blue metallicity 1 roughness 0.1 } bundles properties; apply with material shiny.
-- texture "file.png" and background "file.png" are accepted with a warning (not drawn); background R G B sets the scene colour.
+- texture "NAME" draws a picture on a sphere (north up, the picture's centre facing +X) in place of its colour, until a later color or texture "". NAME is an asset the host supplied, never a file or a URL the script can load: texture "test-pattern" (a generated grid) is always there, and any other name the host has no asset for is reported and drawn in the shape's colour, as is a texture on any shape but a sphere. Exports carry no texture. background "file.png" is accepted with a warning (not drawn); background R G B sets the scene colour.
 - A camera { … } block with the fields position X Y Z, orientation ROLL YAW PITCH and fov HALF-TURNS (each optional, one per line; at the root of the script, the first one only) is where the view opens and resets to, unless the user turned it: unturned it looks down -Z, positive yaw turns it toward +X, positive pitch tips it down; position alone looks at the model, orientation alone fits the model, roll is not shown; fov is the vertical angle (60° without it; 0 or less, an orthographic view, is not drawn and is reported). Other camera fields (width, height, …) are reported and unused. A camera is optional: without one the view fits the model.
 - A light { … } block at the root of the script, before any translate/rotate/scale, lights the view (one field per line, each optional): color (any colour; its alpha is the brightness, default white at 1), position X Y Z, orientation ROLL YAW PITCH (unturned it shines down -Z, as a camera looks), and for a spotlight spread (the whole cone in half-turns, 0 to 1, default 0.25) and penumbra (0 to 1). Neither position nor orientation = ambient, added to the default lights; orientation alone = directional; position alone = point; both = spotlight. Any light that is not ambient replaces the default lights, so add an ambient one (light { color 0.3 }) to keep the far sides from going black. At most 8 lights that are not ambient; other fields (shadow, …) are reported and unused. Lights are optional, change only how the view is lit (not the model or its exports), and the user's Studio Lighting toggle turns them off.
 
@@ -315,7 +315,8 @@ post { height 3 }
 This plugin implements the documented modeling subset, not all upstream ShapeScript syntax; units, scoping,
 materials and path semantics follow upstream, so a script written against the upstream docs renders the
 same here. Not supported (each is refused by name): import, svgpath, extrude twist,
-object values and paths as values. Textures and fonts are accepted but not drawn;
+object values and paths as values. Fonts are accepted but not drawn; a texture is drawn on a sphere
+when the host supplied an asset of its name (test-pattern always is) and reported otherwise;
 a camera's position, orientation and fov are used by the viewer and its other fields are not,
 and a light's color, position, orientation, spread and penumbra are.
 

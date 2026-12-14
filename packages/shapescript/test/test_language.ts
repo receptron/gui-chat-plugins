@@ -1255,7 +1255,7 @@ describe("colours and materials", () => {
   });
   it("accepts textures and fonts with a warning instead of an error, and a camera or a light it can use with none", () => {
     assert.deepEqual(infoOf('texture "earth.png"\nsphere').warnings, [
-      'texture "earth.png" is not supported — the shape is drawn with its colour instead',
+      'texture "earth.png" was not supplied by the host (a texture is a named asset, not a file or an address a script can load) — the shape is drawn with its colour instead',
     ]);
     // Deduplicated and capped, so a loop of textures reports each once and stops at the bound.
     assert.equal(

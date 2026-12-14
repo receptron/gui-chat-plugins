@@ -907,7 +907,9 @@ async function applyScript() {
   const script = editableScript.value;
   try {
     // Run the same semantic/geometry validation as the tool before saving.
-    disposeObject3D(astToThreeJS(parseShapeScript(script)));
+    disposeObject3D(
+      astToThreeJS(parseShapeScript(script), { drawTextures: false }),
+    );
   } catch (error) {
     parseError.value =
       error instanceof Error ? error.message : "Invalid ShapeScript";

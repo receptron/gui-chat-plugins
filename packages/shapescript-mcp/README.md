@@ -115,6 +115,18 @@ dev server names its own and listens on this machine alone.
 `McpEnv.viewDomains` lists origins for the view's content security policy, for a deployment that
 serves a view of its own that loads from somewhere. The shipped view needs none.
 
+`McpEnv.textures` are the pictures a script's `texture "name"` may draw on a sphere, by name:
+pixels the deployment holds in memory (`{ width, height, data }`, RGBA bytes from the top row;
+the plugin's README, "Textures", says what is drawn and how). A script reaches no other picture:
+the server and the view read no file and fetch nothing for one, and a name with no picture is on
+the `Not rendered` line and drawn in the shape's colour. The engine's generated `test-pattern`
+needs no deployment. The pictures a shown model draws go to the view inside the tool's answer
+(`_meta.shape.textures`, base64), up to `MOST_VIEW_TEXTURE_BYTES` of pixels a model (1 MiB, one
+512 × 512 picture); one past that stays behind, is said so on the `Not rendered` line, and its
+shape is in its colour in the view. The four-view sheet and the card show the plain colour, which
+the answer says, and so do the downloads (no export carries a picture). A shared model's page is
+given no pictures: there only `test-pattern` is drawn, and any other texture is reported.
+
 The view is declared both ways: the MCP Apps fields (`_meta.ui.resourceUri`, `_meta.ui.csp`) and
 ChatGPT's own keys (`openai/outputTemplate`, `openai/widgetCSP`, `openai/widgetDomain`,
 `openai/toolInvocation/*`). The view's address carries the package version
