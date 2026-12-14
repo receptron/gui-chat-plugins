@@ -35,7 +35,7 @@ and each tool says what happens without one.
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`           | `TOOL_NAME`, `TOOL_DEFINITION`, `executePresentShapeScript`, `pluginCore`, `samples`, `parseShapeScript`, `astToThreeJS`, `executeShapeScriptDispatch` + the `artifacts/shapes` path rules                                                                                                                                                                                                                                                                                                                                    |
 | `.` (export)  | `shapeScriptToUsdz`, `sceneToUsdz`, `USDZ_MIME_TYPE`, `USDZ_EXTENSION`, and the **`exportShapeScriptUsdz`** tool (`executeExportShapeScriptUsdz`, `EXPORT_USDZ_*`); `shapeScriptToGlb` / `sceneToGlb` / `GLB_*` and `shapeScriptToStl` / `sceneToStl` / `STL_*` alongside; the printable STL and the **`exportShapeScriptStl`** tool (`shapeScriptToPrintableStl`, `executeExportShapeScriptStl`, `EXPORT_STL_*`). Browser-safe: none needs a canvas, so the View's download buttons and a host's MCP tool run the same code. |
-| `./render`    | **server-only** — `renderShapeScriptSheet` and the render page. Rasterises a model to a PNG with Puppeteer's headless Chromium (an OPTIONAL peer); a host without one gets `RenderUnavailableError` carrying the install hint.                                                                                                                                                                                                                                                                                                |
+| `./render`    | **server-only** — `renderShapeScriptSheet`, `renderShapeScriptStill` (the viewers' own picture, opt-in: "Looking at a model") and the render pages. Rasterises a model to a PNG with Puppeteer's headless Chromium (an OPTIONAL peer); a host without one gets `RenderUnavailableError` carrying the install hint.                                                                                                                                                                                                            |
 | `./vue`       | the `ToolPlugin` (View + Preview + `SYSTEM_PROMPT`), plus everything on `.`                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `./style.css` | the compiled component styles (Vite lib mode does not auto-inject them)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
@@ -393,6 +393,68 @@ A block whose first shape is flat has no volume to compare.
 The View shows the size, mesh and triangle counts above the model and the warnings as a notice.
 It computes them itself (`shapeReportOf` on the scene it built), so they describe the script as
 edited in its editor, which the tool never saw. `data` does not carry the report.
+
+## Looking at a model: `renderShapeScript`
+
+The report says how big a model is, not how it looks. `./render` has the tool an assistant looks
+with (`executeRenderShapeScript`, with its schema and its description: a host supplies where a
+`.shape` is read from and where a PNG is kept). It draws in Puppeteer's headless Chromium, the
+optional peer, offline: the page is answered from disk and every other request is refused.
+
+| `quality`         | The picture                                                                                                                                                                                                                                                                                       | For                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `sheet` (default) | Four views on one sheet (or one, `views: "single"`), as before: the model's triangles in their colours under a light of the sheet's own, on a grid.                                                                                                                                               | shape and layout                 |
+| `viewer` (opt-in) | **One still drawn by the viewers' own code**: the script's `camera` (or the fitted view both viewers open with), its `light` blocks under the default lights or `lighting: "studio"` (the Studio Lighting below), wood grain, noise, opacity, the `background`. 960 x 540 unless sized (to 1600). | materials, lighting, composition |
+
+**The still is the View's picture, not a second description of it.** Its page
+(`dist/still-page.js`, built by `vite.still.config.ts` from `src/render/stillPage.ts`) is handed
+the script and runs what the View runs: `astToThreeJS` with its shaders, `createViewerLighting`,
+`createModelDisplay`, `scriptFraming` or `fitFraming`. `azimuth` or `elevation`, if given, looks at
+the whole model from that side in place of the script's camera; `zoom` moves a fitted view and
+never a script camera. The message says what the page drew (read off its scene), what it did not,
+and then the report:
+
+```
+Saved viewer still to artifacts/images/table.png (960 x 540, drawn as the user's viewer draws it: the script's `camera` (fov 36°); studio lighting; wood grain on 5 materials). Read that file to see the model, then correct its materials, lights or camera in the script and render again.
+Size 1.6 x 1.36 x 0.9 units (x y z), 6 meshes, 4572 triangles.
+```
+
+**What a picture leaves out is said, for the model at hand** (`sceneEffectsOf` and
+`describeOmissions` on `.`). The sheet's message used to be the path alone, and a walnut table
+drawn plain brown read as a script that forgot its grain. It now ends with what this model has
+that the sheet does not draw, and says nothing more for a model it shows whole:
+
+```
+Not in this picture, though the script has it and the viewer draws it: the script's `camera` (the picture frames the whole model); wood grain on 5 materials (drawn in the plain colour); reflections on 1 material with a `metallicity` (nothing around the model to reflect). The sheet is for shape and layout; render with quality "viewer" to see those.
+```
+
+|                                         | sheet (`./render`) | viewer still                                               |
+| --------------------------------------- | ------------------ | ---------------------------------------------------------- |
+| the script's `camera`                   | no: fitted views   | yes, unless a side is asked for                            |
+| the script's `light` blocks             | no: a headlight    | yes under `default`; off under `studio`, as in the viewers |
+| wood grain, `noise`                     | no: plain colour   | yes                                                        |
+| reflections on metal                    | no                 | under `studio` (a room to reflect); not under `default`    |
+| the ground shadow                       | no                 | under `studio`                                             |
+| `texture` (a picture the host supplies) | no: plain colour   | no: plain colour (the generated `test-pattern` is drawn)   |
+| `opacity`, `background`, bare paths     | yes                | yes (blended, as the viewers do: nothing is refracted)     |
+
+**Nothing new is required, and the still fails safe.** Where it cannot be drawn (the page's file
+is not found, or the page fails in this browser: `StillUnavailableError`) the same call answers
+with the sheet, a first line that says why, the omissions and the report
+(`RenderToolResult.quality` is then `"sheet"` and `fallback` the reason). A host with no browser
+answers as before, without a picture (`rendered: false`). A script that does not build, and a page
+that timed out, throw as before: the sheet is not tried after a timeout, since the host's transport
+is sized for one render (`RENDER_TOOL_TIMEOUT_MS`).
+
+Limits: the still is rasterised, not path traced (PLAN.md, phase 7, has that comparison), in
+Chromium's software GL as the sheet is. The model is built twice, once in Node for the report and
+once in the page, and the page's CSG is three-bvh-csg's whichever engine the host enabled. A
+script's `background` alpha is not used, as in the View; behind a model with no background is a
+light grey (the viewers show their host's own ground there).
+
+`yarn tsx scripts/visual-feedback.ts <directory>` writes two drafts and their corrections (a
+grain's axis and a bowl that should be brass; a lamp that shines from behind) as stills and as
+sheets, with every message the tool answered.
 
 ## Studio lighting (opt-in, for comparison)
 
@@ -2596,4 +2658,5 @@ yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion
 yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
+yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)
 ```

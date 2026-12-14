@@ -23,6 +23,7 @@ export {
   encodePng,
   LOOKS,
   SHEET_CAPTION,
+  SHEET_DRAWS,
   MOST_SHEET_TRIANGLES,
   MOST_SHEET_PIXEL_TESTS,
 } from "./render";

@@ -186,6 +186,26 @@ describe("the picture in a tool's answer", () => {
       assert.equal(atob(picture.data).slice(1, 4), "PNG");
     });
 
+  it("says what it left out of this model, and nothing of a model it shows whole", async () => {
+    const plain = (await call(CHECK_TOOL, { script: PAIR })).content[0];
+    assert.ok(plain?.type === "text");
+    assert.doesNotMatch(plain.text, /Not in this picture/);
+    const staged = `camera {\n    position 3 2 4\n}\nlight {\n    orientation 0 0.2 0.1\n}\nmaterial wood\ncube\nmaterial glass\nsphere { position 2 0 0 }`;
+    const words = (await call(CHECK_TOOL, { script: staged })).content[0];
+    assert.ok(words?.type === "text");
+    const line = words.text
+      .split("\n")
+      .find((one) => one.startsWith("Not in this picture"));
+    for (const said of [
+      "the script's `camera`",
+      "the script's `light`",
+      "wood grain on 1 material",
+      "`opacity` below 1 on 1 material",
+    ])
+      assert.ok(line?.includes(said), `${said} in: ${line}`);
+    assert.ok(!line?.includes("noise"), line);
+  });
+
   it("is not asked to be looked at where there is none", async () => {
     const lines = "path {\n    point 0 0\n    point 1 0\n}";
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {

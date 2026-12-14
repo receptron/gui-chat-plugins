@@ -125,8 +125,10 @@ export function fitFraming(
   subject: THREE.Object3D | null,
   fov: number,
   aspect: number,
+  /** The side to see it from, in place of FIT_DIRECTION: a unit vector. */
+  from: Readonly<{ x: number; y: number; z: number }> = FIT_DIRECTION,
 ): Framing {
-  return fitFrom(ballOf(subject), FIT_DIRECTION, fov, aspect);
+  return fitFrom(ballOf(subject), from, fov, aspect);
 }
 
 /** Where a script's `camera` block puts the camera, with what it leaves out
