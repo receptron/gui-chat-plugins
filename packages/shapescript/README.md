@@ -2334,6 +2334,74 @@ that varies over the surface (a map, a slope or a height limit), a least distanc
 copies, copies kept from passing through one another, and a tilt between upright and the
 normal.
 
+## Keyframes: `animate`
+
+Not upstream's: an extension of this package. An `animate` block is a group that moves: its
+`key` lines say where it is at a time, and it carries what it holds, another `animate` included.
+One statement a line. `animate`, `key` and `ease` are not keywords: a script's own value,
+function or block of the name keeps its meaning.
+
+```
+animate {
+    position 0 0.1 0             // fixed: it has no keys of position
+    ease smooth
+    key 0 orientation -0.1       // time in seconds, then what the block is then
+    key 2 orientation 0.1
+    key 4 orientation -0.1
+    cylinder {
+        position 0 0.5 0
+        size 0.06 1 0.06
+    }
+    translate 0 1 0              // to the elbow, which the arm carries
+    animate {
+        key 0 orientation 0.3
+        key 4 orientation 0.45
+        cylinder {
+            position 0 0.5 0
+            size 0.06 1 0.06
+        }
+    }
+}
+```
+
+- **A key** is `key t` and one or more of `position x y z`, `orientation roll yaw pitch`
+  (half-turns) and `size s` or `size x y z` (above 0), each with one to three numbers as on a
+  shape. Times are seconds from 0, each later than the key before; a block takes up to 1024. The
+  keys are read first, in the scope the block is written in.
+- **Between keys** each of the three is on its own: it goes from the key before that names it to
+  the next that does, component by component (so `orientation 0` to `orientation 4` is two whole
+  turns), holds its first key before it and its last after it. `ease linear` (the default) moves
+  evenly, `ease smooth` eases out of each key and into the next, `ease hold` stays at each until
+  the next. What a block has no keys of stays where its own `position`, `orientation` and `size`
+  lines put it; a line and keys of the same thing are refused.
+- **The joint** is the block's own origin: its shapes are built about it, as a boolean's are, and
+  the `translate`, `rotate` and `scale` in force where the block is written say where the joint
+  is in its parent, which no key changes. An `animate` inside another is in that one's space.
+- **Time** runs from 0 to the model's latest key (`animationOf(model).duration`), and a time
+  outside is the nearer end (one that is no number is 0). A pose depends on its time alone: the
+  same time gives the same numbers whatever was sought before.
+- **The model as built stands at time 0**, so the report, the size, the views, the thumbnails and
+  every download of a script with `animate` are those of its first pose, and a script without one
+  is what it always was. A block that makes one shape of what it holds, or copies it (a boolean, a
+  builder, a modifier, a `scatter`, a shape as a value), reads an `animate` inside it at time 0,
+  and a warning says it does not move.
+
+On `.`, for a host or a viewer (nothing here touches the DOM, and nothing is rebuilt: a seek
+writes the position, rotation and scale of the keyed groups):
+
+```ts
+const model = astToThreeJS(parseShapeScript(script));
+const animation = animationOf(model); // undefined without an `animate`
+seekPose(model, 1.5); // a frame of a playback: the renderer does the rest
+poseModel(model, 1.5); // and the world matrices, for bounds or an export
+const glb = await sceneToGlb(model); // the model as it stands at 1.5
+```
+
+Not yet: playing it in the View and the MCP view (which draw repeated shapes from a tree beside
+the model, to be kept in step), a time for the tools and the downloads, animation written into a
+GLB or USDZ, keys from a loop, an ease for each key, a repeat of a block's own, colours and
+materials, skeletons and physics.
+
 ## Repeated shapes are drawn as instances
 
 The View and the MCP view draw a model's repeated shapes in one draw call a kind, with a matrix

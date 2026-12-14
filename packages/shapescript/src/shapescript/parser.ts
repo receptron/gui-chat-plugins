@@ -50,6 +50,8 @@ import {
   DeformNode,
   ModifierNode,
   ScatterNode,
+  AnimateNode,
+  AnimateKey,
   AxisName,
   TextNode,
   ShapeProperties,
@@ -1194,6 +1196,8 @@ export class Parser {
       return { type: "shape", node: this.parseModifier(modifierValue) };
     if (this.isScatterBlock(token))
       return { type: "shape", node: this.parseScatter() };
+    if (this.isAnimateBlock(token))
+      return { type: "shape", node: this.parseAnimate() };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1899,6 +1903,7 @@ export class Parser {
       this.deformBlock(token) !== undefined ||
       this.modifierBlock(token) !== undefined ||
       this.isScatterBlock(token) ||
+      this.isAnimateBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -3167,6 +3172,135 @@ export class Parser {
     return node;
   }
 
+  /** `animate {`, on the same terms as `bevel {`: not a keyword, so a
+   *  script's own `animate` value, function or block keeps its name. */
+  private isAnimateBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "animate");
+  }
+
+  /** `animate { ease smooth; key t position … orientation … size …; … }`, one
+   *  statement a line. `ease` is given once and `key` once a time;
+   *  `position`, `orientation` and `size` place the block where no key does;
+   *  every other line is a statement as in a `group`, and together they build
+   *  what the block carries. */
+  private parseAnimate(): AnimateNode {
+    const { line } = this.advance(); // consume 'animate'
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const node: AnimateNode = {
+      type: "animate",
+      line,
+      keys: [],
+      properties: {},
+      children: [],
+    };
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        if (this.isWord(token, "key")) {
+          node.keys.push(this.parseAnimateKey());
+          this.expectEndOfStatement();
+        } else if (this.isWord(token, "ease")) {
+          if (node.ease !== undefined)
+            throw new ParseError(
+              "`animate` takes one `ease`",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          const word = this.current();
+          const name =
+            word.type === TokenType.IDENTIFIER && word.line === token.line
+              ? String(word.value)
+              : "";
+          if (name !== "linear" && name !== "smooth" && name !== "hold")
+            throw new ParseError(
+              "An `animate`'s `ease` names how it moves between keys — `ease linear`, `ease smooth` or `ease hold`",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          node.ease = name;
+          this.expectEndOfStatement();
+        } else if (
+          token.type === TokenType.POSITION ||
+          token.type === TokenType.ROTATION ||
+          token.type === TokenType.ORIENTATION ||
+          token.type === TokenType.SIZE
+        ) {
+          this.parseProperty(node.properties);
+          this.expectEndOfStatement();
+        } else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `key t [position x y z] [orientation roll yaw pitch] [size x y z]`: the
+   *  time, then each word once with its numbers, read as a path's
+   *  coordinates are, up to the next word or the end of the line. */
+  private parseAnimateKey(): AnimateKey {
+    const word = this.advance(); // consume 'key'
+    const usage =
+      "`key 2 orientation 0.25`, or `key 2 position 0 1 0 orientation 0.25 size 1.5`";
+    const onLine = (): boolean => this.current().line === word.line;
+    if (!onLine() || !this.startsValue())
+      throw new ParseError(
+        `An \`animate\`'s \`key\` needs its time and what the block is then — ${usage}`,
+        word.line,
+        word.column,
+      );
+    const key: AnimateKey = { line: word.line, time: this.parsePathValue() };
+    for (;;) {
+      const token = this.current();
+      const channel = !onLine()
+        ? undefined
+        : token.type === TokenType.POSITION
+          ? "position"
+          : token.type === TokenType.ORIENTATION
+            ? "orientation"
+            : token.type === TokenType.SIZE
+              ? "size"
+              : undefined;
+      if (channel === undefined) break;
+      if (key[channel] !== undefined)
+        throw new ParseError(
+          `A \`key\` takes one \`${channel}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      const values: Expression[] = [];
+      while (onLine() && this.startsValue()) values.push(this.parsePathValue());
+      if (values.length === 0)
+        throw new ParseError(
+          `A \`key\`'s \`${channel}\` needs its numbers — ${usage}`,
+          token.line,
+          token.column,
+        );
+      key[channel] = values;
+    }
+    if (
+      key.position === undefined &&
+      key.orientation === undefined &&
+      key.size === undefined
+    )
+      throw new ParseError(
+        `An \`animate\`'s \`key\` needs what the block is at its time: \`position\`, \`orientation\` or \`size\` — ${usage}`,
+        word.line,
+        word.column,
+      );
+    return key;
+  }
+
   /** The `x`, `y` or `z` after a deformation's `axis` or `toward`: a name,
    *  not a value, so a script's own `x` does not change it. */
   private parseAxisName(kind: string, option: string): AxisName {
@@ -3778,6 +3912,7 @@ export class Parser {
           const modifier = this.modifierBlock(token);
           if (modifier) return this.parseModifier(modifier);
           if (this.isScatterBlock(token)) return this.parseScatter();
+          if (this.isAnimateBlock(token)) return this.parseAnimate();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

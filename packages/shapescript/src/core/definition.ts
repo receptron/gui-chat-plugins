@@ -385,6 +385,31 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           size 0.1 0.3 0.1
       }
   }
+- animate (not upstream's: a group that moves. Each key line gives a time in seconds and what the block's
+  position, orientation (roll yaw pitch, half-turns) or size is then; between keys it moves evenly, or with
+  ease smooth eases out of one and into the next (ease hold stays at each until the next). The block's shapes are built about its
+  own origin, the point it turns about: translate to a joint, then open the block. An animate inside another
+  is carried by it — an arm, then a forearm. The model stands as at time 0 wherever it is not played, and
+  ends at its latest key; make the last keys the first ones for a motion that repeats):
+  animate {
+      ease smooth
+      key 0 orientation -0.1
+      key 2 orientation 0.1
+      key 4 orientation -0.1
+      cylinder {
+          position 0 0.5 0
+          size 0.1 1 0.1
+      }
+      translate 0 1 0
+      animate {
+          key 0 orientation 0.3
+          key 4 orientation 0.5
+          cube {
+              position 0 0.5 0
+              size 0.1 1 0.1
+          }
+      }
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the

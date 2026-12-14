@@ -1803,4 +1803,95 @@ for i in 1 to blocks {
 }`,
     },
   },
+  {
+    name: "Keyframes",
+    args: {
+      title: "Swinging Desk Lamp",
+      script: `// A desk lamp that swings. Each animate block is a joint: its key lines say
+// how the block is turned at a time (seconds; orientation is roll yaw pitch
+// in half-turns), and it carries everything inside it, the next joint
+// included. The shapes of a block are built about its own origin, which is
+// the point it turns about. The model stands as at time 0 until it is played,
+// and its last keys are its first, so it swings round again
+define reach 1.1      // the length of each arm
+define lean 0.1       // how far the lower arm leans either way
+define beat 4         // seconds there and back
+
+define arm {
+    cylinder {
+        position 0 reach / 2 0
+        size 0.06 reach 0.06
+        material metal
+        color 0.75 0.76 0.8
+    }
+}
+define joint {
+    option called "joint"
+    sphere {
+        name called
+        size 0.16
+        material metal
+        color 0.3 0.31 0.34
+    }
+}
+
+// The base, which stays where it is
+cylinder {
+    name "base"
+    position 0 0.05 0
+    size 0.9 0.1 0.9
+    color 0.16 0.17 0.2
+    roughness 0.5
+}
+
+// The shoulder: the lower arm leans one way, then the other
+animate {
+    position 0 0.1 0
+    ease smooth
+    key 0 orientation -lean
+    key beat / 2 orientation lean
+    key beat orientation -lean
+    joint { called "shoulder" }
+    arm
+
+    // The elbow, at the end of the lower arm: it folds as the arm leans
+    translate 0 reach 0
+    animate {
+        ease smooth
+        key 0 orientation 0.3
+        key beat / 2 orientation 0.42
+        key beat orientation 0.3
+        joint { called "elbow" }
+        arm
+
+        // The head, at the end of the upper arm: it nods twice a swing
+        translate 0 reach 0
+        animate {
+            ease smooth
+            key 0 orientation 0.42
+            key beat / 4 orientation 0.5
+            key beat / 2 orientation 0.42
+            key beat * 3 / 4 orientation 0.5
+            key beat orientation 0.42
+            joint { called "wrist" }
+            // The shade opens away from the arm: a cone turned point first
+            cone {
+                position 0 0.2 0
+                orientation 1
+                size 0.5 0.4 0.5
+                color 0.85 0.3 0.2
+                roughness 0.4
+            }
+            sphere {
+                name "bulb"
+                position 0 0.38 0
+                size 0.2
+                color 1 0.95 0.7
+                glow 1 0.9 0.6
+            }
+        }
+    }
+}`,
+    },
+  },
 ];
