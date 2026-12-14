@@ -1,0 +1,360 @@
+// What a viewer draws for a model: the model itself, or, where shapes repeat,
+// a tree beside it in which each run of repeats is one `InstancedMesh` (one
+// draw call for them all, with a matrix an instance). The plugin's View and
+// the MCP view share it.
+//
+// Display only. The model (the "source") is never changed and never drawn in
+// two places: its report, its size, the camera's fit, the ground under it and
+// every export read the source, as they did. The tree made here borrows the
+// source's geometries and materials and owns nothing but its own objects and
+// the instances' matrices, so the source is disposed as before and `dispose`
+// here gives back only what this made.
+//
+// What repeats: meshes with the same geometry and the same material, by
+// object (a `scatter`'s copies) or by content (a loop that builds the same
+// box again: `export/share.ts`, which an export shares by too). What is left
+// as it is, each a mesh of its own: anything drawn in an order (a material
+// that is not opaque), a material with a shader of its own (a projected
+// texture, wood grain, noise: they measure the mesh's own matrix), a
+// mirrored or skewed placement (an instance cannot
+// flip its faces, and a skew bends its normals), and anything not placed
+// by finite numbers.
+import * as THREE from "three";
+import { createSharer } from "../export/share";
+
+/** The fewest meshes that are drawn as one. */
+export const MIN_INSTANCES = 2;
+
+/** The name of the tree drawn in a model's place, and of each run in it. */
+export const DISPLAY_NAME = "shapescript-display";
+export const INSTANCES_NAME = "shapescript-instances";
+
+/** How far from square two axes of a placement may be, as the cosine of the
+ *  angle between them, and still be drawn as an instance. */
+const SKEW = 1e-6;
+
+export interface ModelDisplayOptions {
+  /** False draws the model itself, whatever repeats in it. */
+  instancing?: boolean;
+  /** In place of `MIN_INSTANCES`. */
+  minInstances?: number;
+}
+
+export interface ModelDisplayStats {
+  /** The objects of the model that are drawn: a draw call each (and one
+   *  more for each further material of a mesh), drawn as they are. */
+  drawables: number;
+  /** The objects drawn in their place: the runs, and the rest one by one. */
+  drawn: number;
+  /** The runs, and the meshes drawn in them. */
+  batches: number;
+  instances: number;
+}
+
+export interface ModelDisplay {
+  /** The model, as it was handed in. */
+  readonly source: THREE.Object3D;
+  /** What goes in the scene: the source itself where nothing repeats (or
+   *  nothing could be drawn another way), else the tree made beside it. */
+  readonly object: THREE.Object3D;
+  readonly stats: ModelDisplayStats;
+  /** The object of the source that a hit on `object` is a hit on: for what
+   *  a `Raycaster` answered from `object`, pass its `object` and its
+   *  `instanceId`. Null for an object that is not this display's. */
+  sourceOf(object: THREE.Object3D, instanceId?: number): THREE.Object3D | null;
+  /** Gives back what this made: the instances' matrices. The source, and
+   *  the geometries and materials drawn with, are the caller's still. Take
+   *  `object` out of the scene first. */
+  dispose(): void;
+}
+
+const isMesh = (object: THREE.Object3D): object is THREE.Mesh =>
+  (object as THREE.Mesh).isMesh === true;
+
+/** Duck-typed, as everywhere here: a bundle may hold a three of its own. */
+function isDrawable(object: THREE.Object3D): boolean {
+  const one = object as Partial<THREE.Mesh & THREE.Line & THREE.Points> & {
+    isSprite?: boolean;
+  };
+  return (
+    one.isMesh === true ||
+    one.isLine === true ||
+    one.isPoints === true ||
+    one.isSprite === true
+  );
+}
+
+/** Something that only holds others, and is nothing on the screen itself. */
+const isHolder = (object: THREE.Object3D): boolean =>
+  object.type === "Group" || object.type === "Object3D";
+
+const hooked = (object: object): boolean =>
+  Object.hasOwn(object, "onBeforeRender") ||
+  Object.hasOwn(object, "onAfterRender") ||
+  Object.hasOwn(object, "onBeforeShadow") ||
+  Object.hasOwn(object, "onAfterShadow");
+
+/** The model's drawn objects, in the order they are met, or null where
+ *  something in it is not for this to redraw: an object of a kind unknown
+ *  here, a group drawn in an order of its own, or a callback on an object. */
+function drawablesOf(source: THREE.Object3D): THREE.Object3D[] | null {
+  const drawables: THREE.Object3D[] = [];
+  let known = true;
+  const walk = (object: THREE.Object3D): void => {
+    // As the renderer does: nothing under an object out of sight is drawn.
+    if (!known || !object.visible) return;
+    if (isDrawable(object)) {
+      if (hooked(object)) known = false;
+      drawables.push(object);
+    } else if (!isHolder(object) || object.renderOrder !== 0) known = false;
+    for (const child of object.children) walk(child);
+  };
+  walk(source);
+  return known ? drawables : null;
+}
+
+/** True for a material every instance can be drawn with at once: opaque
+ *  (what is not is drawn back to front, object by object), and with no
+ *  shader of its own. */
+function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
+  // (A boolean's result: a material for each part of the one geometry.)
+  if (Array.isArray(material))
+    return material.length > 0 && material.every(plainMaterial);
+  if (!material?.isMaterial) return false;
+  return (
+    material.visible &&
+    !material.transparent &&
+    material.opacity >= 1 &&
+    material.blending === THREE.NormalBlending &&
+    material.depthTest &&
+    material.depthWrite &&
+    material.colorWrite &&
+    !material.alphaHash &&
+    !material.alphaToCoverage &&
+    !Object.hasOwn(material, "onBeforeCompile") &&
+    !Object.hasOwn(material, "customProgramCacheKey")
+  );
+}
+
+function plainGeometry(geometry: THREE.BufferGeometry): boolean {
+  if (geometry?.isBufferGeometry !== true) return false;
+  const position = geometry.getAttribute("position");
+  if (!position || Object.keys(geometry.morphAttributes).length > 0)
+    return false;
+  // Drawn whole (a boolean's result says so with the count itself).
+  const { start, count } = geometry.drawRange;
+  return start === 0 && count >= (geometry.index?.count ?? position.count);
+}
+
+/** True for a placement an instance can have: finite, not mirrored, not
+ *  flattened, and with its three axes square to each other. (An instance's
+ *  normals are turned by its axes, each divided by its length squared: right
+ *  for a turn and a scale along the shape's own axes, wrong for a skew. And
+ *  which side of a triangle is its front is told once for all instances.) */
+export function instanceable(matrix: THREE.Matrix4): boolean {
+  const e = matrix.elements;
+  for (const value of e) if (!Number.isFinite(Math.fround(value))) return false;
+  if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return false;
+  const [xx, xy, xz] = [e[0], e[1], e[2]] as [number, number, number];
+  const [yx, yy, yz] = [e[4], e[5], e[6]] as [number, number, number];
+  const [zx, zy, zz] = [e[8], e[9], e[10]] as [number, number, number];
+  const x = Math.hypot(xx, xy, xz);
+  const y = Math.hypot(yx, yy, yz);
+  const z = Math.hypot(zx, zy, zz);
+  // (In the 32-bit numbers an instance's matrix is kept in.)
+  if (!(Math.fround(x * x) > 0 && Math.fround(y * y) > 0)) return false;
+  if (!(Math.fround(z * z) > 0)) return false;
+  if (!(matrix.determinant() > 0)) return false;
+  return (
+    Math.abs(xx * yx + xy * yy + xz * yz) <= SKEW * x * y &&
+    Math.abs(yx * zx + yy * zy + yz * zz) <= SKEW * y * z &&
+    Math.abs(zx * xx + zy * xy + zz * xz) <= SKEW * z * x
+  );
+}
+
+/** True for a mesh that may be one of a run. */
+function batchable(object: THREE.Object3D): object is THREE.Mesh {
+  if (!isMesh(object)) return false;
+  const kind = object as Partial<
+    THREE.InstancedMesh & THREE.SkinnedMesh & THREE.BatchedMesh
+  >;
+  return (
+    kind.isInstancedMesh !== true &&
+    kind.isSkinnedMesh !== true &&
+    kind.isBatchedMesh !== true &&
+    object.children.length === 0 &&
+    object.layers.mask === 1 &&
+    object.renderOrder === 0 &&
+    object.morphTargetInfluences === undefined &&
+    object.customDepthMaterial === undefined &&
+    object.customDistanceMaterial === undefined &&
+    plainGeometry(object.geometry) &&
+    plainMaterial(object.material) &&
+    instanceable(object.matrixWorld)
+  );
+}
+
+/** The meshes that may be drawn as one, in runs: the same geometry and the
+ *  same material (by object, or by content), casting and taking shadow alike.
+ *  Only a geometry as long as another is read through, so a model of shapes
+ *  that are each their own is not read at all. */
+function runsOf(drawables: readonly THREE.Object3D[]): THREE.Mesh[][] {
+  const candidates = drawables.filter(batchable);
+  const sized = new Map<string, Set<THREE.BufferGeometry>>();
+  const sizeOf = (geometry: THREE.BufferGeometry): string =>
+    `${geometry.getAttribute("position").count}/${geometry.index?.count ?? -1}`;
+  for (const { geometry } of candidates) {
+    const size = sizeOf(geometry);
+    sized.set(size, (sized.get(size) ?? new Set()).add(geometry));
+  }
+  const sharer = createSharer();
+  const ids = new Map<object, number>();
+  const idOf = (one: object): number => {
+    const id = ids.get(one) ?? ids.size;
+    ids.set(one, id);
+    return id;
+  };
+  const runs = new Map<string, THREE.Mesh[]>();
+  for (const mesh of candidates) {
+    const { geometry } = mesh;
+    const alone = (sized.get(sizeOf(geometry))?.size ?? 1) === 1;
+    const shape = alone ? geometry : sharer.geometry(geometry);
+    const materials = [mesh.material]
+      .flat()
+      .map((material) => idOf(sharer.material(material)));
+    const key = `${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
+    const run = runs.get(key);
+    if (run) run.push(mesh);
+    else runs.set(key, [mesh]);
+  }
+  return [...runs.values()];
+}
+
+/** One run as the mesh that draws it. It stands at the middle of its
+ *  instances, and each matrix is told from there: the matrices are 32-bit,
+ *  and a run far from the origin would otherwise lose its small places. */
+function instancesOf(run: readonly THREE.Mesh[]): THREE.InstancedMesh {
+  const first = run[0] as THREE.Mesh;
+  const drawn = new THREE.InstancedMesh(
+    first.geometry,
+    first.material,
+    run.length,
+  );
+  const middle = new THREE.Vector3();
+  const place = new THREE.Vector3();
+  for (const mesh of run)
+    middle.add(place.setFromMatrixPosition(mesh.matrixWorld));
+  middle.divideScalar(run.length);
+  const back = new THREE.Matrix4().makeTranslation(
+    -middle.x,
+    -middle.y,
+    -middle.z,
+  );
+  const matrix = new THREE.Matrix4();
+  run.forEach((mesh, index) => {
+    drawn.setMatrixAt(index, matrix.multiplyMatrices(back, mesh.matrixWorld));
+  });
+  drawn.name = INSTANCES_NAME;
+  drawn.position.copy(middle);
+  drawn.castShadow = first.castShadow;
+  drawn.receiveShadow = first.receiveShadow;
+  drawn.frustumCulled = first.frustumCulled;
+  drawn.matrixAutoUpdate = false;
+  drawn.updateMatrix();
+  // What the renderer leaves out of sight by, and a ray is tried against.
+  drawn.computeBoundingBox();
+  drawn.computeBoundingSphere();
+  return drawn;
+}
+
+/** An object of the model again, alone, where the model has it. */
+function standIn(object: THREE.Object3D): THREE.Object3D {
+  const copy = object.clone(false);
+  copy.matrixAutoUpdate = false;
+  copy.matrix.copy(object.matrixWorld);
+  return copy;
+}
+
+/** What to draw for `source`. See the top of this file. */
+export function createModelDisplay(
+  source: THREE.Object3D,
+  options: ModelDisplayOptions = {},
+): ModelDisplay {
+  const least = Math.max(2, options.minInstances ?? MIN_INSTANCES);
+  const sources = new Map<THREE.Object3D, THREE.Object3D | THREE.Mesh[]>();
+  const made: THREE.InstancedMesh[] = [];
+
+  const asItIs = (drawables: number): ModelDisplay => ({
+    source,
+    object: source,
+    stats: { drawables, drawn: drawables, batches: 0, instances: 0 },
+    sourceOf(object) {
+      for (let at: THREE.Object3D | null = object; at; at = at.parent)
+        if (at === source) return object;
+      return null;
+    },
+    dispose() {},
+  });
+
+  // (Where each object is, whether or not the model is in a scene.)
+  source.updateMatrixWorld(true);
+  const drawables = options.instancing === false ? null : drawablesOf(source);
+  if (!drawables) {
+    let count = 0;
+    source.traverseVisible((object) => {
+      if (isDrawable(object)) count++;
+    });
+    return asItIs(count);
+  }
+  const runs = runsOf(drawables).filter((run) => run.length >= least);
+  if (runs.length === 0) return asItIs(drawables.length);
+
+  const root = new THREE.Group();
+  root.name = DISPLAY_NAME;
+  root.matrixAutoUpdate = false;
+  try {
+    const runOf = new Map<THREE.Object3D, THREE.Mesh[]>();
+    for (const run of runs) for (const mesh of run) runOf.set(mesh, run);
+    const done = new Set<THREE.Mesh[]>();
+    // In the model's own order: what is drawn first of two as far away.
+    for (const object of drawables) {
+      const run = runOf.get(object);
+      if (run && done.has(run)) continue;
+      const drawn = run ? instancesOf(run) : standIn(object);
+      if (run) {
+        done.add(run);
+        made.push(drawn as THREE.InstancedMesh);
+      }
+      sources.set(drawn, run ?? object);
+      root.add(drawn);
+    }
+    root.updateMatrixWorld(true);
+  } catch {
+    // (An object that cannot be copied.) Nothing of the model was changed.
+    for (const drawn of made) drawn.dispose();
+    return asItIs(drawables.length);
+  }
+
+  return {
+    source,
+    object: root,
+    stats: {
+      drawables: drawables.length,
+      drawn: root.children.length,
+      batches: runs.length,
+      instances: runs.reduce((sum, run) => sum + run.length, 0),
+    },
+    sourceOf(object, instanceId) {
+      const from = sources.get(object);
+      if (!Array.isArray(from)) return from ?? null;
+      return (instanceId === undefined ? undefined : from[instanceId]) ?? null;
+    },
+    dispose() {
+      root.removeFromParent();
+      root.clear();
+      for (const drawn of made) drawn.dispose();
+      made.length = 0;
+      sources.clear();
+    },
+  };
+}

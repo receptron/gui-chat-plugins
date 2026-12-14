@@ -7,6 +7,12 @@
   shadow on a ground), to compare with the default ones. Display only; the report and the
   downloads do not change. The default lights are the same as before, and now come from the
   module the plugin's View takes its own from.
+- The view draws a model's repeated shapes (a `scatter`'s copies, a loop's boxes) as instances,
+  one draw call a kind, by the plugin's `createModelDisplay`: display only, with the report, the
+  fitted view, the studio's shadow and the downloads as they were. What an instance would draw
+  wrongly (a material that is not opaque, a projected texture, a mirrored or skewed placement)
+  stays a mesh of its own. The plugin's README, "Repeated shapes are drawn as instances", has
+  what was measured.
 - `_meta.shape.camera` (`{ position, target }`), where a host sends one, is where the view first
   looks from and returns to on **Reset view**, in place of the fitted view. The server sends
   none. `yarn dev`'s stand-in host has a **lighting comparison** button that presents the

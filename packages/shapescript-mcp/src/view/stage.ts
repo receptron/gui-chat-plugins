@@ -5,6 +5,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   VIEWER_FOV,
   astToThreeJS,
+  createModelDisplay,
   createViewerCamera,
   createViewerLighting,
   disposeObject3D,
@@ -12,6 +13,7 @@ import {
   sceneInfoOf,
   shapeReportOf,
   type LightingMode,
+  type ModelDisplay,
   type ShapeReport,
   type TextureAssets,
   type Viewpoint,
@@ -68,7 +70,22 @@ export function makeStage(holder: HTMLElement): Stage {
 
   const lighting = createViewerLighting(scene, renderer);
 
+  // The model, and what is drawn for it: the model itself, or a tree beside
+  // it where its repeated shapes are instances (one draw call a run). The
+  // camera, the ground and the report read the model.
   let model: THREE.Object3D | undefined;
+  let display: ModelDisplay | undefined;
+  /** Takes the model down and gives back what it and its display held. */
+  const clear = (): void => {
+    if (!model) return;
+    // (The lights hold the model, to fit the ground under it.)
+    lighting.setSubject(null);
+    if (display) scene.remove(display.object);
+    display?.dispose();
+    release(model);
+    model = undefined;
+    display = undefined;
+  };
   let assets: TextureAssets | undefined;
 
   // Drawn when something changed and while a turn is still settling, not on
@@ -112,15 +129,11 @@ export function makeStage(holder: HTMLElement): Stage {
         parseShapeScript(script),
         assets ? { textures: assets } : {},
       );
-      if (model) {
-        // (The lights hold the model, to fit the ground under it.)
-        lighting.setSubject(null);
-        scene.remove(model);
-        release(model);
-      }
+      clear();
       model = group;
-      scene.add(group);
-      lighting.setSubject(group);
+      display = createModelDisplay(group);
+      scene.add(display.object);
+      lighting.setSubject(group, display.object);
       const info = sceneInfoOf(group);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
@@ -162,8 +175,8 @@ export function makeStage(holder: HTMLElement): Stage {
       controls.dispose();
       // Before the renderer: their environment and shadow maps are its to
       // free.
+      clear();
       lighting.dispose();
-      if (model) release(model);
       renderer.dispose();
       renderer.domElement.remove();
     },

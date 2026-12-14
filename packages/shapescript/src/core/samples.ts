@@ -1484,4 +1484,196 @@ scatter {
 }`,
     },
   },
+  {
+    name: "City",
+    args: {
+      title: "City After Rain",
+      script: `// A city at dusk, after rain. Everything in it repeats: a storey of a
+// tower, a window, a lamp, a tree, a car. seed fixes what rnd answers, so
+// the same script is the same city every time, and a viewer draws each kind
+// of part that repeats (the same size and the same material) in one go.
+// Change the seed, the blocks or the storeys
+seed 11
+define blocks 6        // blocks a side
+define tallest 12      // storeys of the tallest tower
+define pitch 3.4       // from one block to the next
+define lot 2           // a tower's side
+define storey 0.42
+
+define concrete (0.56 0.58 0.62)
+define brick (0.55 0.36 0.3)
+define slate (0.3 0.36 0.45)
+define lit (1 0.82 0.45)
+define unlit (0.1 0.13 0.2)
+
+background 0.06 0.08 0.14
+detail 12
+
+// Wet asphalt: smooth enough to shine
+define span ((blocks - 1) * pitch / 2)
+cube {
+    color 0.07 0.08 0.1
+    roughness 0.15
+    metallicity 0.55
+    position 0 -0.05 0
+    size (blocks * pitch + 1) 0.1 (blocks * pitch + 1)
+}
+
+// A window, lit or not as rnd falls
+define pane {
+    option wide 0.27
+    option deep 0.03
+    if rnd < 0.42 {
+        cube {
+            color lit
+            glow lit
+            size wide 0.21 deep
+        }
+    } else {
+        cube {
+            color unlit
+            roughness 0.2
+            metallicity 0.6
+            size wide 0.21 deep
+        }
+    }
+}
+
+// A tower: a slab, a ledge and four windows a side for every storey
+define tower {
+    option tone concrete
+    option floors 3
+    for k in 1 to floors {
+        define y ((k - 0.5) * storey)
+        cube {
+            color tone
+            roughness 0.8
+            position 0 y 0
+            size lot storey lot
+        }
+        cube {
+            color 0.75 0.76 0.78
+            position 0 (y + storey / 2) 0
+            size (lot + 0.1) 0.04 (lot + 0.1)
+        }
+        define out (lot / 2 + 0.005)
+        for n in 1 to 4 {
+            define along ((n - 2.5) * 0.44)
+            for s in 0 to 1 {
+                pane {
+                    position along y (out * (s * 2 - 1))
+                }
+                pane {
+                    wide 0.03
+                    deep 0.27
+                    position (out * (s * 2 - 1)) y along
+                }
+            }
+        }
+    }
+    cube {
+        color 0.22 0.23 0.26
+        position 0 (floors * storey + 0.1) 0
+        size (lot - 0.5) 0.2 (lot - 0.5)
+    }
+}
+
+define tree {
+    cylinder {
+        color 0.32 0.22 0.16
+        position 0 0.2 0
+        size 0.08 0.4 0.08
+    }
+    sphere {
+        color 0.2 0.45 0.25
+        roughness 0.9
+        position 0 0.62 0
+        size 0.55 0.65 0.55
+    }
+}
+
+define lamp {
+    cylinder {
+        color 0.2 0.2 0.22
+        metallicity 0.8
+        position 0 0.5 0
+        size 0.04 1 0.04
+    }
+    sphere {
+        color lit
+        glow lit
+        position 0 1.03 0
+        size 0.13
+    }
+}
+
+for i in 1 to blocks {
+    for j in 1 to blocks {
+        define x ((i - 1) * pitch - span)
+        define z ((j - 1) * pitch - span)
+        // The pavement, and a lamp at its corner
+        cube {
+            color 0.4 0.41 0.44
+            roughness 0.45
+            position x 0.03 z
+            size 2.5 0.06 2.5
+        }
+        lamp {
+            position (x + 1.12) 0.06 (z + 1.12)
+        }
+        if rnd < 0.14 {
+            // A park
+            for n in 1 to 5 {
+                tree {
+                    position (x + (rnd - 0.5) * 1.8) 0.06 (z + (rnd - 0.5) * 1.8)
+                }
+            }
+        } else {
+            define high floor(3 + rnd * (tallest - 2))
+            define pick (rnd * 3)
+            if pick < 1 {
+                tower {
+                    tone concrete
+                    floors high
+                    position x 0.06 z
+                }
+            } else {
+                if pick < 2 {
+                    tower {
+                        tone brick
+                        floors high
+                        position x 0.06 z
+                    }
+                } else {
+                    tower {
+                        tone slate
+                        floors high
+                        position x 0.06 z
+                    }
+                }
+            }
+        }
+        // Cars parked along the two streets by the block
+        if rnd < 0.7 {
+            cube {
+                color 0.75 0.12 0.1
+                roughness 0.3
+                metallicity 0.4
+                position (x + pitch / 2 - 0.28) 0.09 (z + (rnd - 0.5) * 1.6)
+                size 0.24 0.18 0.54
+            }
+        }
+        if rnd < 0.7 {
+            cube {
+                color 0.85 0.86 0.9
+                roughness 0.3
+                metallicity 0.4
+                position (x + (rnd - 0.5) * 1.6) 0.09 (z + pitch / 2 - 0.28)
+                size 0.54 0.18 0.24
+            }
+        }
+    }
+}`,
+    },
+  },
 ];

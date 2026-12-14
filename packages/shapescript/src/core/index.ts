@@ -249,3 +249,15 @@ export type {
   ViewerCamera,
   ViewerCameraOptions,
 } from "../display/camera";
+export {
+  createModelDisplay,
+  instanceable,
+  DISPLAY_NAME,
+  INSTANCES_NAME,
+  MIN_INSTANCES,
+} from "../display/instancing";
+export type {
+  ModelDisplay,
+  ModelDisplayOptions,
+  ModelDisplayStats,
+} from "../display/instancing";

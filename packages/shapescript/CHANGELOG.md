@@ -418,6 +418,21 @@
   node and vertex budgets), a nested scatter's copies with them. None of its words is a
   keyword, and nothing new is exported. A new sample, "Cherry Blossom Tree". Terrain and
   instanced drawing are not in it. See the README's "Scattering: `scatter`".
+- **Repeated shapes are drawn as instances.** The View draws meshes that repeat (the same
+  geometry and materials, by object as a `scatter`'s copies are, or by content as a loop's
+  boxes are) in one draw call a kind, `THREE.InstancedMesh`, in a tree beside the model:
+  `createModelDisplay` on `.`, which the MCP view uses too. Display only: the model is not
+  changed, and the report, the fitted camera, the studio's ground and every download read it
+  as before; `sourceOf` leads a ray's hit back to the model's own mesh, and `dispose` gives
+  back the instances alone. Left as meshes of their own: materials that are not opaque,
+  projected textures, `grain` and `noise`, mirrored, skewed or flattened placements, and
+  anything not placed by finite numbers. `ViewerLighting.setSubject` takes what is drawn for
+  the model as a second argument, to cast the shadow. On an Apple M2 Max a frame of "Cherry
+  Blossom Tree" went from 17.5 ms to 1.7 ms (13,617 draw calls to 15) and of the new sample
+  "City After Rain" from 16.3 ms to 0.5 ms (3,978 to 17); under software GL, where the
+  triangles are the cost, ×1.0 to ×1.3. `scripts/measure-instancing.ts` measures
+  it, and the README's "Repeated shapes are drawn as instances" has the method and what the
+  numbers do not say. Thumbnails and `./render` draw as before.
 
 ## 8.4.1
 

@@ -2205,11 +2205,91 @@ function or block named `scatter` keeps its meaning. The places on their own are
 "Cherry Blossom Tree" scatters twigs over boughs, 2,200 blossoms over the twigs and fallen
 petals over the lawn, with three counts and three seeds to edit.
 
-Not implemented: displaced terrain, instanced drawing on the GPU (the copies are meshes of
-their own that share a geometry), several kinds of copy chosen among by the seed, a density
+Not implemented: displaced terrain, several kinds of copy chosen among by the seed, a density
 that varies over the surface (a map, a slope or a height limit), a least distance between
 copies, copies kept from passing through one another, and a tilt between upright and the
 normal.
+
+## Repeated shapes are drawn as instances
+
+The View and the MCP view draw a model's repeated shapes in one draw call a kind, with a matrix
+an instance (`THREE.InstancedMesh`): a `scatter`'s copies, and what a loop builds again and
+again. It is **display only, and nothing in a script turns it on or off**. The model the script
+built is never changed and is not what is in the scene: beside it stands a tree that borrows its
+geometries and materials, and the report, the size, the fitted camera, the studio's ground and
+every download read the model itself, as before.
+
+```ts
+import { createModelDisplay } from "@gui-chat-plugin/shapescript";
+
+const display = createModelDisplay(group); // group: what astToThreeJS answered
+scene.add(display.object); // the group itself where nothing repeats
+lighting.setSubject(group, display.object); // the ground by the model, the shadow by what is drawn
+camera.setSubject(group); // the fit is the model's
+const [hit] = raycaster.intersectObject(display.object, true);
+if (hit) display.sourceOf(hit.object, hit.instanceId); // the model's own mesh
+scene.remove(display.object);
+display.dispose(); // the instances' matrices: all that it made
+disposeObject3D(group); // the geometries and materials, as before
+```
+
+**What is one run**: meshes with the same geometry and the same material or materials, that
+cast and take shadow alike. "The same" is the same object (a `scatter`'s copies), or the same
+content, number for number (`cube { size 0.3 }` in a loop: the test an export already shares
+by). A cube of another `size` is another geometry; a colour that differs at all is another
+material. Two are enough (`MIN_INSTANCES`).
+
+**What stays a mesh of its own**, drawn exactly as before:
+
+| Left as it is                                                             | Why                                                                                                                            |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A material that is not opaque (`opacity`, `material glass`)               | such meshes are drawn back to front, each by its own distance; instances of one call cannot be                                 |
+| A projected `texture`, `grain`, `noise`                                   | their shaders measure the mesh's own matrix, which an instance does not have (a `sphere`'s own picture repeats only by object) |
+| A mirrored placement (`mirror`, a negative `scale`)                       | which side of a triangle is its front is told once for the whole call                                                          |
+| A skewed placement (turned, then scaled unevenly by an enclosing block)   | an instance's normals are right for a turn and a scale along the shape's own axes only                                         |
+| A flattened placement, or one not of finite 32-bit numbers                | nothing to draw, or nothing an instance's matrix can hold                                                                      |
+| A mesh that holds other objects, lines, anything `renderOrder` has placed | not what this redraws                                                                                                          |
+
+A model that holds something this does not know (a light, an object with a render callback) is
+drawn whole as it was, as is one in which nothing repeats: `display.object` is then the model.
+An instance's matrix is 32-bit and is told from the middle of its run, so a run far from the
+origin keeps its small places; a picture differs from the plain one in a few edge pixels (below).
+A run is left out of sight as a whole, not mesh by mesh, and its instances are drawn in the
+model's order, not nearest first. Thumbnails and `./render` draw the model as before.
+
+**Measured** with `scripts/measure-instancing.ts` (the method is at its top): each sample on a
+canvas made as the viewers make theirs (800 x 441), from the fitted view, the model itself
+("plain", what the viewers drew before) against its display; one turn of the camera (90 frames on
+the M2 Max, 20 under software GL), every frame finished before the next; the median of 3 runs,
+each a page of its own. Chrome 158, macOS arm64.
+
+| Sample (meshes → objects drawn)  | Lights  | Draw calls a frame | Frame, Apple M2 Max | Frame, software GL (SwiftShader) |
+| -------------------------------- | ------- | ------------------ | ------------------- | -------------------------------- |
+| Cherry Blossom Tree (2,617 → 10) | default | 13,617 → 15        | 17.5 → 1.7 ms (×10) | 1,558 → 1,185 ms†                |
+|                                  | studio  | 27,235 → 31        | 30.2 → 2.3 ms (×13) | 1,560 → 1,519 ms (×1.03)         |
+| City After Rain (3,978 → 17)     | default | 3,978 → 17         | 16.3 → 0.5 ms (×33) | 95.7 → 77.9 ms (×1.2)            |
+|                                  | studio  | 7,957 → 35         | 28.2 → 0.7 ms (×40) | 176 → 141 ms (×1.25)             |
+
+| Sample              | Buffers given to the graphics card | JavaScript heap held by the page | Through the first frame (M2 Max) | Making the display |
+| ------------------- | ---------------------------------- | -------------------------------- | -------------------------------- | ------------------ |
+| Cherry Blossom Tree | 126 → 290 KB                       | 7.9 → 6.7 MB                     | 44 → 25 ms                       | 24 ms              |
+| City After Rain     | 3,781 → 278 KB                     | 72 → 27 MB                       | 161 → 21 ms                      | 47 ms              |
+
+The pictures are the same but for 0.003–0.009% of the pixels (edges, by a fraction of a pixel),
+shadows included, and both built viewers were seen to make the draw calls measured (the View one
+more, its grid). What the numbers do not say:
+
+- The time is the draw calls': the triangles are the same (2.3 million a frame for the tree),
+  so where drawing them is the cost (software GL) a frame is ×1.0 to ×1.3 shorter, not ×10.
+  († Other work ran on the machine during that plain run; one quiet run before it gave 1,163 →
+  1,172 ms, which is the tree's studio result too: no difference.)
+- The tree's copies already shared ten geometries, so instancing adds to its buffers (64 bytes
+  an instance); the city's loops made 3,978 geometries and materials, of which the graphics
+  card now gets 17. The model itself is kept whole in memory either way.
+- Making the display reads each repeated geometry through once (24 to 47 ms here), on every
+  draw of a script.
+- One machine, one frame size, one device pixel a pixel, a fixed turn at the fitted distance:
+  no phone, no integrated graphics, no view from inside the model, and no host page around it.
 
 ## Modifiers: `mirror`, `solidify`
 
@@ -2453,4 +2533,5 @@ yarn typecheck  # vue-tsc --noEmit
 yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion
 yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
+yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
 ```
