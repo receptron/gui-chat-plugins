@@ -43,6 +43,7 @@ import {
   TubeNode,
   TubeCommand,
   DeformNode,
+  ModifierNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -132,6 +133,13 @@ import {
   type DeformAxis,
   type Deformation,
 } from "./deform";
+import { mirrorGeometry } from "./mirror";
+import {
+  solidifiedTriangleCount,
+  solidifyGeometry,
+  surfaceOf,
+  type Surface,
+} from "./solidify";
 import { at, defined } from "./at";
 import { reverseWinding } from "./winding";
 import { loadedManifold, loadManifold } from "./manifoldModule";
@@ -583,6 +591,49 @@ function blockSpaceGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   geometry.applyMatrix4(mesh.matrixWorld);
   if (mesh.matrixWorld.determinant() < 0) reverseWinding(geometry);
   return geometry;
+}
+
+/** A shape a `mirror` or a `solidify` has made, before it is a mesh. */
+interface RebuiltShape {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material | THREE.Material[];
+  name: string;
+}
+
+/** What a `mirror` or a `solidify` makes of its block's shapes: `parts` are
+ *  their geometries in the block's space and `names` their names, and each
+ *  answer is a geometry (one of `parts` as it was, or a new one) and which
+ *  shape it is `from`, whose material and name it takes. */
+type RebuildRule = (
+  parts: readonly THREE.BufferGeometry[],
+  names: readonly string[],
+) => { geometry: THREE.BufferGeometry; from: number }[];
+
+/** Why a `solidify` cannot make a solid of a shape, said of what was found
+ *  first: the one a script is likeliest to have meant otherwise. */
+function solidifyProblem(
+  shape: string,
+  problems: { branching: number; flipped: number; pinched: number },
+): string {
+  const { branching, flipped, pinched } = problems;
+  const edges = (count: number) => (count === 1 ? "1 edge" : `${count} edges`);
+  if (branching > 0)
+    return `cannot thicken ${shape}: ${edges(branching)} of it ${branching === 1 ? "is" : "are"} shared by three or more faces, so it has no one front and back there — build the surfaces that meet there as separate shapes, or leave out the faces that overlap`;
+  if (flipped > 0)
+    return `cannot thicken ${shape}: its faces do not all face one way (at ${edges(flipped)} the two faces that meet run opposite ways round), so it has no one front — write every \`polygon\`'s points the same way round`;
+  return `cannot thicken ${shape}: at ${pinched === 1 ? "1 point" : `${pinched} points`} parts of it meet at the point alone, and their walls would cross there — build them as separate shapes, or let them share an edge`;
+}
+
+/** Whether every vertex of `geometry` is somewhere finite. */
+function finitePositions(geometry: THREE.BufferGeometry): boolean {
+  const position = geometry.getAttribute("position");
+  if (!position) return true;
+  for (let i = 0; i < position.count; i++)
+    if (
+      !Number.isFinite(position.getX(i) + position.getY(i) + position.getZ(i))
+    )
+      return false;
+  return true;
 }
 
 /** A mesh's materials as a list, one per material slot. */
@@ -1133,6 +1184,8 @@ export class Converter {
         return this.convertTube(node);
       case "deform":
         return this.convertDeform(node);
+      case "modifier":
+        return this.convertModifier(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -4319,6 +4372,233 @@ export class Converter {
     }
   }
 
+  /** `mirror { … }` and `solidify { … }`: the shapes the block builds,
+   *  reflected in one of the block's planes (`mirror.ts`), or given thickness
+   *  where they are open surfaces (`solidify.ts`).
+   *
+   *  As a deformation's, the block is a space of its own: its lines build
+   *  shapes there by whatever statements, each stays a mesh of its own with
+   *  its material and name, `position`, `orientation` and `size` place the
+   *  result, and the options are read before the block's other lines, in the
+   *  scope the block is written in. Blocks nest with one another and with
+   *  the deformations, the inner done first. */
+  private convertModifier(node: ModifierNode): THREE.Object3D {
+    const { kind } = node;
+    const where =
+      node.line === undefined
+        ? `\`${kind}\``
+        : `\`${kind}\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const rebuild =
+      kind === "mirror"
+        ? this.mirrorRule(node, where)
+        : this.solidifyRule(node, where, refuse);
+
+    const temporary = new THREE.Group();
+    // As in `convertDeform`: the block's shapes are charged while they
+    // exist, and refunded when they are disposed.
+    const chargedBeforeOperands = this.vertexCount;
+    const made: RebuiltShape[] = [];
+    const parts: THREE.BufferGeometry[] = [];
+    /** Free what was made and never became a mesh. */
+    const discard = (unused: RebuiltShape[]): void => {
+      for (const { geometry, material } of unused) {
+        geometry.dispose();
+        for (const each of Array.isArray(material) ? material : [material])
+          each.dispose();
+      }
+    };
+    try {
+      const { meshes, lines } = this.buildOperands(temporary, node.children);
+      if (lines.length > 0)
+        throw refuse(
+          kind === "mirror"
+            ? "mirrors shapes with faces, and its block drew a line (a bare `path`) — `fill` or `extrude` it first"
+            : "thickens surfaces, and its block drew a line (a bare `path`), which has none — `fill` it, or `extrude` it into a wall, first",
+        );
+      if (meshes.length === 0)
+        throw refuse(
+          kind === "mirror"
+            ? "has nothing to mirror — put the shapes inside its block"
+            : "has nothing to thicken — put the surfaces inside its block",
+        );
+      for (const mesh of meshes) parts.push(blockSpaceGeometry(mesh));
+      const names = meshes.map((mesh) => mesh.name);
+      for (const { geometry, from } of rebuild(parts, names)) {
+        const { material, name } = at(meshes, from);
+        made.push({
+          geometry,
+          material: Array.isArray(material)
+            ? material.map((each) => each.clone())
+            : material.clone(),
+          name,
+        });
+      }
+    } catch (error) {
+      discard(made);
+      throw error;
+    } finally {
+      // A part handed back as it was is the result's now.
+      const kept = new Set(made.map(({ geometry }) => geometry));
+      parts.forEach((part) => kept.has(part) || part.dispose());
+      disposeObject3D(temporary);
+      this.vertexCount = chargedBeforeOperands;
+    }
+
+    const result = new THREE.Group();
+    try {
+      made.forEach(({ geometry, material, name }, i) => {
+        let mesh: THREE.Mesh;
+        try {
+          mesh = this.makeMesh(geometry, material);
+        } catch (error) {
+          // `makeMesh` freed this one; the ones after it are still held.
+          discard(made.slice(i + 1));
+          throw error;
+        }
+        mesh.name = name;
+        result.add(mesh);
+      });
+      // One shape is that shape: no group round it.
+      const only =
+        result.children.length === 1 ? result.children[0] : undefined;
+      const placed = only ?? result;
+      if (only) result.remove(only);
+      this.applyExplicitTransforms(placed, node.properties, true);
+      this.applyCurrentTransform(placed);
+      return placed;
+    } catch (error) {
+      disposeObject3D(result);
+      throw error;
+    }
+  }
+
+  /** What a `mirror` makes of its block's shapes: each as it was, and its
+   *  reflection in the plane through the block's origin across `axis` (`x`
+   *  without the line); the reflection alone with `replace`. The two are
+   *  meshes of their own, so a closed shape and its reflection are two
+   *  closed shapes, whether or not they overlap. */
+  private mirrorRule(node: ModifierNode, where: string): RebuildRule {
+    const axisName = node.axis ?? "x";
+    const axis = AXIS_INDEX[axisName];
+    const keep = !node.replace;
+    return (parts) => {
+      const vertices = parts.reduce(
+        (sum, part) => sum + part.getAttribute("position").count,
+        0,
+      );
+      const needed = keep ? vertices * 2 : vertices;
+      if (this.vertexCount + needed > this.maxVertices)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxVertices} vertices: its shapes ${keep ? "and their reflections " : ""}take ${needed} — lower the \`detail\` of the shapes${keep ? ", or mirror fewer of them" : ""}`,
+        );
+      return parts.flatMap((part, from) => {
+        const reflection = keep ? part.clone() : part;
+        mirrorGeometry(reflection, axis);
+        return keep
+          ? [
+              { geometry: part, from },
+              { geometry: reflection, from },
+            ]
+          : [{ geometry: reflection, from }];
+      });
+    };
+  }
+
+  /** What a `solidify` makes of its block's shapes: each open surface as a
+   *  solid `thickness` thick (`solidify.ts`, which says how), and each closed
+   *  shape as it was, with a warning that it was.
+   *
+   *  `offset` is where the thickness goes about the surface: 0, without the
+   *  line, half each way; 1 all in front of the faces, the way they face; -1
+   *  all behind them. What cannot be made a solid is refused, saying what
+   *  was found and how many: an edge three or more faces share, faces that
+   *  run opposite ways round, parts that meet at a point. */
+  private solidifyRule(
+    node: ModifierNode,
+    where: string,
+    refuse: (why: string) => Error,
+  ): RebuildRule {
+    if (node.thickness === undefined)
+      throw refuse(
+        "needs a `thickness` (a line such as `thickness 0.1`: how thick the surfaces are made)",
+      );
+    const thickness = this.evaluator.evaluateToNumber(node.thickness);
+    if (!Number.isFinite(thickness) || thickness <= 0)
+      throw refuse(`needs a \`thickness\` above 0, not ${thickness}`);
+    const offset =
+      node.offset === undefined
+        ? 0
+        : this.evaluator.evaluateToNumber(node.offset);
+    if (!Number.isFinite(offset) || offset < -1 || offset > 1)
+      throw refuse(
+        `needs an \`offset\` from -1 (all behind the faces) to 1 (all in front of them), not ${offset}`,
+      );
+    const front = (thickness * (1 + offset)) / 2;
+    const back = thickness - front;
+
+    return (parts, names) => {
+      /** A shape in a message: by its name, or by its place in the block. */
+      const called = (from: number): string =>
+        at(names, from)
+          ? `\`${at(names, from)}\``
+          : parts.length === 1
+            ? "its shape"
+            : `shape ${from + 1} of its ${parts.length}`;
+      const surfaces: Surface[] = [];
+      // Every shape is read, and counted, before any is made.
+      let needed = 0;
+      let open = 0;
+      const closed: number[] = [];
+      parts.forEach((part, from) => {
+        this.checkDuration();
+        const surface = surfaceOf(part);
+        const { problems } = surface;
+        if (problems) throw refuse(solidifyProblem(called(from), problems));
+        if (surface.sources.length === 0)
+          throw refuse(`cannot thicken ${called(from)}, which has no faces`);
+        surfaces.push(surface);
+        if (surface.openParts === 0) {
+          closed.push(from);
+          needed += part.getAttribute("position").count;
+        } else {
+          open++;
+          needed += 3 * solidifiedTriangleCount(surface);
+        }
+      });
+      if (open === 0)
+        throw refuse(
+          "has no open surface to thicken: every shape in its block is a closed solid already — give it a `fill`, an `extrude` of an open path or an open `mesh`, or, for a hollow shell, take a smaller copy out of the solid with `difference`",
+        );
+      if (closed.length > 0)
+        this.warn(
+          `${where} left ${closed.length === 1 ? called(at(closed, 0)) : `${closed.length} of its ${parts.length} shapes`} as ${closed.length === 1 ? "it was: it is a closed solid" : "they were: they are closed solids"} already, with no open edge to thicken from`,
+        );
+      if (this.vertexCount + needed > this.maxVertices)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxVertices} vertices: its surfaces with a back and walls take ${needed} — lower the \`detail\` of the shapes`,
+        );
+      const built: THREE.BufferGeometry[] = [];
+      try {
+        return parts.map((part, from) => {
+          const surface = at(surfaces, from);
+          if (surface.openParts === 0) return { geometry: part, from };
+          this.checkDuration();
+          const geometry = solidifyGeometry(part, surface, front, back);
+          built.push(geometry);
+          if (!finitePositions(geometry))
+            throw refuse(
+              `moved ${called(from)} out of reach of numbers — make the \`thickness\` smaller`,
+            );
+          return { geometry, from };
+        });
+      } catch (error) {
+        built.forEach((each) => each.dispose());
+        throw error;
+      }
+    };
+  }
+
   /** A deformation's amount: a `bend`'s or a `twist`'s `angle` in radians,
    *  or a `taper`'s `factor`. */
   private deformAmount(
@@ -4736,6 +5016,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "bevel",
   "tube",
   "deform",
+  "modifier",
   "text",
   "mesh",
   "path",

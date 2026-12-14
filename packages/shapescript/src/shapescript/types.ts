@@ -136,6 +136,7 @@ export type SceneNode =
   | BevelNode
   | TubeNode
   | DeformNode
+  | ModifierNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -514,6 +515,32 @@ export interface DeformNode {
 }
 
 export type AxisName = "x" | "y" | "z";
+
+/** `mirror { axis x … }` and `solidify { thickness t … }`: the shapes the
+ *  block builds, reflected in a plane of the block's, or given thickness
+ *  where they are open surfaces. Not upstream's: an extension of this
+ *  package. */
+export interface ModifierNode {
+  type: "modifier";
+  kind: "mirror" | "solidify";
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** `mirror`: the axis the plane stands across, through the block's
+   *  origin: `x` when absent. */
+  axis?: AxisName;
+  /** `mirror`: the reflection alone, without the shapes it was made of. */
+  replace?: true;
+  /** `solidify`: how thick the surfaces are made. */
+  thickness?: Expression;
+  /** `solidify`: where the thickness goes, from -1 (all behind the faces)
+   *  to 1 (all in front): 0, half each way, when absent. */
+  offset?: Expression;
+  /** `position`, `orientation` and `size`, which place the result. */
+  properties: ShapeProperties;
+  /** Everything else in the block, which builds what is modified. */
+  children: SceneNode[];
+}
 
 /** `text "Hello"` / `text { size 0.5 … "Hello" }`: glyph outlines laid out
  *  from the origin — the left margin at x = 0, the first baseline at y = 0. */

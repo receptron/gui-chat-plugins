@@ -285,6 +285,7 @@ the rules admit and the composite index serves.
   ([not upstream's](#rounded-boxes-bevel)) and `tube` ([not upstream's](#tubes-tube))
 - **Deformations**: `bend`, `twist`, `taper`
   ([not upstream's](#deformations-bend-twist-taper))
+- **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
 - **Control flow**: `for … in …`, `if` / `else`, `switch` / `case`
@@ -1205,13 +1206,148 @@ a script's value); `x`, `y` and `z` after `axis` and `toward` are names, not val
 geometry on its own is `sliceGeometry`, `deformCuts`, `deformer` and `deformGeometry` in
 `src/shapescript/deform.ts`, which all three share; the package exports nothing new for it.
 
-Not implemented: `mirror` and `solidify`; a span that is part of the shape (a bend that starts
+Not implemented: a span that is part of the shape (a bend that starts
 halfway up: build the straight part outside the block); a `factor` of 0 (a point); a taper or a
 twist that is not linear along the axis; a bend's ends joined into a ring at 2 half-turns (a
 `torus`, or an `extrude … along` a closed path, is one); cuts where the shape needs them only
 (they are planes through everything in the block); and a check that a deformed shape does not
 pass through itself, which is drawn as written, and a boolean or a print of it may fail as of
 any self-intersecting shape.
+
+## Modifiers: `mirror`, `solidify`
+
+`mirror` and `solidify` are **extensions of this package: upstream ShapeScript has no such
+blocks**, and a script that uses one does not open in the upstream app. `mirror` draws the
+shapes its block builds and their reflection in one of the block's planes; `solidify` gives the
+open surfaces its block builds a thickness. One statement a line:
+
+```
+mirror {
+    solidify {
+        thickness 0.1
+        extrude {
+            size 1 1 2
+            path {
+                point 0 0
+                point 1 0
+                point 1.5 1
+            }
+        }
+    }
+}
+```
+
+What the two share with the [deformations](#deformations-bend-twist-taper): the block is a space
+of its own, as a `group`'s, and its lines build shapes there by whatever statements; each shape
+stays a mesh of its own, with its material and its `name`; `position`, `orientation` and `size`
+in the block place the result, as do the transforms outside it; the options are read before the
+block's other lines, in the scope the block is written in; and blocks nest, with one another and
+with `bend`, `twist` and `taper`, **the inner done first**.
+
+### `mirror`
+
+| Line      | What it does                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `axis x`  | The plane stands across this axis of the block, through the block's origin: `axis x` is the plane x = 0. `x` without the line.       |
+| `replace` | Draws the reflection alone. Without the line the shapes are drawn as they were and reflected: build one half, and `mirror` it whole. |
+
+- **The plane is the block's own**: move the shapes in the block to move them off it, and turn
+  or move the block (`orientation`, `position`) to turn or move the plane with everything.
+- **Normals and winding are put right in the geometry.** A reflection turns a surface inside
+  out twice over (each normal's component across the plane changes sign, and each triangle runs
+  the other way round); both are corrected, so the reflection is an ordinary mesh under an
+  ordinary matrix, its triangles facing out and its normals standing on them. A closed shape's
+  reflection is closed, an open surface's faces the way its reflection should. Every other
+  attribute (uv, vertex colours) stays on its vertex.
+- **A shape and its reflection are two meshes**, each with a material of its own (the same
+  colour). Two closed shapes stay two closed shapes, whether they are apart, touch on the plane
+  or overlap across it: nothing is cut at the plane and nothing is welded there. The printable
+  STL unions them, so halves that meet or overlap print as one body.
+- **In a boolean, wrap it**: a `difference` takes its first _mesh_ and subtracts the rest, as
+  it does of a `group`, so `difference { mirror { … } hole }` would subtract the reflection.
+  Write `difference { union { mirror { … } } hole }`.
+- Kept as a value (`define pair mirror { … }`, or built by a function) it is one mesh, as a
+  `group`'s value is.
+
+### `solidify`
+
+| Line          | What it does                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `thickness t` | How thick the surfaces are made, in the block's own units: above 0. A `scale` inside the block sizes the surface and not the thickness.                |
+| `offset o`    | Where the thickness goes, from -1 to 1: `0`, without the line, is half each way; `1` is all in front of the faces, the way they face; `-1` all behind. |
+
+An open surface is one with an edge where it stops: a `fill`, a flat `circle` or `square`, the
+wall an open `path` extrudes to, a `lathe` of a profile that does not close, a `mesh` of
+polygons that do not close. It has no volume, so a boolean cannot cut it and the printable STL
+skips it. `solidify` makes it the skin of a solid: **the surface as it was (the front), a copy
+facing the other way (the back), the two moved apart along the surface's normals, and a wall
+round every open edge** to join them. The result is closed and faces out: a boolean cuts it and
+cuts with it under both CSG engines, and the printable STL reports a body.
+
+- **Which way a surface faces** is not always easy to tell from a script, and `offset 0` does
+  not depend on it: the surface ends up in the middle of the solid. Use `1` or `-1` when one
+  side has to stay where it was drawn.
+- **Thickness is kept across a crease.** A vertex moves to where the planes of its faces, each
+  moved by the same distance, meet: a wall's corner is a mitre, and an open box's walls are as
+  thick at its corners as along its sides. On a curved surface (more than three planes at a
+  vertex) it moves along the faces' mean normal, by as much more as that leans from them. No
+  vertex moves more than 4 thicknesses (`MAX_SOLIDIFY_MITER`), so a fold sharper than about 29
+  degrees is thinner at the fold, not a spike.
+- **How a mesh is read.** Vertices are joined by where they are (within a millionth of the
+  shape's reach), so a round shape's seam and a creased shape's corners are one surface. A
+  surface drawn both ways (the wall of an open path is, as upstream draws it) is read once, the
+  way it was drawn first, also after a deformation has cut its two faces differently. Triangles
+  with no area between their vertices are left out.
+- **Shading.** The front keeps the normals it had and the back has their opposites, so both are
+  shaded as the surface was; a wall is flat. uv and vertex colours are carried to the back, and
+  to a wall from the edge it stands on. Material groups are kept.
+- **Each shape is thickened on its own**, and within a shape each connected part: an open part
+  is thickened, a closed part is a solid already and is copied as it is.
+
+**What `solidify` does not make a solid of**, and says so:
+
+| The shape                                                    | What happens                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A closed solid among open surfaces                           | Left as it was, with a warning: `` `solidify` (line 1) left shape 1 of its 2 as it was: it is a closed solid already, with no open edge to thicken from ``                                                                                                               |
+| Nothing but closed solids                                    | Refused: `` `solidify` (line 1) has no open surface to thicken: every shape in its block is a closed solid already — give it a `fill`, an `extrude` of an open path or an open `mesh`, or, for a hollow shell, take a smaller copy out of the solid with `difference` `` |
+| An edge three or more faces share (a T of surfaces)          | Refused: `` `solidify` (line 1) cannot thicken its shape: 1 edge of it is shared by three or more faces, so it has no one front and back there — build the surfaces that meet there as separate shapes, or leave out the faces that overlap ``                           |
+| Faces written opposite ways round                            | Refused: `` `solidify` (line 1) cannot thicken its shape: its faces do not all face one way (at 1 edge the two faces that meet run opposite ways round), so it has no one front — write every `polygon`'s points the same way round ``                                   |
+| Parts that touch at a point only                             | Refused: `` `solidify` (line 1) cannot thicken its shape: at 1 point parts of it meet at the point alone, and their walls would cross there — build them as separate shapes, or let them share an edge ``                                                                |
+| A line (a bare `path`)                                       | Refused: `` `solidify` (line 1) thickens surfaces, and its block drew a line (a bare `path`), which has none — `fill` it, or `extrude` it into a wall, first ``                                                                                                          |
+| No `thickness`, or one not above 0; an `offset` past -1 or 1 | Refused: `` `solidify` (line 1) needs a `thickness` above 0, not 0 ``, ``… needs an `offset` from -1 (all behind the faces) to 1 (all in front of them), not 1.5``                                                                                                       |
+
+A shape in these messages is its `name`, or its place among the block's shapes. A surface is
+not reoriented for the script: faces written inconsistently are refused, not guessed at.
+
+### Limits of both
+
+- **Nothing in the block** and **a bare `path`'s line** are refused by `mirror` too:
+  `` `mirror` (line 1) has nothing to mirror — put the shapes inside its block ``.
+- **The vertex budget** (5,000,000 for a script unless the host sets another, less what the
+  script has drawn already) is checked before anything is made, with the count:
+  `` `mirror` (line 1) exceeds 60 vertices: its shapes and their reflections take 48 — … ``,
+  `` `solidify` (line 1) exceeds 300 vertices: its surfaces with a back and walls take 384 — … ``.
+  The shapes the block built are not counted once they are replaced.
+- An option twice, or one the block does not take, is a parse error at it:
+  `` `mirror` takes one `axis` ``, `` `solidify` has no `axis` — it takes `thickness`, `offset`,
+`position`, `orientation`, `size` and the shapes it thickens ``.
+- `mirror`, `solidify`, `replace`, `thickness` and `offset` are not reserved words: a script
+  that defines a value, a function or a custom block of the name keeps its own meaning for it,
+  and only `mirror {` with no such definition in sight is this block. Inside a block its option
+  words begin its options. A `bend`, `twist` or `taper` block now names `replace`, `thickness`
+  and `offset` as options it does not take, unless the script defines them.
+- The geometry on its own is `mirrorGeometry` (`src/shapescript/mirror.ts`) and `surfaceOf`,
+  `solidifyDirections` and `solidifyGeometry` (`src/shapescript/solidify.ts`); the package
+  exports nothing new for it.
+
+Not implemented: a `mirror` that cuts its shapes at the plane or welds the two halves into one
+mesh there (Blender's bisect and merge: the halves are joined by a `union`, or by the printable
+STL); a plane that is not across an axis of the block (turn the block); a `mirror` of a line; a
+`solidify` of a closed solid into a hollow shell (a `difference` with a smaller copy is one);
+faces turned to agree with one another; rounded or bevelled walls; and a check that a solidified
+surface does not pass through itself, which it does where it curves tighter than it is made
+thick: that is drawn as written, and a boolean or a print of it may fail as of any
+self-intersecting shape.
 
 ## Units and path semantics — same as upstream
 

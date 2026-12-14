@@ -234,6 +234,25 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+- mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
+  the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
+  half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the
+  open surfaces its block builds — a fill, a circle, the wall an open path extrudes to, an open lathe or mesh
+  — a thickness, so they are solids to cut and print: half each way, or offset 1 all in front of the faces,
+  offset -1 all behind. Both nest with each other and with bend, twist and taper, the inner done first):
+  mirror {
+      solidify {
+          thickness 0.1
+          extrude {
+              size 1 1 2
+              path {
+                  point 0 0
+                  point 1 0
+                  point 1.5 1
+              }
+          }
+      }
+  }
 - extrude … along (a section swept along a path, capped at the ends of an open path):
   extrude {
       circle { size 0.1 }

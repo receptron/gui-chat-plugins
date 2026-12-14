@@ -193,6 +193,34 @@
   - None of `bend`, `twist`, `taper`, `angle`, `factor`, `axis`, `toward` and `segments` is a
     reserved word: a script's own value, function or custom block of the name keeps its meaning.
   - A new sample, "Bent, Twisted and Tapered", and the tool description says how to write one.
+- **`mirror` reflects the shapes its block builds, and `solidify` gives open surfaces
+  thickness.** Two new blocks, extensions of this package (upstream ShapeScript has none):
+  `mirror { cube { position 1 0 0 } }`, `solidify { thickness 0.1; fill { … } }`, one statement a
+  line (README, "Modifiers: `mirror`, `solidify`").
+  - `mirror` draws its shapes and their reflection in the plane through the block's origin
+    across `x`, or `axis y` / `axis z`; a `replace` line draws the reflection alone. Normals and
+    winding are corrected in the geometry, so the reflection is an ordinary mesh that faces out.
+    A shape and its reflection are two meshes: nothing is cut or welded at the plane. In a
+    `difference`, wrap it in a `union`.
+  - `solidify { thickness t }` makes each open surface (a `fill`, a flat primitive, an open
+    path's wall, an open `lathe` or `mesh`) a closed solid: its front, a back facing the other
+    way and a wall round every open edge. `offset` (-1 to 1) says where the thickness goes: half
+    each way without it. Thickness is kept across a crease (a wall's corner is a mitre), up to
+    4 thicknesses at a sharp fold.
+  - Both take whatever statements build shapes, keep each shape's material and `name`, are
+    placed by `position`, `orientation` and `size`, and nest with one another and with `bend`,
+    `twist` and `taper`, the inner done first. A solidified surface is cut and cuts under both
+    CSG engines, and the printable STL reports it as a body.
+  - What `solidify` cannot make a solid of is refused with the block's line, the shape and what
+    was found: an edge three or more faces share, faces written opposite ways round, parts that
+    touch at a point. A closed solid among open surfaces is left as it was, with a warning; a
+    block of nothing but closed solids is refused. Also refused: no `thickness` or one not
+    above 0, an `offset` past -1 or 1, an empty block, a bare path's line, and more vertices
+    than the budget, counted before they are made.
+  - None of `mirror`, `solidify`, `replace`, `thickness` and `offset` is a reserved word. A
+    `bend`, `twist` or `taper` block now names `replace`, `thickness` and `offset` as options
+    it does not take, unless the script defines them.
+  - A new sample, "Mirrored and Solidified", and the tool description says how to write one.
 
 ## 8.4.1
 
