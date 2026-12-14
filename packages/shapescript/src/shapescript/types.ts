@@ -577,7 +577,22 @@ export interface SmoothPartCommand {
    *  capsule's two ends (six coordinates, or two vectors). */
   coordinates: Expression[];
   radius?: Expression;
+  /** The part's own material, written after its radius (`… radius r color
+   *  1 0 0`, `… material gold`): over the block's, on the part's surface. */
+  material?: SmoothPartMaterial;
 }
+
+/** What a part's line takes after its radius, each once. */
+export type SmoothPartMaterial = Pick<
+  ShapeProperties,
+  | "color"
+  | "opacity"
+  | "material"
+  | "metallicity"
+  | "roughness"
+  | "glow"
+  | "texture"
+>;
 
 export interface SmoothUnionForCommand {
   type: "for";

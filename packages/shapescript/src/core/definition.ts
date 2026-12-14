@@ -238,9 +238,12 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   is the fillet's size (about a quarter of the smaller part's radius; 0 is a plain union with a crease) and
   joins only parts that touch or nearly do. resolution, optional (default 48, 4 to 256), is how fine the surface
   is drawn: 64 to 96 for a finished model. A part with a radius under the longest side / resolution may be lost,
-  and is reported. Parts may come from a for loop. Only ball and capsule lines go in the block: draw eyes,
-  noses and other colours as ordinary shapes placed on the body, and cut it with difference. Write the parts
-  about the block's origin and place the block with position):
+  and is reported. Parts may come from a for loop. Only ball and capsule lines go in the block: draw eyes
+  and noses as ordinary shapes placed on the body, and cut it with difference. A part's line may end with a
+  material of its own after its radius (color, material, opacity, metallicity, roughness, glow, texture):
+  ball 0 0.9 0.2 radius 0.5 color 1 1 1 is a white belly on the same closed body, drawn wherever that part
+  is the nearest; in a smoothDifference a cut's material is the wall it leaves. Write the parts about the
+  block's origin and place the block with position):
   smoothUnion {
       blend 0.15
       resolution 64

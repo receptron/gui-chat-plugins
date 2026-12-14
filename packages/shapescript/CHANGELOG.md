@@ -348,6 +348,20 @@
   to change. None of the three words is a keyword. A new sample, "Bowl, Pebble and Shell". The
   one changed message: what a `smoothUnion` says of a line it does not take now lists `shell`.
   See the README's "`smoothDifference`, `smoothIntersection` and `shell`".
+- **A material for a part of a smooth body.** A `ball` or `capsule` line of `smoothUnion`,
+  `smoothDifference` and `smoothIntersection` may end with a material of its own after its
+  radius (`ball 0 0.9 0.2 radius 0.5 color 1 1 1`): `color`, `material`, `opacity`,
+  `metallicity`, `roughness`, `glow` and `texture`, each once, over the block's. Each triangle
+  has the material of the part nearest its middle as the block reads its parts (a cut's on the
+  wall it leaves, both surfaces of a shell), the part written first where two are as near. The
+  mesh is the one drawn without the materials, vertex for vertex: only the order of its
+  triangles changes, one group a material, so it is as closed as it was for a boolean, a print
+  and every export (GLB and USDZ write one mesh with a material for each). A block with no such
+  line is drawn exactly as before. Parts with the same material share one, a block has at most
+  32, and telling them apart measures at most two distances a vertex and four a triangle. The
+  line between two materials follows the triangles, within a cell of where the parts are
+  equally near. A body kept as a value keeps one colour, as a boolean's result does. A new
+  sample, "Penguin". See the README's "A material for a part".
 
 ## 8.4.1
 

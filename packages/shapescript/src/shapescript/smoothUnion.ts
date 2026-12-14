@@ -35,6 +35,14 @@
 //   `shell` larger): the function only rises with a distance, and a distance
 //   changes by no more than a step, so every place within `shell` of the
 //   hollow is in the body. The wall is nowhere thinner than `shell`.
+// - **The materials** (`smoothUnionGeometry`'s `slots`). A part may have a
+//   material slot of its own. The mesh is the same mesh, vertex for vertex:
+//   each triangle is given the slot of the part whose surface it is, the one
+//   nearest (as the function reads it) at the triangle's middle, and the
+//   triangles are put in the order of their slots, one group a slot. No
+//   vertex is added, moved or doubled, so the body is as closed as it was,
+//   and the line between two materials runs along the triangles' edges,
+//   within a cell of where the two parts are equally near.
 //
 // Nothing here knows the script: lengths are the caller's units and parts are
 // counted from 0.
@@ -341,11 +349,13 @@ export class SmoothUnionOverflow extends Error {
 }
 
 /** One layer of the grid: the function at each point, its gradient there,
- *  and the vertex on the edge that leaves each point along X and along Y
- *  (-1 where the surface does not cross it). */
+ *  the part nearest it (when materials are told apart; -1 for none), and the
+ *  vertex on the edge that leaves each point along X and along Y (-1 where
+ *  the surface does not cross it). */
 interface Layer {
   value: Float64Array;
   gradient: Float32Array;
+  owner: Int32Array;
   alongX: Int32Array;
   alongY: Int32Array;
 }
@@ -356,12 +366,25 @@ interface Layer {
  *  `maxVertices` vertices. Empty (no vertex, no triangle) when no grid point
  *  is inside the body: every part is thinner than a cell, or the parts of a
  *  difference or an intersection leave nothing. `userData.hollow` is how
- *  many of the grid's points are in a shell's hollow. */
+ *  many of the grid's points are in a shell's hollow.
+ *
+ *  `slots` is the material slot of each part, for a body of more than one
+ *  material. The vertices are the ones drawn without it. Each triangle takes
+ *  the slot of the part nearest its middle, as the function reads the parts
+ *  (so a cut's wall is the cut's, and each face of an intersection its own
+ *  part's); of two as near, the part written first. Only the parts nearest
+ *  the triangle's own corners are measured for it, so telling the materials
+ *  apart is at most two distances a vertex and four a triangle. The
+ *  triangles are then in the order of their slots, a group for each slot
+ *  that has any, and `userData.slots` lists those slots in order: a group's
+ *  `materialIndex` counts along that list. With one slot drawn there is no
+ *  group, and the index is as it is without `slots`. */
 export function smoothUnionGeometry(
   parts: readonly SmoothPart[],
   blend: number,
   grid: SmoothGrid,
   maxVertices = Infinity,
+  slots?: readonly number[],
 ): THREE.BufferGeometry {
   const [nx, ny, nz] = grid.cells;
   const [ox, oy, oz] = grid.origin;
@@ -376,9 +399,46 @@ export function smoothUnionGeometry(
   const shelled = shift !== 0;
   let hollow = 0;
 
+  const tracked = slots !== undefined;
+  const slotOf = (part: number): number => slots?.[part] ?? 0;
+  /** Part `p`'s distance at a place, as the function reads it. */
+  const turnedDistance = (p: number, x: number, y: number, z: number) => {
+    const base = p * PACKED;
+    const ax = packed[base] as number;
+    const ay = packed[base + 1] as number;
+    const az = packed[base + 2] as number;
+    const bx = (packed[base + 3] as number) - ax;
+    const by = (packed[base + 4] as number) - ay;
+    const bz = (packed[base + 5] as number) - az;
+    const [px, py, pz] = [x - ax, y - ay, z - az];
+    const along = (px * bx + py * by + pz * bz) * (packed[base + 7] as number);
+    const t = along < 0 ? 0 : along > 1 ? 1 : along;
+    return (
+      turnOf(grid.how.operation, p) *
+      (Math.hypot(px - bx * t, py - by * t, pz - bz * t) -
+        (packed[base + 6] as number))
+    );
+  };
+  /** The nearer of two parts at a place: of two as near, the first written
+   *  (-1 is no part). */
+  const nearer = (
+    one: number,
+    other: number,
+    x: number,
+    y: number,
+    z: number,
+  ): number => {
+    if (other < 0 || other === one) return one;
+    if (one < 0) return other;
+    const a = turnedDistance(one, x, y, z);
+    const b = turnedDistance(other, x, y, z);
+    return b < a || (b === a && other < one) ? other : one;
+  };
+
   const newLayer = (): Layer => ({
     value: new Float64Array(layerSize),
     gradient: new Float32Array(layerSize * 3),
+    owner: new Int32Array(tracked ? layerSize : 0),
     alongX: new Int32Array(layerSize),
     alongY: new Int32Array(layerSize),
   });
@@ -395,9 +455,10 @@ export function smoothUnionGeometry(
 
   /** Measure layer `k` into `layer`. */
   const measure = (k: number, layer: Layer): void => {
-    const { value, gradient } = layer;
+    const { value, gradient, owner } = layer;
     value.fill(Infinity);
     gradient.fill(0);
+    owner.fill(-1);
     sum.fill(0);
     pull.fill(0);
     sumIn.fill(0);
@@ -440,6 +501,7 @@ export function smoothUnionGeometry(
             gradient[n * 3] = qx * unit;
             gradient[n * 3 + 1] = qy * unit;
             gradient[n * 3 + 2] = qz * unit;
+            if (tracked) owner[n] = p;
           }
           if (distance < blend) {
             const weight = (blend - distance) * unit;
@@ -515,6 +577,8 @@ export function smoothUnionGeometry(
   let positions = new Float32Array(3 * 4096);
   let normals = new Float32Array(3 * 4096);
   let vertices = 0;
+  // The part each vertex is on, when materials are told apart.
+  let owners = new Int32Array(tracked ? 4096 : 0);
   let indices = new Uint32Array(3 * 8192);
   let corners = 0;
   let layerNow = 0;
@@ -542,6 +606,11 @@ export function smoothUnionGeometry(
       const grownNormals = new Float32Array(normals.length * 2);
       grownNormals.set(normals);
       normals = grownNormals;
+      if (tracked) {
+        const grownOwners = new Int32Array(owners.length * 2);
+        grownOwners.set(owners);
+        owners = grownOwners;
+      }
     }
     const va = a.value[na] as number;
     const vb = b.value[nb] as number;
@@ -567,6 +636,14 @@ export function smoothUnionGeometry(
       // edge, from its inside end to its outside one.
       normals[at + axis] = va < 0 ? 1 : -1;
     }
+    if (tracked)
+      owners[vertices] = nearer(
+        a.owner[na] as number,
+        b.owner[nb] as number,
+        positions[at] as number,
+        positions[at + 1] as number,
+        positions[at + 2] as number,
+      );
     return vertices++;
   };
 
@@ -672,7 +749,53 @@ export function smoothUnionGeometry(
     "uv",
     new THREE.BufferAttribute(new Float32Array(vertices * 2), 2),
   );
-  geometry.setIndex(new THREE.BufferAttribute(indices.slice(0, corners), 1));
+  let index = indices.slice(0, corners);
+  if (slots !== undefined) {
+    // Each triangle's slot, and how many triangles each slot has.
+    const triangles = corners / 3;
+    const slotAt = new Int32Array(triangles);
+    const counts = new Map<number, number>();
+    for (let t = 0; t < triangles; t++) {
+      const a = owners[index[t * 3] as number] as number;
+      const b = owners[index[t * 3 + 1] as number] as number;
+      const c = owners[index[t * 3 + 2] as number] as number;
+      let slot = slotOf(a);
+      if (slotOf(b) !== slot || slotOf(c) !== slot) {
+        const middle = AXES.map(
+          (axis) =>
+            ((positions[(index[t * 3] as number) * 3 + axis] as number) +
+              (positions[(index[t * 3 + 1] as number) * 3 + axis] as number) +
+              (positions[(index[t * 3 + 2] as number) * 3 + axis] as number)) /
+            3,
+        ) as SmoothVector;
+        slot = slotOf(nearer(nearer(a, b, ...middle), c, ...middle));
+      }
+      slotAt[t] = slot;
+      counts.set(slot, (counts.get(slot) ?? 0) + 1);
+    }
+    const drawn = [...counts.keys()].sort((one, other) => one - other);
+    geometry.userData.slots = drawn;
+    if (drawn.length > 1) {
+      // The triangles in the order of their slots, and as they were within
+      // one: where each slot's begin, then each triangle to its place.
+      const next = new Map<number, number>();
+      let start = 0;
+      drawn.forEach((slot, material) => {
+        const count = (counts.get(slot) ?? 0) * 3;
+        geometry.addGroup(start, count, material);
+        next.set(slot, start);
+        start += count;
+      });
+      const sorted = new Uint32Array(corners);
+      for (let t = 0; t < triangles; t++) {
+        const to = next.get(slotAt[t] as number) as number;
+        sorted.set(index.subarray(t * 3, t * 3 + 3), to);
+        next.set(slotAt[t] as number, to + 3);
+      }
+      index = sorted;
+    }
+  }
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.userData.hollow = hollow;
   return geometry;
 }
