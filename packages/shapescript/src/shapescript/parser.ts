@@ -39,6 +39,7 @@ import {
   TubeCommand,
   TubePointCommand,
   DeformNode,
+  ModifierNode,
   AxisName,
   TextNode,
   ShapeProperties,
@@ -73,21 +74,37 @@ const unsupportedMessage = (name: string): string | undefined =>
     ? UNSUPPORTED_COMMANDS[name]
     : undefined;
 
-/** This package's deformation blocks, which upstream has none of. */
+/** This package's deformation and modifier blocks, which upstream has none
+ *  of. */
 const DEFORM_KINDS = ["bend", "twist", "taper"] as const;
-const DEFORM_OPTION_NAMES = [
+const MODIFIER_KINDS = ["mirror", "solidify"] as const;
+type OwnBlockKind = DeformNode["kind"] | ModifierNode["kind"];
+const OWN_BLOCK_OPTION_NAMES = [
   "angle",
   "factor",
   "axis",
   "toward",
   "segments",
+  "replace",
+  "thickness",
+  "offset",
 ] as const;
-type DeformOption = (typeof DEFORM_OPTION_NAMES)[number];
+type OwnBlockOption = (typeof OWN_BLOCK_OPTION_NAMES)[number];
 /** The options each takes. */
-const DEFORM_OPTIONS: Record<DeformNode["kind"], readonly DeformOption[]> = {
+const OWN_BLOCK_OPTIONS: Record<OwnBlockKind, readonly OwnBlockOption[]> = {
   bend: ["angle", "axis", "toward", "segments"],
   twist: ["angle", "axis", "segments"],
   taper: ["factor", "axis", "segments"],
+  mirror: ["axis", "replace"],
+  solidify: ["thickness", "offset"],
+};
+/** What each is said to do to its shapes, in an error. */
+const OWN_BLOCK_VERB: Record<OwnBlockKind, string> = {
+  bend: "deforms",
+  twist: "deforms",
+  taper: "deforms",
+  mirror: "mirrors",
+  solidify: "thickens",
 };
 
 // Lexer/Tokenizer
@@ -1136,6 +1153,9 @@ export class Parser {
     const deformValue = this.deformBlock(token);
     if (deformValue)
       return { type: "shape", node: this.parseDeform(deformValue) };
+    const modifierValue = this.modifierBlock(token);
+    if (modifierValue)
+      return { type: "shape", node: this.parseModifier(modifierValue) };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1826,6 +1846,7 @@ export class Parser {
       this.isBevelBlock(token) ||
       this.isTubeBlock(token) ||
       this.deformBlock(token) !== undefined ||
+      this.modifierBlock(token) !== undefined ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2309,16 +2330,16 @@ export class Parser {
     return DEFORM_KINDS.find((kind) => this.isOwnBlock(token, kind));
   }
 
+  /** `mirror {` or `solidify {`, on the same terms. */
+  private modifierBlock(token: Token): ModifierNode["kind"] | undefined {
+    return MODIFIER_KINDS.find((kind) => this.isOwnBlock(token, kind));
+  }
+
   /** `bend { angle a; axis y; toward x; segments n; … }`, `twist { angle a;
    *  axis y; segments n; … }` and `taper { factor f; axis y; segments n; … }`,
-   *  one statement a line. The options are each given once; `position`,
-   *  `orientation` and `size` place the result, as a builder's do; every
-   *  other line is a statement as in a `group`, and together they build what
-   *  is deformed. */
+   *  one statement a line. */
   private parseDeform(kind: DeformNode["kind"]): DeformNode {
     const { line } = this.advance(); // consume the block's name
-    this.expect(TokenType.LBRACE);
-    this.skipNewlines();
     const node: DeformNode = {
       type: "deform",
       kind,
@@ -2326,25 +2347,54 @@ export class Parser {
       properties: {},
       children: [],
     };
-    const own = DEFORM_OPTIONS[kind];
+    this.parseOwnBlockBody(node);
+    return node;
+  }
+
+  /** `mirror { axis x; replace; … }` and `solidify { thickness t; offset o;
+   *  … }`, one statement a line. */
+  private parseModifier(kind: ModifierNode["kind"]): ModifierNode {
+    const { line } = this.advance(); // consume the block's name
+    const node: ModifierNode = {
+      type: "modifier",
+      kind,
+      line,
+      properties: {},
+      children: [],
+    };
+    this.parseOwnBlockBody(node);
+    return node;
+  }
+
+  /** `{ … }` of a deformation or a modifier. The block's options are each
+   *  given once; `position`, `orientation` and `size` place the result, as a
+   *  builder's do; every other line is a statement as in a `group`, and
+   *  together they build what the block works on. */
+  private parseOwnBlockBody(node: DeformNode | ModifierNode): void {
+    const { kind } = node;
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const own = OWN_BLOCK_OPTIONS[kind];
+    const given = new Set<OwnBlockOption>();
     this.scoped(() => {
       while (
         this.current().type !== TokenType.RBRACE &&
         this.current().type !== TokenType.EOF
       ) {
         const token = this.current();
-        const option = DEFORM_OPTION_NAMES.find((name) =>
+        const option = OWN_BLOCK_OPTION_NAMES.find((name) =>
           this.isWord(token, name),
         );
         if (option !== undefined && own.includes(option)) {
-          if (node[option] !== undefined)
+          if (given.has(option))
             throw new ParseError(
               `\`${kind}\` takes one \`${option}\``,
               token.line,
               token.column,
             );
+          given.add(option);
           this.advance();
-          this.parseDeformOption(node, option);
+          this.parseOwnBlockOption(node, option);
           this.expectEndOfStatement();
         } else if (
           option !== undefined &&
@@ -2353,7 +2403,7 @@ export class Parser {
           !this.callable.has(option)
         ) {
           throw new ParseError(
-            `\`${kind}\` has no \`${option}\` — it takes ${own.map((name) => `\`${name}\``).join(", ")}, \`position\`, \`orientation\`, \`size\` and the shapes it deforms`,
+            `\`${kind}\` has no \`${option}\` — it takes ${own.map((name) => `\`${name}\``).join(", ")}, \`position\`, \`orientation\`, \`size\` and the shapes it ${OWN_BLOCK_VERB[kind]}`,
             token.line,
             token.column,
           );
@@ -2373,18 +2423,31 @@ export class Parser {
       }
     });
     this.expect(TokenType.RBRACE);
-    return node;
   }
 
-  /** What follows a deformation's option word. */
-  private parseDeformOption(node: DeformNode, option: DeformOption): void {
+  /** What follows a deformation's or a modifier's option word. */
+  private parseOwnBlockOption(
+    node: DeformNode | ModifierNode,
+    option: OwnBlockOption,
+  ): void {
     if (option === "axis") {
       node.axis = this.parseAxisName(node.kind, option);
-    } else if (option === "toward") {
-      const negative = this.current().type === TokenType.MINUS;
-      if (negative || this.current().type === TokenType.PLUS) this.advance();
-      node.toward = { axis: this.parseAxisName(node.kind, option), negative };
-    } else node[option] = this.parseExpression();
+    } else if (node.type === "deform") {
+      if (option === "toward") {
+        const negative = this.current().type === TokenType.MINUS;
+        if (negative || this.current().type === TokenType.PLUS) this.advance();
+        node.toward = { axis: this.parseAxisName(node.kind, option), negative };
+      } else if (
+        option === "angle" ||
+        option === "factor" ||
+        option === "segments"
+      )
+        node[option] = this.parseExpression();
+    } else if (option === "replace") {
+      // A word on its own: nothing follows it.
+      node.replace = true;
+    } else if (option === "thickness" || option === "offset")
+      node[option] = this.parseExpression();
   }
 
   /** The `x`, `y` or `z` after a deformation's `axis` or `toward`: a name,
@@ -2883,6 +2946,8 @@ export class Parser {
           if (this.isTubeBlock(token)) return this.parseTube();
           const deform = this.deformBlock(token);
           if (deform) return this.parseDeform(deform);
+          const modifier = this.modifierBlock(token);
+          if (modifier) return this.parseModifier(modifier);
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

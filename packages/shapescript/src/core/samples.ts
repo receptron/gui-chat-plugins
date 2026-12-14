@@ -376,4 +376,63 @@ difference {
 }`,
     },
   },
+  {
+    name: "MirrorSolidify",
+    args: {
+      title: "Mirrored and Solidified",
+      script: `// mirror draws the shapes in its block and their reflection in a plane
+// of the block (across x unless an axis line names another); solidify
+// gives an open surface a thickness
+
+// One wing, built beside the plane, and its reflection
+mirror {
+    color (0.3 0.5 0.7)
+    cube {
+        position 0.9 0.5 0
+        size 1.2 0.2 0.8
+    }
+}
+
+// An open path extrudes to a wall with no thickness. solidify makes it a
+// solid 0.1 thick, and mirror adds its other half
+mirror {
+    position 0 0 2
+    color (0.8 0.6 0.3)
+    solidify {
+        thickness 0.1
+        extrude {
+            size 1 1 1.2
+            path {
+                point 0 0
+                point 0.8 0
+                point 1.2 0.8
+            }
+        }
+    }
+}
+
+// A flat fill made a plate, which is then a solid to drill
+difference {
+    solidify {
+        position -1 0 -2.5
+        thickness 0.2
+        color (0.7 0.72 0.75)
+        fill {
+            path {
+                point 0 0
+                point 2 0
+                point 2 1.2
+                point 0 1.2
+                point 0 0
+            }
+        }
+    }
+    cylinder {
+        position 0 0.6 -2.5
+        orientation 0 0 0.5
+        size 0.5 1 0.5
+    }
+}`,
+    },
+  },
 ];

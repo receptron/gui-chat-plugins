@@ -130,6 +130,7 @@ bevel { radius R / segments N / one cube } (one per line) rounds that cube's edg
 and with one straight extrude of a convex outline in place of the cube it rounds the rims of the extrude's two ends,
 tube { point X Y Z radius R (one per line) / smooth / sides N } is a round tube through 3D points, a radius at each (branches, cables),
 bend { angle A / shapes }, twist { angle A / shapes } and taper { factor F / shapes } (one per line; axis x|y|z, segments N optional) deform their shapes along an axis and nest,
+mirror { shapes } (axis x|y|z, replace optional) adds their reflection in a plane of the block and solidify { thickness T / open surfaces } makes a fill or an open wall a solid,
 extrude { section along path } sweeps a section, and an open extrude path makes a wall (close it for a solid);
 shapes are values (define ico icosphere { detail 0 }; ico.polygons, .bounds, .volume), for/if work as expressions,
 functions may build shapes, and mesh { polygon { … } } with one point per line builds a mesh from explicit faces;
