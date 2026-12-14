@@ -2418,10 +2418,21 @@ stands still has no such row, and is drawn, fitted and lit as it always was.
   In the View, the same result built again (an edit, the wireframe) goes on from where it was.
 - **Display only.** The report, the size and every download are still the model at time 0.
 - **The camera does not follow the motion.** It, and the studio's ground and shadow, are fitted
-  to the room the model takes over the whole of its motion (`motionBounds`: its box, and its
-  moving parts at 49 even steps), so the view is the same whenever it is reset or resized, the
-  ground is under the lowest pose and no pose leaves the shadow. A camera the user turned, a
-  host's viewpoint and a script's `camera` are as before.
+  to about the room the model takes over the whole of its motion (`motionBounds`), so the view
+  is the same whenever it is reset or resized. A camera the user turned, a host's viewpoint and
+  a script's `camera` are as before.
+  - **That room is read from poses, and is not a bound.** `motionBounds` joins the model's box
+    with its moving parts at the start, at 48 even steps to the end, at the time of each key,
+    and halfway between each key and the next. Keys close together in a long motion (out and
+    back in 0.2 s of a minute) are therefore read, as is a turn between two of them.
+  - **What it can miss.** Between the times read, nothing: a part that swings wide and returns
+    between two of them (a turn of several half-turns between two keys, an arm on a turning arm)
+    may pass outside the room, and the camera, the ground or the shadow may cut it off for that
+    moment. The camera can be zoomed out by hand.
+  - **Many keys.** At most 256 key times are read (`MAX_REACH_KEYS`). A model with more distinct
+    key times has the first, the last and 254 evenly between them by order read, always the
+    same ones, so at most 560 poses are read for any model; the keys left out are as any other
+    time between two that are read.
 - **Instances.** What an `animate` block moves is never in a run of instances; the still shapes
   of the same model are, as before. `display.sync()` brings what is drawn up to the pose.
 

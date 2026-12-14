@@ -150,7 +150,7 @@ export function makeStage(holder: HTMLElement): Stage {
       clear();
       model = group;
       // The model stands at time 0 here, as its report is read. A model that
-      // moves has a reach: everywhere its playback takes it, which the
+      // moves has a reach: about everywhere its playback takes it, which the
       // ground, the shadow and the camera are fitted to in place of its box.
       const report = shapeReportOf(group);
       const reach = motionBounds(group);

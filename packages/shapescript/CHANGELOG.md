@@ -492,10 +492,13 @@
     `playbackLabel`.
   - `ModelDisplay.sync()`: what an `animate` block moves is never in a run of instances and
     follows the pose; the still shapes of the same model stay instanced.
-  - The camera and the studio's ground and shadow are fitted to everywhere the model goes
-    (`motionBounds`), so a reset or a resize mid-playback gives the same view and no pose leaves
-    the shadow: `ViewerCamera.setSubject` takes that box in place of a model, and
-    `ViewerLighting.setSubject` as a third argument.
+  - The camera and the studio's ground and shadow are fitted to about everywhere the model goes
+    (`motionBounds`), so a reset or a resize mid-playback gives the same view:
+    `ViewerCamera.setSubject` takes that box in place of a model, and
+    `ViewerLighting.setSubject` as a third argument. The box is read from poses and is not a
+    bound: the start, 48 even steps, each key's time and halfway between each key and the next,
+    with at most 256 key times read (the same ones each time). A part that swings out and back
+    between two of those may be cut off for that moment. See the README's limits.
   - `scripts/verify-playback.ts` tries all of this in headless Chrome, in both viewers.
 
 ## 8.4.1

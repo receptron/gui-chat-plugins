@@ -166,9 +166,10 @@ export interface ViewerLighting {
    *  `drawn` is what the scene holds in the model's place, where that is
    *  another tree (`createModelDisplay`): its meshes cast the shadow, and the
    *  ground is fitted to the model all the same. `reach` is the room to fit
-   *  in place of the model's own box, for a model that moves: everywhere its
-   *  playback takes it (`motionBounds`), so the ground stays under its
-   *  lowest pose and no pose leaves the shadow. */
+   *  in place of the model's own box, for a model that moves: about
+   *  everywhere its playback takes it (`motionBounds`, which reads a set of
+   *  poses and says what it may miss), so the ground is under the lowest of
+   *  those poses and each of them is in the shadow. */
   setSubject(
     subject: THREE.Object3D | null,
     drawn?: THREE.Object3D,

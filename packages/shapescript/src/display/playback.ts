@@ -10,7 +10,11 @@
 // Nothing here touches the DOM or keeps a timer: a viewer hands each of its
 // frames to `frame(now)`, and draws.
 import * as THREE from "three";
-import { animationOf, seekPose } from "../shapescript/pose";
+import {
+  animationOf,
+  seekPose,
+  type ModelAnimation,
+} from "../shapescript/pose";
 import type { ModelDisplay } from "./instancing";
 
 export interface ModelPlaybackOptions {
@@ -80,25 +84,72 @@ export function movedRoots(model: THREE.Object3D): THREE.Object3D[] {
   });
 }
 
-/** How many poses `motionBounds` reads between the start and the end. */
+/** How many even steps `motionBounds` reads between the start and the end. */
 const REACH_STEPS = 48;
 
-/** The room a model takes over the whole of its motion: its box as it
- *  stands, and wherever its moving parts are at the start and at each of
- *  `REACH_STEPS` even steps after. Null for a model that does not move. The
- *  model is left as it stood. */
+/** The most key times `motionBounds` reads besides the even steps: of more,
+ *  that many are read, spread evenly over them all by their order. */
+export const MAX_REACH_KEYS = 256;
+
+/** Every time a key of `animation` is at, earliest first and each once. */
+function keyTimes(animation: ModelAnimation): number[] {
+  const times = new Set<number>();
+  for (const track of animation.tracks)
+    for (const channel of [track.position, track.orientation, track.size])
+      for (const time of channel?.times ?? []) times.add(time);
+  return [...times].sort((one, other) => one - other);
+}
+
+/** The times `motionBounds` reads a model at, earliest first and each once:
+ *  the start, `REACH_STEPS` even steps after it, the times of its keys, and
+ *  the time halfway between each key read and the next (a turn from one key
+ *  to the next is widest between them, not at either). The same for the same
+ *  keys, and never more than `REACH_STEPS + 2 * MAX_REACH_KEYS` of them: of
+ *  more than `MAX_REACH_KEYS` key times, the first, the last and those evenly
+ *  between them by their order are the ones read. */
+export function reachTimes(animation: ModelAnimation): number[] {
+  const { duration } = animation;
+  const times = new Set<number>();
+  for (let step = 0; step <= REACH_STEPS; step++)
+    times.add((duration * step) / REACH_STEPS);
+  const keys = keyTimes(animation);
+  const count = Math.min(keys.length, MAX_REACH_KEYS);
+  let before: number | undefined;
+  for (let index = 0; index < count; index++) {
+    const key = keys[
+      count === keys.length
+        ? index
+        : Math.round((index * (keys.length - 1)) / (count - 1))
+    ] as number;
+    times.add(key);
+    if (before !== undefined) times.add(before + (key - before) / 2);
+    before = key;
+  }
+  return [...times].sort((one, other) => one - other);
+}
+
+/** About the room a model takes over the whole of its motion: its box as it
+ *  stands, and wherever its moving parts are at each of `reachTimes`. Null
+ *  for a model that does not move. The model is left as it stood.
+ *
+ *  A reading of poses, not a bound: the model is read at those times and at
+ *  no other, so a part may pass outside this box between two of them (a fast
+ *  or a long turn between two keys, a key left out of more than
+ *  `MAX_REACH_KEYS`), and what is fitted to the box (the camera, the ground,
+ *  the shadow) may cut that part off for that moment. Every key time of a
+ *  model with no more than `MAX_REACH_KEYS` of them is read. */
 export function motionBounds(
   model: THREE.Object3D,
   standing = 0,
 ): THREE.Box3 | null {
   const roots = movedRoots(model);
-  const duration = animationOf(model)?.duration ?? 0;
-  if (roots.length === 0) return null;
+  const animation = animationOf(model);
+  if (!animation || roots.length === 0) return null;
   model.updateMatrixWorld(true);
   const reach = new THREE.Box3().setFromObject(model);
   const box = new THREE.Box3();
-  for (let step = 0; step <= REACH_STEPS; step++) {
-    seekPose(model, (duration * step) / REACH_STEPS);
+  for (const time of reachTimes(animation)) {
+    seekPose(model, time);
     for (const root of roots) {
       root.updateWorldMatrix(false, true);
       reach.union(box.setFromObject(root));

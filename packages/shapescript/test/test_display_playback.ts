@@ -22,10 +22,12 @@ import {
   createModelDisplay,
 } from "../src/display/instancing";
 import {
+  MAX_REACH_KEYS,
   createModelPlayback,
   motionBounds,
   playbackLabel,
   prefersReducedMotion,
+  reachTimes,
 } from "../src/display/playback";
 
 const build = (script: string) => astToThreeJS(parseShapeScript(script));
@@ -409,6 +411,86 @@ describe("the room a model takes over its motion", () => {
     const at = drawnAt(model);
     motionBounds(model, 1.5);
     assert.deepEqual(drawnAt(model), at);
+  });
+
+  it("holds the pose at every key, however near the keys are to each other", () => {
+    // (Out and back within the first fifth of a second of a minute: no even
+    // step of the minute is anywhere near it.)
+    const model = build(`
+animate {
+    key 0 position 0 0 0
+    key 0.1 position 100 0 0
+    key 0.2 position 0 0 0
+    key 60 position 0 0 0
+    cube
+}`);
+    const reach = motionBounds(model);
+    assert.ok(reach);
+    const slack = new THREE.Vector3(1e-9, 1e-9, 1e-9);
+    const room = reach.clone().expandByVector(slack);
+    for (const time of [0, 0.05, 0.1, 0.15, 0.2, 60]) {
+      poseModel(model, time);
+      const now = new THREE.Box3().setFromObject(model);
+      assert.ok(room.containsBox(now), `at ${time}`);
+    }
+    assert.ok(reach.max.x >= 100);
+    // The ball the camera and the shadow are fitted to holds the far pose.
+    poseModel(model, 0.1);
+    const far = new THREE.Box3().setFromObject(model);
+    const ball = reach.getBoundingSphere(new THREE.Sphere());
+    for (const corner of [far.min, far.max])
+      assert.ok(corner.distanceTo(ball.center) <= ball.radius + 1e-9);
+  });
+
+  it("reads a turn between two near keys partway, not only at its ends", () => {
+    // (Half a turn in a tenth of a second of a minute: at both keys the arm
+    // lies along x, and only between them does it point anywhere else.)
+    const model = build(`
+animate {
+    key 0 orientation 0
+    key 0.1 orientation 1
+    key 60 orientation 1
+    cube {
+        position 10 0 0
+    }
+}`);
+    const reach = motionBounds(model);
+    assert.ok(reach);
+    const size = reach.getSize(new THREE.Vector3());
+    assert.ok(Math.max(size.y, size.z) > 9);
+  });
+
+  it("reads no more than a set number of times, the same ones each time", () => {
+    const script = (count: number): string =>
+      [
+        "animate {",
+        ...Array.from(
+          { length: count },
+          (_, index) => `    key ${index * 0.25} position ${index % 2} 0 0`,
+        ),
+        "    cube",
+        "}",
+      ].join("\n");
+    const few = animationOf(build(script(5)));
+    assert.ok(few);
+    const read = reachTimes(few);
+    // (Every key, and halfway between each and the next.)
+    for (const time of [0, 0.25, 0.5, 0.75, 1, 0.125, 0.375, 0.625, 0.875])
+      assert.ok(read.includes(time), `reads ${time}`);
+    assert.deepEqual(
+      read,
+      [...new Set(read)].sort((one, other) => one - other),
+    );
+
+    const many = animationOf(build(script(1000)));
+    assert.ok(many);
+    const capped = reachTimes(many);
+    assert.ok(capped.length <= 49 + 2 * MAX_REACH_KEYS);
+    assert.ok(capped.length >= MAX_REACH_KEYS);
+    assert.equal(capped[0], 0);
+    assert.equal(capped[capped.length - 1], many.duration);
+    assert.ok(capped.every((time) => time >= 0 && time <= many.duration));
+    assert.deepEqual(reachTimes(many), capped);
   });
 
   it("is what the ground and the shadow are fitted to, in place of the box", () => {

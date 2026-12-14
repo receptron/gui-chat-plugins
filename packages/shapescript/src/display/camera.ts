@@ -83,7 +83,8 @@ export function framingOf(view: Viewpoint): Framing {
 }
 
 /** What a camera frames: a model, the room a model takes (for one that
- *  moves, everywhere its playback takes it: `motionBounds`), or nothing. */
+ *  moves, about everywhere its playback takes it: `motionBounds`), or
+ *  nothing. */
 export type Framed = THREE.Object3D | THREE.Box3 | null;
 
 /** The ball a model is framed as. Nothing to show (no model, or one with
