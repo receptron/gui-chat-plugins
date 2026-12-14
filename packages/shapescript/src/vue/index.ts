@@ -127,7 +127,8 @@ text "Hello" makes glyph outlines (built-in font; font is ignored) from x 0 on b
 extrude it for faces/solids, a text block with size and one "line" per line, t.bounds.width to centre it;
 minkowski { a b } sums shapes, inset(mesh d) offsets a mesh value's faces (together they round edges),
 bevel { radius R / segments N / one cube } (one per line) rounds that cube's edges and corners within its size,
-and with one straight extrude of a convex outline in place of the cube it rounds the rims of the extrude's two ends,
+and with one straight extrude of a convex outline in place of the cube it rounds the rims of the extrude's two ends
+(a line edges x|y|z rounds only the cube's four edges along that axis, a line rim +z|-z only that end of the extrude),
 tube { point X Y Z radius R (one per line) / smooth / sides N } is a round tube through 3D points, a radius at each (branches, cables),
 bend { angle A / shapes }, twist { angle A / shapes } and taper { factor F / shapes } (one per line; axis x|y|z, segments N optional) deform their shapes along an axis and nest,
 mirror { shapes } (axis x|y|z, replace optional) adds their reflection in a plane of the block and solidify { thickness T / open surfaces } makes a fill or an open wall a solid,

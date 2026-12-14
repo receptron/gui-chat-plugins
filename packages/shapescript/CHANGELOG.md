@@ -133,6 +133,27 @@
     straight `extrude` only, for now" and "rounds one `cube` or `extrude`, and its block built
     …".
   - A new sample, "Rounded Rims", and the tool description says how to write one.
+- **`bevel` rounds the edges it is told to.** One more line in the block: `edges x`, `edges y`
+  or `edges z` rounds the four edges of a cube that run along that axis of the cube's own and
+  leaves its other edges and its corners sharp, and `rim +z` or `rim -z` rounds the rim of that
+  end of an extrude and leaves the other's sharp (README, "Choosing the edges: `edges` and
+  `rim`"). Without either line a `bevel` is what it was, triangle for triangle; `edges all` and
+  `rim both` say so in words.
+  - The radius is held to what is rounded: with `edges`, half the shorter side _across_ those
+    edges, however short the cube is along them (a thin plate takes round corners); with one
+    `rim`, the whole depth and not half of it.
+  - The axis and the end are the shape's own, wherever it is turned to, and a mirrored extrude
+    has the rim rounded that its `+z` end became.
+  - Each is one closed mesh, its normals turning with the rounding and creased where a flat end
+    meets the sides: cut and cutting under both CSG engines, one body with no open edges in the
+    printable STL.
+  - Refused with the reason: an `edges` that names no axis or names two, a `rim` that is not
+    `+z`, `-z` or `both`, either line twice, `rim` with a cube and `edges` with an extrude (each
+    naming the line that serves), and a radius past the limit of the edges chosen (naming it).
+    Neither word is reserved: a script's own `edges` or `rim` keeps its meaning.
+  - Two new samples built of them, "Wooden Chair" and "Wristwatch": a custom block for each kind
+    of part, placed again and again, and each prints as one piece. The tool description says
+    how to write the lines.
 - **`tube` draws a round tube through points in space, with a radius at each.** A new block, and
   an extension of this package (upstream ShapeScript has none), for branches, cables, pipes and
   horns: `tube { smooth; point 0 0 0 radius 0.3; point 0.1 1 0 radius 0.2; point 0.6 2 0 radius 0 }`,

@@ -235,3 +235,165 @@ export function boxPlacement(
     .setPosition(new THREE.Vector3().setFromMatrixPosition(matrix));
   return { scale, rigid };
 }
+
+/** The largest radius the four edges of a box of `size` that run along
+ *  `axis` (0, 1, 2 for X, Y, Z) can be rounded with: half the shorter of the
+ *  two sides across them. The side along them does not count. */
+export function maxEdgeBevelRadius(size: Triple, axis: number): number {
+  return (
+    Math.min(
+      Math.abs(size[(axis + 1) % 3] ?? 0),
+      Math.abs(size[(axis + 2) % 3] ?? 0),
+    ) / 2
+  );
+}
+
+/** Whether `radius` fits the edges of a box of `size` that run along
+ *  `axis`. */
+export function edgeBevelRadiusFits(
+  radius: number,
+  size: Triple,
+  axis: number,
+): boolean {
+  return radius <= maxEdgeBevelRadius(size, axis) * (1 + RADIUS_SLACK);
+}
+
+/** The most vertices `edgeRoundedBoxGeometry` makes. */
+export function edgeRoundedBoxVertexBound(segments: number): number {
+  return 16 * (segments + 1);
+}
+
+/** A box of `size` about the origin with the four edges that run along
+ *  `axis` (0, 1, 2 for X, Y, Z) rounded to `radius`, a quarter turn drawn in
+ *  `segments` steps (1 is a chamfer), and its other eight edges left sharp.
+ *  Indexed, with normals and (empty) UVs. Its bounding box is `size`.
+ *
+ *  The solid is a rounded rectangle carried straight along the axis: four
+ *  quarter cylinders, the four flat sides between them (where the radius
+ *  leaves them any width), and two flat ends. Round the axis the normals turn
+ *  with the rounding and are the flat sides' own where the two meet, so one
+ *  vertex a place serves both and no seam shows. Each end meets the sides in
+ *  a crease, as a cube's faces do: an end has vertices of its own, at the
+ *  places of the sides' (one position written twice, so welded by position,
+ *  exactly, the mesh is closed).
+ *
+ *  The caller has checked the arguments (`edgeBevelRadiusFits`, `segments` a
+ *  whole number from 1 to `MAX_BEVEL_SEGMENTS`). With every flat side there
+ *  are `16 * segments + 12` triangles. */
+export function edgeRoundedBoxGeometry(
+  size: Triple,
+  radius: number,
+  segments: number,
+  axis: number,
+): THREE.BufferGeometry {
+  // U and V are the two axes after `axis`, in turn, so that U, V and the
+  // axis are a right hand whichever axis it is.
+  const u = (axis + 1) % 3;
+  const v = (axis + 2) % 3;
+  const innerHalf = (side: number): number => {
+    const half = Math.abs(side) / 2 - radius;
+    return half > Math.abs(side) * RADIUS_SLACK ? half : 0;
+  };
+  const innerU = innerHalf(size[u] ?? 0);
+  const innerV = innerHalf(size[v] ?? 0);
+  const halfLength = Math.abs(size[axis] ?? 0) / 2;
+
+  // The outline, counter-clockwise seen from the axis's far end: a quarter
+  // circle about each corner of the inner rectangle. A point at one place as
+  // the one before (where the radius leaves a flat side no width) is that
+  // point.
+  const outline: { at: [number, number]; out: [number, number] }[] = [];
+  const CENTRES = [
+    [1, 1],
+    [-1, 1],
+    [-1, -1],
+    [1, -1],
+  ] as const;
+  const same = (a: [number, number], b: [number, number] | undefined) =>
+    b !== undefined && a[0] === b[0] && a[1] === b[1];
+  CENTRES.forEach(([signU, signV], quarter) => {
+    for (let step = 0; step <= segments; step++) {
+      // (Exactly along an axis at each end, where the flat side begins.)
+      const angle = (step / segments) * (Math.PI / 2);
+      let out: [number, number] = [
+        step === segments ? 0 : Math.cos(angle),
+        step === 0 ? 0 : step === segments ? 1 : Math.sin(angle),
+      ];
+      for (let turn = 0; turn < quarter; turn++) out = [-out[1], out[0]];
+      // (`+ 0` so that no component is -0.)
+      out = [out[0] + 0, out[1] + 0];
+      const point: [number, number] = [
+        signU * innerU + radius * out[0] + 0,
+        signV * innerV + radius * out[1] + 0,
+      ];
+      if (!same(point, outline[outline.length - 1]?.at))
+        outline.push({ at: point, out });
+    }
+  });
+  while (
+    outline.length > 1 &&
+    same(outline[0]?.at ?? [0, 0], outline.at(-1)?.at)
+  )
+    outline.pop();
+  const count = outline.length;
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const push = (
+    pointU: number,
+    pointV: number,
+    along: number,
+    normalU: number,
+    normalV: number,
+    normalAlong: number,
+  ): void => {
+    const position = [0, 0, 0];
+    const normal = [0, 0, 0];
+    position[u] = pointU;
+    position[v] = pointV;
+    position[axis] = along;
+    normal[u] = normalU;
+    normal[v] = normalV;
+    normal[axis] = normalAlong;
+    positions.push(...position);
+    normals.push(...normal);
+  };
+  // Four vertices an outline point: the side's at the near and the far end,
+  // then the near and the far end's own.
+  for (const { at: point, out } of outline) {
+    push(point[0], point[1], -halfLength, out[0], out[1], 0);
+    push(point[0], point[1], halfLength, out[0], out[1], 0);
+    push(point[0], point[1], -halfLength, 0, 0, -1);
+    push(point[0], point[1], halfLength, 0, 0, 1);
+  }
+
+  const indices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const next = (i + 1) % count;
+    const a = i * 4;
+    const b = next * 4;
+    indices.push(a, b, b + 1, a, b + 1, a + 1);
+  }
+  // The ends, each a fan (the outline is convex).
+  for (let i = 1; i + 1 < count; i++) {
+    indices.push(3, i * 4 + 3, (i + 1) * 4 + 3);
+    indices.push(2, (i + 1) * 4 + 2, i * 4 + 2);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(positions, 3),
+  );
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  // CSG reads UVs even from an untextured shape.
+  geometry.setAttribute(
+    "uv",
+    new THREE.Float32BufferAttribute(
+      new Float32Array((positions.length / 3) * 2),
+      2,
+    ),
+  );
+  geometry.setIndex(indices);
+  return geometry;
+}

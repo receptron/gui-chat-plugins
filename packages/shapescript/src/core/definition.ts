@@ -199,6 +199,20 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           polygon { sides 6 }
       }
   }
+- bevel of some edges only (one more line in the block; without it every edge of a cube and both rims of an
+  extrude are rounded). For a cube, edges x, edges y or edges z rounds the four edges along that axis of the
+  cube's own and leaves the rest sharp, so its two ends stay flat and full size: a leg, a rail, a link;
+  radius is then at most half the shorter side across those edges. For an extrude, rim +z or rim -z rounds
+  the rim of that end of the extrude's own z and leaves the other sharp: a case rounded on top and flat
+  underneath; radius is then at most the whole depth. One axis or one end, not two; edges is refused with an
+  extrude and rim with a cube:
+  bevel {
+      radius 0.02
+      edges y
+      cube {
+          size 0.1 0.9 0.1
+      }
+  }
 - tube (not upstream's: a round tube through points in 3D with a radius at each, for branches, cables, pipes
   and horns; capped at both ends, a solid for CSG and printing. Each line is point x y z radius r: a radius,
   not a diameter. A radius line of the block's own serves the points that name none; a first or last radius

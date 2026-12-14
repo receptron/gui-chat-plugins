@@ -211,6 +211,292 @@ difference {
     },
   },
   {
+    name: "BevelChair",
+    args: {
+      title: "Wooden Chair",
+      script: `// A chair of boards. bevel's edges line rounds only the four edges that
+// run along one axis of a cube: each board's long edges are eased and its
+// two ends stay square, so it stands flat and meets the next board flush
+
+define wood (0.72 0.52 0.33)
+define ease 0.015
+
+// Upright boards: the edges along y
+define post {
+    option length 1
+    option width 0.1
+    option depth 0.1
+    bevel {
+        radius ease
+        segments 3
+        edges y
+        cube {
+            position 0 length / 2 0
+            size width length depth
+            color wood
+        }
+    }
+}
+
+// Boards across the chair: the edges along x
+define rail {
+    option length 1
+    option height 0.08
+    bevel {
+        radius ease
+        segments 3
+        edges x
+        cube {
+            size length height 0.04
+            color wood
+        }
+    }
+}
+
+// Boards from front to back: the edges along z
+define stretcher {
+    option length 1
+    bevel {
+        radius ease
+        segments 3
+        edges z
+        cube {
+            size 0.04 0.08 length
+            color wood
+        }
+    }
+}
+
+// Front legs to the seat, back legs on up to carry the back
+for x in (-0.4 0.4) {
+    post {
+        position x 0 0.4
+        length 0.84
+    }
+    post {
+        position x 0 -0.4
+        length 1.9
+    }
+    stretcher {
+        position x 0.78 0
+        length 0.7
+    }
+    stretcher {
+        position x 0.3 0
+        length 0.7
+    }
+}
+rail {
+    position 0 0.78 0.4
+    length 0.7
+}
+rail {
+    position 0 0.78 -0.4
+    length 0.7
+}
+
+// The back: two rails and the slats between them
+rail {
+    position 0 1.78 -0.4
+    length 0.7
+    height 0.16
+}
+rail {
+    position 0 1.1 -0.4
+    length 0.7
+}
+for x in (-0.2 0 0.2) {
+    post {
+        position x 1.14 -0.4
+        length 0.56
+        width 0.09
+        depth 0.03
+    }
+}
+
+// The seat is an extrude laid flat, its own +z up. rim +z rounds the rim of
+// that end only: soft to sit on, square underneath where it rests on the frame
+bevel {
+    radius 0.03
+    segments 6
+    rim +z
+    extrude {
+        position 0 0.88 0.05
+        orientation 0 0 0.5
+        size 1 1 0.08
+        color (0.8 0.6 0.4)
+        roundrect {
+            size 0.9 0.8
+            radius 0.06
+        }
+    }
+}`,
+    },
+  },
+  {
+    name: "BevelWatch",
+    args: {
+      title: "Wristwatch",
+      script: `// A wristwatch, face toward +z. bevel's rim line rounds one end of an
+// extrude and its edges line rounds a cube along one axis, so every part
+// keeps a flat side to sit against the next
+
+detail 48
+define steel (0.78 0.8 0.83)
+define dark (0.1 0.12 0.2)
+
+// The case: its top rim is rounded and its back is flat on the wrist. It is
+// a solid, so the dial's recess is cut from it
+difference {
+    bevel {
+        radius 0.3
+        segments 8
+        rim +z
+        extrude {
+            size 4 4 1
+            color steel
+            metallicity 1
+            roughness 0.25
+            circle
+        }
+    }
+    extrude {
+        position 0 0 0.45
+        size 3.2 3.2 0.3
+        circle
+    }
+}
+
+// The dial, at the bottom of the recess
+extrude {
+    position 0 0 0.31
+    size 3.2 3.2 0.04
+    color dark
+    circle
+}
+
+// The crown: its outer rim is rounded, its inner end is flat on the case
+bevel {
+    radius 0.08
+    segments 4
+    rim +z
+    extrude {
+        position 2.15 0 0
+        orientation 0 -0.5 0
+        size 0.6 0.6 0.4
+        color steel
+        metallicity 1
+        roughness 0.4
+        polygon {
+            sides 12
+        }
+    }
+}
+
+// Hour markers: bars with their upright edges chamfered
+for i in 1 to 12 {
+    group {
+        orientation i / 6 0 0
+        bevel {
+            radius 0.03
+            segments 1
+            edges z
+            cube {
+                position 0 1.35 0.345
+                size 0.1 0.3 0.04
+                color steel
+                metallicity 1
+                roughness 0.3
+            }
+        }
+    }
+}
+
+// Hands: a radius of half the width rounds each end to a half circle, and
+// the face stays flat. The edges along the hand are left out, so the radius
+// can be more than half its thickness
+define hand {
+    option length 1
+    option width 0.1
+    bevel {
+        radius width / 2
+        edges z
+        cube {
+            position 0 length / 2 - width / 2 0
+            size width length 0.03
+            color (0.95 0.95 0.95)
+        }
+    }
+}
+group {
+    position 0 0 0.37
+    orientation 10 / 6 + 1 / 36 0 0
+    hand {
+        length 0.9
+        width 0.14
+    }
+}
+group {
+    position 0 0 0.41
+    orientation 10 / 30 0 0
+    hand {
+        length 1.4
+    }
+}
+
+// The pin that holds them, capped the way the case is
+bevel {
+    radius 0.04
+    segments 3
+    rim +z
+    extrude {
+        position 0 0 0.385
+        size 0.22 0.22 0.15
+        color steel
+        metallicity 1
+        roughness 0.3
+        circle
+    }
+}
+
+// Lugs and a bracelet: every bar is rounded along x only, so its two ends
+// are flat. The links overlap a little, and print as one piece with the case
+define bar {
+    option length 0.5
+    bevel {
+        radius 0.15
+        edges x
+        cube {
+            size 2.3 length 0.3
+            color steel
+            metallicity 1
+            roughness 0.35
+        }
+    }
+}
+for side in (-1 1) {
+    for x in (-1.35 1.35) {
+        bevel {
+            radius 0.25
+            edges x
+            cube {
+                position x side * 1.9 -0.2
+                size 0.5 1.2 0.6
+                color steel
+                metallicity 1
+                roughness 0.25
+            }
+        }
+    }
+    for i in 0 to 4 {
+        bar {
+            position 0 side * (2.3 + i * 0.45) -0.35
+        }
+    }
+}`,
+    },
+  },
+  {
     name: "Tube",
     args: {
       title: "Branches and Cables",
