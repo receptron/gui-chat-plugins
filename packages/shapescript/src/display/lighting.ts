@@ -28,12 +28,14 @@ export type LightingMode = "default" | "studio";
 export const SCRIPT_LIGHT_SPREAD = 45;
 
 /** How much of a script spotlight's cone the light fades over where it names
- *  no `penumbra`: all of it, from the middle to the edge. */
+ *  no `penumbra`: all of it, from the middle to the edge. Upstream's default,
+ *  as the spread is. */
 export const SCRIPT_LIGHT_PENUMBRA = 1;
 
 /** The intensity of a script light whose colour has no alpha (or one of 1):
  *  a white one then shows a surface facing it in the surface's own colour,
- *  neither darker nor brighter. An alpha multiplies it. */
+ *  neither darker nor brighter. An alpha multiplies it. The value is this
+ *  package's choice, not upstream's. */
 export const SCRIPT_LIGHT_INTENSITY = Math.PI;
 
 /** The name of every light made from a script's `light` block. */
@@ -41,8 +43,8 @@ export const SCRIPT_LIGHT_NAME = "script-light";
 
 /** A script's light as the Three.js light that draws it. Where a light is
  *  and which way it shines are the script's, in the model's coordinates; it
- *  does not dim with distance (upstream's lights do not) and casts no
- *  shadow. */
+ *  does not dim with distance (this package's choice: no falloff was taken
+ *  from upstream) and casts no shadow. */
 function lightOf(light: ScriptLight): THREE.Light {
   const color = new THREE.Color(...light.color);
   const intensity = SCRIPT_LIGHT_INTENSITY * light.intensity;
