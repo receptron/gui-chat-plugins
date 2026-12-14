@@ -187,6 +187,18 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           color red
       }
   }
+- bevel of an extrude (rounds the rims of its two ends, where the flat ends meet the walls; the edges along
+  the extrusion stay as the outline has them. One straight extrude of one closed convex outline with no
+  hole: a square, circle, polygon, roundrect or a convex path; not along, not concave, not an open path.
+  radius is at most half the depth, the extrude's third size, and less than the inset at which a side of
+  the outline closes up, half the width for a square; cut holes afterwards with difference):
+  bevel {
+      radius 0.1
+      extrude {
+          size 2 2 0.5
+          polygon { sides 6 }
+      }
+  }
 - extrude … along (a section swept along a path, capped at the ends of an open path):
   extrude {
       circle { size 0.1 }

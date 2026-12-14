@@ -432,7 +432,9 @@ export interface MinkowskiNode {
 }
 
 /** `bevel { radius r … cube { … } }`: the one box its body builds, with its
- *  edges and corners rounded. Not upstream's: an extension of this package. */
+ *  edges and corners rounded; or the one straight `extrude` of a convex
+ *  outline, with the rim of its two ends rounded. Not upstream's: an
+ *  extension of this package. */
 export interface BevelNode {
   type: "bevel";
   /** 1-based line of the `bevel` keyword; absent in a tree not parsed from
@@ -442,7 +444,7 @@ export interface BevelNode {
   radius?: Expression;
   /** Steps a quarter turn is drawn in; from `detail` when absent. */
   segments?: Expression;
-  /** Everything else in the block, which builds the box. */
+  /** Everything else in the block, which builds the box or the extrusion. */
   children: SceneNode[];
 }
 

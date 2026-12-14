@@ -133,4 +133,81 @@ difference {
 }`,
     },
   },
+  {
+    name: "BevelExtrude",
+    args: {
+      title: "Rounded Rims",
+      script: `// bevel rounds the rims of a straight extrude: the edges where its two
+// flat ends meet its walls. The outline has to be convex.
+
+// A sharp hexagonal slab, to compare
+extrude {
+    position -2.6 0 0
+    size 2 2 0.6
+    color (0.75 0.75 0.78)
+    polygon {
+        sides 6
+    }
+}
+
+// The same slab with its rims rounded: the six edges along it stay sharp
+bevel {
+    radius 0.15
+    segments 8
+    extrude {
+        size 2 2 0.6
+        color (0.85 0.55 0.3)
+        polygon {
+            sides 6
+        }
+    }
+}
+
+// A round outline: a puck. One segment would be a chamfer
+bevel {
+    radius 0.2
+    extrude {
+        position 2.6 0 0
+        size 2 2 0.6
+        color (0.35 0.6 0.85)
+        circle
+    }
+}
+
+// A path's outline, and a radius of half the depth: no straight wall is left
+bevel {
+    radius 0.3
+    extrude {
+        position -1.3 -2.6 0
+        size 1 1 0.6
+        color (0.7 0.45 0.75)
+        path {
+            point -1 -0.8
+            point 1 -0.8
+            point 0.4 0.8
+            point -1 0.5
+            point -1 -0.8
+        }
+    }
+}
+
+// It is a solid: cut the hole afterwards (an outline with a hole is refused)
+difference {
+    bevel {
+        radius 0.15
+        extrude {
+            position 1.3 -2.6 0
+            size 2 2 0.6
+            color (0.4 0.7 0.45)
+            roundrect
+        }
+    }
+    cylinder {
+        position 1.3 -2.6 0
+        orientation 0 0 0.5
+        size 0.8 2
+    }
+}`,
+    },
+  },
 ];

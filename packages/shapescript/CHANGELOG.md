@@ -112,6 +112,27 @@
   - `bevel` is not a reserved word: a script's own value, function or custom block of that name
     keeps its meaning.
   - A new sample, "Rounded Boxes", and the tool description says how to write one.
+- **`bevel` rounds the rims of a straight `extrude`.** With one `extrude` in the block in place
+  of the cube, `bevel { radius 0.1; extrude { size 2 2 0.5; polygon { sides 6 } } }` (one
+  statement a line) rounds the edges where the extrusion's two flat ends meet its walls: both
+  ends, all the way round. The edges along the extrusion are the outline's own corners and stay
+  as the outline has them. The rounding is cut from the extrusion, so the result has its
+  bounding box, and takes its position, orientation, size and material (README, "Rounded rims:
+  an `extrude` in the block").
+  - What is rounded is a straight extrusion of one closed, convex outline with no hole: a
+    `square`, `circle`, `polygon`, `roundrect` or a convex path. An `along`, an open path,
+    several outlines, a hole, a concave or self-crossing outline and a skewed extrude are each
+    an error naming the `bevel`'s line and the reason.
+  - `radius` is at most half the extrusion's depth, and less than the inset at which a side of
+    the outline closes up (half a square's width, a regular polygon's inradius). Past either it
+    is refused, naming the limit.
+  - The result is one closed mesh, smooth round the rims and creased along the outline's sharp
+    corners: a boolean cuts it and cuts with it under both CSG engines, and the printable STL
+    reports one body with no open edges.
+  - The box is as it was. Two of `bevel`'s errors now name both shapes: "rounds a `cube` or a
+    straight `extrude` only, for now" and "rounds one `cube` or `extrude`, and its block built
+    …".
+  - A new sample, "Rounded Rims", and the tool description says how to write one.
 
 ## 8.4.1
 
