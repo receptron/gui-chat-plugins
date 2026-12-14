@@ -310,6 +310,19 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       define out 1 + 0.35 * cos(v)
       point out * cos(u) 0.35 * sin(v) out * sin(u)
   }
+  A displace h line in the block makes it terrain: every point is raised along the surface's normal by a
+  seeded noise, 0 to h, so a flat field becomes hills and a ball a rock. scale s is how wide the hills are
+  (about s / 10 units; default 1) and seed n which hills (default 0): the same seed is the same hills every
+  time. Write the field as point u 0 -v so that it faces up, shape the land in the formula (a bowl for a
+  lake) and let displace roughen it. Name the block (define land { … }) to draw it and to scatter trees
+  over it in a scatter's surface { land }; solidify it for an underside:
+  parametric {
+      range u -6 6
+      range v -6 6
+      segments 64
+      displace 1.5 scale 30 seed 7
+      point u 0 -v
+  }
 - bend, twist, taper (not upstream's: each deforms the shapes its block builds along an axis, y unless an
   axis x / axis z line says another, through the block's own origin. The low end stays as it is. angle is the
   whole turn in half-turns, as a rotate's: a bend curls the far end over toward x (toward z, toward -x … for

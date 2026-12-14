@@ -1485,6 +1485,133 @@ scatter {
     },
   },
   {
+    name: "Terrain",
+    args: {
+      title: "Pine Lake",
+      script: `// A lake among hills, with pines. displace raises a parametric surface by a
+// seeded noise, along its own normals: the formula says where the land lies
+// (a bowl for the lake, a ridge behind it), the noise makes it hills, and
+// the same seed makes the same hills every time.
+// Change a seed, the hills or a count
+define hills 2.2       // how high the noise raises the land
+define landSeed 3      // which hills
+define reach 11        // the land's radius
+define lake 2.6        // the lake's radius, about
+define shore 3         // from the lake's floor up to the bank
+define ridge 4.5       // the ridge behind the lake
+define pines 420
+define maples 60
+define rocks 90
+
+// The land from radius \`from\` out, on a round grid: u goes round and v is
+// the radius. Whatever part is asked for has the hills of the whole, for the
+// noise is read where a point is
+define land {
+    option from 0
+    parametric {
+        range u 0 2 * pi
+        range v from reach
+        wrap u
+        segments 120 round(72 * (reach - from) / reach)
+        displace hills scale 40 seed landSeed
+        // 0 on the lake's floor, 1 from the bank out
+        define t min(1, max(0, (v - lake) / shore))
+        define bank t * t * (3 - 2 * t)
+        // higher behind the lake, and toward the rim
+        define back pow(max(0, sin(u)), 2) * pow(max(0, v - lake - shore) / (reach - lake - shore), 2)
+        point v * cos(u) (bank - 1) * (hills + 0.3) + 0.1 * bank + ridge * back v * sin(u)
+    }
+}
+
+// The land drawn, two greens over it by a noise of the material. It is an
+// open surface, seen from above: solidify gives it an underside
+color 0.33 0.5 0.26
+noise color 0.52 0.5 0.3 scale 14 seed 2
+solidify {
+    thickness 0.4
+    offset -1
+    land
+}
+noise none
+
+// The water: level at 0, and the shore is where the hills come up through it
+detail 64
+cylinder {
+    color 0.25 0.5 0.62
+    opacity 0.82
+    roughness 0.15
+    position 0 -0.03 0
+    size 2 * lake + 1.6 * shore 0.06 2 * lake + 1.6 * shore
+}
+
+// Pines over the land from the bank out: with no align they stand upright,
+// each its own size and turned its own way
+detail 10
+scatter {
+    count pines
+    seed 8
+    size 0.55 1.45
+    turn 1
+    surface {
+        land { from lake + shore }
+    }
+    cylinder {
+        color 0.36 0.25 0.18
+        position 0 0.15 0
+        size 0.1 0.5 0.1
+    }
+    for i in 0 to 2 {
+        cone {
+            color 0.13 0.34 - 0.04 * i 0.2
+            position 0 0.6 + 0.32 * i 0
+            size 0.62 - 0.14 * i 0.6 0.62 - 0.14 * i
+        }
+    }
+}
+
+// A few maples in autumn among them
+scatter {
+    count maples
+    seed 31
+    size 0.7 1.3
+    turn 1
+    surface {
+        land { from lake + shore }
+    }
+    cylinder {
+        color 0.3 0.22 0.18
+        position 0 0.25 0
+        size 0.08 0.7 0.08
+    }
+    sphere {
+        color 0.86 0.42 0.14
+        roughness 0.8
+        position 0 0.78 0
+        size 0.7 0.62 0.7
+    }
+}
+
+// Rocks over all of it, the lake's floor too: align lays each on the slope
+detail 6
+scatter {
+    count rocks
+    seed 5
+    align
+    size 0.5 1.6
+    turn 1
+    surface {
+        land
+    }
+    sphere {
+        color 0.55 0.54 0.52
+        roughness 0.9
+        position 0 0.04 0
+        size 0.34 0.2 0.26
+    }
+}`,
+    },
+  },
+  {
     name: "City",
     args: {
       title: "City After Rain",

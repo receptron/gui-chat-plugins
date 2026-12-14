@@ -166,11 +166,14 @@ import {
 } from "./subdivision";
 import {
   DEFAULT_PARAMETRIC_SEGMENTS,
+  displacedPoints,
   MAX_PARAMETRIC_SAMPLES,
   MAX_PARAMETRIC_SEGMENTS,
   parametricGeometry,
   parametricSize,
   parametricSurface,
+  type ParametricDisplacement,
+  type ParametricSurface,
 } from "./parametric";
 import {
   MAX_BEND_ANGLE,
@@ -226,7 +229,7 @@ import {
   type TextureAssets,
 } from "./textures";
 import { applyGrain, grainNoiseTexture, type Grain } from "./grain";
-import { applyNoise, type Noise } from "./noise";
+import { applyNoise, NOISE_CELL, type Noise } from "./noise";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
@@ -5672,6 +5675,8 @@ export class Converter {
    *  - `range u a b` is where `u` starts and ends (0 to 1 without the line),
    *    `segments n [m]` the parts along `u` and `v`, and `wrap u` says `u`
    *    comes back to where it started: the seam is checked and closed.
+   *  - `displace h [scale s] [seed n]` then moves every point along the
+   *    surface's normal there by a seeded noise, 0 to `h`: a terrain.
    *  - The options are read first, in the scope the block is written in,
    *    where `u` and `v` are not the block's.
    *
@@ -5737,6 +5742,7 @@ export class Converter {
       };
       const [u0, u1] = range("u", node.rangeU);
       const [v0, v1] = range("v", node.rangeV);
+      const displacement = this.parametricDisplacement(node, refuse);
 
       // The work, from `segments` alone, before a point is asked for.
       const size = parametricSize(segments);
@@ -5797,8 +5803,9 @@ export class Converter {
         }
       }
 
-      const surface = parametricSurface(points, { segments, wrap });
-      if ("problem" in surface) {
+      const surfaceOf = (grid: Float64Array): ParametricSurface => {
+        const surface = parametricSurface(grid, { segments, wrap });
+        if (!("problem" in surface)) return surface;
         const { problem } = surface;
         if (problem.kind === "flat")
           throw refuse(
@@ -5809,9 +5816,51 @@ export class Converter {
         throw refuse(
           `cannot \`wrap ${problem.along}\`: its surface does not come back to where it started — at ${problem.along} = ${readable(to)} it is ${readable(problem.gap)} from where it is at ${problem.along} = ${readable(from)} (at ${other} step ${problem.index + 1}). Give \`range ${problem.along}\` one whole period of the formula, or leave \`wrap ${problem.along}\` out`,
         );
+      };
+      let surface = surfaceOf(points);
+      if (displacement) {
+        // The formula's surface says which way is out at each point; the
+        // hills are then a surface of their own, with their own normals.
+        const raised = displacedPoints(surface, displacement);
+        if (!raised.every((number) => Number.isFinite(Math.fround(number))))
+          throw refuse(
+            `has a \`displace\` of ${displacement.height} that takes its surface too far away to draw — a coordinate of a surface is at most about 3.4e38`,
+          );
+        surface = surfaceOf(raised);
       }
       return this.finishMesh(parametricGeometry(surface), node);
     });
+  }
+
+  /** A `parametric`'s `displace h [scale s] [seed n]` as numbers, read in the
+   *  scope the block is written in; nothing for a block without the line, or
+   *  with a height of 0. `scale` and `seed` are a `noise` line's, with its
+   *  defaults: the seed is the noise's own, and neither reads nor moves the
+   *  script's `seed` and `rnd`. */
+  private parametricDisplacement(
+    node: ParametricNode,
+    refuse: (why: string) => Error,
+  ): ParametricDisplacement | undefined {
+    const { displace } = node;
+    if (!displace) return undefined;
+    const number = (expression: Expression | undefined, otherwise: number) =>
+      expression === undefined
+        ? otherwise
+        : this.evaluator.evaluateToNumber(expression);
+    const height = number(displace.height, 0);
+    const scale = number(displace.scale, 1);
+    const seed = number(displace.seed, 0);
+    if (!Number.isFinite(height))
+      throw refuse(
+        `needs \`displace\` to be a finite number, how far its surface is raised where the noise is highest, not ${height}`,
+      );
+    if (!Number.isFinite(scale) || scale <= 0)
+      throw refuse(
+        `needs its \`displace\` to have a \`scale\` greater than 0 (1 makes hills about ${NOISE_CELL} wide), not ${scale}`,
+      );
+    if (!Number.isFinite(seed))
+      throw refuse("needs a finite number for its `displace`'s `seed`");
+    return height === 0 ? undefined : { height, scale, seed };
   }
 
   /** `subdivision { levels n; ends round; crease …; loft { … } }`: the one

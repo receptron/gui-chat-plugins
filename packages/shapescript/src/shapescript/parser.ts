@@ -2771,7 +2771,8 @@ export class Parser {
 
   /** `parametric { … }`, one statement a line: `point x y z` (once, the
    *  formula, in `u` and `v`), the `define`s it reads, `range u a b`,
-   *  `range v a b`, `segments n [m]` and `wrap u [v]` (once each), and the
+   *  `range v a b`, `segments n [m]`, `wrap u [v]` and
+   *  `displace h [scale s] [seed n]` (once each), and the
    *  options any shape takes (`position`, `orientation`, `size`, colour and
    *  material, `name`). `u` and `v` are values in the block, whatever the
    *  script named so outside it. */
@@ -2871,9 +2872,44 @@ export class Parser {
               token.column,
             );
           node.wrap = wrap;
+        } else if (this.isWord(token, "displace")) {
+          once(token, node.displace !== undefined, "`displace`");
+          this.advance();
+          const [height] = values(token, 1);
+          if (!height)
+            throw new ParseError(
+              "A `parametric`'s `displace` needs how far its surface is raised by a noise — `displace 1.5 scale 40 seed 7`",
+              token.line,
+              token.column,
+            );
+          const displace: NonNullable<ParametricNode["displace"]> = {
+            line: token.line,
+            height,
+          };
+          // `scale` and `seed`, in either order, as a `noise` line's are.
+          for (;;) {
+            const next = this.current();
+            const option =
+              next.line !== token.line
+                ? undefined
+                : next.type === TokenType.SCALE
+                  ? "scale"
+                  : next.type === TokenType.SEED
+                    ? "seed"
+                    : undefined;
+            if (!option) break;
+            once(
+              next,
+              displace[option] !== undefined,
+              `\`${option}\` for its \`displace\``,
+            );
+            this.advance();
+            displace[option] = this.parsePathValue();
+          }
+          node.displace = displace;
         } else if (!this.parseProperty(node.properties))
           throw new ParseError(
-            `Unexpected \`${String(token.value)}\` in a \`parametric\` — it takes \`point x y z\` (in \`u\` and \`v\`), \`define\`s, \`range u a b\`, \`range v a b\`, \`segments\`, \`wrap\` and a shape's own options`,
+            `Unexpected \`${String(token.value)}\` in a \`parametric\` — it takes \`point x y z\` (in \`u\` and \`v\`), \`define\`s, \`range u a b\`, \`range v a b\`, \`segments\`, \`wrap\`, \`displace\` and a shape's own options`,
             token.line,
             token.column,
           );

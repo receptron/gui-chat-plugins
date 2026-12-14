@@ -293,6 +293,7 @@ the rules admit and the composite index serves.
   ([not upstream's](#lattice-deformation-lattice))
 - **Modifiers**: `mirror`, `solidify` ([not upstream's](#modifiers-mirror-solidify))
 - **Scattering**: `scatter` ([not upstream's](#scattering-scatter))
+- **Terrain**: `displace` in a `parametric` ([not upstream's](#terrain-displace))
 - **Variables & expressions**: `define`, arithmetic / comparison / boolean operators, `in`, ranges,
   parentheses, custom functions
 - **Control flow**: `for … in …`, `if` / `else`, `switch` / `case`
@@ -2112,6 +2113,67 @@ sample "Seashell" is a shell with its turns, growth, height and ribs to edit.
 Not implemented: creases and flat shading, a seam that joins with a twist (a Möbius band is
 drawn open), finer triangles where the surface curves, a check that a surface does not pass
 through itself, `if` and loops as statements in the block (they are expressions in a `define`).
+
+### Terrain: `displace`
+
+A `displace` line in a `parametric` raises its surface by a seeded noise: a level field becomes
+hills, a ball a rock. It is this package's too, and the only new word: the grid is the
+`parametric`'s and the noise is [`noise`](#surface-noise-noise)'s, here moving the points
+instead of shading them.
+
+```
+parametric {
+    range u -6 6
+    range v -6 6
+    segments 64
+    displace 1.5 scale 30 seed 7
+    point u 0 -v
+}
+```
+
+- **`displace h [scale s] [seed n]`**, once. Every point of the grid is moved along the
+  surface's normal there by `h` times the noise at the point, which is 0 to 1 (about a half on
+  average): never back, and at most `h`. A negative `h` dents instead.
+- **`scale`** and **`seed`**, in either order, are a `noise` line's, with its defaults: at
+  `scale 1` the widest hills are about 0.1 units across (`NOISE_CELL`), so a field 12 wide wants
+  about 30; `seed` is which hills, 0 without it. **The same script is the same hills every time,
+  on every machine** (`noiseValueAt`, four lattices summed). The seed is the noise's own: it
+  neither reads nor moves the script's `seed` and `rnd`.
+- **Which way is up** is the surface's own front, `du × dv`: `point u 0 -v` is a field facing
+  up. A closed surface is raised outwards whichever way it was written.
+- **The formula is the land, the noise its roughness.** Put a bowl for a lake, a ridge or an
+  island's fall to the sea in `point`; `displace` is added to whatever it draws. The noise is
+  read where a point is and nowhere else, so a seam and a pole stay joined (a displaced ball is
+  still one closed solid), and a block over part of a range has the hills the whole has: the
+  land from a lake's bank out is the same land, to scatter trees over.
+- **Normals and uv.** The raised points are a surface of their own: its normals are the hills',
+  measured as any `parametric`'s are, and the uv, the vertices and the triangles are the grid's,
+  unchanged. A texture, a `grain` or a `noise` on the block is drawn as on any shape.
+- **Scatter.** It is a mesh as any other, so a [`scatter`](#scattering-scatter) takes it as its
+  `surface`: copies by the area of the slopes, upright without `align` (trees) and on the slope
+  with it (rocks). Name the block (`define land { … }`) to draw it and scatter over it.
+- The line's numbers are read where the block is written, as `segments` is: the script's
+  values, not the block's `define`s or `u` and `v`. `displace 0` is the surface as it was.
+
+**Bounded work.** Nothing is added to what a `parametric` counts before it starts: the same
+points (at most 250,000) and vertices, the noise read once a point in a fixed number of steps,
+and the surface built twice (once for the normals to move along, once raised). The most a block
+may ask for, 500 × 500 points, is drawn in about 1.4 s (M2 Max, Node 24).
+
+What is refused, on the line of the `parametric`: a `displace` that is not finite
+(``needs `displace` to be a finite number, …``), a `scale` not above 0, a `seed` not finite, and
+a height that takes the surface past a 32-bit number's range. A bare `displace`, a second one
+and an option twice are parse errors at the line. `displace` is not a reserved word.
+
+The sample "Pine Lake" is a round land with a bowl for a lake and a ridge behind it, raised
+by one `displace`, solidified for an underside, with 420 pines and 60 maples scattered from the
+bank out and 90 rocks laid on the slopes: 1,892 meshes of 9 geometries, built in about 0.4 s
+(M2 Max, Node 24). Its seeds, heights and counts are one number each.
+
+Not implemented: a height map from an image, ridged or eroded noise and a choice of octaves,
+displacing a shape that is not a `parametric`, a scatter's density by height or slope (the lake
+is kept clear by where the scattered surface begins), a check that a height larger than a
+surface's curve does not fold it through itself.
 
 ## Scattering: `scatter`
 
