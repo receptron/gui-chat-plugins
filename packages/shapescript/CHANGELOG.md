@@ -394,6 +394,18 @@
   refused, and the work is counted and refused over 100,000,000 weights (`MAX_LATTICE_WORK`).
   None of its words is a keyword, and nothing new is exported. A new sample, "Stylized Face",
   with a `cheek` and a `jaw` number to edit. See the README's "Lattice deformation: `lattice`".
+- **Parametric surfaces (a prototype).** `parametric { … }` draws the surface a formula gives:
+  `point x y z` is its place at the block's own `u` and `v`, in the language's expressions,
+  evaluated by the evaluator every other line uses, with the block's `define`s read at each
+  point. `range u a b` and `range v a b` are where the parameters run (0 to 1 without the
+  line), `segments n m` the parts it is drawn in, and `wrap u v` closes a parameter that comes
+  back to where it started, after checking that it does. An end that is one point is a pole. A
+  surface with no edge left is a solid, faces out, for a boolean, a print and every export; any
+  other is an open surface for `solidify`. It has a normal and a uv at each vertex. The points
+  and vertices are counted from `segments` and refused over 250,000 points
+  (`MAX_PARAMETRIC_SAMPLES`) or the host's vertex budget before the formula is asked for one,
+  and every number is checked to be finite. None of its words is a keyword, and nothing new is
+  exported. A new sample, "Seashell". See the README's "Parametric surfaces: `parametric`".
 
 ## 8.4.1
 

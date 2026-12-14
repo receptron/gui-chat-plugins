@@ -294,6 +294,22 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+- parametric (not upstream's: the surface a formula draws, for a shell, a wave, a knot's tube, a petal — what
+  no primitive or builder is. point x y z is the place of the surface, three expressions in the block's own u
+  and v, which each run 0 to 1 unless range u a b / range v a b says otherwise. define lines in the block are
+  read at every point, so name the parts of the formula. segments n m, optional (default 32), is the parts
+  along u and v. wrap u / wrap v / wrap u v says a parameter comes back to where it started (a full turn):
+  give its range one whole period. Wrapped both ways, or wrapped one way and ending in a point at both ends
+  of the other, it is a closed solid for CSG and printing; otherwise it is an open surface seen from one
+  side, so put it in solidify { thickness t … } for a wall. sin and cos take radians):
+  parametric {
+      range u 0 2 * pi
+      range v 0 2 * pi
+      wrap u v
+      segments 64 24
+      define out 1 + 0.35 * cos(v)
+      point out * cos(u) 0.35 * sin(v) out * sin(u)
+  }
 - bend, twist, taper (not upstream's: each deforms the shapes its block builds along an axis, y unless an
   axis x / axis z line says another, through the block's own origin. The low end stays as it is. angle is the
   whole turn in half-turns, as a rotate's: a bend curls the far end over toward x (toward z, toward -x … for

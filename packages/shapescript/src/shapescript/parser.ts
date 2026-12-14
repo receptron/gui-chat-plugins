@@ -44,6 +44,7 @@ import {
   SmoothUnionCommand,
   SubdivisionNode,
   SubdivisionCreaseCommand,
+  ParametricNode,
   SmoothPartCommand,
   SmoothPartMaterial,
   DeformNode,
@@ -1182,6 +1183,8 @@ export class Parser {
       return { type: "shape", node: this.parseSmoothUnion() };
     if (this.isSubdivisionBlock(token))
       return { type: "shape", node: this.parseSubdivision() };
+    if (this.isParametricBlock(token))
+      return { type: "shape", node: this.parseParametric() };
     const deformValue = this.deformBlock(token);
     if (deformValue)
       return { type: "shape", node: this.parseDeform(deformValue) };
@@ -1889,6 +1892,7 @@ export class Parser {
       this.isTubeBlock(token) ||
       this.isSmoothUnionBlock(token) ||
       this.isSubdivisionBlock(token) ||
+      this.isParametricBlock(token) ||
       this.deformBlock(token) !== undefined ||
       this.modifierBlock(token) !== undefined ||
       unsupportedMessage(name) !== undefined
@@ -2755,6 +2759,128 @@ export class Parser {
     return command;
   }
 
+  /** `parametric {`, on the same terms as `bevel {`: not a keyword, so a
+   *  script's own `parametric` value, function or block keeps its name. */
+  private isParametricBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "parametric");
+  }
+
+  /** `parametric { … }`, one statement a line: `point x y z` (once, the
+   *  formula, in `u` and `v`), the `define`s it reads, `range u a b`,
+   *  `range v a b`, `segments n [m]` and `wrap u [v]` (once each), and the
+   *  options any shape takes (`position`, `orientation`, `size`, colour and
+   *  material, `name`). `u` and `v` are values in the block, whatever the
+   *  script named so outside it. */
+  private parseParametric(): ParametricNode {
+    const { line } = this.advance(); // consume 'parametric'
+    this.expect(TokenType.LBRACE);
+    const node: ParametricNode = {
+      type: "parametric",
+      line,
+      defines: [],
+      properties: {},
+    };
+    /** `u` or `v` at the current token, on the line of `from`. */
+    const parameter = (from: Token): "u" | "v" | undefined => {
+      const token = this.current();
+      if (token.line !== from.line) return undefined;
+      if (this.isWord(token, "u")) return "u";
+      return this.isWord(token, "v") ? "v" : undefined;
+    };
+    /** Up to `most` values on the line of `from`, read as a path's are. */
+    const values = (from: Token, most: number): Expression[] => {
+      const read: Expression[] = [];
+      while (
+        read.length < most &&
+        this.current().line === from.line &&
+        this.startsValue()
+      )
+        read.push(this.parsePathValue());
+      return read;
+    };
+    const once = (token: Token, taken: boolean, what: string): void => {
+      if (taken)
+        throw new ParseError(
+          `\`parametric\` takes one ${what}`,
+          token.line,
+          token.column,
+        );
+    };
+    this.scoped(() => {
+      this.bindName("u");
+      this.bindName("v");
+      this.skipNewlines();
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        if (token.type === TokenType.POINT) {
+          once(token, node.point !== undefined, "`point`, its one formula");
+          this.advance();
+          const coordinates = values(token, 3);
+          if (coordinates.length !== 1 && coordinates.length !== 3)
+            throw new ParseError(
+              "A `parametric`'s `point` needs the place of the surface at `u` and `v` — `point cos(u) sin(u) v`: three expressions, or one that is a vector",
+              token.line,
+              token.column,
+            );
+          node.point = { line: token.line, coordinates };
+        } else if (token.type === TokenType.DEFINE) {
+          node.defines.push(this.parseDefine());
+        } else if (this.isWord(token, "range")) {
+          this.advance();
+          const which = parameter(token);
+          if (which) this.advance();
+          const [from, to] = which ? values(token, 2) : [];
+          if (!which || !from || !to)
+            throw new ParseError(
+              "A `parametric`'s `range` names a parameter and where it starts and ends — `range u 0 2 * pi`",
+              token.line,
+              token.column,
+            );
+          const key = which === "u" ? "rangeU" : "rangeV";
+          once(token, node[key] !== undefined, `\`range ${which}\``);
+          node[key] = [from, to];
+        } else if (this.isWord(token, "segments")) {
+          once(token, node.segments !== undefined, "`segments`");
+          this.advance();
+          node.segments = values(token, 2);
+          if (node.segments.length === 0)
+            throw new ParseError(
+              "A `parametric`'s `segments` needs the parts its surface is drawn in — `segments 48`, or `segments 96 24` along u and v",
+              token.line,
+              token.column,
+            );
+        } else if (this.isWord(token, "wrap")) {
+          once(token, node.wrap !== undefined, "`wrap`");
+          this.advance();
+          const wrap: NonNullable<ParametricNode["wrap"]> = {};
+          for (let which = parameter(token); which; which = parameter(token)) {
+            wrap[which] = true;
+            this.advance();
+          }
+          if (!wrap.u && !wrap.v)
+            throw new ParseError(
+              "A `parametric`'s `wrap` names the parameters that come back to where they started — `wrap u`, `wrap v` or `wrap u v`",
+              token.line,
+              token.column,
+            );
+          node.wrap = wrap;
+        } else if (!this.parseProperty(node.properties))
+          throw new ParseError(
+            `Unexpected \`${String(token.value)}\` in a \`parametric\` — it takes \`point x y z\` (in \`u\` and \`v\`), \`define\`s, \`range u a b\`, \`range v a b\`, \`segments\`, \`wrap\` and a shape's own options`,
+            token.line,
+            token.column,
+          );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
   /** `bend {`, `twist {` or `taper {`, on the same terms as `bevel {`: none
    *  is a keyword, so a script's own value, function or block of the name
    *  keeps its meaning. */
@@ -3504,6 +3630,7 @@ export class Parser {
           if (this.isTubeBlock(token)) return this.parseTube();
           if (this.isSmoothUnionBlock(token)) return this.parseSmoothUnion();
           if (this.isSubdivisionBlock(token)) return this.parseSubdivision();
+          if (this.isParametricBlock(token)) return this.parseParametric();
           const deform = this.deformBlock(token);
           if (deform) return this.parseDeform(deform);
           const modifier = this.modifierBlock(token);

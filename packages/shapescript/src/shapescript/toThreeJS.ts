@@ -46,6 +46,7 @@ import {
   SmoothUnionNode,
   SmoothUnionCommand,
   SubdivisionNode,
+  ParametricNode,
   DeformNode,
   ModifierNode,
   DetailNode,
@@ -162,6 +163,14 @@ import {
   type LoftCrease,
   type SubdivisionPoint,
 } from "./subdivision";
+import {
+  DEFAULT_PARAMETRIC_SEGMENTS,
+  MAX_PARAMETRIC_SAMPLES,
+  MAX_PARAMETRIC_SEGMENTS,
+  parametricGeometry,
+  parametricSize,
+  parametricSurface,
+} from "./parametric";
 import {
   MAX_BEND_ANGLE,
   MAX_DEFORM_SEGMENTS,
@@ -1392,6 +1401,8 @@ export class Converter {
         return this.convertSmoothUnion(node);
       case "subdivision":
         return this.convertSubdivision(node);
+      case "parametric":
+        return this.convertParametric(node);
       case "deform":
         return this.convertDeform(node);
       case "modifier":
@@ -5446,6 +5457,144 @@ export class Converter {
     return points;
   }
 
+  /** `parametric { range u a b; segments n m; wrap u; point x y z }`: the
+   *  surface a formula of two parameters draws.
+   *
+   *  - `point` is the place of the surface at `u` and `v`: three expressions
+   *    (or one that is a vector), in the language's own expressions and
+   *    functions, evaluated by the script's evaluator as any other line's.
+   *    `u` and `v` are the block's own values, set at each point, and the
+   *    block's `define`s are read again at each, before `point`.
+   *  - `range u a b` is where `u` starts and ends (0 to 1 without the line),
+   *    `segments n [m]` the parts along `u` and `v`, and `wrap u` says `u`
+   *    comes back to where it started: the seam is checked and closed.
+   *  - The options are read first, in the scope the block is written in,
+   *    where `u` and `v` are not the block's.
+   *
+   *  Every number is checked to be finite, and the points and vertices are
+   *  counted from `segments` and refused before a point is asked for or an
+   *  array made. The surface is in `parametric.ts`. */
+  private convertParametric(node: ParametricNode): THREE.Mesh {
+    const where =
+      node.line === undefined
+        ? "`parametric`"
+        : `\`parametric\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    return this.withShapeOptions(node.properties, () => {
+      const { point } = node;
+      if (!point)
+        throw refuse(
+          "needs a `point` line: the place of its surface at `u` and `v` — `point cos(u) sin(u) v`",
+        );
+      const shape = node.defines.find(
+        (define) => define.params === undefined && define.value === undefined,
+      );
+      if (shape)
+        throw refuse(
+          `has a \`define ${shape.name}\` that is a shape — a \`define\` in its block is a number, a vector or a function, read at every point of the surface`,
+        );
+
+      const counts = (node.segments ?? []).map((each) =>
+        this.evaluator.evaluateToNumber(each),
+      );
+      const [su = DEFAULT_PARAMETRIC_SEGMENTS, sv = su] = counts;
+      const segments = [su, sv] as const;
+      if (
+        !segments.every(
+          (each) =>
+            Number.isInteger(each) &&
+            each >= 1 &&
+            each <= MAX_PARAMETRIC_SEGMENTS,
+        )
+      )
+        throw refuse(
+          `needs \`segments\` to be one whole number from 1 to ${MAX_PARAMETRIC_SEGMENTS}, or two (along u and v), not ${counts.map(String).join(" ")}`,
+        );
+      const wrap = [node.wrap?.u === true, node.wrap?.v === true] as const;
+      (["u", "v"] as const).forEach((name, axis) => {
+        if (wrap[axis] && at(segments, axis) < 3)
+          throw refuse(
+            `needs 3 or more \`segments\` along ${name} to \`wrap ${name}\`, not ${at(segments, axis)}`,
+          );
+      });
+      const range = (
+        name: "u" | "v",
+        written: [Expression, Expression] | undefined,
+      ): [number, number] => {
+        if (!written) return [0, 1];
+        const from = this.evaluator.evaluateToNumber(written[0]);
+        const to = this.evaluator.evaluateToNumber(written[1]);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || from === to)
+          throw refuse(
+            `needs \`range ${name}\` to be two different finite numbers, where ${name} starts and where it ends, not ${from} ${to}`,
+          );
+        return [from, to];
+      };
+      const [u0, u1] = range("u", node.rangeU);
+      const [v0, v1] = range("v", node.rangeV);
+
+      // The work, from `segments` alone, before a point is asked for.
+      const size = parametricSize(segments);
+      if (size.samples > MAX_PARAMETRIC_SAMPLES)
+        throw new ShapeScriptLimitError(
+          `${where} is more than is drawn: \`segments\` ${su} ${sv} are ${size.samples} points of its formula, and the most is ${MAX_PARAMETRIC_SAMPLES} — lower \`segments\``,
+        );
+      if (this.vertexCount + size.vertices > this.maxVertices)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxVertices} vertices: \`segments\` ${su} ${sv} take ${size.vertices}, and ${Math.max(0, this.maxVertices - this.vertexCount)} are left — lower \`segments\``,
+        );
+
+      const points = new Float64Array(size.samples * 3);
+      const called = `\`point\`${point.line === undefined ? "" : ` (line ${point.line})`}`;
+      this.symbols.pushScope();
+      try {
+        for (let j = 0; j <= sv; j++) {
+          const v = j === sv ? v1 : v0 + ((v1 - v0) * j) / sv;
+          for (let i = 0; i <= su; i++) {
+            const u = i === su ? u1 : u0 + ((u1 - u0) * i) / su;
+            this.symbols.set("u", u);
+            this.symbols.set("v", v);
+            for (const define of node.defines) this.evaluator.define(define);
+            const values = point.coordinates.map((coordinate) =>
+              this.evaluator.evaluate(coordinate),
+            );
+            const first = values[0];
+            const numbers: unknown[] =
+              values.length === 1 && Array.isArray(first) ? first : values;
+            if (
+              numbers.length !== 3 ||
+              !numbers.every(
+                (number) =>
+                  typeof number === "number" && Number.isFinite(number),
+              )
+            )
+              throw refuse(
+                `has a ${called} that is not three finite numbers at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"} — a division by 0, a root or a logarithm of a negative number, or a value that is not a number`,
+              );
+            points.set(numbers as number[], (j * (su + 1) + i) * 3);
+          }
+        }
+      } finally {
+        this.symbols.popScope();
+      }
+
+      const surface = parametricSurface(points, { segments, wrap });
+      if ("problem" in surface) {
+        const { problem } = surface;
+        if (problem.kind === "flat")
+          throw refuse(
+            `draws no surface: its ${called} is at one place, or along one line, for every u and v — use both \`u\` and \`v\` in it`,
+          );
+        const other = problem.along === "u" ? "v" : "u";
+        const [from, to] = problem.along === "u" ? [u0, u1] : [v0, v1];
+        throw refuse(
+          `cannot \`wrap ${problem.along}\`: its surface does not come back to where it started — at ${problem.along} = ${readable(to)} it is ${readable(problem.gap)} from where it is at ${problem.along} = ${readable(from)} (at ${other} step ${problem.index + 1}). Give \`range ${problem.along}\` one whole period of the formula, or leave \`wrap ${problem.along}\` out`,
+        );
+      }
+      return this.finishMesh(parametricGeometry(surface), node);
+    });
+  }
+
   /** `subdivision { levels n; ends round; crease …; loft { … } }`: the one
    *  `loft` its block builds, as the Catmull–Clark surface of the loft's
    *  control mesh (its sections' points, a quad between each two on
@@ -6117,6 +6266,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "tube",
   "smoothUnion",
   "subdivision",
+  "parametric",
   "deform",
   "modifier",
   "text",
