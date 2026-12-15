@@ -140,7 +140,12 @@ async function bundle(code: string): Promise<string> {
     ],
     build: {
       write: false,
-      rolldownOptions: { input: name, external: ["manifold-3d"] },
+      rolldownOptions: {
+        input: name,
+        external: ["manifold-3d"],
+        // (The synthesizer of `./sound` is imported dynamically.)
+        output: { codeSplitting: false },
+      },
     },
   });
   const chunks = [made]

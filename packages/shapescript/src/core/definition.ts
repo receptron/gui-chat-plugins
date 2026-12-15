@@ -421,6 +421,24 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       motion position 2 * cos(pi * time / 2) 0 2 * sin(pi * time / 2) orientation 0 time / 2
       sphere
   }
+- jingle (not upstream's: music for a model that moves, one block at the root. It starts and repeats with the motion
+  and the view plays it once the user turns sound on. Each line is an instrument, its melody in quotes and
+  optionally how loud, 0 to 1; the lines sound together. In a melody a note is a letter and an octave (C5, F#4,
+  Bb3) and lasts one beat, C5:2 two beats, C5:0.5 half a beat; C4+E4+G4 is a chord, - a rest, | a bar line that
+  only helps you read. tempo is beats a minute (120), start the second of the motion the first beat is at (0),
+  reverb "none", "room" or "hall". Instruments: musicbox, glockenspiel, vibraphone, marimba, xylophone, electricpiano,
+  organ, ukulele. Every note must end within the motion, 30 s at most; 6 lines and 160 notes at most. Use the same defines for the music and the motion, and write music only where the user would want it):
+  define beat 0.5
+  jingle {
+      tempo 60 / beat
+      musicbox "C5 E5 G5 E5 | F5:2 D5:2"
+      vibraphone "C4+G4:4 | B3+G4:4" 0.4
+  }
+  animate {
+      key 0 orientation 0
+      key 8 * beat orientation 0 2
+      cube
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the

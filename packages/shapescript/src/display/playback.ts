@@ -28,6 +28,19 @@ export interface ModelPlaybackOptions {
   playing?: boolean;
 }
 
+/** A clock a playback follows in place of its viewer's frames: the music a
+ *  model is played with (../sound), which must not be told the time by
+ *  anything slower or faster than itself. */
+export interface PlaybackClock {
+  /** Time begins to pass from `time` (seconds into the motion), wherever it
+   *  was before. A clock that cannot run yet does nothing. */
+  start(time: number): void;
+  stop(): void;
+  /** The time it is, from 0 to the motion's end and round again; undefined
+   *  while it does not run. */
+  time(): number | undefined;
+}
+
 export interface ModelPlayback {
   /** The length of the model's motion, in seconds: more than 0. */
   readonly duration: number;
@@ -47,6 +60,12 @@ export interface ModelPlayback {
    *  that passed since the frame before is added, round again past the end.
    *  True when the model moved. */
   frame(now: number): boolean;
+  /** Takes the time from `clock` from now on, or from the frames again with
+   *  null. The clock runs exactly while time passes here: it is started at
+   *  the model's time by a play, a seek and a let-go control, and stopped by
+   *  a pause, a held control and `dispose`. While it does not run though
+   *  asked to, time passes by the frames, and each asks it again. */
+  follow(clock: PlaybackClock | null): void;
   /** Told after every change of the time or of playing. Returns the way to
    *  stop being told. */
   listen(listener: () => void): () => void;
@@ -177,7 +196,10 @@ export function createModelPlayback(
   let last: number | undefined;
   let listeners: (() => void)[] = [];
   let disposed = false;
+  let clock: PlaybackClock | null = null;
 
+  /** Whether time passes. */
+  const passing = (): boolean => playing && !held && !disposed;
   const tell = (): void => {
     for (const listener of [...listeners]) listener();
   };
@@ -203,32 +225,56 @@ export function createModelPlayback(
       if (playing || disposed) return;
       playing = true;
       last = undefined;
+      if (passing()) clock?.start(time);
       tell();
     },
     pause() {
       if (!playing) return;
       playing = false;
       last = undefined;
+      clock?.stop();
       tell();
     },
     seek(next) {
       if (disposed) return;
-      if (stand(next)) tell();
+      if (!stand(next)) return;
+      if (passing()) clock?.start(time);
+      tell();
     },
     hold(next) {
+      const before = held;
       held = next;
       last = undefined;
+      if (held === before) return;
+      if (passing()) clock?.start(time);
+      else clock?.stop();
     },
     frame(now) {
-      if (!playing || held || disposed) return false;
+      if (!passing()) return false;
       const passed = last === undefined ? 0 : (now - last) / 1000;
       last = now;
-      // (A clock that stood still, or went back: no time passed.)
-      if (!(passed > 0) || !Number.isFinite(passed)) return false;
+      const told = clock?.time();
+      if (told !== undefined) {
+        if (!stand(told)) return false;
+        tell();
+        return true;
+      }
       // Round again: the end of a motion is where it began, or a cut to it.
-      if (!stand((time + passed) % duration)) return false;
-      tell();
-      return true;
+      // (A clock that stood still, or went back: no time passed.)
+      const moved =
+        passed > 0 &&
+        Number.isFinite(passed) &&
+        stand((time + passed) % duration);
+      clock?.start(time);
+      if (moved) tell();
+      return moved;
+    },
+    follow(next) {
+      if (disposed || next === clock) return;
+      clock?.stop();
+      clock = next;
+      last = undefined;
+      if (passing()) clock?.start(time);
     },
     listen(listener) {
       if (!disposed) listeners.push(listener);
@@ -240,6 +286,8 @@ export function createModelPlayback(
       disposed = true;
       playing = false;
       last = undefined;
+      clock?.stop();
+      clock = null;
       listeners = [];
     },
   };

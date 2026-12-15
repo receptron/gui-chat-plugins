@@ -302,7 +302,24 @@ export {
   playbackLabel,
   prefersReducedMotion,
 } from "../display/playback";
-export type { ModelPlayback, ModelPlaybackOptions } from "../display/playback";
+export type {
+  ModelPlayback,
+  ModelPlaybackOptions,
+  PlaybackClock,
+} from "../display/playback";
+// A script's `jingle`, as data: the score and its limits. What plays it, with
+// the synthesizer, is the `./sound` entry, for a page alone.
+export {
+  describeJingle,
+  JINGLE_INSTRUMENTS,
+  MAX_JINGLE_HELD,
+  MAX_JINGLE_HOLD,
+  MAX_JINGLE_NOTES,
+  MAX_JINGLE_PARTS,
+  MAX_JINGLE_SECONDS,
+  MAX_JINGLE_TEXT,
+} from "../shapescript/jingle";
+export type { JingleScore } from "../shapescript/jingle";
 export type { Framed } from "../display/camera";
 export {
   createModelDisplay,

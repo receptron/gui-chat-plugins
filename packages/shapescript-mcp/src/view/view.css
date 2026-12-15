@@ -166,6 +166,10 @@ button:disabled {
 #play {
   min-width: 4.5em;
 }
+/* As wide while it is being prepared. */
+#sound {
+  min-width: 5em;
+}
 #time {
   flex: 1;
   min-width: 0;

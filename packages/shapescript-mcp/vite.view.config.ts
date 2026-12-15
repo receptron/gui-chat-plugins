@@ -23,6 +23,19 @@ export default defineConfig({
     },
     rollupOptions: {
       external: ["manifold-3d"],
+      // The synthesizer a model's music is played with (JingleScript, loaded
+      // by the plugin's `./sound`) does not say that its modules only define
+      // things, so all of it would be kept: its guide for a language model,
+      // its sheet music, its MIDI. They do only that, and what `render` does
+      // not reach is left out.
+      treeshake: {
+        moduleSideEffects: [
+          {
+            test: /[\\/]node_modules[\\/]jinglescript[\\/]/,
+            sideEffects: false,
+          },
+        ],
+      },
       output: {
         inlineDynamicImports: true,
         // A library in the es format is left its whitespace by Vite, for

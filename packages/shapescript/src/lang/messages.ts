@@ -12,6 +12,12 @@ export interface Messages {
   pause: string;
   /** The accessible name of the time control beside it, in seconds. */
   playbackTime: string;
+  /** The sound button of a model with music, while it is silent. */
+  soundOn: string;
+  /** The same button while the music is on. */
+  soundOff: string;
+  /** Heading for why the music could not be played. */
+  soundError: string;
   parseError: string;
   editSource: string;
   scriptEditorLabel: string;

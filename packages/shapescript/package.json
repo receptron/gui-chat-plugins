@@ -19,6 +19,12 @@
       "require": "./dist/render.cjs",
       "default": "./dist/render.js"
     },
+    "./sound": {
+      "types": "./dist/sound/index.d.ts",
+      "import": "./dist/sound.js",
+      "require": "./dist/sound.cjs",
+      "default": "./dist/sound.js"
+    },
     "./vue": {
       "types": "./dist/vue/index.d.ts",
       "import": "./dist/vue.js",
@@ -43,6 +49,7 @@
   "dependencies": {
     "@gui-chat-plugin/common": "^0.1.0",
     "@types/three": "^0.187.0",
+    "jinglescript": "1.8.0",
     "manifold-3d": "^3.5.5",
     "three": "^0.187.0",
     "three-bvh-csg": "^0.0.19",

@@ -3,9 +3,10 @@ import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
-// Four entries: the server-facing `.`/core (tool definition + execute, which
+// Five entries: the server-facing `.`/core (tool definition + execute, which
 // only type-imports gui-chat-protocol), the browser `./vue` (View/Preview +
-// the Three.js renderer) and the SERVER-only `./render`. `vue` and
+// the Three.js renderer), the browser `./sound` (a model's music, which the
+// View and the MCP view share) and the SERVER-only `./render`. `vue` and
 // `gui-chat-protocol/vue` are externalised so the plugin and host share ONE
 // instance (the injected PLUGIN_RUNTIME_KEY Symbol must match). `three` itself
 // is external for the same reason: a host that draws the model with its own
@@ -24,6 +25,7 @@ export default defineConfig({
         core: resolve(__dirname, "src/core/index.ts"),
         vue: resolve(__dirname, "src/vue/index.ts"),
         render: resolve(__dirname, "src/render/index.ts"),
+        sound: resolve(__dirname, "src/sound/index.ts"),
       },
       name: "GuiChatPluginShapeScript",
       formats: ["es", "cjs"],
@@ -38,6 +40,10 @@ export default defineConfig({
         // ESM-only, with its WebAssembly beside it: imported dynamically by
         // the printable STL export and resolved by the host, never bundled.
         "manifold-3d",
+        // The synthesizer, imported dynamically by `./sound` when the user
+        // turns a model's music on: a host's bundler makes it a chunk of its
+        // own, and nothing else here names it.
+        "jinglescript/browser",
         "vue",
         "gui-chat-protocol",
         "gui-chat-protocol/vue",

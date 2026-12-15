@@ -52,6 +52,7 @@ import {
   ScatterNode,
   AnimateNode,
   AnimateKey,
+  JingleNode,
   AxisName,
   TextNode,
   ShapeProperties,
@@ -1904,6 +1905,7 @@ export class Parser {
       this.modifierBlock(token) !== undefined ||
       this.isScatterBlock(token) ||
       this.isAnimateBlock(token) ||
+      this.isJingleBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2138,34 +2140,9 @@ export class Parser {
     const { line } = this.current();
     try {
       this.advance();
-      const fields: SceneField[] = [];
       if (this.current().type !== TokenType.LBRACE)
-        return { type, line, fields };
-      this.advance();
-      this.skipNewlines();
-      while (this.current().type !== TokenType.RBRACE) {
-        const token = this.current();
-        if (
-          typeof token.value !== "string" ||
-          !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(token.value)
-        )
-          throw new ParseError(
-            token.type === TokenType.EOF
-              ? `Unterminated \`${type}\` block`
-              : `Expected a field name but got \`${String(token.value)}\``,
-            token.line,
-            token.column,
-          );
-        this.advance();
-        fields.push({
-          name: token.value.toLowerCase(),
-          value: this.parseVectorOrExpression(),
-        });
-        this.expectEndOfStatement();
-        this.skipNewlines();
-      }
-      this.advance();
-      return { type, line, fields };
+        return { type, line, fields: [] };
+      return { type, line, fields: this.parseSceneFields(type) };
     } catch (error) {
       if (!(error instanceof ParseError)) throw error;
       this.pos = start;
@@ -2173,6 +2150,50 @@ export class Parser {
       this.skipSceneBlock(type);
       return { type, line, fields: [], unread: error.message };
     }
+  }
+
+  /** `{ name value … }`, one field a line, from its opening brace to past its
+   *  closing one. */
+  private parseSceneFields(type: string): SceneField[] {
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const fields: SceneField[] = [];
+    while (this.current().type !== TokenType.RBRACE) {
+      const token = this.current();
+      if (
+        typeof token.value !== "string" ||
+        !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(token.value)
+      )
+        throw new ParseError(
+          token.type === TokenType.EOF
+            ? `Unterminated \`${type}\` block`
+            : `Expected a field name but got \`${String(token.value)}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      fields.push({
+        name: token.value.toLowerCase(),
+        value: this.parseVectorOrExpression(),
+      });
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    return fields;
+  }
+
+  /** `jingle {`, on the same terms as `bevel {`: not a keyword, so a script's
+   *  own `jingle` value, function or block keeps its name. */
+  private isJingleBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "jingle");
+  }
+
+  /** `jingle { name value … }`: the fields as a `camera`'s are written. Which
+   *  names mean something is the converter's to say. */
+  private parseJingle(): JingleNode {
+    const { line } = this.advance(); // consume 'jingle'
+    return { type: "jingle", line, fields: this.parseSceneFields("jingle") };
   }
 
   /** Steps over a block that could not be read, to its closing brace. */
@@ -3999,6 +4020,7 @@ export class Parser {
           if (modifier) return this.parseModifier(modifier);
           if (this.isScatterBlock(token)) return this.parseScatter();
           if (this.isAnimateBlock(token)) return this.parseAnimate();
+          if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)
