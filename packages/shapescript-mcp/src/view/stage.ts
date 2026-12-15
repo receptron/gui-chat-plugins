@@ -176,6 +176,14 @@ export function makeStage(holder: HTMLElement): Stage {
       // The shadow goes where the model does, from where it opens.
       playback?.listen(() => lighting.update());
       lighting.update();
+      // And the script's camera and lights that move (`key`, `target`).
+      const played = playback;
+      played?.listen(() => {
+        lighting.setTime(played.time);
+        view.setTime(played.time);
+      });
+      lighting.setTime(played?.time ?? 0);
+      view.setTime(played?.time ?? 0);
       scene.background = info.background
         ? new THREE.Color(
             info.background[0],

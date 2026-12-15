@@ -27,6 +27,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { refractionOf } from "../shapescript/refraction";
+import { aimOf, lightAt } from "../shapescript/stage";
 import type { ScriptLight } from "../shapescript/toThreeJS";
 import { poseBoxReader } from "./playback";
 
@@ -55,20 +56,34 @@ export const SCRIPT_LIGHT_NAME = "script-light";
  *  does not dim with distance (this package's choice: no falloff was taken
  *  from upstream) and casts no shadow. */
 function lightOf(light: ScriptLight): THREE.Light {
-  const color = new THREE.Color(...light.color);
-  const intensity = SCRIPT_LIGHT_INTENSITY * light.intensity;
-  const { position, direction } = light;
-  let made: THREE.Light;
-  if (position && direction) {
-    const spot = new THREE.SpotLight(
-      color,
-      intensity,
-      0,
-      // (Three.js takes half the cone, and no more than a quarter turn.)
-      THREE.MathUtils.degToRad((light.spread ?? SCRIPT_LIGHT_SPREAD) / 2),
-      light.penumbra ?? SCRIPT_LIGHT_PENUMBRA,
-      0,
+  const { position } = light;
+  const direction = aimOf(light);
+  const made: THREE.Light =
+    position && direction
+      ? new THREE.SpotLight(0xffffff, 1, 0, 0, 0, 0)
+      : position
+        ? new THREE.PointLight(0xffffff, 1, 0, 0)
+        : direction
+          ? new THREE.DirectionalLight()
+          : new THREE.AmbientLight();
+  made.name = SCRIPT_LIGHT_NAME;
+  return shine(made, light);
+}
+
+/** Puts a script's light as it is (for one that changes, as it is at a
+ *  time: `lightAt`) into the Three.js light made of it. */
+function shine(made: THREE.Light, light: ScriptLight): THREE.Light {
+  made.color.setRGB(...light.color);
+  made.intensity = SCRIPT_LIGHT_INTENSITY * light.intensity;
+  const { position } = light;
+  const direction = aimOf(light);
+  const spot = made as THREE.SpotLight;
+  if (spot.isSpotLight && position && direction) {
+    // (Three.js takes half the cone, and no more than a quarter turn.)
+    spot.angle = THREE.MathUtils.degToRad(
+      (light.spread ?? SCRIPT_LIGHT_SPREAD) / 2,
     );
+    spot.penumbra = light.penumbra ?? SCRIPT_LIGHT_PENUMBRA;
     spot.position.set(position.x, position.y, position.z);
     spot.target.position.set(
       position.x + direction.x,
@@ -77,16 +92,11 @@ function lightOf(light: ScriptLight): THREE.Light {
     );
     // (The target is not in the scene, so nothing else updates it.)
     spot.target.updateMatrixWorld();
-    made = spot;
-  } else if (position) {
-    made = new THREE.PointLight(color, intensity, 0, 0);
+  } else if ((made as THREE.PointLight).isPointLight && position)
     made.position.set(position.x, position.y, position.z);
-  } else if (direction) {
+  else if ((made as THREE.DirectionalLight).isDirectionalLight && direction)
     // Shines from its position toward its target, which stays the origin.
-    made = new THREE.DirectionalLight(color, intensity);
     made.position.set(-direction.x, -direction.y, -direction.z);
-  } else made = new THREE.AmbientLight(color, intensity);
-  made.name = SCRIPT_LIGHT_NAME;
   return made;
 }
 
@@ -219,6 +229,11 @@ export interface ViewerLighting {
    *  change of pose. Does nothing but under the studio rig, for a model that
    *  goes from place to place. */
   update(): void;
+  /** Brings the script's lights that change or follow something (`key`,
+   *  `target`) to how they are at `time`, in seconds of the playback
+   *  (`lightAt`, read where the model now stands): call it after each change
+   *  of the time, and for the first. Any other light stays as it is. */
+  setTime(time: number): void;
   /** The script's own lights (`sceneInfoOf(model).lights`), or null for
    *  none, in place of the ones given before. Under the default rig they are
    *  lit at once: ambient ones beside the default lights, and any other kind
@@ -299,6 +314,8 @@ export function createViewerLighting(
   let reflecting: THREE.MeshStandardMaterial[] = [];
   /** The script's lights, in the scene whichever rig is entered. */
   let scripted: THREE.Light[] = [];
+  /** Those that change or follow something, with what each is made of. */
+  let staged: { made: THREE.Light; light: ScriptLight }[] = [];
 
   /** Says which lights are lit, for the rig entered and the script's lights
    *  as they now are. The studio rig is its own; under the default one the
@@ -363,6 +380,7 @@ export function createViewerLighting(
       light.dispose();
     }
     scripted = [];
+    staged = [];
   };
 
   const uncast = (): void => {
@@ -575,9 +593,16 @@ export function createViewerLighting(
     update() {
       studio?.follow?.();
     },
+    setTime(time) {
+      for (const { made, light } of staged) shine(made, lightAt(light, time));
+    },
     setScript(lights) {
       unscript();
       scripted = (lights ?? []).map(lightOf);
+      staged = (lights ?? []).flatMap((light, index) => {
+        const made = scripted[index];
+        return light.stage && made ? [{ made, light }] : [];
+      });
       if (scripted.length > 0) scene.add(...scripted);
       arrange();
       reflect();

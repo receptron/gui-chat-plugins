@@ -21,6 +21,7 @@ import { disposeObject3D } from "../shapescript/dispose";
 import { describeJingle } from "../shapescript/jingle";
 import { describePhysics } from "../shapescript/physics";
 import { describeSkeletons } from "../shapescript/skeleton";
+import { describeStage } from "../shapescript/stage";
 import {
   describeShapeReport,
   shapeReportOf,
@@ -100,6 +101,8 @@ function describeSceneInfo(info: ShapeScriptSceneInfo): string {
   if (info.skeletons) parts.push(describeSkeletons(info.skeletons));
   if (info.physics) parts.push(describePhysics(info.physics));
   if (info.jingle) parts.push(describeJingle(info.jingle));
+  const stage = describeStage(info);
+  if (stage) parts.push(stage);
   if (info.logs.length) parts.push(`Output:\n${info.logs.join("\n")}`);
   return parts.length ? `\n${parts.join("\n")}` : "";
 }

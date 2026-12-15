@@ -591,6 +591,7 @@ It is a subset of upstream's camera, and this is all of it:
 | `orientation roll yaw pitch`                       | Which way it looks, with every orientation's units and signs: half-turns, clockwise. A camera that is not turned looks down -Z; a positive yaw turns it toward +X, a positive pitch tips it down. Only the direction is kept: the viewers hold the horizon level, so a **roll** is reported in a warning and not shown. |
 | `fov`                                              | The vertical angle of view in half-turns, above 0 and under 1. A camera without it has upstream's default, 60° (`SCRIPT_CAMERA_FOV`). A `fov` of 0 or less is upstream's orthographic view, which the viewers do not have: it is reported in a warning and the camera is kept without it, in perspective at that 60°.   |
 | `name`                                             | Read and unused: there is one camera to look from.                                                                                                                                                                                                                                                                      |
+| `target`, `key`, `ease`                            | This package's own: what it looks at, and where it is at a time of the model's motion ([below](#a-camera-and-lights-that-move-key-target-cut)).                                                                                                                                                                         |
 | anything else (`width`, `height`, `background`, …) | Not used, and named in a warning. `width` and `height` size the picture upstream's app exports; here the frame is the host's.                                                                                                                                                                                           |
 
 What a camera leaves out is filled in from the model:
@@ -654,14 +655,15 @@ light {
 It is a subset of upstream's light
 ([Lights](https://shapescript.info/mac/lights.html)), and this is all of it:
 
-| Field                        | What the viewers do with it                                                                                                                                                                                                 |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `color`                      | The light's colour, written as any colour is: numbers, a hex colour, a name. White without one. Its **alpha is the light's brightness** (`color 1 1 1 0.5`, `color red 0.5`): 1 without one, and more than 1 is brighter.   |
-| `position x y z`             | Where a point light or a spotlight stands, in the script's units. One value is X alone, as every `position`.                                                                                                                |
-| `orientation roll yaw pitch` | Which way a directional light or a spotlight shines, with every orientation's units and signs: half-turns, clockwise. A light that is not turned shines down -Z, as a camera looks; the same values turn both the same way. |
-| `spread`                     | A spotlight's alone: the whole angle of its cone in half-turns, from 0 to 1. 0.25 (45°) without one, as upstream (`SCRIPT_LIGHT_SPREAD`).                                                                                   |
-| `penumbra`                   | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one, as upstream (`SCRIPT_LIGHT_PENUMBRA`).               |
-| anything else (`shadow`, …)  | Named in a warning and not used.                                                                                                                                                                                            |
+| Field                                | What the viewers do with it                                                                                                                                                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `color`                              | The light's colour, written as any colour is: numbers, a hex colour, a name. White without one. Its **alpha is the light's brightness** (`color 1 1 1 0.5`, `color red 0.5`): 1 without one, and more than 1 is brighter.   |
+| `position x y z`                     | Where a point light or a spotlight stands, in the script's units. One value is X alone, as every `position`.                                                                                                                |
+| `orientation roll yaw pitch`         | Which way a directional light or a spotlight shines, with every orientation's units and signs: half-turns, clockwise. A light that is not turned shines down -Z, as a camera looks; the same values turn both the same way. |
+| `spread`                             | A spotlight's alone: the whole angle of its cone in half-turns, from 0 to 1. 0.25 (45°) without one, as upstream (`SCRIPT_LIGHT_SPREAD`).                                                                                   |
+| `penumbra`                           | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one, as upstream (`SCRIPT_LIGHT_PENUMBRA`).               |
+| `intensity`, `target`, `key`, `ease` | This package's own: the brightness in place of the colour's alpha, what a spotlight aims at, and how the light is at a time of the model's motion ([below](#a-camera-and-lights-that-move-key-target-cut)).                 |
+| anything else (`shadow`, …)          | Named in a warning and not used.                                                                                                                                                                                            |
 
 Which of `position` and `orientation` a light has says what kind it is, as upstream:
 
@@ -3400,6 +3402,119 @@ sound.dispose(); // gives the audio device back
 `scripts/verify-jingle.ts` holds both built viewers to this in the installed Google Chrome, reading
 the page's own audio graph: in its runs the model stood within 6 ms of a note's time as the note
 sounded, from the start, a round later, and after a seek, a pause, a hidden page and a mute.
+
+### A camera and lights that move: `key`, `target`, `cut`
+
+Not upstream's. The script's own [`camera`](#the-scripts-own-camera) and
+[`light`s](#the-scripts-own-lights) take `key` lines, as an `animate` does: where the camera
+stands, what it looks at and how wide it sees, and what colour, how bright and where each light
+is, at a time of the model's own motion. A `target` follows a part of the model by name as it
+moves. So a dance is filmed in shots, cut on the bar, with follow-spots on the dancers.
+
+```
+rig humanoid {
+    name "lead"
+    clip walk around 2 duration 12
+}
+camera {
+    fov 0.25
+    ease curve
+    key 0 position 0 1.8 7 target "lead"
+    key 4 position 5 2.5 3
+    key 8 position 0 3 -6
+    key 8 cut position 0 1.6 0 target "lead/head" fov 0.12
+    key 12 position 0 1.6 0
+}
+light { color 0.2 }
+light {
+    position 0 6 0
+    target "lead"
+    spread 0.12
+    color 1 0.4 0.7 1.5
+    key bar 2 color 0.4 0.8 1 2
+    key bar 4 cut intensity 0.4
+}
+cylinder {
+    position 0 -0.05 0
+    size 6 0.1 6
+}
+```
+
+- **A key** is `key t` and one or more words, each once, with its values: a camera's `position`,
+  `orientation`, `target` and `fov`; a light's `color` (its alpha the brightness, as in a line),
+  `intensity` (the brightness alone, in place of the alpha), `position`, `orientation`, `target`,
+  `spread` and `penumbra`. Each value is what the block's own line of the word takes. Keys are in
+  the order of their times.
+- **Time** is seconds from the start of the motion, or `beat n` or `bar n` counted from the
+  `jingle`'s first beat at its tempo (from 0: `bar 2` is two bars in; a bar is 4 beats,
+  `STAGE_BAR_BEATS`, a `dance`'s own). Without a jingle, 120 beats a minute from 0 s.
+- **Between keys** each word goes on its own from the key before that names it to the next, and
+  holds its first key's value before it and its last's after it. The block's `ease`: `linear`
+  (the default), `smooth` (out of each key and into the next), `hold`, or `curve`, a smooth path
+  through every key with no corner at one (a camera that flies round). A direction is the mix of
+  the two, made a unit again.
+- **A cut**: `key t cut …` is jumped to. What was in force holds until its time, and a cut may be
+  at the same time as the key before it (two keys, the end of a shot and the start of the next).
+  A curve does not reach across a cut.
+- **The block's own lines** are its values at 0 s: a camera with `fov 0.3` and `key 4 fov 0.1`
+  zooms from the one to the other. Where a word has a key at 0 s, its line is not used, and a
+  warning says so.
+- **`target "name"`** is looked at (a camera; it takes the place of an `orientation`, which is
+  then reported unused), or aimed at (a light, from its `position`: a light with a target is a
+  spotlight). It follows what the model has of that name wherever the motion takes it: a shape,
+  an `animate`, a `skeleton` or a `rig` with `name "lead"` (a line those three now take, as a
+  shape always has; a skeleton or a rig is followed by its first bone, a rig's hips), or a bone
+  in one, as `"lead/head"`. `target x y z` is a point. Between a key of one dancer and a key of
+  another the camera pans from where the one is to where the other is. A name the model does not
+  have is reported and not followed.
+- **The timeline is the model's.** The keys play with its motion (a rig's `dance` or `clip`, an
+  `animate`, a `physics`) and go round with it: end where you began, or cut back to the first
+  shot. A key after the motion's end is reported, and on a model that does not move the camera
+  and the lights stand as at 0 s, with a warning. Where each is at a time is a function of that
+  time alone and of where the model then stands, so play, pause, a seek, a drag of the time and
+  a loop give the same view at the same time however it was reached.
+- **Kinds.** A light's kind is said by all its lines and keys together (a `position` in any of
+  them, and an `orientation` or a `target`), and stays that one kind. A `target` without a
+  `position`, and a `spread` or `penumbra` on a light that is no spotlight, are reported unused.
+- **What is not read**, as for any camera and light, skips that block with a warning that says
+  why, and never stops the script: keys out of order (two at a time but for a cut), a key with no
+  time or no word, a word twice in a key, a value its word does not take (a key's `fov` of 0 or
+  less too), an `ease` that is none of the four, more than 1,024 keys (`MAX_STAGE_KEYS`). `key`,
+  `cut`, `target` and `intensity` are not keywords: a script that defines `key` reads its camera
+  as before.
+
+**In the viewers** (the View and the MCP view, by one module each). The camera goes where the
+script has it at the playback's time, frame by frame, while nobody has moved it: the user's
+turn, pan or zoom takes it, and it stays theirs through the playback; **Reset** gives it back to
+the script, where the script has it at that moment. A host's viewpoint is looked from in its
+place, as before. The angle of view is the camera's `fov` at the time. The lights change with
+the time under the default lights; the studio's put them out, as any script light. Nothing is
+built again for a frame: a light's colour, brightness, place and aim, and the camera's place,
+target and angle, are set.
+
+**Everywhere else** the camera and the lights are as at 0 s, as the model is: the View's report,
+the thumbnails and every export. A viewer still of `renderShapeScript` at a `time` is seen from
+the camera and lit by the lights as they are then. The camera and the lights are never part of
+the model: its size and the GLB, USDZ and STL files are the same with them as without.
+
+The tools tell what moves:
+`Stage: the camera moves: 5 keys to 12 s (1 cut), curve, following "lead", "lead/head". 1 light moves: a spot light, 2 keys to 8 s (1 cut), linear, following "lead".`
+
+```ts
+const camera = cameraAt(sceneInfoOf(model).camera, 3.5); // where it is at 3.5 s
+const light = lightAt(sceneInfoOf(model).lights[0], 3.5); // as the model stands then
+view.setTime(playback.time); // createViewerCamera: goes there, while the script's
+lighting.setTime(playback.time); // createViewerLighting: the lights with keys
+```
+
+The sample "A Duet in Four Shots" films a dancer and her partner in four shots on the bar lines
+of an original tune: a wide view that flies in, a close-up of the lead's spin, a low shot that
+pans from the partner to her, and a crane that comes down to the opening view; a follow-spot on
+each changes colour, and a third sweeps the curtain.
+
+Not yet: a camera that follows a target's place as well as looking at it (`follow`), a roll, an
+orthographic camera, shadows from the lights, a `meter` other than 4 for `bar`, and keys on a
+light's or camera's own clock apart from the model's.
 
 ### The whole motion in a GLB or a USDZ
 

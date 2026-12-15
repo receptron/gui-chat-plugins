@@ -4559,6 +4559,203 @@ light {
     },
   },
   {
+    name: "Stage",
+    args: {
+      title: "A Duet in Four Shots",
+      script: `// Two dancers on a round stage, filmed in four shots: a wide view that flies
+// in on a curve, a close-up of the lead as she spins, a low shot that pans
+// from her partner back to her, and a crane that comes down to the opening
+// view, so it goes round without a seam. The camera and the lights have key
+// lines in the jingle's bars: the camera's target follows a dancer by name,
+// the follow-spots change colour, and a third light sweeps the curtain. Turn
+// the view to take the camera; Reset gives it back. Press the sound button
+// to hear the tune
+define violet 0.55 0.3 1
+define rose 1 0.35 0.65
+define sky 0.35 0.8 1
+define amber 1 0.8 0.45
+
+background 0.02 0.02 0.05
+
+// ── The tune: eight bars at 128, a vibraphone over a marimba bass and
+// electric piano chords, and a glockenspiel run as each spin ends
+jingle {
+    tempo 128
+    reverb "hall"
+    vibraphone "A4 C5 E5 A5 | G5:1.5 E5:0.5 D5 C5 | F4 A4 C5 F5 | E5:2 B4:2 | A4 C5 E5 G5 | F5:1.5 D5:0.5 E5 C5 | D5 F5 E5 B4 | A4:3 -" 0.7
+    marimba "A2 E3 A2 E3 | C3 G3 C3 G3 | F2 C3 F2 C3 | E2 B2 E2 G#2 | A2 E3 A2 E3 | D3 A3 D3 A3 | G2 D3 E2 B2 | A2 E3 A2:2" 0.8
+    electricpiano "A3+C4+E4:2 A3+C4+E4:2 | C4+E4+G4:2 C4+E4+G4:2 | F3+A3+C4:2 F3+A3+C4:2 | E3+G#3+B3:4 | A3+C4+E4:2 A3+C4+E4:2 | D4+F4+A4:2 D4+F4+A4:2 | G3+B3+D4:2 E3+G#3+B3:2 | A3+C4+E4:4" 0.3
+    glockenspiel "-:4 | -:4 | -:4 | -:2 E6:0.5 B5:0.5 G#5:0.5 E5:0.5 | -:4 | -:4 | -:4 | -:2 A6:0.5 E6:0.5 C6:0.5 A5:0.5" 0.4
+}
+
+// ── The camera: four shots, cut on the bar lines. Each key says where it
+// stands and what it looks at; ease curve flies through the keys of a shot
+camera {
+    fov 0.2
+    ease curve
+    key 0 position 0 2.2 9 target 0 1 0
+    key bar 1.5 position 3.4 1.7 6.2 target "lead"
+    key bar 3 position 1.2 1.5 3.4 target "lead"
+    // The lead spins in the fourth bar: close on her head, going round her
+    key bar 3 cut position -2.4 1.9 2.1 target "lead/head" fov 0.1
+    key bar 4 position -0.2 1.8 2.9 target "lead/head"
+    // Low, from the front: her partner spins, and the camera pans to her
+    key bar 4 cut position 2.8 0.45 3.4 target "partner" fov 0.16
+    key bar 6 position -2.6 0.5 3.4 target "lead"
+    // A crane from above, down to where it began
+    key bar 6 cut position 0 5.6 4.2 target 0 0.6 0 fov 0.24
+    key bar 8 position 0 2.2 9 target 0 1 0 fov 0.2
+}
+
+// ── The lead, in rose, and her partner, a chibi in sky blue. Each has a
+// name, which the camera and the lights follow
+rig humanoid {
+    name "lead"
+    position -0.85 0 0
+    orientation 0 0.5 0
+    height 1.6
+    color 0.98 0.86 0.84
+    accent rose
+    dance {
+        step bars 1 with clap
+        sidestep beats 4 left with wave right
+        sidestep beats 4 right with wave left
+        spin bars 1 left turns 2 with jazz
+        kick beats 4 with point right
+        heel beats 4 right with nod
+        spin bars 1 right
+        hold bars 1 with wave both
+    }
+    attach "head" {
+        sphere {
+            position -0.07 0.2 0
+            size 0.13
+            color 0.2 0.1 0.08
+        }
+    }
+}
+rig chibi {
+    name "partner"
+    position 0.95 0 0.25
+    orientation 0 0.5 0
+    height 1.1
+    color 0.98 0.88 0.8
+    accent sky
+    dance {
+        tap bars 1 with clap
+        step bars 1 with wave both
+        sidestep beats 4 right with jazz
+        sidestep beats 4 left
+        spin bars 1 right
+        heel beats 4 right with nod
+        kick bars 1 with point left
+        hold bars 1 with jazz
+    }
+    attach "head" {
+        for z in -1 to 1 step 2 {
+            cone {
+                position 0 0.3 z * 0.09
+                orientation z * 0.25 0 0
+                size 0.09 0.12 0.09
+                color amber
+            }
+        }
+    }
+}
+
+// ── The stage: a round floor with a gold rim, a curtain, and stars
+cylinder {
+    position 0 -0.06 0
+    size 5 0.12 5
+    material wood
+    color 0.32 0.2 0.14
+}
+cylinder {
+    position 0 -0.065 0
+    size 5.1 0.11 5.1
+    color amber
+    metallicity 0.6
+    roughness 0.3
+}
+cube {
+    position 0 -0.13 2
+    size 26 0.02 16
+    color 0.03 0.025 0.05
+    roughness 0.9
+}
+for n in -32 to 32 {
+    cylinder {
+        position n * 0.3 3 -2.6 + 0.06 * cos(n * 1.7)
+        size 0.36 6.4 0.24
+        color 0.16 0.05 0.22
+        roughness 0.85
+    }
+}
+seed 7
+for n in 1 to 48 {
+    sphere {
+        position rnd * 16 - 8 3 + rnd * 3 -2.4
+        size 0.03 + rnd * 0.03
+        color 1 0.95 0.8
+        glow 1 0.9 0.7
+    }
+}
+for n in -5 to 5 {
+    sphere {
+        position n * 0.42 0.02 2.45 - abs(n) * 0.06
+        size 0.1 0.07 0.1
+        color 1 0.92 0.7
+        glow 1 0.85 0.55
+    }
+}
+
+// ── A dim wash, a cool light from behind for their outlines, a follow-spot
+// on each dancer that changes colour on the bar, and one that sweeps the
+// curtain from side to side
+light { color 0.14 0.1 0.2 }
+light {
+    color 0.6 0.7 1 0.9
+    orientation 0 1 0.22
+}
+light {
+    position -3 6 5
+    target "lead"
+    spread 0.1
+    penumbra 0.5
+    color rose 1.8
+    key bar 3 color rose 1.8
+    key bar 3.5 color 1 1 1 2.6
+    key bar 4 color amber 1.8
+    key bar 7 color amber 1.8
+    key bar 8 color rose 1.8
+}
+light {
+    position 3 6 5
+    target "partner"
+    spread 0.08
+    penumbra 0.5
+    color sky 1.6
+    key bar 4 color sky 1.6
+    key bar 4.5 color 1 1 1 2.4
+    key bar 5 color violet 1.8
+    key bar 7 color violet 1.8
+    key bar 8 color sky 1.6
+}
+light {
+    position 0 7 0.5
+    spread 0.14
+    penumbra 0.7
+    color violet 1.4
+    ease smooth
+    key 0 target -4.5 2.5 -2.5
+    key bar 2 target 4.5 2.5 -2.5
+    key bar 4 target -4.5 2.5 -2.5
+    key bar 6 target 4.5 2.5 -2.5
+    key bar 8 target -4.5 2.5 -2.5
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

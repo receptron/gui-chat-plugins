@@ -696,6 +696,30 @@ wave|jazz|clap|point` turns an arm or both over what the move does, `with nod` t
     `SkeletonSway`.
   - New sample: "A Twirl in a Ponytail and a Flared Skirt", a dancer whose ponytail and skirt swing
     out as the dancer spins, to a tune of eight bars.
+- **A camera and lights that move: `key`, `target` and `cut` in a `camera` or a `light`.** An
+  extension of this package. `key t …` lines in seconds, or `key bar n` and `key beat n` of the
+  `jingle`'s tempo from its first beat, say where the camera stands, what it looks at and its
+  `fov` (a zoom), and a light's `color`, `intensity` (new: the brightness, in place of the
+  colour's alpha), `position`, aim, `spread` and `penumbra`, on the model's own timeline. `ease
+linear|smooth|hold|curve` goes between keys (`curve` a smooth path through them), and `key t
+cut …` jumps there, the shot before held until then. `target "lead"` looks at, or aims a
+  spotlight at, a part of the model by name wherever its motion takes it: a shape, an `animate`,
+  a `skeleton` or a `rig` (each now takes `name`; a rig is followed by its hips), or a bone in it
+  as `"lead/head"`; `target x y z` is a point. Both viewers go there frame by frame while nobody
+  has turned the view; the user's own turn takes the camera, and Reset gives it back where the
+  script has it then. A seek, a loop and a still of `renderShapeScript` at a `time` see the same.
+  As for any camera and light, what cannot be read skips the block with a warning and never stops
+  the script, and nothing of it is in the model or an export. A camera or a light without keys
+  or a named target is what it was, and none of the words is a keyword (README, "A camera and
+  lights that move").
+  - `sceneInfoOf(model).camera.stage` and `.lights[…].stage` have the channels, keys, cuts and
+    what each follows, and the tool's answer says so in a `Stage:` sentence. New on `.`:
+    `cameraAt`, `lightAt`, `aimOf`, `channelAt`, `describeStage`, `MAX_STAGE_KEYS`,
+    `STAGE_EASES`, `STAGE_BAR_BEATS` and the types `StageCamera`, `StageLight`, `StageChannel`
+    and `StageEase`; `ScriptCamera` and `ScriptLight` have `look` and `stage`;
+    `createViewerCamera(…).setTime(time)` and `createViewerLighting(…).setTime(time)`.
+  - New sample: "A Duet in Four Shots", two dancers filmed in four shots cut on the bar, with a
+    follow-spot on each and one sweeping the curtain, to an original tune of eight bars.
 
 ## 8.4.1
 

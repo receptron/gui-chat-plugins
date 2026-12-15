@@ -26,6 +26,12 @@
 - With the plugin's `dance` blocks in a rig (moves one after another on the beat of the `jingle`,
   blended, with overlays such as a wave): the language description says how to write one and to put
   the jingle above it; the answers say its tempo, its moves and whether it loops without a jump.
+- With the plugin's `key`, `target` and `cut` lines in a `camera` or a `light` (a camera that is
+  directed in shots and follows a dancer, follow-spots that change colour): the language
+  description says how to write them, the answers say what moves and what it follows, and the
+  view plays them with the model. The view's address stays `ui://shapescript/view-0.4.0.html`: a
+  host that kept a copy of that view from before this change skips such a camera or light, with a
+  warning, until it reads the view again.
 
 ## 0.3.0
 

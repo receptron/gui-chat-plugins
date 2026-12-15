@@ -73,6 +73,7 @@ import {
   DetailNode,
   CameraNode,
   LightNode,
+  SceneField,
   JingleNode,
   PathNode,
   PathCommand,
@@ -365,6 +366,64 @@ import {
   type DanceMoveName,
 } from "./dance";
 import { parseShapeScript } from "./parser";
+import {
+  MAX_STAGE_KEYS,
+  STAGE_EASES,
+  aimOf,
+  cameraAt,
+  lightAt,
+  type StageCamera,
+  type StageChannel,
+  type StageEase,
+  type StageLight,
+} from "./stage";
+
+/** A `camera`'s or a `light`'s value as read: numbers, or the name of what
+ *  a `target` follows. */
+type StageValue = number[] | string;
+
+/** One `key` line of a `camera` or a `light`, as read: its time as written,
+ *  and the channels it sets. */
+interface StageKeyDraft {
+  time: number;
+  unit?: "beat" | "bar";
+  cut: boolean;
+  line: number;
+  set: Map<string, StageValue>;
+}
+
+/** A `camera`'s or a `light`'s fields, as read (`readStage`). */
+interface StageRead {
+  statics: Map<string, StageValue>;
+  keys: StageKeyDraft[];
+  ease: StageEase;
+  /** Whether a line or a key sets the channel. */
+  has(channel: string): boolean;
+  drop(channel: string): void;
+  /** True where it moves or follows something: made once the model is. */
+  readonly staged: boolean;
+}
+
+/** How many beats a `bar` of a `key` is: the 4 of a `dance`'s own bar. */
+export const STAGE_BAR_BEATS = 4;
+
+/** The word of a channel, where it is not the channel's own name. */
+const STAGE_WORDS: Readonly<Record<string, string>> = {
+  direction: "orientation",
+  look: "target",
+};
+
+/** One to three numbers as a point: the rest 0, as every `position`. */
+const pad3 = (values: readonly number[]): number[] => [
+  values[0] ?? 0,
+  values[1] ?? 0,
+  values[2] ?? 0,
+];
+const tripleOf = (values: readonly number[]) => ({
+  x: values[0] ?? 0,
+  y: values[1] ?? 0,
+  z: values[2] ?? 0,
+});
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
@@ -419,6 +478,13 @@ export interface ScriptCamera {
    *  Absent for a camera with no `fov`, or one of 0 or less: the viewer then
    *  uses upstream's default, SCRIPT_CAMERA_FOV (../display/camera). */
   fov?: number;
+  /** `target x y z`, or where what a `target` names is: the point it looks
+   *  at, in place of a `direction`. */
+  look?: { x: number; y: number; z: number };
+  /** Its `key` lines and what its `target` follows (`stage.ts`): where it
+   *  is at a time is `cameraAt(camera, time)`. The rest of this is where it
+   *  is at 0 s. Absent for a camera that neither moves nor follows. */
+  stage?: StageCamera;
 }
 
 /** How many of a script's lights that are not ambient are used: upstream's
@@ -454,6 +520,13 @@ export interface ScriptLight {
    *  inward, the light fades over (0 to 1). Absent without one: the viewer
    *  then uses SCRIPT_LIGHT_PENUMBRA (../display/lighting). */
   penumbra?: number;
+  /** Where what a spotlight's `target` names is at a time: what it aims at,
+   *  in place of its `direction` (`aimOf`). Only in `lightAt`'s answer. */
+  look?: { x: number; y: number; z: number };
+  /** Its `key` lines and what its `target` follows (`stage.ts`): how it is
+   *  at a time is `lightAt(light, time)`. The rest of this is how it is at
+   *  0 s. Absent for a light that neither changes nor follows. */
+  stage?: StageLight;
 }
 
 /** What one CSG block of the script did. A block inside a loop or a function
@@ -1415,6 +1488,13 @@ export class Converter {
   private camera: ScriptCamera | undefined;
   /** The script's `light` blocks that are used, in the order written. */
   private readonly lights: ScriptLight[] = [];
+  /** The `camera` and `light`s that move or follow something, made once
+   *  the model is (`finishStage`). */
+  private readonly stageDrafts: {
+    where: string;
+    read: StageRead;
+    place: (stage: StageCamera & StageLight) => void;
+  }[] = [];
   /** The script's `jingle`, with where it is for an error: its score is made
    *  once the model's motion is known. */
   private jingle: { draft: JingleDraft; where: string } | undefined;
@@ -1502,6 +1582,7 @@ export class Converter {
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.finishAnimation(group);
       this.finishJingle(group);
+      this.finishStage(group);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
@@ -1955,6 +2036,10 @@ export class Converter {
    *    that names no `fov`.
    *  - `name`, which is read and has nothing to choose between here.
    *
+   *  And this package's own (`stage.ts`): `target` (a point, or the name of
+   *  a part of the model to follow), `key` lines of any of these at a time,
+   *  and `ease`.
+   *
    *  Anything else (`width`, `height`, `background`, …) is named in a
    *  warning, as are a camera that is not the script's first, one inside a
    *  block, a loop or a condition, or after a `translate`, `rotate` or
@@ -1978,53 +2063,320 @@ export class Converter {
       return skip("only the script's first camera is looked from");
     this.cameraSeen = true;
 
-    const camera: ScriptCamera = {};
     const unused: string[] = [];
     const notes: string[] = [];
+    const note = (said: string): void => {
+      if (!notes.includes(said)) notes.push(said);
+    };
+    /** A camera's word as the channels it sets; undefined for a word it
+     *  does not use. */
+    const word = (
+      name: string,
+      value: Expression,
+      keyed: boolean,
+    ): [string, StageValue][] | undefined => {
+      if (name === "position")
+        return [["position", pad3(this.fieldNumbers(name, value, 3))]];
+      if (name === "orientation") {
+        const turn = this.rotationOf(value);
+        const { x, y, z } = new THREE.Vector3(0, 0, -1)
+          .applyQuaternion(turn)
+          .normalize();
+        // Level means the camera's right-hand side has no height.
+        if (Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(turn).y) > 1e-6)
+          note("its roll is not kept — the viewer holds the horizon level");
+        return [["direction", [x, y, z]]];
+      }
+      if (name === "fov") {
+        const [fov = 0] = this.fieldNumbers(name, value, 1);
+        if (fov >= 1 || (keyed && fov <= 0))
+          throw new Error(
+            `\`fov\` is in half-turns, above 0 and under 1 (0.3 is 54°)${keyed ? " in a `key`" : ""}`,
+          );
+        if (fov > 0) return [["fov", [fov * 180]]];
+        note(
+          "a `fov` of 0 or less (an orthographic view) is not supported — the view is in perspective, as if the camera named no `fov`",
+        );
+        return [["fov", []]];
+      }
+      if (name === "target") return [["look", this.stageTarget(value)]];
+      return undefined;
+    };
+    let read: StageRead;
     this.symbols.pushScope();
     this.symbols.reseed(0);
     try {
-      for (const { name, value } of node.fields) {
-        if (name === "position") {
-          const [x = 0, y = 0, z = 0] = this.fieldNumbers(name, value, 3);
-          camera.position = { x, y, z };
-        } else if (name === "orientation") {
-          const turn = this.rotationOf(value);
-          const { x, y, z } = new THREE.Vector3(0, 0, -1)
-            .applyQuaternion(turn)
-            .normalize();
-          camera.direction = { x, y, z };
-          // Level means the camera's right-hand side has no height.
-          const rolled =
-            Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(turn).y) > 1e-6;
-          const note =
-            "its roll is not kept — the viewer holds the horizon level";
-          if (rolled && !notes.includes(note)) notes.push(note);
-        } else if (name === "fov") {
-          const [fov = 0] = this.fieldNumbers(name, value, 1);
-          delete camera.fov;
-          const note =
-            "a `fov` of 0 or less (an orthographic view) is not supported — the view is in perspective, as if the camera named no `fov`";
-          if (fov <= 0) {
-            if (!notes.includes(note)) notes.push(note);
-          } else if (fov >= 1)
-            throw new Error(
-              "`fov` is in half-turns, above 0 and under 1 (0.3 is 54°)",
-            );
-          else camera.fov = fov * 180;
-        } else if (name !== "name" && !unused.includes(name)) unused.push(name);
-      }
+      read = this.readStage(node.fields, word, (name) => {
+        if (name !== "name" && !unused.includes(name)) unused.push(name);
+      });
     } catch (error) {
       return skip(error instanceof Error ? error.message : String(error));
     } finally {
       this.symbols.popScope();
+    }
+    if (read.has("look") && read.has("direction")) {
+      note("its `orientation` is not used — it looks at its `target`");
+      read.drop("direction");
     }
     if (unused.length > 0)
       notes.push(
         `${unused.map((name) => `\`${name}\``).join(", ")} ${unused.length > 1 ? "are" : "is"} not used by this viewer`,
       );
     if (notes.length > 0) this.warn(`${where}: ${notes.join("; ")}`);
+    if (read.staged) {
+      this.stageDrafts.push({
+        where,
+        read,
+        place: (stage) => {
+          this.camera = cameraAt({ stage }, 0);
+        },
+      });
+      return;
+    }
+    const { statics } = read;
+    const camera: ScriptCamera = {};
+    const position = statics.get("position");
+    const direction = statics.get("direction");
+    const look = statics.get("look");
+    const fov = statics.get("fov");
+    if (Array.isArray(position)) camera.position = tripleOf(position);
+    if (Array.isArray(direction)) camera.direction = tripleOf(direction);
+    if (Array.isArray(look)) camera.look = tripleOf(look);
+    if (Array.isArray(fov) && fov[0] !== undefined) camera.fov = fov[0];
     if (Object.keys(camera).length > 0) this.camera = camera;
+  }
+
+  /** A `target`: the name of what to follow, or a point. */
+  private stageTarget(value: Expression): StageValue {
+    const raw = this.evaluator.evaluate(value);
+    if (typeof raw === "string") {
+      if (raw.trim() === "") throw new Error("`target` names nothing");
+      return raw;
+    }
+    return pad3(this.fieldNumbers("target", value, 3));
+  }
+
+  /** The fields of a `camera` or a `light`: each word as the channels it
+   *  sets, the block's own lines (`statics`) apart from its `key` lines, and
+   *  its `ease`. An `intensity` is read after a `color`, whose alpha it
+   *  takes the place of. Throws what is wrong, with the line of its key. */
+  private readStage(
+    fields: readonly SceneField[],
+    word: (
+      name: string,
+      value: Expression,
+      keyed: boolean,
+    ) => [string, StageValue][] | undefined,
+    unused: (name: string) => void,
+  ): StageRead {
+    const statics = new Map<string, StageValue>();
+    const keys: StageKeyDraft[] = [];
+    let ease: StageEase | undefined;
+    const lastly = (all: readonly SceneField[]): SceneField[] => [
+      ...all.filter(({ name }) => name !== "intensity"),
+      ...all.filter(({ name }) => name === "intensity"),
+    ];
+    for (const field of lastly(fields)) {
+      const { name, value, key } = field;
+      if (key) {
+        try {
+          const [time = 0] = this.fieldNumbers("key", value, 1);
+          if (time < 0) throw new Error(`its time is 0 or more, not ${time}`);
+          const set = new Map<string, StageValue>();
+          for (const one of lastly(key.fields))
+            for (const [channel, values] of word(one.name, one.value, true) ??
+              [])
+              set.set(channel, values);
+          keys.push({
+            time,
+            ...(key.unit ? { unit: key.unit } : {}),
+            cut: key.cut === true,
+            line: key.line,
+            set,
+          });
+        } catch (error) {
+          throw new Error(
+            `the \`key\` on line ${key.line}: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          );
+        }
+        if (keys.length > MAX_STAGE_KEYS)
+          throw new Error(`it has more than ${MAX_STAGE_KEYS} \`key\` lines`);
+      } else if (name === "ease") {
+        const said =
+          value.type === "string"
+            ? value.value
+            : String(this.evaluator.evaluate(value));
+        ease = STAGE_EASES.find((one) => one === said);
+        if (!ease)
+          throw new Error(
+            `\`ease\` is ${STAGE_EASES.join(", ")}, not \`${said}\``,
+          );
+      } else {
+        const set = word(name, value, false);
+        if (!set) unused(name);
+        else for (const [channel, values] of set) statics.set(channel, values);
+      }
+    }
+    const has = (channel: string): boolean =>
+      statics.has(channel) || keys.some(({ set }) => set.has(channel));
+    return {
+      statics,
+      keys,
+      ease: ease ?? "linear",
+      has,
+      drop: (channel) => {
+        statics.delete(channel);
+        for (const { set } of keys) set.delete(channel);
+      },
+      get staged() {
+        return (
+          keys.length > 0 ||
+          [...statics.values()].some((value) => typeof value === "string")
+        );
+      },
+    };
+  }
+
+  /** The `camera` and `light`s that move or follow something, made once the
+   *  model is: their beats are the jingle's, and what they follow is in the
+   *  model. One that cannot be made is skipped, as any camera or light is,
+   *  with a warning that says why. */
+  private finishStage(root: THREE.Group): void {
+    const tempo = this.jingle?.draft.tempo ?? jingleDraft().tempo;
+    const start = this.jingle?.draft.start ?? jingleDraft().start;
+    const beat = 60 / tempo;
+    const duration = animationOf(root)?.duration ?? 0;
+    const found = new Map<string, THREE.Object3D | null>();
+    const follow = (name: string): THREE.Object3D | null => {
+      if (!found.has(name)) found.set(name, this.stagePart(root, name));
+      return found.get(name) ?? null;
+    };
+    for (const { where, read, place } of this.stageDrafts) {
+      const notes: string[] = [];
+      const { statics, keys, ease } = read;
+      // Seconds, in the order written.
+      const times = keys.map(({ time, unit }) =>
+        unit === "bar"
+          ? start + time * STAGE_BAR_BEATS * beat
+          : unit === "beat"
+            ? start + time * beat
+            : time,
+      );
+      const wrong = keys.findIndex(
+        (key, index) =>
+          index > 0 &&
+          ((times[index] ?? 0) < (times[index - 1] ?? 0) ||
+            ((times[index] ?? 0) === (times[index - 1] ?? 0) && !key.cut)),
+      );
+      if (wrong >= 0) {
+        this.warn(
+          `${where} was skipped: the \`key\` on line ${keys[wrong]?.line} is at ${readable(times[wrong] ?? 0)} s, not after the key before it (a key at the same time is a \`cut\`)`,
+        );
+        continue;
+      }
+      // What it follows: a part of the model, found by name.
+      const follows: string[] = [];
+      const part = (value: StageValue): StageValue | THREE.Object3D | null => {
+        if (typeof value !== "string") return value;
+        const object = follow(value);
+        if (!object) {
+          const said = `\`target "${value}"\` is not in the model — it is not followed (name a shape, an \`animate\`, a \`rig\` or a bone with \`name\`, and a bone in it as "lead/head")`;
+          if (!notes.includes(said)) notes.push(said);
+          return null;
+        }
+        if (!follows.includes(value)) follows.push(value);
+        return object;
+      };
+      const channels: Record<string, StageChannel> = {};
+      const named = new Set([
+        ...statics.keys(),
+        ...keys.flatMap(({ set }) => [...set.keys()]),
+      ]);
+      for (const channel of named) {
+        const keyed = keys.flatMap((key, index) => {
+          const value = key.set.get(channel);
+          return value === undefined
+            ? []
+            : [{ key, time: times[index] ?? 0, value }];
+        });
+        // The block's own line is where the channel is at 0 s: before its
+        // first key, unless that key is at 0 s itself.
+        const own = statics.get(channel);
+        const first = keyed[0]?.time ?? Infinity;
+        if (own !== undefined && first <= 0)
+          notes.push(
+            `its own \`${STAGE_WORDS[channel] ?? channel}\` line is not used — it has a key of it at 0 s`,
+          );
+        const listed = [
+          ...(own !== undefined && first > 0
+            ? [{ time: 0, cut: false, value: own }]
+            : []),
+          ...keyed.map(({ key, time, value }) => ({
+            time,
+            cut: key.cut,
+            value,
+          })),
+        ];
+        const made: StageChannel = { times: [], cuts: [], values: [] };
+        for (const { time, cut, value } of listed) {
+          const resolved = part(value);
+          // (An empty value is a `fov` of 0 or less: the viewer's own.)
+          if (
+            resolved === null ||
+            (Array.isArray(resolved) && resolved.length === 0)
+          )
+            continue;
+          made.times.push(time);
+          made.cuts.push(cut);
+          made.values.push(resolved as readonly number[] | THREE.Object3D);
+        }
+        if (made.times.length > 0) channels[channel] = made;
+      }
+      const end = Math.max(0, ...times);
+      if (keys.length > 0 && end > 0) {
+        if (!(duration > 0))
+          notes.push(
+            "nothing in the model moves, so it stands as at 0 s — its keys play on the model's motion (an `animate`, a `rig`'s `clip` or `dance`)",
+          );
+        else if (end > duration + 1e-9)
+          notes.push(
+            `its last key, at ${readable(end)} s, is after the motion ends at ${readable(duration)} s, and the view goes round at ${readable(duration)} s`,
+          );
+      }
+      if (notes.length > 0) this.warn(`${where}: ${notes.join("; ")}`);
+      place({
+        ease,
+        ...channels,
+        follows,
+        keys: keys.length,
+        cutCount: keys.filter(({ cut }) => cut).length,
+        end,
+      });
+    }
+  }
+
+  /** The part of the model a `target` names: an object of that name, or
+   *  one inside another ("lead/head"). A skeleton or a rig is followed by its
+   *  first bone (a rig's hips), which carries the body where it goes. */
+  private stagePart(root: THREE.Object3D, name: string): THREE.Object3D | null {
+    let found = root.getObjectByName(name);
+    if (!found && name.includes("/")) {
+      let inside: THREE.Object3D | undefined = root;
+      for (const part of name.split("/"))
+        inside = inside?.getObjectByName(part.trim());
+      found = inside;
+    }
+    if (!found) return null;
+    const skeleton = this.skeletons.find(({ object }) => object === found);
+    return skeleton?.bones[0]?.object ?? found;
+  }
+
+  /** `name "lead"` of an `animate`, a `skeleton` or a `rig`, as a shape's
+   *  is: read in the scope the block is written in. */
+  private nameOf(group: THREE.Object3D, properties: ShapeProperties): void {
+    if (properties.name !== undefined)
+      group.name = String(this.evaluator.evaluate(properties.name));
   }
 
   /** True for a statement of the script itself (in no block, loop, condition
@@ -2050,8 +2402,14 @@ export class Converter {
    *  - `spread`, the whole angle of a spotlight's cone in half-turns, 0 to 1.
    *  - `penumbra`, how much of that cone the light fades over, 0 to 1.
    *
-   *  Which of `position` and `orientation` it has says what kind it is
-   *  (`ScriptLight`). Anything else (`shadow`, …) is named in a warning, as
+   *  And this package's own (`stage.ts`): `intensity` (the brightness, in
+   *  place of the colour's alpha), `target` (a point, or the name of a part
+   *  of the model to follow: a spotlight aimed at it), `key` lines of any of
+   *  these at a time, and `ease`.
+   *
+   *  Which of `position` and `orientation` (or `target`) it has says what
+   *  kind it is (`ScriptLight`). Anything else (`shadow`, …) is named in a
+   *  warning, as
    *  are a `spread` or a `penumbra` on a light that is no spotlight, a light
    *  inside a block, a loop or a condition, or after a `translate`, `rotate`
    *  or `scale`, one whose values are not what the field takes, and a light
@@ -2070,49 +2428,77 @@ export class Converter {
         "only a light at the root of the script (in no block, loop or condition), before any `translate`, `rotate` or `scale`, is used",
       );
 
-    let color: RGBA = [1, 1, 1, 1];
-    let position: ScriptLight["position"];
-    let direction: ScriptLight["direction"];
-    let spread: number | undefined;
-    let penumbra: number | undefined;
     const unused: string[] = [];
+    /** A light's word as the channels it sets. */
+    const word = (
+      name: string,
+      value: Expression,
+    ): [string, StageValue][] | undefined => {
+      if (name === "color" || name === "colour") {
+        const [red, green, blue, alpha] = this.requireFiniteColor(
+          rgbaOf(this.evaluator.evaluate(value)),
+        );
+        if ([red, green, blue, alpha].some((channel) => channel < 0))
+          throw new Error(
+            "`color` takes no negative value (its alpha is the light's brightness)",
+          );
+        return [
+          ["color", [red, green, blue]],
+          ["intensity", [alpha]],
+        ];
+      }
+      if (name === "intensity") {
+        const [intensity = 0] = this.fieldNumbers(name, value, 1);
+        if (intensity < 0)
+          throw new Error("`intensity` is 0 or more (1 is a light's own)");
+        return [["intensity", [intensity]]];
+      }
+      if (name === "position")
+        return [["position", pad3(this.fieldNumbers(name, value, 3))]];
+      if (name === "orientation") {
+        const { x, y, z } = new THREE.Vector3(0, 0, -1)
+          .applyQuaternion(this.rotationOf(value))
+          .normalize();
+        return [["direction", [x, y, z]]];
+      }
+      if (name === "spread")
+        return [["spread", [this.unitNumber(name, value) * 180]]];
+      if (name === "penumbra")
+        return [["penumbra", [this.unitNumber(name, value)]]];
+      if (name === "target") return [["look", this.stageTarget(value)]];
+      return undefined;
+    };
+    let read: StageRead;
     this.symbols.pushScope();
     this.symbols.reseed(0);
     try {
-      for (const { name, value } of node.fields) {
-        if (name === "color" || name === "colour") {
-          color = this.requireFiniteColor(
-            rgbaOf(this.evaluator.evaluate(value)),
-          );
-          if (color.some((channel) => channel < 0))
-            throw new Error(
-              "`color` takes no negative value (its alpha is the light's brightness)",
-            );
-        } else if (name === "position") {
-          const [x = 0, y = 0, z = 0] = this.fieldNumbers(name, value, 3);
-          position = { x, y, z };
-        } else if (name === "orientation") {
-          const { x, y, z } = new THREE.Vector3(0, 0, -1)
-            .applyQuaternion(this.rotationOf(value))
-            .normalize();
-          direction = { x, y, z };
-        } else if (name === "spread") {
-          spread = this.unitNumber(name, value) * 180;
-        } else if (name === "penumbra") {
-          penumbra = this.unitNumber(name, value);
-        } else if (!unused.includes(name)) unused.push(name);
-      }
+      read = this.readStage(node.fields, word, (name) => {
+        if (!unused.includes(name)) unused.push(name);
+      });
     } catch (error) {
       return skip(error instanceof Error ? error.message : String(error));
     } finally {
       this.symbols.popScope();
     }
 
-    const kind: ScriptLight["kind"] = position
-      ? direction
+    const notes: string[] = [];
+    const positioned = read.has("position");
+    if (read.has("look") && !positioned) {
+      notes.push(
+        "its `target` is not used — a light aims at one from its `position`",
+      );
+      read.drop("look");
+    }
+    if (read.has("look") && read.has("direction")) {
+      notes.push("its `orientation` is not used — it aims at its `target`");
+      read.drop("direction");
+    }
+    const aimed = read.has("direction") || read.has("look");
+    const kind: ScriptLight["kind"] = positioned
+      ? aimed
         ? "spot"
         : "point"
-      : direction
+      : aimed
         ? "directional"
         : "ambient";
     if (
@@ -2124,28 +2510,60 @@ export class Converter {
         `only the script's first ${MAX_SCRIPT_LIGHTS} lights that are not ambient are used`,
       );
 
-    const notes: string[] = [];
-    const cone = [
-      ...(spread === undefined ? [] : ["`spread`"]),
-      ...(penumbra === undefined ? [] : ["`penumbra`"]),
-    ];
-    if (kind !== "spot" && cone.length > 0)
+    const cone = (["spread", "penumbra"] as const).filter((one) =>
+      read.has(one),
+    );
+    if (kind !== "spot" && cone.length > 0) {
       notes.push(
-        `${cone.join(" and ")} ${cone.length > 1 ? "are" : "is"} a spotlight's (a light with both a \`position\` and an \`orientation\`) and ${cone.length > 1 ? "are" : "is"} not used`,
+        `${cone.map((one) => `\`${one}\``).join(" and ")} ${cone.length > 1 ? "are" : "is"} a spotlight's (a light with both a \`position\` and an \`orientation\`) and ${cone.length > 1 ? "are" : "is"} not used`,
       );
+      for (const one of cone) read.drop(one);
+    }
     if (unused.length > 0)
       notes.push(
         `${unused.map((name) => `\`${name}\``).join(", ")} ${unused.length > 1 ? "are" : "is"} not used by this viewer`,
       );
     if (notes.length > 0) this.warn(`${where}: ${notes.join("; ")}`);
 
-    const [red, green, blue, intensity] = color;
+    const index = this.lights.length;
+    const plain: ScriptLight = { kind, color: [1, 1, 1], intensity: 1 };
+    if (read.staged) {
+      this.lights.push(plain);
+      this.stageDrafts.push({
+        where,
+        read,
+        place: (stage) => {
+          this.lights[index] = lightAt({ ...plain, stage }, 0);
+        },
+      });
+      return;
+    }
+    const { statics } = read;
+    const number = (channel: string): number | undefined => {
+      const value = statics.get(channel);
+      return Array.isArray(value) ? value[0] : undefined;
+    };
+    const color = statics.get("color");
+    const position = statics.get("position");
+    const direction = statics.get("direction");
+    const look = statics.get("look");
+    const spread = number("spread");
+    const penumbra = number("penumbra");
+    const at = Array.isArray(position) ? tripleOf(position) : undefined;
+    const aim =
+      at && Array.isArray(look)
+        ? aimOf({ position: at, look: tripleOf(look) })
+        : Array.isArray(direction)
+          ? tripleOf(direction)
+          : undefined;
     this.lights.push({
       kind,
-      color: [red, green, blue],
-      intensity,
-      ...(position ? { position } : {}),
-      ...(direction ? { direction } : {}),
+      color: Array.isArray(color)
+        ? [color[0] ?? 1, color[1] ?? 1, color[2] ?? 1]
+        : [1, 1, 1],
+      intensity: number("intensity") ?? 1,
+      ...(at ? { position: at } : {}),
+      ...(aim ? { direction: aim } : {}),
       ...(kind === "spot" && spread !== undefined ? { spread } : {}),
       ...(kind === "spot" && penumbra !== undefined ? { penumbra } : {}),
     });
@@ -5810,6 +6228,7 @@ export class Converter {
     // Before anything is built, so a model over its budget leaves nothing.
     if (apart) this.chargeNode();
     const group = new THREE.Group();
+    this.nameOf(group, properties);
     this.animateDepth++;
     try {
       this.inScope(group, () => {
@@ -5877,9 +6296,10 @@ export class Converter {
     let skins: SkeletonSkin[] = [];
     let sways: SkeletonSway[] = [];
     const outer = { skeleton: this.skeleton, attaching: this.attaching };
+    const group = new THREE.Group();
+    this.nameOf(group, properties);
     this.skeleton = state;
     this.attaching = false;
-    const group = new THREE.Group();
     try {
       this.inScope(group, () => {
         this.resetFrame();

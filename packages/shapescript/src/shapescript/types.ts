@@ -437,6 +437,21 @@ export interface SceneField {
   /** Lower case. */
   name: string;
   value: Expression;
+  /** A `key` line of a `camera` or a `light` (`name` is "key", and `value`
+   *  its time): what the block is at that time. */
+  key?: SceneKey;
+}
+
+/** `key 2 position 0 1 5 fov 0.2`, `key bar 4 cut target "lead"`: a
+ *  `camera`'s or a `light`'s values at a time, in seconds, or counted in the
+ *  jingle's beats or bars from its first beat. */
+export interface SceneKey {
+  line: number;
+  unit?: "beat" | "bar";
+  /** Jumped to: what was in force holds until the key's time. */
+  cut?: true;
+  /** Each word of the key once, with its values. */
+  fields: SceneField[];
 }
 
 /** A command upstream renders but this renderer does not (`font`):
