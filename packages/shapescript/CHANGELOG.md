@@ -28,11 +28,15 @@
 
 - **`smoothUnion` and `smoothDifference` take 4096 parts (`MAX_SMOOTH_PARTS`, was 1024).** A
   part's cost is the work bound's (`MAX_SMOOTH_WORK`, 100,000,000 steps counted from the parts'
-  boxes, unchanged), so spread-out parts are cheap: a slab with 2,304 studs builds in about 40 ms,
-  4096 balls on a plane in about 45 ms; 4096 heaped together are refused by the work bound as
-  before. `smoothIntersection` stays at 1024 (`MAX_SMOOTH_INTERSECTION_PARTS`): it measures every
-  two parts against each other before its grid, 0.3 s at 1024 and about 5 s at 4096. The refusal
-  now names its block (a difference's said "smooth union"), and an intersection's says why.
+  boxes, unchanged), so spread-out parts are cheap: a mat of 48 × 48 overlapping beads (2,304
+  parts, one body) builds in about 50 ms, 4096 balls on a plane in about 45 ms; 4096 heaped
+  together are refused by the work bound as before. `smoothIntersection` stays at 1024
+  (`MAX_SMOOTH_INTERSECTION_PARTS`): it measures every two parts against each other before its
+  grid, 0.3 s at 1024 and about 5 s at 4096. The refusal now names its block (a difference's said
+  "smooth union"), and an intersection's says why. A difference's no longer says to join several
+  with a `union`, which would fill one block's cuts back in with another's body: it says to use
+  fewer cuts, or to cut in batches, this block first in a `difference` and the other cuts after
+  it as a `smoothUnion` (their rims not rounded by its `blend`).
 
 - **Studio lighting, to compare with the default.** The View has a **Studio Lighting** toggle,
   off unless pressed: an environment map made in the page (a neutral room with soft boxes, no

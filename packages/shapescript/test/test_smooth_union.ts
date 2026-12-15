@@ -1204,10 +1204,55 @@ describe("what smoothUnion refuses", () => {
         assert.deepEqual(warnings, []);
         assert.equal(meshes.length, 1);
       });
+      // Not "joined by a union": a union of two differences fills one's
+      // cuts back in with the other's body.
       refused(
         cuts(MAX_SMOOTH_PARTS),
-        /^Error: `smoothDifference` \(line 1\) has more than 4096 parts, the most a smooth difference takes — draw it as several, joined by a `union`$/,
+        /^Error: `smoothDifference` \(line 1\) has more than 4096 parts, the most a smooth difference takes — use fewer cuts, or cut in batches: this block with at most 4095 cuts first in a `difference`, then the other cuts after it as a `smoothUnion` \(their rims are not rounded by this block's `blend`\)$/,
       );
+    });
+
+    it("a difference cut in batches, as its refusal says, takes every cut", () => {
+      const BAR = "capsule 0 0 0 8 0 0 radius 1";
+      const FIRST = ["ball 1 1 0 radius 0.6", "ball 2.5 1 0 radius 0.6"];
+      const OTHERS = ["ball 5 1 0 radius 0.6", "ball 6.5 1 0 radius 0.6"];
+      const block = (cuts: string[]) =>
+        [
+          "smoothDifference {",
+          " blend 0.05",
+          " resolution 96",
+          ` ${BAR}`,
+          ...cuts.map((cut) => ` ${cut}`),
+          "}",
+        ].join("\n");
+      const volume = (script: string) => solid(script, volumeOf);
+      const all = volume(block([...FIRST, ...OTHERS]));
+      const first = volume(block(FIRST));
+      const batched = volume(
+        [
+          "difference {",
+          ` ${inset(block(FIRST))}`,
+          " smoothUnion {",
+          "  blend 0.05",
+          "  resolution 64",
+          ...OTHERS.map((cut) => `  ${cut}`),
+          " }",
+          "}",
+        ].join("\n"),
+      );
+      // The second batch is cut too, to within the blend and the grids…
+      assert.ok(first - batched > (first - all) * 0.4, `${batched} ${first}`);
+      assert.ok(Math.abs(batched - all) < all * 0.01, `${batched} ${all}`);
+      // …where a union of two differences would leave the bar whole.
+      const unioned = volume(
+        [
+          "union {",
+          ` ${inset(block(FIRST))}`,
+          ` ${inset(block(OTHERS))}`,
+          "}",
+        ].join("\n"),
+      );
+      assert.ok(unioned > first * 0.99, `${unioned} ${first}`);
     });
 
     it("are 1024 for an intersection, which measures every two against each other", () => {
@@ -1233,25 +1278,37 @@ describe("what smoothUnion refuses", () => {
       );
     });
 
-    it("draw a practical sparse body of more than 1024: a studded mat", () => {
-      // A slab and 48 × 48 studs, 2305 parts: refused before, one closed body.
-      const mat = [
-        "smoothUnion {",
-        " blend 0.15",
-        " resolution 192",
-        " capsule -0.5 0 -0.5 47.5 0 -0.5 radius 0.3",
-        " for i in 0 to 47 {",
-        "  for j in 0 to 47 {",
-        "   ball i 0.3 j radius 0.35",
-        "  }",
-        " }",
-        "}",
-      ].join("\n");
-      build(mat, (meshes, warnings) => {
+    it("draw a practical sparse body of more than 1024: a mat of beads", () => {
+      // 48 × 48 beads a unit apart, 2304 parts: refused before. Each bead
+      // (radius 0.6) overlaps its neighbours, so the mat is one body; one
+      // mesh with no open edge would not say so on its own (beads of radius
+      // 0.35 would be 2304 closed bodies in the one mesh).
+      const mat = (radius: number) =>
+        [
+          "smoothUnion {",
+          " blend 0.15",
+          " resolution 192",
+          " for i in 0 to 47 {",
+          "  for j in 0 to 47 {",
+          `   ball i 0 j radius ${radius}`,
+          "  }",
+          " }",
+          "}",
+        ].join("\n");
+      build(mat(0.6), (meshes, warnings) => {
         assert.deepEqual(warnings, []);
         assert.equal(meshes.length, 1);
       });
-      solid(mat, (world) => assert.equal(surfaceOf(world).open, 0));
+      solid(mat(0.6), (world) => {
+        const surface = surfaceOf(world);
+        assert.equal(surface.open, 0);
+        assert.equal(surface.bodies, 1);
+      });
+      solid(mat(0.35), (world) => {
+        const surface = surfaceOf(world);
+        assert.equal(surface.open, 0);
+        assert.equal(surface.bodies, 48 * 48);
+      });
     });
   });
 

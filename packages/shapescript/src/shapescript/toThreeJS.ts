@@ -11440,7 +11440,11 @@ export class Converter {
             throw refuse(
               operation === "intersection"
                 ? `has more than ${most} parts, the most a smooth intersection takes (it measures every two of them against each other) — draw it as several, joined by an \`intersection\``
-                : `has more than ${most} parts, the most a smooth ${operation} takes — draw it as several, joined by a \`union\``,
+                : operation === "difference"
+                  ? // Not "joined by a union": a union of the pieces would
+                    // fill one piece's cuts back in with another.
+                    `has more than ${most} parts, the most a smooth difference takes — use fewer cuts, or cut in batches: this block with at most ${most - 1} cuts first in a \`difference\`, then the other cuts after it as a \`smoothUnion\` (their rims are not rounded by this block's \`blend\`)`
+                  : `has more than ${most} parts, the most a smooth union takes — draw it as several, joined by a \`union\``,
             );
           // Each expression once, in order: `ball rnd 0 0` draws one number.
           const numbers: unknown[] = command.coordinates

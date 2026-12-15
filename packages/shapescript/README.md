@@ -1629,10 +1629,13 @@ One statement a line, as everywhere.
   the same body drawn finer.
 - Parts may come from `for` loops, with `define`s among them. A block takes at most 4096 parts
   (`MAX_SMOOTH_PARTS`; 1024 for a `smoothIntersection`, below). What a part costs is the work
-  below, counted from its own box, so many parts are cheap when they are spread out: a slab with
-  48 × 48 studs (2,305 parts at `resolution 192`) builds in about 40 ms, 4096 balls on a plane in
-  about 45 ms and 4096 beads on a coil in about 80 ms (Node 24, a macOS arm64 laptop, median of
-  3). 4096 heaped together are refused by the work bound, with the resolution that fits.
+  below, counted from its own box, so many parts are cheap when they are spread out: a mat of
+  48 × 48 beads a unit apart (2,304 parts, radius 0.6 so each overlaps its neighbours, one body,
+  at `resolution 192`) builds in about 50 ms, 4096 balls on a plane in about 45 ms and 4096 beads
+  on a coil in about 80 ms (Node 24, a macOS arm64 laptop, medians of 3 or more runs). 4096 heaped together
+  are refused by the work bound, with the resolution that fits. Parts that neither overlap nor
+  come within the blend of each other stay separate bodies in the one mesh: the same mat with
+  beads of radius 0.35 is 2,304 closed bodies.
 - The options any shape takes: `position`, `orientation`, `size` (which scales the finished
   body), `color` and the material properties, `name`. `detail` is not the resolution.
 - It is a shape like any other: `define body smoothUnion { … }` is a value to place again, and a
@@ -1725,7 +1728,27 @@ smoothDifference {
 ```
 
 - **`smoothDifference`** is its **first part, less every part after it**: a bowl, a socket, a
-  groove. `blend` rounds the rim a cut leaves, and the cuts may be written in any order.
+  groove. `blend` rounds the rim a cut leaves, and the cuts may be written in any order. It
+  takes 4096 parts, its first and 4095 cuts. More is refused with "has more than 4096 parts, the
+  most a smooth difference takes — use fewer cuts, or cut in batches: this block with at most
+  4095 cuts first in a `difference`, then the other cuts after it as a `smoothUnion` (their rims
+  are not rounded by this block's `blend`)". Not as several blocks joined by a `union`: each
+  block's body would fill the others' cuts back in.
+
+  ```text
+  difference {
+      smoothDifference {
+          blend 0.05
+          capsule 0 0 0 8 0 0 radius 1
+          ball 1 1 0 radius 0.6
+      }
+      smoothUnion {
+          blend 0
+          ball 5 1 0 radius 0.6
+      }
+  }
+  ```
+
 - **`smoothIntersection`** is what **every part holds**: a lens, a pebble. `blend` rounds its
   edges. Every two parts must overlap. It takes at most 1024 parts
   (`MAX_SMOOTH_INTERSECTION_PARTS`), since every two are measured against each other before
