@@ -2399,8 +2399,10 @@ What is refused, on the line of the `scatter`, with the reason:
 **Bounded work.** The numbers are checked before anything is built, and everything is counted
 before a copy is made: the surface's triangles and the copies' objects (refused over
 100,000,000 steps, `MAX_SCATTER_WORK`), the objects against the conversion's own count
-(`maxNodes`, 100,000), and the vertices the copies draw against the vertex budget, each copy's
-though they are stored once. A `scatter` inside the block is copied whole, so its copies are
+(`maxNodes`, 100,000), and the vertices the copies draw: where the `scatter` is drawn as it is,
+the first copy's against the vertex budget and every copy's against the drawn one
+(`maxDrawnVertices`, 20,000,000), since they are stored once; inside a boolean or a builder,
+each copy's against the vertex budget. A `scatter` inside the block is copied whole, so its copies are
 counted again in each: 300 copies of 400 are 120,000 objects, refused before one is made. What
 the block built on the way (the surface, the first of the copies) is not charged once it is
 done. The surface is read where it is, with no copy of it made.
@@ -4146,12 +4148,65 @@ browser, which renders it — and an unseeded generator lets those two runs take
 branches.
 
 Conversion limits cover nodes (100,000), loop/path work (100,000 iterations), detail (3–256),
-aggregate vertices (5,000,000, including CSG intermediates), and a coarse 30-second wall-clock
-budget checked between nodes — it refuses to start the next node once the budget is spent, but
-cannot interrupt one long boolean. Every one is overridable through `ConversionOptions`.
+aggregate vertices (5,000,000 allocated, including CSG intermediates; 20,000,000 drawn), and a
+coarse 30-second wall-clock budget checked between nodes — it refuses to start the next node
+once the budget is spent, but cannot interrupt one long boolean. Every one is overridable
+through `ConversionOptions`.
+
+**Repeated shapes are built once.** A primitive (`cube`, `sphere`, `icosphere`, `cylinder`,
+`cone`, `torus`, `circle`, `square`, `polygon`, `roundrect`) written again with the same numbers
+— its size, `detail`, `sides`, radii, the values its expressions came to — is the first one's
+geometry, and one with the same colour and material too is the first one's material. Each is
+still a mesh of its own, placed where it was written, so its transform, its name, a `scatter`
+or a viewer's instancing, every export and the report are as they were. Only where the shape is
+drawn as it is: an operand of a boolean or a builder (`union`, `difference`, `mesh`, `extrude`,
+`mirror`, `bend`, `skinned`, `scatter`'s own block…), a `define`d value and a function's result
+are built each on their own, since what reads them may change or free their geometry. So two
+budgets:
+
+- **`maxVertices`** (`DEFAULT_MAX_VERTICES`, 5,000,000) counts what is **allocated**: a shared
+  geometry once. Past it: ``ShapeScript exceeds 5000000 vertices: its shapes take 5000574 —
+lower `detail` or use fewer shapes. A shape repeated with the same size, `detail` and colour,
+outside a boolean or a builder, is built once``.
+- **`maxDrawnVertices`** (`DEFAULT_MAX_DRAWN_VERTICES`, 20,000,000) counts what is **drawn**,
+  every copy again, a `scatter`'s too: ``ShapeScript exceeds 20000000 drawn vertices: its shapes
+draw 20000574, 19999485 of them repeats of shapes built once — lower `detail` or use fewer
+shapes``. A host that passes `maxVertices` and not `maxDrawnVertices` gets its `maxVertices`
+  for both, so a ceiling it chose holds for every copy as before. An STL (`shapeScriptToStl`, the
+  printable export), which writes every copy's triangles out, is built with its drawn ceiling at
+  the allocation ceiling.
+- **`shareRepeats: false`** builds every shape afresh and charges every copy as allocated, as
+  before.
+
+Measured with `scripts/measure-capacity.ts` (Node 24.19, a macOS arm64 laptop, median of 3;
+built is `astToThreeJS`, held is the heap and array buffers the model keeps after a collection):
+
+| Model (in a `for` loop)          | Before: built         | Before: held | After: built           | After: held |
+| -------------------------------- | --------------------- | ------------ | ---------------------- | ----------- |
+| 100,000 cubes                    | 1,083 ms              | 681 MB       | 499 ms                 | 225 MB      |
+| 4,000 spheres                    | 718 ms                | 208 MB       | 30 ms                  | 8 MB        |
+| 8,000 spheres                    | refused (5M vertices) |              | 51 ms                  | 16 MB       |
+| 18,000 spheres (19.6M drawn)     | refused (5M vertices) |              | 96 ms                  | 35 MB       |
+| 8,000 spheres, a colour each     | refused (5M vertices) |              | 87 ms                  | 27 MB       |
+| 4,000 spheres, a size each       | 613 ms                | 208 MB       | 737 ms                 | 203 MB      |
+| 8,000 spheres, a size each       | refused (5M vertices) |              | refused (5M allocated) |             |
+| 8,000 `group { sphere cube }`    | refused (5M vertices) |              | 104 ms                 | 50 MB       |
+| 300 `difference { cube sphere }` | 3,117 ms              | 51 MB        | 2,995 ms               | 51 MB       |
+
+Parts of a size each (`size 0.5 + i / 20000`, no two alike) share nothing but their material, so
+they gain nothing: 4,000 of them allocate 4.36M vertices either way, and 8,000 are refused as
+before. That row's "before" is the same build with `shareRepeats: false`.
+
+A viewer's display of 100,000 cubes is made in 311 ms (was 1,333: there is one geometry to tell
+apart, not 100,000), and a GLB in 379 ms (was 1,369). The objects themselves are what is left:
+about 2.2 KB a mesh, so `maxNodes` stays 100,000: 225 MB at the ceiling for one shape, and
+554 MB (1,203 ms) for 100,000 cubes of a size each, which share nothing but their material —
+raising it would raise that worst case with it. Booleans are unchanged: their operands are not
+shared.
 
 Measured, those ceilings bind in different places: a grid of 22,500 cubes is ~540k vertices and
-converts in under 200 ms, 930 spheres at `detail 64` reach the vertex budget, and the wall clock
+converts in under 200 ms, 930 spheres of different sizes at `detail 64` reach the vertex budget
+(one sphere repeated reaches the drawn budget at four times as many), and the wall clock
 is in practice the CSG budget alone — 240k vertices of plain geometry take ~95 ms, while 100
 boolean subtractions take 5.3 s. Remember the script is built TWICE, once on the server to
 validate it and once in the browser to draw it, and that the browser's copy is what the user's
@@ -4166,6 +4221,7 @@ yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion
 yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
+yarn tsx --expose-gc scripts/measure-capacity.ts [--runs 3] [--only <case>]  # how many parts a model takes: build time, memory, report, display, GLB, STL
 yarn tsx scripts/verify-playback.ts <dir> [--gpu]  # playback of the lamp sample in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/verify-jingle.ts <dir> [--gpu]  # music against the model's time in both viewers, in the installed Google Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)

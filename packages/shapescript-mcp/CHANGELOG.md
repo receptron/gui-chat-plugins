@@ -2,6 +2,13 @@
 
 ## 0.5.0
 
+- With the plugin's shared repeats: a model of thousands of one part (6,000 spheres are 6.5M
+  vertices drawn) is checked and shown where it was refused, and the server holds one geometry
+  for them, not one each; past 20,000,000 drawn vertices it is `LIMIT_EXCEEDED` with the ceiling
+  and what to do. The server still builds with the engine's own ceilings; a model of many
+  different parts (about 43 bytes a vertex it allocates, 2.2 KB a part, measured in Node) may
+  meet a Worker's 128 MB before them, which has not been measured on a Worker.
+
 - The view has a new address, `ui://shapescript/view-0.5.0.html`, so that a host that kept the
   view of 0.4.0 asks for this one, which reads `rig anime`, `face`, `toon` and `dialogue`. The
   address of 0.4.0 is still answered, as those of 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are.

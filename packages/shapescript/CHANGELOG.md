@@ -2,6 +2,29 @@
 
 ## 8.5.0
 
+- **Repeated shapes are built once, and a model may draw four times what it allocates.** A
+  primitive written again with the same numbers (size, `detail`, sides, radii, as evaluated) is
+  the first one's geometry, and with the same colour and material its material, wherever it is
+  drawn as it is; an operand of a boolean or a builder, a `define`d value and a function's
+  result are still built each on their own. Each shape is still a mesh of its own, so where it
+  is, the report, the viewers' instancing and every export are as they were (a test compares
+  every mesh's matrix, vertices, normals and material with `shareRepeats: false`). The vertex
+  budget is now two: `maxVertices` (5,000,000) counts what is allocated, a shared geometry once,
+  and the new `maxDrawnVertices` (`DEFAULT_MAX_DRAWN_VERTICES`, 20,000,000) counts what is drawn,
+  every copy and every `scatter` copy again. A host's own `maxVertices` with no
+  `maxDrawnVertices` bounds both, as it did; the STL exports keep the drawn ceiling at the
+  allocation ceiling, since they write every copy out; `shareRepeats: false` builds as before.
+  The refusals say the ceiling, the count and what to do. Measured (`scripts/measure-capacity.ts`):
+  100,000 cubes build in 499 ms and hold 225 MB (were 1,083 ms and 681 MB), and a viewer's
+  display of them is made in 311 ms (was 1,333); 4,000 spheres in 30 ms and 8 MB (were 718 ms and
+  208 MB); 8,000 to 18,000 spheres, which were refused, in 51 to 96 ms. Parts of a size each
+  share only their material and gain nothing: 8,000 spheres of 8,000 sizes are still refused at
+  the allocation ceiling. A line, a text outline, a value and a boolean's intermediates, which are
+  charged outside a mesh, are held to both ceilings, whether they come before or after the
+  repeats. `maxNodes` (100,000),
+  the loop ceiling and `smoothUnion`'s 1,024 parts are unchanged (README, "Repeated shapes are
+  built once", says why). The language description tells the assistant that repeats are cheap.
+
 - **Studio lighting, to compare with the default.** The View has a **Studio Lighting** toggle,
   off unless pressed: an environment map made in the page (a neutral room with soft boxes, no
   image fetched), tone mapping (Khronos PBR Neutral) and the key light's shadow on a ground at

@@ -267,8 +267,11 @@ describe("shapeScriptToUsdz", () => {
   });
 
   it("leaves the tree it was given as it was", async () => {
+    // Built each on its own (the converter would share them itself), so the
+    // export is what makes them one.
     const group = astToThreeJS(
       parseShapeScript("cube\ncube {\n position 3 0 0\n}"),
+      { shareRepeats: false },
     );
     const meshes = group.children as THREE.Mesh[];
     const before = meshes.map((mesh) => [mesh.geometry, mesh.material]);
