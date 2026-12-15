@@ -439,7 +439,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   left", "shin left", "foot left" and the right ones; a quadruped's legs are "thigh front left" … "foot back
   right" and its tail "tail 1" to "tail 4"; a bird has no spine and has "wing left", "forewing left", "wingtip
   left" and "tail". The result lists the bones and how far the clip goes. For several, place each rig with
-  position and orientation; give the same duration to all that should loop together):
+  position and orientation; give the same duration to all that should loop together. To dance, or to go from
+  one clip to another, write a dance block in place of the clip (below)):
   rig quadruped {
       height 0.9
       legs 0.8
@@ -729,6 +730,30 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
               radius 0.15
               position i (1.5 + i) 0
           }
+      }
+  }
+- dance (not upstream's: in a rig, in place of its clip, moves one after another on the beat of the jingle — for a
+  character that dances, or goes from one clip to another. One move a line, each beats N or bars N long (4 beats
+  a bar; 1 bar without either), each blending into the next over half a beat (blend B beats, for the dance or a
+  line; 0 cuts). Moves: step (knees up on the spot), tap (toe tap ahead and back, two sounds a beat), heel (heel
+  dug in ahead, toe up), kick, sidestep left|right (a step and a close every 2 beats, beats in 2s, stride S),
+  spin left|right (turns N, 1 without it; half a turn a beat at most), hold (stands on the beat), and walk, run,
+  jump (2 beats a cycle, stride S). left|right on step, tap, heel and kick says which foot leads; tap, heel and
+  kick are for two legs. End a line with "with wave|jazz|clap|point [left|right|both]" (arms: humanoid, chibi,
+  robot) or "with nod" to turn only those bones over the move: waving while it sidesteps. The beat is the
+  jingle's tempo from its start — write the jingle ABOVE the rigs — or the dance's own tempo line, or 120. Feet
+  stay planted through every move and blend; a dance whose sidesteps come back and whose spins are whole turns
+  loops without a jump; give rigs that dance together the same number of beats, and the music as many):
+  jingle {
+      tempo 132
+      marimba "C3 E3 G3 E3 | F3 A3 C4 A3 | G3 B3 D4 B3 | C4:4"
+  }
+  rig robot {
+      dance {
+          tap bars 1
+          sidestep beats 4 left with wave right
+          sidestep beats 4 right
+          spin bars 1 left
       }
   }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through

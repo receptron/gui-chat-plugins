@@ -662,6 +662,21 @@
     so. New on `.`: `RIG_KINDS`, `RIG_CLIPS`, `MAX_CLIP_REPEATS`, `MAX_CLIP_SECONDS` and the types
     `SkeletonRig`, `RigClip`, `RigKind` and `RigClipName`.
   - New sample: "Once Round the Apple Tree", a cat, her kitten and a bird going round a tree.
+- **Dancing to the music: `dance { … }` in a `rig`.** An extension of this package. In place of a
+  `clip`, moves one after another, each `beats n` or `bars n` long: `step`, `tap`, `heel`, `kick`,
+  `sidestep`, `spin`, `hold`, and the clips `walk`, `run` and `jump`, with `left`/`right`, `turns`
+  and `stride`. The beat is the `jingle`'s (its tempo and first beat), or the dance's own `tempo`,
+  and a bar is `meter` beats. Over `blend` beats every bone is slerped from one move into the next,
+  and a foot that is down in both stays locked; one between two places steps, lifted. `with
+wave|jazz|clap|point` turns an arm or both over what the move does, `with nod` the head. The
+  last move blends into the first, so a dance that ends where it began loops without a seam; one
+  that does not is told how far off it ends. None of the words is a keyword, and a rig without a
+  `dance` is what it was (README, "Dancing to the music").
+  - `sceneInfoOf(model).skeletons[…].rig.dance` has its tempo, beats, moves and where it ends, and
+    the tool's answer says so. New on `.`: `DANCE_MOVES`, `DANCE_GESTURES`, `MAX_DANCE_MOVES`,
+    `MAX_DANCE_SECONDS` and the types `RigDance`, `DanceMoveName` and `DanceGesture`.
+  - New sample: "Three Brass Cats Tap-Dance", three clockwork cats tap-dancing on a stage to a
+    jazz tune of eight bars.
 
 ## 8.4.1
 

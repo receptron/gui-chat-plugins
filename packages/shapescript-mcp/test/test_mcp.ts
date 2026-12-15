@@ -374,6 +374,30 @@ describe("a model with a skeleton", () => {
       );
     }
   });
+
+  it("is told of dances to the music, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- dance \(not upstream's[\s\S]*jingle \{[\s\S]*rig robot \{[\s\S]*sidestep beats 4 left with wave right/,
+    );
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (lines: string) =>
+        wordsOf(
+          await callTool(tool, {
+            title: "Dancer",
+            script: `jingle {\ntempo 140\nmarimba "C4 E4 G4 E4"\n}\nrig chibi {\ndance {\n${lines}\n}\n}`,
+          }),
+        );
+      assert.match(
+        await answer("tap beats 4\nspin beats 4 right with jazz"),
+        /Dance at 140 beats a minute, 4 a bar: 2 bars \(8 beats\), 3\.43 s: tap 4, spin 4 right with jazz; it ends where it began, so it loops without a jump; feet planted within 0\.000\d+\./,
+      );
+      assert.match(
+        await answer("tap beats 4 with juggle"),
+        /`with` is one of wave, jazz, clap, point, nod, not `juggle`/,
+      );
+    }
+  });
 });
 
 describe("present_shapescript", () => {

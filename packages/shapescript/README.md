@@ -3008,9 +3008,87 @@ The tools tell its bones and what its clip came to:
 The sample "Once Round the Apple Tree" has a cat, her kitten and a bird going round a tree, each
 one `rig`. `scripts/measure-rigs.ts` draws every kind and clip in eight stills and measures it.
 
-Not yet: one clip into another, turning on the spot, stairs and uneven ground, a hand that holds
-on while it walks (an `ik` of the script's own holds a hand of a rig that stands or steps on the
-spot).
+Not yet: turning as it walks, stairs and uneven ground, a hand that holds on while it walks (an
+`ik` of the script's own holds a hand of a rig that stands or steps on the spot). One clip into
+another, and turning on the spot, are a `dance` (below).
+
+### Dancing to the music: `dance`
+
+Not upstream's. In place of its `clip`, a `rig` takes a `dance`: moves one after another, each so
+many beats long, on the beat of the script's `jingle`. Each move blends into the next, a foot
+that is down stays where it came down, and a dance that ends where it began goes round without a
+seam, with its music.
+
+```
+jingle {
+    tempo 132
+    marimba "C3 E3 G3 E3 | F3 A3 C4 A3 | G3 B3 D4 B3 | C4:4"
+}
+rig robot {
+    dance {
+        tap bars 1
+        sidestep beats 4 left with wave right
+        sidestep beats 4 right
+        spin bars 1 left with nod
+    }
+}
+```
+
+| Move                | What it does                                                                                       | Options                        |
+| ------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `step`              | Knees up on the spot, one foot a beat, each down where it was on the beat.                         | `left`/`right` (which leads)   |
+| `tap`               | A brush forward to a tap of the toe on the off-beat, and back down on the beat: two sounds a beat. | `left`/`right`                 |
+| `heel`              | A heel dug in ahead and out, toe up, and back; the hips swung the other way.                       | `left`/`right`                 |
+| `kick`              | A kick forward every two beats, one leg and the other, over the foot that stays down.              | `left`/`right`                 |
+| `sidestep`          | To the side, a step and a close every two beats, the arms opening; beats in 2s.                    | `left`/`right`, `stride` 0–1.4 |
+| `spin`              | Round on the spot, a foot down every half beat, turning on its ball; arms drawn in, head spotting. | `left`/`right`, `turns` (1)    |
+| `hold`              | Stands, its knees giving on each beat.                                                             |                                |
+| `walk` `run` `jump` | A clip (above), two beats a cycle, forward from where the dance has got to.                        | `stride` 0–1.4                 |
+
+- **Lengths** are `beats n` or `bars n` (a whole number either; `bars` are `meter` beats, 4 unless
+  the dance says `meter 3`), one bar without either.
+- **The beat** is the `jingle`'s: its `tempo`, and its `start` as the first beat, before which the
+  rig stands still. Write the `jingle` above the rigs that dance to it (a jingle below one that
+  danced at another beat is refused). A dance without a jingle is at 120 beats a minute, or its
+  own `tempo`; a `tempo` of its own beside a jingle's other one is a warning. Notes and moves are
+  counted from the same first beat in the same seconds, so the viewer's clock, which follows the
+  sound while it plays (above), keeps them together.
+- **Blends.** Over `blend` beats (half a beat unless the dance or a move says, 0 for a cut) about
+  the line between two moves, every bone's turn is slerped from the one move's to the next's,
+  and the body's place mixed likewise. A foot that is down in the same place in both stays
+  locked; one that is down in two places (a walk into a tap) steps between them, lifted, and is
+  never slid. The last move blends into the first, round the loop.
+- **Overlays.** `with wave`, `with jazz` (jazz hands), `with clap`, `with point` turn an arm, or
+  both (`left`, `right`, `both`; a wave and a point are the right arm's unless told), over what
+  the move does with the rest of the body: waving while it sidesteps. `with nod` adds a nod to
+  the head's own turn. An overlay comes and goes with its move's blend, and keeps the dance's
+  beat from one move to the next. Arms are the two-legged kinds'; `nod` is any kind's.
+- **Feet** are the rig's `ik`s, as a clip's, locked while they are down and solved once, from
+  the beginning of the dance to its end; the body is carried as low as the legs need and no lower.
+  A spinning foot turns on its ball, which stays where it came down.
+- **The loop.** A dance whose sidesteps come back and whose spins are whole turns ends where it
+  began, and goes round without a jump. One that does not is told how far it ends from where it
+  began, and jumps back as it loops. Rigs that dance together are given the same number of beats.
+- **Costs and limits.** 30 seconds and 64 moves a dance; a spin turns half a turn a beat at most.
+  Keys are 30 a second, and more where feet land and leave; the feet are worked out over the whole
+  dance and count toward `MAX_IK_SOLVES`, as a clip's do.
+- **What is refused** names the line: a move or an overlay that is not one of these, a `clip` and
+  a `dance` both, `beats` and `bars` both, a length that is not a whole number, a sidestep of odd
+  beats, a spin too quick, a walk not in its cycles, a `tap`, `heel` or `kick` on four legs, arms
+  on a kind without them, a side on a move without one, a dance too long, a step the legs do not
+  reach. `dance` and the words in it are not keywords; a script that defines `dance` means its own.
+
+The tools tell what the dance came to:
+`Rig (line 5): robot, 1.6 high, 17 bones: hips, spine, chest, neck, head; upper arm, forearm, hand, thigh, shin, foot (left, right). Dance at 132 beats a minute, 4 a bar: 4 bars (16 beats), 7.27 s: tap 4, sidestep 4 left with wave right, sidestep 4 right, spin 4 left with nod; it ends where it began, so it loops without a jump; feet planted within 0.0001.`
+`sceneInfoOf(model).skeletons[0].rig.dance` has the same: `tempo`, `meter`, `start`, `beats`,
+`duration`, the `moves` (each its `name`, `beats`, `at` in seconds, `side` and `gesture`), and
+`drift` and `turned`, how far from where it began it ends.
+
+The sample "Three Brass Cats Tap-Dance" has three clockwork cats tap-dancing to a jazz tune of
+eight bars, each with moves of its own.
+
+Not yet: a move of the script's own, an overlay over more than one move at once (give each move
+the same `with`), a dance's moves on a quadruped's or a bird's wings, music that changes tempo.
 
 ### Balls that fall and roll: `physics`
 

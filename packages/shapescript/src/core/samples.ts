@@ -4007,6 +4007,329 @@ for n in 1 to 26 {
     },
   },
   {
+    name: "Dance",
+    args: {
+      title: "Three Brass Cats Tap-Dance",
+      script: `// Three clockwork cats in brass tap-dance to a jazz tune of eight bars. Each
+// is one rig with a dance: its moves are counted in the jingle's beats, so a
+// foot comes down as the bass plays, round after round, and one move blends
+// into the next. Their ears, whiskers, tails, hats and bow ties are this
+// script's own, each attached to a bone. Press the sound button to hear it
+define brass material {
+    color 0.9 0.62 0.2
+    metallicity 0.45
+    roughness 0.28
+}
+define bronze material {
+    color 0.45 0.25 0.1
+    metallicity 0.4
+    roughness 0.32
+}
+define ink 0.08 0.07 0.09
+define rose 0.82 0.12 0.2
+
+background 0.02 0.015 0.03
+camera {
+    position 0 1.75 7.6
+    orientation 0 0 0.03
+    fov 0.17
+}
+
+// ── The music, written above the dancers so that they dance to its beat: a
+// swinging tune in C, a walking bass, chords on the beat and the "and" of
+// two, and a click on the off-beats like a tap's
+jingle {
+    tempo 144
+    reverb "room"
+    vibraphone "G4:0.67 A4:0.33 C5:0.67 E5:0.33 G5 E5 | C#5:0.67 E5:0.33 G5:0.67 A5:0.33 G5:2 | F5:0.67 E5:0.33 D5:0.67 C5:0.33 A4 F4 | G4:0.67 B4:0.33 D5:0.67 F5:0.33 E5 D5 | E5:0.67 G5:0.33 A5:0.67 G5:0.33 E5 C5 | C#5:0.67 E5:0.33 A5:0.67 G5:0.33 E5 - | F5:0.67 A5:0.33 F5:0.67 D5:0.33 B4:0.67 D5:0.33 G5 | G5:0.67 E5:0.33 C6:1.5 -:1.5" 0.75
+    marimba "C3 E3 G3 A3 | A2 C#3 E3 G3 | D3 F3 A3 C4 | G2 B2 D3 F3 | C3 E3 G3 E3 | A2 C#3 E3 C#3 | D3 A2 G2 B2 | C3 G2 C3:2" 0.8
+    electricpiano "E4+G4+A4:1.5 E4+G4+A4:0.5 -:2 | C#4+E4+G4:1.5 C#4+E4+G4:0.5 -:2 | F4+A4+C5:1.5 F4+A4+C5:0.5 -:2 | F4+G4+B4:1.5 F4+G4+B4:0.5 -:2 | E4+G4+A4:1.5 E4+G4+A4:0.5 -:2 | C#4+E4+G4:1.5 C#4+E4+G4:0.5 -:2 | F4+A4+C5:1.5 F4+G4+B4:0.5 -:2 | E4+G4+A4:1.5 E4+G4+C5:0.5 -:2" 0.35
+    xylophone "-:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:1.67 C7:0.33 | -:1.67 C7:0.33 -:2" 0.25
+}
+
+// ── What makes a robot a cat: ears and whiskers on its head, and a tail
+define ears {
+    option inner rose
+    for z in -1 to 1 step 2 {
+        cone {
+            position 0.02 0.33 z * 0.14
+            orientation z * -0.07 0 0
+            size 0.12 0.2 0.1
+            material brass
+        }
+        cone {
+            position 0.05 0.32 z * 0.14
+            orientation z * -0.07 0 0
+            size 0.06 0.13 0.06
+            color inner
+            roughness 0.6
+        }
+        for w in -1 to 1 {
+            cylinder {
+                position 0.16 0.12 + w * 0.025 z * 0.2
+                orientation w * -0.06 * z 0 0.5
+                size 0.006 0.16 0.006
+                color 0.95 0.93 0.85
+            }
+        }
+    }
+}
+define tail {
+    tube {
+        material bronze
+        point -0.1 0.05 0 radius 0.028
+        point -0.28 0.1 0 radius 0.024
+        point -0.36 0.32 0 radius 0.02
+        point -0.28 0.5 0 radius 0.018
+    }
+    sphere {
+        position -0.26 0.52 0
+        size 0.06
+        material brass
+    }
+}
+define bowtie {
+    option tint rose
+    for z in -1 to 1 step 2 {
+        cone {
+            position 0.1 0.02 z * 0.05
+            orientation 0.5 * z 0 0
+            size 0.07 0.09 0.07
+            color tint
+        }
+    }
+}
+
+// ── Left: a straw boater and a blue bow tie; heel-digs, a sidestep there
+// and back, a kick and a spin
+rig robot {
+    position -1.85 0 0.1
+    orientation 0 0.5 0
+    height 1.5
+    material brass
+    accent 0.16 0.3 0.6
+    dance {
+        heel bars 2 with nod
+        sidestep beats 4 left with wave left
+        sidestep beats 4 right with clap
+        tap bars 1
+        kick bars 1
+        spin bars 1 left
+        hold bars 1 with jazz
+    }
+    attach "head" {
+        ears { inner 0.98 0.75 0.5 }
+        group {
+            position -0.04 0 0
+            orientation 0.03 0 0.05
+            cylinder {
+                position 0 0.31 0
+                size 0.4 0.02 0.4
+                color 0.95 0.85 0.55
+                roughness 0.8
+            }
+            cylinder {
+                position 0 0.36 0
+                size 0.22 0.09 0.22
+                color 0.95 0.85 0.55
+                roughness 0.8
+            }
+            cylinder {
+                position 0 0.335 0
+                size 0.225 0.03 0.225
+                color 0.16 0.3 0.6
+            }
+        }
+    }
+    attach "hips" { tail }
+    attach "neck" { bowtie { tint 0.16 0.3 0.6 } }
+}
+
+// ── In the middle the lead, in a top hat: taps, two spins and a kick
+rig robot {
+    position 0 0 -0.2
+    orientation 0 0.5 0
+    height 1.6
+    material brass
+    accent 0.55 0.1 0.14
+    dance {
+        tap bars 2
+        spin bars 1 left
+        kick bars 1
+        heel beats 4 with wave right
+        tap beats 4 with jazz
+        spin bars 1 right
+        hold bars 1 with jazz
+    }
+    attach "head" {
+        ears
+        group {
+            position -0.03 0 0
+            orientation 0 0 0.04
+            cylinder {
+                position 0 0.31 0
+                size 0.32 0.02 0.36
+                color ink
+                roughness 0.4
+            }
+            cylinder {
+                position 0 0.43 0
+                size 0.19 0.24 0.19
+                color ink
+                roughness 0.4
+            }
+            cylinder {
+                position 0 0.35 0
+                size 0.195 0.04 0.195
+                color rose
+            }
+        }
+    }
+    attach "hips" { tail }
+    attach "neck" { bowtie }
+}
+
+// ── Right: the kitten, with a bow and a bell; it marches, claps, waves,
+// taps and points
+rig robot {
+    position 1.85 0 0.1
+    orientation 0 0.5 0
+    height 1.25
+    head 1.25
+    legs 0.9
+    material brass
+    accent 0.2 0.5 0.35
+    dance {
+        step bars 1 with clap
+        step bars 1 with wave left
+        sidestep beats 4 right with jazz
+        sidestep beats 4 left
+        tap bars 2 with nod
+        spin bars 1 right
+        hold bars 1 with point right
+    }
+    attach "head" {
+        ears { inner 0.98 0.6 0.7 }
+        for z in -1 to 1 step 2 {
+            cone {
+                position 0.03 0.3 0.14 + z * 0.045
+                orientation 0.5 * z 0 0
+                size 0.05 0.07 0.05
+                color rose
+            }
+        }
+    }
+    attach "hips" { tail }
+    attach "neck" {
+        torus {
+            position 0 0.03 0
+            size 0.2 0.03 0.2
+            color 0.2 0.5 0.35
+        }
+        sphere {
+            position 0.1 -0.01 0
+            size 0.06
+            material brass
+        }
+    }
+}
+
+// ── The stage: boards, a brass edge, the curtain and its wings, footlights
+cube {
+    position 0 -0.1 0
+    size 8.6 0.2 3.6
+    material wood
+    color 0.55 0.33 0.18
+    grain x scale 0.6
+}
+for n in -4 to 4 {
+    cube {
+        position 0 0.001 n * 0.4
+        size 8.6 0.002 0.012
+        color 0.28 0.16 0.08
+    }
+}
+cube {
+    position 0 -0.08 1.86
+    size 8.6 0.16 0.12
+    color 0.78 0.58 0.22
+    metallicity 0.3
+    roughness 0.4
+}
+for n in -22 to 22 {
+    cylinder {
+        position n * 0.28 2.2 -1.7 + 0.06 * cos(n * 1.7)
+        size 0.34 4.6 0.24
+        color 0.3 0.03 0.07
+        roughness 0.85
+    }
+}
+for side in -1 to 1 step 2 {
+    cube {
+        position side * 5 2.2 0
+        size 1.4 4.6 4
+        color 0.12 0.02 0.04
+        roughness 0.9
+    }
+}
+cube {
+    position 0 -0.9 2.6
+    size 12 1.6 1.4
+    color 0.012 0.01 0.014
+    roughness 1
+}
+cube {
+    position 0 4.25 -1.3
+    size 8.8 0.5 0.3
+    color 0.5 0.06 0.1
+    roughness 0.8
+}
+cube {
+    position 0 4 -1.13
+    size 8.8 0.06 0.04
+    color 0.9 0.7 0.3
+    metallicity 0.3
+}
+for n in -6 to 6 {
+    sphere {
+        position n * 0.66 0.02 1.72
+        size 0.12 0.08 0.12
+        color 1 0.92 0.7
+        glow 1 0.85 0.55
+    }
+}
+
+// ── A dim fill, a warm light from behind for their outlines, and a spotlight
+// on each dancer
+light { color 0.24 0.2 0.28 }
+light {
+    color 1 0.9 0.75 1.1
+    orientation 0 1 0.22
+}
+light {
+    color 1 0.95 0.85 1.3
+    position -1.85 5.5 4
+    orientation 0 0 0.27
+    spread 0.12
+    penumbra 0.6
+}
+light {
+    color 1 0.95 0.85 1.4
+    position 0 5.5 4
+    orientation 0 0 0.27
+    spread 0.12
+    penumbra 0.6
+}
+light {
+    color 1 0.95 0.85 1.3
+    position 1.85 5.5 4
+    orientation 0 0 0.27
+    spread 0.12
+    penumbra 0.6
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

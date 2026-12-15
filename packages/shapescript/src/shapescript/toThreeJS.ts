@@ -343,6 +343,13 @@ import {
   type RigProportions,
 } from "./rig";
 import { rigPalette, rigSource } from "./rigShapes";
+import {
+  bakeDance,
+  type BakedDance,
+  type DanceGesture,
+  type DanceMoveAsked,
+  type DanceMoveName,
+} from "./dance";
 import { parseShapeScript } from "./parser";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
@@ -1363,6 +1370,8 @@ export class Converter {
   /** The script's `jingle`, with where it is for an error: its score is made
    *  once the model's motion is known. */
   private jingle: { draft: JingleDraft; where: string } | undefined;
+  /** The rigs that danced before a `jingle` was read, at its default beat. */
+  private unbeaten: string[] = [];
   /** Every `animate` block converted, in the order finished: the ones whose
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
@@ -2148,6 +2157,11 @@ export class Converter {
     } finally {
       this.symbols.popScope();
     }
+    const [early] = this.unbeaten;
+    if (early !== undefined && (draft.tempo !== 120 || draft.start !== 0))
+      throw refuse(
+        `it comes after ${early}, which dances to its beat: write the \`jingle\` above the rigs that dance to it`,
+      );
     this.jingle = { draft, where };
   }
 
@@ -5986,13 +6000,15 @@ export class Converter {
         refuse,
       );
     }
+    const danced = node.dance ? this.rigDance(node, layout, refuse) : undefined;
+    const keyed = baked ?? danced;
 
     return this.convertSkeleton(
       {
         type: "skeleton",
         ...(line === undefined ? {} : { line }),
         properties: node.properties,
-        children: [...this.rigBones(layout, baked, line), ...node.children],
+        children: [...this.rigBones(layout, keyed, line), ...node.children],
       },
       {
         where,
@@ -6000,10 +6016,11 @@ export class Converter {
           kind,
           height,
           ...(baked ? { clip: baked.clip } : {}),
+          ...(danced ? { dance: danced.dance } : {}),
         },
         iks: layout.legs.flatMap(({ foot, pole }): IkDraft[] => {
-          const spans = baked?.spans.get(foot);
-          return baked && spans
+          const spans = keyed?.spans.get(foot);
+          return keyed && spans
             ? [
                 {
                   name: foot,
@@ -6012,10 +6029,16 @@ export class Converter {
                   pole: new THREE.Vector3(...pole),
                   lift: 0,
                   ease: "linear",
-                  cycle: {
-                    period: baked.clip.duration / baked.clip.repeat,
-                    repeat: baked.clip.repeat,
-                  },
+                  // (A clip's cycles are each the first; a dance is worked
+                  // out from its beginning to its end.)
+                  ...(baked
+                    ? {
+                        cycle: {
+                          period: baked.clip.duration / baked.clip.repeat,
+                          repeat: baked.clip.repeat,
+                        },
+                      }
+                    : {}),
                   spans: spans.map(({ from, to, position, turn }) => ({
                     kind: to === undefined ? "key" : "lock",
                     line: line ?? 0,
@@ -6066,10 +6089,124 @@ export class Converter {
     );
   }
 
+  /** A rig's `dance`: its lines read, its beat the `jingle`'s, and its moves
+   *  worked out (`dance.ts`). */
+  private rigDance(
+    node: RigNode,
+    layout: RigLayout,
+    refuse: (why: string) => Error,
+  ): BakedDance {
+    const dance = node.dance as NonNullable<RigNode["dance"]>;
+    if (node.clip)
+      throw refuse(
+        `has a \`clip\` (line ${node.clip.line}) and a \`dance\`, and plays one of them — a dance may \`walk\`, \`run\` and \`jump\` among its moves`,
+      );
+    const between = (
+      value: Expression,
+      what: string,
+      least: number,
+      most: number,
+      whole = false,
+    ): number => {
+      const number = this.evaluator.evaluateToNumber(value);
+      if (!(number >= least && number <= most))
+        throw refuse(
+          `needs its \`dance\`'s \`${what}\` from ${least} to ${most}, not ${readable(number)}`,
+        );
+      if (whole && !Number.isInteger(number))
+        throw refuse(
+          `needs its \`dance\`'s \`${what}\` to be a whole number, not ${readable(number)}`,
+        );
+      return number;
+    };
+    const { options } = dance;
+    const jingle = this.jingle?.draft;
+    const tempo = options.tempo
+      ? between(options.tempo.value, "tempo", 20, 400)
+      : (jingle?.tempo ?? 120);
+    if (!options.tempo && !jingle)
+      this.unbeaten.push(`\`rig\`${lineOf(node.line)}`);
+    if (options.tempo && jingle && Math.abs(jingle.tempo - tempo) > 1e-9)
+      this.warn(
+        `\`rig\`${lineOf(node.line)} dances at ${readable(tempo)} beats a minute and its \`jingle\` plays at ${readable(jingle.tempo)}: leave out the dance's \`tempo\` to dance to the music`,
+      );
+    const meter = options.meter
+      ? between(options.meter.value, "meter", 1, 16, true)
+      : 4;
+    const blend = options.blend
+      ? between(options.blend.value, "blend", 0, 8)
+      : 0.5;
+    const moves = dance.moves.map((move): DanceMoveAsked => {
+      const name = move.name as DanceMoveName;
+      const what = (option: string): string => `${name}\`'s \`${option}`;
+      const said = move.options;
+      if (said.beats !== undefined && said.bars !== undefined)
+        throw refuse(
+          `gives its \`${name}\` (line ${move.line}) \`beats\` and \`bars\`, and either says the other`,
+        );
+      const beats =
+        said.bars !== undefined
+          ? between(said.bars, what("bars"), 1, 64, true) * meter
+          : said.beats !== undefined
+            ? between(said.beats, what("beats"), 1, 256, true)
+            : meter;
+      const only = (
+        option: string,
+        given: unknown,
+        allowed: readonly DanceMoveName[],
+      ): void => {
+        if (given !== undefined && !allowed.includes(name))
+          throw refuse(
+            `gives its \`${name}\` (line ${move.line}) a \`${option}\`, which only ${allowed.join(", ")} take`,
+          );
+      };
+      only("turns", said.turns, ["spin"]);
+      only("stride", said.stride, ["sidestep", "walk", "run", "jump"]);
+      only("left` or `right", move.side, [
+        "step",
+        "tap",
+        "heel",
+        "kick",
+        "sidestep",
+        "spin",
+      ]);
+      return {
+        name,
+        line: move.line,
+        beats,
+        ...(move.side ? { side: move.side } : {}),
+        ...(said.turns === undefined
+          ? {}
+          : { turns: between(said.turns, what("turns"), 0.25, 16) }),
+        ...(said.stride === undefined
+          ? {}
+          : {
+              stride: between(said.stride, what("stride"), 0, MAX_CLIP_STRIDE),
+            }),
+        ...(said.blend === undefined
+          ? {}
+          : { blend: between(said.blend, what("blend"), 0, 8) }),
+        ...(move.gesture
+          ? {
+              gesture: {
+                name: move.gesture.name as DanceGesture,
+                ...(move.gesture.side ? { side: move.gesture.side } : {}),
+              },
+            }
+          : {}),
+      };
+    });
+    return bakeDance(
+      layout,
+      { tempo, start: jingle?.start ?? 0, meter, blend, moves },
+      refuse,
+    );
+  }
+
   /** A rig's bones as `bone` blocks, each in the one that holds it. */
   private rigBones(
     { bones }: RigLayout,
-    baked: BakedClip | undefined,
+    baked: Pick<BakedClip, "times" | "motions"> | undefined,
     line: number | undefined,
   ): BoneNode[] {
     /** How each stands at rest in the skeleton's space. */

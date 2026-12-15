@@ -45,14 +45,15 @@
 //
 // The samples "Brass Robot on a Small World", a `skeleton`, "The Lighthouse
 // Keeper's Stairs", whose limbs each page solves for itself (`ik`), "The
-// Elephant's Bow", one mesh bent over its bones (`skinned`), and "Once Round
-// the Apple Tree", three `rig`s walking: the same of their pictures, and their
-// bones (and every bent vertex) in a download where Node has them.
+// Elephant's Bow", one mesh bent over its bones (`skinned`), "Once Round the
+// Apple Tree", three `rig`s walking, and "Three Brass Cats Tap-Dance", three
+// rigs that `dance`: the same of their pictures, and their bones (and every
+// bent vertex) in a download where Node has them.
 //
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
 // each of the lights, the tool's pictures at 0 and at 1 second, and the
-// marbles, the robot, the keeper, the elephant and the rigs at five times
-// each. Exits 1 where something is not as said above.
+// marbles, the robot, the keeper, the elephant, the rigs and the dancers at
+// five times each. Exits 1 where something is not as said above.
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -98,6 +99,10 @@ const ELEPHANT = samples.find((sample) => sample.name === "Skinning")?.args as {
   script: string;
 };
 const RIGS = samples.find((sample) => sample.name === "Rigs")?.args as {
+  title: string;
+  script: string;
+};
+const DANCE = samples.find((sample) => sample.name === "Dance")?.args as {
   title: string;
   script: string;
 };
@@ -1097,6 +1102,7 @@ try {
     await bones(viewer, "ik", KEEPER, [0, 1.1, 3.8, 6.2, 8.25]);
     await bones(viewer, "skinning", ELEPHANT, [0, 1.1, 2.1, 5.9, 4]);
     await bones(viewer, "rigs", RIGS, [0, 2.3, 7, 11.6, 5.15]);
+    await bones(viewer, "dance", DANCE, [0, 3.4, 7.6, 12.9, 4.45]);
   }
   await tools();
 } finally {

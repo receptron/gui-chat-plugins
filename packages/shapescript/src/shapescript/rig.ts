@@ -1107,12 +1107,61 @@ interface FootPose {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** A clip as functions of its time, before it is baked: what a `dance` mixes
+ *  with its other moves (`dance.ts`), and what `bakeClip` writes as keys. */
+export interface ClipMotion {
+  gait: Gait;
+  period: number;
+  repeat: number;
+  duration: number;
+  /** How far a cycle goes. */
+  cycle: number;
+  around?: number;
+  legs: ClipLeg[];
+  /** The first bone, the one that is placed. */
+  first: RigBone;
+  /** Where the joint of a bone rests. */
+  joint: (name: string) => THREE.Vector3;
+  /** The body at a time, `lowered` by as much. */
+  poseAt: (
+    time: number,
+    lowered: number,
+  ) => { pose: RigPose; place: THREE.Vector3; turn: THREE.Quaternion };
+  footAt: (limb: ClipLeg, time: number) => FootPose;
+  /** How far the body is carried down at a time, for its legs to reach. */
+  loweredAt: (time: number) => number;
+  /** The shares of a cycle at which a foot lands or leaves the ground. */
+  changes: number[];
+  /** Where the body is over the ground after so far, and which way it faces. */
+  wayAt: (distance: number) => { place: THREE.Vector3; heading: number };
+  /** How far along it is at a time. */
+  bodyAt: (time: number) => number;
+}
+
+/** A leg of a layout, and the lengths a clip reads off it. */
+export interface ClipLeg {
+  leg: Leg;
+  hip: THREE.Vector3;
+  ankle: THREE.Vector3;
+  length: number;
+}
+
 /** Work out a clip. `refuse` makes the error of what cannot be. */
 export function bakeClip(
   layout: RigLayout,
   asked: RigClipAsked,
   refuse: (why: string) => Error,
 ): BakedClip {
+  return bakeClipKeys(layout, asked, clipMotion(layout, asked, refuse));
+}
+
+/** A clip's motion as functions of its time: its pace, its way, its feet and
+ *  how low its body goes. */
+export function clipMotion(
+  layout: RigLayout,
+  asked: RigClipAsked,
+  refuse: (why: string) => Error,
+): ClipMotion {
   const gait = gaitOf(layout, asked.name);
   const bones = new Map(layout.bones.map((bone) => [bone.name, bone]));
   const bone = (name: string): RigBone => {
@@ -1390,6 +1439,46 @@ export function bakeClip(
       return Math.max(most, drop - give * away * away);
     }, 0);
   };
+  return {
+    gait,
+    period,
+    repeat,
+    duration,
+    cycle,
+    ...(around === undefined ? {} : { around }),
+    legs,
+    first,
+    joint,
+    poseAt,
+    footAt,
+    loweredAt,
+    changes,
+    wayAt,
+    bodyAt,
+  };
+}
+
+/** A clip's keys and its feet's lines, of its motion. */
+function bakeClipKeys(
+  layout: RigLayout,
+  asked: RigClipAsked,
+  motion: Omit<ClipMotion, "wayAt" | "bodyAt">,
+): BakedClip {
+  const {
+    gait,
+    period,
+    repeat,
+    duration,
+    cycle,
+    around,
+    legs,
+    first,
+    joint,
+    poseAt,
+    footAt,
+    loweredAt,
+    changes,
+  } = motion;
 
   // ── Keys, at the times an `ik` is solved at ──
   // A jump changes all at once as a foot lands or leaves: those moments too.
@@ -1484,6 +1573,29 @@ export function bakeClip(
 
 const short = (value: number): string =>
   Number(value.toPrecision(3)).toString();
+
+// What a `dance` (`dance.ts`) shares with a clip: its pace, its turns and its
+// curves, so that a dance's moves and a clip's carry a body alike.
+export {
+  BIPEDS,
+  CLIP_KEY_RATE,
+  LEG_REACH,
+  MOMENT,
+  SIDES,
+  STEP_GIVE,
+  TURN,
+  UP,
+  WALKS,
+  arms,
+  clamped,
+  curve,
+  eased,
+  euler,
+  hump,
+  short,
+  wave,
+};
+export type { Contact, FootPose, Gait, Leg, LegKey, RigPose };
 
 /** Whether a limb of a layout can be solved as it rests: for tests. */
 export function rigLegRests(layout: RigLayout): boolean {
