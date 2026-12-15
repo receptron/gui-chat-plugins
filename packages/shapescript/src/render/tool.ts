@@ -57,6 +57,7 @@ export const SHEET_DRAWS: DrawnEffects = {
   noise: false,
   textures: false,
   blended: true,
+  refraction: true,
   reflections: false,
   paths: true,
 };
@@ -407,6 +408,7 @@ export function stillMessage(
       noise: true,
       textures: false,
       blended: true,
+      refraction: true,
       reflections: drawn.reflections,
       paths: true,
     },

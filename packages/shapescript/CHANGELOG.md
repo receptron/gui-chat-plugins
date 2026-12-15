@@ -581,6 +581,19 @@
   - A viewer still's `drawn` has `reflections`, and its message says metals lack them only where
     they do.
   - `scripts/measure-lighting-quality.ts` pictures and times both, before and after.
+- **Glass that bends what is behind it: `refraction [ior N] [thickness T] [transmission T]`.** An
+  extension of this package, and opt-in: `material glass` and `opacity` without the line are the
+  pictures they were. Three.js's `MeshPhysicalMaterial` draws it in the View, the Preview, the MCP
+  view and `./render`. Only opaque shapes are seen through it, and a `metallicity` above 0 turns it
+  off with a warning (README, "Glass that bends light").
+  - A GLB has it as `KHR_materials_transmission`, `_volume` and `_ior`; a USDZ is see-through by
+    its opacity, without the bending; an STL is the shape.
+  - New on `.`: `refractionOf`, `REFRACTION_DEFAULTS`, `REFRACTION_ROUGHNESS`, `MAX_IOR` and the
+    type `Refraction`. `SceneEffects` and `DrawnEffects` have a `refraction`, which a host that
+    builds either itself must add.
+  - New sample: "Crystal Ball on Brass".
+  - `scripts/verify-textures.ts` runs again (its bundle of the MCP page came out in two parts),
+    and has scenes for this.
 
 ## 8.4.1
 

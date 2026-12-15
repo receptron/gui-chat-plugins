@@ -29,6 +29,11 @@
   was), and under **Studio light** the shadow of a model that moves is as sharp as a still one's.
   The view grows by about 2 kB.
 
+- With the plugin's `refraction` (glass that bends what is behind it): the view draws it, and the
+  tools' description of the language says how to write it. The four-view picture draws such a shape
+  solid and says so. The view grows by about 8 kB: the `resources/read` answer is 1.99 MB, about
+  10 kB under the 2 MB a test holds it to.
+
 - Apart from that fix, and optional: the view's script is built without its whitespace.
   `dist/view.html` was 1.68 MB for it where it had been 2.03 MB, and the `resources/read` answer
   that carries it 1.70 MB where it had been 2.23 MB (a test holds it under 2 MB). The page does what it did. Nothing

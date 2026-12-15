@@ -83,6 +83,7 @@ describe("sceneEffectsOf", () => {
         noise: 1,
         textures: ["test-pattern"],
         blended: 1,
+        refraction: 0,
         metal: 1,
         paths: 1,
       });
@@ -98,6 +99,7 @@ describe("sceneEffectsOf", () => {
       noise: 0,
       textures: [],
       blended: 0,
+      refraction: 0,
       metal: 0,
       paths: 0,
     });

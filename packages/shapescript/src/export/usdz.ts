@@ -14,6 +14,7 @@ import {
   type SerialiseOptions,
 } from "./clip";
 import { withSharedResources } from "./share";
+import { refractionOf, withoutRefraction } from "../shapescript/refraction";
 import { withoutTextures } from "../shapescript/textures";
 
 /** The MIME type a `.usdz` is served / downloaded as (Apple's registration). */
@@ -35,7 +36,10 @@ export const USDZ_EXTENSION = ".usdz";
  *  has time samples on its translate, orient and scale in place of one
  *  matrix, and the stage says where its time starts and ends, at
  *  `USDZ_TIME_CODES_PER_SECOND`. A channel that does not move is the value
- *  the tree stands at. */
+ *  the tree stands at.
+ *
+ *  The format has no refraction: glass that bends what is behind it is
+ *  written see-through by its opacity, as `material glass` is. */
 export async function sceneToUsdz(
   object: THREE.Object3D,
   { clip }: SerialiseOptions = {},
@@ -80,7 +84,8 @@ const COLOUR_KEY_SCALE = 1000;
  *  colour with that colour on a plain material. The exporter writes vertex
  *  colours as `displayColor`, but Quick Look and most USD viewers shade with
  *  the material's `diffuseColor`, which is white under vertex colours, so a
- *  coloured model came out white. Geometries and materials created here are
+ *  coloured model came out white. Glass that refracts is made see-through by
+ *  its opacity (`withoutRefraction`). Geometries and materials created here are
  *  released by `dispose`; the originals are shared and untouched. */
 function withPlainColours(
   object: THREE.Object3D,
@@ -124,6 +129,24 @@ function withPlainColours(
     mesh.parent?.add(replacement);
     mesh.parent?.remove(mesh);
   }
+  const plain = new Map<THREE.Material, THREE.Material>();
+  const plainOf = (material: THREE.Material): THREE.Material => {
+    if (!refractionOf(material)) return material;
+    let made = plain.get(material);
+    if (!made) {
+      made = withoutRefraction(material as THREE.MeshPhysicalMaterial);
+      plain.set(material, made);
+      created.push(made);
+    }
+    return made;
+  };
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(plainOf)
+      : plainOf(mesh.material);
+  });
   return { root, dispose: () => created.forEach((item) => item.dispose()) };
 }
 

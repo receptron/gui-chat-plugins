@@ -37,6 +37,7 @@ import {
   BevelNode,
   GrainSpec,
   NoiseSpec,
+  RefractionSpec,
   TubeNode,
   TubeCommand,
   TubePointCommand,
@@ -821,6 +822,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   }
   if (properties.grain) material.grain = properties.grain;
   if (properties.noise) material.noise = properties.noise;
+  if (properties.refraction) material.refraction = properties.refraction;
   return material;
 }
 
@@ -1479,6 +1481,10 @@ export class Parser {
           properties.noise = this.parseNoise();
           return true;
         }
+        if (this.isRefractionLine(token)) {
+          properties.refraction = this.parseRefraction();
+          return true;
+        }
         const key = String(token.value);
         if (
           ![
@@ -2126,6 +2132,61 @@ export class Parser {
       const [first] = elements;
       noise.color =
         elements.length > 1 || !first ? { type: "tuple", elements } : first;
+    }
+  }
+
+  /** Which of a `refraction` line's options a token begins, if any: words,
+   *  and none of them a keyword. */
+  private refractionOption(
+    token: Token,
+  ): "ior" | "thickness" | "transmission" | undefined {
+    return (["ior", "thickness", "transmission"] as const).find((word) =>
+      this.isWord(token, word),
+    );
+  }
+
+  /** `refraction` at the start of a line, where the script has given the word
+   *  no meaning of its own and one of its options, `none` or the line's end
+   *  follows it: not a keyword, as `noise` is not. */
+  private isRefractionLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "refraction") &&
+      (next.type === TokenType.NEWLINE ||
+        next.type === TokenType.RBRACE ||
+        next.type === TokenType.EOF ||
+        this.isWord(next, "none") ||
+        this.refractionOption(next) !== undefined) &&
+      !this.values.has("refraction") &&
+      !this.blocks.has("refraction") &&
+      !this.callable.has("refraction")
+    );
+  }
+
+  /** `refraction [ior n] [thickness t] [transmission t]`, in any order, or
+   *  `refraction none`. Each option takes one expression. */
+  private parseRefraction(): RefractionSpec {
+    this.advance(); // consume 'refraction'
+    const refraction: RefractionSpec = {};
+    if (this.isWord(this.current(), "none")) {
+      this.advance();
+      refraction.none = true;
+    }
+    for (;;) {
+      const token = this.current();
+      const option = this.refractionOption(token);
+      if (!option) return refraction;
+      if (refraction.none || refraction[option] !== undefined)
+        throw new ParseError(
+          refraction.none
+            ? "`refraction none` takes nothing after it"
+            : `\`refraction\` takes one \`${option}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      refraction[option] = this.parseExpression();
     }
   }
 
@@ -4007,6 +4068,13 @@ export class Parser {
               property: "noise",
               value: { type: "number", value: 0 },
               noise: this.parseNoise(),
+            };
+          if (this.isRefractionLine(token))
+            return {
+              type: "material",
+              property: "refraction",
+              value: { type: "number", value: 0 },
+              refraction: this.parseRefraction(),
             };
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();

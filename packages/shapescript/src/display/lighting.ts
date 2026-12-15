@@ -14,9 +14,10 @@
 // script's lights are off, and they are on again, as they were, on leaving.
 //
 // The default rig has nothing around the model to reflect, so a flat metal
-// face was nearly black. A metal alone (a `metallicity` above 0) is given the
-// studio's room to reflect there, and no other material is: a model with no
-// metal makes no map and is drawn as it was. So is a script with a `light` of
+// face was nearly black. A metal (a `metallicity` above 0) and glass that
+// bends what is behind it (`refraction`) are given the studio's room to
+// reflect there, and no other material is: a model with neither makes no map
+// and is drawn as it was. So is a script with a `light` of
 // its own, which is lit as it says and by nothing else.
 //
 // Everything here is display only. The ground and the lights are added to the
@@ -25,6 +26,7 @@
 // in, and the environment map is made only for the studio rig or a metal.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { refractionOf } from "../shapescript/refraction";
 import type { ScriptLight } from "../shapescript/toThreeJS";
 import { poseBoxReader } from "./playback";
 
@@ -105,9 +107,12 @@ export const METAL_REFLECTION = 0.6;
 
 /** The same for any metal. A `metallicity` below 1 has that share of it. A
  *  rough metal has less: the default lights show on it already, and the whole
- *  of the room washed it into a light page. */
-const reflectionOf = (metal: THREE.MeshStandardMaterial): number =>
-  METAL_REFLECTION * metal.metalness * (1 - 0.7 * metal.roughness);
+ *  of the room washed it into a light page. Glass that refracts has it by its
+ *  `transmission`, as a metal by its `metallicity`. */
+const reflectionOf = (material: THREE.MeshStandardMaterial): number =>
+  METAL_REFLECTION *
+  (refractionOf(material)?.transmission ?? material.metalness) *
+  (1 - 0.7 * material.roughness);
 
 /** The studio's shadow map follows a model that moves where it is then
  *  narrower than this share of one over the whole motion. */
@@ -235,8 +240,8 @@ interface Studio {
   follow?: (() => void) | undefined;
 }
 
-/** The model's materials that are metal, with nothing of their own to
- *  reflect. */
+/** The model's materials that are metal or refract, with nothing of their own
+ *  to reflect. */
 function metalsOf(model: THREE.Object3D): THREE.MeshStandardMaterial[] {
   const metals = new Set<THREE.MeshStandardMaterial>();
   model.traverse((object) => {
@@ -244,7 +249,8 @@ function metalsOf(model: THREE.Object3D): THREE.MeshStandardMaterial[] {
     if (!mesh.isMesh) return;
     for (const one of [mesh.material].flat()) {
       const material = one as THREE.MeshStandardMaterial;
-      if (material.metalness > 0 && !material.envMap) metals.add(material);
+      const reflects = material.metalness > 0 || refractionOf(material);
+      if (reflects && !material.envMap) metals.add(material);
     }
   });
   return [...metals];

@@ -119,6 +119,18 @@ export interface MaterialProperties {
   texture?: Expression;
   grain?: GrainSpec;
   noise?: NoiseSpec;
+  refraction?: RefractionSpec;
+}
+
+/** `refraction ior 1.5 thickness 0.4 transmission 1`, any of the three and in
+ *  any order, or `refraction none`: glass that bends what is behind it. Not
+ *  upstream's: an extension of this package. */
+export interface RefractionSpec {
+  /** `refraction none`: ends a refraction in force. */
+  none?: true;
+  ior?: Expression;
+  thickness?: Expression;
+  transmission?: Expression;
 }
 
 /** `noise color 0.3 0.2 0.1 scale 2 seed 3 bump 0.5`, any of the four and in
@@ -345,12 +357,15 @@ export interface MaterialNode {
     | "texture"
     | "material"
     | "grain"
-    | "noise";
+    | "noise"
+    | "refraction";
   value: Expression;
   /** What a `grain` line says (its `value` is unused). */
   grain?: GrainSpec;
   /** What a `noise` line says, likewise. */
   noise?: NoiseSpec;
+  /** What a `refraction` line says, likewise. */
+  refraction?: RefractionSpec;
 }
 
 /** `smoothing N` — 0 draws every edge sharp (flat shading); anything else smooth. */

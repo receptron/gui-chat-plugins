@@ -125,9 +125,13 @@ function hashParts(parts: Part[]): number {
 function materialKey(material: THREE.Material): string | null {
   const standard = material as THREE.MeshStandardMaterial;
   if (!standard.isMeshStandardMaterial) return null;
-  if (material.type !== "MeshStandardMaterial") return null;
   for (const value of Object.values(material))
     if (value && (value as THREE.Texture).isTexture) return null;
+  // Glass that refracts: every field it has, beside the ones below.
+  let physical: object | null = null;
+  if (material.type === "MeshPhysicalMaterial")
+    physical = { ...material.toJSON(), uuid: "" };
+  else if (material.type !== "MeshStandardMaterial") return null;
   return textOf([
     material.name,
     standard.color.toArray(),
@@ -143,6 +147,7 @@ function materialKey(material: THREE.Material): string | null {
     standard.flatShading,
     standard.wireframe,
     material.userData,
+    physical,
   ]);
 }
 

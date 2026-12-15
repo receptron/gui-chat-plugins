@@ -26,6 +26,7 @@
 // `animate` block has none, and is drawn as it always was.
 import * as THREE from "three";
 import { createSharer } from "../export/share";
+import { refractionOf } from "../shapescript/refraction";
 import { movedRoots } from "./playback";
 
 /** The fewest meshes that are drawn as one. */
@@ -134,6 +135,7 @@ function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
   return (
     material.visible &&
     !material.transparent &&
+    !refractionOf(material) &&
     material.opacity >= 1 &&
     material.blending === THREE.NormalBlending &&
     material.depthTest &&
