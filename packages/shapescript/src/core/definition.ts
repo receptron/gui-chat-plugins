@@ -422,6 +422,66 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       motion position 2 * cos(pi * time / 2) 0 2 * sin(pi * time / 2) orientation 0 time / 2
       sphere
   }
+- skeleton (not upstream's: a character, an animal or a machine with joints. Each bone "name" is a joint and what it
+  carries; a bone inside another hangs from it and goes where it goes, so write hips, then in it chest and the
+  thighs, in a thigh its shin, in the shin its foot. position (and orientation) is where the joint rests in the bone
+  around it, and the bone's shapes are built about that joint: a thigh's cylinder is at position 0 -0.25 0. key and
+  motion lines are an animate's, but turn and move the bone FROM its rest, so orientation 0 is the rest itself. A
+  skeleton's own duration (for motion), steps and ease (for key) are for every bone that names none. A bone takes no
+  size; size the skeleton. Names are for one bone each and may be put together: bone "shin " called. attach "name"
+  { … } gives a bone more shapes from outside its block: a hat, a tool, a costume. Put a limb in a define with
+  options and use it for both sides. For a figure facing +x a leg swings by roll: a NEGATIVE roll swings a hanging
+  leg's foot forward (+x), and a knee bends by a positive one. Overlap round parts at the joints (a ball at a knee)
+  so that no gap opens: parts are rigid. The result lists the bones; look at the model at a few times):
+  define run 2
+  define swing(t) { 0.12 * sin(2 * pi * t / run) }
+  define bend(t side) { 0.1 - side * 0.1 * cos(2 * pi * t / run) }
+  define leg {
+      option called "left"
+      option side 1
+      bone "thigh " called {
+          position 0 0 side * 0.15
+          motion orientation side * swing(time)
+          cylinder {
+              position 0 -0.25 0
+              size 0.14 0.5 0.14
+          }
+          bone "shin " called {
+              position 0 -0.5 0
+              motion orientation bend(time side)
+              sphere { size 0.16 }
+              cylinder {
+                  position 0 -0.25 0
+                  size 0.12 0.5 0.12
+              }
+          }
+      }
+  }
+  skeleton {
+      duration run
+      bone "hips" {
+          position 0 1.05 0
+          cube { size 0.2 0.2 0.45 }
+          leg
+          leg {
+              called "right"
+              side -1
+          }
+          bone "head" {
+              position 0 0.5 0
+              key 0 orientation 0 -0.1
+              key run / 2 orientation 0 0.1
+              key run orientation 0 -0.1
+              sphere { size 0.35 }
+          }
+      }
+      attach "head" {
+          cone {
+              position 0 0.3 0
+              size 0.3
+          }
+      }
+  }
 - physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes that stand
   still — a marble run, a drop, a pile. One block a script; write no keys, the motion is worked out once as the
   model is built. duration is seconds (required, 30 at most). gravity is how much downward (9.8; or x y z),
@@ -659,7 +719,7 @@ for x in -5 to 5 {
       time: {
         type: "number",
         description:
-          "Optional, for a model that moves (`animate` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
+          "Optional, for a model that moves (`animate`, `skeleton` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
       },
     },
     required: ["title"],

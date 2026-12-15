@@ -1,0 +1,73 @@
+// What a script's `skeleton` blocks built: named bones, each a group inside
+// its parent's, with where it rests. The converter (toThreeJS.ts) makes them,
+// and a bone that moves is a track of the model's animation like any other
+// (`pose.ts`), whose frame is the bone's rest: so nothing here is read at a
+// seek. This is the part a reader of the model wants beside the motion: which
+// bones there are, what holds which, and the rest each pose is turned from.
+
+import type * as THREE from "three";
+
+/** The most bones one `skeleton` has. */
+export const MAX_SKELETON_BONES = 256;
+
+/** One `bone` of a skeleton. */
+export interface SkeletonBone {
+  /** As written, and the only one of the name in its skeleton. */
+  name: string;
+  /** 1-based line of its keyword; absent in a tree not parsed from source. */
+  line?: number;
+  /** Where its parent is in the skeleton's `bones`, always before it: absent
+   *  for a bone that stands in the skeleton itself. */
+  parent?: number;
+  /** The group it is in the model: what it carries and its child bones are
+   *  in it, about its joint. */
+  object: THREE.Object3D;
+  /** Where it stands in its parent with no motion: a move and a turn, never a
+   *  scale. Its `key` and `motion` lines are moves and turns from here. */
+  rest: THREE.Matrix4;
+  /** Whether it has `key` or `motion` lines of its own. */
+  moves: boolean;
+}
+
+/** One `skeleton` of a model. */
+export interface ScriptSkeleton {
+  line?: number;
+  /** The group its bones are in. */
+  object: THREE.Object3D;
+  /** Every bone, a parent before its children. */
+  bones: SkeletonBone[];
+}
+
+/** How many skeletons, and how many bones of one, a description names. */
+const LISTED_SKELETONS = 4;
+const LISTED_BONES = 64;
+
+/** The skeletons in sentences, for the agent that wrote the script: what is
+ *  in what, so that a bone in the wrong place is seen. */
+export function describeSkeletons(
+  skeletons: readonly ScriptSkeleton[],
+): string {
+  const lines = skeletons.slice(0, LISTED_SKELETONS).map((skeleton) => {
+    const { line, bones } = skeleton;
+    const children = new Map<number | undefined, number[]>();
+    bones.slice(0, LISTED_BONES).forEach(({ parent }, index) => {
+      const beside = children.get(parent);
+      if (beside) beside.push(index);
+      else children.set(parent, [index]);
+    });
+    const tree = (parent?: number): string =>
+      (children.get(parent) ?? [])
+        .map((index) => {
+          const held = tree(index);
+          return `${bones[index]?.name}${held ? ` (${held})` : ""}`;
+        })
+        .join(", ");
+    const moving = bones.filter(({ moves }) => moves).length;
+    const more = bones.length - LISTED_BONES;
+    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.`;
+  });
+  const more = skeletons.length - LISTED_SKELETONS;
+  if (more > 0)
+    lines.push(`And ${more} more skeleton${more === 1 ? "" : "s"}.`);
+  return lines.join("\n");
+}

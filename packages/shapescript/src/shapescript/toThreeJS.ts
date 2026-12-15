@@ -52,6 +52,10 @@ import {
   ScatterNode,
   AnimateFormula,
   AnimateNode,
+  AnimateLines,
+  SkeletonNode,
+  BoneNode,
+  AttachNode,
   AnimateLine,
   PhysicsNode,
   PhysicsBodyNode,
@@ -288,10 +292,15 @@ import {
   type Refraction,
 } from "./refraction";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
+import {
+  MAX_SKELETON_BONES,
+  type ScriptSkeleton,
+  type SkeletonBone,
+} from "./skeleton";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
- *  but `camera`, `lights`, `jingle` and `physics` is stored on the root group's
- *  `userData`. */
+ *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
+ *  the root group's `userData`. */
 export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
@@ -310,6 +319,9 @@ export interface ShapeScriptSceneInfo {
    *  and every impact with its time, its speed and what met. The same
    *  however the model is played. Absent for a script with none. */
   physics?: ScriptPhysics;
+  /** The script's `skeleton` blocks, in the order finished: their bones, what
+   *  holds which, and where each rests. Absent for a script with none. */
+  skeletons?: ScriptSkeleton[];
   /** The names of the textures drawn on the model's shapes (or, with
    *  `drawTextures: false`, that would be), in the order first used. Absent
    *  for a model with none. */
@@ -410,6 +422,9 @@ const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
 const scriptJingles = new WeakMap<THREE.Object3D, JingleScore>();
 /** What each converted root's `physics` did: kept out of `userData` too. */
 const scriptPhysics = new WeakMap<THREE.Object3D, ScriptPhysics>();
+/** What each converted root's `skeleton`s built: kept out of `userData` too,
+ *  since it holds the groups themselves. */
+const scriptSkeletons = new WeakMap<THREE.Object3D, ScriptSkeleton[]>();
 /** The texture names of each converted root: kept out of `userData` too. */
 const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
 /** The geometries `sphere` statements built: the one shape whose own texture
@@ -433,10 +448,12 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const lights = scriptLights.get(group);
   const jingle = scriptJingles.get(group);
   const physics = scriptPhysics.get(group);
+  const skeletons = scriptSkeletons.get(group);
   const textures = scriptTextures.get(group);
   return {
     ...(jingle ? { jingle } : {}),
     ...(physics ? { physics } : {}),
+    ...(skeletons ? { skeletons } : {}),
     ...(textures ? { textures } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
@@ -1006,6 +1023,23 @@ interface PhysicsState {
   strikes: Strike[];
 }
 
+/** A `skeleton` while its block is being converted. */
+interface SkeletonState {
+  where: string;
+  bones: SkeletonBone[];
+  /** Its bones' names, and where each is in `bones`. */
+  named: Map<string, number>;
+  /** The bone whose block is open, and how deep in moving blocks that is: a
+   *  bone written deeper is inside an `animate` of its own. */
+  open: { bone?: number; depth: number };
+  /** What is to be handed to a bone once every bone is known. */
+  attached: { name: string; where: string; group: THREE.Group }[];
+  /** Its `ease`, `duration` and `steps`, for the bones that name none. */
+  pace: Pick<AnimateLines, "ease" | "duration" | "steps">;
+  /** Whether a bone took its `duration`. */
+  timed: boolean;
+}
+
 type TransformState = {
   matrix: THREE.Matrix4;
   /** The frame this scope began in: what `orientation` as a command turns
@@ -1233,8 +1267,16 @@ export class Converter {
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
   private physics: PhysicsState | undefined;
-  /** How many `animate` blocks, and how many bodies of a `physics`, the
-   *  statement being converted is inside. */
+  /** The `skeleton` being converted, the innermost of them, and whether an
+   *  `attach` of it is. */
+  private skeleton: SkeletonState | undefined;
+  private attaching = false;
+  /** Every `skeleton` converted, in the order finished, and the one each
+   *  bone's track is of. */
+  private readonly skeletons: ScriptSkeleton[] = [];
+  private readonly boneTracks = new Map<PoseTrack, string>();
+  /** How many `animate` blocks and bones, and how many bodies of a
+   *  `physics`, the statement being converted is inside. */
   private animateDepth = 0;
   private bodyDepth = 0;
   /** How many times the model's `motion` formulas are read, counted before
@@ -1548,6 +1590,12 @@ export class Converter {
         return this.convertScatter(node);
       case "animate":
         return this.convertAnimate(node);
+      case "skeleton":
+        return this.convertSkeleton(node);
+      case "bone":
+        return this.convertBone(node);
+      case "attach":
+        return this.convertAttach(node);
       case "physics":
         return this.convertPhysics(node);
       case "body":
@@ -5592,6 +5640,284 @@ export class Converter {
     return stand.add(group);
   }
 
+  /** `skeleton { … }`: a group its bones stand in, about its own origin, and
+   *  the bones read back from it once all are built. What an `attach` made is
+   *  handed to its bone then, so it may be written before the bone or after. */
+  private convertSkeleton(node: SkeletonNode): THREE.Group {
+    const where = `\`skeleton\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const { properties, ease } = node;
+    // (Its size is held to what an `animate`'s is: above 0 each way.)
+    this.animateSize(properties.size, refuse);
+    const frame = this.currentTransform().matrix.clone();
+    this.applyPlacement(frame, properties);
+    // Read here, in the scope the skeleton is written in, and handed on as
+    // numbers: a bone's own scope may have other values of the same names.
+    const shared = (line: AnimateLine): AnimateLine => ({
+      line: line.line,
+      value: {
+        type: "number",
+        value: this.evaluator.evaluateToNumber(line.value),
+      },
+    });
+    const state: SkeletonState = {
+      where,
+      bones: [],
+      named: new Map(),
+      open: { depth: this.animateDepth },
+      attached: [],
+      pace: {
+        ...(ease ? { ease } : {}),
+        ...(node.duration ? { duration: shared(node.duration) } : {}),
+        ...(node.steps ? { steps: shared(node.steps) } : {}),
+      },
+      timed: false,
+    };
+    const outer = { skeleton: this.skeleton, attaching: this.attaching };
+    this.skeleton = state;
+    this.attaching = false;
+    const group = new THREE.Group();
+    try {
+      this.inScope(group, () => {
+        this.resetFrame();
+        this.addChildren(group, node.children);
+        this.finishSkeleton(state, group, refuse);
+      });
+    } finally {
+      this.skeleton = outer.skeleton;
+      this.attaching = outer.attaching;
+    }
+    this.skeletons.push({
+      ...(node.line === undefined ? {} : { line: node.line }),
+      object: group,
+      bones: state.bones,
+    });
+    // As an `animate`'s: a frame that a position, a rotation and a scale
+    // cannot hold stays the matrix it is.
+    if (frameKeepsShape(frame)) group.applyMatrix4(frame);
+    else {
+      group.matrixAutoUpdate = false;
+      group.matrix.copy(frame);
+    }
+    return group;
+  }
+
+  /** Check a built skeleton, and hand its attached shapes to their bones. */
+  private finishSkeleton(
+    state: SkeletonState,
+    root: THREE.Group,
+    refuse: (why: string) => Error,
+  ): void {
+    const { bones, attached, named } = state;
+    const inside = (object: THREE.Object3D, where: string): void => {
+      let top: THREE.Object3D | null = object;
+      while (top && top !== root) top = top.parent;
+      if (!top)
+        throw new Error(
+          `${where} is inside something that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value, a function) — put it in the \`skeleton\` itself, and such blocks inside it; a \`define\` with \`option\`s may hold bones`,
+        );
+    };
+    for (const { object, name, line } of bones)
+      inside(object, boneLabel("bone", name, line));
+    if (bones.length === 0)
+      throw refuse(
+        'has no `bone` — add one (`bone "hips" { … }`), or use a `group`',
+      );
+    for (const { name, where, group } of attached) {
+      inside(group, where);
+      const bone = named.get(name);
+      if (bone === undefined)
+        throw new Error(
+          `${where} names no bone of its \`skeleton\`, which has ${bones
+            .slice(0, 24)
+            .map((each) => `"${each.name}"`)
+            .join(", ")}${bones.length > 24 ? ", …" : ""}`,
+        );
+      at(bones, bone).object.add(group);
+    }
+    if (state.pace.duration && !state.timed)
+      this.warn(
+        refuse(
+          "has a `duration` that no bone takes: it is for bones with `motion` lines and no `duration` of their own, and one with `key` lines ends at its last key",
+        ).message,
+      );
+  }
+
+  /** A `bone`'s or an `attach`'s name: its values as one string, as a body's
+   *  `name` is, so `bone "leg " i` names one for each turn of a loop. */
+  private boneName(node: BoneNode | AttachNode): string {
+    const name = node.name
+      .flatMap((value) => [this.evaluator.evaluate(value)].flat())
+      .map(printable)
+      .join("");
+    if (name.trim() === "")
+      throw new Error(
+        `${boneLabel(node.type, undefined, node.line)} has an empty name`,
+      );
+    return name;
+  }
+
+  /** `bone "name" { … }`: a group about its joint, in the group of the bone
+   *  around it. Its `position` and `orientation`, after the `translate` and
+   *  `rotate` in force, are its rest, and the frame of its track: so its
+   *  `key` and `motion` lines, an `animate`'s in everything else, move and
+   *  turn it from there. A bone has no scale, its own or one around it inside
+   *  the skeleton: every joint stays a move and a turn, and every length is
+   *  in the units it is written in. */
+  private convertBone(node: BoneNode): THREE.Group {
+    const state = this.skeleton;
+    const name = this.boneName(node);
+    const where = boneLabel("bone", name, node.line);
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    if (!state)
+      throw refuse("is of a `skeleton { … }` block, and goes inside one");
+    if (this.attaching)
+      throw refuse(
+        "is inside an `attach`, which holds shapes — write it in the `bone` it belongs to",
+      );
+    const { open } = state;
+    if (this.animateDepth !== open.depth)
+      throw refuse(
+        "is inside an `animate` of its `skeleton` — make that a `bone`, which takes the same lines",
+      );
+    const before = state.named.get(name);
+    if (before !== undefined)
+      throw refuse(
+        `has the name of another${lineOf(at(state.bones, before).line)}, and each bone of a \`skeleton\` has its own`,
+      );
+    if (state.bones.length >= MAX_SKELETON_BONES)
+      throw new ShapeScriptLimitError(
+        `${where} is one too many: a \`skeleton\` has ${MAX_SKELETON_BONES} bones at most`,
+      );
+    const { properties, keys, motion, line, children } = node;
+    if (
+      properties.size !== undefined ||
+      motion?.size !== undefined ||
+      keys.some(({ size }) => size !== undefined)
+    )
+      throw refuse(
+        "has a `size`, and a bone is moved and turned only — size the shapes in it, or the whole `skeleton`",
+      );
+    if (node.ease !== undefined && keys.length === 0 && !motion)
+      throw refuse("has an `ease` and no `key` lines for it");
+
+    const frame = this.currentTransform().matrix.clone();
+    const scale = new THREE.Vector3().setFromMatrixColumn(frame, 0).length();
+    if (!frameKeepsShape(frame) || Math.abs(scale - 1) > 1e-9)
+      throw refuse(
+        "is scaled or mirrored by what is around it inside its `skeleton`, and a bone is moved and turned only — write its lengths as they are, or size the whole `skeleton`",
+      );
+    const turned = properties.orientation ?? properties.rotation;
+    const position = this.animateNumbers(
+      this.evaluateVector3(properties.position),
+      "position",
+      refuse,
+    );
+    const rest = frame.multiply(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(...position),
+        turned ? this.rotationOf(turned) : new THREE.Quaternion(),
+        new THREE.Vector3(1, 1, 1),
+      ),
+    );
+
+    // The lines that move it, with what its skeleton gives them. Its rest is
+    // not among them: a bone may say both.
+    const timed = motion !== undefined && node.duration === undefined;
+    state.timed ||= timed;
+    const ease = node.ease ?? (keys.length > 0 ? state.pace.ease : undefined);
+    const steps = node.steps ?? (motion ? state.pace.steps : undefined);
+    const duration = timed ? state.pace.duration : node.duration;
+    const moves = keys.length > 0 || motion !== undefined;
+    const channels =
+      moves || duration || steps
+        ? this.animateChannels(
+            {
+              ...(ease ? { ease } : {}),
+              ...(steps ? { steps } : {}),
+              ...(duration ? { duration } : {}),
+              ...(motion ? { motion } : {}),
+              keys,
+              properties: {},
+              children: [],
+            },
+            refuse,
+          )
+        : {};
+
+    const group = new THREE.Group();
+    group.name = name;
+    const index = state.bones.length;
+    state.named.set(name, index);
+    state.bones.push({
+      name,
+      ...(line === undefined ? {} : { line }),
+      ...(open.bone === undefined ? {} : { parent: open.bone }),
+      object: group,
+      rest,
+      moves,
+    });
+    this.animateDepth++;
+    state.open = { bone: index, depth: this.animateDepth };
+    try {
+      this.inScope(group, () => {
+        this.resetFrame();
+        this.addChildren(group, children);
+      });
+    } finally {
+      this.animateDepth--;
+      state.open = open;
+    }
+    if (!moves) {
+      group.applyMatrix4(rest);
+      return group;
+    }
+    const track: PoseTrack = {
+      target: group,
+      ...(line === undefined ? {} : { line }),
+      frame: rest,
+      ease: ease ?? "linear",
+      rest: {
+        position: new THREE.Vector3(),
+        quaternion: new THREE.Quaternion(),
+        scale: new THREE.Vector3(1, 1, 1),
+      },
+      ...channels,
+    };
+    standAtStart(track);
+    this.tracks.push(track);
+    this.boneTracks.set(track, state.where);
+    return group;
+  }
+
+  /** `attach "name" { … }`: shapes about the named bone's joint, wherever in
+   *  the skeleton the block is written. `finishSkeleton` puts them there. */
+  private convertAttach(node: AttachNode): THREE.Group {
+    const state = this.skeleton;
+    const name = this.boneName(node);
+    const where = boneLabel("attach", name, node.line);
+    if (!state)
+      throw new Error(
+        `${where} is of a \`skeleton { … }\` block, and goes inside one`,
+      );
+    const group = new THREE.Group();
+    const outer = this.attaching;
+    this.attaching = true;
+    // (A bone carries it, so what may not be carried may not be in it.)
+    this.animateDepth++;
+    try {
+      this.inScope(group, () => {
+        this.resetFrame();
+        this.addChildren(group, node.children);
+      });
+    } finally {
+      this.animateDepth--;
+      this.attaching = outer;
+    }
+    state.attached.push({ name, where, group });
+    return group;
+  }
+
   /** A position, an orientation or a size of an `animate`, checked against
    *  what a model's numbers hold: a renderer and every file keep them as
    *  32-bit floats, where a number past about 3.4e38 is Infinity, and a
@@ -5615,7 +5941,7 @@ export class Converter {
    *  `size` and above 0. A channel the block also places with a line of its
    *  own is refused: one of the two says where it is. */
   private animateChannels(
-    node: AnimateNode,
+    node: AnimateLines,
     refuse: (why: string) => Error,
   ): Partial<Record<PoseChannelName, PoseChannel>> {
     if (node.motion && Object.keys(node.motion).length > 0)
@@ -5693,7 +6019,7 @@ export class Converter {
   /** Refuse a channel the block also places with a line of its own: one of
    *  the two says where it is. */
   private animateOnce(
-    node: AnimateNode,
+    node: AnimateLines,
     built: Partial<Record<PoseChannelName, unknown>>,
     by: "keys" | "a `motion`",
     refuse: (why: string) => Error,
@@ -5732,8 +6058,8 @@ export class Converter {
    *    how far the formula takes the block, a warning says how far.
    *  - Every number read is checked as a key's is. */
   private animateFormulas(
-    node: AnimateNode,
-    motion: NonNullable<AnimateNode["motion"]>,
+    node: AnimateLines,
+    motion: NonNullable<AnimateLines["motion"]>,
     refuse: (why: string) => Error,
   ): Partial<Record<PoseChannelName, PoseChannel>> {
     if (node.keys.length > 0)
@@ -5849,20 +6175,30 @@ export class Converter {
     return this.animateNumbers(size, "size", refuse, at);
   }
 
-  /** The model's animation: the `animate` blocks whose groups are in it. One
-   *  that is not was read by what made a shape of it or copied it, and
-   *  stands there as at time 0: said once for each. */
+  /** The model's animation: the `animate` blocks and the bones whose groups
+   *  are in it. One that is not was read by what made a shape of it or copied
+   *  it, and stands there as at time 0: said once for each, and once for all
+   *  the bones of a `skeleton`. */
   private finishAnimation(root: THREE.Group): void {
     const kept = this.tracks.filter((track) => {
       let top: THREE.Object3D = track.target;
       while (top.parent) top = top.parent;
       if (top === root) return true;
+      const where =
+        this.boneTracks.get(track) ??
+        `\`${track.turn ? "ball" : "animate"}\`${lineOf(track.line)}`;
       this.warn(
-        `\`${track.turn ? "ball" : "animate"}\`${track.line === undefined ? "" : ` (line ${track.line})`} does not move: it is inside a block that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value), and stands there as at time 0`,
+        `${where} does not move: it is inside a block that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value), and stands there as at time 0`,
       );
       return false;
     });
     if (kept.length > 0) setAnimation(root, kept);
+    const skeletons = this.skeletons.filter(({ object }) => {
+      let top = object;
+      while (top.parent) top = top.parent;
+      return top === root;
+    });
+    if (skeletons.length > 0) scriptSkeletons.set(root, skeletons);
     if (this.physics?.result && kept.some((track) => track.turn))
       scriptPhysics.set(root, this.physics.result);
   }
@@ -5880,7 +6216,7 @@ export class Converter {
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     if (this.animateDepth > 0)
       throw refuse(
-        "is inside an `animate`, and what it works out is for a place that stands still — put the `animate` beside it",
+        "is inside an `animate` or a `bone`, and what it works out is for a place that stands still — put it outside, beside them",
       );
     if (this.physics)
       throw refuse(
@@ -5964,7 +6300,7 @@ export class Converter {
       throw refuse("is inside another body — put them side by side");
     if (this.animateDepth > 0)
       throw refuse(
-        `is inside an \`animate\`, and ${kind === "ball" ? "a `ball` is moved by the `physics` alone" : "a `box` stands still"} — take it out of the \`animate\``,
+        `is inside an \`animate\` or a \`bone\`, and ${kind === "ball" ? "a `ball` is moved by the `physics` alone" : "a `box` stands still"} — take it out of there`,
       );
     const balls = kind === "ball";
     const most = balls ? MAX_PHYSICS_BALLS : MAX_PHYSICS_BOXES;
@@ -7657,12 +7993,27 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "modifier",
   "scatter",
   "animate",
+  "skeleton",
+  "bone",
+  "attach",
   "physics",
   "body",
   "text",
   "mesh",
   "path",
 ]);
+
+/** " (line 12)" in an error, or nothing for a tree not parsed from source. */
+const lineOf = (line: number | undefined): string =>
+  line === undefined ? "" : ` (line ${line})`;
+
+/** A `bone` or an `attach` in an error: its word, its name and its line. */
+const boneLabel = (
+  word: "bone" | "attach",
+  name: string | undefined,
+  line: number | undefined,
+): string =>
+  `\`${word}${name === undefined ? "" : ` "${name}"`}\`${lineOf(line)}`;
 
 /** A custom shape whose body invokes itself with no way out would otherwise
  *  overflow the JavaScript stack, which surfaces as a RangeError with no script

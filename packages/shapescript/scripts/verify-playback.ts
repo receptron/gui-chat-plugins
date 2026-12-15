@@ -43,9 +43,12 @@
 //   - after a hundred impacts and more, the marbles of a download are where
 //     Node has them, so the page and the server worked out the same run
 //
+// The sample "Brass Robot on a Small World", a `skeleton`: the same of its
+// pictures, and its bones in a download where Node has them.
+//
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
 // each of the lights, the tool's pictures at 0 and at 1 second, and the
-// marbles at five times. Exits 1 where something is not as said above.
+// marbles and the robot at five times each. Exits 1 where something is not as said above.
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -75,6 +78,10 @@ const LAMP = samples.find((sample) => sample.name === "Keyframes")?.args as {
   script: string;
 };
 const MARBLES = samples.find((sample) => sample.name === "Physics")?.args as {
+  title: string;
+  script: string;
+};
+const ROBOT = samples.find((sample) => sample.name === "Skeleton")?.args as {
   title: string;
   script: string;
 };
@@ -867,6 +874,59 @@ async function marbles(viewer: Viewer): Promise<void> {
   }
 }
 
+/** The sample "Brass Robot on a Small World", a `skeleton` of 18 bones: one
+ *  picture a time in any order, a loop that closes, and Node's pose. */
+async function robot(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, skeleton`;
+  const { tab, errors } = await open(viewer, ROBOT);
+  try {
+    await wait(400);
+    check(
+      name,
+      "it plays as it opens",
+      (await isPlaying(tab, viewer)) && (await timeOf(tab, viewer)) > 0,
+    );
+    await press(tab, viewer.play);
+    const seen = new Map<number, Buffer>();
+    for (const time of [0, 0.3, 0.8, 3.3, 5.75]) {
+      await seek(tab, viewer, time);
+      seen.set(time, await picture(tab, viewer));
+      writeFileSync(
+        join(out, `${viewer.name}-skeleton-${time}s.png`),
+        seen.get(time) as Buffer,
+      );
+    }
+    check(
+      name,
+      "each time has a picture of its own",
+      new Set([...seen.values()].map((png) => png.toString("base64"))).size ===
+        seen.size,
+    );
+    let same = true;
+    for (const time of [3.3, 0, 5.75, 0.3, 0.8]) {
+      await seek(tab, viewer, time);
+      same &&= seen.get(time)?.equals(await picture(tab, viewer)) === true;
+    }
+    check(name, "and the same one in another order", same);
+    await seek(tab, viewer, 5.75);
+    const { clicked, file } = await pickStl(tab, viewer);
+    check(
+      name,
+      "its bones at 5.75 s are where Node has them",
+      sameStl(file, await shapeScriptToStl(ROBOT.script, { time: clicked })),
+      `at ${clicked} s`,
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
 /** A download picked while the model plays: the model as it stood then. */
 async function downloads(viewer: Viewer): Promise<void> {
   const name = `${viewer.name}, download`;
@@ -1000,6 +1060,7 @@ try {
     await opened(viewer);
     await downloads(viewer);
     await marbles(viewer);
+    await robot(viewer);
   }
   await tools();
 } finally {

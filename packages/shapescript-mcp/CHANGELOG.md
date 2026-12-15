@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- With the plugin's `skeleton` blocks (named bones, one inside another, that carry shapes and turn
+  from their rest): the tools' description of the language says how to write them, the answers draw
+  the tree of bones, and the view plays such a model as it plays keys. The view's address is still
+  0.3.0's, so a host that kept that view cannot read a `skeleton` until a release gives it a new
+  one.
+
 ## 0.3.0
 
 - The view has a new address, `ui://shapescript/view-0.3.0.html`, so that a host that kept the

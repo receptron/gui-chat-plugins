@@ -2455,6 +2455,511 @@ animate {
     },
   },
   {
+    name: "Skeleton",
+    args: {
+      title: "Brass Robot on a Small World",
+      script: `// A clockwork robot that walks round a world of its own. Its skeleton is
+// bones, one inside another: each is a joint, rests at its position in the
+// bone around it, and turns from there by its motion line, carrying whatever
+// is in its block. One define makes both legs and one both arms, and the hat
+// and the lantern are attached to bones afterwards, from outside
+detail 32
+define strides 8           // strides in one turn of the world
+define period 1            // seconds a stride
+define run strides * period
+define world 1.5           // the world's radius, to the road
+define ankle 0.13          // how high the ankle is over the sole
+define limb 0.56           // how long a thigh is, and a shin
+define stand 1.1           // how high the hips are over the road
+
+define brass material {
+    color 0.87 0.62 0.27
+    metallicity 0.65
+    roughness 0.28
+}
+define steel material {
+    color 0.3 0.33 0.38
+    metallicity 0.6
+    roughness 0.35
+}
+define copper material {
+    color 0.78 0.36 0.22
+    metallicity 0.6
+    roughness 0.3
+}
+
+background 0.78 0.86 0.89
+camera {
+    position 3.6 1.6 6.2
+    orientation 0 -0.1675 0.041
+    fov 0.2
+}
+
+// ── The walk, as functions of how far through its stride a leg is: p, 0 to 1
+// For the first part of it the foot is on the road and goes back with it, and
+// for the rest it swings forward again, leaving the road and meeting it at
+// the road's own speed
+define planted 0.6
+define reach pi * planted / strides          // how far round the world, in radians
+define stride(t) { t / period - floor(t / period) }
+define swung(p) { max(0 ((p - planted) / (1 - planted))) }
+define carry 2 * (1 - planted) / planted
+define swing(u) { 2 * u * u * (3 - 2 * u) - 1 - carry * u * (1 - u) * (1 - 2 * u) }
+define round(p) {
+    if p < planted {
+        reach * (1 - 2 * p / planted)
+    } else {
+        reach * swing(swung(p))
+    }
+}
+define rise(p) { 0.15 * pow(sin(pi * swung(p)) 2) }
+define bob(p) { 0.025 * cos(4 * pi * (p - planted / 2)) }
+
+// Where that puts the ankle from the hip: forward, and down
+define out(p) { world + ankle + rise(p) }
+define ahead(p) { out(p) * sin(round(p)) }
+define below(p) { stand + bob(p) + world - out(p) * cos(round(p)) }
+// The knee makes the leg as long as that, and the thigh points it there
+define fold(p) { acos(sqrt(pow(ahead(p) 2) + pow(below(p) 2)) / (2 * limb)) / pi }
+define lean(p) { atan(ahead(p) / below(p)) / pi + fold(p) }
+// The sole lies along the road, and the toe dips as the foot swings
+define tread(p) { round(p) / pi + 0.08 * sin(2 * pi * swung(p)) * sin(pi * swung(p)) }
+
+define joint {
+    option across 0.2
+    option wide 0.2
+    cylinder {
+        orientation 0 0 0.5
+        size across wide across
+        material steel
+    }
+    cylinder {
+        orientation 0 0 0.5
+        size (across * 0.5) (wide + 0.03) (across * 0.5)
+        material brass
+    }
+}
+define tubing {
+    option long 0.5
+    option thick 0.12
+    cylinder {
+        position 0 -long / 2 0
+        size thick long thick
+        material brass
+    }
+    for end in (0.22 0.78) {
+        cylinder {
+            position 0 -long * end 0
+            size (thick * 1.22) 0.035 (thick * 1.22)
+            material copper
+        }
+    }
+}
+
+define leg {
+    option called "left"
+    option side 1
+    option start 0         // how far through its stride it begins
+    bone "thigh " called {
+        position 0 0 side * 0.17
+        motion orientation -lean(stride(time + start))
+        joint
+        tubing {
+            long limb
+            thick 0.15
+        }
+        bone "shin " called {
+            position 0 -limb 0
+            steps run * 100        // a knee is quick: read it closely
+            motion orientation 2 * fold(stride(time + start))
+            joint { across 0.18 }
+            tubing {
+                long limb
+                thick 0.12
+            }
+            bone "foot " called {
+                position 0 -limb 0
+                steps run * 100
+                motion orientation lean(stride(time + start)) - 2 * fold(stride(time + start)) + tread(stride(time + start))
+                joint {
+                    across 0.14
+                    wide 0.16
+                }
+                bevel {
+                    radius 0.035
+                    segments 4
+                    cube {
+                        position 0.06 -0.085 0
+                        size 0.4 0.09 0.22
+                        material steel
+                    }
+                }
+                bevel {
+                    radius 0.035
+                    segments 4
+                    cube {
+                        position 0.1 -0.02 0
+                        size 0.24 0.08 0.17
+                        material brass
+                    }
+                }
+            }
+        }
+    }
+}
+
+define arm {
+    option called "left"
+    option side 1
+    option start 0
+    define beat(t) { cos(2 * pi * stride(t + start)) }
+    bone "upper arm " called {
+        position 0 0.43 side * 0.43
+        motion orientation 0.07 * beat(time)
+        sphere {
+            size 0.25
+            material copper
+        }
+        tubing {
+            long 0.4
+            thick 0.11
+        }
+        bone "forearm " called {
+            position 0 -0.4 0
+            orientation -0.17             // how it rests: bent at the elbow
+            motion orientation 0.05 * beat(time)
+            joint {
+                across 0.15
+                wide 0.15
+            }
+            tubing {
+                long 0.34
+                thick 0.1
+            }
+            bone "hand " called {
+                position 0 -0.36 0
+                orientation 0.17          // and upright again at the wrist
+                motion orientation -0.12 * beat(time)
+                sphere {
+                    size 0.14
+                    material steel
+                }
+                for grip in -1 to 1 step 2 {
+                    cube {
+                        position 0 -0.09 grip * 0.05
+                        orientation 0 0 grip * 0.06
+                        size 0.07 0.13 0.03
+                        material copper
+                    }
+                }
+            }
+        }
+    }
+}
+
+skeleton {
+    duration run
+    bone "hips" {
+        position 0 stand 0
+        motion position 0 bob(stride(time)) 0
+        bevel {
+            radius 0.06
+            cube {
+                position 0 0.06 0
+                size 0.3 0.18 0.42
+                material steel
+            }
+        }
+        leg
+        leg {
+            called "right"
+            side -1
+            start period / 2
+        }
+
+        bone "chest" {
+            position 0 0.17 0
+            motion orientation 0 0.025 * cos(2 * pi * time / period)
+            cylinder {
+                size 0.24 0.14 0.24
+                material copper
+            }
+            bevel {
+                radius 0.13
+                segments 8
+                cube {
+                    position 0 0.32 0
+                    size 0.46 0.56 0.64
+                    material brass
+                }
+            }
+            // a row of rivets round the seam
+            for side in -1 to 1 step 2 {
+                for i in -2 to 2 {
+                    sphere {
+                        position (side * 0.228) 0.14 (i * 0.09)
+                        size 0.026
+                        material steel
+                    }
+                }
+            }
+            // each arm goes with the other side's leg
+            arm
+            arm {
+                called "right"
+                side -1
+                start period / 2
+            }
+
+            // The gauge on its chest, whose needle shivers as it steps
+            group {
+                position 0.225 0.38 0
+                torus {
+                    orientation 0 0.5
+                    size 0.32
+                    material copper
+                }
+                cylinder {
+                    orientation 0.5
+                    size 0.26 0.05 0.26
+                    color 0.97 0.94 0.84
+                    roughness 0.5
+                }
+            }
+            bone "needle" {
+                position 0.255 0.38 0
+                motion orientation 0 0 0.16 * sin(2 * pi * time / run) + 0.035 * sin(8 * pi * time / period)
+                cube {
+                    position 0.002 0.045 0
+                    size 0.008 0.11 0.016
+                    color 0.75 0.1 0.08
+                }
+                sphere {
+                    size 0.035
+                    material steel
+                }
+            }
+
+            // The key in its back: it unwinds, a turn every two strides
+            bone "key" {
+                position -0.23 0.36 0
+                motion orientation 0 0 time / period
+                cylinder {
+                    position -0.1 0 0
+                    orientation 0.5
+                    size 0.06 0.24 0.06
+                    material steel
+                }
+                for side in -1 to 1 step 2 {
+                    torus {
+                        position -0.23 0 side * 0.1
+                        orientation 0 0.5
+                        size 0.2
+                        material copper
+                    }
+                }
+            }
+
+            bone "neck" {
+                position 0 0.6 0
+                motion orientation 0 -0.025 * cos(2 * pi * time / period)
+                cylinder {
+                    position 0 0.04 0
+                    size 0.17 0.14 0.17
+                    material steel
+                }
+                // It looks about, once to each side on its way round
+                bone "head" {
+                    position 0 0.1 0
+                    key 0 orientation 0
+                    key run * 0.2 orientation 0 0.1
+                    key run * 0.35 orientation 0 0.1
+                    key run * 0.55 orientation 0 -0.12
+                    key run * 0.75 orientation 0 -0.12
+                    key run orientation 0
+                    ease smooth
+                    bevel {
+                        radius 0.11
+                        segments 8
+                        cube {
+                            position 0 0.19 0
+                            size 0.38 0.36 0.46
+                            material brass
+                        }
+                    }
+                    for side in -1 to 1 step 2 {
+                        cylinder {
+                            position 0.19 0.24 side * 0.105
+                            orientation 0.5
+                            size 0.15 0.05 0.15
+                            material steel
+                        }
+                        sphere {
+                            name "eye"
+                            position 0.2 0.24 side * 0.105
+                            size 0.07 0.11 0.11
+                            color 1 0.95 0.75
+                            glow 0.9 0.7 0.3
+                        }
+                        cylinder {
+                            position 0 0.2 side * 0.245
+                            orientation 0 0 0.5
+                            size 0.16 0.05 0.16
+                            material copper
+                        }
+                    }
+                    for i in -2 to 2 {
+                        cube {
+                            position 0.19 0.1 i * 0.035
+                            size 0.02 0.06 0.016
+                            material steel
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // What it wears and carries: shapes for a bone, written apart from it
+    attach "head" {
+        translate -0.01 0.37 0
+        rotate 0.02
+        color 0.16 0.17 0.23
+        roughness 0.7
+        cylinder { size 0.5 0.025 0.5 }
+        cylinder {
+            position 0 0.12 0
+            size 0.31 0.24 0.31
+        }
+        cylinder {
+            position 0 0.04 0
+            size 0.32 0.05 0.32
+            color 0.7 0.14 0.12
+        }
+    }
+    attach "hand left" {
+        translate 0 -0.13 0
+        torus {
+            position 0 -0.03 0
+            size 0.13
+            material steel
+        }
+        cone {
+            position 0 -0.14 0
+            size 0.2 0.1 0.2
+            material copper
+        }
+        cylinder {
+            name "lantern"
+            position 0 -0.25 0
+            size 0.13 0.14 0.13
+            color 1 0.85 0.45
+            glow 0.9 0.6 0.15
+        }
+        cylinder {
+            position 0 -0.34 0
+            size 0.18 0.04 0.18
+            material copper
+        }
+    }
+}
+
+// ── The world, which turns under its feet as fast as they go back
+define tree {
+    option tall 0.5
+    cylinder {
+        position 0 tall * 0.15 0
+        size 0.05 (tall * 0.4) 0.05
+        color 0.42 0.28 0.18
+        roughness 0.9
+    }
+    for i in 0 to 2 {
+        cone {
+            position 0 (tall * (0.42 + i * 0.2)) 0
+            size (tall * (0.56 - i * 0.12)) (tall * 0.36) (tall * (0.56 - i * 0.12))
+            color 0.16 (0.4 + i * 0.07) 0.3
+            roughness 0.85
+        }
+    }
+}
+define house {
+    cube {
+        position 0 0.1 0
+        size 0.26 0.28 0.22
+        color 0.95 0.9 0.8
+        roughness 0.8
+    }
+    for side in -1 to 1 step 2 {
+        cube {
+            position (side * 0.075) 0.275 0
+            orientation side * 0.22
+            size 0.24 0.03 0.27
+            color 0.72 0.26 0.2
+            roughness 0.8
+        }
+    }
+    cube {
+        position 0.135 0.08 0
+        size 0.01 0.14 0.07
+        color 0.35 0.2 0.14
+    }
+}
+// Something standing on the world: turn of the way round, tilt off the road
+define about(turn tilt) { turn * 2 0 tilt }
+
+translate 0 -world 0
+animate {
+    duration run
+    motion orientation -2 * time / run
+    sphere {
+        name "world"
+        detail 64
+        size world * 2 - 0.06
+        color 0.42 0.62 0.36
+        roughness 0.95
+        noise color 0.3 0.5 0.3 scale 4 seed 3
+    }
+    cylinder {
+        name "road"
+        detail 96
+        orientation 0 0 0.5
+        size world * 2 0.78 world * 2
+        color 0.83 0.75 0.61
+        roughness 0.9
+    }
+    for i in 1 to 32 {
+        group {
+            rotate i / 16
+            for side in -1 to 1 step 2 {
+                cube {
+                    position 0 world side * 0.37
+                    size 0.2 0.03 0.07
+                    color 0.62 0.55 0.46
+                    roughness 0.9
+                }
+            }
+        }
+    }
+    for i in 0 to 10 {
+        group {
+            rotate about(i / 11 0.19 + (i % 3) * 0.03)
+            translate 0 world - 0.05 0
+            tree { tall 0.42 + (i % 4) * 0.07 }
+        }
+        group {
+            rotate about((i + 0.4) / 11 -0.2 - (i % 2) * 0.05)
+            translate 0 world - 0.05 0
+            if i % 4 = 1 {
+                house
+            } else {
+                tree { tall 0.5 + (i % 3) * 0.09 }
+            }
+        }
+    }
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

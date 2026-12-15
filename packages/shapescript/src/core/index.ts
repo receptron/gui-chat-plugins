@@ -349,6 +349,10 @@ export type {
   PhysicsImpact,
   ScriptPhysics,
 } from "../shapescript/physics";
+// What a script's `skeleton`s built (`sceneInfoOf(model).skeletons`): the
+// bones, what holds which, and the rest each pose is turned from.
+export { describeSkeletons, MAX_SKELETON_BONES } from "../shapescript/skeleton";
+export type { ScriptSkeleton, SkeletonBone } from "../shapescript/skeleton";
 export type { Framed } from "../display/camera";
 export {
   createModelDisplay,
