@@ -393,7 +393,7 @@ describe("the built view", () => {
   it(
     "is read as an answer under 2 MB, whole",
     { skip: !existsSync(built) && "dist/view.html is not built" },
-    async () => {
+    async (t) => {
       const html = readFileSync(built, "utf8");
       const response = await post(
         {
@@ -406,6 +406,7 @@ describe("the built view", () => {
       );
       const answer = await response.text();
       const bytes = Buffer.byteLength(answer);
+      t.diagnostic(`resources/read answers with ${bytes} bytes`);
       assert.ok(bytes < MOST_ANSWER_BYTES, `${bytes} bytes`);
       const read = JSON.parse(answer) as {
         result: { contents: { text: string }[] };
@@ -416,6 +417,19 @@ describe("the built view", () => {
       assert.equal(html.split("</script>").length - 1, 1);
       assert.match(html, /<\/script>\s*<\/body>\s*<\/html>\s*$/);
       assert.ok(html.includes("shapescript-view"));
+    },
+  );
+
+  it(
+    "has its schema library once, in English alone",
+    { skip: !existsSync(built) && "dist/view.html is not built" },
+    () => {
+      // The MCP Apps client made ready to use (`ext-apps/app-with-deps`) has
+      // all of zod in it, in some fifty languages: 380 kB nothing here reads.
+      const html = readFileSync(built, "utf8");
+      const english = /Invalid input: expected \$\{[^}]*\}, received/g;
+      assert.equal(html.match(english)?.length, 1, "copies of zod");
+      assert.ok(!html.includes("Неверный ввод"), "zod's Russian");
     },
   );
 });

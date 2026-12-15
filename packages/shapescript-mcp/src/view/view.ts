@@ -7,7 +7,10 @@
 // The same page is a shared model's own page (@gui-chat-plugin/mcp-site): the server
 // writes the model into it, and it then speaks to no host — it shows the
 // model, whose it is, and what its maker may do with it.
-import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
+// (Not its `app-with-deps`: that is one file with the whole of its libraries in
+// it, zod's every language too, and a bundler can leave none of it out. This
+// one imports them, from the dev dependencies, and only what is used is kept.)
+import { App } from "@modelcontextprotocol/ext-apps";
 import {
   GLB_EXTENSION,
   GLB_MIME_TYPE,

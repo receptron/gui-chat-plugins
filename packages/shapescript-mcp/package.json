@@ -35,6 +35,8 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.0.0",
+    "@modelcontextprotocol/core": "2.0.0",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@types/three": "^0.187.0"
   },

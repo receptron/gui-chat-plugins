@@ -58,7 +58,8 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 ## The view
 
 `dist/view.html` is one file with everything in it (the engine, three, the MCP Apps client, the
-synthesizer: about 1.9 MB, 550 kB gzipped; its script is built without whitespace, and a test holds the
+synthesizer: about 1.6 MB, 460 kB gzipped; its script is built without whitespace and with only what
+it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
 and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
 listed; the addresses of 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
