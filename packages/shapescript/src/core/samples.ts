@@ -5260,6 +5260,7 @@ jingle {
 // ── The host: her own colours; still while she speaks, dancing between
 rig anime {
     name "host"
+    orientation 0 0.5 0
     hair 0.3 0.78 0.74
     eyes 0.72 0.42 0.12
     color 0.32 0.05 0.12

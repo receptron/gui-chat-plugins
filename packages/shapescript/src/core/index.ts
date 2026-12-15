@@ -60,6 +60,7 @@ export {
   STL_MIME_TYPE,
   STL_EXTENSION,
 } from "../export/stl";
+export { shapeScriptToVtt } from "../export/vtt";
 export { exportShapeScript } from "../export/model";
 export type { ExportOptions, ClipExportOptions } from "../export/model";
 export { USDZ_TIME_CODES_PER_SECOND, CLIP_NAME } from "../export/clip";

@@ -179,6 +179,44 @@ button:disabled {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Over the bottom of a model that speaks, as a film's captions. */
+#captions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+#captions p {
+  margin: 0;
+  max-width: 90%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+}
+#captions span {
+  margin-right: 6px;
+  font-size: 0.8em;
+  opacity: 0.75;
+}
+/* Which voice of the device says the lines, or why none does. */
+#speech {
+  flex: none;
+  padding: 4px 10px;
+  color: var(--quiet);
+  background: var(--raised);
+  font-size: 12px;
+}
 #message {
   position: absolute;
   inset: 0;

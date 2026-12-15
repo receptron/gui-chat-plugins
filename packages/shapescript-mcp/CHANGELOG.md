@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0
+
+- The view has a new address, `ui://shapescript/view-0.5.0.html`, so that a host that kept the
+  view of 0.4.0 asks for this one, which reads `rig anime`, `face`, `toon` and `dialogue`. The
+  address of 0.4.0 is still answered, as those of 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are.
+
+- With the plugin's `dialogue` (lines a named character says at a time, in seconds, beats or bars,
+  with or without a `jingle`; an anime face's mouth moves with them by itself): the language
+  description says how to write one, the answers say how many lines, how they are heard and how
+  many mouth shapes they made, and the view shows each line's caption over the model at its time,
+  offers the captions as a WebVTT download, and plays the lines' recorded `audio` mixed with the
+  music (which goes down under each line) on the music's clock once **Sound** is pressed. A
+  `speech device` dialogue's other lines are said by the device's own voice, an on-device one only,
+  never one over the network; where there is none, the view says so and shows the captions.
+- With the plugin's `rig anime`, `face` and `toon` (a cel-shaded character for dance and
+  close-ups): the language description says how to write them, and the view draws them.
+
 ## 0.4.0
 
 - The view has a new address, `ui://shapescript/view-0.4.0.html`, so that a host that kept the

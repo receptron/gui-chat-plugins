@@ -19,6 +19,7 @@ import {
   type LightingMode,
   type ModelDisplay,
   type ModelPlayback,
+  type ScriptDialogue,
   type ShapeReport,
   type TextureAssets,
   type Viewpoint,
@@ -36,6 +37,9 @@ export interface Drawn {
   playback: ModelPlayback | null;
   /** The music to play it with, where the script has a `jingle`. */
   jingle: JingleScore | undefined;
+  /** What it says, where the script has a `dialogue` (and the model moves):
+   *  its captions and its lines' sound. */
+  dialogue: ScriptDialogue | undefined;
 }
 
 export interface Stage {
@@ -205,6 +209,7 @@ export function makeStage(holder: HTMLElement): Stage {
         skipped: info.warnings,
         playback,
         jingle: info.jingle,
+        dialogue: playback ? info.dialogue : undefined,
       };
     },
     reset() {
