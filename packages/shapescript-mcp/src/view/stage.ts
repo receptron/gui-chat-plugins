@@ -10,7 +10,7 @@ import {
   createViewerCamera,
   createViewerLighting,
   disposeObject3D,
-  motionBounds,
+  motionReach,
   parseShapeScript,
   prefersReducedMotion,
   sceneInfoOf,
@@ -157,10 +157,15 @@ export function makeStage(holder: HTMLElement): Stage {
       // moves has a reach: about everywhere its playback takes it, which the
       // ground, the shadow and the camera are fitted to in place of its box.
       const report = shapeReportOf(group);
-      const reach = motionBounds(group);
+      const motion = motionReach(group);
+      const reach = motion?.room ?? null;
       display = createModelDisplay(group);
       scene.add(display.object);
-      lighting.setSubject(group, display.object, reach);
+      const info = sceneInfoOf(group);
+      // The script's own `light` blocks: lit under the default lights, and
+      // kept unlit while the studio ones are on.
+      lighting.setScript(info.lights ?? null);
+      lighting.setSubject(group, display.object, reach, motion?.poses);
       playback = createModelPlayback(
         display,
         time === undefined
@@ -168,10 +173,9 @@ export function makeStage(holder: HTMLElement): Stage {
           : { time, playing: false },
       );
       playback?.listen(redraw);
-      const info = sceneInfoOf(group);
-      // The script's own `light` blocks: lit under the default lights, and
-      // kept unlit while the studio ones are on.
-      lighting.setScript(info.lights ?? null);
+      // The shadow goes where the model does, from where it opens.
+      playback?.listen(() => lighting.update());
+      lighting.update();
       scene.background = info.background
         ? new THREE.Color(
             info.background[0],

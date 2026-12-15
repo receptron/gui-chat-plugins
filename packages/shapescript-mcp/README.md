@@ -72,7 +72,8 @@ screen where the host offers it. It follows the host's light or dark theme.
 
 **Studio light** is opt-in and for comparison: it swaps the default lights for an environment map
 made in the page (still nothing fetched), tone mapping and a shadow on a ground under the model,
-and gives all three back when pressed again. The model, its report and the downloads are the same
+and gives all three back when pressed again (but for the map where the model has a metal, which
+reflects it under the default lights too, as in the plugin's View). The model, its report and the downloads are the same
 under either. To compare with the plugin's View from the same place, a host may send
 `_meta.shape.camera` (`{ position: { x, y, z }, target: { x, y, z } }`): the view looks from there
 in place of its fitted view (the angle of view is the same 50° in both; the frame's shape is the

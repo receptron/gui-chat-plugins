@@ -435,7 +435,7 @@ Not in this picture, though the script has it and the viewer draws it: the scrip
 | the script's `camera`                   | no: fitted views   | yes, unless a side is asked for                            |
 | the script's `light` blocks             | no: a headlight    | yes under `default`; off under `studio`, as in the viewers |
 | wood grain, `noise`                     | no: plain colour   | yes                                                        |
-| reflections on metal                    | no                 | under `studio` (a room to reflect); not under `default`    |
+| reflections on metal                    | no                 | yes; under `default`, not with `light` blocks of its own   |
 | the ground shadow                       | no                 | under `studio`                                             |
 | `texture` (a picture the host supplies) | no: plain colour   | no: plain colour (the generated `test-pattern` is drawn)   |
 | `opacity`, `background`, bare paths     | yes                | yes (blended, as the viewers do: nothing is refracted)     |
@@ -478,14 +478,33 @@ import {
 } from "@gui-chat-plugin/shapescript";
 
 const lighting = createViewerLighting(scene, renderer); // the default rig, as it always was
-lighting.setSubject(group); // the model: the ground and the shadow are fitted to it
 lighting.setScript(sceneInfoOf(group).lights ?? null); // the script's own lights, or null
+lighting.setSubject(group); // the model: the ground and the shadow are fitted to it
 lighting.setMode("studio"); // or one part at a time, to measure each:
 lighting.setMode("studio", { groundShadow: false, toneMapping: false });
 lighting.setMode("default"); // disposes what the studio held
 lighting.setSubject(null); // before disposing the model
 lighting.dispose(); // before disposing the renderer
 ```
+
+**A metal reflects under the default lights too.** They have nothing around the model, so a flat
+face of `material metal` was nearly black. Materials with a `metallicity` above 0, and no others,
+now reflect the studio's room there: less of it for a lower `metallicity` and for a rougher metal
+(`METAL_REFLECTION`). A model with no metal makes no map and is the picture it was, pixel for
+pixel; so is a script with any `light` of its own, which is lit by what it says alone. Where the
+map cannot be made, metals are drawn as before. It is made once, for the first metal shown, shared
+with the studio rig, and given back by `dispose()`. `lighting.reflections` says whether metals
+have it.
+
+**A moving model's shadow is as sharp as a still one's.** The studio's shadow map covered the
+whole motion, so a small model that goes far had a coarse, blurred shadow. Given the model's box
+in each pose (`const motion = motionReach(group)`, then
+`setSubject(group, display.object, motion?.room, motion?.poses)`), it covers the model and goes
+with it: call `lighting.update()` after each change of pose. A model that moves in its place has
+the map fitted more closely to the whole motion, and it stays there.
+
+`scripts/measure-lighting-quality.ts <directory>` pictures and times both, before and after, in
+the installed Chrome (`--software` for a machine with no graphics card).
 
 `STUDIO_COMPARISON` is `{ title, script, camera }`: a scene to compare lighting with (a row of
 metal and a row of paint, each from roughness 0 to 1, and three solids standing on the ground)
@@ -932,8 +951,8 @@ each board the axis of its length.
 
 **Where it is drawn.** The presets are the existing colour, metallicity, roughness and opacity, so
 every viewer and format shows them as it shows those (glass is `opacity`: see-through in the
-viewers and a GLB, `opacity` in a USDZ, solid in an STL; a metal has reflections under Studio
-lighting and highlights alone under the default lights). The grain is in the material's shader,
+viewers and a GLB, `opacity` in a USDZ, solid in an STL; a metal has reflections in the viewers,
+and highlights alone under a script's own lights). The grain is in the material's shader,
 like a projected texture, and changes no geometry:
 
 | Where                                                       | Grain                             |

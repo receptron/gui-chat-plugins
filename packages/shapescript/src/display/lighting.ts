@@ -13,13 +13,20 @@
 // default lighting. The studio rig is the studio's alone: under it the
 // script's lights are off, and they are on again, as they were, on leaving.
 //
+// The default rig has nothing around the model to reflect, so a flat metal
+// face was nearly black. A metal alone (a `metallicity` above 0) is given the
+// studio's room to reflect there, and no other material is: a model with no
+// metal makes no map and is drawn as it was. So is a script with a `light` of
+// its own, which is lit as it says and by nothing else.
+//
 // Everything here is display only. The ground and the lights are added to the
 // scene, never to the model, so the report, the size and every export are
 // those of the model alone. Nothing touches the DOM: the renderer is handed
-// in, and the environment map is made only when the studio rig is entered.
+// in, and the environment map is made only for the studio rig or a metal.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { ScriptLight } from "../shapescript/toThreeJS";
+import { poseBoxReader } from "./playback";
 
 export type LightingMode = "default" | "studio";
 
@@ -92,6 +99,23 @@ export const DEFAULT_LIGHTING = {
   fill: { color: 0xffffff, intensity: 0.55, position: [-8, 4, -6] },
 } as const;
 
+/** How bright the room is that a mirror reflects under the default rig, as a
+ *  share of the room's own brightness. */
+export const METAL_REFLECTION = 0.6;
+
+/** The same for any metal. A `metallicity` below 1 has that share of it. A
+ *  rough metal has less: the default lights show on it already, and the whole
+ *  of the room washed it into a light page. */
+const reflectionOf = (metal: THREE.MeshStandardMaterial): number =>
+  METAL_REFLECTION * metal.metalness * (1 - 0.7 * metal.roughness);
+
+/** The studio's shadow map follows a model that moves where it is then
+ *  narrower than this share of one over the whole motion. */
+const FOLLOW_BELOW = 0.9;
+
+/** The room left about the model in the shadow map. */
+const SHADOW_MARGIN = 1.05;
+
 export interface StudioSettings {
   /** Light the model from an environment map in place of the hemisphere and
    *  fill lights: what gives a metal something to reflect. */
@@ -151,13 +175,20 @@ export function roomEnvironment(renderer: THREE.WebGLRenderer): EnvironmentMap {
 }
 
 export interface ViewerLightingOptions {
-  /** Makes the studio rig's environment map. A test gives its own: the one
-   *  here needs a WebGL context. */
+  /** Makes the environment map of the studio rig, and of a metal under the
+   *  default one. A test gives its own: the one here needs a WebGL context. */
   makeEnvironment?: (renderer: THREE.WebGLRenderer) => EnvironmentMap;
+  /** False leaves a metal nothing to reflect under the default rig, as it
+   *  was: to measure what the map costs and adds. */
+  metalReflections?: boolean;
 }
 
 export interface ViewerLighting {
   readonly mode: LightingMode;
+  /** True while metals have a room to reflect: under the studio rig with its
+   *  environment, and under the default one where the model has a metal and
+   *  the script no light of its own. */
+  readonly reflections: boolean;
   /** Enters a rig, leaving the one it was in and disposing what that held.
    *  `settings` overrides STUDIO_LIGHTING, one switch at a time. */
   setMode(mode: LightingMode, settings?: Partial<StudioSettings>): void;
@@ -169,12 +200,20 @@ export interface ViewerLighting {
    *  in place of the model's own box, for a model that moves: about
    *  everywhere its playback takes it (`motionBounds`, which reads a set of
    *  poses and says what it may miss), so the ground is under the lowest of
-   *  those poses and each of them is in the shadow. */
+   *  those poses and each of them is in the shadow. `poses`, the model's
+   *  box in each of them (`motionReach`), lets the shadow be as sharp as the
+   *  model's own size allows, not its path's: call `update` as it moves.
+   *  Call `setScript` first: a script's lights say whether a map is made. */
   setSubject(
     subject: THREE.Object3D | null,
     drawn?: THREE.Object3D,
     reach?: THREE.Box3 | null,
+    poses?: readonly THREE.Box3[],
   ): void;
+  /** Brings the shadow map to where the model now stands: call it after each
+   *  change of pose. Does nothing but under the studio rig, for a model that
+   *  goes from place to place. */
+  update(): void;
   /** The script's own lights (`sceneInfoOf(model).lights`), or null for
    *  none, in place of the ones given before. Under the default rig they are
    *  lit at once: ambient ones beside the default lights, and any other kind
@@ -189,10 +228,26 @@ export interface ViewerLighting {
 /** What the studio rig holds while it is entered. */
 interface Studio {
   settings: StudioSettings;
-  environment?: EnvironmentMap;
   ground?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   /** The meshes whose `castShadow` this rig turned on. */
   casters: THREE.Object3D[];
+  /** Brings the shadow map to the model, where it follows it. */
+  follow?: (() => void) | undefined;
+}
+
+/** The model's materials that are metal, with nothing of their own to
+ *  reflect. */
+function metalsOf(model: THREE.Object3D): THREE.MeshStandardMaterial[] {
+  const metals = new Set<THREE.MeshStandardMaterial>();
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const one of [mesh.material].flat()) {
+      const material = one as THREE.MeshStandardMaterial;
+      if (material.metalness > 0 && !material.envMap) metals.add(material);
+    }
+  });
+  return [...metals];
 }
 
 /** Adds the default rig to `scene` and returns the way to change it. */
@@ -229,7 +284,13 @@ export function createViewerLighting(
   let casting: THREE.Object3D | null = null;
   /** The room fitted in place of the subject's own box, where one was given. */
   let room: THREE.Box3 | null = null;
+  /** The subject's box in each pose read of its motion, where given. */
+  let stances: readonly THREE.Box3[] = [];
   let studio: Studio | undefined;
+  /** The one environment map, for whichever rig has a use for it. */
+  let environment: EnvironmentMap | undefined;
+  /** The subject's metals, while they reflect it under the default rig. */
+  let reflecting: THREE.MeshStandardMaterial[] = [];
   /** The script's lights, in the scene whichever rig is entered. */
   let scripted: THREE.Light[] = [];
 
@@ -243,10 +304,51 @@ export function createViewerLighting(
     const replaced =
       own &&
       scripted.some((light) => !(light as THREE.AmbientLight).isAmbientLight);
-    const mapped = studio?.environment !== undefined;
+    const mapped = studio?.settings.environment === true;
     key.visible = !replaced;
     hemisphere.visible = !replaced && !mapped;
     fill.visible = !replaced && !mapped;
+  };
+
+  /** What reflects the room whenever the default rig is the one entered. */
+  const metalsToLight = (): THREE.MeshStandardMaterial[] =>
+    subject && scripted.length === 0 && options.metalReflections !== false
+      ? metalsOf(subject)
+      : [];
+
+  const dropEnvironment = (): void => {
+    environment?.dispose();
+    environment = undefined;
+  };
+
+  const unreflect = (): void => {
+    for (const metal of reflecting) {
+      metal.envMap = null;
+      metal.envMapIntensity = 1;
+    }
+    reflecting = [];
+  };
+
+  /** Gives the subject's metals the room to reflect, under the default rig.
+   *  The map, once made, is kept for the next model with a metal until these
+   *  lights are disposed: where there is no graphics card it takes over a
+   *  second to make. */
+  const reflect = (): void => {
+    unreflect();
+    if (studio) return;
+    const metals = metalsToLight();
+    if (metals.length === 0) return;
+    try {
+      environment ??= makeEnvironment(renderer);
+    } catch {
+      // (A lost context.) The metals are drawn as they were without one.
+      return;
+    }
+    for (const metal of metals) {
+      metal.envMap = environment.texture;
+      metal.envMapIntensity = reflectionOf(metal);
+    }
+    reflecting = metals;
   };
 
   const unscript = (): void => {
@@ -273,11 +375,69 @@ export function createViewerLighting(
     key.target.updateMatrixWorld();
   };
 
+  const widen = (half: number): void => {
+    const lens = key.shadow.camera;
+    lens.left = lens.bottom = -half;
+    lens.right = lens.top = half;
+    lens.updateProjectionMatrix();
+  };
+
+  /** For a model that moves: the shadow map no wider than the light sees the
+   *  model, and following it where that is narrower than its whole motion.
+   *  It moves by whole texels, so an edge that stands still does not
+   *  shimmer. */
+  const tighten = (moving: THREE.Object3D, ball: THREE.Sphere): void => {
+    if (!studio || !room || stances.length === 0) return;
+    const { shadowMapSize } = studio.settings;
+    const turned = new THREE.Matrix4().lookAt(
+      new THREE.Vector3(...rig.key.position),
+      new THREE.Vector3(),
+      new THREE.Vector3(0, 1, 0),
+    );
+    const across = [0, 1].map((column) =>
+      new THREE.Vector3().setFromMatrixColumn(turned, column),
+    );
+    const size = new THREE.Vector3();
+    /** Half the side of the square that holds `box` as the light sees it. */
+    const halfOf = (box: THREE.Box3): number => {
+      box.getSize(size);
+      const widths = across.map(
+        ({ x, y, z }) =>
+          Math.abs(x) * size.x + Math.abs(y) * size.y + Math.abs(z) * size.z,
+      );
+      return (Math.max(...widths) / 2) * SHADOW_MARGIN;
+    };
+    const whole = Math.min(halfOf(room), key.shadow.camera.right);
+    let half = 0;
+    for (const pose of stances) half = Math.max(half, halfOf(pose));
+    const read =
+      half > 0 && half < whole * FOLLOW_BELOW ? poseBoxReader(moving) : null;
+    widen(read ? half : whole);
+    if (!read) return;
+    const pose = new THREE.Box3();
+    const centre = new THREE.Vector3();
+    studio.follow = () => {
+      if (read(pose).isEmpty()) return;
+      // (A pose between two of those read may be wider than both.)
+      const now = halfOf(pose);
+      if (now > half) widen((half = now));
+      const texel = (half * 2) / shadowMapSize;
+      pose.getCenter(centre);
+      for (const axis of across) {
+        const at = centre.dot(axis);
+        centre.addScaledVector(axis, Math.round(at / texel) * texel - at);
+      }
+      aimKey(centre, ball.radius * 3);
+    };
+    studio.follow();
+  };
+
   /** Fits the ground and the shadow to the subject. */
   const fit = (): void => {
     if (!studio?.ground) return;
     const { ground } = studio;
     uncast();
+    studio.follow = undefined;
     const box = subject
       ? (room?.clone() ?? new THREE.Box3().setFromObject(subject))
       : new THREE.Box3();
@@ -305,11 +465,10 @@ export function createViewerLighting(
     // deep enough to reach the ground behind it.
     aimKey(ball.center, radius * 3);
     const lens = key.shadow.camera;
-    lens.left = lens.bottom = -radius * 1.05;
-    lens.right = lens.top = radius * 1.05;
     lens.near = radius;
     lens.far = radius * 8;
-    lens.updateProjectionMatrix();
+    widen(radius * SHADOW_MARGIN);
+    tighten(subject, ball);
   };
 
   const leave = (): void => {
@@ -330,7 +489,8 @@ export function createViewerLighting(
     key.target.updateMatrixWorld();
     scene.environment = found.environment;
     scene.environmentIntensity = found.environmentIntensity;
-    studio.environment?.dispose();
+    // (Kept for a model whose metals reflect it under the default rig.)
+    if (metalsToLight().length === 0) dropEnvironment();
     renderer.toneMapping = found.toneMapping;
     renderer.toneMappingExposure = found.exposure;
     renderer.shadowMap.enabled = found.shadows;
@@ -340,8 +500,8 @@ export function createViewerLighting(
   const enter = (settings: StudioSettings): void => {
     studio = { settings, casters: [] };
     if (settings.environment) {
-      studio.environment = makeEnvironment(renderer);
-      scene.environment = studio.environment.texture;
+      environment ??= makeEnvironment(renderer);
+      scene.environment = environment.texture;
       scene.environmentIntensity = settings.environmentIntensity;
       key.intensity = settings.keyIntensity;
     }
@@ -376,7 +536,11 @@ export function createViewerLighting(
     get mode() {
       return mode;
     },
+    get reflections() {
+      return studio ? studio.settings.environment : reflecting.length > 0;
+    },
     setMode(next, settings) {
+      unreflect();
       leave();
       mode = next;
       // Entered whole or not at all: a map that cannot be made (a lost
@@ -389,27 +553,38 @@ export function createViewerLighting(
         throw error;
       } finally {
         arrange();
+        reflect();
       }
     },
-    setSubject(next, drawn, reach) {
+    setSubject(next, drawn, reach, poses) {
       uncast();
+      unreflect();
       subject = next;
       casting = next ? (drawn ?? next) : null;
       room = next && reach && !reach.isEmpty() ? reach.clone() : null;
+      stances = room && poses ? poses : [];
       fit();
+      reflect();
+    },
+    update() {
+      studio?.follow?.();
     },
     setScript(lights) {
       unscript();
       scripted = (lights ?? []).map(lightOf);
       if (scripted.length > 0) scene.add(...scripted);
       arrange();
+      reflect();
     },
     dispose() {
+      unreflect();
       leave();
+      dropEnvironment();
       unscript();
       subject = null;
       casting = null;
       room = null;
+      stances = [];
       mode = "default";
       scene.remove(hemisphere, key, fill);
       hemisphere.dispose();

@@ -263,6 +263,8 @@ function fakeRenderers(still?: () => Promise<never>): {
     scriptLights: 2,
     grain: 1,
     noise: 1,
+    // (None under the default rig: the script has lights of its own.)
+    reflections: false,
   };
   return {
     calls,
@@ -278,7 +280,11 @@ function fakeRenderers(still?: () => Promise<never>): {
         options.onBuilt?.(build(options.script));
         return Promise.resolve({
           png: "STILL",
-          drawn: { ...drawn, lighting: options.lighting },
+          drawn: {
+            ...drawn,
+            lighting: options.lighting,
+            reflections: options.lighting === "studio",
+          },
         });
       },
     },
@@ -361,8 +367,8 @@ describe("executeRenderShapeScript", () => {
     assert.match(message, /^Saved viewer still to out\.png \(1600 x 540, /);
     assert.match(message, /the script's `camera` \(fov 36°\)/);
     assert.match(message, /the script's 2 lights; wood grain on 1 material;/);
-    // Left out of the still too, and said: metal under the default rig. The
-    // generated pattern is drawn, so no texture is.
+    // Left out of the still too, and said: a metal under the script's own
+    // lights. The generated pattern is drawn, so no texture is.
     assert.match(message, /reflections on 1 material .*lighting "studio"/);
     assert.ok(!message.includes("`texture`"));
     // The report every other tool gives.

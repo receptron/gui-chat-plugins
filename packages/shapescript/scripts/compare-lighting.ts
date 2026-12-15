@@ -246,7 +246,12 @@ async function bundleVueHost(): Promise<string> {
     ],
     build: {
       write: false,
-      rolldownOptions: { input: VUE_ENTRY, external: ["manifold-3d"] },
+      rolldownOptions: {
+        input: VUE_ENTRY,
+        external: ["manifold-3d"],
+        // (The synthesizer is a module of its own otherwise.)
+        output: { codeSplitting: false },
+      },
     },
   });
   const chunks = [made]
