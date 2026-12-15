@@ -3828,6 +3828,185 @@ cylinder {
     },
   },
   {
+    name: "Rigs",
+    args: {
+      title: "Once Round the Apple Tree",
+      script: `// A calico cat takes her kitten for a walk round the apple tree, and a little
+// bird comes hopping after them. Each is one rig: its bones, its body and its
+// steps are the language's own, and the lines in it say how it differs. The
+// kitten has short legs and takes two steps and more to each of its mother's,
+// and every paw stays where it is put down. The collar, the bell and the
+// balloon are this script's own, each attached to a bone
+define brass material {
+    color 0.95 0.74 0.3
+    metallicity 0.55
+    roughness 0.3
+}
+define rose material {
+    color 0.86 0.2 0.28
+    roughness 0.5
+}
+
+background 0.75 0.88 0.93
+camera {
+    position 0.6 2.2 6.6
+    orientation 0 -0.029 0.076
+    fov 0.17
+}
+
+// Once round in so many seconds, for all three: so the walk has no end
+define lap 14
+define path 1.55
+
+// ── The mother, in three colours
+define calico material {
+    color 0.97 0.93 0.86
+    roughness 0.85
+    noise color 0.86 0.45 0.17 scale 1.6 seed 11
+}
+rig quadruped {
+    orientation 0 -0.17 0
+    height 1.02
+    legs 0.95
+    material calico
+    accent 0.99 0.97 0.92
+    clip walk duration lap around path
+    attach "neck" {
+        torus {
+            position 0.03 0.015 0
+            orientation 0.2 0 0
+            size 0.2
+            material rose
+        }
+        sphere {
+            position 0.125 -0.045 0
+            size 0.06
+            material brass
+        }
+    }
+}
+
+// ── The kitten, a little way behind her, with a balloon tied to its tail
+rig quadruped {
+    orientation 0 0.13 0
+    height 0.6
+    legs 0.66
+    head 1.45
+    body 0.82
+    tail 0.8
+    ears 1.15
+    color 0.5 0.53 0.6
+    accent 0.97 0.96 0.94
+    clip walk duration lap around path stride 1.3
+    attach "tail 4" {
+        tube {
+            color 0.95 0.95 0.95
+            point 0 0.05 0 radius 0.003
+            point -0.02 0.22 0 radius 0.003
+            point 0 0.42 0 radius 0.003
+        }
+        sphere {
+            position 0 0.55 0
+            size 0.24 0.28 0.24
+            color 0.95 0.35 0.4
+            roughness 0.2
+        }
+    }
+}
+
+// ── The bird, and how it keeps up
+rig bird {
+    orientation 0 0.34 0
+    height 0.4
+    head 1.25
+    color 0.98 0.78 0.25
+    accent 1 0.95 0.8
+    clip jump duration lap around path stride 1.4
+}
+
+// ── The path, with grass on either side
+cylinder {
+    position 0 -0.1 0
+    size 5 0.16 5
+    detail 96
+    color 0.5 0.7 0.36
+    roughness 1
+}
+cylinder {
+    position 0 -0.06 0
+    size 4.2 0.12 4.2
+    detail 96
+    color 0.93 0.85 0.69
+    roughness 1
+}
+cylinder {
+    position 0 -0.045 0
+    size 2 0.12 2
+    detail 72
+    color 0.46 0.67 0.34
+    roughness 1
+}
+
+// ── The tree, and its apples
+cylinder {
+    position 0 0.4 0
+    size 0.2 0.9 0.2
+    color 0.5 0.34 0.23
+    roughness 1
+}
+smoothUnion {
+    blend 0.12
+    resolution 40
+    color 0.4 0.63 0.33
+    roughness 0.95
+    ball 0 1.3 0 radius 0.5
+    ball 0.34 1.1 0.12 radius 0.3
+    ball -0.33 1.13 0.1 radius 0.31
+    ball 0.02 1.1 -0.3 radius 0.33
+    ball 0.05 1.68 0 radius 0.3
+}
+for n in 1 to 9 {
+    define turn n * 2.4
+    define out 0.53 - 0.03 * abs(n - 4)
+    sphere {
+        position out * cos(turn) 1.02 + 0.07 * n out * sin(turn)
+        size 0.1
+        material rose
+    }
+}
+
+// ── Flowers round the edge
+for n in 1 to 26 {
+    group {
+        rotate 0 n / 13
+        group {
+            position 0 0 2.28 + 0.07 * sin(n * 5)
+            cylinder {
+                position 0 0.05 0
+                size 0.016 0.16 0.016
+                detail 8
+                color 0.3 0.5 0.25
+            }
+            for p in 1 to 5 {
+                sphere {
+                    position 0.038 * cos(p * pi * 0.4) 0.14 0.038 * sin(p * pi * 0.4)
+                    size 0.05 0.03 0.05
+                    detail 12
+                    color (0.85 + 0.15 * cos(n * 2.1)) (0.75 + 0.2 * cos(n * 4.2)) 0.92
+                }
+            }
+            sphere {
+                position 0 0.15 0
+                size 0.04
+                detail 12
+                color 0.98 0.8 0.25
+            }
+        }
+    }
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

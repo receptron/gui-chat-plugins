@@ -13,6 +13,10 @@
 - With the plugin's `skinned` blocks in a skeleton (one seamless mesh that bends over the bones):
   the language description says how to write them, the answers say where each mesh bends, and the
   picture of four sides has it bent. The same goes for a view a host kept.
+- With the plugin's `rig` blocks (a ready-made person, chibi, robot, four-legged animal or bird, with
+  a walk, a run or a jump whose feet stay put): the language description tells an assistant to reach
+  for one first, and how; the answers say its bones and what its clip came to. The same goes for a
+  view a host kept.
 
 ## 0.3.0
 

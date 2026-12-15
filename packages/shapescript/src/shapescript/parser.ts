@@ -54,6 +54,9 @@ import {
   AnimateNode,
   AnimateLines,
   SkeletonNode,
+  RigNode,
+  RigClipOption,
+  RigOptionName,
   BoneNode,
   AttachNode,
   SkinnedNode,
@@ -72,7 +75,32 @@ import {
   ShapePrimitive,
 } from "./types";
 import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
+import { RIG_CLIPS, RIG_KINDS } from "./rig";
 import { at } from "./at";
+
+/** The lines of a `rig` that take one value. */
+const RIG_OPTIONS: readonly RigOptionName[] = [
+  "height",
+  "head",
+  "neck",
+  "body",
+  "legs",
+  "arms",
+  "width",
+  "ears",
+  "tail",
+  "wings",
+  "spread",
+  "accent",
+  "skin",
+];
+const RIG_CLIP_OPTIONS: readonly RigClipOption[] = [
+  "repeat",
+  "speed",
+  "duration",
+  "stride",
+  "around",
+];
 
 /** Blocks that make no geometry: upstream's viewer reads them, not its
  *  mesher. Both are read for the viewers here (`parseSceneBlock`), and
@@ -1215,6 +1243,7 @@ export class Parser {
       return { type: "shape", node: this.parseAnimate() };
     if (this.isSkeletonBlock(token))
       return { type: "shape", node: this.parseSkeleton() };
+    if (this.isRigBlock(token)) return { type: "shape", node: this.parseRig() };
     if (this.isSkinnedBlock(token))
       return { type: "shape", node: this.parseSkinned() };
 
@@ -1928,6 +1957,7 @@ export class Parser {
       this.isScatterBlock(token) ||
       this.isAnimateBlock(token) ||
       this.isSkeletonBlock(token) ||
+      this.isRigBlock(token) ||
       this.isSkinnedBlock(token) ||
       this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
@@ -3467,6 +3497,140 @@ export class Parser {
     return node;
   }
 
+  /** Whether the script has given a word a meaning of its own. */
+  private isTaken(word: string): boolean {
+    return (
+      this.values.has(word) || this.blocks.has(word) || this.callable.has(word)
+    );
+  }
+
+  /** `rig humanoid {`, where the script has given the word no meaning of its
+   *  own. Any word may stand for the kind, and none (`rig {`), so that what is
+   *  wrong is said. */
+  private isRigBlock(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "rig") &&
+      next.line === token.line &&
+      (next.type === TokenType.LBRACE ||
+        (next.type === TokenType.IDENTIFIER &&
+          this.peek(2).type === TokenType.LBRACE)) &&
+      !this.isTaken("rig")
+    );
+  }
+
+  /** `rig humanoid { … }`: its own lines, once each, and where it stands;
+   *  then statements as in a `skeleton`. */
+  private parseRig(): RigNode {
+    const word = this.advance(); // consume 'rig'
+    const wrong = (why: string, token = word): ParseError =>
+      new ParseError(why, token.line, token.column);
+    const said = this.current();
+    const kind = RIG_KINDS.find((each) => this.isWord(said, each));
+    if (!kind)
+      throw wrong(
+        `A \`rig\` is one of these kinds: ${RIG_KINDS.join(", ")} — \`rig humanoid {\`${said.type === TokenType.IDENTIFIER ? `, not \`${String(said.value)}\`` : ""}`,
+      );
+    this.advance();
+    const node: RigNode = {
+      type: "rig",
+      line: word.line,
+      kind,
+      options: {},
+      properties: {},
+      children: [],
+    };
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const option = RIG_OPTIONS.find((each) =>
+          this.isAnimateLine(token, each),
+        );
+        if (option) {
+          this.advance();
+          if (node.options[option] !== undefined)
+            throw wrong(`\`rig\` takes one \`${option}\``, token);
+          node.options[option] = {
+            line: token.line,
+            // (A colour may be several numbers.)
+            value:
+              option === "accent" || option === "skin"
+                ? this.parseVectorOrExpression()
+                : this.parsePathValue(),
+          };
+          this.expectEndOfStatement();
+        } else if (this.isAnimateLine(token, "clip")) {
+          if (node.clip)
+            throw wrong(
+              "A `rig` plays one `clip`, and this is another — `repeat` plays one again",
+              token,
+            );
+          node.clip = this.parseRigClip();
+          this.expectEndOfStatement();
+        } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
+          if (node.bare) throw wrong("`rig` takes one `bare`", token);
+          this.advance();
+          const names: Expression[] = [];
+          while (this.current().line === token.line && this.startsValue())
+            names.push(this.parsePathValue());
+          node.bare = { line: token.line, names };
+          this.expectEndOfStatement();
+        } else if (
+          token.type === TokenType.POSITION ||
+          token.type === TokenType.ROTATION ||
+          token.type === TokenType.ORIENTATION ||
+          token.type === TokenType.SIZE
+        ) {
+          this.parseProperty(node.properties);
+          this.expectEndOfStatement();
+        } else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `clip walk [repeat n] [speed s] [duration d] [stride s] [around r]`, the
+   *  options in any order. */
+  private parseRigClip(): NonNullable<RigNode["clip"]> {
+    const word = this.advance(); // consume 'clip'
+    const wrong = (why: string, token = word): ParseError =>
+      new ParseError(
+        `${why} — \`clip walk repeat 4 speed 1.2\``,
+        token.line,
+        token.column,
+      );
+    const name = RIG_CLIPS.find((each) => this.isWord(this.current(), each));
+    if (!name)
+      throw wrong(
+        `A \`clip\` is one of these: ${RIG_CLIPS.join(", ")}, not \`${String(this.current().value)}\``,
+      );
+    this.advance();
+    const options: NonNullable<RigNode["clip"]>["options"] = {};
+    while (this.current().line === word.line) {
+      const token = this.current();
+      const option = RIG_CLIP_OPTIONS.find((each) => this.isWord(token, each));
+      if (!option) break;
+      if (options[option] !== undefined)
+        throw wrong(`A \`clip\` takes one \`${option}\``, token);
+      this.advance();
+      if (this.current().line !== word.line || !this.startsValue())
+        throw wrong(`A \`clip\`'s \`${option}\` needs a number`, token);
+      options[option] = this.parsePathValue();
+    }
+    return { line: word.line, name, options };
+  }
+
   /** `bone "name" { … }`: the lines of an `animate`, and what it carries. */
   private parseBone(): BoneNode {
     const word = this.advance(); // consume 'bone'
@@ -4625,6 +4789,7 @@ export class Parser {
           if (this.isScatterBlock(token)) return this.parseScatter();
           if (this.isAnimateBlock(token)) return this.parseAnimate();
           if (this.isSkeletonBlock(token)) return this.parseSkeleton();
+          if (this.isRigBlock(token)) return this.parseRig();
           if (this.isSkinnedBlock(token)) return this.parseSkinned();
           const skinLine = this.skinLine(token);
           if (skinLine) return this.parseSkinLine(skinLine);

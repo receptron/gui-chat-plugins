@@ -650,6 +650,18 @@
     answer says so. New on `.`: `MAX_SKIN_WORK`, `MAX_SKIN_PAINTS` and the type `SkeletonSkin`. A
     bone's track may be `half`.
   - New sample: "The Elephant's Bow", one mesh from trunk to tail on a circus drum.
+- **Ready-made characters: `rig humanoid { … }`.** An extension of this package. A `skeleton`
+  written for the script, of five kinds (`humanoid`, `chibi`, `robot`, `quadruped`, `bird`), with
+  bones of known names, a body, and lines for its `height`, its proportions (`head`, `legs`,
+  `tail`, …), its colours and `bare` to leave its own shapes out. `clip walk|run|jump` with `repeat`,
+  `speed`, `duration`, `stride` and `around` (a circle) makes it go, its feet locked to the ground by
+  its own `ik`s while they are down, at any proportions. `attach`, `ik` and `skinned` add the
+  script's own. None of the words is a keyword, and a script without a `rig` is what it was (README,
+  "Ready-made characters").
+  - `sceneInfoOf(model).skeletons[…].rig` has its kind, height and clip, and the tool's answer says
+    so. New on `.`: `RIG_KINDS`, `RIG_CLIPS`, `MAX_CLIP_REPEATS`, `MAX_CLIP_SECONDS` and the types
+    `SkeletonRig`, `RigClip`, `RigKind` and `RigClipName`.
+  - New sample: "Once Round the Apple Tree", a cat, her kitten and a bird going round a tree.
 
 ## 8.4.1
 

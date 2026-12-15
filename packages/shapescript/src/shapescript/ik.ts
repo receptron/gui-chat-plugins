@@ -45,9 +45,13 @@ export const MAX_IK_SPANS = 1024;
  *  step between them is halved, as a share of the limb's length; a place is
  *  out of reach when it is missed by more. */
 export const IK_ACCURACY = 1e-4;
+/** The same of a clip's feet (`IkTask.cycle`), whose every key is written
+ *  again in each cycle: 0.4 mm on a leg of half a metre. */
+const CYCLE_ACCURACY = 8e-4;
 
 /** How many times a step may be halved: to 480 a second, which a clip's 600
- *  ticks a second still tell apart. */
+ *  ticks a second still tell apart. (A `cycle` has keys half as often to
+ *  begin with, and may be halved once more.) */
 const IK_HALVINGS = 3;
 
 /** How near a limb may be to the line of its pole, as the sine of the angle
@@ -103,6 +107,10 @@ export interface IkTask {
   ease: "linear" | "smooth";
   /** Earliest first, each beginning after the one before has ended. */
   spans: IkSpan[];
+  /** All it reads and all its spans ask is one `period` done `repeat` times
+   *  over, each a moved copy of the first (a `rig`'s clip): the first is
+   *  solved, and the rest is those turns again. `spans` are the first's. */
+  cycle?: { period: number; repeat: number };
 }
 
 /** A stretch of time something was so, and when it was most so. */
@@ -566,6 +574,11 @@ export function solveIk(
       }
   }
   knots.sort((a, b) => a - b);
+  const { cycle } = task;
+  if (cycle) {
+    const within = knots.filter((time) => time < cycle.period * (1 - 1e-9));
+    knots.splice(0, knots.length, ...within, cycle.period);
+  }
   const until = knots[knots.length - 1] as number;
   const steps = Math.min(
     MAX_POSE_KEYS - 1,
@@ -576,7 +589,8 @@ export function solveIk(
   const last = (): number => times[times.length - 1] as number;
   let even = 1;
   for (const knot of knots) {
-    for (; even * step < knot - step / 4; even++)
+    // (A clip's own keys are near enough to one another.)
+    for (; !cycle && even * step < knot - step / 4; even++)
       if (even * step > last() + step / 4) times.push(even * step);
     if (knot > last() + step * 1e-6) times.push(knot);
   }
@@ -623,9 +637,9 @@ export function solveIk(
         placeIn(drawn).distanceTo(placeIn(meant)) +
         turnIn(drawn).angleTo(turnIn(meant)) * length * FOOT_SHARE;
       if (
-        off > length * IK_ACCURACY &&
+        off > length * (cycle ? CYCLE_ACCURACY : IK_ACCURACY) &&
         !moment &&
-        halvings < IK_HALVINGS &&
+        halvings < IK_HALVINGS + (cycle ? 1 : 0) &&
         left - solves - Math.max(0, owed) > 2
       ) {
         owed += 2;
@@ -643,6 +657,15 @@ export function solveIk(
     owed -= 1;
     onward(to, 0);
   }
+  // The end of one cycle is the beginning of the next, and is written once.
+  const once = made.slice(1);
+  for (let n = 1; n < (cycle?.repeat ?? 1); n++)
+    for (const { time, turns, side } of once)
+      made.push({
+        time: time + n * until,
+        turns: turns.map((turn) => turn.clone()) as Solved["turns"],
+        side,
+      });
 
   // Of a rotation's two quaternions, the one on the side of the key before.
   const written = (index: 0 | 1 | 2): number[] => {

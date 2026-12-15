@@ -350,6 +350,30 @@ describe("a model with a skeleton", () => {
       );
     }
   });
+
+  it("is told of ready-made characters, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- rig \(not upstream's[\s\S]*rig quadruped \{[\s\S]*clip walk repeat 4/,
+    );
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (lines: string) =>
+        wordsOf(
+          await callTool(tool, {
+            title: "Walker",
+            script: `rig humanoid {\n${lines}\n}`,
+          }),
+        );
+      assert.match(
+        await answer("legs 1.2\nclip walk repeat 2"),
+        /Rig \(line 1\): humanoid, 1\.8 high, 17 bones: hips, spine, chest, neck, head; upper arm, forearm, hand, thigh, shin, foot \(left, right\)\. walk x 2: [\d.]+ s, [\d.]+ forward, feet planted within 0\.000\d+\./,
+      );
+      assert.match(
+        await answer("clip walk speed 2 duration 3"),
+        /`rig` \(line 1\) gives its `clip` a `speed` and a `duration`/,
+      );
+    }
+  });
 });
 
 describe("present_shapescript", () => {

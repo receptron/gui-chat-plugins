@@ -54,6 +54,9 @@ import {
   AnimateNode,
   AnimateLines,
   SkeletonNode,
+  RigClipOption,
+  RigNode,
+  RigOptionName,
   IkNode,
   IkCommand,
   IkSpanCommand,
@@ -300,6 +303,7 @@ import { manifoldCsgEvaluator } from "./manifoldCsg";
 import {
   MAX_SKELETON_BONES,
   type ScriptSkeleton,
+  type SkeletonRig,
   type SkeletonBone,
   type SkeletonIk,
   type SkeletonSkin,
@@ -326,6 +330,20 @@ import {
   type IkTask,
   type IkTrouble,
 } from "./ik";
+import {
+  MAX_CLIP_REPEATS,
+  MAX_CLIP_STRIDE,
+  RIG_HEIGHTS,
+  RIG_PROPORTION_RANGE,
+  RIG_PROPORTIONS,
+  bakeClip,
+  rigLayout,
+  type BakedClip,
+  type RigLayout,
+  type RigProportions,
+} from "./rig";
+import { rigPalette, rigSource } from "./rigShapes";
+import { parseShapeScript } from "./parser";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
@@ -1094,6 +1112,20 @@ interface SkinDraft {
     radius: number;
     amount: number;
   }[];
+  /** Of a `rig`, which may stand still: nothing is said of a skin no bone
+   *  bends. */
+  quiet?: true;
+}
+
+/** What a `rig` gives the skeleton it is made as. */
+interface RigParts {
+  where: string;
+  info: SkeletonRig;
+  /** Its feet, beside the script's own `ik`s. */
+  iks: IkDraft[];
+  /** Its own shapes, read once the script's statements have run: they are in
+   *  the colour and the material those leave in force. */
+  shapes: () => SceneNode[];
 }
 
 /** An `ik` as its block says it, its bones still names. */
@@ -1105,6 +1137,7 @@ interface IkDraft {
   lift: number;
   ease: "linear" | "smooth";
   spans: (Omit<IkSpan, "on"> & { line: number; on?: string })[];
+  cycle?: IkTask["cycle"];
 }
 
 type TransformState = {
@@ -1670,6 +1703,8 @@ export class Converter {
         return this.convertAnimate(node);
       case "skeleton":
         return this.convertSkeleton(node);
+      case "rig":
+        return this.convertRig(node);
       case "bone":
         return this.convertBone(node);
       case "attach":
@@ -5735,8 +5770,8 @@ export class Converter {
   /** `skeleton { … }`: a group its bones stand in, about its own origin, and
    *  the bones read back from it once all are built. What an `attach` made is
    *  handed to its bone then, so it may be written before the bone or after. */
-  private convertSkeleton(node: SkeletonNode): THREE.Group {
-    const where = `\`skeleton\`${lineOf(node.line)}`;
+  private convertSkeleton(node: SkeletonNode, rig?: RigParts): THREE.Group {
+    const where = rig?.where ?? `\`skeleton\`${lineOf(node.line)}`;
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     const { properties, ease } = node;
     // (Its size is held to what an `animate`'s is: above 0 each way.)
@@ -5778,6 +5813,14 @@ export class Converter {
       this.inScope(group, () => {
         this.resetFrame();
         this.addChildren(group, node.children);
+        if (rig) {
+          // (Where the bones are, whatever the script's lines moved.)
+          this.resetFrame();
+          this.addChildren(group, rig.shapes());
+          for (const skin of state.skins)
+            if (skin.line === node.line) skin.quiet = true;
+          state.iks.push(...rig.iks);
+        }
         this.finishSkeleton(state, group, refuse);
         iks = this.solveIks(state, group);
         skins = this.bindSkins(state, group);
@@ -5792,6 +5835,7 @@ export class Converter {
       bones: state.bones,
       ...(iks.length > 0 ? { iks } : {}),
       ...(skins.length > 0 ? { skins } : {}),
+      ...(rig ? { rig: rig.info } : {}),
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
     // cannot hold stays the matrix it is.
@@ -5801,6 +5845,270 @@ export class Converter {
       group.matrix.copy(frame);
     }
     return group;
+  }
+
+  /** `rig humanoid { … }`: a `skeleton` whose bones, keys and feet are worked
+   *  out here (`rig.ts`) and whose shapes are written here (`rigShapes.ts`),
+   *  and which is then made as any other. Its lines are read in the scope it
+   *  is written in, and every limit is held before anything is built. */
+  private convertRig(node: RigNode): THREE.Group {
+    const where = `\`rig\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const { kind, options, line } = node;
+    if (this.skeleton)
+      throw refuse(
+        "is inside a `skeleton` or another `rig`, and is a skeleton of its own — write it beside that one",
+      );
+    const read = (value: Expression, what: string): number => {
+      const number = this.evaluator.evaluateToNumber(value);
+      if (!Number.isFinite(number))
+        throw refuse(`needs its \`${what}\` to be a number, not ${number}`);
+      return number;
+    };
+    const between = (
+      value: Expression,
+      what: string,
+      least: number,
+      most: number,
+    ): number => {
+      const number = read(value, what);
+      if (!(number >= least && number <= most))
+        throw refuse(
+          `needs its \`${what}\` from ${least} to ${most}, not ${readable(number)}`,
+        );
+      return number;
+    };
+
+    // ── What it is ──
+    const person = kind === "humanoid" || kind === "chibi";
+    const takes: RigOptionName[] = [
+      "height",
+      ...RIG_PROPORTIONS[kind],
+      ...(kind === "bird" ? (["spread"] as const) : []),
+      "accent",
+      ...(person ? (["skin"] as const) : []),
+    ];
+    for (const name of Object.keys(options) as RigOptionName[])
+      if (!takes.includes(name))
+        throw refuse(
+          `is a ${kind}, which has no \`${name}\`: it takes ${takes.join(", ")}`,
+        );
+    const proportions = Object.fromEntries(
+      (
+        [
+          "head",
+          "neck",
+          "body",
+          "legs",
+          "arms",
+          "width",
+          "ears",
+          "tail",
+          "wings",
+        ] as const
+      ).map((name) => {
+        const asked = options[name];
+        return [
+          name,
+          asked ? between(asked.value, name, ...RIG_PROPORTION_RANGE) : 1,
+        ];
+      }),
+    ) as RigProportions;
+    const height = options.height
+      ? between(options.height.value, "height", 0.01, 1000)
+      : RIG_HEIGHTS[kind];
+    const layout = rigLayout(
+      kind,
+      proportions,
+      height,
+      options.spread ? between(options.spread.value, "spread", 0, 1) : 0,
+    );
+    const colour = (
+      name: "accent" | "skin",
+      own: readonly [number, number, number],
+    ): readonly [number, number, number] => {
+      const asked = options[name];
+      if (!asked) return own;
+      const [r, g, b] = this.evaluateRGBA(asked.value);
+      return [r, g, b];
+    };
+    const palette = rigPalette(kind);
+    const accent = colour("accent", palette.accent);
+    const skin = colour("skin", palette.skin);
+    const bare = new Set<string>();
+    if (node.bare) {
+      const names = layout.bones.map(({ name }) => name);
+      for (const value of node.bare.names) {
+        const name = this.joined([value]);
+        if (!names.includes(name))
+          throw refuse(
+            `has no bone "${name}" to leave \`bare\` (line ${node.bare.line}): it has ${names.join(", ")}`,
+          );
+        bare.add(name);
+      }
+      if (bare.size === 0) for (const name of names) bare.add(name);
+    }
+
+    // ── What it does ──
+    const { clip } = node;
+    const asked = clip?.options ?? {};
+    const number = (
+      name: RigClipOption,
+      least: number,
+      most: number,
+    ): Record<string, number> => {
+      const value = asked[name];
+      return value === undefined
+        ? {}
+        : { [name]: between(value, `clip\`'s \`${name}`, least, most) };
+    };
+    let baked: BakedClip | undefined;
+    if (clip) {
+      if (asked.speed !== undefined && asked.duration !== undefined)
+        throw refuse(
+          "gives its `clip` a `speed` and a `duration`, and either says the other",
+        );
+      const repeat = number("repeat", 1, MAX_CLIP_REPEATS);
+      if (repeat["repeat"] !== undefined && !Number.isInteger(repeat["repeat"]))
+        throw refuse(
+          `needs its \`clip\`'s \`repeat\` to be a whole number, not ${readable(repeat["repeat"])}`,
+        );
+      baked = bakeClip(
+        layout,
+        {
+          name: clip.name,
+          ...repeat,
+          ...number("speed", 0.05, 20),
+          ...number("duration", 0.1, 1000),
+          ...number("stride", 0, MAX_CLIP_STRIDE),
+          ...number("around", 0, 10_000),
+        },
+        refuse,
+      );
+    }
+
+    return this.convertSkeleton(
+      {
+        type: "skeleton",
+        ...(line === undefined ? {} : { line }),
+        properties: node.properties,
+        children: [...this.rigBones(layout, baked, line), ...node.children],
+      },
+      {
+        where,
+        info: {
+          kind,
+          height,
+          ...(baked ? { clip: baked.clip } : {}),
+        },
+        iks: layout.legs.flatMap(({ foot, pole }): IkDraft[] => {
+          const spans = baked?.spans.get(foot);
+          return baked && spans
+            ? [
+                {
+                  name: foot,
+                  where: `${where}: its "${foot}"`,
+                  ...(line === undefined ? {} : { line }),
+                  pole: new THREE.Vector3(...pole),
+                  lift: 0,
+                  ease: "linear",
+                  cycle: {
+                    period: baked.clip.duration / baked.clip.repeat,
+                    repeat: baked.clip.repeat,
+                  },
+                  spans: spans.map(({ from, to, position, turn }) => ({
+                    kind: to === undefined ? "key" : "lock",
+                    line: line ?? 0,
+                    from,
+                    to: to ?? from,
+                    position: new THREE.Vector3(...position),
+                    orientation: turn,
+                  })),
+                },
+              ]
+            : [];
+        }),
+        shapes: () => {
+          const source = rigSource(
+            layout,
+            {
+              // The colour in force, where the script gave one.
+              ...(this.currentTransform().material.color
+                ? {}
+                : { main: palette.main }),
+              accent,
+              skin,
+            },
+            bare,
+          );
+          const nodes = (text: string): SceneNode[] =>
+            withLine(parseShapeScript(text), line);
+          const lined = line === undefined ? {} : { line };
+          return [
+            ...(source.skin
+              ? [
+                  {
+                    type: "skinned" as const,
+                    ...lined,
+                    children: nodes(source.skin),
+                  },
+                ]
+              : []),
+            ...source.attached.map(({ bone, source: text }): AttachNode => ({
+              type: "attach",
+              ...lined,
+              name: [{ type: "string", value: bone }],
+              children: nodes(text),
+            })),
+          ];
+        },
+      },
+    );
+  }
+
+  /** A rig's bones as `bone` blocks, each in the one that holds it. */
+  private rigBones(
+    { bones }: RigLayout,
+    baked: BakedClip | undefined,
+    line: number | undefined,
+  ): BoneNode[] {
+    /** How each stands at rest in the skeleton's space. */
+    const stands = new Map<string, THREE.Matrix4>();
+    const made = new Map<string, BoneNode>();
+    const roots: BoneNode[] = [];
+    for (const { name, parent, at: place, turn } of bones) {
+      const holder = parent === undefined ? undefined : stands.get(parent);
+      const inverse = (holder ?? new THREE.Matrix4()).clone().invert();
+      const local = new THREE.Vector3(...place).applyMatrix4(inverse);
+      stands.set(
+        name,
+        (holder ?? new THREE.Matrix4())
+          .clone()
+          .multiply(
+            new THREE.Matrix4().compose(
+              local,
+              turn ?? new THREE.Quaternion(),
+              new THREE.Vector3(1, 1, 1),
+            ),
+          ),
+      );
+      const motion = baked?.motions.get(name);
+      const bone: BoneNode = {
+        type: "bone",
+        ...(line === undefined ? {} : { line }),
+        name: [{ type: "string", value: name }],
+        keys: [],
+        properties: { position: local.toArray() },
+        children: [],
+        ...(baked && motion
+          ? { baked: { times: baked.times, ...motion } }
+          : {}),
+        ...(turn ? { restTurn: turn.toArray() } : {}),
+      };
+      made.set(name, bone);
+      (made.get(parent ?? "")?.children ?? roots).push(bone);
+    }
+    return roots;
   }
 
   /** Check a built skeleton, and hand its attached shapes to their bones. */
@@ -5926,7 +6234,9 @@ export class Converter {
     const rest = frame.multiply(
       new THREE.Matrix4().compose(
         new THREE.Vector3(...position),
-        turned ? this.rotationOf(turned) : new THREE.Quaternion(),
+        turned
+          ? this.rotationOf(turned)
+          : new THREE.Quaternion(...(node.restTurn ?? [])),
         new THREE.Vector3(1, 1, 1),
       ),
     );
@@ -5938,9 +6248,19 @@ export class Converter {
     const ease = node.ease ?? (keys.length > 0 ? state.pace.ease : undefined);
     const steps = node.steps ?? (motion ? state.pace.steps : undefined);
     const duration = timed ? state.pace.duration : node.duration;
-    const moves = keys.length > 0 || motion !== undefined;
-    const channels =
-      moves || duration || steps
+    const { baked } = node;
+    const moves = keys.length > 0 || motion !== undefined || !!baked;
+    const channels: Pick<
+      PoseTrack,
+      "position" | "orientation" | "size" | "turn"
+    > = baked
+      ? {
+          ...(baked.position
+            ? { position: { times: baked.times, values: baked.position } }
+            : {}),
+          turn: { times: baked.times, values: baked.turn },
+        }
+      : moves || duration || steps
         ? this.animateChannels(
             {
               ...(ease ? { ease } : {}),
@@ -6179,6 +6499,7 @@ export class Converter {
           const what = `puts its \`${span.kind}\` on line ${line} on "${on}",`;
           return { ...span, on: find(on, what) };
         }),
+        ...(ik.cycle ? { cycle: ik.cycle } : {}),
       };
       const reads = ikReads(read, task);
       const own = [end, lower, upper].find((index) => reads.has(index));
@@ -6257,6 +6578,7 @@ export class Converter {
         end: task.end,
         lower: task.lower,
         upper: task.upper,
+        // (Of a clip, the first cycle's: every other has the same.)
         locks: task.spans
           .filter(({ kind }) => kind === "lock")
           .map(({ from, to, on }) => ({
@@ -6639,9 +6961,10 @@ export class Converter {
         for (const mesh of meshes) root.add(mesh);
       };
       if (!held.some((index) => at(moving, index))) {
-        this.warn(
-          `${where} does not bend: none of the bones it follows moves — give one \`key\` or \`motion\` lines`,
-        );
+        if (!draft.quiet)
+          this.warn(
+            `${where} does not bend: none of the bones it follows moves — give one \`key\` or \`motion\` lines`,
+          );
         place();
         return report([]);
       }
@@ -8845,6 +9168,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "scatter",
   "animate",
   "skeleton",
+  "rig",
   "bone",
   "attach",
   "skinned",
@@ -8858,6 +9182,21 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
 /** " (line 12)" in an error, or nothing for a tree not parsed from source. */
 const lineOf = (line: number | undefined): string =>
   line === undefined ? "" : ` (line ${line})`;
+
+/** `nodes`, read from source the script did not write, as of one of the
+ *  script's lines: what is said of them then names a line it has. */
+function withLine(nodes: SceneNode[], line: number | undefined): SceneNode[] {
+  const visit = (value: unknown): void => {
+    if (typeof value !== "object" || value === null) return;
+    if ("line" in value) {
+      if (line === undefined) delete value.line;
+      else value.line = line;
+    }
+    Object.values(value).forEach(visit);
+  };
+  visit(nodes);
+  return nodes;
+}
 
 /** Where `object` stands in `top`, which holds it: by the matrices between,
  *  its own the last of them. */

@@ -6,6 +6,8 @@
 // bones there are, what holds which, and the rest each pose is turned from.
 
 import type * as THREE from "three";
+import type { RigClip } from "./rig";
+import type { RigKind } from "./types";
 
 /** The most bones one `skeleton` has. */
 export const MAX_SKELETON_BONES = 256;
@@ -63,7 +65,15 @@ export interface SkeletonSkin {
   added: number;
 }
 
-/** One `skeleton` of a model. */
+/** What a `rig` is, and what its `clip` came to. */
+export interface SkeletonRig {
+  kind: RigKind;
+  /** How high it stands at rest, in the skeleton's units. */
+  height: number;
+  clip?: RigClip;
+}
+
+/** One `skeleton` of a model, or one `rig`. */
 export interface ScriptSkeleton {
   line?: number;
   /** The group its bones are in. */
@@ -74,6 +84,8 @@ export interface ScriptSkeleton {
   iks?: SkeletonIk[];
   /** Its `skinned` blocks, likewise. */
   skins?: SkeletonSkin[];
+  /** Of a `rig`: what is known of it as one. */
+  rig?: SkeletonRig;
 }
 
 /** How many skeletons, and how many bones and `ik`s of one, a description
@@ -130,13 +142,62 @@ function describeSkins({ skins, bones }: ScriptSkeleton): string {
   return ` Skinned: ${said.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
 }
 
+/** Bones' names, those of a pair or of four legs told once: `thigh, shin, foot
+ *  (left, right)`. */
+function describeNames(names: readonly string[]): string {
+  const alike = new Map<string, string[]>();
+  for (const name of names) {
+    const [, limb = name, side = ""] =
+      /^(.*?) ((?:front |back )?(?:left|right)|\d+)$/.exec(name) ?? [];
+    alike.set(limb, [...(alike.get(limb) ?? []), side]);
+  }
+  const grouped = new Map<string, string[]>();
+  for (const [limb, sides] of alike) {
+    const key = sides.join(", ");
+    grouped.set(key, [...(grouped.get(key) ?? []), limb]);
+  }
+  return [...grouped]
+    .map(([sides, limbs]) => `${limbs.join(", ")}${sides ? ` (${sides})` : ""}`)
+    .join("; ");
+}
+
+const rounded = (value: number): number => Number(value.toPrecision(3));
+
+/** A `rig` in two sentences, however much is in it: its bones' names, for an
+ *  `attach`, and what its clip came to. What the script itself added to it,
+ *  an `ik` or a `skinned`, is told as of any skeleton. */
+function describeRig(skeleton: ScriptSkeleton, rig: SkeletonRig): string {
+  const { line, bones, iks, skins } = skeleton;
+  const { kind, height, clip } = rig;
+  const own = <T extends { line?: number }>(all: T[] | undefined): T[] =>
+    (all ?? []).filter((each) => each.line !== line);
+  const [ownIks, ownSkins] = [own(iks), own(skins)];
+  const slip = Math.max(
+    1e-4,
+    ...(iks ?? [])
+      .filter((ik) => ik.line === line)
+      .map((ik) => Number(ik.slip.toPrecision(2))),
+  );
+  const played = clip
+    ? ` ${clip.name} x ${clip.repeat}: ${rounded(clip.duration)} s, ${rounded(clip.distance)} ${clip.around === undefined ? "forward" : `round a circle of ${rounded(clip.around)}`}, feet planted within ${slip}.`
+    : " No clip: it stands.";
+  const added: ScriptSkeleton = {
+    object: skeleton.object,
+    bones,
+    ...(ownIks.length > 0 ? { iks: ownIks } : {}),
+    ...(ownSkins.length > 0 ? { skins: ownSkins } : {}),
+  };
+  return `Rig${line === undefined ? "" : ` (line ${line})`}: ${kind}, ${rounded(height)} high, ${bones.length} bones: ${describeNames(bones.map(({ name }) => name))}.${played}${describeIks(added)}${describeSkins(added)}`;
+}
+
 /** The skeletons in sentences,for the agent that wrote the script: what is
  *  in what, so that a bone in the wrong place is seen. */
 export function describeSkeletons(
   skeletons: readonly ScriptSkeleton[],
 ): string {
   const lines = skeletons.slice(0, LISTED_SKELETONS).map((skeleton) => {
-    const { line, bones } = skeleton;
+    const { line, bones, rig } = skeleton;
+    if (rig) return describeRig(skeleton, rig);
     const children = new Map<number | undefined, number[]>();
     bones.slice(0, LISTED_BONES).forEach(({ parent }, index) => {
       const beside = children.get(parent);
