@@ -492,6 +492,15 @@
   On `.`: `POSE_FORMULA_RATE`, `POSE_FORMULA_ACCURACY`, `MAX_POSE_FORMULA_READS` and
   `poseFormulaSteps`. A new sample, "Running Steam Engine": a slider crank in four `motion`
   lines, where keys at 25 a second are 404. See the README's "Formulas: `motion`".
+- **Music for a model that moves.** A `jingle` block at the root holds melodies for synthesized
+  instruments (`musicbox "C5 E5 G5:2"`), read into a JingleScript 1.8.0 score as the script is
+  built, under fixed limits (30 s, 6 lines, 160 notes). The View has a sound button for such a
+  model, off until pressed; while it sounds, the audio is the clock the model is played by, through
+  a seek, a pause and each round. Nothing is fetched for it, and a model without one is as it was.
+  A new entry, `./sound` (`createModelSound`), loads the synthesizer at the first press; `.`
+  imports neither. `ModelPlayback` has `follow(clock)`, which a host that implements that type
+  itself must add. A new dependency, `jinglescript`, which installs its own (an MCP server's among
+  them). A new sample, "Dancer in a Music Box". See the README's "Music: `jingle`".
 - **The View plays a model that moves.** Under the viewport of a model with keys after time 0:
   a play/pause button, the time to drag (seconds) and `1.2 / 4.0 s`. It plays as it opens, round
   again past the end, and stands paused at the start for somebody who asked their system for

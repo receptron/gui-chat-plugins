@@ -1,0 +1,277 @@
+// The music of a model that moves (a script's `jingle`), as both viewers play
+// it: the plugin's View and the MCP view share this, as they share the
+// playback. For a page alone: it needs Web Audio. The core (`.`) imports
+// nothing from here, so a server has neither this nor the synthesizer.
+//
+// Silent until `turnOn`, which a viewer calls from a press of its sound
+// button: a browser lets a page sound only from one, and a conversation must
+// not play by itself. The synthesizer (JingleScript) is loaded and the score
+// rendered then, once, in the page: everything in it is computed, and nothing
+// is fetched for it.
+//
+// While it sounds, the sound is the clock: the playback reads its time from
+// the part of the music being heard (`PlaybackClock`), so the two cannot drift
+// apart, over any number of rounds. Wherever it cannot sound (muted, a hidden
+// page, an audio device taken away) the playback goes on by the viewer's
+// frames, and the sound joins it again where it then is.
+import type { ModelPlayback, PlaybackClock } from "../display/playback";
+import type { JingleScore } from "../shapescript/jingle";
+
+/** `preparing` while the music is being rendered; `failed` where it could not
+ *  be (`problem` says why). The model plays in all of them. */
+export type SoundState = "off" | "preparing" | "on" | "failed";
+
+/** A score as sound: left and right. */
+export interface RenderedJingle {
+  audio: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
+  sampleRate: number;
+}
+
+export interface ModelSoundOptions {
+  /** Told after every change of `state`. */
+  onChange?: () => void;
+  /** Makes the page's audio context. */
+  context?: () => AudioContext;
+  /** Renders a score, in place of JingleScript's synthesizer. */
+  render?: (score: JingleScore) => Promise<RenderedJingle>;
+  /** The page, whose sound stops while it is hidden. */
+  page?: Pick<
+    Document,
+    "hidden" | "addEventListener" | "removeEventListener"
+  > | null;
+}
+
+export interface ModelSound {
+  readonly state: SoundState;
+  /** Why the sound `failed`. */
+  readonly problem: string;
+  /** The model now drawn: its playback and its music, or null and undefined
+   *  for one with none. A sound that was on goes on with the new one. */
+  attach(playback: ModelPlayback | null, score: JingleScore | undefined): void;
+  /** Call it from a press. Settles once the music sounds, or cannot. */
+  turnOn(): Promise<void>;
+  turnOff(): void;
+  /** Stops, and gives the audio device back. */
+  dispose(): void;
+}
+
+/** How long a sound takes to come in and to go, in seconds: no click. */
+const FADE = 0.01;
+
+/** Plays a score with JingleScript, loaded the first time one is asked for. */
+export async function renderJingle(
+  score: JingleScore,
+): Promise<RenderedJingle> {
+  const { render } = await import("./synth");
+  const { audio, sampleRate } = await render(score);
+  return {
+    audio: audio as [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>],
+    sampleRate,
+  };
+}
+
+export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
+  const render = options.render ?? renderJingle;
+  const page =
+    options.page === undefined ? (globalThis.document ?? null) : options.page;
+  let state: SoundState = "off";
+  let problem = "";
+  /** Whether the user has the sound on: kept while a model is built again. */
+  let wanted = false;
+  let disposed = false;
+  let playback: ModelPlayback | null = null;
+  let score: JingleScore | undefined;
+  let context: AudioContext | undefined;
+  /** The score last rendered, as text, and its sound. */
+  let prepared: { key: string; buffer: AudioBuffer } | undefined;
+  /** Which preparation is the latest: an older one that ends is dropped. */
+  let turn = 0;
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  /** What sounds: begun at `when` of the context's clock, `from` seconds into
+   *  the motion, and `heard` seconds of it heard so far. */
+  let voice:
+    | {
+        source: AudioBufferSourceNode;
+        gain: GainNode;
+        when: number;
+        from: number;
+        heard: number;
+      }
+    | undefined;
+
+  const change = (next: SoundState, why = ""): void => {
+    if (state === next && problem === why) return;
+    state = next;
+    problem = why;
+    if (!disposed) options.onChange?.();
+  };
+
+  const silence = (): void => {
+    if (!voice || !context) return;
+    const { source, gain } = voice;
+    voice = undefined;
+    const now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, FADE / 4);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.stop(now + FADE * 2);
+  };
+
+  const sounding = (): boolean =>
+    context?.state === "running" && page?.hidden !== true;
+
+  const clock: PlaybackClock = {
+    start(time) {
+      silence();
+      if (!context || !prepared || !playback || !sounding()) return;
+      const length = playback.duration;
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      const when = context.currentTime + FADE / 2;
+      const from = time % length;
+      source.buffer = prepared.buffer;
+      // Round and round with the model, with no gap and no other clock.
+      source.loop = true;
+      source.loopStart = 0;
+      source.loopEnd = length;
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(1, when + FADE);
+      source.connect(gain).connect(context.destination);
+      source.start(when, from);
+      voice = { source, gain, when, from, heard: 0 };
+    },
+    stop: silence,
+    time() {
+      if (!voice || !context || !playback) return undefined;
+      if (!sounding()) {
+        silence();
+        return undefined;
+      }
+      // What is heard now left the context a moment ago. That moment is an
+      // estimate the browser revises: the time heard never goes back for it.
+      const late = [context.baseLatency, context.outputLatency]
+        .filter((each) => Number.isFinite(each))
+        .reduce((sum, each) => sum + each, 0);
+      voice.heard = Math.max(
+        voice.heard,
+        context.currentTime - late - voice.when,
+      );
+      return (voice.from + voice.heard) % playback.duration;
+    },
+  };
+
+  const hidden = (): void => {
+    // (Frames stop in a hidden page, and nothing else would stop the sound.
+    // Shown again, the playback's next frame starts it.)
+    if (page?.hidden) silence();
+  };
+
+  const prepare = async (): Promise<void> => {
+    if (!context || !playback || !score) return;
+    const mine = ++turn;
+    const key = JSON.stringify(score);
+    try {
+      if (prepared?.key !== key) {
+        prepared = undefined;
+        change("preparing");
+        // (Rendering holds the page up: the button says so first.)
+        await new Promise((done) => setTimeout(done, 30));
+        if (mine !== turn) return;
+        const { audio, sampleRate } = await render(score);
+        if (mine !== turn) return;
+        const buffer = context.createBuffer(
+          audio.length,
+          // At least the whole motion, so that the loop's end is in it.
+          Math.max(
+            audio[0].length,
+            Math.ceil(score.length.seconds * sampleRate),
+          ),
+          sampleRate,
+        );
+        audio.forEach((channel, index) => buffer.copyToChannel(channel, index));
+        prepared = { key, buffer };
+      }
+      change("on");
+      playback.follow(clock);
+    } catch (error) {
+      if (mine !== turn) return;
+      wanted = false;
+      change("failed", error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const rest = (): void => {
+    clearTimeout(resting);
+    // Once the last of it has gone: a resting context uses no device.
+    resting = setTimeout(() => {
+      if (!wanted && !disposed) void context?.suspend().catch(() => undefined);
+    }, 100);
+  };
+
+  return {
+    get state() {
+      return state;
+    },
+    get problem() {
+      return problem;
+    },
+    attach(nextPlayback, nextScore) {
+      if (disposed) return;
+      turn++;
+      playback?.follow(null);
+      silence();
+      playback = nextPlayback;
+      score = nextPlayback ? nextScore : undefined;
+      if (wanted && score) void prepare();
+      else change("off");
+    },
+    async turnOn() {
+      if (disposed || wanted || !playback || !score) return;
+      wanted = true;
+      clearTimeout(resting);
+      try {
+        // Before anything is awaited: in the press itself.
+        if (!context) {
+          context = options.context?.() ?? new AudioContext();
+          page?.addEventListener("visibilitychange", hidden);
+        }
+        void context.resume().catch(() => undefined);
+      } catch (error) {
+        wanted = false;
+        change(
+          "failed",
+          error instanceof Error ? error.message : String(error),
+        );
+        return;
+      }
+      await prepare();
+    },
+    turnOff() {
+      wanted = false;
+      turn++;
+      playback?.follow(null);
+      silence();
+      change("off");
+      rest();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      wanted = false;
+      turn++;
+      clearTimeout(resting);
+      playback?.follow(null);
+      silence();
+      state = "off";
+      playback = null;
+      score = undefined;
+      prepared = undefined;
+      page?.removeEventListener("visibilitychange", hidden);
+      void context?.close().catch(() => undefined);
+      context = undefined;
+    },
+  };
+}

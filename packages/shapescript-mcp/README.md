@@ -57,8 +57,8 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 
 ## The view
 
-`dist/view.html` is one file with everything in it (the engine, three, the MCP Apps client:
-about 1.7 MB, 450 kB gzipped; its script is built without whitespace, and a test holds the
+`dist/view.html` is one file with everything in it (the engine, three, the MCP Apps client, the
+synthesizer: about 1.9 MB, 550 kB gzipped; its script is built without whitespace, and a test holds the
 `resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
 and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
 listed; the addresses of 0.2.0 and 0.1.0 are still answered, with today's view under the address
@@ -89,6 +89,10 @@ and stands paused at the start for somebody who asked their system for less moti
 only while it plays or something changes, as a still model is drawn only when something changes.
 The playback is the plugin View's own (`createModelPlayback`; the plugin's README, "Playing
 it"). A model that stands still has no such row.
+
+A moving model whose script has a `jingle` also has **Sound** there: off until pressed, then the
+music plays in time with the model, synthesized in the page with nothing fetched. Pressed again it
+mutes. (The plugin's README, "Music: `jingle`".) Tried in Chrome, not yet inside a host's frame.
 
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,

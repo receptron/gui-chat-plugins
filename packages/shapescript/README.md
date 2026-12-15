@@ -36,6 +36,7 @@ and each tool says what happens without one.
 | `.`           | `TOOL_NAME`, `TOOL_DEFINITION`, `executePresentShapeScript`, `pluginCore`, `samples`, `parseShapeScript`, `astToThreeJS`, `executeShapeScriptDispatch` + the `artifacts/shapes` path rules                                                                                                                                                                                                                                                                                                                                    |
 | `.` (export)  | `shapeScriptToUsdz`, `sceneToUsdz`, `USDZ_MIME_TYPE`, `USDZ_EXTENSION`, and the **`exportShapeScriptUsdz`** tool (`executeExportShapeScriptUsdz`, `EXPORT_USDZ_*`); `shapeScriptToGlb` / `sceneToGlb` / `GLB_*` and `shapeScriptToStl` / `sceneToStl` / `STL_*` alongside; the printable STL and the **`exportShapeScriptStl`** tool (`shapeScriptToPrintableStl`, `executeExportShapeScriptStl`, `EXPORT_STL_*`). Browser-safe: none needs a canvas, so the View's download buttons and a host's MCP tool run the same code. |
 | `./render`    | **server-only** — `renderShapeScriptSheet`, `renderShapeScriptStill` (the viewers' own picture, opt-in: "Looking at a model") and the render pages. Rasterises a model to a PNG with Puppeteer's headless Chromium (an OPTIONAL peer); a host without one gets `RenderUnavailableError` carrying the install hint.                                                                                                                                                                                                            |
+| `./sound`     | **for a page alone** — `createModelSound`, the music of a model that moves, in time with its playback ("Music: `jingle`"). The synthesizer is loaded only once the sound is turned on; nothing on `.` imports this entry.                                                                                                                                                                                                                                                                                                     |
 | `./vue`       | the `ToolPlugin` (View + Preview + `SYSTEM_PROMPT`), plus everything on `.`                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `./style.css` | the compiled component styles (Vite lib mode does not auto-inject them)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
@@ -2561,6 +2562,63 @@ goes on), and `renderShapeScript`'s sheet and viewer still at a time.
 Not yet: a choice not to loop, keys from a loop, an ease for each key, a repeat of a block's
 own, colours and materials, skeletons, skinning and physics.
 
+### Music: `jingle`
+
+Not upstream's. One `jingle` block at the script's root is music for a model that moves: it
+begins with the motion, goes round with it, and both viewers play it in time with the model.
+
+```
+define beat 0.5
+jingle {
+    tempo 60 / beat                         // beats a minute, 20 to 400 (120)
+    start 1                                 // the first beat, in seconds of the motion (0)
+    reverb "room"                           // or "none", "hall"
+    musicbox "C5 E5 G5 E5 | F5:2 D5:2"      // an instrument and its melody
+    vibraphone "C4+G4:4 | B3+G4:4" 0.4      // another with it, quieter (0.8)
+}
+animate {
+    key 0 orientation 0
+    key 1 + 8 * beat orientation 0 2
+    cube
+}
+```
+
+- **A melody** is notes one after another: a letter and an octave (`C5`, `F#4`, `Bb3`) for one
+  beat, `C5:2` for two, `C5:0.5` for half. `C4+E4+G4` is a chord, `-` a rest; `|` is only for
+  the reader. Instruments: `musicbox`, `glockenspiel`, `vibraphone`, `marimba`, `xylophone`,
+  `electricpiano`, `organ`, `ukulele`, all synthesized: a score names no file or address.
+- **Silent until asked.** The viewer shows a sound button for such a model. Nothing sounds, and no
+  audio is set up, until the user presses it; pressed again it mutes, and the model plays on.
+  Another model starts silent. A model without a `jingle` has no button.
+- **The sound is the clock.** While it sounds, the model's time is read from the audio being
+  heard (the device's reported delay allowed for), so a seek, a pause and any number of rounds
+  stay together. Muted, or in a hidden page, the model goes by the viewer's frames as ever.
+- **Limits**, checked as the script is read and before anything is rendered: a motion of 30 s, 6
+  lines, 160 notes (each of a chord counted), 8 s a note, 240 s of notes together, 4,000
+  characters a line, and every note ending within the motion. Past one, or with a melody that
+  cannot be read, the script is refused with the line to correct. A `jingle` on a model that does
+  not move is a warning.
+- **No part of the model.** The geometry, the report's size and every download are as without it:
+  GLB, USDZ and STL files carry no sound.
+- **What it costs.** The score is data ([JingleScript](https://www.npmjs.com/package/jinglescript)
+  1.8.0's) and is rendered in the page, once, at the first press. That holds the page up: about
+  1 s for the sample "Dancer in a Music Box" in Chrome, and 2 to 4 s for 160 notes over 30 s,
+  measured in Node.
+
+```ts
+import { createModelSound } from "@gui-chat-plugin/shapescript/sound";
+
+const sound = createModelSound({ onChange: () => showSound(sound.state) });
+sound.attach(playback, sceneInfoOf(model).jingle); // again for each model
+button.onclick = () =>
+  sound.state === "on" ? sound.turnOff() : void sound.turnOn(); // from a press
+sound.dispose(); // gives the audio device back
+```
+
+`scripts/verify-jingle.ts` holds both built viewers to this in the installed Google Chrome, reading
+the page's own audio graph: in its runs the model stood within 6 ms of a note's time as the note
+sounded, from the start, a round later, and after a seek, a pause, a hidden page and a mute.
+
 ### The whole motion in a GLB or a USDZ
 
 Asked for, a GLB or a USDZ plays: **`animation: true`**, never the default. Without it every
@@ -2948,6 +3006,7 @@ yarn test       # node:test — tool execute + parser + Three.js conversion
 yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
 yarn tsx scripts/verify-playback.ts <dir> [--gpu]  # playback of the lamp sample in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
+yarn tsx scripts/verify-jingle.ts <dir> [--gpu]  # music against the model's time in both viewers, in the installed Google Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)
 yarn tsx scripts/motion-study.ts  # the animate hierarchy against a skinned mesh and a simulated ball: seams, seeks and cost (PLAN.md, step 8)
 ```

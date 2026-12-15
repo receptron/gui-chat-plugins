@@ -15,6 +15,7 @@ import {
   prefersReducedMotion,
   sceneInfoOf,
   shapeReportOf,
+  type JingleScore,
   type LightingMode,
   type ModelDisplay,
   type ModelPlayback,
@@ -33,6 +34,8 @@ export interface Drawn {
    *  or standing there for somebody who asked for less motion. Null for a
    *  model that stands still. The stage's own: gone with the model. */
   playback: ModelPlayback | null;
+  /** The music to play it with, where the script has a `jingle`. */
+  jingle: JingleScore | undefined;
 }
 
 export interface Stage {
@@ -185,7 +188,12 @@ export function makeStage(holder: HTMLElement): Stage {
       // A model put up is seen from the start, wherever the last was left.
       view.reset();
       redraw();
-      return { report, skipped: info.warnings, playback };
+      return {
+        report,
+        skipped: info.warnings,
+        playback,
+        jingle: info.jingle,
+      };
     },
     reset() {
       view.reset();

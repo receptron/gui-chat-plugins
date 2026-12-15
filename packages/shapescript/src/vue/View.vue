@@ -200,6 +200,25 @@
       <span class="playback-label" data-testid="shapescript-playback-label">{{
         playbackText
       }}</span>
+      <!-- Only for a model with a `jingle`. Silent until this is pressed. -->
+      <button
+        v-if="hasMusic"
+        class="control-btn icon-btn"
+        :title="soundWanted ? t.soundOff : t.soundOn"
+        :aria-busy="soundState === 'preparing'"
+        :data-sound="soundState"
+        data-testid="shapescript-sound"
+        @click="toggleSound"
+      >
+        <span class="material-icons" aria-hidden="true">{{
+          SOUND_ICONS[soundState]
+        }}</span>
+        <span class="sr-only">{{ soundWanted ? t.soundOff : t.soundOn }}</span>
+      </button>
+    </div>
+
+    <div v-if="soundError" class="error" data-testid="shapescript-sound-error">
+      <strong>{{ t.soundError }}</strong> {{ soundError }}
     </div>
 
     <details class="script-source">
@@ -275,6 +294,7 @@ import {
   prefersReducedMotion,
   type ModelPlayback,
 } from "../display/playback";
+import { createModelSound, type SoundState } from "../sound";
 import {
   shapeScriptToUsdz,
   USDZ_EXTENSION,
@@ -578,6 +598,21 @@ const playbackPlaying = ref(false);
 const playbackText = computed(() =>
   playbackLabel(playbackTime.value, playbackDuration.value),
 );
+/** The music of the model drawn, where its script has a `jingle`: silent until
+ *  the user turns it on, and off again for another result. */
+const modelSound = createModelSound({ onChange: showSound });
+const hasMusic = ref(false);
+const soundState = ref<SoundState>("off");
+const soundError = ref("");
+const soundWanted = computed(
+  () => soundState.value === "on" || soundState.value === "preparing",
+);
+const SOUND_ICONS: Record<SoundState, string> = {
+  off: "volume_off",
+  preparing: "hourglass_empty",
+  on: "volume_up",
+  failed: "volume_off",
+};
 let cameraChangeTimeout: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
@@ -757,6 +792,8 @@ function clearScene() {
   playback = null;
   modelReach = null;
   showPlayback();
+  modelSound.attach(null, undefined);
+  hasMusic.value = false;
   for (const display of sceneObjects) {
     scene?.remove(display.object);
     // What the display made, then what the model holds (which it drew with).
@@ -777,6 +814,17 @@ function showPlayback() {
 function togglePlayback() {
   if (playback?.playing) playback.pause();
   else playback?.play();
+}
+
+function showSound() {
+  soundState.value = modelSound.state;
+  soundError.value = modelSound.problem;
+}
+
+function toggleSound() {
+  // (In the press itself: a browser lets a page sound only from one.)
+  if (soundWanted.value) modelSound.turnOff();
+  else void modelSound.turnOn();
 }
 
 function scrubPlayback(event: Event) {
@@ -827,6 +875,8 @@ function renderScript(script: string, before: PlaybackState | null) {
   playback?.listen(showPlayback);
   showPlayback();
   const info = sceneInfoOf(group);
+  hasMusic.value = playback !== null && info.jingle !== undefined;
+  modelSound.attach(playback, info.jingle);
   scriptCamera = info.camera ?? null;
   // The script's own `light` blocks: lit under the default lights, and kept
   // unlit while the studio ones are on.
@@ -850,6 +900,8 @@ function loadShapeScript() {
     playback && playbackKey === key
       ? { time: playback.time, playing: playback.playing }
       : null;
+  // Sound turned on for one result is not heard from another unasked.
+  if (playbackKey !== key) modelSound.turnOff();
   playbackKey = key;
   try {
     clearScene();
@@ -1064,6 +1116,7 @@ function cleanup() {
   if (copiedTimeout !== null) {
     clearTimeout(copiedTimeout);
   }
+  modelSound.dispose();
   // The model (which lets go of the lights' hold on it), then the lights:
   // their environment and shadow maps are the renderer's to free while it is
   // still there.

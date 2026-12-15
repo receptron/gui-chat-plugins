@@ -10,6 +10,7 @@
 import type { Object3D } from "three";
 import {
   astToThreeJS,
+  describeJingle,
   describeOmissions,
   describePoseAt,
   describeShapeReport,
@@ -521,6 +522,7 @@ async function build(
       lines.push(
         `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place.`,
       );
+    if (info.jingle) lines.push(describeJingle(info.jingle));
     if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
     // A picture that could not be drawn is a report without one.
     const sheet =

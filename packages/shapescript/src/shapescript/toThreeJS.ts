@@ -55,6 +55,7 @@ import {
   DetailNode,
   CameraNode,
   LightNode,
+  JingleNode,
   PathNode,
   PathCommand,
   PointCommand,
@@ -209,7 +210,15 @@ import {
   triangleCount as surfaceTriangleCount,
 } from "./scatter";
 import {
+  JINGLE_INSTRUMENTS,
+  JINGLE_REVERBS,
+  jingleScore,
+  type JingleDraft,
+  type JingleScore,
+} from "./jingle";
+import {
   MAX_POSE_FORMULA_READS,
+  animationOf,
   MAX_POSE_KEYS,
   POSE_FORMULA_ACCURACY,
   frameKeepsShape,
@@ -248,7 +257,7 @@ import { applyNoise, NOISE_CELL, type Noise } from "./noise";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
- *  but `camera` and `lights` is stored on the root group's `userData`. */
+ *  but `camera`, `lights` and `jingle` is stored on the root group's `userData`. */
 export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
@@ -258,6 +267,10 @@ export interface ShapeScriptSceneInfo {
   /** The script's `light` blocks the viewers can use, in the order written:
    *  for a viewer, and no part of the model. Absent for a script with none. */
   lights?: ScriptLight[];
+  /** The script's `jingle`, as the score a viewer plays with the model's
+   *  motion (../sound): no part of the model. Absent for a script with none,
+   *  and for a model that does not move. */
+  jingle?: JingleScore;
   /** The names of the textures drawn on the model's shapes (or, with
    *  `drawTextures: false`, that would be), in the order first used. Absent
    *  for a model with none. */
@@ -354,6 +367,8 @@ const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
 /** The script lights of each converted root: kept out of `userData` for the
  *  same reason. */
 const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
+/** The music of each converted root: kept out of `userData` too. */
+const scriptJingles = new WeakMap<THREE.Object3D, JingleScore>();
 /** The texture names of each converted root: kept out of `userData` too. */
 const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
 /** The geometries `sphere` statements built: the one shape whose own texture
@@ -375,8 +390,10 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
   const camera = scriptCameras.get(group);
   const lights = scriptLights.get(group);
+  const jingle = scriptJingles.get(group);
   const textures = scriptTextures.get(group);
   return {
+    ...(jingle ? { jingle } : {}),
     ...(textures ? { textures } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
@@ -1133,6 +1150,9 @@ export class Converter {
   private camera: ScriptCamera | undefined;
   /** The script's `light` blocks that are used, in the order written. */
   private readonly lights: ScriptLight[] = [];
+  /** The script's `jingle`, with where it is for an error: its score is made
+   *  once the model's motion is known. */
+  private jingle: { draft: JingleDraft; where: string } | undefined;
   /** Every `animate` block converted, in the order finished: the ones whose
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
@@ -1185,6 +1205,7 @@ export class Converter {
       this.finishGrains(group);
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.finishAnimation(group);
+      this.finishJingle(group);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
@@ -1484,6 +1505,9 @@ export class Converter {
         return null;
       case "light":
         this.handleLight(node);
+        return null;
+      case "jingle":
+        this.handleJingle(node);
         return null;
       case "ignored":
         this.warn(
@@ -1806,6 +1830,95 @@ export class Converter {
       ...(kind === "spot" && spread !== undefined ? { spread } : {}),
       ...(kind === "spot" && penumbra !== undefined ? { penumbra } : {}),
     });
+  }
+
+  /** `jingle { … }`: kept for the viewers (`ShapeScriptSceneInfo.jingle`), and
+   *  no part of the model: its values are read in a scope and a random
+   *  sequence of their own, as a camera's are. A mistake in one stops the
+   *  script, so that it is corrected rather than heard. */
+  private handleJingle(node: JingleNode): void {
+    const where =
+      node.line === undefined ? "`jingle`" : `\`jingle\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where}: ${why}`);
+    if (this.nodeDepth > 1)
+      throw refuse(
+        "it goes at the root of the script, in no block, loop or condition",
+      );
+    if (this.jingle) throw refuse("a script has one");
+    const draft: JingleDraft = {
+      tempo: 120,
+      start: 0,
+      reverb: "room",
+      parts: [],
+    };
+    this.symbols.pushScope();
+    this.symbols.reseed(0);
+    try {
+      for (const { name, value } of node.fields) {
+        if (name === "tempo") {
+          const [tempo = 0] = this.fieldNumbers(name, value, 1);
+          if (tempo < 20 || tempo > 400)
+            throw new Error("`tempo` is beats a minute, from 20 to 400");
+          draft.tempo = tempo;
+        } else if (name === "start") {
+          const [start = 0] = this.fieldNumbers(name, value, 1);
+          if (start < 0)
+            throw new Error("`start` is seconds into the motion, 0 or more");
+          draft.start = start;
+        } else if (name === "reverb") {
+          const said: unknown = this.evaluator.evaluate(value);
+          const reverb = JINGLE_REVERBS.find((each) => each === said);
+          if (!reverb)
+            throw new Error(
+              `\`reverb\` is ${JINGLE_REVERBS.map((each) => `"${each}"`).join(", ")}`,
+            );
+          draft.reverb = reverb;
+        } else if (Object.hasOwn(JINGLE_INSTRUMENTS, name)) {
+          const said: unknown = this.evaluator.evaluate(value);
+          const [melody, volume = 0.8, ...rest] = Array.isArray(said)
+            ? (said as unknown[])
+            : [said];
+          if (
+            typeof melody !== "string" ||
+            typeof volume !== "number" ||
+            !(volume > 0 && volume <= 1) ||
+            rest.length > 0
+          )
+            throw new Error(
+              `\`${name}\` takes its melody in quotes, then how loud it is, above 0 and up to 1: ${name} "C5 E5 G5:2" 0.6`,
+            );
+          draft.parts.push({ instrument: name, melody, volume });
+        } else
+          throw new Error(
+            `it has no \`${name}\`: it takes tempo, start, reverb and lines of notes for ${Object.keys(JINGLE_INSTRUMENTS).join(", ")}`,
+          );
+      }
+    } catch (error) {
+      throw refuse(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.symbols.popScope();
+    }
+    this.jingle = { draft, where };
+  }
+
+  /** The score of the script's `jingle` over the model's motion, whose length
+   *  is known only now. */
+  private finishJingle(root: THREE.Group): void {
+    if (!this.jingle) return;
+    const { draft, where } = this.jingle;
+    const duration = animationOf(root)?.duration ?? 0;
+    if (!(duration > 0))
+      return this.warn(
+        `${where} is not played: it plays with the model's motion, and nothing in this model moves (\`animate\`)`,
+      );
+    try {
+      scriptJingles.set(root, jingleScore(draft, duration));
+    } catch (error) {
+      throw new Error(
+        `${where}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
   }
 
   /** One number from 0 to 1, of a light's field. */

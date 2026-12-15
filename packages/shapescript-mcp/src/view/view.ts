@@ -21,8 +21,10 @@ import {
   readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
+  type JingleScore,
   type ModelPlayback,
 } from "@gui-chat-plugin/shapescript";
+import { createModelSound } from "@gui-chat-plugin/shapescript/sound";
 import { texturesIn } from "../textures";
 import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
@@ -368,9 +370,36 @@ function headline(shape: Shape, summary: string): void {
 /** Stops the row under the model being told of a playback that is gone. */
 let unheard: (() => void) | undefined;
 
+/** The music of a model with a `jingle`: silent until its button is pressed,
+ *  and again for the next model. */
+const sound = createModelSound({
+  onChange() {
+    const button = document.getElementById("sound");
+    if (button) soundSaid(button);
+    if (sound.state === "failed")
+      tell(`The sound could not be played here: ${sound.problem}`, true);
+  },
+});
+const soundSaid = (button: HTMLElement): void => {
+  const { state } = sound;
+  const on = state === "on" || state === "preparing";
+  button.textContent = state === "preparing" ? "Sound…" : "Sound";
+  button.title = on ? "Turn the sound off" : "Turn the sound on";
+  button.setAttribute("aria-pressed", String(on));
+  button.dataset.sound = state;
+};
+window.addEventListener("pagehide", (event) => {
+  // (A page kept to come back to is only silent: it can be turned on again.)
+  if (event.persisted) sound.turnOff();
+  else sound.dispose();
+});
+
 /** Under a model that moves: play or pause, and the time in seconds, to
- *  drag. No row for a model that stands still (`playback` null). */
-function transport(playback: ModelPlayback | null): void {
+ *  drag, and its music's button where it has music. No row for a model that
+ *  stands still (`playback` null). */
+function transport(playback: ModelPlayback | null, jingle?: JingleScore): void {
+  sound.turnOff();
+  sound.attach(playback, jingle);
   playing = playback;
   unheard?.();
   unheard = undefined;
@@ -407,6 +436,17 @@ function transport(playback: ModelPlayback | null): void {
   told();
   unheard = playback.listen(told);
   row.append(play, time, clock);
+  if (jingle) {
+    const button = el("button", "sound");
+    button.type = "button";
+    soundSaid(button);
+    // (In the press itself: a browser lets a page sound only from one.)
+    button.onclick = () => {
+      if (button.getAttribute("aria-pressed") === "true") sound.turnOff();
+      else void sound.turnOn();
+    };
+    row.append(button);
+  }
   holder.after(row);
 }
 
@@ -440,7 +480,7 @@ function show(shape: Shape): void {
     const drawn = stage.draw(shape.script, shape.camera, shape.time);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
-    transport(drawn.playback);
+    transport(drawn.playback, drawn.jingle);
     tell(
       [
         ...drawn.report.warnings,
@@ -532,6 +572,7 @@ window.addEventListener("openai:set_globals", () => void fromBridge());
 // The host is taking the view away: what it held on the graphics card goes.
 app.onteardown = () => {
   transport(null);
+  sound.dispose();
   stage?.dispose();
   stage = undefined;
   return {};

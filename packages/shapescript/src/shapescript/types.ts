@@ -173,6 +173,7 @@ export type SceneNode =
   | ModifierNode
   | ScatterNode
   | AnimateNode
+  | JingleNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -395,8 +396,18 @@ export interface LightNode {
   unread?: string;
 }
 
-/** One line of a `camera` or a `light` block: a name and the values after
- *  it. */
+/** `jingle { tempo … start … reverb … musicbox "C5 E5 G5:2" … }`: the music a
+ *  model that moves is played with. It makes no geometry. Unlike a `camera`,
+ *  one that cannot be read stops the script: no script had one before it was
+ *  read. */
+export interface JingleNode {
+  type: "jingle";
+  line?: number;
+  fields: SceneField[];
+}
+
+/** One line of a `camera`, a `light` or a `jingle` block: a name and the
+ *  values after it. */
 export interface SceneField {
   /** Lower case. */
   name: string;

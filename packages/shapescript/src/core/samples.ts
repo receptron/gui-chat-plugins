@@ -2124,4 +2124,248 @@ animate {
 }`,
     },
   },
+  {
+    name: "Jingle",
+    args: {
+      title: "Dancer in a Music Box",
+      script: `// A music box that plays while it is open. The lid rises and the dancer stands
+// up, a waltz of eight bars plays once, and she lies down as the lid closes.
+// The jingle block is the music: it keeps the motion's time, round after round.
+// The same numbers place the notes and move the parts, so each pin of the
+// cylinder meets its tooth of the comb as its note sounds
+detail 32
+define beat 0.5                      // seconds
+define beats 24                      // eight bars of three
+define opens 1.5                     // when the first note sounds
+define closes opens + beats * beat   // and when the last has been held
+define run 16
+
+jingle {
+    tempo 60 / beat
+    start opens
+    reverb "room"
+    musicbox "D5 G5 B5 | A5:2 F#5 | E5 G5 C6 | B5:3 | C6 B5 G5 | A5 E5 F#5 | G5 D5 B4 | G5:3" 0.9
+    musicbox "G3 B3+D4 B3+D4 | D3 A3+D4 A3+D4 | C3 G3+E4 G3+E4 | G3 B3+D4 B3+D4 | C3 G3+E4 G3+E4 | D3 F#3+C4 F#3+C4 | G3 B3+D4 B3+D4 | G3+B3+D4:3" 0.4
+}
+
+// The melody as pins: the tooth each beat plucks, from B4 (0) up to C6 (7),
+// and 8 for a beat that holds the note before it
+define teeth (1 4 6 5 8 3 2 4 7 6 8 8 7 6 4 5 2 3 4 1 0 4 8 8)
+define across(tooth) { (tooth - 3.5) * 0.22 }
+
+// How far through the music a time is, from 0 to 1
+define played(t) { min(1 max(0 ((t - opens) / (closes - opens)))) }
+
+define walnut 0.36 0.2 0.12
+define lining 0.5 0.08 0.14
+define brass 0.86 0.66 0.3
+
+camera {
+    position 3 4.4 7.6
+    fov 0.2
+}
+
+// The box: a floor, three walls and the red lining of the stage
+group {
+    color walnut
+    roughness 0.5
+    cube {
+        name "floor"
+        position 0 0.05 0
+        size 3 0.1 2
+    }
+    for side in -1 to 1 step 2 {
+        cube {
+            position side * 1.45 0.55 0
+            size 0.1 0.9 2
+        }
+    }
+    cube {
+        position 0 0.55 -0.95
+        size 2.8 0.9 0.1
+    }
+    color lining
+    roughness 0.9
+    cube {
+        name "stage"
+        position 0 0.25 -0.4
+        size 2.8 0.3 1
+    }
+}
+
+// The front is glass, to see the music made behind it
+cube {
+    name "glass"
+    position 0 0.55 0.95
+    size 2.8 0.9 0.04
+    color 0.8 0.9 0.95
+    opacity 0.15
+    roughness 0.1
+}
+
+// The comb: eight steel teeth reaching for the cylinder
+group {
+    metallicity 0.4
+    roughness 0.3
+    color brass
+    cube {
+        position 0 0.24 0.84
+        size 2 0.28 0.1
+    }
+    color 0.8 0.81 0.84
+    for tooth in 0 to 7 {
+        cube {
+            name "tooth"
+            position across(tooth) 0.39 0.78
+            size 0.15 0.02 0.22
+        }
+    }
+}
+
+// The cylinder: one turn for the whole melody, with a pin for each note
+translate 0 0.39 0.45
+animate {
+    duration run
+    motion orientation 0 0 -2 * played(time)
+    metallicity 0.4
+    roughness 0.35
+    color brass
+    cylinder {
+        name "cylinder"
+        orientation 0.5
+        size 0.36 2.2 0.36
+    }
+    color 1 0.9 0.6
+    for i in 0 to beats - 1 {
+        if teeth[i] < 8 {
+            define turn 2 * pi * i / beats
+            cube {
+                name "pin"
+                position across(teeth[i]) (sin(turn) * 0.2) (cos(turn) * 0.2)
+                size 0.05
+            }
+        }
+    }
+    // the shaft out through the wall, and the crank on it
+    cylinder {
+        position 1.4 0 0
+        orientation 0.5
+        size 0.08 0.6 0.08
+    }
+    cube {
+        position 1.7 0.17 0
+        size 0.06 0.42 0.1
+    }
+    sphere {
+        name "knob"
+        position 1.8 0.34 0
+        size 0.18
+        color 0.95 0.93 0.86
+        metallicity 0
+    }
+}
+translate 0 -0.39 -0.45
+
+// The lid, about its hinge along the back
+translate 0 1 -1
+animate {
+    ease smooth
+    key 0 orientation 0
+    key 0.2 orientation 0
+    key opens orientation 0 0 0.6
+    key closes orientation 0 0 0.6
+    key run - 0.6 orientation 0
+    key run orientation 0
+    color walnut
+    roughness 0.5
+    cube {
+        name "lid"
+        position 0 0.05 1
+        size 3.06 0.1 2.06
+    }
+    color lining
+    roughness 0.9
+    cube {
+        position 0 -0.01 1
+        size 2.7 0.02 1.7
+    }
+    color brass
+    metallicity 0.4
+    roughness 0.35
+    sphere {
+        position 0 0.04 2.04
+        size 0.16 0.12 0.1
+    }
+}
+translate 0 -1 1
+
+// The dancer, on a post in the stage: folded forward under the lid, upright
+// while it is open
+translate 0 0.7 -0.5
+cylinder {
+    position 0 -0.15 0
+    size 0.07 0.3 0.07
+    color brass
+    metallicity 0.4
+    roughness 0.35
+}
+animate {
+    ease smooth
+    key 0 orientation 0 0 -0.5
+    key 0.2 orientation 0 0 -0.5
+    key opens orientation 0
+    key closes orientation 0
+    key run - 0.6 orientation 0 0 -0.5
+    key run orientation 0 0 -0.5
+    // She turns once every two bars, and rises a little on each bar
+    animate {
+        duration run
+        motion position 0 0.06 * abs(sin(8 * pi * played(time))) 0 orientation 0 8 * played(time)
+        color 0.96 0.8 0.7
+        roughness 0.6
+        cylinder {
+            position 0 0.2 0
+            size 0.05 0.44 0.05
+        }
+        cylinder {
+            position 0.07 0.28 0
+            orientation 0.2
+            size 0.045 0.26 0.045
+        }
+        sphere {
+            name "head"
+            position 0 0.86 0
+            size 0.15 0.17 0.15
+        }
+        for side in -1 to 1 step 2 {
+            cylinder {
+                position side * 0.13 0.84 0
+                orientation side * 0.11
+                size 0.035 0.3 0.035
+            }
+            cylinder {
+                position side * 0.1 1.04 0
+                orientation -side * 0.24
+                size 0.03 0.2 0.03
+            }
+        }
+        color 0.3 0.16 0.1
+        sphere {
+            position 0 0.93 -0.03
+            size 0.15 0.1 0.13
+        }
+        color 0.95 0.62 0.72
+        sphere {
+            position 0 0.62 0
+            size 0.17 0.32 0.13
+        }
+        cone {
+            name "skirt"
+            position 0 0.47 0
+            size 0.54 0.2 0.54
+        }
+    }
+}`,
+    },
+  },
 ];

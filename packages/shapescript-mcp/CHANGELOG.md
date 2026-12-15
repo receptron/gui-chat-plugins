@@ -18,9 +18,15 @@
   and the view plays such a model as it plays keys. Nothing here changed for it: the server's
   version, the view's address and the addresses of earlier releases are as they were.
 
+- With the plugin's `jingle` blocks (music for a model that moves): the view has a **Sound** button
+  for such a model, off until pressed, and plays the music in time with the model. The synthesizer
+  is in the view's script, so nothing is fetched for it; the server does not load it. The
+  `resources/read` answer grows from 1.70 to 1.98 MB for it, still under the 2 MB a test holds it
+  to, with about 20 kB to spare. The addresses and the server's version are as they were.
+
 - Apart from that fix, and optional: the view's script is built without its whitespace.
-  `dist/view.html` is 1.68 MB where it was 2.03 MB, and the `resources/read` answer that carries
-  it 1.70 MB where it was 2.23 MB (a test holds it under 2 MB). The page does what it did. Nothing
+  `dist/view.html` was 1.68 MB for it where it had been 2.03 MB, and the `resources/read` answer
+  that carries it 1.70 MB where it had been 2.23 MB (a test holds it under 2 MB). The page does what it did. Nothing
   shows that ChatGPT limits a view's size, and the failure above was not one of size.
 
 ## 0.2.1
