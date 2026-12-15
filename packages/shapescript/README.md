@@ -1627,7 +1627,15 @@ One statement a line, as everywhere.
 - **The two are independent.** The size of a cell is the parts' box over the resolution, whatever
   the blend; the fillet is the blend, whatever the resolution. The same blend on a finer grid is
   the same body drawn finer.
-- Parts may come from `for` loops, with `define`s among them. A block takes at most 1024 parts.
+- Parts may come from `for` loops, with `define`s among them. A block takes at most 4096 parts
+  (`MAX_SMOOTH_PARTS`; 1024 for a `smoothIntersection`, below). What a part costs is the work
+  below, counted from its own box, so many parts are cheap when they are spread out: a mat of
+  48 × 48 beads a unit apart (2,304 parts, radius 0.6 so each overlaps its neighbours, one body,
+  at `resolution 192`) builds in about 50 ms, 4096 balls on a plane in about 45 ms and 4096 beads
+  on a coil in about 80 ms (Node 24, a macOS arm64 laptop, medians of 3 or more runs). 4096 heaped together
+  are refused by the work bound, with the resolution that fits. Parts that neither overlap nor
+  come within the blend of each other stay separate bodies in the one mesh: the same mat with
+  beads of radius 0.35 is 2,304 closed bodies.
 - The options any shape takes: `position`, `orientation`, `size` (which scales the finished
   body), `color` and the material properties, `name`. `detail` is not the resolution.
 - It is a shape like any other: `define body smoothUnion { … }` is a value to place again, and a
@@ -1683,7 +1691,7 @@ What it cannot draw is refused, on the line of the `smoothUnion`, with what to c
 | More vertices than the budget has left         | `` `smoothUnion` (line 1) exceeds 1000 vertices: at `resolution` 32 its surface took the 1000 that were left in 10 of its grid's 27 layers — lower `resolution` to about 17 `` (here for a host's budget of 1000; the resolution is an estimate) |
 | Every part thinner than a cell, and none drawn | `` `smoothUnion` (line 1) has no part its grid can draw: every one is thinner than a cell (2.495) and none holds a point of the grid — make it thicker (a `resolution` of 3992 would draw it, and the finest is 256) ``                          |
 | Parts far from the block's origin              | `` `smoothUnion` (line 1) is 2 across and reaches 1001 from its block's origin, too far for its vertices to be told apart — write its parts about the origin and place the block with `position` `` (more than 64 times its own size away)       |
-| More than 1024 parts                           | `` `smoothUnion` (line 1) has more than 1024 parts, the most a smooth union takes — draw it as several, joined by a `union` ``                                                                                                                   |
+| More than 4096 parts                           | `` `smoothUnion` (line 1) has more than 4096 parts, the most a smooth union takes — draw it as several, joined by a `union` ``                                                                                                                   |
 | Anything else in the block (a shape)           | a parse error at it: ``Unexpected `sphere` in a `smoothUnion` — it takes `ball x y z radius r` and `capsule x y z x y z radius r` lines, `for` loops of them, `blend`, `resolution`, `shell`, `radius` and a shape's own options``               |
 
 **Detail finer than a cell is lost, and reported.** A part whose radius is less than a cell may
@@ -1720,9 +1728,34 @@ smoothDifference {
 ```
 
 - **`smoothDifference`** is its **first part, less every part after it**: a bowl, a socket, a
-  groove. `blend` rounds the rim a cut leaves, and the cuts may be written in any order.
+  groove. `blend` rounds the rim a cut leaves, and the cuts may be written in any order. It
+  takes 4096 parts, its first and 4095 cuts. More is refused with "has more than 4096 parts, the
+  most a smooth difference takes — use fewer cuts, or cut in batches: this block with at most
+  4095 cuts first in a `difference`, then the other cuts after it as a `smoothUnion` (their rims
+  are not rounded by this block's `blend`)". Not as several blocks joined by a `union`: each
+  block's body would fill the others' cuts back in.
+
+  ```text
+  difference {
+      smoothDifference {
+          blend 0.05
+          capsule 0 0 0 8 0 0 radius 1
+          ball 1 1 0 radius 0.6
+      }
+      smoothUnion {
+          blend 0
+          ball 5 1 0 radius 0.6
+      }
+  }
+  ```
+
 - **`smoothIntersection`** is what **every part holds**: a lens, a pebble. `blend` rounds its
-  edges. Every two parts must overlap.
+  edges. Every two parts must overlap. It takes at most 1024 parts
+  (`MAX_SMOOTH_INTERSECTION_PARTS`), since every two are measured against each other before
+  the grid, which the work bound does not count: 1024 is about half a million pairs, 0.3 s on a
+  laptop, and 4096 would be 8.4 million, about 5 s. More is refused with "has more than 1024
+  parts, the most a smooth intersection takes (it measures every two of them against each
+  other) — draw it as several, joined by an `intersection`".
 - **`shell t`**, in any of the three, makes the body hollow. The outer surface does not move, and
   the wall is **nowhere thinner than `t`**: exactly `t` on a part alone, more where parts meet. A
   part no thicker than the wall stays solid. The hollow is sealed: cut the body with `difference`
@@ -4196,6 +4229,19 @@ built is `astToThreeJS`, held is the heap and array buffers the model keeps afte
 Parts of a size each (`size 0.5 + i / 20000`, no two alike) share nothing but their material, so
 they gain nothing: 4,000 of them allocate 4.36M vertices either way, and 8,000 are refused as
 before. That row's "before" is the same build with `shareRepeats: false`.
+
+For a size each, scale one shape in a `group` instead: the size is then the mesh's transform, and
+the sphere is the same one each time, so 100 of them are one geometry (`test/test_shared_repeats.ts`):
+
+```text
+for i in 1 to 100 {
+    group {
+        translate i * 2 0 0
+        scale 0.5 + i / 100
+        sphere
+    }
+}
+```
 
 A viewer's display of 100,000 cubes is made in 311 ms (was 1,333: there is one geometry to tell
 apart, not 100,000), and a GLB in 379 ms (was 1,369). The objects themselves are what is left:

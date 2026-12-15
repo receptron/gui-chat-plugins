@@ -248,6 +248,41 @@ describe("repeated shapes", () => {
     assert.ok(json.nodes.length >= 200);
   });
 
+  it("take a size each from a group's `scale`, and still share", () => {
+    // The README's example: `sphere { size … }` a size each is a geometry
+    // each; a `group` that moves and scales one sphere is one geometry.
+    const script = `
+      for i in 1 to 100 {
+        group {
+          translate i * 2 0 0
+          scale 0.5 + i / 100
+          sphere
+        }
+      }`;
+    const group = build(script);
+    const meshes = meshesOf(group);
+    assert.equal(meshes.length, 100);
+    assert.equal(distinct(meshes.map((mesh) => mesh.geometry)), 1);
+    assert.equal(distinct(meshes.map((mesh) => mesh.material)), 1);
+    const sizes = meshes.map(
+      (mesh) =>
+        new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).x,
+    );
+    sizes.forEach((size, i) =>
+      assert.ok(Math.abs(size - (0.5 + (i + 1) / 100)) < 1e-6, `${size}`),
+    );
+    assert.deepEqual(
+      meshes.map((mesh) => mesh.getWorldPosition(new THREE.Vector3()).x),
+      Array.from({ length: 100 }, (_, i) => 2 * (i + 1)),
+    );
+    disposeObject3D(group);
+    const own = build(
+      "for i in 1 to 100 {\n translate 2 0 0\n sphere { size 0.5 + i / 100 }\n}",
+    );
+    assert.equal(distinct(meshesOf(own).map((mesh) => mesh.geometry)), 100);
+    disposeObject3D(own);
+  });
+
   it("free their one geometry once, with the model", () => {
     const group = build(row(3, "cube"));
     let freed = 0;
