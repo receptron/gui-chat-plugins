@@ -12,10 +12,7 @@
 
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import {
-  LINE_AUDIO_RATE,
-  encodeLineAudio,
-} from "../src/shapescript/dialogue";
+import { LINE_AUDIO_RATE, encodeLineAudio } from "../src/shapescript/dialogue";
 import { encodeWav } from "../src/sound/mix";
 
 const FORMANTS: Record<string, [number, number, number]> = {
@@ -63,7 +60,7 @@ for (const part of positionals.length
       const y = f.gain * pulse + f.a1 * f.y1 + f.a2 * f.y2;
       f.y2 = f.y1;
       f.y1 = y;
-      sum += y * [1, 0.6, 0.3][k]!;
+      sum += y * ([1, 0.6, 0.3][k] ?? 0);
     }
     // In and out over 20 ms.
     const edge = Math.min(1, i / 320, (count - i) / 320);

@@ -785,6 +785,44 @@ cut …` jumps there, the shot before held until then. `target "lead"` looks at,
     part may be drawn from both sides (`double`), as the anime skirt is.
   - Ink outlines are about twice as wide (about two pixels on a 1080-line screen), and a dark
     toon takes a thin sheen at its edge where a light reaches it.
+- **Characters that speak: `dialogue`.** An extension of this package. One `dialogue { … }` at
+  the root, above the rigs that speak, of `line "name" at [bar|beat] T [for S] "words"` lines,
+  each optionally with `reading "かな"`, `vowels "a i u - o n"`, `lang ja|en` and `audio
+"BASE64"`, and the block's `speech device|none` and `duck D`. It works with or without a
+  `jingle` (beats and bars are the jingle's, or the default 120 without one). README, "Characters
+  that speak".
+  - **Lip sync, baked.** A `rig anime`'s mouth moves with each line by itself: kana a mora a
+    shape (small kana, ー, っ and ん read), English by simple rules (a vowel group a syllable,
+    the lips shut before one after m, b or p), kanji guessed and warned of unless the line has a
+    `reading`; `vowels` says the shapes outright. They are mouth keys of its face (phase 21's),
+    so a seek is the same in any order and the face's own keys are kept outside the lines. A
+    rig anime with no dance moves for its lines (until a second after the last).
+  - **Recorded lines.** `audio` is the line's own sound: 16 kHz mono 8-bit µ-law (G.711) in
+    standard base64, at most 12 s a line and 40 s a script, its length checked before anything
+    is allocated and every character before it is decoded. A recorded line lasts as long as its
+    sound, and its mouth opens only where it is voiced and is shut in its silences.
+  - **Captions** in both viewers, over the bottom of the model, a function of the time (any seek
+    shows the right ones), and a **Captions (WebVTT)** download (`shapeScriptToVtt`,
+    `dialogueVtt`) where a model speaks.
+  - **One sound.** `createModelSound().attach(playback, score, dialogue)` mixes the music, turned
+    down under each line (`duck`, 0.35 by default), with the recorded lines into the one buffer
+    that is the playback's clock, so pause, seek, loop, a hidden page and `dispose` act on the
+    lines as on the music; a model with lines and no music has a sound button too. Still silent
+    and no audio context until the button is pressed. `mixModelAudio`, `renderModelAudio` and
+    `encodeWav` on `./sound` make the same mix in Node (`scripts/render-sound.ts`).
+  - **The device's own voice**, opt-in by the script (`speech device`) and by the button: a line
+    with no `audio` is said by the page's speech synthesis with a voice whose `localService` is
+    true (never one over the network) as the clock passes its start; a pause, a seek, a hidden
+    page and turning the sound off stop it, and only what this page said is ever cancelled (a
+    line is not said over other speech: its caption is). `sound.speech` says which voice speaks,
+    or why none does, and both viewers show it.
+  - The answer says what the lines came to (`Dialogue: 4 lines by "host" (1 recorded, 3 said by
+the device's own voice where it has one), 3.6 s said, 16 mouth keys; …`), and the tool's
+    language description has a `dialogue` entry.
+  - The anime face's mouth groups are named `mouth <shape>`; `mouthShownAt` reads which is shown.
+  - New sample: "A Host Says Hello", a cel-shaded host who greets the audience in Japanese and
+    English, dances a little to an original tune and says "やっほー!" in a synthesised recorded
+    voice (`scripts/make-line-audio.ts`, no recording), filmed close for each line.
 
 ## 8.4.1
 

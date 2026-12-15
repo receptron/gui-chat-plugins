@@ -63,7 +63,11 @@ const build = (script: string): THREE.Group =>
 
 /** A tone at 220 Hz for `on` seconds, then silence for `off`, `times`
  *  over, at 16 kHz. */
-const toneAndSilence = (on: number, off: number, times: number): Float32Array => {
+const toneAndSilence = (
+  on: number,
+  off: number,
+  times: number,
+): Float32Array => {
   const out: number[] = [];
   for (let k = 0; k < times; k++) {
     for (let i = 0; i < on * LINE_AUDIO_RATE; i++)
@@ -73,8 +77,11 @@ const toneAndSilence = (on: number, off: number, times: number): Float32Array =>
   return Float32Array.from(out);
 };
 
-const ANIME = (lines: string, extra = "", rig = 'rig anime {\n name "lead"\n}') =>
-  `dialogue {\n${extra}${lines}\n}\n${rig}`;
+const ANIME = (
+  lines: string,
+  extra = "",
+  rig = 'rig anime {\n name "lead"\n}',
+) => `dialogue {\n${extra}${lines}\n}\n${rig}`;
 
 const mouthAt = (group: THREE.Group, time: number): string | undefined => {
   seekPose(group, time);
@@ -84,7 +91,9 @@ const mouthAt = (group: THREE.Group, time: number): string | undefined => {
 describe("dialogue: the words", () => {
   it("reads kana a mora a shape, small kana, the long mark and ん", () => {
     const shapes = (text: string) =>
-      lipCues(text).cues.map((cue) => cue.mouth).join(" ");
+      lipCues(text)
+        .cues.map((cue) => cue.mouth)
+        .join(" ");
     assert.equal(shapes("こんにちは"), "o n i i a");
     assert.equal(shapes("キャンディー"), "a n i i");
     assert.equal(shapes("あ、いう。"), "a pause i u");
@@ -94,7 +103,9 @@ describe("dialogue: the words", () => {
 
   it("reads English by simple rules: a vowel group a syllable, the lips shut before one after m, b or p", () => {
     const shapes = (text: string) =>
-      lipCues(text).cues.map((cue) => cue.mouth).join(" ");
+      lipCues(text)
+        .cues.map((cue) => cue.mouth)
+        .join(" ");
     assert.equal(shapes("Hello"), "e o");
     assert.equal(shapes("make"), "n a");
     assert.equal(shapes("see you, moon!"), "i u pause n u");
@@ -117,18 +128,28 @@ describe("dialogue: recorded sound", () => {
     assert.equal(bytes.length, tone.length);
     for (let i = 0; i < tone.length; i += 97)
       assert.ok(
-        Math.abs((MU_LAW_TABLE[bytes[i] as number] as number) - (tone[i] as number)) < 0.02,
+        Math.abs(
+          (MU_LAW_TABLE[bytes[i] as number] as number) - (tone[i] as number),
+        ) < 0.02,
       );
     for (const sample of [-1, -0.5, 0, 0.001, 0.25, 1])
-      assert.ok(Math.abs((MU_LAW_TABLE[muLawByte(sample)] as number) - sample) < 0.03);
+      assert.ok(
+        Math.abs((MU_LAW_TABLE[muLawByte(sample)] as number) - sample) < 0.03,
+      );
   });
 
   it("is refused, and why, where it is not strict base64 or is too long or short", () => {
     const good = encodeLineAudio(toneAndSilence(0.1, 0, 1));
     assert.throws(() => decodeLineAudio(""), /empty/);
     assert.throws(() => decodeLineAudio(good.slice(0, -1)), /multiple of 4/);
-    assert.throws(() => decodeLineAudio(`${good.slice(0, 8)} ${good.slice(9)}`), /not base64/);
-    assert.throws(() => decodeLineAudio("data:audio" + good.slice(10)), /not base64/);
+    assert.throws(
+      () => decodeLineAudio(`${good.slice(0, 8)} ${good.slice(9)}`),
+      /not base64/,
+    );
+    assert.throws(
+      () => decodeLineAudio("data:audio" + good.slice(10)),
+      /not base64/,
+    );
     assert.throws(() => decodeLineAudio("AAAA"), /fewest/);
     // Past the most, by its length alone: said at once, nothing decoded.
     const most = Math.ceil((MAX_LINE_AUDIO_SECONDS * LINE_AUDIO_RATE) / 3) * 4;
@@ -153,12 +174,20 @@ describe("dialogue: recorded sound", () => {
       for (const key of keys) if (key.time <= t) name = key.name;
       return name;
     };
-    assert.deepEqual(
-      [2.15, 2.45, 2.75, 3.05, 3.35, 3.65].map(at),
-      ["a", "n", "i", "n", "u", "n"],
-    );
+    assert.deepEqual([2.15, 2.45, 2.75, 3.05, 3.35, 3.65].map(at), [
+      "a",
+      "n",
+      "i",
+      "n",
+      "u",
+      "n",
+    ]);
     for (let i = 1; i < keys.length; i++)
-      assert.ok((keys[i] as { time: number }).time - (keys[i - 1] as { time: number }).time >= MIN_MOUTH_SECONDS - 1e-9);
+      assert.ok(
+        (keys[i] as { time: number }).time -
+          (keys[i - 1] as { time: number }).time >=
+          MIN_MOUTH_SECONDS - 1e-9,
+      );
   });
 });
 
@@ -219,11 +248,14 @@ describe("dialogue: on a face", () => {
   });
 
   it("times lines in beats and bars of the jingle, or of the default beat with none", () => {
-    const at = (script: string) => sceneInfoOf(build(script)).dialogue?.lines[0]?.start;
+    const at = (script: string) =>
+      sceneInfoOf(build(script)).dialogue?.lines[0]?.start;
     assert.equal(at(ANIME('line "lead" at bar 2 "Hi"')), 4);
     assert.equal(at(ANIME('line "lead" at beat 3 "Hi"')), 1.5);
     assert.equal(
-      at(`jingle {\n tempo 60\n start 0.5\n musicbox "C5"\n}\n${ANIME('line "lead" at beat 2 "Hi"')}`),
+      at(
+        `jingle {\n tempo 60\n start 0.5\n musicbox "C5"\n}\n${ANIME('line "lead" at beat 2 "Hi"')}`,
+      ),
       2.5,
     );
   });
@@ -250,38 +282,95 @@ describe("dialogue: what is wrong", () => {
     sceneInfoOf(build(script)).warnings.join("\n");
 
   it("refuses a line that is not written whole, with its line", () => {
-    assert.throws(() => build('dialogue {\n line "lead" at 1\n}'), /needs what is said/);
-    assert.throws(() => build('dialogue {\n line "lead" 1 "Hi"\n}'), /needs `at`/);
-    assert.throws(() => build('dialogue {\n line "lead" at 1 "Hi" loud\n}'), /not `loud`/);
-    assert.throws(() => build('dialogue {\n speech cloud\n line "a" at 0 "Hi"\n}'), /`speech` is `device`/);
-    assert.throws(() => build('dialogue {\n duck 2\n line "a" at 0 "Hi"\n}'), /from 0 to 1/);
-    assert.throws(() => build('dialogue {\n line "a" at 0 "Hi" lang fr\n}'), /`ja` or `en`/);
-    assert.throws(() => build('dialogue {\n line "a" at 0 for 30 "Hi"\n}'), /from 0.2 to 20/);
-    assert.throws(() => build('dialogue {\n line "a" at 0 "Hi" reading "あ" vowels "a"\n}'), /one of them/);
     assert.throws(
-      () => build('rig anime {\n name "lead"\n}\ndialogue {\n line "lead" at 0 "Hi"\n}'),
+      () => build('dialogue {\n line "lead" at 1\n}'),
+      /needs what is said/,
+    );
+    assert.throws(
+      () => build('dialogue {\n line "lead" 1 "Hi"\n}'),
+      /needs `at`/,
+    );
+    assert.throws(
+      () => build('dialogue {\n line "lead" at 1 "Hi" loud\n}'),
+      /not `loud`/,
+    );
+    assert.throws(
+      () => build('dialogue {\n speech cloud\n line "a" at 0 "Hi"\n}'),
+      /`speech` is `device`/,
+    );
+    assert.throws(
+      () => build('dialogue {\n duck 2\n line "a" at 0 "Hi"\n}'),
+      /from 0 to 1/,
+    );
+    assert.throws(
+      () => build('dialogue {\n line "a" at 0 "Hi" lang fr\n}'),
+      /`ja` or `en`/,
+    );
+    assert.throws(
+      () => build('dialogue {\n line "a" at 0 for 30 "Hi"\n}'),
+      /from 0.2 to 20/,
+    );
+    assert.throws(
+      () => build('dialogue {\n line "a" at 0 "Hi" reading "あ" vowels "a"\n}'),
+      /one of them/,
+    );
+    assert.throws(
+      () =>
+        build(
+          'rig anime {\n name "lead"\n}\ndialogue {\n line "lead" at 0 "Hi"\n}',
+        ),
       /write the `dialogue` above the rigs/,
     );
-    assert.throws(() => build('dialogue {\n line "a" at 0 "Hi" audio "AB"\n}'), /line 2[^]*multiple of 4/);
     assert.throws(
-      () => build(`dialogue {\n${Array.from({ length: MAX_DIALOGUE_LINES + 1 }, (_, i) => `line "a" at ${i} "Hi"`).join("\n")}\n}`),
+      () => build('dialogue {\n line "a" at 0 "Hi" audio "AB"\n}'),
+      /line 2[^]*multiple of 4/,
+    );
+    assert.throws(
+      () =>
+        build(
+          `dialogue {\n${Array.from({ length: MAX_DIALOGUE_LINES + 1 }, (_, i) => `line "a" at ${i} "Hi"`).join("\n")}\n}`,
+        ),
       /more than 64 lines/,
     );
-    assert.throws(() => build('group {\n dialogue {\n line "a" at 0 "Hi"\n }\n}'), /root of the script/);
+    assert.throws(
+      () => build('group {\n dialogue {\n line "a" at 0 "Hi"\n }\n}'),
+      /root of the script/,
+    );
   });
 
   it("warns of a speaker that is no rig, one with no face, kanji with no reading, a line past the end, and a model that does not move", () => {
-    assert.match(warned(ANIME('line "nobody" at 1 "Hi"')), /"nobody" \(line 2\) is the name of no `rig`/);
     assert.match(
-      warned(ANIME('line "lead" at 1 "Hi"', "", 'rig humanoid {\n name "lead"\n dance {\n step beats 8\n }\n}')),
+      warned(ANIME('line "nobody" at 1 "Hi"')),
+      /"nobody" \(line 2\) is the name of no `rig`/,
+    );
+    assert.match(
+      warned(
+        ANIME(
+          'line "lead" at 1 "Hi"',
+          "",
+          'rig humanoid {\n name "lead"\n dance {\n step beats 8\n }\n}',
+        ),
+      ),
       /no face/,
     );
-    assert.match(warned(ANIME('line "lead" at 1 "今日は"')), /2 kanji[^]*`reading`/);
     assert.match(
-      warned(ANIME('line "lead" at 3.5 for 2 "Hi"', "", 'rig anime {\n name "lead"\n dance {\n tempo 120\n step beats 8\n }\n}')),
+      warned(ANIME('line "lead" at 1 "今日は"')),
+      /2 kanji[^]*`reading`/,
+    );
+    assert.match(
+      warned(
+        ANIME(
+          'line "lead" at 3.5 for 2 "Hi"',
+          "",
+          'rig anime {\n name "lead"\n dance {\n tempo 120\n step beats 8\n }\n}',
+        ),
+      ),
       /past the motion's end at 4 s: it is cut there/,
     );
-    assert.match(warned('dialogue {\n line "a" at 0 "Hi"\n}\ncube'), /nothing in this model moves/);
+    assert.match(
+      warned('dialogue {\n line "a" at 0 "Hi"\n}\ncube'),
+      /nothing in this model moves/,
+    );
     assert.match(
       warned(ANIME('line "lead" at 1 for 2 "Hi"\nline "lead" at 2 "Yo"')),
       /after their next begins \(line 3, at 2 s\): it is cut there/,
@@ -293,7 +382,11 @@ describe("dialogue: what is wrong", () => {
     const plain = await shapeScriptToStl(script);
     assert.deepEqual(await shapeScriptToStl(script), plain);
     const size = (text: string) =>
-      new THREE.Box3().setFromObject(build(text)).getSize(new THREE.Vector3()).toArray().map((v) => v.toFixed(3));
+      new THREE.Box3()
+        .setFromObject(build(text))
+        .getSize(new THREE.Vector3())
+        .toArray()
+        .map((v) => v.toFixed(3));
     assert.deepEqual(size(ANIME('line "lead" at 1 "Hi"')), size(script));
   });
 });
@@ -308,7 +401,8 @@ describe("dialogue: captions", () => {
   ).dialogue as ScriptDialogue;
 
   it("shows each line from its start until a while after it, or the speaker's next", () => {
-    const at = (t: number) => captionsAt(dialogue, t).map((c) => `${c.speaker}: ${c.text}`);
+    const at = (t: number) =>
+      captionsAt(dialogue, t).map((c) => `${c.speaker}: ${c.text}`);
     assert.deepEqual(at(0.5), []);
     assert.deepEqual(at(1.2), ["lead: Hello & <welcome>"]);
     assert.deepEqual(at(1.6), ["lead: Hello & <welcome>", "nobody: Me too"]);
@@ -365,12 +459,16 @@ function fakeAudio() {
     suspend: async () => void (context.state = "suspended"),
     close: async () => void log.push("close"),
     createBuffer: (channels: number, length: number, rate: number) => {
-      const data: Float32Array[] = Array.from({ length: channels }, () => new Float32Array(length));
+      const data: Float32Array[] = Array.from(
+        { length: channels },
+        () => new Float32Array(length),
+      );
       buffers.push(data);
       log.push(`buffer ${length} at ${rate}`);
       return {
         length,
-        copyToChannel: (from: Float32Array, index: number) => data[index]?.set(from),
+        copyToChannel: (from: Float32Array, index: number) =>
+          data[index]?.set(from),
       };
     },
     createGain: () => ({ gain: param, connect() {}, disconnect() {} }),
@@ -388,10 +486,12 @@ function fakeAudio() {
 
 /** A page's speech synthesis: a voice on the device for Japanese and one over
  *  the network for English, and what it was asked to say. */
-function fakeSpeech(voices: SpeechVoice[] = [
-  { name: "Local JA", lang: "ja-JP", localService: true, default: false },
-  { name: "Cloud EN", lang: "en-US", localService: false, default: true },
-]) {
+function fakeSpeech(
+  voices: SpeechVoice[] = [
+    { name: "Local JA", lang: "ja-JP", localService: true, default: false },
+    { name: "Cloud EN", lang: "en-US", localService: false, default: true },
+  ],
+) {
   const said: string[] = [];
   const log: string[] = [];
   let current: SpeechUtterance | undefined;
@@ -429,11 +529,18 @@ function fakeSpeech(voices: SpeechVoice[] = [
 
 describe("dialogue: the sound", () => {
   const recorded = encodeLineAudio(toneAndSilence(0.3, 0, 1));
-  const page = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  const page = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
 
   it("mixes the music down under each line, and a recorded line in at its time", () => {
     const group = build(
-      ANIME(`line "lead" at 2 "あ" audio "${recorded}"\nline "lead" at 4 for 1 "Hi"`, "duck 0.25\nspeech device\n"),
+      ANIME(
+        `line "lead" at 2 "あ" audio "${recorded}"\nline "lead" at 4 for 1 "Hi"`,
+        "duck 0.25\nspeech device\n",
+      ),
     );
     const dialogue = sceneInfoOf(group).dialogue as ScriptDialogue;
     const rate = 8000;
@@ -451,12 +558,15 @@ describe("dialogue: the sound", () => {
     assert.ok(Math.abs(at(4.5) - 0.125) < 1e-6, `ducked ${at(4.5)}`);
     // The recorded line: its tone on top of the lowered music.
     let most = 0;
-    for (let t = 2; t < 2.3; t += 1 / rate) most = Math.max(most, Math.abs(at(t) - 0.125));
+    for (let t = 2; t < 2.3; t += 1 / rate)
+      most = Math.max(most, Math.abs(at(t) - 0.125));
     assert.ok(most > 0.3, `voice ${most}`);
     // No music: the line's own sound at the mix's own rate.
     const alone = mixModelAudio({ duration: 6, dialogue });
     assert.equal(alone.sampleRate, MIX_RATE);
-    assert.ok(Math.abs(alone.audio[0][Math.round(1 * MIX_RATE)] as number) < 1e-9);
+    assert.ok(
+      Math.abs(alone.audio[0][Math.round(1 * MIX_RATE)] as number) < 1e-9,
+    );
     assert.ok(alone.audio[0].some((s) => Math.abs(s) > 0.3));
     disposeObject3D(group);
   });
@@ -487,7 +597,9 @@ describe("dialogue: the sound", () => {
       utterance: speech.utterance,
     });
     const group = build(ANIME(`line "lead" at 1 "あ" audio "${recorded}"`));
-    const playback = createModelPlayback(createModelDisplay(group)) as ModelPlayback;
+    const playback = createModelPlayback(
+      createModelDisplay(group),
+    ) as ModelPlayback;
     sound.attach(playback, undefined, sceneInfoOf(group).dialogue);
     assert.equal(sound.state, "off");
     assert.deepEqual(audio.log, []);
@@ -496,14 +608,23 @@ describe("dialogue: the sound", () => {
     assert.equal(audio.log[0], `buffer ${6 * MIX_RATE} at ${MIX_RATE}`);
     const [left] = audio.buffers[0] ?? [];
     assert.ok(left);
-    assert.ok(left.slice(MIX_RATE, Math.round(1.3 * MIX_RATE)).some((s) => Math.abs(s) > 0.3));
+    assert.ok(
+      left
+        .slice(MIX_RATE, Math.round(1.3 * MIX_RATE))
+        .some((s) => Math.abs(s) > 0.3),
+    );
     assert.ok(left.slice(0, MIX_RATE).every((s) => s === 0));
     sound.dispose();
     playback.dispose();
     // A model with captions only has no sound.
-    const quiet = createModelSound({ page, context: () => audio.context as unknown as AudioContext });
+    const quiet = createModelSound({
+      page,
+      context: () => audio.context as unknown as AudioContext,
+    });
     const silent = build(ANIME('line "lead" at 1 "Hi"'));
-    const still = createModelPlayback(createModelDisplay(silent)) as ModelPlayback;
+    const still = createModelPlayback(
+      createModelDisplay(silent),
+    ) as ModelPlayback;
     quiet.attach(still, undefined, sceneInfoOf(silent).dialogue);
     await quiet.turnOn();
     assert.equal(quiet.state, "off");
@@ -522,12 +643,20 @@ describe("dialogue: the sound", () => {
       utterance: speech.utterance,
     });
     const group = build(
-      ANIME('line "lead" at 1 for 1 "こんにちは"\nline "lead" at 3 for 1 "Hello"', "speech device\n"),
+      ANIME(
+        'line "lead" at 1 for 1 "こんにちは"\nline "lead" at 3 for 1 "Hello"',
+        "speech device\n",
+      ),
     );
-    const playback = createModelPlayback(createModelDisplay(group), { playing: false }) as ModelPlayback;
+    const playback = createModelPlayback(createModelDisplay(group), {
+      playing: false,
+    }) as ModelPlayback;
     sound.attach(playback, undefined, sceneInfoOf(group).dialogue);
     assert.match(sound.speech, /Local JA \(ja\)/);
-    assert.match(sound.speech, /No voice on this device speaks en \(none over the network is used\)/);
+    assert.match(
+      sound.speech,
+      /No voice on this device speaks en \(none over the network is used\)/,
+    );
     await sound.turnOn();
     assert.deepEqual(speech.said, []);
     playback.play();
@@ -566,9 +695,17 @@ describe("dialogue: the sound", () => {
 
   it("does not cut into other speech, and does not start a line halfway after a seek", () => {
     const speech = fakeSpeech();
-    const lines = createLineSpeech({ synth: speech.synth, utterance: speech.utterance });
+    const lines = createLineSpeech({
+      synth: speech.synth,
+      utterance: speech.utterance,
+    });
     const dialogue = sceneInfoOf(
-      build(ANIME('line "lead" at 1 for 1 "あ"\nline "lead" at 2 for 1 "い"', "speech device\n")),
+      build(
+        ANIME(
+          'line "lead" at 1 for 1 "あ"\nline "lead" at 2 for 1 "い"',
+          "speech device\n",
+        ),
+      ),
     ).dialogue;
     lines.attach(dialogue, 6);
     // Something else speaks: the line is not said, and it is not cancelled.
@@ -596,12 +733,16 @@ describe("dialogue: the sound", () => {
 
   it("uses no voice that is not on the device, and says why", () => {
     assert.equal(
-      deviceVoice([{ name: "Cloud", lang: "ja-JP", localService: false, default: true }], "ja"),
+      deviceVoice(
+        [{ name: "Cloud", lang: "ja-JP", localService: false, default: true }],
+        "ja",
+      ),
       undefined,
     );
     const none = createLineSpeech({ synth: null });
     none.attach(
-      sceneInfoOf(build(ANIME('line "lead" at 1 "Hi"', "speech device\n"))).dialogue,
+      sceneInfoOf(build(ANIME('line "lead" at 1 "Hi"', "speech device\n")))
+        .dialogue,
       6,
     );
     assert.match(none.note, /no speech synthesis/);

@@ -1271,7 +1271,11 @@ function face(
 export function mouthShownAt(root: THREE.Object3D): string | undefined {
   let shown: string | undefined;
   root.traverse((object) => {
-    if (shown === undefined && object.name.startsWith("mouth ") && object.scale.x > 0.5)
+    if (
+      shown === undefined &&
+      object.name.startsWith("mouth ") &&
+      object.scale.x > 0.5
+    )
       shown = object.name.slice("mouth ".length);
   });
   return shown;

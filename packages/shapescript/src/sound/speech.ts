@@ -112,13 +112,17 @@ export function createLineSpeech(options: LineSpeechOptions = {}): LineSpeech {
       return "This browser has no speech synthesis: the lines are captions only.";
     const langs = [...new Set(lines.map((line) => line.lang))];
     const voices = synth.getVoices();
-    const found = langs.map((lang) => [lang, deviceVoice(voices, lang)] as const);
+    const found = langs.map(
+      (lang) => [lang, deviceVoice(voices, lang)] as const,
+    );
     const missing = found.filter(([, voice]) => !voice).map(([lang]) => lang);
     const used = found.flatMap(([lang, voice]) =>
       voice ? [`${voice.name} (${lang})`] : [],
     );
     const words = [
-      used.length ? `Lines are said by this device's own voice: ${used.join(", ")}.` : "",
+      used.length
+        ? `Lines are said by this device's own voice: ${used.join(", ")}.`
+        : "",
       missing.length
         ? `No voice on this device speaks ${missing.join(" or ")} (none over the network is used): ${used.length ? "those lines are" : "the lines are"} captions only.`
         : "",

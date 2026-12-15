@@ -3688,6 +3688,97 @@ The sample "An Idol's Encore" has the default colours sing and dance eight bars 
 to an original tune: the camera cuts to her face as she winks with a peace sign, circles her
 spin, goes low for the kick and cranes up for the end, under stars and confetti.
 
+### Characters that speak: `dialogue`
+
+An extension of this package. What named characters say and when: captions in both viewers
+(and as WebVTT), the mouth of a `rig anime` moving with the words by itself, and the lines' own
+sound mixed with the music. With or without a `jingle`.
+
+```
+dialogue {
+    speech device
+    duck 0.3
+    line "host" at bar 0.25 "こんにちは!"
+    line "host" at bar 0.75 "Welcome to our little stage."
+    line "host" at 4.5 for 1.2 "今日は" reading "きょうは"
+    line "host" at bar 3 "やっほー!" audio "…base64…"
+    line "host" at bar 5 "Mm-hm" vowels "n - n a"
+}
+rig anime {
+    name "host"
+    orientation 0 0.5 0
+}
+```
+
+- **Where**: one `dialogue` at the root, above the rigs that say its lines (a line names a `rig`'s
+  `name`; a rig written above it is refused, as for a `formation`).
+- **`line "name" at [bar|beat] T [for S] "words" …`**: `T` in seconds, or in the jingle's bars
+  and beats from its `start` (120 a minute and 0 without a jingle; a bar is 4 beats). Without
+  `for` (0.2 to 20 s) a line lasts as long as its words take at an easy pace (0.13 s a mora,
+  0.2 s an English syllable, a pause at each mark). A speaker's line that runs into their next
+  is cut there, with a warning.
+- **The mouth** (a `rig anime` only): kana a mora a shape (small kana change the mora before,
+  ー holds it, っ and ん shut the lips); English by simple rules (a group of vowel letters a
+  syllable, its shape from its letters, a silent final `e` dropped, the lips shut a moment before
+  a group that follows `m`, `b` or `p`); a kanji is guessed as two morae and warned of — give the
+  line a `reading` in kana. `vowels "a i u - o n"` gives the shapes outright (`n` shut, `-` a
+  pause), a mora each. The shapes are keys of the face (the `face` block's `mouth`), so a seek
+  is the same in any order; the face's own `mouth` keys hold outside the lines, and after a line
+  the shape it had comes back. A rig anime with no dance moves for its lines, until a second
+  after the last. `lang ja|en` says which voice says the line (by default, `ja` where it has kana
+  or kanji).
+- **`audio "BASE64"`**: the line's own recorded sound, 16 kHz, one channel, 8-bit µ-law (G.711),
+  in standard base64 with its padding, in one string. At most 12 s a line
+  (`MAX_LINE_AUDIO_SECONDS`) and 40 s a script; the text's length is checked before anything is
+  allocated, and every character before it is decoded. A recorded line lasts as long as its
+  sound (no `for`), and its mouth opens only where the recording is voiced (louder than a sixth
+  of its loudest moment) and is shut in its silences, the shapes of its words spread over the
+  voiced time. `encodeLineAudio(samples)` on `.` writes one from 16 kHz samples;
+  `scripts/make-line-audio.ts` synthesises a voice-like one from vowels.
+- **`speech device`** (the block's; `none` by default): the lines with no `audio` are said by
+  the device's own voice, through the page's speech synthesis, with a voice whose `localService`
+  is true — never one over the network, so the words do not leave the device. Where the page
+  has no synthesis or no such voice for the line's language, the line is its caption only, and
+  the viewer says so under the time control. A line is said when the clock passes its start while
+  the model plays: a play or a seek from inside a line does not start it halfway. A pause, a
+  seek, a hidden page, the sound turned off and the model taken down stop what the page said,
+  and only that: speech another page or app started is never cancelled, and a line is not said
+  over it.
+- **`duck D`** (0 to 1, 0.35 by default): the music's level while a line is said (from 0.1 s
+  before it to 0.25 s after, with 0.12 s ramps), recorded or the device's.
+- **Captions** are shown over the bottom of the model in both viewers, from a line's start to
+  0.5 s after its end or to its speaker's next line; none between lines. They are a function of
+  the time (`captionsAt(dialogue, time)`), so a seek shows the right ones at once. **Download →
+  Captions (WebVTT)** (`shapeScriptToVtt`, `dialogueVtt`) writes them as cues with the speaker as
+  the voice (`<v host>`), for a movie made of the model.
+- **Sound**: nothing sounds and no audio context is made until the sound button is pressed, which
+  a model with music, or with a line that is heard, has. The music and the recorded lines are
+  one buffer, mixed in the page (`mixModelAudio`), which is the playback's clock: pause, seek,
+  loop, a hidden page and `dispose` act on the lines as on the music. The same mix is made in
+  Node (`renderModelAudio`, `encodeWav`; `scripts/render-sound.ts Dialogue out.wav` writes the
+  WAV and the VTT) for a movie made to check.
+
+```ts
+import { createModelSound } from "@gui-chat-plugin/shapescript/sound";
+const info = sceneInfoOf(model);
+sound.attach(playback, info.jingle, info.dialogue); // again for each model
+showCaptions(captionsAt(info.dialogue, playback.time)); // on each change of the playback
+sound.speech; // "Lines are said by this device's own voice: Kyoko (ja)." or why not
+```
+
+Limits: 64 lines, 240 characters of words a line, 20 s a line, 400 mouth keys a speaker. A
+line at or past the motion's end is never said, and one that runs past it is cut there (both
+warned of). A speaker that is no rig, or a rig with no face, has captions and sound but no
+mouth (warned of); a model in which nothing moves plays no lines (warned of). The device's voice
+is not timed to the mouth: the mouth follows the estimate, and a voice may be slower or faster.
+English rules are simple and miss many words; a kanji's reading is not known. No mouth shape
+blends into the next (each changes in 0.05 s). The device's voice is not in `renderModelAudio`,
+and no model file (GLB, USDZ, STL) holds captions or sound.
+
+The sample "A Host Says Hello" has a host greet the audience in Japanese and English, dance a
+little to an original tune and say "やっほー!" in a synthesised recorded voice, with the camera
+close for each line.
+
 ### The whole motion in a GLB or a USDZ
 
 Asked for, a GLB or a USDZ plays: **`animation: true`**, never the default. Without it every

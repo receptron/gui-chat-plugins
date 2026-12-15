@@ -17,7 +17,9 @@ import { encodeWav, renderModelAudio } from "../src/sound/mix";
 
 const [source, out] = process.argv.slice(2);
 if (!source || !out) {
-  console.error("yarn tsx scripts/render-sound.ts <sample | file.shape> <out.wav>");
+  console.error(
+    "yarn tsx scripts/render-sound.ts <sample | file.shape> <out.wav>",
+  );
   process.exit(2);
 }
 const sample = samples.find((one) => one.name === source);
@@ -30,12 +32,17 @@ const duration = animationOf(model)?.duration ?? 0;
 const begun = performance.now();
 const sound = await renderModelAudio(info, duration);
 if (!sound) {
-  console.error("this model has no sound to render (no jingle, no recorded line)");
+  console.error(
+    "this model has no sound to render (no jingle, no recorded line)",
+  );
   process.exit(1);
 }
 writeFileSync(out, encodeWav(sound, duration));
 if (info.dialogue)
-  writeFileSync(out.replace(/\.wav$/i, "") + ".vtt", dialogueVtt(info.dialogue));
+  writeFileSync(
+    out.replace(/\.wav$/i, "") + ".vtt",
+    dialogueVtt(info.dialogue),
+  );
 console.log(
   `${out}: ${duration.toFixed(2)} s at ${sound.sampleRate} Hz, rendered in ${((performance.now() - begun) / 1000).toFixed(2)} s`,
 );

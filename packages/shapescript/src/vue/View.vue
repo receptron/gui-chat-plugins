@@ -317,11 +317,7 @@ import {
   prefersReducedMotion,
   type ModelPlayback,
 } from "../display/playback";
-import {
-  createModelSound,
-  hasModelSound,
-  type SoundState,
-} from "../sound";
+import { createModelSound, hasModelSound, type SoundState } from "../sound";
 import {
   captionsAt,
   type Caption,

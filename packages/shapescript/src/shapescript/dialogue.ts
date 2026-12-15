@@ -109,7 +109,10 @@ export const MU_LAW_TABLE: Float32Array = (() => {
 
 /** A sample from -1 to 1 as a µ-law byte (G.711). */
 export function muLawByte(sample: number): number {
-  const clipped = Math.max(-1, Math.min(1, Number.isFinite(sample) ? sample : 0));
+  const clipped = Math.max(
+    -1,
+    Math.min(1, Number.isFinite(sample) ? sample : 0),
+  );
   let value = Math.round(clipped * 32767);
   const sign = value < 0 ? 0x80 : 0;
   if (sign) value = -value;
@@ -170,7 +173,9 @@ export function decodeLineAudio(
   else if (text.endsWith("=")) pad = 1;
   const length = (text.length / 4) * 3 - pad;
   if (length > maxBytes)
-    throw new Error(`its \`audio\` is ${length} bytes, past the most, ${maxBytes}`);
+    throw new Error(
+      `its \`audio\` is ${length} bytes, past the most, ${maxBytes}`,
+    );
   if (length < MIN_LINE_AUDIO_SAMPLES)
     throw new Error(
       `its \`audio\` is ${length} samples, and the fewest is ${MIN_LINE_AUDIO_SAMPLES} (a twentieth of a second at ${LINE_AUDIO_RATE} Hz)`,
@@ -189,7 +194,10 @@ export function decodeLineAudio(
     const value = (at: number): number =>
       at < body ? (BASE64_VALUE[text.charCodeAt(at)] as number) : 0;
     const n =
-      (value(i) << 18) | (value(i + 1) << 12) | (value(i + 2) << 6) | value(i + 3);
+      (value(i) << 18) |
+      (value(i + 1) << 12) |
+      (value(i + 2) << 6) |
+      value(i + 3);
     if (out < length) bytes[out++] = (n >> 16) & 0xff;
     if (out < length) bytes[out++] = (n >> 8) & 0xff;
     if (out < length) bytes[out++] = n & 0xff;
@@ -243,8 +251,7 @@ const hiragana = (char: string): string => {
 };
 
 const isKana = (char: string): boolean => /[ぁ-ゟ゠-ヿ]/.test(char);
-const isKanji = (char: string): boolean =>
-  /[㐀-䶿一-鿿豈-﫿]/.test(char);
+const isKanji = (char: string): boolean => /[㐀-䶿一-鿿豈-﫿]/.test(char);
 
 /** Whether a text is Japanese: any kana or kanji in it. */
 export function textLang(text: string): DialogueLang {
@@ -330,7 +337,11 @@ export function lipCues(text: string): { cues: LipCue[]; unread: number } {
       // (It changes the mora before it: き + ゃ is one mora, "kya".)
       if (before && before.mouth !== "pause" && before.mouth !== "n")
         before.mouth = SMALL_KANA[char] as LipCue["mouth"];
-      else cues.push({ mouth: SMALL_KANA[char] as LipCue["mouth"], seconds: MORA });
+      else
+        cues.push({
+          mouth: SMALL_KANA[char] as LipCue["mouth"],
+          seconds: MORA,
+        });
     } else if (char === "ん") cues.push({ mouth: "n", seconds: MORA * 0.85 });
     else if (char === "っ") cues.push({ mouth: "n", seconds: MORA * 0.7 });
     else if (char === "ー" || char === "〜" || char === "~") {
@@ -510,10 +521,9 @@ export function audioKeys(
   let done = 0;
   let index = 0;
   for (const [a, b] of spans) {
-    let t = a;
     // The shapes whose share of the voiced time begins in this span.
     while (index < shapes.length && index * each < done + (b - a) - 1e-9) {
-      t = a + Math.max(0, index * each - done);
+      const t = a + Math.max(0, index * each - done);
       keys.push({ time: start + t, name: shapes[index] as LipMouth });
       index++;
     }
@@ -540,7 +550,8 @@ export function mouthsWithLines(
   const out: MouthKey[] = sorted.filter((key) => !inside(key.time));
   for (const line of lines) {
     out.push(...line.keys);
-    if (!inside(line.end)) out.push({ time: line.end, name: inForce(line.end) });
+    if (!inside(line.end))
+      out.push({ time: line.end, name: inForce(line.end) });
   }
   return out.sort((a, b) => a.time - b.time);
 }
@@ -632,7 +643,8 @@ export function duckSpans(
   const out: [number, number][] = [];
   for (const span of spans) {
     const before = out[out.length - 1];
-    if (before && span[0] <= before[1]) before[1] = Math.max(before[1], span[1]);
+    if (before && span[0] <= before[1])
+      before[1] = Math.max(before[1], span[1]);
     else out.push([span[0], span[1]]);
   }
   return out;

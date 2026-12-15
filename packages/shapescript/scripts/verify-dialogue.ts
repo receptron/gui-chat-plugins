@@ -382,7 +382,11 @@ async function recorded(viewer: Viewer): Promise<void> {
     ) as Promise<string>;
   try {
     await wait(400);
-    check(name, "it opens silent, with a sound button", (await state(tab, viewer)) === "off");
+    check(
+      name,
+      "it opens silent, with a sound button",
+      (await state(tab, viewer)) === "off",
+    );
     check(name, "and no audio context", (await contexts()) === "");
     // Captions, as a function of the time: in any order of seeks.
     for (const [at, words] of [
@@ -394,7 +398,12 @@ async function recorded(viewer: Viewer): Promise<void> {
     ] as const) {
       await pausedAt(tab, viewer, at);
       const shown = await captionOf(tab, viewer);
-      check(name, `at ${at} s the caption is "${words}"`, shown === words, shown);
+      check(
+        name,
+        `at ${at} s the caption is "${words}"`,
+        shown === words,
+        shown,
+      );
     }
     await press(tab, viewer.play);
     await press(tab, viewer.sound);
@@ -415,7 +424,12 @@ async function recorded(viewer: Viewer): Promise<void> {
     await press(tab, viewer.play);
     const stood = await timeOf(tab, viewer);
     await wait(300);
-    check(name, "paused as the line sounds, it is silent", (await peak(tab)) === 0, `at ${stood.toFixed(2)} s`);
+    check(
+      name,
+      "paused as the line sounds, it is silent",
+      (await peak(tab)) === 0,
+      `at ${stood.toFixed(2)} s`,
+    );
     check(name, "and the model stands", (await timeOf(tab, viewer)) === stood);
     // A seek while paused: the line's caption, and still no sound.
     await seek(tab, viewer, 1.2);
@@ -423,7 +437,8 @@ async function recorded(viewer: Viewer): Promise<void> {
     check(
       name,
       "a seek into the line while paused shows its caption, silent",
-      (await captionOf(tab, viewer)) === "host やっほー!" && (await peak(tab)) === 0,
+      (await captionOf(tab, viewer)) === "host やっほー!" &&
+        (await peak(tab)) === 0,
     );
     await seek(tab, viewer, 0.3);
     await press(tab, viewer.play);
@@ -435,7 +450,8 @@ async function recorded(viewer: Viewer): Promise<void> {
       check(name, "hidden, it is silent", (await peak(tab)) === 0);
       await tab.bringToFront();
       await sync("shown again");
-    } else lines.push(`     ${name}: this browser hides no page behind another`);
+    } else
+      lines.push(`     ${name}: this browser hides no page behind another`);
     await other.close();
     await tab.bringToFront();
     if (viewer.name === "vue") await tab.evaluate("window.takeDown()");
@@ -444,9 +460,23 @@ async function recorded(viewer: Viewer): Promise<void> {
         'window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }))',
       );
     await wait(200);
-    check(name, "taken down, its audio is closed", (await contexts()) === "closed");
-    check(name, "nothing was requested but the page", requests.length === 1, requests.slice(1).join(" "));
-    check(name, "the page reported no error", errors.length === 0, errors.join("; "));
+    check(
+      name,
+      "taken down, its audio is closed",
+      (await contexts()) === "closed",
+    );
+    check(
+      name,
+      "nothing was requested but the page",
+      requests.length === 1,
+      requests.slice(1).join(" "),
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
   } finally {
     await tab.close();
   }
@@ -468,7 +498,12 @@ async function spoken(viewer: Viewer): Promise<void> {
     const note = (await has(tab, viewer.speech))
       ? await tab.$eval(viewer.speech, (each) => each.textContent ?? "")
       : "";
-    check(name, "with the real synthesis, the viewer says what it does", note.trim() !== "", note.trim());
+    check(
+      name,
+      "with the real synthesis, the viewer says what it does",
+      note.trim() !== "",
+      note.trim(),
+    );
     await tab.close();
   }
   const { tab, errors, requests } = await open(viewer, SPOKEN, true);
@@ -476,12 +511,21 @@ async function spoken(viewer: Viewer): Promise<void> {
     await pausedAt(tab, viewer, 0.2);
     await press(tab, viewer.sound);
     await tab.waitForSelector(`${viewer.sound}[data-sound="on"]`);
-    check(name, "nothing is said before it plays", ((await tab.evaluate("window.__said.length")) as number) === 0);
-    const note = await tab.$eval(viewer.speech, (each) => each.textContent ?? "");
+    check(
+      name,
+      "nothing is said before it plays",
+      ((await tab.evaluate("window.__said.length")) as number) === 0,
+    );
+    const note = await tab.$eval(
+      viewer.speech,
+      (each) => each.textContent ?? "",
+    );
     check(
       name,
       "it names the voices on the device",
-      /On Device JA \(ja\)/.test(note) && /On Device EN \(en\)/.test(note) && !/Over Network/.test(note),
+      /On Device JA \(ja\)/.test(note) &&
+        /On Device EN \(en\)/.test(note) &&
+        !/Over Network/.test(note),
       note,
     );
     await press(tab, viewer.play);
@@ -508,7 +552,11 @@ async function spoken(viewer: Viewer): Promise<void> {
     );
     const cancels = (await tab.evaluate("window.__cancels")) as number;
     await press(tab, viewer.play);
-    check(name, "a pause stops what it said", ((await tab.evaluate("window.__cancels")) as number) === cancels + 1);
+    check(
+      name,
+      "a pause stops what it said",
+      ((await tab.evaluate("window.__cancels")) as number) === cancels + 1,
+    );
     // Another app speaks: nothing of it is cancelled, and no line is said over it.
     await tab.evaluate("window.__otherSpeaks(true)");
     const before = (await tab.evaluate("window.__cancels")) as number;
@@ -522,8 +570,18 @@ async function spoken(viewer: Viewer): Promise<void> {
       ((await tab.evaluate("window.__cancels")) as number) === before &&
         ((await tab.evaluate("window.__said.length")) as number) === 2,
     );
-    check(name, "nothing was requested but the page", requests.length === 1, requests.slice(1).join(" "));
-    check(name, "the page reported no error", errors.length === 0, errors.join("; "));
+    check(
+      name,
+      "nothing was requested but the page",
+      requests.length === 1,
+      requests.slice(1).join(" "),
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
   } finally {
     await tab.close();
   }
@@ -534,18 +592,32 @@ async function sample(viewer: Viewer): Promise<void> {
   const silent = await open(viewer, SILENT);
   await silent.tab.click(viewer.menu);
   await wait(200);
-  check(name, "a model that says nothing offers no captions", !(await has(silent.tab, viewer.vtt)));
-  check(name, "and has no captions over it", !(await has(silent.tab, viewer.captions)));
+  check(
+    name,
+    "a model that says nothing offers no captions",
+    !(await has(silent.tab, viewer.vtt)),
+  );
+  check(
+    name,
+    "and has no captions over it",
+    !(await has(silent.tab, viewer.captions)),
+  );
   await silent.tab.close();
   const { tab, errors, requests } = await open(viewer, SAMPLE);
   try {
     await wait(500);
     await tab.click(viewer.menu);
     await wait(200);
-    check(name, "the download menu offers its captions", await has(tab, viewer.vtt));
+    check(
+      name,
+      "the download menu offers its captions",
+      await has(tab, viewer.vtt),
+    );
     await tab.click(viewer.menu);
     await press(tab, viewer.sound);
-    await tab.waitForSelector(`${viewer.sound}[data-sound="on"]`, { timeout: 60_000 });
+    await tab.waitForSelector(`${viewer.sound}[data-sound="on"]`, {
+      timeout: 60_000,
+    });
     await wait(1500);
     check(name, "its music and lines sound", (await peak(tab)) > 0.001);
     for (const [at, words] of [
@@ -557,11 +629,31 @@ async function sample(viewer: Viewer): Promise<void> {
       await pausedAt(tab, viewer, at);
       await wait(400);
       const shown = await captionOf(tab, viewer);
-      check(name, `at ${at} s it shows "${words}"`, shown.endsWith(words), shown);
-      await tab.screenshot({ path: join(out, `${viewer.name}-${String(at).replace(".", "_")}.png`) as `${string}.png` });
+      check(
+        name,
+        `at ${at} s it shows "${words}"`,
+        shown.endsWith(words),
+        shown,
+      );
+      await tab.screenshot({
+        path: join(
+          out,
+          `${viewer.name}-${String(at).replace(".", "_")}.png`,
+        ) as `${string}.png`,
+      });
     }
-    check(name, "nothing was requested but the page", requests.length === 1, requests.slice(1).join(" "));
-    check(name, "the page reported no error", errors.length === 0, errors.join("; "));
+    check(
+      name,
+      "nothing was requested but the page",
+      requests.length === 1,
+      requests.slice(1).join(" "),
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
   } finally {
     await tab.close();
   }

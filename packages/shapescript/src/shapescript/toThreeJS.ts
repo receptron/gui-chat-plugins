@@ -3064,7 +3064,9 @@ export class Converter {
             ? undefined
             : text(this.evaluator.evaluate(entry.vowels), "`vowels`");
         if (reading !== undefined && vowels !== undefined)
-          throw said("has a `reading` and `vowels`: one of them says its mouth");
+          throw said(
+            "has a `reading` and `vowels`: one of them says its mouth",
+          );
         let cues: LipCue[];
         let unread = 0;
         try {
@@ -7318,7 +7320,10 @@ export class Converter {
       named === undefined
         ? []
         : this.dialogueLines().filter((line) => line.speaker === named);
-    if (named !== undefined && this.dialogue?.drafts.some((d) => d.speaker === named))
+    if (
+      named !== undefined &&
+      this.dialogue?.drafts.some((d) => d.speaker === named)
+    )
       this.dialogue.speakers.set(named, { face: kind === "anime" });
     const marks =
       named === undefined ? undefined : this.formation?.dancers.get(named);

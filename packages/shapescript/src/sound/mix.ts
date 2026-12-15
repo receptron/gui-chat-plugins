@@ -119,7 +119,9 @@ export function mixModelAudio({
       if (k >= bytes.length) break;
       const a = MU_LAW_TABLE[bytes[k] as number] as number;
       const b =
-        k + 1 < bytes.length ? (MU_LAW_TABLE[bytes[k + 1] as number] as number) : 0;
+        k + 1 < bytes.length
+          ? (MU_LAW_TABLE[bytes[k + 1] as number] as number)
+          : 0;
       const sample = (a + (b - a) * (at - k)) * VOICE_GAIN;
       left[i] = (left[i] as number) + sample;
       right[i] = (right[i] as number) + sample;
@@ -127,7 +129,11 @@ export function mixModelAudio({
   }
   let peak = 0;
   for (let i = 0; i < length; i++)
-    peak = Math.max(peak, Math.abs(left[i] as number), Math.abs(right[i] as number));
+    peak = Math.max(
+      peak,
+      Math.abs(left[i] as number),
+      Math.abs(right[i] as number),
+    );
   if (peak > 0.99) {
     const scale = 0.99 / peak;
     for (let i = 0; i < length; i++) {

@@ -22,7 +22,9 @@ export function shapeScriptToVtt(
       const dialogue = sceneInfoOf(model).dialogue;
       if (!dialogue)
         throw new Error("this model says nothing: it has no `dialogue` lines");
-      return new TextEncoder().encode(dialogueVtt(dialogue)) as Uint8Array<ArrayBuffer>;
+      return new TextEncoder().encode(
+        dialogueVtt(dialogue),
+      ) as Uint8Array<ArrayBuffer>;
     },
     options,
   );

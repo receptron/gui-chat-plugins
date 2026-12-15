@@ -24,7 +24,11 @@ import type { ModelPlayback, PlaybackClock } from "../display/playback";
 import type { ScriptDialogue } from "../shapescript/dialogue";
 import type { JingleScore } from "../shapescript/jingle";
 import { hasModelSound, mixModelAudio } from "./mix";
-import { createLineSpeech, type SpeechSynth, type SpeechUtterance } from "./speech";
+import {
+  createLineSpeech,
+  type SpeechSynth,
+  type SpeechUtterance,
+} from "./speech";
 
 export {
   DUCK_RAMP,
