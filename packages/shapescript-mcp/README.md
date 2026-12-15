@@ -58,7 +58,10 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 ## The view
 
 `dist/view.html` is one file with everything in it (the engine, three, the MCP Apps client:
-about 1.7 MB, 420 kB gzipped), so it fetches nothing and asks a host to allow no origin. It
+about 1.7 MB, 450 kB gzipped; its script is built without whitespace, and a test holds the
+`resources/read` answer under 2 MB), so it fetches nothing and asks a host to allow no origin. Its
+address has the version in it (`VIEW_URI`), the only one listed; the addresses of 0.2.0 and 0.1.0
+are still answered, with today's view under the address asked by, for a host that kept one. It
 builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
 and skipped commands as a notice, the source with a copy button, **Download** (USDZ, GLB, STL —

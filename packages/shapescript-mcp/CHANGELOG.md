@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- `resources/read` answers the view's addresses of earlier releases
+  (`ui://shapescript/view-0.2.0.html`, `ui://shapescript/view-0.1.0.html`) with the view of today,
+  under the address asked by, for a host that kept a tool's description from then. Only today's
+  address is listed and named on the tools, and any other address is refused as before.
+- The view's script is built without its whitespace: `dist/view.html` is 1.68 MB where it was
+  2.03 MB, and the `resources/read` answer that carries it 1.70 MB where it was 2.23 MB (a test
+  holds it under 2 MB). The page does what it did.
+
+Both are for ChatGPT's "Could not open widget", seen for any model after 0.2.1 was deployed. What
+causes it is not confirmed, and neither is any size a host allows: these are the two things a
+host could have been refusing.
+
 ## 0.2.1
 
 - The sentences beside the four-view picture say what it left out of the model at hand: the

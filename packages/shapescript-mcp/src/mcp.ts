@@ -69,6 +69,14 @@ export type McpEnv = Env;
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. */
 export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
+/** The addresses earlier releases gave the view. A host that kept a tool's
+ *  description from then asks for the view by the address in it, and is
+ *  answered with the view of today under the address it asked by. They are
+ *  not listed, and no tool names them. */
+export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.2.0.html",
+  "ui://shapescript/view-0.1.0.html",
+];
 const VIEW_TYPE = "text/html;profile=mcp-app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -908,8 +916,12 @@ async function answer(
     case "prompts/list":
       return { prompts: [] };
     case "resources/read": {
-      if (params.uri !== VIEW_URI)
-        throw new RangeError(`there is nothing at ${String(params.uri)}`);
+      const { uri } = params;
+      if (
+        typeof uri !== "string" ||
+        (uri !== VIEW_URI && !EARLIER_VIEW_URIS.includes(uri))
+      )
+        throw new RangeError(`there is nothing at ${String(uri)}`);
       const domains = [...(env.viewDomains ?? [])];
       // Both ways of saying the same: the MCP Apps fields, and the keys
       // ChatGPT read before it knew them. Which origin the view stands at is
@@ -935,7 +947,8 @@ async function answer(
       return {
         contents: [
           {
-            uri: VIEW_URI,
+            // (The address asked by: a host matches the answer to it.)
+            uri,
             mimeType: VIEW_TYPE,
             text: await env.view(),
             _meta: { ui, ...legacy },
