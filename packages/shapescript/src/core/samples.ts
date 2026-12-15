@@ -2960,6 +2960,561 @@ animate {
     },
   },
   {
+    name: "IK",
+    args: {
+      title: "The Lighthouse Keeper's Stairs",
+      script: `// A lighthouse keeper climbs a winding stair with the evening lantern, steps
+// on to a lift at the top and rides it round the back, down to where the climb
+// began. Nothing here works out a knee: each ik names a foot and says where it
+// stands and from when to when, and the thigh and the shin are turned for it.
+// On the stairs a foot is locked to the ground; on the lift, to the lift
+detail 32
+define treads 9
+define rise 0.21           // from one tread up to the next
+define apart 0.3           // and round to it, in radians
+define lane 1.45           // how far from the tower's middle the keeper walks
+define landing treads + 1.4 // where the lift stops at the top, in treads
+define top rise * (treads + 1)
+define round pi * 2 - landing * apart // what is left of the circle: the ride
+
+// ── The climb: step n begins at leaves(n) and is down again at lands(n)
+define begin 0.5
+define beat 0.5
+define leaves(n) { begin + (n - 1) * beat }
+define lands(n) { leaves(n) + 0.4 }
+define aboard lands(treads + 2) + 0.35     // both feet are on the lift
+define ashore aboard + 4
+define run ashore + 0.6
+
+define eased(t from to) {
+    define u min(1 max(0 (t - from) / (to - from)))
+    u * u * (3 - 2 * u)
+}
+// Nothing before 0, t after it, and round the corner between the two
+define soft(t) {
+    if t < -0.35 { 0 } else {
+        if t > 0.35 { t } else { (t + 0.35) * (t + 0.35) / 1.4 }
+    }
+}
+// How many treads up the body is, of so many
+define climbed(t many) {
+    (soft(t - begin - 0.2) - soft(t - begin - 0.2 - many * beat)) / beat
+}
+define ride(t) { eased(t aboard ashore) }
+// The lift goes back up, empty, while the keeper climbs
+define called(t) { eased(t leaves(3) leaves(treads)) }
+define lifted(t) { called(t) - ride(t) }
+define body(t) { climbed(t landing) * apart + ride(t) * round }
+define climbing(t) { eased(t begin - 0.3 begin + 0.4) - eased(t leaves(treads + 2) aboard) }
+define hips(t) {
+    define high rise * climbed(t treads + 1) - top * ride(t)
+    high + 1.03 - 0.13 * climbing(t) + 0.012 * climbing(t) * cos(4 * pi * (t - begin) / (2 * beat))
+}
+
+define oilskin material {
+    color 0.98 0.74 0.16
+    roughness 0.45
+}
+define navy material {
+    color 0.13 0.19 0.33
+    roughness 0.85
+}
+define rubber material {
+    color 0.7 0.16 0.13
+    roughness 0.35
+}
+define skin material {
+    color 0.93 0.69 0.55
+    roughness 0.7
+}
+define wool material {
+    color 0.96 0.95 0.91
+    roughness 0.95
+}
+define brass material {
+    color 0.86 0.64 0.3
+    metallicity 0.6
+    roughness 0.3
+}
+define red material {
+    color 0.78 0.22 0.18
+    roughness 0.6
+}
+define oak material {
+    color 0.66 0.45 0.28
+    roughness 0.75
+}
+
+background 0.45 0.61 0.69
+camera {
+    position 2 3.7 9.6
+    orientation 0 -0.0654 0.043
+    fov 0.165
+}
+
+// A hoop lying flat: how far across its middle line, and how thick
+define ring {
+    option across 1
+    option thick 0.05
+    tube {
+        radius thick / 2
+        sides 12
+        for i in 0 to 24 {
+            point (across / 2 * cos(i * pi / 12)) 0 (across / 2 * sin(i * pi / 12))
+        }
+    }
+}
+
+define limb {
+    option long 0.5
+    option thick 0.14
+    option thin 0.11
+    sphere { size thick }
+    lathe path {
+        point 0 0
+        point (thick / 2) 0
+        point (thin / 2) -long
+        point 0 -long
+    }
+    sphere {
+        position 0 -long 0
+        size thin
+    }
+}
+
+define leg {
+    option called "left"
+    option side -1
+    bone "thigh " called {
+        position 0 0 side * 0.12
+        material navy
+        limb {
+            thick 0.2
+            thin 0.15
+        }
+        bone "shin " called {
+            position 0 -0.5 0
+            material navy
+            limb {
+                thick 0.16
+                thin 0.12
+            }
+            bone "foot " called {
+                position 0 -0.5 0
+                material rubber
+                cylinder {
+                    position 0 0.09 0
+                    size 0.17 0.24 0.17
+                }
+                ring {
+                    across 0.17
+                    thick 0.035
+                    position 0 0.2 0
+                }
+                sphere { size 0.17 }
+                hull {
+                    sphere {
+                        position 0 -0.05 0
+                        size 0.17 0.14 0.16
+                    }
+                    sphere {
+                        position 0.13 -0.06 0
+                        size 0.17 0.12 0.18
+                    }
+                }
+                bevel {
+                    radius 0.015
+                    cube {
+                        position 0.06 -0.105 0
+                        size 0.31 0.03 0.18
+                        color 0.16 0.13 0.13
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Where a foot stands: so far round, so far out, its sole at a height
+define ankle 0.12
+define heel 0.06           // the ankle is behind the middle of the boot
+define spot(n side) {
+    define out lane + side * 0.12
+    define turned n * apart - heel / lane
+    (out * sin(turned)) (n * rise + ankle) (out * cos(turned))
+}
+// first is the step this foot takes first: 1, or 2 for the other
+define steps {
+    option called "left"
+    option side -1
+    option first 2
+    define last treads + first - 1 + (treads + first) % 2
+    ik "foot " called {
+        pole 1 0 side * 0.12              // the knee goes forward, and out a little
+        lift 0.25
+        lock 0 leaves(first) on "lift" position -heel ankle side * 0.12
+        for n in first to treads step 2 {
+            lock lands(n) leaves(n + 2) position spot(n side) orientation 0 ((heel / lane - n * apart) / pi)
+        }
+        lock lands(treads + 3 - first) run on "lift" position -heel ankle side * 0.12
+    }
+}
+
+define arm {
+    option called "left"
+    option side -1
+    option bent -0.3
+    option swing 0.05
+    bone "upper arm " called {
+        position 0 0.46 side * 0.21
+        orientation 0 0 side * 0.1
+        motion orientation swing * climbing(time) * sin(pi * (time - begin) / beat)
+        material oilskin
+        limb {
+            long 0.3
+            thick 0.17
+            thin 0.14
+        }
+        bone "forearm " called {
+            position 0 -0.3 0
+            orientation bent
+            motion orientation -0.04 * climbing(time)
+            material oilskin
+            limb {
+                long 0.26
+                thick 0.14
+                thin 0.14
+            }
+            bone "hand " called {
+                position 0 -0.31 0
+                sphere {
+                    size 0.12 0.13 0.11
+                    material skin
+                }
+            }
+        }
+    }
+}
+
+rotate 0 0.5
+skeleton {
+    duration run
+    // The keeper goes round the tower on a bone in the middle of it
+    bone "way" {
+        motion orientation 0 (-body(time) / pi)
+        bone "hips" {
+            position 0 0 lane
+            motion position 0 hips(time) 0
+            sphere {
+                size 0.3 0.26 0.4
+                material navy
+            }
+            leg
+            leg {
+                called "right"
+                side 1
+            }
+            bone "chest" {
+                position 0 0.06 0
+                motion orientation 0.035 * climbing(time) (0.02 * climbing(time) * sin(pi * (time - begin) / beat))
+                material oilskin
+                scale 0.92 1 1.08
+                lathe path {
+                    point 0 -0.16
+                    point 0.25 -0.17
+                    point 0.262 -0.15
+                    curve 0.24 0.1
+                    curve 0.21 0.34
+                    curve 0.17 0.5
+                    point 0.1 0.56
+                    point 0 0.56
+                }
+                scale 1 / 0.92 1 1 / 1.08
+                for i in 0 to 3 {
+                    sphere {
+                        position 0.232 - i * i * 0.003 (-0.03 + i * 0.12) 0
+                        size 0.025 0.045 0.045
+                        material brass
+                    }
+                }
+                arm
+                arm {
+                    called "right"
+                    side 1
+                    bent -0.12
+                    swing -0.09
+                }
+                ring {
+                    across 0.22
+                    thick 0.1
+                    position 0 0.55 0
+                    material red
+                }
+                bone "head" {
+                    position 0 0.6 0
+                    key 0 orientation 0
+                    key leaves(4) orientation 0 0.07
+                    key leaves(8) orientation 0 -0.05
+                    key aboard orientation 0
+                    key aboard + 0.7 orientation 0 0.2
+                    key ashore - 0.8 orientation 0 0.2
+                    key run orientation 0
+                    ease smooth
+                    sphere {
+                        position 0 0.16 0
+                        size 0.32 0.34 0.31
+                        material skin
+                    }
+                    sphere {
+                        position 0.165 0.14 0
+                        size 0.08 0.07 0.075
+                        color 0.9 0.52 0.43
+                    }
+                    for side in -1 to 1 step 2 {
+                        sphere {
+                            position 0.142 0.2 side * 0.06
+                            size 0.025 0.045 0.032
+                            color 0.08 0.08 0.1
+                        }
+                        sphere {
+                            position 0.15 0.095 side * 0.045
+                            orientation 0 side * 0.1 side * 0.08
+                            size 0.06 0.05 0.12
+                            material wool
+                        }
+                    }
+                    // a beard, from ear to ear
+                    smoothUnion {
+                        material wool
+                        blend 0.06
+                        resolution 48
+                        ball 0.09 0.02 0 radius 0.1
+                        ball 0.1 -0.06 0 radius 0.07
+                        ball 0.05 0.06 0.1 radius 0.06
+                        ball 0.05 0.06 -0.1 radius 0.06
+                    }
+                    // a sou'wester, long at the back
+                    group {
+                        position -0.02 0.24 0
+                        orientation -0.04
+                        material oilskin
+                        lathe path {
+                            point 0 0.17
+                            curve 0.1 0.155
+                            curve 0.165 0.07
+                            point 0.18 0.015
+                            point 0.27 -0.03
+                            point 0.265 -0.045
+                            point 0.16 -0.005
+                            point 0 -0.005
+                        }
+                        sphere {
+                            position -0.17 -0.035 0
+                            size 0.3 0.03 0.36
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The lift: an arm round the tower, and a footboard where the lane is
+    bone "collar" {
+        motion position 0 top * lifted(time) 0 orientation 0 (round * lifted(time) / pi)
+        material brass
+        cylinder {
+            position 0 -0.1 0
+            size 1.16 0.14 1.16
+        }
+        cube {
+            position 0 -0.1 0.9
+            size 0.1 0.07 0.8
+        }
+        bone "lift" {
+            position 0 0 lane
+            cylinder {
+                position 0 -0.03 0
+                size 0.72 0.06 0.72
+                material oak
+            }
+            material brass
+            ring {
+                across 0.76
+                thick 0.05
+                position 0 -0.03 0
+            }
+            cylinder {
+                position 0.2 0.48 0.31
+                size 0.035 0.98 0.035
+                material brass
+            }
+            sphere {
+                position 0.2 1 0.31
+                size 0.09
+                material red
+            }
+        }
+    }
+
+    steps
+    steps {
+        called "right"
+        side 1
+        first 1
+    }
+    // The right arm swings by its own lines on the stairs, and holds the lift
+    ik "hand right" {
+        pole -1 -0.4 0.5
+        fk 0 aboard - 0.5
+        lock aboard ashore on "lift" position 0.2 1.05 0.31 orientation 0.3
+        fk run - 0.05 run
+    }
+
+    attach "hand left" {
+        rotate 0.3 + 0.04
+        translate 0 -0.06 0
+        material brass
+        group {
+            orientation 0 0 0.5
+            ring {
+                across 0.12
+                thick 0.02
+            }
+        }
+        cone {
+            position 0 -0.11 0
+            size 0.16 0.09 0.16
+        }
+        cylinder {
+            name "lantern"
+            position 0 -0.2 0
+            size 0.11 0.13 0.11
+            color 1 0.9 0.6
+            glow 1 0.72 0.25
+        }
+        cylinder {
+            position 0 -0.28 0
+            size 0.15 0.035 0.15
+        }
+    }
+}
+
+// ── The stairs
+for n in 1 to treads {
+    group {
+        rotate 0 (-n * apart / pi)
+        translate 0 n * rise 0
+        // a wedge, narrow at the tower
+        bevel {
+            radius 0.018
+            extrude {
+                position 0 -0.035 0
+                orientation 0 0 -0.5
+                size 1 1 0.07
+                material oak
+                path {
+                    point -0.054 0.45
+                    point 0.054 0.45
+                    point 0.212 1.97
+                    point -0.212 1.97
+                    point -0.054 0.45
+                }
+            }
+        }
+        cylinder {
+            position 0.12 0.42 1.93
+            size 0.026 0.86 0.026
+            material brass
+        }
+    }
+}
+tube {
+    material oak
+    radius 0.032
+    smooth 6
+    for n in 1 to treads {
+        point (1.93 * sin(n * apart) + 0.12 * cos(n * apart)) (n * rise + 0.86) (1.93 * cos(n * apart) - 0.12 * sin(n * apart))
+    }
+}
+
+// ── The tower, and the rock it stands on
+for i in 0 to 3 {
+    cylinder {
+        position 0 (0.3 + i * 0.86) 0
+        size 1 0.86 1
+        detail 64
+        color 0.95 - (i % 2) * 0.17 0.94 - (i % 2) * 0.72 0.9 - (i % 2) * 0.72
+        roughness 0.7
+    }
+}
+translate 0 3.31 0
+cylinder {
+    position 0 0.04 0
+    size 1.4 0.08 1.4
+    material navy
+}
+for i in 1 to 12 {
+    group {
+        rotate 0 i / 6
+        cylinder {
+            position 0 0.2 0.65
+            size 0.02 0.26 0.02
+            material navy
+        }
+    }
+}
+ring {
+    across 1.32
+    thick 0.035
+    position 0 0.33 0
+    material navy
+}
+cylinder {
+    name "lamp"
+    position 0 0.37 0
+    size 0.62 0.58 0.62
+    color 1 0.93 0.7
+    glow 0.95 0.75 0.35
+}
+for i in 1 to 8 {
+    group {
+        rotate 0 i / 4
+        cube {
+            position 0 0.37 0.315
+            size 0.03 0.6 0.03
+            material navy
+        }
+    }
+}
+cone {
+    position 0 0.86 0
+    size 0.92 0.4 0.92
+    material red
+}
+sphere {
+    position 0 1.09 0
+    size 0.1
+    material brass
+}
+translate 0 -3.31 0
+cylinder {
+    name "rock"
+    position 0 -0.35 0
+    size 4.6 0.36 4.6
+    detail 64
+    color 0.52 0.6 0.42
+    roughness 0.95
+}
+cylinder {
+    position 0 -0.5 0
+    size 4.9 0.36 4.9
+    detail 64
+    color 0.5 0.49 0.5
+    roughness 0.95
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

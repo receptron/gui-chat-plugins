@@ -2717,15 +2717,120 @@ and the animated GLB and USDZ read it as they read an `animate`. The tools answe
 
 ```ts
 sceneInfoOf(model).skeletons; // each skeleton's bones: name, line, parent (an index),
-// object (the group that moves), rest (a matrix), moves
+// object (the group that moves), rest (a matrix), moves; and its `ik`s
 ```
 
 The sample "Brass Robot on a Small World" is 18 bones: one `define` makes both legs, whose
 formulas solve the knee so that a planted foot stays on its place on the turning road (within
-0.001 of a unit). `scripts/measure-skeleton.ts` measures it and draws its stride.
+0.001 of a unit). `scripts/measure-skeleton.ts` measures it and draws its stride. An `ik`, below,
+does that without the formulas.
 
-Not yet: inverse kinematics, smooth skinning, ready-made rigs and clips, blending (`PLAN.md`,
-phases 14 to 18).
+Not yet: smooth skinning, ready-made rigs and clips, blending (`PLAN.md`, phases 15 to 18).
+
+### Feet that stay put: `ik`
+
+Not upstream's. An `ik "name" { … }` in a `skeleton` says where a bone is and when, and the two
+bones above it (a thigh and a shin, an upper arm and a forearm) are turned for it. A foot that is
+locked to a step stays on it while the body goes on.
+
+```
+define leg {
+    bone "thigh" {
+        sphere { size 0.16 }
+        cylinder {
+            position 0 -0.25 0
+            size 0.13 0.5 0.13
+        }
+        bone "shin" {
+            position 0 -0.5 0
+            sphere { size 0.14 }
+            cylinder {
+                position 0 -0.25 0
+                size 0.11 0.5 0.11
+            }
+            bone "foot" {
+                position 0 -0.5 0
+                cube {
+                    position 0.05 -0.05 0
+                    size 0.26 0.1 0.12
+                }
+            }
+        }
+    }
+}
+skeleton {
+    bone "hips" {
+        key 0 position 0 0.95 0
+        key 1 position 0.15 0.95 0
+        key 2 position 0.6 1 0
+        key 3 position 0.6 1.3 0
+        cube { size 0.2 0.2 0.3 }
+        leg
+    }
+    bone "lift" {
+        position 0.6 0 0
+        key 2 position 0 0 0
+        key 3 position 0 0.3 0
+        cube {
+            position 0 0.05 0
+            size 0.5 0.1 0.5
+        }
+    }
+    ik "foot" {
+        pole 1 0 0                             // the knee bends toward +x
+        lift 0.15                              // the foot rises on its way
+        lock 0 1 position 0 0.1 0              // on the ground
+        lock 1.5 3 on "lift" position 0 0.2 0  // on the lift, and up with it
+    }
+}
+```
+
+| Line                                                          | What it says                                                                                                        |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pole x y z`                                                  | The way the middle joint bends, in the axes of the bone the limb hangs from (so it turns with the body). Needed.    |
+| `lock from to [on "bone"] position x y z [orientation r y p]` | The bone is there, without moving, from one time to the other.                                                      |
+| `lock from to [on "bone"]`                                    | The same, where its bones' own lines have it when the lock begins.                                                  |
+| `key time [on "bone"] position x y z [orientation r y p]`     | It passes there at a time.                                                                                          |
+| `fk from to`                                                  | The limb's bones follow their own `key` and `motion` lines.                                                         |
+| `lift h`                                                      | How high it rises on its way from one lock straight to the next: up a step it climbs first, down one it drops last. |
+| `ease linear`                                                 | Evenly from one place to the next; `smooth` without the line.                                                       |
+
+- **Where.** A place is of the bone's joint (a foot's ankle, not its sole). Without `on` it is in
+  the skeleton's own space, which is the ground: move the figure by its first bone, not by an
+  `animate` around the skeleton, which carries the ground along (a warning says so). With `on` it
+  is in the axes of another bone, and goes where that goes: a lift, a pedal, a turning world, a
+  rail in the other hand. `orientation` turns the bone from how it rests in the skeleton, in the
+  same axes; without it a foot stays as level as it rests.
+- **When.** The lines are in order of time, each beginning after the one before has ended, and may
+  be made by `for` loops. Between two places the bone goes from one to the other, each where it
+  then is, so a step on to something that moves meets it. Between a place and an `fk` the bones
+  turn from the one answer to the other. The first and the last hold before and after.
+- **Worked out once**, while the model is built, by the law of cosines, and written as the turns of
+  the three bones: a seek, a playback, `time` and the animated GLB and USDZ solve nothing. While a
+  lock holds, the middle of every step between keys is looked at and the step halved until the
+  joint is within 1/10,000 of the limb's length of its place (to 480 keys a second at most).
+- **What it cannot do it says**, and the model is still built: a place out of reach (the limb is
+  held straight; when, and how much too short), one nearer than two unequal bones fold, a limb in
+  line with its `pole`, and a lock that something carries away in a jump.
+- **The limb** is three bones directly one in another; the two offsets between them are its
+  lengths. They may rest bent and turned. Their own lines may turn them (for `fk`) and not move
+  them. A bone is turned by one `ik`. An `ik` may place a bone on one that another `ik` turns, and
+  is solved after it; two that wait for each other are refused.
+- **Costs and limits.** An `ik` makes no object. A model's limbs are solved 16,384 times in all
+  (`MAX_IK_SOLVES`), counted before any is: 60 a second, twice that while a lock holds. One `ik`
+  has 1024 lines at most. `ik` is not a keyword; a script that defines the name means its own.
+
+The tools say how still each lock is:
+`Skeleton (line 25): 5 bones, 5 with motion: hips (thigh (shin (foot))), lift. IK: foot by thigh and shin, 2 locks (on lift and the ground) held within 0.0001.`
+`sceneInfoOf(model).skeletons[0].iks` has the same: the bones (indices), `locks`, `slip` and `keys`.
+
+The sample "The Lighthouse Keeper's Stairs" climbs a winding stair with its feet locked to the
+treads, steps on to a lift with both locked to that, and holds its rail with a hand that swung
+by its own lines on the way up.
+`scripts/verify-playback.ts` holds both viewers to it.
+
+Not yet: limbs of more than two bones, a limit on how far a joint turns, a foot that rolls from
+heel to toe while it stands.
 
 ### Balls that fall and roll: `physics`
 

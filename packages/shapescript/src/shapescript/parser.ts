@@ -56,6 +56,9 @@ import {
   SkeletonNode,
   BoneNode,
   AttachNode,
+  IkNode,
+  IkCommand,
+  IkSpanCommand,
   AnimateKey,
   AnimateLine,
   PhysicsNode,
@@ -3372,11 +3375,11 @@ export class Parser {
     return this.isOwnBlock(token, "skeleton");
   }
 
-  /** `bone "name" {` or `attach "name" {`, where the script has given the word
-   *  no meaning of its own. With no name after it (`bone {`) it is one still,
+  /** `bone "name" {`, `attach "name" {` or `ik "name" {`, where the script has
+   *  given the word no meaning of its own. With no name after it (`bone {`) it is one still,
    *  so that what is missing is said. Where it may be used is the converter's
    *  to say: a `define` may hold one. */
-  private namedBlock(token: Token): "bone" | "attach" | undefined {
+  private namedBlock(token: Token): "bone" | "attach" | "ik" | undefined {
     const next = this.peek();
     const named =
       next.type === TokenType.LBRACE ||
@@ -3386,7 +3389,7 @@ export class Parser {
       (next.type === TokenType.LPAREN && next.precedingWhitespace === true);
     if (token !== this.current() || !named || next.line !== token.line)
       return undefined;
-    return (["bone", "attach"] as const).find(
+    return (["bone", "attach", "ik"] as const).find(
       (name) =>
         this.isWord(token, name) &&
         !this.values.has(name) &&
@@ -3395,8 +3398,8 @@ export class Parser {
     );
   }
 
-  /** The name between a `bone` or an `attach` and its brace: one value or
-   *  several (`"thigh " side`), which are written together. */
+  /** The name between a `bone`, an `attach` or an `ik` and its brace: one
+   *  value or several (`"thigh " side`), which are written together. */
   private parseBlockName(word: Token): Expression[] {
     const values: Expression[] = [];
     while (this.current().line === word.line && this.startsValue())
@@ -3480,6 +3483,160 @@ export class Parser {
     const name = this.parseBlockName(word);
     const children = this.scoped(() => this.parseBlock());
     return { type: "attach", line: word.line, name, children };
+  }
+
+  /** `ik "name" { pole x y z; lift h; ease smooth; … }`, one statement a
+   *  line: those three once each, and `lock`, `key` and `fk` lines in order
+   *  of time, with the `for` loops and `define`s that make them. */
+  private parseIk(): IkNode {
+    const word = this.advance(); // consume 'ik'
+    const node: IkNode = {
+      type: "ik",
+      line: word.line,
+      name: this.parseBlockName(word),
+      commands: [],
+    };
+    node.commands = this.parseIkBody(node);
+    return node;
+  }
+
+  /** `{ … }` of an `ik`, or of a `for` inside one (no `ik`: a loop holds the
+   *  lines that have times). */
+  private parseIkBody(ik?: IkNode): IkCommand[] {
+    this.expect(TokenType.LBRACE);
+    const commands = this.scoped(() => {
+      this.skipNewlines();
+      const parsed: IkCommand[] = [];
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const span = (["lock", "key", "fk"] as const).find((name) =>
+          this.isWord(token, name),
+        );
+        const own = (["pole", "lift", "ease"] as const).find((name) =>
+          this.isWord(token, name),
+        );
+        if (span) parsed.push(this.parseIkSpan(span));
+        else if (token.type === TokenType.DEFINE)
+          parsed.push(this.parseDefine());
+        else if (token.type === TokenType.FOR) {
+          this.advance();
+          const { variable, iterable } = this.parseLoopHeader();
+          const body = this.scoped(() => {
+            this.bindName(variable);
+            return this.parseIkBody();
+          });
+          parsed.push({ type: "for", variable, iterable, commands: body });
+        } else if (ik && own) this.parseIkOption(ik, own);
+        else
+          throw new ParseError(
+            ik
+              ? `Unexpected \`${String(token.value)}\` in an \`ik\` — it takes \`pole x y z\`, \`lift\`, \`ease\`, and \`lock\`, \`key\` and \`fk\` lines, or \`for\` loops of them`
+              : `Unexpected \`${String(token.value)}\` in an \`ik\`'s loop — it holds \`lock\`, \`key\` and \`fk\` lines, \`define\`s and further loops`,
+            token.line,
+            token.column,
+          );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+      return parsed;
+    });
+    this.expect(TokenType.RBRACE);
+    return commands;
+  }
+
+  /** The `pole`, `lift` or `ease` at the current token, each once. */
+  private parseIkOption(ik: IkNode, name: "pole" | "lift" | "ease"): void {
+    const word = this.advance();
+    const wrong = (why: string): ParseError =>
+      new ParseError(why, word.line, word.column);
+    if (ik[name] !== undefined) throw wrong(`\`ik\` takes one \`${name}\``);
+    if (name === "ease") {
+      const ease = this.current();
+      const said =
+        ease.type === TokenType.IDENTIFIER && ease.line === word.line
+          ? String(ease.value)
+          : "";
+      if (said !== "linear" && said !== "smooth")
+        throw wrong(
+          "An `ik`'s `ease` names how it goes from one place to the next — `ease smooth` or `ease linear`",
+        );
+      this.advance();
+      ik.ease = said;
+      return;
+    }
+    const values: Expression[] = [];
+    while (this.current().line === word.line && this.startsValue())
+      values.push(this.parsePathValue());
+    const [first] = values;
+    if (!first || (name === "lift" && values.length > 1))
+      throw wrong(
+        name === "pole"
+          ? "An `ik`'s `pole` needs the way the middle joint bends — `pole 1 0 0`"
+          : "An `ik`'s `lift` needs how high the bone rises between two locks — `lift 0.2`",
+      );
+    if (name === "pole") ik.pole = { line: word.line, values };
+    else ik.lift = { line: word.line, value: first };
+  }
+
+  /** `lock from to …`, `key time …` or `fk from to`: the times, then `on`,
+   *  `position` and `orientation`, each at most once. */
+  private parseIkSpan(type: IkSpanCommand["type"]): IkSpanCommand {
+    const word = this.advance();
+    const usage = {
+      lock: '`lock 0 1 position 0 0.1 0`, or `lock 0 1 on "lift" position 0 0.1 0`',
+      key: "`key 1.5 position 0.3 0.4 0`",
+      fk: "`fk 2 3`",
+    }[type];
+    const wrong = (why: string, token = word): ParseError =>
+      new ParseError(`${why} — ${usage}`, token.line, token.column);
+    /** Whether another value follows on the line (`on` is a word here). */
+    const more = (): boolean =>
+      this.current().line === word.line &&
+      this.startsValue() &&
+      !this.isWord(this.current(), "on");
+    const times: Expression[] = [];
+    while (times.length < (type === "key" ? 1 : 2)) {
+      if (!more())
+        throw wrong(
+          type === "key"
+            ? "An `ik`'s `key` needs its time and where the bone is then"
+            : `An \`ik\`'s \`${type}\` needs the time it begins and the time it ends`,
+        );
+      times.push(this.parsePathValue());
+    }
+    const span: IkSpanCommand = { type, line: word.line, times };
+    if (type === "fk") return span;
+    while (this.current().line === word.line) {
+      const token = this.current();
+      const name =
+        token.type === TokenType.POSITION
+          ? "position"
+          : token.type === TokenType.ORIENTATION
+            ? "orientation"
+            : this.isWord(token, "on")
+              ? "on"
+              : undefined;
+      if (name === undefined) break;
+      if (span[name] !== undefined)
+        throw wrong(`A \`${type}\` takes one \`${name}\``, token);
+      this.advance();
+      const values: Expression[] = [];
+      while (more()) values.push(this.parsePathValue());
+      if (values.length === 0)
+        throw wrong(
+          name === "on"
+            ? `A \`${type}\`'s \`on\` needs the name of a bone`
+            : `A \`${type}\`'s \`${name}\` needs its numbers`,
+          token,
+        );
+      span[name] = values;
+    }
+    if (type === "key" && span.position === undefined)
+      throw wrong("An `ik`'s `key` needs its `position`");
+    return span;
   }
 
   /** `motion`, `duration` or `steps` opening a line of an `animate`: the
@@ -4368,6 +4525,7 @@ export class Parser {
           if (this.isSkeletonBlock(token)) return this.parseSkeleton();
           const named = this.namedBlock(token);
           if (named === "bone") return this.parseBone();
+          if (named === "ik") return this.parseIk();
           if (named) return this.parseAttach();
           const physics = this.physicsBlock(token);
           if (physics === "physics") return this.parsePhysics();

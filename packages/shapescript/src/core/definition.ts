@@ -482,6 +482,87 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+- ik (in a skeleton: feet that do not slide and hands that hold on. ik "foot left" { … } turns the two bones above the
+  named one — thigh and shin, upper arm and forearm — so that its joint is where you say; write no angles for them.
+  Use it whenever a figure walks, climbs or holds something. pole x y z (required) is the way the knee or elbow
+  bends, in the axes of the bone the limb hangs from: 1 0 0 for a knee of a figure facing +x, -1 0 0 for an elbow.
+  Lines in order of time, with time between them for the bone to go from one to the next:
+  lock FROM TO position X Y Z holds it in one place, in the skeleton's own space (the ground); lock FROM TO
+  on "bone" position X Y Z holds it on another bone that moves (a lift, a pedal, a rail) in that bone's axes;
+  lock FROM TO with no position holds it where its bones' own lines have it at FROM. key T position X Y Z passes a
+  place. fk FROM TO lets the bones' own key and motion lines move the limb (an arm that swings, then holds).
+  lift H raises the bone by H between one lock and the next; ease linear goes evenly (smooth without it). lock and
+  key also take orientation: the turn from how the bone rests (none: a foot stays level). Lines may be in for loops.
+  Move the figure by its hips bone (motion position … in the skeleton, not an animate around it), hips a little
+  lower than the leg is long so knees stay bent, over the standing foot. The position is the ankle's, above the
+  sole. Out of reach, the limb is held straight and a warning says when and by how much: fix it. The result says
+  how still each lock held):
+  define foothold(n) { 0.3 * n 0.1 + 0.2 * n }
+  define climbed(t) { max(0 min(4.5 2 * t - 1.4)) }
+  define leg {
+      option called "left"
+      option side -1
+      bone "thigh " called {
+          position 0 0 side * 0.12
+          sphere { size 0.16 }
+          cylinder {
+              position 0 -0.25 0
+              size 0.13 0.5 0.13
+          }
+          bone "shin " called {
+              position 0 -0.5 0
+              sphere { size 0.14 }
+              cylinder {
+                  position 0 -0.25 0
+                  size 0.11 0.5 0.11
+              }
+              bone "foot " called {
+                  position 0 -0.5 0
+                  cube {
+                      position 0.05 -0.05 0
+                      size 0.26 0.1 0.12
+                  }
+              }
+          }
+      }
+  }
+  define steps {
+      option called "left"
+      option side -1
+      option first 2
+      ik "foot " called {
+          pole 1 0 0
+          lift 0.2
+          lock 0 first / 2 position foothold(0) side * 0.12
+          for n in first to 5 step 2 {
+              lock n / 2 + 0.4 n / 2 + 1 position foothold(n) side * 0.12
+          }
+      }
+  }
+  skeleton {
+      duration 3.5
+      bone "hips" {
+          motion position 0.3 * climbed(time) 0.92 + 0.2 * climbed(time) 0
+          cube { size 0.2 0.2 0.36 }
+          leg
+          leg {
+              called "right"
+              side 1
+          }
+      }
+      steps
+      steps {
+          called "right"
+          side 1
+          first 1
+      }
+  }
+  for n in 1 to 5 {
+      cube {
+          position n * 0.3 + 0.02 0.2 * n - 0.1 0
+          size 0.3 0.2 1
+      }
+  }
 - physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes that stand
   still — a marble run, a drop, a pile. One block a script; write no keys, the motion is worked out once as the
   model is built. duration is seconds (required, 30 at most). gravity is how much downward (9.8; or x y z),

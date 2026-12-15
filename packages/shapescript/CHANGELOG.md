@@ -627,6 +627,17 @@
     tool's answer draws the tree. New on `.`: `describeSkeletons`, `MAX_SKELETON_BONES`, and the
     types `ScriptSkeleton` and `SkeletonBone`.
   - New sample: "Brass Robot on a Small World", a clockwork robot walking round a turning world.
+- **Feet that stay put: `ik "foot" { … }` in a `skeleton`.** An extension of this package. It says
+  where a bone is and when (`lock`, `key`), on the ground or on a bone that moves (`on "lift"`), and
+  the two bones above it are turned for that, bending toward its `pole`; `fk` gives the limb back to
+  its own lines for a while. Solved once, while the model is built, into the bones' rotation keys, so
+  a seek and an export solve nothing and any order of seeks is the same pose. A place out of reach is
+  a straight limb and a warning. `ik` is not a keyword, and a script without one is what it was
+  (README, "Feet that stay put").
+  - `sceneInfoOf(model).skeletons[…].iks` has each one's bones, locks and how far they strayed, and
+    the tool's answer says so. New on `.`: `MAX_IK_SOLVES`, `MAX_IK_SPANS` and the type `SkeletonIk`.
+    A bone's track may have a `turn` (a rotation's keys) with no `position`.
+  - New sample: "The Lighthouse Keeper's Stairs", a winding stair climbed and a lift ridden down.
 
 ## 8.4.1
 

@@ -56,8 +56,9 @@ export interface PoseChannel {
 }
 
 /** A rotation's keys, where they are not a script's `roll yaw pitch`: a
- *  ball's, as `physics` worked it out. `values` holds `x y z w` a key, and
- *  between two it turns evenly, the shorter way. */
+ *  ball's, as `physics` worked it out, or a bone's that an `ik` turns
+ *  (`ik.ts`). `values` holds `x y z w` a key, and between two it turns
+ *  evenly, the shorter way. */
 export type PoseTurn = PoseChannel;
 
 /** One `animate` block, or one `ball` of a `physics` block: the group it
@@ -85,8 +86,8 @@ export interface PoseTrack {
   position?: PoseChannel;
   orientation?: PoseChannel;
   size?: PoseChannel;
-  /** In place of `orientation`, for a `ball`: at the same times as its
-   *  `position`, which a track with this always has. */
+  /** In place of `orientation`: for a `ball`, at the same times as its
+   *  `position`; for a bone an `ik` turns, the only thing keyed. */
   turn?: PoseTurn;
 }
 
@@ -238,6 +239,41 @@ const AXES = [
 ] as const;
 const NUMBERS: [number, number, number] = [0, 0, 0];
 
+/** A track's own placement at a time, before its frame, into `POSITION`,
+ *  `QUATERNION` and `SCALE`. */
+function readTrack(
+  track: PoseTrack,
+  time: number,
+  hints: [number, number, number],
+): void {
+  const { rest, ease } = track;
+  const read = (channel: PoseChannel, slot: 0 | 1 | 2): void => {
+    hints[slot] = sample(channel, ease, time, hints[slot], NUMBERS);
+  };
+  if (track.position) {
+    read(track.position, 0);
+    POSITION.set(...NUMBERS);
+  } else POSITION.copy(rest.position);
+  if (track.turn) {
+    hints[1] = sampleTurn(track.turn, time, hints[1], QUATERNION);
+  } else if (track.orientation) {
+    read(track.orientation, 1);
+    orientationQuaternion(...NUMBERS, QUATERNION);
+  } else QUATERNION.copy(rest.quaternion);
+  if (track.size) {
+    read(track.size, 2);
+    SCALE.set(...NUMBERS);
+  } else SCALE.copy(rest.scale);
+}
+
+/** Where a track has its group in the group's parent at a time, without
+ *  moving it: for what works out one motion from others (`ik.ts`). */
+export function poseMatrixAt(track: PoseTrack, time: number): THREE.Matrix4 {
+  readTrack(track, time, [0, 0, 0]);
+  const placed = new THREE.Matrix4().compose(POSITION, QUATERNION, SCALE);
+  return track.frame ? placed.premultiply(track.frame) : placed;
+}
+
 /** A model's tracks, and where its last seek left them. */
 class Pose implements ModelAnimation {
   readonly duration: number;
@@ -249,7 +285,7 @@ class Pose implements ModelAnimation {
   constructor(readonly tracks: readonly PoseTrack[]) {
     let duration = 0;
     for (const track of tracks)
-      for (const name of CHANNELS) {
+      for (const name of [...CHANNELS, "turn"] as const) {
         const times = track[name]?.times;
         if (times) duration = Math.max(duration, times[times.length - 1] ?? 0);
       }
@@ -291,24 +327,8 @@ class Pose implements ModelAnimation {
     time: number,
     hints: [number, number, number],
   ): void {
-    const { target, rest, ease, frame } = track;
-    const read = (channel: PoseChannel, slot: 0 | 1 | 2): void => {
-      hints[slot] = sample(channel, ease, time, hints[slot], NUMBERS);
-    };
-    if (track.position) {
-      read(track.position, 0);
-      POSITION.set(...NUMBERS);
-    } else POSITION.copy(rest.position);
-    if (track.turn) {
-      hints[1] = sampleTurn(track.turn, time, hints[1], QUATERNION);
-    } else if (track.orientation) {
-      read(track.orientation, 1);
-      orientationQuaternion(...NUMBERS, QUATERNION);
-    } else QUATERNION.copy(rest.quaternion);
-    if (track.size) {
-      read(track.size, 2);
-      SCALE.set(...NUMBERS);
-    } else SCALE.copy(rest.scale);
+    const { target, frame } = track;
+    readTrack(track, time, hints);
     if (frame) {
       // As the converter places any shape: its own placement, then the frame
       // it was written in, read back as a position, a rotation and a scale.
@@ -520,11 +540,11 @@ function clipStretches(
   tickOf: (time: number) => number,
 ): ClipStretch[] {
   const knots = new Set([0, duration]);
-  for (const name of CHANNELS)
+  for (const name of [...CHANNELS, "turn"] as const)
     for (const time of track[name]?.times ?? []) knots.add(time);
   const times = [...knots].sort((a, b) => a - b);
-  // (A `turn` is not looked at: its times are its position's, and between two
-  // of them a player turns as `sampleTurn` does.)
+  // (How far a `turn` goes is not looked at: between two of its keys a player
+  // turns as `sampleTurn` does.)
   const held = track.ease === "hold";
   const peak = track.ease === "smooth" ? SMOOTH_PEAK : 1;
   const before: [number, number, number] = [0, 0, 0];

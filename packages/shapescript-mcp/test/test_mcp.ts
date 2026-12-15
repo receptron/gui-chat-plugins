@@ -279,6 +279,37 @@ describe("a model with a skeleton", () => {
     assert.equal(refused._meta?.shape, undefined);
     assert.match(wordsOf(refused), /`attach "foot"` \(line 8\).*"arm", "hand"/);
   });
+
+  it("is told how its feet are held, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- ik \(in a skeleton[\s\S]*pole 1 0 0[\s\S]*lock n \/ 2/,
+    );
+    const leg = (reach: number) => `skeleton {
+    bone "thigh" {
+        bone "shin" {
+            position 0 -1 0
+            bone "foot" {
+                position 0 -1 0
+                cube
+            }
+        }
+    }
+    ik "foot" {
+        pole 1 0 0
+        lock 0 1 position 0 ${-reach} 0
+    }
+}`;
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (reach: number) =>
+        wordsOf(await callTool(tool, { title: "Leg", script: leg(reach) }));
+      assert.match(
+        await answer(1.5),
+        /IK: foot by thigh and shin, 1 lock held within 0\.0001\./,
+      );
+      assert.match(await answer(3), /`ik "foot"` \(line 11\) is out of reach/);
+    }
+  });
 });
 
 describe("present_shapescript", () => {
