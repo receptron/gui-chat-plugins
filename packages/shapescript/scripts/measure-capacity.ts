@@ -46,7 +46,8 @@ for i in 0 to ${count - 1} {
   translate -(i % 100) * 1.5 0 -floor(i / 100) * 1.5
 }`;
 
-const DISTINCT = "sphere { size 0.5 + (i % 997) / 2000 }";
+/** A size of its own for every part, however many: no two share. */
+const DISTINCT = "sphere { size 0.5 + i / 20000 }";
 
 const CASES: { name: string; script: string; options?: ConversionOptions }[] = [
   { name: "cube x 20k, same", script: grid(20_000, "cube") },
@@ -60,6 +61,11 @@ const CASES: { name: string; script: string; options?: ConversionOptions }[] = [
   { name: "sphere x 18k, same", script: grid(18_000, "sphere") },
   { name: "sphere x 20k, same", script: grid(20_000, "sphere") },
   { name: "sphere x 4k, distinct size", script: grid(4_000, DISTINCT) },
+  {
+    name: "sphere x 4k, distinct size, shareRepeats false",
+    script: grid(4_000, DISTINCT),
+    options: { shareRepeats: false },
+  },
   { name: "sphere x 8k, distinct size", script: grid(8_000, DISTINCT) },
   {
     name: "sphere x 8k, 10 colours",

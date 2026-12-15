@@ -1622,7 +1622,11 @@ export class Converter {
   private vertexCount = 0;
   /** Vertices drawn by copies that allocated nothing (a repeat of a shared
    *  primitive, a `scatter`'s copies): with `vertexCount`, what the model
-   *  draws, checked against `maxDrawnVertices`. */
+   *  draws, checked against `maxDrawnVertices`. It only grows where shapes
+   *  share (`sharing`: no operand, builder or value scope open), so the
+   *  scopes that refund `vertexCount` when their scratch is disposed
+   *  (`buildOperands`, `buildScratch` and their callers) never have copies
+   *  of their own to refund. */
   private copyVertexCount = 0;
   /** The geometry of each primitive built where it is drawn as it is, by
    *  what built it (`primitiveGeometry`), and the materials of those shapes
@@ -1926,12 +1930,27 @@ export class Converter {
     this.chargeEstimate(points * verticesPerPoint);
   }
 
+  /** Both ceilings: what is allocated against `maxVertices`, and with the
+   *  repeats already drawn, against `maxDrawnVertices` — what is allocated
+   *  is drawn too, so a path or a text outline after a thousand repeated
+   *  cubes is refused where the cubes have left no room. */
   private chargeEstimate(vertices: number): void {
     if (this.vertexCount + vertices > this.maxVertices) {
       throw new ShapeScriptLimitError(
         `ShapeScript exceeds ${this.maxVertices} vertices — lower \`detail\` or simplify the path`,
       );
     }
+    const drawn = this.vertexCount + this.copyVertexCount + vertices;
+    if (drawn > this.maxDrawnVertices) throw this.drawnRefusal(drawn);
+  }
+
+  /** Charge vertices allocated outside `makeMesh` (a line, a text outline, a
+   *  retained value, a boolean's intermediate): refused against both
+   *  ceilings first, as `makeMesh` refuses. Every increment of
+   *  `vertexCount` goes through here or `makeMesh`. */
+  private chargeAllocated(vertices: number): void {
+    this.chargeEstimate(vertices);
+    this.vertexCount += vertices;
   }
 
   /** Every mesh in the scene is built here, so the AGGREGATE vertex count is
@@ -2303,8 +2322,7 @@ export class Converter {
       shape.getPoints(Math.max(1, Math.floor(this.detailLevel / 4))),
     );
     if (points.length < 2) throw new Error("`path` needs at least two points");
-    this.chargeEstimate(points.length);
-    this.vertexCount += points.length;
+    this.chargeAllocated(points.length);
     const geometry = this.placePath(
       new THREE.BufferGeometry().setFromPoints(points),
       node,
@@ -3949,8 +3967,7 @@ export class Converter {
    *  keep making them: refuse when it would overflow, then count it. */
   private chargeRetained(geometry: THREE.BufferGeometry): void {
     const count = geometry.getAttribute("position").count;
-    this.chargeEstimate(count);
-    this.vertexCount += count;
+    this.chargeAllocated(count);
     this.retained.push(geometry);
   }
 
@@ -4953,8 +4970,7 @@ export class Converter {
       const intermediates = new Map<Brush, number>();
       const produce = (brush: Brush): Brush => {
         const count = brush.geometry.getAttribute("position")?.count ?? 0;
-        this.chargeEstimate(count);
-        this.vertexCount += count;
+        this.chargeAllocated(count);
         intermediates.set(brush, count);
         return brush;
       };
@@ -6277,7 +6293,7 @@ export class Converter {
     layout: TextLayout,
     points: number,
   ): THREE.LineSegments {
-    this.chargeEstimate(points * 2);
+    this.chargeAllocated(points * 2);
     const positions = new Float32Array(points * 6);
     let offset = 0;
     for (const ring of layout.rings) {
@@ -6290,7 +6306,6 @@ export class Converter {
         offset += 6;
       });
     }
-    this.vertexCount += points * 2;
     const geometry = new THREE.BufferGeometry().setAttribute(
       "position",
       new THREE.Float32BufferAttribute(positions, 3),

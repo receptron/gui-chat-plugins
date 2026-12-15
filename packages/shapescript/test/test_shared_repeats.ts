@@ -341,6 +341,91 @@ describe("the vertex ceilings, with shapes that share", () => {
     );
   });
 
+  describe("charge what is built outside a mesh in either order", () => {
+    // A line, a text outline and a retained value are charged where they are
+    // built, not by `makeMesh`: each must be held to both ceilings, so the
+    // least ceiling a model fits is the same whether it comes before the
+    // repeats or after them.
+    const EXTRAS: { name: string; script: string; vertices?: number }[] = [
+      {
+        name: "a path",
+        script: "path {\n point 0 0\n point 1 0\n}",
+        vertices: 2,
+      },
+      { name: "a text outline", script: 'text "H"' },
+      {
+        name: "a defined value",
+        script: "define block sphere { detail 4 }\nblock",
+      },
+      {
+        name: "a boolean",
+        script: "union {\n sphere { detail 4 }\n cube { size 0.5 }\n}",
+      },
+    ];
+    const CUBES = "cube\ncube";
+    const fits = (script: string, options: ConversionOptions): boolean => {
+      try {
+        disposeObject3D(build(script, options));
+        return true;
+      } catch (error) {
+        if (error instanceof ShapeScriptLimitError) return false;
+        throw error;
+      }
+    };
+    /** The least `ceiling` the script fits. */
+    const least = (
+      script: string,
+      ceiling: (limit: number) => ConversionOptions,
+    ): number => {
+      let low = 0;
+      let high = 100_000;
+      assert.ok(fits(script, ceiling(high)));
+      while (high - low > 1) {
+        const middle = Math.floor((low + high) / 2);
+        if (fits(script, ceiling(middle))) high = middle;
+        else low = middle;
+      }
+      return high;
+    };
+    const CEILINGS: [string, (limit: number) => ConversionOptions][] = [
+      ["maxVertices", (limit) => ({ maxVertices: limit })],
+      [
+        "maxDrawnVertices",
+        (limit) => ({ maxVertices: 100_000, maxDrawnVertices: limit }),
+      ],
+    ];
+
+    for (const extra of EXTRAS)
+      for (const [ceiling, options] of CEILINGS)
+        it(`${extra.name}, against \`${ceiling}\``, () => {
+          const after = least(`${CUBES}\n${extra.script}`, options);
+          const before = least(`${extra.script}\n${CUBES}`, options);
+          assert.equal(after, before);
+          // Both cubes are drawn: 24 allocated, 24 a repeat.
+          if (extra.vertices !== undefined)
+            assert.equal(after, 48 + extra.vertices);
+        });
+
+    it("the reported case: two cubes and a path refused at 49, either order", () => {
+      const path = "path {\n point 0 0\n point 1 0\n}";
+      for (const script of [`cube\ncube\n${path}`, `${path}\ncube\ncube`]) {
+        assert.throws(
+          () => build(script, { maxVertices: 49 }),
+          /^ShapeScriptLimitError: ShapeScript exceeds 49 vertices/,
+        );
+        assert.throws(
+          () => build(script, { maxVertices: 1000, maxDrawnVertices: 49 }),
+          /^ShapeScriptLimitError: ShapeScript exceeds 49 drawn vertices/,
+        );
+        disposeObject3D(build(script, { maxVertices: 50 }));
+        // Allocated, they are 26: the allocation ceiling alone lets them be.
+        disposeObject3D(
+          build(script, { maxVertices: 26, maxDrawnVertices: 50 }),
+        );
+      }
+    });
+  });
+
   it("keep an STL to the allocation ceiling, which writes every copy out", async () => {
     // 100 spheres at `detail 256` are 6.6M drawn: a viewer's, not an STL's.
     const script = row(100, "sphere", "detail 256");

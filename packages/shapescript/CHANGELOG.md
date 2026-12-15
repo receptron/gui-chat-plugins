@@ -17,7 +17,11 @@
   The refusals say the ceiling, the count and what to do. Measured (`scripts/measure-capacity.ts`):
   100,000 cubes build in 499 ms and hold 225 MB (were 1,083 ms and 681 MB), and a viewer's
   display of them is made in 311 ms (was 1,333); 4,000 spheres in 30 ms and 8 MB (were 718 ms and
-  208 MB); 8,000 to 18,000 spheres, which were refused, in 51 to 222 ms. `maxNodes` (100,000),
+  208 MB); 8,000 to 18,000 spheres, which were refused, in 51 to 96 ms. Parts of a size each
+  share only their material and gain nothing: 8,000 spheres of 8,000 sizes are still refused at
+  the allocation ceiling. A line, a text outline, a value and a boolean's intermediates, which are
+  charged outside a mesh, are held to both ceilings, whether they come before or after the
+  repeats. `maxNodes` (100,000),
   the loop ceiling and `smoothUnion`'s 1,024 parts are unchanged (README, "Repeated shapes are
   built once", says why). The language description tells the assistant that repeats are cheap.
 

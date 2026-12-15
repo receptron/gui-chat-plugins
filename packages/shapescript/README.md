@@ -4181,16 +4181,21 @@ shapes``. A host that passes `maxVertices` and not `maxDrawnVertices` gets its `
 Measured with `scripts/measure-capacity.ts` (Node 24.19, a macOS arm64 laptop, median of 3;
 built is `astToThreeJS`, held is the heap and array buffers the model keeps after a collection):
 
-| Model (in a `for` loop)          | Before: built         | Before: held | After: built | After: held |
-| -------------------------------- | --------------------- | ------------ | ------------ | ----------- |
-| 100,000 cubes                    | 1,083 ms              | 681 MB       | 499 ms       | 225 MB      |
-| 4,000 spheres                    | 718 ms                | 208 MB       | 30 ms        | 8 MB        |
-| 8,000 spheres                    | refused (5M vertices) |              | 51 ms        | 16 MB       |
-| 18,000 spheres (19.6M drawn)     | refused (5M vertices) |              | 96 ms        | 35 MB       |
-| 8,000 spheres, a colour each     | refused (5M vertices) |              | 87 ms        | 27 MB       |
-| 8,000 spheres of 997 sizes       | refused (5M vertices) |              | 222 ms       | 64 MB       |
-| 8,000 `group { sphere cube }`    | refused (5M vertices) |              | 104 ms       | 50 MB       |
-| 300 `difference { cube sphere }` | 3,117 ms              | 51 MB        | 2,995 ms     | 51 MB       |
+| Model (in a `for` loop)          | Before: built         | Before: held | After: built           | After: held |
+| -------------------------------- | --------------------- | ------------ | ---------------------- | ----------- |
+| 100,000 cubes                    | 1,083 ms              | 681 MB       | 499 ms                 | 225 MB      |
+| 4,000 spheres                    | 718 ms                | 208 MB       | 30 ms                  | 8 MB        |
+| 8,000 spheres                    | refused (5M vertices) |              | 51 ms                  | 16 MB       |
+| 18,000 spheres (19.6M drawn)     | refused (5M vertices) |              | 96 ms                  | 35 MB       |
+| 8,000 spheres, a colour each     | refused (5M vertices) |              | 87 ms                  | 27 MB       |
+| 4,000 spheres, a size each       | 613 ms                | 208 MB       | 737 ms                 | 203 MB      |
+| 8,000 spheres, a size each       | refused (5M vertices) |              | refused (5M allocated) |             |
+| 8,000 `group { sphere cube }`    | refused (5M vertices) |              | 104 ms                 | 50 MB       |
+| 300 `difference { cube sphere }` | 3,117 ms              | 51 MB        | 2,995 ms               | 51 MB       |
+
+Parts of a size each (`size 0.5 + i / 20000`, no two alike) share nothing but their material, so
+they gain nothing: 4,000 of them allocate 4.36M vertices either way, and 8,000 are refused as
+before. That row's "before" is the same build with `shareRepeats: false`.
 
 A viewer's display of 100,000 cubes is made in 311 ms (was 1,333: there is one geometry to tell
 apart, not 100,000), and a GLB in 379 ms (was 1,369). The objects themselves are what is left:
