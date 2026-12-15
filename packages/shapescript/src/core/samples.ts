@@ -3515,6 +3515,319 @@ cylinder {
     },
   },
   {
+    name: "Skinning",
+    args: {
+      title: "The Elephant's Bow",
+      script: `// A young elephant takes a bow on a circus drum. From the tip of the trunk to
+// the tip of the tail it is one mesh, with no ball at a knee and no seam at a
+// shoulder: skinned hands that mesh to the bones, each part of it follows the
+// bones it lies along, and it bends smoothly where two of them meet. The feet
+// are held to the drum by ik, and the skin goes with them
+define hide material {
+    color 0.52 0.6 0.7
+    roughness 0.85
+    noise color 0.44 0.52 0.63 scale 0.2 seed 4 bump 0.2
+}
+define velvet material {
+    color 0.74 0.13 0.2
+    roughness 0.8
+    noise color 0.66 0.1 0.17 scale 0.2 seed 4 bump 0.2
+}
+define ivory material {
+    color 0.97 0.94 0.85
+    roughness 0.4
+}
+define brass material {
+    color 0.88 0.67 0.32
+    metallicity 0.6
+    roughness 0.3
+}
+
+background 0.95 0.86 0.72
+camera {
+    position 3.1 1.7 7.4
+    orientation 0 -0.119 0.04
+    fov 0.18
+}
+
+// ── When things happen
+define run 8
+define eased(t from to) {
+    define u min(1 max(0 (t - from) / (to - from)))
+    u * u * (3 - 2 * u)
+}
+// The trunk goes up with the ball, and comes down
+define raised(t) { eased(t 1.2 3) - eased(t 5 6.8) }
+// Down on the knees before it, and a little after
+define bow(t) { eased(t 0.2 1) - eased(t 1.3 2.4) + 0.6 * (eased(t 5.6 6.5) - eased(t 6.7 7.8)) }
+// So many waves in a run, so much of one late
+define wave(t beats late) { sin(2 * pi * (t * beats / run - late)) }
+
+// ── Where the trunk's joints and the tail's are at rest
+define trunkX (1.14 1.35 1.49 1.58 1.65 1.75)
+define trunkY (1.34 1.16 0.95 0.72 0.5 0.31)
+define tailX (-0.78 -0.98 -1.09 -1.14)
+define tailY (1.2 1.05 0.83 0.58)
+
+define leg {
+    option called "front left"
+    option along 0.44
+    option side -1
+    bone "thigh " called {
+        position along -0.14 side * 0.24
+        bone "shin " called {
+            position 0.03 -0.4 0
+            bone "foot " called {
+                position -0.03 -0.36 0
+                for n in -1 to 1 {
+                    sphere {
+                        position 0.145 * cos(n * 0.75) -0.08 0.145 * sin(n * 0.75)
+                        size 0.07 0.08 0.09
+                        material ivory
+                    }
+                }
+            }
+        }
+    }
+}
+
+// How a joint of the trunk turns: up with the ball, and swaying on the way
+define curl(t n) { 0.02 * wave(t 2 n / 9) - 0.165 * raised(t) - 0.04 * bow(t) }
+define sway(t n) { 0.03 * wave(t 2 n / 7) * (1 - raised(t)) }
+define swish(t n) { 0.09 * wave(t 4 n / 7) }
+
+define ear {
+    option called "left"
+    option side -1
+    bone "ear " called {
+        position -0.1 0.12 side * 0.27
+        motion orientation 0 side * (0.06 + 0.05 * wave(time 5 0))
+        group {
+            orientation 0 side * -0.2
+            sphere {
+                position -0.22 -0.06 side * 0.02
+                size 0.64 0.74 0.09
+                material hide
+            }
+            sphere {
+                position -0.2 -0.07 side * 0.036
+                size 0.48 0.57 0.08
+                color 0.88 0.62 0.62
+                roughness 0.9
+            }
+        }
+    }
+}
+
+skeleton {
+    duration run
+    bone "body" {
+        position 0 1 0
+        motion position 0 (-0.06 - 0.12 * bow(time) + 0.01 * wave(time 4 0)) (0.04 * wave(time 2 0)) orientation (0.035 * bow(time) - 0.02 * raised(time))
+        leg
+        leg {
+            called "front right"
+            side 1
+        }
+        leg {
+            called "back left"
+            along -0.42
+        }
+        leg {
+            called "back right"
+            along -0.42
+            side 1
+        }
+        bone "neck" {
+            position 0.46 0.17 0
+            motion orientation (0.05 * bow(time) - 0.05 * raised(time)) 0.03 * wave(time 2 0.1)
+            bone "head" {
+                position 0.42 0.23 0
+                motion orientation (0.03 * bow(time) - 0.05 * raised(time)) 0 0.02 * wave(time 2 0.2)
+                ear
+                ear {
+                    called "right"
+                    side 1
+                }
+                for side in (-1 1) {
+                    sphere {
+                        position 0.255 0.1 side * 0.2
+                        size 0.07 0.085 0.06
+                        color 0.06 0.06 0.08
+                        roughness 0.15
+                    }
+                    tube {
+                        material ivory
+                        smooth 6
+                        point 0.18 -0.15 side * 0.18 radius 0.045
+                        point 0.36 -0.23 side * 0.21 radius 0.036
+                        point 0.5 -0.19 side * 0.21 radius 0.014
+                    }
+                }
+                // a velvet cap
+                group {
+                    position -0.02 0.34 0
+                    cylinder {
+                        size 0.3 0.06 0.3
+                        material brass
+                    }
+                    cylinder {
+                        position 0 0.1 0
+                        size 0.26 0.17 0.26
+                        material velvet
+                    }
+                    sphere {
+                        position 0 0.2 0
+                        size 0.08
+                        material brass
+                    }
+                }
+                bone "trunk 1" {
+                    position trunkX[0] - 0.88 trunkY[0] - 1.4 0
+                    motion orientation curl(time 0) sway(time 0)
+                    bone "trunk 2" {
+                        position trunkX[1] - trunkX[0] trunkY[1] - trunkY[0] 0
+                        motion orientation curl(time 1) sway(time 1)
+                        bone "trunk 3" {
+                            position trunkX[2] - trunkX[1] trunkY[2] - trunkY[1] 0
+                            motion orientation curl(time 2) sway(time 2)
+                            bone "trunk 4" {
+                                position trunkX[3] - trunkX[2] trunkY[3] - trunkY[2] 0
+                                motion orientation curl(time 3) sway(time 3)
+                                bone "trunk 5" {
+                                    position trunkX[4] - trunkX[3] trunkY[4] - trunkY[3] 0
+                                    motion orientation curl(time 4) sway(time 4)
+                                    // the ball spins: not a bone, or the trunk would follow it
+                                    animate {
+                                        position 0.21 -0.39 0
+                                        duration run
+                                        motion orientation 0 0 time / 2
+                                        sphere {
+                                            size 0.42
+                                            color 0.97 0.75 0.2
+                                            roughness 0.35
+                                        }
+                                        for n in 0 to 1 {
+                                            cylinder {
+                                                orientation n / 2
+                                                size 0.424 0.05 0.424
+                                                detail 48
+                                                material velvet
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        bone "tail 1" {
+            position tailX[0] tailY[0] - 1 0
+            motion orientation 0 swish(time 0)
+            bone "tail 2" {
+                position tailX[1] - tailX[0] tailY[1] - tailY[0] 0
+                motion orientation 0 swish(time 1) swish(time 1)
+                bone "tail 3" {
+                    position tailX[2] - tailX[1] tailY[2] - tailY[1] 0
+                    motion orientation 0 swish(time 2) swish(time 2)
+                }
+            }
+        }
+    }
+
+    // One mesh for all of it. A velvet girth is a part like any other
+    skinned {
+        smoothUnion {
+            blend 0.1
+            resolution 120
+            material hide
+            capsule -0.36 1.06 0 0.34 1.08 0 radius 0.42
+            ball -0.02 1.07 0 radius 0.465 material velvet
+            capsule 0.5 1.2 0 0.8 1.36 0 radius 0.27
+            ball 0.9 1.42 0 radius 0.33
+            for x in (-0.42 0.44) {
+                for side in (-1 1) {
+                    capsule x 0.8 side * 0.24 (x + 0.03) 0.46 side * 0.24 radius 0.165
+                    capsule (x + 0.03) 0.46 side * 0.24 x 0.15 side * 0.24 radius 0.15
+                }
+            }
+            for n in 0 to 4 {
+                capsule trunkX[n] trunkY[n] 0 trunkX[n + 1] trunkY[n + 1] 0 radius 0.15 - n * 0.016
+            }
+            for n in 0 to 2 {
+                capsule tailX[n] tailY[n] 0 tailX[n + 1] tailY[n + 1] 0 radius 0.045
+            }
+            ball tailX[3] tailY[3] 0 radius 0.085
+        }
+    }
+
+    ik "foot front left" {
+        pole 1 0 0
+        lock 0 run position 0.44 0.1 -0.24
+    }
+    ik "foot back left" {
+        pole 1 0 0
+        lock 0 run position -0.42 0.1 -0.24
+    }
+    ik "foot back right" {
+        pole 1 0 0
+        lock 0 run position -0.42 0.1 0.24
+    }
+    // and one foot up to greet the crowd
+    ik "foot front right" {
+        pole 1 0 0
+        lock 0 1.8 position 0.44 0.1 0.24
+        lock 2.8 5 on "body" position 0.86 -0.28 0.24 orientation -0.12
+        lock 6 run position 0.44 0.1 0.24
+    }
+}
+
+// ── The drum, and the ring
+define drum 2.5
+for n in 0 to 1 {
+    cylinder {
+        position 0 -0.05 - n * 0.62 0
+        size drum + 0.06 0.1 drum + 0.06
+        detail 72
+        material brass
+    }
+}
+cylinder {
+    position 0 -0.02 0
+    size drum - 0.1 0.06 drum - 0.1
+    detail 72
+    color 0.96 0.9 0.76
+    roughness 0.9
+}
+cylinder {
+    position 0 -0.36 0
+    size drum 0.54 drum
+    detail 72
+    material velvet
+}
+for n in 1 to 16 {
+    group {
+        rotate 0 n / 8
+        cube {
+            position 0 -0.36 drum / 2 - 0.005
+            orientation 0.25
+            size 0.2 0.2 0.04
+            material ivory
+        }
+    }
+}
+cylinder {
+    position 0 -0.78 0
+    size 4 0.1 4
+    detail 72
+    color 0.87 0.72 0.5
+    roughness 1
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

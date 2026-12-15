@@ -350,13 +350,16 @@ export type {
   ScriptPhysics,
 } from "../shapescript/physics";
 // What a script's `skeleton`s built (`sceneInfoOf(model).skeletons`): the
-// bones, what holds which, the rest each pose is turned from, and its `ik`s.
+// bones, what holds which, the rest each pose is turned from, its `ik`s and
+// its `skinned` meshes.
 export { describeSkeletons, MAX_SKELETON_BONES } from "../shapescript/skeleton";
 export type {
   ScriptSkeleton,
   SkeletonBone,
   SkeletonIk,
+  SkeletonSkin,
 } from "../shapescript/skeleton";
+export { MAX_SKIN_PAINTS, MAX_SKIN_WORK } from "../shapescript/skin";
 export { MAX_IK_SOLVES, MAX_IK_SPANS } from "../shapescript/ik";
 export type { Framed } from "../display/camera";
 export {

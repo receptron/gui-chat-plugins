@@ -10,6 +10,9 @@
 - With the plugin's `ik` blocks in a skeleton (a foot locked to the ground or to something that
   moves, with the knee worked out): the language description says how to write them, and the answers
   say how still each lock held and what was out of reach. The same goes for a view a host kept.
+- With the plugin's `skinned` blocks in a skeleton (one seamless mesh that bends over the bones):
+  the language description says how to write them, the answers say where each mesh bends, and the
+  picture of four sides has it bent. The same goes for a view a host kept.
 
 ## 0.3.0
 

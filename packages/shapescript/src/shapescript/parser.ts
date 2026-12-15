@@ -56,6 +56,8 @@ import {
   SkeletonNode,
   BoneNode,
   AttachNode,
+  SkinnedNode,
+  SkinLineNode,
   IkNode,
   IkCommand,
   IkSpanCommand,
@@ -1213,6 +1215,8 @@ export class Parser {
       return { type: "shape", node: this.parseAnimate() };
     if (this.isSkeletonBlock(token))
       return { type: "shape", node: this.parseSkeleton() };
+    if (this.isSkinnedBlock(token))
+      return { type: "shape", node: this.parseSkinned() };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1924,6 +1928,7 @@ export class Parser {
       this.isScatterBlock(token) ||
       this.isAnimateBlock(token) ||
       this.isSkeletonBlock(token) ||
+      this.isSkinnedBlock(token) ||
       this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
       this.isJingleBlock(token) ||
@@ -3485,6 +3490,103 @@ export class Parser {
     return { type: "attach", line: word.line, name, children };
   }
 
+  /** `skinned {`, on the same terms as `bevel {`: not a keyword, so a script's
+   *  own `skinned` value, function or block keeps its name. */
+  private isSkinnedBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "skinned");
+  }
+
+  /** How many `skinned` blocks the statement being read is inside: its lines
+   *  are words of it alone. */
+  private skinnedDepth = 0;
+
+  /** `skinned { … }`: statements as in a `group`, its own lines among them. */
+  private parseSkinned(): SkinnedNode {
+    const { line } = this.advance(); // consume 'skinned'
+    this.skinnedDepth++;
+    try {
+      const children = this.scoped(() => this.parseBlock());
+      return { type: "skinned", line, children };
+    } finally {
+      this.skinnedDepth--;
+    }
+  }
+
+  private skinLine(token: Token): SkinLineNode["kind"] | undefined {
+    if (this.skinnedDepth === 0) return undefined;
+    return (["bones", "blend", "weight"] as const).find((word) =>
+      this.isAnimateLine(token, word),
+    );
+  }
+
+  /** `bones "a" "b"`, `blend ["name"] b` or `weight "name" position x y z
+   *  radius r [amount a]`, in a `skinned`. */
+  private parseSkinLine(kind: SkinLineNode["kind"]): SkinLineNode {
+    const word = this.advance();
+    const usage = {
+      bones: '`bones "upper arm" "forearm"`',
+      blend: '`blend 0.2` for every joint, or `blend "knee" 0.2` for one',
+      weight: '`weight "hand" position 0 1.2 0 radius 0.3`',
+    }[kind];
+    const wrong = (why: string, token = word): ParseError =>
+      new ParseError(`${why} — ${usage}`, token.line, token.column);
+    const own = (): "radius" | "amount" | undefined =>
+      (["radius", "amount"] as const).find((name) =>
+        this.isWord(this.current(), name),
+      );
+    /** The values from here to the next of the line's own words. */
+    const values = (): Expression[] => {
+      const read: Expression[] = [];
+      while (
+        this.current().line === word.line &&
+        this.startsValue() &&
+        !(kind === "weight" && own())
+      )
+        read.push(this.parsePathValue());
+      return read;
+    };
+    const name = values();
+    const node: SkinLineNode = {
+      type: "skinLine",
+      kind,
+      line: word.line,
+      name,
+    };
+    if (kind === "bones") {
+      if (name.length === 0)
+        throw wrong(
+          "A `skinned`'s `bones` needs the names of the bones it follows",
+        );
+      return node;
+    }
+    if (kind === "blend") {
+      const value = name.pop();
+      if (!value) throw wrong("A `skinned`'s `blend` needs a length");
+      node.value = value;
+      return node;
+    }
+    while (this.current().line === word.line) {
+      const token = this.current();
+      const part = token.type === TokenType.POSITION ? "position" : own();
+      if (!part) break;
+      if (node[part] !== undefined)
+        throw wrong(`A \`weight\` takes one \`${part}\``, token);
+      this.advance();
+      const [first, ...more] = values();
+      if (!first)
+        throw wrong(`A \`weight\`'s \`${part}\` needs its value`, token);
+      if (part === "position") node.position = [first, ...more];
+      else if (more.length > 0)
+        throw wrong(`A \`weight\`'s \`${part}\` is one number`, token);
+      else node[part] = first;
+    }
+    if (name.length === 0 || !node.position || !node.radius)
+      throw wrong(
+        "A `skinned`'s `weight` needs the bone's name, and the `position` and `radius` of what follows it",
+      );
+    return node;
+  }
+
   /** `ik "name" { pole x y z; lift h; ease smooth; … }`, one statement a
    *  line: those three once each, and `lock`, `key` and `fk` lines in order
    *  of time, with the `for` loops and `define`s that make them. */
@@ -4523,6 +4625,9 @@ export class Parser {
           if (this.isScatterBlock(token)) return this.parseScatter();
           if (this.isAnimateBlock(token)) return this.parseAnimate();
           if (this.isSkeletonBlock(token)) return this.parseSkeleton();
+          if (this.isSkinnedBlock(token)) return this.parseSkinned();
+          const skinLine = this.skinLine(token);
+          if (skinLine) return this.parseSkinLine(skinLine);
           const named = this.namedBlock(token);
           if (named === "bone") return this.parseBone();
           if (named === "ik") return this.parseIk();

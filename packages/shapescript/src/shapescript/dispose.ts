@@ -17,10 +17,17 @@ interface Resources {
   geometries: Set<THREE.BufferGeometry>;
   materials: Set<THREE.Material>;
   textures: Set<THREE.Texture>;
+  /** A skinned mesh's, whose matrices are in a texture of their own. */
+  skeletons: Set<THREE.Skeleton>;
 }
 
 function emptyResources(): Resources {
-  return { geometries: new Set(), materials: new Set(), textures: new Set() };
+  return {
+    geometries: new Set(),
+    materials: new Set(),
+    textures: new Set(),
+    skeletons: new Set(),
+  };
 }
 
 function materialsOf(mesh: Partial<THREE.Mesh>): THREE.Material[] {
@@ -31,7 +38,8 @@ function materialsOf(mesh: Partial<THREE.Mesh>): THREE.Material[] {
 
 function collectInto(root: THREE.Object3D, into: Resources): Resources {
   root.traverse((object) => {
-    const mesh = object as Partial<THREE.Mesh>;
+    const mesh = object as Partial<THREE.SkinnedMesh>;
+    if (mesh.skeleton) into.skeletons.add(mesh.skeleton);
     if (mesh.geometry?.isBufferGeometry) into.geometries.add(mesh.geometry);
     for (const material of materialsOf(mesh)) {
       into.materials.add(material);
@@ -54,6 +62,8 @@ function disposeResources(resources: Resources, keep: Resources): void {
     if (!keep.textures.has(texture)) texture.dispose();
   for (const material of resources.materials)
     if (!keep.materials.has(material)) material.dispose();
+  for (const skeleton of resources.skeletons)
+    if (!keep.skeletons.has(skeleton)) skeleton.dispose();
 }
 
 /** Release the GPU-side resources of `root` and everything under it. The object

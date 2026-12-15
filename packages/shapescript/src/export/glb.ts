@@ -14,6 +14,7 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { exportShapeScript, type ClipExportOptions } from "./model";
 import { animationClipOf, type SerialiseOptions } from "./clip";
 import { withSharedResources } from "./share";
+import { withPosedSkins } from "../shapescript/skin";
 import { withoutTextures } from "../shapescript/textures";
 
 /** The MIME type a `.glb` is served / downloaded as (Khronos' registration). */
@@ -66,7 +67,12 @@ function ensureFileReader(): void {
  *  With a `clip` (the tree's motion, `samplePoseClip`) the file has one
  *  animation as well: a sampler each for the translation, the rotation and
  *  the scale of each node that moves, going evenly between samples
- *  (`LINEAR`). The nodes stand as the tree stands. */
+ *  (`LINEAR`). The nodes stand as the tree stands.
+ *
+ *  A `skinned` mesh is a glTF skin in a file with a clip: the mesh as its
+ *  bones rest, with four joints and weights a vertex, and the nodes of its
+ *  bones as the joints. In a still file it is the plain mesh it is in the
+ *  pose it stands in, which every reader draws. */
 export async function sceneToGlb(
   object: THREE.Object3D,
   { clip }: SerialiseOptions = {},
@@ -76,7 +82,20 @@ export async function sceneToGlb(
   // No picture is written: baking one takes a canvas, which a server has
   // not, so a textured shape is written in its plain colour everywhere. From
   // a copy: the tree handed in may be on screen while this is awaited.
-  const plain = withoutTextures(object);
+  const posed = clip
+    ? { root: object, dispose: () => undefined }
+    : withPosedSkins(object);
+  const plain = withoutTextures(posed.root);
+  // The exporter names a skin's first joint as the node that holds them all,
+  // which it is not where two bones stand side by side. The name is optional.
+  exporter.register((writer) => ({
+    afterParse() {
+      const { json } = writer as unknown as {
+        json: { skins?: { skeleton?: number }[] };
+      };
+      for (const skin of json.skins ?? []) delete skin.skeleton;
+    },
+  }));
   try {
     const result = await withSharedResources(plain.root, (shared) =>
       exporter.parseAsync(
@@ -92,6 +111,7 @@ export async function sceneToGlb(
     return new Uint8Array(result as ArrayBuffer);
   } finally {
     plain.dispose();
+    posed.dispose();
   }
 }
 

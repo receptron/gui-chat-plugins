@@ -28,6 +28,7 @@ import {
 } from "../shapescript/toThreeJS";
 import { parseShapeScript } from "../shapescript/parser";
 import { poseModelAt } from "../shapescript/pose";
+import { withPosedSkins } from "../shapescript/skin";
 import { isRecord } from "../core/contract";
 import { buildRenderPage, type ViewAngle, sceneChunks } from "./page";
 
@@ -441,7 +442,8 @@ export async function renderShapeScriptSheet(
   // The scene is served in parts, not inlined: one response of ~100 MB or more
   // is never delivered to the page, which then fails with "Navigating frame was
   // detached" — every large lattice did (see SCENE_CHUNK_CHARS).
-  const scene = sceneChunks(model.toJSON());
+  // (A skin crosses as the plain mesh it is in that pose.)
+  const scene = sceneChunks(withPosedSkins(model).root.toJSON());
   const { views, width, height, zoom, projection, onWarning } = options;
   return pngOf(
     await runRenderPage({

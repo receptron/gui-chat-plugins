@@ -310,6 +310,46 @@ describe("a model with a skeleton", () => {
       assert.match(await answer(3), /`ik "foot"` \(line 11\) is out of reach/);
     }
   });
+
+  it("is told how one mesh bends over its bones, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- skinned \(in a skeleton[\s\S]*skinned \{\n\s+smoothUnion \{/,
+    );
+    const arm = (lines: string) => `skeleton {
+    bone "upper" {
+        bone "lower" {
+            position 0 1 0
+            key 0 orientation 0
+            key 1 orientation 0.5
+        }
+    }
+    skinned {
+        ${lines}
+        cylinder {
+            position 0 1 0
+            size 0.4 2 0.4
+        }
+    }
+}`;
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (lines: string, time?: number) =>
+        callTool(tool, {
+          title: "Arm",
+          script: arm(lines),
+          ...(time === undefined ? {} : { time }),
+        });
+      assert.match(
+        wordsOf(await answer("blend 0.25")),
+        /Skinned: line 9, \d+ vertices \(\d+ added to bend\), bends at lower \(blend 0\.25\)\./,
+      );
+      const refused = wordsOf(await answer('bones "elbow"'));
+      assert.match(
+        refused,
+        /`bones` \(line 10\) names no bone.*"upper", "lower"/,
+      );
+    }
+  });
 });
 
 describe("present_shapescript", () => {

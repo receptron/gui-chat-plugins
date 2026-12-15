@@ -59,6 +59,8 @@ import {
   IkSpanCommand,
   BoneNode,
   AttachNode,
+  SkinnedNode,
+  SkinLineNode,
   AnimateLine,
   PhysicsNode,
   PhysicsBodyNode,
@@ -300,7 +302,18 @@ import {
   type ScriptSkeleton,
   type SkeletonBone,
   type SkeletonIk,
+  type SkeletonSkin,
 } from "./skeleton";
+import {
+  MAX_SKIN_PAINTS,
+  MAX_SKIN_WORK,
+  ScriptSkin,
+  fitBlends,
+  posedMesh,
+  refineSkin,
+  skinsOf,
+  type SkinJoint,
+} from "./skin";
 import {
   IK_ACCURACY,
   MAX_IK_SOLVES,
@@ -1058,6 +1071,29 @@ interface SkeletonState {
   tracks: Map<number, PoseTrack>;
   /** Its `ik`s, solved once every bone is known. */
   iks: IkDraft[];
+  /** Its `skinned` blocks, bound once every bone's motion is. */
+  skins: SkinDraft[];
+}
+
+/** A `skinned` as its block says it, its bones still names. */
+interface SkinDraft {
+  where: string;
+  line?: number;
+  /** Holds its meshes, as the bones rest, until they are bound. */
+  group: THREE.Group;
+  /** How deep in blocks that make one shape its own lines are. */
+  depth: number;
+  /** The names its `bones` lines gave, and where: none for every bone. */
+  only: { name: string; where: string }[];
+  /** Its `blend` lines: with no name for every joint. */
+  blends: { name?: string; where: string; value: number }[];
+  paints: {
+    name: string;
+    where: string;
+    place: THREE.Vector3;
+    radius: number;
+    amount: number;
+  }[];
 }
 
 /** An `ik` as its block says it, its bones still names. */
@@ -1309,6 +1345,14 @@ export class Converter {
   /** How many times the model's limbs were solved, against
    *  `MAX_IK_SOLVES`. */
   private ikSolves = 0;
+  /** The `skinned` whose block is open, and the work the model's have taken,
+   *  against `MAX_SKIN_WORK`. */
+  private skin: SkinDraft | undefined;
+  private skinWork = 0;
+  /** > 0 while what is built is read as a shape and not kept as it is (a
+   *  boolean's operands, a builder's, a value's): a skin there is made the
+   *  plain mesh it is at time 0. */
+  private shapeDepth = 0;
   /** How many `animate` blocks and bones, and how many bodies of a
    *  `physics`, the statement being converted is inside. */
   private animateDepth = 0;
@@ -1633,6 +1677,11 @@ export class Converter {
       case "ik":
         this.readIk(node);
         return null; // It turns bones, and makes nothing of its own
+      case "skinned":
+        return this.convertSkinned(node);
+      case "skinLine":
+        this.readSkinLine(node);
+        return null;
       case "physics":
         return this.convertPhysics(node);
       case "body":
@@ -2490,6 +2539,7 @@ export class Converter {
     const captured: Value[] = [];
     const charged = this.vertexCount;
     const retainedBefore = this.retained.length;
+    this.shapeDepth++;
     try {
       this.captureValues(captured, () =>
         this.inScope(temporary, () => {
@@ -2526,6 +2576,7 @@ export class Converter {
         path,
       };
     } finally {
+      this.shapeDepth--;
       disposeObject3D(temporary);
       this.vertexCount = charged;
       // The refund covers the scratch meshes only. A value retained meanwhile
@@ -3256,6 +3307,7 @@ export class Converter {
       this.resetFrame();
 
       const meshes: THREE.Mesh[] = [];
+      this.shapeDepth++;
       try {
         for (const child of node.children) {
           // A path is a 2D outline with no volume. Feeding a degenerate operand
@@ -3305,6 +3357,7 @@ export class Converter {
         // Pop scopes - transforms and symbols. In a `finally` so a child that
         // throws (a budget refusal, a bad expression) cannot leave the frame
         // behind for whatever runs next.
+        this.shapeDepth--;
         this.popTransform();
         this.symbols.popScope();
       }
@@ -4523,6 +4576,7 @@ export class Converter {
   } {
     let material = this.currentTransform().material;
     this.operandDepth++;
+    this.shapeDepth++;
     try {
       // A value the operands produce (`inset(source r)` inside `minkowski`) is
       // an operand here, not part of an enclosing function's result.
@@ -4537,6 +4591,7 @@ export class Converter {
       );
     } finally {
       this.operandDepth--;
+      this.shapeDepth--;
     }
     temporary.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
@@ -5711,8 +5766,10 @@ export class Converter {
       timed: false,
       tracks: new Map(),
       iks: [],
+      skins: [],
     };
     let iks: SkeletonIk[] = [];
+    let skins: SkeletonSkin[] = [];
     const outer = { skeleton: this.skeleton, attaching: this.attaching };
     this.skeleton = state;
     this.attaching = false;
@@ -5723,6 +5780,7 @@ export class Converter {
         this.addChildren(group, node.children);
         this.finishSkeleton(state, group, refuse);
         iks = this.solveIks(state, group);
+        skins = this.bindSkins(state, group);
       });
     } finally {
       this.skeleton = outer.skeleton;
@@ -5733,6 +5791,7 @@ export class Converter {
       object: group,
       bones: state.bones,
       ...(iks.length > 0 ? { iks } : {}),
+      ...(skins.length > 0 ? { skins } : {}),
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
     // cannot hold stays the matrix it is.
@@ -5761,6 +5820,7 @@ export class Converter {
     };
     for (const { object, name, line } of bones)
       inside(object, boneLabel("bone", name, line));
+    for (const { group, where } of state.skins) inside(group, where);
     if (bones.length === 0)
       throw refuse(
         'has no `bone` — add one (`bone "hips" { … }`), or use a `group`',
@@ -5820,6 +5880,10 @@ export class Converter {
     if (this.attaching)
       throw refuse(
         "is inside an `attach`, which holds shapes — write it in the `bone` it belongs to",
+      );
+    if (this.skin)
+      throw refuse(
+        "is inside a `skinned`, which holds the shapes that bend — write it in the `skeleton`, beside the `skinned`",
       );
     const { open } = state;
     if (this.animateDepth !== open.depth)
@@ -6050,11 +6114,7 @@ export class Converter {
     const called = (index: number): string => `"${at(bones, index).name}"`;
     const read = bones.map(({ object, parent, rest }, index): IkBone => {
       const top = parent === undefined ? root : at(bones, parent).object;
-      const lead = new THREE.Matrix4();
-      for (let each = object.parent; each && each !== top; each = each.parent) {
-        if (each.matrixAutoUpdate) each.updateMatrix();
-        lead.premultiply(each.matrix);
-      }
+      const lead = placeWithin(object.parent, top);
       const track = tracks.get(index);
       return {
         ...(parent === undefined ? {} : { parent }),
@@ -6268,6 +6328,441 @@ export class Converter {
     }
     state.attached.push({ name, where, group });
     return group;
+  }
+
+  /** `skinned { … }`: the shapes its block builds, each a mesh of its own, as
+   *  they are while the bones rest. They are kept in a group until every bone
+   *  and its motion is known (`bindSkins`), so the block may stand before its
+   *  bones or after. */
+  private convertSkinned(node: SkinnedNode): THREE.Group {
+    const where = `\`skinned\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const state = this.skeleton;
+    if (!state)
+      throw refuse("is of a `skeleton { … }` block, and goes inside one");
+    if (
+      this.attaching ||
+      this.skin ||
+      state.open.bone !== undefined ||
+      this.animateDepth !== state.open.depth
+    )
+      throw refuse(
+        "is inside a `bone`, an `attach`, an `animate` or another `skinned`, which would carry it — write it in the `skeleton` itself: it follows the bones by where they rest",
+      );
+    const group = new THREE.Group();
+    const draft: SkinDraft = {
+      where,
+      ...(node.line === undefined ? {} : { line: node.line }),
+      group,
+      depth: this.shapeDepth + 1,
+      only: [],
+      blends: [],
+      paints: [],
+    };
+    const temporary = new THREE.Group();
+    // As in `convertDeform`: the block's shapes are charged while they exist,
+    // and refunded when they are disposed.
+    const chargedBeforeOperands = this.vertexCount;
+    const made: {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material | THREE.Material[];
+      name: string;
+    }[] = [];
+    this.skin = draft;
+    try {
+      const { meshes, lines } = this.buildOperands(temporary, node.children);
+      if (lines.length > 0)
+        throw refuse(
+          "bends shapes with faces, and its block drew a line (a bare `path`) — `fill` or `extrude` it first",
+        );
+      if (meshes.length === 0)
+        throw refuse("has nothing to bend — put the shapes inside its block");
+      for (const mesh of meshes)
+        made.push({
+          geometry: blockSpaceGeometry(mesh),
+          material: Array.isArray(mesh.material)
+            ? mesh.material.map((each) => each.clone())
+            : mesh.material.clone(),
+          name: mesh.name,
+        });
+    } finally {
+      this.skin = undefined;
+      disposeObject3D(temporary);
+      this.vertexCount = chargedBeforeOperands;
+    }
+    try {
+      while (made.length > 0) {
+        const { geometry, material, name } = at(made.splice(0, 1), 0);
+        const mesh = this.makeMesh(geometry, material);
+        mesh.name = name;
+        group.add(mesh);
+      }
+      this.applyCurrentTransform(group);
+      // (Its lines are placed in the block; the block, in the skeleton.)
+      state.skins.push(draft);
+      return group;
+    } catch (error) {
+      for (const { geometry, material } of made) {
+        geometry.dispose();
+        for (const each of [material].flat()) each.dispose();
+      }
+      disposeObject3D(group);
+      throw error;
+    }
+  }
+
+  /** A `bones`, `blend` or `weight` line of the `skinned` that is open. */
+  private readSkinLine(node: SkinLineNode): void {
+    const { kind, line } = node;
+    const draft = this.skin;
+    const said = `\`${kind}\` (line ${line})`;
+    if (!draft || this.shapeDepth !== draft.depth)
+      throw new Error(
+        `${said} is inside a block that makes a shape — write it in the \`skinned\` itself, or in a loop or a \`group\` there`,
+      );
+    const where = `${draft.where}: its ${said}`;
+    const number = (value: Expression, what: string): number => {
+      const read = this.evaluator.evaluateToNumber(value);
+      if (!Number.isFinite(Math.fround(read)) || read < 0)
+        throw new Error(
+          `${where} needs ${what} to be a number of 0 or more, not ${read}`,
+        );
+      return read;
+    };
+    if (kind === "bones") {
+      for (const value of node.name)
+        draft.only.push({ name: this.joined([value]), where });
+      return;
+    }
+    const name = node.name.length > 0 ? this.joined(node.name) : undefined;
+    if (kind === "blend") {
+      if (!node.value) return;
+      const value = number(node.value, "its length");
+      draft.blends.push({
+        ...(name === undefined ? {} : { name }),
+        where,
+        value,
+      });
+      return;
+    }
+    if (name === undefined || !node.position || !node.radius) return;
+    if (draft.paints.length >= MAX_SKIN_PAINTS)
+      throw new ShapeScriptLimitError(
+        `${draft.where} has more than ${MAX_SKIN_PAINTS} \`weight\` lines`,
+      );
+    const radius = number(node.radius, "its `radius`");
+    const amount = node.amount ? number(node.amount, "its `amount`") : 1;
+    if (!(radius > 0) || amount > 1)
+      throw new Error(
+        `${where} needs a \`radius\` above 0 and an \`amount\` from 0 to 1, not ${radius} and ${amount}`,
+      );
+    const { matrix } = this.currentTransform();
+    const place = this.animateValues(
+      node.position,
+      "position",
+      (why) => new Error(`${draft.where} ${why}`),
+      `its ${said}`,
+    );
+    draft.paints.push({
+      name,
+      where,
+      place: new THREE.Vector3(...place).applyMatrix4(matrix),
+      radius: radius * Math.cbrt(Math.abs(matrix.determinant())),
+      amount,
+    });
+  }
+
+  /** Bind a built skeleton's `skinned` meshes to its bones (`skin.ts`), each
+   *  block's to joints of its own list: no other skeleton's bones, and no
+   *  other block's weights, are ever read. A mesh none of whose bones moves
+   *  stays the plain mesh it is. */
+  private bindSkins(state: SkeletonState, root: THREE.Group): SkeletonSkin[] {
+    const { skins, bones, named, tracks } = state;
+    if (skins.length === 0) return [];
+    // Where each bone rests, in the skeleton's space.
+    const rests: THREE.Matrix4[] = [];
+    for (const { object, parent, rest } of bones) {
+      const top = parent === undefined ? root : at(bones, parent).object;
+      const place = placeWithin(object.parent, top).multiply(rest);
+      if (parent !== undefined) place.premultiply(at(rests, parent));
+      rests.push(place);
+    }
+    const places = rests.map((rest) =>
+      new THREE.Vector3().setFromMatrixPosition(rest),
+    );
+    const moving: boolean[] = [];
+    for (const { parent, moves } of bones)
+      moving.push(moves || (parent !== undefined && at(moving, parent)));
+    /** The half joint of each bone that has one, for every skin of it. */
+    const halves = new Map<number, THREE.Group>();
+
+    const bound = skins.map((draft): SkeletonSkin => {
+      const { where, group, line } = draft;
+      const find = (name: string, at_: string): number => {
+        const index = named.get(name);
+        if (index !== undefined) return index;
+        const listed = bones.slice(0, 24).map((each) => `"${each.name}"`);
+        throw new Error(
+          `${at_} names no bone of its \`skeleton\` "${name}", which has ${listed.join(", ")}${bones.length > 24 ? ", …" : ""}`,
+        );
+      };
+      // The bones it follows: the ones named and those between them.
+      const follows = new Set<number>();
+      const asked = draft.only.map(({ name, where: said }) => find(name, said));
+      if (asked.length === 0) bones.forEach((_, index) => follows.add(index));
+      for (const index of asked) follows.add(index);
+      for (const index of asked) {
+        const between: number[] = [];
+        let up = at(bones, index).parent;
+        while (up !== undefined && !asked.includes(up)) {
+          between.push(up);
+          up = at(bones, up).parent;
+        }
+        if (up !== undefined) for (const each of between) follows.add(each);
+      }
+      const used = [...follows].sort((a, b) => a - b);
+
+      // A bone that never moves from the one that holds it is no joint: what
+      // is on it is on the other.
+      const jointOf = new Map<number, number>();
+      const held: number[] = [];
+      const segments: [THREE.Vector3, THREE.Vector3][][] = [];
+      const reach = new Map<number, number>();
+      for (const index of used) {
+        const { parent, moves } = at(bones, index);
+        const holder = parent === undefined ? undefined : jointOf.get(parent);
+        if (holder === undefined || moves) {
+          jointOf.set(index, held.length);
+          held.push(index);
+          segments.push([]);
+        } else jointOf.set(index, holder);
+        const from = at(places, index);
+        const ends = bones.flatMap((bone, child) =>
+          bone.parent === index ? [at(places, child)] : [],
+        );
+        const own = at(segments, defined(jointOf.get(index), "a joint"));
+        for (const to of ends) own.push([from, to]);
+        const longest = Math.max(0, ...ends.map((to) => from.distanceTo(to)));
+        reach.set(index, longest > 0 ? longest : Infinity);
+        // The last bone of a limb goes on the way the limb came.
+        if (ends.length === 0)
+          own.push([
+            from,
+            parent === undefined
+              ? from
+              : from
+                  .clone()
+                  .addScaledVector(from.clone().sub(at(places, parent)), 0.5),
+          ]);
+      }
+
+      const meshes = [...group.children] as THREE.Mesh[];
+      const own = placeWithin(group, root);
+      const flipped = own.determinant() < 0;
+      for (const { geometry } of meshes) {
+        geometry.applyMatrix4(own);
+        if (flipped) reverseWinding(geometry);
+      }
+      const box = defined(
+        deformBounds(meshes.map(({ geometry }) => geometry)),
+        "a skin's bounds",
+      );
+      const across = new THREE.Vector3(...box.max).distanceTo(
+        new THREE.Vector3(...box.min),
+      );
+      if (!Number.isFinite(across) || !Number.isFinite(Math.fround(across)))
+        throw new Error(`${where} has shapes out of reach of numbers`);
+      const joints = held.map((index, joint): SkinJoint => {
+        const { parent } = at(bones, index);
+        const holder = parent === undefined ? undefined : jointOf.get(parent);
+        const most = Math.min(
+          defined(reach.get(index), "a bone's length"),
+          holder === undefined || parent === undefined
+            ? Infinity
+            : defined(reach.get(parent), "a bone's length"),
+        );
+        return {
+          ...(holder === undefined ? {} : { parent: holder }),
+          place: at(places, index),
+          segments: at(segments, joint),
+          most: (Number.isFinite(most) ? most : across / 2) / 2,
+        };
+      });
+      const bendsAt = (name: string, said: string): number | undefined => {
+        const index = find(name, said);
+        const joint = held.indexOf(index);
+        if (joint >= 0 && at(joints, joint).parent !== undefined) return joint;
+        this.warn(
+          `${said} says nothing here: "${name}" ${follows.has(index) ? "does not move from the bone that holds it, or no other bone of the `skinned` holds it" : "is not among the `skinned`'s `bones`"}`,
+        );
+        return undefined;
+      };
+      // (The one for every joint first, wherever it is written.)
+      for (const { name, value } of draft.blends)
+        if (name === undefined) for (const joint of joints) joint.blend = value;
+      for (const { name, where: said, value } of draft.blends) {
+        const joint = name === undefined ? undefined : bendsAt(name, said);
+        if (joint !== undefined) at(joints, joint).blend = value;
+      }
+      const paints = draft.paints.map(
+        ({ name, where: said, place, radius, amount }) => {
+          const joint = jointOf.get(find(name, said));
+          if (joint === undefined)
+            throw new Error(
+              `${said} names "${name}", which is not among the \`skinned\`'s \`bones\` — add it there`,
+            );
+          return {
+            joint,
+            place: place.applyMatrix4(own),
+            radius: radius * Math.cbrt(Math.abs(own.determinant())),
+            amount,
+          };
+        },
+      );
+
+      const count = (): number =>
+        meshes.reduce(
+          (sum, { geometry }) => sum + geometry.getAttribute("position").count,
+          0,
+        );
+      const before = count();
+      const report = (bends: SkeletonSkin["bends"]): SkeletonSkin => ({
+        ...(line === undefined ? {} : { line }),
+        meshes,
+        bones: used,
+        bends,
+        vertices: count(),
+        added: count() - before,
+      });
+      const place = (): void => {
+        group.removeFromParent();
+        for (const mesh of meshes) root.add(mesh);
+      };
+      if (!held.some((index) => at(moving, index))) {
+        this.warn(
+          `${where} does not bend: none of the bones it follows moves — give one \`key\` or \`motion\` lines`,
+        );
+        place();
+        return report([]);
+      }
+
+      const spend = (work: number): void => {
+        this.skinWork += work;
+        if (this.skinWork > MAX_SKIN_WORK)
+          throw new ShapeScriptLimitError(
+            `${where} is more than is bound to bones: the \`skinned\` shapes of a model take ${MAX_SKIN_WORK} steps at most, a vertex by a bone each — lower the \`detail\` or \`resolution\` of its shapes, or name fewer \`bones\``,
+          );
+        this.checkDuration();
+      };
+      const passed = fitBlends(
+        joints,
+        meshes.map(({ geometry }) => geometry),
+        spend,
+      );
+      const bends = joints.flatMap(({ parent, blend = 0 }, joint) =>
+        parent === undefined || !at(passed, joint)
+          ? []
+          : [{ bone: at(held, joint), blend }],
+      );
+      if (joints.length > 1 && bends.length === 0)
+        this.warn(
+          `${where} bends at no joint: its shapes are all on one side of every joint of the bones it follows — its shapes are placed in the \`skeleton\`'s space, where the bones rest`,
+        );
+      for (const { bone } of bends) {
+        const track = tracks.get(bone);
+        if (track && turnsPastHalf(track))
+          this.warn(
+            `${where} is twisted more than a half-turn at "${at(bones, bone).name}": past one a skin folds through itself — share the turn among more bones`,
+          );
+      }
+
+      // What its vertices' numbers stand for: the joints, then the half
+      // joints of those that bend.
+      const objects = held.map((index) => at(bones, index).object);
+      const inverses = held.map((index) => at(rests, index).clone().invert());
+      const halfSlot = joints.map((joint, slot) => {
+        if (joint.parent === undefined || !((joint.blend ?? 0) > 0)) return 0;
+        const index = at(held, slot);
+        objects.push(this.halfJoint(state, index, halves));
+        inverses.push(at(inverses, slot));
+        return objects.length - 1;
+      });
+      const skeleton = new THREE.Skeleton(objects as THREE.Bone[], inverses);
+      meshes.forEach((mesh, index) => {
+        const charged = mesh.geometry.getAttribute("position").count;
+        const geometry = refineSkin(
+          mesh.geometry,
+          joints,
+          paints,
+          spend,
+          (vertices) => {
+            if (this.vertexCount - charged + vertices > this.maxVertices)
+              throw new ShapeScriptLimitError(
+                `${where} exceeds ${this.maxVertices} vertices: its shapes take ${vertices} or more cut where they bend — lower their \`detail\`, or make its \`blend\` longer`,
+              );
+          },
+        );
+        const slots = geometry.getAttribute("skinIndex");
+        for (let v = 0; v < slots.count; v++)
+          for (let k = 0; k < slots.itemSize; k++) {
+            const slot = slots.getComponent(v, k);
+            if (slot >= joints.length)
+              slots.setComponent(v, k, at(halfSlot, slot - joints.length));
+          }
+        this.vertexCount -= charged;
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+        const plain = this.makeMesh(geometry, mesh.material);
+        const skin = new ScriptSkin(geometry, plain.material);
+        skin.name = mesh.name;
+        skin.bind(skeleton, new THREE.Matrix4());
+        meshes[index] = skin;
+      });
+      place();
+      return report(bends);
+    });
+
+    if (this.shapeDepth > 0) {
+      // What reads or copies it reads triangles: as at time 0.
+      root.updateMatrixWorld(true);
+      for (const skin of skinsOf(root)) {
+        const posed = posedMesh(skin);
+        skin.parent?.add(posed);
+        skin.removeFromParent();
+        skin.geometry.dispose();
+        for (const each of bound) {
+          const index = each.meshes.indexOf(skin);
+          if (index >= 0) each.meshes[index] = posed;
+        }
+      }
+    }
+    return bound;
+  }
+
+  /** The joint halfway between a bone that moves and the one that holds it,
+   *  made once: beside the bone, and moved by a copy of its track. */
+  private halfJoint(
+    state: SkeletonState,
+    index: number,
+    made: Map<number, THREE.Group>,
+  ): THREE.Group {
+    const before = made.get(index);
+    if (before) return before;
+    this.chargeNode();
+    const { object, name } = at(state.bones, index);
+    const half = new THREE.Group();
+    half.name = `${name} (half)`;
+    made.set(index, half);
+    object.parent?.add(half);
+    const track: PoseTrack = {
+      ...defined(state.tracks.get(index), "a moving bone's track"),
+      target: half,
+      half: true,
+    };
+    standAtStart(track);
+    this.tracks.push(track);
+    this.boneTracks.set(track, state.where);
+    return half;
   }
 
   /** A position, an orientation or a size of an `animate`, checked against
@@ -8352,6 +8847,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "skeleton",
   "bone",
   "attach",
+  "skinned",
   "physics",
   "body",
   "text",
@@ -8363,7 +8859,36 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
 const lineOf = (line: number | undefined): string =>
   line === undefined ? "" : ` (line ${line})`;
 
-/** A `bone`, an `attach` or an `ik` in an error: its word, its name and its
+/** Where `object` stands in `top`, which holds it: by the matrices between,
+ *  its own the last of them. */
+function placeWithin(
+  object: THREE.Object3D | null,
+  top: THREE.Object3D,
+): THREE.Matrix4 {
+  const place = new THREE.Matrix4();
+  for (let each = object; each && each !== top; each = each.parent) {
+    if (each.matrixAutoUpdate) each.updateMatrix();
+    place.premultiply(each.matrix);
+  }
+  return place;
+}
+
+/** Whether the keys of a bone turn it past a half-turn from its rest: the
+ *  quaternion of `roll yaw pitch` goes through no turn at all there. */
+function turnsPastHalf({ orientation }: PoseTrack): boolean {
+  if (!orientation) return false;
+  const { times, values } = orientation;
+  return times.some(
+    (_, key) =>
+      orientationQuaternion(
+        at(values, key * 3),
+        at(values, key * 3 + 1),
+        at(values, key * 3 + 2),
+      ).w < -1e-9,
+  );
+}
+
+/** A `bone`, an `attach` or an `ik` in an error:its word, its name and its
  *  line. */
 const boneLabel = (
   word: "bone" | "attach" | "ik",

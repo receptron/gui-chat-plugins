@@ -800,7 +800,7 @@ describe("what reads an ik", () => {
     });
     const { description } = TOOL_DEFINITION.parameters.properties.script;
     const [, guide = ""] =
-      /\n- ik [^]*?\n( {2}define foothold[^]*?)\n- physics /.exec(
+      /\n- ik [^]*?\n( {2}define foothold[^]*?)\n- skinned /.exec(
         description,
       ) ?? [];
     build(guide, (root, warnings) => {

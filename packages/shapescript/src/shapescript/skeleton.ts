@@ -48,6 +48,21 @@ export interface SkeletonIk {
   keys: number;
 }
 
+/** One `skinned` block of a skeleton, as it was bound to its bones. */
+export interface SkeletonSkin {
+  line?: number;
+  /** Its meshes, in the skeleton's group: `SkinnedMesh`es, or plain ones
+   *  where none of its bones moves. */
+  meshes: THREE.Mesh[];
+  /** The bones it follows, each where it is in the skeleton's `bones`. */
+  bones: number[];
+  /** The joints it bends over, and half the length of the band about each. */
+  bends: { bone: number; blend: number }[];
+  /** Its vertices, and how many of them were added where it bends. */
+  vertices: number;
+  added: number;
+}
+
 /** One `skeleton` of a model. */
 export interface ScriptSkeleton {
   line?: number;
@@ -57,6 +72,8 @@ export interface ScriptSkeleton {
   bones: SkeletonBone[];
   /** Its `ik`s, in the order written: absent for a skeleton with none. */
   iks?: SkeletonIk[];
+  /** Its `skinned` blocks, likewise. */
+  skins?: SkeletonSkin[];
 }
 
 /** How many skeletons, and how many bones and `ik`s of one, a description
@@ -64,6 +81,8 @@ export interface ScriptSkeleton {
 const LISTED_SKELETONS = 4;
 const LISTED_BONES = 64;
 const LISTED_IKS = 8;
+const LISTED_SKINS = 4;
+const LISTED_BENDS = 12;
 
 /** An `ik` in a few words: what it places, what it turns for that, and how
  *  still its locks are. */
@@ -90,7 +109,28 @@ function describeIks({ iks, bones }: ScriptSkeleton): string {
     .join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
 }
 
-/** The skeletons in sentences, for the agent that wrote the script: what is
+/** A skeleton's skins in a sentence, or nothing for one with none: which
+ *  joints each bends over and how wide, so that a joint the mesh does not
+ *  reach, or one that bends too sharply, is seen. */
+function describeSkins({ skins, bones }: ScriptSkeleton): string {
+  if (!skins) return "";
+  const said = skins.slice(0, LISTED_SKINS).map((skin) => {
+    const { line, bends, vertices, added } = skin;
+    const over = bends
+      .slice(0, LISTED_BENDS)
+      .map(
+        ({ bone, blend }) =>
+          `${bones[bone]?.name} (blend ${Number(blend.toPrecision(2))})`,
+      )
+      .join(", ");
+    const more = bends.length - LISTED_BENDS;
+    return `${line === undefined ? "" : `line ${line}, `}${vertices} vertices (${added} added to bend), ${bends.length === 0 ? "bends over no joint" : `bends at ${over}${more > 0 ? `, and ${more} more` : ""}`}`;
+  });
+  const more = skins.length - LISTED_SKINS;
+  return ` Skinned: ${said.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
+}
+
+/** The skeletons in sentences,for the agent that wrote the script: what is
  *  in what, so that a bone in the wrong place is seen. */
 export function describeSkeletons(
   skeletons: readonly ScriptSkeleton[],
@@ -112,7 +152,7 @@ export function describeSkeletons(
         .join(", ");
     const moving = bones.filter(({ moves }) => moves).length;
     const more = bones.length - LISTED_BONES;
-    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.${describeIks(skeleton)}`;
+    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.${describeIks(skeleton)}${describeSkins(skeleton)}`;
   });
   const more = skeletons.length - LISTED_SKELETONS;
   if (more > 0)
