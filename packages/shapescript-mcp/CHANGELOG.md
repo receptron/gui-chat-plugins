@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
+
+- The view has a new address, `ui://shapescript/view-0.2.2.html`, so that a host that kept the
+  view of 0.2.1 asks for this one, with the motion formulas, music, lights and refraction below.
+  The address of 0.2.1 is still answered, as those of 0.2.0 and 0.1.0 are.
 
 - Fixed ChatGPT's "Could not open widget", seen for any model after 0.2.1 was deployed.
   `resources/read` answers the view's addresses of earlier releases
-  (`ui://shapescript/view-0.2.0.html`, `ui://shapescript/view-0.1.0.html`) with the view of today,
-  under the address asked by, for a host that kept a tool's description from then. Only today's
-  address is listed and named on the tools, and any other address is refused as before.
+  (`ui://shapescript/view-0.2.1.html`, `ui://shapescript/view-0.2.0.html`,
+  `ui://shapescript/view-0.1.0.html`) with the view of today, under the address asked by, for a
+  host that kept a tool's description from then. Only today's address is listed and named
+  on the tools, and any other address is refused as before.
 
   The cause is confirmed: after 0.2.1 was deployed, ChatGPT asked `resources/read` for
   `ui://shapescript/view-0.2.0.html`. The server of 0.2.1 knew only its own address and refused
@@ -15,14 +20,13 @@
 
 - With `@gui-chat-plugin/shapescript`'s motion formulas (`animate { duration d; motion position … }`,
   each an expression of `time`): the tools' description of the language says how to write them,
-  and the view plays such a model as it plays keys. Nothing here changed for it: the server's
-  version, the view's address and the addresses of earlier releases are as they were.
+  and the view plays such a model as it plays keys.
 
 - With the plugin's `jingle` blocks (music for a model that moves): the view has a **Sound** button
   for such a model, off until pressed, and plays the music in time with the model. The synthesizer
   is in the view's script, so nothing is fetched for it; the server does not load it. The
   `resources/read` answer grows from 1.70 to 1.98 MB for it, still under the 2 MB a test holds it
-  to, with about 20 kB to spare. The addresses and the server's version are as they were.
+  to, with about 20 kB to spare.
 
 - With the plugin's lights: a metal has a room to reflect under the default lights, where its flat
   faces were nearly black (a model with no metal, or with `light` blocks of its own, is as it
