@@ -57,12 +57,12 @@ export const EXPORT_USDZ_SCHEMA = {
     time: {
       type: "number",
       description:
-        "Optional, for a model that moves (`animate`, `skeleton` or `physics`): seconds into its motion to export it at, as a still model (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose.",
+        "Optional, for a model that moves (`animate`, `skeleton`, `rig` or `physics`): seconds into its motion to export it at, as a still model (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose.",
     },
     animation: {
       type: "boolean",
       description:
-        "Optional, for a model that moves (`animate`, `skeleton` or `physics`): true to write its whole motion into the file as an animation that USD viewers play. The file's own pose is still the first, or the one at `time`. Leave it out for a still model.",
+        "Optional, for a model that moves (`animate`, `skeleton`, `rig` or `physics`): true to write its whole motion into the file as an animation that USD viewers play. The file's own pose is still the first, or the one at `time`. Leave it out for a still model.",
     },
   },
   required: [] as string[],

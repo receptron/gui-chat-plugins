@@ -146,7 +146,7 @@ const SCRIPT_INPUT = {
 const TIME_INPUT = {
   type: "number",
   description:
-    "Optional, for a model that moves (`animate`, `skeleton` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report and the picture are then of that pose. Leave it out for the model as built, its first pose.",
+    "Optional, for a model that moves (`animate`, `skeleton`, `rig` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report and the picture are then of that pose. Leave it out for the model as built, its first pose.",
 };
 // (Every tool only reads: nothing is kept, changed or sent anywhere.)
 const reads = {

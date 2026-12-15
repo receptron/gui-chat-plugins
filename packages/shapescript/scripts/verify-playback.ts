@@ -44,14 +44,15 @@
 //     Node has them, so the page and the server worked out the same run
 //
 // The samples "Brass Robot on a Small World", a `skeleton`, "The Lighthouse
-// Keeper's Stairs", whose limbs each page solves for itself (`ik`), and "The
-// Elephant's Bow", one mesh bent over its bones (`skinned`): the same of their
-// pictures, and their bones (and every bent vertex) in a download where Node
-// has them.
+// Keeper's Stairs", whose limbs each page solves for itself (`ik`), "The
+// Elephant's Bow", one mesh bent over its bones (`skinned`), and "Once Round
+// the Apple Tree", three `rig`s walking: the same of their pictures, and their
+// bones (and every bent vertex) in a download where Node has them.
 //
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
 // each of the lights, the tool's pictures at 0 and at 1 second, and the
-// marbles, the robot, the keeper and the elephant at five times each. Exits 1 where something is not as said above.
+// marbles, the robot, the keeper, the elephant and the rigs at five times
+// each. Exits 1 where something is not as said above.
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -93,6 +94,10 @@ const KEEPER = samples.find((sample) => sample.name === "IK")?.args as {
   script: string;
 };
 const ELEPHANT = samples.find((sample) => sample.name === "Skinning")?.args as {
+  title: string;
+  script: string;
+};
+const RIGS = samples.find((sample) => sample.name === "Rigs")?.args as {
   title: string;
   script: string;
 };
@@ -819,10 +824,21 @@ async function pickStl(
     ),
   );
   await tab.waitForFunction("window.__files.length > 0");
+  // (As base64: an array of a large model's bytes is more than the protocol
+  // carries.)
   const file = new Uint8Array(
-    (await tab.evaluate(
-      "window.__files[0].arrayBuffer().then((bytes) => Array.from(new Uint8Array(bytes)))",
-    )) as number[],
+    Buffer.from(
+      (await tab.evaluate(
+        `window.__files[0].arrayBuffer().then((buffer) => {
+          const bytes = new Uint8Array(buffer);
+          let text = "";
+          for (let at = 0; at < bytes.length; at += 0x8000)
+            text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+          return btoa(text);
+        })`,
+      )) as string,
+      "base64",
+    ),
   );
   return { clicked, file };
 }
@@ -1080,6 +1096,7 @@ try {
     await bones(viewer, "skeleton", ROBOT, [0, 0.3, 0.8, 3.3, 5.75]);
     await bones(viewer, "ik", KEEPER, [0, 1.1, 3.8, 6.2, 8.25]);
     await bones(viewer, "skinning", ELEPHANT, [0, 1.1, 2.1, 5.9, 4]);
+    await bones(viewer, "rigs", RIGS, [0, 2.3, 7, 11.6, 5.15]);
   }
   await tools();
 } finally {

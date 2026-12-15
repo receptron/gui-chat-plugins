@@ -189,6 +189,7 @@ export type SceneNode =
   | BoneNode
   | AttachNode
   | IkNode
+  | RigNode
   | SkinnedNode
   | SkinLineNode
   | PhysicsNode
@@ -856,6 +857,16 @@ export interface BoneNode extends AnimateLines {
   type: "bone";
   /** The values of its name, written together as one string. */
   name: Expression[];
+  /** Of a bone a `rig` makes: its keys, worked out (`rig.ts`), in place of
+   *  `key` and `motion` lines. `position` holds `x y z` a time, `turn`
+   *  `x y z w`; the times may be shared between bones. */
+  baked?: {
+    times: readonly number[];
+    position?: readonly number[];
+    turn: readonly number[];
+  };
+  /** Likewise how it rests, where it is turned: `x y z w`. */
+  restTurn?: readonly [number, number, number, number];
 }
 
 /** `attach "hand" { … }`: shapes a bone of the `skeleton` carries, written
@@ -909,6 +920,54 @@ export interface IkForCommand {
   variable: string;
   iterable: Expression;
   commands: IkCommand[];
+}
+
+/** What a `rig` may be of. */
+export type RigKind = "humanoid" | "chibi" | "robot" | "quadruped" | "bird";
+
+/** The lines of a `rig` that take one value, each once. */
+export type RigOptionName =
+  | "height"
+  | "head"
+  | "neck"
+  | "body"
+  | "legs"
+  | "arms"
+  | "width"
+  | "ears"
+  | "tail"
+  | "wings"
+  | "spread"
+  | "accent"
+  | "skin";
+
+export type RigClipName = "walk" | "run" | "jump";
+
+/** What follows a clip's name on its line. */
+export type RigClipOption =
+  "repeat" | "speed" | "duration" | "stride" | "around";
+
+/** `rig quadruped { height 1; legs 0.8; clip walk repeat 6; attach "head" { … }
+ *  }`: a `skeleton` ready made, with its shapes and a motion (`rig.ts`). Its
+ *  own statements are a skeleton's. Not upstream's: an extension of this
+ *  package. */
+export interface RigNode {
+  type: "rig";
+  line?: number;
+  kind: RigKind;
+  options: Partial<Record<RigOptionName, AnimateLine>>;
+  /** `clip walk repeat 6 speed 1.2`. */
+  clip?: {
+    line: number;
+    name: RigClipName;
+    options: Partial<Record<RigClipOption, Expression>>;
+  };
+  /** `bare`: without the rig's own shapes, all of them or (`bare "head"`)
+   *  those of the bones named. */
+  bare?: { line: number; names: Expression[] };
+  /** `position`, `orientation` and `size`, which place the whole of it. */
+  properties: ShapeProperties;
+  children: SceneNode[];
 }
 
 /** `skinned { blend 0.2; tube { … } }` in a `skeleton`: the shapes its block

@@ -422,6 +422,39 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       motion position 2 * cos(pi * time / 2) 0 2 * sin(pi * time / 2) orientation 0 time / 2
       sphere
   }
+- rig (not upstream's: a ready-made skeleton with a body — reach for it FIRST for a person, a child or doll (chibi),
+  a robot, a cat or dog (quadruped) or a bird that walks, runs or jumps. rig KIND { … }, KIND one of humanoid, chibi,
+  robot, quadruped, bird. It faces +x and stands on y 0 at its position. Lines, all optional: height H (how tall
+  it stands; 1.8, 1.2, 1.6, 1, 0.7 by kind); proportions against the kind's own, 0.4 to 2.5: head, neck, body,
+  legs, width, and arms (the three two-legged kinds), ears and tail (quadruped), tail and wings (bird; spread 0-1
+  opens its wings at rest); color or material lines colour the body; accent R G B a second colour (trousers,
+  paws and muzzle, breast, a robot's trim); skin R G B a person's face and hands; bare leaves out its own shapes,
+  bare "head" those of one bone, to draw your own. One clip line: clip walk|run|jump, then any of repeat N (whole
+  cycles, up to 64; it loops from the end), speed S (2 is twice as quick) or duration SECONDS (of all of it, 30 at
+  most), stride S (step length against its own, 0 steps on the spot, up to 1.4), around R (round a circle of
+  radius R whose centre is the rig's position, on its left; with no repeat, as many cycles as close it). Feet are
+  held still on the ground by ik while down, at any proportions; write no keys. attach "bone" { … } adds your own
+  shapes to a bone (a hat on "head", a tool on "hand right", a collar on "neck"); ik and skinned work as in a
+  skeleton. Bones: hips, spine, chest, neck, head, then "upper arm left", "forearm left", "hand left", "thigh
+  left", "shin left", "foot left" and the right ones; a quadruped's legs are "thigh front left" … "foot back
+  right" and its tail "tail 1" to "tail 4"; a bird has no spine and has "wing left", "forewing left", "wingtip
+  left" and "tail". The result lists the bones and how far the clip goes. For several, place each rig with
+  position and orientation; give the same duration to all that should loop together):
+  rig quadruped {
+      height 0.9
+      legs 0.8
+      color 0.3 0.3 0.32
+      accent 1 1 1
+      clip walk repeat 4 speed 1.2
+      attach "neck" {
+          torus {
+              position 0.03 0.015 0
+              orientation 0.2 0 0
+              size 0.2
+              color 0.86 0.2 0.28
+          }
+      }
+  }
 - skeleton (not upstream's: a character, an animal or a machine with joints. Each bone "name" is a joint and what it
   carries; a bone inside another hangs from it and goes where it goes, so write hips, then in it chest and the
   thighs, in a thigh its shin, in the shin its foot. position (and orientation) is where the joint rests in the bone
@@ -835,7 +868,7 @@ for x in -5 to 5 {
       time: {
         type: "number",
         description:
-          "Optional, for a model that moves (`animate`, `skeleton` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
+          "Optional, for a model that moves (`animate`, `skeleton`, `rig` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
       },
     },
     required: ["title"],

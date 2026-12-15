@@ -111,7 +111,7 @@ export const RENDER_SHAPE_SCRIPT_SCHEMA = {
     time: {
       type: "number",
       description:
-        "Optional, for a model that moves (`animate`, `skeleton` or `physics`): seconds into its motion to render it at (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose. Render a few times to check a motion: the start, the end and where parts come closest. With quality 'viewer' the still is then framed as the viewer frames the playback, to the whole motion, so stills at different times are seen from one place.",
+        "Optional, for a model that moves (`animate`, `skeleton`, `rig` or `physics`): seconds into its motion to render it at (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose. Render a few times to check a motion: the start, the end and where parts come closest. With quality 'viewer' the still is then framed as the viewer frames the playback, to the whole motion, so stills at different times are seen from one place.",
     },
     zoom: {
       type: "number",

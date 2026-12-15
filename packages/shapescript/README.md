@@ -2929,6 +2929,89 @@ to a drum by `ik`.
 Not yet: limbs of more than two bones, a limit on how far a joint turns, a foot that rolls from
 heel to toe while it stands.
 
+### Ready-made characters: `rig`
+
+Not upstream's. A `skeleton` written for the script: its bones, a body, and a walk, a run or a jump
+whose feet stay where they are put down. The lines say how this one differs.
+
+```
+rig quadruped {
+    height 0.9
+    legs 0.8
+    color 0.3 0.3 0.32
+    accent 1 1 1
+    clip walk repeat 4 speed 1.2
+    attach "neck" {
+        torus {
+            position 0.03 0.015 0
+            orientation 0.2 0 0
+            size 0.2
+            color 0.86 0.2 0.28
+        }
+    }
+}
+```
+
+| Kind        | Height | Bones                                                                                                                 | Proportions                                                            |
+| ----------- | ------ | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `humanoid`  | 1.8    | hips, spine, chest, neck, head; upper arm, forearm, hand, thigh, shin, foot (left, right)                             | `head`, `neck`, `body`, `legs`, `width`, `arms`                        |
+| `chibi`     | 1.2    | the same, with a head nearly half its height                                                                          | the same                                                               |
+| `robot`     | 1.6    | the same, of rigid parts                                                                                              | the same                                                               |
+| `quadruped` | 1      | hips, spine, chest, neck, head; thigh, shin, foot (front left, front right, back left, back right); tail (1, 2, 3, 4) | `head`, `neck`, `body`, `legs`, `width`, `ears`, `tail`                |
+| `bird`      | 0.7    | hips, chest, neck, head, tail; wing, forewing, wingtip, thigh, shin, foot (left, right)                               | `head`, `neck`, `body`, `legs`, `width`, `tail`, `wings`; `spread` 0–1 |
+
+A figure faces +x, its up is +y and its right +z, and stands on y = 0 at the rig's `position`.
+
+- **Proportions** are factors of the kind's own, from 0.4 to 2.5: `legs 0.7` is a dachshund's,
+  `head 1.4` a kitten's. `height` is the height it stands at whatever they are; `position`,
+  `orientation` and `size` place the whole of it.
+- **Its body** is in the colour or material the rig's lines leave in force (a `color`, a
+  `material`); `accent r g b` is the second colour (trousers, paws and muzzle, a breast, a robot's
+  trim), `skin r g b` a person's face and hands. The parts that bend are one `skinned` mesh (a
+  robot's are rigid). `bare` leaves all of its own shapes out, `bare "head"` those of one bone, to
+  draw your own in an `attach` or a `skinned`.
+- **What the script adds**: `attach "hand right" { … }` (a lantern, a hat, a collar, a balloon) goes
+  where the bone goes. `ik` and `skinned` are a skeleton's.
+- **`clip walk|run|jump`**, then any of these, in any order:
+
+  | Option       | What it says                                                                                                                                            |
+  | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `repeat n`   | Cycles, a whole number to 64 (1). The motion loops from its end.                                                                                        |
+  | `speed s`    | 2 is twice as quick, over the same ground. Not with `duration`.                                                                                         |
+  | `duration d` | Seconds, all the cycles together. Give rigs that should loop together the same one.                                                                     |
+  | `stride s`   | The length of a step against the clip's own, 0 (on the spot) to 1.4.                                                                                    |
+  | `around r`   | Round a circle of radius `r` whose centre is the rig's `position`, on its left. Without `repeat`, as many cycles as close the circle, so that it loops. |
+
+  A cycle's length and time come from the legs: a step is a share of the leg, and its time goes
+  by the leg's square root (a pendulum's), so a kitten takes more and shorter steps than its
+  mother. The body is carried as low as its legs need to reach the ground, and no lower. A
+  quadruped walks one foot after another and gallops to run; a bird bobs its head, and beats its
+  wings as it jumps.
+
+- **Feet** are held by the rig's own `ik`s (above), locked to the ground while they are down and
+  solved once, as the model is built. Every kind and clip holds them within 0.0007 at its own
+  height, and within 0.001 at any proportions the tests try (`test/test_rig.ts`).
+- **Costs and limits.** 30 seconds a clip, 64 cycles. Keys are 30 a second, and one cycle is
+  worked out for all of them. A rig's feet count toward `MAX_IK_SOLVES`, its body is a `skinned`
+  mesh and its parts are shapes, as if the script had written them. A rig is not instanced.
+- **What is refused** names the line: a kind or a clip that is not one of these, a proportion the
+  kind does not have or out of its range, two `clip`s, both `speed` and `duration`, a clip too long,
+  a circle too small for it, a `bare` or an `attach` of a bone it does not have, a rig in a
+  `skeleton`. `rig`, `clip`, `bare` and the names of its lines are not keywords; a script that
+  defines one means its own.
+
+The tools tell its bones and what its clip came to:
+`Rig (line 1): quadruped, 0.9 high, 21 bones: hips, spine, chest, neck, head; thigh, shin, foot (front left, front right, back left, back right); tail (1, 2, 3, 4). walk x 4: 2.8 s, 2.02 forward, feet planted within 0.00025.`
+`sceneInfoOf(model).skeletons[0].rig` has the same: `kind`, `height` and the `clip` (its `name`,
+`repeat`, `duration`, `distance` and `around`).
+
+The sample "Once Round the Apple Tree" has a cat, her kitten and a bird going round a tree, each
+one `rig`. `scripts/measure-rigs.ts` draws every kind and clip in eight stills and measures it.
+
+Not yet: one clip into another, turning on the spot, stairs and uneven ground, a hand that holds
+on while it walks (an `ik` of the script's own holds a hand of a rig that stands or steps on the
+spot).
+
 ### Balls that fall and roll: `physics`
 
 Not upstream's. In a `physics` block every `ball` falls, rolls, bounces and knocks into the others,
@@ -3526,4 +3609,5 @@ yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still ag
 yarn tsx scripts/motion-study.ts  # the animate hierarchy against a skinned mesh and a simulated ball: seams, seeks and cost (PLAN.md, step 8)
 yarn tsx scripts/measure-skeleton.ts <dir> [--gpu]  # the walking robot: build, seek and frame time, file sizes, and stills of its stride (after yarn build)
 yarn tsx scripts/measure-skinning.ts  # a skinned arm bent and twisted: volume, thinnest section, normals; and the elephant's build, seek and files
+yarn tsx scripts/measure-rigs.ts <dir> [--kind quadruped] [--clip walk] [--numbers]  # every rig and clip: build time, feet, GLB size, and a sheet of eight stills (after yarn build)
 ```
