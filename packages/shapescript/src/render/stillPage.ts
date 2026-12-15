@@ -21,6 +21,7 @@ import { poseModelAt } from "../shapescript/pose";
 import { grainOf } from "../shapescript/grain";
 import { noiseDrawnOn } from "../shapescript/noise";
 import { parseShapeScript } from "../shapescript/parser";
+import { cameraAt } from "../shapescript/stage";
 import { astToThreeJS, sceneInfoOf } from "../shapescript/toThreeJS";
 import { stillCamera, type StillAnswer, type StillRequest } from "./stillScene";
 
@@ -77,10 +78,17 @@ async function draw(): Promise<StillAnswer> {
     poseModelAt(model, request.time);
     display.sync();
     lighting.update();
+    // (The script's lights and camera that move, as they are then.)
+    lighting.setTime(request.time);
   }
 
   const aspect = request.width / request.height;
-  const view = stillCamera(reach ?? model, info.camera, request, aspect);
+  const view = stillCamera(
+    reach ?? model,
+    info.camera && cameraAt(info.camera, request.time ?? 0),
+    request,
+    aspect,
+  );
   const camera = new THREE.PerspectiveCamera(
     view.fov,
     aspect,

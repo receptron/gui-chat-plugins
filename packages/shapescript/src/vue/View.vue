@@ -881,6 +881,12 @@ function renderScript(script: string, before: PlaybackState | null) {
   // The shadow goes where the model does, from where it opens.
   playback?.listen(() => lighting?.update());
   lighting?.update();
+  // And the script's camera and lights that move (`key`, `target`).
+  playback?.listen(() => {
+    lighting?.setTime(playback?.time ?? 0);
+    viewerCamera?.setTime(playback?.time ?? 0);
+  });
+  lighting?.setTime(playback?.time ?? 0);
   showPlayback();
   hasMusic.value = playback !== null && info.jingle !== undefined;
   modelSound.attach(playback, info.jingle);
@@ -930,7 +936,9 @@ function loadShapeScript() {
   // The model as it now is, or none, and the `camera` its script has, or
   // none: a view nobody turned goes to that camera, or is fitted to the model
   // again (an edit may have moved or resized it), and one the user turned
-  // stays where they left it.
+  // stays where they left it. A camera that moves is where it is at the
+  // time the model opens at.
+  viewerCamera?.setTime(playback?.time ?? 0);
   viewerCamera?.setScript(scriptCamera);
   viewerCamera?.setSubject(modelReach ?? sceneObjects[0]?.source ?? null);
 }

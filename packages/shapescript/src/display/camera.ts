@@ -21,6 +21,7 @@
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Viewpoint } from "./comparison";
+import { cameraAt } from "../shapescript/stage";
 import type { ScriptCamera } from "../shapescript/toThreeJS";
 
 /** Where the fitted view looks from: above, in front and to the right. */
@@ -158,7 +159,28 @@ export function scriptFraming(
   aspect: number,
 ): Framing {
   const ball = ballOf(subject);
-  const { position, direction } = script;
+  const { position, direction, look } = script;
+  if (look) {
+    // It looks at the point its `target` says: from where it stands, or,
+    // where it says not, from where the fitted view would stand.
+    const at = new THREE.Vector3(look.x, look.y, look.z);
+    if (!position)
+      return fitFrom(
+        new THREE.Sphere(at, ball.radius),
+        FIT_DIRECTION,
+        fov,
+        aspect,
+      );
+    const from = new THREE.Vector3(position.x, position.y, position.z);
+    const distance = from.distanceTo(at);
+    if (distance > ball.radius * 1e-6)
+      return {
+        position: { ...position },
+        target: { ...look },
+        near: distance / DEPTH_RANGE,
+        far: (from.distanceTo(ball.center) + ball.radius) * DEPTH_RANGE,
+      };
+  }
   if (!position) {
     if (!direction) return fitFrom(ball, FIT_DIRECTION, fov, aspect);
     const { x, y, z } = direction;
@@ -216,6 +238,12 @@ export interface ViewerCamera {
    *  SCRIPT_CAMERA_FOV where it has none, is the camera's angle of view
    *  while no host viewpoint is set. */
   setScript(script: ScriptCamera | null): void;
+  /** The time of the model's playback, in seconds, for a script camera that
+   *  moves or follows something (`key`, `target`): while `following` and no
+   *  host viewpoint is set, it goes where the script has it then
+   *  (`cameraAt`, read where the model now stands), and Reset and a change
+   *  of the frame's shape go there too. Any other camera stays. */
+  setTime(time: number): void;
   /** Looks from a given place, as the user left it: kept until `reset`. */
   look(view: Viewpoint): void;
   /** The host's viewpoint; where it named none, the script's camera; where
@@ -244,6 +272,8 @@ export function createViewerCamera(
   let subject: Framed = null;
   let home: Viewpoint | null = null;
   let script: ScriptCamera | null = null;
+  /** The playback's time, which a script camera that moves is read at. */
+  let time = 0;
   const ownFov = camera.fov;
   let following = true;
   /** True once the frame has had a size: the first one is nothing to step
@@ -284,7 +314,8 @@ export function createViewerCamera(
   /** The angle of view for the host's viewpoint and the script as they now
    *  are. */
   const lens = (): void => {
-    const fov = home || !script ? ownFov : (script.fov ?? SCRIPT_CAMERA_FOV);
+    const shot = script && cameraAt(script, time);
+    const fov = home || !shot ? ownFov : (shot.fov ?? SCRIPT_CAMERA_FOV);
     if (camera.fov === fov) return;
     camera.fov = fov;
     camera.updateProjectionMatrix();
@@ -295,7 +326,12 @@ export function createViewerCamera(
       home
         ? framingOf(home)
         : script
-          ? scriptFraming(script, subject, camera.fov, camera.aspect)
+          ? scriptFraming(
+              cameraAt(script, time),
+              subject,
+              camera.fov,
+              camera.aspect,
+            )
           : fitFraming(subject, camera.fov, camera.aspect),
     );
 
@@ -324,6 +360,12 @@ export function createViewerCamera(
       lens();
       if (following && !home) goHome();
     },
+    setTime(next) {
+      time = Number.isFinite(next) ? next : 0;
+      if (!script?.stage || !following || home) return;
+      lens();
+      goHome();
+    },
     look(view) {
       following = false;
       frame(framingOf(view));
@@ -340,8 +382,10 @@ export function createViewerCamera(
       const first = !sized;
       sized = true;
       // (A script camera that says where it stands is a viewpoint as the
-      // host's is; one that does not is fitted, so fitted again.)
-      if (following && !home && !script?.position) return goHome();
+      // host's is; one that does not is fitted, so fitted again. One that
+      // moves is where it is at the time, whatever the frame.)
+      if (following && !home && (!script?.position || script.stage))
+        return goHome();
       const step = Math.sin(before) / Math.sin(narrowest());
       if (first || step === 1) return;
       move(() => {

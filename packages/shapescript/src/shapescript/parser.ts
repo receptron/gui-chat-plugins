@@ -141,6 +141,20 @@ const RIG_CLIP_OPTIONS: readonly RigClipOption[] = [
  *  mesher. Both are read for the viewers here (`parseSceneBlock`), and
  *  neither stops a script that carries one from rendering. */
 type SceneBlock = "camera" | "light";
+/** The words a `key` line of a `camera` or a `light` takes. */
+const STAGE_KEY_WORDS: Record<SceneBlock, readonly string[]> = {
+  camera: ["position", "orientation", "target", "fov"],
+  light: [
+    "color",
+    "colour",
+    "intensity",
+    "position",
+    "orientation",
+    "target",
+    "spread",
+    "penumbra",
+  ],
+};
 const isSceneBlock = (name: string): name is SceneBlock =>
   name === "camera" || name === "light";
 
@@ -2317,16 +2331,108 @@ export class Parser {
           token.line,
           token.column,
         );
-      this.advance();
-      fields.push({
-        name: token.value.toLowerCase(),
-        value: this.parseVectorOrExpression(),
-      });
+      const block = isSceneBlock(type) ? type : undefined;
+      const keyed = block ? STAGE_KEY_WORDS[block] : undefined;
+      if (block && keyed && this.isWord(token, "key") && !this.isTaken("key"))
+        fields.push(this.parseSceneKey(block, keyed));
+      else if (
+        keyed &&
+        this.isWord(token, "ease") &&
+        this.peek().type !== TokenType.STRING &&
+        typeof this.peek().value === "string" &&
+        /^[a-z]+$/.test(String(this.peek().value)) &&
+        this.peek().line === token.line
+      ) {
+        // (A word, not a value: `ease smooth`, `ease curve`, where `curve`
+        // is a path's keyword.)
+        this.advance();
+        const word = this.advance();
+        fields.push({
+          name: "ease",
+          value: { type: "string", value: String(word.value) },
+        });
+      } else {
+        this.advance();
+        fields.push({
+          name: token.value.toLowerCase(),
+          value: this.parseVectorOrExpression(),
+        });
+      }
       this.expectEndOfStatement();
       this.skipNewlines();
     }
     this.advance();
     return fields;
+  }
+
+  /** `key [bar|beat] t [cut] word values [word values …]` in a `camera` or a
+   *  `light`: the time, then each of `words` once with its values, read as a
+   *  path's coordinates are, up to the next word or the end of the line. */
+  private parseSceneKey(
+    type: SceneBlock,
+    words: readonly string[],
+  ): SceneField {
+    const word = this.advance(); // consume 'key'
+    const usage =
+      type === "camera"
+        ? '`key 2 position 0 1 5 target "lead"`, or `key bar 4 cut position 3 1 2 fov 0.1`'
+        : '`key 2 color 1 0.8 0.6 2`, or `key beat 6 cut target "lead" intensity 0.5`';
+    const wrong = (why: string, token = word): ParseError =>
+      new ParseError(`${why} — ${usage}`, token.line, token.column);
+    const onLine = (): boolean => this.current().line === word.line;
+    const isField = (): boolean =>
+      onLine() &&
+      typeof this.current().value === "string" &&
+      words.includes(String(this.current().value).toLowerCase());
+    const counted = this.current();
+    const unit =
+      onLine() &&
+      (this.isWord(counted, "bar") || this.isWord(counted, "beat")) &&
+      this.peek().line === word.line &&
+      !this.isTaken(String(counted.value))
+        ? (String(counted.value) as "bar" | "beat")
+        : undefined;
+    if (unit) this.advance();
+    if (!onLine() || !this.startsValue() || isField())
+      throw wrong(`A \`${type}\`'s \`key\` needs its time`);
+    const time = this.parsePathValue();
+    const cut = onLine() && this.isWord(this.current(), "cut");
+    if (cut) this.advance();
+    const fields: SceneField[] = [];
+    while (isField()) {
+      const token = this.advance();
+      const name = String(token.value).toLowerCase();
+      const same = name === "colour" ? "color" : name;
+      if (fields.some((field) => field.name === same))
+        throw wrong(`A \`${type}\`'s \`key\` takes one \`${same}\``, token);
+      const values: Expression[] = [];
+      while (onLine() && this.startsValue() && !isField())
+        values.push(this.parsePathValue());
+      const [first] = values;
+      if (!first)
+        throw wrong(
+          `A \`${type}\`'s \`key\` needs the values of its \`${same}\``,
+          token,
+        );
+      fields.push({
+        name: same,
+        value: values.length > 1 ? { type: "tuple", elements: values } : first,
+      });
+    }
+    if (fields.length === 0)
+      throw wrong(
+        `A \`${type}\`'s \`key\` needs what it is at its time: ${words.filter((one) => one !== "colour").join(", ")}`,
+      );
+    return {
+      name: "key",
+      value: time,
+      key: {
+        line: word.line,
+        ...(unit ? { unit } : {}),
+        ...(cut ? { cut: true as const } : {}),
+        fields,
+      },
+    };
   }
 
   /** `jingle {`, on the same terms as `bevel {`: not a keyword, so a script's
@@ -3393,7 +3499,8 @@ export class Parser {
           token.type === TokenType.POSITION ||
           token.type === TokenType.ROTATION ||
           token.type === TokenType.ORIENTATION ||
-          token.type === TokenType.SIZE
+          token.type === TokenType.SIZE ||
+          (block === "animate" && this.isNameLine(token))
         ) {
           this.parseProperty(node.properties);
           this.expectEndOfStatement();
@@ -3519,7 +3626,8 @@ export class Parser {
           token.type === TokenType.POSITION ||
           token.type === TokenType.ROTATION ||
           token.type === TokenType.ORIENTATION ||
-          token.type === TokenType.SIZE
+          token.type === TokenType.SIZE ||
+          this.isNameLine(token)
         ) {
           this.parseProperty(node.properties);
           this.expectEndOfStatement();
@@ -3532,6 +3640,16 @@ export class Parser {
     });
     this.expect(TokenType.RBRACE);
     return node;
+  }
+
+  /** `name "lead"` in an `animate`, a `skeleton` or a `rig`, as a shape's:
+   *  what a `camera`'s or a `light`'s `target` names. */
+  private isNameLine(token: Token): boolean {
+    return (
+      this.isWord(token, "name") &&
+      this.peek().line === token.line &&
+      !this.isTaken("name")
+    );
   }
 
   /** Whether the script has given a word a meaning of its own. */
@@ -3635,7 +3753,8 @@ export class Parser {
           token.type === TokenType.POSITION ||
           token.type === TokenType.ROTATION ||
           token.type === TokenType.ORIENTATION ||
-          token.type === TokenType.SIZE
+          token.type === TokenType.SIZE ||
+          this.isNameLine(token)
         ) {
           this.parseProperty(node.properties);
           this.expectEndOfStatement();

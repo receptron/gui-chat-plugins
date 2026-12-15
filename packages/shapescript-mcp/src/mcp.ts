@@ -16,6 +16,7 @@ import {
   describePoseAt,
   describeShapeReport,
   describeSkeletons,
+  describeStage,
   parseShapeScript,
   poseModelAt,
   poseTimeOf,
@@ -531,6 +532,8 @@ async function build(
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));
+    const stage = describeStage(info);
+    if (stage) lines.push(stage);
     if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
     // A picture that could not be drawn is a report without one.
     const sheet =

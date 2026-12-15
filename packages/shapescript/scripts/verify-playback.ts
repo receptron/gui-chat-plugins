@@ -51,6 +51,15 @@
 // hair and skirt `sway`: the same of their pictures, and their bones (and
 // every bent vertex) in a download where Node has them.
 //
+// A script's camera and lights with keys (`stage`), over still tiles, so
+// that every change of the picture is theirs: the camera is somewhere else
+// at each time, the same in any order and at the loop's end as its start; a
+// drag of the view takes it, the time then moves the model and not the
+// camera, and Reset gives it back where the script has it at that time; a
+// spotlight with keys changes with the time, and under the studio's lights
+// is out at every time. And the sample "A Duet in Four Shots" as the
+// skeletons above.
+//
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
 // each of the lights, the tool's pictures at 0 and at 1 second, and the
 // marbles, the robot, the keeper, the elephant, the rigs, the dancers and
@@ -110,6 +119,61 @@ const DANCE = samples.find((sample) => sample.name === "Dance")?.args as {
 const SWAY = samples.find((sample) => sample.name === "Sway")?.args as {
   title: string;
   script: string;
+};
+const STAGE = samples.find((sample) => sample.name === "Stage")?.args as {
+  title: string;
+  script: string;
+};
+/** A still floor of tiles, a camera that moves over it in two shots (a cut
+ *  at 2 s) and looks at a tile by name, and a part that moves out of sight,
+ *  so the model has a playback: every change of the picture is the
+ *  camera's. */
+const DIRECTED = {
+  title: "A camera that moves over still tiles",
+  script: `animate {
+    key 0 position 0 -60 0
+    key 4 position 0.001 -60 0
+    cube { size 0.01 }
+}
+for x in -2 to 2 {
+    for z in -2 to 2 {
+        cube {
+            position x 0 z
+            size 0.9 0.1 0.9
+            color (x + 2) / 4 0.5 (z + 2) / 4
+        }
+    }
+}
+cube {
+    name "post"
+    position 0 0.6 0
+    size 0.3 1.2 0.3
+    color 1 0.8 0.2
+}
+camera {
+    fov 0.3
+    key 0 position 0 3 6 target "post"
+    key 2 position 5 3 2
+    key 2 cut position -4 2 3
+    key 4 position 0 3 6
+}`,
+};
+/** The same tiles under a still camera, lit by a spotlight whose colour and
+ *  aim have keys. */
+const SPOTLIT = {
+  title: "A spotlight that changes over still tiles",
+  script: `${DIRECTED.script.slice(0, DIRECTED.script.indexOf("camera {"))}camera {
+    position 0 4 6
+    target 0 0 0
+}
+light { color 0.15 }
+light {
+    position 0 4 2
+    spread 0.15
+    key 0 color 1 0.2 0.2 2 target -1.5 0 -1.5
+    key 2 color 0.2 0.4 1 2 target 1.5 0 1.5
+    key 3 cut color 0.2 1 0.3 1 target 1.5 0 -1.5
+}`,
 };
 /** Six still boxes (one run of instances) beside an arm that swings and
  *  carries two more of the same box. */
@@ -970,6 +1034,163 @@ async function bones(
   }
 }
 
+/** A script's camera and lights with keys (`stage`): the camera goes where
+ *  the time says, a drag of the view takes it and Reset gives it back at the
+ *  time; the lights change with the time and are out under the studio's. */
+async function stage(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, directed camera`;
+  const seen = new Map<number, Buffer>();
+  {
+    const { tab, errors } = await open(viewer, DIRECTED);
+    try {
+      await wait(300);
+      check(name, "it plays as it opens", await isPlaying(tab, viewer));
+      await press(tab, viewer.play);
+      const times = [0, 1, 1.99, 2, 3] as const;
+      for (const time of times) {
+        await seek(tab, viewer, time);
+        seen.set(time, await picture(tab, viewer));
+        writeFileSync(
+          join(out, `${viewer.name}-directed-${time}s.png`),
+          seen.get(time) as Buffer,
+        );
+      }
+      check(
+        name,
+        "the still tiles are seen from another place at each time",
+        new Set([...seen.values()].map((png) => png.toString("base64")))
+          .size === seen.size,
+      );
+      let same = true;
+      for (const time of [3, 0, 2, 1.99, 1]) {
+        await seek(tab, viewer, time);
+        same &&= seen.get(time)?.equals(await picture(tab, viewer)) === true;
+      }
+      check(name, "and from the same place in another order", same);
+      await seek(tab, viewer, 4);
+      check(
+        name,
+        "the end of the loop is its start",
+        seen.get(0)?.equals(await picture(tab, viewer)) === true,
+      );
+
+      // The user drags the view: it is theirs through the playback.
+      await seek(tab, viewer, 1);
+      const canvas = await tab.$(viewer.canvas);
+      const box = await canvas?.boundingBox();
+      if (!box) throw new Error("no canvas");
+      await tab.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+      await tab.mouse.down();
+      await tab.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.45, {
+        steps: 6,
+      });
+      await tab.mouse.up();
+      // (The orbit is damped: it glides on after the drag until it stops,
+      // the last of it below what asks for a frame, so frames are asked for
+      // by moving the time and back until the picture is still.)
+      let turned = await picture(tab, viewer);
+      for (let tries = 0, still = 0; tries < 80 && still < 3; tries += 1) {
+        await seek(tab, viewer, 3);
+        await picture(tab, viewer);
+        await seek(tab, viewer, 1);
+        const now = await picture(tab, viewer);
+        still = now.equals(turned) ? still + 1 : 0;
+        turned = now;
+      }
+      check(
+        name,
+        "a drag turns the view from the script's",
+        !turned.equals(seen.get(1) as Buffer),
+      );
+      // (Not the script's view at 3 s, and the user's own at 1 s again.)
+      await seek(tab, viewer, 3);
+      const later = await picture(tab, viewer);
+      await seek(tab, viewer, 1);
+      check(
+        name,
+        "and the camera stays where the user left it as the time moves",
+        !later.equals(seen.get(3) as Buffer) &&
+          turned.equals(await picture(tab, viewer)),
+      );
+      await seek(tab, viewer, 3);
+      await press(tab, viewer.reset);
+      check(
+        name,
+        "Reset gives the camera back to the script, where it is at the time",
+        seen.get(3)?.equals(await picture(tab, viewer)) === true,
+      );
+      await seek(tab, viewer, 2);
+      check(
+        name,
+        "and it follows the script again",
+        seen.get(2)?.equals(await picture(tab, viewer)) === true,
+      );
+      check(
+        name,
+        "the page reported no error",
+        errors.length === 0,
+        errors.join("; "),
+      );
+    } finally {
+      await tab.close();
+    }
+  }
+  {
+    const called = `${viewer.name}, stage lights`;
+    const { tab, errors } = await open(viewer, SPOTLIT);
+    try {
+      await wait(300);
+      await press(tab, viewer.play);
+      const lit = new Map<number, Buffer>();
+      for (const time of [0, 1, 2.9, 3]) {
+        await seek(tab, viewer, time);
+        lit.set(time, await picture(tab, viewer));
+        writeFileSync(
+          join(out, `${viewer.name}-spotlit-${time}s.png`),
+          lit.get(time) as Buffer,
+        );
+      }
+      check(
+        called,
+        "the light changes with the time, and cuts",
+        new Set([...lit.values()].map((png) => png.toString("base64"))).size ===
+          lit.size,
+      );
+      let same = true;
+      for (const time of [3, 0, 2.9, 1]) {
+        await seek(tab, viewer, time);
+        same &&= lit.get(time)?.equals(await picture(tab, viewer)) === true;
+      }
+      check(called, "and is the same at a time in another order", same);
+      await press(tab, viewer.studio);
+      await wait(300);
+      await seek(tab, viewer, 0);
+      const studioStart = await picture(tab, viewer);
+      await seek(tab, viewer, 3);
+      check(
+        called,
+        "under the studio lights the script's are out, at any time",
+        studioStart.equals(await picture(tab, viewer)),
+      );
+      await press(tab, viewer.studio);
+      await wait(300);
+      check(
+        called,
+        "and back under the default lights they are as at the time",
+        lit.get(3)?.equals(await picture(tab, viewer)) === true,
+      );
+      check(
+        called,
+        "the page reported no error",
+        errors.length === 0,
+        errors.join("; "),
+      );
+    } finally {
+      await tab.close();
+    }
+  }
+}
+
 /** A download picked while the model plays: the model as it stood then. */
 async function downloads(viewer: Viewer): Promise<void> {
   const name = `${viewer.name}, download`;
@@ -1109,6 +1330,8 @@ try {
     await bones(viewer, "rigs", RIGS, [0, 2.3, 7, 11.6, 5.15]);
     await bones(viewer, "dance", DANCE, [0, 3.4, 7.6, 12.9, 4.45]);
     await bones(viewer, "sway", SWAY, [0, 6.75, 13.5, 8.6, 15.2]);
+    await stage(viewer);
+    await bones(viewer, "stage", STAGE, [0, 3, 5.7, 7.6, 11.3]);
   }
   await tools();
 } finally {

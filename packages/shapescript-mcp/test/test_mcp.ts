@@ -423,6 +423,33 @@ describe("a model with a skeleton", () => {
       );
     }
   });
+
+  it("is told of a camera and lights that move, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- Directed camera and stage lights \(not upstream's\)[\s\S]*key bar 4 cut position[\s\S]*target "lead\/head"/,
+    );
+    const SHOT = `animate {\nname "box"\nkey 0 position 0\nkey 4 position 2\ncube\n}\ncamera {\nKEYS\n}\nlight {\nposition 0 4 0\ntarget "box"\nkey 0 color red\nkey 2 color blue\n}`;
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (keys: string) =>
+        wordsOf(
+          await callTool(tool, {
+            title: "Shot",
+            script: SHOT.replace("KEYS", keys),
+          }),
+        );
+      assert.match(
+        await answer(
+          'key 0 position 0 1 5 target "box"\nkey 2 cut position 3 1 5',
+        ),
+        /Stage: the camera moves: 2 keys to 2 s \(1 cut\), linear, following "box"\. 1 light moves: a spot light, 2 keys to 2 s, linear, following "box"\./,
+      );
+      assert.match(
+        await answer('key 0 position 0 1 5 target "nobody"'),
+        /`target "nobody"` is not in the model/,
+      );
+    }
+  });
 });
 
 describe("present_shapescript", () => {

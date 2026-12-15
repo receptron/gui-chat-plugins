@@ -148,7 +148,25 @@ export {
   setDefaultCsgEngine,
   csgEngineFor,
   MAX_SCRIPT_LIGHTS,
+  STAGE_BAR_BEATS,
 } from "../shapescript/toThreeJS";
+// A `camera` and `light`s that move on the model's timeline (`key`, `target`,
+// cuts): where each is at a time, read where the model then stands.
+export {
+  cameraAt,
+  lightAt,
+  aimOf,
+  channelAt,
+  describeStage,
+  MAX_STAGE_KEYS,
+  STAGE_EASES,
+} from "../shapescript/stage";
+export type {
+  StageCamera,
+  StageChannel,
+  StageEase,
+  StageLight,
+} from "../shapescript/stage";
 export type {
   ShapeScriptSceneInfo,
   ScriptCamera,
