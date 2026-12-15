@@ -189,6 +189,7 @@ export type SceneNode =
   | BoneNode
   | AttachNode
   | IkNode
+  | SwayNode
   | RigNode
   | SkinnedNode
   | SkinLineNode
@@ -920,6 +921,49 @@ export interface IkForCommand {
   variable: string;
   iterable: Expression;
   commands: IkCommand[];
+}
+
+/** `sway "hair 1" { stiffness 30; damping 3; collide "head" radius 0.1 }`:
+ *  the named bone and the line of bones below it, each held to the one
+ *  above by a spring, swung by how the skeleton moves and by gravity. Worked
+ *  out once, while the model is built (`sway.ts`). Not upstream's: an
+ *  extension of this package. */
+export interface SwayNode {
+  type: "sway";
+  line?: number;
+  /** The values of the first bone's name, written together as one string. */
+  name: Expression[];
+  /** Its one-value lines, each once. `gravity` may have three. */
+  options: Partial<Record<SwayOption, AnimateFormula>>;
+  /** Its `collide` lines, and the loops and definitions that make them. */
+  commands: SwayCommand[];
+}
+
+/** The lines of a `sway` that take values. */
+export type SwayOption =
+  "stiffness" | "damping" | "mass" | "gravity" | "radius" | "limit";
+
+export type SwayCommand = DefineNode | SwayCollideCommand | SwayForCommand;
+
+/** `collide "head" radius 0.1 [position x y z] [to x y z | to "bone"]`: a
+ *  ball about a point of a bone, or (with `to`) a capsule from it to another
+ *  point of the bone or to another bone's joint. */
+export interface SwayCollideCommand {
+  type: "collide";
+  line: number;
+  /** The values of the bone's name. */
+  name: Expression[];
+  radius: Expression;
+  position?: Expression[];
+  /** Three numbers in the bone's axes, or the values of a bone's name. */
+  to?: Expression[];
+}
+
+export interface SwayForCommand {
+  type: "for";
+  variable: string;
+  iterable: Expression;
+  commands: SwayCommand[];
 }
 
 /** What a `rig` may be of. */

@@ -3090,6 +3090,113 @@ eight bars, each with moves of its own.
 Not yet: a move of the script's own, an overlay over more than one move at once (give each move
 the same `with`), a dance's moves on a quadruped's or a bird's wings, music that changes tempo.
 
+### Hair and skirts that swing: `sway`
+
+Not upstream's. `sway "name" { … }` in a `skeleton` or a `rig` makes the named bone and the line
+of bones below it swing as the skeleton moves: a ponytail, a strand of a skirt, a ribbon, an
+ear, a tail. Each joint is held where the bone above would carry it by a spring, flung on by how
+fast it was going, pulled down by gravity, and kept out of balls and capsules that stand for the
+body. Write no keys: it is worked out once, as the model is built, and kept as the bones' turns.
+
+```
+skeleton {
+    duration 2
+    bone "wand" {
+        position 0 1 0
+        motion orientation 0.15 * sin(pi * time)
+        cylinder {
+            position 0 0.3 0
+            size 0.04 0.6 0.04
+        }
+        bone "ribbon 1" {
+            position 0 0.6 0
+            bone "ribbon 2" {
+                position 0.15 0 0
+                cube {
+                    position -0.075 0 0
+                    size 0.15 0.06 0.01
+                    color 0.9 0.2 0.3
+                }
+                bone "ribbon 3" {
+                    position 0.15 0 0
+                    cube {
+                        position -0.075 0 0
+                        size 0.15 0.06 0.01
+                        color 0.9 0.2 0.3
+                    }
+                    bone "ribbon 4" {
+                        position 0.15 0 0
+                        cube {
+                            position -0.075 0 0
+                            size 0.15 0.06 0.01
+                            color 0.9 0.2 0.3
+                        }
+                    }
+                }
+            }
+        }
+    }
+    sway "ribbon 1" {
+        stiffness 200
+        damping 8
+        collide "wand" radius 0.04 to 0 0.45 0
+    }
+}
+```
+
+- **The line** is the named bone and the one bone in each below it, down to a bone with none,
+  which is its tip: every bone of it but the tip is turned. Where a bone holds two, the `sway`
+  is refused; give each line its own (a skirt is a line for each strand, written in a loop). A
+  bone of the line is moved by its `sway` alone: no `key`, `motion` or `ik` of its own.
+- **Lines**, each once: `stiffness` (40; 0 to 10000) is how hard each joint is pulled back to
+  where the bone above would carry it, `damping` (4; 0 to 1000) how fast its swinging past that
+  dies, `mass` (1; 0.01 to 100) what both are divided by, so a heavier line swings slower and
+  longer; `gravity` (9.8 downward in the skeleton's axes, or `x y z`); `radius` (0) how thick
+  the line is, kept out of what it collides with; `limit` (0.75; 0.01 to 0.95, in half-turns) the
+  most a bone turns from its rest.
+- **`collide "bone" radius r`** is a ball about that bone's joint, `position x y z` moves it in
+  the bone's axes, and `to x y z` (in the same axes) or `to "other bone"` (to that one's joint)
+  makes it a capsule. A head is a ball, a back or a thigh a capsule. A ball or capsule that the
+  joint above a point is already in is passed over for it: start a thigh's capsule a little down
+  the thigh (`position 0 -0.12 0 to "shin left"`) so that a skirt can ride over a kick. Up to 32
+  a `sway`, in `for` loops if need be; the bones they are on may not swing themselves.
+- **Hung on a rig.** An `attach` holds bones when the bone it names is written before it, as a
+  rig's are: `attach "head" { bone "pony 1" { … } }` hangs a ponytail on a rig's head. Then the
+  rig's own body follows the rig's bones alone. A `skinned` may cover the swinging bones as any
+  others: a skirt of one mesh is skinned over its strands, with `bones` naming them.
+- **Worked out** in fixed steps of 1/240 s at least, after the rig's dance, the clips and every
+  `ik` are, through the model's whole motion as it repeats: it is warmed up loop after loop until
+  every point comes back within 1/1000 of its line's length of where it was a loop before (60
+  s of warm-up at most), and the next loop is kept. What little is left between that loop's end
+  and its start is spread over it, so it goes round without a jump. Keys are 30 a second, as a
+  dance's, at most 1024 a bone; a skeleton that does not move hangs for 6 s and keeps one pose. A seek, the
+  player, a still and a file read the keys: the same at any frame rate and in any order. It
+  feels its own skeleton's motion only: move a figure by its first bone, not by an `animate`
+  around the skeleton (a warning says so).
+- **Costs and limits.** A point moved a step is one unit of work, and one more for each ball or
+  capsule it is kept out of: 24,000,000 a model. The warm-up is cut short to stay within it, and a
+  motion whose one loop is more is refused.
+- **Warnings:** a line that still swings differently from one loop to the next after its warm-up
+  (more `damping` settles it), and one that stays in what it collides with by more than 1/20 of
+  its length at a key, with when.
+- **What is refused** names the line: a `sway` outside a skeleton, a name that is no bone, a
+  bone with none below it or with two, a bone in two `sway`s or with motion of its own, a
+  `collide` on a bone that swings or on no bone, values out of range, a line given twice.
+  `sway` and `collide` are not keywords.
+
+The tools tell what each came to:
+`Skeleton (line 1): 5 bones, 4 with motion: wand (ribbon 1 (ribbon 2 (ribbon 3 (ribbon 4)))). Sway: "ribbon 1" to "ribbon 4" (3 turned, 1 collider), up to 20° from rest, settled in 3 warm-up loops.`
+`sceneInfoOf(model).skeletons[0].sways` has the same: each one's `bones`, `colliders`, `keys`,
+`warmup`, `settled`, `seam` (how far its loop's end was from its start before it was spread)
+and `swing` (the most a bone turned, in radians).
+
+The sample "A Twirl in a Ponytail and a Flared Skirt" has a dancer in a `rig` with a ponytail of
+six bones on the head and a skirt of twelve strands skinned as one mesh, dancing to a tune of
+eight bars: the skirt flares in the spins and rides over the kicks.
+
+Not yet: cloth (strands do not hold to each other), a line that branches, collisions between two
+lines, a line that swings with what carries the whole skeleton.
+
 ### Balls that fall and roll: `physics`
 
 Not upstream's. In a `physics` block every `ball` falls, rolls, bounces and knocks into the others,

@@ -66,6 +66,27 @@ export interface SkeletonSkin {
   added: number;
 }
 
+/** One `sway` of a skeleton, as it was worked out. */
+export interface SkeletonSway {
+  line?: number;
+  /** Its line of bones, the first to the tip, each where it is in the
+   *  skeleton's `bones`: all but the tip are turned. */
+  bones: number[];
+  /** How many balls and capsules it is kept out of. */
+  colliders: number;
+  /** How many keys each turned bone was given. */
+  keys: number;
+  /** How many loops of the motion it was warmed up over, and whether it came
+   *  back where it began by then (`SWAY_SETTLE`). */
+  warmup: number;
+  settled: boolean;
+  /** How far its points were from where the kept loop began when it ended,
+   *  before that was spread over the loop, in the skeleton's units. */
+  seam: number;
+  /** The most a bone turned from its rest, in radians. */
+  swing: number;
+}
+
 /** What a `rig` is, and what its `clip` came to. */
 export interface SkeletonRig {
   kind: RigKind;
@@ -87,6 +108,8 @@ export interface ScriptSkeleton {
   iks?: SkeletonIk[];
   /** Its `skinned` blocks, likewise. */
   skins?: SkeletonSkin[];
+  /** Its `sway`s, likewise. */
+  sways?: SkeletonSway[];
   /** Of a `rig`: what is known of it as one. */
   rig?: SkeletonRig;
 }
@@ -145,6 +168,23 @@ function describeSkins({ skins, bones }: ScriptSkeleton): string {
   return ` Skinned: ${said.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
 }
 
+const LISTED_SWAYS = 6;
+
+/** A skeleton's sways in a sentence, or nothing for one with none: what
+ *  swings, how far, and whether it loops without a jump. */
+function describeSways({ sways, bones }: ScriptSkeleton): string {
+  if (!sways || sways.length === 0) return "";
+  const said = sways.slice(0, LISTED_SWAYS).map((sway) => {
+    const { bones: line, colliders, swing, settled, warmup } = sway;
+    const first = bones[line[0] as number]?.name;
+    const tip = bones[line[line.length - 1] as number]?.name;
+    const degrees = Math.round((swing * 180) / Math.PI);
+    return `"${first}" to "${tip}" (${line.length - 1} turned, ${colliders} collider${colliders === 1 ? "" : "s"}), up to ${degrees}° from rest, ${settled ? `settled in ${warmup} warm-up loop${warmup === 1 ? "" : "s"}` : `not settled after ${warmup} warm-up loops, its seam spread over the loop`}`;
+  });
+  const more = sways.length - LISTED_SWAYS;
+  return ` Sway: ${said.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
+}
+
 /** Bones' names, those of a pair or of four legs told once: `thigh, shin, foot
  *  (left, right)`. */
 function describeNames(names: readonly string[]): string {
@@ -192,7 +232,7 @@ function describeRig(skeleton: ScriptSkeleton, rig: SkeletonRig): string {
     ...(ownIks.length > 0 ? { iks: ownIks } : {}),
     ...(ownSkins.length > 0 ? { skins: ownSkins } : {}),
   };
-  return `Rig${line === undefined ? "" : ` (line ${line})`}: ${kind}, ${rounded(height)} high, ${bones.length} bones: ${describeNames(bones.map(({ name }) => name))}.${played}${describeIks(added)}${describeSkins(added)}`;
+  return `Rig${line === undefined ? "" : ` (line ${line})`}: ${kind}, ${rounded(height)} high, ${bones.length} bones: ${describeNames(bones.map(({ name }) => name))}.${played}${describeIks(added)}${describeSkins(added)}${describeSways(skeleton)}`;
 }
 
 /** The skeletons in sentences,for the agent that wrote the script: what is
@@ -218,7 +258,7 @@ export function describeSkeletons(
         .join(", ");
     const moving = bones.filter(({ moves }) => moves).length;
     const more = bones.length - LISTED_BONES;
-    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.${describeIks(skeleton)}${describeSkins(skeleton)}`;
+    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.${describeIks(skeleton)}${describeSkins(skeleton)}${describeSways(skeleton)}`;
   });
   const more = skeletons.length - LISTED_SKELETONS;
   if (more > 0)

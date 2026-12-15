@@ -1,26 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- The view has a new address, `ui://shapescript/view-0.4.0.html`, so that a host that kept the
+  view of 0.3.0 asks for this one, which reads `skeleton`, `ik`, `skinned`, `rig`, `dance` and
+  `sway`. The address of 0.3.0 is still answered, as those of 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0
+  are.
+
+- With the plugin's `sway` blocks in a skeleton (a ponytail, a skirt's strands or a tail that
+  swing after the bones they hang from, solved when the model is built and kept for its loop): the
+  language description says how to write one, with its `collide` lines, and the answers say how
+  far each line swings and whether it settled into the loop.
 - With the plugin's `skeleton` blocks (named bones, one inside another, that carry shapes and turn
   from their rest): the tools' description of the language says how to write them, the answers draw
-  the tree of bones, and the view plays such a model as it plays keys. The view's address is still
-  0.3.0's, so a host that kept that view cannot read a `skeleton` until a release gives it a new
-  one.
+  the tree of bones, and the view plays such a model as it plays keys.
 - With the plugin's `ik` blocks in a skeleton (a foot locked to the ground or to something that
   moves, with the knee worked out): the language description says how to write them, and the answers
-  say how still each lock held and what was out of reach. The same goes for a view a host kept.
+  say how still each lock held and what was out of reach.
 - With the plugin's `skinned` blocks in a skeleton (one seamless mesh that bends over the bones):
   the language description says how to write them, the answers say where each mesh bends, and the
-  picture of four sides has it bent. The same goes for a view a host kept.
+  picture of four sides has it bent.
 - With the plugin's `rig` blocks (a ready-made person, chibi, robot, four-legged animal or bird, with
   a walk, a run or a jump whose feet stay put): the language description tells an assistant to reach
-  for one first, and how; the answers say its bones and what its clip came to. The same goes for a
-  view a host kept.
+  for one first, and how; the answers say its bones and what its clip came to.
 - With the plugin's `dance` blocks in a rig (moves one after another on the beat of the `jingle`,
   blended, with overlays such as a wave): the language description says how to write one and to put
-  the jingle above it; the answers say its tempo, its moves and whether it loops without a jump. The
-  same goes for a view a host kept.
+  the jingle above it; the answers say its tempo, its moves and whether it loops without a jump.
 
 ## 0.3.0
 

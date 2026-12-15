@@ -60,6 +60,9 @@ import {
   IkNode,
   IkCommand,
   IkSpanCommand,
+  SwayNode,
+  SwayCommand,
+  SwayCollideCommand,
   BoneNode,
   AttachNode,
   SkinnedNode,
@@ -307,6 +310,7 @@ import {
   type SkeletonBone,
   type SkeletonIk,
   type SkeletonSkin,
+  type SkeletonSway,
 } from "./skeleton";
 import {
   MAX_SKIN_PAINTS,
@@ -330,6 +334,16 @@ import {
   type IkTask,
   type IkTrouble,
 } from "./ik";
+import {
+  MAX_SWAY_COLLIDERS,
+  MAX_SWAY_WORK,
+  SWAY_DEFAULTS,
+  SWAY_RANGES,
+  SWAY_SETTLE,
+  solveSways,
+  type SwayChain,
+  type SwayCollider,
+} from "./sway";
 import {
   MAX_CLIP_REPEATS,
   MAX_CLIP_STRIDE,
@@ -1085,7 +1099,7 @@ interface SkeletonState {
   named: Map<string, number>;
   /** The bone whose block is open, and how deep in moving blocks that is: a
    *  bone written deeper is inside an `animate` of its own. */
-  open: { bone?: number; depth: number };
+  open: { bone?: number; depth: number; attach?: true };
   /** What is to be handed to a bone once every bone is known. */
   attached: { name: string; where: string; group: THREE.Group }[];
   /** Its `ease`, `duration` and `steps`, for the bones that name none. */
@@ -1098,6 +1112,40 @@ interface SkeletonState {
   iks: IkDraft[];
   /** Its `skinned` blocks, bound once every bone's motion is. */
   skins: SkinDraft[];
+  /** Its `sway`s, read as written and solved once the model's motion is
+   *  known. */
+  sways: SwayDraft[];
+}
+
+/** A `sway` as its block says it, its bones still names. */
+interface SwayDraft {
+  name: string;
+  where: string;
+  line?: number;
+  chain: Omit<SwayChain, "bones" | "colliders">;
+  colliders: {
+    name: string;
+    line: number;
+    radius: number;
+    from: THREE.Vector3;
+    to?: { name: string } | { at: THREE.Vector3 };
+  }[];
+}
+
+/** The sways of one skeleton, ready to solve once the model's whole motion
+ *  is known: their bones are moving bones by then, for the skins. */
+interface SwayJob {
+  where: string;
+  /** Whether what carries the skeleton moves: a sway feels its own. */
+  carried: boolean;
+  root: THREE.Group;
+  bones: IkBone[];
+  chains: SwayChain[];
+  drafts: SwayDraft[];
+  /** The turned bones' tracks, a line each, whose keys are filled in. */
+  tracks: PoseTrack[][];
+  /** What is told of each. */
+  infos: SkeletonSway[];
 }
 
 /** A `skinned` as its block says it, its bones still names. */
@@ -1387,6 +1435,10 @@ export class Converter {
   /** How many times the model's limbs were solved, against
    *  `MAX_IK_SOLVES`. */
   private ikSolves = 0;
+  /** The skeletons' `sway`s, solved at the end, and the work they took,
+   *  against `MAX_SWAY_WORK`. */
+  private readonly swayJobs: SwayJob[] = [];
+  private swayWork = 0;
   /** The `skinned` whose block is open, and the work the model's have taken,
    *  against `MAX_SKIN_WORK`. */
   private skin: SkinDraft | undefined;
@@ -1721,6 +1773,9 @@ export class Converter {
       case "ik":
         this.readIk(node);
         return null; // It turns bones, and makes nothing of its own
+      case "sway":
+        this.readSway(node);
+        return null; // Likewise
       case "skinned":
         return this.convertSkinned(node);
       case "skinLine":
@@ -5816,9 +5871,11 @@ export class Converter {
       tracks: new Map(),
       iks: [],
       skins: [],
+      sways: [],
     };
     let iks: SkeletonIk[] = [];
     let skins: SkeletonSkin[] = [];
+    let sways: SkeletonSway[] = [];
     const outer = { skeleton: this.skeleton, attaching: this.attaching };
     this.skeleton = state;
     this.attaching = false;
@@ -5837,6 +5894,7 @@ export class Converter {
         }
         this.finishSkeleton(state, group, refuse);
         iks = this.solveIks(state, group);
+        sways = this.prepareSways(state, group);
         skins = this.bindSkins(state, group);
       });
     } finally {
@@ -5849,6 +5907,7 @@ export class Converter {
       bones: state.bones,
       ...(iks.length > 0 ? { iks } : {}),
       ...(skins.length > 0 ? { skins } : {}),
+      ...(sways.length > 0 ? { sways } : {}),
       ...(rig ? { rig: rig.info } : {}),
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
@@ -6067,13 +6126,29 @@ export class Converter {
           const nodes = (text: string): SceneNode[] =>
             withLine(parseShapeScript(text), line);
           const lined = line === undefined ? {} : { line };
+          // Where the script hung bones of its own on the rig's (a ponytail,
+          // a skirt), the rig's body follows its own bones alone.
+          const own: SceneNode[] =
+            (this.skeleton?.bones.length ?? 0) > layout.bones.length
+              ? [
+                  {
+                    type: "skinLine",
+                    kind: "bones",
+                    line: line ?? 0,
+                    name: layout.bones.map(({ name }): Expression => ({
+                      type: "string",
+                      value: name,
+                    })),
+                  },
+                ]
+              : [];
           return [
             ...(source.skin
               ? [
                   {
                     type: "skinned" as const,
                     ...lined,
-                    children: nodes(source.skin),
+                    children: [...own, ...nodes(source.skin)],
                   },
                 ]
               : []),
@@ -6292,7 +6367,7 @@ export class Converter {
 
   /** A `bone`'s or an `attach`'s name: its values as one string, as a body's
    *  `name` is, so `bone "leg " i` names one for each turn of a loop. */
-  private boneName(node: BoneNode | AttachNode | IkNode): string {
+  private boneName(node: BoneNode | AttachNode | IkNode | SwayNode): string {
     const name = this.joined(node.name);
     if (name.trim() === "")
       throw new Error(
@@ -6322,9 +6397,9 @@ export class Converter {
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     if (!state)
       throw refuse("is of a `skeleton { … }` block, and goes inside one");
-    if (this.attaching)
+    if (this.attaching && !state.open.attach)
       throw refuse(
-        "is inside an `attach`, which holds shapes — write it in the `bone` it belongs to",
+        "is inside an `attach` of a bone not yet written, or of a block in one — write the `attach` after the bone it names, and the bone directly in it",
       );
     if (this.skin)
       throw refuse(
@@ -6426,6 +6501,9 @@ export class Converter {
     });
     this.animateDepth++;
     state.open = { bone: index, depth: this.animateDepth };
+    // (In a bone that an `attach` holds, it is a bone's block like any.)
+    const attaching = this.attaching;
+    this.attaching = false;
     try {
       this.inScope(group, () => {
         this.resetFrame();
@@ -6434,6 +6512,7 @@ export class Converter {
     } finally {
       this.animateDepth--;
       state.open = open;
+      this.attaching = attaching;
     }
     if (!moves) {
       group.applyMatrix4(rest);
@@ -6761,6 +6840,393 @@ export class Converter {
       );
   }
 
+  /** `sway "name" { … }`: read in the scope it is written in, and kept until
+   *  every bone is known, so it may stand before its bones or after. */
+  private readSway(node: SwayNode): void {
+    const state = this.skeleton;
+    const name = this.boneName(node);
+    const where = boneLabel("sway", name, node.line);
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    if (!state)
+      throw refuse(
+        "is of a `skeleton { … }` or a `rig { … }` block, and goes inside one",
+      );
+    const { options } = node;
+    const number = (value: Expression, what: string): number => {
+      const read = this.evaluator.evaluateToNumber(value);
+      if (!Number.isFinite(Math.fround(read)))
+        throw refuse(`needs ${what} to be a number, not ${read}`);
+      return read;
+    };
+    const option = (own: keyof typeof SWAY_RANGES, unit = 1): number => {
+      const said = options[own];
+      if (!said) return SWAY_DEFAULTS[own] * unit;
+      const value = number(
+        said.values[0] as Expression,
+        `its \`${own}\` (line ${said.line})`,
+      );
+      const [least, most] = SWAY_RANGES[own];
+      if (!(value >= least && value <= most))
+        throw refuse(
+          `needs its \`${own}\` (line ${said.line}) from ${least} to ${most}, not ${readable(value)}`,
+        );
+      return value * unit;
+    };
+    let gravity = new THREE.Vector3(0, -SWAY_DEFAULTS.gravity, 0);
+    if (options.gravity) {
+      const said = options.gravity;
+      const numbers = said.values.map((value) =>
+        number(value, `its \`gravity\` (line ${said.line})`),
+      );
+      const [x = 0, y, z = 0] = numbers;
+      gravity =
+        y === undefined
+          ? new THREE.Vector3(0, -x, 0)
+          : new THREE.Vector3(x, y, z);
+      if (!(gravity.length() <= 1000))
+        throw refuse(
+          `needs its \`gravity\` (line ${said.line}) at most 1000, not ${readable(gravity.length())}`,
+        );
+    }
+    const colliders: SwayDraft["colliders"] = [];
+    const collide = (command: SwayCollideCommand): void => {
+      const at = `its \`collide\` on line ${command.line}`;
+      if (colliders.length >= MAX_SWAY_COLLIDERS)
+        throw new ShapeScriptLimitError(
+          `${where} has more than ${MAX_SWAY_COLLIDERS} \`collide\` lines`,
+        );
+      const bone = this.joined(command.name);
+      if (bone.trim() === "") throw refuse(`has an empty name in ${at}`);
+      const radius = number(command.radius, `the \`radius\` of ${at}`);
+      if (!(radius > 0) || radius > 1000)
+        throw refuse(
+          `needs the \`radius\` of ${at} above 0 and at most 1000, not ${readable(radius)}`,
+        );
+      const from = command.position
+        ? new THREE.Vector3(
+            ...this.animateValues(command.position, "position", refuse, at),
+          )
+        : new THREE.Vector3();
+      let to: NonNullable<SwayDraft["colliders"][number]["to"]> | undefined;
+      if (command.to) {
+        const values = command.to.flatMap((value) => [
+          this.evaluator.evaluate(value),
+        ]);
+        to =
+          values.length === 3 &&
+          values.every((each) => typeof each === "number")
+            ? {
+                at: new THREE.Vector3(
+                  ...this.animateValues(command.to, "position", refuse, at),
+                ),
+              }
+            : { name: values.flat().map(printable).join("") };
+      }
+      colliders.push({
+        name: bone,
+        line: command.line,
+        radius,
+        from,
+        ...(to ? { to } : {}),
+      });
+    };
+    const run = (commands: readonly SwayCommand[]): void => {
+      for (const command of commands) {
+        this.checkDuration();
+        if (command.type === "define") this.handleDefine(command);
+        else if (command.type === "for") {
+          this.symbols.pushScope();
+          try {
+            for (const value of this.iterations(command.iterable)) {
+              this.symbols.set(command.variable, value);
+              run(command.commands);
+            }
+          } finally {
+            this.symbols.popScope();
+          }
+        } else collide(command);
+      }
+    };
+    this.symbols.pushScope();
+    try {
+      run(node.commands);
+    } finally {
+      this.symbols.popScope();
+    }
+    state.sways.push({
+      name,
+      where,
+      ...(node.line === undefined ? {} : { line: node.line }),
+      chain: {
+        stiffness: option("stiffness"),
+        damping: option("damping"),
+        mass: option("mass"),
+        gravity,
+        radius: option("radius"),
+        limit: option("limit", Math.PI),
+      },
+      colliders,
+    });
+  }
+
+  /** A built skeleton's `sway`s: each one's line of bones found and checked,
+   *  and given a track whose keys are written once the model's motion is
+   *  known (`finishSways`), so a skin binds to them as to bones that move. */
+  private prepareSways(
+    state: SkeletonState,
+    root: THREE.Group,
+  ): SkeletonSway[] {
+    const { sways, bones, named, tracks } = state;
+    if (sways.length === 0) return [];
+    const listed = (): string =>
+      `${bones
+        .slice(0, 24)
+        .map((each) => `"${each.name}"`)
+        .join(", ")}${bones.length > 24 ? ", …" : ""}`;
+    const children = new Map<number, number[]>();
+    bones.forEach(({ parent }, index) => {
+      if (parent !== undefined)
+        children.set(parent, [...(children.get(parent) ?? []), index]);
+    });
+    const swung = new Map<number, SwayDraft>();
+    const called = (index: number): string => `"${at(bones, index).name}"`;
+    const chains = sways.map((draft): SwayChain => {
+      const refuse = (why: string): Error => new Error(`${draft.where} ${why}`);
+      const find = (name: string, what: string): number => {
+        const index = named.get(name);
+        if (index !== undefined) return index;
+        throw refuse(
+          `${what} no bone of its \`skeleton\`, which has ${listed()}`,
+        );
+      };
+      const line: number[] = [find(draft.name, "names")];
+      for (;;) {
+        const below = children.get(line[line.length - 1] as number) ?? [];
+        if (below.length === 0) break;
+        if (below.length > 1)
+          throw refuse(
+            `follows the bones below ${called(line[0] as number)}, and ${called(line[line.length - 1] as number)} holds ${below.map(called).join(" and ")} — a \`sway\` is one line of bones: give each line a \`sway\` of its own`,
+          );
+        line.push(below[0] as number);
+      }
+      if (line.length < 2)
+        throw refuse(
+          `needs a bone below ${called(line[0] as number)}, at the tip of what swings: the line is the bone it names and those below it, and the last one is where it ends`,
+        );
+      for (const index of line) {
+        const other = swung.get(index);
+        if (other)
+          throw refuse(
+            `swings ${called(index)}, and so does ${other.where} — a bone is in one \`sway\``,
+          );
+        swung.set(index, draft);
+        if (tracks.has(index))
+          throw refuse(
+            `swings ${called(index)}, which its own \`key\` or \`motion\` lines, a rig or an \`ik\` move already — a swinging bone is moved by its \`sway\` alone`,
+          );
+      }
+      const colliders = draft.colliders.map(
+        ({ name, line: at_, radius, from, to }): SwayCollider => {
+          const what = `puts its \`collide\` on line ${at_} on "${name}",`;
+          const bone = find(name, `${what} which is`);
+          const other =
+            to === undefined
+              ? undefined
+              : "name" in to
+                ? {
+                    bone: find(to.name, `${what} to "${to.name}", which is`),
+                    at: new THREE.Vector3(),
+                  }
+                : { bone, at: to.at };
+          return {
+            bone,
+            radius,
+            from,
+            ...(other ? { to: other } : {}),
+          };
+        },
+      );
+      return { bones: line, ...draft.chain, colliders };
+    });
+    // What a sway hangs from and collides with is read, so it may not swing.
+    chains.forEach((chain, which) => {
+      const draft = at(sways, which);
+      const refuse = (why: string): Error => new Error(`${draft.where} ${why}`);
+      const above = (index: number | undefined): number[] => {
+        const found: number[] = [];
+        for (
+          let each = index;
+          each !== undefined;
+          each = at(bones, each).parent
+        )
+          found.push(each);
+        return found;
+      };
+      const reads = [
+        ...above(at(bones, chain.bones[0] as number).parent),
+        ...chain.colliders.flatMap(({ bone, to }) => [
+          ...above(bone),
+          ...above(to?.bone),
+        ]),
+      ];
+      for (const index of reads) {
+        const other = swung.get(index);
+        if (other)
+          throw refuse(
+            other === draft
+              ? `collides with ${called(index)}, which it swings itself`
+              : `hangs from or collides with ${called(index)}, or a bone that carries it, which ${other.where} swings — a sway reads the bones that hold and touch it, and those do not swing`,
+          );
+      }
+      for (let j = 1; j < chain.bones.length; j++) {
+        const index = chain.bones[j] as number;
+        const { object, rest } = at(bones, index);
+        const holder = at(bones, chain.bones[j - 1] as number).object;
+        const length = new THREE.Vector3()
+          .setFromMatrixPosition(
+            placeWithin(object.parent, holder).multiply(rest),
+          )
+          .length();
+        if (!(length > 1e-6) || !Number.isFinite(length))
+          throw refuse(
+            `needs the joint of ${called(index)} away from the joint of ${called(chain.bones[j - 1] as number)}: between them is the length of what swings, and it is ${readable(length)}`,
+          );
+      }
+    });
+
+    // The bones as `solveSways` reads them, with their motion.
+    const read = bones.map(({ object, parent, rest }, index): IkBone => {
+      const top = parent === undefined ? root : at(bones, parent).object;
+      const track = tracks.get(index);
+      return {
+        ...(parent === undefined ? {} : { parent }),
+        lead: placeWithin(object.parent, top),
+        rest,
+        ...(track ? { track } : {}),
+      };
+    });
+    // A track for each bone that turns, its keys written later: a skin made
+    // now follows it.
+    const made = chains.map((chain) =>
+      chain.bones.slice(0, -1).map((index): PoseTrack => {
+        const bone = at(bones, index);
+        const track: PoseTrack = {
+          target: bone.object,
+          ...(bone.line === undefined ? {} : { line: bone.line }),
+          frame: bone.rest,
+          ease: "linear",
+          rest: {
+            position: new THREE.Vector3(),
+            quaternion: new THREE.Quaternion(),
+            scale: new THREE.Vector3(1, 1, 1),
+          },
+          turn: { times: [0], values: [0, 0, 0, 1] },
+        };
+        // (At its rest until then.)
+        standAtStart(track);
+        this.tracks.push(track);
+        this.boneTracks.set(track, state.where);
+        tracks.set(index, track);
+        bone.moves = true;
+        return track;
+      }),
+    );
+    const infos = chains.map((chain, which): SkeletonSway => ({
+      ...(at(sways, which).line === undefined
+        ? {}
+        : { line: at(sways, which).line as number }),
+      bones: chain.bones,
+      colliders: chain.colliders.length,
+      keys: 0,
+      warmup: 0,
+      settled: true,
+      seam: 0,
+      swing: 0,
+    }));
+    this.swayJobs.push({
+      where: state.where,
+      carried: this.animateDepth > 0,
+      root,
+      bones: read,
+      chains,
+      drafts: sways,
+      tracks: made,
+      infos,
+    });
+    return infos;
+  }
+
+  /** Solve the skeletons' sways over the model's motion, `period` seconds
+   *  long, and write their keys. A skeleton no longer in the model is passed
+   *  over: it stands as at time 0. */
+  private finishSways(model: THREE.Group, period: number): void {
+    for (const job of this.swayJobs) {
+      let top: THREE.Object3D = job.root;
+      while (top.parent) top = top.parent;
+      if (top !== model) continue;
+      const left = Math.max(0, MAX_SWAY_WORK - this.swayWork);
+      const first = at(job.drafts, 0);
+      const { results, work } = solveSways(
+        job.bones,
+        job.chains,
+        period,
+        left,
+        (needed) =>
+          new ShapeScriptLimitError(
+            `${first.where} is more than is worked out: the sways of its \`skeleton\` take ${needed} steps over the model's motion of ${readable(period)} s, and ${left} of a model's ${MAX_SWAY_WORK} are left — make the motion shorter, or use fewer \`sway\`s, bones or \`collide\` lines`,
+          ),
+        () => this.checkDuration(),
+      );
+      this.swayWork += work;
+      results.forEach((result, which) => {
+        const draft = at(job.drafts, which);
+        const chain = at(job.chains, which);
+        at(job.tracks, which).forEach((track, j) => {
+          const turn = track.turn as { times: number[]; values: number[] };
+          turn.times = result.times;
+          turn.values = at(result.turns, j);
+        });
+        Object.assign(at(job.infos, which), {
+          keys: result.times.length,
+          warmup: result.warmup,
+          settled: result.settled,
+          seam: result.seam,
+          swing: result.swing,
+        });
+        const length = chain.bones.reduce((sum, _, j) => {
+          const next = chain.bones[j + 1];
+          if (next === undefined) return sum;
+          return (
+            sum +
+            new THREE.Vector3()
+              .setFromMatrixPosition(
+                at(job.bones, next)
+                  .lead.clone()
+                  .multiply(at(job.bones, next).rest),
+              )
+              .length()
+          );
+        }, 0);
+        const say = (why: string): void => this.warn(`${draft.where} ${why}`);
+        if (!result.settled && result.seam > length * SWAY_SETTLE * 10)
+          say(
+            `still swings differently from one loop of the motion to the next after ${result.warmup} warm-up loop${result.warmup === 1 ? "" : "s"}: its tip was ${readable(result.seam)} from where it began, and that is spread over the loop so it does not jump — more \`damping\` settles it`,
+          );
+        // (Its own `radius` is room kept; what is told is the line itself in
+        // what it collides with.)
+        const into = result.inside - chain.radius;
+        if (into > length * 0.05)
+          say(
+            `goes ${readable(into)} into what it collides with at ${readable(result.insideAt)} s: it is pushed out at each step, and pulled back in by its length or its \`limit\` — give it a lower \`stiffness\` or a wider \`limit\`, or move the \`collide\``,
+          );
+        if (job.carried && which === 0)
+          say(
+            "swings with how its `skeleton` moves inside it: an `animate` or a `bone` around the `skeleton` carries it along without swinging it — move the figure by its first bone",
+          );
+      });
+    }
+  }
+
   /** `attach "name" { … }`: shapes about the named bone's joint, wherever in
    *  the skeleton the block is written. `finishSkeleton` puts them there. */
   private convertAttach(node: AttachNode): THREE.Group {
@@ -6773,9 +7239,17 @@ export class Converter {
       );
     const group = new THREE.Group();
     const outer = this.attaching;
+    const open = state.open;
     this.attaching = true;
     // (A bone carries it, so what may not be carried may not be in it.)
     this.animateDepth++;
+    // A bone in it hangs from the bone it names, if that is written already
+    // (a rig's are): a ponytail on a rig's head.
+    const holder = state.named.get(name);
+    state.open = {
+      ...(holder === undefined ? {} : { bone: holder, attach: true as const }),
+      depth: this.animateDepth,
+    };
     try {
       this.inScope(group, () => {
         this.resetFrame();
@@ -6784,6 +7258,7 @@ export class Converter {
     } finally {
       this.animateDepth--;
       this.attaching = outer;
+      state.open = open;
     }
     state.attached.push({ name, where, group });
     return group;
@@ -7499,6 +7974,24 @@ export class Converter {
       );
       return false;
     });
+    if (this.swayJobs.length > 0) {
+      // The motion they swing through is the model's, which repeats: as long
+      // as its latest key (a sway's own keys are none yet).
+      let period = 0;
+      for (const track of kept)
+        for (const channel of [
+          track.position,
+          track.orientation,
+          track.size,
+          track.turn,
+        ])
+          if (channel)
+            period = Math.max(
+              period,
+              channel.times[channel.times.length - 1] ?? 0,
+            );
+      this.finishSways(root, period);
+    }
     if (kept.length > 0) setAnimation(root, kept);
     const skeletons = this.skeletons.filter(({ object }) => {
       let top = object;
@@ -9367,7 +9860,7 @@ function turnsPastHalf({ orientation }: PoseTrack): boolean {
 /** A `bone`, an `attach` or an `ik` in an error:its word, its name and its
  *  line. */
 const boneLabel = (
-  word: "bone" | "attach" | "ik",
+  word: "bone" | "attach" | "ik" | "sway",
   name: string | undefined,
   line: number | undefined,
 ): string =>

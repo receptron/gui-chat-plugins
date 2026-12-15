@@ -756,6 +756,47 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           spin bars 1 left
       }
   }
+- sway (not upstream's: in a skeleton or a rig, hair, a skirt, a ribbon, ears or a tail that swing as the figure
+  moves — write no keys. sway "first" { … } swings the named bone and the line of bones below it (one child each,
+  down to a bone with none, the tip). Each joint is pulled back where the bone above would carry it (stiffness,
+  40), its swinging dies away (damping, 4), both over its mass (1); gravity 9.8 downward (or x y z); radius R
+  is the line's thickness; limit L (0.75 half-turns) the most a bone turns from rest. collide "bone" radius R
+  keeps it out of a ball about that bone's joint, position X Y Z moving it in the bone's axes, to X Y Z or to
+  "other bone" making it a capsule: a ball for a head, capsules for the back and the legs (start a thigh's a
+  little down it, position 0 -0.12 0 to "shin left", so a skirt rides over a kick). On a rig hang the bones in an
+  attach: attach "head" { bone "pony 1" { … } } (the rig's body then follows the rig's bones only). A skirt is a
+  line a strand, in for loops round the hips, under one skinned mesh that names them with bones. The swinging is
+  worked out after the rig's moves and every ik, through the whole motion, warmed up until it loops without a
+  jump; its bones may have no key, motion or ik of their own. The result says how far each line swings and
+  whether it settled; a warning says when one stays inside what it collides with):
+  rig humanoid {
+      clip walk repeat 4
+      attach "head" {
+          for side in -1 to 1 step 2 {
+              bone "pigtail " side {
+                  position -0.04 0.2 side * 0.1
+                  bone "pigtail " side " 2" {
+                      position -0.03 -0.08 side * 0.04
+                      sphere { size 0.08 }
+                      bone "pigtail " side " 3" {
+                          position 0 -0.1 0
+                          sphere { size 0.07 }
+                          bone "pigtail " side " tip" { position 0 -0.09 0 }
+                      }
+                  }
+              }
+          }
+      }
+      for side in -1 to 1 step 2 {
+          sway "pigtail " side {
+              stiffness 30
+              damping 3
+              radius 0.035
+              collide "head" radius 0.12 position 0 0.17 0
+              collide "neck" radius 0.06 to "head"
+          }
+      }
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the

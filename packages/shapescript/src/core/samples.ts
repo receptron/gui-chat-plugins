@@ -4330,6 +4330,235 @@ light {
     },
   },
   {
+    name: "Sway",
+    args: {
+      title: "A Twirl in a Ponytail and a Flared Skirt",
+      script: `// A dancer with a ponytail and a flared skirt dances to a tune of eight bars.
+// She is one rig with a dance. Her ponytail is a line of bones hung on her
+// head by an attach, and her skirt twelve lines of bones round her hips under
+// one skinned mesh. Each line is a sway: swung by how she moves, pulled down
+// by gravity and kept out of her head, her back and her legs. Watch the skirt
+// flare as she spins and the ponytail swing after her. Press the sound
+// button to hear it
+define tempo 120
+define rose 0.9 0.3 0.45
+define blush 1 0.86 0.88
+define plum 0.22 0.1 0.25
+define gold 1 0.78 0.3
+define hair 0.25 0.14 0.09
+
+background 0.04 0.03 0.07
+camera {
+    position -1.9 1.25 3.1
+    orientation 0 0.17 0.035
+    fov 0.17
+}
+
+// ── The music, above the dancer so that she dances to its beat: a bright
+// tune in C over a bass on the beat, chords, and a sparkle for the spins
+jingle {
+    tempo tempo
+    reverb "hall"
+    glockenspiel "E5 G5 A5 G5 | E5:1.5 D5:0.5 C5 D5 | E5 G5 A5 C6 | B5:2 G5:2 | A5 F5 A5 C6 | B5 G5 E5 G5 | F5 A5 G5 B5 | C6:3 -" 0.7
+    marimba "C3 G3 C3 G3 | A2 E3 A2 E3 | F2 C3 F2 C3 | G2 D3 G2 D3 | D3 A3 D3 A3 | E3 B3 E3 B3 | F2 C3 G2 D3 | C3 G2 C3:2" 0.8
+    electricpiano "C4+E4+G4:2 C4+E4+G4:2 | A3+C4+E4:2 A3+C4+E4:2 | F3+A3+C4:2 F3+A3+C4:2 | G3+B3+D4:2 G3+B3+D4:2 | D4+F4+A4:2 D4+F4+A4:2 | E4+G4+B4:2 E4+G4+B4:2 | F3+A3+C4:2 G3+B3+D4:2 | C4+E4+G4:4" 0.3
+    musicbox "-:4 | -:4 | -:4 | G6:0.5 E6:0.5 C6:0.5 G5:0.5 -:2 | -:4 | -:4 | -:4 | C7:0.5 G6:0.5 E6:0.5 C6:0.5 -:2" 0.4
+}
+
+// One lock of the ponytail, about the middle of its bone
+define lock {
+    option along 0 -0.08 0
+    option wide 0.09
+    sphere {
+        position along / 2
+        size wide wide * 1.1 wide
+        color hair
+        roughness 0.5
+    }
+    sphere {
+        size 0.03
+        color gold
+        metallicity 0.6
+        roughness 0.3
+    }
+}
+
+rig humanoid {
+    orientation 0 0.5 0
+    height 1.6
+    color blush
+    accent plum
+    dance {
+        step bars 1 with clap
+        sidestep beats 4 left with wave right
+        sidestep beats 4 right with wave left
+        spin bars 1 left turns 2 with jazz
+        kick beats 4 with point right
+        heel beats 4 right with nod
+        spin bars 1 right turns 2
+        hold bars 1 with wave both
+    }
+
+    // The ponytail: six bones from high on the back of her head, a lock of
+    // hair on each, and a gold tie at each joint
+    attach "head" {
+        bone "pony 1" {
+            position -0.1 0.25 0
+            lock {
+                along -0.07 0 0
+                wide 0.08
+            }
+            bone "pony 2" {
+                position -0.07 0 0
+                lock {
+                    along -0.04 -0.07 0
+                    wide 0.095
+                }
+                bone "pony 3" {
+                    position -0.04 -0.07 0
+                    lock {
+                        along -0.015 -0.08 0
+                        wide 0.1
+                    }
+                    bone "pony 4" {
+                        position -0.015 -0.08 0
+                        lock { wide 0.095 }
+                        bone "pony 5" {
+                            position 0 -0.08 0
+                            lock { wide 0.085 }
+                            bone "pony 6" {
+                                position 0 -0.08 0
+                                cone {
+                                    position 0 -0.04 0
+                                    orientation 0 0 1
+                                    size 0.07 0.09 0.07
+                                    color hair
+                                    roughness 0.5
+                                }
+                                bone "pony tip" { position 0 -0.09 0 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    sway "pony 1" {
+        stiffness 30
+        damping 2.5
+        radius 0.04
+        collide "head" radius 0.11 position -0.025 0.165 0
+        collide "neck" radius 0.055 to "head"
+        collide "chest" radius 0.11 position -0.02 0.07 -0.07 to -0.02 0.07 0.07
+        collide "spine" radius 0.11 to "chest"
+    }
+
+    // The skirt: twelve lines of three bones from her waist, hung on her
+    // hips, each a sway kept out of her legs, under one skinned mesh
+    attach "hips" {
+        for i in 1 to 12 {
+            define a 2 * pi * (i - 0.5) / 12
+            bone "skirt " i {
+                position 0.125 * cos(a) 0.08 0.125 * sin(a)
+                bone "skirt " i " 2" {
+                    position 0.06 * cos(a) -0.11 0.06 * sin(a)
+                    bone "skirt " i " 3" {
+                        position 0.065 * cos(a) -0.11 0.065 * sin(a)
+                        bone "skirt " i " hem" {
+                            position 0.07 * cos(a) -0.11 0.07 * sin(a)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for i in 1 to 12 {
+        sway "skirt " i {
+            stiffness 60
+            damping 4
+            radius 0.025
+            limit 0.6
+            collide "thigh left" radius 0.075 position 0 -0.12 0 to "shin left"
+            collide "thigh right" radius 0.075 position 0 -0.12 0 to "shin right"
+            collide "hips" radius 0.12
+        }
+    }
+    // (Her hips rest at 0.796 at this height, and the skirt is built where
+    // its bones rest: from the waist at 0.876 to the hem at 0.546.)
+    skinned {
+        bones "hips"
+        for i in 1 to 12 {
+            bones ("skirt " i) ("skirt " i " 2") ("skirt " i " 3") ("skirt " i " hem")
+        }
+        blend 0.25
+        lathe {
+            detail 48
+            color rose
+            roughness 0.45
+            path {
+                for k in 0 to 10 {
+                    point 0.13 + 0.0195 * k 0.876 - 0.033 * k
+                }
+                for k in 10 to 0 step -1 {
+                    point 0.121 + 0.0195 * k 0.87 - 0.033 * k
+                }
+            }
+        }
+        lathe {
+            detail 48
+            color gold
+            metallicity 0.6
+            roughness 0.3
+            path {
+                point 0.316 0.56
+                point 0.326 0.556
+                point 0.328 0.54
+                point 0.319 0.536
+                point 0.311 0.55
+            }
+        }
+    }
+}
+
+// ── The stage: a round floor with a gold rim, and a curtain behind
+cylinder {
+    position 0 -0.06 0
+    size 3.2 0.12 3.2
+    material wood
+    color 0.45 0.27 0.16
+}
+cylinder {
+    position 0 -0.065 0
+    size 3.3 0.11 3.3
+    color gold
+    metallicity 0.6
+    roughness 0.3
+}
+for n in -24 to 24 {
+    cylinder {
+        position n * 0.25 2 -1.9 + 0.05 * cos(n * 1.7)
+        size 0.3 4.4 0.2
+        color 0.32 0.05 0.16
+        roughness 0.85
+    }
+}
+
+// ── A dim fill, a warm light from behind for her outline, and a spotlight
+light { color 0.25 0.2 0.3 }
+light {
+    color 1 0.85 0.9 1
+    orientation 0 1 0.22
+}
+light {
+    color 1 0.95 0.88 1.5
+    position 0 5.5 4
+    orientation 0 0 0.3
+    spread 0.1
+    penumbra 0.5
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

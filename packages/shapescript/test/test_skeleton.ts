@@ -520,8 +520,8 @@ describe("what is refused", () => {
       /`bone "b"` \(line 2\)/,
     );
     refused(
-      'skeleton {\nbone "a" { cube }\nattach "a" {\nbone "b" { cube }\n}\n}',
-      /`bone "b"` \(line 4\) is inside an `attach`/,
+      'skeleton {\nattach "a" {\nbone "b" { cube }\n}\nbone "a" { cube }\n}',
+      /`bone "b"` \(line 3\) is inside an `attach`/,
     );
     refused(
       'skeleton {\nanimate {\nkey 0 orientation 0\nbone "b" { cube }\n}\n}',
