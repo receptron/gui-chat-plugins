@@ -93,6 +93,7 @@ import {
   MaterialNode,
   MaterialProperties,
   MeshNode,
+  BuiltNode,
   ExpressionStatementNode,
   Expression,
   Vector3,
@@ -307,6 +308,7 @@ import {
   refractionOf,
   type Refraction,
 } from "./refraction";
+import { TOON_KEY, finishToons, type Toon } from "./toon";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 import {
   MAX_SKELETON_BONES,
@@ -362,6 +364,16 @@ import {
   type RigProportions,
 } from "./rig";
 import { rigPalette, rigSource } from "./rigShapes";
+import {
+  ANIME_PALETTE,
+  animeHands,
+  animeShapes,
+  type AnimeGesture,
+  type AnimeExpression,
+  type AnimeFacePlan,
+  type AnimeMouth,
+} from "./anime";
+import { animeSwings } from "./animeBones";
 import {
   bakeDance,
   type BakedDance,
@@ -1182,6 +1194,9 @@ type MaterialState = {
   /** How the shape bends what is behind it (`refraction ior 1.5 …`). It is
    *  see-through by that, so a preset's opacity is not applied with it. */
   refraction?: Refraction | undefined;
+  /** Cel shading and an ink line (`toon`), drawn by the viewers' shader and
+   *  their display; the colour is the shape's all the same. */
+  toon?: Toon | undefined;
   /** The opacity of the preset in force (`material glass`), 1 when absent:
    *  set by a preset, not multiplied, so the next preset starts afresh. */
   presetOpacity?: number | undefined;
@@ -1370,6 +1385,7 @@ function materialKey(state: MaterialState): string {
     state.noise ?? null,
     state.refraction ?? null,
     state.presetOpacity ?? null,
+    state.toon ?? null,
   ]);
 }
 
@@ -1664,6 +1680,7 @@ export class Converter {
       const textures = this.finishTextures(group);
       this.finishGrains(group);
       this.finishRefractions(group);
+      finishToons(group);
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.finishAnimation(group);
       this.finishJingle(group);
@@ -2017,6 +2034,8 @@ export class Converter {
         return this.convertExpressionStatement(node);
       case "mesh":
         return this.convertMesh(node);
+      case "built":
+        return this.convertBuilt(node);
       case "rotate":
         this.handleRotateCommand(node);
         return null;
@@ -3558,6 +3577,44 @@ export class Converter {
     return mesh;
   }
 
+  /** A shape the package made (`BuiltNode`), in the material in force with
+   *  the node's own in its place, placed as any shape is. */
+  private convertBuilt(node: BuiltNode): THREE.Mesh {
+    const state = cloneMaterialState(this.currentTransform().material);
+    if (node.color) {
+      state.color = new THREE.Color(...node.color);
+      state.texture = undefined;
+    }
+    if (node.roughness !== undefined) state.roughness = node.roughness;
+    if (node.metallicity !== undefined) state.metallicity = node.metallicity;
+    if (node.toon !== undefined) state.toon = node.toon ?? undefined;
+    const geometry = node.geometry();
+    // Its vertices' colours are shares of its own.
+    const shares = geometry.getAttribute("color");
+    if (shares && state.color)
+      for (let i = 0; i < shares.count; i++)
+        shares.setXYZ(
+          i,
+          shares.getX(i) * state.color.r,
+          shares.getY(i) * state.color.g,
+          shares.getZ(i) * state.color.b,
+        );
+    let material = this.createMaterial(
+      { properties: {} },
+      state,
+      geometry.hasAttribute("color"),
+    );
+    if (node.double && !Array.isArray(material)) {
+      // (Its own copy: the one made may be shared with other shapes.)
+      material = material.clone();
+      material.side = THREE.DoubleSide;
+    }
+    const mesh = this.makeMesh(geometry, material);
+    if (node.name) mesh.name = node.name;
+    this.applyCurrentTransform(mesh);
+    return mesh;
+  }
+
   /** `polygon { point … }`: one face from explicit 3D vertices, with `color`
    *  per vertex, loops and defines, as in a path block. */
   private polygonValue(node: ShapeNode): PolygonValue {
@@ -3926,6 +3983,8 @@ export class Converter {
     if (properties.refraction !== undefined)
       state.refraction =
         this.evaluator.evaluateRefraction(properties.refraction) ?? undefined;
+    if (properties.toon !== undefined)
+      state.toon = this.evaluator.evaluateToon(properties.toon) ?? undefined;
     return state;
   }
 
@@ -4125,6 +4184,7 @@ export class Converter {
     if (material.noise !== undefined) setNoise(state, material.noise);
     if (material.refraction !== undefined)
       state.refraction = material.refraction ?? undefined;
+    if (material.toon !== undefined) state.toon = material.toon ?? undefined;
     if (material.presetOpacity !== undefined)
       state.presetOpacity = material.presetOpacity;
   }
@@ -4182,6 +4242,9 @@ export class Converter {
         vertexColors
           ? {}
           : { [NOISE_KEY]: state.noise }),
+        ...(state.toon === undefined || refraction
+          ? {}
+          : { [TOON_KEY]: state.toon }),
       },
     };
     if (!refraction) return new THREE.MeshStandardMaterial(parameters);
@@ -4863,6 +4926,10 @@ export class Converter {
         if (node.refraction)
           state.refraction =
             this.evaluator.evaluateRefraction(node.refraction) ?? undefined;
+        break;
+      case "toon":
+        if (node.toon)
+          state.toon = this.evaluator.evaluateToon(node.toon) ?? undefined;
         break;
     }
   }
@@ -6780,14 +6847,20 @@ export class Converter {
     };
 
     // ── What it is ──
-    const person = kind === "humanoid" || kind === "chibi";
+    const anime = kind === "anime";
+    const person = kind === "humanoid" || kind === "chibi" || anime;
     const takes: RigOptionName[] = [
       "height",
       ...RIG_PROPORTIONS[kind],
       ...(kind === "bird" ? (["spread"] as const) : []),
       "accent",
       ...(person ? (["skin"] as const) : []),
+      ...(anime ? (["hair", "eyes"] as const) : []),
     ];
+    if (node.face && !anime)
+      throw refuse(
+        `has a \`face\` (line ${node.face.line}), which only a \`rig anime\` has`,
+      );
     for (const name of Object.keys(options) as RigOptionName[])
       if (!takes.includes(name))
         throw refuse(
@@ -6824,7 +6897,7 @@ export class Converter {
       options.spread ? between(options.spread.value, "spread", 0, 1) : 0,
     );
     const colour = (
-      name: "accent" | "skin",
+      name: "accent" | "skin" | "hair" | "eyes",
       own: readonly [number, number, number],
     ): readonly [number, number, number] => {
       const asked = options[name];
@@ -6832,7 +6905,13 @@ export class Converter {
       const [r, g, b] = this.evaluateRGBA(asked.value);
       return [r, g, b];
     };
-    const palette = rigPalette(kind);
+    const palette = anime
+      ? {
+          main: ANIME_PALETTE.outfit,
+          accent: ANIME_PALETTE.accent,
+          skin: ANIME_PALETTE.skin,
+        }
+      : rigPalette(kind);
     const accent = colour("accent", palette.accent);
     const skin = colour("skin", palette.skin);
     const bare = new Set<string>();
@@ -6940,7 +7019,28 @@ export class Converter {
     const danced = node.dance
       ? this.rigDance(node, layout, refuse, placing)
       : undefined;
-    const keyed = baked ?? danced;
+    const moved = baked ?? danced;
+    // An anime rig's face, and the hands its keys say, which turn its
+    // fingers on top of what the rig's motion does.
+    const facePlan =
+      kind === "anime"
+        ? this.animeFace(node, moved?.times.at(-1) ?? 0)
+        : undefined;
+    // Its tails and skirt swing for a motion that ends where it began.
+    const hipsMoved = moved?.motions.get("hips")?.position ?? [];
+    const swing =
+      hipsMoved.length < 6 ||
+      Math.hypot(
+        ...[0, 1, 2].map(
+          (axis) =>
+            (hipsMoved[axis] as number) -
+            (hipsMoved[hipsMoved.length - 3 + axis] as number),
+        ),
+      ) < 0.02;
+    const keyed =
+      facePlan && facePlan.hands.length > 0
+        ? animeHands(layout, facePlan, moved)
+        : moved;
 
     const group = this.convertSkeleton(
       {
@@ -6991,6 +7091,25 @@ export class Converter {
             : [];
         }),
         shapes: () => {
+          if (anime) {
+            const own = this.currentTransform().material.color;
+            return withLine(
+              animeShapes(
+                layout,
+                {
+                  hair: colour("hair", ANIME_PALETTE.hair),
+                  eyes: colour("eyes", ANIME_PALETTE.eyes),
+                  skin,
+                  outfit: own ? [own.r, own.g, own.b] : ANIME_PALETTE.outfit,
+                  accent,
+                },
+                bare,
+                facePlan ?? this.animeFace(node, 0),
+                swing,
+              ),
+              line,
+            );
+          }
           const source = rigSource(
             layout,
             {
@@ -7079,6 +7198,69 @@ export class Converter {
   /** A rig's `dance`: its lines read, its beat the `jingle`'s, and its moves
    *  worked out (`dance.ts`). A `formation`'s marks for it are put in
    *  seconds of the dance's beat. */
+  /** An `anime` rig's `face` in seconds: its keys at the jingle's beats
+   *  and bars, and the length its keys loop over — the rig's motion's, or,
+   *  for a rig that stands still, a while past its last key. */
+  private animeFace(node: RigNode, moving: number): AnimeFacePlan {
+    const face = node.face;
+    const where = `\`face\`${lineOf(face?.line)}`;
+    const keys = (face?.keys ?? []).map((key) => {
+      const time = this.evaluator.evaluateToNumber(key.time);
+      if (!Number.isFinite(time) || time < 0)
+        throw new Error(
+          `${where}: its \`key\` (line ${key.line}) needs a time of 0 or more, not ${time}`,
+        );
+      return { ...key, seconds: this.stageSeconds(time, key.unit) };
+    });
+    if (keys.length > MAX_POSE_KEYS)
+      throw new ShapeScriptLimitError(
+        `${where} has more than ${MAX_POSE_KEYS} \`key\` lines`,
+      );
+    let every = 4;
+    if (face?.blink?.none) every = 0;
+    else if (face?.blink?.every) {
+      every = this.evaluator.evaluateToNumber(face.blink.every);
+      if (!(every >= 0.5 && every <= 60))
+        throw new Error(
+          `${where}: \`blink every\` (line ${face.blink.line}) needs from 0.5 to 60 seconds, not ${readable(every)}`,
+        );
+    }
+    const last = Math.max(0, ...keys.map((key) => key.seconds));
+    const duration = moving > 0 ? moving : Math.max(6, last + 2);
+    if (moving > 0 && last > moving + 1e-6)
+      this.warn(
+        `${where} has a key at ${readable(last)} s, after the rig's motion ends at ${readable(moving)} s: it is not shown`,
+      );
+    const sorted = [...keys].sort((a, b) => a.seconds - b.seconds);
+    return {
+      duration,
+      every,
+      blinks: sorted.filter((key) => key.blink).map((key) => key.seconds),
+      winks: sorted.flatMap((key) =>
+        key.wink ? [{ time: key.seconds, side: key.wink }] : [],
+      ),
+      expressions: sorted.flatMap((key) =>
+        key.expression
+          ? [{ time: key.seconds, name: key.expression as AnimeExpression }]
+          : [],
+      ),
+      mouths: sorted.flatMap((key) =>
+        key.mouth ? [{ time: key.seconds, name: key.mouth as AnimeMouth }] : [],
+      ),
+      hands: sorted.flatMap((key) =>
+        key.hands
+          ? [
+              {
+                time: key.seconds,
+                gesture: key.hands.gesture as AnimeGesture,
+                side: key.hands.side ?? "both",
+              },
+            ]
+          : [],
+      ),
+    };
+  }
+
   private rigDance(
     node: RigNode,
     layout: RigLayout,
@@ -7240,7 +7422,9 @@ export class Converter {
             ),
           ),
       );
-      const motion = baked?.motions.get(name);
+      // A bone its rig swings (an anime rig's twin tails and skirt) is moved
+      // by its `sway` alone, so it takes none of the baked motion.
+      const motion = animeSwings(name) ? undefined : baked?.motions.get(name);
       const bone: BoneNode = {
         type: "bone",
         ...(line === undefined ? {} : { line }),
@@ -10832,6 +11016,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "body",
   "text",
   "mesh",
+  "built",
   "path",
 ]);
 

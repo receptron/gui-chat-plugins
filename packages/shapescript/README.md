@@ -3060,11 +3060,15 @@ rig robot {
   and the body's place mixed likewise. A foot that is down in the same place in both stays
   locked; one that is down in two places (a walk into a tap) steps between them, lifted, and is
   never slid. The last move blends into the first, round the loop.
-- **Overlays.** `with wave`, `with jazz` (jazz hands), `with clap`, `with point` turn an arm, or
-  both (`left`, `right`, `both`; a wave and a point are the right arm's unless told), over what
-  the move does with the rest of the body: waving while it sidesteps. `with nod` adds a nod to
-  the head's own turn. An overlay comes and goes with its move's blend, and keeps the dance's
-  beat from one move to the next. Arms are the two-legged kinds'; `nod` is any kind's.
+- **Overlays.** `with wave`, `with jazz` (jazz hands), `with clap`, `with point`, `with hips`
+  (hands on the hips, elbows out, a bounce on the beat), `with cheer` (both arms up in a V,
+  punched higher on each beat) and `with cheek` (a hand up by the cheek, for a wink and a peace
+  sign in a close-up) turn an arm, or both (`left`, `right`, `both`; a wave, a point and a cheek
+  are the right arm's unless told), over what the move does with the rest of the body: waving
+  while it sidesteps. `with nod` adds a nod to the head's own turn. An overlay comes and goes
+  with its move's blend, and keeps the dance's beat from one move to the next. Arms are the
+  two-legged kinds'; `nod` is any kind's. A `sidestep`, `heel` or `kick` opens the arms out
+  about level by itself; give it an overlay where a T is not wanted.
 - **Feet** are the rig's `ik`s, as a clip's, locked while they are down and solved once, from
   the beginning of the dance to its end; the body is carried as low as the legs need and no lower.
   A spinning foot turns on its ball, which stays where it came down.
@@ -3622,6 +3626,67 @@ line for a finale under falling confetti and bursts of stars; the camera follows
 the three, closes in on the chibi as they spin, cranes up as they cross, and comes back to the
 opening view; a follow-spot on each flashes white on the finale, and two beams sweep the
 curtain.
+
+### A cel-shaded character with a face: `rig anime`, `face`, `toon`
+
+`rig anime` is a rig (it takes `height`, the person proportions, `clip`, `dance`, a place in a
+`formation`, `attach` and `bare` as the others do) drawn as a character from a Japanese
+animated film, about six and a half heads tall, in geometry of its own: a tapered body with a
+fine neck and narrow wrists, knees and ankles; hands of five fingers on two bones each; a face
+drawn onto a real head (a soft, short chin; almond eyes lifted at the outer corner, with a
+dark winged liner, gradient irises and highlights; brows, a small nose, blush); a fringe parted
+a little off the middle, its broad locks sweeping out and curling in to a scalloped edge, side
+locks framing the face, a glossy band and twin tails tied high, each a bundle of slim locks
+that taper to points of their own lengths, shaded gold to amber; an off-shoulder frilled
+concert dress with a laced corset, a belt whose gold buckle sits over the skirt, a lace choker,
+gloves, a pleated flared skirt, safety shorts and over-the-knee boots. Every part is a solid
+form that turns with the view; none is a flat card. A ball on each upper arm's bone fills the
+shoulder as the arm is raised; the bare leg ends inside the boot, so none shows through it at
+the knee; the skirt is drawn from both sides, so where a raised knee folds it no hole shows.
+The twin tails and the skirt swing by `sway`s on bones of the rig's own
+(`"twin tail left 1"` … `"twin tail left tip"`, `"skirt 1"` … `"skirt 10 tip"`), which no clip
+or dance moves. They swing for a motion that ends where it began, and hang still on a walk, a run
+or a dance that travels, which jumps back as it loops.
+
+```
+rig anime {
+    orientation 0 0.5 0
+    hair 1 0.72 0.3          // and eyes, skin, color (the outfit), accent (buckle, eyelets)
+    eyes 0.08 0.3 0.95
+    color 0.03 0.03 0.035
+    accent 0.9 0.62 0.18
+    dance { step bars 2 with clap }
+    face {
+        blink every 3                    // about; 4 by default; or blink none
+        key 0 expression smile
+        key bar 1 expression grin wink right hands peace right
+        key bar 1.5 mouth a              // vowels: rest n a i u e o
+        key bar 2 mouth rest hands relaxed
+    }
+}
+```
+
+- **Its face** plays on the shared timeline, in seconds, beats or bars: `expression` (calm,
+  smile, happy, grin, surprised, sad, angry) sets the eyes, brows and mouth together; `mouth`
+  shows a vowel and holds until the next; `wink left|right` and `blink` close an eye for a
+  moment; it blinks by itself at seeded intervals, the same at every seek. `hands relaxed|open|
+fist|peace|point [left|right|both]` turns the fingers over what the dance does. A rig with a
+  face and no motion moves for its face alone (6 s, or 2 s past its last key).
+- **Colours**: unset, lavender hair, teal eyes, a navy dress and silver.
+- **`toon`** is a material line for any shape: `toon` alone, or with `shade R G B` (what its
+  shadowed side is multiplied by), `outline W` (0 to 8), `ink R G B` and `gloss G` (0 to 4);
+  `toon none` turns it off. The lit side is flat with a sharp, smooth edge to the shadow.
+- **Ink outlines** are drawn by the viewer beside the model (an inverted hull, about two
+  pixels on a 1080-line screen at any distance, at `outline 1`), never in the model: its size,
+  the report and every export are the same with them as without. A dark toon takes a thin sheen
+  at its edge where a light reaches it, so black cloth keeps its folds and its outline on a dark
+  ground.
+- Script lights add up on a toon's flat colours: light one softly, so that all the lights on it
+  come to about 1.
+
+The sample "An Idol's Encore" has the default colours sing and dance eight bars on a lit stage
+to an original tune: the camera cuts to her face as she winks with a peace sign, circles her
+spin, goes low for the kick and cranes up for the end, under stars and confetti.
 
 ### The whole motion in a GLB or a USDZ
 

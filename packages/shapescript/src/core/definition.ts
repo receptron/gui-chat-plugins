@@ -458,6 +458,40 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+- rig anime (not upstream's: a cel-shaded anime character for dance and close-ups, 1.58 tall, about six and a half
+  heads — reach for it for an idol, a singer or a girl drawn in a Japanese animated film's manner. It is a rig: height,
+  the person proportions, clip, dance, formation, attach, bare and the bones above all work; its own geometry is drawn
+  with toon shading and ink outlines: a face drawn on a real head (gradient irises with highlights, lashes, brows,
+  blush), a parted fringe, twin tails and a pleated skirt that swing by themselves (sways on its own bones "twin tail
+  left 1" … "twin tail left tip" and "skirt 1" … "skirt 10 tip": no dance moves them; they hang still for a clip or
+  dance that ends away from where it began), an off-shoulder frilled concert dress with a corset and buckle, choker,
+  gloves with fingers, safety shorts and over-the-knee boots. Colours: hair,
+  eyes, skin, color (the outfit), accent (buckle and eyelets); unset it has lavender hair, teal eyes, a navy dress and
+  silver. Each hand has five fingers of two bones ("index right 1", "index right 2", thumb, middle, ring, little).
+  face { … } (anime only) plays its face on the shared timeline: blink every S (about; 4 by default, 0.5 to 60) or
+  blink none; key [bar|beat] T then any of expression calm|smile|happy|grin|surprised|sad|angry, mouth
+  rest|n|a|i|u|e|o (vowels, ready for speech), wink left|right, blink, hands relaxed|open|fist|peace|point
+  [left|right|both]. Each holds until the next key that says it. A rig with a face and no dance moves for its face
+  (6 s, or 2 s past its last key). Light a toon softly: script lights add up, and about 1 in all shows its colours):
+  rig anime {
+      orientation 0 0.5 0
+      hair 1 0.72 0.3
+      eyes 0.08 0.3 0.95
+      color 0.03 0.03 0.035
+      accent 0.9 0.62 0.18
+      dance { step bars 2 with clap }
+      face {
+          key 0 expression smile
+          key bar 1 expression grin wink right hands peace right
+          key bar 1.5 mouth a
+          key bar 1.75 mouth o
+          key bar 2 mouth rest hands relaxed
+      }
+  }
+- toon (not upstream's: cel shading for any shape, a material line: toon, or toon with any of shade R G B (the colour
+  its shadowed side is multiplied by, 0.66 0.6 0.74), outline W (ink outline width, 0 to 8; 1 a fine line drawn by
+  the viewer beside the model, in no export), ink R G B (its colour), gloss G (a hard highlight, 0 to 4). toon none
+  turns it off inside a block that has it)
 - skeleton (not upstream's: a character, an animal or a machine with joints. Each bone "name" is a joint and what it
   carries; a bone inside another hangs from it and goes where it goes, so write hips, then in it chest and the
   thighs, in a thigh its shin, in the shin its foot. position (and orientation) is where the joint rests in the bone
@@ -741,8 +775,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   dug in ahead, toe up), kick, sidestep left|right (a step and a close every 2 beats, beats in 2s, stride S),
   spin left|right (turns N, 1 without it; half a turn a beat at most), hold (stands on the beat), and walk, run,
   jump (2 beats a cycle, stride S). left|right on step, tap, heel and kick says which foot leads; tap, heel and
-  kick are for two legs. End a line with "with wave|jazz|clap|point [left|right|both]" (arms: humanoid, chibi,
-  robot) or "with nod" to turn only those bones over the move: waving while it sidesteps. The beat is the
+  kick are for two legs. End a line with "with wave|jazz|clap|point|hips|cheer|cheek [left|right|both]" (arms:
+  humanoid, chibi, robot, anime; hips: hands on the hips, cheer: both up in a V, cheek: a hand up by the cheek, for a
+  wink and a peace sign in a close-up) or "with nod" to turn only those bones over the move: waving while it
+  sidesteps; give every move arms so none stands with them out level. The beat is the
   jingle's tempo from its start — write the jingle ABOVE the rigs — or the dance's own tempo line, or 120. Feet
   stay planted through every move and blend; a dance whose sidesteps come back and whose spins are whole turns
   loops without a jump; give rigs that dance together the same number of beats, and the music as many):

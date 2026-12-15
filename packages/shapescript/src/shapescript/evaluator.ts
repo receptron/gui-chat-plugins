@@ -6,12 +6,14 @@ import {
   GrainSpec,
   NoiseSpec,
   RefractionSpec,
+  ToonSpec,
   MaterialExpr,
   SceneNode,
 } from "./types";
 import { GRAIN_RING, type Grain } from "./grain";
 import { NOISE_CELL, type Noise } from "./noise";
 import { MAX_IOR, REFRACTION_DEFAULTS, type Refraction } from "./refraction";
+import { MAX_TOON_OUTLINE, TOON_DEFAULTS, type Toon } from "./toon";
 import {
   type MeshValue,
   type PolygonValue,
@@ -69,6 +71,8 @@ export interface MaterialValue {
   noise?: Noise | null;
   /** How it bends what is behind it; null ends that. */
   refraction?: Refraction | null;
+  /** Cel shading and an ink line; null ends that. */
+  toon?: Toon | null;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
    *  `opacity` multiplies, so one preset after another starts afresh. */
   presetOpacity?: number;
@@ -1058,7 +1062,52 @@ export class Evaluator {
       material.noise = this.evaluateNoise(expr.properties.noise);
     if (expr.properties.refraction)
       material.refraction = this.evaluateRefraction(expr.properties.refraction);
+    if (expr.properties.toon)
+      material.toon = this.evaluateToon(expr.properties.toon);
     return material;
+  }
+
+  /** A `toon` line as values: null for `toon none`. */
+  evaluateToon(spec: ToonSpec): Toon | null {
+    if (spec.none) return null;
+    const colour = (
+      expr: Expression | undefined,
+      otherwise: readonly [number, number, number],
+      what: string,
+    ): [number, number, number] => {
+      if (expr === undefined) return [...otherwise];
+      const [r, g, b] = this.evaluateToRGBA(expr);
+      if (![r, g, b].every((each) => Number.isFinite(each) && each >= 0))
+        throw new Error(
+          `\`toon\` needs its \`${what}\` to be a colour of finite numbers, 0 or more`,
+        );
+      return [r, g, b];
+    };
+    const number = (
+      expr: Expression | undefined,
+      otherwise: number,
+      what: string,
+      most: number,
+    ): number => {
+      if (expr === undefined) return otherwise;
+      const value = toNumber(this.evaluate(expr));
+      if (!Number.isFinite(value) || value < 0 || value > most)
+        throw new Error(
+          `\`toon\` needs its \`${what}\` to be from 0 to ${most}, not ${value}`,
+        );
+      return value;
+    };
+    return {
+      shade: colour(spec.shade, TOON_DEFAULTS.shade, "shade"),
+      outline: number(
+        spec.outline,
+        TOON_DEFAULTS.outline,
+        "outline",
+        MAX_TOON_OUTLINE,
+      ),
+      ink: colour(spec.ink, TOON_DEFAULTS.ink, "ink"),
+      gloss: number(spec.gloss, TOON_DEFAULTS.gloss, "gloss", 4),
+    };
   }
 
   /** A `noise` line as values: null for `noise none`. Its `seed` is a number

@@ -28,6 +28,7 @@ import * as THREE from "three";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
 import { forgetBounds } from "../shapescript/pose";
+import { outlinesOf } from "./outline";
 import { particlesOf } from "../shapescript/particles";
 import { skinsOf } from "../shapescript/skin";
 import { movedRoots } from "./playback";
@@ -304,11 +305,15 @@ export function createModelDisplay(
   // A model's `particles` are drawn beside it (`particles.ts`), each block
   // one instanced mesh whose matrices its seeks write: in one group with
   // what is drawn of the model, which is the model itself or the tree here.
+  // So are the ink lines of its `toon` shapes (`outline.ts`).
   const particles = particlesOf(source)?.object;
-  if (!particles) return display;
+  const outlines = outlinesOf(display.object);
+  if (!particles && !outlines) return display;
   const stage = new THREE.Group();
   stage.name = STAGE_NAME;
-  stage.add(display.object, particles);
+  stage.add(display.object);
+  if (particles) stage.add(particles);
+  if (outlines) stage.add(outlines.group);
   return {
     source,
     object: stage,
@@ -318,6 +323,7 @@ export function createModelDisplay(
     dispose() {
       stage.removeFromParent();
       stage.clear();
+      outlines?.dispose();
       display.dispose();
     },
   };

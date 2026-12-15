@@ -38,6 +38,7 @@ import {
   GrainSpec,
   NoiseSpec,
   RefractionSpec,
+  ToonSpec,
   TubeNode,
   TubeCommand,
   TubePointCommand,
@@ -83,6 +84,8 @@ import {
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
+import { RIG_COLOR_OPTIONS, type RigFaceKey, type RigFaceNode } from "./types";
+import { ANIME_EXPRESSIONS, ANIME_GESTURES, ANIME_MOUTHS } from "./animeBones";
 import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { RIG_CLIPS, RIG_KINDS } from "./rig";
 import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
@@ -114,6 +117,8 @@ const RIG_OPTIONS: readonly RigOptionName[] = [
   "spread",
   "accent",
   "skin",
+  "hair",
+  "eyes",
 ];
 const DANCE_OPTIONS: readonly RigDanceOption[] = ["tempo", "meter", "blend"];
 const DANCE_MOVE_OPTIONS: readonly RigDanceMoveOption[] = [
@@ -914,6 +919,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.grain) material.grain = properties.grain;
   if (properties.noise) material.noise = properties.noise;
   if (properties.refraction) material.refraction = properties.refraction;
+  if (properties.toon) material.toon = properties.toon;
   return material;
 }
 
@@ -1579,6 +1585,10 @@ export class Parser {
         }
         if (this.isRefractionLine(token)) {
           properties.refraction = this.parseRefraction();
+          return true;
+        }
+        if (this.isToonLine(token)) {
+          properties.toon = this.parseToon();
           return true;
         }
         const key = String(token.value);
@@ -2290,6 +2300,72 @@ export class Parser {
         );
       this.advance();
       refraction[option] = this.parseExpression();
+    }
+  }
+
+  /** Which of a `toon` line's options a token begins, if any. */
+  private toonOption(
+    token: Token,
+  ): "shade" | "outline" | "ink" | "gloss" | undefined {
+    return (["shade", "outline", "ink", "gloss"] as const).find((word) =>
+      this.isWord(token, word),
+    );
+  }
+
+  /** `toon` at the start of a line, as `refraction` is: a word, not a
+   *  keyword, where the script has given it no meaning of its own. */
+  private isToonLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "toon") &&
+      (next.type === TokenType.NEWLINE ||
+        next.type === TokenType.RBRACE ||
+        next.type === TokenType.EOF ||
+        this.isWord(next, "none") ||
+        this.toonOption(next) !== undefined) &&
+      !this.isTaken("toon")
+    );
+  }
+
+  /** `toon [shade r g b] [outline w] [ink r g b] [gloss g]`, in any order, or
+   *  `toon none`. A colour takes one to three numbers. */
+  private parseToon(): ToonSpec {
+    this.advance(); // consume 'toon'
+    const toon: ToonSpec = {};
+    if (this.isWord(this.current(), "none")) {
+      this.advance();
+      toon.none = true;
+    }
+    for (;;) {
+      const token = this.current();
+      const option = this.toonOption(token);
+      if (!option) return toon;
+      if (toon.none || toon[option] !== undefined)
+        throw new ParseError(
+          toon.none
+            ? "`toon none` takes nothing after it"
+            : `\`toon\` takes one \`${option}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      if (option === "outline" || option === "gloss") {
+        toon[option] = this.parseExpression();
+        continue;
+      }
+      const elements = this.withValueList(true, () => {
+        const read = [this.parseExpression()];
+        while (
+          this.startsComponent() &&
+          this.toonOption(this.current()) === undefined
+        )
+          read.push(this.parseExpression());
+        return read;
+      });
+      const [first] = elements;
+      toon[option] =
+        elements.length > 1 || !first ? { type: "tuple", elements } : first;
     }
   }
 
@@ -3873,10 +3949,9 @@ export class Parser {
           node.options[option] = {
             line: token.line,
             // (A colour may be several numbers.)
-            value:
-              option === "accent" || option === "skin"
-                ? this.parseVectorOrExpression()
-                : this.parsePathValue(),
+            value: (RIG_COLOR_OPTIONS as readonly string[]).includes(option)
+              ? this.parseVectorOrExpression()
+              : this.parsePathValue(),
           };
           this.expectEndOfStatement();
         } else if (this.isAnimateLine(token, "clip")) {
@@ -3899,6 +3974,19 @@ export class Parser {
               token,
             );
           node.dance = this.parseRigDance();
+          this.skipNewlines();
+        } else if (
+          this.isWord(token, "face") &&
+          this.peek().type === TokenType.LBRACE &&
+          this.peek().line === token.line &&
+          !this.isTaken("face")
+        ) {
+          if (node.face)
+            throw wrong(
+              "A `rig` has one `face`, and this is another — write all its keys in one",
+              token,
+            );
+          node.face = this.parseRigFace();
           this.skipNewlines();
         } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
           if (node.bare) throw wrong("`rig` takes one `bare`", token);
@@ -3995,6 +4083,133 @@ export class Parser {
       } else
         throw wrong(
           `A \`dance\` has a move a line, one of ${DANCE_MOVES.join(", ")}, or its \`tempo\`, \`meter\` or \`blend\`${said === undefined ? "" : `, not \`${said}\``}`,
+          token,
+        );
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `face { blink every 3; key bar 2 expression happy mouth a; key beat 9
+   *  wink left }`: its words read here alone, as a `dance`'s are. */
+  private parseRigFace(): RigFaceNode {
+    const word = this.advance(); // consume 'face'
+    const wrong = (why: string, token: Token): ParseError =>
+      new ParseError(
+        `${why} — as \`key bar 2 expression happy\`, \`key 3.5 wink left\`, \`key beat 6 mouth a\`, \`key bar 4 hands peace right\` or \`blink every 3\``,
+        token.line,
+        token.column,
+      );
+    const node: RigFaceNode = { line: word.line, keys: [] };
+    const said = (token: Token): string | undefined =>
+      token.type === TokenType.IDENTIFIER || typeof token.value === "string"
+        ? String(token.value).toLowerCase()
+        : undefined;
+    const pick = <T extends string>(
+      list: readonly T[],
+      what: string,
+      token: Token,
+    ): T => {
+      const value = this.current();
+      const name = value.line === token.line ? said(value) : undefined;
+      const found = list.find((each) => each === name);
+      if (!found)
+        throw wrong(
+          `A \`${what}\` is one of ${list.join(", ")}${name === undefined ? "" : `, not \`${name}\``}`,
+          value,
+        );
+      this.advance();
+      return found;
+    };
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const first = said(token);
+      if (first === "blink") {
+        if (node.blink) throw wrong("A `face` takes one `blink` line", token);
+        this.advance();
+        const next = this.current();
+        if (next.line === token.line && said(next) === "none") {
+          this.advance();
+          node.blink = { line: token.line, none: true };
+        } else if (next.line === token.line && said(next) === "every") {
+          this.advance();
+          if (this.current().line !== token.line || !this.startsValue())
+            throw wrong(
+              "`blink every` needs the seconds between blinks",
+              token,
+            );
+          node.blink = { line: token.line, every: this.parsePathValue() };
+        } else
+          throw wrong(
+            "A `blink` line is `blink none` or `blink every S`",
+            token,
+          );
+      } else if (first === "key") {
+        this.advance();
+        const unit = this.timeUnit(token);
+        if (this.current().line !== token.line || !this.startsValue())
+          throw wrong("A `key` needs its time", token);
+        const key: RigFaceKey = {
+          line: token.line,
+          ...(unit ? { unit } : {}),
+          time: this.parsePathValue(),
+        };
+        let any = false;
+        while (
+          this.current().line === token.line &&
+          this.current().type !== TokenType.NEWLINE &&
+          this.current().type !== TokenType.RBRACE &&
+          this.current().type !== TokenType.EOF
+        ) {
+          const at = this.current();
+          const name = said(at);
+          const twice = (): ParseError =>
+            wrong(`A \`key\` takes one \`${name}\``, at);
+          if (name === "expression") {
+            if (key.expression) throw twice();
+            this.advance();
+            key.expression = pick(ANIME_EXPRESSIONS, "expression", at);
+          } else if (name === "mouth") {
+            if (key.mouth) throw twice();
+            this.advance();
+            key.mouth = pick(ANIME_MOUTHS, "mouth", at);
+          } else if (name === "wink") {
+            if (key.wink) throw twice();
+            this.advance();
+            key.wink = pick(["left", "right"] as const, "wink", at);
+          } else if (name === "blink") {
+            if (key.blink) throw twice();
+            this.advance();
+            key.blink = true;
+          } else if (name === "hands") {
+            if (key.hands) throw twice();
+            this.advance();
+            const gesture = pick(ANIME_GESTURES, "hands", at);
+            const side = this.current();
+            const which = side.line === token.line ? said(side) : undefined;
+            if (which === "left" || which === "right" || which === "both") {
+              this.advance();
+              key.hands = { gesture, side: which };
+            } else key.hands = { gesture };
+          } else
+            throw wrong(
+              `A face \`key\` says \`expression\`, \`mouth\`, \`wink\`, \`blink\` or \`hands\`${name === undefined ? "" : `, not \`${name}\``}`,
+              at,
+            );
+          any = true;
+        }
+        if (!any) throw wrong("A `key` needs what the face does then", token);
+        node.keys.push(key);
+      } else
+        throw wrong(
+          `A \`face\` has \`key\` lines and a \`blink\` line${first === undefined ? "" : `, not \`${first}\``}`,
           token,
         );
       this.expectEndOfStatement();
@@ -5358,6 +5573,13 @@ export class Parser {
               property: "refraction",
               value: { type: "number", value: 0 },
               refraction: this.parseRefraction(),
+            };
+          if (this.isToonLine(token))
+            return {
+              type: "material",
+              property: "toon",
+              value: { type: "number", value: 0 },
+              toon: this.parseToon(),
             };
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();

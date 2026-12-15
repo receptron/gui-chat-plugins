@@ -30,6 +30,7 @@ export function rigPalette(kind: RigLayout["kind"]): Required<RigPalette> {
   const skin: RigColor = [0.93, 0.72, 0.56];
   switch (kind) {
     case "humanoid":
+    case "anime":
       return { main: [0.2, 0.46, 0.62], accent: [0.17, 0.19, 0.27], skin };
     case "chibi":
       return { main: [0.93, 0.42, 0.3], accent: [0.22, 0.27, 0.42], skin };
@@ -769,6 +770,13 @@ export function rigSource(
   bare: ReadonlySet<string>,
 ): RigSource {
   const drawing = new Drawing(layout, bare);
-  const draw = { humanoid: person, chibi: person, robot, quadruped: cat, bird };
+  const draw = {
+    humanoid: person,
+    chibi: person,
+    anime: person,
+    robot,
+    quadruped: cat,
+    bird,
+  };
   return draw[layout.kind](drawing, palette);
 }

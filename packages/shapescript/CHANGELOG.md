@@ -746,6 +746,45 @@ cut …` jumps there, the shot before held until then. `target "lead"` looks at,
     `ScriptParticles` and `ParticlesDraft`.
   - New sample: "Three Dancers Trade Places", a dancer, a chibi and a robot who trade places
     round a triangle to an original tune of eight bars, with a finale under confetti and stars.
+- **A cel-shaded character with a face: `rig anime`, `face` and `toon`.** An extension of this
+  package. `rig anime { … }` is a rig of its own geometry, drawn as in a Japanese animated film:
+  slender, about six and a half heads tall, with fingers on two bones each, a face drawn onto a
+  real head (gradient irises with highlights, lashes, brows, blush), clumped bangs, twin tails
+  and a pleated skirt that swing by themselves, and a modest concert dress with a corset, choker,
+  gloves, shorts and tall boots; `hair`, `eyes`, `skin`, `color` and `accent` colour it. A
+  `face { … }` block keys `expression`, `mouth` (vowels), `wink`, `blink` and `hands` (gestures)
+  on the shared timeline, in seconds, beats or bars, with seeded blinks between, so a seek is
+  the same whatever came before. `toon` is a material line for any shape (`shade`, `outline`,
+  `ink`, `gloss`; `toon none`): flat light and shadow with a sharp, smooth edge, kept by its
+  material's clones. Ink outlines are drawn by both viewers beside the model, about a line wide
+  on the screen; they are not part of the model, its report or any export (README, "A
+  cel-shaded character with a face").
+  - A rig's clip or dance no longer keys the bones its `sway`s swing (the anime rig's tails and
+    skirt). Other rigs have no such bones and are unchanged.
+  - `RIG_KINDS` and `RigKind` on `.` have `"anime"`.
+  - Under `toon`, the shadowed side takes 0.45 of each light, tinted, and the lit
+    side 0.8 to 1 of it, so that several lights do not add up to white.
+  - New sample: "An Idol's Encore", an idol in the default colours who sings, winks and dances
+    eight bars on a lit stage, filmed with cuts to her face, to an original tune.
+  - Drawn closer to its manner after review: a softer, shorter chin; almond eyes lifted at the
+    outer corner with a dark winged liner, a smaller iris and a finer brow of the hair's tone; a
+    nose drawn in a short line; a fringe parted off the middle whose broad locks curl in to a
+    scalloped edge, and side locks turned to frame the face. The twin tails were fat tubes
+    that kinked and broke into spikes as they swung (their locks were offset across the world,
+    not across the tail, and stepped along it): each is now eleven slim lens-shaped locks laid
+    in the tail's own frame along a smooth line from inside the tie, each tapering to its own
+    point, shaded gold to amber with a fine ink of the hair's tone; its bones arc out and down.
+    A ball on each upper arm's bone fills the shoulder as an arm is raised; the shoulders slope
+    into the neck. The belt and its larger gold buckle sit over the skirt instead of under it;
+    the choker has a lace knot at its front. The boots come over the knee and the bare leg ends
+    inside them, so no skin shows through at the knee, and the shafts have no highlight stripe.
+    The skirt's pleats are deeper; a lifted knee no longer shows through it (its thigh
+    colliders are as thick as the leg, and its strands may give further, stiffer and damped).
+  - `with hips`, `with cheer` and `with cheek` dance overlays: hands on the hips, both arms up
+    in a V, and a hand up by the cheek for a wink and a peace sign in a close-up. A built
+    part may be drawn from both sides (`double`), as the anime skirt is.
+  - Ink outlines are about twice as wide (about two pixels on a 1080-line screen), and a dark
+    toon takes a thin sheen at its edge where a light reaches it.
 
 ## 8.4.1
 
