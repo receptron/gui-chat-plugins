@@ -23,7 +23,15 @@ export default defineConfig({
     },
     rollupOptions: {
       external: ["manifold-3d"],
-      output: { inlineDynamicImports: true },
+      output: {
+        inlineDynamicImports: true,
+        // A library in the es format is left its whitespace by Vite, for
+        // whoever bundles it next. Nothing bundles this one: it is put in
+        // the page as it is, and the page is sent whole to every host that
+        // reads it, so the whitespace goes. (Names and syntax are minified
+        // as they were.)
+        minify: { compress: true, mangle: true, codegen: true },
+      },
     },
   },
 });

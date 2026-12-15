@@ -2,7 +2,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CHECK_TOOL,
@@ -16,6 +16,7 @@ import {
   serve,
   type ToolResult,
 } from "../src/index";
+import { EARLIER_VIEW_URIS } from "../src/mcp";
 
 const VIEW_HTML = "<!doctype html><title>view</title>";
 const env = { view: async () => VIEW_HTML };
@@ -324,16 +325,97 @@ describe("the view", () => {
     });
   });
 
-  it("has nothing at another address", async () => {
-    const response = await post({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "resources/read",
-      params: { uri: "ui://shapescript/other.html" },
-    });
-    const answered = (await response.json()) as { error: { code: number } };
-    assert.equal(answered.error.code, -32602);
+  it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
+    const now = await ask<Read>("resources/read", { uri: VIEW_URI });
+    assert.equal(now.contents[0]?.uri, VIEW_URI);
+    assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.2.0.html",
+      "ui://shapescript/view-0.1.0.html",
+    ]);
+    for (const uri of EARLIER_VIEW_URIS) {
+      const { contents } = await ask<Read>("resources/read", { uri });
+      assert.equal(contents.length, 1);
+      assert.equal(contents[0]?.uri, uri, "the address asked by");
+      assert.equal(contents[0]?.text, VIEW_HTML);
+      assert.equal(contents[0]?.mimeType, "text/html;profile=mcp-app");
+      assert.deepEqual(contents[0]?._meta, now.contents[0]?._meta);
+    }
   });
+
+  it("names only the address of today, in the list and on the tools", async () => {
+    const { resources } = await ask<{ resources: { uri: string }[] }>(
+      "resources/list",
+    );
+    const { tools } = await ask<{ tools: Tool[] }>("tools/list");
+    const said = JSON.stringify({ resources, tools });
+    assert.ok(said.includes(VIEW_URI));
+    for (const uri of EARLIER_VIEW_URIS) assert.ok(!said.includes(uri), uri);
+    assert.ok(!EARLIER_VIEW_URIS.includes(VIEW_URI));
+  });
+
+  it("has nothing at another address", async () => {
+    for (const uri of [
+      "ui://shapescript/other.html",
+      "ui://shapescript/view.html",
+      "ui://shapescript/view-0.0.9.html",
+      "ui://shapescript/view-0.2.2.html",
+      "ui://shapescript/view-0.2.0.html?x",
+      "ui://shapescript/VIEW-0.2.0.html",
+      "ui://other/view-0.2.0.html",
+      "",
+      undefined,
+      ["ui://shapescript/view-0.2.0.html"],
+    ]) {
+      const response = await post({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "resources/read",
+        params: { uri },
+      });
+      const answered = (await response.json()) as {
+        result?: unknown;
+        error: { code: number };
+      };
+      assert.equal(answered.result, undefined, String(uri));
+      assert.equal(answered.error.code, -32602, String(uri));
+    }
+  });
+});
+
+describe("the built view", () => {
+  // (dist/view.html, where it is built: `yarn build`. CI builds before it
+  // tests; without the file there is nothing to hold, and it is skipped.)
+  const built = join(import.meta.dirname, "../dist/view.html");
+  const MOST_ANSWER_BYTES = 2_000_000;
+
+  it(
+    "is read as an answer under 2 MB, whole",
+    { skip: !existsSync(built) && "dist/view.html is not built" },
+    async () => {
+      const html = readFileSync(built, "utf8");
+      const response = await post(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "resources/read",
+          params: { uri: VIEW_URI },
+        },
+        { view: async () => html },
+      );
+      const answer = await response.text();
+      const bytes = Buffer.byteLength(answer);
+      assert.ok(bytes < MOST_ANSWER_BYTES, `${bytes} bytes`);
+      const read = JSON.parse(answer) as {
+        result: { contents: { text: string }[] };
+      };
+      assert.equal(read.result.contents[0]?.text, html);
+      // The page is whole: one script, closed, with the engine's samples and
+      // the MCP Apps client still in it.
+      assert.equal(html.split("</script>").length - 1, 1);
+      assert.match(html, /<\/script>\s*<\/body>\s*<\/html>\s*$/);
+      assert.ok(html.includes("shapescript-view"));
+    },
+  );
 });
 
 describe("the transport", () => {
