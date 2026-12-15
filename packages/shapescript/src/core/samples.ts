@@ -2458,11 +2458,24 @@ animate {
     name: "Physics",
     args: {
       title: "Marble Run",
-      script: `// Five marbles roll down three ramps and bounce down a stair of chime bars.
-// Nothing here says where a marble goes: physics works it out once, when the
-// model is built, from the gravity, the boxes and where each marble starts.
+      script: `// An instrument that marbles play: five of them roll down three ramps and
+// bounce down a stair of eight chime bars, each bar a note of its own.
+// Nothing here says where a marble goes or when a bar sounds: physics works it
+// out once, when the model is built, from the gravity, the boxes and where each
+// marble starts. Move a bar or change the gravity, and the tune changes with it.
 // A ball moves, a box stands still, and each is drawn as what its block
-// builds, or as the plain ball or box it is
+// builds, or as the plain ball or box it is. Press Sound to hear it
+
+// What the bars play, from the first and longest: five notes of the scale
+// that sound well together however the marbles overlap
+define notes "C4" "D4" "E4" "G4" "A4" "C5" "D5" "E5"
+
+// Soft chords under the marbles, written out: a chord every two seconds
+jingle {
+    tempo 120
+    reverb "hall"
+    electricpiano "C3+G3+E4:4 | A2+E3+C4:4 | F2+C3+A3:4 | G2+D3+G3:4 | C3+G3+E4:4 | A2+E3+C4:4 | C3+G3+C4:4" 0.3
+}
 
 define r 0.15
 define depth 0.5
@@ -2584,6 +2597,7 @@ physics {
             position (1.85 + i * 0.5) height(i) 0
             size 0.44 0.07 (0.95 - i * 0.05)
             restitution 0.2
+            sound vibraphone notes[i] 0.9
             color rainbow(i / 8)
             metallicity 0.5
             roughness 0.25

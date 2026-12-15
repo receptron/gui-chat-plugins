@@ -2700,8 +2700,8 @@ physics {
 - `physics`, `ball` and `box` are not keywords: a script's own block, function or value of the name
   keeps its meaning.
 
-**The impacts** are data, for what is to happen when a ball strikes something. No sound is made of
-them yet.
+**The impacts** are data, for what is to happen when a ball strikes something. A body with a `sound`
+plays them ("Impacts that sound", below).
 
 ```ts
 const { physics } = sceneInfoOf(model); // absent without a `physics`
@@ -2717,11 +2717,74 @@ are counted in `dropped`, with a warning. The tools' answers list the first 16.
 The keys are 60 a second and one at each kept impact, so the corner of a bounce is not cut; between
 two a ball goes evenly, and turns the shorter way. One that turns more than half a turn between two
 keys (188 radians a second) is drawn turning the other way. The sample "Marble Run" is five marbles,
-three ramps and a stair of bars; `scripts/verify-playback.ts` plays it in both viewers and
+three ramps and a stair of chime bars; `scripts/verify-playback.ts` plays it in both viewers and
 holds the marbles of a download from the page to where Node has them.
 
-Not yet: boxes that move, other shapes that fall, joints, what an `animate` moves being hit, and
-sounds from impacts.
+Not yet: boxes that move, other shapes that fall, joints, and what an `animate` moves being hit.
+
+### Impacts that sound: `sound`
+
+Not upstream's. A `box` or a `ball` of a `physics` with a `sound` line plays a note each time it is
+struck, so a model is an instrument: what is written is the bars, and when they sound follows from
+where they are, the gravity and the bounce.
+
+```
+define notes "C5" "E5" "G5"
+jingle {                                // optional: written music beside it
+    reverb "hall"
+    vibraphone "C3+G3:4" 0.3
+}
+physics {
+    duration 3
+    restitution 0.3
+    for i in 0 to 2 {
+        box {
+            name "bar " (i + 1)
+            position i 0 0
+            size 0.8 0.1 0.5
+            sound glockenspiel notes[i] 0.8   // an instrument, a note, how loud
+        }
+        ball {
+            radius 0.15
+            position i (1.5 + i) 0
+        }
+    }
+}
+```
+
+- **The line** is one of a `jingle`'s instruments, a note or a chord (`"C5"`, `"C4+E4"`, with no
+  length) and how loud the fastest impact is, above 0 and up to 1 (0.8). A body has one; where two
+  that meet both have one, both sound. A body without one is silent, as a floor or a rail should be.
+- **When.** A note begins at its impact's own time, the one `physics.impacts` has, to the last bit.
+  Nothing is detected while the model plays: the notes are made with the model and are part of the
+  one score a `jingle` is, so everything below about the sound button, the clock, a seek, a pause
+  and another round is as for written music.
+- **How loud.** In proportion to the speed of the impact: the fastest that sounds is as loud as its
+  line says, and one half as fast is half as loud.
+- **What makes no note.** A ball that rolls or rests, since that is no impact; one slower than a
+  twentieth of the fastest; the slower of two on one body within 0.05 s; and one in the motion's
+  last 0.05 s.
+- **With a `jingle`** both play together. One with only a `reverb` (or nothing) is allowed here, and
+  sets how the impacts sound; without a `jingle` the reverb is `"room"`.
+- **Limits** are the `jingle`'s, for both together: 30 s, 6 lines (each instrument that impacts play
+  is one), 160 notes and 240 s of holding (an impact's note is held 0.5 s). What is written comes
+  first. Where there are too many impacts the fastest are kept, the earlier of two alike, and a
+  warning says how many are silent; an instrument with no line left is named in one. The same script
+  always keeps the same notes.
+
+`sceneInfoOf(model).physics.music` has the notes (`time`, `body`, `instrument`, `pitch`, `volume`),
+how many strikes were too quiet and how many were over a limit; the tools' answers list the first 16
+notes. `sceneInfoOf(model).jingle` is the whole score, for `./sound`.
+
+The sample **"Marble Run"** is such an instrument. Its stair is eight vibraphone bars, C4 D4 E4 G4 A4
+C5 D5 E5 from the longest, and each of five marbles plays up them, a step about every quarter of a
+second, so that they overlap as a round does: a scale with no F or B sounds well wherever they meet.
+Soft chords are written in a `jingle`. To play with it, add `gravity 12` under its `duration` (the
+first bar sounds at 6.7 s where it was 7.4), or change the 2.2 in `height` to move the stair.
+
+`scripts/verify-jingle.ts` holds both viewers to it in Chrome: the model stood within 6 ms of the
+time Node has the ball land at as its note sounded, from the start, a round later, and after a seek
+and a pause.
 
 ### Music: `jingle`
 
@@ -2750,7 +2813,8 @@ animate {
   `electricpiano`, `organ`, `ukulele`, all synthesized: a score names no file or address.
 - **Silent until asked.** The viewer shows a sound button for such a model. Nothing sounds, and no
   audio is set up, until the user presses it; pressed again it mutes, and the model plays on.
-  Another model starts silent. A model without a `jingle` has no button.
+  Another model starts silent. A model with neither a `jingle` nor an impact that sounds has no
+  button.
 - **The sound is the clock.** While it sounds, the model's time is read from the audio being
   heard (the device's reported delay allowed for), so a seek, a pause and any number of rounds
   stay together. Muted, or in a hidden page, the model goes by the viewer's frames as ever.

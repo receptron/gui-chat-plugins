@@ -90,6 +90,11 @@ describe("the handshake", () => {
     ) as { version: string };
     assert.equal(SERVER_VERSION, manifest.version);
     assert.ok(VIEW_URI.includes(manifest.version));
+    const view = readFileSync(
+      join(import.meta.dirname, "../src/view/view.ts"),
+      "utf8",
+    );
+    assert.ok(view.includes(`version: "${manifest.version}"`));
   });
 });
 
@@ -197,6 +202,49 @@ describe("check_shapescript", () => {
       (long.structuredContent as { error: { code: string } }).error.code,
       "LIMIT_EXCEEDED",
     );
+  });
+});
+
+describe("a model that impacts play", () => {
+  const DROP = `physics {
+    duration 2
+    restitution 0
+    box {
+        name "bar"
+        position 0 -0.1 0
+        size 2 0.2 2
+        sound marimba "C5"
+    }
+    ball {
+        radius 0.25
+        position 0 1.25 0
+    }
+}`;
+
+  it("is written about in the guide, and answered with what sounds and when", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- sound \(not upstream's: .*\n[\s\S]*sound marimba "C5" 0\.8/,
+    );
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const said = wordsOf(
+        await callTool(tool, { title: "Bar", script: DROP }),
+      );
+      assert.match(
+        said,
+        /Impacts that sound: 1 \(0\.45 s box "bar" marimba C5 at 0\.8\)\./,
+      );
+      assert.match(said, /silent until the user presses its sound button/);
+    }
+  });
+
+  it("is refused with the line of a sound that cannot be played", async () => {
+    const refused = await callTool(PRESENT_TOOL, {
+      title: "Bar",
+      script: DROP.replace("C5", "C9"),
+    });
+    assert.equal(refused._meta?.shape, undefined);
+    assert.match(wordsOf(refused), /`sound` \(line 8\).*does not reach C9/);
   });
 });
 
@@ -328,7 +376,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.3.0.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.2.3.html",
       "ui://shapescript/view-0.2.2.html",
       "ui://shapescript/view-0.2.1.html",
       "ui://shapescript/view-0.2.0.html",

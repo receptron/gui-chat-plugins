@@ -62,7 +62,7 @@ synthesizer: about 1.6 MB, 460 kB gzipped; its script is built without whitespac
 it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
 and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
+listed; the addresses of 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
@@ -92,9 +92,10 @@ only while it plays or something changes, as a still model is drawn only when so
 The playback is the plugin View's own (`createModelPlayback`; the plugin's README, "Playing
 it"). A model that stands still has no such row.
 
-A moving model whose script has a `jingle` also has **Sound** there: off until pressed, then the
-music plays in time with the model, synthesized in the page with nothing fetched. Pressed again it
-mutes. (The plugin's README, "Music: `jingle`".) Tried in Chrome, not yet inside a host's frame.
+A moving model whose script has a `jingle`, or a `physics` with a body that has a `sound`, also has
+**Sound** there: off until pressed, then the music plays in time with the model, synthesized in the
+page with nothing fetched. Pressed again it mutes. (The plugin's README, "Music: `jingle`" and
+"Impacts that sound: `sound`".) Tried in Chrome, not yet inside a host's frame.
 
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
@@ -261,7 +262,7 @@ for the hosts that have that address.
   needs the Workers Paid plan) and is stopped there. The engine's own thirty-second budget does not
   act in a worker, where the clock stands still while code runs.
 - **Verified against the stand-in host, and the fix for the earlier addresses not yet in
-  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.2.2, 0.2.1, 0.2.0 and 0.1.0 too,
+  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 too,
   and the view was run against the stand-in host. ChatGPT opening the view again once this is
   deployed is still to be seen, as is whether a host's frame allows the downloads. Not tried in
   Claude yet.

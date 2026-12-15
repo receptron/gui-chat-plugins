@@ -1,6 +1,6 @@
 {
   "name": "@gui-chat-plugin/shapescript-mcp",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "ShapeScript as an MCP server with an MCP Apps view: an assistant (ChatGPT, Claude) writes a 3D model as ShapeScript, has it checked, and shows it in the conversation. A function from a Request to a Response, and the view as one HTML file.",
   "type": "module",
   "main": "./dist/index.js",

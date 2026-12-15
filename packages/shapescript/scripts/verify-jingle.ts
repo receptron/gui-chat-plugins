@@ -17,9 +17,13 @@
 //   - paused, muted or in a hidden page it is silent; muted, the model plays on
 //   - another model starts silent; taken down, the context is closed
 //   - nothing is requested from anywhere, and the page reports no error
+//   - the same of notes that impacts play (a body's `sound`), against the
+//     times Node has the ball land at: one ball on one bar, and the first bar
+//     of the sample "Marble Run" with its written chords taken out
 //
-// Into the directory: pictures of the sample "Dancer in a Music Box" through
-// its sixteen seconds, and results.txt. Exits 1 where something is not so.
+// Into the directory: pictures of the samples "Dancer in a Music Box" through
+// its sixteen seconds and "Marble Run" as bars are struck, and results.txt.
+// Exits 1 where something is not so.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -29,6 +33,8 @@ import { parseArgs } from "node:util";
 import puppeteer, { type Page } from "puppeteer";
 import { build } from "vite";
 import { samples } from "../src/core/samples";
+import { parseShapeScript } from "../src/shapescript/parser";
+import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const MCP = join(PACKAGE, "..", "shapescript-mcp");
@@ -54,6 +60,43 @@ const NOTE: Shape = {
   script: `jingle {\n    start ${NOTE_AT}\n    reverb "none"\n    xylophone "C6:0.5"\n}\n${MOVES}`,
 };
 const SILENT: Shape = { title: "No music", script: MOVES };
+
+/** A ball that lands once on a bar that sounds, dry. */
+const STRUCK: Shape = {
+  title: "One impact",
+  script: `jingle {
+    reverb "none"
+}
+physics {
+    duration ${ROUND}
+    restitution 0
+    box {
+        name "bar"
+        position 0 -0.1 0
+        size 2 0.2 2
+        sound xylophone "C6"
+    }
+    ball {
+        radius 0.25
+        position 0 4 0
+    }
+}`,
+};
+const MARBLES = samples.find((one) => one.name === "Physics")?.args as Shape;
+/** Its bars alone and dry, so that the first one sounds out of silence. */
+const BARS: Shape = {
+  title: "Marble Run, bars alone",
+  script: MARBLES.script
+    .replace(/^ *electricpiano .*\n/m, "")
+    .replace('reverb "hall"', 'reverb "none"'),
+};
+/** When Node has the first impact that sounds, and how long the motion is. */
+function struckAt({ script }: Shape): { first: number; round: number } {
+  const { physics } = sceneInfoOf(astToThreeJS(parseShapeScript(script)));
+  const first = physics?.music?.notes[0]?.time;
+  if (!physics || first === undefined) throw new Error("nothing is struck");
+  return { first, round: physics.duration };
+}
 
 const VUE_HOST = `
 import { createApp, h, ref } from "vue";
@@ -434,6 +477,117 @@ async function sounds(viewer: Viewer): Promise<void> {
   }
 }
 
+/** Notes that impacts play: the model stands at the moment the ball lands as
+ *  the note sounds, whatever was done to the playback before. */
+async function impacts(viewer: Viewer): Promise<void> {
+  for (const [what, shape, from] of [
+    ["one impact", STRUCK, 0.3],
+    ["the marble run", BARS, 7],
+  ] as const) {
+    const name = `${viewer.name}, ${what}`;
+    const { first, round } = struckAt(shape);
+    const { tab, errors, requests } = await open(viewer, shape);
+    const sync = async (when: string): Promise<number> => {
+      const { onset, middle, most, frames } = (await tab.evaluate(
+        `window.__sync(${JSON.stringify(viewer.time)}, ${first}, ${round})`,
+      )) as { onset: number; middle: number; most: number; frames: number };
+      check(
+        name,
+        `the ball lands as its note sounds, ${when}`,
+        Math.abs(middle) < 0.03 && frames > 3,
+        `at ${first.toFixed(3)} s, ${(middle * 1000).toFixed(1)} ms apart, ${(most * 1000).toFixed(1)} at most, ${frames} frames`,
+      );
+      return onset;
+    };
+    try {
+      await wait(300);
+      check(
+        name,
+        "it opens silent, with no audio context",
+        (await state(tab, viewer)) === "off" &&
+          (await tab.evaluate("window.__contexts.length")) === 0,
+      );
+      await press(tab, viewer.sound);
+      await tab.waitForSelector(`${viewer.sound}[data-sound="on"]`);
+      if (shape === STRUCK) {
+        const one = await sync("from the start");
+        const two = await sync("a round later");
+        check(
+          name,
+          "a round is the motion's length on the audio clock",
+          Math.abs(two - one - round) < 0.01,
+          `${(two - one).toFixed(4)} s`,
+        );
+      }
+      await seek(tab, viewer, from);
+      await sync("after a seek");
+
+      await press(tab, viewer.play);
+      const stood = await timeOf(tab, viewer);
+      await wait(250);
+      check(
+        name,
+        "paused, it is silent and the model stands",
+        (await peak(tab)) === 0 && (await timeOf(tab, viewer)) === stood,
+      );
+      await seek(tab, viewer, from);
+      await wait(250);
+      check(
+        name,
+        "a seek while paused sounds nothing",
+        (await peak(tab)) === 0,
+      );
+      await press(tab, viewer.play);
+      await sync("after a pause");
+
+      if (shape === BARS) {
+        // Past the last bar, and round to the first again.
+        await seek(tab, viewer, round - 0.1);
+        await sync("a round later");
+      }
+      check(
+        name,
+        "nothing was requested but the page, which reported no error",
+        requests.length === 1 && errors.length === 0,
+        [...requests.slice(1), ...errors].join("; "),
+      );
+    } finally {
+      await tab.close();
+    }
+  }
+
+  // The whole instrument, chords and all, as its bars are struck.
+  const { tab } = await open(viewer, MARBLES);
+  try {
+    await press(tab, viewer.play);
+    for (const time of [0, 7.38, 9.2, 10.4]) {
+      await seek(tab, viewer, time);
+      await wait(200);
+      writeFileSync(
+        join(out, `${viewer.name}-marbles-${time}s.png`),
+        await tab.screenshot({ type: "png" }),
+      );
+    }
+    await seek(tab, viewer, 9);
+    const began = Date.now();
+    await press(tab, viewer.sound);
+    await tab.waitForSelector(`${viewer.sound}[data-sound="on"]`);
+    lines.push(
+      `     ${viewer.name}: the marble run was ready ${Date.now() - began} ms after the press`,
+    );
+    console.log(lines.at(-1));
+    await press(tab, viewer.play);
+    await wait(500);
+    check(
+      `${viewer.name}, the marble run`,
+      "its chords and bars sound together",
+      (await peak(tab)) > 0.01,
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
 /** The sample, through its sixteen seconds. */
 async function pictures(viewer: Viewer): Promise<void> {
   const { tab } = await open(viewer, BOX);
@@ -465,6 +619,7 @@ try {
   );
   for (const viewer of VIEWERS) {
     await sounds(viewer);
+    await impacts(viewer);
     await pictures(viewer);
   }
 } finally {

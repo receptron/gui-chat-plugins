@@ -115,22 +115,13 @@ const said = (seconds: number): string => `${Number(seconds.toFixed(2))} s`;
 /** Slack for times that add up to the end in floating point. */
 const EPSILON = 1e-6;
 
-/** What one word of a melody plays, and for how many beats. */
-function wordOf(
-  word: string,
+/** The pitches of a note or a chord (C4+E4) that `instrument` plays. An error
+ *  quotes `word`. */
+export function pitchesOf(
+  notes: string,
   instrument: string,
-): { pitches: string[]; beats: number } {
-  const [notes = "", length, ...rest] = word.split(":");
-  const beats = length === undefined ? 1 : Number(length);
-  if (
-    rest.length > 0 ||
-    (length !== undefined && !/^(\d+\.?\d*|\.\d+)$/.test(length)) ||
-    !(beats > 0)
-  )
-    throw new Error(
-      `\`${instrument}\` cannot read "${word}": a length is beats after a colon, as in C5:2 or C5:0.5`,
-    );
-  if (notes === "-") return { pitches: [], beats };
+  word = notes,
+): string[] {
   const [low, high] = JINGLE_INSTRUMENTS[instrument] as readonly [
     string,
     string,
@@ -150,18 +141,50 @@ function wordOf(
         `\`${instrument}\` does not reach ${pitch}: it plays ${low} to ${high}`,
       );
   }
-  return { pitches, beats };
+  return pitches;
 }
 
+/** What one word of a melody plays, and for how many beats. */
+function wordOf(
+  word: string,
+  instrument: string,
+): { pitches: string[]; beats: number } {
+  const [notes = "", length, ...rest] = word.split(":");
+  const beats = length === undefined ? 1 : Number(length);
+  if (
+    rest.length > 0 ||
+    (length !== undefined && !/^(\d+\.?\d*|\.\d+)$/.test(length)) ||
+    !(beats > 0)
+  )
+    throw new Error(
+      `\`${instrument}\` cannot read "${word}": a length is beats after a colon, as in C5:2 or C5:0.5`,
+    );
+  if (notes === "-") return { pitches: [], beats };
+  return { pitches: pitchesOf(notes, instrument, word), beats };
+}
+
+/** What a `jingle` is that says nothing. */
+export const jingleDraft = (): JingleDraft => ({
+  tempo: 120,
+  start: 0,
+  reverb: "room",
+  parts: [],
+});
+
 /** The score of `draft` over a motion of `duration` seconds. Throws, with what
- *  to change, for one past a limit or a melody that cannot be read. */
-export function jingleScore(draft: JingleDraft, duration: number): JingleScore {
+ *  to change, for one past a limit or a melody that cannot be read. With
+ *  `struck`, impacts play too (`impactMusic.ts`), and it may have no line. */
+export function jingleScore(
+  draft: JingleDraft,
+  duration: number,
+  { struck = false }: { struck?: boolean } = {},
+): JingleScore {
   const { tempo, start, reverb, parts } = draft;
   if (duration > MAX_JINGLE_SECONDS)
     throw new Error(
       `it plays with a motion of ${MAX_JINGLE_SECONDS} s at most, and the model's is ${said(duration)}`,
     );
-  if (parts.length === 0)
+  if (parts.length === 0 && !struck)
     throw new Error(
       'it needs a line of notes, an instrument and its melody: musicbox "C5 E5 G5:2"',
     );
