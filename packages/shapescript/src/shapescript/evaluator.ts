@@ -5,11 +5,13 @@ import {
   DefineNode,
   GrainSpec,
   NoiseSpec,
+  RefractionSpec,
   MaterialExpr,
   SceneNode,
 } from "./types";
 import { GRAIN_RING, type Grain } from "./grain";
 import { NOISE_CELL, type Noise } from "./noise";
+import { MAX_IOR, REFRACTION_DEFAULTS, type Refraction } from "./refraction";
 import {
   type MeshValue,
   type PolygonValue,
@@ -65,6 +67,8 @@ export interface MaterialValue {
   grain?: Grain | null;
   /** A noise over the colour; null ends one in force. */
   noise?: Noise | null;
+  /** How it bends what is behind it; null ends that. */
+  refraction?: Refraction | null;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
    *  `opacity` multiplies, so one preset after another starts afresh. */
   presetOpacity?: number;
@@ -135,6 +139,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     presetOpacity: 1,
     grain: { axis: "y", scale: 1, seed: 0 },
     noise: null,
+    refraction: null,
   },
   metal: {
     kind: "material",
@@ -144,6 +149,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     presetOpacity: 1,
     grain: null,
     noise: null,
+    refraction: null,
   },
   ceramic: {
     kind: "material",
@@ -153,6 +159,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     presetOpacity: 1,
     grain: null,
     noise: null,
+    refraction: null,
   },
   glass: {
     kind: "material",
@@ -162,6 +169,7 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
     presetOpacity: 0.3,
     grain: null,
     noise: null,
+    refraction: null,
   },
 };
 
@@ -1048,6 +1056,8 @@ export class Evaluator {
       material.grain = this.evaluateGrain(expr.properties.grain);
     if (expr.properties.noise)
       material.noise = this.evaluateNoise(expr.properties.noise);
+    if (expr.properties.refraction)
+      material.refraction = this.evaluateRefraction(expr.properties.refraction);
     return material;
   }
 
@@ -1081,6 +1091,41 @@ export class Evaluator {
       color = [r, g, b];
     }
     return { color, scale, seed, bump };
+  }
+
+  /** A `refraction` line as values: null for `refraction none`. */
+  evaluateRefraction(spec: RefractionSpec): Refraction | null {
+    if (spec.none) return null;
+    const read = (
+      option: "ior" | "thickness" | "transmission",
+      least: number,
+      most: number,
+      range: string,
+    ): number => {
+      const expr = spec[option];
+      if (expr === undefined) return REFRACTION_DEFAULTS[option];
+      const value = toNumber(this.evaluate(expr));
+      if (!Number.isFinite(value) || value < least || value > most)
+        throw new Error(
+          `\`refraction\` needs its \`${option}\` to be ${range}, not ${value}`,
+        );
+      return value;
+    };
+    return {
+      transmission: read(
+        "transmission",
+        0,
+        1,
+        "from 0 (no light goes through) to 1",
+      ),
+      ior: read(
+        "ior",
+        1,
+        MAX_IOR,
+        `from 1 (nothing is bent) to ${MAX_IOR} (glass is 1.5)`,
+      ),
+      thickness: read("thickness", 0, Infinity, "a finite number, 0 or more"),
+    };
   }
 
   /** A `grain` line as values: null for `grain none`. Its `seed` is a number

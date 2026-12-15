@@ -199,6 +199,14 @@ export {
   noiseFrameScale,
 } from "../shapescript/noise";
 export type { Noise, NoisePoint } from "../shapescript/noise";
+// Glass that bends what is behind it (`refraction ior … thickness …`).
+export {
+  MAX_IOR,
+  REFRACTION_DEFAULTS,
+  REFRACTION_ROUGHNESS,
+  refractionOf,
+} from "../shapescript/refraction";
+export type { Refraction } from "../shapescript/refraction";
 // Releases a built model: its geometries, its materials and its textures.
 export { disposeObject3D } from "../shapescript/dispose";
 // The report of a built model: what the tool returns to the agent, and what

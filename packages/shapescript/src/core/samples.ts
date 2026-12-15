@@ -924,6 +924,92 @@ cylinder {
     },
   },
   {
+    name: "Refraction",
+    args: {
+      title: "Crystal Ball on Brass",
+      script: `// A crystal ball in a brass cradle, before a screen of slats. refraction
+// bends what is behind a shape: ior is how strongly (1 not at all, glass 1.5)
+// and thickness how far the light goes inside. Change ior to 1 and the slats
+// and the brass hoop run straight through the ball
+detail 64
+background 0.86 0.85 0.81
+
+define ball 1.3
+define brass material {
+    color 0.83 0.6 0.25
+    metallicity 1
+    roughness 0.28
+}
+
+camera {
+    position 0.75 1.3 4.2
+    fov 0.2
+}
+
+// The plinth and the screen: opaque, as what is seen bent has to be
+color 0.3 0.32 0.33
+roughness 0.7
+cylinder {
+    position 0 -0.06 -0.3
+    size 3.2 0.12
+}
+for i in -9 to 9 {
+    if i % 3 = 0 {
+        color 0.7 0.27 0.17
+    } else {
+        color 0.1 0.29 0.34
+    }
+    cube {
+        position i * 0.14 0.95 -0.9
+        size 0.07 1.9 0.07
+    }
+}
+
+// A brass hoop on the screen, partly behind the ball
+torus {
+    position 0.42 1.22 -0.8
+    size 1.05
+    innerRadius 0.035
+    material brass
+}
+
+// The cradle: a foot, a stem and a ring the ball rests in
+material brass
+cylinder {
+    position 0 0.04 0.1
+    size 0.9 0.08
+}
+cylinder {
+    position 0 0.16 0.1
+    size 0.16 0.2
+}
+torus {
+    position 0 0.34 0.1
+    orientation 0 0 0.5
+    size 0.86
+    innerRadius 0.035
+}
+for i in 1 to 3 {
+    tube {
+        smooth
+        point 0 0.2 0.1 radius 0.035
+        point 0.26 * cos(i * 2 * pi / 3) 0.2 0.1 + 0.26 * sin(i * 2 * pi / 3) radius 0.03
+        point 0.395 * cos(i * 2 * pi / 3) 0.34 0.1 + 0.395 * sin(i * 2 * pi / 3) radius 0.03
+    }
+}
+
+// The ball: clear crystal
+sphere {
+    position 0 0.86 0.1
+    size ball
+    material glass
+    color 0.95 0.98 0.98
+    roughness 0
+    refraction ior 1.5 thickness 0.9
+}`,
+    },
+  },
+  {
     name: "Smooth Union",
     args: {
       title: "Teddy Bear",

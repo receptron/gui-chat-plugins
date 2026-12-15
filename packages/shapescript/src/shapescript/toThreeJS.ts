@@ -254,6 +254,12 @@ import {
 } from "./textures";
 import { applyGrain, grainNoiseTexture, noteGrain, type Grain } from "./grain";
 import { applyNoise, NOISE_CELL, type Noise } from "./noise";
+import {
+  REFRACTION_ROUGHNESS,
+  applyRefraction,
+  refractionOf,
+  type Refraction,
+} from "./refraction";
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
@@ -926,6 +932,9 @@ type MaterialState = {
   /** A noise over the colour (`noise color … bump …`). It and a grain take
    *  each other's place: the later of the two is the one drawn. */
   noise?: Noise | undefined;
+  /** How the shape bends what is behind it (`refraction ior 1.5 …`). It is
+   *  see-through by that, so a preset's opacity is not applied with it. */
+  refraction?: Refraction | undefined;
   /** The opacity of the preset in force (`material glass`), 1 when absent:
    *  set by a preset, not multiplied, so the next preset starts afresh. */
   presetOpacity?: number | undefined;
@@ -979,6 +988,7 @@ function materialKey(state: MaterialState): string {
     state.texture ?? null,
     state.grain ?? null,
     state.noise ?? null,
+    state.refraction ?? null,
     state.presetOpacity ?? null,
   ]);
 }
@@ -1203,6 +1213,7 @@ export class Converter {
       this.addChildren(group, nodes);
       const textures = this.finishTextures(group);
       this.finishGrains(group);
+      this.finishRefractions(group);
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.finishAnimation(group);
       this.finishJingle(group);
@@ -2757,6 +2768,9 @@ export class Converter {
       setGrain(state, this.evaluator.evaluateGrain(properties.grain));
     if (properties.noise !== undefined)
       setNoise(state, this.evaluator.evaluateNoise(properties.noise));
+    if (properties.refraction !== undefined)
+      state.refraction =
+        this.evaluator.evaluateRefraction(properties.refraction) ?? undefined;
     return state;
   }
 
@@ -2921,6 +2935,20 @@ export class Converter {
     });
   }
 
+  /** After the pictures, the grains and the noises, whose shaders it adds to:
+   *  each refracting material once, however many meshes it is on. */
+  private finishRefractions(group: THREE.Group): void {
+    if (this.options.drawTextures === false) return;
+    const refracting = new Set<THREE.Material>();
+    group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const material of materialsOf(mesh))
+        if (refractionOf(material)) refracting.add(material);
+    });
+    refracting.forEach(applyRefraction);
+  }
+
   private applyMaterialValue(state: MaterialState, value: Value): void {
     if (
       typeof value !== "object" ||
@@ -2940,6 +2968,8 @@ export class Converter {
       this.applyTextureName(state, material.texture);
     if (material.grain !== undefined) setGrain(state, material.grain);
     if (material.noise !== undefined) setNoise(state, material.noise);
+    if (material.refraction !== undefined)
+      state.refraction = material.refraction ?? undefined;
     if (material.presetOpacity !== undefined)
       state.presetOpacity = material.presetOpacity;
   }
@@ -2955,11 +2985,14 @@ export class Converter {
       node.properties,
       base ?? this.currentTransform().material,
     );
+    const refraction = this.refractionFor(state);
     const opacity = Math.max(
       0,
-      state.alpha * state.opacity * (state.presetOpacity ?? 1),
+      state.alpha *
+        state.opacity *
+        (refraction ? 1 : (state.presetOpacity ?? 1)),
     );
-    return new THREE.MeshStandardMaterial({
+    const parameters: THREE.MeshStandardMaterialParameters = {
       // Vertex colours multiply the material colour, so a coloured mesh keeps its own.
       color: vertexColors
         ? new THREE.Color(1, 1, 1)
@@ -2995,7 +3028,25 @@ export class Converter {
           ? {}
           : { [NOISE_KEY]: state.noise }),
       },
+    };
+    if (!refraction) return new THREE.MeshStandardMaterial(parameters);
+    return new THREE.MeshPhysicalMaterial({
+      roughness: REFRACTION_ROUGHNESS,
+      ...parameters,
+      ...refraction,
     });
+  }
+
+  /** The refraction a material state is drawn with. A metal lets no light
+   *  through, whatever is asked of it. */
+  private refractionFor(state: MaterialState): Refraction | undefined {
+    const { refraction } = state;
+    if (!refraction || refraction.transmission === 0) return undefined;
+    if ((state.metallicity ?? 0) <= 0) return refraction;
+    this.warn(
+      "`refraction` is not drawn on a shape with a `metallicity` above 0: a metal lets no light through",
+    );
+    return undefined;
   }
 
   private convertCSG(node: CSGNode): THREE.Object3D {
@@ -3650,6 +3701,11 @@ export class Converter {
       case "noise":
         if (node.noise)
           setNoise(state, this.evaluator.evaluateNoise(node.noise));
+        break;
+      case "refraction":
+        if (node.refraction)
+          state.refraction =
+            this.evaluator.evaluateRefraction(node.refraction) ?? undefined;
         break;
     }
   }

@@ -29,8 +29,8 @@
 // the picture is one unit wide whatever the shape's size. The boolean's cut
 // face, which is the other shape's and has no texture, is in its colour.
 //
-// Then wood grain and the material presets (`GRAIN_SCENES`, below), and
-// surface noise (`NOISE_SCENES`).
+// Then wood grain and the material presets (`GRAIN_SCENES`, below), surface
+// noise (`NOISE_SCENES`) and refraction (`REFRACTION_SCENES`).
 //
 // With a directory, each picture is saved there (not into the repository).
 // `--only <text>` runs the scenes whose name holds the text.
@@ -444,6 +444,82 @@ const NOISE_SCENES: Scene[] = [
   },
 ];
 
+// Refraction (`refraction ior … thickness …`). A ball of radius 1 before a
+// screen that is red on the left and blue on the right, read left and right of
+// its middle. Thick glass bends the light across the middle, so the two change
+// sides; where nothing is bent (`ior 1`, and `material glass` alone) they stay.
+// Then the same ball with a `noise`, one kept as a value and one under
+// `rotate` and `scale`, which bend as it does; and, with no `background` and
+// nothing behind it, a ball the page shows through.
+const SCREEN =
+  "cube {\n position -2 0 -1.6\n size 4 6 0.1\n color 1 0.05 0.05\n}\ncube {\n position 2 0 -1.6\n size 4 6 0.1\n color 0.05 0.05 1\n}\n";
+const refractionScene = (
+  name: string,
+  ball: string,
+  swapped: boolean,
+): Scene => ({
+  name: `refraction-${name}`,
+  script: SCREEN + ball,
+  from: [0, 0, 4],
+  read: [
+    [-0.5, 0.1, 0.86],
+    [0.5, 0.1, 0.86],
+  ],
+  judge: ([left, right]) => {
+    const red = (colour: Rgb | undefined) =>
+      colour !== undefined && colour[0] > 1.3 * colour[2];
+    const blue = (colour: Rgb | undefined) =>
+      colour !== undefined && colour[2] > 1.3 * colour[0];
+    return says(
+      swapped ? "the colours change sides" : "the colours keep their sides",
+      swapped ? blue(left) && red(right) : red(left) && blue(right),
+      [left, right],
+    );
+  },
+});
+const THICK = "refraction ior 1.5 thickness 8";
+const REFRACTION_SCENES: Scene[] = [
+  refractionScene("bent", `sphere {\n size 2\n ${THICK}\n}`, true),
+  refractionScene(
+    "ior-1",
+    "sphere {\n size 2\n refraction ior 1 thickness 8\n}",
+    false,
+  ),
+  refractionScene("glass", "sphere {\n size 2\n material glass\n}", false),
+  refractionScene(
+    "noise",
+    `sphere {\n size 2\n material glass\n noise bump 0.02\n ${THICK}\n}`,
+    true,
+  ),
+  refractionScene(
+    "value",
+    `define ball sphere { size 2 }\nmaterial glass\n${THICK}\nball`,
+    true,
+  ),
+  refractionScene(
+    "scaled",
+    "rotate 0 0.25 0\nscale 2\nsphere {\n size 1\n refraction ior 1.5 thickness 4\n}",
+    true,
+  ),
+  {
+    // Read below the middle of the ball, clear of the lights' highlights and
+    // of the Vue View's grid, and beside the ball, where the page is.
+    name: "refraction-page",
+    script: `sphere {\n size 2\n ${THICK}\n}`,
+    from: [0, 0, 4],
+    read: [
+      [0, -0.3, 0.95],
+      [1.5, -0.3, 0.95],
+    ],
+    judge: ([ball, page]) =>
+      says(
+        "the page shows through the ball",
+        light(ball as Rgb) - light(page as Rgb) < 45,
+        [ball, page],
+      ),
+  },
+];
+
 /** The four points read on a flat face the grid is projected on. `place`
  *  takes a point of the picture, rightwards and upwards from its centre in
  *  the model's units, to where that is on the model. Columns are 45° of hue
@@ -536,12 +612,14 @@ const SCENES: Scene[] = [
   },
   ...GRAIN_SCENES,
   ...NOISE_SCENES,
+  ...REFRACTION_SCENES,
   // The samples, to look at (with a directory): they must draw, and
   // report nothing.
   ...(
     [
       ["sample-perfume", "Surface Noise", [1.7, 1.5, 2.6], [0, 0.65, 0]],
       ["sample-perfume-near", "Surface Noise", [0.7, 1.5, 1.2], [0, 0.95, 0]],
+      ["sample-refraction", "Refraction", [0.9, 1.35, 4.6], [0, 1, -0.3]],
       ["sample-chair", "BevelChair", [1.7, 1.9, 2.4], [0, 0.9, 0]],
       ["sample-swatches", "Material Presets", [2.6, 1.6, 2.6], [0.5, 0.7, 0]],
       [
@@ -667,7 +745,12 @@ async function bundleVueHost(): Promise<string> {
     ],
     build: {
       write: false,
-      rolldownOptions: { input: VUE_ENTRY, external: ["manifold-3d"] },
+      rolldownOptions: {
+        input: VUE_ENTRY,
+        external: ["manifold-3d"],
+        // (The synthesizer is a module of its own otherwise.)
+        output: { codeSplitting: false },
+      },
     },
   });
   const chunks = [made]

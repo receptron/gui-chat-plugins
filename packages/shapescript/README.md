@@ -281,7 +281,8 @@ the rules admit and the composite index serves.
 - **Properties**: `position X Y Z`, `orientation ROLL YAW PITCH` (alias `rotation`), `size X Y Z`,
   `detail`, `smoothing`, `name`
 - **Materials** (as properties or scoped commands): `color`, `opacity`, `metallicity`, `roughness`,
-  `glow`, `material NAME`; `texture "NAME"` draws a picture the host supplied, on a sphere
+  `glow`, `material NAME`, and `refraction`
+  ([not upstream's](#glass-that-bends-light-refraction)); `texture "NAME"` draws a picture the host supplied, on a sphere
   by its own coordinates and on any other shape by projection
   ([a subset](#textures-pictures-the-host-supplies))
 - **CSG**: `union`, `difference`, `intersection`, `xor`, `stencil`
@@ -438,7 +439,8 @@ Not in this picture, though the script has it and the viewer draws it: the scrip
 | reflections on metal                    | no                 | yes; under `default`, not with `light` blocks of its own   |
 | the ground shadow                       | no                 | under `studio`                                             |
 | `texture` (a picture the host supplies) | no: plain colour   | no: plain colour (the generated `test-pattern` is drawn)   |
-| `opacity`, `background`, bare paths     | yes                | yes (blended, as the viewers do: nothing is refracted)     |
+| `opacity`, `background`, bare paths     | yes                | yes                                                        |
+| `refraction`                            | yes                | yes                                                        |
 
 **Nothing new is required, and the still fails safe.** Where it cannot be drawn (the page's file
 is not found, or the page fails in this browser: `StillUnavailableError`) the same call answers
@@ -488,9 +490,10 @@ lighting.dispose(); // before disposing the renderer
 ```
 
 **A metal reflects under the default lights too.** They have nothing around the model, so a flat
-face of `material metal` was nearly black. Materials with a `metallicity` above 0, and no others,
-now reflect the studio's room there: less of it for a lower `metallicity` and for a rougher metal
-(`METAL_REFLECTION`). A model with no metal makes no map and is the picture it was, pixel for
+face of `material metal` was nearly black. Materials with a `metallicity` above 0, and those with a
+`refraction`, now reflect the studio's room there, and no others: less of it for a lower
+`metallicity` (or `transmission`) and for a rougher surface
+(`METAL_REFLECTION`). A model with neither makes no map and is the picture it was, pixel for
 pixel; so is a script with any `light` of its own, which is lit by what it says alone. Where the
 map cannot be made, metals are drawn as before. It is made once, for the first metal shown, shared
 with the studio rig, and given back by `dispose()`. `lighting.reflections` says whether metals
@@ -967,7 +970,8 @@ released with it (`disposeObject3D`). `test/test_material_presets.ts` checks the
 names a script defines itself and the seed; `scripts/verify-textures.ts` reads the grain's
 direction, scale and seed and the glass pixel by pixel in both viewers. The samples "Wooden Chair"
 (each board cut along its length) and "Chair and Material Swatches" show them. Not there: grain
-baked into an export, refraction. A second colour and a bump are `noise`, next.
+baked into an export. A second colour and a bump are `noise`, next; glass that bends what is behind
+it is [`refraction`](#glass-that-bends-light-refraction).
 
 ## Surface noise: `noise`
 
@@ -1048,6 +1052,61 @@ Limits: the noise is value noise, whose lattice shows faintly in a deep bump; th
 only (no silhouette, no shadowing of itself) and fades, with the colours, to its mean where the
 pattern is finer than pixels; one pattern (no marble veins, no cells); nothing is baked into an
 export.
+
+## Glass that bends light: `refraction`
+
+Not upstream's: an extension of this package, and opt-in. `material glass` and `opacity` blend a
+shape over what is behind it and bend nothing; a script without this line is drawn as it was.
+
+```
+sphere {
+    size 1.3
+    material glass
+    refraction ior 1.5 thickness 0.9
+}
+```
+
+**`refraction [ior N] [thickness T] [transmission T]`**, in any order, is written wherever `grain`
+is (a command, a shape's property, a line of `material { … }`):
+
+| Option         | Absent | Range    | What it is                                                                                       |
+| -------------- | ------ | -------- | ------------------------------------------------------------------------------------------------ |
+| `ior`          | 1.5    | 1 to 2.5 | how strongly light is bent: 1 not at all, water 1.33, glass 1.5, diamond 2.42                    |
+| `thickness`    | 0.5    | 0 or up  | how far light goes inside, in the shape's units (a `scale` around it scales it); 0 bends nothing |
+| `transmission` | 1      | 0 to 1   | the share of light that goes through; 0 is an opaque shape                                       |
+
+- A number out of range is an error that says the range. `refraction none` ends it, and so does a
+  preset after it (`material ceramic`). A line says the whole of it: what it leaves out is the default.
+- `color` tints the glass and `roughness` frosts it (0.05 where the script names none). The 0.3 of
+  `material glass` is not applied with it; an `opacity` of the script's own still fades the shape.
+- A `noise`, a `grain` or a `texture` is drawn on it as on any material.
+- A `metallicity` above 0 lets no light through: the shape is drawn without it, with a warning.
+- A shape kept as a value (`define ball sphere { … }`) keeps its colour alone, as before: write the
+  line where the value is placed.
+- `refraction`, `ior`, `thickness` and `transmission` are not keywords: a script's own keep their
+  meaning.
+
+**What is seen through it.** Three.js's `MeshPhysicalMaterial` draws it from a picture of the
+model's **opaque** shapes. So put opaque details behind the glass: a shape with an `opacity` below
+1, a bare path and another refracting shape are not seen through it, nor is its own far side. It is
+one bend at the near surface, not a traced ray. Each refracting shape is drawn by itself, never as
+an [instance](#repeated-shapes-are-drawn-as-instances), and the opaque shapes are drawn once more a
+frame. Where a script names no `background`, the page shows through.
+
+| Where                               | Refraction                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| The View, the Preview, the MCP view | drawn; under the default lights it reflects the studio's room, as a metal does            |
+| `./render`, sheet and still         | drawn                                                                                     |
+| GLB                                 | `KHR_materials_transmission`, `_volume` and `_ior`; a viewer without them shows it opaque |
+| USDZ                                | no such property there: see-through by `inputs:opacity`, 0.3 at `transmission` 1          |
+| STL                                 | the shape alone                                                                           |
+| The MCP server's sheet and card     | the plain colour, and the message says so                                                 |
+
+`refractionOf(material)` is what a material draws, `REFRACTION_DEFAULTS` the table's defaults.
+`test/test_refraction.ts` checks the language, the materials and the files;
+`scripts/verify-textures.ts --only refraction` reads the bending pixel by pixel in both viewers (a
+ball that swaps the two colours behind it, and does not at `ior 1`). The sample "Crystal Ball on
+Brass" shows it.
 
 ## Builders and additional expressions
 

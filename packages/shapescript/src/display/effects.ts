@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import { grainAskedOf } from "../shapescript/grain";
 import { noiseOf } from "../shapescript/noise";
+import { refractionOf } from "../shapescript/refraction";
 import { sceneInfoOf } from "../shapescript/toThreeJS";
 
 /** What a built model has that a renderer may or may not draw. */
@@ -29,6 +30,8 @@ export interface SceneEffects {
   textures: string[];
   /** Materials with an `opacity` below 1. */
   blended: number;
+  /** Materials that bend what is behind them (`refraction`). */
+  refraction: number;
   /** Materials with a `metallicity` above 0. */
   metal: number;
   /** Bare paths and text outlines, which draw as lines. */
@@ -45,6 +48,7 @@ export interface DrawnEffects {
   noise: boolean;
   textures: boolean;
   blended: boolean;
+  refraction: boolean;
   reflections: boolean;
   paths: boolean;
 }
@@ -72,6 +76,7 @@ export function sceneEffectsOf(model: THREE.Object3D): SceneEffects {
     noise: count((material) => noiseOf(material) !== undefined),
     textures: info.textures ?? [],
     blended: count((material) => material.opacity < 1),
+    refraction: count((material) => refractionOf(material) !== undefined),
     metal: count((material) => material.metalness > 0),
     paths,
   };
@@ -110,6 +115,10 @@ export function omittedEffects(
   if (effects.blended > 0 && !drawn.blended)
     omitted.push(
       `\`opacity\` below 1 on ${materials(effects.blended)} (drawn solid)`,
+    );
+  if (effects.refraction > 0 && !drawn.refraction)
+    omitted.push(
+      `\`refraction\` on ${materials(effects.refraction)} (drawn solid)`,
     );
   if (effects.metal > 0 && !drawn.reflections)
     omitted.push(

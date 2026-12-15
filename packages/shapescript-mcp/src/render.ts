@@ -55,6 +55,7 @@ export const SHEET_DRAWS: DrawnEffects = {
   noise: false,
   textures: false,
   blended: false,
+  refraction: false,
   reflections: false,
   paths: false,
 };

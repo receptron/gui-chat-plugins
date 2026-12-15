@@ -105,6 +105,12 @@ const sceneText = (
   )
 ).join("");
 const model = new ObjectLoader().parse(JSON.parse(sceneText));
+// JSON has no Infinity: glass that refracts says null of how far light goes in
+// it, which the shader would read as nowhere.
+model.traverse(({ material }) => {
+  for (const one of [material ?? []].flat())
+    if (one.attenuationDistance === null) one.attenuationDistance = Infinity;
+});
 
 // Framing is derived from the model's own bounding sphere, so one zoom value
 // means the same thing for a 0.1-unit bead and a 500-unit building.
