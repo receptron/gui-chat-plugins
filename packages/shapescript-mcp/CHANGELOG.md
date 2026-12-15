@@ -13,6 +13,11 @@
   with `-32602`, which ChatGPT reported as `-32603` (`INVALID_ARGUMENT`, not to be retried). The
   fix is tested here and not yet verified in ChatGPT.
 
+- With `@gui-chat-plugin/shapescript`'s motion formulas (`animate { duration d; motion position … }`,
+  each an expression of `time`): the tools' description of the language says how to write them,
+  and the view plays such a model as it plays keys. Nothing here changed for it: the server's
+  version, the view's address and the addresses of earlier releases are as they were.
+
 - Apart from that fix, and optional: the view's script is built without its whitespace.
   `dist/view.html` is 1.68 MB where it was 2.03 MB, and the `resources/read` answer that carries
   it 1.70 MB where it was 2.23 MB (a test holds it under 2 MB). The page does what it did. Nothing

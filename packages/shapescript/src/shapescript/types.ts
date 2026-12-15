@@ -751,6 +751,19 @@ export interface AnimateKey {
   size?: Expression[];
 }
 
+/** One number of an `animate`, and the line it was written on. */
+export interface AnimateLine {
+  line: number;
+  value: Expression;
+}
+
+/** What follows `position`, `orientation` or `size` on a `motion` line: the
+ *  numbers of one, as expressions in which `time` is the block's. */
+export interface AnimateFormula {
+  line: number;
+  values: Expression[];
+}
+
 /** `animate { ease smooth; key 0 orientation 0; key 2 orientation 0.25; … }`:
  *  a group whose own placement the keys give at their times, and which
  *  carries whatever it holds, another `animate` included. Not upstream's: an
@@ -763,6 +776,14 @@ export interface AnimateNode {
   /** How it moves between keys: `linear` when absent. */
   ease?: "linear" | "smooth" | "hold";
   keys: AnimateKey[];
+  /** `duration d`: how long the block's `motion` formulas run, in seconds. */
+  duration?: AnimateLine;
+  /** `steps n`: the even parts the formulas are read in. */
+  steps?: AnimateLine;
+  /** `motion position … orientation … size …`: each as expressions of
+   *  `time`, in seconds, read at even steps from 0 to `duration`. Absent in
+   *  a block with none, which is every block made before there were any. */
+  motion?: Partial<Record<"position" | "orientation" | "size", AnimateFormula>>;
   /** `position`, `orientation` and `size`: where the block stands in what it
    *  has no keys of. */
   properties: ShapeProperties;

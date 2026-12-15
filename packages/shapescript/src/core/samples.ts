@@ -1894,4 +1894,234 @@ animate {
 }`,
     },
   },
+  {
+    name: "Motion Formulas",
+    args: {
+      title: "Running Steam Engine",
+      script: `// A steam engine that runs. The crank turns, the connecting rod swings on it
+// and the piston slides: a slider crank, each part where a formula of time
+// puts it. A motion line gives a block's position, orientation or size as
+// expressions of time, in seconds from 0 to the block's duration (sin and cos
+// take radians; an orientation is roll yaw pitch in half-turns). Written as
+// key lines at 25 a second, these four blocks would be 404 of them
+detail 48
+define throw 0.56      // the crank's radius: half the piston's stroke
+define rod 2.35        // the connecting rod, between its two pins
+define period 2        // seconds a turn of the crank
+define run 4           // seconds in all: two turns, ending where it began
+
+// The crank's angle at a time, in radians, and where that puts its pin
+define angle(t) { 2 * pi * t / period }
+define pinX(t) { throw * cos(angle(t)) }
+define pinY(t) { -throw * sin(angle(t)) }
+// How far along the bed the rod's far end is: the rod is the long side of a
+// right triangle whose short side is the pin's height
+define slide(t) { pinX(t) + sqrt(rod * rod - pinY(t) * pinY(t)) }
+
+define steel 0.8 0.81 0.84
+define brass 0.86 0.66 0.3
+define green 0.1 0.32 0.24
+
+camera {
+    position 4.4 1.5 7
+    fov 0.2
+}
+
+// What stands still: the bed, the bearing, the guides and the cylinder
+group {
+    color green
+    roughness 0.45
+    cube {
+        name "bed"
+        position 1.9 -1.3 -0.2
+        size 6.6 0.2 1.7
+    }
+    cube {
+        position 0 -0.62 -0.4
+        size 0.5 1.16 0.2
+    }
+    // the saddle the cylinder lies in, and the post under the lower guide
+    cube {
+        position 4.1 -0.845 0
+        size 1.1 0.71 0.9
+    }
+    cube {
+        position 2.4 -0.775 0
+        size 0.2 0.85 0.3
+    }
+    for end in -1 to 1 step 2 {
+        cylinder {
+            position 4.1 + end * 0.79 0 0
+            orientation 0.5
+            size 1.14 0.08 1.14
+        }
+    }
+    color steel
+    metallicity 0.4
+    roughness 0.35
+    // the guides: wide enough apart for the rod to swing between them, and
+    // run into the cylinder's end, which holds the upper one
+    for side in -1 to 1 step 2 {
+        cube {
+            name "guide"
+            position 2.445 side * 0.33 0
+            size 1.69 0.06 0.3
+        }
+    }
+}
+// The cylinder, of glass here to show the piston in it
+cylinder {
+    name "cylinder"
+    position 4.1 0 0
+    orientation 0.5
+    size 1 1.5 1
+    color 0.7 0.88 0.95
+    opacity 0.3
+}
+
+// The shaft, with the flywheel and the crank on it: one turn a period
+animate {
+    duration run
+    motion orientation 2 * time / period
+    color green
+    roughness 0.45
+    torus {
+        name "flywheel"
+        position 0 0 -0.7
+        size 2.2
+        innerRadius 0.09
+    }
+    for spoke in 1 to 3 {
+        cube {
+            position 0 0 -0.7
+            orientation spoke / 3
+            size 0.07 2 0.07
+        }
+    }
+    cylinder {
+        position 0 0 -0.7
+        orientation 0 0 0.5
+        size 0.42 0.2 0.42
+    }
+    color steel
+    metallicity 0.4
+    roughness 0.35
+    cylinder {
+        position 0 0 -0.43
+        orientation 0 0 0.5
+        size 0.2 0.74 0.2
+    }
+    // the crank: an arm from the shaft out to its pin
+    cube {
+        position throw / 2 0 -0.14
+        size throw + 0.3 0.26 0.1
+    }
+    cylinder {
+        name "crank pin"
+        color brass
+        position throw 0 -0.05
+        orientation 0 0 0.5
+        size 0.14 0.26 0.14
+    }
+}
+
+// The connecting rod: its near end rides the crank pin, and it leans so
+// that its far end stays on the line the piston slides along
+animate {
+    duration run
+    motion position pinX(time) pinY(time) 0 orientation asin(pinY(time) / rod) / pi
+    color steel
+    metallicity 0.4
+    roughness 0.35
+    cube {
+        name "connecting rod"
+        position rod / 2 0 0
+        size rod 0.12 0.08
+    }
+    color brass
+    cylinder {
+        name "big end"
+        orientation 0 0 0.5
+        size 0.3 0.1 0.3
+    }
+    cylinder {
+        name "small end"
+        position rod 0 0
+        orientation 0 0 0.5
+        size 0.3 0.1 0.3
+    }
+}
+
+// The crosshead, the piston rod and the piston: they only slide
+animate {
+    duration run
+    motion position slide(time) 0 0
+    color steel
+    metallicity 0.4
+    roughness 0.35
+    cylinder {
+        position 0.875 0 0
+        orientation 0.5
+        size 0.08 1.75 0.08
+    }
+    cylinder {
+        name "piston"
+        position 1.75 0 0
+        orientation 0.5
+        size 0.94 0.16 0.94
+    }
+    // the pin that holds the rod's small end, the crosshead and the piston
+    // rod together
+    cylinder {
+        position 0 0 -0.05
+        orientation 0 0 0.5
+        size 0.1 0.26 0.1
+    }
+    // the crosshead, behind the rod, as tall as the guides are apart
+    cube {
+        name "crosshead"
+        color brass
+        position 0 0 -0.12
+        size 0.3 0.6 0.1
+    }
+}
+
+// The governor on the cylinder: two balls hung from a spindle, two turns a
+// period. An arm runs from the spindle's axis at the hub down and out to the
+// centre of its ball. A positive roll is clockwise, which swings the foot of
+// an upright arm toward -x: the arm on the side toward +x rolls the other way
+define hub 0.76        // how far up the spindle the arms hang from
+define arm 0.5         // an arm's length, from the hub to its ball's centre
+define lean 0.2        // how far an arm leans out from the spindle, in half-turns
+define reach arm * sin(pi * lean)   // a ball's distance from the spindle
+define drop arm * cos(pi * lean)    // and how far below the hub it hangs
+translate 4.1 0.5 0
+animate {
+    duration run
+    motion orientation 0 4 * time / period
+    color steel
+    metallicity 0.4
+    roughness 0.35
+    cylinder {
+        name "spindle"
+        position 0 0.4 0
+        size 0.06 0.8 0.06
+    }
+    for side in -1 to 1 step 2 {
+        cube {
+            name "governor arm"
+            position side * reach / 2 hub - drop / 2 0
+            orientation -side * lean
+            size 0.03 arm 0.03
+        }
+        sphere {
+            name "governor ball"
+            color brass
+            position side * reach hub - drop 0
+            size 0.24
+        }
+    }
+}`,
+    },
+  },
 ];

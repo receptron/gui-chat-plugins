@@ -2406,6 +2406,64 @@ poseModel(model, 1.5); // and the world matrices, for bounds or an export
 const glb = await sceneToGlb(model); // the model as it stands at 1.5
 ```
 
+### Formulas: `motion`
+
+A block that goes round, swings or slides by a rule is written as the rule, not as its keys:
+`duration` and `motion` lines in place of `key` lines.
+
+```
+define reach 2
+animate {
+    duration 4                                   // seconds: required
+    motion position reach * cos(pi * time / 2) 0 reach * sin(pi * time / 2)
+    motion orientation 0 time / 2                // or both on one line
+    sphere
+}
+```
+
+- **A formula** follows `motion position`, `motion orientation` or `motion size` as a key's
+  numbers do: one to three expressions in the language's own arithmetic and functions (`sin` and
+  `cos` take radians, an orientation is roll yaw pitch in half-turns, a size is above 0), with
+  the script's values and its `define name(t) { … }` functions. Each of the three once a block.
+- **`time`** is the seconds the formula is read at, from 0 to `duration`, and is a value on a
+  `motion` line only: anywhere else `time` is the script's own name, or none.
+- **It is read into keys**, once, as the model is built: at even steps over the duration (60 a
+  second, `POSE_FORMULA_RATE`, or `steps n`), and the block moves evenly from each to the next
+  as an `ease linear` block of those keys does, to the bit. So seeking, playing, `time` and the
+  animated GLB and USDZ read it as any block; the formula is never evaluated at a seek, and
+  there is no `eval`: it is the script's evaluator, under the limits every expression has.
+- **A function of its time alone.** Each reading has a scope of its own, where nothing an
+  earlier one set is left, and `rnd` there is a sequence of its own begun again each time: a
+  formula draws nothing from the script's random numbers, and the same script gives the same
+  keys.
+- **Cost**, known from `duration` and `steps` before a formula is read: a block is 1024 keys at
+  most (`steps` from 1 to 1023), each formula is read `2 × steps + 1` times, and a model's
+  formulas `MAX_POSE_FORMULA_READS` (65,536) times in all; past either the script is refused. A
+  duration past 17 seconds is read at fewer than 60 steps a second unless `steps` says more.
+- **Accuracy.** The second reading of each step is at its middle, and says how far the formula
+  is there from the even move between the step's ends. Where that is more than 1/200
+  (`POSE_FORMULA_ACCURACY`) of how far the formula takes the block in all, the model is still
+  built and a warning gives both numbers and the steps to raise. A jump in a formula (`floor`)
+  is drawn as a move over one step, and is warned of the same way.
+- **Not with keys.** A block has `key` lines or `motion` lines, and `ease` is for keys; put the
+  two kinds in blocks of their own, one inside the other. A `position`, `orientation` or `size`
+  line beside a `motion` of the same thing is refused, as beside keys of it. `duration` or
+  `steps` without a `motion` is refused. After its duration a block holds its last reading: end
+  where time 0 is for a motion that repeats.
+- **Names.** `motion`, `duration` and `steps` are read as these lines only with something after
+  them on the line, and not where the script made the name a block or a function: a script from
+  before keeps its own, and `define duration 4` then `duration duration` is the line.
+
+The sample "Running Steam Engine" is a slider crank (a crank of radius 0.56, a rod of 2.35, two
+turns in four seconds) in four `motion` lines; as keys at 25 a second it is 404 `key` lines. At
+the default 60 steps a second, over 2,000 times (`test/test_motion_formulas.ts`): the rod's far
+end is within 0.0001 of the crosshead, its near end within 0.0002 of the crank's pin (the pin
+goes round its arc, the rod's end along the chord), and the crosshead within 0.00025 of where
+the closed form puts it, of a stroke of 1.12.
+
+Not there: a formula that reads another block's pose, a `time` for colour or material, `ease`
+or looping written in a block, and steps placed where a formula bends most (they are even).
+
 ### At a time
 
 Whatever takes a model without playing it takes an optional `time`, in seconds, and reads the

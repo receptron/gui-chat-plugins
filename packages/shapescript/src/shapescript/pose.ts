@@ -12,6 +12,35 @@ import * as THREE from "three";
 /** The most `key` lines one `animate` block takes. */
 export const MAX_POSE_KEYS = 1024;
 
+// A `motion` line's formula is not evaluated at a seek: the converter reads
+// it once, at even steps over the block's `duration`, into the keys of an
+// `ease linear` channel. So a block of formulas is a block of keys to all of
+// the above, and its limits are these three, each known before a formula is
+// read.
+
+/** The steps a second a `motion` is read at where its block names no
+ *  `steps`: fewer for a block longer than `MAX_POSE_KEYS` holds at this
+ *  rate. */
+export const POSE_FORMULA_RATE = 60;
+
+/** The most times the formulas of one model are read, over all its blocks:
+ *  a formula is read at each step's start and middle, and at the end. */
+export const MAX_POSE_FORMULA_READS = 65_536;
+
+/** How far a `motion` may be, halfway between two steps, from the even move
+ *  between them, as a share of how far its formula takes it: past this the
+ *  block is still built, and a warning says how far it is. */
+export const POSE_FORMULA_ACCURACY = 1 / 200;
+
+/** The steps a `motion` of `duration` seconds is read in without a `steps`
+ *  line. */
+export function poseFormulaSteps(duration: number): number {
+  return Math.min(
+    MAX_POSE_KEYS - 1,
+    Math.max(1, Math.ceil(duration * POSE_FORMULA_RATE)),
+  );
+}
+
 /** How a block moves from one key to the next: evenly, easing out of one and
  *  into the next (smoothstep), or holding each until the next. */
 export type PoseEase = "linear" | "smooth" | "hold";
