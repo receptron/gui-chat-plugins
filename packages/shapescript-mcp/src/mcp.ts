@@ -63,7 +63,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.2.3";
+export const SERVER_VERSION = "0.3.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env;
@@ -76,6 +76,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.2.3.html",
   "ui://shapescript/view-0.2.2.html",
   "ui://shapescript/view-0.2.1.html",
   "ui://shapescript/view-0.2.0.html",

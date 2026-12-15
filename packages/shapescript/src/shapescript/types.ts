@@ -851,6 +851,9 @@ export interface PhysicsBodyNode {
   velocity?: AnimateLine;
   friction?: AnimateLine;
   restitution?: AnimateLine;
+  /** `sound marimba "C5" 0.8`: what it plays each time it is struck. The
+   *  instrument is the first of the values, a string. */
+  sound?: AnimateLine;
   /** `position` and `orientation`, and a box's `size`. */
   properties: ShapeProperties;
   /** What it is drawn as, about its own centre. With no shape in it, it is

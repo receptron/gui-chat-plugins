@@ -490,6 +490,38 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       key 8 * beat orientation 0 2
       cube
   }
+- sound (not upstream's: one line of a box or a ball of the physics, which makes the model an instrument: a marble
+  run that plays a tune, balls dropped on chimes. sound marimba "C5" 0.8 plays that note each time the body is
+  struck, at the moment of the impact: a jingle's instrument, a note or a chord (C4+E4, with no length), and how
+  loud the fastest impact is, above 0 and up to 1 (0.8). The others are as loud as they are fast. Write no times:
+  where the bodies are, the gravity and the restitution decide when a note sounds, so for a tune place the bars
+  where the ball lands, one after another, and read the notes and their times in the result. Give each bar its
+  own note, and not the floor or the rails, which are struck often; C D E G A sound well in any order. The last
+  small bounces, and two impacts on one body within 0.05 s, are one note or none. Balls that bounce little
+  (restitution 0.2 to 0.4) play clean notes. A jingle beside it is optional: its lines play with the impacts, and
+  one with only a reverb sets the room. Both together have 6 lines (one for each instrument), 160 notes and a
+  motion of 30 s at most; past that the fastest impacts are kept and the result says how many are not):
+  define notes "C5" "E5" "G5"
+  jingle {
+      reverb "hall"
+      vibraphone "C3+G3:4" 0.3
+  }
+  physics {
+      duration 3
+      restitution 0.3
+      for i in 0 to 2 {
+          box {
+              name "bar " (i + 1)
+              position i 0 0
+              size 0.8 0.1 0.5
+              sound glockenspiel notes[i]
+          }
+          ball {
+              radius 0.15
+              position i (1.5 + i) 0
+          }
+      }
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the

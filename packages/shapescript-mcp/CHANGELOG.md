@@ -1,12 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- The view has a new address, `ui://shapescript/view-0.3.0.html`, so that a host that kept the
+  view of 0.2.3 asks for this one, which reads `physics` and `sound`. The address of 0.2.3 is still
+  answered, as those of 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are.
+
+- With the plugin's `sound` lines (`sound marimba "C5" 0.8` in a `box` or a `ball` of a `physics`):
+  each impact on the body is a note, at the moment of the impact and as loud as it was fast. The
+  language's description says how to write one, the answers say which impacts sound, when and as
+  what, and the view offers **Sound** for such a model as it does for a `jingle`, silent until it
+  is pressed.
 
 - With the plugin's `physics` blocks (balls that fall, roll and bounce among boxes): the tools'
   description of the language says how to write them, the answers list the impacts, and the view
-  plays such a model as it plays keys. The `resources/read` answer grows by 18 kB, to 1.63 MB. The
-  view's address is still that of 0.2.3, so a host that kept that view cannot read a `physics`
-  until a release gives it a new one.
+  plays such a model as it plays keys. The `resources/read` answer grew by 18 kB for them.
 
 ## 0.2.3
 

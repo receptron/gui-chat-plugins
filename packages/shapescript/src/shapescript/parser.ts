@@ -3511,7 +3511,10 @@ export class Parser {
           this.advance();
           lines[word] = {
             line: token.line,
-            value: this.parseVectorOrExpression(),
+            value:
+              word === "sound"
+                ? this.parseSoundValue()
+                : this.parseVectorOrExpression(),
           };
           this.expectEndOfStatement();
         } else if (otherwise(token)) this.expectEndOfStatement();
@@ -3523,6 +3526,26 @@ export class Parser {
       }
     });
     this.expect(TokenType.RBRACE);
+  }
+
+  /** The values of a body's `sound marimba "C5" 0.8`. The instrument is a
+   *  bare word, as the one that begins a `jingle`'s line: read as a string,
+   *  unless the script has a value or a function of the name. */
+  private parseSoundValue(): Expression {
+    const word = this.current();
+    const name = String(word.value);
+    if (
+      word.type !== TokenType.IDENTIFIER ||
+      this.values.has(name) ||
+      this.callable.has(name)
+    )
+      return this.parseVectorOrExpression();
+    this.advance();
+    const elements: Expression[] = [{ type: "string", value: name }];
+    this.withValueList(true, () => {
+      while (this.startsComponent()) elements.push(this.parseExpression());
+    });
+    return { type: "tuple", elements };
   }
 
   /** `physics { duration 6; gravity 0 -9.8 0; … }`: its own lines, then
@@ -3555,8 +3578,8 @@ export class Parser {
     this.parsePhysicsLines(
       kind,
       kind === "ball"
-        ? ["name", "radius", "velocity", "friction", "restitution"]
-        : ["name", "friction", "restitution"],
+        ? ["name", "radius", "velocity", "friction", "restitution", "sound"]
+        : ["name", "friction", "restitution", "sound"],
       node,
       (token) => {
         if (kind === "ball" && token.type === TokenType.SIZE)

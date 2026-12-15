@@ -343,6 +343,8 @@ export {
   MAX_PHYSICS_WORK,
 } from "../shapescript/physics";
 export type {
+  ImpactMusic,
+  ImpactNote,
   PhysicsBodyName,
   PhysicsImpact,
   ScriptPhysics,

@@ -153,6 +153,30 @@ export interface PhysicsImpact {
   other: PhysicsBodyName;
 }
 
+/** One note an impact plays, of a body with a `sound`. */
+export interface ImpactNote {
+  /** The impact's, in seconds into the motion. */
+  time: number;
+  /** The body that sounds: either of the two that met. */
+  body: PhysicsBodyName;
+  instrument: string;
+  /** A note, or a chord as a `jingle` writes one (C4+E4). */
+  pitch: string;
+  /** Above 0, up to 1. */
+  volume: number;
+}
+
+/** What the impacts play: notes of the model's music, beside a `jingle`'s. */
+export interface ImpactMusic {
+  /** In the order they sound. */
+  notes: ImpactNote[];
+  /** Strikes that are no note: too slow, too close to a faster one of the
+   *  same body, or too near the end. */
+  quiet: number;
+  /** Strikes left out because the music is at a limit. */
+  omitted: number;
+}
+
 /** What a script's `physics` worked out, besides the motion itself. */
 export interface ScriptPhysics {
   duration: number;
@@ -163,6 +187,8 @@ export interface ScriptPhysics {
   impacts: PhysicsImpact[];
   /** How many happened after the last of `impacts`. */
   dropped: number;
+  /** What they play. Absent where no body has a `sound`. */
+  music?: ImpactMusic;
 }
 
 const stepsOf = (duration: number, rate: number): number =>
@@ -898,7 +924,7 @@ const LISTED = 16;
 
 /** What a script's `physics` did, for the agent that wrote it. */
 export function describePhysics(physics: ScriptPhysics): string {
-  const { duration, balls, boxes, impacts, dropped } = physics;
+  const { duration, balls, boxes, impacts, dropped, music } = physics;
   const count = (many: number, one: string, more = `${one}s`): string =>
     `${many} ${many === 1 ? one : more}`;
   const total = impacts.length + dropped;
@@ -909,5 +935,27 @@ export function describePhysics(physics: ScriptPhysics): string {
         `${short(time)} s ${bodyLabel(ball)} on ${bodyLabel(other)} at ${short(speed)}`,
     );
   const rest = total - listed.length;
-  return `Physics: ${short(duration)} s, ${count(balls.length, "ball")}, ${count(boxes.length, "box", "boxes")}, ${count(total, "impact")}${listed.length > 0 ? ` (${listed.join("; ")}${rest > 0 ? `; and ${rest} more` : ""})` : ""}.`;
+  return `Physics: ${short(duration)} s, ${count(balls.length, "ball")}, ${count(boxes.length, "box", "boxes")}, ${count(total, "impact")}${listed.length > 0 ? ` (${listed.join("; ")}${rest > 0 ? `; and ${rest} more` : ""})` : ""}.${music ? ` ${describeMusic(music)}` : ""}`;
+}
+
+/** What the impacts play, in a sentence. */
+function describeMusic({ notes, quiet, omitted }: ImpactMusic): string {
+  const listed = notes
+    .slice(0, LISTED)
+    .map(
+      ({ time, body, instrument, pitch, volume }) =>
+        `${short(time)} s ${bodyLabel(body)} ${instrument} ${pitch} at ${short(volume)}`,
+    );
+  const rest = notes.length - listed.length;
+  return [
+    `Impacts that sound: ${notes.length}`,
+    listed.length > 0
+      ? ` (${listed.join("; ")}${rest > 0 ? `; and ${rest} more` : ""})`
+      : "",
+    quiet > 0
+      ? `; ${quiet} too slow, too close to a faster one or too near the end to be heard`
+      : "",
+    omitted > 0 ? `; ${omitted} left out, past the limits` : "",
+    ".",
+  ].join("");
 }

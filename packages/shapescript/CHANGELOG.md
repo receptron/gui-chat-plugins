@@ -600,12 +600,22 @@
   fixed steps, and becomes keys: playing, seeking, `time` and the animated GLB and USDZ are as for
   an `animate`. A script without one is what it was (README, "Balls that fall and roll").
   - Every impact is kept with its time, its speed and what met, as `sceneInfoOf(model).physics`,
-    and the tool's answer lists the first 16. Nothing sounds yet.
+    and the tool's answer lists the first 16.
   - New on `.`: `describePhysics`, `MAX_PHYSICS_SECONDS`, `MAX_PHYSICS_BALLS`, `MAX_PHYSICS_BOXES`,
     `MAX_PHYSICS_WORK`, `MAX_PHYSICS_IMPACTS` and the types `ScriptPhysics`, `PhysicsImpact`,
     `PhysicsBodyName` and `PoseTurn`. A `PoseTrack` may have a `turn` (quaternions) in place of an
     `orientation`.
   - New sample: "Marble Run".
+- **Impacts that sound: `sound marimba "C5" 0.8`, a line of a `box` or a `ball`.** An extension of
+  this package. Each impact on the body is a note, at the impact's own time and as loud as it was
+  fast, in the one score a `jingle` is: both viewers play it as they play written music, silent until
+  the sound button is pressed. Rolling, resting, the last small bounces and a second strike at once
+  make no note. Written music and impacts play together within a `jingle`'s limits; past them the
+  fastest impacts are kept and a warning counts the rest (README, "Impacts that sound"). A script
+  without the line is what it was.
+  - `sceneInfoOf(model).physics.music` has the notes, and the tool's answer lists the first 16. New
+    types on `.`: `ImpactMusic` and `ImpactNote`.
+  - "Marble Run" is an instrument: eight bars of eight pitches, and soft written chords.
 
 ## 8.4.1
 

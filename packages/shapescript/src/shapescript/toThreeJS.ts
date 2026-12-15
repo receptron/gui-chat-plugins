@@ -215,10 +215,13 @@ import {
 import {
   JINGLE_INSTRUMENTS,
   JINGLE_REVERBS,
+  jingleDraft,
   jingleScore,
+  pitchesOf,
   type JingleDraft,
   type JingleScore,
 } from "./jingle";
+import { withImpacts, type BodySound, type Strike } from "./impactMusic";
 import {
   MAX_POSE_FORMULA_READS,
   animationOf,
@@ -298,9 +301,10 @@ export interface ShapeScriptSceneInfo {
   /** The script's `light` blocks the viewers can use, in the order written:
    *  for a viewer, and no part of the model. Absent for a script with none. */
   lights?: ScriptLight[];
-  /** The script's `jingle`, as the score a viewer plays with the model's
-   *  motion (../sound): no part of the model. Absent for a script with none,
-   *  and for a model that does not move. */
+  /** The script's music, as the score a viewer plays with the model's motion
+   *  (../sound): its `jingle`, and a note for each impact on a body of its
+   *  `physics` with a `sound`. No part of the model. Absent for a script with
+   *  neither, and for a model that does not move. */
   jingle?: JingleScore;
   /** What the script's `physics` worked out besides the motion: its bodies,
    *  and every impact with its time, its speed and what met. The same
@@ -986,6 +990,7 @@ interface PhysicsDraft {
   size: Vector3;
   friction: number;
   restitution: number;
+  sound?: BodySound;
 }
 
 /** The script's `physics`: its bodies while it is open, and what it worked
@@ -997,6 +1002,8 @@ interface PhysicsState {
   restitution: number;
   bodies: PhysicsDraft[];
   result?: ScriptPhysics;
+  /** The impacts on bodies with a `sound`, in the order they happened. */
+  strikes: Strike[];
 }
 
 type TransformState = {
@@ -1924,12 +1931,7 @@ export class Converter {
         "it goes at the root of the script, in no block, loop or condition",
       );
     if (this.jingle) throw refuse("a script has one");
-    const draft: JingleDraft = {
-      tempo: 120,
-      start: 0,
-      reverb: "room",
-      parts: [],
-    };
+    const draft = jingleDraft();
     this.symbols.pushScope();
     this.symbols.reseed(0);
     try {
@@ -1980,18 +1982,38 @@ export class Converter {
     this.jingle = { draft, where };
   }
 
-  /** The score of the script's `jingle` over the model's motion, whose length
-   *  is known only now. */
+  /** The model's music over its motion, whose length is known only now: the
+   *  script's `jingle`, and the impacts on bodies with a `sound`. */
   private finishJingle(root: THREE.Group): void {
-    if (!this.jingle) return;
-    const { draft, where } = this.jingle;
+    const physics = scriptPhysics.get(root);
+    const { strikes = [], where: from = "`physics`" } = this.physics ?? {};
+    const struck =
+      physics !== undefined &&
+      this.physics?.bodies.some(({ sound }) => sound) === true;
+    if (!this.jingle && !struck) return;
+    const { draft, where } = this.jingle ?? {
+      draft: jingleDraft(),
+      where: `${from}, for its \`sound\`s`,
+    };
     const duration = animationOf(root)?.duration ?? 0;
     if (!(duration > 0))
       return this.warn(
         `${where} is not played: it plays with the model's motion, and nothing in this model moves (\`animate\`)`,
       );
     try {
-      scriptJingles.set(root, jingleScore(draft, duration));
+      const written = jingleScore(draft, duration, { struck });
+      if (!struck) {
+        scriptJingles.set(root, written);
+        return;
+      }
+      const { score, music, warnings } = withImpacts(written, strikes);
+      scriptPhysics.set(root, { ...physics, music });
+      for (const warning of warnings) this.warn(`${from}: ${warning}`);
+      if (music.notes.length + music.omitted === 0)
+        this.warn(
+          `${from}: no impact sounds, though a body has a \`sound\` — nothing strikes one hard enough before the end`,
+        );
+      if (score.tracks.length > 0) scriptJingles.set(root, score);
     } catch (error) {
       throw new Error(
         `${where}: ${error instanceof Error ? error.message : String(error)}`,
@@ -5887,6 +5909,7 @@ export class Converter {
       open: true,
       ...this.physicsSurface(node, { friction: 0.5, restitution: 0.5 }, refuse),
       bodies: [],
+      strikes: [],
     };
     this.physics = physics;
     const frame = this.currentTransform().matrix.clone();
@@ -5901,6 +5924,17 @@ export class Converter {
         duration,
         gravity,
         refuse,
+      );
+      const sounds = new Map(
+        physics.bodies.map(({ name, sound }) => [name, sound]),
+      );
+      // Either of the two that met may sound, or both.
+      physics.strikes = physics.result.impacts.flatMap(
+        ({ time, speed, ball, other }) =>
+          [ball, other].flatMap((body) => {
+            const sound = sounds.get(body);
+            return sound ? [{ time, speed, body, sound }] : [];
+          }),
       );
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
@@ -5973,6 +6007,7 @@ export class Converter {
           `needs its \`${name}\` from ${MIN_PHYSICS_SIZE} to ${MAX_PHYSICS_DISTANCE}, not ${value}`,
         );
     const surface = this.physicsSurface(node, physics, refuse);
+    const sound = node.sound && this.bodySound(node.sound, refuse);
     const said = node.name && this.evaluator.evaluate(node.name.value);
     const name: PhysicsBodyName = {
       kind,
@@ -6043,8 +6078,41 @@ export class Converter {
       radius,
       size,
       ...surface,
+      ...(sound ? { sound } : {}),
     });
     return group;
+  }
+
+  /** A body's `sound`: an instrument of a `jingle`'s, a note it plays, and how
+   *  loud the fastest impact is. */
+  private bodySound(
+    line: AnimateLine,
+    refuse: (why: string) => Error,
+  ): BodySound {
+    const said: unknown = this.evaluator.evaluate(line.value);
+    const [instrument, notes, strength = 0.8, ...rest]: unknown[] =
+      Array.isArray(said) ? said : [said];
+    if (
+      typeof instrument !== "string" ||
+      typeof notes !== "string" ||
+      typeof strength !== "number" ||
+      !(strength > 0 && strength <= 1) ||
+      rest.length > 0
+    )
+      throw refuse(
+        `needs its \`sound\` (line ${line.line}) as an instrument, a note in quotes, then how loud, above 0 and up to 1: sound marimba "C5" 0.8`,
+      );
+    if (!Object.hasOwn(JINGLE_INSTRUMENTS, instrument))
+      throw refuse(
+        `has no \`${instrument}\` for its \`sound\` (line ${line.line}): the instruments are ${Object.keys(JINGLE_INSTRUMENTS).join(", ")}`,
+      );
+    try {
+      return { instrument, pitches: pitchesOf(notes, instrument), strength };
+    } catch (error) {
+      throw refuse(
+        `cannot play its \`sound\` (line ${line.line}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** The numbers of a line of a `physics` or a body: one to three, finite. */
