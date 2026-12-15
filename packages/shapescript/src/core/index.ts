@@ -166,7 +166,42 @@ export type {
   StageChannel,
   StageEase,
   StageLight,
+  StageMark,
+  StagePoint,
 } from "../shapescript/stage";
+// Dancers that travel between marks (`formation`), and confetti and stars
+// on the model's timeline (`particles`), drawn beside the model.
+export {
+  describeFormation,
+  travelAt,
+  travelsOf,
+  travelShare,
+  FORMATION_FACES,
+  MAX_FORMATION_DANCERS,
+  MAX_FORMATION_MARKS,
+  MAX_TRAVEL_STEP,
+} from "../shapescript/formation";
+export type {
+  FormationFace,
+  ScriptFormation,
+  Travel,
+  TravelMark,
+} from "../shapescript/formation";
+export {
+  describeParticles,
+  particlesOf,
+  MAX_PARTICLES,
+  MAX_PARTICLE_BLOCKS,
+  MAX_PARTICLE_BURSTS,
+  PARTICLE_DEFAULTS,
+  PARTICLE_KINDS,
+} from "../shapescript/particles";
+export type {
+  ParticleField,
+  ParticleKind,
+  ParticlesDraft,
+  ScriptParticles,
+} from "../shapescript/particles";
 export type {
   ShapeScriptSceneInfo,
   ScriptCamera,

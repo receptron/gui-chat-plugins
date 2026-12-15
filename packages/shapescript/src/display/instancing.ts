@@ -28,6 +28,7 @@ import * as THREE from "three";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
 import { forgetBounds } from "../shapescript/pose";
+import { particlesOf } from "../shapescript/particles";
 import { skinsOf } from "../shapescript/skin";
 import { movedRoots } from "./playback";
 
@@ -298,6 +299,36 @@ function standIn(object: THREE.Object3D): THREE.Object3D {
 export function createModelDisplay(
   source: THREE.Object3D,
   options: ModelDisplayOptions = {},
+): ModelDisplay {
+  const display = displayOf(source, options);
+  // A model's `particles` are drawn beside it (`particles.ts`), each block
+  // one instanced mesh whose matrices its seeks write: in one group with
+  // what is drawn of the model, which is the model itself or the tree here.
+  const particles = particlesOf(source)?.object;
+  if (!particles) return display;
+  const stage = new THREE.Group();
+  stage.name = STAGE_NAME;
+  stage.add(display.object, particles);
+  return {
+    source,
+    object: stage,
+    stats: display.stats,
+    sourceOf: (object, instanceId) => display.sourceOf(object, instanceId),
+    sync: () => display.sync(),
+    dispose() {
+      stage.removeFromParent();
+      stage.clear();
+      display.dispose();
+    },
+  };
+}
+
+/** The name of the group a model with `particles` is drawn in. */
+export const STAGE_NAME = "shapescript-stage";
+
+function displayOf(
+  source: THREE.Object3D,
+  options: ModelDisplayOptions,
 ): ModelDisplay {
   const least = Math.max(2, options.minInstances ?? MIN_INSTANCES);
   const sources = new Map<THREE.Object3D, THREE.Object3D | THREE.Mesh[]>();

@@ -60,6 +60,12 @@
 // is out at every time. And the sample "A Duet in Four Shots" as the
 // skeletons above.
 //
+// Confetti and stars over still tiles (`particles`), the model's only
+// motion: the pieces are elsewhere at each time, the same in any order and
+// at the loop's end as its start, a download is the tiles alone, and the
+// tool's viewer still shows them at its time. And the sample "Three
+// Dancers Trade Places" (`formation`, `follow`) as the skeletons above.
+//
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
 // each of the lights, the tool's pictures at 0 and at 1 second, and the
 // marbles, the robot, the keeper, the elephant, the rigs, the dancers and
@@ -173,6 +179,35 @@ light {
     key 0 color 1 0.2 0.2 2 target -1.5 0 -1.5
     key 2 color 0.2 0.4 1 2 target 1.5 0 1.5
     key 3 cut color 0.2 1 0.3 1 target 1.5 0 -1.5
+}`,
+};
+const FORMATION = samples.find((sample) => sample.name === "Formation")
+  ?.args as { title: string; script: string };
+/** Confetti and stars over the still tiles under a still camera, and
+ *  nothing else that moves: the particles are the model's whole motion
+ *  (a burst near the end, so the loop's start has pieces in the air), and
+ *  every change of the picture is theirs. */
+const CONFETTI = {
+  title: "Confetti and stars over still tiles",
+  script: `${DIRECTED.script.slice(DIRECTED.script.indexOf("for x in"), DIRECTED.script.indexOf("camera {"))}camera {
+    position 0 3 6
+    target 0 0.8 0
+}
+particles confetti {
+    seed 4
+    count 300
+    burst 0.5
+    burst 3.5
+    position 0 3 0
+    area 4 0.4 4
+    life 3
+}
+particles stars {
+    seed 9
+    count 80
+    burst 2
+    position 0 1 0
+    life 2
 }`,
 };
 /** Six still boxes (one run of instances) beside an arm that swings and
@@ -1191,6 +1226,63 @@ async function stage(viewer: Viewer): Promise<void> {
   }
 }
 
+/** Particles over still tiles (`particles`): another picture at each time,
+ *  the same in any order, the loop's end its start, the model's own STL in
+ *  a download, and the tool's viewer still of the time. */
+async function particles(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, particles`;
+  const { tab, errors } = await open(viewer, CONFETTI);
+  try {
+    await wait(300);
+    check(name, "they play as the model opens", await isPlaying(tab, viewer));
+    await press(tab, viewer.play);
+    const seen = new Map<number, Buffer>();
+    const times = [0, 1, 2.3, 3.6, 5] as const;
+    for (const time of times) {
+      await seek(tab, viewer, time);
+      seen.set(time, await picture(tab, viewer));
+      writeFileSync(
+        join(out, `${viewer.name}-particles-${time}s.png`),
+        seen.get(time) as Buffer,
+      );
+    }
+    check(
+      name,
+      "the pieces are elsewhere at each time over the still tiles",
+      new Set([...seen.values()].map((png) => png.toString("base64"))).size ===
+        seen.size,
+    );
+    let same = true;
+    for (const time of [3.6, 0, 5, 1, 2.3]) {
+      await seek(tab, viewer, time);
+      same &&= seen.get(time)?.equals(await picture(tab, viewer)) === true;
+    }
+    check(name, "and the same at a time in another order", same);
+    await seek(tab, viewer, 6.5);
+    check(
+      name,
+      "the end of the loop is its start",
+      seen.get(0)?.equals(await picture(tab, viewer)) === true,
+    );
+    await seek(tab, viewer, 2.3);
+    const { clicked, file } = await pickStl(tab, viewer);
+    check(
+      name,
+      "a download is the tiles alone, as Node makes it",
+      sameStl(file, await shapeScriptToStl(CONFETTI.script, { time: clicked })),
+      `at ${clicked} s`,
+    );
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
 /** A download picked while the model plays: the model as it stood then. */
 async function downloads(viewer: Viewer): Promise<void> {
   const name = `${viewer.name}, download`;
@@ -1313,6 +1405,31 @@ async function tools(): Promise<void> {
     "the still says its pose, with the report",
     /\nPosed at 1 s of 4 s\.\nSize /.test(stillOne.message),
   );
+
+  const confetti = async (time: number) => {
+    const still = await render({
+      script: CONFETTI.script,
+      quality: "viewer",
+      time,
+    });
+    keep(`tool-particles-${time}s.png`, still.png);
+    return still;
+  };
+  const [early, late, end] = [
+    await confetti(1),
+    await confetti(2.3),
+    await confetti(6.5),
+  ];
+  check(
+    name,
+    "a viewer still of particles is drawn, and is another at another time",
+    early.quality === "viewer" && early.png !== late.png,
+  );
+  check(
+    name,
+    "and at the loop's end is the one at its start",
+    end.png === (await confetti(0)).png,
+  );
 }
 
 try {
@@ -1332,6 +1449,8 @@ try {
     await bones(viewer, "sway", SWAY, [0, 6.75, 13.5, 8.6, 15.2]);
     await stage(viewer);
     await bones(viewer, "stage", STAGE, [0, 3, 5.7, 7.6, 11.3]);
+    await particles(viewer);
+    await bones(viewer, "formation", FORMATION, [0, 3, 8.4, 12.9, 10.3]);
   }
   await tools();
 } finally {

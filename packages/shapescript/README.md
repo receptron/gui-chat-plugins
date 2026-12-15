@@ -3512,9 +3512,116 @@ of an original tune: a wide view that flies in, a close-up of the lead's spin, a
 pans from the partner to her, and a crane that comes down to the opening view; a follow-spot on
 each changes colour, and a third sweeps the curtain.
 
-Not yet: a camera that follows a target's place as well as looking at it (`follow`), a roll, an
-orthographic camera, shadows from the lights, a `meter` other than 4 for `bar`, and keys on a
-light's or camera's own clock apart from the model's.
+Not yet: a roll, an orthographic camera, shadows from the lights, a `meter` other than 4 for
+`bar`, and keys on a light's or camera's own clock apart from the model's. (A camera that goes
+with a dancer, `follow`, is in the next section.)
+
+### Formations, a camera that follows, and particles: `formation`, `follow`, `particles`
+
+Not upstream's. A `formation` says where each dancing `rig` stands on the stage at a time, and
+the dancers step from mark to mark on the beat, a foot held where it comes down. A camera may
+`follow` a dancer, or the middle of several, and look at the middle of several. `particles`
+throw seeded confetti and stars at a time of the music.
+
+```
+jingle {
+    tempo 120
+    marimba "C4 E4 G4 C5 | G4 E4 C4 G3 | C4 E4 G4 C5 | C5:4"
+}
+formation {
+    face path
+    at bar 0 "a" -1 0 0
+    at bar 1 "a" -1 0 0
+    at bar 2 "a" 1 0 0.7
+    at bar 4 "a" -1 0 0
+    at bar 0 "b" 1 0 0
+    at bar 1 "b" 1 0 0
+    at bar 2 "b" -1 0 -0.7
+    at bar 4 "b" 1 0 0
+}
+rig humanoid {
+    name "a"
+    dance { step bars 4 with clap }
+}
+rig robot {
+    name "b"
+    dance { step bars 4 }
+}
+camera {
+    follow "a" "b"
+    position 0 1.6 6
+    target "a" "b"
+    key 0 fov 0.25
+    key bar 2 fov 0.18
+    key bar 4 fov 0.25
+}
+particles confetti {
+    seed 7
+    burst bar 3
+}
+cylinder {
+    position 0 -0.05 0
+    size 5 0.1 5
+}
+```
+
+- **A mark** is `at t "name" x y z`, in seconds or `beat n` / `bar n` as a key's time, where the
+  `rig` of that `name` stands then, in the space the rig is written in (its block's). A dancer
+  stands on its first mark until its time and on its last after it, and goes in a straight line
+  from one mark to the next: it gathers speed over a beat, goes at one speed, and slows over a
+  beat to stand on the mark at its time. Two marks at one place are a wait.
+- **Its feet**: it steps as it goes, a step a beat (two a beat if a step would be long), each
+  foot put down under the body and held there by the rig's foot `ik` until it lifts: no foot
+  slides on the floor, whatever the dance does above the feet. A step longer than 1.6 legs even
+  at two a beat (`MAX_TRAVEL_STEP`) stops the script with what to change: more beats, or a nearer
+  mark.
+- **`face front`** (the default) keeps the dancer facing as its rig is turned; **`face path`**
+  turns it to the way it goes, smoothly, and back on the mark. `face` is a line of the block, or
+  the end of one mark's line (`at bar 2 "a" 1 0 0 face front`), for the way to that mark.
+- **What it is for**: a `rig` with a `dance` and a `name`, below the `formation` and in no
+  `position` of its own (its first mark is its place). The formation is one block at the root of
+  the script, of 64 marks a dancer and 32 dancers at most. A mark at another height than the
+  first, one not after the one before, or one after the dance ends stops the script; a name no
+  rig below has, two dancers whose bodies come within each other's reach (the closest moment is
+  said), and a dancer that does not end where it began (it jumps back as the motion loops) are
+  warnings.
+- **`follow "name"`** in a `camera` (a line, or a key's word) puts the camera at its `position`
+  _from_ that thing: from where a skeleton or a rig stands on the floor (its formation's path,
+  without the bounce of its dance), or from a part's place. `follow "a" "b" "c"` and
+  `target "a" "b" "c"` go with the middle of several names (8 at most). A `follow` without a
+  `position` is reported unused.
+- **`particles confetti { … }` and `particles stars { … }`**, at the root of the script, 8 blocks
+  at most: `burst t` (one line a burst, 64 at most; `burst 0` if none), `count` pieces a burst,
+  `seed`, `position` and `area` (the box they start in), `velocity` and `speed` (how fast, in a
+  seeded direction about it), `gravity`, `wind`, `drag` (0.1 to 20), `spin`, `life` (seconds),
+  `scale`, `floor` (the height confetti lands flat on; stars have none) and `color` lines (one a
+  colour, picked from by the seed). What is not said is the kind's (`PARTICLE_DEFAULTS`). The
+  model's particles are 4,096 at most together (`count` × bursts, `MAX_PARTICLES`).
+- **The same every time**: a piece's place is a formula of its seed and its age, not stepped, so
+  a time gives the same particles whatever was seen before, and a burst near the end goes on at
+  the start as the motion loops, without a seam. A model whose only motion is particles plays for
+  its last burst and life.
+
+**Drawn beside the model.** Each block is one instanced mesh (one draw call), its matrices
+written at each seek; both viewers draw it with the model (`createModelDisplay`), and a viewer
+still at a `time` shows it then. Particles are never part of the model: its size, the report,
+the thumbnails and the GLB, USDZ and STL files are the same with them as without.
+
+The tools tell where the dancers go and what is thrown:
+`Formation: 2 dancers ("a", "b"), 4 travels, 8.48 in all; nearest, "a" and "b" 0.65 apart at 6.2 s; every dancer ends where it began.`
+`Particles: confetti (line 32), 150 a burst at 6 s, 5 s each, seed 7: 150 in all, in 1 draw call.`
+
+```ts
+travelAt(marks, travelsOf(marks, beat), 3.5); // where a dancer stands at 3.5 s, and its turn
+particlesOf(model)?.object; // the instanced meshes drawn beside the model
+```
+
+The sample "Three Dancers Trade Places" has a dancer, a chibi and a robot trade places round a
+triangle three times to an original tune of eight bars, a step a beat, and come back to their
+line for a finale under falling confetti and bursts of stars; the camera follows the middle of
+the three, closes in on the chibi as they spin, cranes up as they cross, and comes back to the
+opening view; a follow-spot on each flashes white on the finale, and two beams sweep the
+curtain.
 
 ### The whole motion in a GLB or a USDZ
 

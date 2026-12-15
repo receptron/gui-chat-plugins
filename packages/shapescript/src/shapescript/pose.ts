@@ -96,6 +96,16 @@ export interface PoseTrack {
   half?: true;
 }
 
+/** Something that is not a group of the model but moves on its timeline
+ *  (`particles.ts`): stood at a time with the tracks, at every seek. */
+export interface PoseEffect {
+  /** Where its own motion ends, in seconds: the model's length where
+   *  nothing else moves. */
+  readonly end: number;
+  /** Stand it as at `time`, of a motion `duration` long that goes round. */
+  seek(time: number, duration: number): void;
+}
+
 /** What moves in a model: read with `animationOf`. */
 export interface ModelAnimation {
   /** The time of the latest key, in seconds: a pose is asked for from 0 to
@@ -312,6 +322,8 @@ class Pose implements ModelAnimation {
     /** The meshes that bend with the groups: three.js keeps a box and a ball
      *  of each, which are of the pose they were measured in. */
     private readonly skins: readonly THREE.SkinnedMesh[] = [],
+    /** What moves with the tracks and is not a group of the model. */
+    private readonly effects: readonly PoseEffect[] = [],
   ) {
     let duration = 0;
     for (const track of tracks)
@@ -319,6 +331,10 @@ class Pose implements ModelAnimation {
         const times = track[name]?.times;
         if (times) duration = Math.max(duration, times[times.length - 1] ?? 0);
       }
+    // (An effect lengthens no motion of the model's: it gives one to a model
+    // with none.)
+    if (!(duration > 0))
+      for (const effect of effects) duration = Math.max(duration, effect.end);
     this.duration = duration;
     this.hints = tracks.map(() => [0, 0, 0]);
   }
@@ -330,6 +346,7 @@ class Pose implements ModelAnimation {
       this.place(track, at, this.hints[index] as [number, number, number]),
     );
     for (const skin of this.skins) forgetBounds(skin);
+    for (const effect of this.effects) effect.seek(at, this.duration);
     this.applied = at;
     return at;
   }
@@ -382,8 +399,9 @@ const POSES = new WeakMap<THREE.Object3D, Pose>();
 export function setAnimation(
   model: THREE.Object3D,
   tracks: readonly PoseTrack[],
+  effects: readonly PoseEffect[] = [],
 ): void {
-  const pose = new Pose(tracks, skinsOf(model));
+  const pose = new Pose(tracks, skinsOf(model), effects);
   pose.seek(0);
   POSES.set(model, pose);
 }

@@ -69,7 +69,22 @@ function disposeResources(resources: Resources, keep: Resources): void {
 /** Release the GPU-side resources of `root` and everything under it. The object
  *  must already be detached (or about to be) — this does not touch parents. */
 export function disposeObject3D(root: THREE.Object3D): void {
-  disposeResources(collectInto(root, emptyResources()), emptyResources());
+  const resources = collectInto(root, emptyResources());
+  const companion = COMPANIONS.get(root);
+  if (companion) collectInto(companion, resources);
+  disposeResources(resources, emptyResources());
+}
+
+/** What a converted model draws beside itself, out of its tree (its
+ *  `particles`): freed with it. */
+const COMPANIONS = new WeakMap<THREE.Object3D, THREE.Object3D>();
+
+/** The converter's: free `companion` whenever `root` is disposed. */
+export function disposeWith(
+  root: THREE.Object3D,
+  companion: THREE.Object3D,
+): void {
+  COMPANIONS.set(root, companion);
 }
 
 /** Free every object in `scratch` except the resources `keep` still draws with.

@@ -11,6 +11,8 @@
 // and nothing here keeps a clock or touches the DOM.
 import * as THREE from "three";
 import type { ScriptCamera, ScriptLight } from "./toThreeJS";
+import { describeFormation, type ScriptFormation } from "./formation";
+import { describeParticles, type ScriptParticles } from "./particles";
 
 /** How a channel goes from one key to the next: evenly, easing out of each
  *  and into the next, staying at each until the next, or along a smooth
@@ -34,11 +36,23 @@ export interface StageChannel {
   /** True where the key is cut to: what was in force holds until its time,
    *  and then is this key's at once. */
   cuts: boolean[];
-  /** Each key's numbers (a point, a way, a colour, an angle), or the part of
-   *  the model a `target` follows: its joint, wherever the model then has
-   *  it. */
-  values: (readonly number[] | THREE.Object3D)[];
+  /** Each key's numbers (a point, a way, a colour, an angle), or what a
+   *  `target` or a `follow` goes with: a part of the model (its joint,
+   *  wherever the model then has it), a dancer's mark, or several of them,
+   *  whose middle it is. */
+  values: (readonly number[] | StagePoint | readonly StagePoint[])[];
 }
+
+/** A place on the model's timeline that is not an object of it: where a
+ *  dancer stands on the stage at a time (a `formation`'s path, or a rig's
+ *  hips on its ground), without the bounce of its dance. */
+export interface StageMark {
+  readonly isStageMark: true;
+  at(time: number, into: THREE.Vector3): THREE.Vector3;
+}
+
+/** What a channel may follow: a part of the model, or a mark. */
+export type StagePoint = THREE.Object3D | StageMark;
 
 /** A camera's channels. The fov is in degrees. A camera with a `target` has
  *  no `direction`: it looks at the target. */
@@ -48,6 +62,8 @@ export interface StageCamera {
   direction?: StageChannel;
   look?: StageChannel;
   fov?: StageChannel;
+  /** What it goes with (`follow`): its `position` is then from there. */
+  follow?: StageChannel;
   /** The names its `target`s followed, as written, each once. */
   follows: string[];
   /** How many keys, cuts, and the time of its last key. */
@@ -59,7 +75,7 @@ export interface StageCamera {
 /** A light's channels. The colour is red, green and blue, and its
  *  brightness (the alpha of a `color`, or an `intensity`) is a channel of
  *  its own. The spread is in degrees. */
-export interface StageLight extends Omit<StageCamera, "fov"> {
+export interface StageLight extends Omit<StageCamera, "fov" | "follow"> {
   color?: StageChannel;
   intensity?: StageChannel;
   spread?: StageChannel;
@@ -68,12 +84,33 @@ export interface StageLight extends Omit<StageCamera, "fov"> {
 
 const point = new THREE.Vector3();
 
-/** A key's numbers, or where the part it follows now is. */
-function read(value: readonly number[] | THREE.Object3D): readonly number[] {
-  if (!(value instanceof THREE.Object3D)) return value;
-  value.updateWorldMatrix(true, false);
-  point.setFromMatrixPosition(value.matrixWorld);
-  return [point.x, point.y, point.z];
+/** Where a part or a mark is at `time`, into `point`. */
+function place(part: StagePoint, time: number): THREE.Vector3 {
+  if ("isStageMark" in part) return part.at(time, point);
+  part.updateWorldMatrix(true, false);
+  return point.setFromMatrixPosition(part.matrixWorld);
+}
+
+/** A key's numbers, or where what it follows is at `time`: the middle of
+ *  several. */
+function read(
+  value: StageChannel["values"][number],
+  time: number,
+): readonly number[] {
+  if (!Array.isArray(value)) {
+    const { x, y, z } = place(value as StagePoint, time);
+    return [x, y, z];
+  }
+  if (typeof value[0] === "number" || value.length === 0)
+    return value as readonly number[];
+  const sum: [number, number, number] = [0, 0, 0];
+  for (const part of value as readonly StagePoint[]) {
+    const { x, y, z } = place(part, time);
+    sum[0] += x;
+    sum[1] += y;
+    sum[2] += z;
+  }
+  return sum.map((each) => each / value.length);
 }
 
 /** The index of the last key at or before `time`; -1 before the first. */
@@ -94,6 +131,7 @@ function slope(
   channel: StageChannel,
   from: number,
   to: number,
+  time: number,
 ): number[] | undefined {
   const { times, cuts, values } = channel;
   const later = Math.max(from, to);
@@ -101,7 +139,7 @@ function slope(
   if (!one || !other || from < 0 || cuts[later]) return undefined;
   const span = (times[to] ?? 0) - (times[from] ?? 0);
   if (!(span !== 0)) return undefined;
-  const [a, b] = [read(one), read(other)];
+  const [a, b] = [read(one, time), read(other, time)];
   return a.map((value, index) => ((b[index] ?? value) - value) / span);
 }
 
@@ -115,12 +153,12 @@ export function channelAt(
 ): number[] {
   const { times, cuts, values } = channel;
   const index = Math.max(keyBefore(times, time), 0);
-  const here = [...read(values[index] ?? [])];
+  const here = [...read(values[index] ?? [], time)];
   const next = index + 1;
   const after = values[next];
   if (!after || cuts[next] || ease === "hold" || !(time > (times[index] ?? 0)))
     return here;
-  const there = read(after);
+  const there = read(after, time);
   const span = (times[next] ?? 0) - (times[index] ?? 0);
   const s = Math.min(Math.max((time - (times[index] ?? 0)) / span, 0), 1);
   if (ease === "curve") {
@@ -128,8 +166,8 @@ export function channelAt(
     // of it, where the key is not a cut's edge: through every key, and with
     // no corner at one.
     const tangent = (at: number): number[] | undefined => {
-      const before = slope(channel, at - 1, at);
-      const beyond = slope(channel, at, at + 1);
+      const before = slope(channel, at - 1, at, time);
+      const beyond = slope(channel, at, at + 1, time);
       return before && beyond
         ? before.map((value, axis) => (value + (beyond[axis] ?? value)) / 2)
         : (before ?? beyond);
@@ -175,12 +213,18 @@ export function cameraAt(camera: ScriptCamera, time: number): ScriptCamera {
   if (!stage) return camera;
   const at = (channel: StageChannel | undefined): number[] | undefined =>
     channel && channelAt(channel, time, stage.ease);
-  const [position, direction, look, fov] = [
+  const [offset, direction, look, fov, follow] = [
     at(stage.position),
     at(stage.direction),
     at(stage.look),
     at(stage.fov),
+    at(stage.follow),
   ];
+  // Where it goes with something, its position is from there.
+  const position =
+    follow && offset
+      ? offset.map((value, axis) => value + (follow[axis] ?? 0))
+      : (offset ?? follow);
   return {
     ...(position ? { position: triple(position) } : {}),
     ...(direction ? { direction: way(direction) } : {}),
@@ -271,6 +315,20 @@ function describeOne(stage: StageCamera | StageLight): string {
 /** The camera and the lights that move, in a sentence for the agent that
  *  wrote the script; empty where nothing does. */
 export function describeStage(info: {
+  camera?: ScriptCamera;
+  lights?: ScriptLight[];
+  formation?: ScriptFormation;
+  particles?: ScriptParticles[];
+}): string {
+  const more = [
+    info.formation ? describeFormation(info.formation) : "",
+    describeParticles(info.particles ?? []),
+  ].filter(Boolean);
+  const moving = describeMoving(info);
+  return [moving, ...more].filter(Boolean).join(" ");
+}
+
+function describeMoving(info: {
   camera?: ScriptCamera;
   lights?: ScriptLight[];
 }): string {

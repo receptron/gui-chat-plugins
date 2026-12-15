@@ -720,6 +720,32 @@ cut …` jumps there, the shot before held until then. `target "lead"` looks at,
     `createViewerCamera(…).setTime(time)` and `createViewerLighting(…).setTime(time)`.
   - New sample: "A Duet in Four Shots", two dancers filmed in four shots cut on the bar, with a
     follow-spot on each and one sweeping the curtain, to an original tune of eight bars.
+- **Dancers that travel, a camera that follows, and particles: `formation`, `follow` and
+  `particles`.** An extension of this package. A `formation { … }` block at the root, above the
+  rigs, of `at t "name" x y z` lines (seconds, or `bar n` / `beat n`) says where each dancing
+  `rig` of that `name` stands at a time; it goes from mark to mark easing in and out, a step a
+  beat (two if a step would be long), each foot put down under the body and held by its `ik`
+  while it is down, so no foot slides. `face front` (the default) or `face path`, for the block or
+  a mark. A step over 1.6 legs, marks out of order, at another height or after the dance stop the
+  script; dancers that come too close, a name no rig below has and a dancer that does not end
+  where it began are warnings. In a `camera`, `follow "lead"` (a line or a key's word) stands it
+  at its `position` from where that dancer is on the floor, and `target` and `follow` take
+  several names for their middle. `particles confetti { … }` and `particles stars { … }` throw
+  seeded pieces at `burst` times: each piece's place is a formula of its seed and age, so a seek,
+  a loop and a still are the same whatever came before, and a burst near the end goes on at the
+  start. 4,096 pieces in all and 8 blocks, each one instanced mesh drawn beside the model by both
+  viewers (`createModelDisplay`); they are not part of the model, its report or any export
+  (README, "Formations, a camera that follows, and particles").
+  - `sceneInfoOf(model).formation` and `.particles`, said in the `Stage:` sentence as
+    `Formation: …` and `Particles: …`; a rig's `dance.travels`. New on `.`: `travelAt`,
+    `travelsOf`, `travelShare`, `describeFormation`, `FORMATION_FACES`, `MAX_FORMATION_MARKS`,
+    `MAX_FORMATION_DANCERS`, `MAX_TRAVEL_STEP`, `particlesOf`, `describeParticles`,
+    `PARTICLE_KINDS`, `PARTICLE_DEFAULTS`, `MAX_PARTICLES`, `MAX_PARTICLE_BLOCKS`,
+    `MAX_PARTICLE_BURSTS`, and the types `StageMark`, `StagePoint`, `FormationFace`,
+    `ScriptFormation`, `TravelMark`, `Travel`, `ParticleField`, `ParticleKind`,
+    `ScriptParticles` and `ParticlesDraft`.
+  - New sample: "Three Dancers Trade Places", a dancer, a chibi and a robot who trade places
+    round a triangle to an original tune of eight bars, with a finale under confetti and stars.
 
 ## 8.4.1
 
