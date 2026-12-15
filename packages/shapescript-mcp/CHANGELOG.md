@@ -7,6 +7,9 @@
   the tree of bones, and the view plays such a model as it plays keys. The view's address is still
   0.3.0's, so a host that kept that view cannot read a `skeleton` until a release gives it a new
   one.
+- With the plugin's `ik` blocks in a skeleton (a foot locked to the ground or to something that
+  moves, with the knee worked out): the language description says how to write them, and the answers
+  say how still each lock held and what was out of reach. The same goes for a view a host kept.
 
 ## 0.3.0
 

@@ -643,7 +643,7 @@ describe("what reads a skeleton", () => {
     assert.match(wrong.message ?? "", /line 16\) has the name of another/);
     const { description } = TOOL_DEFINITION.parameters.properties.script;
     const [, example = ""] =
-      /\n- skeleton [^]*?\n( {2}define run 2\n[^]*?)\n- physics /.exec(
+      /\n- skeleton [^]*?\n( {2}define run 2\n[^]*?)\n- ik /.exec(
         description,
       ) ?? [];
     build(example, (root, warnings) => {

@@ -2,6 +2,9 @@
 // developers: nothing ships it. Needs Puppeteer's Chromium.
 //
 //   yarn build && yarn tsx scripts/measure-skeleton.ts <output directory> [--gpu]
+//     [--sample IK]
+//
+// `--sample` measures another sample with a skeleton, by its name.
 //
 // In Node: the time to parse and build it, a seek and a seek with the world
 // matrices, its objects, bones and tracks, and its GLB with the animation.
@@ -28,14 +31,18 @@ import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const { values: options, positionals } = parseArgs({
-  options: { gpu: { type: "boolean", default: false } },
+  options: {
+    gpu: { type: "boolean", default: false },
+    sample: { type: "string", default: "Skeleton" },
+  },
   allowPositionals: true,
 });
 const out = resolve(positionals[0] ?? "skeleton-check");
 mkdirSync(out, { recursive: true });
 
-const { script } = samples.find((sample) => sample.name === "Skeleton")
-  ?.args as { script: string };
+const sample = samples.find((each) => each.name === options.sample);
+if (!sample) throw new Error(`no sample is named ${options.sample}`);
+const { script } = sample.args as { script: string };
 
 const median = (times: number[]): number =>
   [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
@@ -94,6 +101,15 @@ window.measure = (script) => {
   const camera = new THREE.PerspectiveCamera(36, 1.6, 0.1, 100);
   camera.position.set(3.6, 1.6, 6.2);
   camera.lookAt(0, 0, 0);
+  if (${JSON.stringify(options.sample !== "Skeleton")}) {
+    // The robot's camera is the one its numbers were taken with; another
+    // sample is drawn whole.
+    const ball = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());
+    camera.position.setLength(ball.radius * 3.3).add(ball.center);
+    camera.far = ball.radius * 10;
+    camera.updateProjectionMatrix();
+    camera.lookAt(ball.center);
+  }
   const gl = renderer.getContext();
   const pixel = new Uint8Array(4);
   const seeks = [], frames = [];

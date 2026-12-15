@@ -54,6 +54,9 @@ import {
   AnimateNode,
   AnimateLines,
   SkeletonNode,
+  IkNode,
+  IkCommand,
+  IkSpanCommand,
   BoneNode,
   AttachNode,
   AnimateLine,
@@ -296,7 +299,20 @@ import {
   MAX_SKELETON_BONES,
   type ScriptSkeleton,
   type SkeletonBone,
+  type SkeletonIk,
 } from "./skeleton";
+import {
+  IK_ACCURACY,
+  MAX_IK_SOLVES,
+  MAX_IK_SPANS,
+  ikReads,
+  solveIk,
+  type IkBone,
+  type IkResult,
+  type IkSpan,
+  type IkTask,
+  type IkTrouble,
+} from "./ik";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
@@ -1038,6 +1054,21 @@ interface SkeletonState {
   pace: Pick<AnimateLines, "ease" | "duration" | "steps">;
   /** Whether a bone took its `duration`. */
   timed: boolean;
+  /** The track of each bone that moves, by where it is in `bones`. */
+  tracks: Map<number, PoseTrack>;
+  /** Its `ik`s, solved once every bone is known. */
+  iks: IkDraft[];
+}
+
+/** An `ik` as its block says it, its bones still names. */
+interface IkDraft {
+  name: string;
+  where: string;
+  line?: number;
+  pole: THREE.Vector3;
+  lift: number;
+  ease: "linear" | "smooth";
+  spans: (Omit<IkSpan, "on"> & { line: number; on?: string })[];
 }
 
 type TransformState = {
@@ -1275,6 +1306,9 @@ export class Converter {
    *  bone's track is of. */
   private readonly skeletons: ScriptSkeleton[] = [];
   private readonly boneTracks = new Map<PoseTrack, string>();
+  /** How many times the model's limbs were solved, against
+   *  `MAX_IK_SOLVES`. */
+  private ikSolves = 0;
   /** How many `animate` blocks and bones, and how many bodies of a
    *  `physics`, the statement being converted is inside. */
   private animateDepth = 0;
@@ -1596,6 +1630,9 @@ export class Converter {
         return this.convertBone(node);
       case "attach":
         return this.convertAttach(node);
+      case "ik":
+        this.readIk(node);
+        return null; // It turns bones, and makes nothing of its own
       case "physics":
         return this.convertPhysics(node);
       case "body":
@@ -5672,7 +5709,10 @@ export class Converter {
         ...(node.steps ? { steps: shared(node.steps) } : {}),
       },
       timed: false,
+      tracks: new Map(),
+      iks: [],
     };
+    let iks: SkeletonIk[] = [];
     const outer = { skeleton: this.skeleton, attaching: this.attaching };
     this.skeleton = state;
     this.attaching = false;
@@ -5682,6 +5722,7 @@ export class Converter {
         this.resetFrame();
         this.addChildren(group, node.children);
         this.finishSkeleton(state, group, refuse);
+        iks = this.solveIks(state, group);
       });
     } finally {
       this.skeleton = outer.skeleton;
@@ -5691,6 +5732,7 @@ export class Converter {
       ...(node.line === undefined ? {} : { line: node.line }),
       object: group,
       bones: state.bones,
+      ...(iks.length > 0 ? { iks } : {}),
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
     // cannot hold stays the matrix it is.
@@ -5745,16 +5787,20 @@ export class Converter {
 
   /** A `bone`'s or an `attach`'s name: its values as one string, as a body's
    *  `name` is, so `bone "leg " i` names one for each turn of a loop. */
-  private boneName(node: BoneNode | AttachNode): string {
-    const name = node.name
-      .flatMap((value) => [this.evaluator.evaluate(value)].flat())
-      .map(printable)
-      .join("");
+  private boneName(node: BoneNode | AttachNode | IkNode): string {
+    const name = this.joined(node.name);
     if (name.trim() === "")
       throw new Error(
         `${boneLabel(node.type, undefined, node.line)} has an empty name`,
       );
     return name;
+  }
+
+  private joined(values: readonly Expression[]): string {
+    return values
+      .flatMap((value) => [this.evaluator.evaluate(value)].flat())
+      .map(printable)
+      .join("");
   }
 
   /** `bone "name" { … }`: a group about its joint, in the group of the bone
@@ -5887,7 +5933,313 @@ export class Converter {
     standAtStart(track);
     this.tracks.push(track);
     this.boneTracks.set(track, state.where);
+    state.tracks.set(index, track);
     return group;
+  }
+
+  /** `ik "name" { … }`: read in the scope it is written in, and kept until
+   *  every bone is known, so it may stand before its bones or after. */
+  private readIk(node: IkNode): void {
+    const state = this.skeleton;
+    const name = this.boneName(node);
+    const where = boneLabel("ik", name, node.line);
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    if (!state)
+      throw refuse("is of a `skeleton { … }` block, and goes inside one");
+    if (!node.pole)
+      throw refuse(
+        "needs a `pole`: the way its middle joint bends, in the axes of the bone the limb hangs from (`pole 1 0 0` for the knee of a figure that faces +x)",
+      );
+    const pole = new THREE.Vector3(
+      ...this.animateValues(
+        node.pole.values,
+        "position",
+        refuse,
+        `its \`pole\` on line ${node.pole.line}`,
+      ),
+    );
+    if (!(pole.length() > 0) || !Number.isFinite(pole.length()))
+      throw refuse("needs a `pole` that points some way, not 0 0 0");
+    pole.normalize();
+    const number = (value: Expression, what: string): number => {
+      const read = this.evaluator.evaluateToNumber(value);
+      if (!Number.isFinite(Math.fround(read)) || read < 0)
+        throw refuse(`needs ${what} to be a number of 0 or more, not ${read}`);
+      return read;
+    };
+    const lift = node.lift ? number(node.lift.value, "its `lift`") : 0;
+
+    const spans: IkDraft["spans"] = [];
+    const span = (command: IkSpanCommand): void => {
+      const { type: kind, line, on, position, orientation } = command;
+      const at = `its \`${kind}\` on line ${line}`;
+      if (spans.length >= MAX_IK_SPANS)
+        throw new ShapeScriptLimitError(
+          `${where} has more than ${MAX_IK_SPANS} \`lock\`, \`key\` and \`fk\` lines`,
+        );
+      const [from = 0, to = from] = command.times.map((time) =>
+        number(time, `the times of ${at}`),
+      );
+      if (kind !== "key" && !(to > from))
+        throw refuse(
+          `needs ${at} to end after it begins, not from ${from} to ${to}`,
+        );
+      const before = spans[spans.length - 1];
+      if (before && !(from > before.to))
+        throw refuse(
+          `needs its lines in order of time, with time between them to go from one to the next: ${at} begins at ${from}, and the \`${before.kind}\` on line ${before.line} ends at ${before.to}`,
+        );
+      const placed =
+        position && this.animateValues(position, "position", refuse, at);
+      const turned =
+        orientation &&
+        this.animateValues(orientation, "orientation", refuse, at);
+      spans.push({
+        kind,
+        line,
+        from,
+        to,
+        ...(on ? { on: this.joined(on) } : {}),
+        ...(placed ? { position: new THREE.Vector3(...placed) } : {}),
+        ...(turned ? { orientation: orientationQuaternion(...turned) } : {}),
+      });
+    };
+    const run = (commands: readonly IkCommand[]): void => {
+      for (const command of commands) {
+        this.checkDuration();
+        if (command.type === "define") this.handleDefine(command);
+        else if (command.type === "for") {
+          this.symbols.pushScope();
+          try {
+            for (const value of this.iterations(command.iterable)) {
+              this.symbols.set(command.variable, value);
+              run(command.commands);
+            }
+          } finally {
+            this.symbols.popScope();
+          }
+        } else span(command);
+      }
+    };
+    this.symbols.pushScope();
+    try {
+      run(node.commands);
+    } finally {
+      this.symbols.popScope();
+    }
+    if (!spans.some(({ kind }) => kind !== "fk"))
+      throw refuse(
+        "places nothing — say where the bone is: `lock 0 1 position 0 0.1 0` for a while, or `key 1 position 0.3 0.4 0` at a time",
+      );
+    state.iks.push({
+      name,
+      where,
+      ...(node.line === undefined ? {} : { line: node.line }),
+      pole,
+      lift,
+      ease: node.ease ?? "smooth",
+      spans,
+    });
+  }
+
+  /** Solve a built skeleton's `ik`s (`ik.ts`) and give each one's three bones
+   *  their turns. One that reads a bone another turns is solved after it. */
+  private solveIks(state: SkeletonState, root: THREE.Group): SkeletonIk[] {
+    const { iks, bones, named, tracks } = state;
+    if (iks.length === 0) return [];
+    const called = (index: number): string => `"${at(bones, index).name}"`;
+    const read = bones.map(({ object, parent, rest }, index): IkBone => {
+      const top = parent === undefined ? root : at(bones, parent).object;
+      const lead = new THREE.Matrix4();
+      for (let each = object.parent; each && each !== top; each = each.parent) {
+        if (each.matrixAutoUpdate) each.updateMatrix();
+        lead.premultiply(each.matrix);
+      }
+      const track = tracks.get(index);
+      return {
+        ...(parent === undefined ? {} : { parent }),
+        lead,
+        rest,
+        ...(track ? { track } : {}),
+      };
+    });
+
+    const turnedBy = new Map<number, IkDraft>();
+    const plans = iks.map((ik) => {
+      const refuse = (why: string): Error => new Error(`${ik.where} ${why}`);
+      const find = (name: string, what: string): number => {
+        const index = named.get(name);
+        if (index !== undefined) return index;
+        const listed = bones.slice(0, 24).map((each) => `"${each.name}"`);
+        throw refuse(
+          `${what} no bone of its \`skeleton\`, which has ${listed.join(", ")}${bones.length > 24 ? ", …" : ""}`,
+        );
+      };
+      const end = find(ik.name, "names");
+      const lower = at(bones, end).parent;
+      const upper = lower === undefined ? undefined : at(bones, lower).parent;
+      if (lower === undefined || upper === undefined)
+        throw refuse(
+          "needs two bones above the one it names, to turn for it: a foot is in a shin, in a thigh",
+        );
+      for (const index of [upper, lower, end]) {
+        const other = turnedBy.get(index);
+        if (other)
+          throw refuse(
+            `turns ${called(index)}, and so does ${other.where} — a bone is turned by one \`ik\``,
+          );
+        turnedBy.set(index, ik);
+        if (tracks.get(index)?.position)
+          throw refuse(
+            `turns ${called(index)}, whose own lines move its \`position\` — a limb's joints keep their places: move the bone it hangs from`,
+          );
+      }
+      for (const [from, to] of [
+        [upper, lower],
+        [lower, end],
+      ] as const) {
+        const { lead, rest } = at(read, to);
+        const length = new THREE.Vector3()
+          .setFromMatrixPosition(lead.clone().multiply(rest))
+          .length();
+        if (!(length > 1e-6) || !Number.isFinite(length))
+          throw refuse(
+            `needs the joint of ${called(to)} away from the joint of ${called(from)}: between them is the length of a bone, and it is ${readable(length)}`,
+          );
+      }
+      const task: IkTask = {
+        upper,
+        lower,
+        end,
+        pole: ik.pole,
+        lift: ik.lift,
+        ease: ik.ease,
+        spans: ik.spans.map(({ on, line, ...span }): IkSpan => {
+          if (on === undefined) return span;
+          const what = `puts its \`${span.kind}\` on line ${line} on "${on}",`;
+          return { ...span, on: find(on, what) };
+        }),
+      };
+      const reads = ikReads(read, task);
+      const own = [end, lower, upper].find((index) => reads.has(index));
+      if (own !== undefined)
+        throw refuse(
+          `has a place on a bone that ${called(own)} carries, which goes where the place does — put it on a bone outside the limb`,
+        );
+      return { ik, task, reads, refuse };
+    });
+
+    const ground = plans.find(({ task }) =>
+      task.spans.some(({ kind, on }) => kind === "lock" && on === undefined),
+    );
+    if (this.animateDepth > 0 && ground)
+      this.warn(
+        `${ground.ik.where} locks to the ground of its \`skeleton\`, and an \`animate\` or a \`bone\` around the \`skeleton\` carries that ground along — to walk over ground that stands still, move the figure by its first bone (\`bone "hips" { motion position … }\`)`,
+      );
+
+    const results = new Map<IkDraft, SkeletonIk>();
+    const waiting = [...plans];
+    while (waiting.length > 0) {
+      const ready = waiting.findIndex(({ reads }) =>
+        waiting.every(
+          ({ task }) =>
+            ![task.upper, task.lower, task.end].some((bone) => reads.has(bone)),
+        ),
+      );
+      const plan = waiting.splice(Math.max(0, ready), 1);
+      const { ik, task, refuse } = at(plan, 0);
+      if (ready < 0)
+        throw refuse(
+          "waits for another `ik` that waits for it: each has a place on a bone the other turns or carries — put one of them on a bone neither turns",
+        );
+      const left = Math.max(0, MAX_IK_SOLVES - this.ikSolves);
+      const result = solveIk(
+        read,
+        task,
+        left,
+        (needed) =>
+          new ShapeScriptLimitError(
+            `${refuse("is more than is solved").message}: its motion takes ${needed} solutions, and ${left} of a model's ${MAX_IK_SOLVES} are left — make the motion shorter, or use fewer \`ik\`s`,
+          ),
+        () => this.checkDuration(),
+      );
+      this.ikSolves += result.solves;
+      for (const part of ["upper", "lower", "end"] as const) {
+        const index = task[part];
+        const bone = at(bones, index);
+        const before = tracks.get(index);
+        const track: PoseTrack = {
+          target: bone.object,
+          ...(bone.line === undefined ? {} : { line: bone.line }),
+          frame: bone.rest,
+          ease: "linear",
+          rest: {
+            position: new THREE.Vector3(),
+            quaternion: new THREE.Quaternion(),
+            scale: new THREE.Vector3(1, 1, 1),
+          },
+          turn: { times: result.times, values: result[part] },
+        };
+        // In the place of the track its own lines made.
+        if (before) {
+          this.tracks[this.tracks.indexOf(before)] = track;
+          this.boneTracks.delete(before);
+        } else this.tracks.push(track);
+        this.boneTracks.set(track, state.where);
+        tracks.set(index, track);
+        at(read, index).track = track;
+        bone.moves = true;
+        standAtStart(track);
+      }
+      this.warnIk(task, result, called, refuse);
+      results.set(ik, {
+        ...(ik.line === undefined ? {} : { line: ik.line }),
+        end: task.end,
+        lower: task.lower,
+        upper: task.upper,
+        locks: task.spans
+          .filter(({ kind }) => kind === "lock")
+          .map(({ from, to, on }) => ({
+            from,
+            to,
+            ...(on === undefined ? {} : { on }),
+          })),
+        slip: result.slip,
+        keys: result.times.length,
+      });
+    }
+    return iks.flatMap((ik) => results.get(ik) ?? []);
+  }
+
+  /** Say what an `ik` could not do, once for each kind, and when. */
+  private warnIk(
+    task: IkTask,
+    { far, near, along, length, slip }: IkResult,
+    called: (index: number) => string,
+    refuse: (why: string) => Error,
+  ): void {
+    const when = ({ from, to }: IkTrouble): string =>
+      from === to
+        ? `at ${readable(from)} s`
+        : `between ${readable(from)} s and ${readable(to)} s`;
+    const limb = `${called(task.upper)} and ${called(task.lower)}`;
+    const say = (why: string): void => this.warn(refuse(why).message);
+    if (far)
+      say(
+        `is out of reach ${when(far)}: at ${readable(far.at)} s its place is ${readable(length + far.worst)} from the joint of ${called(task.upper)}, and ${limb} are ${readable(length)} long together, so they are held out straight, ${readable(far.worst)} short of it — bring the place or the bone the limb hangs from nearer, or end a lock sooner`,
+      );
+    if (near)
+      say(
+        `is nearer than it can fold ${when(near)}: at ${readable(near.at)} s its place is ${readable(near.worst)} too near the joint of ${called(task.upper)}, since ${limb} are not of one length — move the place away, or make the two nearer in length`,
+      );
+    if (along)
+      say(
+        `has its limb in line with its \`pole\` ${when(along)}, which then says nothing of the way ${called(task.lower)} bends: it keeps the side it had, and may swing round after — use a \`pole\` across the limb`,
+      );
+    if (!far && !near && slip > length * IK_ACCURACY * 10)
+      say(
+        `strays ${readable(slip)} from its place while a \`lock\` holds it: what carries the limb or the place moves too fast between its keys, or jumps`,
+      );
   }
 
   /** `attach "name" { … }`: shapes about the named bone's joint, wherever in
@@ -6199,7 +6551,11 @@ export class Converter {
       return top === root;
     });
     if (skeletons.length > 0) scriptSkeletons.set(root, skeletons);
-    if (this.physics?.result && kept.some((track) => track.turn))
+    // (A bone's track may have a `turn` too: an `ik`'s.)
+    if (
+      this.physics?.result &&
+      kept.some((track) => track.turn && !this.boneTracks.has(track))
+    )
       scriptPhysics.set(root, this.physics.result);
   }
 
@@ -8007,9 +8363,10 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
 const lineOf = (line: number | undefined): string =>
   line === undefined ? "" : ` (line ${line})`;
 
-/** A `bone` or an `attach` in an error: its word, its name and its line. */
+/** A `bone`, an `attach` or an `ik` in an error: its word, its name and its
+ *  line. */
 const boneLabel = (
-  word: "bone" | "attach",
+  word: "bone" | "attach" | "ik",
   name: string | undefined,
   line: number | undefined,
 ): string =>

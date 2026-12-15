@@ -25,8 +25,27 @@ export interface SkeletonBone {
   /** Where it stands in its parent with no motion: a move and a turn, never a
    *  scale. Its `key` and `motion` lines are moves and turns from here. */
   rest: THREE.Matrix4;
-  /** Whether it has `key` or `motion` lines of its own. */
+  /** Whether it has `key` or `motion` lines of its own, or an `ik` turns
+   *  it. */
   moves: boolean;
+}
+
+/** One `ik` of a skeleton, as it was worked out. */
+export interface SkeletonIk {
+  line?: number;
+  /** The bone that is placed, and the two above it that are turned for it:
+   *  each where it is in the skeleton's `bones`. */
+  end: number;
+  lower: number;
+  upper: number;
+  /** When it is locked, earliest first, and the bone each lock is on: absent
+   *  for the skeleton's own space. */
+  locks: { from: number; to: number; on?: number }[];
+  /** The furthest its joint is from its place while a lock holds, at its
+   *  keys and halfway between them, in the skeleton's units. */
+  slip: number;
+  /** How many keys each of the three bones was given. */
+  keys: number;
 }
 
 /** One `skeleton` of a model. */
@@ -36,11 +55,40 @@ export interface ScriptSkeleton {
   object: THREE.Object3D;
   /** Every bone, a parent before its children. */
   bones: SkeletonBone[];
+  /** Its `ik`s, in the order written: absent for a skeleton with none. */
+  iks?: SkeletonIk[];
 }
 
-/** How many skeletons, and how many bones of one, a description names. */
+/** How many skeletons, and how many bones and `ik`s of one, a description
+ *  names. */
 const LISTED_SKELETONS = 4;
 const LISTED_BONES = 64;
+const LISTED_IKS = 8;
+
+/** An `ik` in a few words: what it places, what it turns for that, and how
+ *  still its locks are. */
+function describeIk(ik: SkeletonIk, bones: readonly SkeletonBone[]): string {
+  const { end, lower, upper, locks, slip } = ik;
+  const called = (index: number): string => bones[index]?.name ?? "";
+  const limb = `${called(end)} by ${called(upper)} and ${called(lower)}`;
+  if (locks.length === 0) return `${limb}, no lock`;
+  const on = [...new Set(locks.flatMap((lock) => lock.on ?? []))].map(called);
+  const places =
+    on.length === 0
+      ? ""
+      : ` (on ${on.slice(0, 4).join(", ")}${on.length > 4 ? ", …" : ""}${locks.some((lock) => lock.on === undefined) ? " and the ground" : ""})`;
+  return `${limb}, ${locks.length} lock${locks.length === 1 ? "" : "s"}${places} held within ${Math.max(1e-4, Number(slip.toPrecision(2)))}`;
+}
+
+/** A skeleton's `ik`s in a sentence, or nothing for one with none. */
+function describeIks({ iks, bones }: ScriptSkeleton): string {
+  if (!iks) return "";
+  const more = iks.length - LISTED_IKS;
+  return ` IK: ${iks
+    .slice(0, LISTED_IKS)
+    .map((ik) => describeIk(ik, bones))
+    .join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
+}
 
 /** The skeletons in sentences, for the agent that wrote the script: what is
  *  in what, so that a bone in the wrong place is seen. */
@@ -64,7 +112,7 @@ export function describeSkeletons(
         .join(", ");
     const moving = bones.filter(({ moves }) => moves).length;
     const more = bones.length - LISTED_BONES;
-    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.`;
+    return `Skeleton${line === undefined ? "" : ` (line ${line})`}: ${bones.length} bone${bones.length === 1 ? "" : "s"}, ${moving} with motion: ${tree()}${more > 0 ? `; and ${more} more` : ""}.${describeIks(skeleton)}`;
   });
   const more = skeletons.length - LISTED_SKELETONS;
   if (more > 0)

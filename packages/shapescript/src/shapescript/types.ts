@@ -188,6 +188,7 @@ export type SceneNode =
   | SkeletonNode
   | BoneNode
   | AttachNode
+  | IkNode
   | PhysicsNode
   | PhysicsBodyNode
   | JingleNode
@@ -862,6 +863,50 @@ export interface AttachNode {
   line?: number;
   name: Expression[];
   children: SceneNode[];
+}
+
+/** `ik "foot" { pole 1 0 0; lock 0 1 position 0 0.1 0; … }`: the two bones
+ *  above the named one of a `skeleton`, turned so that it is where its lines
+ *  say. Worked out once, while the model is built (`ik.ts`). Not upstream's:
+ *  an extension of this package. */
+export interface IkNode {
+  type: "ik";
+  line?: number;
+  /** The values of the bone's name, written together as one string. */
+  name: Expression[];
+  /** `pole x y z`: the way the middle joint bends, in the axes of the bone
+   *  the limb hangs from. */
+  pole?: AnimateFormula;
+  /** `lift h`: how high the bone rises on its way from one lock to the
+   *  next. */
+  lift?: AnimateLine;
+  /** How it goes from one place to the next: `smooth` when absent. */
+  ease?: "linear" | "smooth";
+  /** Its lines in order of time, and the loops and definitions that make
+   *  them. */
+  commands: IkCommand[];
+}
+
+export type IkCommand = DefineNode | IkSpanCommand | IkForCommand;
+
+/** `lock from to [on "bone"] [position x y z] [orientation roll yaw pitch]`,
+ *  `key time [on "bone"] position … [orientation …]` or `fk from to`. */
+export interface IkSpanCommand {
+  type: "lock" | "key" | "fk";
+  line: number;
+  /** One time for a `key`, two for the others. */
+  times: Expression[];
+  /** The values of the name of the bone the place is on. */
+  on?: Expression[];
+  position?: Expression[];
+  orientation?: Expression[];
+}
+
+export interface IkForCommand {
+  type: "for";
+  variable: string;
+  iterable: Expression;
+  commands: IkCommand[];
 }
 
 /** `physics { duration 6; gravity 0 -9.8 0; ball { … }; box { … }; … }`: a
