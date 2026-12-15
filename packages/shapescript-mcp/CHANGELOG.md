@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- With the plugin's `physics` blocks (balls that fall, roll and bounce among boxes): the tools'
+  description of the language says how to write them, the answers list the impacts, and the view
+  plays such a model as it plays keys. The `resources/read` answer grows by 18 kB, to 1.63 MB. The
+  view's address is still that of 0.2.3, so a host that kept that view cannot read a `physics`
+  until a release gives it a new one.
+
 ## 0.2.3
 
 - Fixed **Pause** doing nothing in WebKit (Safari) when pressed while a model plays. The view wrote

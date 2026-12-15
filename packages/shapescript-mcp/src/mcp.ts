@@ -12,6 +12,7 @@ import {
   astToThreeJS,
   describeJingle,
   describeOmissions,
+  describePhysics,
   describePoseAt,
   describeShapeReport,
   parseShapeScript,
@@ -143,7 +144,7 @@ const SCRIPT_INPUT = {
 const TIME_INPUT = {
   type: "number",
   description:
-    "Optional, for a model with `animate` blocks: seconds into its motion (0 to its latest key; a later time is the last pose). The report and the picture are then of that pose. Leave it out for the model as built, its first pose.",
+    "Optional, for a model that moves (`animate` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report and the picture are then of that pose. Leave it out for the model as built, its first pose.",
 };
 // (Every tool only reads: nothing is kept, changed or sent anywhere.)
 const reads = {
@@ -524,6 +525,7 @@ async function build(
       lines.push(
         `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place.`,
       );
+    if (info.physics) lines.push(describePhysics(info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));
     if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
     // A picture that could not be drawn is a report without one.

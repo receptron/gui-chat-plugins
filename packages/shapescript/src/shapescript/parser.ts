@@ -53,6 +53,9 @@ import {
   ScatterNode,
   AnimateNode,
   AnimateKey,
+  AnimateLine,
+  PhysicsNode,
+  PhysicsBodyNode,
   JingleNode,
   AxisName,
   TextNode,
@@ -1911,6 +1914,7 @@ export class Parser {
       this.modifierBlock(token) !== undefined ||
       this.isScatterBlock(token) ||
       this.isAnimateBlock(token) ||
+      this.physicsBlock(token) !== undefined ||
       this.isJingleBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
@@ -3469,6 +3473,121 @@ export class Parser {
     return key;
   }
 
+  /** `physics {`, `ball {` or `box {`, on the same terms as `bevel {`: not
+   *  keywords, so a script's own `ball` or `box` keeps its name. A body is
+   *  read wherever it is written (a `define` before the `physics` may hold
+   *  one); where it may be used is the converter's to say. */
+  private physicsBlock(token: Token): "physics" | "ball" | "box" | undefined {
+    return (["physics", "ball", "box"] as const).find((name) =>
+      this.isOwnBlock(token, name),
+    );
+  }
+
+  /** The lines of `block` named in `words`, each once and with its value,
+   *  into `node`; every other line by `otherwise`, or as a statement. */
+  private parsePhysicsLines(
+    block: "physics" | "ball" | "box",
+    words: readonly string[],
+    node: { children: SceneNode[] },
+    otherwise: (token: Token) => boolean = () => false,
+  ): void {
+    const lines = node as unknown as Record<string, AnimateLine | undefined>;
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const word = words.find((each) => this.isAnimateLine(token, each));
+        if (word !== undefined) {
+          if (lines[word] !== undefined)
+            throw new ParseError(
+              `\`${block}\` takes one \`${word}\``,
+              token.line,
+              token.column,
+            );
+          this.advance();
+          lines[word] = {
+            line: token.line,
+            value: this.parseVectorOrExpression(),
+          };
+          this.expectEndOfStatement();
+        } else if (otherwise(token)) this.expectEndOfStatement();
+        else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+  }
+
+  /** `physics { duration 6; gravity 0 -9.8 0; … }`: its own lines, then
+   *  statements as in a `group`. */
+  private parsePhysics(): PhysicsNode {
+    const { line } = this.advance(); // consume 'physics'
+    const node: PhysicsNode = { type: "physics", line, children: [] };
+    this.parsePhysicsLines(
+      "physics",
+      ["duration", "gravity", "friction", "restitution"],
+      node,
+    );
+    return node;
+  }
+
+  /** `ball { … }` or `box { … }`: its own lines, then statements that build
+   *  what it is drawn as. */
+  private parsePhysicsBody(kind: "ball" | "box"): PhysicsBodyNode {
+    const { line } = this.advance(); // consume 'ball' or 'box'
+    const node: PhysicsBodyNode = {
+      type: "body",
+      kind,
+      line,
+      properties: {},
+      children: [],
+    };
+    const refuse = (token: Token, why: string): ParseError =>
+      new ParseError(why, token.line, token.column);
+    const { properties } = node;
+    this.parsePhysicsLines(
+      kind,
+      kind === "ball"
+        ? ["name", "radius", "velocity", "friction", "restitution"]
+        : ["name", "friction", "restitution"],
+      node,
+      (token) => {
+        if (kind === "ball" && token.type === TokenType.SIZE)
+          throw refuse(
+            token,
+            "A `ball` takes a `radius`, not a `size` — `radius 0.25` is a ball 0.5 across",
+          );
+        if (
+          kind === "box" &&
+          ["radius", "velocity"].some((word) => this.isAnimateLine(token, word))
+        )
+          throw refuse(
+            token,
+            `A \`box\` takes no \`${String(token.value)}\`: it stands still, and \`size x y z\` is how large it is. Only a \`ball\` moves`,
+          );
+        if (
+          token.type !== TokenType.POSITION &&
+          token.type !== TokenType.ROTATION &&
+          token.type !== TokenType.ORIENTATION &&
+          token.type !== TokenType.SIZE
+        )
+          return false;
+        const word = String(token.value).toLowerCase() as "position";
+        if (properties[word] !== undefined)
+          throw refuse(token, `\`${kind}\` takes one \`${word}\``);
+        return this.parseProperty(properties);
+      },
+    );
+    return node;
+  }
+
   /** The `x`, `y` or `z` after a deformation's `axis` or `toward`: a name,
    *  not a value, so a script's own `x` does not change it. */
   private parseAxisName(kind: string, option: string): AxisName {
@@ -4088,6 +4207,9 @@ export class Parser {
           if (modifier) return this.parseModifier(modifier);
           if (this.isScatterBlock(token)) return this.parseScatter();
           if (this.isAnimateBlock(token)) return this.parseAnimate();
+          const physics = this.physicsBlock(token);
+          if (physics === "physics") return this.parsePhysics();
+          if (physics) return this.parsePhysicsBody(physics);
           if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);

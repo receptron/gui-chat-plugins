@@ -594,6 +594,18 @@
   - New sample: "Crystal Ball on Brass".
   - `scripts/verify-textures.ts` runs again (its bundle of the MCP page came out in two parts),
     and has scenes for this.
+- **Balls that fall, roll and bounce: `physics { ball { … } box { … } }`.** An extension of this
+  package. Balls move under gravity, from a starting velocity, with friction and restitution,
+  among each other and boxes at any angle. It is worked out once, while the model is built, in
+  fixed steps, and becomes keys: playing, seeking, `time` and the animated GLB and USDZ are as for
+  an `animate`. A script without one is what it was (README, "Balls that fall and roll").
+  - Every impact is kept with its time, its speed and what met, as `sceneInfoOf(model).physics`,
+    and the tool's answer lists the first 16. Nothing sounds yet.
+  - New on `.`: `describePhysics`, `MAX_PHYSICS_SECONDS`, `MAX_PHYSICS_BALLS`, `MAX_PHYSICS_BOXES`,
+    `MAX_PHYSICS_WORK`, `MAX_PHYSICS_IMPACTS` and the types `ScriptPhysics`, `PhysicsImpact`,
+    `PhysicsBodyName` and `PoseTurn`. A `PoseTrack` may have a `turn` (quaternions) in place of an
+    `orientation`.
+  - New sample: "Marble Run".
 
 ## 8.4.1
 

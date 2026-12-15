@@ -48,7 +48,7 @@ export const EXPORT_STL_SCHEMA = {
     time: {
       type: "number",
       description:
-        "Optional, for a model with `animate` blocks: seconds into its motion to print it at (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose.",
+        "Optional, for a model that moves (`animate` or `physics`): seconds into its motion to print it at (0 to its latest key; a later time is the last pose). Leave it out for the model as built, its first pose.",
     },
   },
   required: [] as string[],

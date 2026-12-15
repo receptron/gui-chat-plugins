@@ -52,6 +52,9 @@ import {
   ScatterNode,
   AnimateFormula,
   AnimateNode,
+  AnimateLine,
+  PhysicsNode,
+  PhysicsBodyNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -231,6 +234,27 @@ import {
   type PoseTrack,
 } from "./pose";
 import {
+  MAX_PHYSICS_BALLS,
+  MAX_PHYSICS_BOXES,
+  MAX_PHYSICS_DISTANCE,
+  MAX_PHYSICS_IMPACTS,
+  MAX_PHYSICS_SECONDS,
+  MAX_PHYSICS_SPEED,
+  MAX_PHYSICS_WORK,
+  MIN_PHYSICS_SIZE,
+  PhysicsLimitError,
+  bodyLabel,
+  physicsWork,
+  simulatePhysics,
+  startOverlap,
+  type PhysicsBall,
+  type PhysicsBodyName,
+  type PhysicsBox,
+  type PhysicsRun,
+  type RawImpact,
+  type ScriptPhysics,
+} from "./physics";
+import {
   solidifiedTriangleCount,
   solidifyGeometry,
   surfaceOf,
@@ -263,7 +287,8 @@ import {
 import { manifoldCsgEvaluator } from "./manifoldCsg";
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
- *  but `camera`, `lights` and `jingle` is stored on the root group's `userData`. */
+ *  but `camera`, `lights`, `jingle` and `physics` is stored on the root group's
+ *  `userData`. */
 export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
@@ -277,6 +302,10 @@ export interface ShapeScriptSceneInfo {
    *  motion (../sound): no part of the model. Absent for a script with none,
    *  and for a model that does not move. */
   jingle?: JingleScore;
+  /** What the script's `physics` worked out besides the motion: its bodies,
+   *  and every impact with its time, its speed and what met. The same
+   *  however the model is played. Absent for a script with none. */
+  physics?: ScriptPhysics;
   /** The names of the textures drawn on the model's shapes (or, with
    *  `drawTextures: false`, that would be), in the order first used. Absent
    *  for a model with none. */
@@ -375,6 +404,8 @@ const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
 const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
 /** The music of each converted root: kept out of `userData` too. */
 const scriptJingles = new WeakMap<THREE.Object3D, JingleScore>();
+/** What each converted root's `physics` did: kept out of `userData` too. */
+const scriptPhysics = new WeakMap<THREE.Object3D, ScriptPhysics>();
 /** The texture names of each converted root: kept out of `userData` too. */
 const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
 /** The geometries `sphere` statements built: the one shape whose own texture
@@ -397,9 +428,11 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const camera = scriptCameras.get(group);
   const lights = scriptLights.get(group);
   const jingle = scriptJingles.get(group);
+  const physics = scriptPhysics.get(group);
   const textures = scriptTextures.get(group);
   return {
     ...(jingle ? { jingle } : {}),
+    ...(physics ? { physics } : {}),
     ...(textures ? { textures } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
@@ -940,6 +973,32 @@ type MaterialState = {
   presetOpacity?: number | undefined;
 };
 
+/** A `ball` or a `box` as it was written, until its `physics` is closed. */
+interface PhysicsDraft {
+  name: PhysicsBodyName;
+  /** Its keyword and line, for an error. */
+  where: string;
+  group: THREE.Group;
+  /** Where it is in the group that holds it. */
+  place: THREE.Matrix4;
+  velocity: THREE.Vector3;
+  radius: number;
+  size: Vector3;
+  friction: number;
+  restitution: number;
+}
+
+/** The script's `physics`: its bodies while it is open, and what it worked
+ *  out once it is closed. */
+interface PhysicsState {
+  where: string;
+  open: boolean;
+  friction: number;
+  restitution: number;
+  bodies: PhysicsDraft[];
+  result?: ScriptPhysics;
+}
+
 type TransformState = {
   matrix: THREE.Matrix4;
   /** The frame this scope began in: what `orientation` as a command turns
@@ -1166,6 +1225,11 @@ export class Converter {
   /** Every `animate` block converted, in the order finished: the ones whose
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
+  private physics: PhysicsState | undefined;
+  /** How many `animate` blocks, and how many bodies of a `physics`, the
+   *  statement being converted is inside. */
+  private animateDepth = 0;
+  private bodyDepth = 0;
   /** How many times the model's `motion` formulas are read, counted before
    *  each block's are: checked against `MAX_POSE_FORMULA_READS`. */
   private formulaReads = 0;
@@ -1477,6 +1541,10 @@ export class Converter {
         return this.convertScatter(node);
       case "animate":
         return this.convertAnimate(node);
+      case "physics":
+        return this.convertPhysics(node);
+      case "body":
+        return this.convertPhysicsBody(node);
       case "text":
         return this.convertText(node);
       case "group":
@@ -5476,10 +5544,15 @@ export class Converter {
     // Before anything is built, so a model over its budget leaves nothing.
     if (apart) this.chargeNode();
     const group = new THREE.Group();
-    this.inScope(group, () => {
-      this.resetFrame();
-      this.addChildren(group, node.children);
-    });
+    this.animateDepth++;
+    try {
+      this.inScope(group, () => {
+        this.resetFrame();
+        this.addChildren(group, node.children);
+      });
+    } finally {
+      this.animateDepth--;
+    }
     const track: PoseTrack = {
       target: group,
       ...(node.line === undefined ? {} : { line: node.line }),
@@ -5763,11 +5836,453 @@ export class Converter {
       while (top.parent) top = top.parent;
       if (top === root) return true;
       this.warn(
-        `\`animate\`${track.line === undefined ? "" : ` (line ${track.line})`} does not move: it is inside a block that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value), and stands there as at time 0`,
+        `\`${track.turn ? "ball" : "animate"}\`${track.line === undefined ? "" : ` (line ${track.line})`} does not move: it is inside a block that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value), and stands there as at time 0`,
       );
       return false;
     });
     if (kept.length > 0) setAnimation(root, kept);
+    if (this.physics?.result && kept.some((track) => track.turn))
+      scriptPhysics.set(root, this.physics.result);
+  }
+
+  /** `physics { … }`: a group whose `ball`s move as `physics.ts` works out,
+   *  once, here. Its shapes and bodies are built first, about its own origin;
+   *  the bodies are then read in its space (a `group`, a loop or a block of
+   *  the script's may hold them), the balls' groups are put directly in this
+   *  one, and each gets a track of keys, as an `animate` block's. So a seek
+   *  never works anything out, and where the block was written moves, turns
+   *  and scales the whole of it. */
+  private convertPhysics(node: PhysicsNode): THREE.Group {
+    const where =
+      node.line === undefined ? "`physics`" : `\`physics\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    if (this.animateDepth > 0)
+      throw refuse(
+        "is inside an `animate`, and what it works out is for a place that stands still — put the `animate` beside it",
+      );
+    if (this.physics)
+      throw refuse(
+        `is a second one, and a script has one: ${this.physics.where} is the first — put all the bodies in it`,
+      );
+    if (node.duration === undefined)
+      throw refuse("needs a `duration` in seconds (`duration 6`)");
+    const duration = this.physicsNumber(node.duration, "duration", refuse);
+    if (!(duration >= 0.01 && duration <= MAX_PHYSICS_SECONDS))
+      throw refuse(
+        `needs its \`duration\` from 0.01 to ${MAX_PHYSICS_SECONDS} seconds, not ${duration}`,
+      );
+    let gravity: Vector3 = [0, -9.8, 0];
+    if (node.gravity) {
+      const said = this.physicsNumbers(node.gravity, "gravity", refuse);
+      if (said.length === 2)
+        throw refuse(
+          "needs its `gravity` as one number, how much downward, or three, `x y z`",
+        );
+      const [x = 0, y, z = 0] = said;
+      gravity = y === undefined ? [0, -x, 0] : [x, y, z];
+      this.physicsWithin(gravity, MAX_PHYSICS_SPEED, "gravity", refuse);
+    }
+    const physics: PhysicsState = {
+      where,
+      open: true,
+      ...this.physicsSurface(node, { friction: 0.5, restitution: 0.5 }, refuse),
+      bodies: [],
+    };
+    this.physics = physics;
+    const frame = this.currentTransform().matrix.clone();
+    const group = new THREE.Group();
+    this.inScope(group, () => {
+      this.resetFrame();
+      this.addChildren(group, node.children);
+      physics.open = false;
+      physics.result = this.runPhysics(
+        group,
+        physics.bodies,
+        duration,
+        gravity,
+        refuse,
+      );
+    });
+    // As an `animate`'s: a frame that a position, a rotation and a scale
+    // cannot hold stays the matrix it is.
+    if (frameKeepsShape(frame)) group.applyMatrix4(frame);
+    else {
+      group.matrixAutoUpdate = false;
+      group.matrix.copy(frame);
+    }
+    return group;
+  }
+
+  /** `ball { … }` or `box { … }`: a group about the body's own centre, and
+   *  what the simulation needs of it. Drawn as what its block builds, or as
+   *  the ball or the box it is where the block builds nothing. */
+  private convertPhysicsBody(node: PhysicsBodyNode): THREE.Group {
+    const { kind, properties } = node;
+    const where =
+      node.line === undefined
+        ? `\`${kind}\``
+        : `\`${kind}\` (line ${node.line})`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const { physics } = this;
+    if (!physics?.open)
+      throw refuse("is a body of a `physics { … }` block, and goes inside one");
+    if (this.bodyDepth > 0)
+      throw refuse("is inside another body — put them side by side");
+    if (this.animateDepth > 0)
+      throw refuse(
+        `is inside an \`animate\`, and ${kind === "ball" ? "a `ball` is moved by the `physics` alone" : "a `box` stands still"} — take it out of the \`animate\``,
+      );
+    const balls = kind === "ball";
+    const most = balls ? MAX_PHYSICS_BALLS : MAX_PHYSICS_BOXES;
+    const before = physics.bodies.filter((body) => body.name.kind === kind);
+    if (before.length >= most)
+      throw new ShapeScriptLimitError(
+        `${where} is one too many: a \`physics\` has ${most} ${balls ? "balls" : "boxes"} at most`,
+      );
+
+    const numbers = (
+      value: Expression | Vector3 | undefined,
+      name: string,
+      read: () => Vector3,
+      limit = MAX_PHYSICS_DISTANCE,
+    ): Vector3 =>
+      value === undefined
+        ? [0, 0, 0]
+        : this.physicsWithin(read(), limit, name, refuse);
+    const position = numbers(properties.position, "position", () =>
+      this.evaluateVector3(properties.position),
+    );
+    const velocity = node.velocity
+      ? this.physicsNumbers(node.velocity, "velocity", refuse)
+      : [];
+    const [vx = 0, vy = 0, vz = 0] = this.physicsWithin(
+      velocity,
+      MAX_PHYSICS_SPEED,
+      "velocity",
+      refuse,
+    );
+    const radius = node.radius
+      ? this.physicsNumber(node.radius, "radius", refuse)
+      : 0.5;
+    const size = this.evaluateSize(properties.size);
+    for (const [name, value] of balls
+      ? ([["radius", radius]] as const)
+      : size.map((each) => ["size", each] as const))
+      if (!(value >= MIN_PHYSICS_SIZE && value <= MAX_PHYSICS_DISTANCE))
+        throw refuse(
+          `needs its \`${name}\` from ${MIN_PHYSICS_SIZE} to ${MAX_PHYSICS_DISTANCE}, not ${value}`,
+        );
+    const surface = this.physicsSurface(node, physics, refuse);
+    const said = node.name && this.evaluator.evaluate(node.name.value);
+    const name: PhysicsBodyName = {
+      kind,
+      index: before.length + 1,
+      // (`name "bar " i`: a loop's bodies each have one of their own.)
+      ...(said === undefined
+        ? {}
+        : { name: [said].flat().map(printable).join("") }),
+      ...(node.line === undefined ? {} : { line: node.line }),
+    };
+
+    const frame = this.currentTransform().matrix.clone();
+    const scale = new THREE.Vector3().setFromMatrixColumn(frame, 0).length();
+    if (!frameKeepsShape(frame) || Math.abs(scale - 1) > 1e-9)
+      throw refuse(
+        "is scaled or mirrored by what is around it inside the `physics`, and a body is moved and turned only — give it the size it has, or scale the whole `physics`",
+      );
+    const turned = properties.orientation ?? properties.rotation;
+    const place = frame
+      .clone()
+      .multiply(
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(...position),
+          turned ? this.rotationOf(turned) : new THREE.Quaternion(),
+          new THREE.Vector3(1, 1, 1),
+        ),
+      );
+
+    const group = new THREE.Group();
+    this.bodyDepth++;
+    try {
+      this.inScope(group, () => {
+        this.resetFrame();
+        this.addChildren(group, node.children);
+        let drawn = false;
+        group.traverse((object) => {
+          drawn ||=
+            object instanceof THREE.Mesh || object instanceof THREE.Line;
+        });
+        if (drawn) return;
+        this.resetFrame();
+        const own: Vector3 = balls
+          ? [radius * 2, radius * 2, radius * 2]
+          : size;
+        this.addChildren(group, [
+          {
+            type: "shape",
+            primitive: balls ? "sphere" : "cube",
+            properties: { size: own },
+          },
+        ]);
+      });
+    } finally {
+      this.bodyDepth--;
+    }
+    if (name.name !== undefined) group.name = name.name;
+    group.applyMatrix4(place);
+    physics.bodies.push({
+      name,
+      where,
+      group,
+      place,
+      // A direction of where the ball is written, as its `position` is: its
+      // own `orientation` does not turn it.
+      velocity: new THREE.Vector3(vx, vy, vz)
+        .transformDirection(frame)
+        .multiplyScalar(Math.hypot(vx, vy, vz)),
+      radius,
+      size,
+      ...surface,
+    });
+    return group;
+  }
+
+  /** The numbers of a line of a `physics` or a body: one to three, finite. */
+  private physicsNumbers(
+    line: AnimateLine,
+    name: string,
+    refuse: (why: string) => Error,
+    most = 3,
+  ): number[] {
+    const raw = this.evaluator.evaluate(line.value);
+    const numbers = Array.isArray(raw) ? raw : [raw];
+    if (
+      numbers.length === 0 ||
+      numbers.length > most ||
+      !numbers.every(
+        (each): each is number =>
+          typeof each === "number" && Number.isFinite(each),
+      )
+    )
+      throw refuse(
+        `needs its \`${name}\` (line ${line.line}) as ${most === 1 ? "one number" : "one to three numbers"}`,
+      );
+    return numbers;
+  }
+
+  private physicsNumber(
+    line: AnimateLine,
+    name: string,
+    refuse: (why: string) => Error,
+  ): number {
+    return at(this.physicsNumbers(line, name, refuse, 1), 0);
+  }
+
+  private physicsWithin<T extends readonly number[]>(
+    numbers: T,
+    most: number,
+    name: string,
+    refuse: (why: string) => Error,
+  ): T {
+    if (!numbers.every((each) => Math.abs(each) <= most))
+      throw refuse(
+        `needs each number of its \`${name}\` within ${most} either way, not ${numbers.join(" ")}`,
+      );
+    return numbers;
+  }
+
+  /** The `friction` and `restitution` of a `physics` or a body, or the ones
+   *  around it. */
+  private physicsSurface(
+    node: PhysicsNode | PhysicsBodyNode,
+    otherwise: { friction: number; restitution: number },
+    refuse: (why: string) => Error,
+  ): { friction: number; restitution: number } {
+    const read = (name: "friction" | "restitution", most: number): number => {
+      const line = node[name];
+      if (!line) return otherwise[name];
+      const value = this.physicsNumber(line, name, refuse);
+      if (!(value >= 0 && value <= most))
+        throw refuse(
+          `needs its \`${name}\` from 0 to ${most}, not ${value}${name === "restitution" ? " (0 does not bounce, 1 bounces back as fast as it came)" : ""}`,
+        );
+      return value;
+    };
+    return {
+      friction: read("friction", 10),
+      restitution: read("restitution", 1),
+    };
+  }
+
+  /** Work the bodies of a closed `physics` out: the balls get their tracks,
+   *  and the rest is what a script's `physics` is asked for afterwards. The
+   *  cost is known, and refused, before the first step. */
+  private runPhysics(
+    root: THREE.Group,
+    drafts: readonly PhysicsDraft[],
+    duration: number,
+    gravity: Vector3,
+    refuse: (why: string) => Error,
+  ): ScriptPhysics {
+    const ballDrafts = drafts.filter(({ name }) => name.kind === "ball");
+    const boxDrafts = drafts.filter(({ name }) => name.kind === "box");
+    if (ballDrafts.length === 0)
+      throw refuse(
+        "has no `ball`, and nothing else in it moves — add one (`ball { radius 0.25 position 0 2 0 }`, a line each)",
+      );
+    const work = physicsWork(duration, ballDrafts.length, boxDrafts.length);
+    if (work > MAX_PHYSICS_WORK)
+      throw new ShapeScriptLimitError(
+        `${refuse("is more than is worked out").message}: ${ballDrafts.length} balls and ${boxDrafts.length} boxes over ${readable(duration)} seconds are ${Math.round(work)} pairs to look at, and the most is ${MAX_PHYSICS_WORK} — fewer balls, fewer boxes or a shorter \`duration\``,
+      );
+
+    const standing = (draft: PhysicsDraft) => {
+      const into = this.frameWithin(draft, root);
+      const place = into.clone().multiply(draft.place);
+      const position = new THREE.Vector3();
+      const quaternion = new THREE.Quaternion();
+      place.decompose(position, quaternion, new THREE.Vector3());
+      this.physicsWithin(
+        position.toArray(),
+        MAX_PHYSICS_DISTANCE,
+        "position",
+        (why) => new Error(`${draft.where} ${why}`),
+      );
+      return {
+        position: position.toArray(),
+        quaternion: quaternion.toArray(),
+        friction: draft.friction,
+        restitution: draft.restitution,
+        velocity: draft.velocity
+          .clone()
+          .applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(into))
+          .toArray(),
+      };
+    };
+    const scene = {
+      duration,
+      gravity,
+      balls: ballDrafts.map((draft): PhysicsBall => ({
+        ...standing(draft),
+        radius: draft.radius,
+      })),
+      boxes: boxDrafts.map((draft): PhysicsBox => ({
+        ...standing(draft),
+        size: draft.size,
+      })),
+    };
+    const draftOf = ({ kind, index }: RawImpact["other"]): PhysicsDraft =>
+      at(kind === "ball" ? ballDrafts : boxDrafts, index);
+    const overlap = startOverlap(scene);
+    if (overlap) {
+      const ball = at(ballDrafts, overlap.ball);
+      const other = draftOf(overlap.other);
+      throw new Error(
+        `${ball.where} starts ${readable(overlap.depth)} inside ${other.where}: ${bodyLabel(ball.name)} and ${bodyLabel(other.name)} — move one so that they only touch, or are apart`,
+      );
+    }
+
+    let run: PhysicsRun;
+    try {
+      run = simulatePhysics(scene, {
+        checkBudget: () => this.checkDuration(),
+      });
+    } catch (error) {
+      if (error instanceof PhysicsLimitError)
+        throw new ShapeScriptLimitError(
+          `${refuse("is stopped").message}: ${error.message}`,
+        );
+      throw error;
+    }
+    run.paths.forEach(({ times, positions, quaternions }, index) => {
+      const { group, name } = at(ballDrafts, index);
+      // Out of whatever block of the script's held it: the physics moves it.
+      root.add(group);
+      const track: PoseTrack = {
+        target: group,
+        ...(name.line === undefined ? {} : { line: name.line }),
+        ease: "linear",
+        rest: {
+          position: group.position.clone(),
+          quaternion: group.quaternion.clone(),
+          scale: new THREE.Vector3(1, 1, 1),
+        },
+        position: { times, values: positions },
+        turn: { times, values: quaternions },
+      };
+      standAtStart(track);
+      this.tracks.push(track);
+    });
+    this.warnOfEscape(scene, run, ballDrafts);
+    if (run.dropped > 0)
+      this.warn(
+        `${refuse("has more impacts than are kept").message}: the first ${MAX_PHYSICS_IMPACTS}, and ${run.dropped} later ones are drawn and not listed`,
+      );
+    return {
+      duration,
+      balls: ballDrafts.map(({ name }) => name),
+      boxes: boxDrafts.map(({ name }) => name),
+      impacts: run.impacts.map(({ time, speed, ball, other }) => ({
+        time,
+        speed,
+        ball: at(ballDrafts, ball).name,
+        other: draftOf(other).name,
+      })),
+      dropped: run.dropped,
+    };
+  }
+
+  /** The frame a body was placed in, in its `physics`' space: the matrices
+   *  of every group between them. Refused where there is no way up: inside a
+   *  block that makes one shape of what it holds, or copies it. */
+  private frameWithin(draft: PhysicsDraft, root: THREE.Group): THREE.Matrix4 {
+    const frame = new THREE.Matrix4();
+    let top = draft.group.parent;
+    for (; top && top !== root; top = top.parent) {
+      if (top.matrixAutoUpdate) top.updateMatrix();
+      frame.premultiply(top.matrix);
+    }
+    if (!top)
+      throw new Error(
+        `${draft.where} is inside a block that makes one shape of what it holds, or copies it (a boolean, a builder, a modifier, a \`scatter\`, a value) — put it in the \`physics\` itself, and such blocks inside it`,
+      );
+    return frame;
+  }
+
+  /** Say which balls leave the rest behind: a viewer frames the whole
+   *  motion, so one that falls for seconds makes everything else a speck. */
+  private warnOfEscape(
+    scene: { balls: PhysicsBall[]; boxes: PhysicsBox[]; duration: number },
+    run: PhysicsRun,
+    drafts: readonly PhysicsDraft[],
+  ): void {
+    const room = new THREE.Box3();
+    const grow = ({ position }: { position: readonly number[] }, by: number) =>
+      room.union(
+        new THREE.Box3().setFromCenterAndSize(
+          new THREE.Vector3(...position),
+          new THREE.Vector3(by, by, by),
+        ),
+      );
+    for (const ball of scene.balls) grow(ball, ball.radius * 2);
+    for (const box of scene.boxes) grow(box, Math.hypot(...box.size));
+    const center = room.getCenter(new THREE.Vector3());
+    const far = room.getSize(new THREE.Vector3()).length() * 1.5;
+    const gone: string[] = [];
+    run.paths.forEach(({ positions }, index) => {
+      const end = new THREE.Vector3().fromArray(
+        positions,
+        positions.length - 3,
+      );
+      if (end.distanceTo(center) > far)
+        gone.push(
+          `${bodyLabel(at(drafts, index).name)} ends at ${end.toArray().map(readable).join(" ")}`,
+        );
+    });
+    if (gone.length > 0)
+      this.warn(
+        `\`physics\` lets ${gone.length === 1 ? "a ball" : `${gone.length} balls`} go far from everything else (${gone.slice(0, 4).join("; ")}${gone.length > 4 ? "; …" : ""}), and the view is fitted to the whole motion, so the model is drawn small — add a floor or walls (\`box\`) to stop ${gone.length === 1 ? "it" : "them"}, or shorten the \`duration\``,
+      );
   }
 
   /** A `scatter`'s numbers, each checked before anything is built: `count`,
@@ -7074,6 +7589,8 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "modifier",
   "scatter",
   "animate",
+  "physics",
+  "body",
   "text",
   "mesh",
   "path",

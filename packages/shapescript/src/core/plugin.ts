@@ -19,6 +19,7 @@ import {
 } from "../shapescript/toThreeJS";
 import { disposeObject3D } from "../shapescript/dispose";
 import { describeJingle } from "../shapescript/jingle";
+import { describePhysics } from "../shapescript/physics";
 import {
   describeShapeReport,
   shapeReportOf,
@@ -95,6 +96,7 @@ function describeSceneInfo(info: ShapeScriptSceneInfo): string {
   const parts: string[] = [];
   if (info.warnings.length)
     parts.push(`Not rendered: ${info.warnings.join("; ")}`);
+  if (info.physics) parts.push(describePhysics(info.physics));
   if (info.jingle) parts.push(describeJingle(info.jingle));
   if (info.logs.length) parts.push(`Output:\n${info.logs.join("\n")}`);
   return parts.length ? `\n${parts.join("\n")}` : "";
