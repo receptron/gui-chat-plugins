@@ -407,7 +407,7 @@ export function stillMessage(
       noise: true,
       textures: false,
       blended: true,
-      reflections: drawn.lighting === "studio",
+      reflections: drawn.reflections,
       paths: true,
     },
   );

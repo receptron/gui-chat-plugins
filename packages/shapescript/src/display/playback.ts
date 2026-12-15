@@ -161,22 +161,71 @@ export function motionBounds(
   model: THREE.Object3D,
   standing = 0,
 ): THREE.Box3 | null {
-  const roots = movedRoots(model);
+  return motionReach(model, standing)?.room ?? null;
+}
+
+/** What `motionBounds` read: the room of the whole motion, and the model's
+ *  box in each pose it was read from. */
+export interface MotionReach {
+  room: THREE.Box3;
+  poses: THREE.Box3[];
+}
+
+/** `motionBounds` with the box of each pose read beside it: how large the
+ *  model is at one time, where the room says how far it goes. */
+export function motionReach(
+  model: THREE.Object3D,
+  standing = 0,
+): MotionReach | null {
   const animation = animationOf(model);
-  if (!animation || roots.length === 0) return null;
-  model.updateMatrixWorld(true);
-  const reach = new THREE.Box3().setFromObject(model);
-  const box = new THREE.Box3();
+  const read = poseBoxReader(model);
+  if (!animation || !read) return null;
+  const room = new THREE.Box3().setFromObject(model);
+  const poses: THREE.Box3[] = [];
   for (const time of reachTimes(animation)) {
     seekPose(model, time);
-    for (const root of roots) {
-      root.updateWorldMatrix(false, true);
-      reach.union(box.setFromObject(root));
-    }
+    const pose = read(new THREE.Box3());
+    room.union(pose);
+    poses.push(pose);
   }
   seekPose(model, standing);
   model.updateMatrixWorld(true);
-  return reach;
+  return { room, poses };
+}
+
+/** The way to read the model's box as it stands, again and again, into the
+ *  box handed in: what never moves is measured once, here. Null for a model
+ *  that does not move. */
+export function poseBoxReader(
+  model: THREE.Object3D,
+): ((into: THREE.Box3) => THREE.Box3) | null {
+  const roots = movedRoots(model);
+  if (roots.length === 0) return null;
+  model.updateMatrixWorld(true);
+  const moved = new Set(roots);
+  const still = new THREE.Box3();
+  const box = new THREE.Box3();
+  const measure = (object: THREE.Object3D): void => {
+    if (moved.has(object)) return;
+    const { geometry } = object as Partial<THREE.Mesh>;
+    if (geometry) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      if (geometry.boundingBox)
+        still.union(
+          box.copy(geometry.boundingBox).applyMatrix4(object.matrixWorld),
+        );
+    }
+    for (const child of object.children) measure(child);
+  };
+  measure(model);
+  return (into) => {
+    into.copy(still);
+    for (const root of roots) {
+      root.updateWorldMatrix(false, true);
+      into.union(box.setFromObject(root));
+    }
+    return into;
+  };
 }
 
 /** The playback of what `display` draws, or null for a model with nothing to

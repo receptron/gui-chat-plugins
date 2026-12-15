@@ -16,7 +16,7 @@
 import * as THREE from "three";
 import { createModelDisplay } from "../display/instancing";
 import { createViewerLighting } from "../display/lighting";
-import { motionBounds } from "../display/playback";
+import { motionReach } from "../display/playback";
 import { poseModelAt } from "../shapescript/pose";
 import { grainOf } from "../shapescript/grain";
 import { noiseDrawnOn } from "../shapescript/noise";
@@ -58,16 +58,10 @@ async function draw(): Promise<StillAnswer> {
   // A still at a time is a frame of the viewers' playback, fitted as that is:
   // to the room the whole motion takes. (The model is at time 0 again after
   // the reading.) With no time, nothing here differs from before.
-  const reach = request.time === undefined ? null : motionBounds(model);
+  const motion = request.time === undefined ? null : motionReach(model);
+  const reach = motion?.room ?? null;
   const display = createModelDisplay(model);
   scene.add(display.object);
-  lighting.setSubject(model, display.object, reach);
-  if (request.time !== undefined) {
-    // The one evaluator, then what is drawn brought up to it, as a frame of a
-    // playback is.
-    poseModelAt(model, request.time);
-    display.sync();
-  }
   lighting.setScript(info.lights ?? null);
   if (request.lighting === "studio") {
     try {
@@ -75,6 +69,14 @@ async function draw(): Promise<StillAnswer> {
     } catch {
       // The default rig is entered again, and the answer says so.
     }
+  }
+  lighting.setSubject(model, display.object, reach, motion?.poses);
+  if (request.time !== undefined) {
+    // The one evaluator, then what is drawn brought up to it, as a frame of a
+    // playback is.
+    poseModelAt(model, request.time);
+    display.sync();
+    lighting.update();
   }
 
   const aspect = request.width / request.height;
@@ -113,6 +115,7 @@ async function draw(): Promise<StillAnswer> {
         lighting.mode === "default" ? (info.lights?.length ?? 0) : 0,
       grain: count((material) => grainOf(material) !== undefined),
       noise: count(noiseDrawnOn),
+      reflections: lighting.reflections,
     },
   };
 }

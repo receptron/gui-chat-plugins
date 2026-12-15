@@ -366,6 +366,7 @@ describe("renderShapeScript with a time", () => {
               scriptLights: 0,
               grain: 0,
               noise: 0,
+              reflections: options.lighting === "studio",
             },
           });
         },

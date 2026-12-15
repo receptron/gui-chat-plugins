@@ -216,6 +216,7 @@ export {
   createViewerLighting,
   roomEnvironment,
   DEFAULT_LIGHTING,
+  METAL_REFLECTION,
   STUDIO_LIGHTING,
   VIEWER_FOV,
   SCRIPT_LIGHT_INTENSITY,
@@ -299,12 +300,14 @@ export type {
 export {
   createModelPlayback,
   motionBounds,
+  motionReach,
   playbackLabel,
   prefersReducedMotion,
 } from "../display/playback";
 export type {
   ModelPlayback,
   ModelPlaybackOptions,
+  MotionReach,
   PlaybackClock,
 } from "../display/playback";
 // A script's `jingle`, as data: the score and its limits. What plays it, with

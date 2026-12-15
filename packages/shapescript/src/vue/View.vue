@@ -289,7 +289,7 @@ import { createViewerCamera, type ViewerCamera } from "../display/camera";
 import { createModelDisplay, type ModelDisplay } from "../display/instancing";
 import {
   createModelPlayback,
-  motionBounds,
+  motionReach,
   playbackLabel,
   prefersReducedMotion,
   type ModelPlayback,
@@ -854,13 +854,18 @@ function renderScript(script: string, before: PlaybackState | null) {
   // it: a model that does not move is never anywhere else, and has no reach
   // but its own box.
   modelReport.value = shapeReportOf(group);
-  modelReach = motionBounds(group);
+  const motion = motionReach(group);
+  modelReach = motion?.room ?? null;
   const display = createModelDisplay(group);
   scene.add(display.object);
   sceneObjects.push(display);
+  const info = sceneInfoOf(group);
+  // The script's own `light` blocks: lit under the default lights, and kept
+  // unlit while the studio ones are on.
+  lighting?.setScript(info.lights ?? null);
   // The ground and the shadow are fitted to everywhere a moving model goes,
   // as the camera is (`loadShapeScript`).
-  lighting?.setSubject(group, display.object, modelReach);
+  lighting?.setSubject(group, display.object, modelReach, motion?.poses);
   // Somebody who asked for less motion sees the model at its start, and
   // plays it when they choose. A result that names a time (`data.time`, the
   // tool's `time`) opens standing there, paused, the first time it is built.
@@ -873,14 +878,13 @@ function renderScript(script: string, before: PlaybackState | null) {
         : { time: opening, playing: false }),
   );
   playback?.listen(showPlayback);
+  // The shadow goes where the model does, from where it opens.
+  playback?.listen(() => lighting?.update());
+  lighting?.update();
   showPlayback();
-  const info = sceneInfoOf(group);
   hasMusic.value = playback !== null && info.jingle !== undefined;
   modelSound.attach(playback, info.jingle);
   scriptCamera = info.camera ?? null;
-  // The script's own `light` blocks: lit under the default lights, and kept
-  // unlit while the studio ones are on.
-  lighting?.setScript(info.lights ?? null);
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
   // `background r g b` from the script, else none: the viewport's own ground.

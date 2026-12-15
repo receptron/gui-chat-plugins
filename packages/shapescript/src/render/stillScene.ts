@@ -51,6 +51,8 @@ export interface StillDrawn {
   /** Materials whose shader drew a wood grain, and a noise. */
   grain: number;
   noise: number;
+  /** Whether a metal had a room to reflect (`ViewerLighting.reflections`). */
+  reflections: boolean;
 }
 
 /** What the page leaves in `window.__shapeStill`. */

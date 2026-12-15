@@ -568,6 +568,19 @@
   - Read back and played in the tests (three's `GLTFLoader` and mixer; a USDZ's own text), the
     sample lamp is within 0.0001 of the pose evaluator. Not tried in AR Quick Look or any other
     player.
+- **Metals are no longer black under the default lights.** A material with a `metallicity` above 0
+  reflects the studio's room there (`METAL_REFLECTION`, less for a rougher metal). The map is made
+  once, only for a model that has a metal, and given back with the lights. A model with no metal,
+  and a script with a `light` of its own, are the pictures they were, pixel for pixel.
+- **A moving model's shadow under Studio Lighting is as sharp as a still one's**: the shadow map
+  follows the model where it covered its whole motion.
+  - `ViewerLighting` has `update()` (after each change of pose) and `reflections`, and
+    `setSubject` takes the poses as a fourth argument; a host that implements that type itself
+    must add them. `setScript` is best called before `setSubject`. New on `.`: `motionReach`
+    (`motionBounds` with the box of each pose) and `METAL_REFLECTION`.
+  - A viewer still's `drawn` has `reflections`, and its message says metals lack them only where
+    they do.
+  - `scripts/measure-lighting-quality.ts` pictures and times both, before and after.
 
 ## 8.4.1
 

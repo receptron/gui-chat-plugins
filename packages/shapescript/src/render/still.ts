@@ -149,7 +149,8 @@ function drawnOf(value: unknown): StillDrawn | null {
   if (lighting !== "default" && lighting !== "studio") return null;
   if (!count(fov) || !count(scriptLights) || !count(grain) || !count(noise))
     return null;
-  return { camera, fov, lighting, scriptLights, grain, noise };
+  const reflections = value.reflections === true;
+  return { camera, fov, lighting, scriptLights, grain, noise, reflections };
 }
 
 /**

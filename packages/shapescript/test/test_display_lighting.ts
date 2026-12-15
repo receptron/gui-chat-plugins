@@ -8,12 +8,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { parseShapeScript } from "../src/shapescript/parser";
-import { astToThreeJS } from "../src/shapescript/toThreeJS";
+import { astToThreeJS, type ScriptLight } from "../src/shapescript/toThreeJS";
 import { shapeReportOf } from "../src/shapescript/report";
 import { sceneToStl } from "../src/export/stl";
 import { sceneToGlb } from "../src/export/glb";
 import {
   DEFAULT_LIGHTING,
+  METAL_REFLECTION,
   STUDIO_LIGHTING,
   createViewerLighting,
   type StudioSettings,
@@ -382,6 +383,109 @@ describe("the studio lights", () => {
     assert.equal(renderer.shadowMap.enabled, true);
     assert.equal(scene.environment, own);
     assert.equal(scene.environmentIntensity, 0.4);
+  });
+});
+
+describe("a metal under the default lights", () => {
+  const METAL =
+    "cube {\n metallicity 1\n roughness 0\n}\ncube {\n position 2 0 0\n metallicity 0.5\n roughness 1\n}\ncube {\n position 4 0 0\n}";
+  const materialsOf = (group: THREE.Object3D) => {
+    const found: THREE.MeshStandardMaterial[] = [];
+    group.traverse((object) => {
+      const { material } = object as THREE.Mesh;
+      if (material) found.push(material as THREE.MeshStandardMaterial);
+    });
+    return found;
+  };
+
+  it("has a room to reflect, and nothing else has or is changed", async () => {
+    const { scene, renderer, maps, lighting } = setup();
+    const group = model(METAL);
+    const glb = await sceneToGlb(group);
+    lighting.setSubject(group);
+    assert.equal(lighting.reflections, true);
+    assert.equal(maps.made, 1);
+    const [mirror, rough, plain] = materialsOf(group);
+    assert.ok(mirror && rough && plain);
+    assert.equal(mirror.envMap, maps.last);
+    assert.equal(mirror.envMapIntensity, METAL_REFLECTION);
+    assert.equal(rough.envMap, maps.last);
+    assert.ok(rough.envMapIntensity > 0);
+    assert.ok(rough.envMapIntensity < METAL_REFLECTION / 4);
+    assert.equal(plain.envMap, null);
+    assertDefaultRig(scene, renderer);
+    assert.deepEqual(await sceneToGlb(group), glb);
+
+    // Taken away before the model is disposed: the map is not the model's.
+    lighting.setSubject(null);
+    for (const material of materialsOf(group)) {
+      assert.equal(material.envMap, null);
+      assert.equal(material.envMapIntensity, 1);
+    }
+  });
+
+  it("has one map, kept through edits and the studio, and given back", () => {
+    const { scene, renderer, maps, lighting } = setup();
+    for (let edit = 0; edit < 3; edit++) {
+      lighting.setSubject(null);
+      lighting.setSubject(model(METAL));
+    }
+    const group = model(METAL);
+    lighting.setSubject(group);
+    lighting.setMode("studio");
+    // The studio lights all of it, the metals too, at its own strength.
+    assert.equal(scene.environment, maps.last);
+    assert.ok(materialsOf(group).every((one) => one.envMap === null));
+    lighting.setMode("default");
+    assertDefaultRig(scene, renderer);
+    assert.equal(materialsOf(group)[0]?.envMap, maps.last);
+    assert.deepEqual([maps.made, maps.disposed], [1, 0]);
+
+    // A model with no metal has no use for it, and the one after may.
+    lighting.setSubject(null);
+    lighting.setSubject(model());
+    assert.equal(lighting.reflections, false);
+    lighting.setSubject(group);
+    assert.equal(lighting.reflections, true);
+    assert.deepEqual([maps.made, maps.disposed], [1, 0]);
+    lighting.dispose();
+    assert.deepEqual([maps.made, maps.disposed], [1, 1]);
+    assert.equal(materialsOf(group)[0]?.envMap, null);
+  });
+
+  it("is lit by the script's own lights alone, where it has any", () => {
+    for (const kind of [{}, { direction: { x: 0, y: 0, z: -1 } }]) {
+      const { maps, lighting } = setup();
+      const group = model(METAL);
+      lighting.setScript([
+        { color: [1, 1, 1], intensity: 1, ...kind } as ScriptLight,
+      ]);
+      lighting.setSubject(group);
+      assert.equal(maps.made, 0);
+      assert.equal(lighting.reflections, false);
+      assert.ok(materialsOf(group).every((one) => one.envMap === null));
+      // An edit that takes the lights out gives it the room.
+      lighting.setScript(null);
+      assert.equal(lighting.reflections, true);
+      lighting.dispose();
+      assert.deepEqual([maps.made, maps.disposed], [1, 1]);
+    }
+  });
+
+  it("is drawn as it was where the map cannot be made", () => {
+    const scene = new THREE.Scene();
+    const renderer = fakeRenderer();
+    const lighting = createViewerLighting(scene, renderer, {
+      makeEnvironment: () => {
+        throw new Error("context lost");
+      },
+    });
+    const group = model(METAL);
+    lighting.setSubject(group);
+    assert.equal(lighting.reflections, false);
+    assert.ok(materialsOf(group).every((one) => one.envMap === null));
+    assertDefaultRig(scene, renderer);
+    lighting.dispose();
   });
 });
 

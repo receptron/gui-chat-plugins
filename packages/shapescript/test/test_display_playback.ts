@@ -25,6 +25,7 @@ import {
   MAX_REACH_KEYS,
   createModelPlayback,
   motionBounds,
+  motionReach,
   playbackLabel,
   prefersReducedMotion,
   reachTimes,
@@ -547,6 +548,121 @@ animate {
     lighting.dispose();
   });
 
+  describe("with the box of each pose", () => {
+    /** A small model under the studio lights, as a viewer puts it there. */
+    const studio = (script: string) => {
+      const scene = new THREE.Scene();
+      const lighting = createViewerLighting(
+        scene,
+        { shadowMap: {} } as unknown as THREE.WebGLRenderer,
+        {
+          makeEnvironment: () => ({
+            texture: new THREE.Texture(),
+            dispose: () => {},
+          }),
+        },
+      );
+      const model = build(script);
+      const motion = motionReach(model);
+      assert.ok(motion);
+      lighting.setMode("studio");
+      const key = scene.children.find(
+        (one): one is THREE.DirectionalLight => one.castShadow,
+      );
+      assert.ok(key);
+      lighting.setSubject(model, undefined, motion.room);
+      const whole = key.shadow.camera.right;
+      lighting.setSubject(model, undefined, motion.room, motion.poses);
+      /** The model's corners as the shadow's camera sees them, the farthest
+       *  from its middle: within 1, it is all in the map. */
+      const farthest = (): number => {
+        key.updateMatrixWorld();
+        key.shadow.updateMatrices(key);
+        const { camera } = key.shadow;
+        const seen = new THREE.Matrix4().multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        );
+        const box = new THREE.Box3().setFromObject(model, true);
+        let most = 0;
+        for (let corner = 0; corner < 8; corner++) {
+          const at = new THREE.Vector3(
+            corner & 1 ? box.max.x : box.min.x,
+            corner & 2 ? box.max.y : box.min.y,
+            corner & 4 ? box.max.z : box.min.z,
+          ).applyMatrix4(seen);
+          most = Math.max(most, Math.abs(at.x), Math.abs(at.y), Math.abs(at.z));
+        }
+        return most;
+      };
+      return { scene, lighting, model, motion, key, whole, farthest };
+    };
+    const CART =
+      "animate {\n key 0 position -9 0 0\n key 2 position 9 0 0\n cube\n}";
+
+    it("is the same room, and a box for each pose within it", () => {
+      const model = build(MIXED);
+      const motion = motionReach(model);
+      assert.ok(motion);
+      assert.deepEqual(motion.room, motionBounds(model));
+      for (const pose of motion.poses) assert.ok(motion.room.containsBox(pose));
+      assert.equal(motionReach(build("cube")), null);
+    });
+
+    it("has the shadow map follow a model that travels, whole in every pose", () => {
+      const { lighting, model, key, whole, farthest } = studio(CART);
+      const half = key.shadow.camera.right;
+      assert.ok(half < whole / 5, `${half} of ${whole}`);
+      const toward = key.position.clone().sub(key.target.position).normalize();
+      for (const time of [0, 0.31, 1, 1.7, 2]) {
+        poseModel(model, time);
+        lighting.update();
+        assert.ok(farthest() <= 1, `at ${time}`);
+        // It moves; which way the light shines, and so the shading, does not.
+        const now = key.position.clone().sub(key.target.position).normalize();
+        assert.ok(now.distanceTo(toward) < 1e-9);
+        assert.equal(key.shadow.camera.right, half);
+      }
+      // By whole texels: an edge that stands still does not shimmer.
+      const texel = (half * 2) / key.shadow.mapSize.width;
+      const right = new THREE.Vector3(8, 0, -6).normalize();
+      const steps = key.target.position.dot(right) / texel;
+      assert.ok(Math.abs(steps - Math.round(steps)) < 1e-6);
+      lighting.dispose();
+    });
+
+    it("is not followed without `update`, under the default lights, or once left", () => {
+      const { lighting, model, key } = studio(CART);
+      const at = key.target.position.clone();
+      poseModel(model, 2);
+      assert.deepEqual(key.target.position, at);
+      lighting.setMode("default");
+      lighting.update();
+      assert.deepEqual(key.position.toArray(), [6, 10, 8]);
+      // Entered again, it is where the model now is.
+      lighting.setMode("studio");
+      assert.ok(Math.abs(key.target.position.x - 9) < 0.1);
+      lighting.setSubject(null);
+      lighting.update();
+      lighting.dispose();
+    });
+
+    it("stays where it is for a model that moves in its place", () => {
+      const { lighting, model, key, whole, farthest } = studio(
+        `cube {\n size 20 1 20\n}\n${CART}`,
+      );
+      assert.ok(key.shadow.camera.right <= whole);
+      const at = key.target.position.clone();
+      for (const time of [0, 1, 2]) {
+        poseModel(model, time);
+        lighting.update();
+        assert.deepEqual(key.target.position, at);
+        assert.ok(farthest() <= 1);
+      }
+      lighting.dispose();
+    });
+  });
+
   it("is what the camera is fitted to, the same whenever it is fitted", () => {
     const model = build(LAMP);
     const reach = motionBounds(model);
@@ -597,7 +713,15 @@ describe("both viewers", () => {
     for (const source of [view, stage]) {
       assert.match(source, /createModelPlayback\(/);
       assert.match(source, /prefersReducedMotion\(/);
-      assert.match(source, /motionBounds\(group\)/);
+      assert.match(source, /motionReach\(group\)/);
+      // The shadow is told of every change of pose, and of the first.
+      assert.match(source, /listen\(\(\) => lighting\??\.update\(\)\);/);
+      assert.match(source, /\n\s+lighting\??\.update\(\);/);
+      // The script's lights first: they say whether a metal has a map made.
+      assert.ok(
+        source.indexOf(".setScript(info.lights") <
+          source.indexOf(".setSubject(group, display.object"),
+      );
       assert.doesNotMatch(source, /seekPose|poseModel|AnimationMixer/);
     }
   });

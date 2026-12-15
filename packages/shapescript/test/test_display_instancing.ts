@@ -523,7 +523,7 @@ describe("the two viewers", () => {
     // which is then fitted by its own box as before.)
     assert.match(
       view,
-      /lighting\?\.setSubject\(group, display\.object, modelReach\);/,
+      /lighting\?\.setSubject\(group, display\.object, modelReach, motion\?\.poses\);/,
     );
     assert.match(
       view,
@@ -539,7 +539,7 @@ describe("the two viewers", () => {
     assert.match(stage, /scene\.add\(display\.object\);/);
     assert.match(
       stage,
-      /lighting\.setSubject\(group, display\.object, reach\);/,
+      /lighting\.setSubject\(group, display\.object, reach, motion\?\.poses\);/,
     );
     assert.match(stage, /view\.setSubject\(reach \?\? group\);/);
     assert.match(stage, /display\?\.dispose\(\);\s+release\(model\);/);
