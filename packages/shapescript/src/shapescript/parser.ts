@@ -67,6 +67,10 @@ import {
   IkNode,
   IkCommand,
   IkSpanCommand,
+  SwayNode,
+  SwayCommand,
+  SwayCollideCommand,
+  SwayOption,
   AnimateKey,
   AnimateLine,
   PhysicsNode,
@@ -81,6 +85,17 @@ import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { RIG_CLIPS, RIG_KINDS } from "./rig";
 import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { at } from "./at";
+
+/** The lines of a `sway` that take values, and what each might say. */
+const SWAY_EXAMPLES: Record<SwayOption, string> = {
+  stiffness: "40",
+  damping: "4",
+  mass: "1",
+  gravity: "9.8",
+  radius: "0.03",
+  limit: "0.5",
+};
+const SWAY_OPTIONS = Object.keys(SWAY_EXAMPLES) as SwayOption[];
 
 /** The lines of a `rig` that take one value. */
 const RIG_OPTIONS: readonly RigOptionName[] = [
@@ -3434,7 +3449,9 @@ export class Parser {
    *  given the word no meaning of its own. With no name after it (`bone {`) it is one still,
    *  so that what is missing is said. Where it may be used is the converter's
    *  to say: a `define` may hold one. */
-  private namedBlock(token: Token): "bone" | "attach" | "ik" | undefined {
+  private namedBlock(
+    token: Token,
+  ): "bone" | "attach" | "ik" | "sway" | undefined {
     const next = this.peek();
     const named =
       next.type === TokenType.LBRACE ||
@@ -3444,7 +3461,7 @@ export class Parser {
       (next.type === TokenType.LPAREN && next.precedingWhitespace === true);
     if (token !== this.current() || !named || next.line !== token.line)
       return undefined;
-    return (["bone", "attach", "ik"] as const).find(
+    return (["bone", "attach", "ik", "sway"] as const).find(
       (name) =>
         this.isWord(token, name) &&
         !this.values.has(name) &&
@@ -3462,7 +3479,7 @@ export class Parser {
     if (values.length === 0 || this.current().type !== TokenType.LBRACE) {
       const said = String(word.value);
       throw new ParseError(
-        `${said === "bone" ? "A" : "An"} \`${said}\` needs the bone's name in quotes, then its block — \`${said} "knee" {\``,
+        `${said === "bone" || said === "sway" ? "A" : "An"} \`${said}\` needs the bone's name in quotes, then its block — \`${said} "knee" {\``,
         word.line,
         word.column,
       );
@@ -4049,6 +4066,148 @@ export class Parser {
     if (type === "key" && span.position === undefined)
       throw wrong("An `ik`'s `key` needs its `position`");
     return span;
+  }
+
+  /** `sway "name" { stiffness s; damping d; mass m; gravity g; radius r;
+   *  limit a; collide … }`, one statement a line: the six once each, and
+   *  `collide` lines with the `for` loops and `define`s that make them. */
+  private parseSway(): SwayNode {
+    const word = this.advance(); // consume 'sway'
+    const node: SwayNode = {
+      type: "sway",
+      line: word.line,
+      name: this.parseBlockName(word),
+      options: {},
+      commands: [],
+    };
+    node.commands = this.parseSwayBody(node);
+    return node;
+  }
+
+  /** `{ … }` of a `sway`, or of a `for` inside one (no `sway`: a loop holds
+   *  `collide` lines). */
+  private parseSwayBody(sway?: SwayNode): SwayCommand[] {
+    this.expect(TokenType.LBRACE);
+    const commands = this.scoped(() => {
+      this.skipNewlines();
+      const parsed: SwayCommand[] = [];
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const own = SWAY_OPTIONS.find((name) => this.isWord(token, name));
+        if (this.isWord(token, "collide")) parsed.push(this.parseSwayCollide());
+        else if (token.type === TokenType.DEFINE)
+          parsed.push(this.parseDefine());
+        else if (token.type === TokenType.FOR) {
+          this.advance();
+          const { variable, iterable } = this.parseLoopHeader();
+          const body = this.scoped(() => {
+            this.bindName(variable);
+            return this.parseSwayBody();
+          });
+          parsed.push({ type: "for", variable, iterable, commands: body });
+        } else if (sway && own) this.parseSwayOption(sway, own);
+        else
+          throw new ParseError(
+            sway
+              ? `Unexpected \`${String(token.value)}\` in a \`sway\` — it takes ${SWAY_OPTIONS.map((name) => `\`${name}\``).join(", ")} and \`collide\` lines, or \`for\` loops of them`
+              : `Unexpected \`${String(token.value)}\` in a \`sway\`'s loop — it holds \`collide\` lines, \`define\`s and further loops`,
+            token.line,
+            token.column,
+          );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+      return parsed;
+    });
+    this.expect(TokenType.RBRACE);
+    return commands;
+  }
+
+  /** One of a `sway`'s own lines, each once: one value, or for `gravity`
+   *  one or three. */
+  private parseSwayOption(sway: SwayNode, own: SwayOption): void {
+    const word = this.advance();
+    if (sway.options[own] !== undefined)
+      throw new ParseError(
+        `\`sway\` takes one \`${own}\``,
+        word.line,
+        word.column,
+      );
+    const values: Expression[] = [];
+    while (this.current().line === word.line && this.startsValue())
+      values.push(this.parsePathValue());
+    const counts = own === "gravity" ? [1, 3] : [1];
+    if (!counts.includes(values.length))
+      throw new ParseError(
+        own === "gravity"
+          ? "A `sway`'s `gravity` is one number, how much downward, or three, `x y z` — `gravity 9.8`"
+          : `A \`sway\`'s \`${own}\` is one number — \`${own} ${SWAY_EXAMPLES[own]}\``,
+        word.line,
+        word.column,
+      );
+    sway.options[own] = { line: word.line, values };
+  }
+
+  /** `collide "bone" radius r [position x y z] [to x y z | to "bone"]`: the
+   *  name, then the three words, each once and `radius` among them. */
+  private parseSwayCollide(): SwayCollideCommand {
+    const word = this.advance(); // consume 'collide'
+    const wrong = (why: string, token = word): ParseError =>
+      new ParseError(
+        `${why} — \`collide "head" radius 0.12\`, \`collide "head" radius 0.1 position 0 0.15 0\`, or \`collide "thigh left" radius 0.08 to "shin left"\``,
+        token.line,
+        token.column,
+      );
+    const part = (token: Token): "radius" | "position" | "to" | undefined =>
+      token.type === TokenType.POSITION
+        ? "position"
+        : token.type === TokenType.TO
+          ? "to"
+          : this.isWord(token, "radius")
+            ? "radius"
+            : undefined;
+    // (Each value short of a range: `to` is a word of the line here.)
+    const values = (): Expression[] => {
+      const read: Expression[] = [];
+      while (
+        this.current().line === word.line &&
+        part(this.current()) === undefined &&
+        this.startsValue()
+      )
+        read.push(this.withValueList(true, () => this.parseExpression(1)));
+      return read;
+    };
+    const name = values();
+    if (name.length === 0)
+      throw wrong("A `collide` needs the name of the bone it is on");
+    const said: Partial<Record<"radius" | "position" | "to", Expression[]>> =
+      {};
+    while (this.current().line === word.line) {
+      const token = this.current();
+      const which = part(token);
+      if (!which) break;
+      if (said[which])
+        throw wrong(`A \`collide\` takes one \`${which}\``, token);
+      this.advance();
+      const read = values();
+      if (read.length === 0)
+        throw wrong(`A \`collide\`'s \`${which}\` needs its value`, token);
+      said[which] = read;
+    }
+    const [radius, ...more] = said.radius ?? [];
+    if (!radius) throw wrong("A `collide` needs its `radius`");
+    if (more.length > 0) throw wrong("A `collide`'s `radius` is one number");
+    return {
+      type: "collide",
+      line: word.line,
+      name,
+      radius,
+      ...(said.position ? { position: said.position } : {}),
+      ...(said.to ? { to: said.to } : {}),
+    };
   }
 
   /** `motion`, `duration` or `steps` opening a line of an `animate`: the
@@ -4942,6 +5101,7 @@ export class Parser {
           const named = this.namedBlock(token);
           if (named === "bone") return this.parseBone();
           if (named === "ik") return this.parseIk();
+          if (named === "sway") return this.parseSway();
           if (named) return this.parseAttach();
           const physics = this.physicsBlock(token);
           if (physics === "physics") return this.parsePhysics();

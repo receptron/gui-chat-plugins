@@ -359,7 +359,18 @@ export type {
   SkeletonIk,
   SkeletonRig,
   SkeletonSkin,
+  SkeletonSway,
 } from "../shapescript/skeleton";
+// A skeleton's `sway`s (`sceneInfoOf(model).skeletons[…].sways`): what limits
+// them and what each option may be.
+export {
+  MAX_SWAY_COLLIDERS,
+  MAX_SWAY_KEYS,
+  MAX_SWAY_WARMUP,
+  MAX_SWAY_WORK,
+  SWAY_DEFAULTS,
+  SWAY_RANGES,
+} from "../shapescript/sway";
 export { MAX_SKIN_PAINTS, MAX_SKIN_WORK } from "../shapescript/skin";
 export {
   MAX_CLIP_REPEATS,

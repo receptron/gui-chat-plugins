@@ -398,6 +398,31 @@ describe("a model with a skeleton", () => {
       );
     }
   });
+
+  it("is told of hair that sways, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- sway \(not upstream's[\s\S]*sway "pigtail " side \{[\s\S]*collide "head"/,
+    );
+    const STRAND = `skeleton {\nduration 2\nbone "hand" {\nposition 0 2 0\nmotion position 0.6 * sin(pi * time) 0 0\ncube { size 0.1 }\nbone "s 1" {\nposition 0 -0.3 0\nbone "s 2" {\nposition 0 -0.3 0\nbone "s 3" {\nposition 0 -0.3 0\n}\n}\n}\n}\nSWAY\n}`;
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (sway: string) =>
+        wordsOf(
+          await callTool(tool, {
+            title: "Strand",
+            script: STRAND.replace("SWAY", sway),
+          }),
+        );
+      assert.match(
+        await answer('sway "s 1" { damping 3 }'),
+        /Sway: "s 1" to "s 3" \(2 turned, 0 colliders\), up to \d+° from rest, settled in \d+ warm-up loops?\./,
+      );
+      assert.match(
+        await answer('sway "s 1" { collide "nose" radius 0.1 }'),
+        /`sway "s 1"` \(line 17\) puts its `collide` on line 17 on "nose", which is no bone/,
+      );
+    }
+  });
 });
 
 describe("present_shapescript", () => {
@@ -528,8 +553,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.3.0.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.4.0.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.3.0.html",
       "ui://shapescript/view-0.2.3.html",
       "ui://shapescript/view-0.2.2.html",
       "ui://shapescript/view-0.2.1.html",

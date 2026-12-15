@@ -677,6 +677,25 @@ wave|jazz|clap|point` turns an arm or both over what the move does, `with nod` t
     `MAX_DANCE_SECONDS` and the types `RigDance`, `DanceMoveName` and `DanceGesture`.
   - New sample: "Three Brass Cats Tap-Dance", three clockwork cats tap-dancing on a stage to a
     jazz tune of eight bars.
+- **Hair and skirts that swing: `sway "pony 1" { … }` in a `skeleton` or a `rig`.** An extension
+  of this package. The named bone and the line of bones below it swing after what carries them:
+  each joint is pulled toward where the bone above would carry it (`stiffness`), its swinging dies
+  away (`damping`), both over its `mass`, under `gravity`, kept to its lengths and within `limit` of
+  its rest, and out of balls and capsules about other bones (`collide "head" radius 0.12`, and
+  with a `to` a capsule). It is worked out once while the model is built, after every key,
+  `ik`, rig clip and dance, at 240 fixed steps a second and kept as 30 rotation keys a second, so
+  any frame rate, any order of seeks and the animated GLB and USDZ show the same swing. A looping
+  motion is warmed up until the swing loops without a seam; one that does not settle has what is
+  left spread over the loop, and a warning. A `skinned` mesh over the bones bends with them, as a
+  skirt does. Bones in an `attach` of a rig's bone may now be bones of their own, and the rig's
+  body then follows the rig's bones only. None of the words is a keyword, and a script without a
+  `sway` is what it was (README, "Hair and skirts that swing").
+  - `sceneInfoOf(model).skeletons[…].sways` has each one's bones, colliders, how far it swings and
+    whether it settled, and the tool's answer says so. New on `.`: `MAX_SWAY_COLLIDERS`,
+    `MAX_SWAY_KEYS`, `MAX_SWAY_WARMUP`, `MAX_SWAY_WORK`, `SWAY_DEFAULTS`, `SWAY_RANGES` and the type
+    `SkeletonSway`.
+  - New sample: "A Twirl in a Ponytail and a Flared Skirt", a dancer whose ponytail and skirt swing
+    out as the dancer spins, to a tune of eight bars.
 
 ## 8.4.1
 
