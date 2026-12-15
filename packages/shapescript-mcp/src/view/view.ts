@@ -56,7 +56,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.2.2" },
+  { name: "shapescript-view", version: "0.2.3" },
   {},
   { autoResize: true },
 );
@@ -425,13 +425,19 @@ function transport(playback: ModelPlayback | null, jingle?: JingleScore): void {
     time.onblur =
       () => playback.hold(false);
   const clock = el("span", "clock");
+  let saidPlaying: boolean | undefined;
   const told = (): void => {
     const words = playbackLabel(playback.time, playback.duration);
-    play.textContent = playback.playing ? "Pause" : "Play";
+    // Only when it stops or starts, not every frame: WebKit fires no click
+    // where the text pressed was replaced before the press was let go.
+    if (saidPlaying !== playback.playing) {
+      saidPlaying = playback.playing;
+      play.textContent = saidPlaying ? "Pause" : "Play";
+      row.dataset.playing = String(saidPlaying);
+    }
     time.value = String(playback.time);
     time.setAttribute("aria-valuetext", words);
     clock.textContent = words;
-    row.dataset.playing = String(playback.playing);
   };
   told();
   unheard = playback.listen(told);

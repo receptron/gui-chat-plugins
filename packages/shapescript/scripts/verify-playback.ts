@@ -16,6 +16,9 @@
 //   - somebody who asked their system for less motion sees it standing at
 //     the start, paused, and can play it
 //   - the view is the same when it is reset during the playback
+//   - the MCP view's Play/Pause keeps its text node through the frames of a
+//     playback (WebKit fires no click where what was pressed is replaced
+//     before it is let go), and a slow press, Space and Enter each work it
 //
 // and besides: a model with still repeated shapes beside a moving arm (the
 // still ones drawn as instances) moves and comes back the same; a model that
@@ -537,6 +540,87 @@ async function lamp(viewer: Viewer): Promise<void> {
   }
 }
 
+/** The MCP view's Play/Pause under a press that frames pass during. WebKit
+ *  fires no click where the text pressed was replaced, and Chromium does, so
+ *  what is held to here is the cause: nothing in the button changes until
+ *  the model stops or starts. */
+async function pressed(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, Play/Pause`;
+  const { tab, errors } = await open(viewer, LAMP);
+  const button = `document.querySelector(${JSON.stringify(viewer.play)})`;
+  /** Watches what is in the button from now on. */
+  const watch = (): Promise<unknown> =>
+    tab.evaluate(`(() => {
+      window.__watched?.observer.disconnect();
+      const watched = { button: ${button}, text: ${button}.firstChild, changes: 0 };
+      watched.observer = new MutationObserver((all) => {
+        watched.changes += all.length;
+      });
+      watched.observer.observe(watched.button, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      window.__watched = watched;
+    })()`);
+  const steady = (): Promise<boolean> =>
+    tab.evaluate(`(() => {
+      const { button, text, changes } = window.__watched;
+      return changes === 0 && text !== null &&
+        ${button} === button && button.firstChild === text;
+    })()`) as Promise<boolean>;
+  /** Whether ten frames take the model on. */
+  const playsOn = async (): Promise<boolean> => {
+    const before = await timeOf(tab, viewer);
+    await nextFrames(tab, 10);
+    return (await timeOf(tab, viewer)) !== before;
+  };
+  const stands = async (playing: boolean): Promise<boolean> =>
+    (await isPlaying(tab, viewer)) === playing &&
+    (await tab.evaluate(`${button}.textContent`)) ===
+      (playing ? "Pause" : "Play");
+  try {
+    await watch();
+    check(
+      name,
+      "the button and its text are the same nodes through playing frames",
+      (await playsOn()) && (await steady()),
+    );
+    const box = await (await tab.$(viewer.play))?.boundingBox();
+    if (!box) throw new Error("no play button");
+    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await tab.mouse.down();
+    await wait(150);
+    check(name, "and while it is held down", await steady());
+    await tab.mouse.up();
+    check(name, "a press of 150 ms pauses", await stands(false));
+    check(name, "and no time passes then", !(await playsOn()));
+    await tab.mouse.down();
+    await wait(150);
+    await tab.mouse.up();
+    check(name, "another plays on", (await stands(true)) && (await playsOn()));
+    await watch();
+    check(
+      name,
+      "its nodes are steady after playing again",
+      (await playsOn()) && (await steady()),
+    );
+    await tab.focus(viewer.play);
+    await tab.keyboard.press("Space");
+    check(name, "Space pauses", await stands(false));
+    await tab.keyboard.press("Enter");
+    check(name, "Enter plays", (await stands(true)) && (await playsOn()));
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
 async function reduced(viewer: Viewer): Promise<void> {
   const { tab, errors } = await open(viewer, LAMP, true);
   const name = `${viewer.name}, less motion`;
@@ -837,6 +921,7 @@ async function tools(): Promise<void> {
 try {
   for (const viewer of [VIEWERS.vue, VIEWERS.mcp]) {
     await lamp(viewer);
+    if (viewer.name === "mcp") await pressed(viewer);
     await reduced(viewer);
     await others(viewer);
     await opened(viewer);
