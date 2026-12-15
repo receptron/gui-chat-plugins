@@ -539,6 +539,132 @@ describe("the steam engine sample", () => {
       }
     }));
 
+  /** The parts of this name, and the box each fills as the model stands. */
+  function parts(
+    root: THREE.Object3D,
+    name: string,
+  ): { mesh: THREE.Mesh; box: THREE.Box3 }[] {
+    const found: { mesh: THREE.Mesh; box: THREE.Box3 }[] = [];
+    root.updateMatrixWorld(true);
+    root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || object.name !== name) return;
+      found.push({ mesh: object, box: new THREE.Box3().setFromObject(object) });
+    });
+    return found;
+  }
+
+  /** The two ends of a part that is long in its own y, upper first as it
+   *  was written. */
+  function ends(mesh: THREE.Mesh): [THREE.Vector3, THREE.Vector3] {
+    mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox;
+    assert.ok(box);
+    return [
+      mesh.localToWorld(new THREE.Vector3(0, box.max.y, 0)),
+      mesh.localToWorld(new THREE.Vector3(0, box.min.y, 0)),
+    ];
+  }
+
+  it("hangs each governor ball from the spindle by its arm", () =>
+    build(script, (root) => {
+      // Found in Chrome: each arm was rolled by +side × its lean, and a
+      // positive roll is clockwise, so it leaned away from its ball, which
+      // hung in the air beside it.
+      for (const time of [0, 0.3, 1.25, 2.6]) {
+        poseModel(root, time);
+        const [spindle] = parts(root, "spindle");
+        const arms = parts(root, "governor arm");
+        const balls = parts(root, "governor ball");
+        assert.ok(spindle);
+        assert.equal(arms.length, 2);
+        assert.equal(balls.length, 2);
+        const axis = spindle.box.getCenter(new THREE.Vector3());
+        const outOf = (point: THREE.Vector3): number =>
+          Math.hypot(point.x - axis.x, point.z - axis.z);
+        arms.forEach(({ mesh }, index) => {
+          const [top, foot] = ends(mesh);
+          const ball = at(balls, index).box;
+          const centre = ball.getCenter(new THREE.Vector3());
+          // Its top is in the spindle, on its axis and below its tip.
+          assert.ok(outOf(top) < 1e-9, `an arm's top is ${outOf(top)} out`);
+          assert.ok(top.y < spindle.box.max.y && top.y > spindle.box.min.y);
+          // Its foot is at the centre of its ball, lower and further out.
+          const off = foot.distanceTo(centre);
+          assert.ok(off < 1e-9, `an arm's foot is ${off} from its ball`);
+          assert.ok(foot.y < top.y - 0.3);
+          assert.ok(
+            Math.abs(outOf(foot) - 0.5 * Math.sin(0.2 * Math.PI)) < 1e-9,
+          );
+          // And the ball is clear of the cylinder under it.
+          const [cylinder] = parts(root, "cylinder");
+          assert.ok(cylinder && ball.min.y > cylinder.box.max.y + 0.2);
+        });
+        // One each side of the spindle.
+        const [one, other] = balls.map(({ box }) =>
+          box.getCenter(new THREE.Vector3()).sub(axis),
+        );
+        assert.ok(one && other && one.x * other.x + one.z * other.z < -0.08);
+      }
+    }));
+
+  it("keeps its sliding parts in touch and its swinging ones clear", () =>
+    build(script, (root) => {
+      const worst = { piston: Infinity, rod: Infinity };
+      for (let step = 0; step <= 400; step++) {
+        poseModel(root, (4 * step) / 400);
+        const [cylinder] = parts(root, "cylinder");
+        const [piston] = parts(root, "piston");
+        const [crosshead] = parts(root, "crosshead");
+        const [rod] = parts(root, "connecting rod");
+        const guides = parts(root, "guide");
+        assert.ok(cylinder && piston && crosshead && rod);
+        assert.equal(guides.length, 2);
+        // The piston stays between the cylinder's ends and inside its bore.
+        worst.piston = Math.min(
+          worst.piston,
+          piston.box.min.x - cylinder.box.min.x,
+          cylinder.box.max.x - piston.box.max.x,
+        );
+        assert.ok(piston.box.max.y < cylinder.box.max.y);
+        // The crosshead rides both guides, face to face, within their length.
+        const inner = Math.min(
+          ...guides.map(({ box }) =>
+            Math.min(Math.abs(box.min.y), Math.abs(box.max.y)),
+          ),
+        );
+        // (a part's corners are 32-bit numbers: the faces agree that far)
+        assert.ok(
+          Math.abs(crosshead.box.max.y - inner) < 1e-6,
+          `the crosshead reaches ${crosshead.box.max.y}, the guides ${inner}`,
+        );
+        assert.ok(Math.abs(crosshead.box.min.y + inner) < 1e-6);
+        for (const { box } of guides) {
+          assert.ok(crosshead.box.min.x >= box.min.x);
+          assert.ok(crosshead.box.max.x <= box.max.x);
+        }
+        // And the rod swings between the guides without touching them.
+        rod.mesh.geometry.computeBoundingBox();
+        const own = rod.mesh.geometry.boundingBox;
+        assert.ok(own);
+        const from = at(guides, 0).box.min.x;
+        for (let along = 0; along <= 200; along++) {
+          for (const edge of [own.min.y, own.max.y]) {
+            const point = rod.mesh.localToWorld(
+              new THREE.Vector3(
+                own.min.x + ((own.max.x - own.min.x) * along) / 200,
+                edge,
+                0,
+              ),
+            );
+            if (point.x < from) continue;
+            worst.rod = Math.min(worst.rod, inner - Math.abs(point.y));
+          }
+        }
+      }
+      assert.ok(worst.piston > 0.1, `the piston comes within ${worst.piston}`);
+      assert.ok(worst.rod > 0.02, `the rod comes within ${worst.rod}`);
+    }));
+
   it("stands the same at a time however it was reached", () => {
     const random = sequence(3);
     const times = Array.from({ length: 200 }, () => random() * 4.4 - 0.2);

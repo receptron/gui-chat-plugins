@@ -1940,13 +1940,14 @@ group {
         position 0 -0.62 -0.4
         size 0.5 1.16 0.2
     }
+    // the saddle the cylinder lies in, and the post under the lower guide
     cube {
-        position 4.1 -0.87 0
-        size 1.1 0.66 0.9
+        position 4.1 -0.845 0
+        size 1.1 0.71 0.9
     }
     cube {
-        position 2.4 -0.74 0
-        size 0.2 0.92 0.3
+        position 2.4 -0.775 0
+        size 0.2 0.85 0.3
     }
     for end in -1 to 1 step 2 {
         cylinder {
@@ -1958,10 +1959,13 @@ group {
     color steel
     metallicity 0.4
     roughness 0.35
+    // the guides: wide enough apart for the rod to swing between them, and
+    // run into the cylinder's end, which holds the upper one
     for side in -1 to 1 step 2 {
         cube {
-            position 2.4 side * 0.24 0
-            size 1.7 0.06 0.3
+            name "guide"
+            position 2.445 side * 0.33 0
+            size 1.69 0.06 0.3
         }
     }
 }
@@ -2003,9 +2007,9 @@ animate {
     metallicity 0.4
     roughness 0.35
     cylinder {
-        position 0 0 -0.42
+        position 0 0 -0.43
         orientation 0 0 0.5
-        size 0.2 0.76 0.2
+        size 0.2 0.74 0.2
     }
     // the crank: an arm from the shaft out to its pin
     cube {
@@ -2030,6 +2034,7 @@ animate {
     metallicity 0.4
     roughness 0.35
     cube {
+        name "connecting rod"
         position rod / 2 0 0
         size rod 0.12 0.08
     }
@@ -2065,15 +2070,31 @@ animate {
         orientation 0.5
         size 0.94 0.16 0.94
     }
+    // the pin that holds the rod's small end, the crosshead and the piston
+    // rod together
+    cylinder {
+        position 0 0 -0.05
+        orientation 0 0 0.5
+        size 0.1 0.26 0.1
+    }
+    // the crosshead, behind the rod, as tall as the guides are apart
     cube {
         name "crosshead"
         color brass
         position 0 0 -0.12
-        size 0.3 0.42 0.1
+        size 0.3 0.6 0.1
     }
 }
 
-// The governor on the cylinder: two balls on a spindle, two turns a period
+// The governor on the cylinder: two balls hung from a spindle, two turns a
+// period. An arm runs from the spindle's axis at the hub down and out to the
+// centre of its ball. A positive roll is clockwise, which swings the foot of
+// an upright arm toward -x: the arm on the side toward +x rolls the other way
+define hub 0.76        // how far up the spindle the arms hang from
+define arm 0.5         // an arm's length, from the hub to its ball's centre
+define lean 0.2        // how far an arm leans out from the spindle, in half-turns
+define reach arm * sin(pi * lean)   // a ball's distance from the spindle
+define drop arm * cos(pi * lean)    // and how far below the hub it hangs
 translate 4.1 0.5 0
 animate {
     duration run
@@ -2082,18 +2103,21 @@ animate {
     metallicity 0.4
     roughness 0.35
     cylinder {
+        name "spindle"
         position 0 0.4 0
         size 0.06 0.8 0.06
     }
     for side in -1 to 1 step 2 {
         cube {
-            position side * 0.19 0.56 0
-            orientation side * 0.2
-            size 0.03 0.5 0.03
+            name "governor arm"
+            position side * reach / 2 hub - drop / 2 0
+            orientation -side * lean
+            size 0.03 arm 0.03
         }
         sphere {
+            name "governor ball"
             color brass
-            position side * 0.34 0.36 0
+            position side * reach hub - drop 0
             size 0.24
         }
     }
