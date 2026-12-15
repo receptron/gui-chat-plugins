@@ -267,6 +267,11 @@ export {
   poseModel,
   clampPoseTime,
   MAX_POSE_KEYS,
+  // What a block's `motion` formulas are read within, into keys.
+  POSE_FORMULA_RATE,
+  POSE_FORMULA_ACCURACY,
+  MAX_POSE_FORMULA_READS,
+  poseFormulaSteps,
   // A tool's or a download's optional `time`: one way in for all of them.
   poseTimeOf,
   poseModelAt,

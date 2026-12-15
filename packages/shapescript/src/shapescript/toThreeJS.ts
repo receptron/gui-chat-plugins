@@ -50,6 +50,7 @@ import {
   DeformNode,
   ModifierNode,
   ScatterNode,
+  AnimateFormula,
   AnimateNode,
   DetailNode,
   CameraNode,
@@ -208,9 +209,12 @@ import {
   triangleCount as surfaceTriangleCount,
 } from "./scatter";
 import {
+  MAX_POSE_FORMULA_READS,
   MAX_POSE_KEYS,
+  POSE_FORMULA_ACCURACY,
   frameKeepsShape,
   orientationQuaternion,
+  poseFormulaSteps,
   setAnimation,
   standAtStart,
   type PoseChannel,
@@ -1132,6 +1136,9 @@ export class Converter {
   /** Every `animate` block converted, in the order finished: the ones whose
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
+  /** How many times the model's `motion` formulas are read, counted before
+   *  each block's are: checked against `MAX_POSE_FORMULA_READS`. */
+  private formulaReads = 0;
   /** Each texture name the script used, and the asset it stands for: null
    *  for a name with no usable asset, which is reported once. */
   private readonly textureAssets = new Map<string, TextureAsset | null>();
@@ -5347,6 +5354,13 @@ export class Converter {
     node: AnimateNode,
     refuse: (why: string) => Error,
   ): Partial<Record<PoseChannelName, PoseChannel>> {
+    if (node.motion && Object.keys(node.motion).length > 0)
+      return this.animateFormulas(node, node.motion, refuse);
+    for (const name of ["duration", "steps"] as const)
+      if (node[name] !== undefined)
+        throw refuse(
+          `has a \`${name}\` and no \`motion\` line for it — \`${name}\` is of a block's formulas (\`motion orientation time / 2\`); a block of keys ends at its last key`,
+        );
     if (node.keys.length === 0)
       throw refuse(
         "has no `key` line — say what it is at a time (`key 0 orientation 0`, `key 2 orientation 0.25`), or use a `group`",
@@ -5372,32 +5386,54 @@ export class Converter {
       for (const name of ["position", "orientation", "size"] as const) {
         const written = key[name];
         if (written === undefined) continue;
-        const numbers = written.flatMap((value) => {
-          const result = this.evaluator.evaluate(value);
-          return Array.isArray(result) ? result : [result];
-        });
-        if (
-          numbers.length > 3 ||
-          !numbers.every(
-            (each): each is number =>
-              typeof each === "number" && Number.isFinite(each),
-          )
-        )
-          throw refuse(
-            name === "orientation"
-              ? `needs the \`orientation\` of ${at} as one to three numbers (roll yaw pitch, in half-turns)`
-              : `needs the \`${name}\` of ${at} as one to three numbers`,
-          );
-        const [x = name === "size" ? 1 : 0, y, z] = numbers;
-        const values: Vector3 =
-          name === "size"
-            ? this.animateSize([x, y ?? x, z ?? x], refuse, at)
-            : this.animateNumbers([x, y ?? 0, z ?? 0], name, refuse, at);
         const channel = (built[name] ??= { times: [], values: [] });
         channel.times.push(time);
-        channel.values.push(...values);
+        channel.values.push(...this.animateValues(written, name, refuse, at));
       }
     }
+    this.animateOnce(node, built, "keys", refuse);
+    return built;
+  }
+
+  /** The three numbers a `key` or a `motion` gives one of a block's three:
+   *  one to three written (the rest 0, or the first for a `size`), each
+   *  finite and within what a model's numbers hold. */
+  private animateValues(
+    written: readonly Expression[],
+    name: PoseChannelName,
+    refuse: (why: string) => Error,
+    at: string,
+  ): Vector3 {
+    const numbers = written.flatMap((value) => {
+      const result = this.evaluator.evaluate(value);
+      return Array.isArray(result) ? result : [result];
+    });
+    if (
+      numbers.length > 3 ||
+      !numbers.every(
+        (each): each is number =>
+          typeof each === "number" && Number.isFinite(each),
+      )
+    )
+      throw refuse(
+        name === "orientation"
+          ? `needs the \`orientation\` of ${at} as one to three numbers (roll yaw pitch, in half-turns)`
+          : `needs the \`${name}\` of ${at} as one to three numbers`,
+      );
+    const [x = name === "size" ? 1 : 0, y, z] = numbers;
+    return name === "size"
+      ? this.animateSize([x, y ?? x, z ?? x], refuse, at)
+      : this.animateNumbers([x, y ?? 0, z ?? 0], name, refuse, at);
+  }
+
+  /** Refuse a channel the block also places with a line of its own: one of
+   *  the two says where it is. */
+  private animateOnce(
+    node: AnimateNode,
+    built: Partial<Record<PoseChannelName, unknown>>,
+    by: "keys" | "a `motion`",
+    refuse: (why: string) => Error,
+  ): void {
     const { properties } = node;
     for (const name of ["position", "orientation", "size"] as const)
       if (
@@ -5406,8 +5442,131 @@ export class Converter {
           (name === "orientation" && properties.rotation !== undefined))
       )
         throw refuse(
-          `has a \`${name}\` line and keys of \`${name}\` — the keys say where it is; drop the line, or put the fixed part in a \`group\` around it`,
+          `has a \`${name}\` line and ${by} of \`${name}\` — the ${by === "keys" ? "keys say" : "`motion` says"} where it is; drop the line, or put the fixed part in a \`group\` around it`,
         );
+  }
+
+  /** An `animate`'s `motion` formulas as channels of keys: each is read at
+   *  even steps from 0 to the block's `duration` (`steps`, or
+   *  `POSE_FORMULA_RATE` a second), and the block then moves evenly from
+   *  each to the next, as one of `ease linear` keys does. So a seek, a
+   *  playback, a still and an export read it as they read any block, and
+   *  never the formula.
+   *
+   *  - A formula is the language's own expressions and functions, evaluated
+   *    by the script's evaluator in a scope of its own where `time` is the
+   *    seconds it is read at. Nothing it sets is there at the next time, and
+   *    its `rnd` is a sequence of its own, begun again at each: a formula is
+   *    a function of `time` alone, and draws nothing from the script's.
+   *  - The work is known from `duration` and `steps` before a formula is
+   *    read, and counted over the model: each is read `2 × steps + 1` times
+   *    (a step's start and its middle, and the end), and a model's are read
+   *    `MAX_POSE_FORMULA_READS` times at most. A block is `MAX_POSE_KEYS`
+   *    keys at most, so 1023 steps.
+   *  - The middles are not kept: they say how far the formula is, halfway,
+   *    from the even move between two steps. Past `POSE_FORMULA_ACCURACY` of
+   *    how far the formula takes the block, a warning says how far.
+   *  - Every number read is checked as a key's is. */
+  private animateFormulas(
+    node: AnimateNode,
+    motion: NonNullable<AnimateNode["motion"]>,
+    refuse: (why: string) => Error,
+  ): Partial<Record<PoseChannelName, PoseChannel>> {
+    if (node.keys.length > 0)
+      throw refuse(
+        "has `motion` lines and `key` lines — one or the other moves a block; put the keys in an `animate` of their own, inside this one or around it",
+      );
+    if (node.ease !== undefined)
+      throw refuse(
+        "has an `ease` and `motion` lines — `ease` is how a block goes between keys; a `motion`'s formula says how it goes",
+      );
+    this.animateOnce(node, motion, "a `motion`", refuse);
+    if (node.duration === undefined)
+      throw refuse(
+        "has `motion` lines and no `duration` — say how many seconds its formulas run (`duration 4`)",
+      );
+    const duration = this.evaluator.evaluateToNumber(node.duration.value);
+    if (!(duration > 0) || !Number.isFinite(Math.fround(duration)))
+      throw refuse(
+        `needs its \`duration\` to be a number of seconds above 0, not ${duration}`,
+      );
+    const most = MAX_POSE_KEYS - 1;
+    const steps =
+      node.steps === undefined
+        ? poseFormulaSteps(duration)
+        : this.evaluator.evaluateToNumber(node.steps.value);
+    if (!Number.isInteger(steps) || steps < 1 || steps > most)
+      throw refuse(
+        `needs \`steps\` to be a whole number from 1 to ${most}, the even parts of its \`duration\` its formulas are read in, not ${steps}`,
+      );
+    const names = (["position", "orientation", "size"] as const).filter(
+      (name) => motion[name] !== undefined,
+    );
+    // The work, from `steps` alone, before a formula is read.
+    const reads = names.length * (2 * steps + 1);
+    const left = Math.max(0, MAX_POSE_FORMULA_READS - this.formulaReads);
+    if (reads > left)
+      throw new ShapeScriptLimitError(
+        `${refuse("is more than is read").message}: its \`motion\` formulas at ${steps} steps are read ${reads} times, and ${left} of a model's ${MAX_POSE_FORMULA_READS} are left — lower \`steps\``,
+      );
+    this.formulaReads += reads;
+
+    const times = Array.from({ length: steps + 1 }, (_, step) =>
+      step === steps ? duration : (duration * step) / steps,
+    );
+    if (times.some((time, step) => step > 0 && !(time > at(times, step - 1))))
+      throw refuse(
+        `has a \`duration\` of ${duration} seconds, too short to read in ${steps} steps`,
+      );
+    const built: Partial<Record<PoseChannelName, PoseChannel>> = {};
+    for (const name of names) {
+      const formula = motion[name] as AnimateFormula;
+      const read = (time: number): Vector3 => {
+        this.checkDuration();
+        this.symbols.pushScope();
+        try {
+          this.symbols.reseed(0);
+          this.symbols.set("time", time);
+          return this.animateValues(
+            formula.values,
+            name,
+            refuse,
+            `its \`motion\` on line ${formula.line} at time = ${readable(time)}`,
+          );
+        } finally {
+          this.symbols.popScope();
+        }
+      };
+      const values: number[] = [];
+      const low = [Infinity, Infinity, Infinity];
+      const high = [-Infinity, -Infinity, -Infinity];
+      const reach = (numbers: Vector3): Vector3 => {
+        numbers.forEach((each, axis) => {
+          low[axis] = Math.min(at(low, axis), each);
+          high[axis] = Math.max(at(high, axis), each);
+        });
+        return numbers;
+      };
+      let before = reach(read(0));
+      values.push(...before);
+      let off = 0;
+      for (let step = 1; step <= steps; step++) {
+        const middle = reach(read((duration * (step - 0.5)) / steps));
+        const here = reach(read(at(times, step)));
+        middle.forEach((each, axis) => {
+          const even = (at(before, axis) + at(here, axis)) / 2;
+          off = Math.max(off, Math.abs(each - even));
+        });
+        values.push(...here);
+        before = here;
+      }
+      const span = Math.max(...high.map((each, axis) => each - at(low, axis)));
+      if (off > span * POSE_FORMULA_ACCURACY)
+        this.warn(
+          `${refuse("goes evenly between").message} the ${steps + 1} times its \`motion\` of \`${name}\` was read at, and halfway between two of them that is ${readable(off)} from its formula, which takes it ${readable(span)} in all — ${steps < most ? `more \`steps\` (${steps} now, ${most} at most) bring it nearer` : "a shorter `duration` brings it nearer"}; a jump in a formula is drawn as a move over one step`,
+        );
+      built[name] = { times, values };
+    }
     return built;
   }
 

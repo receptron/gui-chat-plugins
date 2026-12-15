@@ -3203,6 +3203,23 @@ export class Parser {
         if (this.isWord(token, "key")) {
           node.keys.push(this.parseAnimateKey());
           this.expectEndOfStatement();
+        } else if (this.isAnimateLine(token, "motion")) {
+          this.parseAnimateMotion((node.motion ??= {}));
+          this.expectEndOfStatement();
+        } else if (
+          this.isAnimateLine(token, "duration") ||
+          this.isAnimateLine(token, "steps")
+        ) {
+          const name = token.value as "duration" | "steps";
+          if (node[name] !== undefined)
+            throw new ParseError(
+              `\`animate\` takes one \`${name}\``,
+              token.line,
+              token.column,
+            );
+          this.advance();
+          node[name] = { line: token.line, value: this.parsePathValue() };
+          this.expectEndOfStatement();
         } else if (this.isWord(token, "ease")) {
           if (node.ease !== undefined)
             throw new ParseError(
@@ -3244,21 +3261,100 @@ export class Parser {
     return node;
   }
 
+  /** `motion`, `duration` or `steps` opening a line of an `animate`: the
+   *  word with something after it on its line that is not a block's or a
+   *  call's opening, where the script has not made the name a block or a
+   *  function of its own. So a script from before these lines keeps its own
+   *  `motion` block, function or shape (a value on a line by itself), and
+   *  one with `define duration 4` writes `duration duration`. */
+  private isAnimateLine(token: Token, word: string): boolean {
+    const next = this.peek();
+    return (
+      this.isWord(token, word) &&
+      !this.blocks.has(word) &&
+      !this.callable.has(word) &&
+      next.line === token.line &&
+      next.type !== TokenType.NEWLINE &&
+      next.type !== TokenType.RBRACE &&
+      next.type !== TokenType.EOF &&
+      next.type !== TokenType.LBRACE &&
+      !(next.type === TokenType.LPAREN && !next.precedingWhitespace)
+    );
+  }
+
+  /** `motion [position x y z] [orientation roll yaw pitch] [size x y z]`:
+   *  each word once a block, with its numbers as a `key`'s are written, each
+   *  an expression in which `time` is the block's own value, whatever the
+   *  script named so outside the line. */
+  private parseAnimateMotion(motion: NonNullable<AnimateNode["motion"]>): void {
+    const word = this.advance(); // consume 'motion'
+    const usage =
+      "`motion orientation time / 2`, or `motion position cos(time) 0 sin(time) size 1 + time / 4`";
+    const read = this.scoped(() => {
+      this.bindName("time");
+      return this.parseAnimateChannels(word, "motion", usage);
+    });
+    if (Object.keys(read).length === 0)
+      throw new ParseError(
+        `An \`animate\`'s \`motion\` needs what the block is at \`time\`: \`position\`, \`orientation\` or \`size\` — ${usage}`,
+        word.line,
+        word.column,
+      );
+    for (const name of ["position", "orientation", "size"] as const) {
+      const values = read[name];
+      if (values === undefined) continue;
+      if (motion[name] !== undefined)
+        throw new ParseError(
+          `\`animate\` takes one \`motion\` of \`${name}\``,
+          word.line,
+          word.column,
+        );
+      motion[name] = { line: word.line, values };
+    }
+  }
+
   /** `key t [position x y z] [orientation roll yaw pitch] [size x y z]`: the
-   *  time, then each word once with its numbers, read as a path's
-   *  coordinates are, up to the next word or the end of the line. */
+   *  time, then each word once with its numbers. */
   private parseAnimateKey(): AnimateKey {
     const word = this.advance(); // consume 'key'
     const usage =
       "`key 2 orientation 0.25`, or `key 2 position 0 1 0 orientation 0.25 size 1.5`";
-    const onLine = (): boolean => this.current().line === word.line;
-    if (!onLine() || !this.startsValue())
+    if (this.current().line !== word.line || !this.startsValue())
       throw new ParseError(
         `An \`animate\`'s \`key\` needs its time and what the block is then — ${usage}`,
         word.line,
         word.column,
       );
-    const key: AnimateKey = { line: word.line, time: this.parsePathValue() };
+    const key: AnimateKey = {
+      line: word.line,
+      time: this.parsePathValue(),
+      ...this.parseAnimateChannels(word, "key", usage),
+    };
+    if (
+      key.position === undefined &&
+      key.orientation === undefined &&
+      key.size === undefined
+    )
+      throw new ParseError(
+        `An \`animate\`'s \`key\` needs what the block is at its time: \`position\`, \`orientation\` or \`size\` — ${usage}`,
+        word.line,
+        word.column,
+      );
+    return key;
+  }
+
+  /** `[position …] [orientation …] [size …]` on the line of `word` (a `key`
+   *  or a `motion`): each once with its numbers, read as a path's coordinates
+   *  are, up to the next word or the end of the line. */
+  private parseAnimateChannels(
+    word: Token,
+    called: string,
+    usage: string,
+  ): Partial<Record<"position" | "orientation" | "size", Expression[]>> {
+    const key: Partial<
+      Record<"position" | "orientation" | "size", Expression[]>
+    > = {};
+    const onLine = (): boolean => this.current().line === word.line;
     for (;;) {
       const token = this.current();
       const channel = !onLine()
@@ -3273,7 +3369,7 @@ export class Parser {
       if (channel === undefined) break;
       if (key[channel] !== undefined)
         throw new ParseError(
-          `A \`key\` takes one \`${channel}\``,
+          `A \`${called}\` takes one \`${channel}\``,
           token.line,
           token.column,
         );
@@ -3282,22 +3378,12 @@ export class Parser {
       while (onLine() && this.startsValue()) values.push(this.parsePathValue());
       if (values.length === 0)
         throw new ParseError(
-          `A \`key\`'s \`${channel}\` needs its numbers — ${usage}`,
+          `A \`${called}\`'s \`${channel}\` needs its numbers — ${usage}`,
           token.line,
           token.column,
         );
       key[channel] = values;
     }
-    if (
-      key.position === undefined &&
-      key.orientation === undefined &&
-      key.size === undefined
-    )
-      throw new ParseError(
-        `An \`animate\`'s \`key\` needs what the block is at its time: \`position\`, \`orientation\` or \`size\` — ${usage}`,
-        word.line,
-        word.column,
-      );
     return key;
   }
 

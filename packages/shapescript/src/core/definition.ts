@@ -410,6 +410,17 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+  For a motion a formula gives (a wheel, a crank, an orbit, a wave), write motion lines in place of keys:
+  duration D (seconds, required) and motion position X Y Z, motion orientation ROLL YAW PITCH or motion size S,
+  each an expression of time, the seconds from 0 to D (sin and cos take radians; an orientation is half-turns).
+  The formula is read at even steps (60 a second, or steps N, 1023 at most) and the block moves evenly between
+  them. A block has keys or motion lines, not both, and no ease with motion; define name(t) { … } keeps a
+  formula short. End where time 0 is for a motion that repeats:
+  animate {
+      duration 4
+      motion position 2 * cos(pi * time / 2) 0 2 * sin(pi * time / 2) orientation 0 time / 2
+      sphere
+  }
 - mirror, solidify (not upstream's. mirror draws its block's shapes and their reflection in the plane through
   the block's own origin across x, or axis y / axis z; a replace line draws the reflection alone. Build one
   half beside the plane and mirror it. In a difference, wrap it: union { mirror { … } }. solidify gives the

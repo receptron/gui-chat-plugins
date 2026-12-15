@@ -477,6 +477,21 @@
   written, `matrixAutoUpdate` off, one more object of the model's), since a turn inside such a
   frame is a shear that a position, a rotation and a scale cannot hold. A key or a line of an
   `animate` past what a 32-bit float holds (about 3.4e38) is refused. A new sample, "Swinging Desk Lamp". See the README's "Keyframes: `animate`".
+- **Motion formulas.** An `animate` block takes `duration d` and `motion position …`,
+  `motion orientation …` or `motion size …` in place of its keys: each an expression of `time`,
+  the seconds from 0 to the duration, in the language's own arithmetic and functions. The
+  formula is read once, as the model is built, at even steps (60 a second, or `steps n`) into
+  the keys of an `ease linear` block, so a seek, a playback, a `time` and an animated GLB or
+  USDZ read it as they read keys, and it is never evaluated at a seek. `time` is a value on a
+  `motion` line only, and a formula's `rnd` is a sequence of its own: it draws nothing from the
+  script's. Known before a formula is read: a block is 1023 steps at most, and a model's
+  formulas are read 65,536 times at most (`MAX_POSE_FORMULA_READS`; each `2 × steps + 1`). A
+  warning says how far the even move between two steps is from the formula at their middle,
+  past 1/200 of how far the formula goes. A block has keys or `motion` lines, not both.
+  `motion`, `duration` and `steps` are not keywords, and a script without them is what it was.
+  On `.`: `POSE_FORMULA_RATE`, `POSE_FORMULA_ACCURACY`, `MAX_POSE_FORMULA_READS` and
+  `poseFormulaSteps`. A new sample, "Running Steam Engine": a slider crank in four `motion`
+  lines, where keys at 25 a second are 404. See the README's "Formulas: `motion`".
 - **The View plays a model that moves.** Under the viewport of a model with keys after time 0:
   a play/pause button, the time to drag (seconds) and `1.2 / 4.0 s`. It plays as it opens, round
   again past the end, and stands paused at the start for somebody who asked their system for
