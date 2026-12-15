@@ -62,8 +62,8 @@ about 1.7 MB, 450 kB gzipped; its script is built without whitespace, and a test
 `resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
 and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
 listed; the addresses of 0.2.0 and 0.1.0 are still answered, with today's view under the address
-asked by, because a host keeps one: ChatGPT went on asking for 0.2.0's after 0.2.1 was deployed,
-even after Refresh, and a refusal there is its "Could not open widget". It
+asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
+server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
 and skipped commands as a notice, the source with a copy button, **Download** (USDZ, GLB, STL —
@@ -254,9 +254,11 @@ for the hosts that have that address.
   shapes took ten seconds on Cloudflare. The worker allows a request 30 s of CPU (`cpu_ms`, which
   needs the Workers Paid plan) and is stopped there. The engine's own thirty-second budget does not
   act in a worker, where the clock stands still while code runs.
-- **Not tried in ChatGPT or Claude yet.** The tests ask the server as a host does, and the view
-  was run against the stand-in host. Whether a host takes a 1.7 MB view, and whether its frame
-  allows the downloads, is to be found there.
+- **Verified against the stand-in host, and the fix for the earlier addresses not yet in
+  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.2.0 and 0.1.0 too,
+  and the view was run against the stand-in host. ChatGPT opening the view again once this is
+  deployed is still to be seen, as is whether a host's frame allows the downloads. Not tried in
+  Claude yet.
 - **Sharing is not tried in ChatGPT or Claude yet**, nor against X itself: the tests stand in for
   both. Whether a host shows its way to connect when `share_shapescript` asks is to be found there.
 - **Not the gallery.** A model shared here is not in mulmoserver's gallery (`manageShapeScript`),

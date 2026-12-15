@@ -8,10 +8,10 @@
   under the address asked by, for a host that kept a tool's description from then. Only today's
   address is listed and named on the tools, and any other address is refused as before.
 
-  The cause is confirmed: ChatGPT, after Refresh and in a new conversation, still asked
-  `resources/read` for `ui://shapescript/view-0.2.0.html`. The server of 0.2.1 knew only its own
-  address and refused with `-32602`, which ChatGPT reported as `-32603` (`INVALID_ARGUMENT`, not
-  to be retried).
+  The cause is confirmed: after 0.2.1 was deployed, ChatGPT asked `resources/read` for
+  `ui://shapescript/view-0.2.0.html`. The server of 0.2.1 knew only its own address and refused
+  with `-32602`, which ChatGPT reported as `-32603` (`INVALID_ARGUMENT`, not to be retried). The
+  fix is tested here and not yet verified in ChatGPT.
 
 - Apart from that fix, and optional: the view's script is built without its whitespace.
   `dist/view.html` is 1.68 MB where it was 2.03 MB, and the `resources/read` answer that carries
