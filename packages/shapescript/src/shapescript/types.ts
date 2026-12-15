@@ -185,6 +185,9 @@ export type SceneNode =
   | ModifierNode
   | ScatterNode
   | AnimateNode
+  | SkeletonNode
+  | BoneNode
+  | AttachNode
   | PhysicsNode
   | PhysicsBodyNode
   | JingleNode
@@ -796,8 +799,13 @@ export interface AnimateFormula {
  *  a group whose own placement the keys give at their times, and which
  *  carries whatever it holds, another `animate` included. Not upstream's: an
  *  extension of this package. */
-export interface AnimateNode {
+export interface AnimateNode extends AnimateLines {
   type: "animate";
+}
+
+/** What an `animate` and a `bone` both take: how the block moves, where it
+ *  stands, and what it carries. */
+export interface AnimateLines {
   /** 1-based line of the block's keyword; absent in a tree not parsed from
    *  source. */
   line?: number;
@@ -816,6 +824,43 @@ export interface AnimateNode {
    *  has no keys of. */
   properties: ShapeProperties;
   /** Everything else in the block, which builds what it carries. */
+  children: SceneNode[];
+}
+
+/** `skeleton { duration 4; bone "hips" { … }; attach "hips" { … } }`: bones,
+ *  one inside another, and what they carry. Not upstream's: an extension of
+ *  this package. */
+export interface SkeletonNode {
+  type: "skeleton";
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** What its bones have that say none of their own: `ease` of one with
+   *  `key` lines, `duration` and `steps` of one with `motion` lines. */
+  ease?: AnimateLines["ease"];
+  duration?: AnimateLine;
+  steps?: AnimateLine;
+  /** `position`, `orientation` and `size`, which place the whole of it. */
+  properties: ShapeProperties;
+  children: SceneNode[];
+}
+
+/** `bone "knee" { position 0 -0.5 0; key 0 orientation 0.1; … }`: a joint of
+ *  a `skeleton`, and what it carries. Its `position` and `orientation` are
+ *  where it rests in the bone around it; its `key` and `motion` lines move
+ *  and turn it from there. */
+export interface BoneNode extends AnimateLines {
+  type: "bone";
+  /** The values of its name, written together as one string. */
+  name: Expression[];
+}
+
+/** `attach "hand" { … }`: shapes a bone of the `skeleton` carries, written
+ *  outside its block. */
+export interface AttachNode {
+  type: "attach";
+  line?: number;
+  name: Expression[];
   children: SceneNode[];
 }
 

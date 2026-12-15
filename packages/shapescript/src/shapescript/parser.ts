@@ -52,6 +52,10 @@ import {
   ModifierNode,
   ScatterNode,
   AnimateNode,
+  AnimateLines,
+  SkeletonNode,
+  BoneNode,
+  AttachNode,
   AnimateKey,
   AnimateLine,
   PhysicsNode,
@@ -1204,6 +1208,8 @@ export class Parser {
       return { type: "shape", node: this.parseScatter() };
     if (this.isAnimateBlock(token))
       return { type: "shape", node: this.parseAnimate() };
+    if (this.isSkeletonBlock(token))
+      return { type: "shape", node: this.parseSkeleton() };
 
     // `material { … }` — a bundle of material properties as a value
     if (
@@ -1914,6 +1920,8 @@ export class Parser {
       this.modifierBlock(token) !== undefined ||
       this.isScatterBlock(token) ||
       this.isAnimateBlock(token) ||
+      this.isSkeletonBlock(token) ||
+      this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
       this.isJingleBlock(token) ||
       unsupportedMessage(name) !== undefined
@@ -3271,8 +3279,6 @@ export class Parser {
    *  what the block carries. */
   private parseAnimate(): AnimateNode {
     const { line } = this.advance(); // consume 'animate'
-    this.expect(TokenType.LBRACE);
-    this.skipNewlines();
     const node: AnimateNode = {
       type: "animate",
       line,
@@ -3280,6 +3286,18 @@ export class Parser {
       properties: {},
       children: [],
     };
+    this.parseAnimateBody(node, "animate");
+    return node;
+  }
+
+  /** The braces of an `animate` or a `bone`, into `node`: the same lines in
+   *  both. */
+  private parseAnimateBody(
+    node: AnimateLines,
+    block: "animate" | "bone",
+  ): void {
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
     this.scoped(() => {
       while (
         this.current().type !== TokenType.RBRACE &&
@@ -3294,40 +3312,10 @@ export class Parser {
           this.expectEndOfStatement();
         } else if (
           this.isAnimateLine(token, "duration") ||
-          this.isAnimateLine(token, "steps")
+          this.isAnimateLine(token, "steps") ||
+          this.isWord(token, "ease")
         ) {
-          const name = token.value as "duration" | "steps";
-          if (node[name] !== undefined)
-            throw new ParseError(
-              `\`animate\` takes one \`${name}\``,
-              token.line,
-              token.column,
-            );
-          this.advance();
-          node[name] = { line: token.line, value: this.parsePathValue() };
-          this.expectEndOfStatement();
-        } else if (this.isWord(token, "ease")) {
-          if (node.ease !== undefined)
-            throw new ParseError(
-              "`animate` takes one `ease`",
-              token.line,
-              token.column,
-            );
-          this.advance();
-          const word = this.current();
-          const name =
-            word.type === TokenType.IDENTIFIER && word.line === token.line
-              ? String(word.value)
-              : "";
-          if (name !== "linear" && name !== "smooth" && name !== "hold")
-            throw new ParseError(
-              "An `animate`'s `ease` names how it moves between keys — `ease linear`, `ease smooth` or `ease hold`",
-              token.line,
-              token.column,
-            );
-          this.advance();
-          node.ease = name;
-          this.expectEndOfStatement();
+          this.parseAnimatePace(node, block);
         } else if (
           token.type === TokenType.POSITION ||
           token.type === TokenType.ROTATION ||
@@ -3344,7 +3332,154 @@ export class Parser {
       }
     });
     this.expect(TokenType.RBRACE);
+  }
+
+  /** The `duration d`, `steps n` or `ease …` line at the current token, once
+   *  a block: an `animate`'s, a `bone`'s, or a `skeleton`'s for its bones. */
+  private parseAnimatePace(
+    node: AnimateLines | SkeletonNode,
+    block: "animate" | "bone" | "skeleton",
+  ): void {
+    const token = this.advance();
+    const name = token.value as "duration" | "steps" | "ease";
+    if (node[name] !== undefined)
+      throw new ParseError(
+        `\`${block}\` takes one \`${name}\``,
+        token.line,
+        token.column,
+      );
+    if (name === "ease") {
+      const word = this.current();
+      const ease =
+        word.type === TokenType.IDENTIFIER && word.line === token.line
+          ? String(word.value)
+          : "";
+      if (ease !== "linear" && ease !== "smooth" && ease !== "hold")
+        throw new ParseError(
+          `${block === "animate" ? "An" : "A"} \`${block}\`'s \`ease\` names how it moves between keys — \`ease linear\`, \`ease smooth\` or \`ease hold\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      node.ease = ease;
+    } else node[name] = { line: token.line, value: this.parsePathValue() };
+    this.expectEndOfStatement();
+  }
+
+  /** `skeleton {`, on the same terms as `bevel {`: not a keyword, so a
+   *  script's own `skeleton` value, function or block keeps its name. */
+  private isSkeletonBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "skeleton");
+  }
+
+  /** `bone "name" {` or `attach "name" {`, where the script has given the word
+   *  no meaning of its own. With no name after it (`bone {`) it is one still,
+   *  so that what is missing is said. Where it may be used is the converter's
+   *  to say: a `define` may hold one. */
+  private namedBlock(token: Token): "bone" | "attach" | undefined {
+    const next = this.peek();
+    const named =
+      next.type === TokenType.LBRACE ||
+      next.type === TokenType.STRING ||
+      next.type === TokenType.NUMBER ||
+      next.type === TokenType.IDENTIFIER ||
+      (next.type === TokenType.LPAREN && next.precedingWhitespace === true);
+    if (token !== this.current() || !named || next.line !== token.line)
+      return undefined;
+    return (["bone", "attach"] as const).find(
+      (name) =>
+        this.isWord(token, name) &&
+        !this.values.has(name) &&
+        !this.blocks.has(name) &&
+        !this.callable.has(name),
+    );
+  }
+
+  /** The name between a `bone` or an `attach` and its brace: one value or
+   *  several (`"thigh " side`), which are written together. */
+  private parseBlockName(word: Token): Expression[] {
+    const values: Expression[] = [];
+    while (this.current().line === word.line && this.startsValue())
+      values.push(this.parsePathValue());
+    if (values.length === 0 || this.current().type !== TokenType.LBRACE) {
+      const said = String(word.value);
+      throw new ParseError(
+        `${said === "bone" ? "A" : "An"} \`${said}\` needs the bone's name in quotes, then its block — \`${said} "knee" {\``,
+        word.line,
+        word.column,
+      );
+    }
+    return values;
+  }
+
+  /** `skeleton { duration 4; bone "hips" { … }; … }`: what its bones share,
+   *  where it stands, then statements as in a `group`. */
+  private parseSkeleton(): SkeletonNode {
+    const { line } = this.advance(); // consume 'skeleton'
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const node: SkeletonNode = {
+      type: "skeleton",
+      line,
+      properties: {},
+      children: [],
+    };
+    this.scoped(() => {
+      while (
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const token = this.current();
+        const opens = (...words: string[]): boolean =>
+          words.some((word) => this.isAnimateLine(token, word));
+        if (opens("duration", "steps", "ease"))
+          this.parseAnimatePace(node, "skeleton");
+        else if (opens("key", "motion"))
+          throw new ParseError(
+            `A \`skeleton\` has no \`${String(token.value)}\` of its own: write it in the \`bone\` it moves, or put the \`skeleton\` in an \`animate\` to move the whole of it`,
+            token.line,
+            token.column,
+          );
+        else if (
+          token.type === TokenType.POSITION ||
+          token.type === TokenType.ROTATION ||
+          token.type === TokenType.ORIENTATION ||
+          token.type === TokenType.SIZE
+        ) {
+          this.parseProperty(node.properties);
+          this.expectEndOfStatement();
+        } else {
+          const child = this.parseStatementLine();
+          if (child) node.children.push(child);
+        }
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
     return node;
+  }
+
+  /** `bone "name" { … }`: the lines of an `animate`, and what it carries. */
+  private parseBone(): BoneNode {
+    const word = this.advance(); // consume 'bone'
+    const node: BoneNode = {
+      type: "bone",
+      line: word.line,
+      name: this.parseBlockName(word),
+      keys: [],
+      properties: {},
+      children: [],
+    };
+    this.parseAnimateBody(node, "bone");
+    return node;
+  }
+
+  /** `attach "name" { … }`: statements as in a `group`. */
+  private parseAttach(): AttachNode {
+    const word = this.advance(); // consume 'attach'
+    const name = this.parseBlockName(word);
+    const children = this.scoped(() => this.parseBlock());
+    return { type: "attach", line: word.line, name, children };
   }
 
   /** `motion`, `duration` or `steps` opening a line of an `animate`: the
@@ -4230,6 +4365,10 @@ export class Parser {
           if (modifier) return this.parseModifier(modifier);
           if (this.isScatterBlock(token)) return this.parseScatter();
           if (this.isAnimateBlock(token)) return this.parseAnimate();
+          if (this.isSkeletonBlock(token)) return this.parseSkeleton();
+          const named = this.namedBlock(token);
+          if (named === "bone") return this.parseBone();
+          if (named) return this.parseAttach();
           const physics = this.physicsBlock(token);
           if (physics === "physics") return this.parsePhysics();
           if (physics) return this.parsePhysicsBody(physics);

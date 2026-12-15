@@ -2638,7 +2638,94 @@ time, a download picked while it plays (the file is the pose at the click, and t
 goes on), and `renderShapeScript`'s sheet and viewer still at a time.
 
 Not yet: a choice not to loop, keys from a loop, an ease for each key, a repeat of a block's
-own, colours and materials, skeletons and skinning.
+own, colours and materials, skinning.
+
+### Characters: `skeleton`, `bone`, `attach`
+
+Not upstream's. Bones are named joints, one inside another, and each carries the shapes in its
+block, rigidly.
+
+```
+define run 2
+define leg {
+    option called "left"
+    option side 1
+    bone "thigh " called {                 // a name is values joined: "thigh left"
+        position 0 0 side * 0.2            // where the joint rests in the bone around it
+        motion orientation side * 0.1 * sin(2 * pi * time / run)
+        cylinder {
+            position 0 -0.25 0
+            size 0.15 0.5 0.15
+        }
+        bone "shin " called {
+            position 0 -0.5 0
+            orientation 0.05               // rests a little bent, and turns from there
+            motion orientation 0.05 - side * 0.05 * cos(2 * pi * time / run)
+            cylinder {
+                position 0 -0.25 0
+                size 0.12 0.5 0.12
+            }
+        }
+    }
+}
+skeleton {
+    duration run                           // for every bone with a motion and no duration
+    bone "hips" {
+        position 0 1 0
+        cube { size 0.3 0.2 0.5 }
+        leg
+        leg {
+            called "right"
+            side -1
+        }
+    }
+    attach "hips" {                        // more for a bone, before or after it
+        sphere {
+            position 0 0.3 0
+            size 0.4
+        }
+    }
+}
+```
+
+- **Rest and motion.** A bone's `position` and `orientation`, in the space of the bone around it,
+  are its rest. Its `key` or `motion` lines are those of `animate`, with the same `duration`,
+  `steps` and `ease`, and move and turn it **from that rest**: `orientation 0` is the rest
+  itself. The skeleton's own `duration` and `steps` (for `motion`) and `ease` (for `key`) are for
+  every bone that names none. A bone with neither line holds still in its parent.
+- **No scale in a bone.** `size` is refused, as is a scaled or mirrored frame within the
+  skeleton; size the shapes. The skeleton itself takes `position`, `orientation` and `size`.
+- **Names** are unique in a skeleton; another skeleton may have the same ones. They are the
+  names of the nodes in a GLB.
+- **`attach "name" { … }`** adds shapes to a bone of the same skeleton about its joint, in that
+  bone's frame, wherever it is written. It may hold an `animate`, and no bone.
+- **From a `define`**: a limb (bones in a custom block, as above), or a whole figure, placed many
+  times. A `define` that holds a bone is used inside a skeleton.
+- **Yours first.** `skeleton`, `bone` and `attach` are not keywords: a script that defines one of
+  these names means its own.
+- **Costs and limits.** 256 bones a skeleton (`MAX_SKELETON_BONES`). A skeleton, a bone and an
+  `attach` each count as one object. A `motion` counts as an `animate`'s does. A seek costs as
+  many moving bones as there are, and no shape is built again.
+- **What is refused** names the line: a bone or an `attach` outside a skeleton, in an `attach`,
+  in an `animate` of the skeleton, or in a block that makes one shape (`union`, `hull`,
+  `scatter`…); an empty name or one used twice; an `attach` to no bone (the bones are listed).
+  A skeleton in a boolean stands at time 0, and a warning says so.
+
+A bone is a track of the model's one animation, so `time`, the viewers, the bounds, STL at a time
+and the animated GLB and USDZ read it as they read an `animate`. The tools answer with the tree:
+`Skeleton (line 23): 5 bones, 4 with motion: hips (thigh left (shin left), thigh right (shin right)).`
+
+```ts
+sceneInfoOf(model).skeletons; // each skeleton's bones: name, line, parent (an index),
+// object (the group that moves), rest (a matrix), moves
+```
+
+The sample "Brass Robot on a Small World" is 18 bones: one `define` makes both legs, whose
+formulas solve the knee so that a planted foot stays on its place on the turning road (within
+0.001 of a unit). `scripts/measure-skeleton.ts` measures it and draws its stride.
+
+Not yet: inverse kinematics, smooth skinning, ready-made rigs and clips, blending (`PLAN.md`,
+phases 14 to 18).
 
 ### Balls that fall and roll: `physics`
 
@@ -3234,4 +3321,5 @@ yarn tsx scripts/verify-playback.ts <dir> [--gpu]  # playback of the lamp sample
 yarn tsx scripts/verify-jingle.ts <dir> [--gpu]  # music against the model's time in both viewers, in the installed Google Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)
 yarn tsx scripts/motion-study.ts  # the animate hierarchy against a skinned mesh and a simulated ball: seams, seeks and cost (PLAN.md, step 8)
+yarn tsx scripts/measure-skeleton.ts <dir> [--gpu]  # the walking robot: build, seek and frame time, file sizes, and stills of its stride (after yarn build)
 ```

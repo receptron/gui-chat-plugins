@@ -248,6 +248,39 @@ describe("a model that impacts play", () => {
   });
 });
 
+describe("a model with a skeleton", () => {
+  const ARM = `skeleton {
+    bone "arm" {
+        key 0 orientation 0
+        key 1 orientation 0.25
+        cube
+        bone "hand" { position 0 1 0 }
+    }
+    attach "hand" { sphere }
+}`;
+
+  it("is written about in the guide, and answered with its bones", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- skeleton [\s\S]*bone "hips" \{[\s\S]*attach /,
+    );
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL])
+      assert.match(
+        wordsOf(await callTool(tool, { title: "Arm", script: ARM })),
+        /Skeleton \(line 1\): 2 bones, 1 with motion: arm \(hand\)\./,
+      );
+  });
+
+  it("is refused with the line of an attach to no bone", async () => {
+    const refused = await callTool(PRESENT_TOOL, {
+      title: "Arm",
+      script: ARM.replace('attach "hand"', 'attach "foot"'),
+    });
+    assert.equal(refused._meta?.shape, undefined);
+    assert.match(wordsOf(refused), /`attach "foot"` \(line 8\).*"arm", "hand"/);
+  });
+});
+
 describe("present_shapescript", () => {
   it("shows a model: the script for the view alone, the report for the model", async () => {
     const result = await callTool(PRESENT_TOOL, { title: "Cut", script: CUT });

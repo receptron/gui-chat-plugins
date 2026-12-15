@@ -20,6 +20,7 @@ import {
 import { disposeObject3D } from "../shapescript/dispose";
 import { describeJingle } from "../shapescript/jingle";
 import { describePhysics } from "../shapescript/physics";
+import { describeSkeletons } from "../shapescript/skeleton";
 import {
   describeShapeReport,
   shapeReportOf,
@@ -96,6 +97,7 @@ function describeSceneInfo(info: ShapeScriptSceneInfo): string {
   const parts: string[] = [];
   if (info.warnings.length)
     parts.push(`Not rendered: ${info.warnings.join("; ")}`);
+  if (info.skeletons) parts.push(describeSkeletons(info.skeletons));
   if (info.physics) parts.push(describePhysics(info.physics));
   if (info.jingle) parts.push(describeJingle(info.jingle));
   if (info.logs.length) parts.push(`Output:\n${info.logs.join("\n")}`);

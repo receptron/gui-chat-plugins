@@ -616,6 +616,17 @@
   - `sceneInfoOf(model).physics.music` has the notes, and the tool's answer lists the first 16. New
     types on `.`: `ImpactMusic` and `ImpactNote`.
   - "Marble Run" is an instrument: eight bars of eight pitches, and soft written chords.
+- **Characters: `skeleton { … }` with named `bone "hips" { … }` joints, one inside another, and
+  `attach "hips" { … }`.** An extension of this package. A bone carries its shapes rigidly; its
+  `position` and `orientation` are where it rests, and `key` or `motion` lines turn it from there,
+  as in an `animate`. Limbs and whole figures come from a `define`. A bone is a track of the
+  model's one animation, so both viewers, `time`, the bounds and the animated GLB and USDZ read it
+  as they did (README, "Characters"). The three words are not keywords: a script that defines one
+  means its own, and a script without a `skeleton` is what it was.
+  - `sceneInfoOf(model).skeletons` has each skeleton's bones with their parents and rests, and the
+    tool's answer draws the tree. New on `.`: `describeSkeletons`, `MAX_SKELETON_BONES`, and the
+    types `ScriptSkeleton` and `SkeletonBone`.
+  - New sample: "Brass Robot on a Small World", a clockwork robot walking round a turning world.
 
 ## 8.4.1
 
