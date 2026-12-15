@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3
+
+- Fixed **Pause** doing nothing in WebKit (Safari) when pressed while a model plays. The view wrote
+  the button's words again for every frame, and WebKit fires no click where the text pressed was
+  replaced before the press was let go. They are now written only when the model stops or starts.
+
+- The view has a new address, `ui://shapescript/view-0.2.3.html`, so that a host that kept the
+  view of 0.2.2 asks for this one. The address of 0.2.2 is still answered, as those of 0.2.1,
+  0.2.0 and 0.1.0 are.
+
 ## 0.2.2
 
 - The view has a new address, `ui://shapescript/view-0.2.2.html`, so that a host that kept the

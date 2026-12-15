@@ -329,6 +329,7 @@ describe("the view", () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.2.2.html",
       "ui://shapescript/view-0.2.1.html",
       "ui://shapescript/view-0.2.0.html",
       "ui://shapescript/view-0.1.0.html",
@@ -359,7 +360,7 @@ describe("the view", () => {
       "ui://shapescript/other.html",
       "ui://shapescript/view.html",
       "ui://shapescript/view-0.0.9.html",
-      "ui://shapescript/view-0.2.3.html",
+      "ui://shapescript/view-0.2.4.html",
       "ui://shapescript/view-0.2.0.html?x",
       "ui://shapescript/VIEW-0.2.0.html",
       "ui://other/view-0.2.0.html",
