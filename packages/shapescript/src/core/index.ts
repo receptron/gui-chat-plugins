@@ -368,6 +368,19 @@ export {
   RIG_KINDS,
 } from "../shapescript/rig";
 export type { RigClip } from "../shapescript/rig";
+// A `rig`'s `dance` (`sceneInfoOf(model).skeletons[…].rig.dance`): its moves,
+// their overlays, and what limits one.
+export {
+  DANCE_GESTURES,
+  DANCE_MOVES,
+  MAX_DANCE_MOVES,
+  MAX_DANCE_SECONDS,
+} from "../shapescript/dance";
+export type {
+  DanceGesture,
+  DanceMoveName,
+  RigDance,
+} from "../shapescript/dance";
 export type { RigClipName, RigKind } from "../shapescript/types";
 export { MAX_IK_SOLVES, MAX_IK_SPANS } from "../shapescript/ik";
 export type { Framed } from "../display/camera";

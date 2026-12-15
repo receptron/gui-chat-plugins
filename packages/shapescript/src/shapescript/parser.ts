@@ -56,6 +56,9 @@ import {
   SkeletonNode,
   RigNode,
   RigClipOption,
+  RigDanceMoveOption,
+  RigDanceNode,
+  RigDanceOption,
   RigOptionName,
   BoneNode,
   AttachNode,
@@ -76,6 +79,7 @@ import {
 } from "./types";
 import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { RIG_CLIPS, RIG_KINDS } from "./rig";
+import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { at } from "./at";
 
 /** The lines of a `rig` that take one value. */
@@ -94,6 +98,22 @@ const RIG_OPTIONS: readonly RigOptionName[] = [
   "accent",
   "skin",
 ];
+const DANCE_OPTIONS: readonly RigDanceOption[] = ["tempo", "meter", "blend"];
+const DANCE_MOVE_OPTIONS: readonly RigDanceMoveOption[] = [
+  "beats",
+  "bars",
+  "turns",
+  "stride",
+  "blend",
+];
+/** A word of a `dance`, whatever the lexer made of it (`step` and `point` are
+ *  keywords). */
+const danceWord = (token: Token): string | undefined =>
+  token.type !== TokenType.STRING &&
+  typeof token.value === "string" &&
+  /^[a-z]+$/i.test(token.value)
+    ? token.value
+    : undefined;
 const RIG_CLIP_OPTIONS: readonly RigClipOption[] = [
   "repeat",
   "speed",
@@ -3573,6 +3593,19 @@ export class Parser {
             );
           node.clip = this.parseRigClip();
           this.expectEndOfStatement();
+        } else if (
+          this.isWord(token, "dance") &&
+          this.peek().type === TokenType.LBRACE &&
+          this.peek().line === token.line &&
+          !this.isTaken("dance")
+        ) {
+          if (node.dance)
+            throw wrong(
+              "A `rig` has one `dance`, and this is another — write all its moves in one",
+              token,
+            );
+          node.dance = this.parseRigDance();
+          this.skipNewlines();
         } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
           if (node.bare) throw wrong("`rig` takes one `bare`", token);
           this.advance();
@@ -3629,6 +3662,119 @@ export class Parser {
       options[option] = this.parsePathValue();
     }
     return { line: word.line, name, options };
+  }
+
+  /** `dance { tempo 132; tap bars 2; spin beats 4 left with wave right }`: its
+   *  own lines, and a move a line. The words are read here alone, so a
+   *  script's own `step` or `left` does not change what a line says. */
+  private parseRigDance(): RigDanceNode {
+    const word = this.advance(); // consume 'dance'
+    const wrong = (why: string, token: Token): ParseError =>
+      new ParseError(
+        `${why} — as \`tap bars 2\`, \`sidestep beats 4 left\` or \`spin beats 4 right with wave left\``,
+        token.line,
+        token.column,
+      );
+    const node: RigDanceNode = { line: word.line, options: {}, moves: [] };
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const said = danceWord(token);
+      const option = DANCE_OPTIONS.find((each) => each === said);
+      if (option) {
+        this.advance();
+        if (node.options[option] !== undefined)
+          throw wrong(`A \`dance\` takes one \`${option}\``, token);
+        if (this.current().line !== token.line || !this.startsValue())
+          throw wrong(`A \`dance\`'s \`${option}\` needs a number`, token);
+        node.options[option] = {
+          line: token.line,
+          value: this.parsePathValue(),
+        };
+      } else if (DANCE_MOVES.some((each) => each === said)) {
+        node.moves.push(this.parseDanceMove());
+      } else
+        throw wrong(
+          `A \`dance\` has a move a line, one of ${DANCE_MOVES.join(", ")}, or its \`tempo\`, \`meter\` or \`blend\`${said === undefined ? "" : `, not \`${said}\``}`,
+          token,
+        );
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `spin beats 4 left with wave right`: a move, then its options in any
+   *  order. */
+  private parseDanceMove(): RigDanceNode["moves"][number] {
+    const word = this.advance();
+    const name = String(word.value);
+    const move: RigDanceNode["moves"][number] = {
+      line: word.line,
+      name,
+      options: {},
+    };
+    const wrong = (why: string, token: Token): ParseError =>
+      new ParseError(
+        `${why} — as \`tap beats 4 left with wave right\``,
+        token.line,
+        token.column,
+      );
+    while (
+      this.current().line === word.line &&
+      this.current().type !== TokenType.NEWLINE &&
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const said = danceWord(token);
+      if (said === "left" || said === "right") {
+        if (move.side) throw wrong(`\`${name}\` goes one way`, token);
+        move.side = said;
+        this.advance();
+        continue;
+      }
+      if (said === "with") {
+        if (move.gesture) throw wrong(`\`${name}\` takes one \`with\``, token);
+        this.advance();
+        const gesture = danceWord(this.current());
+        if (!DANCE_GESTURES.some((each) => each === gesture))
+          throw wrong(
+            `\`with\` is one of ${DANCE_GESTURES.join(", ")}${gesture === undefined ? "" : `, not \`${gesture}\``}`,
+            this.current(),
+          );
+        this.advance();
+        move.gesture = { name: gesture as string };
+        const side = danceWord(this.current());
+        if (
+          gesture !== "nod" &&
+          this.current().line === word.line &&
+          (side === "left" || side === "right" || side === "both")
+        ) {
+          move.gesture.side = side;
+          this.advance();
+        }
+        continue;
+      }
+      const option = DANCE_MOVE_OPTIONS.find((each) => each === said);
+      if (!option)
+        throw wrong(
+          `\`${name}\` takes \`beats\` or \`bars\`, \`left\` or \`right\`, \`turns\`, \`stride\`, \`blend\` and \`with\`${said === undefined ? "" : `, not \`${said}\``}`,
+          token,
+        );
+      if (move.options[option] !== undefined)
+        throw wrong(`\`${name}\` takes one \`${option}\``, token);
+      this.advance();
+      if (this.current().line !== word.line || !this.startsValue())
+        throw wrong(`\`${name}\`'s \`${option}\` needs a number`, token);
+      move.options[option] = this.parsePathValue();
+    }
+    return move;
   }
 
   /** `bone "name" { … }`: the lines of an `animate`, and what it carries. */

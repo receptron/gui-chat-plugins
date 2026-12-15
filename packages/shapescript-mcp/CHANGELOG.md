@@ -17,6 +17,10 @@
   a walk, a run or a jump whose feet stay put): the language description tells an assistant to reach
   for one first, and how; the answers say its bones and what its clip came to. The same goes for a
   view a host kept.
+- With the plugin's `dance` blocks in a rig (moves one after another on the beat of the `jingle`,
+  blended, with overlays such as a wave): the language description says how to write one and to put
+  the jingle above it; the answers say its tempo, its moves and whether it loops without a jump. The
+  same goes for a view a host kept.
 
 ## 0.3.0
 

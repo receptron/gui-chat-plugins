@@ -7,6 +7,7 @@
 
 import type * as THREE from "three";
 import type { RigClip } from "./rig";
+import { describeDance, type RigDance } from "./dance";
 import type { RigKind } from "./types";
 
 /** The most bones one `skeleton` has. */
@@ -71,6 +72,8 @@ export interface SkeletonRig {
   /** How high it stands at rest, in the skeleton's units. */
   height: number;
   clip?: RigClip;
+  /** What its `dance` came to. */
+  dance?: RigDance;
 }
 
 /** One `skeleton` of a model, or one `rig`. */
@@ -168,7 +171,7 @@ const rounded = (value: number): number => Number(value.toPrecision(3));
  *  an `ik` or a `skinned`, is told as of any skeleton. */
 function describeRig(skeleton: ScriptSkeleton, rig: SkeletonRig): string {
   const { line, bones, iks, skins } = skeleton;
-  const { kind, height, clip } = rig;
+  const { kind, height, clip, dance } = rig;
   const own = <T extends { line?: number }>(all: T[] | undefined): T[] =>
     (all ?? []).filter((each) => each.line !== line);
   const [ownIks, ownSkins] = [own(iks), own(skins)];
@@ -180,7 +183,9 @@ function describeRig(skeleton: ScriptSkeleton, rig: SkeletonRig): string {
   );
   const played = clip
     ? ` ${clip.name} x ${clip.repeat}: ${rounded(clip.duration)} s, ${rounded(clip.distance)} ${clip.around === undefined ? "forward" : `round a circle of ${rounded(clip.around)}`}, feet planted within ${slip}.`
-    : " No clip: it stands.";
+    : dance
+      ? describeDance(dance, slip)
+      : " No clip: it stands.";
   const added: ScriptSkeleton = {
     object: skeleton.object,
     bones,

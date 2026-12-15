@@ -20,9 +20,13 @@
 //   - the same of notes that impacts play (a body's `sound`), against the
 //     times Node has the ball land at: one ball on one bar, and the first bar
 //     of the sample "Marble Run" with its written chords taken out
+//   - a rig's `dance`: the model is at the beat a foot lands on (in Node) as
+//     that beat's note sounds; and the sample "Three Brass Cats Tap-Dance"
+//     plays its tune as its dancers dance
 //
 // Into the directory: pictures of the samples "Dancer in a Music Box" through
-// its sixteen seconds and "Marble Run" as bars are struck, and results.txt.
+// its sixteen seconds, "Marble Run" as bars are struck and "Three Brass Cats
+// Tap-Dance" through its round, and results.txt.
 // Exits 1 where something is not so.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -90,6 +94,41 @@ const BARS: Shape = {
     .replace(/^ *electricpiano .*\n/m, "")
     .replace('reverb "hall"', 'reverb "none"'),
 };
+/** A rig that dances to a jingle: one dry note a round, on the beat a step
+ *  lands on, and the sample of three dancers. */
+const DANCE = samples.find((one) => one.name === "Dance")?.args as Shape;
+const STEP: Shape = {
+  title: "One step on the note",
+  script: `jingle {
+    tempo 120
+    start 0.5
+    reverb "none"
+    xylophone "-:2 C6:0.25 -:1.75"
+}
+rig robot {
+    dance {
+        step beats 4
+    }
+}`,
+};
+/** Where the step's note is, when Node has a foot land then, and the round. */
+function landingAt({ script }: Shape): {
+  note: number;
+  round: number;
+  lands: boolean;
+} {
+  const root = astToThreeJS(parseShapeScript(script));
+  const { jingle, skeletons } = sceneInfoOf(root);
+  const note = jingle?.tracks[0]?.notes[0]?.at.seconds;
+  const round = jingle?.length.seconds;
+  if (note === undefined || round === undefined)
+    throw new Error("the step has no note");
+  const lands = (skeletons?.[0]?.iks ?? []).some(({ locks }) =>
+    locks.some(({ from }) => Math.abs(from - note) < 1e-9),
+  );
+  return { note, round, lands };
+}
+
 /** When Node has the first impact that sounds, and how long the motion is. */
 function struckAt({ script }: Shape): { first: number; round: number } {
   const { physics } = sceneInfoOf(astToThreeJS(parseShapeScript(script)));
@@ -588,6 +627,94 @@ async function impacts(viewer: Viewer): Promise<void> {
   }
 }
 
+/** A `dance`: the model stands at the beat a foot lands on as that beat's
+ *  note sounds, from the start, round again and after a seek and a pause;
+ *  and the sample, its three dancers through its round, with its music. */
+async function dances(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, a dance`;
+  const { note, round, lands } = landingAt(STEP);
+  check(name, "in Node a foot lands on the note's beat", lands, `${note} s`);
+  const { tab, errors, requests } = await open(viewer, STEP);
+  const sync = async (when: string): Promise<number> => {
+    const { onset, middle, most, frames } = (await tab.evaluate(
+      `window.__sync(${JSON.stringify(viewer.time)}, ${note}, ${round})`,
+    )) as { onset: number; middle: number; most: number; frames: number };
+    check(
+      name,
+      `the foot lands as the note sounds, ${when}`,
+      Math.abs(middle) < 0.03 && frames > 3,
+      `at ${note} s, ${(middle * 1000).toFixed(1)} ms apart, ${(most * 1000).toFixed(1)} at most, ${frames} frames`,
+    );
+    return onset;
+  };
+  try {
+    await wait(300);
+    await press(tab, viewer.sound);
+    await tab.waitForSelector(`${viewer.sound}[data-sound="on"]`);
+    const one = await sync("from the start");
+    const two = await sync("a round later");
+    check(
+      name,
+      "a round is the dance's length on the audio clock",
+      Math.abs(two - one - round) < 0.01,
+      `${(two - one).toFixed(4)} s`,
+    );
+    await seek(tab, viewer, 0.2);
+    await sync("after a seek");
+    await press(tab, viewer.play);
+    await wait(250);
+    await press(tab, viewer.play);
+    // (The rest of a note paused in comes out of silence: the next is measured.)
+    await wait(800);
+    await sync("after a pause");
+    check(
+      name,
+      "nothing was requested but the page, which reported no error",
+      requests.length === 1 && errors.length === 0,
+      [...requests.slice(1), ...errors].join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+
+  const sample = await open(viewer, DANCE);
+  try {
+    await press(sample.tab, viewer.play);
+    for (const time of [0, 1.1, 4.3, 7.5, 10.2, 12.9]) {
+      await seek(sample.tab, viewer, time);
+      await wait(250);
+      writeFileSync(
+        join(out, `${viewer.name}-dance-${time}s.png`),
+        await sample.tab.screenshot({ type: "png" }),
+      );
+    }
+    await seek(sample.tab, viewer, 0);
+    const began = Date.now();
+    await press(sample.tab, viewer.sound);
+    await sample.tab.waitForSelector(`${viewer.sound}[data-sound="on"]`);
+    lines.push(
+      `     ${viewer.name}: the three dancers' music was ready ${Date.now() - began} ms after the press`,
+    );
+    console.log(lines.at(-1));
+    await press(sample.tab, viewer.play);
+    await wait(600);
+    check(
+      `${viewer.name}, the three dancers`,
+      "their tune sounds as they dance",
+      (await peak(sample.tab)) > 0.01 &&
+        (await timeOf(sample.tab, viewer)) > 0.3,
+    );
+    check(
+      `${viewer.name}, the three dancers`,
+      "nothing was requested but the page, which reported no error",
+      sample.requests.length === 1 && sample.errors.length === 0,
+      [...sample.requests.slice(1), ...sample.errors].join("; "),
+    );
+  } finally {
+    await sample.tab.close();
+  }
+}
+
 /** The sample, through its sixteen seconds. */
 async function pictures(viewer: Viewer): Promise<void> {
   const { tab } = await open(viewer, BOX);
@@ -620,6 +747,7 @@ try {
   for (const viewer of VIEWERS) {
     await sounds(viewer);
     await impacts(viewer);
+    await dances(viewer);
     await pictures(viewer);
   }
 } finally {

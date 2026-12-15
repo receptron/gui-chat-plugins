@@ -947,6 +947,29 @@ export type RigClipName = "walk" | "run" | "jump";
 export type RigClipOption =
   "repeat" | "speed" | "duration" | "stride" | "around";
 
+/** The lines of a `dance` that take one value. */
+export type RigDanceOption = "tempo" | "meter" | "blend";
+/** What follows a move's name on its line, besides `left`, `right` and
+ *  `with`. */
+export type RigDanceMoveOption =
+  "beats" | "bars" | "turns" | "stride" | "blend";
+
+/** `dance { tempo 132; tap bars 2; spin beats 4 left with wave right }` in a
+ *  `rig`: its own lines, and a move a line. */
+export interface RigDanceNode {
+  line: number;
+  options: Partial<Record<RigDanceOption, AnimateLine>>;
+  moves: {
+    line: number;
+    /** One of `DANCE_MOVES` (`dance.ts`). */
+    name: string;
+    options: Partial<Record<RigDanceMoveOption, Expression>>;
+    side?: "left" | "right";
+    /** `with wave right`: one of `DANCE_GESTURES`, and a side or `both`. */
+    gesture?: { name: string; side?: "left" | "right" | "both" };
+  }[];
+}
+
 /** `rig quadruped { height 1; legs 0.8; clip walk repeat 6; attach "head" { … }
  *  }`: a `skeleton` ready made, with its shapes and a motion (`rig.ts`). Its
  *  own statements are a skeleton's. Not upstream's: an extension of this
@@ -962,6 +985,9 @@ export interface RigNode {
     name: RigClipName;
     options: Partial<Record<RigClipOption, Expression>>;
   };
+  /** `dance { … }`: moves one after another on the beat, in place of a
+   *  `clip` (`dance.ts`). */
+  dance?: RigDanceNode;
   /** `bare`: without the rig's own shapes, all of them or (`bare "head"`)
    *  those of the bones named. */
   bare?: { line: number; names: Expression[] };
