@@ -571,7 +571,7 @@ describe("what is written of rigs", () => {
     });
     const { description } = TOOL_DEFINITION.parameters.properties.script;
     const [, guide = ""] =
-      /\n- rig [^]*?\n( {2}rig quadruped \{[^]*?)\n- skeleton /.exec(
+      /\n- rig [^]*?\n( {2}rig quadruped \{[^]*?)\n- (?:rig anime|skeleton) /.exec(
         description,
       ) ?? [];
     build(guide, (root, warnings) => {

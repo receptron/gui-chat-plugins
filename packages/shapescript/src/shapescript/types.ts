@@ -120,6 +120,18 @@ export interface MaterialProperties {
   grain?: GrainSpec;
   noise?: NoiseSpec;
   refraction?: RefractionSpec;
+  toon?: ToonSpec;
+}
+
+/** `toon shade 0.7 0.55 0.6 outline 1 ink 0.1 0.05 0.1 gloss 0.5`, any of
+ *  the four and in any order, or `toon none`: cel shading and an ink line.
+ *  Not upstream's: an extension of this package. */
+export interface ToonSpec {
+  none?: true;
+  shade?: Expression;
+  outline?: Expression;
+  ink?: Expression;
+  gloss?: Expression;
 }
 
 /** `refraction ior 1.5 thickness 0.4 transmission 1`, any of the three and in
@@ -212,6 +224,7 @@ export type SceneNode =
   | CameraNode
   | LightNode
   | MeshNode
+  | BuiltNode
   | ExpressionStatementNode
   | ColorNode
   | RotateNode
@@ -234,6 +247,20 @@ export interface ShapeNode {
 export interface MeshNode {
   type: "mesh";
   children: SceneNode[];
+}
+
+/** A shape the package makes itself, never written in a script: an `anime`
+ *  rig's body, made when it is converted and drawn in the material in force
+ *  with what is given here in its place. */
+export interface BuiltNode {
+  type: "built";
+  name?: string;
+  geometry: () => import("three").BufferGeometry;
+  color?: readonly [number, number, number];
+  roughness?: number;
+  metallicity?: number;
+  /** Cel shading, or null for none. */
+  toon?: import("./toon").Toon | null;
 }
 
 /** A bare expression as a statement: a call that returns a shape (`face data`
@@ -370,7 +397,8 @@ export interface MaterialNode {
     | "material"
     | "grain"
     | "noise"
-    | "refraction";
+    | "refraction"
+    | "toon";
   value: Expression;
   /** What a `grain` line says (its `value` is unused). */
   grain?: GrainSpec;
@@ -378,6 +406,8 @@ export interface MaterialNode {
   noise?: NoiseSpec;
   /** What a `refraction` line says, likewise. */
   refraction?: RefractionSpec;
+  /** What a `toon` line says, likewise. */
+  toon?: ToonSpec;
 }
 
 /** `smoothing N` — 0 draws every edge sharp (flat shading); anything else smooth. */
@@ -1023,7 +1053,11 @@ export interface SwayForCommand {
 }
 
 /** What a `rig` may be of. */
-export type RigKind = "humanoid" | "chibi" | "robot" | "quadruped" | "bird";
+export type RigKind =
+  "humanoid" | "chibi" | "robot" | "quadruped" | "bird" | "anime";
+
+/** The kinds that walk on two legs and have arms. */
+export type BipedKind = "humanoid" | "chibi" | "robot" | "anime";
 
 /** The lines of a `rig` that take one value, each once. */
 export type RigOptionName =
@@ -1039,7 +1073,12 @@ export type RigOptionName =
   | "wings"
   | "spread"
   | "accent"
-  | "skin";
+  | "skin"
+  | "hair"
+  | "eyes";
+
+/** The colour lines of a `rig`. */
+export const RIG_COLOR_OPTIONS = ["accent", "skin", "hair", "eyes"] as const;
 
 export type RigClipName = "walk" | "run" | "jump";
 
@@ -1088,12 +1127,38 @@ export interface RigNode {
   /** `dance { … }`: moves one after another on the beat, in place of a
    *  `clip` (`dance.ts`). */
   dance?: RigDanceNode;
+  /** `face { … }`: an `anime` rig's blinks, expressions, mouth and hands
+   *  over time (`anime.ts`). */
+  face?: RigFaceNode;
   /** `bare`: without the rig's own shapes, all of them or (`bare "head"`)
    *  those of the bones named. */
   bare?: { line: number; names: Expression[] };
   /** `position`, `orientation` and `size`, which place the whole of it. */
   properties: ShapeProperties;
   children: SceneNode[];
+}
+
+/** `face { blink every 3; key bar 2 expression happy mouth a; key beat 9 wink
+ *  left; key bar 3 hands peace right }` in an `anime` rig. Its words are read
+ *  here alone, as a `dance`'s are. */
+export interface RigFaceNode {
+  line: number;
+  /** `blink none`, or `blink every S` (seconds between blinks, about). */
+  blink?: { line: number; none?: true; every?: Expression };
+  keys: RigFaceKey[];
+}
+
+/** `key T [expression NAME] [mouth VOWEL] [wink left|right] [blink] [hands
+ *  GESTURE [left|right|both]]`, its time in seconds or `bar`s or `beat`s. */
+export interface RigFaceKey {
+  line: number;
+  unit?: "beat" | "bar";
+  time: Expression;
+  expression?: string;
+  mouth?: string;
+  wink?: "left" | "right";
+  blink?: true;
+  hands?: { gesture: string; side?: "left" | "right" | "both" };
 }
 
 /** `skinned { blend 0.2; tube { … } }` in a `skeleton`: the shapes its block

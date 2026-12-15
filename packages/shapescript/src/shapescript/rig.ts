@@ -31,7 +31,8 @@ import * as THREE from "three";
 import { at } from "./at";
 import { limbOf, solveLimb } from "./ik";
 import { MAX_POSE_KEYS } from "./pose";
-import type { RigClipName, RigKind, RigOptionName } from "./types";
+import { animeBones } from "./animeBones";
+import type { BipedKind, RigClipName, RigKind, RigOptionName } from "./types";
 
 export const RIG_KINDS: readonly RigKind[] = [
   "humanoid",
@@ -39,6 +40,7 @@ export const RIG_KINDS: readonly RigKind[] = [
   "robot",
   "quadruped",
   "bird",
+  "anime",
 ];
 export const RIG_CLIPS: readonly RigClipName[] = ["walk", "run", "jump"];
 
@@ -70,7 +72,7 @@ const MOMENT = 1e-3;
 
 type Proportion = Exclude<
   RigOptionName,
-  "height" | "spread" | "accent" | "skin"
+  "height" | "spread" | "accent" | "skin" | "hair" | "eyes"
 >;
 export type RigProportions = Record<Proportion, number>;
 
@@ -78,6 +80,7 @@ const BODY: readonly Proportion[] = ["head", "neck", "body", "legs", "width"];
 /** The proportions each kind has. */
 export const RIG_PROPORTIONS: Record<RigKind, readonly Proportion[]> = {
   humanoid: [...BODY, "arms"],
+  anime: [...BODY, "arms"],
   chibi: [...BODY, "arms"],
   robot: [...BODY, "arms"],
   quadruped: [...BODY, "ears", "tail"],
@@ -87,6 +90,7 @@ export const RIG_PROPORTIONS: Record<RigKind, readonly Proportion[]> = {
 /** The height each kind stands at without a `height`. */
 export const RIG_HEIGHTS: Record<RigKind, number> = {
   humanoid: 1.8,
+  anime: 1.58,
   chibi: 1.2,
   robot: 1.6,
   quadruped: 1,
@@ -156,7 +160,23 @@ interface BipedTable {
   toe: number;
 }
 
-const BIPEDS: Record<"humanoid" | "chibi" | "robot", BipedTable> = {
+const BIPEDS: Record<BipedKind, BipedTable> = {
+  // Six and a half heads tall: long legs, a short narrow body, a fine neck.
+  anime: {
+    ankle: 0.07,
+    shin: 0.37,
+    thigh: 0.36,
+    spine: 0.09,
+    chest: 0.14,
+    neck: 0.2,
+    headAt: 0.095,
+    head: 0.27,
+    hip: 0.083,
+    shoulder: [0, 0.18, 0.15],
+    arm: [0.245, 0.215],
+    out: 0.2,
+    toe: 0.1,
+  },
   humanoid: {
     ankle: 0.08,
     shin: 0.43,
@@ -206,10 +226,7 @@ const BIPEDS: Record<"humanoid" | "chibi" | "robot", BipedTable> = {
 
 type Draft = Pick<RigLayout, "bones" | "legs" | "tips"> & { crown: number };
 
-function bipedDraft(
-  kind: "humanoid" | "chibi" | "robot",
-  p: RigProportions,
-): Draft {
+function bipedDraft(kind: BipedKind, p: RigProportions): Draft {
   const t = BIPEDS[kind];
   const knee = t.ankle + t.shin * p.legs;
   const hip = knee + t.thigh * p.legs;
@@ -258,6 +275,8 @@ function bipedDraft(
       toe: t.toe,
     });
   }
+  // An anime figure's fingers, twin tails and skirt are bones too.
+  if (kind === "anime") animeBones(bones, tips, p);
   return { bones, legs, tips, crown: head + t.head * p.head };
 }
 
@@ -579,7 +598,19 @@ interface Manner {
   in: number;
 }
 
-const WALKS: Record<"humanoid" | "chibi" | "robot", Manner> = {
+const WALKS: Record<BipedKind, Manner> = {
+  anime: {
+    period: 1.05,
+    stride: 1.15,
+    bob: 0.04,
+    sway: 0.05,
+    roll: 0.08,
+    twist: 0.16,
+    lean: 0.04,
+    arms: 0.55,
+    elbows: 0.4,
+    in: 0.16,
+  },
   humanoid: {
     period: 1.12,
     stride: 1.2,
@@ -636,10 +667,7 @@ function arms(
   return turns;
 }
 
-function bipedGait(
-  kind: "humanoid" | "chibi" | "robot",
-  clip: RigClipName,
-): Gait {
+function bipedGait(kind: BipedKind, clip: RigClipName): Gait {
   const m = WALKS[kind];
   if (clip === "walk")
     return {

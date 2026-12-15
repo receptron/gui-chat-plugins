@@ -591,8 +591,8 @@ describe("what the stage leaves alone", () => {
     for (const sample of samples) {
       const { script } = sample.args as { script: string };
       const info = infoOf(script);
-      // The two samples written to show a stage that moves (phases 19, 20).
-      if (sample.name === "Stage" || sample.name === "Formation") continue;
+      // The samples written to show a stage that moves (phases 19 to 21).
+      if (["Stage", "Formation", "Anime"].includes(sample.name)) continue;
       assert.equal(info.camera?.stage, undefined, sample.name);
       for (const light of info.lights ?? [])
         assert.equal(light.stage, undefined, sample.name);

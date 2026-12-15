@@ -5038,6 +5038,192 @@ light {
     },
   },
   {
+    name: "Anime",
+    args: {
+      title: "An Idol's Encore",
+      script: `// A cel-shaded idol in a navy concert dress sings and dances eight bars on a
+// lit stage. \`rig anime\` draws her: a slender figure with a face drawn on a
+// real head, clumped bangs, twin tails and a pleated skirt that swing, ink
+// outlines and two-tone shading. Her \`face\` keys say when she smiles, winks,
+// opens her mouth on a vowel and makes a peace sign; she blinks by herself.
+// The camera cuts to her face for the wink. Press the sound button to hear
+// the tune
+define lilac 0.75 0.55 1
+define mint 0.4 1 0.8
+define silver 0.85 0.88 0.95
+
+background 0.02 0.02 0.06
+
+// ── The tune: eight bars at 136, vibraphone over marimba and electric piano
+jingle {
+    tempo 136
+    reverb "hall"
+    vibraphone "A4 C5 E5 G5 | F5:1.5 E5:0.5 D5 C5 | D5 F5 A5 C6 | B5:2 G5 E5 | A5 G5 E5 C5 | D5:1.5 E5:0.5 F5 A5 | G5:1.5 F5:0.5 E5 D5 | C5:3 -" 0.7
+    marimba "A2 E3 A2 E3 | F2 C3 F2 C3 | D3 A3 D3 A3 | G2 D3 G2 B2 | A2 E3 A2 E3 | D3 A3 D3 A3 | G2 D3 G2 D3 | C3 G3 C3:2" 0.8
+    electricpiano "A3+C4+E4:4 | F3+A3+C4:4 | D4+F4+A4:4 | G3+B3+D4:4 | A3+C4+E4:4 | D4+F4+A4:4 | G3+B3+D4:4 | C4+E4+G4+C5:4" 0.3
+    glockenspiel "-:4 | -:4 | -:4 | -:2 G6:0.5 E6:0.5 D6:0.5 B5:0.5 | -:4 | -:4 | -:4 | C7:0.5 G6:0.5 E6:0.5 C6:0.5 -:2" 0.4
+}
+
+// ── The idol: her own colours, a dance on the beat, and her face
+rig anime {
+    name "idol"
+    orientation 0 0.5 0
+    hair 0.86 0.5 0.72
+    eyes 0.06 0.5 0.55
+    color 0.05 0.07 0.18
+    accent silver
+    dance {
+        step bars 1 with clap
+        sidestep beats 4 left with wave right
+        sidestep beats 4 right with wave left
+        heel beats 4 right with point right
+        spin bars 1 left with jazz
+        kick beats 4 with point left
+        spin bars 1 right
+        hold bars 1 with jazz
+    }
+    face {
+        blink every 3
+        key 0 expression smile
+        key bar 1 expression happy mouth a
+        key bar 1.25 mouth i
+        key bar 1.5 mouth u
+        key bar 1.75 mouth e
+        key bar 2 mouth o
+        key bar 2.5 mouth rest
+        key bar 3 expression grin wink right hands peace right
+        key bar 3.75 expression smile hands relaxed
+        key bar 4.5 expression surprised
+        key bar 5 expression happy mouth a
+        key bar 5.5 mouth o
+        key bar 6 mouth rest expression grin
+        key bar 7 expression happy hands open
+        key bar 7.75 expression smile hands relaxed
+    }
+}
+
+// ── The camera: wide; close on her face for the wink; round her as she
+// spins; low for the kick; up high and back to the wide view
+camera {
+    fov 0.2
+    ease smooth
+    key 0 position 0 1.6 6.5 target "idol"
+    key bar 2 position 1.8 1.4 4.6 target "idol"
+    key bar 2.75 cut position 0.15 1.46 1.35 target "idol/head" fov 0.12
+    key bar 3.75 position -0.25 1.42 1.2 target "idol/head"
+    key bar 3.75 cut position 3 2.2 4 target "idol" fov 0.2
+    key bar 5 position -3 2.2 4 target "idol"
+    key bar 5 cut position 1.4 0.4 3.2 target "idol" fov 0.2
+    key bar 6.5 position -1.6 0.5 3 target "idol"
+    key bar 6.5 cut position 0 4.6 4.4 target 0 0.8 0 fov 0.22
+    key bar 8 position 0 1.6 6.5 target "idol" fov 0.2
+}
+
+// ── Stars as she spins, and confetti for the last bars
+particles stars {
+    seed 9
+    count 60
+    burst bar 4
+    burst bar 6.5
+    position 0 1.4 0.2
+    area 1.6 0.4 1.2
+    speed 2.4
+    gravity 1
+    life 1.8
+}
+particles confetti {
+    seed 5
+    count 260
+    burst bar 6
+    position 0 4.5 0.4
+    area 4 0.6 2.6
+    velocity 0 0.3 0
+    drag 3
+    life 3
+}
+
+// ── The stage: a dark round floor with a silver rim, a curtain, footlights
+cylinder {
+    position 0 -0.06 0
+    size 5 0.12 5
+    color 0.06 0.06 0.12
+    roughness 0.3
+}
+cylinder {
+    position 0 -0.065 0
+    size 5.1 0.11 5.1
+    color silver
+    metallicity 0.7
+    roughness 0.3
+}
+cube {
+    position 0 -0.13 2
+    size 26 0.02 16
+    color 0.03 0.025 0.05
+    roughness 0.9
+}
+for n in -30 to 30 {
+    cylinder {
+        position n * 0.3 3 -2.6 + 0.06 * cos(n * 1.5)
+        size 0.36 6.4 0.24
+        color 0.06 0.08 0.2
+        roughness 0.85
+    }
+}
+for n in -5 to 5 {
+    sphere {
+        position n * 0.42 0.02 2.45 - abs(n) * 0.06
+        size 0.1 0.07 0.1
+        color 0.9 0.95 1
+        glow 0.7 0.85 1
+    }
+}
+
+// ── A dim wash, a rim light from behind, a follow-spot that changes colour,
+// and two beams that sweep the curtain
+light { color 0.2 0.17 0.26 }
+light {
+    color 0.6 0.7 1 0.4
+    orientation 0 1 0.22
+}
+light {
+    position 0 6 5
+    target "idol"
+    spread 0.1
+    penumbra 0.5
+    color 1 0.95 0.9 0.62
+    key bar 4 color 1 0.95 0.9 0.62
+    key bar 5 color 0.9 0.8 1 0.62
+    key bar 6.5 color 0.8 1 0.9 0.62
+    key bar 8 color 1 0.95 0.9 0.62
+}
+light {
+    position -2 7 1
+    spread 0.12
+    penumbra 0.7
+    color lilac 0.8
+    ease smooth
+    key 0 target -4.5 2.5 -2.5
+    key bar 2 target 4.5 2.5 -2.5
+    key bar 4 target -4.5 2.5 -2.5
+    key bar 6 target 4.5 2.5 -2.5
+    key bar 8 target -4.5 2.5 -2.5
+}
+light {
+    position 2 7 1
+    spread 0.12
+    penumbra 0.7
+    color mint 0.7
+    ease smooth
+    key 0 target 4.5 2.5 -2.5
+    key bar 2 target -4.5 2.5 -2.5
+    key bar 4 target 4.5 2.5 -2.5
+    key bar 6 target -4.5 2.5 -2.5
+    key bar 8 target 4.5 2.5 -2.5
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",
