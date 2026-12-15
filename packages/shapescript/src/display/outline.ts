@@ -13,9 +13,9 @@ import * as THREE from "three";
 import { toonOf } from "../shapescript/toon";
 
 /** How wide a line of `outline 1` is: a share of half the view's height. */
-const OUTLINE_SHARE = 0.0016;
+const OUTLINE_SHARE = 0.0034;
 /** The widest it grows, as a share of the model's height, at `outline 1`. */
-const OUTLINE_MOST = 0.0024;
+const OUTLINE_MOST = 0.0045;
 
 const OUTLINE_VERTEX = /* glsl */ `
 #ifdef USE_SKINNING

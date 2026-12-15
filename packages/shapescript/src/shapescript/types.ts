@@ -261,6 +261,9 @@ export interface BuiltNode {
   metallicity?: number;
   /** Cel shading, or null for none. */
   toon?: import("./toon").Toon | null;
+  /** Drawn from both sides: cloth that may fold over itself as it swings,
+   *  which would otherwise show a hole where its back turns to the view. */
+  double?: boolean;
 }
 
 /** A bare expression as a statement: a call that returns a shape (`face data`

@@ -333,6 +333,18 @@ describe("an overlay", () => {
         ],
       ],
       ["with nod", ["head", "neck"]],
+      ["with cheek", ["upper arm right", "forearm right", "hand right"]],
+      [
+        "with hips",
+        [
+          "upper arm left",
+          "forearm left",
+          "hand left",
+          "upper arm right",
+          "forearm right",
+          "hand right",
+        ],
+      ],
     ] as const) {
       const turned = turns(gesture);
       for (const [name, turn] of plain) {
@@ -346,6 +358,77 @@ describe("an overlay", () => {
         );
       }
     }
+  });
+
+  it("puts the hands on the hips, up in a V, or by the cheek, on every two-legged kind with arms", () => {
+    for (const kind of ["humanoid", "anime", "chibi", "robot"] as const) {
+      const at = (gesture: string, time = 1) =>
+        build(rig(kind, `hold beats 4 ${gesture}`), (root) => {
+          poseModel(root, time);
+          const skeleton = skeletonOf(root);
+          const place = (name: string) => jointIn(skeleton, name);
+          return {
+            hips: place("hips"),
+            chest: place("chest"),
+            head: place("head"),
+            hand: { left: place("hand left"), right: place("hand right") },
+            elbow: {
+              left: place("forearm left"),
+              right: place("forearm right"),
+            },
+          };
+        });
+      const tall = (p: ReturnType<typeof at>) => p.head.y - p.hips.y;
+      // Hands on the hips: each hand down by the hips, its elbow out past it.
+      const hips = at("with hips");
+      for (const side of ["left", "right"] as const) {
+        const hand = hips.hand[side];
+        const elbow = hips.elbow[side];
+        assert.ok(
+          Math.abs(hand.y - hips.hips.y) < 0.35 * tall(hips),
+          `${kind} hips: ${side} hand ${hand.y} by the hips ${hips.hips.y}`,
+        );
+        assert.ok(
+          Math.abs(elbow.z) > Math.abs(hand.z),
+          `${kind} hips: ${side} elbow out past the hand`,
+        );
+      }
+      // A cheer: both hands over the head.
+      const cheer = at("with cheer");
+      for (const side of ["left", "right"] as const)
+        assert.ok(
+          cheer.hand[side].y > cheer.head.y,
+          `${kind} cheer: ${side} hand over the head`,
+        );
+      // By the cheek: the right hand up about the head and near it, the left
+      // as the move has it, down; `left` takes the other.
+      const plain = at("");
+      for (const [side, other] of [
+        ["right", "left"],
+        ["left", "right"],
+      ] as const) {
+        const cheek = at(`with cheek ${side}`);
+        const hand = cheek.hand[side];
+        assert.ok(
+          hand.y > cheek.chest.y && hand.y < cheek.head.y + 0.5 * tall(cheek),
+          `${kind} cheek: ${side} hand by the head`,
+        );
+        assert.ok(
+          hand.distanceTo(cheek.head) <
+            0.75 * plain.hand[side].distanceTo(plain.head),
+          `${kind} cheek: ${side} hand nearer the face than a hanging one`,
+        );
+        assert.ok(
+          cheek.hand[other].y < cheek.chest.y,
+          `${kind} cheek: ${other} hand stays down`,
+        );
+      }
+    }
+  });
+
+  it("refuses the new arm overlays on a kind without arms", () => {
+    for (const gesture of ["hips", "cheer", "cheek"])
+      refused(rig("quadruped", `hold beats 4 with ${gesture}`), /needs arms/);
   });
 });
 
@@ -411,7 +494,7 @@ describe("what a `dance` is refused", () => {
     );
     refused(
       rig("robot", "tap beats 4 with juggle"),
-      /`with` is one of wave, jazz, clap, point, nod, not `juggle`/,
+      /`with` is one of wave, jazz, clap, point, hips, cheer, cheek, nod, not `juggle`/,
     );
     refused(
       "rig robot {\nclip walk\ndance {\nhold\n}\n}",

@@ -72,7 +72,16 @@ export const DANCE_STEPS = [
 export const DANCE_MOVES = [...DANCE_STEPS, "walk", "run", "jump"] as const;
 export type DanceMoveName = (typeof DANCE_MOVES)[number];
 /** What a move may do with some bones besides: `with wave right`. */
-export const DANCE_GESTURES = ["wave", "jazz", "clap", "point", "nod"] as const;
+export const DANCE_GESTURES = [
+  "wave",
+  "jazz",
+  "clap",
+  "point",
+  "hips",
+  "cheer",
+  "cheek",
+  "nod",
+] as const;
 export type DanceGesture = (typeof DANCE_GESTURES)[number];
 export type DanceSide = "left" | "right";
 
@@ -92,7 +101,15 @@ const SIDESTEP = 0.42;
 
 /** What the moves that need them are refused on: two legs, or arms. */
 const TWO_LEGGED: readonly DanceMoveName[] = ["tap", "heel", "kick"];
-const WITH_ARMS: readonly DanceGesture[] = ["wave", "jazz", "clap", "point"];
+const WITH_ARMS: readonly DanceGesture[] = [
+  "wave",
+  "jazz",
+  "clap",
+  "point",
+  "hips",
+  "cheer",
+  "cheek",
+];
 
 /** One line of a `dance`, its numbers read. */
 export interface DanceMoveAsked {
@@ -506,6 +523,13 @@ function armTurns(
     [`hand ${side}`, euler(0, 0, hand)],
   ];
 }
+
+/** Hands on the hips: the upper arm out and a little back, the forearm
+ *  turned back in across to the hip, the wrist bent to lay the hand on it. */
+const HIPS = { out: 0.78, swing: -0.3, elbow: 0.25, wag: 1.75, hand: 0.25 };
+/** A hand by the cheek: the upper arm forward and a little out, the elbow
+ *  folded so the hand comes up beside the face. */
+const CHEEK = { out: 0.32, swing: 0.9, elbow: 2.35, wag: 0.4, hand: -0.2 };
 
 /** Of a moment of a beat (0 to 1): 1 at its middle. */
 const rounded = hump;
@@ -969,7 +993,7 @@ function gestureTurns(
       ? ["left", "right"]
       : side
         ? [side]
-        : name === "wave" || name === "point"
+        : name === "wave" || name === "point" || name === "cheek"
           ? ["right"]
           : ["left", "right"];
   const put: [string, THREE.Quaternion][] = [];
@@ -987,8 +1011,41 @@ function gestureTurns(
           ? arm(2.35, 0.3, 0.15, 0.25 * Math.sin(2 * TURN * beats), -0.45)
           : name === "clap"
             ? arm(0.35 - 0.6 * (1 - rounded(q)) ** 2, 1.25, 0.5, 0, 0.35)
-            : // (Up and out on one beat, down and across on the next.)
-              arm(swing > 0 ? 2.6 : -0.15, swing > 0 ? 0.6 : 0.9, 0.05, 0, 0);
+            : name === "hips"
+              ? // (Hands on the hips, elbows out, a bounce on each beat.)
+                arm(
+                  HIPS.out + 0.06 * rounded(q),
+                  HIPS.swing,
+                  HIPS.elbow,
+                  HIPS.wag,
+                  HIPS.hand,
+                )
+              : name === "cheer"
+                ? // (Up in a V, punched higher on each beat.)
+                  arm(
+                    2.35 + 0.3 * rounded(q),
+                    0.35,
+                    0.55 * (1 - rounded(q)),
+                    0,
+                    -0.2,
+                  )
+                : name === "cheek"
+                  ? // (The hand up by the cheek, palm out, rocking on the beat.)
+                    arm(
+                      CHEEK.out + 0.08 * rounded(q),
+                      CHEEK.swing,
+                      CHEEK.elbow,
+                      CHEEK.wag,
+                      CHEEK.hand,
+                    )
+                  : // (Up and out on one beat, down and across on the next.)
+                    arm(
+                      swing > 0 ? 2.6 : -0.15,
+                      swing > 0 ? 0.6 : 0.9,
+                      0.05,
+                      0,
+                      0,
+                    );
     put.push(...armTurns(dancer, each, pose));
   }
   return { put, add };

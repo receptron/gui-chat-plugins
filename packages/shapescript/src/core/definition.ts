@@ -462,10 +462,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   heads — reach for it for an idol, a singer or a girl drawn in a Japanese animated film's manner. It is a rig: height,
   the person proportions, clip, dance, formation, attach, bare and the bones above all work; its own geometry is drawn
   with toon shading and ink outlines: a face drawn on a real head (gradient irises with highlights, lashes, brows,
-  blush), clumped bangs, twin tails and a pleated skirt that swing by themselves (sways on its own bones "twin tail
+  blush), a parted fringe, twin tails and a pleated skirt that swing by themselves (sways on its own bones "twin tail
   left 1" … "twin tail left tip" and "skirt 1" … "skirt 10 tip": no dance moves them; they hang still for a clip or
   dance that ends away from where it began), an off-shoulder frilled concert dress with a corset and buckle, choker,
-  gloves with fingers, safety shorts and tall boots. Colours: hair,
+  gloves with fingers, safety shorts and over-the-knee boots. Colours: hair,
   eyes, skin, color (the outfit), accent (buckle and eyelets); unset it has lavender hair, teal eyes, a navy dress and
   silver. Each hand has five fingers of two bones ("index right 1", "index right 2", thumb, middle, ring, little).
   face { … } (anime only) plays its face on the shared timeline: blink every S (about; 4 by default, 0.5 to 60) or
@@ -775,8 +775,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   dug in ahead, toe up), kick, sidestep left|right (a step and a close every 2 beats, beats in 2s, stride S),
   spin left|right (turns N, 1 without it; half a turn a beat at most), hold (stands on the beat), and walk, run,
   jump (2 beats a cycle, stride S). left|right on step, tap, heel and kick says which foot leads; tap, heel and
-  kick are for two legs. End a line with "with wave|jazz|clap|point [left|right|both]" (arms: humanoid, chibi,
-  robot) or "with nod" to turn only those bones over the move: waving while it sidesteps. The beat is the
+  kick are for two legs. End a line with "with wave|jazz|clap|point|hips|cheer|cheek [left|right|both]" (arms:
+  humanoid, chibi, robot, anime; hips: hands on the hips, cheer: both up in a V, cheek: a hand up by the cheek, for a
+  wink and a peace sign in a close-up) or "with nod" to turn only those bones over the move: waving while it
+  sidesteps; give every move arms so none stands with them out level. The beat is the
   jingle's tempo from its start — write the jingle ABOVE the rigs — or the dance's own tempo line, or 120. Feet
   stay planted through every move and blend; a dance whose sidesteps come back and whose spins are whole turns
   loops without a jump; give rigs that dance together the same number of beats, and the music as many):

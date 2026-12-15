@@ -394,7 +394,7 @@ describe("a model with a skeleton", () => {
       );
       assert.match(
         await answer("tap beats 4 with juggle"),
-        /`with` is one of wave, jazz, clap, point, nod, not `juggle`/,
+        /`with` is one of wave, jazz, clap, point, hips, cheer, cheek, nod, not `juggle`/,
       );
     }
   });

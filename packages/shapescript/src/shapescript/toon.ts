@@ -58,6 +58,11 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
 	// white.
 	vec3 toonLight = mix( toonShade * 0.45, vec3( 0.8 + 0.2 * clamp( dotNL, 0.0, 1.0 ) ), lit );
 	reflectedLight.directDiffuse += directLight.color * toonLight * BRDF_Lambert( material.diffuseColor );
+	// A thin sheen at the edge of a dark surface where a light reaches it, so
+	// black cloth keeps its folds and its outline against a dark ground.
+	float toonDark = 1.0 - smoothstep( 0.04, 0.3, dot( material.diffuseColor, vec3( 0.3, 0.59, 0.11 ) ) );
+	float toonEdge = smoothstep( 0.55, 0.72, 1.0 - max( dot( geometryNormal, geometryViewDir ), 0.0 ) );
+	reflectedLight.directDiffuse += directLight.color * toonDark * toonEdge * smoothstep( -0.25, 0.25, dotNL ) * 0.09;
 	if ( toonGloss > 0.0 ) {
 		vec3 halfway = normalize( directLight.direction + geometryViewDir );
 		float shine = smoothstep( 0.982, 0.988, dot( geometryNormal, halfway ) );
@@ -68,7 +73,7 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
 #define RE_IndirectSpecular RE_IndirectSpecular_Toon
 void RE_IndirectSpecular_Toon( const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {}
 `;
-const TOON_PROGRAM = "shapescript-toon-2";
+const TOON_PROGRAM = "shapescript-toon-3";
 
 /** Give `material` the shader of its toon (`toonOf`): one program for all,
  *  the shade and the gloss in uniforms. What it had before (a noise) is kept

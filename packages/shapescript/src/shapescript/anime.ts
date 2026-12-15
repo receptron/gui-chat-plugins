@@ -22,6 +22,7 @@ import {
   curve,
   drawing,
   ellipse,
+  frames,
   merged,
   mix,
   oval,
@@ -239,6 +240,7 @@ const lerp3 = (a: RGB, b: RGB, t: number): RGB => [
   mix(a[2], b[2], t),
 ];
 const times = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
+const tuple = (a: RGB): [number, number, number] => [a[0], a[1], a[2]];
 const luma = (c: RGB): number => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 
 /** A toon for a colour: its shadow a deeper, warmer or cooler tone of it. */
@@ -283,9 +285,9 @@ function part(
 // how wide it is, and how square its front is.
 
 const FRONT = curve([
-  [0, 0.25],
-  [0.04, 0.3],
-  [0.1, 0.335],
+  [0, 0.22],
+  [0.04, 0.285],
+  [0.1, 0.33],
   [0.18, 0.352],
   [0.28, 0.362],
   [0.38, 0.355],
@@ -312,14 +314,16 @@ const BACK = curve([
   [0.985, -0.12],
   [1, 0],
 ]);
+// A short, soft chin and full cheeks: the jaw rounds in under the mouth
+// rather than running to a point.
 const WIDE = curve([
-  [0, 0.03],
-  [0.04, 0.085],
-  [0.1, 0.145],
-  [0.18, 0.21],
-  [0.28, 0.27],
-  [0.38, 0.31],
-  [0.48, 0.335],
+  [0, 0.075],
+  [0.04, 0.135],
+  [0.1, 0.192],
+  [0.18, 0.247],
+  [0.28, 0.292],
+  [0.38, 0.322],
+  [0.48, 0.34],
   [0.58, 0.35],
   [0.68, 0.355],
   [0.78, 0.343],
@@ -328,11 +332,11 @@ const WIDE = curve([
   [0.985, 0.12],
   [1, 0.0],
 ]);
-/** How square the front is: a V jaw, a flat face about the eyes. */
+/** How square the front is: a round chin, a flat face about the eyes. */
 const SQUARE = curve([
-  [0, 1.7],
-  [0.15, 1.75],
-  [0.3, 2.05],
+  [0, 2],
+  [0.15, 1.95],
+  [0.3, 2.1],
   [0.45, 2.3],
   [0.6, 2.25],
   [0.8, 2.05],
@@ -431,27 +435,30 @@ function onFaceDrawing(
     });
 }
 
-/** The eye opening of the right eye (z > 0), as an outline. */
+/** The eye opening of the right eye (z > 0), as an outline: an almond,
+ *  wider than tall, its outer corner pointed and lifted (a cat's eye). */
 function eyeOpening(): V2[] {
   const upper = along(
     [
-      [0.075, 0.405, 0],
-      [0.1, 0.47, 0],
-      [0.15, 0.505, 0],
-      [0.2, 0.495, 0],
-      [0.238, 0.45, 0],
+      [0.072, 0.414, 0],
+      [0.094, 0.462, 0],
+      [0.148, 0.494, 0],
+      [0.205, 0.487, 0],
+      [0.248, 0.458, 0],
+      [0.266, 0.444, 0],
     ],
-    20,
+    22,
   ).map((p): V2 => [p.x, p.y]);
   const lower = along(
     [
-      [0.238, 0.45, 0],
-      [0.215, 0.385, 0],
-      [0.16, 0.358, 0],
-      [0.1, 0.37, 0],
-      [0.075, 0.405, 0],
+      [0.266, 0.444, 0],
+      [0.238, 0.402, 0],
+      [0.18, 0.374, 0],
+      [0.118, 0.376, 0],
+      [0.084, 0.395, 0],
+      [0.072, 0.414, 0],
     ],
-    16,
+    18,
   ).map((p): V2 => [p.x, p.y]);
   return [...upper, ...lower.slice(1, -1)];
 }
@@ -503,8 +510,9 @@ function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
   const top = 0.5;
   const white = (_x: number, y: number): RGB =>
     lerp3(WHITE, [0.78, 0.8, 0.9], ramp(y, top - 0.06, top - 0.01));
-  const [cx, cy] = [0.152, 0.432];
-  const [rx, ry] = [0.057, 0.077];
+  // The iris: a little taller than the opening, so the upper lid cuts it.
+  const [cx, cy] = [0.158, 0.43];
+  const [rx, ry] = [0.051, 0.066];
   const irisOutline = within(ellipse(cx, cy, rx, ry, 48), opening, [cx, cy]);
   const deep = times(eyes, 0.3);
   const bright = lerp3(eyes, WHITE, 0.45);
@@ -519,49 +527,53 @@ function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
     const spoke = 0.06 * Math.sin(Math.atan2(dy, dx) * 9) * ramp(r, 0.4, 0.8);
     return lerp3(c, WHITE, Math.max(0, spoke));
   };
-  const pupil = within(ellipse(cx, cy + 0.004, 0.02, 0.031, 24), opening, [
+  const pupil = within(ellipse(cx, cy + 0.003, 0.018, 0.027, 24), opening, [
     cx,
     cy,
   ]);
-  // The upper lash line: thick, out past the corner and flicked up.
+  // The upper lid's liner: dark and heavy across the top, out past the outer
+  // corner in a wing that tapers to a point.
   const lashLine = stroke(
     [
-      [0.07, 0.398],
-      [0.095, 0.465],
-      [0.15, 0.507],
-      [0.205, 0.497],
-      [0.245, 0.455],
-      [0.27, 0.468],
+      [0.066, 0.405],
+      [0.09, 0.462],
+      [0.148, 0.5],
+      [0.21, 0.492],
+      [0.255, 0.46],
+      [0.282, 0.452],
+      [0.3, 0.468],
     ],
     (t) =>
-      0.004 +
-      0.02 *
-        Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.9) *
-        (1 - ramp(t, 0.86, 1)),
-    40,
+      0.005 +
+      0.024 *
+        Math.sin(Math.min(1, t * 1.08) * Math.PI * 0.82) *
+        (1 - ramp(t, 0.8, 1)),
+    48,
   );
+  // The lower lid: a fine line on its outer half, meeting the wing.
   const lowerLash = stroke(
     [
-      [0.238, 0.445],
-      [0.22, 0.39],
-      [0.18, 0.362],
+      [0.268, 0.446],
+      [0.24, 0.4],
+      [0.19, 0.374],
+      [0.15, 0.372],
     ],
-    (t) => 0.007 * (1 - t) + 0.0015,
-    16,
+    (t) => 0.0065 * (1 - t) ** 1.3 + 0.0012,
+    20,
   );
   const crease = stroke(
     [
-      [0.11, 0.505],
-      [0.16, 0.53],
-      [0.215, 0.515],
+      [0.1, 0.505],
+      [0.16, 0.527],
+      [0.235, 0.505],
     ],
-    (t) => 0.005 * Math.sin(t * Math.PI),
+    (t) => 0.0045 * Math.sin(t * Math.PI),
     16,
   );
-  const spikes = [0.8, 0.92].map((at) => {
-    const base: V2 = [mix(0.2, 0.262, at), mix(0.5, 0.465, at)];
+  const spikes = [0.72, 0.86].map((at) => {
+    const base: V2 = [mix(0.2, 0.27, at), mix(0.493, 0.452, at)];
     return stroke(
-      [base, [base[0] + 0.02, base[1] + 0.018]],
+      [base, [base[0] + 0.022, base[1] + 0.02]],
       (t) => 0.008 * (1 - t),
       8,
     );
@@ -604,15 +616,15 @@ function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
 function closedEye(z: number, lashes: RGB, glad: boolean): BuiltNode[] {
   const line: V2[] = glad
     ? [
-        [0.08, 0.42],
-        [0.155, 0.465],
-        [0.235, 0.425],
+        [0.08, 0.418],
+        [0.16, 0.462],
+        [0.25, 0.43],
       ]
     : [
-        [0.072, 0.43],
-        [0.155, 0.405],
-        [0.245, 0.44],
-        [0.265, 0.452],
+        [0.07, 0.43],
+        [0.16, 0.405],
+        [0.255, 0.438],
+        [0.282, 0.455],
       ];
   return [
     part(
@@ -1007,7 +1019,10 @@ function face(
   unit: number,
 ): SceneNode[] {
   const { duration } = plan;
-  const lashes: RGB = lerp3(times(palette.hair, 0.25), [0.12, 0.06, 0.06], 0.6);
+  // The liner nearly black, warmed by the hair; the brows the hair's own
+  // deeper tone, fine, as a lighter line than the liner.
+  const lashes: RGB = lerp3(times(palette.hair, 0.2), [0.06, 0.03, 0.04], 0.8);
+  const brows: RGB = lerp3(times(palette.hair, 0.5), [0.36, 0.2, 0.13], 0.5);
   const blinks = [...plan.blinks, ...autoBlinks(plan.every, duration)].sort(
     (a, b) => a - b,
   );
@@ -1126,7 +1141,7 @@ function face(
     ).map(([t]) => t);
     const browSizes = browMarks.map((t) => [t, 1] as const);
     nodes.push(
-      animated(about([brow(z, lashes)], browMiddle), browSizes, {
+      animated(about([brow(z, brows)], browMiddle), browSizes, {
         position: browMiddle,
         positions: browMarks.map((t): V3 => {
           const e = eyeAt(t);
@@ -1187,29 +1202,40 @@ function face(
       );
     }
   }
-  // A small nose: a shade under it.
-  nodes.push(
-    part(
-      () =>
-        scaledGeometry(
-          drawing(
-            stroke(
-              [
-                [0.004, 0.27],
-                [0.014, 0.258],
-              ],
-              (t) => 0.007 * Math.sin(t * Math.PI),
-              8,
-            ),
-            (x, y) => onFace(x, y, LAYER.blush),
+  // A small nose: a short line down its side to its tip, in ink, and a soft
+  // shade under the tip.
+  const noseInk = lerp3(palette.skin, [0.42, 0.2, 0.2], 0.75);
+  for (const [outline, color] of [
+    [
+      stroke(
+        [
+          [0.006, 0.318],
+          [0.016, 0.29],
+          [0.014, 0.272],
+          [0.003, 0.262],
+        ],
+        (t) => 0.0016 + 0.0062 * Math.sin(Math.min(1, t * 1.25) * Math.PI),
+        16,
+      ),
+      noseInk,
+    ],
+    [
+      ellipse(0.004, 0.252, 0.016, 0.0055, 16),
+      lerp3(palette.skin, [0.8, 0.5, 0.5], 0.35),
+    ],
+  ] as const)
+    nodes.push(
+      part(
+        () =>
+          scaledGeometry(
+            drawing(outline, (x, y) => onFace(x, y, LAYER.blush + 0.0004)),
+            toBone,
+            FACE_SOFT,
           ),
-          toBone,
-          FACE_SOFT,
-        ),
-      lerp3(palette.skin, [0.75, 0.45, 0.45], 0.45),
-      { ...EYE_TOON, shade: [0.8, 0.68, 0.74] },
-    ),
-  );
+        color,
+        { ...EYE_TOON, shade: [0.8, 0.68, 0.74] },
+      ),
+    );
   // The mouths: the one for the moment shown, the others hidden.
   const mouthMiddle = place(0, MOUTH_Y - 0.02);
   const shapes = [
@@ -1317,13 +1343,17 @@ function lock(
   path: readonly V3[],
   width: number,
   thick: number,
-  options: { root?: number; up?: V3; bend?: number } = {},
+  options: { root?: number; up?: V3; bend?: number; round?: boolean } = {},
 ): THREE.BufferGeometry {
   const root = options.root ?? 0.25;
+  // A round lock keeps its width and closes in an arc to its point, so a
+  // row of them makes a scalloped edge; otherwise it narrows evenly.
   const shape = (t: number): number =>
     t < root
       ? 0.55 + 0.45 * smooth(t / root)
-      : (1 - smooth((t - root) / (1 - root))) ** 0.75;
+      : options.round
+        ? (1 - ((t - root) / (1 - root)) ** 2.2) ** 0.62
+        : (1 - smooth((t - root) / (1 - root))) ** 0.75;
   return sweep(
     path,
     (t, angle) => {
@@ -1339,55 +1369,74 @@ function lock(
   );
 }
 
+/** Where the fringe parts, as an angle round the head (+ toward the head's
+ *  right). */
+const PART = 0.2;
+
+/** The fringe: broad locks that fall from a parting a little off the middle,
+ *  each sweeping away from it and turning back in at its end, their round
+ *  ends making a scalloped edge over the brows. */
 function bangs(): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
-  const count = 9;
-  for (let i = 0; i < count; i++) {
-    const u = (i / (count - 1)) * 2 - 1; // -1 … 1 across the brow
-    const angle = u * 1.0;
+  // Where each lock ends, across the brow (radians); more to the wider side.
+  const ends = [-1.18, -0.92, -0.66, -0.4, -0.15, 0.08, 0.36, 0.64, 0.9, 1.16];
+  ends.forEach((angle, i) => {
+    const away = Math.sign(angle - PART) || 1;
+    const u = Math.abs(angle) / 1.18;
     const end =
-      0.555 -
-      0.03 * Math.abs(u) ** 1.6 -
-      0.12 * Math.max(0, Math.abs(u) - 0.7) +
-      0.022 * Math.sin(i * 2.7);
-    const lift = 0.05 + 0.014 * (i % 2);
+      0.548 -
+      0.035 * u ** 2 -
+      0.16 * Math.max(0, u - 0.72) +
+      0.014 * Math.sin(i * 2.3);
+    const lift = 0.05 + 0.012 * (i % 2);
+    // The two either side of the parting turn their ends away from it, so a
+    // little of the brow shows there; the rest turn theirs back in.
+    const parted = Math.abs(angle - PART) < 0.3;
     const pts: V3[] = [];
-    for (const s of [0, 0.3, 0.55, 0.78, 1]) {
-      const y = mix(0.97, end, s);
-      const a = mix(angle * 0.4, angle * (1 + 0.03 * s), smooth(s * 1.2));
-      const p = scalp(y, a, lift + 0.028 * s * s);
-      pts.push(p);
+    for (const s of [0, 0.2, 0.42, 0.62, 0.8, 0.92, 1]) {
+      const y = mix(0.95, end, s);
+      // From the parting, out to the lock's place, and its end turned.
+      const a =
+        PART +
+        (angle - PART) * (0.32 + 0.68 * smooth(s * 1.25)) +
+        away * (parted ? 0.06 : -0.075) * ramp(s, 0.7, 1);
+      pts.push(scalp(y, a, lift + 0.03 * s * s));
     }
-    const n = headNormal(0.8, angle);
-    out.push(lock(pts, 0.23 - 0.04 * Math.abs(u), 0.07, { up: n, root: 0.45 }));
-  }
+    const n = headNormal(0.78, angle);
+    out.push(
+      lock(pts, 0.26 - 0.035 * u, 0.065, { up: n, root: 0.62, round: true }),
+    );
+  });
   return out;
 }
 
+/** The locks that frame the face, two each side in front of the ears, down
+ *  past the jaw, their ends turning in toward the cheek. */
 function sideLocks(): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   for (const [, z] of SIDES)
     for (const [angle, length, width] of [
-      [1.2, -0.42, 0.13],
-      [1.42, -0.3, 0.12],
-      [1.62, -0.12, 0.12],
+      [1.22, -0.1, 0.17],
+      [1.5, -0.2, 0.16],
     ] as const) {
       const a = angle * z;
       const pts: V3[] = [
-        scalp(0.86, a * 0.8, 0.05),
-        scalp(0.6, a, 0.052),
-        scalp(0.36, a, 0.05),
+        scalp(0.9, a * 0.7, 0.05),
+        scalp(0.66, a, 0.054),
+        scalp(0.42, a, 0.056),
       ];
       const last = at(pts, 2);
       pts.push(
-        [last[0] + 0.01, 0.12, last[2] + z * 0.025],
-        [last[0] + 0.02, length * 0.5 + 0.04, last[2] + z * 0.035],
-        [last[0] + 0.035, length, last[2] + z * 0.02],
+        [last[0] + 0.012, 0.18, last[2] + z * 0.02],
+        [last[0] + 0.03, mix(0.18, length, 0.6), last[2] + z * 0.012],
+        [last[0] + 0.06, length, last[2] - z * 0.02],
       );
       out.push(
-        lock(pts, width, 0.05, {
-          up: [Math.cos(a), 0, Math.sin(a)],
-          root: 0.2,
+        // (Broad side half toward the front, so it frames the face as a
+        // lock and is not seen edge on, as a string.)
+        lock(pts, width, 0.055, {
+          up: [Math.cos(a * 0.45), 0, Math.sin(a * 0.45)],
+          root: 0.3,
         }),
       );
     }
@@ -1431,63 +1480,80 @@ function shine(): THREE.BufferGeometry {
   );
 }
 
-/** A twin tail: clumps twisted round the line of its bones, each tapering
- *  to its own point. In the skeleton's space. */
+/** How many locks a twin tail is gathered from. */
+export const TAIL_LOCKS = 11;
+
+/** A twin tail: slim locks gathered at the tie, fanning a little round the
+ *  line of its bones and falling with it, each a flat lens that tapers to a
+ *  point of its own length, some flicked out and some in. Each is laid in the
+ *  line's own frame (square to it wherever it goes), so none folds where the
+ *  line turns. In the skeleton's space. */
 function twinTail(
   line: readonly V3[],
   unit: number,
   z: number,
 ): THREE.BufferGeometry {
-  const path = along(line, 24);
-  const clumps = 7;
+  const first = new THREE.Vector3(...(line[0] as V3));
+  const second = new THREE.Vector3(...(line[1] as V3));
+  // From a little inside the tie, so no lock's root shows past it.
+  const into = first
+    .clone()
+    .addScaledVector(second.clone().sub(first).normalize(), -0.06 * unit);
+  const middle = new THREE.CatmullRomCurve3(
+    [into, ...line.map((p) => new THREE.Vector3(...p))],
+    false,
+    "centripetal",
+  );
+  const samples = 64;
+  const spine = middle.getSpacedPoints(samples - 1);
+  const frame = frames(spine, [0, 1, 0]);
   const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < clumps; k++) {
-    const phase = (k / clumps) * TAU;
-    const reach = 0.78 + (0.22 * ((k * 5) % clumps)) / clumps;
+  for (let k = 0; k < TAIL_LOCKS; k++) {
+    // An even ring, each lock a little off its place, the same every build.
+    const jitter = Math.sin(k * 12.9898) * 0.5;
+    const phase = ((k + 0.3 * jitter) / TAIL_LOCKS) * TAU;
+    const reach = 0.7 + 0.3 * ((k * 0.618 + 0.35) % 1);
+    const flick = [0.9, -0.6, 0.3, -1, 0.6, 0][k % 6] as number;
     const pts: V3[] = [];
-    const n = 12;
+    const n = 18;
+    let outward: V3 = [0, 1, 0];
     for (let i = 0; i <= n; i++) {
       const t = (i / n) * reach;
-      const point = at(path, Math.round(t * (path.length - 1)));
-      const spread =
+      const u = i / n;
+      const index = Math.min(samples - 1, Math.round(t * (samples - 1)));
+      const p = middle.getPointAt(t);
+      const { normal, binormal } = at(frame, index);
+      // Gathered at the tie, fuller below it, narrowing toward the ends.
+      const bulge = Math.sin(Math.PI * Math.min(1, t / 0.92)) ** 0.75;
+      const r =
         unit *
-        (0.02 +
-          0.075 *
-            Math.sin(Math.min(1, t * 1.4) * Math.PI * 0.6) *
-            (1 - 0.5 * t));
-      const twist = phase + t * 1.6 * z;
-      pts.push([
-        point.x + Math.cos(twist) * spread * 0.85,
-        point.y,
-        point.z + Math.sin(twist) * spread,
-      ]);
+        (0.012 + 0.07 * bulge * (1 - 0.3 * t) + 0.04 * flick * ramp(u, 0.7, 1));
+      // (A little twist, so it falls as hair and not as a drill.)
+      const twist = phase + 0.3 * z * t;
+      const out = normal
+        .clone()
+        .multiplyScalar(Math.cos(twist))
+        .addScaledVector(binormal, Math.sin(twist));
+      if (i === 0) outward = [out.x, out.y, out.z];
+      pts.push([p.x + out.x * r, p.y + out.y * r, p.z + out.z * r]);
     }
     parts.push(
       sweep(
         pts,
-        (t, angle) => {
+        (u, angle) => {
+          // Flat across the bundle, thin out of it; a point at its end.
           const w =
             unit *
-            0.13 *
-            (t < 0.15
-              ? 0.6 + (0.4 * t) / 0.15
-              : (1 - smooth((t - 0.15) / 0.85)) ** 0.8);
-          const h = w * 0.62;
-          const c = Math.cos(angle);
-          const s = Math.sin(angle);
-          return (
-            1 /
-            Math.sqrt(
-              (c / Math.max(h, 1e-5)) ** 2 + (s / Math.max(w, 1e-5)) ** 2,
-            )
-          );
+            0.078 *
+            (u < 0.1
+              ? 0.5 + (0.5 * u) / 0.1
+              : (1 - ((u - 0.1) / 0.9) ** 1.4) ** 0.9);
+          const h = w * 0.4;
+          const c = Math.abs(Math.cos(angle)) / Math.max(h, 1e-5);
+          const s = Math.abs(Math.sin(angle)) / Math.max(w, 1e-5);
+          return (c ** 1.7 + s ** 1.7) ** (-1 / 1.7);
         },
-        {
-          rows: 30,
-          cols: 12,
-          up: [Math.cos(phase), 0, Math.sin(phase)],
-          round: [0.8, 0],
-        },
+        { rows: 40, cols: 12, up: outward, round: [0.6, 0] },
       ),
     );
   }
@@ -1547,6 +1613,9 @@ function body(
   });
 }
 
+/** Where a boot's top is, as a share of the way from the hip to the knee. */
+const BOOT_TOP = 0.74;
+
 const steps = (from: number, to: number, count: number): number[] =>
   Array.from({ length: count }, (_, i) => mix(from, to, i / (count - 1)));
 
@@ -1583,10 +1652,15 @@ export function animeShapes(
 
   const skin = palette.skin;
   const skinToon = toonFor(skin, { shade: [0.9, 0.72, 0.74] });
-  const hairToon = toonFor(palette.hair, {
-    shade: lerp3([0.78, 0.6, 0.62], times(palette.hair, 0.8), 0.3),
-    gloss: 0.35,
-  });
+  // The hair's shadow a deeper, warmer tone of it (gold to amber), its ink a
+  // dark tone of it too, finer than the body's.
+  const hairToon: Toon = {
+    ...toonFor(palette.hair, {
+      shade: lerp3([0.95, 0.7, 0.42], times(palette.hair, 0.85), 0.25),
+      gloss: 0.35,
+    }),
+    ink: tuple(lerp3(times(palette.hair, 0.25), INK, 0.5)),
+  };
   const cloth = palette.outfit;
   const clothToon = toonFor(cloth);
   const shinyToon = toonFor(cloth, { gloss: 0.12 });
@@ -1645,10 +1719,12 @@ export function animeShapes(
           [0.48, 0.118],
           [0.62, 0.128],
           [0.78, 0.14],
-          [0.9, 0.15],
-          [0.96, 0.13],
-          [1.0, 0.075],
-          [1.04, 0.04],
+          [0.88, 0.148],
+          [0.94, 0.138],
+          [0.985, 0.112],
+          [1.025, 0.078],
+          [1.065, 0.052],
+          [1.11, 0.04],
           [1.2, 0.038],
         ])(t),
       front:
@@ -1661,9 +1737,10 @@ export function animeShapes(
           [0.55, 0.082],
           [0.66, 0.108],
           [0.74, 0.1],
-          [0.88, 0.08],
-          [1.0, 0.048],
-          [1.04, 0.035],
+          [0.88, 0.078],
+          [0.96, 0.062],
+          [1.02, 0.046],
+          [1.07, 0.036],
           [1.2, 0.034],
         ])(t),
       back:
@@ -1676,11 +1753,13 @@ export function animeShapes(
           [0.55, 0.075],
           [0.78, 0.082],
           [0.9, 0.076],
-          [1.0, 0.05],
-          [1.04, 0.035],
+          [0.97, 0.062],
+          [1.02, 0.047],
+          [1.07, 0.036],
           [1.2, 0.034],
         ])(t),
-      n: t > 0.95 ? 2 : 2.15,
+      // (Rounder toward the neck, so the shoulders slope into it.)
+      n: mix(2.15, 2, ramp(t, 0.9, 1)),
       x:
         k *
         curve([
@@ -1762,6 +1841,30 @@ export function animeShapes(
       ["chest", `upper arm ${side}`, `forearm ${side}`, `hand ${side}`],
       [part(arm(0, 1, 0), skin, skinToon)],
     );
+    // The shoulder's joint filled: a ball on the upper arm's bone about its
+    // joint, inside the arm and the chest as they rest, which stays where it
+    // is as the arm turns, so no gap opens between them when it is raised.
+    const ball = armRadius(0.1, 0) * 0.96;
+    attach(`upper arm ${side}`, [
+      part(
+        shiftTo(
+          () =>
+            body(
+              steps(upper[1] - ball, upper[1] + ball, 14),
+              (y) => {
+                const r = Math.sqrt(
+                  Math.max(0, ball ** 2 - (y - upper[1]) ** 2),
+                );
+                return { front: r, back: r, side: r, x: upper[0] };
+              },
+              { start: true, end: true, cols: 24 },
+            ).translate(0, 0, upper[2]),
+          upper,
+        ),
+        skin,
+        { ...skinToon, outline: 0 },
+      ),
+    ]);
     // The glove: the forearm from below its middle, and the hand.
     const frame = handFrame(elbow, wrist, z);
     const gloveFrom: V3 = [
@@ -1911,7 +2014,8 @@ export function animeShapes(
     const knee = J(`shin ${side}`);
     const ankle = J(`foot ${side}`);
     const top: V3 = [hip[0], hip[1] + 0.05 * S, hip[2] * 0.7];
-    const legPath: V3[] = [top, hip, knee, ankle];
+    // The leg's thickness at a share of its whole path, top, hip, knee and
+    // ankle.
     const legRadius = (t: number, angle: number): number => {
       const r = curve([
         [0, 0.07],
@@ -1932,41 +2036,54 @@ export function animeShapes(
           Math.exp(-(((t - 0.67) / 0.08) ** 2));
       return S * Math.sqrt(W) * r * calf;
     };
-    // (The leg path's share at the knee.)
+    // The leg's path by its length: where a share of the way from the hip to
+    // the knee is along it, so the boot and the skin meet where they should.
+    const lengths = [
+      Math.hypot(hip[0] - top[0], hip[1] - top[1], hip[2] - top[2]),
+      Math.hypot(knee[0] - hip[0], knee[1] - hip[1], knee[2] - hip[2]),
+      Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1], ankle[2] - knee[2]),
+    ] as const;
+    const whole = lengths[0] + lengths[1] + lengths[2];
+    const thighAt = (k: number): { at: V3; u: number } => ({
+      at: [
+        mix(hip[0], knee[0], k),
+        mix(hip[1], knee[1], k),
+        mix(hip[2], knee[2], k),
+      ],
+      u: (lengths[0] + k * lengths[1]) / whole,
+    });
+    // The boot comes up over the knee; the bare leg goes into it a little and
+    // ends there, so no skin lies under the boot to show through it as the
+    // knee bends.
+    const bootTop = thighAt(BOOT_TOP);
+    const skinEnd = thighAt(BOOT_TOP + 0.14);
     skinned(
       ["hips", `thigh ${side}`, `shin ${side}`, `foot ${side}`],
       [
         part(
           () =>
-            sweep(legPath, legRadius, {
-              rows: 48,
-              cols: 24,
-              up: [1, 0, 0],
-              round: [0, 0.5],
-            }),
+            sweep(
+              [top, hip, skinEnd.at],
+              (t, angle) => legRadius(t * skinEnd.u, angle),
+              { rows: 30, cols: 24, up: [1, 0, 0], round: [0, 0.5] },
+            ),
           skin,
           skinToon,
         ),
-        // A tall boot, from above the knee, with a cuff.
+        // An over-the-knee boot, with a turned cuff at its top.
         part(
           () =>
             sweep(
-              legPath.slice(1),
+              [bootTop.at, knee, ankle],
               (t, angle) => {
-                const u = mix(0.06, 1, t);
-                const leg = legRadius(clamp(u * 1.0 + 0.0), angle);
-                const cuff = ramp(t, 0.36, 0.33) * 0.007 * S;
-                return leg + 0.0045 * S + cuff;
+                const u = mix(bootTop.u, 1, t);
+                const cuff = (1 - ramp(t, 0.03, 0.07)) * 0.0045 * S;
+                return legRadius(u, angle) + 0.0045 * S + cuff;
               },
-              {
-                rows: 40,
-                cols: 24,
-                up: [1, 0, 0],
-                round: [0, 0.4],
-              },
+              { rows: 40, cols: 24, up: [1, 0, 0], round: [0, 0.4] },
             ),
           cloth,
-          shinyToon,
+          clothToon,
         ),
         // Shorts, under the skirt.
         part(
@@ -2052,6 +2169,10 @@ export function animeShapes(
 
   // ── The dress ──
   const neckline = chestY + 0.6 * (neckY - chestY) * 0.6;
+  // The belt sits on the waist, wholly above the skirt's gathered top.
+  const skirtTop = J("skirt 1")[1];
+  const beltLow = Math.max(skirtTop + 0.01 * S, waistY - 0.02 * S);
+  const beltHigh = beltLow + 0.03 * S;
   const bodiceYs = steps(hipY - 0.02 * S, neckline, 28);
   const dressParts: BuiltNode[] = [
     part(
@@ -2106,11 +2227,14 @@ export function animeShapes(
       lerp3(cloth, WHITE, 0.04),
       shinyToon,
     ),
+    // The belt: at the waist, over the top of the skirt, not under it.
     part(
       () =>
-        body(steps(waistY - 0.05 * S, waistY - 0.022 * S, 4), torso, {
-          lift: 0.016 * S,
+        body(steps(beltLow, beltHigh, 5), torso, {
+          lift: 0.024 * S,
           cols: 56,
+          start: true,
+          end: true,
         }),
       times(cloth, 0.8),
       shinyToon,
@@ -2121,7 +2245,7 @@ export function animeShapes(
   const lacing: BuiltNode[] = [];
   const eyelets: THREE.BufferGeometry[] = [];
   const laces: THREE.BufferGeometry[] = [];
-  const lacingYs = steps(waistY - 0.015 * S, chestY - 0.02 * S, 5);
+  const lacingYs = steps(beltHigh + 0.008 * S, chestY - 0.02 * S, 5);
   lacingYs.forEach((y, i) => {
     for (const z of [-1, 1]) {
       const zz = z * 0.018 * S;
@@ -2158,23 +2282,46 @@ export function animeShapes(
       toonFor(cloth, { outline: 0 }),
     ),
   );
-  // The buckle: a frame at the front of the belt.
-  const buckleY = waistY - 0.036 * S;
-  const buckleX = torso(buckleY).front + 0.018 * S;
+  // The buckle: a square frame on the front of the belt, standing out from
+  // it, with its bar and prong.
+  const buckleY = (beltLow + beltHigh) / 2;
+  const buckleX = torso(buckleY).front + 0.03 * S;
+  const half = [0.019 * S, 0.026 * S] as const; // up, across
+  const corner = (y: number, z: number): V3 => [buckleX, buckleY + y, z];
   lacing.push(
     part(
       () =>
-        sweep(
-          [
-            [buckleX, buckleY - 0.013 * S, -0.02 * S],
-            [buckleX, buckleY - 0.013 * S, 0.02 * S],
-            [buckleX, buckleY + 0.013 * S, 0.02 * S],
-            [buckleX, buckleY + 0.013 * S, -0.02 * S],
-            [buckleX, buckleY - 0.013 * S, -0.02 * S],
-          ],
-          () => 0.0028 * S,
-          { rows: 40, cols: 8, up: [1, 0, 0] },
-        ),
+        merged([
+          sweep(
+            [
+              corner(-half[0], -half[1]),
+              corner(-half[0], 0),
+              corner(-half[0], half[1]),
+              corner(0, half[1]),
+              corner(half[0], half[1]),
+              corner(half[0], 0),
+              corner(half[0], -half[1]),
+              corner(0, -half[1]),
+              corner(-half[0], -half[1]),
+            ],
+            () => 0.0036 * S,
+            { rows: 64, cols: 8, up: [1, 0, 0] },
+          ),
+          sweep(
+            [corner(-half[0], -0.004 * S), corner(half[0], -0.004 * S)],
+            () => 0.0024 * S,
+            { rows: 6, cols: 8, up: [1, 0, 0], round: [1, 1] },
+          ),
+          sweep(
+            [
+              corner(0, -0.004 * S),
+              [buckleX + 0.003 * S, buckleY, 0.012 * S],
+              [buckleX + 0.002 * S, buckleY, 0.022 * S],
+            ],
+            () => 0.0018 * S,
+            { rows: 8, cols: 6, up: [1, 0, 0], round: [1, 1] },
+          ),
+        ]),
       palette.accent,
       metalToon,
     ),
@@ -2182,7 +2329,6 @@ export function animeShapes(
   skinned(["hips", "spine", "chest"], [...dressParts, ...lacing]);
 
   // The skirt: pleats that flare from the waist, over its strands.
-  const skirtTop = J("skirt 1")[1];
   const skirtHem = J("skirt 1 tip")[1];
   skinned(
     [
@@ -2204,7 +2350,8 @@ export function animeShapes(
             const angle = (c / cols) * TAU;
             const base = torso(skirtTop);
             const flare = mix(1, 1.85, t ** 0.9);
-            const fold = 1 + (0.012 + 0.06 * t) * (pleat(angle) - 0.5);
+            // Deep enough that each pleat has a lit face and a dark one.
+            const fold = 1 + (0.02 + 0.085 * t) * (pleat(angle) - 0.5);
             const [x, z] = oval(
               angle,
               (base.front + 0.02 * S) * flare * fold,
@@ -2231,6 +2378,8 @@ export function animeShapes(
         },
         cloth,
         clothToon,
+        // (Where a lifted knee folds it, its back shows, not a hole.)
+        { double: true },
       ),
     ],
   );
@@ -2257,9 +2406,43 @@ export function animeShapes(
       { solid: true },
     );
   };
+  // Its lace at the front: an openwork knot of loops, a scalloped fall under
+  // it and a drop, standing just off the band.
+  const lace = (): THREE.BufferGeometry => {
+    const y = neckY + 0.7 * (neckTop - neckY) - 0.004 * S;
+    const x = 0.031 * S * Math.sqrt(W) + 0.0095 * S;
+    const loop = (cy: number, cz: number, r: number, squash = 1) =>
+      sweep(
+        Array.from({ length: 17 }, (_, i): V3 => {
+          const a = (i / 16) * TAU;
+          return [
+            x + 0.0015 * S * Math.cos(a * 2),
+            y + cy + r * Math.sin(a) * squash,
+            cz + r * Math.cos(a),
+          ];
+        }),
+        () => 0.0013 * S,
+        { rows: 24, cols: 6, up: [1, 0, 0] },
+      );
+    const r = 0.0085 * S;
+    const k = 1.35 * S;
+    return merged([
+      loop(0, 0, r * 0.75),
+      loop(0.007 * k, 0, r, 0.8),
+      loop(-0.008 * k, 0, r, 0.9),
+      loop(0, 0.009 * k, r, 0.85),
+      loop(0, -0.009 * k, r, 0.85),
+      loop(-0.004 * k, 0.017 * k, r * 0.75),
+      loop(-0.004 * k, -0.017 * k, r * 0.75),
+      loop(-0.019 * k, 0, r * 0.65, 1.3),
+    ]);
+  };
   attach(
     "neck",
-    [part(choker, cloth, clothToon)].map((p) => ({
+    [
+      part(choker, cloth, clothToon),
+      part(lace, lerp3(cloth, WHITE, 0.06), toonFor(cloth, { outline: 0.6 })),
+    ].map((p) => ({
       ...p,
       geometry: shiftTo(p.geometry, J("neck")),
     })),
@@ -2346,11 +2529,11 @@ export function animeShapes(
     for (const [side] of SIDES)
       text.push(
         `sway "twin tail ${side} 1" {`,
-        "stiffness 55",
-        "damping 4",
+        "stiffness 70",
+        "damping 6",
         `radius ${num(0.045 * S)}`,
-        "limit 0.32",
-        `collide "head" radius ${num(0.11 * S)} position 0 ${num(0.1 * S)} 0`,
+        "limit 0.3",
+        `collide "head" radius ${num(0.125 * S)} position 0 ${num(0.1 * S)} 0`,
         `collide "chest" radius ${num(0.11 * S)} position ${num(-0.03 * S)} ${num(0.06 * S)} 0`,
         `collide "upper arm ${side}" radius ${num(0.05 * S)} to "forearm ${side}"`,
         "}",
@@ -2360,14 +2543,17 @@ export function animeShapes(
       text.push(
         `sway "skirt ${i}" {`,
         // Starched: it keeps its flare, and gravity pulls it in little.
-        "stiffness 90",
-        "damping 6",
+        "stiffness 120",
+        "damping 14",
         "gravity 2.5",
         `radius ${num(0.012 * S)}`,
-        "limit 0.3",
+        // Room to be lifted by a knee raised in a step or a kick, by a thigh
+        // as thick as the leg is, so the leg does not show through it; stiff
+        // and damped, so it does not fly.
+        "limit 0.42",
         ...SIDES.map(
           ([side]) =>
-            `collide "thigh ${side}" radius ${num(0.05 * S)} position 0 ${num(-0.1 * S)} 0 to "shin ${side}"`,
+            `collide "thigh ${side}" radius ${num(0.082 * S)} position 0 ${num(-0.07 * S)} 0 to "shin ${side}"`,
         ),
         "}",
       );

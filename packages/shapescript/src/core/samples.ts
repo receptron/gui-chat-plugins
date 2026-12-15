@@ -5078,8 +5078,8 @@ rig anime {
         sidestep beats 4 right with wave left
         heel beats 4 right with point right
         spin bars 1 left with jazz
-        kick beats 4 with point left
-        spin bars 1 right
+        kick beats 4 with hips
+        spin bars 1 right with cheer
         hold bars 1 with jazz
     }
     face {
@@ -5107,16 +5107,16 @@ rig anime {
 camera {
     fov 0.2
     ease smooth
-    key 0 position 0 1.6 6.5 target "idol"
-    key bar 2 position 1.8 1.4 4.6 target "idol"
-    key bar 2.75 cut position 0.15 1.46 1.35 target "idol/head" fov 0.12
-    key bar 3.75 position -0.25 1.42 1.2 target "idol/head"
-    key bar 3.75 cut position 3 2.2 4 target "idol" fov 0.2
-    key bar 5 position -3 2.2 4 target "idol"
-    key bar 5 cut position 1.4 0.4 3.2 target "idol" fov 0.2
-    key bar 6.5 position -1.6 0.5 3 target "idol"
-    key bar 6.5 cut position 0 4.6 4.4 target 0 0.8 0 fov 0.22
-    key bar 8 position 0 1.6 6.5 target "idol" fov 0.2
+    key 0 position 0 1.45 3.2 target "idol/spine"
+    key bar 2 position 1.5 1.4 2.8 target "idol/spine"
+    key bar 2.75 cut position 0.15 1.5 1.85 target "idol/head" fov 0.12
+    key bar 3.75 position -0.25 1.48 1.75 target "idol/head"
+    key bar 3.75 cut position 2.3 1.9 2.6 target "idol/spine" fov 0.2
+    key bar 5 position -2.3 1.9 2.6 target "idol/spine"
+    key bar 5 cut position 1.2 0.5 2.9 target "idol" fov 0.2
+    key bar 6.5 position -1.4 0.55 2.7 target "idol"
+    key bar 6.5 cut position 0 3.4 3.6 target 0 0.85 0 fov 0.22
+    key bar 8 position 0 1.45 3.2 target "idol/spine" fov 0.2
 }
 
 // ── Stars as she spins, and confetti for the last bars

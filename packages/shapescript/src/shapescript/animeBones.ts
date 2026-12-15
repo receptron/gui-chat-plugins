@@ -146,11 +146,14 @@ export function animeBones(
   ];
   for (const [side, z] of SIDES) {
     let at = inHead([-0.2, 0.84, z * 0.37]);
+    // Out and a little up from the tie, over in an arc, and down: each turn
+    // from one bone to the next under a third of a turn, so it hangs as a
+    // curve and not a kinked pipe.
     const steps: V3[] = [
-      [-0.1, -0.03, z * 0.4],
-      [-0.08, -0.42, z * 0.15],
-      [-0.03, -0.46, z * 0.03],
-      [0.02, -0.44, -z * 0.03],
+      [-0.08, 0.04, z * 0.3],
+      [-0.07, -0.3, z * 0.2],
+      [-0.04, -0.44, z * 0.05],
+      [0.01, -0.44, -z * 0.03],
     ];
     for (let joint = 0; joint < TAIL_JOINTS; joint++) {
       const name =

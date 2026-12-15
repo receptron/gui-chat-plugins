@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { parseShapeScript } from "../src/shapescript/parser";
 import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
 import { animationOf, seekPose } from "../src/shapescript/pose";
+import { posedGeometry } from "../src/shapescript/skin";
 import { toonOf, TOON_DEFAULTS } from "../src/shapescript/toon";
 import { outlinesOf } from "../src/display/outline";
 import { animeSwings } from "../src/shapescript/animeBones";
@@ -171,6 +172,147 @@ describe("rig anime", () => {
     const open = turnOf(group, "index right 2");
     assert.ok(open > 0.2 && open < 0.4, `open ${open}`);
     disposeObject3D(group);
+  });
+
+  // What the review of its first drawing found, each kept from coming back.
+  describe("as it is drawn", () => {
+    // Colours no other part has, to find each part by.
+    const script = (dance = "") =>
+      `rig anime {\n hair 1 0.72 0.3\n skin 1 0.84 0.74\n color 0.05 0.04 0.06\n accent 0.9 0.6 0.2\n${dance}\n}`;
+    const colored = (root: THREE.Object3D, rgb: readonly number[]) =>
+      meshes(root).filter((mesh) => {
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        return (
+          !Array.isArray(mesh.material) &&
+          material.color &&
+          Math.abs(material.color.r - (rgb[0] as number)) < 1e-3 &&
+          Math.abs(material.color.g - (rgb[1] as number)) < 1e-3 &&
+          Math.abs(material.color.b - (rgb[2] as number)) < 1e-3
+        );
+      });
+    const jointY = (root: THREE.Object3D, name: string): number =>
+      named(root, name).getWorldPosition(new THREE.Vector3()).y;
+
+    it("wears its buckle on the belt, over the skirt, not buried in it", () => {
+      const group = model(script());
+      group.updateMatrixWorld(true);
+      const gold = colored(group, [0.9, 0.6, 0.2]);
+      // The eyelets and the buckle; the buckle is the lowest.
+      const boxes = gold.map((mesh) => new THREE.Box3().setFromObject(mesh));
+      const buckle = boxes.reduce((a, b) => (a.min.y < b.min.y ? a : b));
+      assert.ok(
+        buckle.min.y > jointY(group, "skirt 1"),
+        `buckle from ${buckle.min.y}, skirt's top ${jointY(group, "skirt 1")}`,
+      );
+      // And it stands out in front of the skirt's top.
+      const skirt = meshes(group).find(
+        (mesh) => (mesh.material as THREE.Material).side === THREE.DoubleSide,
+      );
+      assert.ok(skirt, "the skirt is drawn from both sides");
+      const front = new THREE.Box3().setFromObject(skirt);
+      assert.ok(buckle.max.x > front.max.x * 0.6);
+      disposeObject3D(group);
+    });
+
+    it("draws its skirt from both sides, and nothing else", () => {
+      const group = model(script());
+      const both = meshes(group).filter(
+        (mesh) => (mesh.material as THREE.Material).side === THREE.DoubleSide,
+      );
+      assert.equal(both.length, 1);
+      disposeObject3D(group);
+    });
+
+    it("ends the bare leg above the knee, inside the boot, so none shows through it", () => {
+      const group = model(script());
+      group.updateMatrixWorld(true);
+      const knee = Math.max(
+        jointY(group, "shin left"),
+        jointY(group, "shin right"),
+      );
+      // (The legs are the bare skin wholly below the waist.)
+      const waist = jointY(group, "spine");
+      const legs = colored(group, [1, 0.84, 0.74])
+        .map((mesh) => new THREE.Box3().setFromObject(mesh))
+        .filter((box) => box.max.y < waist);
+      assert.equal(legs.length, 2, "two bare legs");
+      for (const leg of legs)
+        assert.ok(
+          leg.min.y > knee,
+          `a leg's skin to ${leg.min.y}, knee ${knee}`,
+        );
+      disposeObject3D(group);
+    });
+
+    it("fills each shoulder's joint with a part of its upper arm's own", () => {
+      const group = model(script());
+      for (const side of ["left", "right"]) {
+        let held = 0;
+        named(group, `upper arm ${side}`).children.forEach((child) =>
+          child.traverse((each) => {
+            if ((each as THREE.Mesh).isMesh) held++;
+          }),
+        );
+        assert.ok(held >= 1, `${side} shoulder`);
+      }
+      disposeObject3D(group);
+    });
+
+    it("keeps its twin tails slim and whole as they swing, with no spike", () => {
+      const group = model(
+        script(
+          " dance {\n step bars 1 with cheer\n sidestep beats 4 left with wave right\n sidestep beats 4 right with cheek\n spin bars 1 left with cheer\n kick beats 4 with hips\n }",
+        ),
+      );
+      const tails = colored(group, [1, 0.72, 0.3]).filter(
+        (mesh) => (mesh as THREE.SkinnedMesh).isSkinnedMesh,
+      ) as THREE.SkinnedMesh[];
+      assert.equal(tails.length, 2, "two tails, each a skin of its bones");
+      const head =
+        jointY(group, "head") - new THREE.Box3().setFromObject(group).min.y;
+      const swung: number[] = [];
+      for (const time of [0, 1.3, 2.6, 4.4, 5.63, 7.1, 8.4]) {
+        seekPose(group, time);
+        group.updateMatrixWorld(true);
+        for (const [index, tail] of tails.entries()) {
+          const side = index === 0 ? "left" : "right";
+          const chain = [1, 2, 3, 4, "tip"].map((n) =>
+            named(group, `twin tail ${side} ${n}`).getWorldPosition(
+              new THREE.Vector3(),
+            ),
+          );
+          const posed = posedGeometry(tail);
+          const position = posed.getAttribute("position");
+          const p = new THREE.Vector3();
+          const closest = new THREE.Vector3();
+          let most = 0;
+          for (let i = 0; i < position.count; i++) {
+            p.fromBufferAttribute(position, i).applyMatrix4(tail.matrixWorld);
+            let near = Infinity;
+            for (let k = 0; k + 1 < chain.length; k++) {
+              new THREE.Line3(chain[k], chain[k + 1]).closestPointToPoint(
+                p,
+                true,
+                closest,
+              );
+              near = Math.min(near, closest.distanceTo(p));
+            }
+            most = Math.max(most, near);
+          }
+          posed.dispose();
+          // Within a slim bundle round its bones, wherever it swings: about
+          // a twenty-fifth of the figure's height to the head.
+          assert.ok(
+            most < 0.042 * head,
+            `${side} tail at ${time}s reaches ${most} from its bones (${head})`,
+          );
+        }
+        swung.push(turnOf(group, "twin tail left 2"));
+      }
+      // (And they did swing, as it was read.)
+      assert.ok(Math.max(...swung) - Math.min(...swung) > 0.02, `${swung}`);
+      disposeObject3D(group);
+    });
   });
 
   it("takes its own colours and refuses what is not one", () => {

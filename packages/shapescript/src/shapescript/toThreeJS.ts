@@ -3599,14 +3599,17 @@ export class Converter {
           shares.getY(i) * state.color.g,
           shares.getZ(i) * state.color.b,
         );
-    const mesh = this.makeMesh(
-      geometry,
-      this.createMaterial(
-        { properties: {} },
-        state,
-        geometry.hasAttribute("color"),
-      ),
+    let material = this.createMaterial(
+      { properties: {} },
+      state,
+      geometry.hasAttribute("color"),
     );
+    if (node.double && !Array.isArray(material)) {
+      // (Its own copy: the one made may be shared with other shapes.)
+      material = material.clone();
+      material.side = THREE.DoubleSide;
+    }
+    const mesh = this.makeMesh(geometry, material);
     if (node.name) mesh.name = node.name;
     this.applyCurrentTransform(mesh);
     return mesh;
