@@ -8,6 +8,7 @@
 // time gives the same numbers, bit for bit, in whatever order it is reached.
 
 import * as THREE from "three";
+import { skinsOf } from "./skin";
 
 /** The most `key` lines one `animate` block takes. */
 export const MAX_POSE_KEYS = 1024;
@@ -89,6 +90,10 @@ export interface PoseTrack {
   /** In place of `orientation`: for a `ball`, at the same times as its
    *  `position`; for a bone an `ik` turns, the only thing keyed. */
   turn?: PoseTurn;
+  /** For a joint a `skinned` mesh bends over (`skin.ts`): the target goes
+   *  half as far from the frame as the rest of this says, and turns half as
+   *  far. The other lines are then a bone's, whose track this is a copy of. */
+  half?: true;
 }
 
 /** What moves in a model: read with `animationOf`. */
@@ -264,6 +269,18 @@ function readTrack(
     read(track.size, 2);
     SCALE.set(...NUMBERS);
   } else SCALE.copy(rest.scale);
+  if (track.half) {
+    POSITION.multiplyScalar(0.5);
+    // Halfway from no turn: the middle of the two, made a turn again. The
+    // numbers an `orientation` gives go on past a half-turn, and so does
+    // this, up to a whole one. An `ik`'s may be either of the two quaternions
+    // of one turn: the nearer.
+    const { x, y, z, w } = QUATERNION;
+    const side = track.turn && w < 0 ? -1 : 1;
+    QUATERNION.set(side * x, side * y, side * z, side * w + 1);
+    if (QUATERNION.lengthSq() > 1e-12) QUATERNION.normalize();
+    else QUATERNION.identity();
+  }
 }
 
 /** Where a track has its group in the group's parent at a time, without
@@ -274,6 +291,14 @@ export function poseMatrixAt(track: PoseTrack, time: number): THREE.Matrix4 {
   return track.frame ? placed.premultiply(track.frame) : placed;
 }
 
+/** Have a skinned mesh measured afresh when next asked how large it is. */
+export function forgetBounds(skin: THREE.SkinnedMesh): void {
+  // (Null is three's own word for "not measured"; its types have no null.)
+  const bounds = skin as { boundingBox: unknown; boundingSphere: unknown };
+  bounds.boundingBox = null;
+  bounds.boundingSphere = null;
+}
+
 /** A model's tracks, and where its last seek left them. */
 class Pose implements ModelAnimation {
   readonly duration: number;
@@ -282,7 +307,12 @@ class Pose implements ModelAnimation {
   /** For each track, the key each of its channels was last found at. */
   private readonly hints: [number, number, number][];
 
-  constructor(readonly tracks: readonly PoseTrack[]) {
+  constructor(
+    readonly tracks: readonly PoseTrack[],
+    /** The meshes that bend with the groups: three.js keeps a box and a ball
+     *  of each, which are of the pose they were measured in. */
+    private readonly skins: readonly THREE.SkinnedMesh[] = [],
+  ) {
     let duration = 0;
     for (const track of tracks)
       for (const name of [...CHANNELS, "turn"] as const) {
@@ -299,6 +329,7 @@ class Pose implements ModelAnimation {
     this.tracks.forEach((track, index) =>
       this.place(track, at, this.hints[index] as [number, number, number]),
     );
+    for (const skin of this.skins) forgetBounds(skin);
     this.applied = at;
     return at;
   }
@@ -352,7 +383,7 @@ export function setAnimation(
   model: THREE.Object3D,
   tracks: readonly PoseTrack[],
 ): void {
-  const pose = new Pose(tracks);
+  const pose = new Pose(tracks, skinsOf(model));
   pose.seek(0);
   POSES.set(model, pose);
 }

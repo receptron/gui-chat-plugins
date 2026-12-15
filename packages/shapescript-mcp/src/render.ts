@@ -129,6 +129,14 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
   for (const mesh of meshes) {
     const geometry = mesh.geometry;
     const position = geometry.getAttribute("position");
+    // A mesh that bends over bones (`skinned`), as they have it now: each
+    // vertex once, however many triangles meet at it.
+    const bent = (mesh as Partial<THREE.SkinnedMesh>).isSkinnedMesh
+      ? new Float32Array(position.count * 3)
+      : undefined;
+    if (bent)
+      for (let vertex = 0; vertex < position.count; vertex++)
+        mesh.getVertexPosition(vertex, point).toArray(bent, vertex * 3);
     const index = geometry.index;
     const painted = geometry.getAttribute("color");
     const materials = Array.isArray(mesh.material)
@@ -156,7 +164,8 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
         let blue = 0;
         for (let k = 0; k < 3; k++) {
           const vertex = index ? index.getX(corner + k) : corner + k;
-          point.fromBufferAttribute(position, vertex);
+          if (bent) point.fromArray(bent, vertex * 3);
+          else point.fromBufferAttribute(position, vertex);
           point.applyMatrix4(mesh.matrixWorld);
           positions[at * 9 + k * 3] = point.x;
           positions[at * 9 + k * 3 + 1] = point.y;

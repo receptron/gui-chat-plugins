@@ -15,6 +15,7 @@ import {
   seekPose,
   type ModelAnimation,
 } from "../shapescript/pose";
+import { skinBox, skinsOf } from "../shapescript/skin";
 import type { ModelDisplay } from "./instancing";
 
 export interface ModelPlaybackOptions {
@@ -205,25 +206,35 @@ export function poseBoxReader(
   const moved = new Set(roots);
   const still = new THREE.Box3();
   const box = new THREE.Box3();
-  const measure = (object: THREE.Object3D): void => {
-    if (moved.has(object)) return;
+  const skins = skinsOf(model);
+  const bent = new Set<THREE.Object3D>(skins);
+  /** `object` and all it holds into `into`, but for what `apart` says and for
+   *  what bends, which is measured by its bones. */
+  const measure = (
+    object: THREE.Object3D,
+    into: THREE.Box3,
+    apart?: ReadonlySet<THREE.Object3D>,
+  ): void => {
+    if (apart?.has(object)) return;
     const { geometry } = object as Partial<THREE.Mesh>;
-    if (geometry) {
+    if (geometry && !bent.has(object)) {
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       if (geometry.boundingBox)
-        still.union(
+        into.union(
           box.copy(geometry.boundingBox).applyMatrix4(object.matrixWorld),
         );
     }
-    for (const child of object.children) measure(child);
+    for (const child of object.children) measure(child, into, apart);
   };
-  measure(model);
+  measure(model, still, moved);
   return (into) => {
     into.copy(still);
     for (const root of roots) {
       root.updateWorldMatrix(false, true);
-      into.union(box.setFromObject(root));
+      if (skins.length === 0) into.union(box.setFromObject(root));
+      else measure(root, into);
     }
+    for (const skin of skins) into.union(skinBox(skin, box));
     return into;
   };
 }

@@ -2638,7 +2638,7 @@ time, a download picked while it plays (the file is the pose at the click, and t
 goes on), and `renderShapeScript`'s sheet and viewer still at a time.
 
 Not yet: a choice not to loop, keys from a loop, an ease for each key, a repeat of a block's
-own, colours and materials, skinning.
+own, colours and materials.
 
 ### Characters: `skeleton`, `bone`, `attach`
 
@@ -2725,7 +2725,7 @@ formulas solve the knee so that a planted foot stays on its place on the turning
 0.001 of a unit). `scripts/measure-skeleton.ts` measures it and draws its stride. An `ik`, below,
 does that without the formulas.
 
-Not yet: smooth skinning, ready-made rigs and clips, blending (`PLAN.md`, phases 15 to 18).
+Not yet: ready-made rigs and clips, blending (`PLAN.md`, phases 16 to 18).
 
 ### Feet that stay put: `ik`
 
@@ -2827,6 +2827,103 @@ The tools say how still each lock is:
 The sample "The Lighthouse Keeper's Stairs" climbs a winding stair with its feet locked to the
 treads, steps on to a lift with both locked to that, and holds its rail with a hand that swung
 by its own lines on the way up.
+
+### One mesh over many bones: `skinned`
+
+Not upstream's. A bone's own shapes are rigid, so a knee made of them is two parts and a ball to
+hide the gap. What is in a `skinned { … }` block of a `skeleton` is one mesh that bends: an arm, a
+tail, a whole animal with no seam.
+
+```
+skeleton {
+    bone "shoulder" {
+        position 0 2 0
+        bone "elbow" {
+            position 0 -0.9 0
+            key 0 orientation 0
+            key 1 orientation -0.5
+            bone "wrist" {
+                position 0 -0.8 0
+                key 0 orientation 0
+                key 1 orientation 0.15
+            }
+        }
+    }
+    skinned {
+        blend "wrist" 0.1                      // a tighter bend there (a line few need)
+        smoothUnion {                          // where the bones rest, in the skeleton's space
+            blend 0.08
+            resolution 64
+            capsule 0 2 0 0 1.1 0 radius 0.18
+            capsule 0 1.1 0 0 0.3 0 radius 0.14
+            ball 0 0.2 0 radius 0.18
+        }
+    }
+}
+```
+
+Any shape will do, and several, each with its material: a `tube`, a `smoothUnion`, a `loft`, a
+`subdivision`. Write them **where the bones rest**, in the skeleton's own space. A bone may carry
+rigid shapes as well (eyes, a hat). No weights are needed; three lines change what is worked out:
+
+| Line                                               | What it says                                                                                                                                                                                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bones "a" "b"`                                    | Follow these bones only, and those between them: the mesh of one arm, not the hip beside it.                                                                                                        |
+| `blend 0.2`, `blend "knee" 0.2`                    | How far each side of a joint the bend is spread, for every joint or for one. 0 is a hard fold. Without it, as far as the mesh is thick at that joint, and no more than half the shorter bone there. |
+| `weight "head" position x y z radius r [amount a]` | What is in this ball follows this bone: wholly to half its radius, and less from there to its edge. `amount` 0.5 for half as much.                                                                  |
+
+A bone's name of several values goes in parentheses: `bones ("shin " called) ("foot " called)`.
+
+- **Weights** are worked out of where a point is and where the bones are, never of the triangles:
+  a point beyond a joint follows the bone after it, one before it the bone before, with an easing
+  over the `blend`. So two vertices in one place always move together and a closed mesh stays
+  closed. Four joints a vertex at most. Limbs that rest against one another, or against the body,
+  are told apart by distance alone: rest them apart, or give each a `skinned` with its `bones`.
+- **Vertices are added** where the mesh has too few to bend (a `cylinder` has none along its
+  length), on the surface as it was: the shape at rest does not change.
+- **Volume.** A mean of two turns is thinner than either, and a joint bent by the plain formula
+  pinches. So beside each bone that turns is a joint that turns half as far, and the bend goes
+  through it. It is still the one formula (linear blend skinning) that every viewer, glTF and USD
+  have; dual quaternions, which keep more, neither file format holds. Of a round arm, two bones
+  alone in brackets (`scripts/measure-skinning.ts`):
+
+  | Turn       | Volume kept     | Thinnest section |
+  | ---------- | --------------- | ---------------- |
+  | bend 45°   | 99.7 % (99.1 %) | 98.1 % (92.4 %)  |
+  | bend 90°   | 98.9 % (96.9 %) | 92.5 % (70.7 %)  |
+  | bend 135°  | 97.7 % (94.7 %) | 83.3 % (38.3 %)  |
+  | twist 90°  | 98.0 % (94.2 %) | 85.5 % (50.0 %)  |
+  | twist 179° | 93.3 % (88.3 %) | 50.9 % (0 %)     |
+
+  The inside of a sharp bend presses into itself, as no skinning of this kind prevents, and
+  muscles do not bulge. Spread a large turn over several bones. A turn of more than 180° goes the
+  short way for the half joint, and a warning says so.
+
+- **Normals** turn with the bones. They are within 4° of the bent surface's own (mean over an arm,
+  bent or twisted 90°), and 7° at 135°.
+- **With `key`, `motion` and `ik`** there is nothing to do: the mesh follows the bones, whatever
+  turns them.
+- **What reads the bent mesh**: both viewers, the report and the size at a `time`, the pictures,
+  an STL, a still GLB and a still USDZ (a plain mesh in that pose). With the motion, a GLB has a
+  glTF skin and a USDZ a USD skeleton (`UsdSkel`). In a boolean, a `scatter` or another block that
+  makes one shape it is the plain mesh of time 0. A pattern or a `noise` stays on the skin where
+  it was at rest.
+- **Costs and limits.** A seek moves bones and no vertex; the graphics card bends the mesh. Each
+  shape in a `skinned`, the block and each half joint count as an object, and the vertices added
+  count toward the model's. The weighing is counted before it is done: 16,000,000 steps a model
+  (`MAX_SKIN_WORK`), and 256 `weight` lines a block (`MAX_SKIN_PAINTS`). An animated USDZ writes
+  every joint at every time, 400,000 in all. A skinned mesh is not instanced.
+- **What is refused** names the line: a `skinned` outside a skeleton or in a bone, a bone in one, an
+  empty one, a name that is no bone's. A skin that nothing bends is built as a plain mesh, with a
+  warning. `skinned`, `bones`, `blend` and `weight` are not keywords; a script that defines one means
+  its own.
+
+The tools say where each mesh bends:
+`Skeleton (line 1): 3 bones, 2 with motion: shoulder (elbow (wrist)). Skinned: line 15, 3068 vertices (444 added to bend), bends at elbow (blend 0.19), wrist (blend 0.1).`
+`sceneInfoOf(model).skeletons[0].skins` has the same: the bones (indices), `bends`, `vertices`, `added`.
+
+The sample "The Elephant's Bow" is one mesh from trunk to tail over 25 bones, with its feet locked
+to a drum by `ik`.
 `scripts/verify-playback.ts` holds both viewers to it.
 
 Not yet: limbs of more than two bones, a limit on how far a joint turns, a foot that rolls from
@@ -3063,7 +3160,8 @@ const posed = await shapeScriptToGlb(script, { animation: true, time: 1.5 }); //
   or scale; a USDZ gets time samples on each moving prim's `xformOp:translate`, `orient` and
   `scale`, with the stage's `startTimeCode`, `endTimeCode` and 60 time codes a second. A channel
   that stays is not written. A block is written in its parent's space, so a joint inside a joint
-  is carried by the file's own tree, as in the model.
+  is carried by the file's own tree, as in the model. A `skinned` mesh has a glTF skin in a GLB,
+  and in a USDZ a `Skeleton` with a `SkelAnimation` of its own.
 - **What is sampled.** A player goes evenly between two samples: a straight line for a position
   and a scale, the shorter turn for a rotation. So the samples are every key; under `ease hold`,
   the old value one tick before each key (a jump takes one tick, not no time); and between keys:
@@ -3427,4 +3525,5 @@ yarn tsx scripts/verify-jingle.ts <dir> [--gpu]  # music against the model's tim
 yarn tsx scripts/visual-feedback.ts <dir>  # renderShapeScript's viewer still against its sheet, on a material and a light corrected (after yarn build)
 yarn tsx scripts/motion-study.ts  # the animate hierarchy against a skinned mesh and a simulated ball: seams, seeks and cost (PLAN.md, step 8)
 yarn tsx scripts/measure-skeleton.ts <dir> [--gpu]  # the walking robot: build, seek and frame time, file sizes, and stills of its stride (after yarn build)
+yarn tsx scripts/measure-skinning.ts  # a skinned arm bent and twisted: volume, thinnest section, normals; and the elephant's build, seek and files
 ```

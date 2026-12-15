@@ -563,6 +563,41 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           size 0.3 0.2 1
       }
   }
+- skinned (in a skeleton: one seamless mesh that bends over the bones — a soft arm, a tail, a trunk, an animal's
+  whole body — in place of rigid parts that overlap. Build the shape where the bones REST, in the skeleton's own
+  space, not in a bone: a smoothUnion whose capsules run from joint to joint, or a tube along them. Each part follows
+  the bones it lies along by itself; no weights are needed. Bones may carry rigid shapes too (eyes, a hat). Lines,
+  only when the result needs them: bones "a" "b" follows only these and those between them (one arm's mesh, not the
+  hip beside it); blend 0.2 is how far each side of a joint the bend is spread, blend "knee" 0.2 for one joint (none:
+  as far as the mesh is thick there; 0: a hard fold); weight "head" position X Y Z radius R makes what is in that ball
+  follow one bone (amount 0.5 for half). Rest the limbs apart from one another and from the body, or a part
+  follows the limb beside it. Keep a joint's turn under a right angle or so, and spread more over several bones. A
+  thing that spins goes in an animate in a bone, not in a bone of its own. The result lists where it bends):
+  skeleton {
+      duration 2
+      bone "upper" {
+          position 0 2 0
+          motion orientation 0.08 * sin(pi * time)
+          bone "lower" {
+              position 0 -0.8 0
+              motion orientation -0.2 + 0.15 * sin(pi * time)
+              bone "hand" {
+                  position 0 -0.7 0
+                  motion orientation 0.1 * sin(pi * time)
+              }
+          }
+      }
+      skinned {
+          smoothUnion {
+              blend 0.08
+              resolution 64
+              color 0.9 0.6 0.4
+              capsule 0 2 0 0 1.2 0 radius 0.17
+              capsule 0 1.2 0 0 0.5 0 radius 0.14
+              ball 0 0.4 0 radius 0.18
+          }
+      }
+  }
 - physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes that stand
   still — a marble run, a drop, a pile. One block a script; write no keys, the motion is worked out once as the
   model is built. duration is seconds (required, 30 at most). gravity is how much downward (9.8; or x y z),

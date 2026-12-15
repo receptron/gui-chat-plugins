@@ -15,7 +15,9 @@ import {
 } from "./clip";
 import { withSharedResources } from "./share";
 import { refractionOf, withoutRefraction } from "../shapescript/refraction";
+import { cloneModel, skinsOf, withPosedSkins } from "../shapescript/skin";
 import { withoutTextures } from "../shapescript/textures";
+import { usdzSkins } from "./usdzSkin";
 
 /** The MIME type a `.usdz` is served / downloaded as (Apple's registration). */
 export const USDZ_MIME_TYPE = "model/vnd.usdz+zip";
@@ -38,6 +40,10 @@ export const USDZ_EXTENSION = ".usdz";
  *  `USDZ_TIME_CODES_PER_SECOND`. A channel that does not move is the value
  *  the tree stands at.
  *
+ *  A `skinned` mesh is bent by a USD skeleton in a file with a clip
+ *  (`./usdzSkin`), and is the plain mesh of the pose it stands in in a still
+ *  one.
+ *
  *  The format has no refraction: glass that bends what is behind it is
  *  written see-through by its opacity, as `material glass` is. */
 export async function sceneToUsdz(
@@ -47,7 +53,10 @@ export async function sceneToUsdz(
   // No picture is written, as in a GLB: a textured shape is written in its
   // plain colour, from a copy, so a tree that is on screen keeps its pictures
   // while this is awaited.
-  const plain = withoutTextures(object);
+  const posed = clip
+    ? { root: object, dispose: () => undefined }
+    : withPosedSkins(object);
+  const plain = withoutTextures(posed.root);
   // The clip is tied to the copy before any mesh of it is split by colour:
   // until then the copy has the shape of the tree handed in.
   let animation: THREE.AnimationClip | undefined;
@@ -56,6 +65,10 @@ export async function sceneToUsdz(
   });
   try {
     const exporter = new USDZExporter();
+    const withSkins =
+      animation && skinsOf(root).length > 0
+        ? usdzSkins(root, animation, USDZ_TIME_CODES_PER_SECOND)
+        : undefined;
     const buffer = await withSharedResources(root, (shared) =>
       exporter.parseAsync(
         shared,
@@ -68,10 +81,11 @@ export async function sceneToUsdz(
           : { quickLookCompatible: true },
       ),
     );
-    return new Uint8Array(buffer);
+    return withSkins ? withSkins(buffer) : new Uint8Array(buffer);
   } finally {
     dispose();
     plain.dispose();
+    posed.dispose();
   }
 }
 
@@ -96,7 +110,7 @@ function withPlainColours(
 } {
   // Wrapped so a vertex-coloured mesh handed in on its own has a parent to be
   // swapped out of.
-  const copy = object.clone();
+  const copy = cloneModel(object);
   copied(copy);
   const root = new THREE.Group().add(copy);
   const created: { dispose(): void }[] = [];
@@ -176,7 +190,11 @@ function splitByColour(mesh: THREE.Mesh): THREE.Mesh[] {
     const material = base.clone();
     material.vertexColors = false;
     material.color.copy(base.color).multiply(colour);
-    return new THREE.Mesh(geometry, material);
+    const skin = mesh as THREE.SkinnedMesh;
+    if (!skin.isSkinnedMesh) return new THREE.Mesh(geometry, material);
+    const part = new THREE.SkinnedMesh(geometry, material);
+    part.bind(skin.skeleton, skin.bindMatrix);
+    return part;
   });
   if (source !== mesh.geometry) source.dispose();
   return parts;

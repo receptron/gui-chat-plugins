@@ -189,6 +189,8 @@ export type SceneNode =
   | BoneNode
   | AttachNode
   | IkNode
+  | SkinnedNode
+  | SkinLineNode
   | PhysicsNode
   | PhysicsBodyNode
   | JingleNode
@@ -907,6 +909,33 @@ export interface IkForCommand {
   variable: string;
   iterable: Expression;
   commands: IkCommand[];
+}
+
+/** `skinned { blend 0.2; tube { … } }` in a `skeleton`: the shapes its block
+ *  builds, as they are while the bones rest, bent over the bones. Its
+ *  `bones`, `blend` and `weight` lines are among its statements, so loops and
+ *  conditions may make them. Not upstream's: an extension of this package. */
+export interface SkinnedNode {
+  type: "skinned";
+  line?: number;
+  children: SceneNode[];
+}
+
+/** One line of a `skinned` that says how it follows the bones:
+ *  `bones "a" "b"` (only these), `blend 0.2` or `blend "knee" 0.2` (half the
+ *  length of the band a joint bends over), and `weight "hand" position x y z
+ *  radius r [amount a]` (what is there follows that bone). */
+export interface SkinLineNode {
+  type: "skinLine";
+  kind: "bones" | "blend" | "weight";
+  line: number;
+  /** The names after `bones`, one a value; or the values of the one name of a
+   *  `blend` or a `weight`, written together: none for every joint's `blend`. */
+  name: Expression[];
+  value?: Expression;
+  position?: Expression[];
+  radius?: Expression;
+  amount?: Expression;
 }
 
 /** `physics { duration 6; gravity 0 -9.8 0; ball { … }; box { … }; … }`: a

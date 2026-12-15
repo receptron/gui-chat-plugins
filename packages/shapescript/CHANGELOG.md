@@ -638,6 +638,18 @@
     the tool's answer says so. New on `.`: `MAX_IK_SOLVES`, `MAX_IK_SPANS` and the type `SkeletonIk`.
     A bone's track may have a `turn` (a rotation's keys) with no `position`.
   - New sample: "The Lighthouse Keeper's Stairs", a winding stair climbed and a lift ridden down.
+- **One mesh that bends over many bones: `skinned { … }` in a `skeleton`.** An extension of this
+  package. Its shapes follow the bones they lie along, with weights worked out of places alone, so
+  a closed mesh stays closed; vertices are added where it bends. A joint that turns half as far
+  beside each bone keeps the bend from pinching: at a right angle the thinnest section of a round
+  arm keeps 92.5 % of its area, not 70.7 %. `bones`, `blend` and `weight` lines change what is worked
+  out. Keys, `motion` and `ik` move it alike. The report, pictures, an STL and still files have the
+  bent mesh; an animated GLB has a glTF skin, an animated USDZ a USD skeleton. None of the words is a
+  keyword, and a script without a `skinned` is what it was (README, "One mesh over many bones").
+  - `sceneInfoOf(model).skeletons[…].skins` has each one's bones, bends and vertices, and the tool's
+    answer says so. New on `.`: `MAX_SKIN_WORK`, `MAX_SKIN_PAINTS` and the type `SkeletonSkin`. A
+    bone's track may be `half`.
+  - New sample: "The Elephant's Bow", one mesh from trunk to tail on a circus drum.
 
 ## 8.4.1
 

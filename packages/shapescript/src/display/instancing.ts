@@ -27,6 +27,8 @@
 import * as THREE from "three";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
+import { forgetBounds } from "../shapescript/pose";
+import { skinsOf } from "../shapescript/skin";
 import { movedRoots } from "./playback";
 
 /** The fewest meshes that are drawn as one. */
@@ -336,6 +338,9 @@ export function createModelDisplay(
   root.matrixAutoUpdate = false;
   /** What stands in for each moving object of the model. */
   const followers: [THREE.Object3D, THREE.Object3D][] = [];
+  /** The stand-ins that bend: each reads the model's own bones, which move
+   *  whether or not the mesh itself does. */
+  const skins: THREE.SkinnedMesh[] = [];
   try {
     const runOf = new Map<THREE.Object3D, THREE.Mesh[]>();
     for (const run of runs) for (const mesh of run) runOf.set(mesh, run);
@@ -354,6 +359,7 @@ export function createModelDisplay(
       root.add(drawn);
     }
     root.updateMatrixWorld(true);
+    skins.push(...skinsOf(root));
   } catch {
     // (An object that cannot be copied.) Nothing of the model was changed.
     for (const drawn of made) drawn.dispose();
@@ -375,13 +381,14 @@ export function createModelDisplay(
       return (instanceId === undefined ? undefined : from[instanceId]) ?? null;
     },
     sync() {
-      if (followers.length === 0) return;
+      if (roots.length === 0) return;
       // The model is not in the scene, so nothing else reads its pose.
       for (const moved of roots) moved.updateWorldMatrix(false, true);
       for (const [drawn, object] of followers) {
         drawn.matrix.copy(object.matrixWorld);
         drawn.matrixWorldNeedsUpdate = true;
       }
+      for (const skin of skins) forgetBounds(skin);
     },
     dispose() {
       root.removeFromParent();
@@ -389,6 +396,7 @@ export function createModelDisplay(
       for (const drawn of made) drawn.dispose();
       made.length = 0;
       followers.length = 0;
+      skins.length = 0;
       sources.clear();
     },
   };

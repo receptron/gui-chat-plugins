@@ -10,6 +10,7 @@
 // canvas makes however it likes.
 
 import * as THREE from "three";
+import { cloneModel } from "./skin";
 
 /** One picture: `width` × `height` pixels of red, green, blue and alpha, a
  *  byte each (sRGB), row by row from the TOP row, left to right. A browser's
@@ -336,7 +337,7 @@ export function withoutTextures(root: THREE.Object3D): {
     }
     return made;
   };
-  const copy = root.clone();
+  const copy = cloneModel(root);
   copy.traverse((object) => {
     const mesh = object as Partial<THREE.Mesh>;
     if (!mesh.material) return;
