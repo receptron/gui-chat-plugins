@@ -76,6 +76,8 @@ import {
   PhysicsNode,
   PhysicsBodyNode,
   JingleNode,
+  FormationNode,
+  ParticlesNode,
   AxisName,
   TextNode,
   ShapeProperties,
@@ -143,7 +145,7 @@ const RIG_CLIP_OPTIONS: readonly RigClipOption[] = [
 type SceneBlock = "camera" | "light";
 /** The words a `key` line of a `camera` or a `light` takes. */
 const STAGE_KEY_WORDS: Record<SceneBlock, readonly string[]> = {
-  camera: ["position", "orientation", "target", "fov"],
+  camera: ["position", "orientation", "target", "fov", "follow"],
   light: [
     "color",
     "colour",
@@ -2011,6 +2013,8 @@ export class Parser {
       this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
       this.isJingleBlock(token) ||
+      this.isFormationBlock(token) ||
+      this.isParticlesBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2446,6 +2450,161 @@ export class Parser {
   private parseJingle(): JingleNode {
     const { line } = this.advance(); // consume 'jingle'
     return { type: "jingle", line, fields: this.parseSceneFields("jingle") };
+  }
+
+  /** `formation {`, on the same terms as `jingle {`. */
+  private isFormationBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "formation");
+  }
+
+  /** `particles confetti {` or `particles stars {`, where the script has given
+   *  `particles` no meaning of its own. Any word may stand for the kind, so
+   *  that what is wrong is said. */
+  private isParticlesBlock(token: Token): boolean {
+    const kind = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "particles") &&
+      kind.line === token.line &&
+      danceWord(kind) !== undefined &&
+      this.peek(2).type === TokenType.LBRACE &&
+      !this.isTaken("particles")
+    );
+  }
+
+  /** A word of a line of a `formation` or a `particles` block, whatever it
+   *  is to the rest of the language (`position`, `color` and `seed` are
+   *  keywords there): undefined for what is not a word. */
+  private lineWord(token: Token): string | undefined {
+    return token.type !== TokenType.STRING &&
+      typeof token.value === "string" &&
+      /^[a-z]+$/i.test(token.value)
+      ? token.value.toLowerCase()
+      : undefined;
+  }
+
+  /** `bar` or `beat` before a time, on the line of `word`. */
+  private timeUnit(word: Token): "bar" | "beat" | undefined {
+    const counted = this.current();
+    const unit =
+      counted.line === word.line &&
+      (this.isWord(counted, "bar") || this.isWord(counted, "beat")) &&
+      this.peek().line === word.line &&
+      !this.isTaken(String(counted.value))
+        ? (String(counted.value) as "bar" | "beat")
+        : undefined;
+    if (unit) this.advance();
+    return unit;
+  }
+
+  /** `formation { face path; at bar 2 "lead" 1 0 0 face front; … }`: a
+   *  `face` line, and an `at` line a mark. */
+  private parseFormation(): FormationNode {
+    const { line } = this.advance(); // consume 'formation'
+    const usage =
+      '`at bar 2 "lead" -1 0 0.5`, `at 4.5 "partner" 1 0 0 face path`, or `face path`';
+    const wrong = (why: string, token: Token): ParseError =>
+      new ParseError(`${why} — ${usage}`, token.line, token.column);
+    const node: FormationNode = { type: "formation", line, marks: [] };
+    const facing = (token: Token): string => {
+      const said = this.lineWord(this.current());
+      if (this.current().line !== token.line || said === undefined)
+        throw wrong("`face` is `front` or `path`", token);
+      this.advance();
+      return said;
+    };
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const said = this.lineWord(token);
+      if (said === "face") {
+        if (node.face) throw wrong("A `formation` takes one `face`", token);
+        this.advance();
+        node.face = { line: token.line, value: facing(token) };
+      } else if (said === "at") {
+        this.advance();
+        const unit = this.timeUnit(token);
+        const onLine = (): boolean => this.current().line === token.line;
+        if (!onLine() || !this.startsValue())
+          throw wrong("An `at` needs its time", token);
+        const time = this.parsePathValue();
+        if (!onLine() || !this.startsValue())
+          throw wrong("An `at` needs the dancer's name in quotes", token);
+        const name = this.parsePathValue();
+        const place: Expression[] = [];
+        while (
+          onLine() &&
+          this.startsValue() &&
+          this.lineWord(this.current()) !== "face"
+        )
+          place.push(this.parsePathValue());
+        if (place.length === 0)
+          throw wrong("An `at` needs where the dancer stands, `x y z`", token);
+        const mark: FormationNode["marks"][number] = {
+          line: token.line,
+          ...(unit ? { unit } : {}),
+          time,
+          name,
+          place,
+        };
+        if (onLine() && this.lineWord(this.current()) === "face") {
+          const face = this.advance();
+          mark.face = facing(face);
+        }
+        node.marks.push(mark);
+      } else
+        throw wrong(
+          `A \`formation\` has an \`at\` line a mark, and a \`face\`${said === undefined ? "" : `, not \`${said}\``}`,
+          token,
+        );
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `particles confetti { count 200; burst bar 4; color 1 0.8 0.2; … }`: a
+   *  word a line and its values; a `burst` may be counted in bars or beats.
+   *  Which words mean something is the converter's to say. */
+  private parseParticles(): ParticlesNode {
+    const { line } = this.advance(); // consume 'particles'
+    const kind = String(this.advance().value);
+    const node: ParticlesNode = { type: "particles", line, kind, lines: [] };
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const name = this.lineWord(token);
+      if (name === undefined)
+        throw new ParseError(
+          `A \`particles\` block has a word a line, then its values — \`count 200\`, \`burst bar 4\`, not \`${String(token.value)}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      const unit = name === "burst" ? this.timeUnit(token) : undefined;
+      const values: Expression[] = [];
+      while (this.current().line === token.line && this.startsValue())
+        values.push(this.parsePathValue());
+      node.lines.push({
+        line: token.line,
+        name: name === "colour" ? "color" : name,
+        ...(unit ? { unit } : {}),
+        values,
+      });
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
   }
 
   /** Steps over a block that could not be read, to its closing brace. */
@@ -5226,6 +5385,8 @@ export class Parser {
           if (physics === "physics") return this.parsePhysics();
           if (physics) return this.parsePhysicsBody(physics);
           if (this.isJingleBlock(token)) return this.parseJingle();
+          if (this.isFormationBlock(token)) return this.parseFormation();
+          if (this.isParticlesBlock(token)) return this.parseParticles();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

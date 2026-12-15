@@ -52,6 +52,12 @@ import {
   type RigSpan,
 } from "./rig";
 import { MAX_IK_SPANS } from "./ik";
+import {
+  MAX_TRAVEL_STEP,
+  travelAt,
+  travelsOf,
+  type TravelMark,
+} from "./formation";
 
 /** A dance's own moves, and the clips it may dance. */
 export const DANCE_STEPS = [
@@ -115,6 +121,9 @@ export interface DanceAsked {
   /** Beats over which one move blends into the next. */
   blend: number;
   moves: DanceMoveAsked[];
+  /** Where a `formation` has it stand, in the rig's own space from its first
+   *  mark, earliest first (`formation.ts`). */
+  travel?: readonly TravelMark[];
 }
 
 /** What a dance came to, for the report. */
@@ -138,6 +147,9 @@ export interface RigDance {
    *  both 0 for a dance that loops without a jump. */
   drift: number;
   turned: number;
+  /** Of a dancer a `formation` places: how many times it travels, and the
+   *  steps of each travel. */
+  travels?: { from: number; to: number; steps: number; stride: number }[];
 }
 
 export interface BakedDance {
@@ -1209,7 +1221,7 @@ export function bakeDance(
     }
     return { parts: [own], weight: 0 };
   };
-  const rawBody = (time: number): Body => {
+  const danceBody = (time: number): Body => {
     const { parts, weight } = mixAt(time);
     const bodies = parts.map(({ move, frame, local }) =>
       framedBody(frame, move.body(local)),
@@ -1218,7 +1230,7 @@ export function bakeDance(
       ? at(bodies, 0)
       : mixBodies(at(bodies, 0), at(bodies, 1), weight);
   };
-  const footAt = (index: number, time: number): FootPose => {
+  const danceFoot = (index: number, time: number): FootPose => {
     const { parts, weight } = mixAt(time);
     const feet = parts.map(({ move, frame, local }) =>
       framedFoot(frame, move.foot(index, local)),
@@ -1226,6 +1238,162 @@ export function bakeDance(
     return feet.length === 1
       ? at(feet, 0)
       : mixFeet(at(feet, 0), at(feet, 1), weight, at(limbs, index).length);
+  };
+
+  // ── Where a `formation` takes it: the body carried along its path, and
+  // the feet stepping there (`formation.ts`) ──
+  const marks = asked.travel ?? [];
+  marks.forEach((mark, index) => {
+    const where = mark.line === undefined ? "" : ` (line ${mark.line})`;
+    if (index > 0 && !(mark.time > (marks[index - 1] as TravelMark).time))
+      throw refuse(
+        `is placed by its \`formation\` at ${short(mark.time)} s${where}, which is not after its mark before`,
+      );
+    if (mark.time > duration + 1e-9)
+      throw refuse(
+        `is placed by its \`formation\` at ${short(mark.time)} s${where}, after its dance ends at ${short(duration)} s`,
+      );
+  });
+  const travels = travelsOf(marks, beat);
+  const stageAt = (time: number) => travelAt(marks, travels, time);
+  /** The body where the formation has it: moved, and turned about itself. */
+  const rawBody = (time: number): Body => {
+    const body = danceBody(time);
+    if (marks.length === 0) return body;
+    const { x, z, heading } = stageAt(time);
+    body.place.x += x;
+    body.place.z += z;
+    if (heading !== 0)
+      body.turn = new THREE.Quaternion()
+        .setFromAxisAngle(UP, heading)
+        .multiply(body.turn);
+    return body;
+  };
+  /** A foot where the dance has it, moved with the formation: where no
+   *  travel is, the formation stands still. */
+  const placedFoot = (index: number, time: number): FootPose => {
+    const foot = danceFoot(index, time);
+    if (marks.length === 0) return foot;
+    const { x, z } = stageAt(time);
+    foot.position.x += x;
+    foot.position.z += z;
+    return foot;
+  };
+  const headingOf = (turn: THREE.Quaternion): number => {
+    const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
+    return Math.atan2(-forward.z, forward.x);
+  };
+  /** Of each travel, each foot's plants: down from `from` to `to`, and in the
+   *  air from one to the next. */
+  type Down = { from: number; to: number; foot: FootPose };
+  const gaits: { from: number; to: number; plants: Down[][] }[] = [];
+  const travelled: NonNullable<RigDance["travels"]> = [];
+  for (const travel of travels) {
+    const span = travel.to - travel.from;
+    // (The foot on the side it goes to steps first: +z is its right.)
+    const lead: Role = Math.sin(travel.way) > 1e-9 ? "left" : "right";
+    const plan = (slots: number) => {
+      const slot = span / slots;
+      let longest = 0;
+      const plants = dancer.feet.map((foot, index) => {
+        const ownSlots = Array.from({ length: slots }, (_, j) => j).filter(
+          (j) => sideOf(lead, j) === foot.role,
+        );
+        const downs: Down[] = [
+          {
+            from: travel.from,
+            to: travel.from,
+            foot: placedFoot(index, travel.from),
+          },
+        ];
+        ownSlots.forEach((j, n) => {
+          const up = travel.from + (j + 0.12) * slot;
+          const down = travel.from + (j + 0.88) * slot;
+          at(downs, downs.length - 1).to = up;
+          let foot: FootPose;
+          if (n === ownSlots.length - 1) foot = placedFoot(index, travel.to);
+          else {
+            // Where the body will be over it, halfway through its time down.
+            const over = Math.min(travel.to, travel.from + (j + 1.5) * slot);
+            const body = rawBody(over);
+            const heading = headingOf(body.turn);
+            const home = dancer.feet[index]?.home ?? new THREE.Vector3();
+            const offset = new THREE.Vector3(
+              home.x - first.at[0],
+              0,
+              home.z - first.at[2],
+            ).applyAxisAngle(UP, heading);
+            foot = {
+              position: new THREE.Vector3(
+                body.place.x + offset.x,
+                home.y,
+                body.place.z + offset.z,
+              ),
+              heading,
+              tilt: 0,
+              flat: true,
+            };
+          }
+          const before = at(downs, downs.length - 1).foot.position;
+          longest = Math.max(
+            longest,
+            Math.hypot(foot.position.x - before.x, foot.position.z - before.z),
+          );
+          downs.push({ from: down, to: travel.to, foot });
+        });
+        return downs;
+      });
+      return { plants, longest };
+    };
+    let slots = Math.max(2, Math.round(span / beat));
+    let made = plan(slots);
+    if (made.longest > MAX_TRAVEL_STEP * leg) {
+      slots *= 2;
+      made = plan(slots);
+    }
+    if (made.longest > MAX_TRAVEL_STEP * leg)
+      throw refuse(
+        `travels ${short(Math.hypot(travel.bx - travel.ax, travel.bz - travel.az))} in ${short(span)} s to its mark${travel.line === undefined ? "" : ` on line ${travel.line}`}, ${short(made.longest / leg)} legs a step even at two steps a beat, and the most is ${MAX_TRAVEL_STEP} — give it more beats, or a nearer mark`,
+      );
+    gaits.push({ from: travel.from, to: travel.to, plants: made.plants });
+    travelled.push({
+      from: travel.from,
+      to: travel.to,
+      steps: slots,
+      stride: made.longest,
+    });
+  }
+  const footAt = (index: number, time: number): FootPose => {
+    const gait = gaits.find(({ from, to }) => time >= from && time <= to);
+    if (!gait) return placedFoot(index, time);
+    const downs = gait.plants[index] as Down[];
+    const found = downs.findIndex(({ to }) => time <= to + 1e-9);
+    const down = at(downs, found < 0 ? downs.length - 1 : found);
+    if (found < 0 || time >= down.from - 1e-9) {
+      const { position, heading, tilt, flat } = down.foot;
+      return { position: position.clone(), heading, tilt, flat };
+    }
+    // In the air, from the plant before to this one.
+    const before = at(downs, found - 1);
+    const share = clamped((time - before.to) / (down.from - before.to));
+    const gone = share * share * (3 - 2 * share) * 0.75 + share * 0.25;
+    const from = before.foot;
+    const to = down.foot;
+    const position = from.position.clone().lerp(to.position, gone);
+    position.y +=
+      Math.min(
+        0.14 * leg,
+        0.5 * from.position.distanceTo(to.position) + 0.04 * leg,
+      ) * hump(share);
+    return {
+      position,
+      heading:
+        from.heading +
+        (near(from.heading, to.heading) - from.heading) * eased(share),
+      tilt:
+        from.tilt + (to.tilt - from.tilt) * eased(share) + 0.15 * hump(share),
+      flat: false,
+    };
   };
   /** Where a leg's hip is, of a body. */
   const hipOf = (body: Body, name: string): THREE.Vector3 => {
@@ -1258,6 +1426,11 @@ export function bakeDance(
         if (clip) clipMoments.add(move.from + moment);
       }
   }
+  for (const { plants } of gaits)
+    for (const downs of plants)
+      for (const { from, to } of downs)
+        for (const moment of [from, to])
+          if (moment > 0 && moment < duration) moments.add(moment);
 
   // ── Reach: as low as the legs need, and back up gently ──
   const probes = [
@@ -1462,6 +1635,7 @@ export function bakeDance(
         }),
       drift,
       turned,
+      ...(travelled.length > 0 ? { travels: travelled } : {}),
     },
     times,
     motions,
@@ -1485,5 +1659,10 @@ export function describeDance(dance: RigDance, slip: number): string {
     drift < 1e-6 && Math.abs(turned) < 1e-6
       ? "it ends where it began, so it loops without a jump"
       : `it ends ${short(drift)} from where it began${Math.abs(turned) < 1e-6 ? "" : `, turned ${short((turned * 180) / Math.PI)}°`}, and jumps back as it loops: balance its sidesteps, spins and steps`;
-  return ` Dance at ${short(tempo)} beats a minute, ${meter} a bar: ${Number.isInteger(bars) ? `${bars} bars` : `${short(bars)} bars`} (${beats} beats), ${short(duration - start)} s${start > 0 ? ` from ${short(start)} s, ${short(duration)} s in all` : ""}: ${listed}${more}; ${loop}; feet planted within ${slip}.`;
+  const { travels = [] } = dance;
+  const travel =
+    travels.length > 0
+      ? `; its \`formation\` takes it ${travels.length} time${travels.length === 1 ? "" : "s"} across the stage, in ${travels.map(({ steps }) => steps).join(", ")} steps`
+      : "";
+  return ` Dance at ${short(tempo)} beats a minute, ${meter} a bar: ${Number.isInteger(bars) ? `${bars} bars` : `${short(bars)} bars`} (${beats} beats), ${short(duration - start)} s${start > 0 ? ` from ${short(start)} s, ${short(duration)} s in all` : ""}: ${listed}${more}; ${loop}${travel}; feet planted within ${slip}.`;
 }

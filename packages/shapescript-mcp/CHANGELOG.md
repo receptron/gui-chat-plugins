@@ -32,6 +32,13 @@
   view plays them with the model. The view's address stays `ui://shapescript/view-0.4.0.html`: a
   host that kept a copy of that view from before this change skips such a camera or light, with a
   warning, until it reads the view again.
+- With the plugin's `formation`, `follow` and `particles` (dancers that travel between marks with
+  their feet held, a camera that goes with them or their middle, seeded confetti and stars on the
+  beat): the language description says how to write them, the answers say where the dancers go,
+  how near they come and how many pieces are drawn, and the view plays them with the model. The
+  view's answer to `resources/read` is 1,792,234 bytes, under the 2 MB the tests hold it to. The
+  address stays `ui://shapescript/view-0.4.0.html`: a host that kept a copy of that view from
+  before this change does not know the new blocks until it reads the view again.
 
 ## 0.3.0
 

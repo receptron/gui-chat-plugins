@@ -196,6 +196,8 @@ export type SceneNode =
   | PhysicsNode
   | PhysicsBodyNode
   | JingleNode
+  | FormationNode
+  | ParticlesNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -429,6 +431,45 @@ export interface JingleNode {
   type: "jingle";
   line?: number;
   fields: SceneField[];
+}
+
+/** `formation { at bar 2 "lead" -1 0 0.5 … }`: where each dancer (a `rig`
+ *  with a `name`) stands at a time, and how it faces as it goes from one
+ *  place to the next. It makes no geometry. */
+export interface FormationNode {
+  type: "formation";
+  line?: number;
+  /** `face front|path`: how every dancer faces as it travels. */
+  face?: { line: number; value: string };
+  marks: FormationMark[];
+}
+
+/** `at [bar|beat] t "name" x y z [face front|path]`. */
+export interface FormationMark {
+  line: number;
+  unit?: "beat" | "bar";
+  time: Expression;
+  name: Expression;
+  place: Expression[];
+  face?: string;
+}
+
+/** `particles confetti { … }` or `particles stars { … }`: bursts on the
+ *  model's timeline, drawn beside it. It makes no geometry. */
+export interface ParticlesNode {
+  type: "particles";
+  line?: number;
+  kind: string;
+  lines: ParticlesLine[];
+}
+
+/** A line of a `particles` block: its word (lower case) and the values after
+ *  it; a `burst` may be counted in beats or bars. */
+export interface ParticlesLine {
+  line: number;
+  name: string;
+  unit?: "beat" | "bar";
+  values: Expression[];
 }
 
 /** One line of a `camera`, a `light` or a `jingle` block: a name and the

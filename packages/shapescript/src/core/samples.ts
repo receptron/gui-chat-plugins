@@ -4756,6 +4756,288 @@ light {
     },
   },
   {
+    name: "Formation",
+    args: {
+      title: "Three Dancers Trade Places",
+      script: `// Three dancers trade places on a round stage: from a line at the front into
+// a triangle, round it three times, back to the line for the finale, where
+// confetti falls and stars burst. The formation says where each stands at a
+// bar, and each steps there on the beat, its feet held where they come down.
+// The camera goes with the middle of the three (a follow, and a target of
+// three names), closes in on one as they spin, and comes back to where it
+// began, so it goes round without a seam. Turn the view to take the camera;
+// Reset gives it back. Press the sound button to hear the tune
+define coral 1 0.45 0.4
+define mint 0.35 0.9 0.7
+define indigo 0.45 0.45 1
+define gold 1 0.8 0.35
+
+background 0.03 0.02 0.06
+
+// ── The tune: eight bars at 128, a bright vibraphone tune over marimba and
+// electric piano, with a glockenspiel sparkle where the stars burst
+jingle {
+    tempo 128
+    reverb "hall"
+    vibraphone "C5 E5 G5 E5 | D5:1.5 F5:0.5 A5 F5 | E5 G5 C6 G5 | F5:2 D5:2 | E5 G5 B5 G5 | A5:1.5 F5:0.5 D5 B4 | C5 E5 G5 C6 | C6:3 -" 0.7
+    marimba "C3 G3 C3 G3 | D3 A3 D3 A3 | E3 B3 C3 G3 | F2 C3 G2 D3 | C3 G3 E3 G3 | F2 C3 G2 D3 | C3 G3 E3 G3 | C3 G2 C3:2" 0.8
+    electricpiano "C4+E4+G4:4 | D4+F4+A4:4 | C4+E4+G4:4 | F3+A3+C4:2 G3+B3+D4:2 | C4+E4+G4:4 | F3+A3+C4:2 G3+B3+D4:2 | C4+E4+G4:4 | C4+E4+G4+C5:4" 0.3
+    glockenspiel "-:4 | -:4 | -:4 | -:4 | C7:0.5 G6:0.5 E6:0.5 C6:0.5 -:2 | -:4 | -:4 | E6:0.5 G6:0.5 C7:0.5 E7:0.5 -:2" 0.4
+}
+
+// ── Where each stands. A line at the front; a triangle (front left, front
+// right, back); round it three times; and back to the line
+define lineA -2 0 0.7
+define lineB 0 0 1
+define lineC 2 0 0.7
+define left -0.95 0 0.6
+define right 0.95 0 0.6
+define back 0 0 -0.9
+formation {
+    face path
+    at bar 0 "coral" lineA
+    at bar 1 "coral" lineA
+    at bar 2 "coral" left
+    at bar 3 "coral" back
+    at bar 4 "coral" right
+    at bar 5 "coral" right
+    at bar 6 "coral" left
+    at bar 7 "coral" lineA
+    at bar 8 "coral" lineA
+    at bar 0 "mint" lineB
+    at bar 1 "mint" lineB
+    at bar 2 "mint" back
+    at bar 3 "mint" right
+    at bar 4 "mint" left
+    at bar 5 "mint" left
+    at bar 6 "mint" back
+    at bar 7 "mint" lineB
+    at bar 8 "mint" lineB
+    at bar 0 "indigo" lineC
+    at bar 1 "indigo" lineC
+    at bar 2 "indigo" right
+    at bar 3 "indigo" left
+    at bar 4 "indigo" back
+    at bar 5 "indigo" back
+    at bar 6 "indigo" right
+    at bar 7 "indigo" lineC
+    at bar 8 "indigo" lineC
+}
+
+// ── The dancers, each with a name the formation, the camera and the lights
+// know them by. They step as they travel, spin together in the fifth bar,
+// and finish with their arms up
+rig humanoid {
+    name "coral"
+    orientation 0 0.5 0
+    height 1.6
+    color 0.98 0.86 0.84
+    accent coral
+    dance {
+        step bars 1 with clap
+        step bars 1 with wave right
+        step bars 1 with jazz
+        step bars 1 with point right
+        spin bars 1 left turns 2
+        step bars 1 with clap
+        step bars 1 with wave both
+        hold bars 1 with jazz
+    }
+    attach "head" {
+        sphere {
+            position -0.06 0.2 0
+            size 0.13
+            color 0.25 0.12 0.08
+        }
+    }
+}
+rig chibi {
+    name "mint"
+    orientation 0 0.5 0
+    height 1.25
+    legs 1.6
+    color 0.98 0.88 0.8
+    accent mint
+    dance {
+        tap bars 1 with clap
+        step bars 1 with wave both
+        step bars 1 with jazz
+        step bars 1 with clap
+        spin bars 1 right turns 2
+        step bars 1 with point left
+        step bars 1 with jazz
+        hold bars 1 with wave both
+    }
+    attach "head" {
+        for z in -1 to 1 step 2 {
+            sphere {
+                position -0.02 0.22 z * 0.16
+                size 0.1
+                color gold
+            }
+        }
+    }
+}
+rig robot {
+    name "indigo"
+    orientation 0 0.5 0
+    height 1.5
+    color indigo
+    accent gold
+    dance {
+        heel bars 1 with nod
+        step bars 1 with wave left
+        step bars 1 with clap
+        step bars 1 with jazz
+        spin bars 1 left
+        step bars 1 with wave right
+        step bars 1 with clap
+        hold bars 1 with jazz
+    }
+}
+
+// ── The camera: with the middle of the three, from the front; round to the
+// right as they circle; close on the chibi's spin; up high as they go back;
+// and down to the opening view for the finale
+camera {
+    fov 0.2
+    ease smooth
+    key 0 follow "coral" "mint" "indigo" position 0 1.9 8 target "coral" "mint" "indigo"
+    key bar 2 position 0 2.3 7.4
+    key bar 2 cut position 3 3.4 6.4
+    key bar 4 position -3 3.4 6.4
+    key bar 4 cut follow "mint" position 1.2 1.3 4 target "mint/head" fov 0.15
+    key bar 5 position -1.2 1.3 4
+    key bar 5 cut follow "coral" "mint" "indigo" position 0 7.6 2 target "coral" "mint" "indigo" fov 0.26
+    key bar 7 position 0 2.4 7.2 fov 0.21
+    key bar 8 position 0 1.9 8 fov 0.2
+}
+
+// ── The finale: confetti from above the stage and stars over the three as
+// they spin and as they finish; the same fall every time it plays
+particles confetti {
+    seed 11
+    count 360
+    burst bar 6.5
+    position 0 5 0.4
+    area 6 0.6 3.4
+    velocity 0 0.3 0
+    drag 3
+    life 4.2
+}
+particles stars {
+    seed 3
+    count 70
+    burst bar 4
+    burst bar 7
+    position 0 1.6 0.2
+    area 2.6 0.4 1.8
+    speed 2.6
+    gravity 1
+    life 1.8
+}
+
+// ── The stage: a round floor with a gold rim, a dark curtain, and lamps
+cylinder {
+    position 0 -0.06 0
+    size 6 0.12 6
+    material wood
+    color 0.3 0.18 0.14
+}
+cylinder {
+    position 0 -0.065 0
+    size 6.12 0.11 6.12
+    color gold
+    metallicity 0.6
+    roughness 0.3
+}
+cube {
+    position 0 -0.13 2
+    size 26 0.02 16
+    color 0.03 0.025 0.05
+    roughness 0.9
+}
+for n in -30 to 30 {
+    cylinder {
+        position n * 0.3 3 -3.1 + 0.06 * cos(n * 1.3)
+        size 0.36 6.4 0.24
+        color 0.1 0.05 0.2
+        roughness 0.85
+    }
+}
+for n in -6 to 6 {
+    sphere {
+        position n * 0.45 0.02 2.95 - abs(n) * 0.05
+        size 0.1 0.07 0.1
+        color 1 0.92 0.7
+        glow 1 0.85 0.55
+    }
+}
+
+// ── A dim wash, a rim light from behind, a follow-spot on each dancer that
+// warms to white on the finale, and two beams that sweep the curtain
+light { color 0.15 0.12 0.22 }
+light {
+    color 0.6 0.7 1 0.8
+    orientation 0 1 0.22
+}
+light {
+    position -3.5 6 5
+    target "coral"
+    spread 0.09
+    penumbra 0.5
+    color coral 1.8
+    key bar 7 color coral 1.8
+    key bar 7.25 color 1 1 1 2.6
+    key bar 8 color coral 1.8
+}
+light {
+    position 0 6.5 5.5
+    target "mint"
+    spread 0.07
+    penumbra 0.5
+    color mint 1.7
+    key bar 7 color mint 1.7
+    key bar 7.25 color 1 1 1 2.6
+    key bar 8 color mint 1.7
+}
+light {
+    position 3.5 6 5
+    target "indigo"
+    spread 0.09
+    penumbra 0.5
+    color indigo 1.9
+    key bar 7 color indigo 1.9
+    key bar 7.25 color 1 1 1 2.6
+    key bar 8 color indigo 1.9
+}
+light {
+    position -2 7 1
+    spread 0.12
+    penumbra 0.7
+    color gold 1.2
+    ease smooth
+    key 0 target -4.5 2.5 -3
+    key bar 2 target 4.5 2.5 -3
+    key bar 4 target -4.5 2.5 -3
+    key bar 6 target 4.5 2.5 -3
+    key bar 8 target -4.5 2.5 -3
+}
+light {
+    position 2 7 1
+    spread 0.12
+    penumbra 0.7
+    color 0.7 0.4 1 1.2
+    ease smooth
+    key 0 target 4.5 2.5 -3
+    key bar 2 target -4.5 2.5 -3
+    key bar 4 target 4.5 2.5 -3
+    key bar 6 target -4.5 2.5 -3
+    key bar 8 target 4.5 2.5 -3
+}`,
+    },
+  },
+  {
     name: "Physics",
     args: {
       title: "Marble Run",

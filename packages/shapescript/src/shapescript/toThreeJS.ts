@@ -75,6 +75,8 @@ import {
   LightNode,
   SceneField,
   JingleNode,
+  FormationNode,
+  ParticlesNode,
   PathNode,
   PathCommand,
   PointCommand,
@@ -246,8 +248,10 @@ import {
   frameKeepsShape,
   orientationQuaternion,
   poseFormulaSteps,
+  seekPose,
   setAnimation,
   standAtStart,
+  type PoseEffect,
   type PoseChannel,
   type PoseChannelName,
   type PoseTrack,
@@ -376,11 +380,46 @@ import {
   type StageChannel,
   type StageEase,
   type StageLight,
+  type StageMark,
+  type StagePoint,
 } from "./stage";
+import {
+  FORMATION_FACES,
+  MAX_FORMATION_DANCERS,
+  MAX_FORMATION_MARKS,
+  travelAt,
+  travelsOf,
+  type FormationFace,
+  type ScriptFormation,
+  type TravelMark,
+} from "./formation";
+import {
+  MAX_PARTICLES,
+  MAX_PARTICLE_BLOCKS,
+  MAX_PARTICLE_BURSTS,
+  PARTICLE_DEFAULTS,
+  PARTICLE_KINDS,
+  particlesOf,
+  setParticles,
+  type ParticleKind,
+  type ParticlesDraft,
+  type ScriptParticles,
+} from "./particles";
 
 /** A `camera`'s or a `light`'s value as read: numbers, or the name of what
- *  a `target` follows. */
-type StageValue = number[] | string;
+ *  a `target` or a `follow` goes with, or the names of several, whose middle
+ *  it goes with. */
+type StageValue = number[] | string | string[];
+
+/** A `formation`'s `at` line, as read: its time as written, and the place in
+ *  the space the rig is written in. */
+interface FormationDraftMark {
+  time: number;
+  unit?: "beat" | "bar";
+  place: [number, number, number];
+  face: FormationFace;
+  line: number;
+}
 
 /** One `key` line of a `camera` or a `light`, as read: its time as written,
  *  and the channels it sets. */
@@ -449,6 +488,12 @@ export interface ShapeScriptSceneInfo {
   /** The script's `skeleton` blocks, in the order finished: their bones, what
    *  holds which, and where each rests. Absent for a script with none. */
   skeletons?: ScriptSkeleton[];
+  /** What the script's `formation` placed: its dancers, how far each went,
+   *  and how near two came. Absent for a script with none. */
+  formation?: ScriptFormation;
+  /** The script's `particles` blocks: drawn beside the model
+   *  (`particlesOf`), no part of it. Absent for a script with none. */
+  particles?: ScriptParticles[];
   /** The names of the textures drawn on the model's shapes (or, with
    *  `drawTextures: false`, that would be), in the order first used. Absent
    *  for a model with none. */
@@ -568,6 +613,9 @@ const scriptPhysics = new WeakMap<THREE.Object3D, ScriptPhysics>();
 const scriptSkeletons = new WeakMap<THREE.Object3D, ScriptSkeleton[]>();
 /** The texture names of each converted root: kept out of `userData` too. */
 const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
+/** What each converted root's `formation` placed: kept out of `userData`
+ *  too. */
+const scriptFormations = new WeakMap<THREE.Object3D, ScriptFormation>();
 /** The geometries `sphere` statements built: the one shape whose own texture
  *  coordinates are checked, so the one a texture is laid on by them. A shape
  *  made from a sphere (a boolean's result, a stored value, a mirrored or
@@ -591,7 +639,11 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const physics = scriptPhysics.get(group);
   const skeletons = scriptSkeletons.get(group);
   const textures = scriptTextures.get(group);
+  const formation = scriptFormations.get(group);
+  const particles = particlesOf(group)?.info;
   return {
+    ...(formation ? { formation } : {}),
+    ...(particles ? { particles } : {}),
     ...(jingle ? { jingle } : {}),
     ...(physics ? { physics } : {}),
     ...(skeletons ? { skeletons } : {}),
@@ -1500,6 +1552,39 @@ export class Converter {
   private jingle: { draft: JingleDraft; where: string } | undefined;
   /** The rigs that danced before a `jingle` was read, at its default beat. */
   private unbeaten: string[] = [];
+  /** The script's `formation`: each dancer's marks as read (in the space
+   *  the rig is written in), and the rigs it placed. */
+  private formation:
+    | {
+        where: string;
+        line?: number;
+        dancers: Map<string, FormationDraftMark[]>;
+        placed: {
+          name: string;
+          skeleton: THREE.Object3D;
+          marks: TravelMark[];
+          beat: number;
+          height: number;
+          /** The marks where they were written, and how far it went. */
+          distance: number;
+          loops: boolean;
+          travels: number;
+        }[];
+      }
+    | undefined;
+  /** The names of the rigs made so far: a `formation` below one that names
+   *  it is too late for it. */
+  private readonly rigNames = new Set<string>();
+  /** Of each rig a `formation` placed, its marks in its own space: where a
+   *  camera that follows it goes (`stageGround`). */
+  private readonly rigPaths = new Map<THREE.Object3D, TravelMark[]>();
+  /** The script's `particles` blocks, read where they are written; their
+   *  bursts are put in seconds once the jingle's beat is known. */
+  private readonly particleDrafts: {
+    where: string;
+    draft: Omit<ParticlesDraft, "bursts">;
+    bursts: { time: number; unit?: "beat" | "bar"; line: number }[];
+  }[] = [];
   /** Every `animate` block converted, in the order finished: the ones whose
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
@@ -1909,6 +1994,20 @@ export class Converter {
       case "jingle":
         this.handleJingle(node);
         return null;
+      case "formation":
+        this.handleFormation(node);
+        return null;
+      case "particles":
+        if (this.nodeDepth > 1)
+          throw new Error(
+            `\`particles\`${lineOf(node.line)}: it goes at the root of the script, in no block, loop or condition`,
+          );
+        if (this.particleDrafts.length >= MAX_PARTICLE_BLOCKS)
+          throw new Error(
+            `\`particles\`${lineOf(node.line)}: a script has ${MAX_PARTICLE_BLOCKS} at most`,
+          );
+        this.particleDrafts.push(this.readParticles(node));
+        return null;
       case "ignored":
         this.warn(
           `\`${node.command}\` is not rendered by this viewer and was skipped`,
@@ -2100,6 +2199,14 @@ export class Converter {
         return [["fov", []]];
       }
       if (name === "target") return [["look", this.stageTarget(value)]];
+      if (name === "follow") {
+        const names = this.stageTarget(value);
+        if (typeof names !== "string" && typeof names[0] !== "string")
+          throw new Error(
+            '`follow` names what the camera goes with, in quotes: `follow "lead"`, or `follow "lead" "partner"` for the middle of two',
+          );
+        return [["follow", names]];
+      }
       return undefined;
     };
     let read: StageRead;
@@ -2118,6 +2225,12 @@ export class Converter {
       note("its `orientation` is not used — it looks at its `target`");
       read.drop("direction");
     }
+    if (read.has("follow") && !read.has("position")) {
+      note(
+        "its `follow` is not used — it needs a `position`, where the camera stands from what it goes with",
+      );
+      read.drop("follow");
+    }
     if (unused.length > 0)
       notes.push(
         `${unused.map((name) => `\`${name}\``).join(", ")} ${unused.length > 1 ? "are" : "is"} not used by this viewer`,
@@ -2133,7 +2246,8 @@ export class Converter {
       });
       return;
     }
-    const { statics } = read;
+    // (Not staged: nothing in it is a name.)
+    const statics = read.statics as ReadonlyMap<string, number[]>;
     const camera: ScriptCamera = {};
     const position = statics.get("position");
     const direction = statics.get("direction");
@@ -2146,12 +2260,24 @@ export class Converter {
     if (Object.keys(camera).length > 0) this.camera = camera;
   }
 
-  /** A `target`: the name of what to follow, or a point. */
+  /** A `target` or a `follow`: the name of what to go with, the names of
+   *  several (their middle), or a point. */
   private stageTarget(value: Expression): StageValue {
     const raw = this.evaluator.evaluate(value);
     if (typeof raw === "string") {
       if (raw.trim() === "") throw new Error("`target` names nothing");
       return raw;
+    }
+    if (
+      Array.isArray(raw) &&
+      raw.length > 0 &&
+      raw.every((each) => typeof each === "string")
+    ) {
+      if (raw.length > 8)
+        throw new Error("`target` and `follow` name 8 things at most");
+      if (raw.some((each) => (each as string).trim() === ""))
+        throw new Error("`target` names nothing");
+      return raw as string[];
     }
     return pad3(this.fieldNumbers("target", value, 3));
   }
@@ -2232,7 +2358,10 @@ export class Converter {
       get staged() {
         return (
           keys.length > 0 ||
-          [...statics.values()].some((value) => typeof value === "string")
+          [...statics.values()].some(
+            (value) =>
+              typeof value === "string" || typeof value[0] === "string",
+          )
         );
       },
     };
@@ -2275,18 +2404,29 @@ export class Converter {
         );
         continue;
       }
-      // What it follows: a part of the model, found by name.
+      // What it follows: a part of the model, found by name; a `follow`
+      // goes with where a dancer stands on the stage.
       const follows: string[] = [];
-      const part = (value: StageValue): StageValue | THREE.Object3D | null => {
-        if (typeof value !== "string") return value;
-        const object = follow(value);
+      const one = (name: string, ground: boolean): StagePoint | null => {
+        const object = ground ? this.stageGround(root, name) : follow(name);
         if (!object) {
-          const said = `\`target "${value}"\` is not in the model — it is not followed (name a shape, an \`animate\`, a \`rig\` or a bone with \`name\`, and a bone in it as "lead/head")`;
+          const said = `\`${ground ? "follow" : "target"} "${name}"\` is not in the model — it is not followed (name a shape, an \`animate\`, a \`rig\` or a bone with \`name\`, and a bone in it as "lead/head")`;
           if (!notes.includes(said)) notes.push(said);
           return null;
         }
-        if (!follows.includes(value)) follows.push(value);
+        if (!follows.includes(name)) follows.push(name);
         return object;
+      };
+      const part = (
+        value: StageValue,
+        ground: boolean,
+      ): number[] | StagePoint | StagePoint[] | null => {
+        if (typeof value === "string") return one(value, ground);
+        if (typeof value[0] !== "string") return value as number[];
+        const found = (value as string[])
+          .map((name) => one(name, ground))
+          .filter((each): each is StagePoint => each !== null);
+        return found.length > 0 ? found : null;
       };
       const channels: Record<string, StageChannel> = {};
       const named = new Set([
@@ -2320,7 +2460,7 @@ export class Converter {
         ];
         const made: StageChannel = { times: [], cuts: [], values: [] };
         for (const { time, cut, value } of listed) {
-          const resolved = part(value);
+          const resolved = part(value, channel === "follow");
           // (An empty value is a `fov` of 0 or less: the viewer's own.)
           if (
             resolved === null ||
@@ -2329,7 +2469,7 @@ export class Converter {
             continue;
           made.times.push(time);
           made.cuts.push(cut);
-          made.values.push(resolved as readonly number[] | THREE.Object3D);
+          made.values.push(resolved);
         }
         if (made.times.length > 0) channels[channel] = made;
       }
@@ -2370,6 +2510,49 @@ export class Converter {
     if (!found) return null;
     const skeleton = this.skeletons.find(({ object }) => object === found);
     return skeleton?.bones[0]?.object ?? found;
+  }
+
+  /** What a camera's `follow` goes with: for a skeleton or a rig, where it
+   *  stands on its ground, without the bounce of its dance (its `formation`
+   *  path, or its hips at the height of its feet); for anything else, as a
+   *  `target`. */
+  private stageGround(root: THREE.Object3D, name: string): StagePoint | null {
+    const part = this.stagePart(root, name);
+    if (!part) return null;
+    const skeleton = this.skeletons.find(
+      ({ bones, object }) => bones[0]?.object === part && object !== part,
+    )?.object;
+    if (!skeleton) return part;
+    const path = this.rigPaths.get(skeleton);
+    if (path) {
+      // (Its travels speed up and slow over a beat of its dance, as its
+      // body does.)
+      const beat =
+        this.formation?.placed.find((dancer) => dancer.skeleton === skeleton)
+          ?.beat ?? 0.5;
+      const travels = travelsOf(path, beat);
+      const mark: StageMark = {
+        isStageMark: true,
+        at(time, into) {
+          const { x, z } = travelAt(path, travels, time);
+          skeleton.updateWorldMatrix(true, false);
+          return into.set(x, 0, z).applyMatrix4(skeleton.matrixWorld);
+        },
+      };
+      return mark;
+    }
+    const ground = new THREE.Vector3();
+    return {
+      isStageMark: true,
+      at(_time, into) {
+        part.updateWorldMatrix(true, false);
+        skeleton.updateWorldMatrix(true, false);
+        into.setFromMatrixPosition(part.matrixWorld);
+        ground.setFromMatrixPosition(skeleton.matrixWorld);
+        into.y = ground.y;
+        return into;
+      },
+    };
   }
 
   /** `name "lead"` of an `animate`, a `skeleton` or a `rig`, as a shape's
@@ -2538,7 +2721,8 @@ export class Converter {
       });
       return;
     }
-    const { statics } = read;
+    // (Not staged: nothing in it is a name.)
+    const statics = read.statics as ReadonlyMap<string, number[]>;
     const number = (channel: string): number | undefined => {
       const value = statics.get(channel);
       return Array.isArray(value) ? value[0] : undefined;
@@ -2638,8 +2822,231 @@ export class Converter {
     this.jingle = { draft, where };
   }
 
-  /** The model's music over its motion, whose length is known only now: the
-   *  script's `jingle`, and the impacts on bodies with a `sound`. */
+  /** `formation { … }`: where each named dancer stands at a time, read here
+   *  and used by each `rig` it names (`convertRig`), so it goes above them.
+   *  A mistake in one stops the script, as a jingle's does. */
+  private handleFormation(node: FormationNode): void {
+    const where = `\`formation\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where}: ${why}`);
+    if (this.nodeDepth > 1)
+      throw refuse(
+        "it goes at the root of the script, in no block, loop or condition",
+      );
+    if (this.formation) throw refuse("a script has one");
+    const faceOf = (said: string, line: number): FormationFace => {
+      const face = FORMATION_FACES.find((each) => each === said);
+      if (!face)
+        throw refuse(
+          `\`face\` is ${FORMATION_FACES.join(" or ")}, not \`${said}\` (line ${line})`,
+        );
+      return face;
+    };
+    const face = node.face ? faceOf(node.face.value, node.face.line) : "front";
+    const dancers = new Map<string, FormationDraftMark[]>();
+    this.symbols.pushScope();
+    try {
+      for (const mark of node.marks) {
+        const said = (why: string): Error =>
+          refuse(`the \`at\` on line ${mark.line} ${why}`);
+        const time = this.evaluator.evaluateToNumber(mark.time);
+        if (!(time >= 0) || !Number.isFinite(time))
+          throw said(`is at ${readable(time)}, and a time is 0 or more`);
+        const name = this.evaluator.evaluate(mark.name);
+        if (typeof name !== "string" || name.trim() === "")
+          throw said("needs the dancer's name in quotes, as its `rig` has it");
+        const numbers = mark.place.flatMap((value) => {
+          const raw: unknown = this.evaluator.evaluate(value);
+          return Array.isArray(raw) ? raw : [raw];
+        });
+        if (
+          numbers.length !== 3 ||
+          numbers.some(
+            (each) => typeof each !== "number" || !Number.isFinite(each),
+          )
+        )
+          throw said("needs where the dancer stands as three numbers, `x y z`");
+        if (this.rigNames.has(name))
+          throw said(
+            `places "${name}", a \`rig\` written above it: write the \`formation\` above the rigs it places`,
+          );
+        const list = dancers.get(name) ?? [];
+        if (list.length >= MAX_FORMATION_MARKS)
+          throw said(
+            `is "${name}"'s mark past the most, ${MAX_FORMATION_MARKS}`,
+          );
+        list.push({
+          time,
+          ...(mark.unit ? { unit: mark.unit } : {}),
+          place: numbers as [number, number, number],
+          face: mark.face ? faceOf(mark.face, mark.line) : face,
+          line: mark.line,
+        });
+        dancers.set(name, list);
+        if (dancers.size > MAX_FORMATION_DANCERS)
+          throw said(`places a dancer past the most, ${MAX_FORMATION_DANCERS}`);
+      }
+    } finally {
+      this.symbols.popScope();
+    }
+    if (dancers.size === 0)
+      throw refuse(
+        'it has no marks: write an `at` line a mark, as `at bar 2 "lead" -1 0 0.5`',
+      );
+    this.formation = {
+      where,
+      ...(node.line === undefined ? {} : { line: node.line }),
+      dancers,
+      placed: [],
+    };
+  }
+
+  /** A `particles` block, its numbers read where it is written: what it
+   *  does not say is its kind's (`PARTICLE_DEFAULTS`). Its bursts are put in
+   *  seconds at the end (`finishParticles`). */
+  private readParticles(
+    node: ParticlesNode,
+  ): (typeof this.particleDrafts)[number] {
+    const where = `\`particles\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where}: ${why}`);
+    const kind = PARTICLE_KINDS.find((each) => each === node.kind) as
+      ParticleKind | undefined;
+    if (!kind)
+      throw refuse(
+        `its kind is ${PARTICLE_KINDS.join(" or ")}, not \`${node.kind}\` — \`particles confetti {\``,
+      );
+    const draft: Omit<ParticlesDraft, "bursts"> = {
+      ...PARTICLE_DEFAULTS[kind],
+      kind,
+      ...(node.line === undefined ? {} : { line: node.line }),
+    };
+    if (kind === "stars") delete draft.floor;
+    const bursts: (typeof this.particleDrafts)[number]["bursts"] = [];
+    const colors: [number, number, number][] = [];
+    const seen = new Set<string>();
+    this.symbols.pushScope();
+    try {
+      for (const line of node.lines) {
+        const { name, values } = line;
+        const said = (why: string): Error =>
+          refuse(`its \`${name}\` (line ${line.line}) ${why}`);
+        if (name !== "burst" && name !== "color") {
+          if (seen.has(name)) throw said("is a second one: it takes one");
+          seen.add(name);
+        }
+        const numbers = (): number[] =>
+          values.flatMap((value) => {
+            const raw: unknown = this.evaluator.evaluate(value);
+            const all = Array.isArray(raw) ? raw : [raw];
+            for (const each of all)
+              if (typeof each !== "number" || !Number.isFinite(each))
+                throw said("needs numbers");
+            return all as number[];
+          });
+        const one = (least: number, most: number, whole = false): number => {
+          const [value, ...rest] = numbers();
+          if (
+            value === undefined ||
+            rest.length > 0 ||
+            !(value >= least && value <= most) ||
+            (whole && !Number.isInteger(value))
+          )
+            throw said(
+              `needs ${whole ? "a whole number" : "a number"} from ${least} to ${most}`,
+            );
+          return value;
+        };
+        const three = (most: number): [number, number, number] => {
+          const all = numbers();
+          if (all.length !== 3 || all.some((each) => Math.abs(each) > most))
+            throw said(`needs three numbers, \`x y z\`, each within ${most}`);
+          return all as [number, number, number];
+        };
+        if (name === "burst") {
+          if (bursts.length >= MAX_PARTICLE_BURSTS)
+            throw said(`is past the most, ${MAX_PARTICLE_BURSTS} a block`);
+          bursts.push({
+            time: one(0, 100_000),
+            ...(line.unit ? { unit: line.unit } : {}),
+            line: line.line,
+          });
+        } else if (name === "color") {
+          const [r = 0, g = 0, b = 0] = this.evaluateRGBA(
+            values.length === 1
+              ? (values[0] as Expression)
+              : { type: "tuple", elements: values },
+          );
+          if (colors.length >= 16) throw said("is past the most, 16 colours");
+          colors.push([r, g, b]);
+        } else if (name === "seed") draft.seed = one(0, 2 ** 31, true);
+        else if (name === "count") draft.count = one(1, MAX_PARTICLES, true);
+        else if (name === "position") draft.position = three(10_000);
+        else if (name === "area") draft.area = three(10_000);
+        else if (name === "velocity") draft.velocity = three(1_000);
+        else if (name === "wind") draft.wind = three(1_000);
+        else if (name === "speed") draft.speed = one(0, 1_000);
+        else if (name === "gravity") draft.gravity = one(-1_000, 1_000);
+        else if (name === "drag") draft.drag = one(0.1, 20);
+        else if (name === "spin") draft.spin = one(0, 20);
+        else if (name === "life") draft.life = one(0.05, 60);
+        else if (name === "scale") draft.scale = one(0.001, 100);
+        else if (name === "floor") draft.floor = one(-10_000, 10_000);
+        else
+          throw said(
+            "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, life, scale, floor and color",
+          );
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith(where))
+        throw error;
+      throw refuse(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.symbols.popScope();
+    }
+    if (colors.length > 0) draft.colors = colors;
+    if (bursts.length === 0) bursts.push({ time: 0, line: node.line ?? 0 });
+    return { where, draft, bursts };
+  }
+
+  /** The seconds of a time written in seconds, or in the jingle's beats or
+   *  bars from its first beat (a bar is `STAGE_BAR_BEATS`). */
+  private stageSeconds(time: number, unit?: "beat" | "bar"): number {
+    const tempo = this.jingle?.draft.tempo ?? jingleDraft().tempo;
+    const start = this.jingle?.draft.start ?? jingleDraft().start;
+    const beat = 60 / tempo;
+    return unit === "bar"
+      ? start + time * STAGE_BAR_BEATS * beat
+      : unit === "beat"
+        ? start + time * beat
+        : time;
+  }
+
+  /** The particles, made once the model's motion is known: each burst in
+   *  seconds, every block bounded by `MAX_PARTICLES` together. Answers what
+   *  moves on the model's timeline with them. */
+  private finishParticles(root: THREE.Group, duration: number): PoseEffect[] {
+    if (this.particleDrafts.length === 0) return [];
+    let total = 0;
+    const drafts = this.particleDrafts.map(({ where, draft, bursts }) => {
+      const seconds = bursts
+        .map(({ time, unit }) => this.stageSeconds(time, unit))
+        .sort((a, b) => a - b);
+      total += draft.count * seconds.length;
+      if (total > MAX_PARTICLES)
+        throw new Error(
+          `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
+        );
+      const late = seconds.filter(
+        (time) => duration > 0 && time > duration + 1e-9,
+      );
+      if (late.length > 0)
+        this.warn(
+          `${where}: its burst at ${readable(late[0] ?? 0)} s is after the motion ends at ${readable(duration)} s, and is never seen`,
+        );
+      return { ...draft, bursts: seconds };
+    });
+    return [setParticles(root, drafts)];
+  }
+
   private finishJingle(root: THREE.Group): void {
     const physics = scriptPhysics.get(root);
     const { strikes = [], where: from = "`physics`" } = this.physics ?? {};
@@ -6479,14 +6886,67 @@ export class Converter {
         refuse,
       );
     }
-    const danced = node.dance ? this.rigDance(node, layout, refuse) : undefined;
+    // ── Where a `formation` has it stand ──
+    const named =
+      node.properties.name === undefined
+        ? undefined
+        : String(this.evaluator.evaluate(node.properties.name));
+    if (named !== undefined) this.rigNames.add(named);
+    const marks =
+      named === undefined ? undefined : this.formation?.dancers.get(named);
+    let properties = node.properties;
+    let placing:
+      { marks: FormationDraftMark[]; local: THREE.Vector3[] } | undefined;
+    if (marks && this.formation) {
+      const by = this.formation.where;
+      if (!node.dance)
+        throw refuse(
+          `is placed by the ${by}, which moves rigs that \`dance\`: give it a \`dance\` in place of its \`clip\``,
+        );
+      if (node.properties.position)
+        throw refuse(
+          `is placed by the ${by}, which says where it stands: leave out its \`position\``,
+        );
+      const [first] = marks as [FormationDraftMark];
+      // Its marks in its own space: the rig's turn and size undone.
+      const linear = new THREE.Matrix4();
+      this.applyPlacement(linear, node.properties);
+      const undo = linear.clone().invert();
+      const local = marks.map((mark) => {
+        const away = new THREE.Vector3(
+          mark.place[0] - first.place[0],
+          mark.place[1] - first.place[1],
+          mark.place[2] - first.place[2],
+        );
+        const own = away.clone().applyMatrix4(undo);
+        if (Math.abs(own.y) > 1e-6 * (1 + away.length()))
+          throw refuse(
+            `is placed by the ${by} at another height on line ${mark.line} than at its first mark: a formation moves dancers over level ground`,
+          );
+        return own;
+      });
+      placing = { marks, local };
+      properties = {
+        ...node.properties,
+        position: {
+          type: "tuple",
+          elements: first.place.map((value) => ({
+            type: "number" as const,
+            value,
+          })),
+        },
+      };
+    }
+    const danced = node.dance
+      ? this.rigDance(node, layout, refuse, placing)
+      : undefined;
     const keyed = baked ?? danced;
 
-    return this.convertSkeleton(
+    const group = this.convertSkeleton(
       {
         type: "skeleton",
         ...(line === undefined ? {} : { line }),
-        properties: node.properties,
+        properties,
         children: [...this.rigBones(layout, keyed, line), ...node.children],
       },
       {
@@ -6582,15 +7042,49 @@ export class Converter {
         },
       },
     );
+    if (placing && danced && named !== undefined && this.formation) {
+      const { marks: written } = placing;
+      const travel = danced.travel ?? [];
+      this.rigPaths.set(group, travel);
+      const ends = [written[0], written.at(-1)] as const;
+      this.formation.placed.push({
+        name: named,
+        skeleton: group,
+        marks: travel,
+        beat: 60 / danced.dance.tempo,
+        height,
+        distance: written.reduce((sum, mark, index) => {
+          const before = written[index - 1];
+          return before
+            ? sum +
+                Math.hypot(
+                  mark.place[0] - before.place[0],
+                  mark.place[2] - before.place[2],
+                )
+            : sum;
+        }, 0),
+        loops:
+          !!ends[0] &&
+          !!ends[1] &&
+          Math.hypot(
+            ends[1].place[0] - ends[0].place[0],
+            ends[1].place[2] - ends[0].place[2],
+          ) < 1e-6,
+        travels: danced.dance.travels?.length ?? 0,
+      });
+    }
+    return group;
   }
 
   /** A rig's `dance`: its lines read, its beat the `jingle`'s, and its moves
-   *  worked out (`dance.ts`). */
+   *  worked out (`dance.ts`). A `formation`'s marks for it are put in
+   *  seconds of the dance's beat. */
   private rigDance(
     node: RigNode,
     layout: RigLayout,
     refuse: (why: string) => Error,
-  ): BakedDance {
+    placing?: { marks: FormationDraftMark[]; local: THREE.Vector3[] },
+  ): BakedDance & { travel?: TravelMark[] } {
     const dance = node.dance as NonNullable<RigNode["dance"]>;
     if (node.clip)
       throw refuse(
@@ -6691,11 +7185,33 @@ export class Converter {
           : {}),
       };
     });
-    return bakeDance(
+    const start = jingle?.start ?? 0;
+    const beat = 60 / tempo;
+    const travel = placing?.marks.map((mark, index): TravelMark => ({
+      time:
+        mark.unit === "bar"
+          ? start + mark.time * STAGE_BAR_BEATS * beat
+          : mark.unit === "beat"
+            ? start + mark.time * beat
+            : mark.time,
+      x: placing.local[index]?.x ?? 0,
+      z: placing.local[index]?.z ?? 0,
+      face: mark.face,
+      line: mark.line,
+    }));
+    const baked = bakeDance(
       layout,
-      { tempo, start: jingle?.start ?? 0, meter, blend, moves },
+      {
+        tempo,
+        start,
+        meter,
+        blend,
+        moves,
+        ...(travel ? { travel } : {}),
+      },
       refuse,
     );
+    return travel ? { ...baked, travel } : baked;
   }
 
   /** A rig's bones as `bone` blocks, each in the one that holds it. */
@@ -8412,7 +8928,23 @@ export class Converter {
             );
       this.finishSways(root, period);
     }
-    if (kept.length > 0) setAnimation(root, kept);
+    let motion = 0;
+    for (const track of kept)
+      for (const channel of [
+        track.position,
+        track.orientation,
+        track.size,
+        track.turn,
+      ])
+        if (channel)
+          motion = Math.max(
+            motion,
+            channel.times[channel.times.length - 1] ?? 0,
+          );
+    const effects = this.finishParticles(root, motion);
+    if (kept.length > 0 || effects.length > 0)
+      setAnimation(root, kept, effects);
+    this.finishFormation(root);
     const skeletons = this.skeletons.filter(({ object }) => {
       let top = object;
       while (top.parent) top = top.parent;
@@ -8425,6 +8957,80 @@ export class Converter {
       kept.some((track) => track.turn && !this.boneTracks.has(track))
     )
       scriptPhysics.set(root, this.physics.result);
+  }
+
+  /** What the `formation` came to: the names it placed no rig of, how near
+   *  two dancers come (their hips, every 30th of a second: a warning where
+   *  their bodies would meet), and the report. */
+  private finishFormation(root: THREE.Group): void {
+    const formation = this.formation;
+    if (!formation) return;
+    const { where, placed } = formation;
+    const missing = [...formation.dancers.keys()].filter(
+      (name) => !placed.some((dancer) => dancer.name === name),
+    );
+    if (missing.length > 0)
+      this.warn(
+        `${where}: ${missing.map((name) => `"${name}"`).join(", ")} ${missing.length === 1 ? "is" : "are"} no \`rig\` with that \`name\` and a \`dance\` below it — not placed`,
+      );
+    const info: ScriptFormation = {
+      ...(formation.line === undefined ? {} : { line: formation.line }),
+      dancers: placed.map(({ name, marks, travels, distance, loops }) => ({
+        name,
+        marks: marks.length,
+        travels,
+        distance,
+        loops,
+      })),
+    };
+    const duration = animationOf(root)?.duration ?? 0;
+    if (placed.length >= 2 && duration > 0) {
+      const hips = placed.map(
+        ({ skeleton }) =>
+          this.skeletons.find(({ object }) => object === skeleton)?.bones[0]
+            ?.object ?? skeleton,
+      );
+      const steps = Math.min(1800, Math.ceil(duration * 30));
+      const at = hips.map(() => new THREE.Vector3());
+      let closest: ScriptFormation["closest"];
+      const near: string[] = [];
+      for (let step = 0; step <= steps; step++) {
+        const time = (duration * step) / steps;
+        seekPose(root, time);
+        hips.forEach((bone, index) => {
+          bone.updateWorldMatrix(true, false);
+          (at[index] as THREE.Vector3).setFromMatrixPosition(bone.matrixWorld);
+        });
+        for (let a = 0; a < placed.length; a++)
+          for (let b = a + 1; b < placed.length; b++) {
+            const [one, other] = [placed[a], placed[b]] as const;
+            if (!one || !other) continue;
+            const p = at[a] as THREE.Vector3;
+            const q = at[b] as THREE.Vector3;
+            const distance = Math.hypot(p.x - q.x, p.z - q.z);
+            if (!closest || distance < closest.distance)
+              closest = { names: [one.name, other.name], distance, time };
+            const room = 0.11 * (one.height + other.height);
+            const pair = `"${one.name}" and "${other.name}"`;
+            if (distance < room && !near.some((said) => said.startsWith(pair)))
+              near.push(
+                `${pair} come within ${readable(Number(distance.toFixed(3)))} of each other at ${readable(Number(time.toFixed(2)))} s (their bodies are about ${readable(Number(room.toFixed(2)))} across together)`,
+              );
+          }
+      }
+      seekPose(root, 0);
+      if (closest) info.closest = closest;
+      if (near.length > 0)
+        this.warn(
+          `${where}: ${near.join("; ")} — spread their marks, or time their crossing apart`,
+        );
+    }
+    for (const dancer of placed)
+      if (!dancer.loops)
+        this.warn(
+          `${where}: "${dancer.name}" ends at another place than its first mark, and jumps back as the motion loops — end where it began`,
+        );
+    scriptFormations.set(root, info);
   }
 
   /** `physics { … }`: a group whose `ball`s move as `physics.ts` works out,
