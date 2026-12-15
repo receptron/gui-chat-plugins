@@ -27,7 +27,7 @@ import { poseModelAt } from "../shapescript/pose";
 import type { ExportOptions } from "./model";
 import { at } from "../shapescript/at";
 import { loadManifold } from "../shapescript/manifoldModule";
-import { bakedWorldGeometries, visibleMeshes } from "./stl";
+import { bakedWorldGeometries, stlConversion, visibleMeshes } from "./stl";
 
 /** What a slicer will make of a printable STL. */
 export interface PrintReport {
@@ -108,8 +108,9 @@ function solidsOfScript(
   /** Stands the model as it is to be printed, before its parts are read. */
   pose: (group: THREE.Object3D) => void,
 ): Manifold[] {
+  // Every copy is a solid of its own here, as in a plain STL.
   const group = astToThreeJS(parseShapeScript(script), {
-    ...conversion,
+    ...stlConversion(conversion),
     wireframe: false,
     drawTextures: false,
     csgEvaluator: manifoldCsg(wasm, owned, skipped),

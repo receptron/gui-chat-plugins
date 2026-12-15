@@ -416,9 +416,20 @@ describe("ShapeScript robustness", () => {
     // Each factor is capped but their PRODUCT is not: a loop of high-detail
     // spheres satisfies `maxNodes`, `maxLoopIterations` and `MAX_DETAIL` while
     // allocating far more than any renderer survives.
-    const script = `detail ${MAX_DETAIL}\nfor i in 1 to 200 {\n  sphere {\n   position i 0 0\n   size 1\n  }\n}`;
+    // 66,049 vertices a sphere: 200 different ones are 13.2M allocated…
+    const script = `detail ${MAX_DETAIL}\nfor i in 1 to 200 {\n  sphere {\n   position i 0 0\n   size 1 + i / 1000\n  }\n}`;
     assert.throws(
       () => astToThreeJS(parseShapeScript(script)),
+      /exceeds 5000000 vertices: its shapes take \d+/,
+    );
+    // …and 400 of one sphere, built once, are 26.4M drawn.
+    const repeated = `detail ${MAX_DETAIL}\nfor i in 1 to 400 {\n  sphere {\n   position i 0 0\n   size 1\n  }\n}`;
+    assert.throws(
+      () => astToThreeJS(parseShapeScript(repeated)),
+      /exceeds 20000000 drawn vertices: its shapes draw \d+, \d+ of them repeats/,
+    );
+    assert.throws(
+      () => astToThreeJS(parseShapeScript(repeated)),
       ShapeScriptLimitError,
     );
     // …and the same script is fine once it fits the budget.

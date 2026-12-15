@@ -162,7 +162,9 @@ describe("shapeScriptToGlb", () => {
   });
 
   it("hands the tree back with every mesh on its own geometry and material", async () => {
-    const group = astToThreeJS(parseShapeScript(TWO));
+    // Built each on its own (the converter would share them itself), so the
+    // export is what makes them one.
+    const group = astToThreeJS(parseShapeScript(TWO), { shareRepeats: false });
     const meshes = group.children as THREE.Mesh[];
     const before = meshes.map((mesh) => [mesh.geometry, mesh.material]);
     assert.notEqual(at(meshes, 0).geometry, at(meshes, 1).geometry);

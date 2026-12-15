@@ -997,6 +997,15 @@ export interface ConversionOptions {
   /** Hard ceiling on the vertices one script may allocate in total. See
    *  `DEFAULT_MAX_VERTICES`. */
   maxVertices?: number;
+  /** Hard ceiling on the vertices the model DRAWS, each repeat of a shared
+   *  geometry counted again. See `DEFAULT_MAX_DRAWN_VERTICES`. When a caller
+   *  passes `maxVertices` and not this, it is `maxVertices`: a ceiling a
+   *  caller chose holds for every copy, as it did before shapes shared. */
+  maxDrawnVertices?: number;
+  /** False builds every shape's geometry and material afresh, as before
+   *  repeats shared them (see `DEFAULT_MAX_DRAWN_VERTICES`), and charges
+   *  each copy to `maxVertices` again. Defaults to true. */
+  shareRepeats?: boolean;
   /** Hard ceiling on the wall-clock time one conversion may spend. See
    *  `DEFAULT_MAX_DURATION_MS`. */
   maxDurationMs?: number;
@@ -1149,6 +1158,13 @@ function finitePositions(geometry: THREE.BufferGeometry): boolean {
   return true;
 }
 
+/** A number as a key of what built a geometry: exactly, so two that differ
+ *  in the last place are two geometries, and -0 is not 0 (a `size` of -0
+ *  mirrors). */
+function numberKey(value: number): string {
+  return Object.is(value, -0) ? "-0" : String(value);
+}
+
 /** A mesh's materials as a list, one per material slot. */
 function materialsOf(mesh: THREE.Mesh): THREE.Material[] {
   return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1182,6 +1198,18 @@ export const MAX_DETAIL = 256;
 // large: at `detail 64` a sphere is ~2.1k vertices, so this is roughly 2,300 of
 // them.
 export const DEFAULT_MAX_VERTICES = 5_000_000;
+
+// A primitive written again with the same size, `detail` and colour, where it
+// is drawn as it is (not an operand of a boolean or a builder, nor a value),
+// is the same geometry and the same material as the first: one allocation,
+// however often a loop places it. So `maxVertices` counts what is ALLOCATED,
+// and this counts what is DRAWN — every copy again, as the viewers' graphics
+// card, a GLB's node list and the report see it. Four times the allocation
+// ceiling: a viewer draws runs of repeats as one instanced mesh, so 20M
+// drawn vertices of a few shapes is a few draw calls, while 5M allocated is
+// what the page's memory holds. An STL, which writes every copy's triangles
+// out, keeps the old ceiling (`shapeScriptToStl`, the printable export).
+export const DEFAULT_MAX_DRAWN_VERTICES = 4 * DEFAULT_MAX_VERTICES;
 
 // The counting budgets bound what a script ALLOCATES, not how long it takes to
 // get there: CSG is superlinear in its operands, so a script well inside every
@@ -1592,6 +1620,19 @@ export class Converter {
   private nodeCount = 0;
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
   private vertexCount = 0;
+  /** Vertices drawn by copies that allocated nothing (a repeat of a shared
+   *  primitive, a `scatter`'s copies): with `vertexCount`, what the model
+   *  draws, checked against `maxDrawnVertices`. */
+  private copyVertexCount = 0;
+  /** The geometry of each primitive built where it is drawn as it is, by
+   *  what built it (`primitiveGeometry`), and the materials of those shapes
+   *  by their state (`createMaterial`): a repeat takes the first's. */
+  private readonly sharedGeometries = new Map<string, THREE.BufferGeometry>();
+  private readonly sharedMaterials = new Map<string, THREE.Material>();
+  /** Every geometry and material in the two maps above. */
+  private readonly shared = new WeakSet<object>();
+  /** The shared geometries already charged to `vertexCount`, once. */
+  private readonly chargedShared = new WeakSet<THREE.BufferGeometry>();
   private manifoldEvaluator: CsgEvaluator | undefined;
   /** When this conversion began, checked against `maxDurationMs` on every node. */
   private readonly startedAt = Date.now();
@@ -1799,6 +1840,68 @@ export class Converter {
     return this.options.maxDurationMs ?? DEFAULT_MAX_DURATION_MS;
   }
 
+  /** A caller's `maxVertices` with no `maxDrawnVertices` bounds the copies
+   *  too, as it did before repeats were shared. */
+  private get maxDrawnVertices(): number {
+    return (
+      this.options.maxDrawnVertices ??
+      this.options.maxVertices ??
+      DEFAULT_MAX_DRAWN_VERTICES
+    );
+  }
+
+  /** Whether a primitive built now may share the geometry and the material
+   *  of an earlier one built the same way: only where it is drawn as it is.
+   *  Inside a boolean, a builder or a value (`shapeDepth`), its geometry is
+   *  an operand that what reads it may transform, bind or dispose in place. */
+  private get sharing(): boolean {
+    return (
+      this.options.shareRepeats !== false &&
+      this.shapeDepth === 0 &&
+      this.valueSink === null
+    );
+  }
+
+  /** The geometry `build` makes, or, where shapes share
+   *  (`sharing`), the one an earlier primitive built with the same `key`. The
+   *  key is everything `build` reads, as numbers already evaluated: no
+   *  expression is read twice, so `rnd` draws as before. */
+  private primitiveGeometry(
+    key: string,
+    build: () => THREE.BufferGeometry,
+  ): THREE.BufferGeometry {
+    if (!this.sharing) return build();
+    const shared = this.sharedGeometries.get(key);
+    if (shared) return shared;
+    const geometry = build();
+    this.sharedGeometries.set(key, geometry);
+    this.shared.add(geometry);
+    return geometry;
+  }
+
+  /** What the drawn ceiling is called in a refusal: "vertices" where it is
+   *  the caller's `maxVertices` as well. */
+  private get drawnVertices(): string {
+    return this.maxDrawnVertices === this.maxVertices
+      ? "vertices"
+      : "drawn vertices";
+  }
+
+  /** The refusal of a model that draws `drawn` vertices, past the ceiling. */
+  private drawnRefusal(drawn: number): ShapeScriptLimitError {
+    return new ShapeScriptLimitError(
+      `ShapeScript exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: its shapes draw ${drawn}, ${this.copyVertexCount} of them repeats of shapes built once — lower \`detail\` or use fewer shapes`,
+    );
+  }
+
+  /** Charge the vertices a repeat of a shared geometry draws without
+   *  allocating them. */
+  private chargeCopies(vertices: number): void {
+    this.copyVertexCount += vertices;
+    const drawn = this.vertexCount + this.copyVertexCount;
+    if (drawn > this.maxDrawnVertices) throw this.drawnRefusal(drawn);
+  }
+
   /** Charge an ESTIMATE before the allocation happens.
    *
    *  `makeMesh` charges what a geometry actually holds, which is too late for a
@@ -1839,15 +1942,29 @@ export class Converter {
     geometry: THREE.BufferGeometry,
     material: THREE.Material | THREE.Material[],
   ): THREE.Mesh {
-    this.vertexCount += geometry.getAttribute("position")?.count ?? 0;
-    if (this.vertexCount > this.maxVertices) {
+    const vertices = geometry.getAttribute("position")?.count ?? 0;
+    // A shared primitive's geometry is allocated once; each repeat after the
+    // first is drawn, not built (`primitiveGeometry`).
+    if (this.chargedShared.has(geometry)) {
+      // (Nothing to free on a refusal: the geometry and the material are
+      // the earlier shapes'.)
+      this.chargeCopies(vertices);
+      return new THREE.Mesh(geometry, material);
+    }
+    this.vertexCount += vertices;
+    const drawn = this.vertexCount + this.copyVertexCount;
+    if (this.vertexCount > this.maxVertices || drawn > this.maxDrawnVertices) {
+      // No mesh holds the geometry yet (a shared one is charged once it
+      // does); a shared material may be another mesh's already.
       geometry.dispose();
       for (const each of Array.isArray(material) ? material : [material])
-        each.dispose();
+        if (!this.shared.has(each)) each.dispose();
+      if (this.vertexCount <= this.maxVertices) throw this.drawnRefusal(drawn);
       throw new ShapeScriptLimitError(
-        `ShapeScript exceeds ${this.maxVertices} vertices — lower \`detail\` or use fewer shapes`,
+        `ShapeScript exceeds ${this.maxVertices} vertices: its shapes take ${this.vertexCount} — lower \`detail\` or use fewer shapes${this.options.shareRepeats === false ? "" : ". A shape repeated with the same size, `detail` and colour, outside a boolean or a builder, is built once"}`,
       );
     }
+    if (this.shared.has(geometry)) this.chargedShared.add(geometry);
     return new THREE.Mesh(geometry, material);
   }
 
@@ -3590,19 +3707,30 @@ export class Converter {
     node: { properties: ShapeProperties },
     scaleBySize = true,
     material?: MaterialState,
+    /** Where shapes share (`sharing`): what besides its state tells this
+     *  shape's material from another's. */
+    share?: string,
   ): THREE.Mesh {
     let mesh: THREE.Mesh | undefined;
     try {
       mesh = this.makeMesh(
         geometry,
-        this.createMaterial(node, material, geometry.hasAttribute("color")),
+        this.createMaterial(
+          node,
+          material,
+          geometry.hasAttribute("color"),
+          share,
+        ),
       );
       this.applyExplicitTransforms(mesh, node.properties, scaleBySize);
       this.applyCurrentTransform(mesh);
       return mesh;
     } catch (error) {
-      if (mesh) disposeObject3D(mesh);
-      else geometry.dispose();
+      // What other shapes draw with stays theirs.
+      if (!this.shared.has(geometry)) geometry.dispose();
+      if (mesh)
+        for (const each of materialsOf(mesh))
+          if (!this.shared.has(each)) each.dispose();
       throw error;
     }
   }
@@ -3632,7 +3760,20 @@ export class Converter {
     if (node.points !== undefined)
       return this.placeValue(this.polygonValue(node), { charged: true });
     return this.withShapeOptions(node.properties, () => {
-      const mesh = this.finishMesh(this.createGeometry(node), node, false);
+      // Shared, where shapes share: a sphere's own, as a picture is laid on
+      // a material by the shapes it is on (`finishTextures`).
+      const share = this.sharing
+        ? node.primitive === "sphere"
+          ? "sphere"
+          : "other"
+        : undefined;
+      const mesh = this.finishMesh(
+        this.createGeometry(node),
+        node,
+        false,
+        undefined,
+        share,
+      );
       if (node.primitive === "sphere") SPHERES.add(mesh.geometry);
       if (node.primitive === "cube") {
         const { width, height, depth } = (mesh.geometry as THREE.BoxGeometry)
@@ -4120,28 +4261,42 @@ export class Converter {
   private createGeometry(node: ShapeNode): THREE.BufferGeometry {
     const size = this.evaluateSize(node.properties.size);
 
+    const detail = this.detailLevel;
+    /** Through `primitiveGeometry`, keyed by the primitive and the numbers
+     *  `build` reads. */
+    const built = (
+      numbers: readonly number[],
+      build: () => THREE.BufferGeometry,
+    ): THREE.BufferGeometry =>
+      this.primitiveGeometry(
+        `${node.primitive}/${numbers.map(numberKey).join("/")}`,
+        build,
+      );
+
     switch (node.primitive) {
       case "cube":
         this.requireExtent("cube", size);
-        return new THREE.BoxGeometry(size[0], size[1], size[2]);
+        return built(
+          size,
+          () => new THREE.BoxGeometry(size[0], size[1], size[2]),
+        );
 
       // `size` is the DIAMETER of every curved primitive, as upstream: a
       // `sphere` with no size fits the unit cube, not a 2-unit one.
       case "sphere":
         this.requireExtent("sphere", size);
-        return new THREE.SphereGeometry(
-          0.5,
-          this.detailLevel,
-          this.detailLevel,
-        ).scale(...size);
+        return built([...size, detail], () =>
+          new THREE.SphereGeometry(0.5, detail, detail).scale(...size),
+        );
 
       case "icosphere":
         this.requireExtent("icosphere", size);
         // Euclid's construction, face for face, so `.polygons` indexes as upstream.
-        return icosphereGeometry(
-          0.5,
-          icosphereSubdivisions(this.detailLevel),
-        ).geometry.scale(...size);
+        return built([...size, detail], () =>
+          icosphereGeometry(0.5, icosphereSubdivisions(detail)).geometry.scale(
+            ...size,
+          ),
+        );
 
       case "cylinder": {
         const radiusTop = node.properties.radiusTop
@@ -4155,16 +4310,22 @@ export class Converter {
           : size[1];
         // One radius may be zero — that is a cone, not a degenerate cylinder.
         this.requireExtent("cylinder", [radiusTop || radiusBottom, height]);
-        const cylinder = new THREE.CylinderGeometry(
-          radiusTop,
-          radiusBottom,
-          height,
-          this.detailLevel,
-        );
         // Explicit radii say the cross-section is round.
-        return node.properties.radiusTop || node.properties.radiusBottom
-          ? cylinder
-          : stretchedZ(cylinder, size);
+        const round = Boolean(
+          node.properties.radiusTop || node.properties.radiusBottom,
+        );
+        return built(
+          [radiusTop, radiusBottom, height, detail, Number(round), ...size],
+          () => {
+            const cylinder = new THREE.CylinderGeometry(
+              radiusTop,
+              radiusBottom,
+              height,
+              detail,
+            );
+            return round ? cylinder : stretchedZ(cylinder, size);
+          },
+        );
       }
 
       case "cone": {
@@ -4173,9 +4334,8 @@ export class Converter {
           ? this.evaluateNumber(node.properties.height)
           : size[1];
         this.requireExtent("cone", [radius, height]);
-        return stretchedZ(
-          new THREE.ConeGeometry(radius, height, this.detailLevel),
-          size,
+        return built([height, detail, ...size], () =>
+          stretchedZ(new THREE.ConeGeometry(radius, height, detail), size),
         );
       }
 
@@ -4184,16 +4344,21 @@ export class Converter {
 
       case "circle": {
         const radius = (size[0] || 1) / 2;
-        return stretchedY(
-          new THREE.CircleGeometry(radius, this.detailLevel),
-          radius * 2,
-          size[1],
+        return built([detail, ...size], () =>
+          stretchedY(
+            new THREE.CircleGeometry(radius, detail),
+            radius * 2,
+            size[1],
+          ),
         );
       }
 
       case "square": {
         const sideLength = size[0] || 1;
-        return new THREE.PlaneGeometry(sideLength, size[1] || sideLength);
+        return built(
+          size,
+          () => new THREE.PlaneGeometry(sideLength, size[1] || sideLength),
+        );
       }
 
       case "roundrect":
@@ -4209,10 +4374,12 @@ export class Converter {
           throw new Error(
             `Polygon sides must be an integer from 3 to ${MAX_DETAIL}`,
           );
-        return stretchedY(
-          new THREE.CircleGeometry(radius, sides),
-          radius * 2,
-          size[1],
+        return built([sides, ...size], () =>
+          stretchedY(
+            new THREE.CircleGeometry(radius, sides),
+            radius * 2,
+            size[1],
+          ),
         );
       }
 
@@ -4259,8 +4426,13 @@ export class Converter {
     );
     shape.closePath();
     const segments = Math.max(1, Math.floor(this.detailLevel / 4));
-    this.chargePathEstimate(shape, segments);
-    return new THREE.ShapeGeometry(shape, segments);
+    return this.primitiveGeometry(
+      `roundrect/${[width, height, radius, segments].map(numberKey).join("/")}`,
+      () => {
+        this.chargePathEstimate(shape, segments);
+        return new THREE.ShapeGeometry(shape, segments);
+      },
+    );
   }
 
   /** A plugin extension (upstream has no torus). `size` is the OVERALL
@@ -4287,11 +4459,16 @@ export class Converter {
         "`torus` tube is as wide as the whole shape — its ring has no radius left",
       );
     this.requireExtent("torus", [ringRadius, tubeRadius]);
-    return new THREE.TorusGeometry(
-      ringRadius,
-      tubeRadius,
-      Math.max(3, Math.floor(this.detailLevel / 2)),
-      this.detailLevel,
+    const detail = this.detailLevel;
+    return this.primitiveGeometry(
+      `torus/${[ringRadius, tubeRadius, detail].map(numberKey).join("/")}`,
+      () =>
+        new THREE.TorusGeometry(
+          ringRadius,
+          tubeRadius,
+          Math.max(3, Math.floor(detail / 2)),
+          detail,
+        ),
     );
   }
 
@@ -4537,6 +4714,10 @@ export class Converter {
     node: { properties: ShapeProperties },
     base?: MaterialState,
     vertexColors = false,
+    /** Given, the material is shared with every earlier shape whose state
+     *  and `share` are the same (`sharedMaterials`): the caller's promise
+     *  that nothing changes it for this one shape. */
+    share?: string,
   ): THREE.Material {
     // A per-shape property wins; otherwise the enclosing scope's commands
     // apply. Opacity is the colour's alpha times every `opacity` in scope.
@@ -4544,7 +4725,24 @@ export class Converter {
       node.properties,
       base ?? this.currentTransform().material,
     );
+    // (Read before the key: it warns, as it did for every shape.)
     const refraction = this.refractionFor(state);
+    if (share === undefined)
+      return this.newMaterial(state, refraction, vertexColors);
+    const key = `${materialKey(state)}/${vertexColors}/${share}`;
+    const shared = this.sharedMaterials.get(key);
+    if (shared) return shared;
+    const material = this.newMaterial(state, refraction, vertexColors);
+    this.sharedMaterials.set(key, material);
+    this.shared.add(material);
+    return material;
+  }
+
+  private newMaterial(
+    state: MaterialState,
+    refraction: Refraction | undefined,
+    vertexColors: boolean,
+  ): THREE.Material {
     const opacity = Math.max(
       0,
       state.alpha *
@@ -6906,6 +7104,7 @@ export class Converter {
     // exists, and what is left is the copies.
     const chargedBeforeOperands = this.vertexCount;
     let drawn: number;
+    let copies: number;
     try {
       const over = this.buildOperands(ground, node.surface.children);
       if (over.lines.length > 0)
@@ -6952,9 +7151,18 @@ export class Converter {
           `${where} exceeds ${this.maxNodes} objects: ${count} copies of ${objects === 1 ? "its shape" : `its ${objects} objects`} are ${count * objects}, and ${Math.max(0, this.maxNodes - this.nodeCount)} are left — lower \`count\`, copy fewer shapes${objects > copied.meshes.length || copied.meshes.length > 1 ? " (a `scatter` inside it is copied whole)" : ""}, or join them with \`union\``,
         );
       drawn = count * vertices;
-      if (chargedBeforeOperands + drawn > this.maxVertices)
+      // The copies draw with the first's geometries: kept as they are, that
+      // is one allocation drawn `count` times. An operand's copies are each
+      // charged, as what reads them may make each its own.
+      copies = this.sharing ? drawn - vertices : 0;
+      if (chargedBeforeOperands + drawn - copies > this.maxVertices)
         throw new ShapeScriptLimitError(
           `${where} exceeds ${this.maxVertices} vertices: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxVertices - chargedBeforeOperands)} are left — lower \`count\`, or the \`detail\` of the shapes it copies`,
+        );
+      const drawnBefore = chargedBeforeOperands + this.copyVertexCount;
+      if (drawnBefore + drawn > this.maxDrawnVertices)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxDrawnVertices - drawnBefore)} are left — lower \`count\`, or the \`detail\` of the shapes it copies`,
         );
 
       const surface = scatterSurface(over.meshes);
@@ -6998,7 +7206,8 @@ export class Converter {
     }
     // What the copies draw with is the first's, and the result's now.
     disposeScratch([source], result);
-    this.vertexCount += drawn;
+    this.vertexCount += drawn - copies;
+    this.copyVertexCount += copies;
     this.applyExplicitTransforms(result, node.properties);
     this.applyCurrentTransform(result);
     return result;

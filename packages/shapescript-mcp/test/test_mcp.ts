@@ -189,6 +189,31 @@ describe("check_shapescript", () => {
     assert.equal(limit.code, "LIMIT_EXCEEDED", limit.message);
   });
 
+  it("builds thousands of one part, which the engine builds once", async () => {
+    // 6,000 spheres are 6.5M vertices drawn: refused before repeats shared
+    // a geometry. Too many triangles for the picture; the report stands.
+    const script = "for i in 1 to 6000 {\n    translate 1.5 0 0\n    sphere\n}";
+    const result = await callTool(CHECK_TOOL, { script });
+    const structured = result.structuredContent as {
+      ok: boolean;
+      error?: { message: string };
+    };
+    assert.equal(structured.ok, true, structured.error?.message);
+    // Past what is drawn, it is refused with the ceiling and what to do.
+    const limit = (
+      (
+        await callTool(CHECK_TOOL, {
+          script: "detail 256\nfor i in 1 to 400 {\n    sphere\n}",
+        })
+      ).structuredContent as { error: { code: string; message: string } }
+    ).error;
+    assert.equal(limit.code, "LIMIT_EXCEEDED");
+    assert.match(
+      limit.message,
+      /exceeds 20000000 drawn vertices: .* — lower `detail` or use fewer shapes/,
+    );
+  });
+
   it("refuses no script, and one too long, before building", async () => {
     const none = await callTool(CHECK_TOOL, {});
     assert.equal(

@@ -7,6 +7,10 @@ import * as THREE from "three";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { exportShapeScript, type ExportOptions } from "./model";
 import { reverseWinding } from "../shapescript/winding";
+import {
+  DEFAULT_MAX_VERTICES,
+  type ConversionOptions,
+} from "../shapescript/toThreeJS";
 
 /** The MIME type a `.stl` is served / downloaded as (IANA's registration). */
 export const STL_MIME_TYPE = "model/stl";
@@ -106,10 +110,23 @@ export function visibleMeshes(object: THREE.Object3D): THREE.Mesh[] {
   return own.concat(...object.children.map(visibleMeshes));
 }
 
-/** Parse, evaluate and export one ShapeScript source as a binary STL. */
+/** Parse, evaluate and export one ShapeScript source as a binary STL. An STL
+ *  writes every copy of a repeated shape out in full (it has no way to say a
+ *  shape twice), so the model may draw no more than it may allocate: 5M
+ *  vertices, as before repeats were shared (`stlConversion`). */
 export function shapeScriptToStl(
   script: string,
   options: ExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return exportShapeScript(script, sceneToStl, options);
+  return exportShapeScript(script, sceneToStl, stlConversion(options));
+}
+
+/** A conversion for a format that writes each copy out: its drawn ceiling
+ *  is its allocation ceiling, unless the caller named one. */
+export function stlConversion<T extends ConversionOptions>(options: T): T {
+  return {
+    ...options,
+    maxDrawnVertices:
+      options.maxDrawnVertices ?? options.maxVertices ?? DEFAULT_MAX_VERTICES,
+  };
 }
