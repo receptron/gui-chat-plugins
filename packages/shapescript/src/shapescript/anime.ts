@@ -985,10 +985,12 @@ function animated(
     position?: V3;
     positions?: readonly V3[];
     turns?: readonly number[];
+    name?: string;
   } = {},
 ): AnimateNode {
   const text = [
     "animate {",
+    ...(extra.name ? [`name "${extra.name}"`] : []),
     ...(extra.position && !extra.positions
       ? [`position ${extra.position.map(num).join(" ")}`]
       : []),
@@ -1253,12 +1255,26 @@ function face(
     );
     if (keys.every(([, value]) => value === HIDDEN)) continue;
     nodes.push(
+      // (Named, so what the face says at a time can be read: `mouthShownAt`.)
       animated(about(mouthShape(shape), mouthMiddle), keys, {
         position: mouthMiddle,
+        name: `mouth ${shape}`,
       }),
     );
   }
   return nodes;
+}
+
+/** The mouth an anime face shows as it now stands (`seekPose`): its shape's
+ *  name (a vowel's, `a` to `o`, `line` shut, or an expression's), or none
+ *  for a model with no anime face. The first face found. */
+export function mouthShownAt(root: THREE.Object3D): string | undefined {
+  let shown: string | undefined;
+  root.traverse((object) => {
+    if (shown === undefined && object.name.startsWith("mouth ") && object.scale.x > 0.5)
+      shown = object.name.slice("mouth ".length);
+  });
+  return shown;
 }
 
 /** A geometry in head units moved to the head bone's (a uniform scale, so

@@ -1,4 +1,5 @@
 import type { ToolSample } from "gui-chat-protocol";
+import { SAMPLE_LINE_AUDIO } from "./sampleVoice";
 
 /** The chair, which two samples show: on its own, and beside the swatches. */
 const CHAIR = `// A chair of boards. bevel's edges line rounds only the four edges that
@@ -5220,6 +5221,113 @@ light {
     key bar 4 target 4.5 2.5 -2.5
     key bar 6 target -4.5 2.5 -2.5
     key bar 8 target 4.5 2.5 -2.5
+}`,
+    },
+  },
+  {
+    name: "Dialogue",
+    args: {
+      title: "A Host Says Hello",
+      script: `// A cel-shaded host greets the audience, dances a little and says goodbye,
+// with captions under the model. The \`dialogue\` says what she says and when:
+// her mouth moves with the words by itself (kana a shape a mora, English by
+// simple rules), and the camera comes close for each line. Press the sound
+// button for the tune: the lines with no \`audio\` are said by this device's
+// own voice where it has one (captions only where it has none), and her
+// "yahoo!" is the line's own recorded sound, a synthesised voice, which also
+// times her mouth. The music goes down while she speaks
+background 0.03 0.04 0.07
+
+// ── What she says: in seconds, beats or bars of the tune
+dialogue {
+    speech device
+    duck 0.3
+    line "host" at bar 0.25 "こんにちは!"
+    line "host" at bar 0.75 "Welcome to our little stage."
+    line "host" at bar 3 "やっほー!" audio "${SAMPLE_LINE_AUDIO}"
+    line "host" at bar 5 "Thank you, see you soon!"
+}
+
+// ── A soft tune, six bars at 120
+jingle {
+    tempo 120
+    reverb "room"
+    electricpiano "C4+E4+G4:4 | A3+C4+E4:4 | F3+A3+C4:4 | G3+B3+D4:4 | C4+E4+G4:4 | F3+A3+C4:2 G3+B3+D4:2" 0.35
+    vibraphone "-:4 | -:4 | E5 G5 A5 G5 | F5:2 D5:2 | E5 C5 D5 E5 | C5:3 -" 0.5
+    marimba "C3 G3 C3 G3 | A2 E3 A2 E3 | F2 C3 F2 C3 | G2 D3 G2 B2 | C3 G3 C3 G3 | F2 C3 G2 D3" 0.6
+}
+
+// ── The host: her own colours; still while she speaks, dancing between
+rig anime {
+    name "host"
+    hair 0.3 0.78 0.74
+    eyes 0.72 0.42 0.12
+    color 0.32 0.05 0.12
+    accent 0.95 0.78 0.42
+    dance {
+        hold bars 1
+        step bars 1 with clap
+        sidestep beats 4 left with wave right
+        hold bars 1
+        spin bars 1 right with cheer
+        hold bars 1
+    }
+    face {
+        blink every 3.5
+        key 0 expression smile
+        key bar 1.5 expression happy
+        key bar 2.75 expression grin hands peace right
+        key bar 3.5 expression smile hands relaxed
+        key bar 4 expression happy
+        key bar 5 expression smile
+    }
+}
+
+// ── The camera: close for each line, wide for the dance
+camera {
+    fov 0.12
+    ease smooth
+    key 0 position 0 1.5 1.9 target "host/head"
+    key bar 1.5 cut position 0.4 1.4 3.4 target "host/spine" fov 0.2
+    key bar 2.75 position -0.6 1.4 3.3 target "host/spine" fov 0.2
+    key bar 2.75 cut position 0.2 1.5 1.9 target "host/head" fov 0.12
+    key bar 3.75 cut position -1.6 1.6 3 target "host/spine" fov 0.2
+    key bar 4.75 position 1.6 1.6 3 target "host/spine" fov 0.2
+    key bar 4.75 cut position -0.15 1.5 1.9 target "host/head" fov 0.12
+    key bar 6 position 0 1.5 1.9 target "host/head"
+}
+
+// ── A small round stage, a curtain and the lights
+cylinder {
+    position 0 -0.06 0
+    size 4 0.12 4
+    color 0.12 0.07 0.1
+    roughness 0.4
+}
+cube {
+    position 0 -0.13 1
+    size 20 0.02 12
+    color 0.03 0.03 0.05
+}
+for n in -20 to 20 {
+    cylinder {
+        position n * 0.3 3 -2 + 0.05 * cos(n * 1.7)
+        size 0.34 6.4 0.22
+        color 0.28 0.04 0.08
+        roughness 0.85
+    }
+}
+light { color 0.3 0.28 0.32 }
+light {
+    color 0.7 0.75 1 0.35
+    orientation 0 1 0.3
+}
+light {
+    position 0 6 5
+    target "host"
+    spread 0.1
+    penumbra 0.5
+    color 1 0.96 0.9 0.55
 }`,
     },
   },

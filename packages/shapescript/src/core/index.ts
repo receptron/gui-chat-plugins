@@ -202,6 +202,40 @@ export type {
   ParticlesDraft,
   ScriptParticles,
 } from "../shapescript/particles";
+// What characters say (`dialogue`): captions, WebVTT, the mouths of an anime
+// face, and each line's recorded sound, as data. What plays it is `./sound`.
+export {
+  captionsAt,
+  captionSpan,
+  decodeLineAudio,
+  describeDialogue,
+  dialogueVtt,
+  encodeLineAudio,
+  lineAudioOf,
+  lipCues,
+  voicedSpans,
+  CAPTION_HOLD,
+  DEFAULT_DUCK,
+  LINE_AUDIO_RATE,
+  MAX_DIALOGUE_AUDIO_SECONDS,
+  MAX_DIALOGUE_LINES,
+  MAX_LINE_AUDIO_SECONDS,
+  MAX_LINE_AUDIO_TEXT,
+  MAX_LINE_SECONDS,
+  MAX_LINE_TEXT,
+  MAX_LIP_KEYS,
+  VTT_EXTENSION,
+  VTT_MIME_TYPE,
+} from "../shapescript/dialogue";
+export type {
+  Caption,
+  DialogueLang,
+  DialogueLineInfo,
+  DialogueVoice,
+  LipCue,
+  MouthKey,
+  ScriptDialogue,
+} from "../shapescript/dialogue";
 export type {
   ShapeScriptSceneInfo,
   ScriptCamera,

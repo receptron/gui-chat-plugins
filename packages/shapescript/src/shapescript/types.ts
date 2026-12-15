@@ -210,6 +210,7 @@ export type SceneNode =
   | JingleNode
   | FormationNode
   | ParticlesNode
+  | DialogueNode
   | TextNode
   | GroupNode
   | DetailNode
@@ -485,6 +486,34 @@ export interface FormationMark {
   name: Expression;
   place: Expression[];
   face?: string;
+}
+
+/** `dialogue { speech device; line "lead" at bar 2 "こんにちは" … }`: what
+ *  named characters say and when, captions, and the mouth shapes of an
+ *  anime rig's face. It makes no geometry. */
+export interface DialogueNode {
+  type: "dialogue";
+  line?: number;
+  /** `speech device|none`. */
+  speech?: { line: number; value: string };
+  /** `duck 0.35`: the music's level while a line is said. */
+  duck?: { line: number; value: Expression };
+  lines: DialogueLineNode[];
+}
+
+/** `line "name" at [bar|beat] t [for s] "text" [reading "かな"]
+ *  [vowels "a i u"] [lang ja|en] [audio "base64"]`. */
+export interface DialogueLineNode {
+  line: number;
+  speaker: Expression;
+  unit?: "beat" | "bar";
+  time: Expression;
+  length?: Expression;
+  text: Expression;
+  reading?: Expression;
+  vowels?: Expression;
+  lang?: string;
+  audio?: Expression;
 }
 
 /** `particles confetti { … }` or `particles stars { … }`: bursts on the

@@ -492,6 +492,23 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   its shadowed side is multiplied by, 0.66 0.6 0.74), outline W (ink outline width, 0 to 8; 1 a fine line drawn by
   the viewer beside the model, in no export), ink R G B (its colour), gloss G (a hard highlight, 0 to 4). toon none
   turns it off inside a block that has it)
+- dialogue (not upstream's: characters that speak, with captions and moving mouths; with or without a jingle). One
+  dialogue { … } at the root, ABOVE the rigs that speak, of lines: line "name" at [bar|beat] T [for S] "words"
+  [reading "かな"] [vowels "a i u - o n"] [lang ja|en] [audio "BASE64"]. "name" is a rig's name; a rig anime's mouth
+  moves with the words by itself (kana a mora each; English by simple rules; kanji need a reading in kana, or it is
+  guessed and warned of; vowels gives the shapes outright, n shut, - a pause), its own face keys kept outside the
+  lines. Without for, a line lasts as long as its words take at an easy pace. A rig anime with no dance moves for
+  its lines (until 1 s after the last). Captions show in both viewers (and download as WebVTT). Sound is off until
+  the user presses the sound button: speech device makes the lines with no audio be said by the device's own voice
+  (on-device voices only; captions where there is none); audio "…" is the line's own recording, 16 kHz mono 8-bit
+  mu-law in base64 (at most 12 s a line, 40 s in all), which also times its mouth (shut where it is silent). duck D
+  (0 to 1, 0.35) is the music's level while a line is said. Example:
+  dialogue {
+      speech device
+      line "idol" at bar 1 "こんにちは!"
+      line "idol" at bar 2 for 1.5 "Thank you for coming!"
+  }
+  rig anime { name "idol" }
 - skeleton (not upstream's: a character, an animal or a machine with joints. Each bone "name" is a joint and what it
   carries; a bone inside another hangs from it and goes where it goes, so write hips, then in it chest and the
   thighs, in a thigh its shin, in the shin its foot. position (and orientation) is where the joint rests in the bone

@@ -11,6 +11,7 @@
 // and nothing here keeps a clock or touches the DOM.
 import * as THREE from "three";
 import type { ScriptCamera, ScriptLight } from "./toThreeJS";
+import { describeDialogue, type ScriptDialogue } from "./dialogue";
 import { describeFormation, type ScriptFormation } from "./formation";
 import { describeParticles, type ScriptParticles } from "./particles";
 
@@ -319,10 +320,12 @@ export function describeStage(info: {
   lights?: ScriptLight[];
   formation?: ScriptFormation;
   particles?: ScriptParticles[];
+  dialogue?: ScriptDialogue;
 }): string {
   const more = [
     info.formation ? describeFormation(info.formation) : "",
     describeParticles(info.particles ?? []),
+    info.dialogue ? describeDialogue(info.dialogue) : "",
   ].filter(Boolean);
   const moving = describeMoving(info);
   return [moving, ...more].filter(Boolean).join(" ");
