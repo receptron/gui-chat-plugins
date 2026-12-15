@@ -55,7 +55,13 @@ export interface PoseChannel {
   values: readonly number[];
 }
 
-/** One `animate` block: the group it built, and what moves it. */
+/** A rotation's keys, where they are not a script's `roll yaw pitch`: a
+ *  ball's, as `physics` worked it out. `values` holds `x y z w` a key, and
+ *  between two it turns evenly, the shorter way. */
+export type PoseTurn = PoseChannel;
+
+/** One `animate` block, or one `ball` of a `physics` block: the group it
+ *  built, and what moves it. */
 export interface PoseTrack {
   /** The block's group, whose position, rotation and scale a seek writes. */
   target: THREE.Object3D;
@@ -79,6 +85,9 @@ export interface PoseTrack {
   position?: PoseChannel;
   orientation?: PoseChannel;
   size?: PoseChannel;
+  /** In place of `orientation`, for a `ball`: at the same times as its
+   *  `position`, which a track with this always has. */
+  turn?: PoseTurn;
 }
 
 /** What moves in a model: read with `animationOf`. */
@@ -197,6 +206,26 @@ function sample(
   return key;
 }
 
+/** `sample` for a rotation's keys, into `out`. */
+function sampleTurn(
+  { times, values }: PoseTurn,
+  time: number,
+  hint: number,
+  out: THREE.Quaternion,
+): number {
+  const key = keyAt(times, time, hint);
+  const start = times[key] as number;
+  const end = times[key + 1];
+  out.fromArray(values as number[], key * 4);
+  if (end !== undefined && time > start)
+    out.slerp(
+      NEXT.fromArray(values as number[], key * 4 + 4),
+      (time - start) / (end - start),
+    );
+  return key;
+}
+
+const NEXT = new THREE.Quaternion();
 const EULER = new THREE.Euler();
 const POSITION = new THREE.Vector3();
 const QUATERNION = new THREE.Quaternion();
@@ -270,7 +299,9 @@ class Pose implements ModelAnimation {
       read(track.position, 0);
       POSITION.set(...NUMBERS);
     } else POSITION.copy(rest.position);
-    if (track.orientation) {
+    if (track.turn) {
+      hints[1] = sampleTurn(track.turn, time, hints[1], QUATERNION);
+    } else if (track.orientation) {
       read(track.orientation, 1);
       orientationQuaternion(...NUMBERS, QUATERNION);
     } else QUATERNION.copy(rest.quaternion);
@@ -492,6 +523,8 @@ function clipStretches(
   for (const name of CHANNELS)
     for (const time of track[name]?.times ?? []) knots.add(time);
   const times = [...knots].sort((a, b) => a - b);
+  // (A `turn` is not looked at: its times are its position's, and between two
+  // of them a player turns as `sampleTurn` does.)
   const held = track.ease === "hold";
   const peak = track.ease === "smooth" ? SMOOTH_PEAK : 1;
   const before: [number, number, number] = [0, 0, 0];

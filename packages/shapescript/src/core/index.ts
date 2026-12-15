@@ -302,6 +302,7 @@ export type {
   PoseTrack,
   PoseChannel,
   PoseChannelName,
+  PoseTurn,
   PoseEase,
 } from "../shapescript/pose";
 // Playing a model that moves, as both viewers do: display only.
@@ -331,6 +332,21 @@ export {
   MAX_JINGLE_TEXT,
 } from "../shapescript/jingle";
 export type { JingleScore } from "../shapescript/jingle";
+// What a script's `physics` worked out besides the motion
+// (`sceneInfoOf(model).physics`), and its limits.
+export {
+  describePhysics,
+  MAX_PHYSICS_BALLS,
+  MAX_PHYSICS_BOXES,
+  MAX_PHYSICS_IMPACTS,
+  MAX_PHYSICS_SECONDS,
+  MAX_PHYSICS_WORK,
+} from "../shapescript/physics";
+export type {
+  PhysicsBodyName,
+  PhysicsImpact,
+  ScriptPhysics,
+} from "../shapescript/physics";
 export type { Framed } from "../display/camera";
 export {
   createModelDisplay,

@@ -422,6 +422,56 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       motion position 2 * cos(pi * time / 2) 0 2 * sin(pi * time / 2) orientation 0 time / 2
       sphere
   }
+- physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes that stand
+  still — a marble run, a drop, a pile. One block a script; write no keys, the motion is worked out once as the
+  model is built. duration is seconds (required, 30 at most). gravity is how much downward (9.8; or x y z),
+  friction (0.5) and restitution (0.5: 0 does not bounce, 1 bounces back as fast as it came) are for every body
+  that names none, and two that meet use the geometric mean of theirs. A ball takes a radius (0.5), position,
+  velocity x y z (units a second) and orientation; a box takes a size (full widths), position and orientation
+  (roll yaw pitch, half-turns: a positive roll goes down toward +x). Both take name, friction and restitution. A
+  body is drawn as what its block builds about its own centre, and with no shape in it as the ball or the box it
+  is, in the color of its block; put a stripe or a spot on a ball so that its rolling is seen. Only balls move, and only
+  balls and boxes are hit: every other shape in the block is scenery. Bodies may be in loops, groups and your own
+  blocks, but not in an animate, scaled, or in a boolean or a builder; balls must start clear of everything (a
+  ball on a floor is its radius above the floor's top). Give balls a floor or a tray with walls to end in: one
+  that falls away makes the view zoom out. 32 balls and 64 boxes at most. The result lists the impacts: when,
+  what struck what and how fast; check them against what you meant, and look at the model at a time):
+  physics {
+      duration 4
+      restitution 0.7
+      box {
+          name "floor"
+          position 0 -0.1 0
+          size 6 0.2 3
+          color 0.5 0.35 0.2
+      }
+      for side in -1 to 1 step 2 {
+          box {
+              name "wall"
+              position (side * 3) 0.4 0
+              size 0.1 0.8 3
+          }
+      }
+      box {
+          position -1.5 1 0
+          orientation 0.1
+          size 2 0.1 1
+      }
+      for i in 0 to 2 {
+          ball {
+              name "ball " (i + 1)
+              radius 0.2
+              position (-2.2 + i * 0.5) (2 + i * 0.5) 0
+              sphere {
+                  size 0.39
+                  color 1 (0.3 * i) 0.2
+              }
+              cylinder {
+                  size 0.4 0.08 0.4
+              }
+          }
+      }
+  }
 - jingle (not upstream's: music for a model that moves, one block at the root. It starts and repeats with the motion
   and the view plays it once the user turns sound on. Each line is an instrument, its melody in quotes and
   optionally how loud, 0 to 1; the lines sound together. In a melody a note is a letter and an octave (C5, F#4,
@@ -577,7 +627,7 @@ for x in -5 to 5 {
       time: {
         type: "number",
         description:
-          "Optional, for a model with `animate` blocks: seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
+          "Optional, for a model that moves (`animate` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report is then of that pose and the view opens paused there, instead of playing from the start. Leave it out to present the model as usual.",
       },
     },
     required: ["title"],

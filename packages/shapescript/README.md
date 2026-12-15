@@ -2638,7 +2638,90 @@ time, a download picked while it plays (the file is the pose at the click, and t
 goes on), and `renderShapeScript`'s sheet and viewer still at a time.
 
 Not yet: a choice not to loop, keys from a loop, an ease for each key, a repeat of a block's
-own, colours and materials, skeletons, skinning and physics.
+own, colours and materials, skeletons and skinning.
+
+### Balls that fall and roll: `physics`
+
+Not upstream's. In a `physics` block every `ball` falls, rolls, bounces and knocks into the others,
+and into each `box`, which stands still. The motion is worked out **once, while the model is
+built**; what comes out is keys, so a seek, a playback, `time` and the animated GLB and USDZ read
+it as they read an `animate`.
+
+```
+physics {
+    duration 4                  // seconds, required, 30 at most
+    gravity 9.8                 // how much downward (9.8), or x y z
+    friction 0.5                // of every body that names none (0.5), 0 to 10
+    restitution 0.7             // likewise (0.5): 0 does not bounce, 1 loses nothing
+    box {
+        name "floor"
+        position 0 -0.1 0
+        size 6 0.2 3            // full widths, as a cube's
+        color 0.5 0.35 0.2
+    }
+    box {
+        position -1.5 1 0
+        orientation 0.1         // a positive roll goes down toward +x
+        size 2 0.1 1
+    }
+    ball {
+        name "red"
+        radius 0.2              // 0.5 without the line
+        position -2.2 2 0
+        velocity 0.5 0 0        // units a second, at the start
+        restitution 0.9
+        color 1 0.2 0.2
+    }
+}
+```
+
+- **What is drawn.** A body is drawn as what its block builds, about its own centre, and a ball
+  carries that as it rolls. With no shape in it, it is drawn as the ball or the box it is. What is
+  hit is always the ball or the box, whatever is drawn. Other shapes in the block are scenery:
+  nothing hits them.
+- **Where bodies may be.** In loops, conditions, `group`s and the script's own blocks, moved and
+  turned by them. The whole `physics` may be moved, turned and scaled. Refused, with the line: a
+  second `physics`, one inside an `animate`, a body inside an `animate`, another body, a scale, or a
+  block that makes one shape of what it holds, and a ball that starts inside something.
+- **Two that meet** use the geometric mean of their `friction`, and of their `restitution`. Balls
+  are solid and all as dense, so one twice the radius is eight times the weight. Nothing slows a
+  ball that rolls on the level, and there is no air.
+- **The same every time.** It goes in steps of 1/240 s from time 0, in the order the bodies are
+  written, with no clock and no random number, and a step uses only arithmetic and `Math.sqrt`,
+  which engines round alike. So the server, the page and a file have one run. Within a step a ball
+  stops at the first thing it meets, so it goes through no box, however thin.
+- **Quiet at rest.** A meeting slower than gravity adds in three steps (0.12 at 9.8) does not bounce
+  and is no impact, so a ball comes to rest, and one that rolls over a seam makes no noise.
+- **Limits.** 30 s, 32 balls, 64 boxes, and 12,000,000 pairs of bodies looked at
+  (`MAX_PHYSICS_WORK`: steps × balls × what each may meet), known and refused before the first
+  step. Collisions within a step count too, and a run that takes more than twice that is stopped.
+  Every number is checked to be finite and within reach.
+- A ball that falls away from everything is a warning, since the view is fitted to the whole motion.
+- `physics`, `ball` and `box` are not keywords: a script's own block, function or value of the name
+  keeps its meaning.
+
+**The impacts** are data, for what is to happen when a ball strikes something. No sound is made of
+them yet.
+
+```ts
+const { physics } = sceneInfoOf(model); // absent without a `physics`
+for (const { time, speed, ball, other } of physics.impacts)
+  // ball and other: { kind: "ball" | "box", index, name?, line? }
+  console.log(`${time} s: ${ball.name} on ${other.name} at ${speed}`);
+```
+
+`speed` is how fast the two came together along the line they push each other on, just before. Two
+bodies make one impact at one moment. The first 1024 are kept (`MAX_PHYSICS_IMPACTS`); the rest
+are counted in `dropped`, with a warning. The tools' answers list the first 16.
+
+The keys are 60 a second and one at each kept impact, so the corner of a bounce is not cut; between
+two a ball goes evenly, and turns the shorter way. One that turns more than half a turn between two
+keys (188 radians a second) is drawn turning the other way. The sample "Marble Run" is five marbles,
+three ramps and a stair of bars; `scripts/verify-playback.ts` plays it in both viewers and
+holds the marbles of a download from the page to where Node has them.
+
+Not yet: boxes that move, other shapes that fall, joints, what an `animate` moves being hit, and
+sounds from impacts.
 
 ### Music: `jingle`
 

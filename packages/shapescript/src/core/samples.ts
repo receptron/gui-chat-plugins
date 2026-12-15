@@ -2454,4 +2454,189 @@ animate {
 }`,
     },
   },
+  {
+    name: "Physics",
+    args: {
+      title: "Marble Run",
+      script: `// Five marbles roll down three ramps and bounce down a stair of chime bars.
+// Nothing here says where a marble goes: physics works it out once, when the
+// model is built, from the gravity, the boxes and where each marble starts.
+// A ball moves, a box stands still, and each is drawn as what its block
+// builds, or as the plain ball or box it is
+
+define r 0.15
+define depth 0.5
+define length 3.4
+define walnut 0.36 0.2 0.11
+define maple 0.86 0.66 0.42
+define brass 0.95 0.72 0.35
+define ground 0.15
+
+background 0.04 0.05 0.08
+camera {
+    position 4.2 4.6 10.8
+    fov 0.21
+}
+
+// How high the middle of a bar is, and its colour
+define height(i) { 2.2 - i * 0.15 }
+define rainbow(hue) {
+    (0.5 + 0.5 * cos(2 * pi * hue)) (0.5 + 0.5 * cos(2 * pi * (hue - 0.33))) (0.5 + 0.5 * cos(2 * pi * (hue - 0.67)))
+}
+
+// What only stands there: the base, and the brass posts that hold it all up
+cube {
+    position 2.7 (ground - 0.1) 0
+    size 10.4 0.2 2.4
+    material wood
+    color walnut
+    grain x scale 1.5
+}
+group {
+    color brass
+    metallicity 0.6
+    roughness 0.3
+    define post(x z top) {
+        cylinder {
+            position x ((ground + top) / 2) z
+            size 0.07 (top - ground) 0.07
+        }
+    }
+    for x in (-1.5 1.2) {
+        post(x -0.36 4.5)
+        post(x 0.36 2.55)
+    }
+    for i in 0 to 7 {
+        post(1.85 + i * 0.5 0 height(i))
+    }
+}
+
+// A board with a rail on each side, level until its call turns it
+define ramp {
+    box {
+        name "ramp"
+        size length 0.08 depth
+        material wood
+        color maple
+        grain x scale 0.5
+    }
+    for side in -1 to 1 step 2 {
+        box {
+            name "rail"
+            position 0 0.07 side * (depth / 2 + 0.03)
+            size length 0.22 0.06
+            color walnut
+            roughness 0.6
+        }
+    }
+}
+
+// What stops a marble at the end of a ramp and turns it back, between two
+// panes of glass that keep it from jumping out: inward is the side it comes from
+define stop {
+    option inward 1
+    box {
+        name "stop"
+        size 0.1 1.1 depth + 0.12
+        color walnut
+        roughness 0.6
+    }
+    for side in -1 to 1 step 2 {
+        box {
+            name "glass"
+            position (inward * 0.45) 0.05 (side * (depth / 2 + 0.03))
+            size 0.8 1 0.04
+            color 0.7 0.9 1
+            opacity 0.2
+            roughness 0.1
+        }
+    }
+}
+
+physics {
+    duration 14
+    friction 0.4
+    restitution 0.35
+
+    // Each ramp goes down to the next stop, and the one below begins under it
+    ramp {
+        position -0.35 4.6 0
+        orientation 0.04
+    }
+    stop {
+        position 1.95 4 0
+        inward -1
+    }
+    ramp {
+        position 0.2 3.6 0
+        orientation -0.035
+    }
+    stop { position -1.95 3 0 }
+    ramp {
+        position -0.2 2.6 0
+        orientation 0.03
+    }
+
+    // The stair: eight bars, from a low red to a high violet
+    for i in 0 to 7 {
+        box {
+            name "bar " (i + 1)
+            position (1.85 + i * 0.5) height(i) 0
+            size 0.44 0.07 (0.95 - i * 0.05)
+            restitution 0.2
+            color rainbow(i / 8)
+            metallicity 0.5
+            roughness 0.25
+        }
+    }
+
+    // The tray they end in
+    group {
+        position 6.5 0.2 0
+        color walnut
+        roughness 0.6
+        box {
+            name "tray"
+            size 1.7 0.1 1.3
+            restitution 0.1
+        }
+        for side in -1 to 1 step 2 {
+            box {
+                name "tray"
+                position side * 0.85 0.3 0
+                size 0.08 0.7 1.3
+            }
+            box {
+                name "tray"
+                position 0 0.3 side * 0.65
+                size 1.78 0.7 0.08
+            }
+        }
+    }
+
+    // The marbles, one behind another at the top: each wears a brass band, so
+    // that its rolling is seen
+    for i in 0 to 4 {
+        ball {
+            name "marble " (i + 1)
+            radius r
+            position (-0.3 - i * 0.38) (4.786 + i * 0.048) (0.02 * (i - 2))
+            orientation 0.5 0.1 * i
+            restitution 0.6
+            sphere {
+                size r * 1.94
+                color rainbow(i / 5 + 0.05)
+                roughness 0.12
+            }
+            cylinder {
+                size (r * 2) 0.05 (r * 2)
+                color brass
+                metallicity 0.6
+                roughness 0.3
+            }
+        }
+    }
+}`,
+    },
+  },
 ];

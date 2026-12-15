@@ -37,9 +37,15 @@
 //   - `renderShapeScript` with a `time`: the sheet and the viewer still are
 //     of that pose, and without one the sheet is the picture it always was
 //
+// The sample "Marble Run", whose `physics` each page works out for itself:
+//
+//   - a time has one picture, in whatever order the times are asked for
+//   - after a hundred impacts and more, the marbles of a download are where
+//     Node has them, so the page and the server worked out the same run
+//
 // Into the directory: a picture of each viewer at 0 and at 1 second, under
-// each of the lights, and the tool's pictures at 0 and at 1 second. Exits 1
-// where something is not as said above.
+// each of the lights, the tool's pictures at 0 and at 1 second, and the
+// marbles at five times. Exits 1 where something is not as said above.
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -65,6 +71,10 @@ mkdirSync(out, { recursive: true });
 for (const built of [VIEW, VUE_VIEW, VUE_STYLE]) statSync(built);
 
 const LAMP = samples.find((sample) => sample.name === "Keyframes")?.args as {
+  title: string;
+  script: string;
+};
+const MARBLES = samples.find((sample) => sample.name === "Physics")?.args as {
   title: string;
   script: string;
 };
@@ -769,36 +779,99 @@ function sameStl(one: Uint8Array, other: Uint8Array): boolean {
   return true;
 }
 
+/** Picks STL, and answers the time the control showed at that click and the
+ *  file the page made. */
+async function pickStl(
+  tab: Page,
+  viewer: Viewer,
+): Promise<{ clicked: number; file: Uint8Array }> {
+  await tab.evaluate("window.__files.length = 0");
+  await press(tab, viewer.menu);
+  await tab.waitForFunction(
+    `document.querySelector(${JSON.stringify(viewer.stl)}) !== null`,
+  );
+  // In one task of the page: the time it shows, and the click.
+  const clicked = Number(
+    await tab.evaluate(
+      `(() => {
+        const at = document.querySelector(${JSON.stringify(viewer.time)}).value;
+        document.querySelector(${JSON.stringify(viewer.stl)}).click();
+        return at;
+      })()`,
+    ),
+  );
+  await tab.waitForFunction("window.__files.length > 0");
+  const file = new Uint8Array(
+    (await tab.evaluate(
+      "window.__files[0].arrayBuffer().then((bytes) => Array.from(new Uint8Array(bytes)))",
+    )) as number[],
+  );
+  return { clicked, file };
+}
+
+/** The sample "Marble Run", which the page works out for itself: the same
+ *  marbles in the same places as here in Node, however a time is reached. */
+async function marbles(viewer: Viewer): Promise<void> {
+  const name = `${viewer.name}, physics`;
+  const { tab, errors } = await open(viewer, MARBLES);
+  try {
+    await wait(400);
+    check(
+      name,
+      "it plays as it opens",
+      (await isPlaying(tab, viewer)) && (await timeOf(tab, viewer)) > 0,
+    );
+    await press(tab, viewer.play);
+    const seen = new Map<number, Buffer>();
+    for (const time of [0, 2.5, 5, 8.6, 14]) {
+      await seek(tab, viewer, time);
+      seen.set(time, await picture(tab, viewer));
+      writeFileSync(
+        join(out, `${viewer.name}-physics-${time}s.png`),
+        seen.get(time) as Buffer,
+      );
+    }
+    check(
+      name,
+      "each time has a picture of its own",
+      new Set([...seen.values()].map((png) => png.toString("base64"))).size ===
+        seen.size,
+    );
+    let same = true;
+    for (const time of [5, 0, 14, 2.5, 8.6]) {
+      await seek(tab, viewer, time);
+      same &&= seen.get(time)?.equals(await picture(tab, viewer)) === true;
+    }
+    check(name, "and the same one in another order", same);
+    for (const time of [5, 12.5]) {
+      await seek(tab, viewer, time);
+      const { clicked, file } = await pickStl(tab, viewer);
+      check(
+        name,
+        `its marbles at ${time} s are where Node has them`,
+        sameStl(
+          file,
+          await shapeScriptToStl(MARBLES.script, { time: clicked }),
+        ),
+        `at ${clicked} s`,
+      );
+    }
+    check(
+      name,
+      "the page reported no error",
+      errors.length === 0,
+      errors.join("; "),
+    );
+  } finally {
+    await tab.close();
+  }
+}
+
 /** A download picked while the model plays: the model as it stood then. */
 async function downloads(viewer: Viewer): Promise<void> {
   const name = `${viewer.name}, download`;
   const { tab, errors } = await open(viewer, LAMP);
-  /** Picks STL, and answers the time the control showed at that click and
-   *  the file the page made. */
-  const pick = async (): Promise<{ clicked: number; file: Uint8Array }> => {
-    await tab.evaluate("window.__files.length = 0");
-    await press(tab, viewer.menu);
-    await tab.waitForFunction(
-      `document.querySelector(${JSON.stringify(viewer.stl)}) !== null`,
-    );
-    // In one task of the page: the time it shows, and the click.
-    const clicked = Number(
-      await tab.evaluate(
-        `(() => {
-          const at = document.querySelector(${JSON.stringify(viewer.time)}).value;
-          document.querySelector(${JSON.stringify(viewer.stl)}).click();
-          return at;
-        })()`,
-      ),
-    );
-    await tab.waitForFunction("window.__files.length > 0");
-    const file = new Uint8Array(
-      (await tab.evaluate(
-        "window.__files[0].arrayBuffer().then((bytes) => Array.from(new Uint8Array(bytes)))",
-      )) as number[],
-    );
-    return { clicked, file };
-  };
+  const pick = () => pickStl(tab, viewer);
   try {
     const first = await shapeScriptToStl(LAMP.script);
     await wait(500);
@@ -926,6 +999,7 @@ try {
     await others(viewer);
     await opened(viewer);
     await downloads(viewer);
+    await marbles(viewer);
   }
   await tools();
 } finally {

@@ -185,6 +185,8 @@ export type SceneNode =
   | ModifierNode
   | ScatterNode
   | AnimateNode
+  | PhysicsNode
+  | PhysicsBodyNode
   | JingleNode
   | TextNode
   | GroupNode
@@ -814,6 +816,45 @@ export interface AnimateNode {
    *  has no keys of. */
   properties: ShapeProperties;
   /** Everything else in the block, which builds what it carries. */
+  children: SceneNode[];
+}
+
+/** `physics { duration 6; gravity 0 -9.8 0; ball { … }; box { … }; … }`: a
+ *  group in which every `ball` falls, rolls and bounces among the boxes that
+ *  stand still. Worked out once, while the model is built. Not upstream's:
+ *  an extension of this package. */
+export interface PhysicsNode {
+  type: "physics";
+  /** 1-based line of the block's keyword; absent in a tree not parsed from
+   *  source. */
+  line?: number;
+  /** How long it runs, in seconds. */
+  duration?: AnimateLine;
+  /** `x y z`, or one number for how much downward. */
+  gravity?: AnimateLine;
+  /** What a body has that says none of its own. */
+  friction?: AnimateLine;
+  restitution?: AnimateLine;
+  /** Everything else in the block: its bodies, and shapes that only stand
+   *  there. */
+  children: SceneNode[];
+}
+
+/** `ball { radius 0.2; position …; velocity …; … }` or
+ *  `box { size …; position …; … }`, of a `physics` block. */
+export interface PhysicsBodyNode {
+  type: "body";
+  kind: "ball" | "box";
+  line?: number;
+  name?: AnimateLine;
+  radius?: AnimateLine;
+  velocity?: AnimateLine;
+  friction?: AnimateLine;
+  restitution?: AnimateLine;
+  /** `position` and `orientation`, and a box's `size`. */
+  properties: ShapeProperties;
+  /** What it is drawn as, about its own centre. With no shape in it, it is
+   *  drawn as what it is. */
   children: SceneNode[];
 }
 
