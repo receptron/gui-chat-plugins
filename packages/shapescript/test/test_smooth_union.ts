@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
   DEFAULT_SMOOTH_RESOLUTION,
+  MAX_SMOOTH_INTERSECTION_PARTS,
   MAX_SMOOTH_PARTS,
   MAX_SMOOTH_RESOLUTION,
   MAX_SMOOTH_WORK,
@@ -1132,8 +1133,126 @@ describe("what smoothUnion refuses", () => {
         " ball i",
         "}",
       ),
-      /`smoothUnion` \(line 1\) has more than 1024 parts, the most a smooth union takes — draw it as several, joined by a `union`/,
+      /`smoothUnion` \(line 1\) has more than 4096 parts, the most a smooth union takes — draw it as several, joined by a `union`/,
     );
+  });
+
+  describe("the most parts a block takes, exactly", () => {
+    /** 64 × 64 balls a unit apart on a plane, and `extra` lines more:
+     *  sparse, so each part is measured only in its own few cells. */
+    const plane = (extra: string[] = []) =>
+      [
+        "smoothUnion {",
+        " blend 0.2",
+        " resolution 160",
+        " for i in 0 to 63 {",
+        "  for j in 0 to 63 {",
+        "   ball i 0 j radius 0.45",
+        "  }",
+        " }",
+        ...extra,
+        "}",
+      ].join("\n");
+
+    it("are 4096 for a union, and the grid's work is bounded as before", () => {
+      assert.equal(MAX_SMOOTH_PARTS, 4096);
+      build(plane(), (meshes, warnings) => {
+        assert.deepEqual(warnings, []);
+        assert.equal(meshes.length, 1);
+        assert.ok(count(at(meshes, 0).geometry) > 50_000);
+      });
+      solid(plane(), (world) => assert.equal(surfaceOf(world).open, 0));
+      // Counted from the parts' boxes: 4096 sparse parts are far inside the
+      // work bound…
+      const balls = Array.from({ length: 64 * 64 }, (_, k) =>
+        ball(k % 64, 0, Math.floor(k / 64), 0.45),
+      );
+      const work = smoothUnionGrid(balls, 0.2, 160).work;
+      assert.ok(work < MAX_SMOOTH_WORK / 50, `${work}`);
+      // …and 4096 heaped together are refused by it, saying what fits.
+      refused(
+        union(
+          "blend 2",
+          "resolution 256",
+          "radius 1",
+          `for i in 1 to ${MAX_SMOOTH_PARTS} {`,
+          " ball rnd * 8 rnd * 8 rnd * 8",
+          "}",
+        ),
+        /^ShapeScriptLimitError: `smoothUnion` \(line 1\) is more than a smooth union measures: 4096 parts at `resolution` 256 are a grid of \d+ × \d+ × \d+ points and \d+ steps of work, and the most is 100000000 — lower `resolution` to \d+ or less$/,
+      );
+      // One more is refused, before anything is measured.
+      refused(
+        plane(["ball 70 0 0 radius 0.45"]),
+        /^Error: `smoothUnion` \(line 1\) has more than 4096 parts, the most a smooth union takes — draw it as several, joined by a `union`$/,
+      );
+    });
+
+    it("are 4096 for a difference: its first part and 4095 cuts", () => {
+      const cuts = (count: number) =>
+        [
+          "smoothDifference {",
+          " blend 0.05",
+          " resolution 256",
+          " capsule 0 0 0 64 0 0 radius 2",
+          ` for i in 1 to ${count} {`,
+          "  ball i / 64 2 0 radius 0.4",
+          " }",
+          "}",
+        ].join("\n");
+      build(cuts(MAX_SMOOTH_PARTS - 1), (meshes, warnings) => {
+        assert.deepEqual(warnings, []);
+        assert.equal(meshes.length, 1);
+      });
+      refused(
+        cuts(MAX_SMOOTH_PARTS),
+        /^Error: `smoothDifference` \(line 1\) has more than 4096 parts, the most a smooth difference takes — draw it as several, joined by a `union`$/,
+      );
+    });
+
+    it("are 1024 for an intersection, which measures every two against each other", () => {
+      assert.equal(MAX_SMOOTH_INTERSECTION_PARTS, 1024);
+      const lens = (count: number) =>
+        [
+          "smoothIntersection {",
+          " blend 0.1",
+          " resolution 16",
+          " radius 2",
+          ` for i in 1 to ${count} {`,
+          "  ball sin(i) * 0.3 cos(i) * 0.3 0",
+          " }",
+          "}",
+        ].join("\n");
+      build(lens(MAX_SMOOTH_INTERSECTION_PARTS), (meshes, warnings) => {
+        assert.deepEqual(warnings, []);
+        assert.equal(meshes.length, 1);
+      });
+      refused(
+        lens(MAX_SMOOTH_INTERSECTION_PARTS + 1),
+        /^Error: `smoothIntersection` \(line 1\) has more than 1024 parts, the most a smooth intersection takes \(it measures every two of them against each other\) — draw it as several, joined by an `intersection`$/,
+      );
+    });
+
+    it("draw a practical sparse body of more than 1024: a studded mat", () => {
+      // A slab and 48 × 48 studs, 2305 parts: refused before, one closed body.
+      const mat = [
+        "smoothUnion {",
+        " blend 0.15",
+        " resolution 192",
+        " capsule -0.5 0 -0.5 47.5 0 -0.5 radius 0.3",
+        " for i in 0 to 47 {",
+        "  for j in 0 to 47 {",
+        "   ball i 0.3 j radius 0.35",
+        "  }",
+        " }",
+        "}",
+      ].join("\n");
+      build(mat, (meshes, warnings) => {
+        assert.deepEqual(warnings, []);
+        assert.equal(meshes.length, 1);
+      });
+      solid(mat, (world) => assert.equal(surfaceOf(world).open, 0));
+    });
   });
 
   it("a body with no part its grid can draw", () => {

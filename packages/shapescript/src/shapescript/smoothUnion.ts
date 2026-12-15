@@ -72,8 +72,15 @@ export interface SmoothHow {
 export const MIN_SMOOTH_RESOLUTION = 4;
 export const MAX_SMOOTH_RESOLUTION = 256;
 export const DEFAULT_SMOOTH_RESOLUTION = 48;
-/** The most parts a block is written with. */
-export const MAX_SMOOTH_PARTS = 1024;
+/** The most parts a block is written with. A part's cost is otherwise one
+ *  pass over its own box (`MAX_SMOOTH_WORK` bounds them all), so this bounds
+ *  only what is held for each: measured, 4096 sparse parts in about 0.3 s. */
+export const MAX_SMOOTH_PARTS = 4096;
+/** The most parts of a `smoothIntersection`, which measures every two of
+ *  them against each other (`smoothAxisGap`) before its grid: 1024 is about
+ *  half a million pairs, 0.3 s on a laptop, and 4096 would be 8.4 million,
+ *  5 s. */
+export const MAX_SMOOTH_INTERSECTION_PARTS = 1024;
 /** The most work one block may ask for: see `SmoothGrid.work`. Under a second
  *  on a laptop (measured: 143 million in 0.96 s) and a few on a Worker,
  *  inside the conversion's own clock (`DEFAULT_MAX_DURATION_MS`). A grid has

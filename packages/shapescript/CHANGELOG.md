@@ -21,9 +21,18 @@
   share only their material and gain nothing: 8,000 spheres of 8,000 sizes are still refused at
   the allocation ceiling. A line, a text outline, a value and a boolean's intermediates, which are
   charged outside a mesh, are held to both ceilings, whether they come before or after the
-  repeats. `maxNodes` (100,000),
-  the loop ceiling and `smoothUnion`'s 1,024 parts are unchanged (README, "Repeated shapes are
-  built once", says why). The language description tells the assistant that repeats are cheap.
+  repeats. `maxNodes` (100,000) and
+  the loop ceiling are unchanged (README, "Repeated shapes are built once", says why). The
+  language description tells the assistant that repeats are cheap. A size each from a `group`'s
+  `scale`, rather than a shape's own `size`, keeps one geometry (README has the example).
+
+- **`smoothUnion` and `smoothDifference` take 4096 parts (`MAX_SMOOTH_PARTS`, was 1024).** A
+  part's cost is the work bound's (`MAX_SMOOTH_WORK`, 100,000,000 steps counted from the parts'
+  boxes, unchanged), so spread-out parts are cheap: a slab with 2,304 studs builds in about 40 ms,
+  4096 balls on a plane in about 45 ms; 4096 heaped together are refused by the work bound as
+  before. `smoothIntersection` stays at 1024 (`MAX_SMOOTH_INTERSECTION_PARTS`): it measures every
+  two parts against each other before its grid, 0.3 s at 1024 and about 5 s at 4096. The refusal
+  now names its block (a difference's said "smooth union"), and an intersection's says why.
 
 - **Studio lighting, to compare with the default.** The View has a **Studio Lighting** toggle,
   off unless pressed: an environment map made in the page (a neutral room with soft boxes, no

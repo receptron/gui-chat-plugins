@@ -159,6 +159,7 @@ import {
 } from "./tube";
 import {
   DEFAULT_SMOOTH_RESOLUTION,
+  MAX_SMOOTH_INTERSECTION_PARTS,
   MAX_SMOOTH_PARTS,
   MAX_SMOOTH_RESOLUTION,
   MAX_SMOOTH_WORK,
@@ -11406,6 +11407,11 @@ export class Converter {
       called: string;
       material?: MaterialState;
     })[] = [];
+    const operation = node.operation ?? "union";
+    const most =
+      operation === "intersection"
+        ? MAX_SMOOTH_INTERSECTION_PARTS
+        : MAX_SMOOTH_PARTS;
     const run = (command: SmoothUnionCommand): void => {
       if (++this.pathCommandCount > this.maxLoopIterations)
         throw new ShapeScriptLimitError(
@@ -11430,9 +11436,11 @@ export class Converter {
         case "capsule": {
           const ordinal = parts.length + 1;
           const called = `part ${ordinal} (${command.line === undefined ? "" : `line ${command.line}, `}a \`${command.type}\`)`;
-          if (ordinal > MAX_SMOOTH_PARTS)
+          if (ordinal > most)
             throw refuse(
-              `has more than ${MAX_SMOOTH_PARTS} parts, the most a smooth union takes — draw it as several, joined by a \`union\``,
+              operation === "intersection"
+                ? `has more than ${most} parts, the most a smooth intersection takes (it measures every two of them against each other) — draw it as several, joined by an \`intersection\``
+                : `has more than ${most} parts, the most a smooth ${operation} takes — draw it as several, joined by a \`union\``,
             );
           // Each expression once, in order: `ball rnd 0 0` draws one number.
           const numbers: unknown[] = command.coordinates
