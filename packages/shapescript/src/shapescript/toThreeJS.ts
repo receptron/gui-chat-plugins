@@ -77,6 +77,7 @@ import {
   JingleNode,
   FormationNode,
   ParticlesNode,
+  DialogueNode,
   PathNode,
   PathCommand,
   PointCommand,
@@ -406,6 +407,29 @@ import {
   type TravelMark,
 } from "./formation";
 import {
+  DEFAULT_DUCK,
+  LINE_AUDIO_RATE,
+  MAX_DIALOGUE_AUDIO_SECONDS,
+  MAX_DIALOGUE_LINES,
+  MAX_LINE_SECONDS,
+  MAX_LINE_TEXT,
+  MAX_LIP_KEYS,
+  audioKeys,
+  cueKeys,
+  cueSeconds,
+  decodeLineAudio,
+  keepLineAudio,
+  lipCues,
+  mouthsWithLines,
+  textLang,
+  vowelCues,
+  type DialogueLang,
+  type DialogueLineInfo,
+  type LipCue,
+  type MouthKey,
+  type ScriptDialogue,
+} from "./dialogue";
+import {
   MAX_PARTICLES,
   MAX_PARTICLE_BLOCKS,
   MAX_PARTICLE_BURSTS,
@@ -422,6 +446,30 @@ import {
  *  a `target` or a `follow` goes with, or the names of several, whose middle
  *  it goes with. */
 type StageValue = number[] | string | string[];
+
+/** A `dialogue`'s `line`, as read: its time as written. */
+interface DialogueDraft {
+  line: number;
+  speaker: string;
+  time: number;
+  unit?: "beat" | "bar";
+  /** Its `for`, in seconds. */
+  length?: number;
+  text: string;
+  lang: DialogueLang;
+  cues: LipCue[];
+  lips: "reading" | "vowels" | "text";
+  /** How many kanji of its text were guessed at (no `reading`). */
+  unread: number;
+  audio?: Uint8Array;
+}
+
+/** A `dialogue`'s `line` in seconds, with its mouth keys. */
+interface DialogueLine extends DialogueDraft {
+  start: number;
+  end: number;
+  keys: MouthKey[];
+}
 
 /** A `formation`'s `at` line, as read: its time as written, and the place in
  *  the space the rig is written in. */
@@ -503,6 +551,11 @@ export interface ShapeScriptSceneInfo {
   /** What the script's `formation` placed: its dancers, how far each went,
    *  and how near two came. Absent for a script with none. */
   formation?: ScriptFormation;
+  /** What the script's `dialogue` says, when and how: its lines, their
+   *  captions and mouths (`captionsAt`, `dialogueVtt`), and the recorded
+   *  sound of each that has one (`lineAudioOf`). Absent for a script with
+   *  none, or one whose model does not move. */
+  dialogue?: ScriptDialogue;
   /** The script's `particles` blocks: drawn beside the model
    *  (`particlesOf`), no part of it. Absent for a script with none. */
   particles?: ScriptParticles[];
@@ -628,6 +681,9 @@ const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
 /** What each converted root's `formation` placed: kept out of `userData`
  *  too. */
 const scriptFormations = new WeakMap<THREE.Object3D, ScriptFormation>();
+/** What each converted root's `dialogue` says: kept out of `userData` too
+ *  (a line's recorded sound is beside it, `lineAudioOf`). */
+const scriptDialogues = new WeakMap<THREE.Object3D, ScriptDialogue>();
 /** The geometries `sphere` statements built: the one shape whose own texture
  *  coordinates are checked, so the one a texture is laid on by them. A shape
  *  made from a sphere (a boolean's result, a stored value, a mirrored or
@@ -652,9 +708,11 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const skeletons = scriptSkeletons.get(group);
   const textures = scriptTextures.get(group);
   const formation = scriptFormations.get(group);
+  const dialogue = scriptDialogues.get(group);
   const particles = particlesOf(group)?.info;
   return {
     ...(formation ? { formation } : {}),
+    ...(dialogue ? { dialogue } : {}),
     ...(particles ? { particles } : {}),
     ...(jingle ? { jingle } : {}),
     ...(physics ? { physics } : {}),
@@ -1591,6 +1649,20 @@ export class Converter {
   /** The names of the rigs made so far: a `formation` below one that names
    *  it is too late for it. */
   private readonly rigNames = new Set<string>();
+  /** The script's `dialogue`, as read; its times are put in seconds when a
+   *  rig first asks for them (`dialogueLines`), on the jingle's beat. */
+  private dialogue:
+    | {
+        where: string;
+        line?: number;
+        speech: "device" | "none";
+        duck: number;
+        drafts: DialogueDraft[];
+        lines?: DialogueLine[];
+        /** The rigs that say its lines: whether each has a face. */
+        speakers: Map<string, { face: boolean }>;
+      }
+    | undefined;
   /** Of each rig a `formation` placed, its marks in its own space: where a
    *  camera that follows it goes (`stageGround`). */
   private readonly rigPaths = new Map<THREE.Object3D, TravelMark[]>();
@@ -1683,6 +1755,7 @@ export class Converter {
       finishToons(group);
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.finishAnimation(group);
+      this.finishDialogue(group);
       this.finishJingle(group);
       this.finishStage(group);
       const info: ShapeScriptSceneInfo = {
@@ -2013,6 +2086,9 @@ export class Converter {
         return null;
       case "formation":
         this.handleFormation(node);
+        return null;
+      case "dialogue":
+        this.handleDialogue(node);
         return null;
       case "particles":
         if (this.nodeDepth > 1)
@@ -2917,6 +2993,274 @@ export class Converter {
       dancers,
       placed: [],
     };
+  }
+
+  /** `dialogue { … }`: what each named character says and when, read here
+   *  and used by each `rig` it names (`animeFace`), so it goes above them.
+   *  A line's `audio` is decoded here, its size checked first. A mistake in
+   *  one stops the script, as a formation's does. */
+  private handleDialogue(node: DialogueNode): void {
+    const where = `\`dialogue\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where}: ${why}`);
+    if (this.nodeDepth > 1)
+      throw refuse(
+        "it goes at the root of the script, in no block, loop or condition",
+      );
+    if (this.dialogue) throw refuse("a script has one");
+    const speech = node.speech?.value ?? "none";
+    if (speech !== "device" && speech !== "none")
+      throw refuse(
+        `\`speech\` is \`device\` (the device's own voice, where it has one) or \`none\`, not \`${speech}\` (line ${node.speech?.line})`,
+      );
+    if (node.lines.length === 0)
+      throw refuse(
+        'it has no lines: write a `line` line each thing said, as `line "lead" at bar 2 "Hello!"`',
+      );
+    if (node.lines.length > MAX_DIALOGUE_LINES)
+      throw new ShapeScriptLimitError(
+        `${where} has more than ${MAX_DIALOGUE_LINES} lines`,
+      );
+    const drafts: DialogueDraft[] = [];
+    let duck = DEFAULT_DUCK;
+    let heard = 0;
+    this.symbols.pushScope();
+    try {
+      if (node.duck) {
+        duck = this.evaluator.evaluateToNumber(node.duck.value);
+        if (!(duck >= 0 && duck <= 1))
+          throw refuse(
+            `\`duck\` (line ${node.duck.line}) is the music's level while a line is said, from 0 to 1, not ${readable(duck)}`,
+          );
+      }
+      for (const entry of node.lines) {
+        const said = (why: string): Error =>
+          refuse(`the \`line\` on line ${entry.line} ${why}`);
+        const text = (value: unknown, what: string): string => {
+          if (typeof value !== "string" || value.trim() === "")
+            throw said(`needs its ${what} in quotes`);
+          if (value.length > MAX_LINE_TEXT)
+            throw said(
+              `has a ${what} of ${value.length} characters, past the most, ${MAX_LINE_TEXT}`,
+            );
+          return value.trim();
+        };
+        const speaker = this.evaluator.evaluate(entry.speaker);
+        if (typeof speaker !== "string" || speaker.trim() === "")
+          throw said("needs who says it in quotes, as its `rig`'s `name`");
+        if (this.rigNames.has(speaker))
+          throw said(
+            `is said by "${speaker}", a \`rig\` written above it: write the \`dialogue\` above the rigs that say its lines`,
+          );
+        const time = this.evaluator.evaluateToNumber(entry.time);
+        if (!(time >= 0) || !Number.isFinite(time))
+          throw said(`is at ${readable(time)}, and a time is 0 or more`);
+        const words = text(this.evaluator.evaluate(entry.text), "words");
+        const reading =
+          entry.reading === undefined
+            ? undefined
+            : text(this.evaluator.evaluate(entry.reading), "`reading`");
+        const vowels =
+          entry.vowels === undefined
+            ? undefined
+            : text(this.evaluator.evaluate(entry.vowels), "`vowels`");
+        if (reading !== undefined && vowels !== undefined)
+          throw said(
+            "has a `reading` and `vowels`: one of them says its mouth",
+          );
+        let cues: LipCue[];
+        let unread = 0;
+        try {
+          if (vowels !== undefined) cues = vowelCues(vowels);
+          else ({ cues, unread } = lipCues(reading ?? words));
+        } catch (error) {
+          throw said(error instanceof Error ? error.message : String(error));
+        }
+        if (cues.length === 0 && entry.audio === undefined)
+          throw said(
+            "has nothing to say aloud: give it words, a `reading` in kana, or `vowels`",
+          );
+        let lang: DialogueLang = textLang(reading ?? words);
+        if (entry.lang !== undefined) {
+          if (entry.lang !== "ja" && entry.lang !== "en")
+            throw said(`has \`lang ${entry.lang}\`: it is \`ja\` or \`en\``);
+          lang = entry.lang;
+        }
+        let audio: Uint8Array | undefined;
+        if (entry.audio !== undefined) {
+          const raw = this.evaluator.evaluate(entry.audio);
+          if (typeof raw !== "string")
+            throw said(
+              `needs its \`audio\` in quotes: ${LINE_AUDIO_RATE} Hz mono µ-law, in base64`,
+            );
+          try {
+            audio = decodeLineAudio(raw);
+          } catch (error) {
+            throw said(error instanceof Error ? error.message : String(error));
+          }
+          heard += audio.length / LINE_AUDIO_RATE;
+          if (heard > MAX_DIALOGUE_AUDIO_SECONDS)
+            throw new ShapeScriptLimitError(
+              `${where}: its lines' \`audio\` comes to more than ${MAX_DIALOGUE_AUDIO_SECONDS} s (line ${entry.line})`,
+            );
+        }
+        let length: number | undefined;
+        if (entry.length !== undefined) {
+          if (audio)
+            throw said(
+              "has `for` and `audio`: a recorded line lasts as long as its sound",
+            );
+          length = this.evaluator.evaluateToNumber(entry.length);
+          if (!(length >= 0.2 && length <= MAX_LINE_SECONDS))
+            throw said(
+              `has \`for ${readable(length)}\`: a line lasts from 0.2 to ${MAX_LINE_SECONDS} seconds`,
+            );
+        }
+        drafts.push({
+          line: entry.line,
+          speaker,
+          time,
+          ...(entry.unit ? { unit: entry.unit } : {}),
+          ...(length === undefined ? {} : { length }),
+          text: words,
+          lang,
+          cues,
+          lips:
+            vowels !== undefined
+              ? "vowels"
+              : reading !== undefined
+                ? "reading"
+                : "text",
+          unread: reading === undefined && vowels === undefined ? unread : 0,
+          ...(audio ? { audio } : {}),
+        });
+      }
+    } finally {
+      this.symbols.popScope();
+    }
+    this.dialogue = {
+      where,
+      ...(node.line === undefined ? {} : { line: node.line }),
+      speech,
+      duck,
+      drafts,
+      speakers: new Map(),
+    };
+  }
+
+  /** The dialogue's lines in seconds, each with its mouth keys, worked out
+   *  the first time they are asked for (on the jingle's beat, as a face's
+   *  keys are). A speaker's line that runs into its next is cut there. */
+  private dialogueLines(): DialogueLine[] {
+    const dialogue = this.dialogue;
+    if (!dialogue) return [];
+    if (dialogue.lines) return dialogue.lines;
+    const lines = dialogue.drafts
+      .map((draft): DialogueLine => {
+        const start = this.stageSeconds(draft.time, draft.unit);
+        const said = draft.audio
+          ? draft.audio.length / LINE_AUDIO_RATE
+          : (draft.length ??
+            Math.min(MAX_LINE_SECONDS, Math.max(0.4, cueSeconds(draft.cues))));
+        return { ...draft, start, end: start + said, keys: [] };
+      })
+      .sort((a, b) => a.start - b.start || a.line - b.line);
+    for (const line of lines) {
+      const next = lines.find(
+        (other) =>
+          other !== line &&
+          other.speaker === line.speaker &&
+          other.start >= line.start &&
+          other.line !== line.line &&
+          other.start < line.end,
+      );
+      if (next) {
+        this.warn(
+          `${dialogue.where}: "${line.speaker}"'s line on line ${line.line} lasts until ${readable(line.end)} s, after their next begins (line ${next.line}, at ${readable(next.start)} s): it is cut there`,
+        );
+        line.end = Math.max(line.start + 0.05, next.start);
+      }
+      line.keys = line.audio
+        ? audioKeys(line.audio, line.start, line.cues).filter(
+            (key) => key.time < line.end - 1e-9,
+          )
+        : cueKeys(line.cues, line.start, line.end);
+    }
+    dialogue.lines = lines;
+    return lines;
+  }
+
+  /** What the dialogue came to, once the model's motion is known: lines past
+   *  its end are said to be so, a speaker that is no rig or has no face is
+   *  told of, and the lines are kept for the viewers. */
+  private finishDialogue(root: THREE.Group): void {
+    const dialogue = this.dialogue;
+    if (!dialogue) return;
+    const { where, speakers } = dialogue;
+    const lines = this.dialogueLines();
+    const duration = animationOf(root)?.duration ?? 0;
+    if (!(duration > 0))
+      return this.warn(
+        `${where} is not played: its lines go with the model's motion, and nothing in this model moves — give a speaker a \`rig anime\`, whose face moves by itself`,
+      );
+    const told = new Set<string>();
+    const kept: DialogueLineInfo[] = [];
+    for (const line of lines) {
+      const speaker = speakers.get(line.speaker);
+      if (!speaker && !told.has(line.speaker)) {
+        told.add(line.speaker);
+        this.warn(
+          `${where}: "${line.speaker}" (line ${line.line}) is the name of no \`rig\` below it: its lines are captions${line.audio || dialogue.speech === "device" ? " and sound" : ""}, with no mouth to move`,
+        );
+      } else if (speaker && !speaker.face && !told.has(line.speaker)) {
+        told.add(line.speaker);
+        this.warn(
+          `${where}: "${line.speaker}" (line ${line.line}) is a \`rig\` with no face (only \`rig anime\` has one): its lines move no mouth`,
+        );
+      }
+      if (line.unread > 0)
+        this.warn(
+          `${where}: the \`line\` on line ${line.line} has ${line.unread} kanji, whose reading is not known here, and its mouth is guessed: give it a \`reading\` in kana`,
+        );
+      if (line.start >= duration - 1e-9) {
+        this.warn(
+          `${where}: the \`line\` on line ${line.line} is at ${readable(line.start)} s, after the motion ends at ${readable(duration)} s, and is never said`,
+        );
+        continue;
+      }
+      let end = line.end;
+      if (end > duration + 1e-9) {
+        this.warn(
+          `${where}: the \`line\` on line ${line.line} lasts until ${readable(end)} s, past the motion's end at ${readable(duration)} s: it is cut there`,
+        );
+        end = duration;
+      }
+      const info: DialogueLineInfo = {
+        speaker: line.speaker,
+        line: line.line,
+        start: line.start,
+        end,
+        text: line.text,
+        lang: line.lang,
+        voice: line.audio
+          ? "recorded"
+          : dialogue.speech === "device"
+            ? "device"
+            : "captions",
+        lips: speaker?.face ? (line.audio ? "audio" : line.lips) : "none",
+        mouths: speaker?.face
+          ? line.keys.filter((key) => key.time < end - 1e-9).length
+          : 0,
+      };
+      if (line.audio) keepLineAudio(info, line.audio);
+      kept.push(info);
+    }
+    if (kept.length === 0) return;
+    scriptDialogues.set(root, {
+      ...(dialogue.line === undefined ? {} : { line: dialogue.line }),
+      lines: kept,
+      duck: dialogue.duck,
+      speech: dialogue.speech,
+    });
   }
 
   /** A `particles` block, its numbers read where it is written: what it
@@ -6971,6 +7315,16 @@ export class Converter {
         ? undefined
         : String(this.evaluator.evaluate(node.properties.name));
     if (named !== undefined) this.rigNames.add(named);
+    // ── What a `dialogue` has it say ──
+    const spoken =
+      named === undefined
+        ? []
+        : this.dialogueLines().filter((line) => line.speaker === named);
+    if (
+      named !== undefined &&
+      this.dialogue?.drafts.some((d) => d.speaker === named)
+    )
+      this.dialogue.speakers.set(named, { face: kind === "anime" });
     const marks =
       named === undefined ? undefined : this.formation?.dancers.get(named);
     let properties = node.properties;
@@ -7024,7 +7378,7 @@ export class Converter {
     // fingers on top of what the rig's motion does.
     const facePlan =
       kind === "anime"
-        ? this.animeFace(node, moved?.times.at(-1) ?? 0)
+        ? this.animeFace(node, moved?.times.at(-1) ?? 0, spoken)
         : undefined;
     // Its tails and skirt swing for a motion that ends where it began.
     const hipsMoved = moved?.motions.get("hips")?.position ?? [];
@@ -7201,7 +7555,11 @@ export class Converter {
   /** An `anime` rig's `face` in seconds: its keys at the jingle's beats
    *  and bars, and the length its keys loop over — the rig's motion's, or,
    *  for a rig that stands still, a while past its last key. */
-  private animeFace(node: RigNode, moving: number): AnimeFacePlan {
+  private animeFace(
+    node: RigNode,
+    moving: number,
+    spoken: readonly DialogueLine[] = [],
+  ): AnimeFacePlan {
     const face = node.face;
     const where = `\`face\`${lineOf(face?.line)}`;
     const keys = (face?.keys ?? []).map((key) => {
@@ -7226,7 +7584,10 @@ export class Converter {
         );
     }
     const last = Math.max(0, ...keys.map((key) => key.seconds));
-    const duration = moving > 0 ? moving : Math.max(6, last + 2);
+    // (A face that moves for its lines alone stays a moment after the last.)
+    const said = Math.max(0, ...spoken.map((line) => line.end));
+    const duration =
+      moving > 0 ? moving : Math.max(6, last + 2, spoken.length ? said + 1 : 0);
     if (moving > 0 && last > moving + 1e-6)
       this.warn(
         `${where} has a key at ${readable(last)} s, after the rig's motion ends at ${readable(moving)} s: it is not shown`,
@@ -7244,8 +7605,14 @@ export class Converter {
           ? [{ time: key.seconds, name: key.expression as AnimeExpression }]
           : [],
       ),
-      mouths: sorted.flatMap((key) =>
-        key.mouth ? [{ time: key.seconds, name: key.mouth as AnimeMouth }] : [],
+      mouths: this.spokenMouths(
+        sorted.flatMap((key) =>
+          key.mouth
+            ? [{ time: key.seconds, name: key.mouth as AnimeMouth }]
+            : [],
+        ),
+        spoken,
+        duration,
       ),
       hands: sorted.flatMap((key) =>
         key.hands
@@ -7259,6 +7626,35 @@ export class Converter {
           : [],
       ),
     };
+  }
+
+  /** A face's own mouth keys with its speaker's lines in their place
+   *  (`mouthsWithLines`): within the face's loop, and no more than
+   *  `MAX_LIP_KEYS` of the lines'. */
+  private spokenMouths(
+    own: { time: number; name: AnimeMouth }[],
+    spoken: readonly DialogueLine[],
+    duration: number,
+  ): { time: number; name: AnimeMouth }[] {
+    if (spoken.length === 0) return own;
+    const lines = spoken
+      .filter((line) => line.start < duration - 1e-9)
+      .map((line) => {
+        const end = Math.min(line.end, duration);
+        return {
+          start: line.start,
+          end,
+          keys: line.keys.filter((key) => key.time < end - 1e-9),
+        };
+      });
+    const count = lines.reduce((sum, line) => sum + line.keys.length, 0);
+    if (count > MAX_LIP_KEYS)
+      throw new ShapeScriptLimitError(
+        `${this.dialogue?.where ?? "`dialogue`"}: "${spoken[0]?.speaker}"'s lines make ${count} mouth shapes, past the most, ${MAX_LIP_KEYS} — fewer or shorter lines`,
+      );
+    return mouthsWithLines(own, lines).filter(
+      (key) => key.time < duration - 1e-9,
+    ) as { time: number; name: AnimeMouth }[];
   }
 
   private rigDance(

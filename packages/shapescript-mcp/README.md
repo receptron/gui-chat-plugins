@@ -62,14 +62,19 @@ synthesizer: about 1.6 MB, 460 kB gzipped; its script is built without whitespac
 it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
 and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
+listed; the addresses of 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
 and skipped commands as a notice, the source with a copy button, **Download** (USDZ, GLB, STL —
-made in the page, handed over through the host's `downloadFile` where it offers that), and full
-screen where the host offers it. It follows the host's light or dark theme.
+made in the page, handed over through the host's `downloadFile` where it offers that; and, for a
+model that speaks, its captions as WebVTT), and full
+screen where the host offers it. It follows the host's light or dark theme. A model with a
+`dialogue` shows its captions over the model at the time it stands at; its sound (the music, each
+line's recorded `audio`, and for `speech device` the device's own on-device voice) is off until
+the **Sound** button is pressed, and a line under the row says which voice speaks or why none
+does.
 
 **Studio light** is opt-in and for comparison: it swaps the default lights for an environment map
 made in the page (still nothing fetched), tone mapping and a shadow on a ground under the model,
@@ -262,7 +267,7 @@ for the hosts that have that address.
   needs the Workers Paid plan) and is stopped there. The engine's own thirty-second budget does not
   act in a worker, where the clock stands still while code runs.
 - **Verified against the stand-in host, and the fix for the earlier addresses not yet in
-  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 too,
+  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 too,
   and the view was run against the stand-in host. ChatGPT opening the view again once this is
   deployed is still to be seen, as is whether a host's frame allows the downloads. Not tried in
   Claude yet.

@@ -14,8 +14,43 @@
 // apart, over any number of rounds. Wherever it cannot sound (muted, a hidden
 // page, an audio device taken away) the playback goes on by the viewer's
 // frames, and the sound joins it again where it then is.
+//
+// A model's lines (`dialogue`) are part of the same sound: each recorded
+// line's `audio` is mixed into the one buffer with the music, which goes down
+// under every line (./mix), so the lines keep the clock too. The lines of a
+// `speech device` dialogue that have no `audio` are said by the device's own
+// voice as the clock passes them (./speech).
 import type { ModelPlayback, PlaybackClock } from "../display/playback";
+import type { ScriptDialogue } from "../shapescript/dialogue";
 import type { JingleScore } from "../shapescript/jingle";
+import { hasModelSound, mixModelAudio } from "./mix";
+import {
+  createLineSpeech,
+  type SpeechSynth,
+  type SpeechUtterance,
+} from "./speech";
+
+export {
+  DUCK_RAMP,
+  MIX_RATE,
+  VOICE_GAIN,
+  duckLevel,
+  encodeWav,
+  hasModelSound,
+  mixModelAudio,
+  renderModelAudio,
+  type MixInput,
+  type MixedSound,
+} from "./mix";
+export {
+  createLineSpeech,
+  deviceVoice,
+  type LineSpeech,
+  type LineSpeechOptions,
+  type SpeechSynth,
+  type SpeechUtterance,
+  type SpeechVoice,
+} from "./speech";
 
 /** `preparing` while the music is being rendered; `failed` where it could not
  *  be (`problem` says why). The model plays in all of them. */
@@ -39,15 +74,29 @@ export interface ModelSoundOptions {
     Document,
     "hidden" | "addEventListener" | "removeEventListener"
   > | null;
+  /** The page's speech synthesis, for a `speech device` dialogue: the
+   *  page's own by default, null for none. */
+  speech?: SpeechSynth | null;
+  /** Makes an utterance, in place of `SpeechSynthesisUtterance`. */
+  utterance?: (text: string) => SpeechUtterance;
 }
 
 export interface ModelSound {
   readonly state: SoundState;
   /** Why the sound `failed`. */
   readonly problem: string;
-  /** The model now drawn: its playback and its music, or null and undefined
-   *  for one with none. A sound that was on goes on with the new one. */
-  attach(playback: ModelPlayback | null, score: JingleScore | undefined): void;
+  /** What the viewer says of the device's voice for a `speech device`
+   *  dialogue (which one says the lines, or why none does): "" for a model
+   *  with no such line. */
+  readonly speech: string;
+  /** The model now drawn: its playback, its music and its lines, or null and
+   *  undefined for one with none. A sound that was on goes on with the new
+   *  one. */
+  attach(
+    playback: ModelPlayback | null,
+    score: JingleScore | undefined,
+    dialogue?: ScriptDialogue,
+  ): void;
   /** Call it from a press. Settles once the music sounds, or cannot. */
   turnOn(): Promise<void>;
   turnOff(): void;
@@ -81,7 +130,26 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
   let disposed = false;
   let playback: ModelPlayback | null = null;
   let score: JingleScore | undefined;
+  let dialogue: ScriptDialogue | undefined;
   let context: AudioContext | undefined;
+  const speech = createLineSpeech({
+    ...(options.speech === undefined ? {} : { synth: options.speech }),
+    ...(options.utterance ? { utterance: options.utterance } : {}),
+    onChange: () => {
+      if (!disposed) options.onChange?.();
+    },
+  });
+  /** Each dialogue's own number, for the key of what was rendered. */
+  const dialogueIds = new WeakMap<ScriptDialogue, number>();
+  let dialogueCount = 0;
+  const keyOf = (): string => {
+    let id = 0;
+    if (dialogue) {
+      id = dialogueIds.get(dialogue) ?? ++dialogueCount;
+      dialogueIds.set(dialogue, id);
+    }
+    return `${JSON.stringify(score ?? null)}|${id}|${playback?.duration ?? 0}`;
+  };
   /** The score last rendered, as text, and its sound. */
   let prepared: { key: string; buffer: AudioBuffer } | undefined;
   /** Which preparation is the latest: an older one that ends is dropped. */
@@ -107,6 +175,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
   };
 
   const silence = (): void => {
+    speech.stop();
     if (!voice || !context) return;
     const { source, gain } = voice;
     voice = undefined;
@@ -142,6 +211,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       source.connect(gain).connect(context.destination);
       source.start(when, from);
       voice = { source, gain, when, from, heard: 0 };
+      speech.from(from);
     },
     stop: silence,
     time() {
@@ -159,7 +229,9 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
         voice.heard,
         context.currentTime - late - voice.when,
       );
-      return (voice.from + voice.heard) % playback.duration;
+      const time = (voice.from + voice.heard) % playback.duration;
+      speech.at(time);
+      return time;
     },
   };
 
@@ -170,9 +242,9 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
   };
 
   const prepare = async (): Promise<void> => {
-    if (!context || !playback || !score) return;
+    if (!context || !playback || !hasModelSound(score, dialogue)) return;
     const mine = ++turn;
-    const key = JSON.stringify(score);
+    const key = keyOf();
     try {
       if (prepared?.key !== key) {
         prepared = undefined;
@@ -180,15 +252,18 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
         // (Rendering holds the page up: the button says so first.)
         await new Promise((done) => setTimeout(done, 30));
         if (mine !== turn) return;
-        const { audio, sampleRate } = await render(score);
+        const music = score ? await render(score) : undefined;
         if (mine !== turn) return;
+        // The music under the lines, and the lines' own sound, as one.
+        const { audio, sampleRate } = mixModelAudio({
+          // At least the whole motion, so that the loop's end is in it.
+          duration: Math.max(playback.duration, score?.length.seconds ?? 0),
+          ...(music ? { music } : {}),
+          ...(dialogue ? { dialogue } : {}),
+        });
         const buffer = context.createBuffer(
           audio.length,
-          // At least the whole motion, so that the loop's end is in it.
-          Math.max(
-            audio[0].length,
-            Math.ceil(score.length.seconds * sampleRate),
-          ),
+          audio[0].length,
           sampleRate,
         );
         audio.forEach((channel, index) => buffer.copyToChannel(channel, index));
@@ -218,18 +293,24 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
     get problem() {
       return problem;
     },
-    attach(nextPlayback, nextScore) {
+    get speech() {
+      return speech.note;
+    },
+    attach(nextPlayback, nextScore, nextDialogue) {
       if (disposed) return;
       turn++;
       playback?.follow(null);
       silence();
       playback = nextPlayback;
       score = nextPlayback ? nextScore : undefined;
-      if (wanted && score) void prepare();
+      dialogue = nextPlayback ? nextDialogue : undefined;
+      speech.attach(dialogue, nextPlayback?.duration ?? 0);
+      if (wanted && hasModelSound(score, dialogue)) void prepare();
       else change("off");
     },
     async turnOn() {
-      if (disposed || wanted || !playback || !score) return;
+      if (disposed || wanted || !playback || !hasModelSound(score, dialogue))
+        return;
       wanted = true;
       clearTimeout(resting);
       try {
@@ -266,8 +347,10 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       playback?.follow(null);
       silence();
       state = "off";
+      speech.dispose();
       playback = null;
       score = undefined;
+      dialogue = undefined;
       prepared = undefined;
       page?.removeEventListener("visibilitychange", hidden);
       void context?.close().catch(() => undefined);

@@ -34,6 +34,14 @@ export interface Messages {
   /** Hint beside "USDZ (animated)" and "GLB (animated)", offered only for a
    *  model that moves: the file plays the whole motion. */
   downloadAnimated: string;
+  /** Hint beside "Captions (WebVTT)", offered only for a model whose script
+   *  has a `dialogue`: its lines as a subtitle file. */
+  downloadCaptions: string;
+  /** The accessible name of the captions shown over a model that speaks. */
+  captions: string;
+  /** Heading for what the sound says of the device's own voice (which one
+   *  says the lines, or why none does). */
+  speech: string;
   exportError: string;
   /** Copies the ShapeScript source to the clipboard. */
   copyScript: string;

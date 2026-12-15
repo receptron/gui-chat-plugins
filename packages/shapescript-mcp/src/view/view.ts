@@ -24,10 +24,18 @@ import {
   readViewpoint,
   shapeScriptToUsdz,
   summarizeShapeReport,
+  captionsAt,
+  shapeScriptToVtt,
+  VTT_EXTENSION,
+  VTT_MIME_TYPE,
   type JingleScore,
   type ModelPlayback,
+  type ScriptDialogue,
 } from "@gui-chat-plugin/shapescript";
-import { createModelSound } from "@gui-chat-plugin/shapescript/sound";
+import {
+  createModelSound,
+  hasModelSound,
+} from "@gui-chat-plugin/shapescript/sound";
 import { texturesIn } from "../textures";
 import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
@@ -59,7 +67,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.4.0" },
+  { name: "shapescript-view", version: "0.5.0" },
   {},
   { autoResize: true },
 );
@@ -209,6 +217,15 @@ const FORMATS = [
     make: shapeScriptToGlb,
     animated: true,
   },
+  // Offered only for a model that speaks (a `dialogue`): its lines' captions.
+  {
+    label: "Captions (WebVTT)",
+    note: "the lines, for a video player",
+    extension: VTT_EXTENSION,
+    mimeType: VTT_MIME_TYPE,
+    make: shapeScriptToVtt,
+    captions: true,
+  },
 ] as const;
 
 /** True when the model shown has surfaces: an STL holds nothing else. */
@@ -216,6 +233,8 @@ let surfaced = true;
 /** The playback of the model shown, where it moves: what a download reads
  *  the time of. */
 let playing: ModelPlayback | null = null;
+/** What the model shown says, where it speaks (a `dialogue`). */
+let speaking: ScriptDialogue | undefined;
 
 function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
@@ -224,12 +243,16 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   for (const format of FORMATS) {
     // A model that stands still is offered what it always was.
     if ("animated" in format && !playing) continue;
+    if ("captions" in format && !speaking) continue;
     const item = el("button", "", format.label);
     item.type = "button";
     item.dataset.format = format.label;
     // Lines alone make an STL or a USDZ with nothing in it (both hold
     // surfaces only): not offered, and said why. A GLB holds lines.
-    const empty = format.extension !== GLB_EXTENSION && !surfaced;
+    const empty =
+      !("captions" in format) &&
+      format.extension !== GLB_EXTENSION &&
+      !surfaced;
     item.disabled = empty;
     item.append(
       el("small", "", empty ? "this model has no surfaces" : format.note),
@@ -390,7 +413,36 @@ const soundSaid = (button: HTMLElement): void => {
   button.title = on ? "Turn the sound off" : "Turn the sound on";
   button.setAttribute("aria-pressed", String(on));
   button.dataset.sound = state;
+  // What the device's own voice does for a `speech device` dialogue, while
+  // the sound is on: which voice says the lines, or why none does.
+  const note = document.getElementById("speech");
+  if (note) {
+    const words = on ? sound.speech : "";
+    note.hidden = words === "";
+    if (note.textContent !== words) note.textContent = words;
+  }
 };
+
+/** The captions over the model at the time it stands at: a function of the
+ *  time alone, so a seek shows the right ones at once. */
+function captionsSaid(
+  box: HTMLElement,
+  dialogue: ScriptDialogue,
+  time: number,
+): void {
+  const words = captionsAt(dialogue, time)
+    .map(({ speaker, text }) => `${speaker}\u0000${text}`)
+    .join("\u0001");
+  if (box.dataset.said === words) return;
+  box.dataset.said = words;
+  box.replaceChildren(
+    ...captionsAt(dialogue, time).map(({ speaker, text }) => {
+      const line = el("p", "");
+      line.append(el("span", "", speaker), text);
+      return line;
+    }),
+  );
+}
 window.addEventListener("pagehide", (event) => {
   // (A page kept to come back to is only silent: it can be turned on again.)
   if (event.persisted) sound.turnOff();
@@ -400,13 +452,20 @@ window.addEventListener("pagehide", (event) => {
 /** Under a model that moves: play or pause, and the time in seconds, to
  *  drag, and its music's button where it has music. No row for a model that
  *  stands still (`playback` null). */
-function transport(playback: ModelPlayback | null, jingle?: JingleScore): void {
+function transport(
+  playback: ModelPlayback | null,
+  jingle?: JingleScore,
+  dialogue?: ScriptDialogue,
+): void {
   sound.turnOff();
-  sound.attach(playback, jingle);
+  sound.attach(playback, jingle, dialogue);
   playing = playback;
+  speaking = playback ? dialogue : undefined;
   unheard?.();
   unheard = undefined;
   document.getElementById("playback")?.remove();
+  document.getElementById("captions")?.remove();
+  document.getElementById("speech")?.remove();
   if (!playback) return;
   const row = el("div", "playback");
   const play = el("button", "play");
@@ -442,10 +501,22 @@ function transport(playback: ModelPlayback | null, jingle?: JingleScore): void {
     time.setAttribute("aria-valuetext", words);
     clock.textContent = words;
   };
-  told();
-  unheard = playback.listen(told);
+  // Over the bottom of the model, what it says at its time.
+  const lines = dialogue ? el("div", "captions") : undefined;
+  if (lines && dialogue) {
+    lines.setAttribute("role", "status");
+    lines.setAttribute("aria-live", "polite");
+    lines.setAttribute("aria-label", "Captions");
+    holder.append(lines);
+  }
+  const both = (): void => {
+    told();
+    if (lines && dialogue) captionsSaid(lines, dialogue, playback.time);
+  };
+  both();
+  unheard = playback.listen(both);
   row.append(play, time, clock);
-  if (jingle) {
+  if (hasModelSound(jingle, dialogue)) {
     const button = el("button", "sound");
     button.type = "button";
     soundSaid(button);
@@ -457,6 +528,13 @@ function transport(playback: ModelPlayback | null, jingle?: JingleScore): void {
     row.append(button);
   }
   holder.after(row);
+  if (dialogue?.speech === "device") {
+    const note = el("div", "speech");
+    note.hidden = true;
+    row.after(note);
+  }
+  const button = document.getElementById("sound");
+  if (button) soundSaid(button);
 }
 
 function show(shape: Shape): void {
@@ -489,7 +567,7 @@ function show(shape: Shape): void {
     const drawn = stage.draw(shape.script, shape.camera, shape.time);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
-    transport(drawn.playback, drawn.jingle);
+    transport(drawn.playback, drawn.jingle, drawn.dialogue);
     tell(
       [
         ...drawn.report.warnings,

@@ -79,6 +79,7 @@ import {
   JingleNode,
   FormationNode,
   ParticlesNode,
+  DialogueNode,
   AxisName,
   TextNode,
   ShapeProperties,
@@ -2025,6 +2026,7 @@ export class Parser {
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
       this.isParticlesBlock(token) ||
+      this.isDialogueBlock(token) ||
       unsupportedMessage(name) !== undefined
     );
   }
@@ -2635,6 +2637,108 @@ export class Parser {
       } else
         throw wrong(
           `A \`formation\` has an \`at\` line a mark, and a \`face\`${said === undefined ? "" : `, not \`${said}\``}`,
+          token,
+        );
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `dialogue {`, on the same terms as `jingle {`. */
+  private isDialogueBlock(token: Token): boolean {
+    return this.isOwnBlock(token, "dialogue");
+  }
+
+  /** `dialogue { speech device; duck 0.3; line "lead" at bar 2 "Hi" … }`:
+   *  a `speech` line, a `duck` line, and a `line` line each thing said. */
+  private parseDialogue(): DialogueNode {
+    const { line } = this.advance(); // consume 'dialogue'
+    const usage =
+      '`line "lead" at bar 2 "Hello!"`, `line "lead" at 4.5 for 2 "今日は" reading "こんにちは"`, `speech device` or `duck 0.3`';
+    const wrong = (why: string, token: Token): ParseError =>
+      new ParseError(`${why} — ${usage}`, token.line, token.column);
+    const node: DialogueNode = { type: "dialogue", line, lines: [] };
+    const OPTIONS = ["for", "reading", "vowels", "lang", "audio"] as const;
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const said = this.lineWord(token);
+      const onLine = (): boolean => this.current().line === token.line;
+      if (said === "speech") {
+        if (node.speech) throw wrong("A `dialogue` takes one `speech`", token);
+        this.advance();
+        const value = onLine() ? this.lineWord(this.current()) : undefined;
+        if (value === undefined)
+          throw wrong("`speech` is `device` or `none`", token);
+        this.advance();
+        node.speech = { line: token.line, value };
+      } else if (said === "duck") {
+        if (node.duck) throw wrong("A `dialogue` takes one `duck`", token);
+        this.advance();
+        if (!onLine() || !this.startsValue())
+          throw wrong("`duck` needs the music's level, from 0 to 1", token);
+        node.duck = { line: token.line, value: this.parsePathValue() };
+      } else if (said === "line") {
+        this.advance();
+        if (!onLine() || !this.startsValue())
+          throw wrong("A `line` needs who says it, in quotes", token);
+        const speaker = this.parsePathValue();
+        if (!onLine() || this.lineWord(this.current()) !== "at")
+          throw wrong("A `line` needs `at` and its time after the name", token);
+        this.advance();
+        const unit = this.timeUnit(token);
+        if (!onLine() || !this.startsValue())
+          throw wrong("A `line` needs its time after `at`", token);
+        const time = this.parsePathValue();
+        const entry: Partial<DialogueNode["lines"][number]> = {
+          line: token.line,
+          ...(unit ? { unit } : {}),
+          speaker,
+          time,
+        };
+        while (
+          onLine() &&
+          this.current().type !== TokenType.RBRACE &&
+          this.current().type !== TokenType.NEWLINE &&
+          this.current().type !== TokenType.EOF
+        ) {
+          const word = this.lineWord(this.current());
+          const option = OPTIONS.find((each) => each === word);
+          if (option) {
+            const at = this.advance();
+            const name = option === "for" ? "length" : option;
+            if (entry[name] !== undefined)
+              throw wrong(`A \`line\` takes one \`${option}\``, at);
+            if (name === "lang") {
+              const lang = onLine() ? this.lineWord(this.current()) : undefined;
+              if (lang === undefined) throw wrong("`lang` is `ja` or `en`", at);
+              this.advance();
+              entry.lang = lang;
+            } else {
+              if (!onLine() || !this.startsValue())
+                throw wrong(`\`${option}\` needs its value`, at);
+              entry[name] = this.parsePathValue();
+            }
+          } else if (entry.text === undefined && this.startsValue())
+            entry.text = this.parsePathValue();
+          else
+            throw wrong(
+              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\` or \`audio\` — not \`${String(this.current().value)}\``,
+              this.current(),
+            );
+        }
+        if (entry.text === undefined)
+          throw wrong("A `line` needs what is said, in quotes", token);
+        node.lines.push(entry as DialogueNode["lines"][number]);
+      } else
+        throw wrong(
+          `A \`dialogue\` has a \`line\` line each thing said, a \`speech\` and a \`duck\`${said === undefined ? "" : `, not \`${said}\``}`,
           token,
         );
       this.expectEndOfStatement();
@@ -5609,6 +5713,7 @@ export class Parser {
           if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFormationBlock(token)) return this.parseFormation();
           if (this.isParticlesBlock(token)) return this.parseParticles();
+          if (this.isDialogueBlock(token)) return this.parseDialogue();
           if (this.isFontCommand(token)) return this.skipFont();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)

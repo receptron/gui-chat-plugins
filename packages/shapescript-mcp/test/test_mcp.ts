@@ -450,6 +450,31 @@ describe("a model with a skeleton", () => {
       );
     }
   });
+
+  it("is told of characters that speak, in the guide and in an answer", async () => {
+    assert.match(
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      /- dialogue \(not upstream's[\s\S]*speech device[\s\S]*16 kHz mono 8-bit[\s\S]*line "idol" at bar 1 "こんにちは!"/,
+    );
+    const SAID = `dialogue {\nLINES\n}\nrig anime {\nname "host"\n}`;
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const answer = async (lines: string) =>
+        wordsOf(
+          await callTool(tool, {
+            title: "Lines",
+            script: SAID.replace("LINES", lines),
+          }),
+        );
+      assert.match(
+        await answer('speech device\nline "host" at 1 "こんにちは"'),
+        /Dialogue: 1 line by "host" \(1 said by the device's own voice where it has one\), 0\.6 s said, 4 mouth keys; captions in the viewers and as WebVTT\./,
+      );
+      assert.match(
+        await answer('line "host" at 1 "Hi" audio "AB"'),
+        /`dialogue` \(line 1\): the `line` on line 2 its `audio` is not base64/,
+      );
+    }
+  });
 });
 
 describe("present_shapescript", () => {
@@ -580,8 +605,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.4.0.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.5.0.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.4.0.html",
       "ui://shapescript/view-0.3.0.html",
       "ui://shapescript/view-0.2.3.html",
       "ui://shapescript/view-0.2.2.html",

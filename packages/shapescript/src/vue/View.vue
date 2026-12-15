@@ -159,7 +159,23 @@
       {{ modelSummary }}
     </div>
 
-    <div ref="viewport" class="viewport" data-testid="shapescript-viewport" />
+    <div ref="viewport" class="viewport" data-testid="shapescript-viewport">
+      <!-- What a model with a `dialogue` says at the time it stands at, over
+           the bottom of the model. None between lines. -->
+      <div
+        v-if="modelDialogue"
+        class="captions"
+        role="status"
+        aria-live="polite"
+        :aria-label="t.captions"
+        data-testid="shapescript-captions"
+      >
+        <p v-for="(caption, index) in captions" :key="index" class="caption">
+          <span class="caption-speaker">{{ caption.speaker }}</span>
+          {{ caption.text }}
+        </p>
+      </div>
+    </div>
 
     <!-- Only for a model that moves (`animate` blocks with keys after time
          0): play or pause, and the time in seconds, to drag. A model that
@@ -219,6 +235,13 @@
 
     <div v-if="soundError" class="error" data-testid="shapescript-sound-error">
       <strong>{{ t.soundError }}</strong> {{ soundError }}
+    </div>
+    <div
+      v-if="speechNote && soundWanted"
+      class="notice"
+      data-testid="shapescript-speech"
+    >
+      <strong>{{ t.speech }}</strong> {{ speechNote }}
     </div>
 
     <details class="script-source">
@@ -294,7 +317,13 @@ import {
   prefersReducedMotion,
   type ModelPlayback,
 } from "../display/playback";
-import { createModelSound, type SoundState } from "../sound";
+import { createModelSound, hasModelSound, type SoundState } from "../sound";
+import {
+  captionsAt,
+  type Caption,
+  type ScriptDialogue,
+} from "../shapescript/dialogue";
+import { shapeScriptToVtt, VTT_EXTENSION, VTT_MIME_TYPE } from "../export/vtt";
 import {
   shapeScriptToUsdz,
   USDZ_EXTENSION,
@@ -413,6 +442,8 @@ interface DownloadFormat {
   /** The file plays the model's whole motion: offered only for a model that
    *  moves, and only this item asks for it. */
   animated?: true;
+  /** The model's captions: offered only for a model that speaks. */
+  captions?: true;
 }
 
 /** The formats the Download menu offers, in menu order: USDZ for AR Quick
@@ -461,13 +492,24 @@ const DOWNLOAD_FORMATS: readonly DownloadFormat[] = [
     serialise: shapeScriptToGlb,
     animated: true,
   },
+  {
+    name: "Captions (WebVTT)",
+    label: "downloadCaptions",
+    testId: "vtt",
+    extension: VTT_EXTENSION,
+    mimeType: VTT_MIME_TYPE,
+    serialise: shapeScriptToVtt,
+    captions: true,
+  },
 ];
 
 /** The menu's items for the model drawn: a model that stands still is
  *  offered what it always was. */
 const downloadFormats = computed(() =>
   DOWNLOAD_FORMATS.filter(
-    (format) => !format.animated || playbackDuration.value > 0,
+    (format) =>
+      (!format.animated || playbackDuration.value > 0) &&
+      (!format.captions || modelDialogue.value !== null),
   ),
 );
 
@@ -604,6 +646,13 @@ const modelSound = createModelSound({ onChange: showSound });
 const hasMusic = ref(false);
 const soundState = ref<SoundState>("off");
 const soundError = ref("");
+/** What the sound says of the device's own voice, for a `speech device`
+ *  dialogue: shown while the sound is on. */
+const speechNote = ref("");
+/** The lines of the model drawn, where its script has a `dialogue`; and the
+ *  captions shown at the time it stands at. */
+const modelDialogue = ref<ScriptDialogue | null>(null);
+const captions = ref<Caption[]>([]);
 const soundWanted = computed(
   () => soundState.value === "on" || soundState.value === "preparing",
 );
@@ -794,6 +843,8 @@ function clearScene() {
   showPlayback();
   modelSound.attach(null, undefined);
   hasMusic.value = false;
+  modelDialogue.value = null;
+  captions.value = [];
   for (const display of sceneObjects) {
     scene?.remove(display.object);
     // What the display made, then what the model holds (which it drew with).
@@ -819,6 +870,24 @@ function togglePlayback() {
 function showSound() {
   soundState.value = modelSound.state;
   soundError.value = modelSound.problem;
+  speechNote.value = modelSound.speech;
+}
+
+/** The captions at the time the model stands at: a function of the time
+ *  alone, so a seek shows the right ones at once. */
+function showCaptions() {
+  const next = captionsAt(
+    modelDialogue.value ?? undefined,
+    playback?.time ?? 0,
+  );
+  const same =
+    next.length === captions.value.length &&
+    next.every(
+      (caption, index) =>
+        caption.text === captions.value[index]?.text &&
+        caption.speaker === captions.value[index]?.speaker,
+    );
+  if (!same) captions.value = next;
 }
 
 function toggleSound() {
@@ -888,8 +957,14 @@ function renderScript(script: string, before: PlaybackState | null) {
   });
   lighting?.setTime(playback?.time ?? 0);
   showPlayback();
-  hasMusic.value = playback !== null && info.jingle !== undefined;
-  modelSound.attach(playback, info.jingle);
+  hasMusic.value =
+    playback !== null && hasModelSound(info.jingle, info.dialogue);
+  modelSound.attach(playback, info.jingle, info.dialogue);
+  // Its lines' captions, kept with the time it stands at.
+  modelDialogue.value = playback ? (info.dialogue ?? null) : null;
+  playback?.listen(showCaptions);
+  showCaptions();
+  showSound();
   scriptCamera = info.camera ?? null;
   sceneWarnings.value = info.warnings;
   printOutput.value = info.logs;
@@ -1582,5 +1657,39 @@ watch(
 .apply-btn:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+/* Captions over the bottom of the model, as a film's: never in the way of
+   the pointer that turns it. */
+.captions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.75rem;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+
+.caption {
+  margin: 0;
+  max-width: 90%;
+  padding: 0.2rem 0.6rem;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.caption-speaker {
+  margin-right: 0.35rem;
+  font-size: 0.8em;
+  opacity: 0.75;
 }
 </style>
