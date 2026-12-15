@@ -61,7 +61,7 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 synthesizer: about 1.9 MB, 550 kB gzipped; its script is built without whitespace, and a test holds the
 `resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
 and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of 0.2.0 and 0.1.0 are still answered, with today's view under the address
+listed; the addresses of 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
@@ -260,7 +260,7 @@ for the hosts that have that address.
   needs the Workers Paid plan) and is stopped there. The engine's own thirty-second budget does not
   act in a worker, where the clock stands still while code runs.
 - **Verified against the stand-in host, and the fix for the earlier addresses not yet in
-  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.2.0 and 0.1.0 too,
+  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.2.1, 0.2.0 and 0.1.0 too,
   and the view was run against the stand-in host. ChatGPT opening the view again once this is
   deployed is still to be seen, as is whether a host's frame allows the downloads. Not tried in
   Claude yet.
