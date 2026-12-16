@@ -127,7 +127,35 @@ apply to it. It cannot be used in a boolean, a builder, `mesh`, a value made int
 
 **Display only**: no expressions, look-at or spring bone simulation (hair and skirts move with
 their bones, without swinging), and no script control of single bones. MToon's scrolling textures
-stand still. Without a `dance` it stands as its file has it.
+stand still. Without a `motion` or a `dance` it stands as its file has it.
+
+### Playing a VRM Animation: `motion`
+
+```
+vrm "avatar.vrm" {
+  motion "walk.vrma" speed 1.2 repeat 3
+}
+```
+
+`motion` plays a [VRM Animation 1.0](https://vrm.dev/en/vrma/) file the host has loaded, on the
+model's humanoid bones: walking, running, jumping, vaulting, dancing, talking gestures, whatever
+the clip holds. `speed` (0.1 to 10) and `repeat` (a whole number, 1 to 100) are optional and go on
+the same line. A `vrm` has one `motion` or one `dance`, not both; different `vrm`s in a scene may
+each have their own.
+
+- Each bone is turned as the file turns it from its T pose. The hips travel as in the file, scaled
+  by the model's hips height over the file's, then placed and sized with the model. A `repeat` goes
+  on from where the one before ended on the ground (x and z, not height); a clip that does not end
+  in the pose or facing it began with jumps there.
+- The clip is read at 60 poses a second. It plays, seeks and goes round as any motion does, and a
+  camera's `target "name"` follows the hips.
+- Not read: expressions, lip sync, look-at, and any animation after the file's first. A talking
+  clip moves the body, not the mouth.
+- No foot or contact correction: on proportions unlike the performer's, feet may slide or sink and
+  hands may miss or pass through the body. There is no ground, wall or prop collision, so place
+  what a vault goes over yourself. No clips are blended or chained.
+- The model's file pose is taken to be the T pose VRM 1.0 requires, and so is the animation's. A
+  bone the model lacks is skipped, its turn still carried to the bones below it.
 
 ### Dancing: `dance`
 
@@ -169,7 +197,11 @@ import {
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 
 // Bytes you hold, by the name the script asks for: a picked file, a bundled asset.
-const vrm = await loadVrmLibrary({ "avatar.vrm": await file.arrayBuffer() });
+// A name ending `.vrma` is an animation; any other is a model.
+const vrm = await loadVrmLibrary({
+  "avatar.vrm": await file.arrayBuffer(),
+  "walk.vrma": await motionFile.arrayBuffer(),
+});
 const model = astToThreeJS(parseShapeScript(script), { vrm });
 // …draw it…
 disposeObject3D(model); // each model first,
@@ -184,9 +216,14 @@ refers to anything outside itself (any URI but `data:`), a VRM 0.x, a plain glTF
 64 MiB (256 MiB together, `maxFileBytes` / `maxTotalBytes`) is refused. Texture dimensions are not
 limited, so load files from people you trust.
 
+A `.vrma` is held to the same: a binary glTF with `VRMC_vrm_animation` 1.0 and a `hips` bone above
+the ground, naming nothing outside itself and requiring no other extension (no compression or
+sparse accessors). At most 16 MiB a file (`maxMotionBytes`), 32 animations a library, 120 s a clip
+(and 120 s as played, with `speed` and `repeat`), 1024 nodes, and 100,000 keys a channel.
+
 Light it with one directional light of intensity π and a little ambient, as three-vrm's examples
 do: the plugin viewers' default rig is brighter and washes MToon out. A script's own `light`s are
-used as written. To play a `dance`, hand `createModelDisplay(model)` to `createModelPlayback`
+used as written. To play a `motion` or a `dance`, hand `createModelDisplay(model)` to `createModelPlayback`
 and call its `frame(now)` on each animation frame, as `scripts/vrm-viewer-page.ts` does.
 
 ### A viewer in one file
@@ -194,15 +231,15 @@ and call its `frame(now)` on each animation frame, as `scripts/vrm-viewer-page.t
 In this repository:
 
 ```sh
-yarn workspace @gui-chat-plugin/shapescript vrm-viewer scene.shape avatar.vrm -o viewer.html
+yarn workspace @gui-chat-plugin/shapescript vrm-viewer scene.shape avatar.vrm walk.vrma -o viewer.html
 ```
 
-The script names each model by its file name. `viewer.html` holds the code, the script and the
-models, and opens from disk in a browser, with no server and no network; drag to orbit, scroll to
+The script names each model and animation by its file name. `viewer.html` holds the code, the
+script and those files, and opens from disk in a browser, with no server and no network; drag to orbit, scroll to
 zoom. A scene that moves has play, pause and a time control (it starts paused where the system
 asks for reduced motion). The page plays no sound: a `jingle` gives the dance its beat. The command never writes over a file: if the output (`viewer.html` without `-o`) is already
 there, name a new one, such as `-o viewer-2.html`, or remove the old page yourself. Its copy of the
-models is as private as the files are. `verify-vrm-viewer` checks such a
+files is as private as they are. `verify-vrm-viewer` checks such a
 page in a headless browser.
 
 ### Where it does not work

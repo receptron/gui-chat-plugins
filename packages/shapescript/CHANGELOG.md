@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.10.0
+
+- **A VRM character can play a VRM Animation**: `vrm "avatar.vrm" { motion "walk.vrma" }`, with
+  optional `speed` and `repeat`, moves the model's humanoid bones and carries its hips, scaled to
+  its own height. Walking, running, jumping, vaulting, dancing or talking gestures: whatever the
+  file holds. A `vrm` has a `motion` or a `dance`, not both.
+- `loadVrmLibrary` takes VRM Animation 1.0 files beside models, by a name ending `.vrma`, and the
+  one-file VRM viewer takes them on its command line. No new dependency.
+
 ## 8.9.0
 
 - **A VRM character can dance**: `vrm "name" { dance { … } }` takes a `rig`'s dance, on the

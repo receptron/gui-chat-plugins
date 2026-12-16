@@ -17,7 +17,7 @@ import type { BakedDance } from "./dance";
 import { limbOf, solveLimb, type Limb } from "./ik";
 import type { PoseTrack } from "./pose";
 import type { RigLayout, RigSpan } from "./rig";
-import { VRM_BONE_KEY } from "./vrm";
+import { vrmBones, vrmPoseTracks, type VrmFrame } from "./vrmPose";
 
 const SIDES = ["left", "right"] as const;
 type Side = (typeof SIDES)[number];
@@ -90,11 +90,7 @@ export function vrmDanceTracks(
   line?: number,
 ): PoseTrack[] {
   model.updateMatrixWorld(true);
-  const nodes = new Map<string, THREE.Object3D>();
-  model.traverse((object) => {
-    const bone: unknown = object.userData[VRM_BONE_KEY];
-    if (typeof bone === "string") nodes.set(bone, object);
-  });
+  const nodes = vrmBones(model);
   const node = (name: string): THREE.Object3D => {
     const found = nodes.get(name);
     if (!found)
@@ -105,19 +101,12 @@ export function vrmDanceTracks(
   };
   const restPlace = (name: string): THREE.Vector3 =>
     node(name).getWorldPosition(new THREE.Vector3());
-  const restTurns = new Map(
-    [...nodes.values()].map((object) => [
-      object,
-      object.getWorldQuaternion(new THREE.Quaternion()),
-    ]),
-  );
   const joints = new Map(
     layout.bones.map(({ name, at }) => [name, new THREE.Vector3(...at)]),
   );
   const joint = (name: string): THREE.Vector3 =>
     (joints.get(name) as THREE.Vector3).clone();
 
-  const hips = node("hips");
   const hipsRest = restPlace("hips");
   /** Under the hips, on the ground: what the dance's places are measured from. */
   const middle = new THREE.Vector3(hipsRest.x, 0, hipsRest.z);
@@ -188,21 +177,8 @@ export function vrmDanceTracks(
     };
   });
 
-  // Every node from the model down to a humanoid bone, parents first: a bone
-  // is turned in the space the ones above it have come to.
-  const needed = new Set<THREE.Object3D>();
-  for (const bone of nodes.values())
-    for (let at = bone; at !== model; at = at.parent as THREE.Object3D)
-      needed.add(at);
-  const chain: THREE.Object3D[] = [];
-  model.traverse((object) => {
-    if (needed.has(object)) chain.push(object);
-  });
-
-  const turns = new Map<THREE.Object3D, number[]>();
-  const hipsPlaces: number[] = [];
   const hipsMotion = baked.motions.get("hips");
-  baked.times.forEach((time, key) => {
+  const pose = (time: number, key: number): VrmFrame => {
     // The rig's bones, each turned in the skeleton's space.
     const rig = new Map<string, THREE.Quaternion>();
     for (const { name, parent } of layout.bones) {
@@ -231,17 +207,7 @@ export function vrmDanceTracks(
     const hipsPlace = scaled(
       new THREE.Vector3().fromArray(hipsMotion?.position ?? [], key * 3),
     ).add(hipsRest);
-    const worlds = new Map<THREE.Object3D, THREE.Matrix4>();
-    for (const object of chain) {
-      const above =
-        worlds.get(object.parent as THREE.Object3D) ?? model.matrixWorld;
-      const aboveTurn = new THREE.Quaternion();
-      above.decompose(new THREE.Vector3(), aboveTurn, new THREE.Vector3());
-      const place = object.position.clone();
-      if (object === hips) {
-        place.copy(hipsPlace).applyMatrix4(above.clone().invert());
-        hipsPlaces.push(place.x, place.y, place.z);
-      }
+    const at = (object: THREE.Object3D, above: THREE.Matrix4): void => {
       for (const { side, limb, offset, spans } of legs) {
         if (object !== nodes.get(sided(side, "upperLeg"))) continue;
         const foot = footAt(spans, time);
@@ -255,48 +221,15 @@ export function vrmDanceTracks(
           .add(offset.clone().applyQuaternion(yaw));
         const solved = solveLimb(
           { ...limb, pole: new THREE.Vector3(0, 0, 1).applyQuaternion(yaw) },
-          target.sub(place.clone().applyMatrix4(above)),
+          target.sub(object.position.clone().applyMatrix4(above)),
         );
         want(object, solved.first);
         want(node(sided(side, "lowerLeg")), solved.second);
         want(node(sided(side, "foot")), facing(foot.turn));
       }
-      const delta = wanted.get(object);
-      const turn = delta
-        ? aboveTurn
-            .invert()
-            .multiply(delta)
-            .multiply(restTurns.get(object) as THREE.Quaternion)
-            .normalize()
-        : object.quaternion.clone();
-      if (delta) {
-        let keys = turns.get(object);
-        if (!keys) turns.set(object, (keys = []));
-        keys.push(turn.x, turn.y, turn.z, turn.w);
-      }
-      worlds.set(
-        object,
-        new THREE.Matrix4()
-          .compose(place, turn, object.scale)
-          .premultiply(above),
-      );
-    }
-  });
-
-  return [...turns].map(([target, values]): PoseTrack => {
-    return {
-      target,
-      ...(line === undefined ? {} : { line }),
-      ease: "linear",
-      rest: {
-        position: target.position.clone(),
-        quaternion: target.quaternion.clone(),
-        scale: target.scale.clone(),
-      },
-      turn: { times: baked.times, values },
-      ...(target === hips
-        ? { position: { times: baked.times, values: hipsPlaces } }
-        : {}),
     };
-  });
+    return { turns: wanted, hips: hipsPlace, at };
+  };
+
+  return vrmPoseTracks(model, nodes, baked.times, pose, line);
 }

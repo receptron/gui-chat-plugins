@@ -1,6 +1,7 @@
 // The `./vrm` entry: VRM 1.0 files a host already holds, loaded with
-// `@pixiv/three-vrm` into the library `vrm "name"` places models from. For a
-// page: textures are decoded by the browser. Nothing is fetched — the bytes
+// `@pixiv/three-vrm` into the library `vrm "name"` places models from, and VRM
+// Animation 1.0 files (named `*.vrma`) its `motion "name"` moves them by. For
+// a page: textures are decoded by the browser. Nothing is fetched — the bytes
 // are the caller's, and a file that refers elsewhere is refused.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -11,12 +12,18 @@ import {
   VRMUtils,
   type VRM,
 } from "@pixiv/three-vrm";
-import { VRM_BONE_KEY, type VrmLibrary } from "../shapescript/vrm";
+import {
+  VRM_BONE_KEY,
+  type VrmLibrary,
+  type VrmMotion,
+} from "../shapescript/vrm";
 import { checkVrm } from "./check";
+import { loadVrma } from "./vrma";
 
-export type { VrmLibrary } from "../shapescript/vrm";
+export type { VrmLibrary, VrmMotion } from "../shapescript/vrm";
 
-/** The files of a library, by the name a script asks for each by. */
+/** The files of a library, by the name a script asks for each by. A name
+ *  ending `.vrma` is a VRM Animation; any other is a VRM model. */
 export type VrmFiles =
   | Readonly<Record<string, ArrayBuffer | Uint8Array>>
   | ReadonlyMap<string, ArrayBuffer | Uint8Array>;
@@ -24,11 +31,15 @@ export type VrmFiles =
 export interface VrmLoadOptions {
   /** The largest file taken. Default 64 MiB. */
   maxFileBytes?: number;
+  /** The largest `.vrma` taken. Default 16 MiB. */
+  maxMotionBytes?: number;
   /** The most all the files may hold together. Default 256 MiB. */
   maxTotalBytes?: number;
 }
 
 export interface LoadedVrmLibrary extends VrmLibrary {
+  readonly motionNames: readonly string[];
+  motion(name: string): VrmMotion;
   /** Frees the loaded files and their textures, which every instance draws:
    *  dispose of the models first (`disposeObject3D`). */
   dispose(): void;
@@ -36,7 +47,11 @@ export interface LoadedVrmLibrary extends VrmLibrary {
 
 export const DEFAULT_MAX_VRM_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_MAX_VRM_TOTAL_BYTES = 256 * 1024 * 1024;
+export const DEFAULT_MAX_VRMA_BYTES = 16 * 1024 * 1024;
 const MAX_VRM_FILES = 16;
+const MAX_VRMA_FILES = 32;
+
+const isMotion = (name: string): boolean => /\.vrma$/i.test(name);
 
 /** A copy of the bytes, all the loader and the caller each need to be free of
  *  the other. */
@@ -136,29 +151,37 @@ export async function loadVrmLibrary(
   const {
     maxFileBytes = DEFAULT_MAX_VRM_BYTES,
     maxTotalBytes = DEFAULT_MAX_VRM_TOTAL_BYTES,
+    maxMotionBytes = DEFAULT_MAX_VRMA_BYTES,
   } = options;
   const entries: [string, ArrayBuffer | Uint8Array][] =
     files instanceof Map
       ? [...(files as ReadonlyMap<string, ArrayBuffer | Uint8Array>)]
       : Object.entries(files);
-  if (entries.length > MAX_VRM_FILES)
-    throw new Error(`A VRM library holds at most ${MAX_VRM_FILES} files`);
+  const motionCount = entries.filter(([name]) => isMotion(name)).length;
+  if (entries.length - motionCount > MAX_VRM_FILES)
+    throw new Error(`A VRM library holds at most ${MAX_VRM_FILES} models`);
+  if (motionCount > MAX_VRMA_FILES)
+    throw new Error(`A VRM library holds at most ${MAX_VRMA_FILES} motions`);
   let total = 0;
   for (const [name, data] of entries) {
     total += data.byteLength;
-    if (data.byteLength > maxFileBytes || total > maxTotalBytes)
+    const most = isMotion(name) ? maxMotionBytes : maxFileBytes;
+    if (data.byteLength > most || total > maxTotalBytes)
       throw new Error(
-        `VRM "${name}" was not loaded: it is too large (${data.byteLength} bytes; at most ${maxFileBytes} a file and ${maxTotalBytes} together)`,
+        `VRM "${name}" was not loaded: it is too large (${data.byteLength} bytes; at most ${most} a file and ${maxTotalBytes} together)`,
       );
   }
   const templates = new Map<string, THREE.Object3D>();
+  const motions = new Map<string, VrmMotion>();
   const dispose = (): void => {
     templates.forEach(disposeTemplate);
     templates.clear();
+    motions.clear();
   };
   try {
     for (const [name, data] of entries)
-      templates.set(name, (await loadOne(name, copyOf(data))).scene);
+      if (isMotion(name)) motions.set(name, loadVrma(name, copyOf(data)));
+      else templates.set(name, (await loadOne(name, copyOf(data))).scene);
   } catch (error) {
     dispose();
     throw error;
@@ -171,6 +194,14 @@ export async function loadVrmLibrary(
       const template = templates.get(name);
       if (!template) throw new Error(`No VRM model "${name}" is loaded`);
       return instanceOf(template);
+    },
+    get motionNames() {
+      return [...motions.keys()];
+    },
+    motion(name) {
+      const motion = motions.get(name);
+      if (!motion) throw new Error(`No VRM Animation "${name}" is loaded`);
+      return motion;
     },
     dispose,
   };

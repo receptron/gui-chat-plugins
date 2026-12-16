@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import puppeteer, { type Page } from "puppeteer";
 import { encodeRgbaPng } from "../src/export/png";
 import { syntheticVrm } from "../test/syntheticVrm";
+import { syntheticVrma } from "../test/syntheticVrma";
 import { viewerHtml } from "./vrm-viewer";
 
 /** A checker, so a picture that is not drawn shows. */
@@ -125,6 +126,21 @@ try {
   await page.click("#play");
   const resumed = await shot(page, join(out, "resumed.png"));
   assert.ok(!same(turned, resumed), "the dance did not resume");
+
+  // A model playing a VRM Animation given beside it.
+  const motion = join(resolve(out), "motion.html");
+  await writeFile(
+    motion,
+    await viewerHtml(`vrm "model.vrm" {\n  motion "walk.vrma" repeat 2\n}\n`, {
+      "model.vrm": bytes,
+      "walk.vrma": syntheticVrma(),
+    }),
+  );
+  await page.goto(pathToFileURL(motion).href);
+  await page.waitForSelector("body[data-state=ready]", { timeout: 60_000 });
+  const stepped = await shot(page, join(out, "motion-1.png"));
+  const onward = await shot(page, join(out, "motion-2.png"));
+  assert.ok(!same(stepped, onward), "the motion did not play");
 
   assert.deepEqual(requests, []);
   console.log(`ready: ${status}\n${problems.join("\n")}`);

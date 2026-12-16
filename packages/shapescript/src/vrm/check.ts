@@ -10,7 +10,7 @@ const MAX_ACCESSOR_TOTAL = 100_000_000;
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 
-interface GltfJson {
+export interface GltfJson {
   extensions?: {
     VRM?: unknown;
     VRMC_vrm?: { specVersion?: unknown };
@@ -22,7 +22,10 @@ interface GltfJson {
 
 /** The glTF JSON of a binary glTF: its first chunk, and the only JSON one (a
  *  loader takes the last, so a second would go unchecked). */
-function jsonOf(bytes: ArrayBuffer, fail: (why: string) => never): GltfJson {
+export function jsonOf(
+  bytes: ArrayBuffer,
+  fail: (why: string) => never,
+): GltfJson {
   const view = new DataView(bytes);
   if (
     bytes.byteLength < 20 ||
