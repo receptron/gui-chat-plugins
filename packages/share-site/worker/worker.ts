@@ -9,12 +9,10 @@
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import { tidy } from "@gui-chat-plugin/mcp-site";
 import shapescriptView from "../../shapescript-mcp/dist/view.html";
-import type { Assets } from "../src/ani";
 import { answer, type ShareEnv } from "../src/site";
 
 interface Bindings {
   DB?: Database;
-  ASSETS?: Assets;
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
   ADMIN_TOKEN?: string;
@@ -32,7 +30,6 @@ export default {
       shapescriptView: async () => shapescriptView,
       ...(bindings.SHARE_ORIGIN ? { origin: bindings.SHARE_ORIGIN } : {}),
       ...(bindings.DB ? { db: bindings.DB } : {}),
-      ...(bindings.ASSETS ? { assets: bindings.ASSETS } : {}),
       ...(bindings.X_CLIENT_ID ? { xClientId: bindings.X_CLIENT_ID } : {}),
       ...(bindings.X_CLIENT_SECRET
         ? { xClientSecret: bindings.X_CLIENT_SECRET }

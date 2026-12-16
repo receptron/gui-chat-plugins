@@ -136,7 +136,7 @@ export { MOST_VIEW_TEXTURE_BYTES };
 const ANI_ONLY = `The only VRM here is \`vrm "${ANI_AVATAR}"\`, and its only motions are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")}: no other file, no URL and no file of the user's.`;
 
 const INSTRUCTIONS: string[] = [
-  "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL.",
+  "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
   `There is one ready-made 3D character, Ani, for dancing, walking, talking gestures and the like: \`vrm "${ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. ${ANI_ONLY} She has NO lip sync: never say or imply that her mouth moves with speech. ${GUIDE_TOOL} says how to write her.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
@@ -172,7 +172,7 @@ const FIRST = [
     "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
     "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
     `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
-  "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
+  "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (none for a model with a `vrm`). A lattice is still best written as loose overlapping parts with no `union` block.",
   "",
   "## Ani, the bundled VRM character",
   "",
@@ -305,7 +305,7 @@ const TOOLS = [
     name: PRESENT_TOOL,
     title: "Show a 3D model here",
     description:
-      "Builds a ShapeScript model and shows it to the user in the conversation, where they can turn it, zoom, read its source and download it as USDZ, GLB or STL. A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
+      "Builds a ShapeScript model and shows it to the user in the conversation, where they can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` cannot be downloaded). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
     inputSchema: {
       type: "object",
       properties: {
@@ -903,7 +903,7 @@ async function share(
     [
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
-        : `"${title}" is shared at ${address} — anybody with that address can turn it, read its source and download it.`,
+        : `"${title}" is shared at ${address} — anybody with that address can turn it${built.standIn ? " and read its source" : ", read its source and download it"}.`,
       `It is shown as made by @${user.handle}, under ${LICENSE}, ${
         kept.listed
           ? theirs
@@ -1139,7 +1139,7 @@ async function present(
     ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${draft ? ` with { "draft": "${draft}" }` : " with this title and script"}.`
     : "";
   return withPicture(
-    `"${title}" is shown to the user: they can turn it, zoom, read its source and download it as USDZ, GLB or STL from the view.${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+    `"${title}" is shown to the user: they can turn it, zoom${built.standIn ? " and read its source. It cannot be downloaded (no USDZ, GLB or STL)." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
       warned
         ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
         : built.sheet
@@ -1252,7 +1252,7 @@ async function answer(
         "openai/widgetDomain": new URL(request.url).origin,
         "openai/widgetPrefersBorder": true,
         "openai/widgetDescription":
-          "A 3D model, shown ready to turn: the user drags to orbit, scrolls to zoom, and can read its ShapeScript source or download it.",
+          "A 3D model, shown ready to turn: the user drags to orbit, scrolls to zoom, and can read its ShapeScript source or download it (no download for a model with a `vrm`).",
       };
       return {
         contents: [

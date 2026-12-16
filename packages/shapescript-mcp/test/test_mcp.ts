@@ -600,7 +600,7 @@ describe("the view", () => {
     // (But for the bundled avatar's files, and the blob: its textures are.)
     assert.deepEqual(meta?.ui.csp, {
       resourceDomains: ["blob:"],
-      connectDomains: ["https://share.mulmocast.com", "blob:"],
+      connectDomains: ["https://raw.githubusercontent.com", "blob:"],
     });
     assert.deepEqual(
       (meta?.ui as { permissions?: unknown }).permissions,
@@ -609,7 +609,7 @@ describe("the view", () => {
     );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
       resource_domains: ["blob:"],
-      connect_domains: ["https://share.mulmocast.com", "blob:"],
+      connect_domains: ["https://raw.githubusercontent.com", "blob:"],
     });
     assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
   });
@@ -629,7 +629,7 @@ describe("the view", () => {
       resourceDomains: ["https://cdn.example", "blob:"],
       connectDomains: [
         "https://cdn.example",
-        "https://share.mulmocast.com",
+        "https://raw.githubusercontent.com",
         "blob:",
       ],
     });

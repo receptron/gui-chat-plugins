@@ -28,15 +28,6 @@ export {
   MOST_SHEET_PIXEL_TESTS,
 } from "./render";
 export type { SheetOptions } from "./render";
-// The bundled avatar: the names a script may ask for, and where its files are
-// served (a deployment puts them there).
-export {
-  ANI_AVATAR,
-  ANI_FILES,
-  ANI_MOTIONS,
-  ANI_ORIGIN,
-  motionFile,
-} from "./ani";
 // The 3D model as one of the kinds of a site that keeps what people share
 // (@gui-chat-plugin/mcp-site): given `McpEnv.site`, models are shared there.
 export { SHAPE, shapeKind } from "./site/base";

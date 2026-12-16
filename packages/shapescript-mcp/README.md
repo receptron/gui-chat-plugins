@@ -68,7 +68,7 @@ asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was de
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
-and skipped commands as a notice, the source with a copy button, **Download** (USDZ, GLB, STL —
+and skipped commands as a notice, the source with a copy button, **Download** (none for a model with a `vrm`; USDZ, GLB, STL —
 made in the page, handed over through the host's `downloadFile` where it offers that; and, for a
 model that speaks, its captions as WebVTT), and full
 screen where the host offers it. It follows the host's light or dark theme. A model with a
@@ -161,16 +161,19 @@ user's, at most 4 of her in a script, and **no lip sync**. She faces +Z.
   (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
   answers with no picture and no card, says so, and sets `structuredContent.standIn`.
 - **The view** (in a conversation and on a shared page) fetches what the script asks for from
-  `https://share.mulmocast.com/ani-v06/` (`src/ani.ts`), each file once, and loads it with the
+  `https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/`
+  (`src/ani.ts`), each file once, and loads it with the
   plugin's `loadVrmLibrary`. A file that cannot be had is said, with **Try again**. Her toon
   materials are lit by one directional light and a little ambient, unless the script has `light`s
   of its own. The motions are credited under the model, with a link to `credits.txt`. There is no
   **Download**: no export writes a VRM.
-- **What a host must allow:** `connect` to `https://share.mulmocast.com` and `blob:`, and `blob:`
+- **What a host must allow:** `connect` to `https://raw.githubusercontent.com` and `blob:`, and `blob:`
   resources (the loader's textures). `resources/read` asks for both.
 
-The files are put on the site by whoever deploys it ([share-site](../share-site)). A host's frame
-with these files has not been tried yet.
+The files are in [receptron/mulmocast-media](https://github.com/receptron/mulmocast-media)'s
+`vrm/`, on its `main` branch: `Ani.vrm`, the eight `.vrma` and `credits.txt`. The server checks a
+script by each motion's length (`ANI_MOTION_SECONDS`), so a motion replaced there should keep
+about its length. A host's frame with these files has not been tried yet.
 
 ## Serving it
 

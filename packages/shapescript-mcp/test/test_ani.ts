@@ -6,7 +6,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { VrmLibrary } from "@gui-chat-plugin/shapescript";
 import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { CHECK_TOOL, PRESENT_TOOL, serve, type ToolResult } from "../src/index";
+import {
+  CHECK_TOOL,
+  PRESENT_TOOL,
+  serve,
+  shapeKind,
+  type ToolResult,
+} from "../src/index";
 import { ANI_MOTIONS, motionFile } from "../src/ani";
 import { standIn } from "../src/standin";
 import { aniFilesOf, createAniLoader } from "../src/view/ani";
@@ -48,6 +54,8 @@ describe("the server, with the avatar", () => {
       assert.ok(!result.isError, words);
       assert.equal(pictures, 0);
       assert.match(words, /stand-in/);
+      assert.match(words, /cannot be downloaded/);
+      assert.doesNotMatch(words, /download it as/);
       assert.deepEqual(result.structuredContent?.standIn, { motions: [name] });
       assert.ok(result._meta?.shape);
     }
@@ -94,8 +102,9 @@ describe("the server, with the avatar", () => {
   });
 
   it("leaves a model without her as it was: a picture, and no stand-in", async () => {
-    const { result, pictures } = await call(PRESENT_TOOL, "cube");
+    const { result, words, pictures } = await call(PRESENT_TOOL, "cube");
     assert.equal(pictures, 1);
+    assert.match(words, /download it as/);
     assert.equal(result.structuredContent?.standIn, undefined);
   });
 });
@@ -140,14 +149,14 @@ describe("the view's files of the avatar", () => {
     );
   });
 
-  it("fetches each file once, from the site, when it is asked for", async () => {
+  it("fetches each file once, from the media repository, when asked for", async () => {
     const { asked, loader } = fakes();
     const walk = new Set(["Ani.vrm", "Walk.vrma"]);
     assert.equal(loader.held(walk), null);
     await Promise.all([loader.load(walk), loader.load(walk)]);
     assert.deepEqual(asked, [
-      "https://share.mulmocast.com/ani-v06/Ani.vrm",
-      "https://share.mulmocast.com/ani-v06/Walk.vrma",
+      "https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/Ani.vrm",
+      "https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/Walk.vrma",
     ]);
     const library = await loader.load(new Set(["Ani.vrm", "Run.vrma"]));
     assert.equal(asked.length, 3);
@@ -165,6 +174,19 @@ describe("the view's files of the avatar", () => {
     await loader.load(files);
     assert.equal(asked.filter((one) => one.endsWith("Ani.vrm")).length, 1);
     assert.equal(asked.filter((one) => one.endsWith("Salsa.vrma")).length, 2);
+  });
+
+  it("lets the shared page fetch them, and the loader's blob:s", () => {
+    const { csp } = shapeKind(async () => "");
+    const connect = csp
+      .split("; ")
+      .find((one) => one.startsWith("connect-src"));
+    assert.deepEqual(connect?.split(" ").slice(1), [
+      "'self'",
+      "https://raw.githubusercontent.com",
+      "data:",
+      "blob:",
+    ]);
   });
 
   it("makes no address of a name that is not hers", async () => {

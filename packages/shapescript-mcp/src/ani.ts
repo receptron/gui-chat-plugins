@@ -3,9 +3,10 @@
 // no DOM here. There is no other source: a script's name is looked up in this
 // list and is never made into an address by itself.
 
-/** Where the deployment (packages/share-site) serves the files. */
-export const ANI_ORIGIN = "https://share.mulmocast.com";
-export const ANI_BASE = `${ANI_ORIGIN}/ani-v06/`;
+/** Where the files are: receptron/mulmocast-media's vrm/, read from GitHub
+ *  directly (it answers any origin). */
+export const ANI_ORIGIN = "https://raw.githubusercontent.com";
+export const ANI_BASE = `${ANI_ORIGIN}/receptron/mulmocast-media/main/vrm/`;
 export const ANI_CREDITS_URL = `${ANI_BASE}credits.txt`;
 
 /** The avatar, as a script names it. */
