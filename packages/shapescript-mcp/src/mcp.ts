@@ -334,7 +334,7 @@ const TOOLS = [
   {
     name: MOTION_TOOL,
     title: "Read how Ani moves",
-    description: `Returns, as JSON, how the bundled character ${ANI_AVATAR} moves in one of her motions: duration, hips displacement, takeoff, apex and landing times, and world positions of bones in metres at regular times. Use it to time or place things by her movement (a jump, a camera, a prop) instead of guessing. It reads stored numbers: nothing is built or shown.`,
+    description: `Returns, as JSON, how the bundled character ${ANI_AVATAR} moves in one of her motions: duration, hips displacement, takeoff, apex and landing times, where the hips are at the apex, and world positions of bones in metres at regular times. Use it to time or place things by her movement (a jump, a camera, a prop) instead of guessing. It reads stored numbers: nothing is built or shown.`,
     inputSchema: MOTION_INPUT_SCHEMA,
     annotations: reads,
   },

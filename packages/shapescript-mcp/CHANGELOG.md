@@ -3,7 +3,7 @@
 ## 0.9.0
 
 - A new read-only tool, `get_motion_info`: for each of Ani's eight motions, its duration, hips
-  displacement, takeoff, apex and landing, and world positions of her bones in metres at regular
+  displacement, takeoff, apex and landing, the hips' position at the apex, and world positions of her bones in metres at regular
   times (`sampleInterval` 0.05 to 2 s, `bones`), as JSON text. The numbers are worked out
   beforehand from the real files (`scripts/generate-motion-data.ts`); a call fetches nothing.
 - The view fetches her files at one commit of `receptron/mulmocast-media`, the one those numbers

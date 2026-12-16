@@ -19,9 +19,8 @@ import { ANI_AVATAR, ANI_COMMIT, ANI_MOTIONS, motionFile } from "../src/ani";
 import { MOTION_BONES } from "../src/motionBones";
 import { airborneEvents } from "./airborne";
 
+/** Frames a second: the events are read at it, and every frame is kept. */
 const RATE = 60;
-/** Every other frame is kept (30 a second). */
-const KEEP = 2;
 
 const clone = process.argv[2];
 if (!clone) throw new Error("usage: motion-data <mulmocast-media clone>");
@@ -109,14 +108,11 @@ try {
       clearance,
       positions.map((frame) => frame[hips * 3 + 1] as number),
     );
-    const kept = times
-      .map((_, at) => at)
-      .filter((at) => at % KEEP === 0 || at === times.length - 1);
     motions[name] = {
       duration,
       events,
-      positions: kept.map((at) => (positions[at] ?? []).map(millimetres)),
-      clearance: kept.map((at) => millimetres(clearance[at] as number)),
+      positions: positions.map((frame) => frame.map(millimetres)),
+      clearance: clearance.map(millimetres),
     };
     console.log(
       name,
@@ -139,7 +135,7 @@ try {
         ]),
       ),
     },
-    rate: RATE / KEEP,
+    rate: RATE,
     bones: MOTION_BONES,
     motions,
   };

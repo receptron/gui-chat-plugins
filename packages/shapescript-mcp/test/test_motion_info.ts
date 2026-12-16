@@ -37,7 +37,9 @@ async function call(args: Record<string, unknown>) {
 type Info = {
   duration: number;
   hipsDisplacement: { x: number; y: number; z: number };
-  events: Record<"takeoff" | "apex" | "landing", number | null>;
+  events: Record<"takeoff" | "apex" | "landing", number | null> & {
+    apexPosition: number[] | null;
+  };
   samples: ({ time: number; groundClearance: number } & Record<
     string,
     number[]
@@ -57,6 +59,7 @@ describe("the stored motions", () => {
     for (const hash of Object.values(MOTION_DATA.source.sha256))
       assert.match(hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(MOTION_DATA.bones, MOTION_BONES);
+    assert.equal(MOTION_DATA.rate, 60);
   });
 
   it("have every frame of every motion", () => {
@@ -111,22 +114,45 @@ describe("get_motion_info", () => {
     assert.deepEqual(walk.events, {
       takeoff: null,
       apex: null,
+      apexPosition: null,
       landing: null,
     });
     assert.ok(walk.hipsDisplacement.z > 1, "she walks forward, to +Z");
   });
 
-  it("gives the bones asked for, between the frames kept", async () => {
+  it("says where the hips are at the apex, asked for or not", async () => {
+    for (const name of ["Jump", "Leap", "Run"] as const) {
+      const { events } = await info({
+        motion: motionFile(name),
+        sampleInterval: 2,
+        bones: ["head"],
+      });
+      const { positions, events: stored } = MOTION_DATA.motions[name];
+      const frame = Number(stored.apex) * MOTION_DATA.rate;
+      assert.ok(Math.abs(frame - Math.round(frame)) < 1e-6, name);
+      const first = MOTION_BONES.indexOf("hips") * 3;
+      assert.deepEqual(
+        events.apexPosition,
+        positions[Math.round(frame)]
+          ?.slice(first, first + 3)
+          .map((millimetres) => millimetres / 1000),
+        name,
+      );
+      assert.equal(events.apex, Number(Number(stored.apex).toFixed(4)));
+    }
+  });
+
+  it("gives the bones asked for, between the stored frames", async () => {
     const { samples } = await info({
       motion: "Run.vrma",
-      sampleInterval: 0.05,
+      sampleInterval: 0.075,
       bones: ["leftToes"],
     });
     const first = MOTION_BONES.indexOf("leftToes") * 3;
     const { positions } = MOTION_DATA.motions.Run;
-    // 0.05 s is half way from the frame at 1/30 s to the one at 2/30 s.
+    // 0.075 s is half way from the frame at 4/60 s to the one at 5/60 s.
     const z = (frame: number) => Number(positions[frame]?.[first + 2]);
-    const half = (z(1) + z(2)) / 2000;
+    const half = (z(4) + z(5)) / 2000;
     assert.ok(Math.abs(Number(samples[1]?.leftToes?.[2]) - half) <= 0.0006);
     assert.equal(samples[1]?.hips, undefined);
   });

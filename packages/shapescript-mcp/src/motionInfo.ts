@@ -126,7 +126,7 @@ export function motionInfo(args: Record<string, unknown>): Answer {
         (time - frameTime(from)) / (frameTime(from + 1) - frameTime(from)),
       ),
     );
-    /** Between the two kept frames, millimetres to metres. */
+    /** Between the two frames around it, millimetres to metres. */
     const between = (read: (frame: number) => number): number =>
       rounded((read(from) + (read(from + 1) - read(from)) * share) / 1000, 3);
     return {
@@ -153,6 +153,20 @@ export function motionInfo(args: Record<string, unknown>): Answer {
       3,
     ),
   );
+  // The apex is one of the stored frames, so nothing is interpolated here.
+  const { apex } = data.events;
+  const apexFrame =
+    apex === null
+      ? null
+      : apex === duration
+        ? last
+        : Math.round(apex * MOTION_DATA.rate);
+  const apexPosition =
+    apexFrame === null
+      ? null
+      : [0, 1, 2].map((axis) =>
+          rounded(coordinate(apexFrame, hips + axis) / 1000, 3),
+        );
   const time = (value: number | null) =>
     value === null ? null : rounded(value);
   const { source } = MOTION_DATA;
@@ -165,16 +179,17 @@ export function motionInfo(args: Record<string, unknown>): Answer {
       units:
         "seconds and metres, in the world of a script that places her with no position, orientation or size: y up, the ground at y 0, she starts facing +Z and her left is +X",
       sampleInterval: interval,
-      sampling: `One play at speed 1. Retargeted onto Ani as ShapeScript does it, kept at ${MOTION_DATA.rate} frames a second and linearly interpolated between them; the last sample is at the end, so the last interval may be shorter. Positions are of the bone joints, not of the surface.`,
+      sampling: `One play at speed 1. Retargeted onto Ani as ShapeScript does it, stored at ${MOTION_DATA.rate} frames a second and linearly interpolated between them; the last sample is at the end, so the last interval may be shorter. Positions are of the bone joints, not of the surface.`,
       playing:
         "`speed` s divides every time by s. With `repeat` n, each play starts from the horizontal place the one before ended at (hipsDisplacement x and z add up; height does not). A time past the end is the last pose.",
       hipsDisplacement: { x: moved[0], y: moved[1], z: moved[2] },
       events: {
         takeoff: time(data.events.takeoff),
         apex: time(data.events.apex),
+        apexPosition,
         landing: time(data.events.landing),
       },
-      eventDefinitions: `groundClearance is the height of the lowest point of her shoes above the ground (a little below 0 is a sole sinking into it). Airborne is clearance over 0.03 m. Of the longest airborne stretch of at least 0.1 s (read at 60 frames a second): takeoff is its first frame, landing the first frame back down, apex the frame between where the hips are highest. null where there is no such stretch (a run's short flight counts).`,
+      eventDefinitions: `groundClearance is the height of the lowest point of her shoes above the ground (a little below 0 is a sole sinking into it). Airborne is clearance over 0.03 m. Of the longest airborne stretch of at least 0.1 s (read at 60 frames a second): takeoff is its first frame, landing the first frame back down, apex the frame between where the hips are highest, and apexPosition the [x, y, z] of the hips at that frame (whatever \`bones\` asks for). null where there is no such stretch (a run's short flight counts).`,
       source: {
         repository: source.repository,
         commit: source.commit,

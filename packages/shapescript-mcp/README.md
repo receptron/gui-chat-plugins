@@ -182,13 +182,13 @@ been tried yet.
 ### How she moves: `get_motion_info`
 
 `{ motion: "Jump.vrma", sampleInterval?: 0.1, bones?: [...], model?: "Ani.vrm" }` answers JSON
-text: `duration`, `hipsDisplacement` (end minus start), `events` (`takeoff`, `apex`, `landing`),
+text: `duration`, `hipsDisplacement` (end minus start), `events` (`takeoff`, `apex`, `landing` in seconds, and `apexPosition`),
 and `samples`, each a `time`, a `groundClearance` and the asked bones' `[x, y, z]`.
 
 - **Frame.** Metres, in the world of a script that places her with nothing: y up, ground at y 0,
   she starts facing +Z. Positions are bone joints, not the surface.
 - **Time.** One play at speed 1. `sampleInterval` is 0.05 to 2 s (default 0.1), from 0, and the
-  end is always the last sample. Values are interpolated linearly between frames kept at 30 a
+  end is always the last sample. Values are interpolated linearly between frames stored at 60 a
   second.
 - **Bones.** By default `hips`, `head`, `leftFoot`, `rightFoot`; also spine to neck, shoulders,
   arms, hands, legs and toes (`src/motionBones.ts`). Samples × bones is at most 2000.
@@ -196,7 +196,8 @@ and `samples`, each a `time`, a `groundClearance` and the asked bones' `[x, y, z
   feet and toes) above where it is when she stands with no motion. Airborne is over 0.03 m
   (standing motions stay under 0.02). Of the longest airborne stretch of 0.1 s or more, at 60
   frames a second: `takeoff` is its first frame, `landing` the first frame back down, `apex` the
-  frame between with the highest hips. null where there is none; a run's short flight counts.
+  frame between with the highest hips, and `apexPosition` the hips' `[x, y, z]` at that frame,
+  given whatever `bones` asks for. null where there is none; a run's short flight counts.
 
 The numbers are in `src/motionData.ts`, generated with the engine's own loader and posing in a
 headless Chrome from a clone of the media repository (nothing is fetched), with each file's
