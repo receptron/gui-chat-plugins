@@ -3,7 +3,7 @@
 // side lying over it, and a thicker lock a side falling in front of the ear,
 // framing the cheek. All begin under the scalp cap, are widest about the ears,
 // curve into points at their ends, and leave the eyes and mouth clear. Their vertex colours are shares of the part's colour: exactly 1 where
-// they meet the cap, with long cel shadows and a narrow highlight below.
+// they meet the cap, their cel shadows and highlight growing down the length.
 //
 // In head units (chin 0, crown 1, the face toward +x, the character's right
 // toward +z), as the rest of the hair is.
@@ -39,6 +39,22 @@ export const SHOULDER_END = -0.28;
 const FRONT_EDGE = 1.36;
 /** The height the hair begins at (under the cap). */
 const ROOT = 0.8;
+/** About the height the sheet and the upper locks begin to leave the cap. */
+const EMERGE = 0.6;
+/** The height they take, below that, to ease all the way out. */
+const EASE_OUT = 0.3;
+
+/** `EMERGE` at an angle: a little higher and lower round the head, so that no
+ *  level edge shows. */
+const emergeAt = (angle: number): number =>
+  EMERGE + 0.04 * Math.sin(angle * 5 + 1);
+
+/** How much the hair is still held under the cap: 1 above `emergeAt`, easing
+ *  to 0 below it. */
+const tuckedAt = (y: number, angle: number): number => {
+  const from = emergeAt(angle);
+  return ramp(y, from - EASE_OUT, from);
+};
 
 /** How far out the hair is, to the side and to the back, by height. */
 const SIDE_REACH = curve([
@@ -63,13 +79,24 @@ const BACK_REACH = curve([
 ]);
 
 /** The hair's outer surface at a height and an angle from the face's middle:
- *  the scalp's own under the cap, easing into the cut's own shape below. */
+ *  just under the cap at the top, easing out into the cut's own shape. */
 function surface(
   scalp: Scalp,
   plan: ShoulderPlan,
   y: number,
   angle: number,
 ): V3 {
+  const out = shape(scalp, plan, y, angle);
+  const tucked = tuckedAt(y, angle);
+  if (tucked <= 0) return out;
+  // (`lift` is the cap's clearance: well within it is under the cap.)
+  const under = scalp(clamp(y, 0, 1), angle, plan.lift - 0.034);
+  return [mix(out[0], under[0], tucked), y, mix(out[2], under[2], tucked)];
+}
+
+/** The cut's own shape, apart from the cap: on the scalp high up, hanging
+ *  free below. */
+function shape(scalp: Scalp, plan: ShoulderPlan, y: number, angle: number): V3 {
   const c = Math.cos(angle);
   const free: V3 = [
     c * (c < 0 ? BACK_REACH(y) : 0.45) * plan.depth,
@@ -93,26 +120,28 @@ const inward = (p: V3, angle: number, by: number): V3 => [
 
 /** The colour at a height, `across` the piece (0 to 1); `under` is the side
  *  toward the head. Warm shadows, as the tails'. */
-function tone(y: number, across: number, under: number): RGB {
+function tone(y: number, angle: number, across: number, under: number): RGB {
   const flow = across * TAU + 0.5 * Math.sin(y * 5 + across * 4);
   const groove = ramp(Math.sin(flow * 3.5), 0.45, 0.65);
   // Finer lines between the broad folds, to tell the strands apart.
   const strand = ramp(Math.sin(flow * 9 + 1.7), 0.72, 0.94);
   const at = 0.3 + 0.025 * Math.sin(across * TAU * 3);
   const glint =
-    0.55 *
+    0.75 *
     Math.exp(-(((y - at) / 0.024) ** 2)) *
     ramp(Math.sin(flow * 2 + 1), -0.2, 0.5) *
     (1 - under);
+  const shown = shownAt(y, angle);
   return warm(
-    shownAt(y) * Math.min(1, 0.8 * groove + 0.5 * strand + 0.65 * under),
-    glint,
+    shown * Math.min(1, 0.8 * groove + 0.5 * strand + 0.65 * under),
+    shown * glint,
   );
 }
 
-/** How much of the shading shows at a height: nothing of it near the cap, so
- *  no line shows where the two meet. */
-const shownAt = (y: number): number => 1 - ramp(y, 0.4, 0.56);
+/** How much of the shading shows at a height: nothing of it where the hair
+ *  leaves the cap, growing all the way down to the jaw. */
+const shownAt = (y: number, angle: number): number =>
+  1 - ramp(y, 0.05, emergeAt(angle) - 0.07);
 
 /** A warm cel tone: `shade` darkens (0 to 1), `glint` lifts. */
 function warm(shade: number, glint: number): RGB {
@@ -169,7 +198,7 @@ function sheet(
           curl + under * thick,
         );
         position.push(...p);
-        color.push(...tone(y, t, under));
+        color.push(...tone(y, angle, t, under));
       }
   const index: number[] = [];
   const quad = (a: number, b: number, c: number, d: number): void => {
@@ -244,15 +273,17 @@ function lock(
     const y = mix(ROOT - 0.02, tip, s);
     // It flows a little back as it falls, and its end turns in.
     const own = a + side * 0.12 * Math.sin(s * Math.PI);
-    const out = 0.014 * ramp(s, 0.05, 0.35);
+    // Under the cap it lies sunk by its own thickness, then over the sheet.
+    const out = mix(0.014, -0.014, tuckedAt(y, own));
     const flick = s > 0.8 && s < 0.95 ? 0.012 : 0;
     const curl = 0.08 * ramp(s, 0.86, 1);
     return inward(surface(scalp, plan, y, own), own, curl - out - flick);
   });
+  // Fine at its top, so no stump shows where it comes out.
   const taper = (t: number): number =>
-    t < 0.35
-      ? 0.4 + 0.6 * smooth(t / 0.35)
-      : (1 - ((t - 0.35) / 0.65) ** 1.7) ** 0.8;
+    t < 0.45
+      ? 0.08 + 0.92 * smooth(t / 0.45)
+      : (1 - ((t - 0.45) / 0.55) ** 1.7) ** 0.8;
   return sweep(
     points,
     (t, around) => {
@@ -274,6 +305,7 @@ function lock(
       color: (t, around) =>
         tone(
           mix(ROOT - 0.02, tip, t),
+          a,
           0.5 + 0.16 * Math.sin(around) + angle * 0.1,
           Math.max(0, -Math.cos(around)),
         ),
@@ -346,7 +378,8 @@ function faceLock(plan: ShoulderPlan, side: -1 | 1): THREE.BufferGeometry {
           Math.exp(-(((y - 0.4 - 0.012 * Math.sin(flow * 3)) / 0.016) ** 2)) *
           Math.max(0, Math.cos(around));
         return warm(
-          shownAt(y) * Math.min(1, 0.75 * groove + 0.45 * under),
+          shownAt(y, side * FRONT_EDGE) *
+            Math.min(1, 0.75 * groove + 0.45 * under),
           glint,
         );
       },

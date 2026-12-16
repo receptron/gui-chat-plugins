@@ -504,26 +504,96 @@ export const hasIllustratedShape = (spec: AnimeHeadSpec): boolean =>
  *  head. */
 export const FIT_FADE = 0.2;
 
+/** Where an inferred head is broadest, above the rows its picture was read
+ *  on. */
+export const BROADEST = 0.62;
+/** The crown over the broadest place: [height, share of its width]. */
+const CROWN: readonly [number, number][] = [
+  [BROADEST, 1],
+  [0.68, 0.975],
+  [0.866, 0.73],
+  [0.95, 0.53],
+  [0.99, 0.25],
+  [1, 0],
+];
+/** How steeply the width may go on rising above the last row read: gently,
+ *  whatever that row's own slope was. */
+const TEMPLE_SLOPE = [0.1, 0.25] as const;
+const GRID = 200;
+
+/** The half width of a head inferred from its picture: one smooth curve from
+ *  the chin to the crown, made of the rows' own widths and nothing of the
+ *  default head's. Below them it closes to a chin as the lowest rows run;
+ *  above them it goes on at the temples' slope, levelling off at `BROADEST`,
+ *  and rounds over the crown. */
+export function inferredHalf(
+  points: readonly (readonly [number, number])[],
+): (y: number) => number {
+  const [y0, h0] = at(points, 0);
+  const [yn, hn] = at(points, points.length - 1);
+  const rows = (y: number): number => {
+    let i = 0;
+    while (i + 2 < points.length && y > at(points, i + 1)[0]) i++;
+    const [a, b] = [at(points, i), at(points, i + 1)];
+    return mix(a[1], b[1], (y - a[0]) / (b[0] - a[0]));
+  };
+  const lower = Math.min(yn, y0 + 0.075);
+  const chin = clamp(
+    (((rows(lower) - h0) / (lower - y0)) * y0) / h0,
+    0.45,
+    0.9,
+  );
+  const from = Math.max(y0, yn - 0.09);
+  const slope = clamp(
+    (hn - rows(from)) / (yn - from),
+    TEMPLE_SLOPE[0],
+    TEMPLE_SLOPE[1],
+  );
+  const reach = BROADEST - yn;
+  const broadest = hn + slope * reach * 0.85;
+  const crown = curve(CROWN);
+  const raw = (y: number): number => {
+    if (y < y0) return h0 * (y / y0) ** chin;
+    if (y <= yn) return rows(y);
+    if (y >= BROADEST) return broadest * crown(y);
+    const t = (y - yn) / reach;
+    return (
+      hn +
+      (broadest - hn) * t * t * (3 - 2 * t) +
+      slope * reach * t * (1 - t) * (1 - t)
+    );
+  };
+  // The joins rounded off; the chin's point and the crown's stay.
+  let table = Array.from({ length: GRID + 1 }, (_, i) => raw(i / GRID));
+  for (let pass = 0; pass < 12; pass++)
+    table = table.map((v, i) =>
+      i < 8 || i > GRID - 8
+        ? v
+        : (at(table, i - 2) + at(table, i) + at(table, i + 2)) / 3,
+    );
+  return (y) => {
+    const k = clamp(y, 0, 1) * GRID;
+    const i = Math.min(GRID - 1, Math.floor(k));
+    return Math.max(0.002, mix(at(table, i), at(table, i + 1), k - i));
+  };
+}
+
 /** A head's half width at each height (before `chin`): the default sections'
- *  times `width`, and where fitted, the fit's own, faded back into them
- *  above and below its heights. */
+ *  times `width`. One inferred from its picture has its own curve
+ *  (`inferredHalf`); a `contour`'s is followed between its heights and faded
+ *  back into the default above and below them. */
 export function halfWidthOf(spec: AnimeHeadSpec): (y: number) => number {
   const base = (y: number): number => sectionHalf(y) * spec.width;
   const fit = fitted(spec);
   if (!fit) return base;
   const { points } = fit;
+  if (fit.source === "inferred") return inferredHalf(points);
   const [first, last] = [at(points, 0), at(points, points.length - 1)];
   const ratio = ([y, half]: readonly [number, number]): number =>
     base(y) > 0.02 ? half / base(y) : 1;
-  // (A picture's rows are close, so their ratio to the default is smooth;
-  // between an artist's few points it is the outline itself that is.)
-  const inferred = fit.source === "inferred";
-  const inside = curve(
-    points.map((p): [number, number] => [p[0], inferred ? ratio(p) : p[1]]),
-  );
+  const inside = curve(points);
   return (y) => {
-    if (y >= first[0] && y <= last[0])
-      return inferred ? base(y) * inside(y) : inside(y);
+    if (y >= first[0] && y <= last[0]) return inside(y);
     const below = y < first[0];
     const weight = below
       ? smooth(ramp(y, 0, first[0]))
@@ -532,13 +602,14 @@ export function halfWidthOf(spec: AnimeHeadSpec): (y: number) => number {
   };
 }
 
-/** How much wider than the default a fitted head's cheek is, for what hangs
- *  beside it: 1 or more. */
+/** How much wider (or, down to 0.8, narrower) than the default a fitted
+ *  head's side is, for what hangs beside it. */
 export function cheekSpread(spec: AnimeHeadSpec): number {
+  if (!fitted(spec)) return 1;
   const half = halfWidthOf(spec);
   return Math.max(
-    1,
-    ...[0.2, 0.3, 0.4].map((y) => half(y) / (sectionHalf(y) * spec.width)),
+    0.8,
+    ...[0.2, 0.3, 0.4, 0.5].map((y) => half(y) / (sectionHalf(y) * spec.width)),
   );
 }
 

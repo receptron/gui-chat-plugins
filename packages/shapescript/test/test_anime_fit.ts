@@ -218,15 +218,15 @@ const fitted = (spec: AnimeHeadSpec): AnimeHeadSpec => ({
 describe("a fitted head", () => {
   const spec = resolve(`${FRONT_LINE}\nillustrated`, ROUND).spec;
 
-  it("is as wide as its drawing, and the default far from the rows", () => {
+  it("is as wide as its drawing, and rounds off over the crown", () => {
     const head = illustratedHead(fitted(spec));
     for (const y of [0.1, 0.2, 0.3])
       assert.ok(
         Math.abs(head.at(y, Math.PI / 2)[2] - outline(1.2)(y)) < 0.015,
         `at ${y}`,
       );
-    for (const y of [0.68, 0.866])
-      assert.ok(Math.abs(head.at(y, Math.PI / 2)[2] - sectionHalf(y)) < 1e-6);
+    const side = (y: number): number => head.at(y, Math.PI / 2)[2];
+    assert.ok(side(0.866) < side(0.68) && side(0.95) < side(0.866));
   });
 
   it("does not multiply `width` into a measured outline again", () => {
@@ -267,6 +267,98 @@ describe("a fitted head", () => {
     const unfitted = { ...shaped };
     delete unfitted.fit;
     assert.equal(depthShiftOf(unfitted)(0.2), 0);
+  });
+});
+
+/** A slim illustrated face's half widths, measured on its drawing. */
+const SLIM: [number, number][] = [
+  [0, 0.002],
+  [0.037, 0.076],
+  [0.074, 0.129],
+  [0.111, 0.174],
+  [0.148, 0.209],
+  [0.185, 0.23],
+  [0.222, 0.245],
+  [0.259, 0.256],
+  [0.296, 0.267],
+  [0.333, 0.278],
+  [0.37, 0.287],
+  [0.407, 0.294],
+];
+
+/** A mesh's half width at a height, from where its triangles cross it. */
+const halfAt = (mesh: THREE.Mesh, height: number): number => {
+  const box = new THREE.Box3().setFromObject(mesh);
+  const unit = box.max.y - box.min.y;
+  const level = box.min.y + height * unit;
+  const position = mesh.geometry.getAttribute("position");
+  const index = mesh.geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const corner = (i: number): THREE.Vector3 =>
+    new THREE.Vector3()
+      .fromBufferAttribute(position, index ? index.getX(i) : i)
+      .applyMatrix4(mesh.matrixWorld);
+  let most = 0;
+  for (let i = 0; i < count; i += 3) {
+    const corners = [corner(i), corner(i + 1), corner(i + 2)];
+    corners.forEach((a, k) => {
+      const b = at(corners, (k + 1) % 3);
+      if ((a.y - level) * (b.y - level) > 0 || a.y === b.y) return;
+      const z = a.z + ((b.z - a.z) * (level - a.y)) / (b.y - a.y);
+      most = Math.max(most, Math.abs(z) / unit);
+    });
+  }
+  return most;
+};
+
+describe("a slim face's mesh, read back from a GLB", () => {
+  const read = async (): Promise<THREE.Mesh> => {
+    const asset = drawn({ half: curve(SLIM), size: 512 });
+    const glb = await sceneToGlb(build(rig(), asset, false));
+    const { scene } = await new GLTFLoader().parseAsync(
+      glb.buffer.slice(
+        glb.byteOffset,
+        glb.byteOffset + glb.byteLength,
+      ) as ArrayBuffer,
+      "",
+    );
+    return headOf(scene);
+  };
+
+  it("has its drawing's widths, a gentle temple and a round crown", async () => {
+    const head = await read();
+    for (const [y, half] of SLIM.slice(2))
+      assert.ok(
+        Math.abs(halfAt(head, y) - half) < 0.016,
+        `at ${y}: ${halfAt(head, y)} against ${half}`,
+      );
+    const heights = Array.from({ length: 90 }, (_, i) => 0.05 + i * 0.01);
+    const halves = heights.map((y) => halfAt(head, y));
+    const top = halves.indexOf(Math.max(...halves));
+    assert.ok(at(heights, top) >= 0.56 && at(heights, top) <= 0.66);
+    assert.ok(at(halves, top) < 0.355, `${at(halves, top)}`);
+    // Up to the broadest, then in: one swell, with no shoulder or wave.
+    for (let i = 1; i < halves.length; i++) {
+      const step = at(halves, i) - at(halves, i - 1);
+      assert.ok(i <= top ? step > -0.002 : step < 0.002, `${heights[i]}`);
+      if (at(heights, i) > 0.2 && at(heights, i) < 0.75)
+        assert.ok(Math.abs(step) < 0.008, `a step at ${heights[i]}: ${step}`);
+    }
+  });
+
+  it("smooths a sharp step in a drawn outline", () => {
+    const step = (y: number): number =>
+      curve(SLIM)(y) + (y > 0.19 && y < 0.24 ? 0.022 : 0);
+    const fit = scan(drawn({ half: step, size: 512 }));
+    assert.equal(fit.source, "inferred", fit.reason);
+    const slopes = fit.points
+      .slice(1)
+      .map(
+        ([y, w], i) => (w - at(fit.points, i)[1]) / (y - at(fit.points, i)[0]),
+      );
+    for (let i = 1; i < slopes.length; i++)
+      assert.ok(at(slopes, i) <= at(slopes, i - 1) + 1e-9);
+    assert.ok(slopes.every((s) => s >= 0));
   });
 });
 

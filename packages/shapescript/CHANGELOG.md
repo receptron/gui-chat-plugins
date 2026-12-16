@@ -7,6 +7,13 @@
   its `profile` gently in depth, so it looks like its drawing from the front to the side. The fit
   changes the mesh, so it shows without the picture too. A picture with no outline to go by gives
   the head 8.7.0 had. A head that is not `illustrated` is unchanged.
+- The inferred outline is one smooth curve: no step or fold from the drawing, no default cheek
+  under it, and a gentle temple and round crown above it in place of the default head's wider
+  skull. Narrower heads bring their shoulder-length locks in with them.
+- **No second eye on the cheek.** An `illustrated` head paints its side picture's eye out in the
+  skin round it, keeping hair and the face's outline.
+- **Character first:** the tool definition says to build and have a new character approved before
+  any dance, scene or other work with it (`CHARACTER_FIRST`, exported).
 - **`contour Y HALF_WIDTH …`** in an `animeHead`: the outline said by hand, for an `illustrated`
   head.
 - The scene info has `headShapes`: whether each such head's shape was inferred, explicit or the

@@ -124,6 +124,23 @@ describe("the tools", () => {
     assert.match(words, /### CSG Operations/);
     assert.match(words, new RegExp(PRESENT_TOOL));
   });
+
+  it("says to make a character first, alone and reviewed, before any work with it", async () => {
+    const { instructions } = await ask<{ instructions: string }>("initialize", {
+      protocolVersion: "2025-06-18",
+    });
+    const words = wordsOf(await callTool(GUIDE_TOOL, {}));
+    for (const said of [instructions, words])
+      for (const rule of [
+        /CHARACTER FIRST/,
+        /also when the same request asks for a dance/,
+        /no jingle or music.*choreography.*no scenery.*no fancy lights, no moving camera/,
+        /front, at 45°, from both sides and from the back.*silhouette.*blink/,
+        /STOP for their review/,
+        /copy the approved character block.*same reference pictures exactly/,
+      ])
+        assert.match(said, rule);
+  });
 });
 
 describe("check_shapescript", () => {

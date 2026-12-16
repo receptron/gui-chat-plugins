@@ -3664,6 +3664,20 @@ curtain.
 
 ### A cel-shaded character with a face: `rig anime`, `face`, `toon`
 
+**Character first.** A new character, from a reference picture or a description, is built and
+approved before any creative work, even when the request asks for a dance, a song or a scene:
+
+1. Make a standalone, reusable `rig anime` alone: no jingle, dialogue, dance, choreography, clip or
+   formation, no scenery, no fancy lights, no moving camera; a neutral pose in plain light.
+2. Inspect it from the front, at 45°, from both sides and the back, check its silhouette, and check
+   a blink and mouth shapes (`face` with `blink none`, `key 0.5 blink`, `key 1 mouth a`,
+   `key 2 mouth o`, each on its own line).
+3. Show it to the user and wait for their review.
+4. Then make the work, copying the approved character block and the same reference pictures
+   exactly. A change to the character goes back to step 2.
+
+The tool definition tells the assistant this (`CHARACTER_FIRST`); nothing in the engine enforces it.
+
 `rig anime` is a rig (it takes `height`, the person proportions, `clip`, `dance`, a place in a
 `formation`, `attach` and `bare` as the others do) drawn as a character from a Japanese
 animated film, about six and a half heads tall, in geometry of its own: a tapered body with a
@@ -3787,9 +3801,14 @@ rig anime {
 The front picture is read where it is laid on the head (so give its `eyes` and `mouth`), on rows
 from 0.035 to 0.35 above the chin: from the skin outward on each side to the first lasting dark
 outline, hair or background. The skin's colour is measured from the picture. Where one side is
-covered, the other is used; rows that disagree are dropped; the result is smoothed, held within
-0.72 to 1.35 of the default width and faded into the default head above and below. A picture with
-too few agreeing rows (flat, noisy, no outline) leaves the default head. With a `profile`, the
+covered, the other is used; rows that disagree are dropped; each width is held within 0.72 to 1.35
+of the default. The rows then make one smooth curve whose slope only falls on the way up, so a
+step or a fold in the drawing is rounded out. Below them it closes to a chin as the lowest rows
+run; above them it rises gently at the temples' slope to its broadest at 0.62 and rounds over the
+crown, with nothing of the default head's outline. A picture with too few agreeing rows (flat,
+noisy, no outline) leaves the default head. A side picture's eye is painted out in the skin round
+it (give `side … eyes` its place), so no second eye shows on the temple or cheek; hair and the
+face's outline are kept, and a head that is not `illustrated` keeps its side picture whole. With a `profile`, the
 cheeks also move up to 0.06 forward or back toward its broad shape; the nose and lips stay at the
 middle of the face. The mesh itself changes, so the shape is there without the picture too.
 

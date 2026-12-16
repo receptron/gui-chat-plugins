@@ -14,7 +14,7 @@ import {
   type AnimeHeadSpec,
   type HeadImage,
 } from "./animeHead";
-import { sectionHalf } from "./animeIllustrated";
+import { inferredHalf, sectionHalf } from "./animeIllustrated";
 import { at } from "./at";
 
 /** What an illustrated head's cheeks and jaw were made from. */
@@ -150,6 +150,28 @@ function rising(values: readonly number[]): number[] {
   return blocks.flatMap(({ sum, n }) => Array<number>(n).fill(sum / n));
 }
 
+/** The steepest a jaw widens: half width for height. */
+const STEEPEST = 1.8;
+
+/** The widths with their slope never growing on the way up (and never below
+ *  level), as a jaw and cheek are: no step, fold or wave is left in them. */
+function rounded(ys: readonly number[], halves: readonly number[]): number[] {
+  // (The rows are evenly spaced, so each slope weighs the same.)
+  const slopes = halves
+    .slice(1)
+    .map((h, i) => (h - at(halves, i)) / (at(ys, i + 1) - at(ys, i)));
+  const out = [0];
+  rising([...slopes].reverse())
+    .reverse()
+    .forEach((s, i) => {
+      const slope = Math.min(STEEPEST, Math.max(0, s));
+      out.push(at(out, i) + slope * (at(ys, i + 1) - at(ys, i)));
+    });
+  const lift =
+    halves.reduce((sum, h, i) => sum + h - at(out, i), 0) / halves.length;
+  return out.map((h) => h + lift);
+}
+
 const fallback = (reason: string, used = 0): HeadFit => ({
   source: "fallback",
   points: [],
@@ -224,10 +246,14 @@ export function scanContour(spec: AnimeHeadSpec): HeadFit {
         : (at(ratios, i - 1) + 2 * r + at(ratios, i + 1)) / 4,
     );
   const ys = ratios.map((_, i) => at(FIT_ROWS, first + i));
-  const halves = rising(
-    ratios.map(
-      (r, i) =>
-        expected(at(ys, i)) * Math.min(FIT_RATIO[1], Math.max(FIT_RATIO[0], r)),
+  const halves = rounded(
+    ys,
+    rising(
+      ratios.map(
+        (r, i) =>
+          expected(at(ys, i)) *
+          Math.min(FIT_RATIO[1], Math.max(FIT_RATIO[0], r)),
+      ),
     ),
   );
   return {
@@ -251,9 +277,13 @@ export function describeHeadFit(fit: HeadFit): string {
     return `Head shape: the default (fallback) — ${fit.reason}. To set it, add \`contour Y HALF_WIDTH …\` to the \`animeHead\`, measured from the front picture's face outline.`;
   if (fit.source === "explicit")
     return `Head shape: from the \`contour\` line (explicit, ${fit.points.length} points).`;
-  const step = Math.max(1, Math.ceil((fit.points.length - 1) / 7));
-  const shown = fit.points.filter(
-    (_, i) => i % step === 0 || i === fit.points.length - 1,
-  );
+  // Evenly up the whole head, the inferred crown too, so that the line
+  // written as it is gives much the same head.
+  const half = inferredHalf(fit.points);
+  const from = at(fit.points, 0)[0];
+  const shown = Array.from({ length: 10 }, (_, i): [number, number] => {
+    const y = from + ((0.9 - from) * i) / 9;
+    return [y, half(y)];
+  });
   return `Head shape: inferred from the front picture (${fit.rows?.used} of ${fit.rows?.scanned} rows). To adjust it, write and edit: \`contour ${shown.map(([y, half]) => `${Number(y.toFixed(3))} ${half.toFixed(3)}`).join(" ")}\``;
 }

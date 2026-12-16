@@ -1,10 +1,15 @@
 export const TOOL_NAME = "presentShapeScript";
 
+/** The order a new character is made in, told to every assistant that makes
+ *  one (here, and by `shapescript-mcp`). */
+export const CHARACTER_FIRST =
+  "CHARACTER FIRST. A new character (from a reference picture or a description) is built and approved BEFORE any creative work, also when the same request asks for a dance, a song, a scene or a video; never skip this. 1) Make a standalone, reusable `rig anime` character and nothing else: no jingle or music, no dialogue, dance, choreography, clip or formation, no scenery or backdrop, no fancy lights, no moving camera. A neutral pose in plain light. 2) Inspect it from the front, at 45°, from both sides and from the back, check its silhouette, and check a blink and open mouth shapes (add only `face { blink none  key 0.5 blink  key 1 mouth a  key 2 mouth o }`, each on its own line, and look at times 0.5, 1 and 2); compare with the reference and correct it. 3) Show it to the user and STOP for their review. 4) Only after they approve it, make the work: copy the approved character block (its `rig anime`, `animeHead`, colours and proportions) and the same reference pictures exactly, and add around it only what the work needs. A change to the character goes back to step 2.";
+
 export const TOOL_DEFINITION = {
   type: "function" as const,
   name: TOOL_NAME,
   description:
-    "Display interactive 3D visualizations using ShapeScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists.",
+    "Display interactive 3D visualizations using ShapeScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists. CHARACTER FIRST: a new character is built alone and approved by the user before any dance, scene or other creative work (the `script` description says how).",
   parameters: {
     type: "object" as const,
     properties: {
@@ -14,7 +19,9 @@ export const TOOL_DEFINITION = {
       },
       script: {
         type: "string",
-        description: `ShapeScript code defining the 3D scene. Supported features and syntax are listed below. Syntax, evaluation, geometry and resource-limit errors are returned as diagnostics; correct the script and retry.
+        description: `${CHARACTER_FIRST}
+
+ShapeScript code defining the 3D scene. Supported features and syntax are listed below. Syntax, evaluation, geometry and resource-limit errors are returned as diagnostics; correct the script and retry.
 
 ## SYNTAX OVERVIEW:
 

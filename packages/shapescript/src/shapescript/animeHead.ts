@@ -19,6 +19,7 @@
 // from +x, so its left is +z.
 
 import type { HeadFit } from "./animeFit";
+import { at as item } from "./at";
 import { textureAssetProblem, type TextureAsset } from "./textures";
 
 type RGB = readonly [number, number, number];
@@ -812,6 +813,158 @@ export function frontColourAt(
 /** How wide and tall the picture the head is drawn with is. */
 export const ATLAS = 1024;
 
+/** How far a side picture's eye and lashes reach about its landmark, in head
+ *  units for eyes of size 1: back and forward, up and down. Its middle is a
+ *  little behind the landmark, as lashes sweep back. */
+const SIDE_EYE = { back: 0.02, rx: 0.16, ry: 0.12 } as const;
+
+/** The most pixels the box round a side picture's eye may have, and the
+ *  widest the rim round what goes is grown. A box of more than half the picture
+ *  is no eye either: landmarks that say so are left alone. */
+const MOST_EYE_PIXELS = 1 << 22;
+const MOST_EYE_GROW = 3;
+
+type Bytes = [number, number, number];
+
+const apart = (a: readonly number[], b: readonly number[]): number =>
+  Math.hypot(...a.map((x, i) => x - item(b, i)));
+
+/** A side picture with its eye painted out in the skin round it. An
+ *  illustrated face has its eyes from the front picture, on the face; the side
+ *  picture's one would land beside each of them, on the temple or a cheek, and
+ *  stay there through a blink.
+ *
+ *  Only the eye changes: what is not skin inside an ellipse about the eye's
+ *  place and does not run on out of it (the iris, the white, the lashes), and
+ *  close about the eye also what does, unless it is the hair's colour. Skin
+ *  stays as drawn, and so does hair or an outline that passes through. */
+export function withoutSideEye(
+  spec: AnimeHeadSpec,
+  image: HeadImage,
+  surface: HeadSurface,
+  skin: RGB,
+): HeadImage {
+  const place = sidePlace(spec, image, surface);
+  const { width, height, data } = image.asset;
+  const k = Math.max(1, spec.eyes.size);
+  const x = surface.at(spec.eyes.y, 0)[0] - 0.02 - SIDE_EYE.back;
+  const [u, v] = place(x, spec.eyes.y);
+  const [cx, cy] = [u * width, v * height];
+  const rx = Math.abs(place(x + SIDE_EYE.rx * k, spec.eyes.y)[0] - u) * width;
+  const ry = Math.abs(place(x, spec.eyes.y + SIDE_EYE.ry * k)[1] - v) * height;
+  const x0 = Math.max(0, Math.floor(cx - rx));
+  const x1 = Math.min(width - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry));
+  const y1 = Math.min(height - 1, Math.ceil(cy + ry));
+  if (![cx, cy, rx, ry].every(Number.isFinite)) return image;
+  if (rx < 1 || ry < 1 || x1 < x0 || y1 < y0) return image;
+  const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+  if (area > Math.min(MOST_EYE_PIXELS, (width * height) / 2)) return image;
+  const reach = (i: number, j: number): number =>
+    Math.hypot((i + 0.5 - cx) / rx, (j + 0.5 - cy) / ry);
+  const colour = (i: number, j: number): Bytes => {
+    const o = (j * width + i) * 4;
+    return [item(data, o), item(data, o + 1), item(data, o + 2)];
+  };
+  const seen = (i: number, j: number): boolean =>
+    i >= 0 &&
+    j >= 0 &&
+    i < width &&
+    j < height &&
+    item(data, (j * width + i) * 4 + 3) >= 128;
+  const bytes = (c: RGB): Bytes => [c[0] * 255, c[1] * 255, c[2] * 255];
+  // The face's own skin, as the front picture has it, and from it the side's:
+  // the median of what is near it on a ring round the eye.
+  // (`frontColourAt` is in shares of 1, as `skin` is.)
+  const face = bytes(
+    faceSkin(spec, (z, y) => [...(frontColourAt(spec, z, y) ?? skin)]),
+  );
+  const luma = 0.3 * face[0] + 0.59 * face[1] + 0.11 * face[2];
+  const limit = Math.min(48, Math.max(20, 12 + 0.22 * luma));
+  const ring = Array.from({ length: 48 }, (_, n) => {
+    const a = (n / 48) * Math.PI * 2;
+    return [
+      Math.round(cx + Math.cos(a) * rx * 1.08 - 0.5),
+      Math.round(cy + Math.sin(a) * ry * 1.08 - 0.5),
+    ] as const;
+  }).filter(([i, j]) => seen(i, j) && apart(colour(i, j), face) <= limit * 1.6);
+  const local: Bytes =
+    ring.length > 0
+      ? ([0, 1, 2].map((c) =>
+          medianOf(ring.map(([i, j]) => item(colour(i, j), c))),
+        ) as Bytes)
+      : face;
+  const inside = (i: number, j: number): boolean => reach(i, j) < 1;
+  const drawn = (i: number, j: number): boolean =>
+    seen(i, j) && apart(colour(i, j), local) > limit;
+  const hair = bytes(hairColourOf(spec, [0, 0, 0]));
+  // Each patch of what is not skin, and whether it runs out of the ellipse.
+  const wide = x1 - x0 + 1;
+  const done = new Uint8Array(wide * (y1 - y0 + 1));
+  const key = (i: number, j: number): number => (j - y0) * wide + (i - x0);
+  const gone = new Set<number>();
+  const kept = new Set<number>();
+  for (let j = y0; j <= y1; j++)
+    for (let i = x0; i <= x1; i++) {
+      if (done[key(i, j)] || !inside(i, j) || !drawn(i, j)) continue;
+      const patch: [number, number][] = [[i, j]];
+      done[key(i, j)] = 1;
+      let runsOut = false;
+      for (let n = 0; n < patch.length; n++) {
+        const [a, b] = item(patch, n);
+        for (const [c, d] of [
+          [a + 1, b],
+          [a - 1, b],
+          [a, b + 1],
+          [a, b - 1],
+        ] as const) {
+          if (!drawn(c, d)) continue;
+          if (!inside(c, d)) runsOut = true;
+          else if (!done[key(c, d)]) {
+            done[key(c, d)] = 1;
+            patch.push([c, d]);
+          }
+        }
+      }
+      for (const [a, b] of patch) {
+        const eye =
+          !runsOut || (reach(a, b) < 0.7 && apart(colour(a, b), hair) > 70);
+        (eye ? gone : kept).add(key(a, b));
+      }
+    }
+  if (gone.size === 0) return image;
+  // The soft rim round what goes, too.
+  const grow = Math.min(MOST_EYE_GROW, Math.max(1, Math.round(rx * 0.04)));
+  for (const spot of [...gone]) {
+    const [i, j] = [x0 + (spot % wide), y0 + Math.floor(spot / wide)];
+    for (let dj = -grow; dj <= grow; dj++)
+      for (let di = -grow; di <= grow; di++) {
+        const [a, b] = [i + di, j + dj];
+        if (a < x0 || a > x1 || b < y0 || b > y1) continue;
+        if (inside(a, b) && seen(a, b) && !kept.has(key(a, b)))
+          gone.add(key(a, b));
+      }
+  }
+  const out = new Uint8Array(data);
+  for (const spot of gone) {
+    const [i, j] = [x0 + (spot % wide), y0 + Math.floor(spot / wide)];
+    // The skin of the ring, by nearness, so its shading runs on.
+    let sum = 0;
+    const mixed = [0, 0, 0];
+    for (const [a, b] of ring) {
+      const d = ((i - a) / rx) ** 2 + ((j - b) / ry) ** 2 + 1e-3;
+      const w = 1 / (d * d);
+      sum += w;
+      const c = colour(a, b);
+      for (let n = 0; n < 3; n++) mixed[n] = item(mixed, n) + w * item(c, n);
+    }
+    const o = (j * width + i) * 4;
+    for (let n = 0; n < 3; n++)
+      out[o + n] = Math.round(sum > 0 ? item(mixed, n) / sum : item(local, n));
+  }
+  return { ...image, asset: { width, height, data: out } };
+}
+
 /** The one picture the head is drawn with: its columns the head's round,
  *  from the back (so that its seam is at the back of the head, under the hair),
  *  its rows from the crown to the chin. Each pixel is the front picture and
@@ -828,7 +981,11 @@ export function bakeHeadAtlas(
   skin: RGB,
   size = ATLAS,
 ): TextureAsset {
-  const { front, side } = spec;
+  const { front } = spec;
+  const side =
+    spec.side && isIllustrated(spec)
+      ? withoutSideEye(spec, spec.side, surface, skin)
+      : spec.side;
   const data = new Uint8Array(size * size * 4);
   const skinBytes = skin.map((c) => Math.round(clamp01(c) * 255));
   const frontAt = front ? frontPlace(spec, front) : undefined;
@@ -1165,7 +1322,8 @@ export function hairColourOf(spec: AnimeHeadSpec, fallback: RGB): RGB {
  *  has is on the cap where it is in the picture, and the side picture is on
  *  its sides) with `hair` where no picture reaches, and with each eye's place
  *  taken out (`hair` there too), so that nothing the cap or a lock shows is
- *  ever an eye. */
+ *  ever an eye. A `shoulder` cut's is also faded to `hair` toward the back
+ *  (`fadeToBack`). */
 export function bakeHairAtlas(
   spec: AnimeHeadSpec,
   surface: HeadSurface,
@@ -1216,5 +1374,43 @@ export function bakeHairAtlas(
       }
     }
   }
+  if (spec.hair === "shoulder") fadeToBack(atlas, bytes);
   return atlas;
+}
+
+/** Where a `shoulder` cut's cap gives way to the plain hair colour, by the
+ *  angle from the face's middle and by height: at the sides and back where its
+ *  sheet comes out from under the cap, and higher up at the middle of the back,
+ *  where the side picture meets its own mirror image. */
+const BACK_FADE = [
+  { angle: [0.95, 1.55], y: [0.72, 0.92] },
+  { angle: [2, 2.7], y: [0.9, 0.98] },
+] as const;
+
+/** The sheet and the locks over a `shoulder` cut's cap are plain `hair` where
+ *  they leave it: the cap's picture is eased into the same colour there, so no
+ *  line of the side picture ends at a rim. The front and the top of the crown
+ *  stay as they are. */
+function fadeToBack(atlas: TextureAsset, hair: readonly number[]): void {
+  const { width, height, data } = atlas;
+  for (let row = 0; row < height; row++) {
+    const y = 1 - (row + 0.5) / height;
+    for (let column = 0; column < width; column++) {
+      // The columns run from the back: this is the angle from the front.
+      const angle = Math.PI * Math.abs(1 - ((column + 0.5) / width) * 2);
+      const weight = Math.max(
+        ...BACK_FADE.map(
+          (fade) =>
+            smoothstep(fade.angle[0], fade.angle[1], angle) *
+            (1 - smoothstep(fade.y[0], fade.y[1], y)),
+        ),
+      );
+      if (weight <= 0) continue;
+      const at = (row * width + column) * 4;
+      for (let c = 0; c < 3; c++) {
+        const was = data[at + c] as number;
+        data[at + c] = Math.round(was + (item(hair, c) - was) * weight);
+      }
+    }
+  }
 }
