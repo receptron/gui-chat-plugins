@@ -332,3 +332,20 @@ describe("the front page", () => {
     assert.doesNotMatch(html, /share\.example\/mcp<\/code>/);
   });
 });
+
+describe("a site's other pages", () => {
+  const linked: Site = {
+    ...SITE,
+    tools: [{ path: "/library", label: "Parts <& more>" }],
+  };
+  const link = /<a href="\/library">Parts &#60;&#38; more&#62;<\/a>/;
+
+  it("are linked from the front page and a maker's, where the site has any", async () => {
+    const { env, db } = world();
+    member(db, "Alice");
+    for (const address of ["/", "/Alice"]) {
+      assert.match(await (await at(env, address, linked)).text(), link);
+      assert.doesNotMatch(await (await at(env, address)).text(), /\/library/);
+    }
+  });
+});

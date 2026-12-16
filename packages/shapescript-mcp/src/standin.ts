@@ -1,4 +1,4 @@
-// A stand-in for the avatar where its file is not: a figure of boxes with the
+// A stand-in for an avatar where its file is not: a figure of boxes with the
 // humanoid bones a `motion` or a `dance` moves, and motions of the right length
 // that hold it still. The server checks a script with it (nothing is fetched or
 // decoded there), and the view asks it which files a script needs before it
@@ -9,6 +9,7 @@ import {
   ANI_AVATAR,
   ANI_MOTION_SECONDS,
   ANI_MOTIONS,
+  isAvatarRef,
   MOST_ANI,
   motionFile,
 } from "./ani";
@@ -79,19 +80,25 @@ export interface StandIn {
 export function standIn(): StandIn {
   const used = new Set<string>();
   let placed = 0;
+  // The engine asks `names.includes(name)`, and the library's references
+  // cannot be listed: any well-formed one is taken. (The list itself, which
+  // the engine's refusal says, is still Ani alone.)
+  const names = Object.assign([ANI_AVATAR], {
+    includes: (name: string) => name === ANI_AVATAR || isAvatarRef(name),
+  });
   return {
     used,
     library: {
-      names: [ANI_AVATAR],
-      create() {
+      names,
+      create(name) {
         if (++placed > MOST_ANI) {
           const error = new Error(
-            `The script places \`vrm "${ANI_AVATAR}"\` more than ${MOST_ANI} times`,
+            `The script places a \`vrm\` more than ${MOST_ANI} times`,
           );
           error.name = "ShapeScriptLimitError";
           throw error;
         }
-        used.add(ANI_AVATAR);
+        used.add(name);
         return figure();
       },
       motionNames: ANI_MOTIONS.map(motionFile),

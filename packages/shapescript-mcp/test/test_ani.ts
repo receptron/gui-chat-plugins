@@ -4,6 +4,8 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { VrmLibrary } from "@gui-chat-plugin/shapescript";
 import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import {
@@ -13,7 +15,7 @@ import {
   shapeKind,
   type ToolResult,
 } from "../src/index";
-import { ANI_MOTIONS, motionFile } from "../src/ani";
+import { ANI_MOTIONS, isAvatarRef, motionFile } from "../src/ani";
 import { standIn } from "../src/standin";
 import { aniFilesOf, createAniLoader } from "../src/view/ani";
 
@@ -89,7 +91,14 @@ describe("the server, with the avatar", () => {
     ]) {
       const { result, words } = await call(PRESENT_TOOL, script);
       assert.equal(result.isError, true, script);
-      assert.match(words, /The only VRM here is `vrm "Ani\.vrm"`/, script);
+      assert.match(
+        words,
+        /The only VRMs here are the bundled `vrm "Ani\.vrm"` and public shared avatars by their exact ref/,
+        script,
+      );
+      assert.match(words, /A URL is not accepted/, script);
+      assert.match(words, /The only motions, for any of them, are/, script);
+      assert.equal(result.structuredContent?.standIn, undefined, script);
     }
   });
 
@@ -149,14 +158,14 @@ describe("the view's files of the avatar", () => {
     );
   });
 
-  it("fetches each file once, from the media repository, when asked for", async () => {
+  it("fetches each file once, from the share site, when asked for", async () => {
     const { asked, loader } = fakes();
     const walk = new Set(["Ani.vrm", "Walk.vrma"]);
     assert.equal(loader.held(walk), null);
     await Promise.all([loader.load(walk), loader.load(walk)]);
     assert.deepEqual(asked, [
-      "https://raw.githubusercontent.com/receptron/mulmocast-media/9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda/vrm/Ani.vrm",
-      "https://raw.githubusercontent.com/receptron/mulmocast-media/9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda/vrm/Walk.vrma",
+      "https://share.mulmocast.com/assets/9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda/vrm/Ani.vrm",
+      "https://share.mulmocast.com/assets/9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda/vrm/Walk.vrma",
     ]);
     const library = await loader.load(new Set(["Ani.vrm", "Run.vrma"]));
     assert.equal(asked.length, 3);
@@ -183,7 +192,7 @@ describe("the view's files of the avatar", () => {
       .find((one) => one.startsWith("connect-src"));
     assert.deepEqual(connect?.split(" ").slice(1), [
       "'self'",
-      "https://raw.githubusercontent.com",
+      "https://share.mulmocast.com",
       "data:",
       "blob:",
     ]);
@@ -202,5 +211,89 @@ describe("the view's files of the avatar", () => {
     loader.dispose();
     await assert.rejects(late, /closed/);
     assert.deepEqual(disposed.sort(), ["Ani.vrm", "Walk.vrma"]);
+  });
+});
+
+/** The reference to a file of these bytes. */
+const refTo = (bytes: Uint8Array, version = "1.2.3") =>
+  `avatars/0123456789abcdef/${version}/${createHash("sha256").update(bytes).digest("hex")}.vrm`;
+
+describe("an Avatar Library reference", () => {
+  // (What `fakes` answers every fetch with.)
+  const ref = refTo(new Uint8Array(4));
+  const placed = `vrm "${ref}" {\n    motion "Walk.vrma"\n}`;
+
+  it("is the whole immutable path, and nothing else", () => {
+    assert.ok(isAvatarRef(ref));
+    assert.ok(isAvatarRef(refTo(new Uint8Array(4), "0.10.200")));
+    const [, id = "", version = "", file = ""] = ref.split("/");
+    for (const other of [
+      "Ani.vrm",
+      `https://share.mulmocast.com/${ref}`,
+      `/${ref}`,
+      `${ref}?v=1`,
+      `${ref}\n`,
+      `avatars/${id}/latest/${file}`,
+      `avatars/${id}/1.2/${file}`,
+      `avatars/${id}/01.2.3/${file}`,
+      `avatars/${id}/1.2.3-beta/${file}`,
+      `avatars/${id.toUpperCase()}/${version}/${file}`,
+      `avatars/${id.slice(1)}/${version}/${file}`,
+      `avatars/${id}/${version}/${file.slice(1)}`,
+      `avatars/${id}/${version}/${file.toUpperCase()}`,
+      `avatars/${id}/${version}/../${file}`,
+    ])
+      assert.equal(isAvatarRef(other), false, other);
+  });
+
+  it("is built by the server's stand-in, and counted with Ani", async () => {
+    // (`check_shapescript` answers a script that does not build with a
+    // diagnostic, not with `isError`: `ok` is what says which.)
+    const built = await call(CHECK_TOOL, placed);
+    assert.equal(built.result.structuredContent?.ok, true, built.words);
+    assert.deepEqual(built.result.structuredContent?.standIn, {
+      motions: ["Walk"],
+      avatars: [ref],
+    });
+    const five = await call(
+      CHECK_TOOL,
+      `vrm "Ani.vrm"\n${`vrm "${ref}"\n`.repeat(4)}`,
+    );
+    assert.equal(five.result.structuredContent?.ok, false, five.words);
+    assert.match(five.words, /does not build.*more than 4 times/);
+    const alias = await call(CHECK_TOOL, 'vrm "avatars/me/latest.vrm"');
+    assert.equal(alias.result.structuredContent?.ok, false, alias.words);
+    assert.match(alias.words, /no VRM model of that name was supplied/);
+    assert.match(alias.words, /avatars\/me\/latest\.vrm/);
+  });
+
+  it("is fetched from the share site, and loaded where its SHA-256 matches", async () => {
+    const { asked, loader } = fakes();
+    const files = aniFilesOf(placed);
+    assert.deepEqual([...files], [ref, "Walk.vrma"]);
+    const library = await loader.load(files);
+    assert.deepEqual(library.names, [ref]);
+    assert.deepEqual(library.motionNames, ["Walk.vrma"]);
+    assert.equal(asked[0], `https://share.mulmocast.com/${ref}`);
+  });
+
+  it("is not loaded where the bytes are others, and is asked for again", async () => {
+    const { asked, loader } = fakes();
+    const files = new Set([refTo(new Uint8Array(5))]);
+    await assert.rejects(loader.load(files), /SHA-256 does not match/);
+    assert.equal(loader.held(files), null);
+    await assert.rejects(loader.load(files), /SHA-256 does not match/);
+    assert.equal(asked.length, 2);
+  });
+
+  it("may be fetched by the animation renderer's page", async () => {
+    const html = await readFile(
+      new URL("../src/view/animation.html", import.meta.url),
+      "utf8",
+    );
+    assert.match(
+      html,
+      /connect-src https:\/\/share\.mulmocast\.com data: blob:;/,
+    );
   });
 });

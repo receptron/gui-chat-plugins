@@ -1,4 +1,4 @@
-// The bundled avatar in a browser: which of its files a script needs, and
+// The avatars in a browser: which of its files a script needs, and
 // those files fetched and loaded, each once and only when a script asks. No
 // DOM here but what `fetch` is, so it is tested with a stand-in for both.
 import {
@@ -8,7 +8,7 @@ import {
   type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
 import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { ANI_AVATAR, ANI_BASE, ANI_FILES } from "../ani";
+import { ANI_BASE, ANI_FILES, ANI_ORIGIN, isAvatarRef } from "../ani";
 import { standIn } from "../standin";
 
 /** The files `script` needs: none for one with no `vrm`. Read by building it
@@ -21,6 +21,16 @@ export function aniFilesOf(script: string): ReadonlySet<string> {
     astToThreeJS(parseShapeScript(script), { vrm: probe.library }),
   );
   return probe.used;
+}
+
+/** Throws unless `bytes` have the SHA-256 the reference is named by. */
+async function verify(ref: string, bytes: ArrayBuffer): Promise<void> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  if (!ref.endsWith(`/${hex}.vrm`))
+    throw new Error(`"${ref}" was not loaded: its SHA-256 does not match`);
 }
 
 /** The longest one file is waited for, in milliseconds. */
@@ -49,11 +59,15 @@ export function createAniLoader(
   let disposed = false;
 
   const fetched = async (file: string): Promise<ArrayBuffer> => {
-    // (A name of this list alone is ever made into an address.)
-    if (!ANI_FILES.includes(file)) throw new Error(`There is no "${file}"`);
-    const answered = await fetchFile(`${ANI_BASE}${file}`, {
+    // (A bundled name or a reference alone is ever made into an address.)
+    const ref = isAvatarRef(file);
+    if (!ref && !ANI_FILES.includes(file))
+      throw new Error(`There is no "${file}"`);
+    const address = ref ? `${ANI_ORIGIN}/${file}` : `${ANI_BASE}${file}`;
+    const answered = await fetchFile(address, {
       mode: "cors",
       credentials: "omit",
+      ...(ref ? { redirect: "error" as const } : {}),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     }).catch((cause: unknown) => {
       throw new Error(
@@ -64,7 +78,9 @@ export function createAniLoader(
       throw new Error(
         `"${file}" could not be fetched (HTTP ${answered.status})`,
       );
-    return answered.arrayBuffer();
+    const bytes = await answered.arrayBuffer();
+    if (ref) await verify(file, bytes);
+    return bytes;
   };
 
   const one = (file: string): Promise<void> => {
@@ -85,11 +101,10 @@ export function createAniLoader(
 
   const held = (files: ReadonlySet<string>): VrmLibrary | null => {
     if (![...files].every((file) => loaded.has(file))) return null;
-    const avatar = loaded.get(ANI_AVATAR);
-    const motions = [...files].filter((file) => file !== ANI_AVATAR);
+    const motions = [...files].filter((file) => file.endsWith(".vrma"));
     return {
-      names: avatar ? [ANI_AVATAR] : [],
-      create: (name) => (avatar as LoadedVrmLibrary).create(name),
+      names: [...files].filter((file) => !file.endsWith(".vrma")),
+      create: (name) => (loaded.get(name) as LoadedVrmLibrary).create(name),
       motionNames: motions,
       motion: (name) => (loaded.get(name) as LoadedVrmLibrary).motion(name),
     };

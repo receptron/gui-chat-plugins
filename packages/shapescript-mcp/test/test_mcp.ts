@@ -601,7 +601,7 @@ describe("the view", () => {
     // (But for the bundled avatar's files, and the blob: its textures are.)
     assert.deepEqual(meta?.ui.csp, {
       resourceDomains: ["blob:"],
-      connectDomains: ["https://raw.githubusercontent.com", "blob:"],
+      connectDomains: ["https://share.mulmocast.com", "blob:"],
     });
     assert.deepEqual(
       (meta?.ui as { permissions?: unknown }).permissions,
@@ -610,7 +610,7 @@ describe("the view", () => {
     );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
       resource_domains: ["blob:"],
-      connect_domains: ["https://raw.githubusercontent.com", "blob:"],
+      connect_domains: ["https://share.mulmocast.com", "blob:"],
     });
     assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
   });
@@ -630,7 +630,7 @@ describe("the view", () => {
       resourceDomains: ["https://cdn.example", "blob:"],
       connectDomains: [
         "https://cdn.example",
-        "https://raw.githubusercontent.com",
+        "https://share.mulmocast.com",
         "blob:",
       ],
     });
@@ -639,8 +639,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.10.0.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.11.0.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.10.0.html",
       "ui://shapescript/view-0.9.0.html",
       "ui://shapescript/view-0.8.0.html",
       "ui://shapescript/view-0.7.0.html",

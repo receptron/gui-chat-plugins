@@ -4,8 +4,8 @@
 // part of the published package.
 //
 // The page reaches no network. Its requests are answered here, and only two
-// kinds are: the page itself, and the bundled avatar's files at the pinned
-// commit. A job runs in a browser of its own, one at a time, for so long at
+// kinds are: the page itself, and the avatars' files (the bundled ones at the
+// pinned commit, and Avatar Library references). A job runs in a browser of its own, one at a time, for so long at
 // most, and the browser is closed whatever comes of it.
 import puppeteer, { type Browser, type HTTPRequest } from "puppeteer";
 import {
@@ -13,13 +13,23 @@ import {
   type AnimationHost,
   type WireResult,
 } from "../src/animation";
-import { ANI_BASE, ANI_FILES } from "../src/ani";
+import { ANI_BASE, ANI_FILES, ANI_ORIGIN, isAvatarRef } from "../src/ani";
 
 const PAGE = "https://renderer.invalid/";
 const MOST_FILE_BYTES = 64 * 1024 * 1024;
 
+const addressOf = (name: string): string =>
+  isAvatarRef(name) ? `${ANI_ORIGIN}/${name}` : `${ANI_BASE}${name}`;
+
+/** The name of the file at `address`, where it is one the page may have. */
+const nameAt = (address: string): string | undefined => {
+  const ref = address.slice(ANI_ORIGIN.length + 1);
+  if (isAvatarRef(ref) && address === addressOf(ref)) return ref;
+  return ANI_FILES.find((one) => address === addressOf(one));
+};
+
 const fetchPinned = async (name: string): Promise<Uint8Array> => {
-  const answered = await fetch(`${ANI_BASE}${name}`, {
+  const answered = await fetch(addressOf(name), {
     redirect: "error",
     signal: AbortSignal.timeout(60_000),
   });
@@ -37,7 +47,8 @@ export function puppeteerAnimationHost({
 }: {
   /** dist/animation.html. */
   page: () => Promise<string>;
-  /** One of the avatar's files, by name. */
+  /** A bundled file by name, or an Avatar Library file by its reference
+   *  (the page checks its SHA-256). */
   file?: (name: string) => Promise<Uint8Array>;
   timeoutMs?: number;
   mostWaiting?: number;
@@ -51,10 +62,14 @@ export function puppeteerAnimationHost({
     if (address === PAGE)
       return request.respond({ contentType: "text/html", body });
     if (/^(data|blob):/.test(address)) return request.continue();
-    const name = ANI_FILES.find((one) => address === `${ANI_BASE}${one}`);
+    const name = nameAt(address);
     if (!name) return request.abort();
     let bytes = kept.get(name);
-    if (!bytes) kept.set(name, (bytes = await file(name)));
+    if (!bytes) {
+      bytes = await file(name);
+      // (The bundled files alone are kept: references are without end.)
+      if (!isAvatarRef(name)) kept.set(name, bytes);
+    }
     await request.respond({
       headers: { "access-control-allow-origin": "*" },
       contentType: "application/octet-stream",

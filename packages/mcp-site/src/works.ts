@@ -551,6 +551,12 @@ const gone = (site: Site): Response =>
     404,
   );
 
+/** The links to the site's other pages (`Site.tools`). */
+const toolLinks = (site: Site): string[] =>
+  (site.tools ?? []).map(
+    (tool) => `<a href="${escaped(tool.path)}">${escaped(tool.label)}</a>`,
+  );
+
 /** The front page: what this is, and how an assistant is connected to it. */
 export function home(request: Request, env: SiteEnv, site: Site): Response {
   const origin = new URL(request.url).origin;
@@ -561,10 +567,11 @@ export function home(request: Request, env: SiteEnv, site: Site): Response {
         `<h2>${escaped(server.name)}</h2><p>${escaped(server.about ?? "")}</p><p><code>${escaped(origin)}${escaped(server.path)}</code></p>`,
     )
     .join("");
+  const tools = toolLinks(site).join(" · ");
   return plain(
     site.name,
     `<h1>${escaped(site.name)}</h1>
-<p>${escaped(site.about)}</p>
+<p>${escaped(site.about)}</p>${tools && `\n<p>${tools}</p>`}
 <p class="quiet">To make something, add one of these MCP servers to ChatGPT (developer mode) or Claude as a custom connector:</p>
 ${servers}
 <p class="quiet">${
@@ -669,9 +676,13 @@ export async function pages(
         return `<li><a href="${at}">${picture}<span>${escaped(one.title)}</span><small>${escaped(kinds.get(one.kind)?.one ?? "")} · ${escaped(one.updated_at.slice(0, 10))}</small></a></li>`;
       })
       .join("");
+    const links = [
+      `<a href="/">${escaped(site.name)}</a>`,
+      ...toolLinks(site),
+    ].join(" · ");
     return plain(
       `${maker.display_name} (@${maker.handle}) — ${site.name}`,
-      `<h1>${escaped(maker.display_name)}</h1><p class="quiet"><a href="https://x.com/${escaped(maker.handle)}" rel="noopener">@${escaped(maker.handle)}</a> · shared under <a href="${LICENSE_URL}">${LICENSE}</a> · <a href="/">${escaped(site.name)}</a></p>` +
+      `<h1>${escaped(maker.display_name)}</h1><p class="quiet"><a href="https://x.com/${escaped(maker.handle)}" rel="noopener">@${escaped(maker.handle)}</a> · shared under <a href="${LICENSE_URL}">${LICENSE}</a> · ${links}</p>` +
         (items
           ? `<ul class="works">${items}</ul>`
           : `<p class="quiet">Nothing is shared here yet.</p>`),

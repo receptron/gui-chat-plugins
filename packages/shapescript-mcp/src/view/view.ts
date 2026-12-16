@@ -92,7 +92,7 @@ let stage: Stage | undefined;
 let shown: Shape | undefined;
 /** True under the studio lights: opt-in, and kept from model to model. */
 let studio = false;
-/** The bundled avatar's files, fetched when a script first asks for them. */
+/** The avatars' and motions' files, fetched when a script first asks. */
 const ani = createAniLoader((files) => loadVrmLibrary(files));
 /** Counts the models asked for: a load that finishes for an earlier one is
  *  not drawn over a later. */
@@ -100,7 +100,7 @@ let asking = 0;
 /** True when the avatar's files could not be had: told again, the same model
  *  is tried again. */
 let unfetched = false;
-/** True for a model with the avatar, which no export can write. */
+/** True for a model with an avatar, which no export can write. */
 let avatar = false;
 
 /** Words in place of a model: while waiting, and when there is none to show. */
@@ -559,10 +559,13 @@ function transport(
   if (button) soundSaid(button);
 }
 
-/** Under a model with the avatar: whose its motions are, and the credits. */
+/** Under a model with Ani or a motion: whose they are, and the credits. (A
+ *  library avatar with no motion has nothing of ours to credit.) */
 function credit(files: ReadonlySet<string>): void {
   document.getElementById("credit")?.remove();
-  if (!files.has(ANI_AVATAR)) return;
+  const hers = files.has(ANI_AVATAR);
+  const moved = [...files].some((file) => file.endsWith(".vrma"));
+  if (!hers && !moved) return;
   const line = el("div", "credit");
   const link = el("a", "", "Credits");
   link.href = ANI_CREDITS_URL;
@@ -578,13 +581,11 @@ function credit(files: ReadonlySet<string>): void {
         })
         .catch(() => window.open(ANI_CREDITS_URL, "_blank", "noopener"));
     };
-  // (Any file besides the avatar is a motion.)
-  line.append(
-    files.size > 1
-      ? "Ani · motion data from mocap.cs.cmu.edu (CMU Graphics Lab) · "
-      : "Ani · ",
-    link,
-  );
+  const whose = [
+    ...(hers ? ["Ani"] : []),
+    ...(moved ? ["motion data from mocap.cs.cmu.edu (CMU Graphics Lab)"] : []),
+  ];
+  line.append(`${whose.join(" · ")} · `, link);
   holder.after(line);
 }
 
@@ -616,7 +617,7 @@ function fetchAndPut(shape: Shape, files: ReadonlySet<string>): void {
   takeDown();
   headline(shape, "");
   tell("");
-  say("Loading Ani…");
+  say(files.has(ANI_AVATAR) ? "Loading Ani…" : "Loading the avatar…");
   void ani.load(files).then(
     (library) => {
       if (mine === asking && shown) put(shown, files, library);
@@ -699,7 +700,7 @@ function show(shape: Shape): void {
     failed(shape, error);
     return;
   }
-  avatar = files.has(ANI_AVATAR);
+  avatar = files.size > 0;
   if (files.size === 0) return put(shape, files, undefined);
   const library = ani.held(files);
   if (library) put(shape, files, library);
