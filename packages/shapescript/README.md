@@ -3766,7 +3766,8 @@ rig anime {
   the middle, at the temples a little under their top, and 0.16 at the back), lifted 0.02–0.04
   off the head, with the head's own fixed texture coordinates, so the picture's hair and parting
   are projected onto it (the side picture shows on the sides). It is closed, needs no camera,
-  and never covers an eye or an ear. A long tapering lock hangs at each temple to just below the
+  and never covers an eye or an ear. Over the forehead above the eyes it sinks just inside the
+  head, so the brows, fringe and skin seen there are the picture's own, on the face. A long tapering lock hangs at each temple to just below the
   chin, and the twin tails are broader and smoother, tied dark, with no bow. The generic cap,
   fringe, side locks, back locks and shine are not drawn, so the bangs are never doubled.
   `hair`, `ears`, `eyes` and the rest of the block keep working; the hair is flat and unlit like
@@ -3783,8 +3784,9 @@ rig anime {
   that reaches the edge of a feature is left out of the fill.
 
 **Shoulder-length hair.** `hair shoulder` is a smooth lob to just past the shoulders: one
-sculpted sheet round the back and sides and three tapered, overlapping locks a side, widest
-about the ears, turned a little out and then in at the ends, clear of the face. It is opt-in:
+sculpted sheet round the back and sides, three tapered, overlapping locks a side, and a lock in
+front of each ear framing the cheek, widest about the ears, curving into points at the ends, clear
+of the eyes and mouth. It is opt-in:
 
 ```
 rig anime {
@@ -3797,8 +3799,8 @@ rig anime {
 ```
 
 With `illustrated` it wears the picture's hair colour, flat, with long cel shadows and a narrow
-highlight in vertex colours, comes from under the cap, and its front locks take the place of the
-temple locks. Without it, it takes the rig's `hair` colour. `hairLength` sets how far it falls.
+highlight in vertex colours, comes from under the cap, and its face-framing locks take the place
+of the temple locks. Without it, it takes the rig's `hair` colour. `hairLength` sets how far it falls.
 It needs no hair shapes of your own. It moves with the head and does not sway, and it covers the
 ears.
 

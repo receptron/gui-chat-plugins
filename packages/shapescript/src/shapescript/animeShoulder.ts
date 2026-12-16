@@ -1,8 +1,8 @@
 // `hair shoulder` in an `animeHead`: a smooth lob to just past the shoulders.
-// One continuous sculpted sheet round the back and sides, and three tapered
-// locks a side lying over it. Both begin under the scalp cap, are widest about
-// the ears, turn a little out and then in at their ends, and leave the face
-// clear. Their vertex colours are shares of the part's colour: exactly 1 where
+// One continuous sculpted sheet round the back and sides, three tapered locks a
+// side lying over it, and a thicker lock a side falling in front of the ear,
+// framing the cheek. All begin under the scalp cap, are widest about the ears,
+// curve into points at their ends, and leave the eyes and mouth clear. Their vertex colours are shares of the part's colour: exactly 1 where
 // they meet the cap, with long cel shadows and a narrow highlight below.
 //
 // In head units (chin 0, crown 1, the face toward +x, the character's right
@@ -45,10 +45,10 @@ const SIDE_REACH = curve([
   [-1.3, 0.47],
   [-0.3, 0.445],
   [-0.12, 0.465],
-  [0.08, 0.46],
-  [0.28, 0.49],
-  [0.43, 0.51],
-  [0.6, 0.46],
+  [0.08, 0.455],
+  [0.28, 0.47],
+  [0.43, 0.48],
+  [0.6, 0.45],
   [0.8, 0.4],
 ]);
 const BACK_REACH = curve([
@@ -56,9 +56,9 @@ const BACK_REACH = curve([
   [-0.3, 0.46],
   [-0.12, 0.49],
   [0.08, 0.475],
-  [0.28, 0.505],
-  [0.43, 0.515],
-  [0.6, 0.49],
+  [0.28, 0.485],
+  [0.43, 0.475],
+  [0.6, 0.45],
   [0.8, 0.4],
 ]);
 
@@ -76,9 +76,10 @@ function surface(
     y,
     Math.sin(angle) * SIDE_REACH(y) * plan.width,
   ];
-  const held = smooth(ramp(y, 0.42, 0.7));
+  // Eased over a long way, so no ridge shows where the hair leaves the head.
+  const held = smooth(ramp(y, 0.26, 0.82));
   if (held <= 0) return free;
-  const lift = mix(plan.lift, 0.008, ramp(y, 0.52, 0.74));
+  const lift = mix(plan.lift, 0.008, smooth(ramp(y, 0.5, 0.8)));
   const on = scalp(clamp(y, 0, 1), angle, lift);
   return [mix(free[0], on[0], held), y, mix(free[2], on[2], held)];
 }
@@ -93,18 +94,30 @@ const inward = (p: V3, angle: number, by: number): V3 => [
 /** The colour at a height, `across` the piece (0 to 1); `under` is the side
  *  toward the head. Warm shadows, as the tails'. */
 function tone(y: number, across: number, under: number): RGB {
-  // Nothing of it near the cap, so no line shows where the two meet.
-  const shown = 1 - ramp(y, 0.36, 0.56);
   const flow = across * TAU + 0.5 * Math.sin(y * 5 + across * 4);
   const groove = ramp(Math.sin(flow * 3.5), 0.45, 0.65);
-  const dark = shown * Math.min(1, 0.85 * groove + 0.8 * under);
-  const k = 1 - shown * (0.24 * groove + 0.2 * under);
+  // Finer lines between the broad folds, to tell the strands apart.
+  const strand = ramp(Math.sin(flow * 9 + 1.7), 0.72, 0.94);
   const at = 0.3 + 0.025 * Math.sin(across * TAU * 3);
   const glint =
     0.55 *
     Math.exp(-(((y - at) / 0.024) ** 2)) *
     ramp(Math.sin(flow * 2 + 1), -0.2, 0.5) *
     (1 - under);
+  return warm(
+    shownAt(y) * Math.min(1, 0.8 * groove + 0.5 * strand + 0.65 * under),
+    glint,
+  );
+}
+
+/** How much of the shading shows at a height: nothing of it near the cap, so
+ *  no line shows where the two meet. */
+const shownAt = (y: number): number => 1 - ramp(y, 0.4, 0.56);
+
+/** A warm cel tone: `shade` darkens (0 to 1), `glint` lifts. */
+function warm(shade: number, glint: number): RGB {
+  const k = 1 - 0.3 * shade;
+  const dark = Math.min(1, 2.2 * shade);
   return [
     k * (1 - 0.05 * dark) + glint,
     k * (1 - 0.18 * dark) + glint * 0.92,
@@ -133,12 +146,16 @@ function sheet(
         const angle = mix(FRONT_EDGE, TAU - FRONT_EDGE, t);
         // 0 at the middle of the back, 1 at either front edge.
         const side = Math.abs(2 * t - 1);
-        // Soft rounded ends, level in the middle (no point at the nape).
-        const low = end - 0.028 * Math.sin(side * Math.PI * 2.5) ** 2;
+        // Soft points, level in the middle (no spike at the nape), and the
+        // front corners swept up into the last of them.
+        const low =
+          end -
+          0.038 * Math.sin(side * Math.PI * 2.5) ** 4 +
+          0.2 * ramp(side, 0.62, 1) ** 1.6;
         const y = mix(ROOT, low, s);
         // Out a little, then curled in.
         const curl =
-          0.075 * smooth(ramp(s, 0.84, 1)) -
+          (0.075 + 0.05 * ramp(side, 0.7, 1)) * smooth(ramp(s, 0.8, 1)) -
           0.022 * Math.sin(ramp(s, 0.64, 0.92) * Math.PI);
         const thick =
           0.004 +
@@ -208,7 +225,7 @@ function sheet(
 /** The locks a side: the angle each hangs at, how wide it is, and how far
  *  above (or, below 0, under) the sheet's end it comes to its point. */
 export const SHOULDER_LOCKS = [
-  { angle: 1.33, width: 0.17, rise: 0.01 },
+  { angle: 1.5, width: 0.17, rise: 0.02 },
   { angle: 1.9, width: 0.21, rise: 0.04 },
   { angle: 2.55, width: 0.22, rise: -0.025 },
 ] as const;
@@ -264,6 +281,79 @@ function lock(
   );
 }
 
+/** The lock that frames each cheek, in front of the ear: its path as
+ *  [height, forward, out to the side] from under the cap to its point, and its
+ *  half depth and half width where it is fullest (head units). */
+export const FACE_LOCK = {
+  path: [
+    [0.88, 0.0, 0.21],
+    [0.76, 0.03, 0.29],
+    [0.62, 0.085, 0.35],
+    [0.48, 0.106, 0.38],
+    [0.35, 0.112, 0.392],
+    [0.18, 0.116, 0.391],
+    [0.07, 0.13, 0.367],
+    [-0.02, 0.16, 0.32],
+    [-0.1, 0.19, 0.228],
+  ] as readonly V3[],
+  forward: 0.09,
+  lateral: 0.069,
+} as const;
+
+/** The face-framing lock: elliptical in section, narrow at both ends, with
+ *  long bands of shadow down it and a thin shine by the eyes. `hairLength`
+ *  moves its lower part, its point the most. */
+function faceLock(plan: ShoulderPlan, side: -1 | 1): THREE.BufferGeometry {
+  const top = 0.48;
+  const tip = (FACE_LOCK.path[FACE_LOCK.path.length - 1] as V3)[0];
+  const points = FACE_LOCK.path.map(([y, forward, out]): V3 => {
+    const low = clamp((top - y) / (top - tip), 0, 1);
+    return [
+      forward * plan.depth,
+      y - 0.22 * (plan.length - 1) * low,
+      side * out * plan.width,
+    ];
+  });
+  const taper = (t: number): number =>
+    t < 0.34
+      ? 0.34 + 0.66 * smooth(t / 0.34)
+      : t < 0.56
+        ? 1
+        : Math.max(0, 1 - ((t - 0.56) / 0.44) ** 1.7) ** 0.85;
+  const forward = FACE_LOCK.forward * plan.depth;
+  const lateral = FACE_LOCK.lateral * plan.width;
+  return sweep(
+    points,
+    (t, around) =>
+      Math.max(0.01, taper(t)) /
+      Math.hypot(Math.cos(around) / forward, Math.sin(around) / lateral),
+    {
+      rows: 64,
+      cols: 32,
+      up: [1, 0, 0],
+      round: [0.6, 0],
+      color: (t, around) => {
+        // (The path's points are near enough evenly spaced in `t`.)
+        const i = t * (points.length - 1);
+        const k = Math.min(points.length - 2, Math.floor(i));
+        const y = mix((points[k] as V3)[1], (points[k + 1] as V3)[1], i - k);
+        const flow = around + 0.35 * Math.sin(t * 7 + side);
+        const groove = ramp(Math.sin(flow * 4), 0.35, 0.75);
+        // Darker toward the cheek.
+        const under = Math.max(0, -side * Math.sin(around));
+        const glint =
+          0.6 *
+          Math.exp(-(((y - 0.4 - 0.012 * Math.sin(flow * 3)) / 0.016) ** 2)) *
+          Math.max(0, Math.cos(around));
+        return warm(
+          shownAt(y) * Math.min(1, 0.75 * groove + 0.45 * under),
+          glint,
+        );
+      },
+    },
+  );
+}
+
 /** The whole cut: the sheet and the locks. */
 export function shoulderHair(
   scalp: Scalp,
@@ -275,5 +365,6 @@ export function shoulderHair(
   const locks = ([-1, 1] as const).flatMap((side) =>
     SHOULDER_LOCKS.map((each) => lock(scalp, plan, end, side, each)),
   );
-  return merged([back, ...locks]);
+  const framing = ([-1, 1] as const).map((side) => faceLock(plan, side));
+  return merged([back, ...locks, ...framing]);
 }

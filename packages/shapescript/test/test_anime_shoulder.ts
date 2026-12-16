@@ -208,10 +208,73 @@ describe("`hair shoulder`", () => {
     assert.ok(middle > beside - 0.03, `${middle} against ${beside}`);
   });
 
-  it("leaves the face clear", () => {
+  it("leaves the eyes and mouth clear", () => {
+    for (const length of [0.5, 1, 1.4])
+      for (const p of points(cut(length)))
+        // (From the brows down: above them the locks come in under the cap.)
+        if (p.x > 0.08 && p.y < 0.55)
+          assert.ok(
+            Math.abs(p.z) > (p.y > 0.08 ? 0.28 : 0.15),
+            `${p.toArray()}`,
+          );
+  });
+
+  it("frames each cheek with a lock in front of the ear", () => {
+    const all = points(cut(1));
+    for (const side of [-1, 1])
+      // No gap at the temple, from brow to jaw: hair ahead of the ear.
+      for (const y of [0.55, 0.45, 0.3, 0.15])
+        assert.ok(
+          all.some(
+            (p) =>
+              Math.abs(p.y - y) < 0.03 &&
+              p.x > 0.17 &&
+              p.z * side > 0.33 &&
+              p.z * side < 0.46,
+          ),
+          `side ${side} at ${y}`,
+        );
+    const tip = (length: number) =>
+      Math.min(
+        ...points(cut(length)).flatMap((p) => (p.x > 0.15 ? [p.y] : [])),
+      );
+    assert.ok(Math.abs(tip(1) + 0.1) < 0.03, `${tip(1)}`);
+    assert.ok(tip(0.5) > tip(1) + 0.08 && tip(1.4) < tip(1) - 0.06);
+  });
+
+  it("starts the face locks under the cap", () => {
     for (const p of points(cut(1)))
-      if (p.x > 0.08 && p.y < 0.6)
-        assert.ok(Math.abs(p.z) > 0.3, `${p.toArray()}`);
+      if (p.x > 0.02 && p.y > 0.8) {
+        const skin = scalp(p.y, Math.atan2(p.z, p.x), 0.02);
+        assert.ok(
+          Math.hypot(p.x, p.z) < Math.hypot(skin[0], skin[2]),
+          `${p.toArray()}`,
+        );
+      }
+  });
+
+  it("has no bulge at the back of the head", () => {
+    const back = points(cut(1)).filter((p) => Math.abs(p.z) < 0.03 && p.x < 0);
+    const reach = [0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15].map((y) =>
+      Math.max(
+        ...back.filter((p) => Math.abs(p.y - y) < 0.025).map((p) => -p.x),
+      ),
+    );
+    for (let i = 1; i < reach.length; i++)
+      assert.ok(
+        Math.abs((reach[i] as number) - (reach[i - 1] as number)) < 0.06,
+        `${reach}`,
+      );
+    assert.ok(Math.max(...reach) < 0.5, `${reach}`);
+  });
+
+  it("sweeps the sheet's front corners up into points", () => {
+    const corner = Math.min(
+      ...points(cut(1))
+        .filter((p) => p.x < 0.12 && p.x > 0.05 && Math.abs(p.z) > 0.3)
+        .map((p) => p.y),
+    );
+    assert.ok(corner > SHOULDER_END + 0.05, `${corner}`);
   });
 
   it("is shaded along its length, plain where it meets the cap", () => {
