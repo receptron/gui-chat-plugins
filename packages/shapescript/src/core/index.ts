@@ -295,6 +295,10 @@ export {
   refractionOf,
 } from "../shapescript/refraction";
 export type { Refraction } from "../shapescript/refraction";
+// `vrm "name"`: what a host passes as `ConversionOptions.vrm`. The loader is
+// the `./vrm` entry.
+export { MAX_VRM_INSTANCES } from "../shapescript/vrm";
+export type { VrmLibrary } from "../shapescript/vrm";
 // Releases a built model: its geometries, its materials and its textures.
 export { disposeObject3D } from "../shapescript/dispose";
 // The report of a built model: what the tool returns to the agent, and what

@@ -608,6 +608,106 @@
   resolved "https://registry.yarnpkg.com/@oxc-project/types/-/types-0.160.0.tgz#2cfb6c348a9c6b34b426da155d037260affb9710"
   integrity sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==
 
+"@pixiv/three-vrm-core@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm-core/-/three-vrm-core-3.6.1.tgz#52a68092a8a9e72e63d4fe29365b2435c1b998e8"
+  integrity sha512-Eo+bEpXDuon9yfTzqZ3gEIidrxmBOxPksvCT8zgZBDBamziOY91h9EGD+uziRCCRyr4TMzJSwkJnQnLRRIx1HA==
+  dependencies:
+    "@pixiv/types-vrm-0.0" "3.6.1"
+    "@pixiv/types-vrmc-vrm-1.0" "3.6.1"
+
+"@pixiv/three-vrm-materials-hdr-emissive-multiplier@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm-materials-hdr-emissive-multiplier/-/three-vrm-materials-hdr-emissive-multiplier-3.6.1.tgz#5a0660255c188a8d3edaa46e90ac3f9fca9e508d"
+  integrity sha512-jB07U7iQa5+DkGXEHKs/qzdUMZVjcpJrvl/EXVgbELT7s/PZk5nfFsDWg10zhfTmjjTcSiyQt2+9qPilpx1xUw==
+  dependencies:
+    "@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0" "3.6.1"
+
+"@pixiv/three-vrm-materials-mtoon@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm-materials-mtoon/-/three-vrm-materials-mtoon-3.6.1.tgz#098f98c7c2f2d8ebd516c7b73c79ffac4ed66618"
+  integrity sha512-I1bEPVNGyVD8Cm0ugL+TMUWkHSepxSe4+3bIMIa/voU0NPbszh1l53THt20gzjNLe390ZLk6kpYklJtBdQnBEg==
+  dependencies:
+    "@pixiv/types-vrm-0.0" "3.6.1"
+    "@pixiv/types-vrmc-materials-mtoon-1.0" "3.6.1"
+
+"@pixiv/three-vrm-materials-v0compat@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm-materials-v0compat/-/three-vrm-materials-v0compat-3.6.1.tgz#ec30fa9c4fdd75581cd4ab54d8d3e48803b74dad"
+  integrity sha512-GMks+pQQ0QIf2oSLW+FmY6SkDGQqf13/yBtF7EwYnfuHEoJfICzu58hUuKF4TWZCwtHko9ZkQacJU4BvmxZk3w==
+  dependencies:
+    "@pixiv/types-vrm-0.0" "3.6.1"
+    "@pixiv/types-vrmc-materials-mtoon-1.0" "3.6.1"
+
+"@pixiv/three-vrm-node-constraint@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm-node-constraint/-/three-vrm-node-constraint-3.6.1.tgz#03ae9df4d343a54bd382e3fe046f076200504bc1"
+  integrity sha512-79+oSNjNLxAchSXFtOaG5JUbBDWFNIJjzzLQphqlOKJs2A+uFENEz/bSX5ymGgy1z81B1q7MklFSItwxlsgHSA==
+  dependencies:
+    "@pixiv/types-vrmc-node-constraint-1.0" "3.6.1"
+
+"@pixiv/three-vrm-springbone@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm-springbone/-/three-vrm-springbone-3.6.1.tgz#e533411d28b6d24faec970a73a3a24ff4892b2ea"
+  integrity sha512-eS4d6mX21qqwg78p50s4nuHNXo/hGBPHEipikWXXX2hreV5SexXPlkQ4RB+xplQBJF8szi5Vw8RIMeSmM72h5Q==
+  dependencies:
+    "@pixiv/types-vrm-0.0" "3.6.1"
+    "@pixiv/types-vrmc-springbone-1.0" "3.6.1"
+    "@pixiv/types-vrmc-springbone-extended-collider-1.0" "3.6.1"
+    "@pixiv/types-vrmc-springbone-limit-1.0" "3.6.1"
+
+"@pixiv/three-vrm@^3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/three-vrm/-/three-vrm-3.6.1.tgz#3d479ac2995756677510f03499afc8b7ef6468be"
+  integrity sha512-m0/KdQNOssvZG3qMdXh0j5RXKDAWrC8V5+jPcW2TtX/QlUSEPPKHtBDOHuS+CMV6UDu+lbQeEcvDvhenyLyv6g==
+  dependencies:
+    "@pixiv/three-vrm-core" "3.6.1"
+    "@pixiv/three-vrm-materials-hdr-emissive-multiplier" "3.6.1"
+    "@pixiv/three-vrm-materials-mtoon" "3.6.1"
+    "@pixiv/three-vrm-materials-v0compat" "3.6.1"
+    "@pixiv/three-vrm-node-constraint" "3.6.1"
+    "@pixiv/three-vrm-springbone" "3.6.1"
+
+"@pixiv/types-vrm-0.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrm-0.0/-/types-vrm-0.0-3.6.1.tgz#f499d1e1a9052216c905907c0ab396d4df6a3957"
+  integrity sha512-pSXTASoT0w/NIVMm3Bif6FbWzTeb+XmoWVHPQaIm2s9F1t0cd+utN3oydwom05a06/Q56/+myWmYhIbdn5Lufg==
+
+"@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0/-/types-vrmc-materials-hdr-emissive-multiplier-1.0-3.6.1.tgz#2fc212054f4790bbb9bdc69a245aa5ff496c5e04"
+  integrity sha512-yYHBq9mAr9D2eJz7u1eUuK2vUf4+NM6hUDk3dPRCy7QrP6kG9altWCT2oZ6nB6PSf+nhBCgUrEGceF5tIJhSvQ==
+
+"@pixiv/types-vrmc-materials-mtoon-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-materials-mtoon-1.0/-/types-vrmc-materials-mtoon-1.0-3.6.1.tgz#a71f6347734045693a79ab0411e59627b9c6e8dc"
+  integrity sha512-1PADW5KdJWWFCin9CV90UPs3fu4CqjNfsaCbVceFlCwm/0vp+1PLBkTscJb+tO8+WhLWa1AxfqKadBoiWRP5mA==
+
+"@pixiv/types-vrmc-node-constraint-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-node-constraint-1.0/-/types-vrmc-node-constraint-1.0-3.6.1.tgz#b0ad2011659228877cd72ac4807b8396b39142f6"
+  integrity sha512-P9ymV69uluF2VcncDpv737IWkiEXGMJYyWwselVdHZxYc2rHbiYgKCHNwfxJRxwuqF18sQQQdlfmIzpVVHzdQw==
+
+"@pixiv/types-vrmc-springbone-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-springbone-1.0/-/types-vrmc-springbone-1.0-3.6.1.tgz#a36c28e33a70ef7ea51488aab625d4ff56e07dd5"
+  integrity sha512-8Je7qq/uFUrymlTrKH6RGK//d0OvNBwR7mWI0YOCztzaW6CXxZ6T2BPx/K2fgbbl1PkqZ5tM7WxAod6Axm2tgA==
+
+"@pixiv/types-vrmc-springbone-extended-collider-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-springbone-extended-collider-1.0/-/types-vrmc-springbone-extended-collider-1.0-3.6.1.tgz#0e2cbacc5b1059d87fd74070663dab7f571395fb"
+  integrity sha512-7SKLiiDA+BkDNsoJDBh/Ay62vyuwBH1ehl00UwBsXjdCcJIIrf5gMDSW0jdPzu7hVwBNrNyFjlreDGLzrK+8XQ==
+
+"@pixiv/types-vrmc-springbone-limit-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-springbone-limit-1.0/-/types-vrmc-springbone-limit-1.0-3.6.1.tgz#3463be9578f0804cdb055d807704c5db5c9c7e61"
+  integrity sha512-yQ2AwRLgNL/KxPsxq4noGdLDHgS8eVoyTtkgh7eC5p/Ao3YeuMG3b8I5M4RO1Bg9Ffl/LYnldsNyPxAcKoskBg==
+
+"@pixiv/types-vrmc-vrm-1.0@3.6.1":
+  version "3.6.1"
+  resolved "https://registry.yarnpkg.com/@pixiv/types-vrmc-vrm-1.0/-/types-vrmc-vrm-1.0-3.6.1.tgz#8957515db817eb78e66783e7619a2feba371e747"
+  integrity sha512-uV1gxRI0IzGdz0eHWjgVHFl6q+NoAHi6OU1nllaY7k7b4tbr7WQ7FVwRwFzqOfxwnJK0aC1V3NiMZ6Bd6USEQA==
+
 "@puppeteer/browsers@3.3.0":
   version "3.3.0"
   resolved "https://registry.yarnpkg.com/@puppeteer/browsers/-/browsers-3.3.0.tgz#e8e3e4c313f881b0656cddaa5f6b79d91bb783fc"

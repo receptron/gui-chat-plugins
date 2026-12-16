@@ -3,7 +3,7 @@ import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
-// Five entries: the server-facing `.`/core (tool definition + execute, which
+// Six entries (with the browser `./vrm`, the VRM loader): the server-facing `.`/core (tool definition + execute, which
 // only type-imports gui-chat-protocol), the browser `./vue` (View/Preview +
 // the Three.js renderer), the browser `./sound` (a model's music, which the
 // View and the MCP view share) and the SERVER-only `./render`. `vue` and
@@ -26,6 +26,7 @@ export default defineConfig({
         vue: resolve(__dirname, "src/vue/index.ts"),
         render: resolve(__dirname, "src/render/index.ts"),
         sound: resolve(__dirname, "src/sound/index.ts"),
+        vrm: resolve(__dirname, "src/vrm/index.ts"),
       },
       name: "GuiChatPluginShapeScript",
       formats: ["es", "cjs"],
@@ -49,6 +50,8 @@ export default defineConfig({
         "gui-chat-protocol/vue",
         "puppeteer",
         "three",
+        // A dependency of the `./vrm` entry alone, resolved by the host.
+        "@pixiv/three-vrm",
         "node:fs/promises",
         "node:module",
         "node:path",

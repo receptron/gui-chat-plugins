@@ -28,6 +28,7 @@ import {
   SceneNode,
   ShapeNode,
   TextNode,
+  VrmNode,
   CSGNode,
   ForLoopNode,
   IfNode,
@@ -122,6 +123,7 @@ import {
   icosphereGeometry,
 } from "./meshValues";
 import { disposeObject3D, disposeScratch } from "./dispose";
+import { MAX_VRM_INSTANCES, VRM_KEY, type VrmLibrary } from "./vrm";
 import { minkowskiSum } from "./minkowski";
 import {
   MAX_BEVEL_SEGMENTS,
@@ -982,6 +984,10 @@ export async function ensureCsgEngine(engine?: CsgEngine): Promise<void> {
 
 export interface ConversionOptions {
   wireframe?: boolean;
+  /** The VRM models `vrm "name"` may place, loaded beforehand
+   *  (`loadVrmLibrary`, the `./vrm` entry). A script that names one without
+   *  it is refused. */
+  vrm?: VrmLibrary;
   /** Evaluate every CSG block with this instead of three-bvh-csg: given the
    *  block's operation and its operands (in the block's own space, in the
    *  order the default engine takes them), it answers the result in that
@@ -1631,6 +1637,7 @@ export class Converter {
   private detailLevel: number = 32; // Default detail level for curved shapes
   /** Objects produced so far, checked against `maxNodes` on every node. */
   private nodeCount = 0;
+  private vrmCount = 0;
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
   private vertexCount = 0;
   /** Vertices drawn by copies that allocated nothing (a repeat of a shared
@@ -2214,6 +2221,8 @@ export class Converter {
         return this.convertPhysicsBody(node);
       case "text":
         return this.convertText(node);
+      case "vrm":
+        return this.convertVrm(node);
       case "group":
         return this.convertBlock(node);
       case "detail":
@@ -2306,6 +2315,55 @@ export class Converter {
           `Unsupported command: ${(node as { type: string }).type}`,
         );
     }
+  }
+
+  /** `vrm "name"`: an instance of a model the host loaded, in a group that
+   *  carries the node's placement. The colour and material in force are not
+   *  applied: the model keeps its own. It is a finished model and not a
+   *  shape, so nothing that reads geometry may take it. */
+  private convertVrm(node: VrmNode): THREE.Group {
+    const what = `\`vrm "${node.name}"\`${lineOf(node.line)}`;
+    if (
+      this.shapeDepth > 0 ||
+      this.valueSink !== null ||
+      this.bodyDepth > 0 ||
+      this.skin
+    )
+      throw new Error(
+        `${what}: a VRM model can only be placed in the scene, not used in a boolean, builder, value, \`skinned\` or \`physics\` body`,
+      );
+    const library = this.options.vrm;
+    if (!library?.names.includes(node.name))
+      throw new Error(
+        `${what}: no VRM model of that name was supplied${library ? ` (supplied: ${library.names.join(", ") || "none"})` : ""}. A host must load the file first (\`loadVrmLibrary\`); exports, rendered stills and the chat View do not support VRM`,
+      );
+    if (++this.vrmCount > MAX_VRM_INSTANCES)
+      throw new ShapeScriptLimitError(
+        `ShapeScript places more than ${MAX_VRM_INSTANCES} VRM models`,
+      );
+    const group = new THREE.Group();
+    group.add(library.create(node.name));
+    try {
+      // Drawn, not built: the geometry is the library's, one copy.
+      const positions = new Map<object, number>();
+      group.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const position = mesh.geometry.getAttribute("position");
+        positions.set(position, position.count);
+        if (this.options.wireframe)
+          for (const material of materialsOf(mesh))
+            (material as THREE.MeshBasicMaterial).wireframe = true;
+      });
+      this.chargeCopies([...positions.values()].reduce((a, b) => a + b, 0));
+      this.applyExplicitTransforms(group, node.properties, true);
+      this.applyCurrentTransform(group);
+    } catch (error) {
+      disposeObject3D(group);
+      throw error;
+    }
+    group.userData[VRM_KEY] = node.name;
+    return group;
   }
 
   /** A `path` handed to a builder: the flat face it encloses, which `profileOf`
@@ -11765,6 +11823,7 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "physics",
   "body",
   "text",
+  "vrm",
   "mesh",
   "built",
   "path",

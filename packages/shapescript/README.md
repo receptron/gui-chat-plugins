@@ -103,6 +103,90 @@ in five shapes (694,794 triangles) is a GLB of 0.46 MB instead of 24.5 MB and a 
 instead of 57.2 MB. Shapes that differ in `size` are different shapes, since `size` is in the
 vertices.
 
+## VRM characters: `vrm`
+
+A script places a VRM 1.0 model the host has loaded, as it places a shape:
+
+```
+vrm "avatar.vrm" {
+  position 0 0 0
+  orientation 0 0.5 0   // turned half round, in half-turns
+  size 1
+}
+cube {
+  position 1 0.25 0
+  size 0.5
+}
+```
+
+`position`, `orientation` (`rotation`), `size`, `name` and the transforms in force place it. It
+is in metres with its feet at the origin, facing +Z. It keeps its own materials (MToon and its
+outlines), nodes, skeleton, morph weights and the pose its file has; `color` and `material` do not
+apply to it. It cannot be used in a boolean, a builder, `mesh`, a value made into one of those, a
+`skinned` or a `physics` body.
+
+**Display only, and static**: no animation, expressions, look-at or spring bone simulation, and
+no script control of its bones. MToon's scrolling textures stand still.
+
+### In a page
+
+The converter is synchronous, so the files are loaded first, with the browser entry `./vrm`:
+
+```ts
+import {
+  astToThreeJS,
+  parseShapeScript,
+  disposeObject3D,
+} from "@gui-chat-plugin/shapescript";
+import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
+
+// Bytes you hold, by the name the script asks for: a picked file, a bundled asset.
+const vrm = await loadVrmLibrary({ "avatar.vrm": await file.arrayBuffer() });
+const model = astToThreeJS(parseShapeScript(script), { vrm });
+// …draw it…
+disposeObject3D(model); // each model first,
+vrm.dispose(); // then the library: its geometry and textures are every instance's
+```
+
+Each `vrm` statement is an instance of its own (nodes, bones, morph weights, materials); the
+geometry and textures are shared. A script places at most 16.
+
+Nothing is fetched and no name is resolved: a script reaches only the files handed in. A file that
+refers to anything outside itself (any URI but `data:`), a VRM 0.x, a plain glTF, or one over
+64 MiB (256 MiB together, `maxFileBytes` / `maxTotalBytes`) is refused. Texture dimensions are not
+limited, so load files from people you trust.
+
+Light it with one directional light of intensity π and a little ambient, as three-vrm's examples
+do: the plugin viewers' default rig is brighter and washes MToon out. A script's own `light`s are
+used as written.
+
+### A viewer in one file
+
+In this repository:
+
+```sh
+yarn workspace @gui-chat-plugin/shapescript vrm-viewer scene.shape avatar.vrm -o viewer.html
+```
+
+The script names each model by its file name. `viewer.html` holds the code, the script and the
+models, and opens from disk in a browser, with no server and no network; drag to orbit, scroll to
+zoom. The command never writes over a file: if the output (`viewer.html` without `-o`) is already
+there, name a new one, such as `-o viewer-2.html`, or remove the old page yourself. Its copy of the
+models is as private as the files are. `verify-vrm-viewer` checks such a
+page in a headless browser.
+
+### Where it does not work
+
+| Host                                                                         | `vrm` |
+| ---------------------------------------------------------------------------- | ----- |
+| Your own page, with `./vrm` (and the viewer above)                           | yes   |
+| The plugin's chat View and `presentShapeScript` (MulmoClaude, MulmoTerminal) | no    |
+| `renderShapeScript`, stills, `./render`                                      | no    |
+| `shapescript-mcp` and share.mulmocast.com                                    | no    |
+| GLB, USDZ and STL export                                                     | no    |
+
+Each of these refuses the script with an error naming the model; none leaves it out.
+
 ## CSG engine: three-bvh-csg or manifold
 
 The preview evaluates CSG blocks with three-bvh-csg by default. manifold, the engine the printable
