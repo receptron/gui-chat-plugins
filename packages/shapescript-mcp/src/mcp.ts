@@ -40,6 +40,15 @@ import {
   SHEET_DRAWS,
 } from "./render";
 import {
+  ANI_AVATAR,
+  ANI_MOTION_SECONDS,
+  ANI_MOTIONS,
+  ANI_ORIGIN,
+  MOST_ANI,
+  motionFile,
+} from "./ani";
+import { standIn } from "./standin";
+import {
   FILE_INPUT,
   FILE_PARAMS,
   filePicturesIn,
@@ -83,7 +92,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.7.0";
+export const SERVER_VERSION = "0.8.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env;
@@ -96,6 +105,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.7.0.html",
   "ui://shapescript/view-0.6.0.html",
   "ui://shapescript/view-0.5.0.html",
   "ui://shapescript/view-0.4.0.html",
@@ -121,9 +131,14 @@ export const MOST_SCRIPT_BYTES = 200_000;
 
 export { MOST_VIEW_TEXTURE_BYTES };
 
+/** What there is of VRM here, said wherever a script asks for something
+ *  else. */
+const ANI_ONLY = `The only VRM here is \`vrm "${ANI_AVATAR}"\`, and its only motions are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")}: no other file, no URL and no file of the user's.`;
+
 const INSTRUCTIONS: string[] = [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL.",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
+  `There is one ready-made 3D character, Ani, for dancing, walking, talking gestures and the like: \`vrm "${ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. ${ANI_ONLY} She has NO lip sync: never say or imply that her mouth moves with speech. ${GUIDE_TOOL} says how to write her.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -158,6 +173,24 @@ const FIRST = [
     "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
     `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
   "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
+  "",
+  "## Ani, the bundled VRM character",
+  "",
+  "```",
+  "camera {",
+  "    position 0 1 3.5",
+  "}",
+  `vrm "${ANI_AVATAR}" {`,
+  '    motion "Salsa.vrma" speed 1 repeat 2',
+  "}",
+  "```",
+  "",
+  `- ${ANI_ONLY} Names are case-sensitive.`,
+  `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
+  "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained or blended.",
+  `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} in a script; not inside a boolean, builder or \`physics\` body.`,
+  "- No lip sync, no facial expressions, no look-at: a `dialogue` shows captions and plays sound, and her mouth does not move.",
+  "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
   "",
   "# ShapeScript reference",
   "",
@@ -449,6 +482,9 @@ type Built =
       /** Where the model was stood for the report and the picture, when a
        *  `time` was asked for. */
       pose?: PoseAt;
+      /** Set for a model with the bundled avatar, which was built with a
+       *  stand-in and so has no picture: the motions it asks for. */
+      standIn?: { motions: string[] };
     };
 
 /** What goes to the view of a model that built: `_meta.shape`. A model that
@@ -555,6 +591,7 @@ async function build(
       },
     };
   let group: Object3D;
+  const ani = standIn();
   try {
     // Without its pictures, but for the ones a shape lays by its own
     // coordinates (a character's head): the pictures drawn here show plain
@@ -562,10 +599,21 @@ async function build(
     group = astToThreeJS(parseShapeScript(script), {
       textures: assets,
       drawTextures: "mapped",
+      vrm: ani.library,
     });
   } catch (cause) {
-    return { ok: false, error: diagnosed(cause, "EVALUATION_ERROR") };
+    const error = diagnosed(cause, "EVALUATION_ERROR");
+    return {
+      ok: false,
+      // (The engine says what a host must load; an assistant can load nothing.)
+      error: /no VRM (model|Animation) of that name/.test(error.message)
+        ? { ...error, message: `${error.message}. ${ANI_ONLY}` }
+        : error,
+    };
   }
+  const standing = ani.used.has(ANI_AVATAR)
+    ? { motions: ANI_MOTIONS.filter((name) => ani.used.has(motionFile(name))) }
+    : undefined;
   try {
     // The engine's one evaluator: the report and the picture below read the
     // model where it stands. With no `time`, nothing is touched.
@@ -574,6 +622,11 @@ async function build(
     const report = shapeReportOf(group);
     const lines = [
       ...(pose ? [describePoseAt(pose)] : []),
+      ...(standing
+        ? [
+            `${ANI_AVATAR} is not loaded here: the script was checked with a stand-in figure, so the size and counts below are not hers.`,
+          ]
+        : []),
       describeShapeReport(report),
     ];
     // The deployment's textures the model draws go to the view, while they
@@ -632,12 +685,17 @@ async function build(
     if (stage) lines.push(stage);
     if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
     // A picture that could not be drawn is a report without one.
+    // (A picture of the stand-in would be a picture of another model.)
     const sheet =
-      picture === "sheet" ? await renderSheet(group).catch(() => null) : null;
+      picture === "sheet" && !standing
+        ? await renderSheet(group).catch(() => null)
+        : null;
     const card =
-      picture === "card" ? await renderCard(group).catch(() => null) : null;
+      picture === "card" && !standing
+        ? await renderCard(group).catch(() => null)
+        : null;
     const inspection =
-      more.inspect && picture === "sheet"
+      more.inspect && picture === "sheet" && !standing
         ? await renderInspection(group).catch(() => null)
         : undefined;
     return {
@@ -655,6 +713,7 @@ async function build(
       skipped,
       textures,
       ...(pose ? { pose } : {}),
+      ...(standing ? { standIn: standing } : {}),
     };
   } finally {
     release(group);
@@ -675,7 +734,12 @@ const withPicture = (
         },
         pictured(built.sheet),
       ]
-    : [{ type: "text", text: `${words}\n${NO_SHEET}` }];
+    : [
+        {
+          type: "text",
+          text: `${words}\n${built.standIn ? STAND_IN_NO_SHEET : NO_SHEET}`,
+        },
+      ];
   if (built.inspection === null)
     content.push({
       type: "text",
@@ -706,6 +770,14 @@ const skippedNote = (built: Extract<Built, { ok: true }>): string =>
  *  model is not built again to get one. */
 const NO_SHEET =
   "No picture came with this answer: the model has no surface to draw (lines alone) or is too heavy to draw here. Go by the report, and do not say you looked at it.";
+
+const STAND_IN_NO_SHEET = `No picture came with this answer: ${ANI_AVATAR} is loaded only in the user's view, and a picture of a stand-in would be wrong. The script and the motion names were checked; how it looks was not. Do not say you looked at it.`;
+
+/** `structuredContent.standIn`, for a model with the avatar. */
+const stoodIn = (
+  built: Extract<Built, { ok: true }>,
+): { standIn?: { motions: string[] } } =>
+  built.standIn ? { standIn: built.standIn } : {};
 
 const where = (error: ShapeScriptDiagnostic): string =>
   error.line === undefined
@@ -841,7 +913,9 @@ async function share(
       }`,
       kept.carded
         ? "Posted on X, its address shows a picture of it."
-        : "It has no picture (a model of lines alone, or a very heavy one), so its address posted on X shows words alone.",
+        : built.standIn
+          ? `It has no picture (${ANI_AVATAR} is loaded only in a browser), so its address posted on X shows words alone.`
+          : "It has no picture (a model of lines alone, or a very heavy one), so its address posted on X shows words alone.",
       `It is the user's own: opening its page signed in with X, they can take it off their page or delete it. Give the user the address.`,
       // (Pictures a conversation held are private to it, and a script that
       // names them is shared as the script alone: said, not left to be found.)
@@ -860,6 +934,7 @@ async function share(
         id: kept.id,
         url: address,
         license: LICENSE,
+        ...stoodIn(built),
       },
       _meta: shown(built, { title, script: given.script, url: address }),
     },
@@ -904,7 +979,7 @@ async function open(
       author: by,
       url: address,
       license: LICENSE,
-      ...(built.ok ? { report: built.report } : {}),
+      ...(built.ok ? { report: built.report, ...stoodIn(built) } : {}),
     },
   };
   // (An error, with the source all the same: the view shows a model or says
@@ -1025,6 +1100,7 @@ async function check(
         ok: true,
         report: built.report,
         ...(built.pose ? { pose: built.pose } : {}),
+        ...stoodIn(built),
       },
     },
   );
@@ -1077,6 +1153,7 @@ async function present(
         report: built.report,
         ...(built.pose ? { pose: built.pose } : {}),
         ...(draft ? { draft } : {}),
+        ...stoodIn(built),
       },
       // The source goes to the view only: the model wrote it and need not
       // read it again.
@@ -1151,12 +1228,17 @@ async function answer(
       )
         throw new RangeError(`there is nothing at ${String(uri)}`);
       const domains = [...(env.viewDomains ?? [])];
+      // The avatar's files are fetched from the site, and the loader reads a
+      // model's textures from blob: addresses it makes (fetched by some
+      // browsers, drawn as an image by others).
+      const resources = [...domains, "blob:"];
+      const connects = [...domains, ANI_ORIGIN, "blob:"];
       // Both ways of saying the same: the MCP Apps fields, and the keys
       // ChatGPT read before it knew them. Which origin the view stands at is
       // each host's own to say, so the standard `domain` is left out;
       // ChatGPT is given this server's, by its own key.
       const ui = {
-        csp: { resourceDomains: domains, connectDomains: domains },
+        csp: { resourceDomains: resources, connectDomains: connects },
         // For the source's Copy button. A host that does not grant it leaves
         // the text to be selected by hand.
         permissions: { clipboardWrite: {} },
@@ -1164,8 +1246,8 @@ async function answer(
       };
       const legacy = {
         "openai/widgetCSP": {
-          resource_domains: domains,
-          connect_domains: domains,
+          resource_domains: resources,
+          connect_domains: connects,
         },
         "openai/widgetDomain": new URL(request.url).origin,
         "openai/widgetPrefersBorder": true,

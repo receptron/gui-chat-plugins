@@ -3,6 +3,7 @@
 // kinds, the 3D model.
 import type { Database, Kind, Site, SiteEnv } from "@gui-chat-plugin/mcp-site";
 import type { TextureAssets } from "@gui-chat-plugin/shapescript";
+import { ANI_ORIGIN } from "../ani";
 
 /** What a deployment gives the server. */
 export interface Env extends SiteEnv {
@@ -48,9 +49,10 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   madeWith: "ShapeScript",
   describes: "A 3D model to turn, read and download",
   page: view,
-  // The page is one file: its script and style are in it, it loads nothing,
-  // and it asks only this site (who is signed in, a report).
-  csp: "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  // The page is one file: its script and style are in it. It asks this site
+  // (who is signed in, a report) and fetches the bundled avatar's files from
+  // the address they are served at, which may be another of this site's.
+  csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${ANI_ORIGIN} data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 });
 
 /** Where this deployment keeps shared models: the site, the kind as the

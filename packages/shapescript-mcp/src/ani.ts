@@ -1,0 +1,42 @@
+// The one bundled avatar and its motions: the names a script may ask for, and
+// where a browser gets their bytes. The server and the view both read this, so
+// no DOM here. There is no other source: a script's name is looked up in this
+// list and is never made into an address by itself.
+
+/** Where the deployment (packages/share-site) serves the files. */
+export const ANI_ORIGIN = "https://share.mulmocast.com";
+export const ANI_BASE = `${ANI_ORIGIN}/ani-v06/`;
+export const ANI_CREDITS_URL = `${ANI_BASE}credits.txt`;
+
+/** The avatar, as a script names it. */
+export const ANI_AVATAR = "Ani.vrm";
+
+/** Each motion and about how long it lasts, in seconds (what the server
+ *  checks a script by: it has no file). */
+export const ANI_MOTION_SECONDS = {
+  Salsa: 15,
+  Walk: 4.9667,
+  Run: 1.3667,
+  Jump: 2.2333,
+  Leap: 1.8667,
+  Talk: 11,
+  Explain: 7.9,
+  Charleston: 4.5667,
+} as const;
+
+export type AniMotion = keyof typeof ANI_MOTION_SECONDS;
+
+export const ANI_MOTIONS = Object.keys(ANI_MOTION_SECONDS) as AniMotion[];
+
+/** A motion as a script names it. */
+export const motionFile = (name: AniMotion): string => `${name}.vrma`;
+
+/** Every file there is, as a script names it. */
+export const ANI_FILES: readonly string[] = [
+  ANI_AVATAR,
+  ...ANI_MOTIONS.map(motionFile),
+];
+
+/** How many times one script may place the avatar: each is posed and drawn on
+ *  its own. (The engine's own limit of 120 s of motion holds for each.) */
+export const MOST_ANI = 4;

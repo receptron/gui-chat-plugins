@@ -57,12 +57,13 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 
 ## The view
 
-`dist/view.html` is one file with everything in it (the engine, three, the MCP Apps client, the
-synthesizer: about 1.6 MB, 460 kB gzipped; its script is built without whitespace and with only what
+`dist/view.html` is one file with all its code in it (the engine, three, the VRM loader, the MCP
+Apps client, the synthesizer: about 2 MB; its script is built without whitespace and with only what
 it uses of the client's libraries, and a test holds the
-`resources/read` answer under 2 MB, though no host is known to limit it), so it fetches nothing
-and asks a host to allow no origin. Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
+`resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
+the bundled avatar's files, and only for a script that places her ([below](#the-bundled-avatar)).
+Its address has the version in it (`VIEW_URI`), the only one
+listed; the addresses of 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
@@ -139,6 +140,38 @@ A script is drawn only once the tool has answered that it builds. On ChatGPT the
 `window.openai.toolResponseMetadata`, which may fill after the standard messages or in place of
 them.
 
+## The bundled avatar
+
+One VRM character, named and never addressed by a script:
+
+```
+camera {
+    position 0 1 3.5
+}
+vrm "Ani.vrm" {
+    motion "Salsa.vrma" speed 1 repeat 2
+}
+```
+
+The motions are `Salsa`, `Walk`, `Run`, `Jump`, `Leap`, `Talk`, `Explain` and `Charleston`
+(`.vrma`), or a `dance` in place of one. There is no other file: no URL and nothing of the
+user's, at most 4 of her in a script, and **no lip sync**. She faces +Z.
+
+- **The server** has no copy and decodes nothing. It builds the script with a stand-in figure
+  (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
+  answers with no picture and no card, says so, and sets `structuredContent.standIn`.
+- **The view** (in a conversation and on a shared page) fetches what the script asks for from
+  `https://share.mulmocast.com/ani-v06/` (`src/ani.ts`), each file once, and loads it with the
+  plugin's `loadVrmLibrary`. A file that cannot be had is said, with **Try again**. Her toon
+  materials are lit by one directional light and a little ambient, unless the script has `light`s
+  of its own. The motions are credited under the model, with a link to `credits.txt`. There is no
+  **Download**: no export writes a VRM.
+- **What a host must allow:** `connect` to `https://share.mulmocast.com` and `blob:`, and `blob:`
+  resources (the loader's textures). `resources/read` asks for both.
+
+The files are put on the site by whoever deploys it ([share-site](../share-site)). A host's frame
+with these files has not been tried yet.
+
 ## Serving it
 
 ```ts
@@ -160,7 +193,8 @@ is always taken. Left out, any page may call, which suits a public server that k
 dev server names its own and listens on this machine alone.
 
 `McpEnv.viewDomains` lists origins for the view's content security policy, for a deployment that
-serves a view of its own that loads from somewhere. The shipped view needs none.
+serves a view of its own that loads from somewhere. The shipped view needs none beyond the
+bundled avatar's, which are asked for by themselves.
 
 `McpEnv.textures` are the pictures a script's `texture "name"` may draw, by name:
 pixels the deployment holds in memory (`{ width, height, data }`, RGBA bytes from the top row;

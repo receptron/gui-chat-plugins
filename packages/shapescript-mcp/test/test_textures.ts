@@ -370,7 +370,11 @@ describe("a model the view is told of again", () => {
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
     );
-    assert.match(source, /if \(shown && sameDrawing\(shown, shape\)\) \{/);
+    // (But for a model whose files could not be fetched, which is tried again.)
+    assert.match(
+      source,
+      /if \(!unfetched && shown && sameDrawing\(shown, shape\)\) \{/,
+    );
     assert.match(source, /const textures = texturesIn\(shape\.textures\);/);
   });
 

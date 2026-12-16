@@ -16,6 +16,7 @@ import {
   shapeKind,
   type McpEnv,
 } from "@gui-chat-plugin/shapescript-mcp";
+import { aniAsset, type Assets } from "./ani";
 
 /** What a deployment gives: a database, an X app, whoever runs the site
  *  (`SiteEnv`), and each kind's own. */
@@ -25,6 +26,9 @@ export type ShareEnv = Omit<McpEnv, "site" | "view"> & {
   /** The address what is shared is shown at, where the site is reached at
    *  more than one ("https://share.mulmocast.com"). */
   origin?: string;
+  /** Where the bundled avatar's files are (`./ani`). Without it there are
+   *  none to serve. */
+  assets?: Assets;
 };
 
 /** Where ShapeScript's MCP server is; and where it was, when the site was
@@ -80,7 +84,9 @@ export async function answer(
   request: Request,
   env: ShareEnv,
 ): Promise<Response> {
-  const { shapescriptView, origin, ...rest } = env;
+  const { shapescriptView, origin, assets, ...rest } = env;
+  const file = await aniAsset(request, assets);
+  if (file) return file;
   const site = siteOf([shapeKind(shapescriptView)], origin);
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
   if (path === SHAPESCRIPT || path === SHAPESCRIPT_BEFORE)

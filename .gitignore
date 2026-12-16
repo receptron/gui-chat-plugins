@@ -3,3 +3,6 @@ dist/
 *.tsbuildinfo
 .DS_Store
 .wrangler/
+
+# The bundled avatar and its motions: deployed, never committed.
+packages/share-site/worker/public/ani-v06/

@@ -72,6 +72,53 @@ async function before(): Promise<{ db: Db; token: string }> {
   return { db, token };
 }
 
+describe("the bundled avatar's files", () => {
+  const asked: string[] = [];
+  const env: ShareEnv = {
+    ...envOf(database(SCHEMA)),
+    assets: {
+      async fetch(request) {
+        asked.push(new URL(request.url).pathname);
+        return request.url.endsWith("Run.vrma")
+          ? new Response("", { status: 404 })
+          : new Response("bytes");
+      },
+    },
+  };
+  const get = (path: string, method = "GET") =>
+    answer(new Request(`${SHARE}${path}`, { method }), env);
+
+  it("hands out the files it names, to any origin", async () => {
+    for (const name of ["Ani.vrm", "Salsa.vrma", "credits.txt"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const found = await get(`/ani-v06/${name}`, method);
+        assert.equal(found.status, 200, name);
+        assert.equal(found.headers.get("access-control-allow-origin"), "*");
+      }
+    }
+  });
+
+  it("says a file that is not there is not, uncached and to any origin", async () => {
+    const missing = await get("/ani-v06/Run.vrma");
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get("access-control-allow-origin"), "*");
+    assert.equal(missing.headers.get("cache-control"), "no-store");
+  });
+
+  it("hands out nothing else, and takes nothing", async () => {
+    asked.length = 0;
+    for (const path of [
+      "/ani-v06/original.vrm",
+      "/ani-v06/",
+      "/ani-v06/sub/Ani.vrm",
+      "/ani-v06/%41ni.vrm",
+    ])
+      assert.equal((await get(path)).status, 404, path);
+    assert.equal((await get("/ani-v06/Ani.vrm", "POST")).status, 405);
+    assert.deepEqual(asked, []);
+  });
+});
+
 const rpc = async (
   env: ShareEnv,
   address: string,

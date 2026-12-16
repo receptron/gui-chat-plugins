@@ -22,6 +22,34 @@ migrations.
    to `answer`. In `worker/worker.ts`: its view.
 3. Nothing in the database changes: a work's kind is a column.
 
+## The bundled avatar's files
+
+The ShapeScript view draws `vrm "Ani.vrm"` with files it fetches from
+`https://share.mulmocast.com/ani-v06/`. They are **not in the repository** (git ignores the
+directory): whoever deploys puts them in `worker/public/ani-v06/`, ready for a browser, each at
+most 25 MiB (Cloudflare's limit for a static asset):
+
+```
+worker/public/ani-v06/
+  Ani.vrm          a self-contained VRM 1.0
+  Salsa.vrma  Walk.vrma  Run.vrma  Jump.vrma  Leap.vrma  Talk.vrma  Explain.vrma  Charleston.vrma
+  credits.txt      whose the avatar and the motions are
+```
+
+The worker answers `GET` and `HEAD` for these names and no other, with
+`Access-Control-Allow-Origin: *` (`src/ani.ts`). After a deploy, check one:
+
+```bash
+curl -sI https://share.mulmocast.com/ani-v06/Ani.vrm
+```
+
+Each motion should last about what the server checks a script by (`ANI_MOTION_SECONDS` in
+shapescript-mcp's `src/ani.ts`): Salsa 15, Walk 4.9667, Run 1.3667, Jump 2.2333, Leap 1.8667,
+Talk 11, Explain 7.9, Charleston 4.5667 seconds. `credits.txt` should carry the CMU Graphics Lab
+Motion Capture Database's acknowledgement for the motions taken from it ("The data used in this
+project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF
+EIA-0196217.").
+
 ## Where the site began
 
 It was ShapeScript's alone, at `shapescript.mulmocast.com`, with its MCP server at `/mcp` and a
@@ -44,7 +72,7 @@ The maintainer deploys by hand, with `wrangler` installed and signed in (`wrangl
 
 ```bash
 yarn migrate   # wrangler d1 migrations apply: only when migrations/ has a new file
-yarn deploy    # builds mcp-site and shapescript-mcp, then wrangler deploy
+yarn deploy    # builds what it is made of, then wrangler deploy (with worker/public/)
 ```
 
 A migration that changes a table the running worker reads (`0002_works.sql` does) is applied and

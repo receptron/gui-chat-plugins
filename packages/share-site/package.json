@@ -7,12 +7,12 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/test_*.ts",
-    "deploy": "yarn workspace @gui-chat-plugin/mcp-site build && yarn workspace @gui-chat-plugin/shapescript-mcp build && wrangler deploy --config worker/wrangler.toml",
+    "deploy": "yarn workspace @gui-chat-plugin/common build && yarn workspace @gui-chat-plugin/shapescript build && yarn workspace @gui-chat-plugin/mcp-site build && yarn workspace @gui-chat-plugin/shapescript-mcp build && wrangler deploy --config worker/wrangler.toml",
     "migrate": "wrangler d1 migrations apply shapescript --remote --config worker/wrangler.toml"
   },
   "dependencies": {
     "@gui-chat-plugin/mcp-site": "^0.1.0",
-    "@gui-chat-plugin/shapescript-mcp": "^0.7.0"
+    "@gui-chat-plugin/shapescript-mcp": "^0.8.0"
   },
   "license": "MIT"
 }

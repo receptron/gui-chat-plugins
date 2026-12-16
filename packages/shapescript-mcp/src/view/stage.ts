@@ -20,10 +20,25 @@ import {
   type ModelDisplay,
   type ModelPlayback,
   type ScriptDialogue,
+  type ScriptLight,
   type ShapeReport,
   type TextureAssets,
   type Viewpoint,
+  type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
+
+/** A VRM's toon materials are drawn for one directional light of intensity π
+ *  and a little ambient, as three-vrm's examples light it: the viewers' own
+ *  brighter lights wash it out. (A script light's intensity is times π.) */
+const TOON_LIGHTS: readonly ScriptLight[] = [
+  {
+    kind: "directional",
+    color: [1, 1, 1],
+    intensity: 1,
+    direction: { x: -0.267, y: -0.535, z: -0.802 },
+  },
+  { kind: "ambient", color: [1, 1, 1], intensity: 0.25 / Math.PI },
+];
 
 /** What drawing a script told: what the report says of it, and what the
  *  engine skipped or printed. */
@@ -49,7 +64,13 @@ export interface Stage {
    *  to the frame otherwise. Throws what the engine throws for a script that
    *  does not build. A model that moves opens standing at `time` (seconds),
    *  paused, where one is given, in place of playing from the start. */
-  draw(script: string, view?: Viewpoint, time?: number): Drawn;
+  draw(
+    script: string,
+    view?: Viewpoint,
+    time?: number,
+    /** The loaded files a `vrm` of the script places, where it has one. */
+    vrm?: VrmLibrary,
+  ): Drawn;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
@@ -150,11 +171,11 @@ export function makeStage(holder: HTMLElement): Stage {
     supply(textures) {
       assets = textures;
     },
-    draw(script, home, time) {
-      const group = astToThreeJS(
-        parseShapeScript(script),
-        assets ? { textures: assets } : {},
-      );
+    draw(script, home, time, vrm) {
+      const group = astToThreeJS(parseShapeScript(script), {
+        ...(assets ? { textures: assets } : {}),
+        ...(vrm ? { vrm } : {}),
+      });
       clear();
       model = group;
       // The model stands at time 0 here, as its report is read. A model that
@@ -168,7 +189,7 @@ export function makeStage(holder: HTMLElement): Stage {
       const info = sceneInfoOf(group);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
-      lighting.setScript(info.lights ?? null);
+      lighting.setScript(info.lights ?? (vrm ? TOON_LIGHTS : null));
       lighting.setSubject(group, display.object, reach, motion?.poses);
       playback = createModelPlayback(
         display,

@@ -23,6 +23,14 @@ custom_domain = true
 pattern = "shapescript.mulmocast.com"
 custom_domain = true
 
+# The bundled avatar's files (src/ani.ts). Not in the repository: put them in
+# public/ani-v06/ before deploying (at most 25 MiB each). The worker runs
+# first, so that only the files it names are handed out.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
 [vars]
 SHARE_ORIGIN = "https://share.mulmocast.com"
 

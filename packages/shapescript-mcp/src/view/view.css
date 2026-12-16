@@ -179,6 +179,20 @@ button:disabled {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Under a model with the avatar: whose its motions are. */
+#credit {
+  flex: none;
+  padding: 2px 10px;
+  color: var(--quiet);
+  background: var(--raised);
+  font-size: 11px;
+}
+#credit a {
+  color: inherit;
+}
+#retry {
+  margin-left: 4px;
+}
 /* Over the bottom of a model that speaks, as a film's captions. */
 #captions {
   position: absolute;

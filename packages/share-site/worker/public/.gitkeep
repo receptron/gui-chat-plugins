@@ -1,0 +1,2 @@
+# Keeps the static assets directory (wrangler.toml). The avatar's files go in
+# ani-v06/ beside this one, which git ignores.

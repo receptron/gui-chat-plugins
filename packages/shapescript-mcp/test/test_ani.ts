@@ -1,0 +1,184 @@
+// The bundled avatar: what the server checks without its file, and what the
+// view fetches for it. No file of hers is here: a stand-in on the server, and
+// a fake fetch and loader for the view.
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import type { VrmLibrary } from "@gui-chat-plugin/shapescript";
+import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
+import { CHECK_TOOL, PRESENT_TOOL, serve, type ToolResult } from "../src/index";
+import { ANI_MOTIONS, motionFile } from "../src/ani";
+import { standIn } from "../src/standin";
+import { aniFilesOf, createAniLoader } from "../src/view/ani";
+
+const env = { view: async () => "" };
+
+async function call(name: string, script: string, more = {}) {
+  const response = await serve(
+    new Request("https://shapes.example/mcp", {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: { title: "Ani", script, ...more } },
+      }),
+    }),
+    env,
+  );
+  const { result } = (await response.json()) as { result: ToolResult };
+  return {
+    result,
+    words: result.content
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("\n"),
+    pictures: result.content.filter((part) => part.type === "image").length,
+  };
+}
+
+const ani = (inside: string) => `vrm "Ani.vrm" {\n    ${inside}\n}`;
+
+describe("the server, with the avatar", () => {
+  it("builds every motion, with no picture and saying why", async () => {
+    for (const name of ANI_MOTIONS) {
+      const { result, words, pictures } = await call(
+        PRESENT_TOOL,
+        ani(`motion "${motionFile(name)}"`),
+      );
+      assert.ok(!result.isError, words);
+      assert.equal(pictures, 0);
+      assert.match(words, /stand-in/);
+      assert.deepEqual(result.structuredContent?.standIn, { motions: [name] });
+      assert.ok(result._meta?.shape);
+    }
+  });
+
+  it("knows how long a motion lasts, and takes a time in it", async () => {
+    const { result, words } = await call(
+      CHECK_TOOL,
+      ani('motion "Salsa.vrma" repeat 2'),
+      { time: 20, inspect: "character" },
+    );
+    assert.ok(!result.isError, words);
+    assert.match(words, /Posed at 20 s of 30 s/);
+    assert.doesNotMatch(words, /too heavy/);
+  });
+
+  it("builds a dance", async () => {
+    const script = `jingle {\n    tempo 120\n}\n${ani("dance {\n        step 4\n    }")}`;
+    const checked = await call(CHECK_TOOL, script);
+    // (Whatever the dance's own rules are, it is not the avatar that is
+    // missing a bone.)
+    assert.doesNotMatch(checked.words, /no humanoid bone|hips above/);
+  });
+
+  it("refuses any other file, naming what there is", async () => {
+    for (const script of [
+      'vrm "other.vrm"',
+      'vrm "https://elsewhere.example/a.vrm"',
+      ani('motion "walk.vrma"'),
+      ani('motion "https://elsewhere.example/Salsa.vrma"'),
+    ]) {
+      const { result, words } = await call(PRESENT_TOOL, script);
+      assert.equal(result.isError, true, script);
+      assert.match(words, /The only VRM here is `vrm "Ani\.vrm"`/, script);
+    }
+  });
+
+  it("takes four of her and no more", async () => {
+    const four = await call(PRESENT_TOOL, 'vrm "Ani.vrm"\n'.repeat(4));
+    assert.ok(!four.result.isError, four.words);
+    const five = await call(PRESENT_TOOL, 'vrm "Ani.vrm"\n'.repeat(5));
+    assert.equal(five.result.isError, true);
+    assert.match(five.words, /more than 4 times/);
+  });
+
+  it("leaves a model without her as it was: a picture, and no stand-in", async () => {
+    const { result, pictures } = await call(PRESENT_TOOL, "cube");
+    assert.equal(pictures, 1);
+    assert.equal(result.structuredContent?.standIn, undefined);
+  });
+});
+
+/** A fetch and a loader that record what was asked of them. */
+function fakes(fail: Set<string> = new Set()) {
+  const asked: string[] = [];
+  const disposed: string[] = [];
+  const fetchFile = (async (input: string | URL | Request) => {
+    const address = String(input);
+    asked.push(address);
+    return fail.has(address.split("/").pop() as string)
+      ? new Response("no", { status: 404 })
+      : new Response(new Uint8Array(4));
+  }) as typeof fetch;
+  const load = async (
+    files: Record<string, ArrayBuffer>,
+  ): Promise<LoadedVrmLibrary> => {
+    const name = Object.keys(files)[0] as string;
+    const real = standIn().library as Required<VrmLibrary>;
+    return {
+      ...real,
+      motion: (file) => real.motion(file),
+      dispose: () => void disposed.push(name),
+    };
+  };
+  return { asked, disposed, loader: createAniLoader(load, fetchFile) };
+}
+
+describe("the view's files of the avatar", () => {
+  it("needs what the script asks for, and nothing without a vrm", () => {
+    assert.equal(aniFilesOf("cube").size, 0);
+    // (Not read at all: a script that does not build is the stage's to say.)
+    assert.equal(aniFilesOf("nonsense {").size, 0);
+    assert.deepEqual(
+      [
+        ...aniFilesOf(
+          `define dancer {\n    ${ani('motion "Walk.vrma"')}\n}\ndancer`,
+        ),
+      ],
+      ["Ani.vrm", "Walk.vrma"],
+    );
+  });
+
+  it("fetches each file once, from the site, when it is asked for", async () => {
+    const { asked, loader } = fakes();
+    const walk = new Set(["Ani.vrm", "Walk.vrma"]);
+    assert.equal(loader.held(walk), null);
+    await Promise.all([loader.load(walk), loader.load(walk)]);
+    assert.deepEqual(asked, [
+      "https://share.mulmocast.com/ani-v06/Ani.vrm",
+      "https://share.mulmocast.com/ani-v06/Walk.vrma",
+    ]);
+    const library = await loader.load(new Set(["Ani.vrm", "Run.vrma"]));
+    assert.equal(asked.length, 3);
+    assert.deepEqual(library.motionNames, ["Run.vrma"]);
+    assert.ok(loader.held(walk));
+  });
+
+  it("forgets a file that failed, so that it can be tried again", async () => {
+    const fail = new Set(["Salsa.vrma"]);
+    const { asked, loader } = fakes(fail);
+    const files = new Set(["Ani.vrm", "Salsa.vrma"]);
+    await assert.rejects(loader.load(files), /"Salsa\.vrma".*HTTP 404/);
+    assert.equal(loader.held(files), null);
+    fail.clear();
+    await loader.load(files);
+    assert.equal(asked.filter((one) => one.endsWith("Ani.vrm")).length, 1);
+    assert.equal(asked.filter((one) => one.endsWith("Salsa.vrma")).length, 2);
+  });
+
+  it("makes no address of a name that is not hers", async () => {
+    const { asked, loader } = fakes();
+    await assert.rejects(loader.load(new Set(["../secret"])));
+    assert.deepEqual(asked, []);
+  });
+
+  it("frees what was loaded, and what comes after it was closed", async () => {
+    const { disposed, loader } = fakes();
+    await loader.load(new Set(["Ani.vrm"]));
+    const late = loader.load(new Set(["Walk.vrma"]));
+    loader.dispose();
+    await assert.rejects(late, /closed/);
+    assert.deepEqual(disposed.sort(), ["Ani.vrm", "Walk.vrma"]);
+  });
+});
