@@ -167,7 +167,10 @@ export function animeBones(
         at,
       });
       const step = steps[joint];
-      if (step) at = add(at, step, unitH * p.head);
+      // (`hairLength`: how far it hangs, the bones past the first turn out
+      // of the tie longer or shorter; the sway on them is the same.)
+      if (step)
+        at = add(at, step, unitH * p.head * (joint >= 1 ? p.hairLength : 1));
     }
   }
   // The skirt: lines from the waist down past the hips, flaring out.

@@ -165,11 +165,12 @@ serves a view of its own that loads from somewhere. The shipped view needs none.
 `McpEnv.textures` are the pictures a script's `texture "name"` may draw, by name:
 pixels the deployment holds in memory (`{ width, height, data }`, RGBA bytes from the top row;
 the plugin's README, "Textures", says what is drawn and how). A script reaches no other picture:
-the server and the view read no file and fetch nothing for one, and a name with no picture is on
+the server and the view read no file and fetch nothing for one (the one fetch the server makes is a
+host's own `frontImage` / `sideImage` file, below), and a name with no picture is on
 the `Not rendered` line and drawn in the shape's colour. The engine's generated `test-pattern`
 needs no deployment. The pictures a shown model draws go to the view inside the tool's answer
-(`_meta.shape.textures`, base64), up to `MOST_VIEW_TEXTURE_BYTES` of pixels a model (1 MiB, one
-512 × 512 picture); one past that stays behind (its name goes with `null`), is said so on the
+(`_meta.shape.textures`, base64), up to `MOST_VIEW_TEXTURE_BYTES` of pixels a model (4 MiB, four
+512 × 512 pictures); one past that stays behind (its name goes with `null`), is said so on the
 `Not rendered` line, is not among the textures the answer says the view draws, and its shape is
 in its colour in the view. That holds for a deployment's own `test-pattern` too: one that is too
 large, or that the engine cannot draw, is in the colour in the view, not in the generated grid.
@@ -259,6 +260,42 @@ making and showing a model needs no account). It is one of the servers of the si
 [`packages/share-site`](../share-site), which is where the Cloudflare Worker, its database and how
 it is deployed are. `https://shapescript.mulmocast.com/mcp`, where the server began, still answers
 for the hosts that have that address.
+
+## Reference pictures for a character
+
+`check_shapescript` and `present_shapescript` take pictures for a `rig anime` character's
+`animeHead` (`front "front.png"`, `side "side.png"`). Two ways, one script:
+
+- **`textures`**: `[{ "name": "front.png", "data": "<base64 of a PNG>" }]` (or a
+  `data:image/png;base64,…` address). The server fetches nothing for it: a URL, file id or download
+  link in an entry is refused.
+- **`frontImage` / `sideImage`**: where the host exposes files to tools (ChatGPT fills
+  `{ download_url, file_id, mime_type, file_name }`), they are read as `front.png` and `side.png`.
+  This is the one fetch the server makes: https on `oaiusercontent.com` only, never followed to
+  another host, 10 s for a file. Both ways may be mixed, but not for the same name.
+
+Limits: at most **4 pictures** in a call (`textures` and files together, counted before any file
+is fetched); a PNG of at most **1,500,000 bytes**, **2048 pixels** a side and 3,000,000 pixels;
+each is kept as a copy of at most 512 × 512, and at most 4 MiB of them go to the view with a
+model. Files are fetched, decoded and shrunk one at a time. A picture that cannot be read refuses
+the whole call and says what to do without it. Nothing is saved: the pictures serve the call and
+that model's view, and **sharing publishes the script alone**, so a shared copy draws the
+character's own features.
+
+```
+rig anime {
+    animeHead {
+        front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        side "side.png" facing right
+    }
+}
+```
+
+The side picture is a profile with the face turned to the **right**, which is `facing`'s default;
+for one turned left write `facing left`. Then `check_shapescript` with `inspect: "character"`
+returns front, 45°, side, back and face close-up pictures to compare with the references.
+A GLB download is made in the view with the model's own pictures passed to that one conversion,
+so it never carries another model's pictures; a USDZ and an STL carry no pictures.
 
 ## Limits, and what is not here
 

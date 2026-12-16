@@ -3708,6 +3708,17 @@ rig anime {
 fist|peace|point [left|right|both]` turns the fingers over what the dance does. A rig with a
   face and no motion moves for its face alone (6 s, or 2 s past its last key).
 - **Colours**: unset, lavender hair, teal eyes, a navy dress and silver.
+- **Body**: the person proportions `head`, `neck`, `body`, `legs`, `arms` and `width` are factors
+  of its own (0.4 to 2.5, 1 unset) at a `height` that stays (1.58): `legs 1.3` lifts the hips,
+  `arms 1.3` lengthens the arms alone, `width 1.3` broadens the shoulders, `head 1.3` leaves
+  less body. Every part is skinned to the same bones, so they keep the skin and the sway.
+- **`outfit "concert"`** (the default) **or `"casual"`**: casual is a plain top with bare arms
+  and hands, without the frill, corset, belt, lacing, choker, sleeves or gloves, over the same
+  skirt, shorts and boots. The bones, the skin and the swing of the skirt and the tails are the
+  same in both. Anything else is refused, naming the line.
+- **`hairLength L`** (0.4 to 2.5, 1 unset): how far the hair hangs. The twin tails' bones go
+  longer or shorter (their `sway` is the same), and so does a `bob` or `long` from `animeHead`.
+  The sample "Anime wardrobe" shows both outfits and two lengths.
 - **`toon`** is a material line for any shape: `toon` alone, or with `shade R G B` (what its
   shadowed side is multiplied by), `outline W` (0 to 8), `ink R G B` and `gloss G` (0 to 4);
   `toon none` turns it off. The lit side is flat with a sharp, smooth edge to the shadow.
@@ -3718,6 +3729,54 @@ fist|peace|point [left|right|both]` turns the fingers over what the dance does. 
   ground.
 - Script lights add up on a toon's flat colours: light one softly, so that all the lights on it
   come to about 1.
+
+**Faces from pictures.** `animeHead` may draw a face from a front and a side picture the host
+supplies (`setTextureAssets`, or `textures` in one conversion's options; see "Textures"):
+
+```
+rig anime {
+    animeHead {
+        front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        side "side.png" facing right
+    }
+}
+```
+
+`facing` is `left` or `right` (default `right`): the way the profile's face is turned in the
+picture. Pictures are RGBA, at most 2048 pixels a side. A name with no picture is left out and
+the face keeps its own features. In `shapescript-mcp`, the pictures come in a call (at most 4, a
+PNG of at most 1,500,000 bytes each) and are not shared with a model.
+
+**Illustrated hair.** When the front picture already draws its hair well (detailed bangs, a
+parting), add one line, `illustrated`, to the `animeHead`. The hair is then the picture's own, not
+the generic hair laid over it:
+
+```
+rig anime {
+    animeHead {
+        front "front.png" eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        side "side.png" facing right
+        illustrated
+    }
+}
+```
+
+- One smooth scalp cap runs from the crown to the fringe (its edge sits just above the eyes at
+  the middle, at the temples a little under their top, and 0.16 at the back), lifted 0.02–0.04
+  off the head, with the head's own fixed texture coordinates, so the picture's hair and parting
+  are projected onto it (the side picture shows on the sides). It is closed, needs no camera,
+  and never covers an eye or an ear. A long tapering lock hangs at each temple to just below the
+  chin, and the twin tails are broader and smoother, tied dark, with no bow. The generic cap,
+  fringe, side locks, back locks and shine are not drawn, so the bangs are never doubled.
+  `hair`, `ears`, `eyes` and the rest of the block keep working; the hair is flat and unlit like
+  the face.
+- The head is smoother too: centred elliptical sections from the chin to the neck (no flat shelf
+  under the chin), a `profile` followed at the middle of the face only (about 0.075 wide at the
+  nose to 0.13 at the lips), sunken eye orbits, mouth corners that fall away so a smile shows
+  from the side, and more rows around the chin, nose, lips and eyes (the eye and mouth patches
+  are on the same rows).
+- Needs a `front` picture (else it is warned of and ignored). A head that does not say it is
+  exactly as it was. The hair is drawn with one more 1024 × 1024 picture, made once per head.
 
 The sample "An Idol's Encore" has the default colours sing and dance eight bars on a lit stage
 to an original tune: the camera cuts to her face as she winks with a peace sign, circles her

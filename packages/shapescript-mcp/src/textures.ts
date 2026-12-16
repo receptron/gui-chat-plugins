@@ -8,12 +8,13 @@ import {
   type TextureAssets,
 } from "@gui-chat-plugin/shapescript";
 
-/** The most pixel bytes of a deployment's textures (`McpEnv.textures`) that
- *  go to the view with one model: a 512 × 512 picture. They travel in the
+/** The most pixel bytes of textures (a deployment's `McpEnv.textures`, and the
+ *  pictures a call sends, each made at most 512 × 512) that go to the view
+ *  with one model: four such pictures, 4 MiB. They travel in the
  *  tool's answer, as base64. A texture past this stays behind, is said so,
  *  and the view draws its shape in its plain colour. The view holds what it
  *  is sent to the same. */
-export const MOST_VIEW_TEXTURE_BYTES = 512 * 512 * 4;
+export const MOST_VIEW_TEXTURE_BYTES = 4 * 512 * 512 * 4;
 
 /** The textures of one model as they travel, by the name a script writes: the
  *  pixels, or null for a picture the deployment has under that name and did

@@ -117,8 +117,8 @@ describe("a deployment's textures", () => {
 
   it("stay behind past what one answer carries, and that is said", async () => {
     const big = {
-      width: 512,
-      height: 512,
+      width: 1024,
+      height: MOST_VIEW_TEXTURE_BYTES / (1024 * 4),
       data: new Uint8Array(MOST_VIEW_TEXTURE_BYTES),
     };
     const result = await callTool(
@@ -141,9 +141,9 @@ describe("a deployment's textures", () => {
 
   it("are not said to be drawn in the view when none of them is", async () => {
     const big = {
-      width: 1024,
-      height: 512,
-      data: new Uint8Array(1024 * 512 * 4),
+      width: 2048,
+      height: 1024,
+      data: new Uint8Array(2048 * 1024 * 4),
     };
     const result = await callTool(PRESENT_TOOL, 'texture "big"\nsphere', {
       view,
@@ -190,7 +190,7 @@ describe("a deployment's textures", () => {
       // Too large for one answer.
       [
         /is too large to send to the view/,
-        { width: 1024, height: 512, data: new Uint8Array(1024 * 512 * 4) },
+        { width: 2048, height: 1024, data: new Uint8Array(2048 * 1024 * 4) },
       ],
       // Too large for the engine.
       [
@@ -262,7 +262,7 @@ describe("the textures the view reads", () => {
       return decode(text);
     };
     try {
-      const half = filled(512, 256, 1);
+      const half = filled(512, MOST_VIEW_TEXTURE_BYTES / 2 / (512 * 4), 1);
       const read = texturesIn({
         a: json(half),
         b: json(half),
@@ -372,5 +372,26 @@ describe("a model the view is told of again", () => {
     );
     assert.match(source, /if \(shown && sameDrawing\(shown, shape\)\) \{/);
     assert.match(source, /const textures = texturesIn\(shape\.textures\);/);
+  });
+
+  it("goes into a download as it is, not decoded a second time", () => {
+    const source = readFileSync(
+      join(import.meta.dirname, "../src/view/view.ts"),
+      "utf8",
+    );
+    // Only shapeIn decodes; the download takes the decoded pictures as they are.
+    assert.equal(source.match(/texturesIn\(/g)?.length, 1);
+    assert.match(source, /const textures = shape\.textures \?\? \{\};/);
+    // Decoding what is already decoded withholds every picture: the bug.
+    const decoded = texturesIn({
+      face: textureAssetToJson({
+        width: 1,
+        height: 1,
+        data: new Uint8Array([1, 2, 3, 255]),
+      }),
+    });
+    assert.equal(decoded?.face?.data.length, 4);
+    const again = texturesIn(decoded);
+    assert.equal(again?.face?.data.length, 0);
   });
 });

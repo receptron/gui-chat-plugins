@@ -45,9 +45,32 @@ import {
   type ANIME_GESTURES,
   type ANIME_MOUTHS,
 } from "./animeBones";
+import {
+  DEFAULT_EYES,
+  DEFAULT_MOUTH_Y,
+  DEFAULT_NOSE_Y,
+  bakeHairAtlas,
+  bakeHeadAtlases,
+  featureRegions,
+  hairColourOf,
+  isIllustrated,
+  type FeatureRegion,
+  type AnimeHeadSpec,
+  type Paintable,
+} from "./animeHead";
+import {
+  baseRows,
+  illustratedCap,
+  illustratedHead,
+  illustratedTail,
+  templeLock,
+  toLinear,
+  type HairPlan,
+} from "./animeIllustrated";
 import { at } from "./at";
 import { parseShapeScript } from "./parser";
 import type { RigLayout } from "./rig";
+import type { TextureAsset } from "./textures";
 import type { Toon } from "./toon";
 import type {
   AnimateNode,
@@ -71,7 +94,16 @@ export interface AnimePalette {
   outfit: RGB;
   /** Buckles and eyelets. */
   accent: RGB;
+  /** What it wears: the concert dress unless it says. */
+  wear?: AnimeWear;
 }
+
+/** The clothes a `rig anime` can wear (`outfit "casual"`): the concert dress
+ *  with its frill, corset, belt, choker, sleeves and gloves, or a plain top
+ *  with bare arms and hands, over the same skirt, shorts and boots. Either is
+ *  skinned to the same bones, so the skirt and the hair swing the same. */
+export const ANIME_WEARS = ["concert", "casual"] as const;
+export type AnimeWear = (typeof ANIME_WEARS)[number];
 
 /** The colours of a `rig anime` that names none: lavender hair, teal eyes,
  *  a navy dress with silver. */
@@ -260,16 +292,53 @@ function toonFor(
 }
 
 let built = 0;
+
+/** Which head the shapes being made are of, and how the face's drawings are
+ *  moved on it. Geometries are made later than the figure is described
+ *  (`geometry` is a thunk), by which time another figure may have been
+ *  described: each part takes the head that was in force when it was made, and
+ *  puts it back in force while its geometry is. */
+let activeHead: HeadModel | undefined;
+let activeWarp: ((z: number, y: number) => [number, number]) | undefined;
+
+function withHead<T>(head: HeadModel | undefined, run: () => T): T {
+  const before = activeHead;
+  const warp = activeWarp;
+  activeHead = head;
+  try {
+    return run();
+  } finally {
+    activeHead = before;
+    activeWarp = warp;
+  }
+}
+
+/** `run` with the face's drawings moved by `warp` (face units to face
+ *  units): where an eye, a mouth or a nose is on this head. */
+function warped<T>(
+  warp: ((z: number, y: number) => [number, number]) | undefined,
+  run: () => T,
+): T {
+  const before = activeWarp;
+  activeWarp = warp;
+  try {
+    return run();
+  } finally {
+    activeWarp = before;
+  }
+}
+
 function part(
   geometry: () => THREE.BufferGeometry,
   color: RGB,
   toon: Toon | null,
   extra: Partial<BuiltNode> = {},
 ): BuiltNode {
+  const head = activeHead;
   return {
     type: "built",
     name: `anime part ${++built}`,
-    geometry,
+    geometry: () => withHead(head, geometry),
     color,
     toon,
     roughness: 0.8,
@@ -343,16 +412,83 @@ const SQUARE = curve([
   [1, 2],
 ]);
 
+/** A head: a point of it at a height (chin 0, crown 1) and an angle (from +x
+ *  toward +z), and how much wider the face's drawings are laid than the
+ *  figure's own head has them. */
+export interface HeadModel {
+  at(y: number, angle: number): V3;
+  /** What the face's drawings' across is multiplied by. */
+  faceWidth: number;
+  /** The heights of its rows (chin 0 to crown 1), and its two poles. */
+  rows: number[];
+  chin: V3;
+  crown: V3;
+}
+
+/** The head every `rig anime` has, and one whose `animeHead` says nothing
+ *  of its shape: the same numbers it always was made from. */
+function headModel(spec?: AnimeHeadSpec): HeadModel {
+  if (spec && isIllustrated(spec)) {
+    const head = illustratedHead(spec);
+    return { faceWidth: spec.width, ...head };
+  }
+  const width = spec?.width ?? 1;
+  const depth = spec?.depth ?? 1;
+  const chin = spec?.chin ?? 0;
+  const front = spec?.profile ? curve(spec.profile) : FRONT;
+  const nose = spec?.nose ?? { y: DEFAULT_NOSE_Y, size: 1, length: 1 };
+  return {
+    faceWidth: width,
+    rows: baseRows(72),
+    chin: [FRONT(0) * 0.4 + 0.08, 0, 0],
+    crown: [0, 1, 0],
+    at(y, angle) {
+      // How much the chin's end of the head is: 1 at the chin, 0 from the
+      // mouth up. A positive `chin` is longer and pointed, a negative one
+      // short and broad.
+      const low = (1 - smooth(clamp(y / 0.45, 0, 1))) ** 1.2;
+      const [x, z] = oval(
+        angle,
+        front(y) * depth * (1 + 0.12 * chin * low),
+        -BACK(y) * depth,
+        WIDE(y) * width * (1 - (chin > 0 ? 0.38 : 0.22) * chin * low),
+        SQUARE(y) - 0.35 * chin * low,
+        2,
+      );
+      // A small nose, and the softest cheeks.
+      const bump =
+        0.016 *
+        nose.size *
+        Math.exp(-(((y - nose.y) / (0.045 * nose.length)) ** 2)) *
+        Math.exp(-((z / (0.028 * width)) ** 2)) *
+        (Math.cos(angle) > 0 ? 1 : 0);
+      // The lips stand out of the face at the mouth, and fall away toward its
+      // corners at a rate of their own (`mouth lips`, `mouth spread`): a smile
+      // is a line over relief, so it is seen from the side too.
+      const lips = spec?.mouth.lips ?? 0;
+      const lipBump =
+        lips > 0 && spec
+          ? 0.014 *
+            lips *
+            Math.exp(-(((y - (spec.mouth.y - 0.01)) / 0.034) ** 2)) *
+            Math.exp(
+              -(
+                (z / (0.085 * spec.mouth.spread * spec.mouth.width * width)) **
+                2
+              ),
+            ) *
+            (Math.cos(angle) > 0 ? 1 : 0)
+          : 0;
+      return [x + bump + lipBump, y, z];
+    },
+  };
+}
+
+const DEFAULT_HEAD = headModel();
+
 /** A point of the head at a height and an angle (from +x toward +z). */
 export function headAt(y: number, angle: number): V3 {
-  const [x, z] = oval(angle, FRONT(y), -BACK(y), WIDE(y), SQUARE(y), 2);
-  // A small nose, and the softest cheeks.
-  const nose =
-    0.016 *
-    Math.exp(-(((y - 0.285) / 0.045) ** 2)) *
-    Math.exp(-((z / 0.028) ** 2)) *
-    (Math.cos(angle) > 0 ? 1 : 0);
-  return [x + nose, y, z];
+  return (activeHead ?? DEFAULT_HEAD).at(y, angle);
 }
 
 /** The head's outward normal at a height and an angle. */
@@ -385,24 +521,112 @@ function faceAngle(y: number, z: number): number {
 /** A place on the face, `lift` off it: `z` across and `y` up, in head
  *  units. */
 function onFace(z: number, y: number, lift: number): V3 {
+  if (activeWarp) [z, y] = activeWarp(z, y);
+  z *= (activeHead ?? DEFAULT_HEAD).faceWidth;
   const angle = faceAngle(y, z);
   const p = headAt(y, angle);
   const n = headNormal(y, angle);
   return [p[0] + n[0] * lift, p[1] + n[1] * lift, p[2] + n[2] * lift];
 }
 
+/** A patch of the head's own surface over a feature (an eye, the mouth): a
+ *  block of the very rows and columns the head's own mesh has
+ *  (`headGeometryMapped`: the same heights, the same angles, the same texture
+ *  coordinates and triangles), each vertex lifted a hair's breadth off the head
+ *  along its normal. The picture it is drawn with is the head's, so it shows
+ *  the picture's feature exactly where the picture put it, and nothing else of
+ *  the picture differs from what is under it. It reaches past the feature to
+ *  the rim of what was taken out, so it has no edge to be seen. */
+export function featurePatch(region: FeatureRegion): THREE.BufferGeometry {
+  const ys = headRows();
+  const across = HEAD_COLS + 1;
+  const reach = 1.12;
+  const [y0, y1] = [region.y - region.ry * reach, region.y + region.ry * reach];
+  const rowCount = ys.length;
+  let [r0, r1] = [rowCount, -1];
+  ys.forEach((y, r) => {
+    if (y >= y0 && y <= y1) [r0, r1] = [Math.min(r0, r), Math.max(r1, r)];
+  });
+  if (r1 < r0) return new THREE.BufferGeometry();
+  r0 = Math.max(1, r0 - 1);
+  r1 = Math.min(rowCount - 2, r1 + 1);
+  // The columns the feature spans, at the widest of its rows (the head turns
+  // away at its sides, so a row's reach in angle is not the same at each).
+  let [low, high] = [Infinity, -Infinity];
+  for (const y of [y0, region.y, y1])
+    for (const z of [
+      region.z - region.rz * reach,
+      region.z + region.rz * reach,
+    ]) {
+      const angle = faceAngle(Math.min(1, Math.max(0, y)), z);
+      low = Math.min(low, angle);
+      high = Math.max(high, angle);
+    }
+  const column = (angle: number): number =>
+    ((angle + Math.PI) / TAU) * HEAD_COLS;
+  const c0 = Math.max(0, Math.floor(column(low)) - 1);
+  const c1 = Math.min(HEAD_COLS, Math.ceil(column(high)) + 1);
+  // The head's own normals (smoothed over the whole of it), not a patch's.
+  const whole = headGeometryMapped();
+  whole.computeVertexNormals();
+  const wholeP = whole.getAttribute("position");
+  const wholeN = whole.getAttribute("normal");
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const n = new THREE.Vector3();
+  for (let r = r0; r <= r1; r++)
+    for (let c = c0; c <= c1; c++) {
+      const k = r * across + c;
+      n.fromBufferAttribute(wholeN, k).normalize();
+      position.push(
+        wholeP.getX(k) + n.x * LAYER.patch,
+        wholeP.getY(k) + n.y * LAYER.patch,
+        wholeP.getZ(k) + n.z * LAYER.patch,
+      );
+      normal.push(n.x, n.y, n.z);
+      uv.push(c / HEAD_COLS, at(ys, r));
+    }
+  // The triangles are the head's own, cell for cell, in the order it winds
+  // them (up the head, across it toward +z, out of it: `[a, a + across,
+  // a + 1]` and `[a + 1, a + across, a + across + 1]`, or both turned where
+  // the head's were turned to face out): never judged again, since a judge by
+  // a vertex's normal is wrong where the surface bends (the lips, the chin).
+  const own = whole.getIndex() as THREE.BufferAttribute;
+  const width = c1 - c0 + 1;
+  const index: number[] = [];
+  for (let r = r0; r < r1; r++)
+    for (let c = c0; c < c1; c++)
+      for (let j = 0; j < 6; j++) {
+        const k = own.getX((r * HEAD_COLS + c) * 6 + j);
+        index.push((Math.floor(k / across) - r0) * width + (k % across) - c0);
+      }
+  whole.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(position, 3),
+  );
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** The heights of the head's rows: more about the chin and the crown, where
+ *  it turns fastest. */
+function headRows(): number[] {
+  return (activeHead ?? DEFAULT_HEAD).rows;
+}
+
 function headGeometry(): THREE.BufferGeometry {
-  const rows = 72;
+  const ys = headRows();
+  const rows = ys.length;
   const cols = 96;
-  const ys: number[] = [];
-  for (let r = 0; r < rows; r++) {
-    const t = r / (rows - 1);
-    // More rows about the chin and the crown, where it turns fastest.
-    ys.push(0.004 + 0.99 * (t - Math.sin(TAU * t) / (TAU * 1.15)));
-  }
+  const head = activeHead ?? DEFAULT_HEAD;
   return rings(rows, cols, (r, c) => headAt(at(ys, r), (c / cols) * TAU), {
-    start: [FRONT(0) * 0.4 + 0.08, 0, 0],
-    end: [0, 1, 0],
+    start: head.chin,
+    end: head.crown,
   });
 }
 
@@ -411,6 +635,9 @@ function headGeometry(): THREE.BufferGeometry {
 /** Lifts of the face's layers off the skin, in head units. */
 const LAYER = {
   blush: 0.0025,
+  /** The picture's own eye or mouth, as a patch of the head's surface: above
+   *  the head, under every line the face draws. */
+  patch: 0.0016,
   white: 0.003,
   iris: 0.0045,
   pupil: 0.006,
@@ -420,6 +647,103 @@ const LAYER = {
   mouth: 0.003,
   mouthIn: 0.0045,
 };
+
+/** The head with texture coordinates, for one that is laid with a picture:
+ *  its columns round from the back (so the picture's seam is under the hair),
+ *  `u` across them, `v` the height from chin to crown. The seam's vertices
+ *  are twice, and share their normals. */
+const HEAD_COLS = 96;
+function headGeometryMapped(): THREE.BufferGeometry {
+  const ys = headRows();
+  const rows = ys.length;
+  const cols = HEAD_COLS;
+  const across = cols + 1;
+  const position: number[] = [];
+  const uv: number[] = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c <= cols; c++) {
+      position.push(...headAt(at(ys, r), Math.PI + (c / cols) * TAU));
+      uv.push(c / cols, at(ys, r));
+    }
+  const index: number[] = [];
+  for (let r = 0; r + 1 < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const a = r * across + c;
+      const b = a + 1;
+      const d = (r + 1) * across + c;
+      const e = d + 1;
+      index.push(a, d, b, b, d, e);
+    }
+  // A fan to each pole, a vertex of its own to each triangle so its picture
+  // is not smeared across the seam.
+  const { chin, crown } = activeHead ?? DEFAULT_HEAD;
+  for (const [pole, row, v, first] of [
+    [chin, 0, 0, true],
+    [crown, rows - 1, 1, false],
+  ] as const)
+    for (let c = 0; c < cols; c++) {
+      const at0 = position.length / 3;
+      position.push(...pole);
+      uv.push((c + 0.5) / cols, v);
+      const a = row * across + c;
+      const b = a + 1;
+      if (first) index.push(at0, a, b);
+      else index.push(at0, b, a);
+    }
+  // Faces outward: a closed surface encloses a positive volume.
+  let volume = 0;
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map(
+      (k) => (k as number) * 3,
+    ) as [number, number, number];
+    const p = (k: number): number => position[k] as number;
+    volume +=
+      p(a) * (p(b + 1) * p(c + 2) - p(b + 2) * p(c + 1)) -
+      p(a + 1) * (p(b) * p(c + 2) - p(b + 2) * p(c)) +
+      p(a + 2) * (p(b) * p(c + 1) - p(b + 1) * p(c));
+  }
+  if (volume < 0)
+    for (let i = 0; i < index.length; i += 3) {
+      const keep = index[i + 1] as number;
+      index[i + 1] = index[i + 2] as number;
+      index[i + 2] = keep;
+    }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(position, 3),
+  );
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** The normals of the seam's two columns made one, and the poles' pointed
+ *  along the head's axis: what `computeVertexNormals` leaves a mapped head
+ *  with is a crease down the back and a dent at each pole. */
+function seamedNormals(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const normal = geometry.getAttribute("normal");
+  const across = HEAD_COLS + 1;
+  const count = headRows().length;
+  const sum = new THREE.Vector3();
+  for (let r = 0; r < count; r++) {
+    const first = r * across;
+    const last = first + HEAD_COLS;
+    sum
+      .fromBufferAttribute(normal, first)
+      .add(new THREE.Vector3().fromBufferAttribute(normal, last))
+      .normalize();
+    normal.setXYZ(first, sum.x, sum.y, sum.z);
+    normal.setXYZ(last, sum.x, sum.y, sum.z);
+  }
+  const poles = count * across;
+  for (let c = 0; c < HEAD_COLS; c++) {
+    normal.setXYZ(poles + c, 0, -1, 0);
+    normal.setXYZ(poles + HEAD_COLS + c, 0, 1, 0);
+  }
+  normal.needsUpdate = true;
+  return geometry;
+}
 
 /** A drawing on the face (z across, y up), lifted. */
 function onFaceDrawing(
@@ -752,8 +1076,13 @@ function openMouth(
   return parts;
 }
 
-function mouthShape(shape: MouthShape): BuiltNode[] {
+function mouthShape(
+  shape: MouthShape,
+  teeth = TEETH[shape] !== undefined,
+): BuiltNode[] {
   const y = MOUTH_Y;
+  /** The teeth's thickness in this mouth: none where they are not shown. */
+  const bite = teeth ? TEETH[shape] || 0.01 : 0;
   const lip: RGB = [0.5, 0.18, 0.2];
   const line = (points: V2[], width: number): BuiltNode[] => [
     part(
@@ -802,7 +1131,7 @@ function mouthShape(shape: MouthShape): BuiltNode[] {
     case "open":
       return openMouth(0.05, y + 0.012, y - 0.06, {
         corners: 0.014,
-        teeth: 0.012,
+        teeth: bite,
         tongue: 0.4,
       });
     case "grin": {
@@ -832,12 +1161,17 @@ function mouthShape(shape: MouthShape): BuiltNode[] {
         () => 0.0035,
         16,
       );
-      return [
+      const inner = [
         part(
           onFaceDrawing(outline, LAYER.mouth, [0.45, 0.12, 0.15]),
           WHITE,
           EYE_TOON,
         ),
+      ];
+      // (Without its teeth, a dark mouth open in a smile.)
+      if (!teeth) return inner;
+      return [
+        ...inner,
         part(
           onFaceDrawing(
             within(
@@ -863,33 +1197,40 @@ function mouthShape(shape: MouthShape): BuiltNode[] {
       ];
     }
     case "small":
-      return openMouth(0.018, y + 0.006, y - 0.032, { tongue: 0.3 });
+      return openMouth(0.018, y + 0.006, y - 0.032, {
+        tongue: 0.3,
+        teeth: bite,
+      });
     case "shout":
       return openMouth(0.036, y + 0.002, y - 0.05, {
         corners: -0.014,
         tongue: 0.4,
+        teeth: bite,
       });
     case "a":
       return openMouth(0.036, y + 0.012, y - 0.068, {
-        teeth: 0.01,
+        teeth: bite,
         tongue: 0.4,
         corners: 0.006,
       });
     case "i":
       return openMouth(0.048, y + 0.01, y - 0.018, {
-        teeth: 0.012,
+        teeth: bite,
         corners: 0.008,
       });
     case "u":
-      return openMouth(0.016, y + 0.004, y - 0.026, {});
+      return openMouth(0.016, y + 0.004, y - 0.026, { teeth: bite });
     case "e":
       return openMouth(0.042, y + 0.01, y - 0.042, {
-        teeth: 0.011,
+        teeth: bite,
         tongue: 0.35,
         corners: 0.006,
       });
     case "o":
-      return openMouth(0.026, y + 0.01, y - 0.058, { tongue: 0.35 });
+      return openMouth(0.026, y + 0.01, y - 0.058, {
+        tongue: 0.35,
+        teeth: bite,
+      });
   }
 }
 
@@ -950,6 +1291,37 @@ function keysOf<T extends number | V3>(
       !same(key[1], at(keys, i + 1)[1]),
   );
 }
+
+/** Keys that show a part (size 1) or hide it (`HIDDEN`) in steps, never a
+ *  ramp between: between two marks the part is shown if `shown` says so in the
+ *  middle of the span, and the key before a change holds the old value to a
+ *  millisecond short of it. */
+export function steppedKeys(
+  shown: (time: number) => boolean,
+  marks: readonly number[],
+  duration: number,
+): [number, number][] {
+  const times = [
+    ...new Set([0, duration, ...marks.filter((t) => t > 0 && t < duration)]),
+  ].sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  times.forEach((t, i) => {
+    const next = times[i + 1];
+    const value =
+      next === undefined
+        ? (out.at(-1)?.[1] ?? 1)
+        : shown((t + next) / 2)
+          ? 1
+          : HIDDEN;
+    const before = out.at(-1);
+    if (before && before[1] !== value && t - STEP > before[0])
+      out.push([t - STEP, before[1]]);
+    if (!before || before[1] !== value || next === undefined)
+      out.push([t, value]);
+  });
+  return out;
+}
+const STEP = 0.001;
 
 /** The blinks the face makes by itself: about every `every` seconds, each
  *  gap a little different, the same at every build. */
@@ -1019,8 +1391,26 @@ function face(
   palette: AnimePalette,
   toBone: (p: V3) => V3,
   unit: number,
+  head?: AnimeHeadSpec,
+  /** For a head drawn from a picture: how its painted features come back as
+   *  patches of the head's own surface (see `featurePatch`). */
+  overlay?: { toon: Toon; full: () => TextureAsset },
 ): SceneNode[] {
   const { duration } = plan;
+  /** The picture's own eye or mouth, as a patch on the head's surface that
+   *  shows the picture and is hidden when the face moves. */
+  const patchOf = (region: FeatureRegion): BuiltNode[] =>
+    overlay
+      ? [
+          part(() => featurePatch(region), WHITE, overlay.toon, {
+            picture: overlay.full,
+          }),
+        ]
+      : [];
+  const warps = featureWarps(head);
+  /** Whether the head's picture has this feature drawn on it already. */
+  const painted = (what: Paintable): boolean => head?.paint.has(what) ?? false;
+  const restExpression: AnimeExpression = head?.front ? head.rest : "smile";
   // The liner nearly black, warmed by the hair; the brows the hair's own
   // deeper tone, fine, as a lighter line than the liner.
   const lashes: RGB = lerp3(times(palette.hair, 0.2), [0.06, 0.03, 0.04], 0.8);
@@ -1029,18 +1419,35 @@ function face(
     (a, b) => a - b,
   );
   const expressionAt = (t: number): AnimeExpression => {
-    let name: AnimeExpression = "smile";
+    let name: AnimeExpression = restExpression;
     for (const each of plan.expressions)
       if (each.time <= t + 1e-9) name = each.name;
     return name;
   };
-  const mouthAt = (t: number): MouthShape => {
+  const vowelAt = (t: number): AnimeMouth => {
     let vowel: AnimeMouth = "rest";
     for (const each of plan.mouths)
       if (each.time <= t + 1e-9) vowel = each.name;
+    return vowel;
+  };
+  const mouthAt = (t: number): MouthShape => {
+    const vowel = vowelAt(t);
     return vowel === "rest"
       ? EXPRESSION_MOUTH[expressionAt(t)]
       : VOWEL_MOUTH[vowel];
+  };
+  /** Whether the face is as its pictures drew it: the expression they show
+   *  and no vowel said. The painted mouth is seen then, and none is drawn. */
+  const atRest = (t: number): boolean =>
+    vowelAt(t) === "rest" && expressionAt(t) === restExpression;
+  /** Whether the teeth of a mouth are drawn at a time: by the expression, as
+   *  the head says (`teeth`), and by nothing of where it is seen from. */
+  const teethAt = (shape: MouthShape, t: number): boolean => {
+    const own = TEETH[shape] !== undefined;
+    const rule = head?.teeth;
+    if (!rule || rule.mode === "auto") return own;
+    if (!OPEN_MOUTHS.has(shape) || rule.mode === "none") return false;
+    return rule.mode === "always" || rule.when.includes(expressionAt(t));
   };
   /** How shut an eye is at a time: 0 open, 1 shut (a blink or a wink). */
   const shutAt = (t: number, winks: readonly number[]): number => {
@@ -1083,15 +1490,22 @@ function face(
   // Head units to the bone's, about the part's own middle.
   const scaled = (geometry: () => THREE.BufferGeometry, about: V3) => () =>
     scaledGeometry(geometry(), toBone, FACE_SOFT, about);
-  const about = (parts: BuiltNode[], middle: V3): BuiltNode[] =>
-    parts.map((each) => ({ ...each, geometry: scaled(each.geometry, middle) }));
+  const about = (parts: BuiltNode[], middle: V3, warp?: Warp): BuiltNode[] =>
+    parts.map((each) => ({
+      ...each,
+      geometry: () => warped(warp, scaled(each.geometry, middle)),
+    }));
+  /** A place on the face as a feature's own warp puts it. */
+  const placeWith = (warp: Warp | undefined, z: number, y: number): V3 =>
+    warped(warp, () => place(z, y));
 
   for (const [side, z] of SIDES) {
     const winks = plan.winks.filter((w) => w.side === side).map((w) => w.time);
     const windows = marks(
       winks.flatMap((w) => [w - SHUT, w, w + 0.45, w + 0.45 + OPEN]),
     );
-    const middle = place(z * EYE_MIDDLE[0], EYE_MIDDLE[1] - 0.03);
+    const eyeWarp = warps.eye(z);
+    const middle = placeWith(eyeWarp, z * EYE_MIDDLE[0], EYE_MIDDLE[1] - 0.03);
     const eyeAt = (t: number) => EXPRESSION_EYES[expressionAt(t)];
     // Open: squeezed toward its lower lid as it shuts, and by expression.
     const openSize = (t: number): V3 => {
@@ -1101,13 +1515,36 @@ function face(
       const k = e.open * (1 - 0.88 * shut);
       return [1, k, 1];
     };
-    nodes.push(
-      animated(
-        about(openEye(z, palette.eyes, lashes), middle),
-        keysOf(openSize, windows, duration),
-        { position: middle },
-      ),
-    );
+    // Where its picture has the eye, none is drawn: the head under it has the
+    // eye taken out, and the picture's own eye is a patch on its surface that
+    // squeezes as the lid comes down and is gone for a blink, a wink and a
+    // glad eye (below); what shuts is drawn on plain skin.
+    const region = painted("eyes")
+      ? featureRegions(head as AnimeHeadSpec).find((one) => one.side === z)
+      : undefined;
+    if (region && overlay)
+      nodes.push(
+        animated(
+          about(patchOf(region), middle, undefined),
+          // (Shown or not, in steps: the picture's eye keeps its own size and
+          // shape through every expression and every blink, as the artist drew
+          // it. Squeezing it would push its part into the head.)
+          steppedKeys(
+            (t) => !(eyeAt(t).glad || shutAt(t, winks) >= 1),
+            windows,
+            duration,
+          ),
+          { position: middle, name: `painted eye ${side}` },
+        ),
+      );
+    else if (!painted("eyes"))
+      nodes.push(
+        animated(
+          about(openEye(z, palette.eyes, lashes), middle, eyeWarp),
+          keysOf(openSize, windows, duration),
+          { position: middle, name: `open eye ${side}` },
+        ),
+      );
     // Shut for a blink; glad (closed upward) for a wink and for `happy`.
     const blinkShown = (t: number): number => {
       const s = shutAt(t, winks);
@@ -1117,22 +1554,26 @@ function face(
       shutAt(t, winks) >= 2 || eyeAt(t).glad ? 1 : HIDDEN;
     nodes.push(
       animated(
-        about(closedEye(z, lashes, false), middle),
+        about(closedEye(z, lashes, false), middle, eyeWarp),
         keysOf(blinkShown, windows, duration),
         {
           position: middle,
+          name: `shut eye ${side}`,
         },
       ),
       animated(
-        about(closedEye(z, lashes, true), middle),
+        about(closedEye(z, lashes, true), middle, eyeWarp),
         keysOf(gladShown, windows, duration),
         {
           position: middle,
+          name: `glad eye ${side}`,
         },
       ),
     );
-    // The brow: raised and turned by expression.
-    const browMiddle = place(z * 0.15, 0.58);
+    // The brow: raised and turned by expression (where it is drawn).
+    if (painted("brows")) continue;
+    const browWarp = warps.brow(z);
+    const browMiddle = placeWith(browWarp, z * 0.15, 0.58);
     const browMarks = keysOf(
       (t) => {
         const e = eyeAt(t);
@@ -1143,7 +1584,7 @@ function face(
     ).map(([t]) => t);
     const browSizes = browMarks.map((t) => [t, 1] as const);
     nodes.push(
-      animated(about([brow(z, brows)], browMiddle), browSizes, {
+      animated(about([brow(z, brows)], browMiddle, browWarp), browSizes, {
         position: browMiddle,
         positions: browMarks.map((t): V3 => {
           const e = eyeAt(t);
@@ -1153,8 +1594,9 @@ function face(
       }),
     );
   }
-  // Blush, always.
+  // Blush, always (but where its picture has it).
   for (const [, z] of SIDES) {
+    if (painted("blush")) break;
     const middle: V2 = [z * 0.2, 0.31];
     const blush = (x: number, y: number): RGB => {
       const r = Math.hypot((x - middle[0]) / 0.06, (y - middle[1]) / 0.026);
@@ -1226,44 +1668,163 @@ function face(
       lerp3(palette.skin, [0.8, 0.5, 0.5], 0.35),
     ],
   ] as const)
-    nodes.push(
-      part(
-        () =>
-          scaledGeometry(
-            drawing(outline, (x, y) => onFace(x, y, LAYER.blush + 0.0004)),
-            toBone,
-            FACE_SOFT,
-          ),
-        color,
-        { ...EYE_TOON, shade: [0.8, 0.68, 0.74] },
-      ),
-    );
-  // The mouths: the one for the moment shown, the others hidden.
-  const mouthMiddle = place(0, MOUTH_Y - 0.02);
-  const shapes = [
-    ...new Set<MouthShape>([
-      ...Object.values(EXPRESSION_MOUTH),
-      ...Object.values(VOWEL_MOUTH),
-    ]),
-  ];
+    if (!painted("nose") && (head?.nose.size ?? 1) > 0)
+      nodes.push(
+        part(
+          () =>
+            warped(warps.nose, () =>
+              scaledGeometry(
+                drawing(outline, (x, y) => onFace(x, y, LAYER.blush + 0.0004)),
+                toBone,
+                FACE_SOFT,
+              ),
+            ),
+          color,
+          { ...EYE_TOON, shade: [0.8, 0.68, 0.74] },
+        ),
+      );
+  // The mouths: the one for the moment shown, the others hidden. With its
+  // picture painting the mouth, it is the picture's while the face is as it
+  // drew it, and a patch of the face's own colour comes over it (under the
+  // drawn mouth) whenever one is drawn: never both.
+  const mouthMiddle = placeWith(warps.mouth, 0, MOUTH_Y - 0.02);
   const mouthMarks = marks([]);
-  for (const shape of shapes) {
+  const drawnAt = (t: number): boolean => !(painted("mouth") && atRest(t));
+  const combos = new Map<string, { shape: MouthShape; teeth: boolean }>();
+  for (const t of [0, ...mouthMarks, duration]) {
+    const shape = mouthAt(t);
+    const teeth = teethAt(shape, t);
+    combos.set(`${shape}|${teeth}`, { shape, teeth });
+  }
+  // The picture's own mouth is a patch on the head's surface, shown while the
+  // face is as the picture drew it; the head under it has no mouth, so a
+  // mouth drawn at another time is on plain skin: nothing to cover, and
+  // nothing to be covered by.
+  const mouthRegion = painted("mouth")
+    ? featureRegions(head as AnimeHeadSpec).find((one) => one.name === "mouth")
+    : undefined;
+  if (mouthRegion && overlay) {
+    const keys = steppedKeys((t) => !drawnAt(t), mouthMarks, duration);
+    if (!keys.every(([, value]) => value === HIDDEN))
+      nodes.push(
+        animated(about(patchOf(mouthRegion), mouthMiddle, undefined), keys, {
+          position: mouthMiddle,
+          // (Not `mouth …`, which is a mouth that is drawn: `mouthShownAt`.)
+          name: "painted mouth",
+        }),
+      );
+  }
+  for (const { shape, teeth } of combos.values()) {
     const keys = keysOf(
-      (t) => (mouthAt(t) === shape ? 1 : HIDDEN),
+      (t) =>
+        mouthAt(t) === shape && teethAt(shape, t) === teeth && drawnAt(t)
+          ? 1
+          : HIDDEN,
       mouthMarks,
       duration,
     );
     if (keys.every(([, value]) => value === HIDDEN)) continue;
     nodes.push(
       // (Named, so what the face says at a time can be read: `mouthShownAt`.)
-      animated(about(mouthShape(shape), mouthMiddle), keys, {
-        position: mouthMiddle,
-        name: `mouth ${shape}`,
-      }),
+      animated(
+        about(mouthShape(shape, teeth), mouthMiddle, warps.mouth),
+        keys,
+        {
+          position: mouthMiddle,
+          name: `mouth ${shape}`,
+        },
+      ),
     );
   }
   return nodes;
 }
+
+type Warp = (z: number, y: number) => [number, number];
+
+/** Where an `animeHead` has the face's features, as moves of the places
+ *  they are drawn at on the figure's own face. None for a head that says
+ *  nothing of one: its drawings are laid as they always were. */
+function featureWarps(head: AnimeHeadSpec | undefined): {
+  eye: (side: number) => Warp | undefined;
+  brow: (side: number) => Warp | undefined;
+  nose: Warp | undefined;
+  mouth: Warp | undefined;
+} {
+  if (!head) {
+    return {
+      eye: () => undefined,
+      brow: () => undefined,
+      nose: undefined,
+      mouth: undefined,
+    };
+  }
+  const { eyes, nose, mouth } = head;
+  const angle = eyes.tilt * Math.PI;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const eyeMoved =
+    eyes.x !== DEFAULT_EYES.x ||
+    eyes.y !== DEFAULT_EYES.y ||
+    eyes.size !== 1 ||
+    eyes.tilt !== 0;
+  return {
+    eye: (side) =>
+      eyeMoved
+        ? (z, y) => {
+            const lx = side * z - DEFAULT_EYES.x;
+            const ly = y - DEFAULT_EYES.y;
+            return [
+              side * (eyes.x + eyes.size * (lx * cos - ly * sin)),
+              eyes.y + eyes.size * (lx * sin + ly * cos),
+            ];
+          }
+        : undefined,
+    brow: (side) =>
+      eyeMoved
+        ? (z, y) => [
+            side *
+              (0.15 +
+                (side * z - 0.15) * eyes.size +
+                (eyes.x - DEFAULT_EYES.x)),
+            0.58 + (eyes.y - DEFAULT_EYES.y) + (y - 0.58) * eyes.size,
+          ]
+        : undefined,
+    nose:
+      nose.y !== DEFAULT_NOSE_Y || nose.size !== 1 || nose.length !== 1
+        ? (z, y) => [
+            z * Math.max(nose.size, 0.2),
+            nose.y + (y - DEFAULT_NOSE_Y) * nose.length,
+          ]
+        : undefined,
+    mouth:
+      mouth.y !== DEFAULT_MOUTH_Y || mouth.width !== 1 || mouth.height !== 1
+        ? (z, y) => [
+            z * mouth.width,
+            mouth.y + (y - DEFAULT_MOUTH_Y) * mouth.height,
+          ]
+        : undefined,
+  };
+}
+
+/** How thick the teeth are, in the mouths that have them of their own. */
+const TEETH: Partial<Record<MouthShape, number>> = {
+  open: 0.012,
+  grin: 0.012,
+  a: 0.01,
+  i: 0.012,
+  e: 0.011,
+};
+/** The mouths with an inside, which teeth may be shown in. */
+const OPEN_MOUTHS: ReadonlySet<MouthShape> = new Set([
+  "open",
+  "grin",
+  "small",
+  "shout",
+  "a",
+  "i",
+  "u",
+  "e",
+  "o",
+]);
 
 /** The mouth an anime face shows as it now stands (`seekPose`): its shape's
  *  name (a vowel's, `a` to `o`, `line` shut, or an expression's), or none
@@ -1432,12 +1993,19 @@ function bangs(): THREE.BufferGeometry[] {
 
 /** The locks that frame the face, two each side in front of the ears, down
  *  past the jaw, their ends turning in toward the cheek. */
-function sideLocks(): THREE.BufferGeometry[] {
+function sideLocks(
+  /** Where the two locks each side hang (an angle from the face's middle,
+   *  and how low), when the ears are to show between them and the back. */
+  placed: readonly [number, number][] = [
+    [1.22, -0.1],
+    [1.5, -0.2],
+  ],
+): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   for (const [, z] of SIDES)
     for (const [angle, length, width] of [
-      [1.22, -0.1, 0.17],
-      [1.5, -0.2, 0.16],
+      [placed[0]?.[0] ?? 1.22, placed[0]?.[1] ?? -0.1, 0.17],
+      [placed[1]?.[0] ?? 1.5, placed[1]?.[1] ?? -0.2, 0.16],
     ] as const) {
       const a = angle * z;
       const pts: V3[] = [
@@ -1480,6 +2048,75 @@ function backLocks(): THREE.BufferGeometry[] {
     );
   }
   return out;
+}
+
+/** A bob: locks all round the back of the head and its sides, falling to the
+ *  jaw and turning in under it, their round ends a scalloped edge. */
+function bobLocks(length = 1): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const count = 17;
+  for (let i = 0; i < count; i++) {
+    const u = i / (count - 1) - 0.5;
+    const a = Math.PI + u * 4.1;
+    // Level at the back, a little shorter toward the face; `length` takes
+    // its fall from the 0.3 it starts to hang from (no lower than the chin).
+    const own = 0.17 + 0.05 * Math.cos(u * Math.PI) - 0.035 * Math.abs(u) ** 2;
+    const end = Math.max(0.02, 0.3 - (0.3 - own) * length);
+    const pts: V3[] = [
+      scalp(0.82, a, 0.05),
+      scalp(0.52, a, 0.058),
+      scalp(0.3, a, 0.07),
+    ];
+    const last = at(pts, 2);
+    pts.push(
+      [last[0] * 1.05, mix(0.3, end, 0.5), last[2] * 1.05],
+      [last[0] * 0.98, end, last[2] * 0.98],
+    );
+    out.push(
+      lock(pts, 0.2, 0.062, {
+        up: [Math.cos(a), 0, Math.sin(a)],
+        root: 0.3,
+        round: true,
+      }),
+    );
+  }
+  return out;
+}
+
+/** An ear on one side of the head (`z` its sign): a shallow shell, its rim
+ *  raised, sunk into the head at its edge, in the head's units. `point`
+ *  lengthens its top to a tip. */
+function earGeometry(
+  z: number,
+  ears: NonNullable<AnimeHeadSpec["ears"]>,
+): THREE.BufferGeometry {
+  const rows = 7;
+  const cols = 32;
+  const a = 0.062 * ears.size;
+  const b = 0.1 * ears.size;
+  const cx = -0.03;
+  const angle = ears.tilt * Math.PI * -z;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const point = (r: number, c: number): V3 => {
+    const k = (r + 1) / rows;
+    const t = (c / cols) * TAU;
+    let ex = k * a * Math.cos(t);
+    let ey = k * b * Math.sin(t);
+    // The top drawn out to a tip.
+    if (Math.sin(t) > 0)
+      ey += ears.point * 0.1 * ears.size * k * Math.sin(t) ** 3;
+    const rx = ex * cos - ey * sin;
+    const ry = ex * sin + ey * cos;
+    ex = cx + rx;
+    ey = ears.y + ry;
+    // The head's side at that height, the rim raised off it.
+    const side = Math.abs(headAt(clamp(ey, 0.02, 0.98), Math.PI / 2)[2]);
+    const raise = 0.04 * ears.size * Math.sin(k * Math.PI * 0.95) ** 0.8;
+    return [ex, ey, z * (side - 0.014 + raise)];
+  };
+  return rings(rows, cols, point, {
+    start: [cx, ears.y, z * (Math.abs(headAt(ears.y, Math.PI / 2)[2]) - 0.012)],
+  });
 }
 
 /** The glossy band round the crown: a jagged ring, lighter than the hair. */
@@ -1650,6 +2287,21 @@ export function animeShapes(
    *  where it began (a walk, a dance that travels), which jumps back as it
    *  loops and would kick them every time round. */
   swing = true,
+  /** The head its `animeHead` says: none for the figure's own. */
+  head?: AnimeHeadSpec,
+): SceneNode[] {
+  return withHead(head ? headModel(head) : undefined, () =>
+    animeNodes(layout, palette, bare, plan, swing, head),
+  );
+}
+
+function animeNodes(
+  layout: RigLayout,
+  palette: AnimePalette,
+  bare: ReadonlySet<string>,
+  plan: AnimeFacePlan,
+  swing: boolean,
+  headSpec: AnimeHeadSpec | undefined,
 ): SceneNode[] {
   built = 0;
   const joints = new Map(layout.bones.map(({ name, at }) => [name, at]));
@@ -1683,6 +2335,13 @@ export function animeShapes(
   };
   const cloth = palette.outfit;
   const clothToon = toonFor(cloth);
+  /** The casual outfit: a plain top, bare arms and hands. */
+  const casual = palette.wear === "casual";
+  /** How long the hair hangs, a factor of its own length. */
+  const hairLength = layout.proportions.hairLength;
+  /** What the hands are drawn in: gloves, or the skin itself. */
+  const handColour = casual ? skin : cloth;
+  const handToon = casual ? skinToon : clothToon;
   const shinyToon = toonFor(cloth, { gloss: 0.12 });
   const metalToon = toonFor(palette.accent, {
     shade: [0.55, 0.5, 0.5],
@@ -1951,10 +2610,12 @@ export function animeShapes(
               ],
             },
           ),
-        cloth,
-        clothToon,
+        handColour,
+        handToon,
       ),
     );
+    // (Casual: no glove on the forearm, the hand's own skin.)
+    if (casual) gloveParts.shift();
     for (const finger of FINGERS) {
       const first = J(`${finger.name} ${side} 1`);
       const second = J(`${finger.name} ${side} 2`);
@@ -1977,8 +2638,8 @@ export function animeShapes(
                 (finger.name === "little" ? 0.88 : 1),
               { rows: 14, cols: 12, up: frame.palm, round: [0.6, 0.9] },
             ),
-          cloth,
-          clothToon,
+          handColour,
+          handToon,
         ),
       );
     }
@@ -1988,7 +2649,7 @@ export function animeShapes(
         `hand ${side}`,
         ...FINGERS.map((f) => `${f.name} ${side} 2`),
       ],
-      gloveParts.map((p) => ({ ...p, toon: clothToon })),
+      gloveParts.map((p) => ({ ...p, toon: handToon })),
     );
     // The puffed sleeve over the shoulder, gathered at its hem.
     const sleevePath: V3[] = [
@@ -2000,31 +2661,32 @@ export function animeShapes(
         0.42,
       ),
     ];
-    skinned(
-      ["chest", `upper arm ${side}`, `forearm ${side}`],
-      [
-        part(
-          () =>
-            sweep(
-              sleevePath,
-              (t, angle) => {
-                const puff = Math.sin(Math.min(1, t * 1.05) * Math.PI) ** 0.7;
-                const ruffle = 0.004 * Math.sin(angle * 9) * ramp(t, 0.8, 1);
-                return (
-                  S *
-                  (0.044 +
-                    0.026 * puff +
-                    ruffle +
-                    0.006 * Math.cos(angle * 7) * puff * 0.4)
-                );
-              },
-              { rows: 22, cols: 36, up: [1, 0, 0], round: [0.5, 0.25] },
-            ),
-          cloth,
-          clothToon,
-        ),
-      ],
-    );
+    if (!casual)
+      skinned(
+        ["chest", `upper arm ${side}`, `forearm ${side}`],
+        [
+          part(
+            () =>
+              sweep(
+                sleevePath,
+                (t, angle) => {
+                  const puff = Math.sin(Math.min(1, t * 1.05) * Math.PI) ** 0.7;
+                  const ruffle = 0.004 * Math.sin(angle * 9) * ramp(t, 0.8, 1);
+                  return (
+                    S *
+                    (0.044 +
+                      0.026 * puff +
+                      ruffle +
+                      0.006 * Math.cos(angle * 7) * puff * 0.4)
+                  );
+                },
+                { rows: 22, cols: 36, up: [1, 0, 0], round: [0.5, 0.25] },
+              ),
+            cloth,
+            clothToon,
+          ),
+        ],
+      );
   }
   skinned(["hips", "spine", "chest", "neck", "head"], skinParts);
 
@@ -2346,7 +3008,12 @@ export function animeShapes(
       metalToon,
     ),
   );
-  skinned(["hips", "spine", "chest"], [...dressParts, ...lacing]);
+  // (Casual: the bodice alone, a plain top, with no frill, corset, belt or
+  // lacing over it.)
+  skinned(
+    ["hips", "spine", "chest"],
+    casual ? dressParts.slice(0, 1) : [...dressParts, ...lacing],
+  );
 
   // The skirt: pleats that flare from the waist, over its strands.
   const skirtHem = J("skirt 1 tip")[1];
@@ -2457,37 +3124,170 @@ export function animeShapes(
       loop(-0.019 * k, 0, r * 0.65, 1.3),
     ]);
   };
-  attach(
-    "neck",
-    [
-      part(choker, cloth, clothToon),
-      part(lace, lerp3(cloth, WHITE, 0.06), toonFor(cloth, { outline: 0.6 })),
-    ].map((p) => ({
-      ...p,
-      geometry: shiftTo(p.geometry, J("neck")),
-    })),
-  );
+  if (!casual)
+    attach(
+      "neck",
+      [
+        part(choker, cloth, clothToon),
+        part(lace, lerp3(cloth, WHITE, 0.06), toonFor(cloth, { outline: 0.6 })),
+      ].map((p) => ({
+        ...p,
+        geometry: shiftTo(p.geometry, J("neck")),
+      })),
+    );
 
+  const style = headSpec?.hair ?? "twintails";
+  const illustrated = isIllustrated(headSpec);
+  // An illustrated head's hair is the picture's: its tie dark, flat as it is.
+  // `hairBase` is the picture's own (sRGB: what its atlas is filled with);
+  // the engine's part and vertex colours are linear (and a GLB's COLOR_0 too),
+  // so the tails and the tie are drawn in `hairLinear`, converted once.
+  const hairBase: RGB = illustrated
+    ? hairColourOf(headSpec as AnimeHeadSpec, palette.hair)
+    : palette.hair;
+  const hairLinear: RGB = illustrated ? toLinear(hairBase) : palette.hair;
+  const flatHair: Toon = illustrated
+    ? { ...toonFor(hairLinear), shade: [1, 1, 1] }
+    : { ...hairToon, shade: [1, 1, 1] };
   if (shown("head")) {
+    // The head: the figure's own, or the one an `animeHead` shapes, with
+    // texture coordinates and, where it has pictures, the one it is drawn
+    // with (made once, when it is first wanted).
+    let atlases: ReturnType<typeof bakeHeadAtlases> | undefined;
+    const model = headModel(headSpec);
+    const baked = (): ReturnType<typeof bakeHeadAtlases> =>
+      (atlases ??= bakeHeadAtlases(headSpec as AnimeHeadSpec, model, skin));
+    // A face drawn from a picture is shaded in it already: its toon is flat
+    // (`isFlatToon`), no band across a cheek or a patch, and the head and the
+    // patches of its eyes and mouth are one brightness.
+    const pictureToon: Toon = { ...skinToon, shade: [1, 1, 1] };
+    // The illustrated hair's own picture: the head's, with the hair's colour
+    // where none reaches and no eye.
+    const hairPlan: HairPlan = {
+      eyeY: headSpec?.eyes.y ?? DEFAULT_EYES.y,
+      eyeSize: headSpec?.eyes.size ?? 1,
+      // (Across the face, the eyes' reach is a share of its half width.)
+      eyeX: headSpec?.eyes.x ?? DEFAULT_EYES.x,
+      ...(headSpec?.ears ? { ears: headSpec.ears } : {}),
+    };
+    let hairPicture: TextureAsset | undefined;
+    const hairAtlas = (): TextureAsset =>
+      (hairPicture ??= bakeHairAtlas(
+        headSpec as AnimeHeadSpec,
+        model,
+        hairBase,
+      ));
+    const surface: BuiltNode = headSpec
+      ? part(
+          () =>
+            seamedNormals(
+              scaledGeometry(headGeometryMapped(), toBone, FACE_SOFT),
+            ),
+          skin,
+          headSpec.front ? pictureToon : skinToon,
+          headSpec.front
+            ? {
+                name: "anime head",
+                // (With the features the face draws itself taken out.)
+                picture: () => baked().clean,
+              }
+            : { name: "anime head" },
+        )
+      : part(
+          () => scaledGeometry(headGeometry(), toBone, FACE_SOFT),
+          skin,
+          skinToon,
+        );
+    const sideAngles: [number, number][] | undefined = headSpec?.ears
+      ? [
+          [1.0, -0.1],
+          [1.24, -0.2],
+        ]
+      : undefined;
+    // An illustrated head's hair is the front picture's: one cap and a lock
+    // at each temple that wear its hair by the head's own coordinates, in
+    // place of the generic cap, fringe, side locks, back locks and shine.
+    const hairParts: SceneNode[] = illustrated
+      ? [
+          part(
+            () => headSpace(illustratedCap(scalp, hairPlan)),
+            hairLinear,
+            flatHair,
+            { name: "illustrated hair", picture: hairAtlas },
+          ),
+          ...SIDES.map(([, z]) =>
+            part(
+              () => headSpace(templeLock(scalp, z as -1 | 1)),
+              hairLinear,
+              flatHair,
+              { name: "temple lock", picture: hairAtlas },
+            ),
+          ),
+        ]
+      : [
+          part(() => headSpace(hairCap()), palette.hair, hairToon),
+          part(() => headSpace(merged(bangs())), palette.hair, hairToon),
+          part(
+            () => headSpace(merged(sideLocks(sideAngles))),
+            palette.hair,
+            hairToon,
+          ),
+        ];
     const headParts: SceneNode[] = [
-      part(
-        () => scaledGeometry(headGeometry(), toBone, FACE_SOFT),
-        skin,
-        skinToon,
+      surface,
+      ...hairParts,
+      ...(style === "twintails" && !illustrated
+        ? [part(() => headSpace(merged(backLocks())), palette.hair, hairToon)]
+        : style === "bob"
+          ? [
+              part(
+                () => headSpace(merged(bobLocks(hairLength))),
+                palette.hair,
+                hairToon,
+              ),
+            ]
+          : []),
+      ...(illustrated
+        ? []
+        : [
+            part(
+              () => headSpace(shine()),
+              lerp3(palette.hair, WHITE, 0.55),
+              toonFor(palette.hair, { outline: 0 }),
+            ),
+          ]),
+      ...(headSpec?.ears
+        ? SIDES.map(([, z]) =>
+            part(
+              () =>
+                headSpace(
+                  earGeometry(
+                    z,
+                    headSpec.ears as NonNullable<AnimeHeadSpec["ears"]>,
+                  ),
+                ),
+              skin,
+              skinToon,
+              { double: true },
+            ),
+          )
+        : []),
+      ...face(
+        plan,
+        palette,
+        toBone,
+        unit,
+        headSpec,
+        headSpec?.front
+          ? { toon: { ...pictureToon, outline: 0 }, full: () => baked().full }
+          : undefined,
       ),
-      part(() => headSpace(hairCap()), palette.hair, hairToon),
-      part(() => headSpace(merged(bangs())), palette.hair, hairToon),
-      part(() => headSpace(merged(sideLocks())), palette.hair, hairToon),
-      part(() => headSpace(merged(backLocks())), palette.hair, hairToon),
-      part(
-        () => headSpace(shine()),
-        lerp3(palette.hair, WHITE, 0.55),
-        toonFor(palette.hair, { outline: 0 }),
-      ),
-      ...face(plan, palette, toBone, unit),
     ];
+    // Near black, with a trace of the hair's hue.
+    const tieColour = lerp3(times(hairLinear, 0.06), [0.01, 0.01, 0.012], 0.5);
+    const flatTie: Toon = { ...toonFor(tieColour), shade: [1, 1, 1] };
     // The scrunchies that tie the tails, each with a bow.
-    for (const [side] of SIDES) {
+    for (const [side] of style === "twintails" ? SIDES : []) {
       const root = J(`twin tail ${side} 1`);
       const next = J(`twin tail ${side} 2`);
       const axis = new THREE.Vector3(
@@ -2525,27 +3325,86 @@ export function animeShapes(
         );
         return g;
       };
-      headParts.push(part(scrunchie, cloth, clothToon));
-      headParts.push(part(() => bow(centre, axis, S), cloth, clothToon));
+      if (illustrated) {
+        // A dark tie, and no bow.
+        headParts.push(part(scrunchie, tieColour, flatTie));
+      } else {
+        headParts.push(part(scrunchie, cloth, clothToon));
+        headParts.push(part(() => bow(centre, axis, S), cloth, clothToon));
+      }
     }
     attach("head", headParts);
   }
 
+  // ── Hair that falls down the back, over the bones of the back ──
+  if (shown("head") && style === "long") {
+    const startY = J("neck")[1];
+    // To the waist, as far down the back as `hairLength` takes it (no lower
+    // than the hips).
+    const endY = Math.max(
+      J("hips")[1],
+      mix(startY, J("spine")[1] - 0.02 * S, hairLength),
+    );
+    const toSkeleton = (p: V3): V3 => {
+      const q = toBone(p);
+      return [q[0] + head[0], q[1] + head[1], q[2] + head[2]];
+    };
+    const locks: THREE.BufferGeometry[] = [];
+    const count = 11;
+    for (let i = 0; i < count; i++) {
+      const f = (i / (count - 1)) * 2 - 1;
+      const a = Math.PI + f * 1.15;
+      const pts: V3[] = [
+        toSkeleton(scalp(0.82, a, 0.05)),
+        toSkeleton(scalp(0.52, a, 0.057)),
+        toSkeleton(scalp(0.3, a, 0.062)),
+      ];
+      // Down the back, outside the body, narrowing toward its ends and a
+      // little more at the sides.
+      for (const t of [0.12, 0.4, 0.7, 1]) {
+        const y = mix(startY, endY, t);
+        const body = torso(y);
+        const across =
+          Math.min(body.side * 0.85, 0.075 * S) * f * (1 - 0.25 * t);
+        pts.push([
+          body.x - body.back - 0.026 * S,
+          y,
+          across * (0.95 + 0.15 * t),
+        ]);
+      }
+      locks.push(
+        lock(pts, 0.19 * unit, 0.05 * unit, {
+          up: [1, 0, 0],
+          root: 0.2,
+          round: i % 2 === 0,
+        }),
+      );
+    }
+    skinned(
+      ["head", "neck", "chest", "spine"],
+      [part(() => merged(locks), palette.hair, hairToon)],
+    );
+  }
+
   // ── The twin tails: their own skins, over their bones ──
-  if (shown("head"))
+  if (shown("head") && style === "twintails")
     for (const [side, z] of SIDES) {
       const names = [1, 2, 3, 4].map((i) => `twin tail ${side} ${i}`);
       const line = [...names, `twin tail ${side} tip`].map(J);
       skinned(
         ["head", `twin tail ${side} tip`],
-        [part(() => twinTail(line, unit, z), palette.hair, hairToon)],
+        [
+          illustrated
+            ? part(() => illustratedTail(line, unit), hairLinear, flatHair)
+            : part(() => twinTail(line, unit, z), palette.hair, hairToon),
+        ],
       );
     }
   void darkHair;
 
   // ── What swings: the tails and the skirt ──
   const text: string[] = [];
-  if (swing && shown("head"))
+  if (swing && shown("head") && style === "twintails")
     for (const [side] of SIDES)
       text.push(
         `sway "twin tail ${side} 1" {`,

@@ -1,5 +1,41 @@
 # Changelog
 
+## 8.6.0
+
+- **Reference-driven anime characters.** A `rig anime` takes an opt-in `animeHead` block: head
+  width, depth and chin, eye, nose and mouth controls, a sagittal `profile`, ears, `hair
+twintails|bob|long`, teeth by expression, and `front "…"` / `side "…"` pictures (TextureAssets
+  the host names) laid on one continuous head by a fixed unwrap (crop, landmarks, mirrored side,
+  feathered join, no camera). Painted eyes and mouth are inpainted out of the head's picture once
+  and drawn back as independent overlays on the exact surface, so blink, wink, expressions and
+  vowels draw on clean skin with nothing pale or missing; the toon shade on a picture head is
+  soft. `mouth lips L spread S` gives the mouth real relief (corners too), independent of the
+  nose. At most 4 heads per model draw pictures. Missing pictures are warnings. A model without
+  `animeHead` is unchanged. New "Anime portrait" sample.
+- **`illustrated` hair for `animeHead`** (opt-in line, needs a `front` picture): the picture's own
+  hair is projected by the head's fixed texture coordinates onto one smooth scalp cap, with a
+  tapering lock at each temple and smoother tails, in place of the generic hair (no doubled
+  bangs); the head becomes centred elliptical sections with a smooth chin-to-neck profile, a
+  `profile` followed at the middle only, sunken eye orbits, falling mouth corners and denser rows
+  around the features. A `profile` fades into the default dome above 0.85 so the crown stays round;
+  temple locks reach below the chin and turn in toward the neck; tails are full to 0.72 of their
+  length with separate curved tips, warm shadows and a painted glint (vertex colours, converted
+  from the picture's sRGB to linear once; the atlas stays sRGB) and a near-black tie. Heads that do
+  not say it are unchanged.
+- `drawTextures: "mapped"` keeps pictures laid by a shape's own coordinates; GLB export writes
+  each picture once (shared by the pieces that use it); `export/png.ts` writes PNGs.
+- **Painted eyes and mouth stay visible.** The patch over a painted feature is now a block of
+  the head's own mesh (the same rows, angles, UVs and triangle order, lifted along its normals),
+  where a patch built on its own grid was wound by its first triangle alone and could be culled
+  on one side of a narrow, curved head. A painted eye and mouth are shown or hidden in 1 ms steps
+  and never squeezed. A picture head and its patches use a flat toon (`shade 1 1 1`): no lighting
+  or hard shadow in the viewers, written unlit (`KHR_materials_unlit`) in a GLB, one brightness
+  for head, eyes and mouth.
+- **`rig anime` clothes and hair.** `outfit "concert"` (default) or `"casual"` (a plain top, bare
+  arms and hands; same skirt, boots, bones and swing) and `hairLength` (0.4 to 2.5: the twin
+  tails' bones, a bob, long hair). The body proportions it already had (`head`, `neck`, `body`,
+  `legs`, `arms`, `width`) are verified and documented. New "Anime wardrobe" sample.
+
 ## 8.5.0
 
 - **Repeated shapes are built once, and a model may draw four times what it allocates.** A

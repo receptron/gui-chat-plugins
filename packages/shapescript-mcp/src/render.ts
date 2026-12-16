@@ -92,7 +92,40 @@ interface Triangles {
   positions: Float32Array;
   colours: Float32Array;
   count: number;
+  /** Where a picture is laid by the shape's own coordinates (an
+   *  `animeHead`'s): six numbers a triangle (u, v of each corner), the
+   *  picture a triangle has (an index into `maps`, or -1 for none). Absent
+   *  when no triangle has one. */
+  uvs?: Float32Array;
+  mapAt?: Int16Array;
+  maps?: MapPixels[];
 }
+
+/** A picture laid by texture coordinates, as the bytes the texture holds:
+ *  RGBA, sRGB, the bottom row first (as `textureFromAsset` makes it). */
+interface MapPixels {
+  width: number;
+  height: number;
+  data: Uint8Array | Uint8ClampedArray;
+}
+
+/** The pixels of the picture `material` has laid by texture coordinates. */
+const mapOf = (material: THREE.Material | undefined): MapPixels | undefined => {
+  const image = (
+    material as { map?: { image?: Partial<MapPixels> | null } } | undefined
+  )?.map?.image;
+  return image?.data && image.width && image.height
+    ? (image as MapPixels)
+    : undefined;
+};
+
+/** sRGB bytes as linear light, so a picture is lit as colours are. */
+const LINEAR = new Float32Array(256).map((_, byte) => {
+  const encoded = byte / 255;
+  return encoded <= 0.04045
+    ? encoded / 12.92
+    : Math.pow((encoded + 0.055) / 1.055, 2.4);
+});
 
 const colourOf = (material: THREE.Material | undefined): THREE.Color =>
   (material as { color?: THREE.Color } | undefined)?.color ??
@@ -108,13 +141,22 @@ const toByte = (linear: number): number => {
   return Math.round(encoded * 255);
 };
 
-function trianglesOf(root: THREE.Object3D): Triangles | null {
+function trianglesOf(
+  root: THREE.Object3D,
+  /** Only the meshes this accepts (the head, to frame it). */
+  only?: (mesh: THREE.Mesh) => boolean,
+): Triangles | null {
   root.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
   let total = 0;
+  let pictured = false;
   root.traverseVisible((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry?.getAttribute("position")) return;
+    if (only && !only(mesh)) return;
+    if (mesh.geometry.getAttribute("uv"))
+      for (const material of [mesh.material].flat())
+        if (mapOf(material)) pictured = true;
     const geometry = mesh.geometry;
     total +=
       (geometry.index?.count ?? geometry.getAttribute("position").count) / 3;
@@ -124,6 +166,9 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
   if (total === 0 || total > MOST_SHEET_TRIANGLES) return null;
   const positions = new Float32Array(total * 9);
   const colours = new Float32Array(total * 3);
+  const uvs = pictured ? new Float32Array(total * 6) : undefined;
+  const mapAt = pictured ? new Int16Array(total).fill(-1) : undefined;
+  const maps: MapPixels[] = [];
   const point = new THREE.Vector3();
   let at = 0;
   for (const mesh of meshes) {
@@ -152,6 +197,13 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
     for (const group of groups) {
       const material = materials[group.materialIndex ?? 0] ?? materials[0];
       const flat = colourOf(material);
+      const coords = geometry.getAttribute("uv");
+      const picture = coords ? mapOf(material) : undefined;
+      let pictureAt = -1;
+      if (picture) {
+        pictureAt = maps.indexOf(picture);
+        if (pictureAt < 0) pictureAt = maps.push(picture) - 1;
+      }
       const perVertex =
         painted !== undefined &&
         (material as { vertexColors?: boolean } | undefined)?.vertexColors ===
@@ -170,6 +222,10 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
           positions[at * 9 + k * 3] = point.x;
           positions[at * 9 + k * 3 + 1] = point.y;
           positions[at * 9 + k * 3 + 2] = point.z;
+          if (uvs && coords && pictureAt >= 0) {
+            uvs[at * 6 + k * 2] = coords.getX(vertex);
+            uvs[at * 6 + k * 2 + 1] = coords.getY(vertex);
+          }
           if (perVertex) {
             red += painted.getX(vertex) * flat.r;
             green += painted.getY(vertex) * flat.g;
@@ -179,11 +235,17 @@ function trianglesOf(root: THREE.Object3D): Triangles | null {
         colours[at * 3] = perVertex ? red / 3 : flat.r;
         colours[at * 3 + 1] = perVertex ? green / 3 : flat.g;
         colours[at * 3 + 2] = perVertex ? blue / 3 : flat.b;
+        if (mapAt) mapAt[at] = pictureAt;
         at++;
       }
     }
   }
-  return { positions, colours, count: at };
+  return {
+    positions,
+    colours,
+    count: at,
+    ...(uvs && mapAt && maps.length ? { uvs, mapAt, maps } : {}),
+  };
 }
 
 /** Draws one view into `pixels` (RGB, `width` × `height`, already cleared).
@@ -197,6 +259,8 @@ function drawLook(
   width: number,
   height: number,
   budget: { left: number },
+  /** Pixels to a unit, in place of the one the ball `radius` fits to. */
+  fixedScale?: number,
 ): boolean {
   const forward = new THREE.Vector3(...look.toward).normalize();
   const right = new THREE.Vector3()
@@ -210,7 +274,7 @@ function drawLook(
     .addScaledVector(up, 0.7)
     .normalize();
   // The same scale for every view: the ball around the model fits the tile.
-  const scale = (Math.min(width, height) * 0.46) / radius;
+  const scale = fixedScale ?? (Math.min(width, height) * 0.46) / radius;
   const depth = new Float32Array(width * height).fill(Infinity);
   const { positions, colours, count } = triangles;
   const sx = new Float64Array(3);
@@ -258,6 +322,11 @@ function drawLook(
     const z0 = sz[0] as number;
     const z1 = sz[1] as number;
     const z2 = sz[2] as number;
+    const picture =
+      triangles.mapAt && triangles.maps && triangles.uvs
+        ? triangles.maps[triangles.mapAt[t] as number]
+        : undefined;
+    const uvs = triangles.uvs;
     for (let py = top; py <= bottom; py++) {
       const y = py + 0.5;
       for (let px = left; px <= far; px++) {
@@ -270,6 +339,32 @@ function drawLook(
         const cell = py * width + px;
         if (z >= (depth[cell] as number)) continue;
         depth[cell] = z;
+        if (picture && uvs) {
+          // The picture where the shape's coordinates put it (nearest pixel):
+          // a face drawn from its photograph is looked at as drawn.
+          const u =
+            w0 * (uvs[t * 6] as number) +
+            w1 * (uvs[t * 6 + 2] as number) +
+            w2 * (uvs[t * 6 + 4] as number);
+          const v =
+            w0 * (uvs[t * 6 + 1] as number) +
+            w1 * (uvs[t * 6 + 3] as number) +
+            w2 * (uvs[t * 6 + 5] as number);
+          const column = Math.min(
+            picture.width - 1,
+            Math.max(0, Math.floor((u - Math.floor(u)) * picture.width)),
+          );
+          const row = Math.min(
+            picture.height - 1,
+            Math.max(0, Math.floor(v * picture.height)),
+          );
+          const at = (row * picture.width + column) * 4;
+          for (let channel = 0; channel < 3; channel++)
+            pixels[cell * 3 + channel] = toByte(
+              (LINEAR[picture.data[at + channel] as number] as number) * lit,
+            );
+          continue;
+        }
         pixels[cell * 3] = red;
         pixels[cell * 3 + 1] = green;
         pixels[cell * 3 + 2] = blue;
@@ -495,4 +590,174 @@ export async function renderCard(
         );
       }
   return encodePng(pixels, width, height);
+}
+
+/** One picture of a character an assistant looks at to compare it with the
+ *  pictures it was drawn from: each is its own image, so a host shows each
+ *  at the size it has. */
+export interface Inspection {
+  name: string;
+  /** What it shows, for the sentence beside it. */
+  says: string;
+  png: Uint8Array<ArrayBuffer>;
+}
+
+/** The mesh an `animeHead` shapes: the one the figure's face is on. */
+const isCharacterHead = (mesh: THREE.Mesh): boolean =>
+  mesh.name === "anime head";
+
+/** Whether `root` has an `animeHead` to look at. */
+export function hasCharacterHead(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((object) => {
+    if (isCharacterHead(object as THREE.Mesh)) found = true;
+  });
+  return found;
+}
+
+/**
+ * The five views of a character: front, 45° (from its right, a little above),
+ * side (its right), back, and a close-up of the face. Which way it faces is
+ * read off its head (an `animeHead`'s mesh looks along its own +x); a model
+ * without one is taken to face +Z, as the sheet's front view does. Drawn as
+ * the sheet is, but with the pictures an `animeHead` lays by its own texture
+ * coordinates, so the face is the one the user will see. Null where the sheet
+ * has none (too many triangles, too much work).
+ */
+export async function renderInspection(
+  root: THREE.Object3D,
+  options: {
+    tileWidth?: number;
+    tileHeight?: number;
+    samples?: number;
+    mostPixelTests?: number;
+  } = {},
+): Promise<{ views: Inspection[]; facing: "head" | "+Z" } | null> {
+  const triangles = trianglesOf(root);
+  if (!triangles) return null;
+  const headTriangles = trianglesOf(root, isCharacterHead);
+  let forward = new THREE.Vector3(0, 0, 1);
+  let facing: "head" | "+Z" = "+Z";
+  if (headTriangles) {
+    let head: THREE.Mesh | undefined;
+    root.traverse((object) => {
+      if (!head && isCharacterHead(object as THREE.Mesh))
+        head = object as THREE.Mesh;
+    });
+    if (head) {
+      const along = new THREE.Vector3(1, 0, 0).transformDirection(
+        (head as THREE.Mesh).matrixWorld,
+      );
+      along.y = 0;
+      if (along.lengthSq() > 1e-6) {
+        forward = along.normalize();
+        facing = "head";
+      }
+    }
+  }
+  const up = new THREE.Vector3(0, 1, 0);
+  // Its right, as it stands: facing +x, the right is +z.
+  const right = new THREE.Vector3().crossVectors(forward, up).normalize();
+  const boxOf = (of: Triangles): THREE.Box3 => {
+    const box = new THREE.Box3();
+    const point = new THREE.Vector3();
+    for (let k = 0; k < of.count * 3; k++)
+      box.expandByPoint(point.fromArray(of.positions, k * 3));
+    return box;
+  };
+  const body = boxOf(triangles);
+  const size = body.getSize(new THREE.Vector3());
+  const middle = body.getCenter(new THREE.Vector3());
+  const width = options.tileWidth ?? 360;
+  const height = options.tileHeight ?? 480;
+  const samples = options.samples ?? 2;
+  const across = Math.max(Math.hypot(size.x, size.z), 1e-9);
+  const high = Math.max(size.y, 1e-9);
+  const bodyScale = Math.min((width * 0.9) / across, (height * 0.92) / high);
+  // The face: the head's own box, with room for the hair around it.
+  const headBox = headTriangles ? boxOf(headTriangles) : body;
+  const headSize = headBox.getSize(new THREE.Vector3());
+  const headScale =
+    Math.min(width, height) /
+    (Math.max(headSize.x, headSize.y, headSize.z, 1e-9) * 1.45);
+  const headMiddle = headBox.getCenter(new THREE.Vector3());
+  const toward = (
+    ...parts: [THREE.Vector3, number][]
+  ): [number, number, number] => {
+    const v = new THREE.Vector3();
+    for (const [direction, amount] of parts)
+      v.addScaledVector(direction, amount);
+    return v.toArray() as [number, number, number];
+  };
+  const looks: { name: string; says: string; look: Look; close?: boolean }[] = [
+    {
+      name: "front",
+      says: "front: the character seen from the front, as a front picture of it is",
+      look: { name: "front", toward: toward([forward, -1]), up: [0, 1, 0] },
+    },
+    {
+      name: "45",
+      says: "45°: from the character's right-front, a little above",
+      look: {
+        name: "45",
+        toward: toward([forward, -0.7], [right, -0.7], [up, -0.15]),
+        up: [0, 1, 0],
+      },
+    },
+    {
+      name: "side",
+      says: "side: the character's right side (it faces to the viewer's right)",
+      look: { name: "side", toward: toward([right, -1]), up: [0, 1, 0] },
+    },
+    {
+      name: "back",
+      says: "back: the character seen from behind",
+      look: { name: "back", toward: toward([forward, 1]), up: [0, 1, 0] },
+    },
+    {
+      name: "face",
+      says: "face: a close-up of the head from the front",
+      look: { name: "face", toward: toward([forward, -1]), up: [0, 1, 0] },
+      close: true,
+    },
+  ];
+  const views: Inspection[] = [];
+  const budget = { left: options.mostPixelTests ?? MOST_SHEET_PIXEL_TESTS };
+  const bigWidth = width * samples;
+  const bigHeight = height * samples;
+  const big = new Uint8Array(bigWidth * bigHeight * 3);
+  for (const { name, says, look, close } of looks) {
+    for (let k = 0; k < bigWidth * bigHeight; k++) big.set(BACKGROUND, k * 3);
+    const scale = (close ? headScale : bodyScale) * samples;
+    if (
+      !drawLook(
+        triangles,
+        look,
+        close ? headMiddle : middle,
+        1,
+        big,
+        bigWidth,
+        bigHeight,
+        budget,
+        scale,
+      )
+    )
+      return null;
+    const pixels = new Uint8Array(width * height * 3);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++)
+        for (let channel = 0; channel < 3; channel++) {
+          let sum = 0;
+          for (let dy = 0; dy < samples; dy++)
+            for (let dx = 0; dx < samples; dx++)
+              sum += big[
+                ((y * samples + dy) * bigWidth + x * samples + dx) * 3 + channel
+              ] as number;
+          pixels[(y * width + x) * 3 + channel] = Math.round(
+            sum / (samples * samples),
+          );
+        }
+    views.push({ name, says, png: await encodePng(pixels, width, height) });
+  }
+  return { views, facing };
 }

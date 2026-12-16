@@ -14,8 +14,10 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { exportShapeScript, type ClipExportOptions } from "./model";
 import { animationClipOf, type SerialiseOptions } from "./clip";
 import { withSharedResources } from "./share";
-import { withPosedSkins } from "../shapescript/skin";
-import { withoutTextures } from "../shapescript/textures";
+import { cloneModel, withPosedSkins } from "../shapescript/skin";
+import { isMapped, withoutTextures } from "../shapescript/textures";
+import { encodeRgbaPng } from "./png";
+import { isFlatToon, toonOf } from "../shapescript/toon";
 
 /** The MIME type a `.glb` is served / downloaded as (Khronos' registration). */
 export const GLB_MIME_TYPE = "model/gltf-binary";
@@ -85,9 +87,15 @@ export async function sceneToGlb(
   const posed = clip
     ? { root: object, dispose: () => undefined }
     : withPosedSkins(object);
-  const plain = withoutTextures(posed.root);
+  const plain = withoutTextures(posed.root, { keepMapped: true });
+  // The pictures a shape's own coordinates lay (an `animeHead`'s) are kept:
+  // each is written as the PNG it is, by this file's own writer, so the
+  // exporter never asks for a canvas.
+  const mapped = withoutMapsOf(plain.root);
+  /** The texture each picture was written as (by its pixels). */
+  const written = new Map<Uint8Array | Uint8ClampedArray, number>();
   // The exporter names a skin's first joint as the node that holds them all,
-  // which it is not where two bones stand side by side. The name is optional.
+  // which it is not where two bodies stand side by side. The name is optional.
   exporter.register((writer) => ({
     afterParse() {
       const { json } = writer as unknown as {
@@ -95,24 +103,153 @@ export async function sceneToGlb(
       };
       for (const skin of json.skins ?? []) delete skin.skeleton;
     },
+    async writeMaterialAsync(material: THREE.Material, def: GltfMaterial) {
+      const picture = mapped.pictures.get(material);
+      if (!picture) return;
+      const parts = writer as unknown as GltfWriter;
+      const { json } = parts;
+      // The same pixels (a head and the patches of its face that move) are
+      // one image and one texture, written once.
+      let index = written.get(picture.data);
+      if (index === undefined) {
+        const png = await encodeRgbaPng(
+          picture.data,
+          picture.width,
+          picture.height,
+        );
+        const bufferView = await parts.processBufferViewImage(
+          new Blob([png], { type: "image/png" }),
+        );
+        const images = (json.images ??= []);
+        const samplers = (json.samplers ??= []);
+        const textures = (json.textures ??= []);
+        const source = images.push({ mimeType: "image/png", bufferView }) - 1;
+        // Linear, mipmapped, repeating round the head and clamped at the
+        // crown and the chin.
+        const sampler =
+          samplers.push({
+            magFilter: 9729,
+            minFilter: 9987,
+            wrapS: 10497,
+            wrapT: 33071,
+          }) - 1;
+        index = textures.push({ sampler, source }) - 1;
+        written.set(picture.data, index);
+      }
+      // A flat picture (a face's) is written unlit, as the viewers show it:
+      // its texture as it is, with no shadow across a cheek or a patch.
+      const toon = toonOf(material);
+      if (toon && isFlatToon(toon)) {
+        (def.extensions ??= {}).KHR_materials_unlit = {};
+        const used = (parts.extensionsUsed ??= {});
+        used.KHR_materials_unlit = true;
+      }
+      const pbr = (def.pbrMetallicRoughness ??= {});
+      pbr.baseColorTexture = { index };
+      pbr.baseColorFactor = [1, 1, 1, pbr.baseColorFactor?.[3] ?? 1];
+    },
   }));
   try {
-    const result = await withSharedResources(plain.root, (shared) =>
+    const result = await withSharedResources(mapped.root, (shared) =>
       exporter.parseAsync(
         shared,
         clip
           ? {
               binary: true,
-              animations: [animationClipOf(clip, object, plain.root)],
+              animations: [animationClipOf(clip, object, mapped.root)],
             }
           : { binary: true },
       ),
     );
     return new Uint8Array(result as ArrayBuffer);
   } finally {
+    mapped.dispose();
     plain.dispose();
     posed.dispose();
   }
+}
+
+/** The parts of a glTF writer a plugin of this file reaches. */
+interface GltfWriter {
+  processBufferViewImage(blob: Blob): Promise<number>;
+  extensionsUsed?: Record<string, boolean>;
+  json: {
+    images?: object[];
+    samplers?: object[];
+    textures?: object[];
+  };
+}
+
+/** A glTF material as `writeMaterial` is given it. */
+interface GltfMaterial {
+  extensions?: Record<string, object>;
+  pbrMetallicRoughness?: {
+    baseColorFactor?: number[];
+    baseColorTexture?: { index: number };
+  };
+}
+
+/** `root` with the pictures a shape's own coordinates lay taken off their
+ *  materials, which the exporter would draw on a canvas: `root` itself when
+ *  it has none, else a copy whose such materials are copies with no `map`,
+ *  and the pixels each had, by the copy. The tree handed in is never
+ *  changed. */
+function withoutMapsOf(root: THREE.Object3D): {
+  root: THREE.Object3D;
+  pictures: Map<
+    THREE.Material,
+    { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
+  >;
+  dispose: () => void;
+} {
+  const pictures = new Map<
+    THREE.Material,
+    { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
+  >();
+  let any = false;
+  root.traverse((object) => {
+    const { material } = object as Partial<THREE.Mesh>;
+    any ||= [material ?? []].flat().some(isMapped);
+  });
+  if (!any) return { root, pictures, dispose: () => undefined };
+  const copy = cloneModel(root);
+  const copies = new Map<THREE.Material, THREE.Material>();
+  const plainOf = (material: THREE.Material): THREE.Material => {
+    if (!isMapped(material)) return material;
+    let made = copies.get(material);
+    if (!made) {
+      const standard = material as THREE.MeshStandardMaterial;
+      const image = standard.map?.image as {
+        data: Uint8Array;
+        width: number;
+        height: number;
+      };
+      made = standard.clone();
+      (made as THREE.MeshStandardMaterial).map = null;
+      // (Named apart: materials alike in content are written once, and this
+      // one's picture is not alike another's.)
+      made.name = `picture ${pictures.size + 1}`;
+      pictures.set(made, {
+        data: image.data,
+        width: image.width,
+        height: image.height,
+      });
+      copies.set(material, made);
+    }
+    return made;
+  };
+  copy.traverse((object) => {
+    const mesh = object as Partial<THREE.Mesh>;
+    if (!mesh.material) return;
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(plainOf)
+      : plainOf(mesh.material);
+  });
+  return {
+    root: copy,
+    pictures,
+    dispose: () => copies.forEach((material) => material.dispose()),
+  };
 }
 
 /** Parse, evaluate and export one ShapeScript source as a GLB. */
@@ -120,5 +257,5 @@ export function shapeScriptToGlb(
   script: string,
   options: ClipExportOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return exportShapeScript(script, sceneToGlb, options);
+  return exportShapeScript(script, sceneToGlb, options, "mapped");
 }

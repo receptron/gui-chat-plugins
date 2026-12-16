@@ -47,9 +47,13 @@ export function toonOf(material: THREE.Material): Toon | undefined {
 const TOON_FUNCTIONS = /* glsl */ `
 uniform vec3 toonShade;
 uniform float toonGloss;
+uniform float toonFlat;
 #undef RE_Direct
 #define RE_Direct RE_Direct_Toon
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+	// A flat toon (a face drawn from a picture) takes no light: it is shown as
+	// its picture is (\`toonFlat\`, below), one brightness all over.
+	if ( toonFlat > 0.5 ) return;
 	float dotNL = dot( geometryNormal, directLight.direction );
 	// A narrow ramp, not a step: the edge is sharp and not jagged.
 	float lit = smoothstep( 0.0, 0.07, dotNL );
@@ -69,11 +73,25 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
 		reflectedLight.directSpecular += directLight.color * shine * lit * toonGloss * RECIPROCAL_PI;
 	}
 }
+#undef RE_IndirectDiffuse
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Toon
+void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+	if ( toonFlat > 0.5 ) return;
+	RE_IndirectDiffuse_Physical( irradiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+}
 #undef RE_IndirectSpecular
 #define RE_IndirectSpecular RE_IndirectSpecular_Toon
 void RE_IndirectSpecular_Toon( const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {}
 `;
-const TOON_PROGRAM = "shapescript-toon-3";
+const TOON_PROGRAM = "shapescript-toon-4";
+
+/** Whether a toon is flat: no shade at all (every channel of `shade` is 1), so
+ *  its surface shows its colour and its picture just as they are, lit by
+ *  nothing and shadowed by nothing. A face drawn from a picture is one: its
+ *  head and the patches of its eyes and mouth are one brightness all over. */
+export function isFlatToon(toon: Toon): boolean {
+  return toon.shade.every((k) => k >= 1);
+}
 
 /** Give `material` the shader of its toon (`toonOf`): one program for all,
  *  the shade and the gloss in uniforms. What it had before (a noise) is kept
@@ -88,6 +106,11 @@ export function applyToon(material: THREE.MeshStandardMaterial): void {
     before.call(material, shader, renderer);
     shader.uniforms.toonShade = { value: new THREE.Color(...toon.shade) };
     shader.uniforms.toonGloss = { value: toon.gloss };
+    shader.uniforms.toonFlat = { value: isFlatToon(toon) ? 1 : 0 };
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      "#include <emissivemap_fragment>\n\tif ( toonFlat > 0.5 ) totalEmissiveRadiance += diffuseColor.rgb;",
+    );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <lights_physical_pars_fragment>",
       `#include <lights_physical_pars_fragment>${TOON_FUNCTIONS}`,

@@ -197,6 +197,24 @@ export function applyOverlayTexture(
   material.needsUpdate = true;
 }
 
+/** The materials whose picture is laid by their shape's own, fixed texture
+ *  coordinates and was made for it (an `animeHead`'s): the pictures a GLB
+ *  keeps (`withoutTextures` with `keepMapped`). */
+const mapped = new WeakSet<THREE.Material>();
+
+/** Say that `material`'s picture is one its shape's own coordinates lay. */
+export function markMapped(material: THREE.Material): void {
+  mapped.add(material);
+}
+
+/** Whether `material` has a picture laid by its shape's own coordinates. */
+export function isMapped(material: THREE.Material): boolean {
+  return (
+    mapped.has(material) &&
+    Boolean((material as THREE.MeshStandardMaterial).map)
+  );
+}
+
 /** How a material's picture is laid on its shape: by the shape's own texture
  *  coordinates (`uv`: a sphere's), or projected along the three axes
  *  (`triplanar`). */
@@ -311,13 +329,19 @@ export function applyTriplanarTexture(
  *  the textures are shared, and untouched). The tree handed in is never
  *  changed, so one that is on screen goes on being drawn with its pictures
  *  however long the serialiser takes. `dispose` releases the copies. */
-export function withoutTextures(root: THREE.Object3D): {
+export function withoutTextures(
+  root: THREE.Object3D,
+  /** Keep the pictures a shape's own coordinates lay (`markMapped`): for a
+   *  writer that can carry them (GLB). */
+  options: { keepMapped?: boolean } = {},
+): {
   root: THREE.Object3D;
   dispose: () => void;
 } {
   const pictured = (material: THREE.Material): boolean =>
     plainColours.has(material) &&
-    Boolean((material as THREE.MeshStandardMaterial).map);
+    Boolean((material as THREE.MeshStandardMaterial).map) &&
+    !(options.keepMapped && mapped.has(material));
   let any = false;
   root.traverse((object) => {
     const { material } = object as Partial<THREE.Mesh>;

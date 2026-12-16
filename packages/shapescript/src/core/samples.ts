@@ -5039,6 +5039,93 @@ light {
     },
   },
   {
+    name: "Anime portrait",
+    args: {
+      title: "A Character Portrait",
+      script: `// A character shaped by \`animeHead\`, with no picture: a longer chin, a
+// side profile of her own (pairs of height from the chin and how far forward
+// the face is there), larger eyes set a little wider, small pointed ears, and
+// the \`long\` hairstyle. Her teeth show on a smile or a grin and nowhere else,
+// from whatever side you look. With a host's pictures the block also says
+//   front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+//   side "side.png" facing right eyes 0.8 0.42 mouth 0.9 0.7
+// and the head is drawn from them (the face's own features are then not
+// drawn twice; blinks and expressions still play over the picture)
+background 0.78 0.84 0.92
+
+rig anime {
+    name "portrait"
+    orientation 0 0.5 0
+    hair 0.35 0.22 0.15
+    eyes 0.2 0.45 0.35
+    color 0.9 0.9 0.95
+    accent 0.8 0.55 0.2
+    animeHead {
+        width 1.05
+        chin 0.35
+        profile 0 0.18 0.2 0.2 0.45 0.3 0.75 0.28 1 0.02
+        eyes x 0.17 y 0.44 size 1.15 tilt 0.03
+        nose size 0.8
+        mouth y 0.17 width 0.9
+        ears size 1 point 0.5
+        hair long
+        teeth smile grin
+    }
+    face {
+        blink every 3
+        key 0 expression calm
+        key 1.5 expression smile wink left
+        key 3 expression grin mouth a
+        key 4.5 expression calm mouth rest
+    }
+}
+
+camera {
+    position 0.5 1.5 1.6
+    target 0 1.4 0
+}`,
+    },
+  },
+  {
+    name: "Anime wardrobe",
+    args: {
+      title: "A Casual Outfit and Long Hair",
+      script: `// The same \`rig anime\` in two outfits and two hair lengths. \`outfit\` is
+// "concert" (the default dress) or "casual" (a plain top, bare arms and
+// hands); \`hairLength\` is a factor of its own, 0.4 to 2.5. Her proportions
+// (\`legs\`, \`body\`, \`neck\`, \`arms\`, \`width\`, \`head\`) are factors too, at the
+// same \`height\`. The outfit and the hair change what is drawn and nothing
+// under it: the skirt and the tails swing the same in both, on the same bones
+background 0.8 0.86 0.94
+
+rig anime {
+    name "concert"
+    position -0.45 0 0
+    orientation 0 0.4 0
+    hair 0.86 0.5 0.72
+    dance { step bars 2 }
+}
+
+rig anime {
+    name "casual"
+    position 0.45 0 0
+    orientation 0 -0.4 0
+    outfit "casual"
+    hairLength 1.5
+    legs 1.1
+    hair 0.35 0.22 0.15
+    color 0.3 0.55 0.8
+    accent 0.9 0.8 0.5
+    dance { step bars 2 }
+}
+
+camera {
+    position 0 1.2 3.4
+    target 0 0.85 0
+}`,
+    },
+  },
+  {
     name: "Anime",
     args: {
       title: "An Idol's Encore",

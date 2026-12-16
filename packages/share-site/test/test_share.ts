@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import zlib from "node:zlib";
 import { database } from "@gui-chat-plugin/mcp-site/testing";
 import { answer, siteOf, type ShareEnv } from "../src/site";
 
@@ -364,5 +365,99 @@ describe("the site, after it was ShapeScript's alone", () => {
       [site.scope, site.formerScopes, site.key],
       ["works:share", ["shapes:share"], "ss"],
     );
+  });
+});
+
+describe("a character's pictures, through the deployed path", () => {
+  /** A 4 × 4 RGBA PNG of one colour. */
+  const png = (): Uint8Array => {
+    const raw = new Uint8Array((4 * 4 + 1) * 4);
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++)
+        raw.set([240, 200, 180, 255], y * 17 + 1 + x * 4);
+    const chunk = (type: string, data: Uint8Array): Buffer => {
+      const body = Buffer.concat([Buffer.from(type), data]);
+      const out = Buffer.alloc(12 + data.length);
+      out.writeUInt32BE(data.length, 0);
+      body.copy(out, 4);
+      out.writeUInt32BE(zlib.crc32(body), 8 + data.length);
+      return out;
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(4, 0);
+    header.writeUInt32BE(4, 4);
+    header.set([8, 6, 0, 0, 0], 8);
+    return Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", header),
+      chunk("IDAT", zlib.deflateSync(raw)),
+      chunk("IEND", new Uint8Array(0)),
+    ]);
+  };
+  const call = (env: ShareEnv, name: string, args: Record<string, unknown>) =>
+    rpc(env, `${SHARE}/mcp/shapescript`, "tools/call", {
+      name,
+      arguments: args,
+    });
+
+  it("offers the file inputs the host fills, and reads them from its own file service alone", async () => {
+    const { db } = await before();
+    db.raw.exec(String(MIGRATIONS[1]));
+    const asked: string[] = [];
+    const env: ShareEnv = {
+      ...envOf(db),
+      fetch: (async (input: RequestInfo | URL) => {
+        asked.push(String(input));
+        return new Response(png() as BodyInit, {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      }) as typeof fetch,
+    };
+    const listed = await rpc(env, `${SHARE}/mcp/shapescript`, "tools/list");
+    const tools = listed.result.tools as {
+      name: string;
+      inputSchema: { properties: Record<string, unknown> };
+      _meta?: Record<string, unknown>;
+    }[];
+    for (const name of ["check_shapescript", "present_shapescript"]) {
+      const tool = tools.find((one) => one.name === name);
+      assert.deepEqual(tool?._meta?.["openai/fileParams"], [
+        "frontImage",
+        "sideImage",
+      ]);
+      assert.ok(tool?.inputSchema.properties.frontImage);
+      assert.ok(tool?.inputSchema.properties.sideImage);
+    }
+    const script =
+      'rig anime {\n  animeHead {\n    front "front.png"\n    side "side.png" facing right\n  }\n}';
+    const file = (name: string) => ({
+      download_url: `https://files.oaiusercontent.com/${name}?sig=SECRET`,
+      file_id: `file_${name}`,
+      mime_type: "image/png",
+      file_name: `${name}.png`,
+    });
+    const result = await call(env, "check_shapescript", {
+      script,
+      frontImage: file("front"),
+      sideImage: file("side"),
+    });
+    const said = JSON.stringify(result.result.content);
+    assert.notEqual(result.result.isError, true, said);
+    assert.match(said, /frontImage as \\"front.png\\"/);
+    assert.equal(asked.length, 2);
+    assert.ok(
+      asked.every((url) => url.startsWith("https://files.oaiusercontent.com/")),
+    );
+    assert.doesNotMatch(said, /SECRET|file_front/);
+    // Any other address is refused, and nothing is fetched for it.
+    asked.length = 0;
+    const other = await call(env, "check_shapescript", {
+      script,
+      frontImage: { download_url: "https://evil.example/a.png", file_id: "f" },
+    });
+    assert.equal(other.result.isError, true);
+    assert.equal(asked.length, 0);
+    assert.doesNotMatch(JSON.stringify(other.result), /evil\.example/);
   });
 });

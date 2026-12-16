@@ -62,13 +62,16 @@ export async function exportShapeScript(
     options?: SerialiseOptions,
   ) => Promise<Uint8Array<ArrayBuffer>>,
   options: ClipExportOptions = {},
+  /** `"mapped"` for a writer that carries the pictures a shape's own texture
+   *  coordinates lay (GLB); every other draws none. */
+  drawTextures: false | "mapped" = false,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { time, onPosed, animation, onClip, ...conversion } = options;
   await ensureCsgEngine(conversion.csgEngine);
   const group = astToThreeJS(parseShapeScript(script), {
     ...conversion,
     wireframe: false,
-    drawTextures: false,
+    drawTextures,
   });
   try {
     // The motion is read first, and leaves the model as built: the pose the
