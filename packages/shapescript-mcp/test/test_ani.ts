@@ -119,7 +119,7 @@ describe("the server, with the avatar", () => {
 });
 
 /** A fetch and a loader that record what was asked of them. */
-function fakes(fail: Set<string> = new Set(), headers?: HeadersInit) {
+function fakes(fail: Set<string> = new Set(), headers: HeadersInit = {}) {
   const asked: string[] = [];
   const disposed: string[] = [];
   const fetchFile = (async (input: string | URL | Request) => {
