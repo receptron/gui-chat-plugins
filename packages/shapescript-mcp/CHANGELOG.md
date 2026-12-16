@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.0
+
+- One bundled VRM character: `vrm "Ani.vrm"`, moved by `motion "Salsa.vrma"` (or `Walk`, `Run`,
+  `Jump`, `Leap`, `Talk`, `Explain`, `Charleston`) or by a `dance`. These names only: no URL and
+  no file of the user's. At most 4 of her in a script. No lip sync.
+- The view fetches her files from
+  `https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/`, only those a script
+  asks for, the first time it asks; a failure is said, with **Try again**. Her motions are
+  credited under the model. A model with her has no **Download**.
+- The server loads no file: it checks a script with a stand-in figure and motions of the same
+  length, and answers with no picture and no card, saying so (`structuredContent.standIn`).
+- The view's content security policy names `https://raw.githubusercontent.com` and `blob:`
+  (the loader's textures), in the MCP Apps fields and ChatGPT's; the shared page's `connect-src`
+  names them too.
+- `present_shapescript` and a share no longer say a model with her can be downloaded.
+- The view has a new address, `ui://shapescript/view-0.8.0.html`; the address of 0.7.0 is still
+  answered, as the earlier ones are.
+- The view grew by the VRM loader: see the README for its size.
+
 ## 0.7.0
 
 - With `@gui-chat-plugin/shapescript` 8.7.0: `hair shoulder` in an `animeHead` (a smooth

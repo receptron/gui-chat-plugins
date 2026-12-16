@@ -44,7 +44,7 @@ The maintainer deploys by hand, with `wrangler` installed and signed in (`wrangl
 
 ```bash
 yarn migrate   # wrangler d1 migrations apply: only when migrations/ has a new file
-yarn deploy    # builds mcp-site and shapescript-mcp, then wrangler deploy
+yarn deploy    # builds what it is made of, then wrangler deploy
 ```
 
 A migration that changes a table the running worker reads (`0002_works.sql` does) is applied and

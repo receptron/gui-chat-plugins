@@ -31,12 +31,16 @@ import {
   type JingleScore,
   type ModelPlayback,
   type ScriptDialogue,
+  type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
 import {
   createModelSound,
   hasModelSound,
 } from "@gui-chat-plugin/shapescript/sound";
+import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
+import { ANI_AVATAR, ANI_CREDITS_URL } from "../ani";
 import { texturesIn } from "../textures";
+import { aniFilesOf, createAniLoader } from "./ani";
 import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
 
@@ -67,7 +71,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.7.0" },
+  { name: "shapescript-view", version: "0.8.0" },
   {},
   { autoResize: true },
 );
@@ -88,6 +92,16 @@ let stage: Stage | undefined;
 let shown: Shape | undefined;
 /** True under the studio lights: opt-in, and kept from model to model. */
 let studio = false;
+/** The bundled avatar's files, fetched when a script first asks for them. */
+const ani = createAniLoader((files) => loadVrmLibrary(files));
+/** Counts the models asked for: a load that finishes for an earlier one is
+ *  not drawn over a later. */
+let asking = 0;
+/** True when the avatar's files could not be had: told again, the same model
+ *  is tried again. */
+let unfetched = false;
+/** True for a model with the avatar, which no export can write. */
+let avatar = false;
 
 /** Words in place of a model: while waiting, and when there is none to show. */
 function say(words: string): void {
@@ -363,7 +377,7 @@ function headline(shape: Shape, summary: string): void {
     }
     light.setAttribute("aria-pressed", String(studio));
   };
-  buttons.append(see, get, again, light);
+  buttons.append(see, ...(avatar ? [] : [get]), again, light);
   // A model that is shared has a page of its own: the way there, from a
   // conversation.
   const address = page ? undefined : shape.url;
@@ -545,22 +559,89 @@ function transport(
   if (button) soundSaid(button);
 }
 
-function show(shape: Shape): void {
-  // The same model told twice (what was asked, then what was answered) is
-  // built once. The same by what is drawn: a model sent again with other
-  // pictures under the same names, or to be seen from another place, is not.
-  if (shown && sameDrawing(shown, shape)) {
-    // (The same model, now shared: only its bar changes.)
-    if (shown.url !== shape.url) {
-      shown = shape;
-      headline(shape, summaryShown);
-    }
-    return;
-  }
-  shown = shape;
+/** Under a model with the avatar: whose its motions are, and the credits. */
+function credit(files: ReadonlySet<string>): void {
+  document.getElementById("credit")?.remove();
+  if (!files.has(ANI_AVATAR)) return;
+  const line = el("div", "credit");
+  const link = el("a", "", "Credits");
+  link.href = ANI_CREDITS_URL;
+  link.target = "_blank";
+  link.rel = "noopener";
+  if (!page)
+    link.onclick = (event) => {
+      event.preventDefault();
+      void app
+        .openLink({ url: ANI_CREDITS_URL })
+        .then((answered) => {
+          if (answered.isError) throw new Error("refused");
+        })
+        .catch(() => window.open(ANI_CREDITS_URL, "_blank", "noopener"));
+    };
+  // (Any file besides the avatar is a motion.)
+  line.append(
+    files.size > 1
+      ? "Ani · motion data from mocap.cs.cmu.edu (CMU Graphics Lab) · "
+      : "Ani · ",
+    link,
+  );
+  holder.after(line);
+}
+
+/** Takes down what is shown: it is not the model now asked for. */
+function takeDown(): void {
+  transport(null);
+  stage?.dispose();
+  stage = undefined;
+  delete document.body.dataset.shown;
+}
+
+/** No model to show: said, with the source still to be read. What was drawn
+ *  before goes: it is not the model the title, the source and the downloads
+ *  are now of. */
+function failed(shape: Shape, error: unknown): void {
   document.getElementById("message")?.remove();
-  document.getElementById("source")?.remove();
-  document.getElementById("menu")?.remove();
+  document.getElementById("credit")?.remove();
+  takeDown();
+  headline(shape, "");
+  tell(
+    `The model could not be drawn here: ${error instanceof Error ? error.message : String(error)}`,
+    true,
+  );
+}
+
+/** A model that needs the avatar's files: drawn when they are here. */
+function fetchAndPut(shape: Shape, files: ReadonlySet<string>): void {
+  const mine = asking;
+  takeDown();
+  headline(shape, "");
+  tell("");
+  say("Loading Ani…");
+  void ani.load(files).then(
+    (library) => {
+      if (mine === asking && shown) put(shown, files, library);
+    },
+    (error: unknown) => {
+      if (mine !== asking || !shown) return;
+      unfetched = true;
+      failed(shown, error);
+      const again = el("button", "retry", "Try again");
+      again.type = "button";
+      again.onclick = () => {
+        if (shown) show(shown);
+      };
+      notice.append(" ", again);
+    },
+  );
+}
+
+/** Draws `shape` with what it needs in hand. */
+function put(
+  shape: Shape,
+  files: ReadonlySet<string>,
+  vrm: VrmLibrary | undefined,
+): void {
+  document.getElementById("message")?.remove();
   try {
     if (!stage) {
       stage = makeStage(holder);
@@ -572,9 +653,10 @@ function show(shape: Shape): void {
       }
     }
     stage.supply(shape.textures);
-    const drawn = stage.draw(shape.script, shape.camera, shape.time);
+    const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
+    credit(files);
     transport(drawn.playback, drawn.jingle, drawn.dialogue);
     tell(
       [
@@ -586,19 +668,42 @@ function show(shape: Shape): void {
     );
     document.body.dataset.shown = shape.title;
   } catch (error) {
-    // No WebGL here, or a script the server took and this engine does not:
-    // said, with the source still to be read. What was drawn before goes: it
-    // is not the model the title, the source and the downloads are now of.
-    stage?.dispose();
-    stage = undefined;
-    transport(null);
-    headline(shape, "");
-    tell(
-      `The model could not be drawn here: ${error instanceof Error ? error.message : String(error)}`,
-      true,
-    );
-    delete document.body.dataset.shown;
+    // No WebGL here, or a script the server took and this engine does not.
+    failed(shape, error);
   }
+}
+
+function show(shape: Shape): void {
+  // The same model told twice (what was asked, then what was answered) is
+  // built once. The same by what is drawn: a model sent again with other
+  // pictures under the same names, or to be seen from another place, is not.
+  if (!unfetched && shown && sameDrawing(shown, shape)) {
+    // (The same model, now shared: only its bar changes.)
+    if (shown.url !== shape.url) {
+      shown = shape;
+      headline(shape, summaryShown);
+    }
+    return;
+  }
+  shown = shape;
+  asking++;
+  unfetched = false;
+  document.getElementById("message")?.remove();
+  document.getElementById("source")?.remove();
+  document.getElementById("menu")?.remove();
+  document.getElementById("credit")?.remove();
+  let files: ReadonlySet<string>;
+  try {
+    files = aniFilesOf(shape.script);
+  } catch (error) {
+    failed(shape, error);
+    return;
+  }
+  avatar = files.has(ANI_AVATAR);
+  if (files.size === 0) return put(shape, files, undefined);
+  const library = ani.held(files);
+  if (library) put(shape, files, library);
+  else fetchAndPut(shape, files);
 }
 
 const shapeIn = (value: unknown): Shape | null => {
@@ -666,10 +771,14 @@ app.addEventListener("toolcancelled", () => {
 window.addEventListener("openai:set_globals", () => void fromBridge());
 // The host is taking the view away: what it held on the graphics card goes.
 app.onteardown = () => {
+  // (Nothing on its way is drawn now.)
+  asking++;
   transport(null);
   sound.dispose();
   stage?.dispose();
   stage = undefined;
+  // After the models drawn from it.
+  ani.dispose();
   return {};
 };
 app.addEventListener("hostcontextchanged", fit);

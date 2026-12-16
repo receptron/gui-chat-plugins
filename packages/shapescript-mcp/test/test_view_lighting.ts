@@ -70,7 +70,7 @@ describe("the view's camera", () => {
     assert.match(stage, /view\.resize\(width, height\)/);
     // A model put up is seen from its host's viewpoint, or fitted.
     const draw = stage.slice(
-      stage.indexOf("draw(script, home, time)"),
+      stage.indexOf("draw(script, home, time, vrm)"),
       stage.indexOf("light(mode)"),
     );
     // (`reach`: the room a model that moves takes; none for any other.)
@@ -81,7 +81,7 @@ describe("the view's camera", () => {
     const view = source("view.ts");
     assert.match(
       view,
-      /stage\.draw\(shape\.script, shape\.camera, shape\.time\)/,
+      /stage\.draw\(shape\.script, shape\.camera, shape\.time, vrm\)/,
     );
     assert.match(view, /again\.onclick = \(\) => stage\?\.reset\(\);/);
     // What a host sent is read before it is believed.

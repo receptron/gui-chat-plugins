@@ -597,15 +597,19 @@ describe("the view", () => {
   it("asks for no origin by itself, and tells ChatGPT whose it is", async () => {
     const { contents } = await ask<Read>("resources/read", { uri: VIEW_URI });
     const meta = contents[0]?._meta;
-    assert.deepEqual(meta?.ui.csp, { resourceDomains: [], connectDomains: [] });
+    // (But for the bundled avatar's files, and the blob: its textures are.)
+    assert.deepEqual(meta?.ui.csp, {
+      resourceDomains: ["blob:"],
+      connectDomains: ["https://raw.githubusercontent.com", "blob:"],
+    });
     assert.deepEqual(
       (meta?.ui as { permissions?: unknown }).permissions,
       { clipboardWrite: {} },
       "the Copy button's permission is asked for",
     );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
-      resource_domains: [],
-      connect_domains: [],
+      resource_domains: ["blob:"],
+      connect_domains: ["https://raw.githubusercontent.com", "blob:"],
     });
     assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
   });
@@ -622,16 +626,21 @@ describe("the view", () => {
     );
     const answered = (await response.json()) as { result: Read };
     assert.deepEqual(answered.result.contents[0]?._meta.ui.csp, {
-      resourceDomains: ["https://cdn.example"],
-      connectDomains: ["https://cdn.example"],
+      resourceDomains: ["https://cdn.example", "blob:"],
+      connectDomains: [
+        "https://cdn.example",
+        "https://raw.githubusercontent.com",
+        "blob:",
+      ],
     });
   });
 
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.7.0.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.8.0.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.7.0.html",
       "ui://shapescript/view-0.6.0.html",
       "ui://shapescript/view-0.5.0.html",
       "ui://shapescript/view-0.4.0.html",
@@ -696,10 +705,11 @@ describe("the built view", () => {
   // (dist/view.html, where it is built: `yarn build`. CI builds before it
   // tests; without the file there is nothing to hold, and it is skipped.)
   const built = join(import.meta.dirname, "../dist/view.html");
-  const MOST_ANSWER_BYTES = 2_000_000;
+  // (2 MB until the VRM loader came for the bundled avatar, at 2.14 MB.)
+  const MOST_ANSWER_BYTES = 2_300_000;
 
   it(
-    "is read as an answer under 2 MB, whole",
+    "is read as an answer under 2.3 MB, whole",
     { skip: !existsSync(built) && "dist/view.html is not built" },
     async (t) => {
       const html = readFileSync(built, "utf8");
