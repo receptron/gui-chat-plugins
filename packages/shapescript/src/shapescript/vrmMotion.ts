@@ -10,6 +10,24 @@ import { vrmBones, vrmPoseTracks } from "./vrmPose";
 /** The poses a second a motion is read at. */
 export const VRM_MOTION_RATE = 60;
 
+/** A file's timestamps are float32: an end this near a whole step (as a share
+ *  of it) is that step. */
+const TIMESTAMP_PRECISION = 2 ** -23;
+
+/** When a motion of `duration` seconds is read: every `1 / VRM_MOTION_RATE`
+ *  before its end, and at its end. */
+function readingTimes(duration: number): number[] {
+  const frames = duration * VRM_MOTION_RATE;
+  const whole = Math.round(frames);
+  const steps =
+    Math.abs(frames - whole) <= frames * TIMESTAMP_PRECISION
+      ? whole
+      : Math.ceil(frames);
+  return Array.from({ length: steps + 1 }, (_, key) =>
+    key === steps ? duration : key / VRM_MOTION_RATE,
+  );
+}
+
 export interface VrmMotionAsked {
   motion: VrmMotion;
   /** How many times as fast as the file has it. */
@@ -46,14 +64,10 @@ export function vrmMotionTracks(
     .hips.sub(motion.sample(0).hips)
     .setY(0);
 
-  const steps = Math.ceil(duration * VRM_MOTION_RATE);
-  const times = Array.from({ length: steps + 1 }, (_, key) =>
-    key === steps ? duration : (duration * key) / steps,
-  );
   return vrmPoseTracks(
     model,
     nodes,
-    times,
+    readingTimes(duration),
     (time) => {
       const done = length > 0 ? Math.floor(time / length + 1e-9) : 0;
       const cycle = Math.min(repeat - 1, done);

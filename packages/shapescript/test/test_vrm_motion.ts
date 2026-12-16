@@ -96,6 +96,53 @@ describe("vrm motion", () => {
     near(placeAt(twice, "hips", 4), [0, 0.8, 2], "end");
   });
 
+  it("reads on the 60 Hz grid, whatever a float32 end time adds", async () => {
+    const usual = library;
+    try {
+      for (const [end, repeat, steps] of [
+        [0, 1, 0],
+        [0.8, 1, 48], // float32: 0.800000011920929
+        [0.8, 3, 144],
+        [0.7, 1, 42], // float32: a little under
+        [0.81, 1, 49], // off the grid: a last short step
+        [1e-4, 1, 1],
+        [1e-4, 3, 1],
+      ] as const) {
+        // (A motion of no length has one key.)
+        const vrma = syntheticVrma(
+          end
+            ? { end }
+            : { edit: (json) => json.accessors.forEach((a) => (a.count = 1)) },
+        );
+        library = await loadVrmLibrary({
+          "a.vrm": syntheticVrm(),
+          "walk.vrma": vrma,
+        });
+        try {
+          const model = move(`repeat ${repeat}`);
+          const duration = Math.fround(end) * repeat;
+          const expected = Array.from({ length: steps }, (_, key) => key / 60);
+          expected.push(duration);
+          const tracks = animationOf(model)?.tracks ?? [];
+          assert.ok(tracks.length > 0);
+          for (const track of tracks)
+            assert.deepEqual(track.turn?.times, expected, `${end} x${repeat}`);
+          assert.equal(lengthOf(model), duration);
+          const travel = end ? repeat : 0;
+          near(
+            placeAt(model, "hips", duration),
+            [0, 0.8, travel],
+            "final pose",
+          );
+        } finally {
+          library.dispose();
+        }
+      }
+    } finally {
+      library = usual;
+    }
+  });
+
   it("is placed and sized with the model, travel and all", () => {
     const model = build(
       `vrm "a.vrm" {\n position 1 0 0\n size 2\n motion "walk.vrma"\n}`,

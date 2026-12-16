@@ -27,12 +27,14 @@ export interface SyntheticVrmaOptions {
   edit?: (json: VrmaDraft) => void;
   /** The keys' interpolation. */
   interpolation?: "LINEAR" | "STEP" | "CUBICSPLINE";
+  /** The last key's time, in seconds; the middle one is half of it. */
+  end?: number;
 }
 
 const half = Math.SQRT1_2;
 
 export function syntheticVrma(options: SyntheticVrmaOptions = {}): Uint8Array {
-  const { interpolation = "LINEAR" } = options;
+  const { interpolation = "LINEAR", end = 2 } = options;
   const chunks: Uint8Array[] = [];
   const bufferViews: object[] = [];
   const accessors: VrmaDraft["accessors"] = [];
@@ -54,7 +56,7 @@ export function syntheticVrma(options: SyntheticVrmaOptions = {}): Uint8Array {
     });
     return accessors.length - 1;
   };
-  const times = accessor([0, 1, 2], "SCALAR", 1);
+  const times = accessor([0, end / 2, end], "SCALAR", 1);
   const keys = (values: number[][]): number => {
     const items = (values[0] as number[]).length;
     const zero = Array<number>(items).fill(0);
