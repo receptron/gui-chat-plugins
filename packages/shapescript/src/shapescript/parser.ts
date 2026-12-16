@@ -2832,8 +2832,6 @@ export class Parser {
     return { type: "ignored", command: "font" };
   }
 
-  /** `text "Hello"` / `text i " apples"`, or a block of lines with options:
-   *  `text { size 0.5; wrapwidth 3; "Hello,"; "World!" }`. */
   /** `vrm "name"`, on the same line, where the script has given the word no
    *  meaning of its own. */
   private isVrmCommand(token: Token): boolean {
@@ -2875,6 +2873,8 @@ export class Parser {
     return node;
   }
 
+  /** `text "Hello"` / `text i " apples"`, or a block of lines with options:
+   *  `text { size 0.5; wrapwidth 3; "Hello,"; "World!" }`. */
   private parseText(): TextNode {
     this.advance(); // consume 'text'
     const node: TextNode = { type: "text", lines: [], properties: {} };

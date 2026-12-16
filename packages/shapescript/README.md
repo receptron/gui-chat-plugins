@@ -170,7 +170,9 @@ yarn workspace @gui-chat-plugin/shapescript vrm-viewer scene.shape avatar.vrm -o
 
 The script names each model by its file name. `viewer.html` holds the code, the script and the
 models, and opens from disk in a browser, with no server and no network; drag to orbit, scroll to
-zoom. Its copy of the models is as private as the files are. `verify-vrm-viewer` checks such a
+zoom. The command never writes over a file: if the output (`viewer.html` without `-o`) is already
+there, name a new one, such as `-o viewer-2.html`, or remove the old page yourself. Its copy of the
+models is as private as the files are. `verify-vrm-viewer` checks such a
 page in a headless browser.
 
 ### Where it does not work

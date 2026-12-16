@@ -61,7 +61,7 @@ export function checkVrm(name: string, bytes: ArrayBuffer): void {
   };
   const json = jsonOf(bytes, fail);
   const spec = json.extensions?.VRMC_vrm?.specVersion;
-  if (typeof spec !== "string" || !spec.startsWith("1.0"))
+  if (spec !== "1.0")
     fail(
       json.extensions?.VRM
         ? "it is a VRM 0.x file — export it as VRM 1.0"
@@ -77,11 +77,9 @@ export function checkVrm(name: string, bytes: ArrayBuffer): void {
   }
   let total = 0;
   for (const { count } of json.accessors ?? []) {
-    if (!(
-      typeof count === "number" &&
-      count >= 0 &&
-      count <= MAX_ACCESSOR_COUNT
-    ))
+    if (!(typeof count === "number" && Number.isInteger(count) && count >= 0))
+      fail("an accessor's count is not a whole number");
+    if ((count as number) > MAX_ACCESSOR_COUNT)
       fail(`an accessor has more than ${MAX_ACCESSOR_COUNT} elements`);
     total += count as number;
   }

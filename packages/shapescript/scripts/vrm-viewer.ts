@@ -82,8 +82,11 @@ async function main(args: readonly string[]): Promise<void> {
   let out = "viewer.html";
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] as string;
-    if (arg === "-o") out = args[++i] ?? out;
-    else inputs.push(arg);
+    if (arg === "-o") {
+      const value = args[++i];
+      if (!value || value.startsWith("-")) throw new Error(USAGE);
+      out = value;
+    } else inputs.push(arg);
   }
   const [scene, ...files] = inputs;
   if (!scene || files.length === 0) throw new Error(USAGE);
@@ -95,7 +98,13 @@ async function main(args: readonly string[]): Promise<void> {
   }
   const script = await readFile(resolve(from, scene), "utf8");
   const target = resolve(from, out);
-  await writeFile(target, await viewerHtml(script, models));
+  const html = await viewerHtml(script, models);
+  // `wx` creates or fails: an input, a symlink to one, or any other file that
+  // is already there is never written over.
+  await writeFile(target, html, { flag: "wx" }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    throw new Error(`${target} already exists: choose a new path with -o`);
+  });
   console.log(`Wrote ${target}: open it in a browser.`);
 }
 

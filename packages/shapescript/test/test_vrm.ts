@@ -188,6 +188,18 @@ describe("loadVrmLibrary", () => {
       syntheticVrm({ edit: (json) => (json.accessors = [{ count: 1e9 }]) }),
       /accessor/,
     );
+    for (const count of [1.5, -1, "3"])
+      await rejects(
+        syntheticVrm({
+          edit: (json) => (json.accessors = [{ count: count as number }]),
+        }),
+        /whole number/,
+      );
+    for (const specVersion of ["1.01", "1.0-beta", "1.1"])
+      await rejects(
+        glbOf({ extensions: { VRMC_vrm: { specVersion } } }),
+        /not a VRM 1\.0/,
+      );
     await rejects(syntheticVrm(), /too large/, { maxFileBytes: 100 });
     await rejects(syntheticVrm(), /too large/, { maxTotalBytes: 100 });
   });
