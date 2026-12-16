@@ -49,12 +49,24 @@ import {
   DEFAULT_EYES,
   DEFAULT_MOUTH_Y,
   DEFAULT_NOSE_Y,
+  bakeHairAtlas,
   bakeHeadAtlases,
   featureRegions,
+  hairColourOf,
+  isIllustrated,
   type FeatureRegion,
   type AnimeHeadSpec,
   type Paintable,
 } from "./animeHead";
+import {
+  baseRows,
+  illustratedCap,
+  illustratedHead,
+  illustratedTail,
+  templeLock,
+  toLinear,
+  type HairPlan,
+} from "./animeIllustrated";
 import { at } from "./at";
 import { parseShapeScript } from "./parser";
 import type { RigLayout } from "./rig";
@@ -407,11 +419,19 @@ export interface HeadModel {
   at(y: number, angle: number): V3;
   /** What the face's drawings' across is multiplied by. */
   faceWidth: number;
+  /** The heights of its rows (chin 0 to crown 1), and its two poles. */
+  rows: number[];
+  chin: V3;
+  crown: V3;
 }
 
 /** The head every `rig anime` has, and one whose `animeHead` says nothing
  *  of its shape: the same numbers it always was made from. */
 function headModel(spec?: AnimeHeadSpec): HeadModel {
+  if (spec && isIllustrated(spec)) {
+    const head = illustratedHead(spec);
+    return { faceWidth: spec.width, ...head };
+  }
   const width = spec?.width ?? 1;
   const depth = spec?.depth ?? 1;
   const chin = spec?.chin ?? 0;
@@ -419,6 +439,9 @@ function headModel(spec?: AnimeHeadSpec): HeadModel {
   const nose = spec?.nose ?? { y: DEFAULT_NOSE_Y, size: 1, length: 1 };
   return {
     faceWidth: width,
+    rows: baseRows(72),
+    chin: [FRONT(0) * 0.4 + 0.08, 0, 0],
+    crown: [0, 1, 0],
     at(y, angle) {
       // How much the chin's end of the head is: 1 at the chin, 0 from the
       // mouth up. A positive `chin` is longer and pointed, a negative one
@@ -519,13 +542,14 @@ export function featurePatch(region: FeatureRegion): THREE.BufferGeometry {
   const across = HEAD_COLS + 1;
   const reach = 1.12;
   const [y0, y1] = [region.y - region.ry * reach, region.y + region.ry * reach];
-  let [r0, r1] = [HEAD_ROWS, -1];
+  const rowCount = ys.length;
+  let [r0, r1] = [rowCount, -1];
   ys.forEach((y, r) => {
     if (y >= y0 && y <= y1) [r0, r1] = [Math.min(r0, r), Math.max(r1, r)];
   });
   if (r1 < r0) return new THREE.BufferGeometry();
   r0 = Math.max(1, r0 - 1);
-  r1 = Math.min(HEAD_ROWS - 2, r1 + 1);
+  r1 = Math.min(rowCount - 2, r1 + 1);
   // The columns the feature spans, at the widest of its rows (the head turns
   // away at its sides, so a row's reach in angle is not the same at each).
   let [low, high] = [Infinity, -Infinity];
@@ -592,26 +616,17 @@ export function featurePatch(region: FeatureRegion): THREE.BufferGeometry {
 /** The heights of the head's rows: more about the chin and the crown, where
  *  it turns fastest. */
 function headRows(): number[] {
-  const ys: number[] = [];
-  for (let r = 0; r < HEAD_ROWS; r++) {
-    const t = r / (HEAD_ROWS - 1);
-    ys.push(0.004 + 0.99 * (t - Math.sin(TAU * t) / (TAU * 1.15)));
-  }
-  return ys;
+  return (activeHead ?? DEFAULT_HEAD).rows;
 }
 
 function headGeometry(): THREE.BufferGeometry {
-  const rows = 72;
+  const ys = headRows();
+  const rows = ys.length;
   const cols = 96;
-  const ys: number[] = [];
-  for (let r = 0; r < rows; r++) {
-    const t = r / (rows - 1);
-    // More rows about the chin and the crown, where it turns fastest.
-    ys.push(0.004 + 0.99 * (t - Math.sin(TAU * t) / (TAU * 1.15)));
-  }
+  const head = activeHead ?? DEFAULT_HEAD;
   return rings(rows, cols, (r, c) => headAt(at(ys, r), (c / cols) * TAU), {
-    start: [FRONT(0) * 0.4 + 0.08, 0, 0],
-    end: [0, 1, 0],
+    start: head.chin,
+    end: head.crown,
   });
 }
 
@@ -637,13 +652,12 @@ const LAYER = {
  *  its columns round from the back (so the picture's seam is under the hair),
  *  `u` across them, `v` the height from chin to crown. The seam's vertices
  *  are twice, and share their normals. */
-const HEAD_ROWS = 72;
 const HEAD_COLS = 96;
 function headGeometryMapped(): THREE.BufferGeometry {
-  const rows = HEAD_ROWS;
+  const ys = headRows();
+  const rows = ys.length;
   const cols = HEAD_COLS;
   const across = cols + 1;
-  const ys = headRows();
   const position: number[] = [];
   const uv: number[] = [];
   for (let r = 0; r < rows; r++)
@@ -662,8 +676,7 @@ function headGeometryMapped(): THREE.BufferGeometry {
     }
   // A fan to each pole, a vertex of its own to each triangle so its picture
   // is not smeared across the seam.
-  const chin: V3 = [FRONT(0) * 0.4 + 0.08, 0, 0];
-  const crown: V3 = [0, 1, 0];
+  const { chin, crown } = activeHead ?? DEFAULT_HEAD;
   for (const [pole, row, v, first] of [
     [chin, 0, 0, true],
     [crown, rows - 1, 1, false],
@@ -711,8 +724,9 @@ function headGeometryMapped(): THREE.BufferGeometry {
 function seamedNormals(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const normal = geometry.getAttribute("normal");
   const across = HEAD_COLS + 1;
+  const count = headRows().length;
   const sum = new THREE.Vector3();
-  for (let r = 0; r < HEAD_ROWS; r++) {
+  for (let r = 0; r < count; r++) {
     const first = r * across;
     const last = first + HEAD_COLS;
     sum
@@ -722,7 +736,7 @@ function seamedNormals(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
     normal.setXYZ(first, sum.x, sum.y, sum.z);
     normal.setXYZ(last, sum.x, sum.y, sum.z);
   }
-  const poles = HEAD_ROWS * across;
+  const poles = count * across;
   for (let c = 0; c < HEAD_COLS; c++) {
     normal.setXYZ(poles + c, 0, -1, 0);
     normal.setXYZ(poles + HEAD_COLS + c, 0, 1, 0);
@@ -3123,6 +3137,18 @@ function animeNodes(
     );
 
   const style = headSpec?.hair ?? "twintails";
+  const illustrated = isIllustrated(headSpec);
+  // An illustrated head's hair is the picture's: its tie dark, flat as it is.
+  // `hairBase` is the picture's own (sRGB: what its atlas is filled with);
+  // the engine's part and vertex colours are linear (and a GLB's COLOR_0 too),
+  // so the tails and the tie are drawn in `hairLinear`, converted once.
+  const hairBase: RGB = illustrated
+    ? hairColourOf(headSpec as AnimeHeadSpec, palette.hair)
+    : palette.hair;
+  const hairLinear: RGB = illustrated ? toLinear(hairBase) : palette.hair;
+  const flatHair: Toon = illustrated
+    ? { ...toonFor(hairLinear), shade: [1, 1, 1] }
+    : { ...hairToon, shade: [1, 1, 1] };
   if (shown("head")) {
     // The head: the figure's own, or the one an `animeHead` shapes, with
     // texture coordinates and, where it has pictures, the one it is drawn
@@ -3135,6 +3161,22 @@ function animeNodes(
     // (`isFlatToon`), no band across a cheek or a patch, and the head and the
     // patches of its eyes and mouth are one brightness.
     const pictureToon: Toon = { ...skinToon, shade: [1, 1, 1] };
+    // The illustrated hair's own picture: the head's, with the hair's colour
+    // where none reaches and no eye.
+    const hairPlan: HairPlan = {
+      eyeY: headSpec?.eyes.y ?? DEFAULT_EYES.y,
+      eyeSize: headSpec?.eyes.size ?? 1,
+      // (Across the face, the eyes' reach is a share of its half width.)
+      eyeX: headSpec?.eyes.x ?? DEFAULT_EYES.x,
+      ...(headSpec?.ears ? { ears: headSpec.ears } : {}),
+    };
+    let hairPicture: TextureAsset | undefined;
+    const hairAtlas = (): TextureAsset =>
+      (hairPicture ??= bakeHairAtlas(
+        headSpec as AnimeHeadSpec,
+        model,
+        hairBase,
+      ));
     const surface: BuiltNode = headSpec
       ? part(
           () =>
@@ -3162,16 +3204,39 @@ function animeNodes(
           [1.24, -0.2],
         ]
       : undefined;
+    // An illustrated head's hair is the front picture's: one cap and a lock
+    // at each temple that wear its hair by the head's own coordinates, in
+    // place of the generic cap, fringe, side locks, back locks and shine.
+    const hairParts: SceneNode[] = illustrated
+      ? [
+          part(
+            () => headSpace(illustratedCap(scalp, hairPlan)),
+            hairLinear,
+            flatHair,
+            { name: "illustrated hair", picture: hairAtlas },
+          ),
+          ...SIDES.map(([, z]) =>
+            part(
+              () => headSpace(templeLock(scalp, z as -1 | 1)),
+              hairLinear,
+              flatHair,
+              { name: "temple lock", picture: hairAtlas },
+            ),
+          ),
+        ]
+      : [
+          part(() => headSpace(hairCap()), palette.hair, hairToon),
+          part(() => headSpace(merged(bangs())), palette.hair, hairToon),
+          part(
+            () => headSpace(merged(sideLocks(sideAngles))),
+            palette.hair,
+            hairToon,
+          ),
+        ];
     const headParts: SceneNode[] = [
       surface,
-      part(() => headSpace(hairCap()), palette.hair, hairToon),
-      part(() => headSpace(merged(bangs())), palette.hair, hairToon),
-      part(
-        () => headSpace(merged(sideLocks(sideAngles))),
-        palette.hair,
-        hairToon,
-      ),
-      ...(style === "twintails"
+      ...hairParts,
+      ...(style === "twintails" && !illustrated
         ? [part(() => headSpace(merged(backLocks())), palette.hair, hairToon)]
         : style === "bob"
           ? [
@@ -3182,11 +3247,15 @@ function animeNodes(
               ),
             ]
           : []),
-      part(
-        () => headSpace(shine()),
-        lerp3(palette.hair, WHITE, 0.55),
-        toonFor(palette.hair, { outline: 0 }),
-      ),
+      ...(illustrated
+        ? []
+        : [
+            part(
+              () => headSpace(shine()),
+              lerp3(palette.hair, WHITE, 0.55),
+              toonFor(palette.hair, { outline: 0 }),
+            ),
+          ]),
       ...(headSpec?.ears
         ? SIDES.map(([, z]) =>
             part(
@@ -3214,6 +3283,9 @@ function animeNodes(
           : undefined,
       ),
     ];
+    // Near black, with a trace of the hair's hue.
+    const tieColour = lerp3(times(hairLinear, 0.06), [0.01, 0.01, 0.012], 0.5);
+    const flatTie: Toon = { ...toonFor(tieColour), shade: [1, 1, 1] };
     // The scrunchies that tie the tails, each with a bow.
     for (const [side] of style === "twintails" ? SIDES : []) {
       const root = J(`twin tail ${side} 1`);
@@ -3253,8 +3325,13 @@ function animeNodes(
         );
         return g;
       };
-      headParts.push(part(scrunchie, cloth, clothToon));
-      headParts.push(part(() => bow(centre, axis, S), cloth, clothToon));
+      if (illustrated) {
+        // A dark tie, and no bow.
+        headParts.push(part(scrunchie, tieColour, flatTie));
+      } else {
+        headParts.push(part(scrunchie, cloth, clothToon));
+        headParts.push(part(() => bow(centre, axis, S), cloth, clothToon));
+      }
     }
     attach("head", headParts);
   }
@@ -3316,7 +3393,11 @@ function animeNodes(
       const line = [...names, `twin tail ${side} tip`].map(J);
       skinned(
         ["head", `twin tail ${side} tip`],
-        [part(() => twinTail(line, unit, z), palette.hair, hairToon)],
+        [
+          illustrated
+            ? part(() => illustratedTail(line, unit), hairLinear, flatHair)
+            : part(() => twinTail(line, unit, z), palette.hair, hairToon),
+        ],
       );
     }
   void darkHair;

@@ -513,7 +513,15 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   A missing or unreadable picture is a warning and the face is drawn from its own features instead; blinks, winks,
   expressions and vowels still work over the pictures (the painted eyes and mouth are taken out of the head's picture
   and shown as separate pieces at rest, so a blink or a mouth shape draws on clean skin; at most 4 heads a model draw
-  their pictures). Without a picture it still shapes the head. Write the
+  their pictures). Without a picture it still shapes the head. An optional line of its own, illustrated (no
+  values; needs a front picture, else it is warned of and ignored), draws the HAIR from the front picture too, for a
+  character whose picture already has detailed bangs: ONE smooth cap over the scalp (the picture's own hair and parted
+  fringe projected on it by the head's fixed texture coordinates; the side picture, where given, shows on its sides) and
+  a long tapering lock at each temple, smoother broad twin tails with a dark tie and no bow, and a smoother head
+  (elliptical sections from chin to neck; a given profile is followed at the middle of the face only; sunken eye
+  orbits; the mouth's corners fall away). It REPLACES the generic hair (cap, fringe, side and back locks, shine), so
+  never add a second fringe; hair, ears, eyes and the rest keep working. Unlit and flat like the face. Leave it
+  out for the default look. Write the
   pictures' names exactly as the host tells you; make the front picture a flat, front-on face and the profile the
   same face from its right side (facing right):
   rig anime {
@@ -525,6 +533,14 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           teeth smile grin
           front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
           side "side.png" facing right eyes 0.8 0.42 mouth 0.9 0.7
+      }
+  }
+  For a front picture that already has its hair drawn (opt-in; add one line):
+  rig anime {
+      animeHead {
+          front "front.png" eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+          side "side.png" facing right
+          illustrated
       }
   }
 - toon (not upstream's: cel shading for any shape, a material line: toon, or toon with any of shade R G B (the colour

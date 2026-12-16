@@ -102,6 +102,17 @@ export interface AnimeHeadSpec {
   seam: number;
   front?: HeadImage;
   side?: HeadImage;
+  /** `illustrated`: the hair is drawn from the front picture too (one smooth
+   *  cap swept from the crown to the fringe, locks at the temples, smooth
+   *  tails), in place of the generic hair. Only where there is a front
+   *  picture (`isIllustrated`). */
+  illustrated?: boolean;
+}
+
+/** Whether a head's hair is the picture's: asked for, and a front picture to
+ *  draw it from. */
+export function isIllustrated(spec: AnimeHeadSpec | undefined): boolean {
+  return spec?.illustrated === true && spec.front !== undefined;
 }
 
 /** What a head says nothing of is as the figure always had it. */
@@ -185,12 +196,13 @@ export const HEAD_LINES = [
   "rest",
   "front",
   "side",
+  "illustrated",
   "blend",
   "seam",
 ] as const;
 
 const USAGE =
-  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `profile 0 0.2 0.5 0.34 1 0`, `eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `blend 0.3`';
+  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `profile 0 0.2 0.5 0.34 1 0`, `eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `illustrated`, `blend 0.3`';
 
 const finite = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n);
@@ -485,6 +497,15 @@ export function resolveAnimeHead(
         spec.rest = found as HeadExpression;
         break;
       }
+      case "illustrated": {
+        if (tokens.length > 0)
+          fail(
+            line,
+            "`illustrated` is a line of its own, with nothing after it",
+          );
+        spec.illustrated = true;
+        break;
+      }
       case "front":
       case "side": {
         const [first, ...rest] = tokens;
@@ -592,6 +613,12 @@ export function resolveAnimeHead(
       "`animeHead` has a `side` picture and no `front` one: the side is laid with the front, so the head is drawn in the skin colour — give the `front` picture too",
     );
     delete spec.side;
+  }
+  if (spec.illustrated && !spec.front) {
+    warn(
+      "`animeHead`'s `illustrated` draws the hair from the `front` picture, and there is none: the hair is the figure's own",
+    );
+    delete spec.illustrated;
   }
   if (spec.front && !paintAsked) spec.paint = new Set(PAINTABLE);
   // (Lips unsaid: a head with a picture has some, one without is as it was.)
@@ -941,4 +968,93 @@ export function bakeHeadAtlases(
     clean: { width: size, height: size, data: clean },
     regions,
   };
+}
+
+// ── The illustrated hair ───────────────────────────────────────────────────
+
+/** The colour the front picture's hair is, read where hair is at the top of
+ *  the head (the median of a few places there, so a highlight or a parting
+ *  does not tint it): what the cap, the locks and the tails are drawn in
+ *  where no picture reaches. `fallback` where the picture has nothing there. */
+export function hairColourOf(spec: AnimeHeadSpec, fallback: RGB): RGB {
+  const { front } = spec;
+  if (!front) return fallback;
+  const place = frontPlace(spec, front);
+  const out = [0, 0, 0];
+  const found: number[][] = [[], [], []];
+  for (const y of [0.74, 0.8, 0.86])
+    for (const z of [-0.14, -0.07, 0, 0.07, 0.14]) {
+      const [px, py] = place(z * spec.width, y);
+      if (sampleImage(front, px, py, out) < 0.9) continue;
+      for (let c = 0; c < 3; c++) (found[c] as number[]).push(out[c] as number);
+    }
+  if ((found[0] as number[]).length === 0) return fallback;
+  const middle = (list: number[]): number => {
+    const sorted = [...list].sort((a, b) => a - b);
+    return (sorted[Math.floor(sorted.length / 2)] as number) / 255;
+  };
+  return [
+    middle(found[0] as number[]),
+    middle(found[1] as number[]),
+    middle(found[2] as number[]),
+  ];
+}
+
+/** The picture the illustrated hair is drawn with: the head's own picture
+ *  (the same laying, the same columns and rows, so the hair the front picture
+ *  has is on the cap where it is in the picture, and the side picture is on
+ *  its sides) with `hair` where no picture reaches, and with each eye's place
+ *  taken out (`hair` there too), so that nothing the cap or a lock shows is
+ *  ever an eye. */
+export function bakeHairAtlas(
+  spec: AnimeHeadSpec,
+  surface: HeadSurface,
+  hair: RGB,
+  size = ATLAS,
+): TextureAsset {
+  const atlas = bakeHeadAtlas(spec, surface, hair, size);
+  const bytes = hair.map((c) => clamp01(c) * 255);
+  const k = Math.max(1, spec.eyes.size);
+  for (const side of [-1, 1] as const) {
+    const region = {
+      z: side * spec.eyes.x * spec.width,
+      y: spec.eyes.y,
+      rz: 0.17 * k * spec.width,
+      ry: 0.095 * k,
+    };
+    const rowFrom = Math.max(
+      0,
+      Math.floor((1 - (region.y + region.ry)) * size),
+    );
+    const rowTo = Math.min(
+      size - 1,
+      Math.ceil((1 - (region.y - region.ry)) * size),
+    );
+    for (let row = rowFrom; row <= rowTo; row++) {
+      const y = Math.min(0.994, Math.max(0.004, 1 - (row + 0.5) / size));
+      // The face's half of the columns.
+      for (
+        let column = Math.floor(size * 0.25);
+        column < size * 0.75;
+        column++
+      ) {
+        const angle = Math.PI + ((column + 0.5) / size) * Math.PI * 2;
+        const [, , z] = surface.at(y, angle);
+        const r = Math.hypot(
+          (z - region.z) / region.rz,
+          (y - region.y) / region.ry,
+        );
+        if (r >= 1) continue;
+        const mask = 1 - smoothstep(0.85, 1, r);
+        const at = (row * size + column) * 4;
+        for (let c = 0; c < 3; c++) {
+          const was = atlas.data[at + c] as number;
+          atlas.data[at + c] = Math.round(
+            was + ((bytes[c] as number) - was) * mask,
+          );
+        }
+      }
+    }
+  }
+  return atlas;
 }

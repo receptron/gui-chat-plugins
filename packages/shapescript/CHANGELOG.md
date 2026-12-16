@@ -12,6 +12,16 @@ twintails|bob|long`, teeth by expression, and `front "…"` / `side "…"` pictu
   soft. `mouth lips L spread S` gives the mouth real relief (corners too), independent of the
   nose. At most 4 heads per model draw pictures. Missing pictures are warnings. A model without
   `animeHead` is unchanged. New "Anime portrait" sample.
+- **`illustrated` hair for `animeHead`** (opt-in line, needs a `front` picture): the picture's own
+  hair is projected by the head's fixed texture coordinates onto one smooth scalp cap, with a
+  tapering lock at each temple and smoother tails, in place of the generic hair (no doubled
+  bangs); the head becomes centred elliptical sections with a smooth chin-to-neck profile, a
+  `profile` followed at the middle only, sunken eye orbits, falling mouth corners and denser rows
+  around the features. A `profile` fades into the default dome above 0.85 so the crown stays round;
+  temple locks reach below the chin and turn in toward the neck; tails are full to 0.72 of their
+  length with separate curved tips, warm shadows and a painted glint (vertex colours, converted
+  from the picture's sRGB to linear once; the atlas stays sRGB) and a near-black tie. Heads that do
+  not say it are unchanged.
 - `drawTextures: "mapped"` keeps pictures laid by a shape's own coordinates; GLB export writes
   each picture once (shared by the pieces that use it); `export/png.ts` writes PNGs.
 - **Painted eyes and mouth stay visible.** The patch over a painted feature is now a block of

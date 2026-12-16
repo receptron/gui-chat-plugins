@@ -3747,6 +3747,37 @@ picture. Pictures are RGBA, at most 2048 pixels a side. A name with no picture i
 the face keeps its own features. In `shapescript-mcp`, the pictures come in a call (at most 4, a
 PNG of at most 1,500,000 bytes each) and are not shared with a model.
 
+**Illustrated hair.** When the front picture already draws its hair well (detailed bangs, a
+parting), add one line, `illustrated`, to the `animeHead`. The hair is then the picture's own, not
+the generic hair laid over it:
+
+```
+rig anime {
+    animeHead {
+        front "front.png" eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        side "side.png" facing right
+        illustrated
+    }
+}
+```
+
+- One smooth scalp cap runs from the crown to the fringe (its edge sits just above the eyes at
+  the middle, at the temples a little under their top, and 0.16 at the back), lifted 0.02–0.04
+  off the head, with the head's own fixed texture coordinates, so the picture's hair and parting
+  are projected onto it (the side picture shows on the sides). It is closed, needs no camera,
+  and never covers an eye or an ear. A long tapering lock hangs at each temple to just below the
+  chin, and the twin tails are broader and smoother, tied dark, with no bow. The generic cap,
+  fringe, side locks, back locks and shine are not drawn, so the bangs are never doubled.
+  `hair`, `ears`, `eyes` and the rest of the block keep working; the hair is flat and unlit like
+  the face.
+- The head is smoother too: centred elliptical sections from the chin to the neck (no flat shelf
+  under the chin), a `profile` followed at the middle of the face only (about 0.075 wide at the
+  nose to 0.13 at the lips), sunken eye orbits, mouth corners that fall away so a smile shows
+  from the side, and more rows around the chin, nose, lips and eyes (the eye and mouth patches
+  are on the same rows).
+- Needs a `front` picture (else it is warned of and ignored). A head that does not say it is
+  exactly as it was. The hair is drawn with one more 1024 × 1024 picture, made once per head.
+
 The sample "An Idol's Encore" has the default colours sing and dance eight bars on a lit stage
 to an original tune: the camera cuts to her face as she winks with a peace sign, circles her
 spin, goes low for the kick and cranes up for the end, under stars and confetti.
