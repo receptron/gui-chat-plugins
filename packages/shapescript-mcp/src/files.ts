@@ -23,6 +23,7 @@ import {
   MOST_PICTURE_BYTES,
   MOST_PICTURE_PIXELS,
   MOST_PICTURE_SIDE,
+  MOST_PICTURES,
 } from "./pictures";
 
 /** The inputs a host may fill with a file, and the name a script reads each
@@ -231,31 +232,32 @@ export async function filePicturesIn(
       };
     parsed.push({ param, file });
   }
-  // Together, and at most these two: a call cannot make the server read more.
-  const read = await Promise.all(
-    parsed.map(async ({ param, file }) => {
-      try {
-        const bytes = await fetchFile(file.download_url, fetcher);
-        const decoded = await decodePng(bytes, {
-          maxSide: MOST_PICTURE_SIDE,
-          maxPixels: MOST_PICTURE_PIXELS,
-        });
-        return { param, decoded } as const;
-      } catch (cause) {
-        if (cause instanceof FileError || cause instanceof PngError)
-          return {
-            param,
-            error: `\`${param.property}\` (the ${param.what} picture) was not used: ${cause.message}.`,
-          } as const;
-        throw cause;
-      }
-    }),
-  );
-  for (const one of read)
-    if ("error" in one) return { ok: false, message: one.error };
-  for (const one of read) {
-    if (!("decoded" in one)) continue;
-    const { param, decoded } = one;
+  // Before any network: the files and the inline pictures together may not
+  // pass the most a call may carry (`taken` holds the inline names).
+  if (taken.size + parsed.length > MOST_PICTURES)
+    return {
+      ok: false,
+      message: `more than ${MOST_PICTURES} pictures in all (\`textures\` and the files together)`,
+    };
+  // One at a time, and at most these two: each is read, decoded and fitted to
+  // its small copy before the next is fetched, so only one full-size decode
+  // is alive at once, and a call cannot make the server read more.
+  for (const { param, file } of parsed) {
+    let decoded;
+    try {
+      const bytes = await fetchFile(file.download_url, fetcher);
+      decoded = await decodePng(bytes, {
+        maxSide: MOST_PICTURE_SIDE,
+        maxPixels: MOST_PICTURE_PIXELS,
+      });
+    } catch (cause) {
+      if (cause instanceof FileError || cause instanceof PngError)
+        return {
+          ok: false,
+          message: `\`${param.property}\` (the ${param.what} picture) was not used: ${cause.message}.`,
+        };
+      throw cause;
+    }
     const kept = fitPixels(decoded, KEPT_PICTURE_PIXELS);
     assets[param.name] = kept;
     notes.push(

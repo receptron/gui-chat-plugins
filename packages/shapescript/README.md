@@ -3730,6 +3730,19 @@ fist|peace|point [left|right|both]` turns the fingers over what the dance does. 
 - Script lights add up on a toon's flat colours: light one softly, so that all the lights on it
   come to about 1.
 
+**Faces from pictures.** `animeHead` may draw a face from a front and a side picture the host
+supplies (`setTextureAssets`, or `textures` in one conversion's options; see "Textures"):
+
+```
+animeHead { front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7;
+            side "side.png" facing right }
+```
+
+`facing` is `left` or `right` (default `right`): the way the profile's face is turned in the
+picture. Pictures are RGBA, at most 2048 pixels a side. A name with no picture is left out and
+the face keeps its own features. In `shapescript-mcp`, the pictures come in a call (at most 4, a
+PNG of at most 1,500,000 bytes each) and are not shared with a model.
+
 The sample "An Idol's Encore" has the default colours sing and dance eight bars on a lit stage
 to an original tune: the camera cuts to her face as she winks with a peace sign, circles her
 spin, goes low for the kick and cranes up for the end, under stars and confetti.

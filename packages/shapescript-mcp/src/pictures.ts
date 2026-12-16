@@ -4,8 +4,9 @@
 // What a call may carry is small and fixed, and all of it is checked before a
 // byte is decoded. The pictures come INLINE, as base64 of a PNG (or a
 // `data:image/png;base64,` address): the server never fetches an address a
-// caller gives it (a URL, a file id, a host's download link), whatever it
-// points at. Nothing is kept: the pictures live as long as the call, go to the
+// caller puts in `textures` (a URL, a file id, a host's download link),
+// whatever it points at. The one exception is the host's own file given as
+// `frontImage` / `sideImage`, read by files.ts from one trusted host only. Nothing is kept: the pictures live as long as the call, go to the
 // view of that call alone, and are never saved with a draft or a shared model.
 import type { TextureAsset, TextureAssets } from "@gui-chat-plugin/shapescript";
 import { decodePng, fitPixels, PngError } from "./png";

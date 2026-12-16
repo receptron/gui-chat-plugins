@@ -152,7 +152,7 @@ const FIRST = [
   "- Build a long model along ONE axis and keep it there: give every part its place with `position` in the same frame, and avoid turning the whole body with `orientation` when its details are placed without it.",
   "- A CHARACTER from reference pictures (a rig `anime` with an `animeHead` block; the reference tells its `front` and `side` lines and landmarks): pictures go in `textures` of " +
     `${CHECK_TOOL} and ${PRESENT_TOOL}, each { name, data: base64 of a PNG }, and the script names them (\`front "front.png"\`). Where the host gives tools its generated or attached files (ChatGPT), pass them as \`frontImage\` and \`sideImage\` instead: they are read as "front.png" and "side.png". ` +
-    "With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no addresses: you (the host) make the pictures and send their bytes. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. " +
+    'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage` or `sideImage`, from the host\'s own file service (https, oaiusercontent.com only), at most 2 files of 1500000 bytes each, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
     `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
   "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
   "",
@@ -177,7 +177,7 @@ const TIME_INPUT = {
 const TEXTURES_INPUT = {
   type: "array",
   maxItems: MOST_PICTURES,
-  description: `Optional: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link, and an entry that gives one is refused. Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
+  description: `Optional: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link given here, and an entry that gives one is refused (a host's own file goes in \`frontImage\`/\`sideImage\` instead). Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
   items: {
     type: "object",
     properties: {
@@ -206,7 +206,10 @@ const fileInput = (what: string, name: string) => ({
 });
 const FILE_INPUTS = {
   frontImage: fileInput("front", "front.png"),
-  sideImage: fileInput("side (profile, facing right)", "side.png"),
+  sideImage: fileInput(
+    'side (profile, the face turned to the right; for one turned left, write `facing left` after `side "side.png"` in the script)',
+    "side.png",
+  ),
 };
 /** Which inputs a host fills with files (the host's own key). */
 const FILE_PARAM_NAMES = FILE_PARAMS.map(({ property }) => property);

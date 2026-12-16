@@ -589,6 +589,39 @@ describe("through the tools", () => {
     assert.match(words(many), /more than 4 pictures in all/);
   });
 
+  it("counts files and inline pictures together before any request is made", async () => {
+    const { fetcher, calls } = mock(() => okPng());
+    const read = await filePicturesIn(
+      { frontImage: file("front"), sideImage: file("side") },
+      new Set(["a.png", "b.png", "c.png"]),
+      fetcher,
+    );
+    assert.equal(read.ok, false);
+    assert.match(read.ok ? "" : read.message, /more than 4 pictures in all/);
+    assert.equal(calls.length, 0);
+  });
+
+  it("reads one file fully before the next is requested", async () => {
+    const order: string[] = [];
+    const fetcher = (async (address: RequestInfo | URL) => {
+      const mark = /\.com\/(\w+)\?/.exec(String(address))?.[1];
+      order.push(`start ${mark}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      order.push(`end ${mark}`);
+      return okPng();
+    }) as typeof fetch;
+    const read = await filePicturesIn(
+      {
+        frontImage: file("a"),
+        sideImage: file("b"),
+      },
+      new Set(),
+      fetcher,
+    );
+    assert.ok(read.ok);
+    assert.deepEqual(order, ["start a", "end a", "start b", "end b"]);
+  });
+
   it("leaves a call with no file as it was: no request is made", async () => {
     const { fetcher, calls } = mock(() => okPng());
     const result = await post(

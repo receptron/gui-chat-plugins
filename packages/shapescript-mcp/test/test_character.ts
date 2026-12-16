@@ -7,10 +7,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import { CHECK_TOOL, PRESENT_TOOL, serve, type ToolResult } from "../src/index";
-import {
-  setTextureAssets,
-  shapeScriptToGlb,
-} from "@gui-chat-plugin/shapescript";
+import { shapeScriptToGlb } from "@gui-chat-plugin/shapescript";
 import { crc32, decodePng, fitPixels, PngError } from "../src/png";
 import { texturesIn } from "../src/textures";
 import {
@@ -863,34 +860,35 @@ describe("a character with pictures, through check and present", () => {
     // the script, with the pictures it was sent.
     const received = texturesIn(meta.shape.textures);
     assert.ok(received, "the view reads the pictures");
-    setTextureAssets(received);
-    try {
-      const glb = await shapeScriptToGlb(meta.shape.script);
-      const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-      const json = JSON.parse(
-        new TextDecoder().decode(
-          glb.subarray(20, 20 + view.getUint32(12, true)),
-        ),
-      ) as { images?: { mimeType: string }[] };
-      assert.equal(
-        json.images?.length,
-        2,
-        "the head's picture and its patches'",
+    // Per conversion, as the view's download does: nothing global is set.
+    const imagesIn = (bytes: Uint8Array): unknown[] | undefined => {
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
       );
-      assert.equal(json.images?.[0]?.mimeType, "image/png");
-      // Without them (a view that was sent none) the head is a plain colour.
-      setTextureAssets(null);
-      const plain = await shapeScriptToGlb(meta.shape.script);
-      const pv = new DataView(plain.buffer, plain.byteOffset, plain.byteLength);
-      const plainJson = JSON.parse(
-        new TextDecoder().decode(
-          plain.subarray(20, 20 + pv.getUint32(12, true)),
-        ),
-      ) as { images?: unknown[] };
-      assert.equal(plainJson.images, undefined);
-    } finally {
-      setTextureAssets(null);
-    }
+      return (
+        JSON.parse(
+          new TextDecoder().decode(
+            bytes.subarray(20, 20 + view.getUint32(12, true)),
+          ),
+        ) as { images?: unknown[] }
+      ).images;
+    };
+    const made = imagesIn(
+      await shapeScriptToGlb(meta.shape.script, { textures: received }),
+    );
+    assert.equal(made?.length, 2, "the head's picture and its patches'");
+    // The next model, with none of its own (the view passes {}), is not given
+    // these: nothing was left behind for it, global or otherwise.
+    assert.equal(
+      imagesIn(await shapeScriptToGlb(meta.shape.script, { textures: {} })),
+      undefined,
+    );
+    assert.equal(
+      imagesIn(await shapeScriptToGlb(meta.shape.script)),
+      undefined,
+    );
   });
 
   it("leaves a plain model's answer as it was", async () => {
