@@ -3,10 +3,15 @@
 // no DOM here. There is no other source: a script's name is looked up in this
 // list and is never made into an address by itself.
 
+/** The commit of receptron/mulmocast-media the files are read at: the view's
+ *  and the one `get_motion_info`'s numbers were worked out from. After a change
+ *  here, run scripts/generate-motion-data.ts. */
+export const ANI_COMMIT = "9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda";
+
 /** Where the files are: receptron/mulmocast-media's vrm/, read from GitHub
  *  directly (it answers any origin). */
 export const ANI_ORIGIN = "https://raw.githubusercontent.com";
-export const ANI_BASE = `${ANI_ORIGIN}/receptron/mulmocast-media/main/vrm/`;
+export const ANI_BASE = `${ANI_ORIGIN}/receptron/mulmocast-media/${ANI_COMMIT}/vrm/`;
 export const ANI_CREDITS_URL = `${ANI_BASE}credits.txt`;
 
 /** The avatar, as a script names it. */

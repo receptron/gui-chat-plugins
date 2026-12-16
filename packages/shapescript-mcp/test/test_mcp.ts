@@ -10,6 +10,7 @@ import {
   MOST_BATCH,
   MOST_REQUEST_BYTES,
   MOST_SCRIPT_BYTES,
+  MOTION_TOOL,
   PRESENT_TOOL,
   SERVER_VERSION,
   VIEW_URI,
@@ -99,11 +100,11 @@ describe("the handshake", () => {
 });
 
 describe("the tools", () => {
-  it("lists three, all read-only, and only the present tool has the view", async () => {
+  it("lists four, all read-only, and only the present tool has the view", async () => {
     const { tools } = await ask<{ tools: Tool[] }>("tools/list");
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      [GUIDE_TOOL, CHECK_TOOL, PRESENT_TOOL],
+      [GUIDE_TOOL, CHECK_TOOL, PRESENT_TOOL, MOTION_TOOL],
     );
     for (const tool of tools)
       assert.equal(tool.annotations.readOnlyHint, true, tool.name);
@@ -638,8 +639,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.8.0.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.9.0.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.8.0.html",
       "ui://shapescript/view-0.7.0.html",
       "ui://shapescript/view-0.6.0.html",
       "ui://shapescript/view-0.5.0.html",

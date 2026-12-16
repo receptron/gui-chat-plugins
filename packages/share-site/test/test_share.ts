@@ -231,6 +231,7 @@ describe("the site, after it was ShapeScript's alone", () => {
           "get_shapescript_guide",
           "check_shapescript",
           "present_shapescript",
+          "get_motion_info",
           "show_shapescript",
           "share_shapescript",
         ],
