@@ -55,6 +55,7 @@ import {
   AnimateLines,
   SkeletonNode,
   RigClipOption,
+  RigHeadNode,
   RigNode,
   RigOptionName,
   IkNode,
@@ -294,6 +295,7 @@ import {
   applyTexture,
   applyTriplanarTexture,
   findTextureAsset,
+  markMapped,
   textureAssetProblem,
   textureAssets,
   textureFromAsset,
@@ -376,6 +378,12 @@ import {
   type AnimeMouth,
 } from "./anime";
 import { animeSwings } from "./animeBones";
+import {
+  MOST_PICTURE_HEADS,
+  resolveAnimeHead,
+  type AnimeHeadSpec,
+  type HeadToken,
+} from "./animeHead";
 import {
   bakeDance,
   type BakedDance,
@@ -1023,8 +1031,10 @@ export interface ConversionOptions {
   /** `false` builds the model without its pictures: every shape in its plain
    *  colour, with the same warnings and the same `sceneInfoOf(…).textures`.
    *  For what cannot draw a picture (an export, a check that only reads the
-   *  report). Defaults to true. */
-  drawTextures?: boolean;
+   *  report). Defaults to true. `"mapped"` draws only the pictures a shape is
+   *  laid with by its own texture coordinates (an `animeHead`'s, a sphere's):
+   *  the ones that survive in a GLB and that a flat-shaded picture can read. */
+  drawTextures?: boolean | "mapped";
 }
 
 // Conversion runs synchronously on the browser's main thread, and the script is
@@ -1795,7 +1805,9 @@ export class Converter {
 
     try {
       this.addChildren(group, nodes);
-      const textures = this.finishTextures(group);
+      const textures = [
+        ...new Set([...this.finishTextures(group), ...this.headTextures]),
+      ];
       this.finishGrains(group);
       this.finishRefractions(group);
       finishToons(group);
@@ -1828,6 +1840,26 @@ export class Converter {
 
     return group;
   }
+
+  /** Whether every kind of picture is drawn: not for `drawTextures: false`,
+   *  and not for `"mapped"`, which draws only what a shape's own texture
+   *  coordinates lay. */
+  private get drawsAllTextures(): boolean {
+    return (
+      this.options.drawTextures !== false &&
+      this.options.drawTextures !== "mapped"
+    );
+  }
+
+  /** The pictures an `animeHead` was laid from, by name: told with the
+   *  textures the script drew, so a host that moves the pictures to a viewer
+   *  moves these too. */
+  private readonly headTextures = new Set<string>();
+  /** The texture each picture a shape's own coordinates lay is, so that a
+   *  picture used by several parts is one texture. */
+  private readonly pictureTextures = new Map<TextureAsset, THREE.DataTexture>();
+  /** How many heads with pictures this model has had (`MOST_PICTURE_HEADS`). */
+  private pictureHeads = 0;
 
   private get maxNodes(): number {
     return this.options.maxNodes ?? DEFAULT_MAX_NODES;
@@ -4112,6 +4144,21 @@ export class Converter {
       material = material.clone();
       material.side = THREE.DoubleSide;
     }
+    if (node.picture && this.options.drawTextures !== false) {
+      // Laid by the geometry's own coordinates, so it is the same in every
+      // viewer, and kept by a GLB (`markMapped`).
+      const picture = node.picture();
+      const standard = material as THREE.MeshStandardMaterial;
+      // One texture for one picture: a head and the patches of it that move
+      // are drawn from the same pixels, held (and written) once.
+      let texture = this.pictureTextures.get(picture);
+      if (!texture) {
+        texture = textureFromAsset(picture, node.name ?? "picture");
+        this.pictureTextures.set(picture, texture);
+      }
+      applyTexture(standard, texture);
+      markMapped(standard);
+    }
     const mesh = this.makeMesh(geometry, material);
     if (node.name) mesh.name = node.name;
     this.applyCurrentTransform(mesh);
@@ -4642,6 +4689,8 @@ export class Converter {
         made.set(name, (laid = {}));
       }
       if (this.options.drawTextures === false) continue;
+      if (this.options.drawTextures === "mapped" && projection !== "uv")
+        continue;
       const other = laid.uv ?? laid.triplanar;
       const texture = (laid[projection] ??= wrapTextureFor(
         other ? other.clone() : textureFromAsset(asset, name),
@@ -4670,15 +4719,14 @@ export class Converter {
           const noisy = material as THREE.MeshStandardMaterial;
           // The noise is the material's either way (`noiseOf`); it is drawn
           // unless a picture was put there or nothing is to be drawn.
-          if (!noisy.map)
-            applyNoise(noisy, surface, this.options.drawTextures !== false);
+          if (!noisy.map) applyNoise(noisy, surface, this.drawsAllTextures);
         }
         const grain = material.userData[GRAIN_KEY] as Grain | undefined;
         if (grain === undefined) continue;
         Reflect.deleteProperty(material.userData, GRAIN_KEY);
         const standard = material as THREE.MeshStandardMaterial;
         if (standard.map) continue;
-        if (this.options.drawTextures === false) {
+        if (!this.drawsAllTextures) {
           // Its own all the same (`grainAskedOf`), as a noise is.
           noteGrain(standard, grain);
           continue;
@@ -4691,7 +4739,7 @@ export class Converter {
   /** After the pictures, the grains and the noises, whose shaders it adds to:
    *  each refracting material once, however many meshes it is on. */
   private finishRefractions(group: THREE.Group): void {
-    if (this.options.drawTextures === false) return;
+    if (!this.drawsAllTextures) return;
     const refracting = new Set<THREE.Material>();
     group.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -7616,6 +7664,12 @@ export class Converter {
             (hipsMoved[hipsMoved.length - 3 + axis] as number),
         ),
       ) < 0.02;
+    // Its own head, where the script shapes one.
+    if (node.head && kind !== "anime")
+      throw refuse(
+        `has an \`animeHead\` (line ${node.head.line}), which only a \`rig anime\` has`,
+      );
+    const headSpec = node.head ? this.animeHeadSpec(node.head) : undefined;
     const keyed =
       facePlan && facePlan.hands.length > 0
         ? animeHands(layout, facePlan, moved)
@@ -7685,6 +7739,7 @@ export class Converter {
                 bare,
                 facePlan ?? this.animeFace(node, 0),
                 swing,
+                headSpec,
               ),
               line,
             );
@@ -7774,9 +7829,56 @@ export class Converter {
     return group;
   }
 
-  /** A rig's `dance`: its lines read, its beat the `jingle`'s, and its moves
-   *  worked out (`dance.ts`). A `formation`'s marks for it are put in
-   *  seconds of the dance's beat. */
+  /** An `anime` rig's `animeHead`: its values evaluated and the block read
+   *  (`resolveAnimeHead`). The pictures it names are looked up as `texture`
+   *  looks them up, by the name as written, and told as used. */
+  private animeHeadSpec(head: RigHeadNode): AnimeHeadSpec {
+    const lines = head.lines.map((entry) => ({
+      line: entry.line,
+      name: entry.name,
+      tokens: entry.args.map((arg): HeadToken => {
+        if ("word" in arg) return arg;
+        const value = this.evaluator.evaluate(arg.value);
+        if (typeof value === "number" || typeof value === "string")
+          return { value };
+        throw new Error(
+          `\`animeHead\` (line ${entry.line}): \`${entry.name}\` takes numbers, words and quoted names`,
+        );
+      }),
+    }));
+    const spec = resolveAnimeHead(
+      lines,
+      (name) => {
+        const found = findTextureAsset(
+          name,
+          this.options.textures ?? textureAssets(),
+        );
+        if (found !== undefined) this.headTextures.add(name);
+        return found;
+      },
+      (words) => this.warn(words),
+    );
+    // Each head with pictures bakes two 1024 × 1024 pictures (8 MiB): a scene
+    // has room for a few, and the rest are drawn from their features, said
+    // (whether or not pictures are drawn here, so the warnings are the same).
+    if (spec.front && ++this.pictureHeads > MOST_PICTURE_HEADS) {
+      this.warn(
+        `an \`animeHead\` with pictures is the ${this.pictureHeads}th in this model, and ${MOST_PICTURE_HEADS} is the most: it is drawn without its pictures (its features drawn on)`,
+      );
+      delete spec.front;
+      delete spec.side;
+      spec.paint = new Set();
+    }
+    // Where no picture is drawn (an export that carries none), the features
+    // its pictures would have are drawn in their place: no face without eyes.
+    if (this.options.drawTextures === false) {
+      spec.paint = new Set();
+      delete spec.front;
+      delete spec.side;
+    }
+    return spec;
+  }
+
   /** An `anime` rig's `face` in seconds: its keys at the jingle's beats
    *  and bars, and the length its keys loop over — the rig's motion's, or,
    *  for a rig that stands still, a while past its last key. */

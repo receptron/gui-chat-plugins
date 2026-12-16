@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.6.0
+
+- Reference-driven anime characters. `check_shapescript` and `present_shapescript` take an optional
+  `textures`: up to 4 PNGs a host holds (`{ name, data }`, `data` the PNG as base64 or a
+  `data:image/png;base64,` address, at most 1.5 MB and 2048 pixels on a side) for a script to name
+  in an `animeHead` (`front "front.png"`, `side "side.png"`). They are read by a small decoder here
+  (colour types 0/2/3/4/6, 8 and 16 bits, every size checked before a byte is inflated; an
+  interlaced PNG is refused with the reason), made at most 512 × 512 and drawn on the head in the
+  pictures the assistant looks at, and go to the view of that call with the model
+  (`_meta.shape.textures`, now up to 4 MiB of pixels). Nothing is fetched: an entry that gives a
+  URL, a file id or a download link is refused with a sentence saying to send the PNG itself, and
+  where a host cannot send an image it made the answer of the tool says to build without pictures.
+  A picture sent and not named by the script is reported. The pictures are used for that call
+  alone: a draft keeps only the script, and sharing publishes only the script.
+- For ChatGPT, where an inline PNG cannot be sent: `check_shapescript` and `present_shapescript` (and
+  no other tool) take optional `frontImage` and `sideImage`, files as the host gives them
+  (`{ download_url, file_id, mime_type, file_name }`, declared in `_meta["openai/fileParams"]`),
+  read as `front.png` and `side.png`. Only an https address, with no port or credentials, on
+  `oaiusercontent.com` or a real subdomain is fetched: a plain GET with only an `accept` header, no
+  redirect followed, a 10 s limit and the body stopped at 1.5 MB as it streams; then the same PNG
+  reader and limits as inline pictures. Any other address is refused without a request, and no
+  answer names an address, a file id or a token. A file that cannot be read refuses the whole call
+  with a sentence saying to build without pictures. The Worker accepts them as it does the rest.
+- A character's face keeps its pictures through blink, wink, expressions and mouth shapes: the
+  painted eyes and mouth are taken out of the head's picture once (feathered, from the skin around)
+  and put back as separate pieces on the head's exact surface, visible at rest and replaced by the
+  drawn features when they move, so nothing is covered by a patch of colour. The view's GLB and
+  STL/USDZ downloads of a script now carry the head's pictures (the download built the model without
+  them before).
+- `check_shapescript` takes `inspect: "character"`: five separate pictures of a character made with
+  `animeHead` (front, 45°, side, back, and a face close-up), turned by the way its head faces, with
+  the head's pictures laid on it, to be compared with the references before the model is shown.
+  The sheet and the card draw a picture laid by a shape's own coordinates too (the engine's
+  `drawTextures: "mapped"`).
+- The guide says how to get a character's pictures: none given, generate an original front and
+  then a matching profile from it; only a front given, generate the side from it; both given, use
+  them. The server itself makes no pictures and calls no image service.
+- The view has a new address, `ui://shapescript/view-0.6.0.html`; the address of 0.5.0 is still
+  answered, as those before it are.
+
 ## 0.5.0
 
 - With the plugin's shared repeats: a model of thousands of one part (6,000 spheres are 6.5M

@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.6.0
+
+- **Reference-driven anime characters.** A `rig anime` takes an opt-in `animeHead` block: head
+  width, depth and chin, eye, nose and mouth controls, a sagittal `profile`, ears, `hair
+  twintails|bob|long`, teeth by expression, and `front "…"` / `side "…"` pictures (TextureAssets
+  the host names) laid on one continuous head by a fixed unwrap (crop, landmarks, mirrored side,
+  feathered join, no camera). Painted eyes and mouth are inpainted out of the head's picture once
+  and drawn back as independent overlays on the exact surface, so blink, wink, expressions and
+  vowels draw on clean skin with nothing pale or missing; the toon shade on a picture head is
+  soft. `mouth lips L spread S` gives the mouth real relief (corners too), independent of the
+  nose. At most 4 heads per model draw pictures. Missing pictures are warnings. A model without
+  `animeHead` is unchanged. New "Anime portrait" sample.
+- `drawTextures: "mapped"` keeps pictures laid by a shape's own coordinates; GLB export writes
+  each picture once (shared by the pieces that use it); `export/png.ts` writes PNGs.
+
 ## 8.5.0
 
 - **Repeated shapes are built once, and a model may draw four times what it allocates.** A

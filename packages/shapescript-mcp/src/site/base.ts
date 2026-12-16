@@ -27,6 +27,10 @@ export interface Env extends SiteEnv {
    *  picture. Those a shown model uses go to the view with it
    *  (`_meta.shape.textures`), up to `MOST_VIEW_TEXTURE_BYTES` of pixels. */
   textures?: TextureAssets;
+  /** How a host's file is read (`frontImage`, `sideImage`: only from the
+   *  host's own file service). Defaults to the platform's `fetch`; a test
+   *  gives its own, so that none is made. */
+  fetch?: typeof fetch;
 }
 
 /** The 3D model as a site keeps it: `Kind.key`. Never changed. */

@@ -265,6 +265,10 @@ export interface BuiltNode {
   /** Drawn from both sides: cloth that may fold over itself as it swings,
    *  which would otherwise show a hole where its back turns to the view. */
   double?: boolean;
+  /** A picture the shape is laid with by its own texture coordinates (an
+   *  `animeHead`'s), made when the shape is: drawn as it is, and written to a
+   *  GLB. Not drawn for `drawTextures: false`. */
+  picture?: () => import("./textures").TextureAsset;
 }
 
 /** A bare expression as a statement: a call that returns a shape (`face data`
@@ -1162,12 +1166,29 @@ export interface RigNode {
   /** `face { … }`: an `anime` rig's blinks, expressions, mouth and hands
    *  over time (`anime.ts`). */
   face?: RigFaceNode;
+  /** `animeHead { … }`: an `anime` rig's own head, features and pictures
+   *  (`animeHead.ts`). */
+  head?: RigHeadNode;
   /** `bare`: without the rig's own shapes, all of them or (`bare "head"`)
    *  those of the bones named. */
   bare?: { line: number; names: Expression[] };
   /** `position`, `orientation` and `size`, which place the whole of it. */
   properties: ShapeProperties;
   children: SceneNode[];
+}
+
+/** `animeHead { width 1.1; profile 0 0.2 0.5 0.34 1 0; eyes x 0.16 size 1.1;
+ *  front "front.png" crop 0.1 0 0.9 1 }` in an `anime` rig: a line each, its
+ *  words and values as they were written. What they mean is `animeHead.ts`'s
+ *  to say. */
+export interface RigHeadNode {
+  line: number;
+  lines: {
+    line: number;
+    name: string;
+    /** A bare word, or a value (a number, or a quoted name). */
+    args: ({ word: string } | { value: Expression })[];
+  }[];
 }
 
 /** `face { blink every 3; key bar 2 expression happy mouth a; key beat 9 wink

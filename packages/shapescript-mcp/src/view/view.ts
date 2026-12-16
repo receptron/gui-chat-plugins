@@ -22,6 +22,7 @@ import {
   shapeScriptToGlb,
   shapeScriptToStl,
   readViewpoint,
+  setTextureAssets,
   shapeScriptToUsdz,
   summarizeShapeReport,
   captionsAt,
@@ -67,7 +68,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.5.0" },
+  { name: "shapescript-view", version: "0.6.0" },
   {},
   { autoResize: true },
 );
@@ -264,6 +265,10 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
       const time = playing?.time;
       menu.remove();
       button.disabled = true;
+      // The file is made from the script, as the model on screen was: with
+      // the pictures the server sent for it, so a character's head is
+      // written with the picture it is drawn with (a GLB keeps it).
+      setTextureAssets(shape.textures ?? null);
       try {
         // (A model that stands still is asked for as it always was.)
         // An "(animated)" item's file stands the same way, and plays the

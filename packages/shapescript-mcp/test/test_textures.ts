@@ -117,8 +117,8 @@ describe("a deployment's textures", () => {
 
   it("stay behind past what one answer carries, and that is said", async () => {
     const big = {
-      width: 512,
-      height: 512,
+      width: 1024,
+      height: MOST_VIEW_TEXTURE_BYTES / (1024 * 4),
       data: new Uint8Array(MOST_VIEW_TEXTURE_BYTES),
     };
     const result = await callTool(
@@ -141,9 +141,9 @@ describe("a deployment's textures", () => {
 
   it("are not said to be drawn in the view when none of them is", async () => {
     const big = {
-      width: 1024,
-      height: 512,
-      data: new Uint8Array(1024 * 512 * 4),
+      width: 2048,
+      height: 1024,
+      data: new Uint8Array(2048 * 1024 * 4),
     };
     const result = await callTool(PRESENT_TOOL, 'texture "big"\nsphere', {
       view,
@@ -190,7 +190,7 @@ describe("a deployment's textures", () => {
       // Too large for one answer.
       [
         /is too large to send to the view/,
-        { width: 1024, height: 512, data: new Uint8Array(1024 * 512 * 4) },
+        { width: 2048, height: 1024, data: new Uint8Array(2048 * 1024 * 4) },
       ],
       // Too large for the engine.
       [
@@ -262,7 +262,7 @@ describe("the textures the view reads", () => {
       return decode(text);
     };
     try {
-      const half = filled(512, 256, 1);
+      const half = filled(512, MOST_VIEW_TEXTURE_BYTES / 2 / (512 * 4), 1);
       const read = texturesIn({
         a: json(half),
         b: json(half),

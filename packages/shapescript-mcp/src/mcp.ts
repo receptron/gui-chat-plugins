@@ -32,7 +32,25 @@ import {
   type TextureAssetJson,
   type TextureAssets,
 } from "@gui-chat-plugin/shapescript";
-import { renderCard, renderSheet, SHEET_CAPTION, SHEET_DRAWS } from "./render";
+import {
+  renderCard,
+  renderInspection,
+  renderSheet,
+  SHEET_CAPTION,
+  SHEET_DRAWS,
+} from "./render";
+import {
+  FILE_INPUT,
+  FILE_PARAMS,
+  filePicturesIn,
+  TRUSTED_FILE_HOST,
+} from "./files";
+import {
+  MOST_PICTURE_BYTES,
+  MOST_PICTURE_TEXT,
+  MOST_PICTURES,
+  picturesIn,
+} from "./pictures";
 import { MOST_VIEW_TEXTURE_BYTES, named, type TexturesJson } from "./textures";
 import {
   addressOf,
@@ -65,7 +83,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.5.0";
+export const SERVER_VERSION = "0.6.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env;
@@ -78,6 +96,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.5.0.html",
   "ui://shapescript/view-0.4.0.html",
   "ui://shapescript/view-0.3.0.html",
   "ui://shapescript/view-0.2.3.html",
@@ -131,6 +150,10 @@ const FIRST = [
   "- Y is up. One unit is one metre in a USDZ opened in AR.",
   "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
   "- Build a long model along ONE axis and keep it there: give every part its place with `position` in the same frame, and avoid turning the whole body with `orientation` when its details are placed without it.",
+  "- A CHARACTER from reference pictures (a rig `anime` with an `animeHead` block; the reference tells its `front` and `side` lines and landmarks): pictures go in `textures` of " +
+    `${CHECK_TOOL} and ${PRESENT_TOOL}, each { name, data: base64 of a PNG }, and the script names them (\`front "front.png"\`). Where the host gives tools its generated or attached files (ChatGPT), pass them as \`frontImage\` and \`sideImage\` instead: they are read as "front.png" and "side.png". ` +
+    "With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no addresses: you (the host) make the pictures and send their bytes. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. " +
+    `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
   "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
   "",
   "# ShapeScript reference",
@@ -150,6 +173,48 @@ const TIME_INPUT = {
   type: "number",
   description:
     "Optional, for a model that moves (`animate`, `skeleton`, `rig` or `physics`): seconds into its motion (0 to its latest key; a later time is the last pose). The report and the picture are then of that pose. Leave it out for the model as built, its first pose.",
+};
+const TEXTURES_INPUT = {
+  type: "array",
+  maxItems: MOST_PICTURES,
+  description: `Optional: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link, and an entry that gives one is refused. Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
+  items: {
+    type: "object",
+    properties: {
+      name: {
+        type: "string",
+        maxLength: 64,
+        description: 'The name the script writes, such as "front.png".',
+      },
+      data: {
+        type: "string",
+        maxLength: MOST_PICTURE_TEXT,
+        description: "The PNG file as base64 text.",
+      },
+    },
+    required: ["name", "data"],
+    additionalProperties: false,
+  },
+};
+/** The host's files as inputs, for a host that gives tools the pictures it
+ *  generated or the user attached (ChatGPT: `openai/fileParams`). Only there
+ *  are they filled; elsewhere they are left out and `textures` carries the
+ *  pictures. */
+const fileInput = (what: string, name: string) => ({
+  ...FILE_INPUT,
+  description: `Optional, only where the host exposes generated or attached files to tools (ChatGPT does: it fills { download_url, file_id, mime_type, file_name }): the ${what} picture of a character, a PNG. A script names it "${name}" (\`${name === "front.png" ? "front" : "side"} "${name}"\` in its \`animeHead\`). Read only from the host's own file service (an https address on ${TRUSTED_FILE_HOST}, never followed to another), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; used for this call and this model's view only, never saved or shared. Where the host does not offer files, send the PNG in \`textures\`.`,
+});
+const FILE_INPUTS = {
+  frontImage: fileInput("front", "front.png"),
+  sideImage: fileInput("side (profile, facing right)", "side.png"),
+};
+/** Which inputs a host fills with files (the host's own key). */
+const FILE_PARAM_NAMES = FILE_PARAMS.map(({ property }) => property);
+const INSPECT_INPUT = {
+  type: "string",
+  enum: ["character"],
+  description:
+    'Optional: "character" also returns five separate pictures of a character made with `animeHead` — front, 45°, side, back and a face close-up — drawn with its pictures laid on the head, to compare with the references before you show it.',
 };
 // (Every tool only reads: nothing is kept, changed or sent anywhere.)
 const reads = {
@@ -184,11 +249,18 @@ const TOOLS = [
     description: `Builds a ShapeScript model without showing it. Returns the mistake with its line when it does not build, and otherwise the report of what was built: size, mesh and triangle counts, what each CSG block did, and warnings, with a picture of the model in four views for you to look at. Use it for a model of many parts, to see and correct it before the user does; ${PRESENT_TOOL} builds and answers in the same way.`,
     inputSchema: {
       type: "object",
-      properties: { script: SCRIPT_INPUT, time: TIME_INPUT },
+      properties: {
+        script: SCRIPT_INPUT,
+        time: TIME_INPUT,
+        textures: TEXTURES_INPUT,
+        ...FILE_INPUTS,
+        inspect: INSPECT_INPUT,
+      },
       required: ["script"],
       additionalProperties: false,
     },
     annotations: reads,
+    _meta: { "openai/fileParams": FILE_PARAM_NAMES },
   },
   {
     name: PRESENT_TOOL,
@@ -203,6 +275,8 @@ const TOOLS = [
           description: "A short title for the model, shown above it.",
         },
         script: SCRIPT_INPUT,
+        textures: TEXTURES_INPUT,
+        ...FILE_INPUTS,
         time: {
           ...TIME_INPUT,
           description: `${TIME_INPUT.description} The view then opens paused at that time, in place of playing from the start.`,
@@ -212,7 +286,7 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: reads,
-    _meta: shows,
+    _meta: { ...shows, "openai/fileParams": FILE_PARAM_NAMES },
   },
 ];
 
@@ -352,6 +426,9 @@ type Built =
       described: string;
       report: ShapeReport;
       sheet: Uint8Array | null;
+      /** The five views of a character, when asked for (`inspect`): null
+       *  when they could not be drawn. */
+      inspection?: Awaited<ReturnType<typeof renderInspection>>;
       /** What the sheet left out of this model, in a sentence: "" for a
        *  model it shows whole. */
       omitted: string;
@@ -445,6 +522,9 @@ async function build(
   assets: TextureAssets = {},
   /** The call's `time`, as it came: none builds as before there was one. */
   asked?: unknown,
+  /** What the call asks besides: the five views of a character, and the
+   *  names of the pictures it sent (to say which the script did not use). */
+  more: { inspect?: boolean; sent?: string[] } = {},
 ): Promise<Built> {
   let time: number | undefined;
   try {
@@ -470,10 +550,12 @@ async function build(
     };
   let group: Object3D;
   try {
-    // Without its pictures: the pictures drawn here show plain colours.
+    // Without its pictures, but for the ones a shape lays by its own
+    // coordinates (a character's head): the pictures drawn here show plain
+    // colours.
     group = astToThreeJS(parseShapeScript(script), {
       textures: assets,
-      drawTextures: false,
+      drawTextures: "mapped",
     });
   } catch (cause) {
     return { ok: false, error: diagnosed(cause, "EVALUATION_ERROR") };
@@ -528,7 +610,14 @@ async function build(
     if (skipped.length) lines.push(`Not rendered: ${skipped.join("; ")}`);
     if (drawn.length)
       lines.push(
-        `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place.`,
+        `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place (a character's head, drawn from its pictures, is shown as it is).`,
+      );
+    const unused = (more.sent ?? []).filter(
+      (name) => !(info.textures ?? []).includes(name),
+    );
+    if (unused.length)
+      lines.push(
+        `Pictures sent and not used: ${unused.map((name) => `"${name}"`).join(", ")} — the script never names ${unused.length === 1 ? "it" : "them"} (a character's \`animeHead\` names its pictures: \`front "${unused[0]}"\`). Check the spelling, or leave ${unused.length === 1 ? "it" : "them"} out.`,
       );
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
@@ -541,11 +630,16 @@ async function build(
       picture === "sheet" ? await renderSheet(group).catch(() => null) : null;
     const card =
       picture === "card" ? await renderCard(group).catch(() => null) : null;
+    const inspection =
+      more.inspect && picture === "sheet"
+        ? await renderInspection(group).catch(() => null)
+        : undefined;
     return {
       ok: true,
       described: lines.join("\n"),
       report,
       sheet,
+      ...(inspection !== undefined ? { inspection } : {}),
       // (Its textures are said above, by name, with what the view draws.)
       omitted: describeOmissions(
         { ...sceneEffectsOf(group), textures: [] },
@@ -566,8 +660,8 @@ const withPicture = (
   words: string,
   built: Extract<Built, { ok: true }>,
   more: Omit<ToolResult, "content">,
-): ToolResult => ({
-  content: built.sheet
+): ToolResult => {
+  const content: ToolContent[] = built.sheet
     ? [
         {
           type: "text",
@@ -575,9 +669,25 @@ const withPicture = (
         },
         pictured(built.sheet),
       ]
-    : [{ type: "text", text: `${words}\n${NO_SHEET}` }],
-  ...more,
-});
+    : [{ type: "text", text: `${words}\n${NO_SHEET}` }];
+  if (built.inspection === null)
+    content.push({
+      type: "text",
+      text: "The character views asked for (`inspect`) could not be drawn here (too heavy a model). Go by the four views above.",
+    });
+  else if (built.inspection) {
+    content.push({
+      type: "text",
+      text: `${
+        built.inspection.facing === "head"
+          ? "The character, in five separate pictures that follow"
+          : "The model has no `animeHead`, so it is taken to face +Z. Five separate pictures follow"
+      }: ${built.inspection.views.map((view, at) => `${at + 1}) ${view.says}`).join("; ")}. Flat-shaded; the face is drawn from the pictures it was given. Compare each with the reference pictures (the front with the front, the side with the side, the face close-up with the face) and correct the script where they differ, before you show it.`,
+    });
+    for (const view of built.inspection.views) content.push(pictured(view.png));
+  }
+  return { content, ...more };
+};
 
 /** Said of a model some of whose commands were taken and not drawn: it is
  *  not what its script says, and the user is not left to find that out. */
@@ -727,6 +837,14 @@ async function share(
         ? "Posted on X, its address shows a picture of it."
         : "It has no picture (a model of lines alone, or a very heavy one), so its address posted on X shows words alone.",
       `It is the user's own: opening its page signed in with X, they can take it off their page or delete it. Give the user the address.`,
+      // (Pictures a conversation held are private to it, and a script that
+      // names them is shared as the script alone: said, not left to be found.)
+      ...(/\banimeHead\b/.test(given.script) &&
+      /\b(front|side)\s+"/.test(given.script)
+        ? [
+            "Its head's pictures are NOT shared (pictures sent in a conversation stay private to it, and sharing publishes the script alone): the shared page draws the character's own features in their place. Tell the user so.",
+          ]
+        : []),
     ].join(" "),
     {
       structuredContent: {
@@ -801,74 +919,164 @@ async function call(
   args: Record<string, unknown>,
   calling: Calling,
 ): Promise<ToolResult> {
-  const { env, user } = calling;
+  const { env } = calling;
+  // (`FALLBACK` and `Sent` are below: types and constants, used at call time.)
   if (name === SHARE_TOOL && shares(env)) return share(args, calling);
   if (name === SHOW_TOOL && keeps(env)) return open(args, calling);
   if (name === GUIDE_TOOL) return text(guide());
-  if (name === CHECK_TOOL) {
-    const built = await build(args.script, "sheet", env.textures, args.time);
-    if (!built.ok)
-      return text(
-        `The script does not build${where(built.error)}: ${built.error.message}\nCorrect it and check again.`,
-        { structuredContent: { ok: false, error: built.error } },
+  if (name === CHECK_TOOL || name === PRESENT_TOOL) {
+    // (Whatever the tool, the pictures are read first: a call with a picture
+    // that cannot be read is told so, and nothing is built from half of them.)
+    const inline = await picturesIn(args.textures);
+    const refuse = (message: string): ToolResult =>
+      text(`No picture was used: ${message}${FALLBACK}`, {
+        isError: true,
+        structuredContent: { error: { code: "INVALID_ARGUMENT", message } },
+      });
+    if (!inline.ok) return refuse(inline.message);
+    // The host's files (`frontImage`, `sideImage`), where it gives them.
+    let sent: Sent = inline;
+    if (FILE_PARAMS.some(({ property }) => args[property] != null)) {
+      const files = await filePicturesIn(
+        args,
+        new Set(Object.keys(inline.assets)),
+        env.fetch,
       );
-    return withPicture(
-      `The script builds.\n${built.described}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.${skippedNote(built)}`,
-      built,
-      {
-        structuredContent: {
-          ok: true,
-          report: built.report,
-          ...(built.pose ? { pose: built.pose } : {}),
-        },
-      },
-    );
-  }
-  if (name === PRESENT_TOOL) {
-    const title =
-      typeof args.title === "string" && args.title.trim()
-        ? args.title.trim()
-        : "3D model";
-    const built = await build(args.script, "sheet", env.textures, args.time);
-    if (!built.ok)
-      return text(
-        `The model was not shown: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
-        { isError: true, structuredContent: { error: built.error } },
-      );
-    const warned = Boolean(built.report.warnings.length);
-    // Kept for somebody signed in, so that sharing it does not send it again.
-    // (Nobody else writes anything here.)
-    const kept = sharingOf(env);
-    const draft =
-      kept && signsIn(env) && user && !user.blocked
-        ? await saveDraft(kept.db, user, kept.kind, title, String(args.script))
-        : undefined;
-    const sharing = shares(env)
-      ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${draft ? ` with { "draft": "${draft}" }` : " with this title and script"}.`
-      : "";
-    return withPicture(
-      `"${title}" is shown to the user: they can turn it, zoom, read its source and download it as USDZ, GLB or STL from the view.${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}\n${
-        warned
-          ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
-          : built.sheet
-            ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
-            : "Tell the user it is shown, in a line; do not repeat the script."
-      }${skippedNote(built)}${sharing}`,
-      built,
-      {
-        structuredContent: {
-          title,
-          report: built.report,
-          ...(built.pose ? { pose: built.pose } : {}),
-          ...(draft ? { draft } : {}),
-        },
-        // The source goes to the view only: the model wrote it and need not
-        // read it again.
-        _meta: shown(built, { title, script: args.script }),
-      },
-    );
+      if (!files.ok) return refuse(files.message);
+      const assets = named<TextureAssets[string]>();
+      for (const [key, asset] of Object.entries(inline.assets))
+        assets[key] = asset;
+      for (const [key, asset] of Object.entries(files.assets))
+        assets[key] = asset;
+      if (Object.keys(assets).length > MOST_PICTURES)
+        return refuse(
+          `more than ${MOST_PICTURES} pictures in all (\`textures\` and the files together)`,
+        );
+      sent = { ok: true, assets, notes: [...inline.notes, ...files.notes] };
+    }
+    return name === CHECK_TOOL
+      ? check(args, calling, sent)
+      : present(args, calling, sent);
   }
   throw new RangeError(`there is no tool called ${name}`);
+}
+
+/** The pictures of a call, over the deployment's own (the call's win where a
+ *  name is the same, for that call alone). */
+function withPictures(
+  env: McpEnv,
+  sent: { assets: TextureAssets },
+): TextureAssets {
+  const all = named<TextureAssets[string]>();
+  for (const [name, asset] of Object.entries(env.textures ?? {}))
+    all[name] = asset;
+  for (const [name, asset] of Object.entries(sent.assets)) all[name] = asset;
+  return all;
+}
+
+const INSPECTS = new Set(["character"]);
+
+type Sent = Extract<Awaited<ReturnType<typeof picturesIn>>, { ok: true }>;
+
+/** Said after a picture that could not be used: what to do without it. */
+const FALLBACK =
+  "\nThe character can still be made without pictures: leave the `front` and `side` lines out of its `animeHead` (its own features are then drawn), say to the user that their picture could not be used here, and do not claim it was.";
+
+/** What the answer says of the pictures a call carried: that they were read,
+ *  and where they go (nowhere beyond this model's view). */
+const receivedNote = (sent: Sent): string =>
+  sent.notes.length
+    ? `\nPictures received: ${sent.notes.join(", ")}. They are used for this call and for the view of this model only: they are not saved, and sharing a model publishes its script alone (a shared copy draws the character's own features, not these pictures).`
+    : "";
+
+async function check(
+  args: Record<string, unknown>,
+  { env }: Calling,
+  sent: Sent,
+): Promise<ToolResult> {
+  if (args.inspect !== undefined && !INSPECTS.has(String(args.inspect)))
+    return text(
+      'No check was made: `inspect` is "character" (front, 45°, side, back and a face close-up of a character), or left out.',
+      { isError: true },
+    );
+  const built = await build(
+    args.script,
+    "sheet",
+    withPictures(env, sent),
+    args.time,
+    { inspect: args.inspect === "character", sent: Object.keys(sent.assets) },
+  );
+  if (!built.ok)
+    return text(
+      `The script does not build${where(built.error)}: ${built.error.message}\nCorrect it and check again.`,
+      { structuredContent: { ok: false, error: built.error } },
+    );
+  return withPicture(
+    `The script builds.\n${built.described}${receivedNote(sent)}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.${skippedNote(built)}`,
+    built,
+    {
+      structuredContent: {
+        ok: true,
+        report: built.report,
+        ...(built.pose ? { pose: built.pose } : {}),
+      },
+    },
+  );
+}
+
+async function present(
+  args: Record<string, unknown>,
+  { env, user }: Calling,
+  sent: Sent,
+): Promise<ToolResult> {
+  const title =
+    typeof args.title === "string" && args.title.trim()
+      ? args.title.trim()
+      : "3D model";
+  const built = await build(
+    args.script,
+    "sheet",
+    withPictures(env, sent),
+    args.time,
+    { sent: Object.keys(sent.assets) },
+  );
+  if (!built.ok)
+    return text(
+      `The model was not shown: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
+      { isError: true, structuredContent: { error: built.error } },
+    );
+  const warned = Boolean(built.report.warnings.length);
+  // Kept for somebody signed in, so that sharing it does not send it again.
+  // (Nobody else writes anything here; and only the script: never a picture.)
+  const kept = sharingOf(env);
+  const draft =
+    kept && signsIn(env) && user && !user.blocked
+      ? await saveDraft(kept.db, user, kept.kind, title, String(args.script))
+      : undefined;
+  const sharing = shares(env)
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${draft ? ` with { "draft": "${draft}" }` : " with this title and script"}.`
+    : "";
+  return withPicture(
+    `"${title}" is shown to the user: they can turn it, zoom, read its source and download it as USDZ, GLB or STL from the view.${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+      warned
+        ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
+        : built.sheet
+          ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
+          : "Tell the user it is shown, in a line; do not repeat the script."
+    }${skippedNote(built)}${sharing}`,
+    built,
+    {
+      structuredContent: {
+        title,
+        report: built.report,
+        ...(built.pose ? { pose: built.pose } : {}),
+        ...(draft ? { draft } : {}),
+      },
+      // The source goes to the view only: the model wrote it and need not
+      // read it again.
+      _meta: shown(built, { title, script: args.script }),
+    },
+  );
 }
 
 async function answer(
@@ -977,7 +1185,8 @@ async function answer(
 
 /** The most bytes in one request: a script at its longest, and room for the
  *  envelope around it. */
-export const MOST_REQUEST_BYTES = MOST_SCRIPT_BYTES * 2;
+export const MOST_REQUEST_BYTES =
+  MOST_SCRIPT_BYTES * 2 + MOST_PICTURES * (MOST_PICTURE_TEXT + 256);
 
 /** The most messages in one batch. */
 export const MOST_BATCH = 8;

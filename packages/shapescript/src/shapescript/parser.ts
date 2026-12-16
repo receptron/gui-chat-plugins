@@ -85,7 +85,13 @@ import {
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
-import { RIG_COLOR_OPTIONS, type RigFaceKey, type RigFaceNode } from "./types";
+import {
+  RIG_COLOR_OPTIONS,
+  type RigFaceKey,
+  type RigFaceNode,
+  type RigHeadNode,
+} from "./types";
+import { HEAD_LINES, HEAD_WORDS } from "./animeHead";
 import { ANIME_EXPRESSIONS, ANIME_GESTURES, ANIME_MOUTHS } from "./animeBones";
 import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { RIG_CLIPS, RIG_KINDS } from "./rig";
@@ -4092,6 +4098,19 @@ export class Parser {
             );
           node.face = this.parseRigFace();
           this.skipNewlines();
+        } else if (
+          this.isWord(token, "animeHead") &&
+          this.peek().type === TokenType.LBRACE &&
+          this.peek().line === token.line &&
+          !this.isTaken("animeHead")
+        ) {
+          if (node.head)
+            throw wrong(
+              "A `rig` has one `animeHead`, and this is another — write all its lines in one",
+              token,
+            );
+          node.head = this.parseRigHead();
+          this.skipNewlines();
         } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
           if (node.bare) throw wrong("`rig` takes one `bare`", token);
           this.advance();
@@ -4316,6 +4335,65 @@ export class Parser {
           `A \`face\` has \`key\` lines and a \`blink\` line${first === undefined ? "" : `, not \`${first}\``}`,
           token,
         );
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
+  /** `animeHead { width 1.1; eyes x 0.16 size 1.1; front "front.png" crop 0.1
+   *  0 0.9 1 }`: a line each, a word and then words and values. A bare word
+   *  that the block knows is a word (so a script's own `x` does not change
+   *  what a line says); anything else that starts a value is one. */
+  private parseRigHead(): RigHeadNode {
+    const word = this.advance(); // consume 'animeHead'
+    const node: RigHeadNode = { line: word.line, lines: [] };
+    const known = new Set<string>([...HEAD_LINES, ...HEAD_WORDS]);
+    const wordOf = (token: Token): string | undefined =>
+      token.type !== TokenType.STRING &&
+      typeof token.value === "string" &&
+      /^[a-z]+$/i.test(token.value) &&
+      known.has(token.value)
+        ? token.value
+        : undefined;
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const name = wordOf(token);
+      if (name === undefined)
+        throw new ParseError(
+          `An \`animeHead\` has a line each: ${HEAD_LINES.join(", ")}${typeof token.value === "string" ? `, not \`${token.value}\`` : ""}`,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      const args: RigHeadNode["lines"][number]["args"] = [];
+      while (
+        this.current().line === token.line &&
+        this.current().type !== TokenType.NEWLINE &&
+        this.current().type !== TokenType.RBRACE &&
+        this.current().type !== TokenType.EOF
+      ) {
+        const at = this.current();
+        const said = wordOf(at);
+        if (said !== undefined) {
+          this.advance();
+          args.push({ word: said });
+        } else if (this.startsValue()) {
+          args.push({ value: this.parsePathValue() });
+        } else
+          throw new ParseError(
+            `An \`animeHead\` line has words and values; \`${String(at.value)}\` is neither`,
+            at.line,
+            at.column,
+          );
+      }
+      node.lines.push({ line: token.line, name, args });
       this.expectEndOfStatement();
       this.skipNewlines();
     }

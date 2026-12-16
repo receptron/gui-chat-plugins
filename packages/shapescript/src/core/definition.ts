@@ -490,6 +490,41 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           key bar 2 mouth rest hands relaxed
       }
   }
+- animeHead (not upstream's: one block in a rig anime that shapes ITS head, and draws a character from pictures; the
+  head stays one continuous mesh, with the eyes, brows, ears and hair fitted to it). One line each, in "head units"
+  (chin 0, crown 1): width W and depth D (0.6 to 1.6, 1 is the figure's own), chin C (-1 to 1; positive is a longer,
+  pointed chin), profile H F H F … (the side outline: from the chin 0 to the crown 1, pairs of height and how far
+  forward the face is there, 0.02 to 0.6, 2 to 24 pairs; the ends are closed for you), eyes x X y Y size S tilt T,
+  nose y Y size S length L, mouth y Y width W height H lips L spread S (lips 0 to 2.5 is how far the lips stand out
+  of the face, corners included, so a smile shows from the side; spread 0.4 to 2.5 is how wide that falls off to the
+  left and right; both independent of the nose), ears size S y Y point P tilt T (ears are drawn only if there
+  is an ears line), hair twintails|bob|long (three different styles; twintails is the figure's own), teeth
+  auto|none|always|smile|grin|happy|surprised… (which expressions show teeth: by expression, never by the angle you look
+  from), paint eyes brows mouth nose blush (the features a picture draws, so they are not drawn twice; default all when
+  there is a front picture), rest calm|smile|… (the expression the pictures show), blend B (0.02 to 1) and seam S (0.2
+  to 0.9) for the feathered join of the two pictures. Pictures are TextureAssets the host supplies by name, laid by a
+  FIXED unwrap (no camera, nothing switches): front "front.png" [crop L T R B] [eyes LX LY RX RY] [mouth X Y] (every
+  number a share of the picture, 0 to 1 from its top left corner; the picture is seen from the front, so its left is
+  the character's right; crop picks the part of the picture that is the face, eyes and mouth tell where its eyes and mouth are, so
+  the picture is stretched to land them where the head's are), and side "side.png" [crop …] [facing left|right]
+  [eyes X Y] [mouth X Y] (a profile, mirrored for the other side, fed in by height and depth only; needs a front).
+  A missing or unreadable picture is a warning and the face is drawn from its own features instead; blinks, winks,
+  expressions and vowels still work over the pictures (the painted eyes and mouth are taken out of the head's picture
+  and shown as separate pieces at rest, so a blink or a mouth shape draws on clean skin; at most 4 heads a model draw
+  their pictures). Without a picture it still shapes the head. Write the
+  pictures' names exactly as the host tells you; make the front picture a flat, front-on face and the profile the
+  same face from its right side (facing right):
+  rig anime {
+      animeHead {
+          width 1.05
+          chin 0.3
+          eyes x 0.16 y 0.44 size 1.1
+          hair bob
+          teeth smile grin
+          front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+          side "side.png" facing right eyes 0.8 0.42 mouth 0.9 0.7
+      }
+  }
 - toon (not upstream's: cel shading for any shape, a material line: toon, or toon with any of shade R G B (the colour
   its shadowed side is multiplied by, 0.66 0.6 0.74), outline W (ink outline width, 0 to 8; 1 a fine line drawn by
   the viewer beside the model, in no export), ink R G B (its colour), gloss G (a hard highlight, 0 to 4). toon none
