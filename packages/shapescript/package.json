@@ -1,6 +1,6 @@
 {
   "name": "@gui-chat-plugin/shapescript",
-  "version": "8.7.0",
+  "version": "8.8.0",
   "description": "presentShapeScript — interactive 3D models authored in the ShapeScript language (parser + Three.js renderer), with USDZ / GLB / STL export, for GUI Chat Protocol hosts. Core (tool definition + execute) on `.`, Vue View/Preview on `./vue`, server-only rasterising on `./render`.",
   "type": "module",
   "main": "./dist/index.js",
@@ -25,6 +25,12 @@
       "require": "./dist/sound.cjs",
       "default": "./dist/sound.js"
     },
+    "./vrm": {
+      "types": "./dist/vrm/index.d.ts",
+      "import": "./dist/vrm.js",
+      "require": "./dist/vrm.cjs",
+      "default": "./dist/vrm.js"
+    },
     "./vue": {
       "types": "./dist/vue/index.d.ts",
       "import": "./dist/vue.js",
@@ -44,10 +50,13 @@
   "scripts": {
     "build": "vite build && vite build --config vite.still.config.ts && vue-tsc -p tsconfig.build.json --emitDeclarationOnly",
     "typecheck": "vue-tsc --noEmit",
-    "test": "tsx --test test/test_*.ts"
+    "test": "tsx --test test/test_*.ts",
+    "vrm-viewer": "tsx scripts/vrm-viewer.ts",
+    "verify-vrm-viewer": "tsx scripts/verify-vrm-viewer.ts"
   },
   "dependencies": {
     "@gui-chat-plugin/common": "^0.1.0",
+    "@pixiv/three-vrm": "^3.6.1",
     "@types/three": "^0.187.0",
     "jinglescript": "1.8.0",
     "manifold-3d": "^3.5.5",

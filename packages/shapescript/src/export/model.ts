@@ -26,7 +26,7 @@ import type { SerialiseOptions } from "./clip";
  *  carries a picture, and a textured shape is written in its plain colour. */
 export type ExportOptions = Omit<
   ConversionOptions,
-  "wireframe" | "drawTextures"
+  "wireframe" | "drawTextures" | "vrm"
 > & {
   /** Seconds into the model's motion to export it at, as a still model: the
    *  pose `poseModel` gives, kept within 0 and the model's duration. Absent,

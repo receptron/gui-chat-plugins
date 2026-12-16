@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.8.0
+
+- **`vrm "name"` shows a VRM 1.0 character in a scene**, for a host that loads the file: placed with
+  `position`, `orientation`, `size` or the transforms in force, beside ordinary shapes, camera and
+  lights, with its own MToon materials, skeleton, morph weights and pose. Static display only.
+- **The `./vrm` entry**: `loadVrmLibrary(files)` loads bytes the host holds (`@pixiv/three-vrm`,
+  a new dependency), fetching nothing, into the library `ConversionOptions.vrm` takes.
+- A viewer in one HTML file, to open from disk: `yarn … vrm-viewer` in the repository.
+- A GLB, USDZ or STL export refuses a model with a VRM rather than writing it without.
+
 ## 8.7.0
 
 - **No more brown band above an illustrated face's eyes.** The hair cap now sinks into the head

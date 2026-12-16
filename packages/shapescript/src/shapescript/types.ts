@@ -212,6 +212,7 @@ export type SceneNode =
   | ParticlesNode
   | DialogueNode
   | TextNode
+  | VrmNode
   | GroupNode
   | DetailNode
   | SeedNode
@@ -242,6 +243,15 @@ export interface ShapeNode {
   /** `polygon { point … }`: explicit vertices (3D), with `color` and loops,
    *  making a single face rather than a regular polygon. */
   points?: PathCommand[];
+}
+
+/** `vrm "name" { … }`: a VRM model the host loaded, placed as any shape is
+ *  (`vrm.ts`). Its materials are its own. */
+export interface VrmNode {
+  type: "vrm";
+  name: string;
+  properties: ShapeProperties;
+  line?: number;
 }
 
 /** `mesh { polygon { … } … }` — a mesh assembled from polygon values. */

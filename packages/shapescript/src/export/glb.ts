@@ -18,6 +18,7 @@ import { cloneModel, withPosedSkins } from "../shapescript/skin";
 import { isMapped, withoutTextures } from "../shapescript/textures";
 import { encodeRgbaPng } from "./png";
 import { isFlatToon, toonOf } from "../shapescript/toon";
+import { refuseVrm } from "../shapescript/vrm";
 
 /** The MIME type a `.glb` is served / downloaded as (Khronos' registration). */
 export const GLB_MIME_TYPE = "model/gltf-binary";
@@ -79,6 +80,7 @@ export async function sceneToGlb(
   object: THREE.Object3D,
   { clip }: SerialiseOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
+  refuseVrm(object, "GLB");
   ensureFileReader();
   const exporter = new GLTFExporter();
   // No picture is written: baking one takes a canvas, which a server has

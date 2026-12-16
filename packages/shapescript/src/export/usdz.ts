@@ -18,6 +18,7 @@ import { refractionOf, withoutRefraction } from "../shapescript/refraction";
 import { cloneModel, skinsOf, withPosedSkins } from "../shapescript/skin";
 import { withoutTextures } from "../shapescript/textures";
 import { usdzSkins } from "./usdzSkin";
+import { refuseVrm } from "../shapescript/vrm";
 
 /** The MIME type a `.usdz` is served / downloaded as (Apple's registration). */
 export const USDZ_MIME_TYPE = "model/vnd.usdz+zip";
@@ -50,6 +51,7 @@ export async function sceneToUsdz(
   object: THREE.Object3D,
   { clip }: SerialiseOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
+  refuseVrm(object, "USDZ");
   // No picture is written, as in a GLB: a textured shape is written in its
   // plain colour, from a copy, so a tree that is on screen keeps its pictures
   // while this is awaited.

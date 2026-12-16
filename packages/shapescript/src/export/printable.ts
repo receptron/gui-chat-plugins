@@ -26,6 +26,7 @@ import { disposeObject3D } from "../shapescript/dispose";
 import { poseModelAt } from "../shapescript/pose";
 import type { ExportOptions } from "./model";
 import { at } from "../shapescript/at";
+import { refuseVrm } from "../shapescript/vrm";
 import { loadManifold } from "../shapescript/manifoldModule";
 import { bakedWorldGeometries, stlConversion, visibleMeshes } from "./stl";
 
@@ -116,6 +117,7 @@ function solidsOfScript(
     csgEvaluator: manifoldCsg(wasm, owned, skipped),
   });
   try {
+    refuseVrm(group, "STL");
     pose(group);
     group.updateMatrixWorld(true);
     return partsOf(wasm, group, owned, skipped);

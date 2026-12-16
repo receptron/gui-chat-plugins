@@ -82,6 +82,7 @@ import {
   DialogueNode,
   AxisName,
   TextNode,
+  VrmNode,
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
@@ -2833,6 +2834,47 @@ export class Parser {
 
   /** `text "Hello"` / `text i " apples"`, or a block of lines with options:
    *  `text { size 0.5; wrapwidth 3; "Hello,"; "World!" }`. */
+  /** `vrm "name"`, on the same line, where the script has given the word no
+   *  meaning of its own. */
+  private isVrmCommand(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "vrm") &&
+      next.type === TokenType.STRING &&
+      next.line === token.line &&
+      !this.isTaken("vrm")
+    );
+  }
+
+  /** `vrm "name" [{ position … orientation … size … name … }]`. */
+  private parseVrm(): VrmNode {
+    const { line } = this.advance(); // consume 'vrm'
+    const node: VrmNode = {
+      type: "vrm",
+      name: String(this.advance().value),
+      properties: {},
+      line,
+    };
+    if (this.current().type !== TokenType.LBRACE) return node;
+    this.advance();
+    this.skipNewlines();
+    node.properties = this.parseProperties();
+    const token = this.current();
+    const other = Object.keys(node.properties).find(
+      (key) =>
+        !["position", "orientation", "rotation", "size", "name"].includes(key),
+    );
+    if (other !== undefined || token.type !== TokenType.RBRACE)
+      throw new ParseError(
+        "`vrm` takes `position`, `orientation`, `size` and `name`: a VRM model keeps its own materials",
+        token.line,
+        token.column,
+      );
+    this.advance();
+    return node;
+  }
+
   private parseText(): TextNode {
     this.advance(); // consume 'text'
     const node: TextNode = { type: "text", lines: [], properties: {} };
@@ -5795,6 +5837,7 @@ export class Parser {
           if (this.isParticlesBlock(token)) return this.parseParticles();
           if (this.isDialogueBlock(token)) return this.parseDialogue();
           if (this.isFontCommand(token)) return this.skipFont();
+          if (this.isVrmCommand(token)) return this.parseVrm();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)
             throw new ParseError(unsupported, token.line, token.column);

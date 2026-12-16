@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { exportShapeScript, type ExportOptions } from "./model";
 import { reverseWinding } from "../shapescript/winding";
+import { refuseVrm } from "../shapescript/vrm";
 import {
   DEFAULT_MAX_VERTICES,
   type ConversionOptions,
@@ -32,6 +33,7 @@ export const STL_EXTENSION = ".stl";
 export async function sceneToStl(
   object: THREE.Object3D,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  refuseVrm(object, "STL");
   object.updateMatrixWorld(true);
   const flat = new THREE.Group();
   const baked = visibleMeshes(object).flatMap(bakedWorldGeometries);
