@@ -7,44 +7,14 @@ import {
   seekPose,
 } from "@gui-chat-plugin/shapescript";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { Vector3, type Object3D, type SkinnedMesh } from "three";
-
-const BONE = "shapescriptVrmBone";
-const FOOT = /^(left|right)(Foot|Toes)$/;
+import { Vector3, type Object3D } from "three";
+import { BONE_KEY as BONE, shoesOf } from "../src/view/shoes";
 
 const bytesOf = async (name: string): Promise<ArrayBuffer> => {
   const response = await fetch(`/vrm/${name}`);
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
   return response.arrayBuffer();
 };
-
-/** The vertices that move mostly with a foot: each mesh's, by index. */
-function shoesOf(root: Object3D): [SkinnedMesh, number[]][] {
-  const found: [SkinnedMesh, number[]][] = [];
-  root.traverse((object) => {
-    const mesh = object as SkinnedMesh;
-    if (!mesh.isSkinnedMesh) return;
-    const onFoot = mesh.skeleton.bones.map((bone) => {
-      for (let at: Object3D | null = bone; at; at = at.parent) {
-        const name = at.userData[BONE] as string | undefined;
-        if (name) return FOOT.test(name);
-      }
-      return false;
-    });
-    const skin = mesh.geometry.getAttribute("skinIndex");
-    const weight = mesh.geometry.getAttribute("skinWeight");
-    const vertices: number[] = [];
-    for (let at = 0; at < skin.count; at++) {
-      let share = 0;
-      for (let k = 0; k < 4; k++)
-        if (onFoot[skin.getComponent(at, k)])
-          share += weight.getComponent(at, k);
-      if (share > 0.5) vertices.push(at);
-    }
-    if (vertices.length) found.push([mesh, vertices]);
-  });
-  return found;
-}
 
 async function read(
   motion: string | null,

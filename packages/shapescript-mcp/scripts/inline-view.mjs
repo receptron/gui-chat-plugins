@@ -34,3 +34,18 @@ const html = page
 writeFileSync(join(here, "dist/view.html"), html);
 rmSync(built);
 console.log(`dist/view.html  ${(html.length / 1024).toFixed(0)} kB`);
+
+// The animation renderer's page, the same way (it has no stylesheet).
+const renderer = join(here, "dist/animation-script.js");
+const code = readFileSync(renderer, "utf8");
+if (code.includes("<!--"))
+  throw new Error("dist/animation-script.js contains `<!--`");
+const shell = readFileSync(join(here, "src/view/animation.html"), "utf8");
+if (shell.split("/*SCRIPT*/").length !== 2)
+  throw new Error("animation.html must contain /*SCRIPT*/ exactly once");
+const inlined = code.replace(/<\/script/gi, "<\\/script");
+writeFileSync(
+  join(here, "dist/animation.html"),
+  shell.replace("/*SCRIPT*/", () => inlined),
+);
+rmSync(renderer);

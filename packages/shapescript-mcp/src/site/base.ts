@@ -4,6 +4,7 @@
 import type { Database, Kind, Site, SiteEnv } from "@gui-chat-plugin/mcp-site";
 import type { TextureAssets } from "@gui-chat-plugin/shapescript";
 import { ANI_ORIGIN } from "../ani";
+import type { AnimationHost } from "../animation";
 
 /** What a deployment gives the server. */
 export interface Env extends SiteEnv {
@@ -28,6 +29,10 @@ export interface Env extends SiteEnv {
    *  picture. Those a shown model uses go to the view with it
    *  (`_meta.shape.textures`), up to `MOST_VIEW_TEXTURE_BYTES` of pixels. */
   textures?: TextureAssets;
+  /** A real browser to look at a model while it moves (src/animation.ts).
+   *  With it `render_frames` and `check_shapescript`'s `animationReview` are
+   *  offered; without it, neither. */
+  animation?: AnimationHost;
   /** How a host's file is read (`frontImage`, `sideImage`: only from the
    *  host's own file service). Defaults to the platform's `fetch`; a test
    *  gives its own, so that none is made. */

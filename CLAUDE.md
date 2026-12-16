@@ -21,8 +21,10 @@ plugin lists it under `dependencies`.
 Apps view, for ChatGPT and Claude, which are not GUI Chat Protocol hosts. `serve(request, env)` is
 a function from a Request to a Response with no DOM in it, and `dist/view.html` is the page a host
 shows in the conversation, one file with the engine inside. `yarn dev` there runs the server and a
-stand-in host page to try the view against. MulmoChat and MulmoGlass do not load it. Given a site
-(`McpEnv.site`), a database and an X app, it shares models there.
+stand-in host page to try the view against. `dist/animation.html` is its other page, for a browser
+a deployment gives as `McpEnv.animation` (`render_frames`, `animationReview`); puppeteer stays in
+`scripts/`, and `yarn … verify-animation` there tries both in a real one. MulmoChat and MulmoGlass
+do not load it. Given a site (`McpEnv.site`), a database and an X app, it shares models there.
 
 `packages/mcp-site` is not a plugin either: it is the site around such servers, ported from
 MulmoGames and of no kind in particular — signing in with X, the OAuth an assistant's host signs

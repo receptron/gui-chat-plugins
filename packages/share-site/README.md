@@ -61,6 +61,9 @@ Made once, each written out in `worker/wrangler.toml`:
 - `ADMIN_TOKEN`, a secret of 24 characters or more, for whoever runs the site;
 - the two custom domains (`routes`): the `mulmocast.com` zone is in the account that deploys.
 
+Optional, and not set up: a service binding `ANIMATION` to a service of your own with a browser
+turns on `render_frames` and `animationReview` (see shapescript-mcp's README).
+
 The upload is about 3 MB (700 kB gzipped). `manifold-3d`, ShapeScript's optional CSG kernel, is
 left out (`worker/no-manifold.ts`): the server never calls it.
 
