@@ -822,11 +822,11 @@ describe("the painted features, taken out of the head and put back as patches", 
     let cleanRed = 0;
     let cleanBlue = 0;
     for (let k = 0; k < full.data.length; k += 4) {
-      const [r, g, b] = [
-        full.data[k],
-        full.data[k + 1],
-        full.data[k + 2],
-      ] as [number, number, number];
+      const [r, g, b] = [full.data[k], full.data[k + 1], full.data[k + 2]] as [
+        number,
+        number,
+        number,
+      ];
       const [cr, cg, cb] = [
         clean.data[k],
         clean.data[k + 1],

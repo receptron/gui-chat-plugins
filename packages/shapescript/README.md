@@ -3708,6 +3708,17 @@ rig anime {
 fist|peace|point [left|right|both]` turns the fingers over what the dance does. A rig with a
   face and no motion moves for its face alone (6 s, or 2 s past its last key).
 - **Colours**: unset, lavender hair, teal eyes, a navy dress and silver.
+- **Body**: the person proportions `head`, `neck`, `body`, `legs`, `arms` and `width` are factors
+  of its own (0.4 to 2.5, 1 unset) at a `height` that stays (1.58): `legs 1.3` lifts the hips,
+  `arms 1.3` lengthens the arms alone, `width 1.3` broadens the shoulders, `head 1.3` leaves
+  less body. Every part is skinned to the same bones, so they keep the skin and the sway.
+- **`outfit "concert"`** (the default) **or `"casual"`**: casual is a plain top with bare arms
+  and hands, without the frill, corset, belt, lacing, choker, sleeves or gloves, over the same
+  skirt, shorts and boots. The bones, the skin and the swing of the skirt and the tails are the
+  same in both. Anything else is refused, naming the line.
+- **`hairLength L`** (0.4 to 2.5, 1 unset): how far the hair hangs. The twin tails' bones go
+  longer or shorter (their `sway` is the same), and so does a `bob` or `long` from `animeHead`.
+  The sample "Anime wardrobe" shows both outfits and two lengths.
 - **`toon`** is a material line for any shape: `toon` alone, or with `shade R G B` (what its
   shadowed side is multiplied by), `outline W` (0 to 8), `ink R G B` and `gloss G` (0 to 4);
   `toon none` turns it off. The lit side is flat with a sharp, smooth edge to the shadow.

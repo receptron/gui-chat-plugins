@@ -469,7 +469,9 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   dance that ends away from where it began), an off-shoulder frilled concert dress with a corset and buckle, choker,
   gloves with fingers, safety shorts and over-the-knee boots. Colours: hair,
   eyes, skin, color (the outfit), accent (buckle and eyelets); unset it has lavender hair, teal eyes, a navy dress and
-  silver. Each hand has five fingers of two bones ("index right 1", "index right 2", thumb, middle, ring, little).
+  silver. outfit "concert" (default) or "casual" (a plain top, bare arms and hands, the same skirt and bones) and
+  hairLength 0.4 to 2.5 (twin tails, bob, long) change what it wears and its hair, never its skin or swing. Each hand
+  has five fingers of two bones ("index right 1", "index right 2", thumb, middle, ring, little).
   face { … } (anime only) plays its face on the shared timeline: blink every S (about; 4 by default, 0.5 to 60) or
   blink none; key [bar|beat] T then any of expression calm|smile|happy|grin|surprised|sad|angry, mouth
   rest|n|a|i|u|e|o (vowels, ready for speech), wink left|right, blink, hands relaxed|open|fist|peace|point

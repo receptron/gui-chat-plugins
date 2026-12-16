@@ -4,7 +4,7 @@
 
 - **Reference-driven anime characters.** A `rig anime` takes an opt-in `animeHead` block: head
   width, depth and chin, eye, nose and mouth controls, a sagittal `profile`, ears, `hair
-  twintails|bob|long`, teeth by expression, and `front "…"` / `side "…"` pictures (TextureAssets
+twintails|bob|long`, teeth by expression, and `front "…"` / `side "…"` pictures (TextureAssets
   the host names) laid on one continuous head by a fixed unwrap (crop, landmarks, mirrored side,
   feathered join, no camera). Painted eyes and mouth are inpainted out of the head's picture once
   and drawn back as independent overlays on the exact surface, so blink, wink, expressions and
@@ -14,6 +14,17 @@
   `animeHead` is unchanged. New "Anime portrait" sample.
 - `drawTextures: "mapped"` keeps pictures laid by a shape's own coordinates; GLB export writes
   each picture once (shared by the pieces that use it); `export/png.ts` writes PNGs.
+- **Painted eyes and mouth stay visible.** The patch over a painted feature is now a block of
+  the head's own mesh (the same rows, angles, UVs and triangle order, lifted along its normals),
+  where a patch built on its own grid was wound by its first triangle alone and could be culled
+  on one side of a narrow, curved head. A painted eye and mouth are shown or hidden in 1 ms steps
+  and never squeezed. A picture head and its patches use a flat toon (`shade 1 1 1`): no lighting
+  or hard shadow in the viewers, written unlit (`KHR_materials_unlit`) in a GLB, one brightness
+  for head, eyes and mouth.
+- **`rig anime` clothes and hair.** `outfit "concert"` (default) or `"casual"` (a plain top, bare
+  arms and hands; same skirt, boots, bones and swing) and `hairLength` (0.4 to 2.5: the twin
+  tails' bones, a bob, long hair). The body proportions it already had (`head`, `neck`, `body`,
+  `legs`, `arms`, `width`) are verified and documented. New "Anime wardrobe" sample.
 
 ## 8.5.0
 

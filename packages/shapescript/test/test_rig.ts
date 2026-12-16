@@ -72,6 +72,7 @@ const PLAIN: RigProportions = {
   ears: 1,
   tail: 1,
   wings: 1,
+  hairLength: 1,
 };
 
 /** Where a bone's joint is in its skeleton's space, as the model is posed. */

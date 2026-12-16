@@ -126,6 +126,8 @@ const RIG_OPTIONS: readonly RigOptionName[] = [
   "skin",
   "hair",
   "eyes",
+  "outfit",
+  "hairLength",
 ];
 const DANCE_OPTIONS: readonly RigDanceOption[] = ["tempo", "meter", "blend"];
 const DANCE_MOVE_OPTIONS: readonly RigDanceMoveOption[] = [

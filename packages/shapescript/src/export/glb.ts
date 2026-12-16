@@ -17,6 +17,7 @@ import { withSharedResources } from "./share";
 import { cloneModel, withPosedSkins } from "../shapescript/skin";
 import { isMapped, withoutTextures } from "../shapescript/textures";
 import { encodeRgbaPng } from "./png";
+import { isFlatToon, toonOf } from "../shapescript/toon";
 
 /** The MIME type a `.glb` is served / downloaded as (Khronos' registration). */
 export const GLB_MIME_TYPE = "model/gltf-binary";
@@ -135,6 +136,14 @@ export async function sceneToGlb(
         index = textures.push({ sampler, source }) - 1;
         written.set(picture.data, index);
       }
+      // A flat picture (a face's) is written unlit, as the viewers show it:
+      // its texture as it is, with no shadow across a cheek or a patch.
+      const toon = toonOf(material);
+      if (toon && isFlatToon(toon)) {
+        (def.extensions ??= {}).KHR_materials_unlit = {};
+        const used = (parts.extensionsUsed ??= {});
+        used.KHR_materials_unlit = true;
+      }
       const pbr = (def.pbrMetallicRoughness ??= {});
       pbr.baseColorTexture = { index };
       pbr.baseColorFactor = [1, 1, 1, pbr.baseColorFactor?.[3] ?? 1];
@@ -163,6 +172,7 @@ export async function sceneToGlb(
 /** The parts of a glTF writer a plugin of this file reaches. */
 interface GltfWriter {
   processBufferViewImage(blob: Blob): Promise<number>;
+  extensionsUsed?: Record<string, boolean>;
   json: {
     images?: object[];
     samplers?: object[];
@@ -172,6 +182,7 @@ interface GltfWriter {
 
 /** A glTF material as `writeMaterial` is given it. */
 interface GltfMaterial {
+  extensions?: Record<string, object>;
   pbrMetallicRoughness?: {
     baseColorFactor?: number[];
     baseColorTexture?: { index: number };

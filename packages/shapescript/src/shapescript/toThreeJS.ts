@@ -370,6 +370,8 @@ import {
 import { rigPalette, rigSource } from "./rigShapes";
 import {
   ANIME_PALETTE,
+  ANIME_WEARS,
+  type AnimeWear,
   animeHands,
   animeShapes,
   type AnimeGesture,
@@ -7472,7 +7474,7 @@ export class Converter {
       ...(kind === "bird" ? (["spread"] as const) : []),
       "accent",
       ...(person ? (["skin"] as const) : []),
-      ...(anime ? (["hair", "eyes"] as const) : []),
+      ...(anime ? (["hair", "eyes", "outfit"] as const) : []),
     ];
     if (node.face && !anime)
       throw refuse(
@@ -7495,6 +7497,7 @@ export class Converter {
           "ears",
           "tail",
           "wings",
+          "hairLength",
         ] as const
       ).map((name) => {
         const asked = options[name];
@@ -7531,6 +7534,18 @@ export class Converter {
       : rigPalette(kind);
     const accent = colour("accent", palette.accent);
     const skin = colour("skin", palette.skin);
+    let wear: AnimeWear = "concert";
+    if (options.outfit) {
+      const said = options.outfit.value as { type?: string; value?: unknown };
+      const found = ANIME_WEARS.find(
+        (each) => said.type === "string" && said.value === each,
+      );
+      if (!found)
+        throw refuse(
+          `needs its \`outfit\` (line ${options.outfit.line}) to be one of ${ANIME_WEARS.map((each) => `"${each}"`).join(", ")}`,
+        );
+      wear = found;
+    }
     const bare = new Set<string>();
     if (node.bare) {
       const names = layout.bones.map(({ name }) => name);
@@ -7735,6 +7750,7 @@ export class Converter {
                   skin,
                   outfit: own ? [own.r, own.g, own.b] : ANIME_PALETTE.outfit,
                   accent,
+                  wear,
                 },
                 bare,
                 facePlan ?? this.animeFace(node, 0),

@@ -209,7 +209,10 @@ export function markMapped(material: THREE.Material): void {
 
 /** Whether `material` has a picture laid by its shape's own coordinates. */
 export function isMapped(material: THREE.Material): boolean {
-  return mapped.has(material) && Boolean((material as THREE.MeshStandardMaterial).map);
+  return (
+    mapped.has(material) &&
+    Boolean((material as THREE.MeshStandardMaterial).map)
+  );
 }
 
 /** How a material's picture is laid on its shape: by the shape's own texture

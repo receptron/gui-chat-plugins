@@ -5087,6 +5087,45 @@ camera {
     },
   },
   {
+    name: "Anime wardrobe",
+    args: {
+      title: "A Casual Outfit and Long Hair",
+      script: `// The same \`rig anime\` in two outfits and two hair lengths. \`outfit\` is
+// "concert" (the default dress) or "casual" (a plain top, bare arms and
+// hands); \`hairLength\` is a factor of its own, 0.4 to 2.5. Her proportions
+// (\`legs\`, \`body\`, \`neck\`, \`arms\`, \`width\`, \`head\`) are factors too, at the
+// same \`height\`. The outfit and the hair change what is drawn and nothing
+// under it: the skirt and the tails swing the same in both, on the same bones
+background 0.8 0.86 0.94
+
+rig anime {
+    name "concert"
+    position -0.45 0 0
+    orientation 0 0.4 0
+    hair 0.86 0.5 0.72
+    dance { step bars 2 }
+}
+
+rig anime {
+    name "casual"
+    position 0.45 0 0
+    orientation 0 -0.4 0
+    outfit "casual"
+    hairLength 1.5
+    legs 1.1
+    hair 0.35 0.22 0.15
+    color 0.3 0.55 0.8
+    accent 0.9 0.8 0.5
+    dance { step bars 2 }
+}
+
+camera {
+    position 0 1.2 3.4
+    target 0 0.85 0
+}`,
+    },
+  },
+  {
     name: "Anime",
     args: {
       title: "An Idol's Encore",

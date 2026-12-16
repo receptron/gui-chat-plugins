@@ -72,7 +72,7 @@ const MOMENT = 1e-3;
 
 type Proportion = Exclude<
   RigOptionName,
-  "height" | "spread" | "accent" | "skin" | "hair" | "eyes"
+  "height" | "spread" | "accent" | "skin" | "hair" | "eyes" | "outfit"
 >;
 export type RigProportions = Record<Proportion, number>;
 
@@ -80,7 +80,7 @@ const BODY: readonly Proportion[] = ["head", "neck", "body", "legs", "width"];
 /** The proportions each kind has. */
 export const RIG_PROPORTIONS: Record<RigKind, readonly Proportion[]> = {
   humanoid: [...BODY, "arms"],
-  anime: [...BODY, "arms"],
+  anime: [...BODY, "arms", "hairLength"],
   chibi: [...BODY, "arms"],
   robot: [...BODY, "arms"],
   quadruped: [...BODY, "ears", "tail"],

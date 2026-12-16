@@ -1111,7 +1111,11 @@ export type RigOptionName =
   | "accent"
   | "skin"
   | "hair"
-  | "eyes";
+  | "eyes"
+  /** A `rig anime`'s clothes: `"concert"` (the default) or `"casual"`. */
+  | "outfit"
+  /** A `rig anime`'s hair length, a factor of its own like a proportion. */
+  | "hairLength";
 
 /** The colour lines of a `rig`. */
 export const RIG_COLOR_OPTIONS = ["accent", "skin", "hair", "eyes"] as const;
