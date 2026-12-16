@@ -754,9 +754,12 @@ describe("both viewers and the script's lights", () => {
   const read = (path: string): string =>
     readFileSync(join(import.meta.dirname, path), "utf8");
 
-  it("give the shared lights the script's own on every draw, and none for a script that does not build", () => {
+  it("give the shared lights the script's own on every draw, or the MCP stage's toon lights for a VRM without any, and none for a script that does not build", () => {
     const stage = read("../../shapescript-mcp/src/view/stage.ts");
-    assert.match(stage, /lighting\.setScript\(info\.lights \?\? null\);/);
+    assert.match(
+      stage,
+      /lighting\.setScript\(info\.lights \?\? \(vrm \? TOON_LIGHTS : null\)\);/,
+    );
     const view = read("../src/vue/View.vue");
     assert.match(view, /lighting\?\.setScript\(info\.lights \?\? null\);/);
     const load = view.slice(
