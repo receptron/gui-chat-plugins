@@ -38,9 +38,9 @@ import {
   hasModelSound,
 } from "@gui-chat-plugin/shapescript/sound";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { ANI_AVATAR, ANI_CREDITS_URL } from "../ani";
+import { ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
 import { texturesIn } from "../textures";
-import { aniFilesOf, createAniLoader } from "./ani";
+import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
 
@@ -71,7 +71,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.10.0" },
+  { name: "shapescript-view", version: "0.11.0" },
   {},
   { autoResize: true },
 );
@@ -559,33 +559,50 @@ function transport(
   if (button) soundSaid(button);
 }
 
-/** Under a model with Ani or a motion: whose they are, and the credits. (A
- *  library avatar with no motion has nothing of ours to credit.) */
-function credit(files: ReadonlySet<string>): void {
-  document.getElementById("credit")?.remove();
-  const hers = files.has(ANI_AVATAR);
-  const moved = [...files].some((file) => file.endsWith(".vrma"));
-  if (!hers && !moved) return;
-  const line = el("div", "credit");
-  const link = el("a", "", "Credits");
-  link.href = ANI_CREDITS_URL;
+/** A link out of the view: through the host, inside a conversation. */
+function outward(words: string, address: string): HTMLAnchorElement {
+  const link = el("a", "", words);
+  link.href = address;
   link.target = "_blank";
   link.rel = "noopener";
   if (!page)
     link.onclick = (event) => {
       event.preventDefault();
       void app
-        .openLink({ url: ANI_CREDITS_URL })
+        .openLink({ url: address })
         .then((answered) => {
           if (answered.isError) throw new Error("refused");
         })
-        .catch(() => window.open(ANI_CREDITS_URL, "_blank", "noopener"));
+        .catch(() => window.open(address, "_blank", "noopener"));
     };
-  const whose = [
-    ...(hers ? ["Ani"] : []),
-    ...(moved ? ["motion data from mocap.cs.cmu.edu (CMU Graphics Lab)"] : []),
-  ];
-  line.append(`${whose.join(" · ")} · `, link);
+  return link;
+}
+
+/** Under a model with an avatar or a motion: whose each library avatar is, and
+ *  Ani's and the motions' credits. */
+function credit(files: ReadonlySet<string>): void {
+  document.getElementById("credit")?.remove();
+  const avatars = [...files].filter(isAvatarRef);
+  const hers = files.has(ANI_AVATAR);
+  const moved = [...files].some((file) => file.endsWith(".vrma"));
+  if (!avatars.length && !hers && !moved) return;
+  const line = el("div", "credit");
+  avatars.forEach((ref, at) => {
+    const { words, rest, url } = avatarCreditLine(ref, ani.creditOf(ref));
+    line.append(at ? "; " : "", outward(words, url), rest);
+  });
+  if (hers || moved) {
+    const whose = [
+      ...(hers ? ["Ani"] : []),
+      ...(moved
+        ? ["motion data from mocap.cs.cmu.edu (CMU Graphics Lab)"]
+        : []),
+    ];
+    line.append(
+      `${avatars.length ? "; " : ""}${whose.join(" · ")} · `,
+      outward("Credits", ANI_CREDITS_URL),
+    );
+  }
   holder.after(line);
 }
 

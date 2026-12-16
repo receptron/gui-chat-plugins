@@ -173,6 +173,31 @@ describe("avatars", () => {
     }
   });
 
+  it("says whose a file others can get is, and nothing with a private one", async () => {
+    const { ask, made } = await setup();
+    const name = 'Ro"bo <b> ロボ';
+    for (const visibility of ["public", "unlisted"]) {
+      const item = await made("alice", { ...open, visibility, name });
+      for (const method of ["GET", "HEAD"]) {
+        const { headers } = await ask(`/${item.ref}`, null, { method });
+        assert.equal(
+          headers.get("access-control-expose-headers"),
+          "X-Avatar-Credit",
+        );
+        assert.deepEqual(
+          JSON.parse(
+            decodeURIComponent(headers.get("x-avatar-credit") as string),
+          ),
+          { name, owner: "alice", version: "1.0.0", license: "CC0-1.0" },
+        );
+      }
+    }
+    const kept = await made("alice");
+    const { headers } = await ask(`/${kept.ref}`, "alice");
+    assert.equal(headers.get("x-avatar-credit"), null);
+    assert.equal(headers.get("access-control-expose-headers"), null);
+  });
+
   it("adds versions for the owner only, in numeric order", async () => {
     const { post, made, items } = await setup();
     const first = await made("alice", { ...open, version: "0.9.0" });

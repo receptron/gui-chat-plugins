@@ -111,10 +111,7 @@ describe("the avatar library", () => {
   it("asks the host nothing for a malformed id or query", async () => {
     asked.length = 0;
     for (const args of [{}, { id: ID.toUpperCase() }, { id: "abc" }])
-      assert.equal(
-        (await call(env, AVATAR_VERSIONS_TOOL, args)).isError,
-        true,
-      );
+      assert.equal((await call(env, AVATAR_VERSIONS_TOOL, args)).isError, true);
     assert.equal(
       (await call(env, SEARCH_AVATARS_TOOL, { query: 1 })).isError,
       true,
@@ -243,9 +240,9 @@ async function signedIn(more: Partial<McpEnv>) {
     resource: `${ORIGIN}/mcp`,
   });
   const begun = await at(`/oauth/authorize?${asked}`);
-  const request = new URL(
-    begun.headers.get("location") ?? "",
-  ).searchParams.get("request");
+  const request = new URL(begun.headers.get("location") ?? "").searchParams.get(
+    "request",
+  );
   const agreed = await at("/oauth/authorize", {
     method: "POST",
     headers: {

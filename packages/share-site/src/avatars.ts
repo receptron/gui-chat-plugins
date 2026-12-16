@@ -106,6 +106,13 @@ const avatarOf = (row: Row): Avatar => ({
   ref: refOf(row.id, row.version, row.sha256),
 });
 
+/** Whose an avatar is, for whoever shows it: JSON, percent-encoded as a
+ *  header holds no other letters than Latin ones. */
+function creditHeader(row: Row): string {
+  const { name, owner, version, license } = avatarOf(row);
+  return encodeURIComponent(JSON.stringify({ name, owner, version, license }));
+}
+
 /** Each avatar once, as its highest version among those `where` lets through;
  *  newest first. */
 async function latest(
@@ -346,7 +353,13 @@ async function file(
       "x-content-type-options": "nosniff",
       // Not for long: a version can be withdrawn.
       "cache-control": open ? "public, max-age=300" : "private, no-store",
-      ...(open ? { "access-control-allow-origin": "*" } : {}),
+      ...(open
+        ? {
+            "access-control-allow-origin": "*",
+            "access-control-expose-headers": "X-Avatar-Credit",
+            "x-avatar-credit": creditHeader(row),
+          }
+        : {}),
     },
   });
 }

@@ -17,7 +17,7 @@ import {
 } from "../src/index";
 import { ANI_MOTIONS, isAvatarRef, motionFile } from "../src/ani";
 import { standIn } from "../src/standin";
-import { aniFilesOf, createAniLoader } from "../src/view/ani";
+import { aniFilesOf, avatarCreditLine, createAniLoader } from "../src/view/ani";
 
 const env = { view: async () => "" };
 
@@ -119,7 +119,7 @@ describe("the server, with the avatar", () => {
 });
 
 /** A fetch and a loader that record what was asked of them. */
-function fakes(fail: Set<string> = new Set()) {
+function fakes(fail: Set<string> = new Set(), headers?: HeadersInit) {
   const asked: string[] = [];
   const disposed: string[] = [];
   const fetchFile = (async (input: string | URL | Request) => {
@@ -127,7 +127,7 @@ function fakes(fail: Set<string> = new Set()) {
     asked.push(address);
     return fail.has(address.split("/").pop() as string)
       ? new Response("no", { status: 404 })
-      : new Response(new Uint8Array(4));
+      : new Response(new Uint8Array(4), { headers });
   }) as typeof fetch;
   const load = async (
     files: Record<string, ArrayBuffer>,
@@ -284,6 +284,63 @@ describe("an Avatar Library reference", () => {
     assert.equal(loader.held(files), null);
     await assert.rejects(loader.load(files), /SHA-256 does not match/);
     assert.equal(asked.length, 2);
+  });
+
+  const said = {
+    name: "<b>Robo</b> ロボ",
+    owner: "alice",
+    version: "1.2.3",
+    license: "CC-BY-4.0",
+  };
+  const header = (value: unknown) => ({
+    "x-avatar-credit": encodeURIComponent(JSON.stringify(value)),
+  });
+  const page = "https://share.mulmocast.com/avatars/0123456789abcdef";
+
+  it("keeps whose it is while loaded, with no motion needed", async () => {
+    const { asked, loader } = fakes(new Set(), header(said));
+    assert.equal(loader.creditOf(ref), undefined);
+    await loader.load(new Set([ref]));
+    await loader.load(new Set([ref]));
+    assert.equal(asked.length, 1);
+    assert.deepEqual(loader.creditOf(ref), said);
+    assert.deepEqual(avatarCreditLine(ref, loader.creditOf(ref)), {
+      words: said.name,
+      rest: " by alice · v1.2.3 · CC-BY-4.0",
+      url: page,
+    });
+    loader.dispose();
+    assert.equal(loader.creditOf(ref), undefined);
+  });
+
+  it("is loaded without a credit that is absent or malformed", async () => {
+    for (const headers of [
+      undefined,
+      { "x-avatar-credit": "%" },
+      { "x-avatar-credit": "not json" },
+      header(null),
+      header({ ...said, name: " " }),
+      header({ ...said, owner: 1 }),
+      header({ ...said, version: "9.9.9" }),
+      header({ ...said, license: "https://elsewhere.example" }),
+    ]) {
+      const { loader } = fakes(new Set(), headers);
+      const library = await loader.load(new Set([ref]));
+      assert.deepEqual(library.names, [ref]);
+      assert.equal(loader.creditOf(ref), undefined, JSON.stringify(headers));
+    }
+    assert.deepEqual(avatarCreditLine(ref, undefined), {
+      words: "Library avatar 0123456789abcdef v1.2.3",
+      rest: "",
+      url: page,
+    });
+  });
+
+  it("takes no credit from bytes that are others", async () => {
+    const { loader } = fakes(new Set(), header(said));
+    const other = refTo(new Uint8Array(5));
+    await assert.rejects(loader.load(new Set([other])), /SHA-256/);
+    assert.equal(loader.creditOf(other), undefined);
   });
 
   it("may be fetched by the animation renderer's page", async () => {
