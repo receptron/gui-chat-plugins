@@ -1,6 +1,7 @@
 // The page `scripts/vrm-viewer.ts` bundles into one HTML file: it loads the
 // VRM files embedded in it, runs the ShapeScript that places them, and shows
-// the scene with orbit and zoom. It asks the network for nothing.
+// the scene with orbit and zoom, and play, pause and a scrub for a model that
+// moves. It asks the network for nothing.
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { parseShapeScript } from "../src/shapescript/parser";
@@ -8,6 +9,12 @@ import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
 import { createViewerCamera } from "../src/display/camera";
 import { createViewerLighting, VIEWER_FOV } from "../src/display/lighting";
 import { createModelDisplay } from "../src/display/instancing";
+import {
+  createModelPlayback,
+  motionBounds,
+  playbackLabel,
+  prefersReducedMotion,
+} from "../src/display/playback";
 import { loadVrmLibrary } from "../src/vrm/index";
 
 interface PageData {
@@ -47,9 +54,11 @@ async function show(): Promise<void> {
   // MToon is drawn for one directional light of intensity π (as three-vrm's
   // own examples light it): the viewers' brighter rig washes it out. A script
   // with its own `light`s is lit by the viewers' rules instead.
-  if (info.lights) {
-    createViewerLighting(scene, renderer).setScript(info.lights);
-  } else {
+  const lighting = info.lights
+    ? createViewerLighting(scene, renderer)
+    : undefined;
+  if (info.lights) lighting?.setScript(info.lights);
+  else {
     const key = new THREE.DirectionalLight(0xffffff, Math.PI);
     key.position.set(1, 2, 3);
     scene.add(key, new THREE.AmbientLight(0xffffff, 0.25));
@@ -59,8 +68,39 @@ async function show(): Promise<void> {
   const controls = new OrbitControls(camera, renderer.domElement);
   const viewer = createViewerCamera(camera, controls);
   viewer.setScript(info.camera ?? null);
-  viewer.setSubject(model);
+  // (Framed over all of a motion, so a dancer stays in sight.)
+  viewer.setSubject(motionBounds(model) ?? model);
   element("reset").addEventListener("click", () => viewer.reset());
+
+  const playback = createModelPlayback(display, {
+    reducedMotion: prefersReducedMotion(),
+  });
+  if (playback) {
+    const play = element("play");
+    const time = element("time") as HTMLInputElement;
+    const update = (): void => {
+      play.textContent = playback.playing ? "Pause" : "Play";
+      time.value = String(playback.time);
+      element("clock").textContent = playbackLabel(
+        playback.time,
+        playback.duration,
+      );
+      lighting?.setTime(playback.time);
+      viewer.setTime(playback.time);
+    };
+    time.max = String(playback.duration);
+    play.addEventListener("click", () => {
+      if (playback.playing) playback.pause();
+      else playback.play();
+    });
+    time.addEventListener("input", () => playback.seek(Number(time.value)));
+    time.addEventListener("pointerdown", () => playback.hold(true));
+    for (const event of ["pointerup", "pointercancel", "change", "blur"])
+      time.addEventListener(event, () => playback.hold(false));
+    playback.listen(update);
+    update();
+    element("playback").hidden = false;
+  }
 
   const resize = (): void => {
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -68,7 +108,8 @@ async function show(): Promise<void> {
   };
   window.addEventListener("resize", resize);
   resize();
-  renderer.setAnimationLoop(() => {
+  renderer.setAnimationLoop((now) => {
+    playback?.frame(now);
     controls.update();
     renderer.render(scene, camera);
   });

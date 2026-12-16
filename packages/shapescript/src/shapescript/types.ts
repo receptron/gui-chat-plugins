@@ -251,6 +251,8 @@ export interface VrmNode {
   type: "vrm";
   name: string;
   properties: ShapeProperties;
+  /** `dance { … }`: as a `rig`'s, danced by the model (`vrmDance.ts`). */
+  dance?: RigDanceNode;
   line?: number;
 }
 

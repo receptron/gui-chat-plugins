@@ -97,6 +97,35 @@ try {
     Buffer.from(a).equals(Buffer.from(b));
   assert.ok(!same(home, orbited), "dragging did not orbit");
   assert.ok(!same(orbited, zoomed), "the wheel did not zoom");
+
+  // A dancing model: it moves, stands while paused, and can still be orbited.
+  const moving = join(resolve(out), "dance.html");
+  await writeFile(
+    moving,
+    await viewerHtml(
+      `vrm "model.vrm" {\n  dance {\n    step beats 4\n    spin beats 4\n  }\n}\n`,
+      { "model.vrm": bytes },
+    ),
+  );
+  await page.goto(pathToFileURL(moving).href);
+  await page.waitForSelector("body[data-state=ready]", { timeout: 60_000 });
+  const first = await shot(page, join(out, "dance-1.png"));
+  const later = await shot(page, join(out, "dance-2.png"));
+  assert.ok(!same(first, later), "the dance did not play");
+  await page.click("#play");
+  const paused = await shot(page, join(out, "paused-1.png"));
+  const still = await shot(page, join(out, "paused-2.png"));
+  assert.ok(same(paused, still), "pause did not stop the dance");
+  await page.mouse.move(450, 350);
+  await page.mouse.down();
+  await page.mouse.move(250, 350, { steps: 10 });
+  await page.mouse.up();
+  const turned = await shot(page, join(out, "paused-orbited.png"));
+  assert.ok(!same(still, turned), "a paused dance could not be orbited");
+  await page.click("#play");
+  const resumed = await shot(page, join(out, "resumed.png"));
+  assert.ok(!same(turned, resumed), "the dance did not resume");
+
   assert.deepEqual(requests, []);
   console.log(`ready: ${status}\n${problems.join("\n")}`);
 } finally {

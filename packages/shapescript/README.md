@@ -125,8 +125,36 @@ outlines), nodes, skeleton, morph weights and the pose its file has; `color` and
 apply to it. It cannot be used in a boolean, a builder, `mesh`, a value made into one of those, a
 `skinned` or a `physics` body.
 
-**Display only, and static**: no animation, expressions, look-at or spring bone simulation, and
-no script control of its bones. MToon's scrolling textures stand still.
+**Display only**: no expressions, look-at or spring bone simulation (hair and skirts move with
+their bones, without swinging), and no script control of single bones. MToon's scrolling textures
+stand still. Without a `dance` it stands as its file has it.
+
+### Dancing: `dance`
+
+```
+jingle {
+  tempo 128
+  musicbox "C5 E5 G5 E5:5"
+}
+vrm "avatar.vrm" {
+  dance {
+    step bars 1
+    sidestep beats 4 right
+    sidestep beats 4 left
+    spin beats 4 with wave right
+  }
+}
+```
+
+The `dance` is a [`rig`](#ready-made-characters-rig)'s: the same moves, `with` gestures, `tempo`, `meter` and
+`blend`, on the `jingle`'s beat (write the `jingle` first), or at the dance's own `tempo` (beats a
+minute), or 120. It is at most 30 s and plays, seeks and goes round as any motion does. It is
+what a `rig humanoid` would dance, put onto the model's humanoid bones from its rest pose, which
+VRM 1.0 has as a T pose. The dancer's right is its own right, and it faces +Z. Its hips and feet
+are scaled to the length of its legs, so feet that are down stay down on other proportions; hands
+are not aimed, so a `clap` or `hips` may miss or pass through a body shaped unlike the rig's, and
+so may sleeves and skirts. A `formation` does not place a `vrm`. A camera's `target "name"`
+follows a dancing model's hips.
 
 ### In a page
 
@@ -158,7 +186,8 @@ limited, so load files from people you trust.
 
 Light it with one directional light of intensity π and a little ambient, as three-vrm's examples
 do: the plugin viewers' default rig is brighter and washes MToon out. A script's own `light`s are
-used as written.
+used as written. To play a `dance`, hand `createModelDisplay(model)` to `createModelPlayback`
+and call its `frame(now)` on each animation frame, as `scripts/vrm-viewer-page.ts` does.
 
 ### A viewer in one file
 
@@ -170,7 +199,8 @@ yarn workspace @gui-chat-plugin/shapescript vrm-viewer scene.shape avatar.vrm -o
 
 The script names each model by its file name. `viewer.html` holds the code, the script and the
 models, and opens from disk in a browser, with no server and no network; drag to orbit, scroll to
-zoom. The command never writes over a file: if the output (`viewer.html` without `-o`) is already
+zoom. A scene that moves has play, pause and a time control (it starts paused where the system
+asks for reduced motion). The page plays no sound: a `jingle` gives the dance its beat. The command never writes over a file: if the output (`viewer.html` without `-o`) is already
 there, name a new one, such as `-o viewer-2.html`, or remove the old page yourself. Its copy of the
 models is as private as the files are. `verify-vrm-viewer` checks such a
 page in a headless browser.

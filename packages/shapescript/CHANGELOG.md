@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.9.0
+
+- **A VRM character can dance**: `vrm "name" { dance { … } }` takes a `rig`'s dance, on the
+  `jingle`'s beat or its own `tempo`, retargeted to the model's humanoid bones with its feet kept
+  down on its own proportions. It plays and seeks as any motion does. A `vrm` with no `dance` is as
+  before. No expressions or spring bones yet.
+- The one-file VRM viewer has play, pause and a time control for a scene that moves.
+
 ## 8.8.0
 
 - **`vrm "name"` shows a VRM 1.0 character in a scene**, for a host that loads the file: placed with
