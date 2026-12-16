@@ -517,7 +517,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   expressions and vowels still work over the pictures (the painted eyes and mouth are taken out of the head's picture
   and shown as separate pieces at rest, so a blink or a mouth shape draws on clean skin; at most 4 heads a model draw
   their pictures). Without a picture it still shapes the head. An optional line of its own, illustrated (no
-  values; needs a front picture, else it is warned of and ignored), draws the HAIR from the front picture too, for a
+  values; needs a front picture, else it is warned of and ignored), shapes the cheeks and jaw to the front picture's
+  face outline (or to contour Y HALF_WIDTH Y HALF_WIDTH …, 2 to 24 pairs, heights rising from the chin 0 to the crown
+  1, the half width from the face's middle line in the same units, 0.02 to 0.65, measured on the front picture; it
+  is the width as drawn, so width is not multiplied into it; keep profile measured on the side picture), and draws the HAIR from the front picture too, for a
   character whose picture already has detailed bangs: ONE smooth cap over the scalp (the picture's own hair and parted
   fringe projected on it by the head's fixed texture coordinates; the side picture, where given, shows on its sides) and
   a long tapering lock at each temple, smoother broad twin tails with a dark tie and no bow, and a smoother head

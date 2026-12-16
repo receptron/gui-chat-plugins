@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.8.0
+
+- **An `illustrated` head has its own drawing's face outline.** Its cheek and jaw widths are read
+  from the front picture (skin to the first lasting outline on each side), and its cheeks follow
+  its `profile` gently in depth, so it looks like its drawing from the front to the side. The fit
+  changes the mesh, so it shows without the picture too. A picture with no outline to go by gives
+  the head 8.7.0 had. A head that is not `illustrated` is unchanged.
+- **`contour Y HALF_WIDTH …`** in an `animeHead`: the outline said by hand, for an `illustrated`
+  head.
+- The scene info has `headShapes`: whether each such head's shape was inferred, explicit or the
+  default.
+
 ## 8.7.0
 
 - **No more brown band above an illustrated face's eyes.** The hair cap now sinks into the head

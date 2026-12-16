@@ -83,7 +83,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.7.0";
+export const SERVER_VERSION = "0.8.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env;
@@ -96,6 +96,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.7.0.html",
   "ui://shapescript/view-0.6.0.html",
   "ui://shapescript/view-0.5.0.html",
   "ui://shapescript/view-0.4.0.html",
@@ -156,6 +157,7 @@ const FIRST = [
     'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage` or `sideImage`, from the host\'s own file service (https, oaiusercontent.com only), at most 2 files of 1500000 bytes each, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
     "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
     "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
+    "An `illustrated` head also takes its cheek and jaw widths from the front picture's face outline; `inspect: \"character\"` says whether they were inferred, explicit or the default. Where the front view does not match the drawing, add `contour Y HALF_WIDTH …` to the `animeHead` (measured on the FRONT picture, from the face's middle line to its outline, chin 0 to crown 1, with the face's height as 1), and measure the `profile` on the SIDE picture. Where asymmetric accessories of the front picture (a star, a clip) are cut off, use `seam 0.48`, not a high one such as 0.77. " +
     `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
   "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
   "",
@@ -625,6 +627,7 @@ async function build(
       lines.push(
         `Pictures sent and not used: ${unused.map((name) => `"${name}"`).join(", ")} — the script never names ${unused.length === 1 ? "it" : "them"} (a character's \`animeHead\` names its pictures: \`front "${unused[0]}"\`). Check the spelling, or leave ${unused.length === 1 ? "it" : "them"} out.`,
       );
+    if (more.inspect) lines.push(...(info.headShapes ?? []));
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));

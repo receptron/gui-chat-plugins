@@ -18,6 +18,7 @@
 // toward +x, the character's right toward +z. A picture looks at the face
 // from +x, so its left is +z.
 
+import type { HeadFit } from "./animeFit";
 import { textureAssetProblem, type TextureAsset } from "./textures";
 
 type RGB = readonly [number, number, number];
@@ -107,6 +108,12 @@ export interface AnimeHeadSpec {
    *  tails), in place of the generic hair. Only where there is a front
    *  picture (`isIllustrated`). */
   illustrated?: boolean;
+  /** `contour`: [height, half width] of an illustrated head's cheeks and
+   *  jaw, in head units as drawn (`width` is not multiplied into it). */
+  contour?: [number, number][];
+  /** What the cheeks and jaw are made from (`animeFit.ts`); unsaid for a
+   *  head that is not fitted. */
+  fit?: HeadFit;
 }
 
 /** Whether a head's hair is the picture's: asked for, and a front picture to
@@ -152,6 +159,8 @@ export const MOST_PROFILE_POINTS = 24;
 /** The farthest forward a profile may reach, and how far the crown may. */
 const PROFILE_FORWARD = [0.02, 0.6] as const;
 const CROWN_FORWARD = 0.05;
+/** The half widths a `contour` may say. */
+const CONTOUR_HALF = [0.02, 0.65] as const;
 
 /** Every word a line of the block may have, bare. */
 export const HEAD_WORDS = [
@@ -186,6 +195,7 @@ export const HEAD_LINES = [
   "depth",
   "chin",
   "profile",
+  "contour",
   "eyes",
   "nose",
   "mouth",
@@ -202,7 +212,7 @@ export const HEAD_LINES = [
 ] as const;
 
 const USAGE =
-  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `profile 0 0.2 0.5 0.34 1 0`, `eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `illustrated`, `blend 0.3`';
+  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `profile 0 0.2 0.5 0.34 1 0`, `contour 0.05 0.13 0.2 0.28 0.35 0.36`,`eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `illustrated`, `blend 0.3`';
 
 const finite = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n);
@@ -352,6 +362,33 @@ export function resolveAnimeHead(
         if (first[0] > 0) points.unshift([0, first[1]]);
         if (last[0] < 1) points.push([1, 0]);
         spec.profile = points;
+        break;
+      }
+      case "contour": {
+        const values = numbers();
+        if (values.length < 4 || values.length % 2 !== 0)
+          fail(
+            line,
+            "`contour` takes pairs of numbers, a height from the chin (0) to the crown (1) and the head's half width there, at least two pairs",
+          );
+        const points: [number, number][] = [];
+        for (let i = 0; i < values.length; i += 2)
+          points.push([values[i] as number, values[i + 1] as number]);
+        if (points.length > MOST_PROFILE_POINTS)
+          fail(
+            line,
+            `\`contour\` has ${points.length} points, and the most is ${MOST_PROFILE_POINTS}`,
+          );
+        points.forEach(([y, half], i) => {
+          within("contour height", y, [0, 1]);
+          within("contour half width", half, CONTOUR_HALF);
+          if (i > 0 && y <= (points[i - 1] as [number, number])[0])
+            fail(
+              line,
+              "a `contour`'s heights must rise, each above the one before",
+            );
+        });
+        spec.contour = points;
         break;
       }
       case "eyes": {
@@ -613,6 +650,12 @@ export function resolveAnimeHead(
       "`animeHead` has a `side` picture and no `front` one: the side is laid with the front, so the head is drawn in the skin colour — give the `front` picture too",
     );
     delete spec.side;
+  }
+  if (spec.contour && !spec.illustrated) {
+    warn(
+      "`animeHead`'s `contour` shapes an `illustrated` head, and this one does not say `illustrated`: it is not used",
+    );
+    delete spec.contour;
   }
   if (spec.illustrated && !spec.front) {
     warn(
@@ -894,7 +937,7 @@ const medianOf = (list: number[]): number => {
 /** The face's own skin, as the median of places that are skin on a drawn
  *  face: the cheeks under each eye, the bridge and the sides of the nose.
  *  Read from the picture, so it is whatever tone the picture has. */
-function faceSkin(
+export function faceSkin(
   spec: AnimeHeadSpec,
   colourAt: (z: number, y: number) => [number, number, number],
 ): [number, number, number] {
