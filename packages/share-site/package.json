@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@gui-chat-plugin/mcp-site": "^0.1.0",
-    "@gui-chat-plugin/shapescript-mcp": "^0.6.0"
+    "@gui-chat-plugin/shapescript-mcp": "^0.7.0"
   },
   "license": "MIT"
 }

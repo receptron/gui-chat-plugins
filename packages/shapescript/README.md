@@ -3717,7 +3717,8 @@ fist|peace|point [left|right|both]` turns the fingers over what the dance does. 
   skirt, shorts and boots. The bones, the skin and the swing of the skirt and the tails are the
   same in both. Anything else is refused, naming the line.
 - **`hairLength L`** (0.4 to 2.5, 1 unset): how far the hair hangs. The twin tails' bones go
-  longer or shorter (their `sway` is the same), and so does a `bob` or `long` from `animeHead`.
+  longer or shorter (their `sway` is the same), and so does a `bob`, `long` or `shoulder` from
+  `animeHead`.
   The sample "Anime wardrobe" shows both outfits and two lengths.
 - **`toon`** is a material line for any shape: `toon` alone, or with `shade R G B` (what its
   shadowed side is multiplied by), `outline W` (0 to 8), `ink R G B` and `gloss G` (0 to 4);
@@ -3777,6 +3778,29 @@ rig anime {
   are on the same rows).
 - Needs a `front` picture (else it is warned of and ignored). A head that does not say it is
   exactly as it was. The hair is drawn with one more 1024 × 1024 picture, made once per head.
+- What fills the face under a blinking eye or a moving mouth is made of the picture's own skin
+  (read from the cheeks and the nose, at any tone, keeping its shading): hair or a dark outline
+  that reaches the edge of a feature is left out of the fill.
+
+**Shoulder-length hair.** `hair shoulder` is a smooth lob to just past the shoulders: one
+sculpted sheet round the back and sides and three tapered, overlapping locks a side, widest
+about the ears, turned a little out and then in at the ends, clear of the face. It is opt-in:
+
+```
+rig anime {
+    animeHead {
+        front "front.png" eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        illustrated
+        hair shoulder
+    }
+}
+```
+
+With `illustrated` it wears the picture's hair colour, flat, with long cel shadows and a narrow
+highlight in vertex colours, comes from under the cap, and its front locks take the place of the
+temple locks. Without it, it takes the rig's `hair` colour. `hairLength` sets how far it falls.
+It needs no hair shapes of your own. It moves with the head and does not sway, and it covers the
+ears.
 
 The sample "An Idol's Encore" has the default colours sing and dance eight bars on a lit stage
 to an original tune: the camera cuts to her face as she winks with a peace sign, circles her

@@ -45,7 +45,7 @@ export const HEAD_EXPRESSIONS = [
 ] as const;
 export type HeadExpression = (typeof HEAD_EXPRESSIONS)[number];
 
-export const HAIRSTYLES = ["twintails", "bob", "long"] as const;
+export const HAIRSTYLES = ["twintails", "bob", "long", "shoulder"] as const;
 export type Hairstyle = (typeof HAIRSTYLES)[number];
 
 /** What the pictures may draw, so a drawn feature is left out where its
@@ -876,11 +876,126 @@ export function featureRegions(spec: AnimeHeadSpec): FeatureRegion[] {
   return out;
 }
 
+/** A place on the face and the picture's colour there (bytes). */
+interface SkinSample {
+  z: number;
+  y: number;
+  c: [number, number, number];
+}
+
+const medianOf = (list: number[]): number => {
+  const sorted = [...list].sort((a, b) => a - b);
+  const half = sorted.length >> 1;
+  return sorted.length % 2 === 1
+    ? (sorted[half] as number)
+    : ((sorted[half - 1] as number) + (sorted[half] as number)) / 2;
+};
+
+/** The face's own skin, as the median of places that are skin on a drawn
+ *  face: the cheeks under each eye, the bridge and the sides of the nose.
+ *  Read from the picture, so it is whatever tone the picture has. */
+function faceSkin(
+  spec: AnimeHeadSpec,
+  colourAt: (z: number, y: number) => [number, number, number],
+): [number, number, number] {
+  const { eyes, nose } = spec;
+  const under = eyes.y - 0.095 * Math.max(1, eyes.size) - 0.025;
+  const places: [number, number][] = [
+    [0, eyes.y - 0.03],
+    [-0.05, nose.y + 0.015],
+    [0.05, nose.y + 0.015],
+  ];
+  for (const side of [-1, 1])
+    for (const across of [0.8, 1.1])
+      for (const down of [0, 0.04])
+        places.push([side * eyes.x * across, under - down]);
+  const found = places.map(([z, y]) => colourAt(z * spec.width, y));
+  return [0, 1, 2].map((c) => medianOf(found.map((f) => f[c] as number))) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+/** The plane (colour against z and y, in the region's own radii) that fits
+ *  the samples best, so a shade running across the skin is kept. Held within
+ *  the samples' own range, so it never runs away past them. */
+function skinPlane(
+  samples: readonly SkinSample[],
+  region: FeatureRegion,
+): (q: SkinSample) => [number, number, number] {
+  const n = samples.length;
+  const u = samples.map((q) => (q.z - region.z) / region.rz);
+  const v = samples.map((q) => (q.y - region.y) / region.ry);
+  const mean = (list: number[]): number => list.reduce((s, x) => s + x, 0) / n;
+  const [mu, mv] = [mean(u), mean(v)];
+  let [uu, uv, vv] = [1e-6, 0, 1e-6];
+  for (let i = 0; i < n; i++) {
+    const [du, dv] = [(u[i] as number) - mu, (v[i] as number) - mv];
+    uu += du * du;
+    uv += du * dv;
+    vv += dv * dv;
+  }
+  const det = uu * vv - uv * uv;
+  const fits = [0, 1, 2].map((c) => {
+    const values = samples.map((q) => q.c[c] as number);
+    const middle = mean(values);
+    let [ur, vr] = [0, 0];
+    for (let i = 0; i < n; i++) {
+      ur += ((u[i] as number) - mu) * ((values[i] as number) - middle);
+      vr += ((v[i] as number) - mv) * ((values[i] as number) - middle);
+    }
+    const a = det > 1e-9 ? (ur * vv - vr * uv) / det : 0;
+    const b = det > 1e-9 ? (vr * uu - ur * uv) / det : 0;
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    return (du: number, dv: number): number =>
+      Math.min(high, Math.max(low, middle + a * (du - mu) + b * (dv - mv)));
+  });
+  return (q) => {
+    const du = (q.z - region.z) / region.rz;
+    const dv = (q.y - region.y) / region.ry;
+    return fits.map((fit) => fit(du, dv)) as [number, number, number];
+  };
+}
+
+/** The ring round a feature with what is not skin (hair, an outline, a jaw's
+ *  shadow line) put right: a sample far from the face's own skin, and then
+ *  from the shade fitted to the samples that are near it, takes the fitted
+ *  colour. The samples that are skin stay exactly as they are. */
+function skinRing(
+  ring: readonly SkinSample[],
+  region: FeatureRegion,
+  skin: [number, number, number],
+): SkinSample[] {
+  const distance = (a: readonly number[], b: readonly number[]): number =>
+    Math.hypot(...a.map((x, c) => x - (b[c] as number)));
+  // Tighter for a darker skin, where hair is nearer to it.
+  const luma = 0.3 * skin[0] + 0.59 * skin[1] + 0.11 * skin[2];
+  const limit = Math.min(48, Math.max(20, 12 + 0.22 * luma));
+  let inliers = ring.filter((q) => distance(q.c, skin) <= limit);
+  if (inliers.length < 6) return ring.map((q) => ({ ...q, c: skin }));
+  let plane = skinPlane(inliers, region);
+  for (let pass = 0; pass < 2; pass++) {
+    const next = ring.filter(
+      (q) =>
+        distance(q.c, plane(q)) <= limit * 0.6 &&
+        distance(q.c, skin) <= limit * 1.6,
+    );
+    if (next.length < 6) break;
+    inliers = next;
+    plane = skinPlane(inliers, region);
+  }
+  const kept = new Set(inliers);
+  return ring.map((q) => (kept.has(q) ? q : { ...q, c: plane(q) }));
+}
+
 /** The head's picture, whole, and the same with the features the face draws
  *  itself taken out: each region filled from the picture's own colours round
  *  its rim (an inverse-distance blend of a ring of samples, so the fill runs
  *  into the skin without a seam or a tint, and shades as it does), feathered
- *  at its edge. Made once. The face draws the whole picture's features back as
+ *  at its edge. An `illustrated` head first puts right whatever on the rim
+ *  is not skin (`skinRing`), so hair at a temple or the jaw's line is not
+ *  dragged across a cheek. Made once. The face draws the whole picture's features back as
  *  patches on the head's own surface (`full`, where they are seen) while the
  *  head itself shows `clean` under whatever the face draws: nothing is
  *  covered by a patch of one flat colour, and nothing is drawn twice. */
@@ -909,13 +1024,15 @@ export function bakeHeadAtlases(
   };
   const clean = new Uint8Array(full.data);
   const RING = 40;
+  const local = isIllustrated(spec) ? faceSkin(spec, colourAt) : undefined;
   for (const region of regions) {
-    const ring = Array.from({ length: RING }, (_, i) => {
+    const sampled = Array.from({ length: RING }, (_, i) => {
       const a = (i / RING) * Math.PI * 2;
       const z = region.z + Math.cos(a) * region.rz * 1.1;
       const y = region.y + Math.sin(a) * region.ry * 1.1;
       return { z, y, c: colourAt(z, y) };
     });
+    const ring = local ? skinRing(sampled, region, local) : sampled;
     const rowFrom = Math.max(
       0,
       Math.floor((1 - (region.y + region.ry * 1.1)) * size) - 1,
