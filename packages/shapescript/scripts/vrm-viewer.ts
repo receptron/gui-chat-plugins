@@ -1,18 +1,20 @@
 // Makes one HTML file that shows a ShapeScript scene with local VRM 1.0
-// models, to open in a browser from disk: no server, no network.
+// models and VRM Animation (`.vrma`) files, to open in a browser from disk: no
+// server, no network.
 //
 //   yarn workspace @gui-chat-plugin/shapescript vrm-viewer \
-//     scene.shape avatar.vrm [more.vrm …] -o viewer.html
+//     scene.shape avatar.vrm [walk.vrma …] -o viewer.html
 //
-// A script names each model by its file name: `vrm "avatar.vrm"`. The files
-// are copied into the page, so treat it as you treat the models.
+// A script names each file by its file name:
+// `vrm "avatar.vrm" { motion "walk.vrma" }`. The files are copied into the
+// page, so treat it as you treat the files.
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { build } from "vite";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const USAGE =
-  "usage: vrm-viewer <scene.shape> <model.vrm> [more.vrm …] [-o viewer.html]";
+  "usage: vrm-viewer <scene.shape> <model.vrm> [more.vrm | motion.vrma …] [-o viewer.html]";
 
 /** The page's code, as one module. */
 async function bundle(): Promise<string> {

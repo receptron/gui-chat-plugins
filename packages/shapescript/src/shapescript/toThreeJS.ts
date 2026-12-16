@@ -130,6 +130,7 @@ import {
   type VrmLibrary,
 } from "./vrm";
 import { vrmDanceTracks } from "./vrmDance";
+import { vrmMotionTracks } from "./vrmMotion";
 import { minkowskiSum } from "./minkowski";
 import {
   MAX_BEVEL_SEGMENTS,
@@ -2364,8 +2365,11 @@ export class Converter {
             (material as THREE.MeshBasicMaterial).wireframe = true;
       });
       this.chargeCopies([...positions.values()].reduce((a, b) => a + b, 0));
-      // (Before it is placed: the dance is worked out in the model's space.)
+      // (Before it is placed: a dance or a motion is worked out in the
+      // model's space.)
       if (node.dance) this.danceVrm(node, group, what);
+      if (node.motion) this.moveVrm(node, group, what);
+      if (node.dance || node.motion) this.followVrm(group);
       this.applyExplicitTransforms(group, node.properties, true);
       this.applyCurrentTransform(group);
     } catch (error) {
@@ -2399,6 +2403,47 @@ export class Converter {
     this.tracks.push(
       ...vrmDanceTracks(group, layout, baked, refuse, node.line),
     );
+  }
+
+  /** A `vrm`'s `motion`: a clip the host loaded, put onto the model's bones. */
+  private moveVrm(node: VrmNode, group: THREE.Group, what: string): void {
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const asked = node.motion as NonNullable<VrmNode["motion"]>;
+    const library = this.options.vrm;
+    const names = library?.motionNames ?? [];
+    const motion = names.includes(asked.name)
+      ? library?.motion?.(asked.name)
+      : undefined;
+    if (!motion)
+      throw refuse(
+        `asks for \`motion "${asked.name}"\`, and no VRM Animation of that name was supplied (supplied: ${names.join(", ") || "none"})`,
+      );
+    const speed = asked.speed
+      ? this.evaluator.evaluateToNumber(asked.speed)
+      : 1;
+    if (!(speed >= 0.1 && speed <= 10))
+      throw refuse(
+        `needs its \`motion\` \`speed\` from 0.1 to 10, not ${speed}`,
+      );
+    const repeat = asked.repeat
+      ? this.evaluator.evaluateToNumber(asked.repeat)
+      : 1;
+    if (!(Number.isInteger(repeat) && repeat >= 1 && repeat <= 100))
+      throw refuse(
+        `needs its \`motion\` \`repeat\` to be a whole number from 1 to 100, not ${repeat}`,
+      );
+    this.tracks.push(
+      ...vrmMotionTracks(
+        group,
+        { motion, speed, repeat },
+        refuse,
+        asked.line ?? node.line,
+      ),
+    );
+  }
+
+  /** What a moving model needs of its draw and of a camera. */
+  private followVrm(group: THREE.Group): void {
     group.traverse((object) => {
       // three.js keeps a skin's ball from the first pose it draws, and would
       // leave a dancer who moved out of it undrawn.

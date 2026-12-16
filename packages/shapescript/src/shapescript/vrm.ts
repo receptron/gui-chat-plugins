@@ -12,16 +12,41 @@ export interface VrmLibrary {
   /** A new instance of the model of that name, at the origin, in metres, as
    *  its file has it: its own nodes, bones, materials and morph weights. */
   create(name: string): THREE.Object3D;
+  /** The names a `motion` may ask for. Absent for a library with none. */
+  readonly motionNames?: readonly string[];
+  /** The motion of that name. */
+  motion?(name: string): VrmMotion;
+}
+
+/** One clip of a VRM Animation (`.vrma`), ready to be put onto any humanoid:
+ *  its own space faces +Z, with the ground at y 0. */
+export interface VrmMotion {
+  /** In seconds. */
+  readonly duration: number;
+  /** How high its own skeleton has its hips at rest: what its places are
+   *  scaled from. */
+  readonly hipsHeight: number;
+  /** The pose at a time of the clip: how far each humanoid bone it has is
+   *  turned from the T pose, in the clip's space, and where its hips are.
+   *  The values are the caller's to keep. */
+  sample(time: number): {
+    turns: Map<string, THREE.Quaternion>;
+    hips: THREE.Vector3;
+  };
 }
 
 /** How many VRM models one script may place. */
 export const MAX_VRM_INSTANCES = 16;
 
+/** The longest a `motion` may be, as its file has it and as a script plays
+ *  it (with its `speed` and `repeat`). */
+export const MAX_VRM_MOTION_SECONDS = 120;
+
 /** The `userData` key of a placed model: the name it was asked for by. */
 export const VRM_KEY = "shapescriptVrm";
 
 /** The `userData` key of a humanoid bone of a loaded model: its VRM name
- *  (`hips`, `leftUpperArm`). What a `dance` moves a model by. */
+ *  (`hips`, `leftUpperArm`). What a `dance` or a `motion` moves a model by. */
 export const VRM_BONE_KEY = "shapescriptVrmBone";
 
 /** A writer of another format would drop a VRM's toon materials and rig, so

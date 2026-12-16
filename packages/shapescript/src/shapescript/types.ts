@@ -253,6 +253,16 @@ export interface VrmNode {
   properties: ShapeProperties;
   /** `dance { … }`: as a `rig`'s, danced by the model (`vrmDance.ts`). */
   dance?: RigDanceNode;
+  /** `motion "walk.vrma"`: a VRM Animation the host loaded, in place of a
+   *  `dance` (`vrmMotion.ts`). */
+  motion?: VrmMotionNode;
+  line?: number;
+}
+
+export interface VrmMotionNode {
+  name: string;
+  speed?: Expression;
+  repeat?: Expression;
   line?: number;
 }
 

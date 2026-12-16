@@ -83,6 +83,7 @@ import {
   AxisName,
   TextNode,
   VrmNode,
+  VrmMotionNode,
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
@@ -2845,7 +2846,8 @@ export class Parser {
     );
   }
 
-  /** `vrm "name" [{ position … orientation … size … name … dance { … } }]`. */
+  /** `vrm "name" [{ position … orientation … size … name … dance { … } }]`,
+   *  or with `motion "file.vrma" [speed n] [repeat n]` for the `dance`. */
   private parseVrm(): VrmNode {
     const { line } = this.advance(); // consume 'vrm'
     const node: VrmNode = {
@@ -2859,12 +2861,30 @@ export class Parser {
     this.skipNewlines();
     for (;;) {
       const token = this.current();
+      const second = (): ParseError =>
+        new ParseError(
+          "A `vrm` has one `motion` or one `dance`, and this is another",
+          token.line,
+          token.column,
+        );
+      if (
+        this.isWord(token, "motion") &&
+        this.peek().type === TokenType.STRING &&
+        this.peek().line === token.line &&
+        !this.isTaken("motion")
+      ) {
+        if (node.motion || node.dance) throw second();
+        node.motion = this.parseVrmMotion();
+        this.skipNewlines();
+        continue;
+      }
       if (
         this.isWord(token, "dance") &&
         this.peek().type === TokenType.LBRACE &&
         this.peek().line === token.line &&
         !this.isTaken("dance")
       ) {
+        if (node.motion) throw second();
         if (node.dance)
           throw new ParseError(
             "A `vrm` has one `dance`, and this is another — write all its moves in one",
@@ -2886,12 +2906,33 @@ export class Parser {
     );
     if (other !== undefined || token.type !== TokenType.RBRACE)
       throw new ParseError(
-        "`vrm` takes `position`, `orientation`, `size`, `name` and `dance`: a VRM model keeps its own materials",
+        "`vrm` takes `position`, `orientation`, `size`, `name`, and `motion` or `dance`: a VRM model keeps its own materials",
         token.line,
         token.column,
       );
     this.advance();
     return node;
+  }
+
+  /** `motion "walk.vrma" [speed n] [repeat n]`, the options on its line. */
+  private parseVrmMotion(): VrmMotionNode {
+    const { line } = this.advance(); // consume 'motion'
+    const node: VrmMotionNode = { name: String(this.advance().value), line };
+    for (;;) {
+      const token = this.current();
+      const option = (["speed", "repeat"] as const).find((each) =>
+        this.isWord(token, each),
+      );
+      if (option === undefined || token.line !== line) return node;
+      if (node[option])
+        throw new ParseError(
+          `A \`motion\` has one \`${option}\``,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      node[option] = this.parseExpression();
+    }
   }
 
   /** `text "Hello"` / `text i " apples"`, or a block of lines with options:
