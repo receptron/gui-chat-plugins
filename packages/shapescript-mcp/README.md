@@ -210,6 +210,43 @@ yarn workspace @gui-chat-plugin/shapescript-mcp motion-data <mulmocast-media clo
 
 Run it again when `ANI_COMMIT` or the engine's retargeting of a VRM Animation changes.
 
+## Looking at motion: `render_frames` and `animationReview`
+
+Offered only where the deployment gives `McpEnv.animation`, a function that does a job in a real
+browser. The server has no WebGL and no VRM loader; it sends the job as data (the script, its
+pictures, times and a size) to `animation.html`, which builds it with the view's own stage,
+camera, lights, textures and avatar loader.
+
+- **`render_frames`** `{ script | draft, times, width?, height? }`: 1 to 6 times (0 to 120 s; past
+  the end is the last pose), tiles of 64 to 512 pixels (512×384), one PNG in time order, each tile
+  labelled. `draft` is a signed-in user's own draft; nothing is published. It also takes
+  `textures`, `frontImage` and `sideImage`.
+- **`check_shapescript` `animationReview: {}`** (or `{ width, height }`): samples the motion 30
+  times a second, at most 240 samples (a longer motion is sampled more coarsely, and warned of),
+  and answers `structuredContent.animationReview`:
+  - `cameraCoverage.fullyVisible`: whether every vertex of each VRM avatar was in the frame of the
+    opening camera (the script's, or the fitted view) at this view shape. `null` with no avatar.
+  - `feet.contacts`: shoe vertices more than 2 cm below y = 0 or inside a named `cube` (any
+    rotation or size; also one passed through between two samples), with `minClearance` above each
+    upright box. A named shape that is not a box is listed in `feet.notChecked`.
+
+**What it does not do.** Sampled times only. Not the user's own turning of the camera, and not
+whether something hides the avatar. Only VRM avatars (not rigs), only their shoes (not legs or
+body), only the floor plane y = 0 and named boxes, by vertices: a thin edge can slip between them.
+A jump of more than 0.5 m between samples (a repeat starting over) is not read as travel.
+
+**A renderer.** `scripts/animationHost.ts` is one with puppeteer, for this machine (`yarn dev`
+uses it): the page's requests are answered by Node, only for Ani's files at `ANI_COMMIT`, one job
+at a time in a browser of its own, ended after 120 s. It is not part of the published package.
+`serviceAnimationHost(service)` POSTs the job as JSON to a service the deployment trusts, which
+answers the same JSON a page does (`WireResult`); share-site uses one if an `ANIMATION` service
+binding is there, and none is set up.
+
+```bash
+yarn build   # at the root
+yarn workspace @gui-chat-plugin/shapescript-mcp verify-animation <out dir> [mulmocast-media clone]
+```
+
 ## Serving it
 
 ```ts

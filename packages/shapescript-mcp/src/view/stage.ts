@@ -83,6 +83,18 @@ export interface Stage {
    *  them, which no script light is lit under. Throws, and stays under the default ones, where the
    *  studio's environment map cannot be made. */
   light(mode: LightingMode): void;
+  /** Stands the model drawn at `time`, its lights and a script camera with
+   *  it, and renders it now (`render` false: poses only), for what reads or
+   *  copies it in the same task. */
+  at(
+    time: number,
+    render?: boolean,
+  ): {
+    time: number;
+    canvas: HTMLCanvasElement;
+    model: THREE.Object3D;
+    camera: THREE.PerspectiveCamera;
+  };
   dispose(): void;
 }
 
@@ -243,6 +255,17 @@ export function makeStage(holder: HTMLElement): Stage {
       } finally {
         redraw();
       }
+    },
+    at(time, render = true) {
+      if (!model) throw new Error("there is no model on the stage");
+      playback?.seek(time);
+      if (render) renderer.render(scene, camera);
+      return {
+        time: playback?.time ?? 0,
+        canvas: renderer.domElement,
+        model,
+        camera,
+      };
     },
     dispose() {
       cancelAnimationFrame(frame);

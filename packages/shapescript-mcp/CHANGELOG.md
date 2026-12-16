@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0
+
+- Where a deployment gives a real browser (`McpEnv.animation`), a model that moves can be looked
+  at over time: a new tool `render_frames` (up to 6 times, one picture in tiles, of a script or of
+  the signed-in user's own draft), and an opt-in `animationReview` on `check_shapescript` (an
+  avatar leaving the opening camera's frame; its shoes below the floor or in a named `cube`).
+  Without one, neither is offered and nothing else changes.
+- The package has a second page, `animation.html`, which such a browser opens;
+  `serviceAnimationHost` is a host that is another service.
+- The view has a new address, `ui://shapescript/view-0.10.0.html`; the address of 0.9.0 is still
+  answered, as the earlier ones are.
+
 ## 0.9.0
 
 - A new read-only tool, `get_motion_info`: for each of Ani's eight motions, its duration, hips

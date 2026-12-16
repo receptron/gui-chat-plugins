@@ -9,12 +9,25 @@ export {
   SHARE_TOOL,
   SHOW_TOOL,
   MOTION_TOOL,
+  FRAMES_TOOL,
   MOST_SCRIPT_BYTES,
   MOST_VIEW_TEXTURE_BYTES,
   MOST_BATCH,
   MOST_REQUEST_BYTES,
 } from "./mcp";
 export type { McpEnv, ToolContent, ToolResult } from "./mcp";
+export {
+  serviceAnimationHost,
+  MOST_FRAMES,
+  MOST_FRAME_SIDE,
+} from "./animation";
+export type {
+  AnimationHost,
+  AnimationJob,
+  AnimationResult,
+  AnimationReview,
+  WireResult,
+} from "./animation";
 export {
   renderSheet,
   renderCard,

@@ -16,6 +16,7 @@ import { MOST_REQUEST_BYTES, serve } from "../src/mcp";
 import { hashed, site, type Site } from "@gui-chat-plugin/mcp-site";
 import { shapeKind, type Env } from "../src/site/base";
 import { database, fakeX } from "./sqlite";
+import { puppeteerAnimationHost } from "./animationHost";
 import { STUDIO_COMPARISON, samples } from "@gui-chat-plugin/shapescript";
 
 const PORT = Number(process.env.PORT ?? 8791);
@@ -50,8 +51,14 @@ const SITE: Site = {
     },
   },
 };
+const RENDERER = join(import.meta.dirname, "../dist/animation.html");
 const env: Env = {
   view,
+  // A headless Chrome on this machine (puppeteer's), for render_frames and
+  // animationReview.
+  animation: puppeteerAnimationHost({
+    page: () => readFile(RENDERER, "utf8"),
+  }),
   site: SITE,
   allowedOrigins: OWN,
   db,
