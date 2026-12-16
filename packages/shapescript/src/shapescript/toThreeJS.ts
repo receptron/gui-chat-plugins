@@ -386,6 +386,7 @@ import {
   type AnimeHeadSpec,
   type HeadToken,
 } from "./animeHead";
+import { describeHeadFit, fitHead } from "./animeFit";
 import {
   bakeDance,
   type BakedDance,
@@ -578,6 +579,8 @@ export interface ShapeScriptSceneInfo {
    *  host supplied no asset for, …), and what of a `camera` or a `light` was
    *  not used. */
   warnings: string[];
+  /** For each head fitted to its picture or `contour`: what it came from. */
+  headShapes?: string[];
   /** Every `print`, one line each. */
   logs: string[];
   /** What each CSG block did, in the order the blocks were first evaluated. */
@@ -735,6 +738,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     warnings: info.warnings ?? [],
     logs: info.logs ?? [],
     csg: info.csg ?? [],
+    ...(info.headShapes ? { headShapes: info.headShapes } : {}),
   };
 }
 
@@ -1822,6 +1826,7 @@ export class Converter {
         warnings: this.warnings,
         logs: this.logs,
         csg: [...this.csgRecords.values()],
+        ...(this.headShapes.length > 0 ? { headShapes: this.headShapes } : {}),
         ...(this.background ? { background: this.background } : {}),
       };
       group.userData = info;
@@ -1862,6 +1867,8 @@ export class Converter {
   private readonly pictureTextures = new Map<TextureAsset, THREE.DataTexture>();
   /** How many heads with pictures this model has had (`MOST_PICTURE_HEADS`). */
   private pictureHeads = 0;
+  /** What each fitted head's shape was made from, in a sentence. */
+  private readonly headShapes: string[] = [];
 
   private get maxNodes(): number {
     return this.options.maxNodes ?? DEFAULT_MAX_NODES;
@@ -7874,6 +7881,13 @@ export class Converter {
       },
       (words) => this.warn(words),
     );
+    // Before any picture is left out below: a head keeps its fitted shape
+    // where its picture is not drawn.
+    const fit = fitHead(spec);
+    if (fit) {
+      spec.fit = fit;
+      this.headShapes.push(describeHeadFit(fit));
+    }
     // Each head with pictures bakes two 1024 × 1024 pictures (8 MiB): a scene
     // has room for a few, and the rest are drawn from their features, said
     // (whether or not pictures are drawn here, so the warnings are the same).

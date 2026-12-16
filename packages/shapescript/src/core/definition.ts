@@ -1,10 +1,15 @@
 export const TOOL_NAME = "presentShapeScript";
 
+/** The order a new character is made in, told to every assistant that makes
+ *  one (here, and by `shapescript-mcp`). */
+export const CHARACTER_FIRST =
+  "CHARACTER FIRST. A new character (from a reference picture or a description) is built and approved BEFORE any creative work, also when the same request asks for a dance, a song, a scene or a video; never skip this. 1) Make a standalone, reusable `rig anime` character and nothing else: no jingle or music, no dialogue, dance, choreography, clip or formation, no scenery or backdrop, no fancy lights, no moving camera. A neutral pose in plain light. 2) Inspect it from the front, at 45°, from both sides and from the back, check its silhouette, and check a blink and open mouth shapes (add only `face { blink none  key 0.5 blink  key 1 mouth a  key 2 mouth o }`, each on its own line, and look at times 0.5, 1 and 2); compare with the reference and correct it. 3) Show it to the user and STOP for their review. 4) Only after they approve it, make the work: copy the approved character block (its `rig anime`, `animeHead`, colours and proportions) and the same reference pictures exactly, and add around it only what the work needs. A change to the character goes back to step 2.";
+
 export const TOOL_DEFINITION = {
   type: "function" as const,
   name: TOOL_NAME,
   description:
-    "Display interactive 3D visualizations using ShapeScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists.",
+    "Display interactive 3D visualizations using ShapeScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists. CHARACTER FIRST: a new character is built alone and approved by the user before any dance, scene or other creative work (the `script` description says how).",
   parameters: {
     type: "object" as const,
     properties: {
@@ -14,7 +19,9 @@ export const TOOL_DEFINITION = {
       },
       script: {
         type: "string",
-        description: `ShapeScript code defining the 3D scene. Supported features and syntax are listed below. Syntax, evaluation, geometry and resource-limit errors are returned as diagnostics; correct the script and retry.
+        description: `${CHARACTER_FIRST}
+
+ShapeScript code defining the 3D scene. Supported features and syntax are listed below. Syntax, evaluation, geometry and resource-limit errors are returned as diagnostics; correct the script and retry.
 
 ## SYNTAX OVERVIEW:
 
@@ -517,7 +524,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   expressions and vowels still work over the pictures (the painted eyes and mouth are taken out of the head's picture
   and shown as separate pieces at rest, so a blink or a mouth shape draws on clean skin; at most 4 heads a model draw
   their pictures). Without a picture it still shapes the head. An optional line of its own, illustrated (no
-  values; needs a front picture, else it is warned of and ignored), draws the HAIR from the front picture too, for a
+  values; needs a front picture, else it is warned of and ignored), shapes the cheeks and jaw to the front picture's
+  face outline (or to contour Y HALF_WIDTH Y HALF_WIDTH …, 2 to 24 pairs, heights rising from the chin 0 to the crown
+  1, the half width from the face's middle line in the same units, 0.02 to 0.65, measured on the front picture; it
+  is the width as drawn, so width is not multiplied into it; keep profile measured on the side picture), and draws the HAIR from the front picture too, for a
   character whose picture already has detailed bangs: ONE smooth cap over the scalp (the picture's own hair and parted
   fringe projected on it by the head's fixed texture coordinates; the side picture, where given, shows on its sides) and
   a long tapering lock at each temple, smoother broad twin tails with a dark tie and no bow, and a smoother head

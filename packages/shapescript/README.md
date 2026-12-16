@@ -3664,6 +3664,20 @@ curtain.
 
 ### A cel-shaded character with a face: `rig anime`, `face`, `toon`
 
+**Character first.** A new character, from a reference picture or a description, is built and
+approved before any creative work, even when the request asks for a dance, a song or a scene:
+
+1. Make a standalone, reusable `rig anime` alone: no jingle, dialogue, dance, choreography, clip or
+   formation, no scenery, no fancy lights, no moving camera; a neutral pose in plain light.
+2. Inspect it from the front, at 45°, from both sides and the back, check its silhouette, and check
+   a blink and mouth shapes (`face` with `blink none`, `key 0.5 blink`, `key 1 mouth a`,
+   `key 2 mouth o`, each on its own line).
+3. Show it to the user and wait for their review.
+4. Then make the work, copying the approved character block and the same reference pictures
+   exactly. A change to the character goes back to step 2.
+
+The tool definition tells the assistant this (`CHARACTER_FIRST`); nothing in the engine enforces it.
+
 `rig anime` is a rig (it takes `height`, the person proportions, `clip`, `dance`, a place in a
 `formation`, `attach` and `bare` as the others do) drawn as a character from a Japanese
 animated film, about six and a half heads tall, in geometry of its own: a tapered body with a
@@ -3782,6 +3796,32 @@ rig anime {
 - What fills the face under a blinking eye or a moving mouth is made of the picture's own skin
   (read from the cheeks and the nose, at any tone, keeping its shading): hair or a dark outline
   that reaches the edge of a feature is left out of the fill.
+
+**The face's outline.** An `illustrated` head is as wide at the cheeks and jaw as its drawing.
+The front picture is read where it is laid on the head (so give its `eyes` and `mouth`), on rows
+from 0.035 to 0.35 above the chin: from the skin outward on each side to the first lasting dark
+outline, hair or background. The skin's colour is measured from the picture. Where one side is
+covered, the other is used; rows that disagree are dropped; each width is held within 0.72 to 1.35
+of the default. The rows then make one smooth curve whose slope only falls on the way up, so a
+step or a fold in the drawing is rounded out. Below them it closes to a chin as the lowest rows
+run; above them it rises gently at the temples' slope to its broadest at 0.62 and rounds over the
+crown, with nothing of the default head's outline. A picture with too few agreeing rows (flat,
+noisy, no outline) leaves the default head. A side picture's eye is painted out in the skin round
+it (give `side … eyes` its place), so no second eye shows on the temple or cheek; hair and the
+face's outline are kept, and a head that is not `illustrated` keeps its side picture whole. With a `profile`, the
+cheeks also move up to 0.06 forward or back toward its broad shape; the nose and lips stay at the
+middle of the face. The mesh itself changes, so the shape is there without the picture too.
+
+- **Diagnose:** `headShapes` in the scene info (in `shapescript-mcp`, `check_shapescript` with
+  `inspect: "character"`) says inferred, explicit or default, and why.
+- **Override:** `contour Y HALF_WIDTH Y HALF_WIDTH …`, 2 to 24 pairs from the chin (0) to the
+  crown (1), heights rising, half widths 0.02 to 0.65. Measure it on the **front** picture, from
+  the face's middle line to its outline, with the face's height (chin to crown) as 1; measure
+  `profile` on the **side** picture. It is the width as drawn: `width` is not multiplied into it.
+  `chin` still narrows or broadens the jaw on top of either.
+- **Accessories:** `seam` sets how far round the front picture reaches. To keep asymmetric ones
+  drawn near the face's edge (a star, a clip), use about `seam 0.48`; a high one such as 0.77
+  leaves them to the side picture.
 
 **Shoulder-length hair.** `hair shoulder` is a smooth lob to just past the shoulders: one
 sculpted sheet round the back and sides, three tapered, overlapping locks a side, and a lock in

@@ -8,7 +8,7 @@ export type {
   PresentShapeScriptExecutionResult,
   ShapeScriptDiagnostic,
 } from "./types";
-export { TOOL_NAME, TOOL_DEFINITION } from "./definition";
+export { TOOL_NAME, TOOL_DEFINITION, CHARACTER_FIRST } from "./definition";
 export {
   pluginCore,
   presentShapeScript,

@@ -291,6 +291,27 @@ describe("`hair shoulder`", () => {
     assert.ok(darkest < 0.85 && lightest > 1.1, `${darkest} ${lightest}`);
   });
 
+  it("comes out from under the cap low down, and only then takes tone", () => {
+    const geometry = cut(1);
+    const colour = geometry.getAttribute("color");
+    points(geometry).forEach((p, i) => {
+      // (Behind the face locks: the sheet and the upper locks.)
+      if (p.x > -0.02) return;
+      if (p.y > 0.65) {
+        const cap = scalp(p.y, Math.atan2(p.z, p.x), 0.03);
+        assert.ok(
+          Math.hypot(p.x, p.z) < Math.hypot(cap[0], cap[2]),
+          `${p.toArray()}`,
+        );
+      }
+      // Hardly any tone yet where it leaves the cap.
+      if (p.y > 0.5) {
+        const red = colour.getX(i);
+        assert.ok(Math.abs(red - 1) < 0.05, `${red} at ${p.y}`);
+      }
+    });
+  });
+
   it("replaces the temple locks and the bob of an illustrated head", () => {
     const group = build(`${FRONT_LINE}\nillustrated\nhair shoulder`);
     assert.equal(named(group, "shoulder hair").length, 1);

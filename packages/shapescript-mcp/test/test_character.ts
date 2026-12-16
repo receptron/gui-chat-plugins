@@ -719,23 +719,23 @@ describe("a character with pictures, through check and present", () => {
     assert.match(words(missing), /front\.png/);
   });
 
-  it("returns five separate pictures with inspect, in the order said, and a sheet", async () => {
+  it("returns six separate pictures with inspect, in the order said, and a sheet", async () => {
     const result = await post(CHECK_TOOL, {
       script: CHARACTER,
       textures: both,
       inspect: "character",
     });
     const pictures = images(result);
-    assert.equal(pictures.length, 1 + 5, "the sheet and the five");
+    assert.equal(pictures.length, 1 + 6, "the sheet and the six");
     for (const picture of pictures) assert.equal(picture.mimeType, "image/png");
     assert.match(
       words(result),
-      /1\) front: .*2\) 45°: .*3\) side: .*4\) back: .*5\) face:/s,
+      /1\) front: .*2\) 45°: .*3\) side: .*4\) back: .*5\) face: .*6\) left side:/s,
     );
     assert.match(words(result), /Compare each with the reference pictures/);
-    // Each is a PNG of its own and the five differ.
+    // Each is a PNG of its own and the six differ.
     const kinds = new Set(pictures.slice(1).map((p) => p.data));
-    assert.equal(kinds.size, 5);
+    assert.equal(kinds.size, 6);
   });
 
   it("draws the face from the pictures: the front's red eye marks are in the close-up", async () => {
@@ -788,6 +788,30 @@ describe("a character with pictures, through check and present", () => {
     assert.equal(marks, 0);
   });
 
+  it("shows a blink and an open mouth at the times the character-first rule says", async () => {
+    const script = CHARACTER.replace(
+      /\n\}$/,
+      "\n  face {\n    blink none\n    key 0.5 blink\n    key 1 mouth a\n    key 2 mouth o\n  }\n}",
+    );
+    const closeUp = async (time: number): Promise<string> => {
+      const result = await post(CHECK_TOOL, {
+        script,
+        textures: both,
+        inspect: "character",
+        time,
+      });
+      assert.notEqual(result.isError, true, words(result));
+      return images(result)[5]?.data ?? "";
+    };
+    const [rest, blink, open] = [
+      await closeUp(0.2),
+      await closeUp(0.5),
+      await closeUp(1),
+    ];
+    assert.notEqual(blink, rest, "the eyes close");
+    assert.notEqual(open, rest, "the mouth opens");
+  });
+
   it("refuses an inspect it does not know, and a bad picture, without building", async () => {
     const odd = await post(CHECK_TOOL, {
       script: CHARACTER,
@@ -810,7 +834,7 @@ describe("a character with pictures, through check and present", () => {
       script: "cube {\n  size 1\n}",
       inspect: "character",
     });
-    assert.equal(images(result).length, 6);
+    assert.equal(images(result).length, 7);
     assert.match(words(result), /no `animeHead`/);
   });
 

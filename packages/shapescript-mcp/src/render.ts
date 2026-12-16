@@ -616,8 +616,8 @@ export function hasCharacterHead(root: THREE.Object3D): boolean {
 }
 
 /**
- * The five views of a character: front, 45° (from its right, a little above),
- * side (its right), back, and a close-up of the face. Which way it faces is
+ * The six views of a character: front, 45° (from its right, a little above),
+ * side (its right), back, a close-up of the face, and its left side. Which way it faces is
  * read off its head (an `animeHead`'s mesh looks along its own +x); a model
  * without one is taken to face +Z, as the sheet's front view does. Drawn as
  * the sheet is, but with the pictures an `animeHead` lays by its own texture
@@ -719,6 +719,11 @@ export async function renderInspection(
       says: "face: a close-up of the head from the front",
       look: { name: "face", toward: toward([forward, -1]), up: [0, 1, 0] },
       close: true,
+    },
+    {
+      name: "left",
+      says: "left side: the character's left side (it faces to the viewer's left)",
+      look: { name: "left", toward: toward([right, 1]), up: [0, 1, 0] },
     },
   ];
   const views: Inspection[] = [];

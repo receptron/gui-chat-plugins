@@ -34,7 +34,11 @@ import {
   toLinear,
   type HairPlan,
 } from "../src/shapescript/animeIllustrated";
-import { bakeHairAtlas } from "../src/shapescript/animeHead";
+import {
+  bakeHairAtlas,
+  bakeHeadAtlas,
+  withoutSideEye,
+} from "../src/shapescript/animeHead";
 import { headAt } from "../src/shapescript/anime";
 import { curve } from "../src/shapescript/animeMesh";
 import {
@@ -791,5 +795,227 @@ describe("the temple locks and the neck", () => {
     assert.ok(n.max.y > head.min.y + 0.02, "into the head");
     assert.ok(n.min.x >= head.min.x && n.max.x <= head.max.x);
     assert.ok(n.min.z >= head.min.z && n.max.z <= head.max.z);
+  });
+});
+
+describe("the side picture's eye", () => {
+  const SKIN: [number, number, number] = [240, 200, 180];
+  const HAIR: [number, number, number] = [30, 20, 60];
+  const IRIS: [number, number, number] = [20, 110, 90];
+  const front = picture(256, 256, (_x, y) => (y < 0.22 ? HAIR : SKIN));
+  /** An eye at its landmark (a white, an iris, a lash line), a lock of hair
+   *  behind it and the background before the face. */
+  const side = picture(256, 256, (x, y) => {
+    const [dx, dy] = [x - 0.7, y - 0.45];
+    if (x > 0.53 && x < 0.57) return HAIR;
+    if (x > 0.9) return [50, 70, 120];
+    if (Math.hypot(dx / 0.05, dy / 0.045) < 1) return IRIS;
+    if (Math.hypot(dx / 0.075, dy / 0.05) < 1) return [255, 255, 255];
+    if (Math.abs(dx) < 0.055 && dy > -0.06 && dy < -0.045) return [20, 10, 10];
+    return SKIN;
+  });
+  const assets: Record<string, TextureAsset> = {
+    "front.png": front,
+    "side.png": side,
+  };
+  const headOf = (extra: string) =>
+    resolveAnimeHead(
+      lines(
+        `${FRONT_LINE}\nside "side.png" facing right eyes 0.7 0.45 mouth 0.7 0.65\n${extra}`,
+      ),
+      (name) => assets[name],
+      () => {},
+    );
+  const surface = {
+    at: (y: number, angle: number): [number, number, number] => [
+      0.35 * Math.cos(angle),
+      y,
+      0.35 * Math.sin(angle),
+    ],
+  };
+  const skin: [number, number, number] = [240 / 255, 200 / 255, 180 / 255];
+  const pixel = (asset: TextureAsset, x: number, y: number): number[] => {
+    const at = (Math.floor(y * 256) * 256 + Math.floor(x * 256)) * 4;
+    return [...asset.data.slice(at, at + 3)];
+  };
+
+  it("is painted out in skin, and nothing else of the picture is", () => {
+    const spec = headOf("illustrated");
+    assert.ok(spec.side);
+    const clean = withoutSideEye(spec, spec.side, surface, skin).asset;
+    for (const [x, y] of [
+      [0.7, 0.45],
+      [0.64, 0.45],
+      [0.76, 0.455],
+      [0.7, 0.393],
+    ] as const)
+      assert.deepEqual(pixel(clean, x, y), SKIN, `${x} ${y}`);
+    // The lock, the background and skin away from the eye are as drawn.
+    for (const [x, y] of [
+      [0.55, 0.45],
+      [0.95, 0.45],
+      [0.7, 0.7],
+    ] as const)
+      assert.deepEqual(pixel(clean, x, y), pixel(side, x, y), `${x} ${y}`);
+    // The host's own picture is left alone.
+    assert.deepEqual(pixel(side, 0.7, 0.45), IRIS);
+  });
+
+  it("is off an illustrated head's picture, and stays on any other", () => {
+    const greenish = (atlas: TextureAsset): number => {
+      let count = 0;
+      for (let i = 0; i < atlas.data.length; i += 4)
+        if ((atlas.data[i + 1] ?? 0) - (atlas.data[i] ?? 0) > 40) count++;
+      return count;
+    };
+    const bake = (extra: string): TextureAsset =>
+      bakeHeadAtlas(
+        headOf(`seam 0.77\nblend 0.16\n${extra}`),
+        surface,
+        skin,
+        256,
+      );
+    assert.ok(greenish(bake("")) > 0);
+    assert.equal(greenish(bake("illustrated")), 0);
+  });
+});
+
+describe("a shoulder cut's cap toward the back", () => {
+  const HAIR: [number, number, number] = [200, 160, 40];
+  const dark = picture(128, 128, () => [10, 10, 10]);
+  const assets: Record<string, TextureAsset> = {
+    "front.png": FRONT,
+    "side.png": dark,
+  };
+  const surface = illustratedHead(resolve(`${FRONT_LINE}\nillustrated`).spec);
+  const size = 256;
+  const bake = (style: string): TextureAsset =>
+    bakeHairAtlas(
+      resolveAnimeHead(
+        lines(
+          `${FRONT_LINE}\nside "side.png" facing right\nillustrated\n${style}`,
+        ),
+        (name) => assets[name],
+        () => {},
+      ),
+      surface,
+      [HAIR[0] / 255, HAIR[1] / 255, HAIR[2] / 255],
+      size,
+    );
+  const faded = bake("hair shoulder");
+  const bare = bake("");
+  /** A place by its angle from the face's middle and its height. */
+  const pixel = (atlas: TextureAsset, angle: number, y: number): number[] => {
+    const column = Math.floor(((1 - angle / Math.PI) / 2) * size);
+    const row = Math.floor((1 - y) * size);
+    const at = (row * size + Math.min(size - 1, Math.max(0, column))) * 4;
+    return [...atlas.data.slice(at, at + 3)];
+  };
+
+  it("is the hair's own colour where the sheet comes out", () => {
+    for (const side of [-1, 1]) {
+      for (const angle of [1.6, 2.2, 3.13])
+        for (const y of [0.2, 0.5, 0.65, 0.71])
+          assert.deepEqual(pixel(faded, angle * side, y), HAIR);
+      // And up the middle of the back, to well up the crown.
+      for (const y of [0.8, 0.88])
+        assert.deepEqual(pixel(faded, 3.1 * side, y), HAIR);
+    }
+    assert.deepEqual(pixel(bare, 3.1, 0.65), [10, 10, 10]);
+  });
+
+  it("leaves the front and the top of the crown as the pictures have them", () => {
+    for (const side of [-1, 1]) {
+      for (const angle of [0, 0.5, 0.9])
+        for (const y of [0.2, 0.65, 0.85, 0.99])
+          assert.deepEqual(
+            pixel(faded, angle * side, y),
+            pixel(bare, angle * side, y),
+          );
+      for (const angle of [1.6, 3.1])
+        assert.deepEqual(
+          pixel(faded, angle * side, 0.99),
+          pixel(bare, angle * side, 0.99),
+        );
+    }
+  });
+
+  it("eases in, with no new edge round or down the head", () => {
+    const step = (a: number[], b: number[]): number =>
+      Math.abs((a[0] as number) - (b[0] as number));
+    const across = (2 * Math.PI) / size;
+    for (const y of [0.5, 0.75, 0.85])
+      for (let a = 1.25; a + across < 3.1; a += across)
+        assert.ok(
+          step(pixel(faded, a, y), pixel(faded, a + across, y)) < 16,
+          `round at ${a}, ${y}`,
+        );
+    for (const a of [1.3, 1.9, 3.1])
+      for (let y = 0.5; y < 0.98; y += 1 / size)
+        assert.ok(
+          step(pixel(faded, a, y), pixel(faded, a, y + 1 / size)) < 16,
+          `down at ${a}, ${y}`,
+        );
+  });
+});
+
+describe("painting out a side picture's eye, within bounds", () => {
+  const SKIN: [number, number, number] = [240, 200, 180];
+  const NEAR: [number, number, number] = [236, 197, 178];
+  const skin: [number, number, number] = [240 / 255, 200 / 255, 180 / 255];
+  const size = 1024;
+  // A dark square at the eye, and a place just off skin colour 3 and 4 pixels
+  // right of it.
+  const [left, right] = [687, 747];
+  const [top, bottom] = [431, 491];
+  const side = picture(size, size, (u, v) => {
+    const [x, y] = [Math.floor(u * size), Math.floor(v * size)];
+    if (x >= left && x <= right && y >= top && y <= bottom)
+      return [20, 110, 90];
+    if (y === 461 && (x === right + 3 || x === right + 4)) return NEAR;
+    return SKIN;
+  });
+  const surface = {
+    at: (y: number, angle: number): [number, number, number] => [
+      0.35 * Math.cos(angle),
+      y,
+      0.35 * Math.sin(angle),
+    ],
+  };
+  const spec = (marks: string) =>
+    resolveAnimeHead(
+      lines(
+        `${FRONT_LINE}\nside "side.png" facing right ${marks}\nillustrated`,
+      ),
+      (name) => (name === "side.png" ? side : FRONT),
+      () => {},
+    );
+  const usual = spec("eyes 0.7 0.45 mouth 0.7 0.65");
+  const image = usual.side as NonNullable<typeof usual.side>;
+
+  it("grows the rim round it by no more than 3 pixels", () => {
+    const { data } = withoutSideEye(usual, image, surface, skin).asset;
+    const pixel = (x: number): number[] => [
+      ...data.slice((461 * size + x) * 4, (461 * size + x) * 4 + 3),
+    ];
+    assert.deepEqual(pixel(right), SKIN);
+    assert.deepEqual(pixel(right + 3), SKIN);
+    assert.deepEqual(pixel(right + 4), NEAR);
+  });
+
+  it("leaves a picture alone whose eye would be most of it", () => {
+    const giant = spec("eyes 0.7 0.45 mouth 0.7 1");
+    const wide = { ...giant, eyes: { ...giant.eyes, size: 2 } };
+    const given = wide.side as NonNullable<typeof wide.side>;
+    assert.equal(withoutSideEye(wide, given, surface, skin), given);
+  });
+
+  it("leaves a picture alone where the eye's place is not a number", () => {
+    for (const bad of [NaN, Infinity]) {
+      const broken = { at: (): [number, number, number] => [bad, bad, bad] };
+      assert.equal(withoutSideEye(usual, image, broken, skin), image);
+    }
+    const sizeless = { ...usual, eyes: { ...usual.eyes, size: NaN } };
+    assert.equal(withoutSideEye(sizeless, image, surface, skin), image);
   });
 });

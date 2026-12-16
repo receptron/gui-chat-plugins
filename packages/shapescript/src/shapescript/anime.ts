@@ -60,6 +60,8 @@ import {
 } from "./animeHead";
 import {
   baseRows,
+  cheekSpread,
+  hasIllustratedShape,
   illustratedCap,
   illustratedHead,
   illustratedTail,
@@ -429,7 +431,7 @@ export interface HeadModel {
 /** The head every `rig anime` has, and one whose `animeHead` says nothing
  *  of its shape: the same numbers it always was made from. */
 function headModel(spec?: AnimeHeadSpec): HeadModel {
-  if (spec && isIllustrated(spec)) {
+  if (spec && hasIllustratedShape(spec)) {
     const head = illustratedHead(spec);
     return { faceWidth: spec.width, ...head };
   }
@@ -3255,7 +3257,10 @@ function animeNodes(
                     headSpace(
                       shoulderHair(scalp, {
                         length: hairLength,
-                        width: headSpec?.width ?? 1,
+                        // (Outside a fitted head's wider cheeks.)
+                        width: headSpec
+                          ? headSpec.width * cheekSpread(headSpec)
+                          : 1,
                         depth: headSpec?.depth ?? 1,
                         // (The generic cap stands farther off the head.)
                         lift: illustrated ? 0.048 : 0.062,

@@ -263,6 +263,13 @@ for the hosts that have that address.
 
 ## Reference pictures for a character
 
+**Character first.** The server's instructions and guide tell the assistant to build a new
+character alone before any creative work, even when the request asks for a dance: a reusable
+`rig anime` with no music, choreography, scenery, fancy lights or moving camera. It inspects the
+front, 45°, both sides, back, silhouette, blink and mouth shapes, shows the character for the
+user's review, and only then makes the work from the same character block and references. These
+are instructions to the assistant; the server does not enforce them.
+
 `check_shapescript` and `present_shapescript` take pictures for a `rig anime` character's
 `animeHead` (`front "front.png"`, `side "side.png"`). Two ways, one script:
 
@@ -293,7 +300,8 @@ rig anime {
 
 The side picture is a profile with the face turned to the **right**, which is `facing`'s default;
 for one turned left write `facing left`. Then `check_shapescript` with `inspect: "character"`
-returns front, 45°, side, back and face close-up pictures to compare with the references.
+returns front, 45°, right side, back, face close-up and left side pictures to compare with the
+references; add `time` to see a blink or a mouth shape of its `face` block.
 A GLB download is made in the view with the model's own pictures passed to that one conversion,
 so it never carries another model's pictures; a USDZ and an STL carry no pictures.
 

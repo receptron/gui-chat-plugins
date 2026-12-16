@@ -26,6 +26,7 @@ import {
   TEST_PATTERN_TEXTURE,
   textureAssetToJson,
   TOOL_DEFINITION,
+  CHARACTER_FIRST,
   type PoseAt,
   type ShapeReport,
   type ShapeScriptDiagnostic,
@@ -83,7 +84,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.7.0";
+export const SERVER_VERSION = "0.8.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env;
@@ -96,6 +97,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.7.0.html",
   "ui://shapescript/view-0.6.0.html",
   "ui://shapescript/view-0.5.0.html",
   "ui://shapescript/view-0.4.0.html",
@@ -124,6 +126,7 @@ export { MOST_VIEW_TEXTURE_BYTES };
 const INSTRUCTIONS: string[] = [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL.",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
+  `${CHARACTER_FIRST} Here: build and inspect it with ${CHECK_TOOL} (\`inspect: "character"\`, with \`time\` for the blink and mouths), then show that character alone with ${PRESENT_TOOL} for the user's review, and end your turn there.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -144,6 +147,7 @@ const instructionsOf = (env: McpEnv): string =>
 const FIRST = [
   "# Before you write",
   "",
+  `- ${CHARACTER_FIRST} Here: \`inspect: "character"\` of ${CHECK_TOOL} gives the front, 45°, both sides, back and a face close-up (add \`time\` for the blink and mouths); ${PRESENT_TOOL} shows the character alone for the review.`,
   `- Show a model with ${PRESENT_TOOL} (a title and the script). It is built first: a script that fails is not shown, and the answer names the line.`,
   "- ONE STATEMENT PER LINE. `sphere { position 0 1 0 size 2 }` is refused: each property goes on its own line.",
   "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
@@ -156,7 +160,8 @@ const FIRST = [
     'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage` or `sideImage`, from the host\'s own file service (https, oaiusercontent.com only), at most 2 files of 1500000 bytes each, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
     "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
     "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
-    `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
+    "An `illustrated` head also takes its cheek and jaw widths from the front picture's face outline; `inspect: \"character\"` says whether they were inferred, explicit or the default. Where the front view does not match the drawing, add `contour Y HALF_WIDTH …` to the `animeHead` (measured on the FRONT picture, from the face's middle line to its outline, chin 0 to crown 1, with the face's height as 1), and measure the `profile` on the SIDE picture. Where asymmetric accessories of the front picture (a star, a clip) are cut off, use `seam 0.48`, not a high one such as 0.77. " +
+    `Then call ${CHECK_TOOL} with \`inspect: "character"\`: six pictures (front, 45°, right side, back, face close-up, left side). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
   "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view. A lattice is still best written as loose overlapping parts with no `union` block.",
   "",
   "# ShapeScript reference",
@@ -220,7 +225,7 @@ const INSPECT_INPUT = {
   type: "string",
   enum: ["character"],
   description:
-    'Optional: "character" also returns five separate pictures of a character made with `animeHead` — front, 45°, side, back and a face close-up — drawn with its pictures laid on the head, to compare with the references before you show it.',
+    'Optional: "character" also returns six separate pictures of a character made with `animeHead` — front, 45°, right side, back, a face close-up and left side — drawn with its pictures laid on the head, to compare with the references before you show it.',
 };
 // (Every tool only reads: nothing is kept, changed or sent anywhere.)
 const reads = {
@@ -432,7 +437,7 @@ type Built =
       described: string;
       report: ShapeReport;
       sheet: Uint8Array | null;
-      /** The five views of a character, when asked for (`inspect`): null
+      /** The six views of a character, when asked for (`inspect`): null
        *  when they could not be drawn. */
       inspection?: Awaited<ReturnType<typeof renderInspection>>;
       /** What the sheet left out of this model, in a sentence: "" for a
@@ -528,7 +533,7 @@ async function build(
   assets: TextureAssets = {},
   /** The call's `time`, as it came: none builds as before there was one. */
   asked?: unknown,
-  /** What the call asks besides: the five views of a character, and the
+  /** What the call asks besides: the six views of a character, and the
    *  names of the pictures it sent (to say which the script did not use). */
   more: { inspect?: boolean; sent?: string[] } = {},
 ): Promise<Built> {
@@ -625,6 +630,7 @@ async function build(
       lines.push(
         `Pictures sent and not used: ${unused.map((name) => `"${name}"`).join(", ")} — the script never names ${unused.length === 1 ? "it" : "them"} (a character's \`animeHead\` names its pictures: \`front "${unused[0]}"\`). Check the spelling, or leave ${unused.length === 1 ? "it" : "them"} out.`,
       );
+    if (more.inspect) lines.push(...(info.headShapes ?? []));
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));
@@ -686,8 +692,8 @@ const withPicture = (
       type: "text",
       text: `${
         built.inspection.facing === "head"
-          ? "The character, in five separate pictures that follow"
-          : "The model has no `animeHead`, so it is taken to face +Z. Five separate pictures follow"
+          ? "The character, in six separate pictures that follow"
+          : "The model has no `animeHead`, so it is taken to face +Z. Six separate pictures follow"
       }: ${built.inspection.views.map((view, at) => `${at + 1}) ${view.says}`).join("; ")}. Flat-shaded; the face is drawn from the pictures it was given. Compare each with the reference pictures (the front with the front, the side with the side, the face close-up with the face) and correct the script where they differ, before you show it.`,
     });
     for (const view of built.inspection.views) content.push(pictured(view.png));
@@ -1002,7 +1008,7 @@ async function check(
 ): Promise<ToolResult> {
   if (args.inspect !== undefined && !INSPECTS.has(String(args.inspect)))
     return text(
-      'No check was made: `inspect` is "character" (front, 45°, side, back and a face close-up of a character), or left out.',
+      'No check was made: `inspect` is "character" (front, 45°, right side, back, a face close-up and left side of a character), or left out.',
       { isError: true },
     );
   const built = await build(

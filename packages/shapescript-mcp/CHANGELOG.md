@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+- With `@gui-chat-plugin/shapescript` 8.8.0: an `illustrated` face takes its cheek and jaw widths
+  from the front picture, or from a `contour` line. `check_shapescript` with
+  `inspect: "character"` says which (inferred, explicit or the default), with a `contour` line to
+  adjust. The guide says how to measure it and which `seam` keeps a front picture's accessories.
+- The instructions and guide say **character first**: a new character is made alone, inspected and
+  reviewed by the user before any creative work with it.
+- `inspect: "character"` also returns the character's left side (six pictures).
+- The view has a new address, `ui://shapescript/view-0.8.0.html`; the address of 0.7.0 is still
+  answered, as the earlier ones are.
+
 ## 0.7.0
 
 - With `@gui-chat-plugin/shapescript` 8.7.0: `hair shoulder` in an `animeHead` (a smooth
