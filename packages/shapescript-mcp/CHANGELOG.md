@@ -26,8 +26,8 @@
 - A character's face keeps its pictures through blink, wink, expressions and mouth shapes: the
   painted eyes and mouth are taken out of the head's picture once (feathered, from the skin around)
   and put back as separate pieces on the head's exact surface, visible at rest and replaced by the
-  drawn features when they move, so nothing is covered by a patch of colour. The view's GLB and
-  STL/USDZ downloads of a script now carry the head's pictures (the download built the model without
+  drawn features when they move, so nothing is covered by a patch of colour. The view's GLB
+  download of a script now carries the head's pictures (the download built the model without
   them before).
 - `check_shapescript` takes `inspect: "character"`: five separate pictures of a character made with
   `animeHead` (front, 45°, side, back, and a face close-up), turned by the way its head faces, with

@@ -283,15 +283,19 @@ that model's view, and **sharing publishes the script alone**, so a shared copy 
 character's own features.
 
 ```
-animeHead { front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7;
-            side "side.png" facing right }
+rig anime {
+    animeHead {
+        front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        side "side.png" facing right
+    }
+}
 ```
 
 The side picture is a profile with the face turned to the **right**, which is `facing`'s default;
 for one turned left write `facing left`. Then `check_shapescript` with `inspect: "character"`
 returns front, 45°, side, back and face close-up pictures to compare with the references.
-Downloads (USDZ, GLB, STL) are made in the view with the model's own pictures passed to that one
-conversion, so a file never carries another model's pictures.
+A GLB download is made in the view with the model's own pictures passed to that one conversion,
+so it never carries another model's pictures; a USDZ and an STL carry no pictures.
 
 ## Limits, and what is not here
 

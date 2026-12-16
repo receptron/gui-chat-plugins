@@ -4344,8 +4344,8 @@ export class Parser {
     return node;
   }
 
-  /** `animeHead { width 1.1; eyes x 0.16 size 1.1; front "front.png" crop 0.1
-   *  0 0.9 1 }`: a line each, a word and then words and values. A bare word
+  /** `animeHead { width 1.1 / eyes x 0.16 size 1.1 / front "front.png" crop
+   *  0.1 0 0.9 1 }` (one line each, in a `rig anime`): a line each, a word and then words and values. A bare word
    *  that the block knows is a word (so a script's own `x` does not change
    *  what a line says); anything else that starts a value is one. */
   private parseRigHead(): RigHeadNode {

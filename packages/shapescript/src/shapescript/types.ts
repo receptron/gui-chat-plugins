@@ -1181,8 +1181,8 @@ export interface RigNode {
   children: SceneNode[];
 }
 
-/** `animeHead { width 1.1; profile 0 0.2 0.5 0.34 1 0; eyes x 0.16 size 1.1;
- *  front "front.png" crop 0.1 0 0.9 1 }` in an `anime` rig: a line each, its
+/** `animeHead { width 1.1 / profile 0 0.2 0.5 0.34 1 0 / eyes x 0.16 size 1.1 /
+ *  front "front.png" crop 0.1 0 0.9 1 }` (one line each) in an `anime` rig: a line each, its
  *  words and values as they were written. What they mean is `animeHead.ts`'s
  *  to say. */
 export interface RigHeadNode {

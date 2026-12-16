@@ -190,7 +190,7 @@ export const HEAD_LINES = [
 ] as const;
 
 const USAGE =
-  '`animeHead { width 1.1; depth 0.95; chin 0.4; profile 0 0.2 0.5 0.34 1 0; eyes x 0.16 y 0.43 size 1.1 tilt 0.03; nose y 0.285 size 1; mouth y 0.165 width 1; ears size 1 point 0.4; hair bob; teeth smile grin; front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7; side "side.png" facing right; blend 0.3 }`';
+  '`animeHead { … }` in a `rig anime`, one line each, e.g. `width 1.1`, `chin 0.4`, `profile 0 0.2 0.5 0.34 1 0`, `eyes x 0.16 y 0.43 size 1.1 tilt 0.03`, `nose y 0.285 size 1`, `mouth y 0.165 width 1`, `ears size 1 point 0.4`, `hair bob`, `teeth smile grin`, `front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7`, `side "side.png" facing right`, `blend 0.3`';
 
 const finite = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n);

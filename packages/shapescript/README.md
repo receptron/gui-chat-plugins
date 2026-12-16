@@ -3734,8 +3734,12 @@ fist|peace|point [left|right|both]` turns the fingers over what the dance does. 
 supplies (`setTextureAssets`, or `textures` in one conversion's options; see "Textures"):
 
 ```
-animeHead { front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7;
-            side "side.png" facing right }
+rig anime {
+    animeHead {
+        front "front.png" crop 0.1 0 0.9 1 eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        side "side.png" facing right
+    }
+}
 ```
 
 `facing` is `left` or `right` (default `right`): the way the profile's face is turned in the
