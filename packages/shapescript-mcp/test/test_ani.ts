@@ -155,8 +155,8 @@ describe("the view's files of the avatar", () => {
     assert.equal(loader.held(walk), null);
     await Promise.all([loader.load(walk), loader.load(walk)]);
     assert.deepEqual(asked, [
-      "https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/Ani.vrm",
-      "https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/Walk.vrma",
+      "https://raw.githubusercontent.com/receptron/mulmocast-media/9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda/vrm/Ani.vrm",
+      "https://raw.githubusercontent.com/receptron/mulmocast-media/9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda/vrm/Walk.vrma",
     ]);
     const library = await loader.load(new Set(["Ani.vrm", "Run.vrma"]));
     assert.equal(asked.length, 3);

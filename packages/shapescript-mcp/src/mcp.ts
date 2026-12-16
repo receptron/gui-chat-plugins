@@ -48,6 +48,7 @@ import {
   motionFile,
 } from "./ani";
 import { standIn } from "./standin";
+import { MOTION_INPUT_SCHEMA, motionInfo } from "./motionInfo";
 import {
   FILE_INPUT,
   FILE_PARAMS,
@@ -92,7 +93,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.8.0";
+export const SERVER_VERSION = "0.9.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env;
@@ -105,6 +106,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.8.0.html",
   "ui://shapescript/view-0.7.0.html",
   "ui://shapescript/view-0.6.0.html",
   "ui://shapescript/view-0.5.0.html",
@@ -124,6 +126,7 @@ export const CHECK_TOOL = "check_shapescript";
 export const PRESENT_TOOL = "present_shapescript";
 export const SHARE_TOOL = "share_shapescript";
 export const SHOW_TOOL = "show_shapescript";
+export const MOTION_TOOL = "get_motion_info";
 
 /** A script longer than this is refused before it is parsed. The longest
  *  model shipped with the engine is under 10 kB. */
@@ -138,7 +141,7 @@ const ANI_ONLY = `The only VRM here is \`vrm "${ANI_AVATAR}"\`, and its only mot
 const INSTRUCTIONS: string[] = [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
-  `There is one ready-made 3D character, Ani, for dancing, walking, talking gestures and the like: \`vrm "${ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. ${ANI_ONLY} She has NO lip sync: never say or imply that her mouth moves with speech. ${GUIDE_TOOL} says how to write her.`,
+  `There is one ready-made 3D character, Ani, for dancing, walking, talking gestures and the like: \`vrm "${ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. ${ANI_ONLY} She has NO lip sync: never say or imply that her mouth moves with speech. ${GUIDE_TOOL} says how to write her. To time or place anything by her movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -189,6 +192,7 @@ const FIRST = [
   `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
   "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained or blended.",
   `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} in a script; not inside a boolean, builder or \`physics\` body.`,
+  `- ${MOTION_TOOL} gives, for each motion, its duration, how far the hips travel, when she takes off and lands, and where her bones are over time, in metres: use it to time and place things by her movement.`,
   "- No lip sync, no facial expressions, no look-at: a `dialogue` shows captions and plays sound, and her mouth does not move.",
   "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
   "",
@@ -326,6 +330,13 @@ const TOOLS = [
     },
     annotations: reads,
     _meta: { ...shows, "openai/fileParams": FILE_PARAM_NAMES },
+  },
+  {
+    name: MOTION_TOOL,
+    title: "Read how Ani moves",
+    description: `Returns, as JSON, how the bundled character ${ANI_AVATAR} moves in one of her motions: duration, hips displacement, takeoff, apex and landing times, where the hips are at the apex, and world positions of bones in metres at regular times. Use it to time or place things by her movement (a jump, a camera, a prop) instead of guessing. It reads stored numbers: nothing is built or shown.`,
+    inputSchema: MOTION_INPUT_SCHEMA,
+    annotations: reads,
   },
 ];
 
@@ -1005,6 +1016,12 @@ async function call(
   if (name === SHARE_TOOL && shares(env)) return share(args, calling);
   if (name === SHOW_TOOL && keeps(env)) return open(args, calling);
   if (name === GUIDE_TOOL) return text(guide());
+  if (name === MOTION_TOOL) {
+    const read = motionInfo(args);
+    return read.ok
+      ? text(JSON.stringify(read.info))
+      : text(`No motion was read: ${read.message}.`, { isError: true });
+  }
   if (name === CHECK_TOOL || name === PRESENT_TOOL) {
     // (Whatever the tool, the pictures are read first: a call with a picture
     // that cannot be read is told so, and nothing is built from half of them.)

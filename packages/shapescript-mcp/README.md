@@ -16,7 +16,10 @@ load it.
 | `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built. Shows nothing. | no   |
 | `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).            | yes  |
 
-These three only read: nothing is saved, nothing is published, nobody signs in. A deployment that
+A fourth, `get_motion_info`, answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
+it has no view.
+
+All four only read: nothing is saved, nothing is published, nobody signs in. A deployment that
 keeps shared models (below) offers two more:
 
 | Tool                | Does                                                                                                                | View |
@@ -63,7 +66,7 @@ it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the bundled avatar's files, and only for a script that places her ([below](#the-bundled-avatar)).
 Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
+listed; the addresses of 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
@@ -161,7 +164,7 @@ user's, at most 4 of her in a script, and **no lip sync**. She faces +Z.
   (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
   answers with no picture and no card, says so, and sets `structuredContent.standIn`.
 - **The view** (in a conversation and on a shared page) fetches what the script asks for from
-  `https://raw.githubusercontent.com/receptron/mulmocast-media/main/vrm/`
+  `https://raw.githubusercontent.com/receptron/mulmocast-media/<ANI_COMMIT>/vrm/`
   (`src/ani.ts`), each file once, and loads it with the
   plugin's `loadVrmLibrary`. A file that cannot be had is said, with **Try again**. Her toon
   materials are lit by one directional light and a little ambient, unless the script has `light`s
@@ -171,9 +174,41 @@ user's, at most 4 of her in a script, and **no lip sync**. She faces +Z.
   resources (the loader's textures). `resources/read` asks for both.
 
 The files are in [receptron/mulmocast-media](https://github.com/receptron/mulmocast-media)'s
-`vrm/`, on its `main` branch: `Ani.vrm`, the eight `.vrma` and `credits.txt`. The server checks a
-script by each motion's length (`ANI_MOTION_SECONDS`), so a motion replaced there should keep
-about its length. A host's frame with these files has not been tried yet.
+`vrm/`: `Ani.vrm`, the eight `.vrma` and `credits.txt`, read at the one commit `ANI_COMMIT` names,
+so a change there does nothing here until that is moved (with `ANI_MOTION_SECONDS`, which the
+server checks a script by, and the motion numbers below). A host's frame with these files has not
+been tried yet.
+
+### How she moves: `get_motion_info`
+
+`{ motion: "Jump.vrma", sampleInterval?: 0.1, bones?: [...], model?: "Ani.vrm" }` answers JSON
+text: `duration`, `hipsDisplacement` (end minus start), `events` (`takeoff`, `apex`, `landing` in seconds, and `apexPosition`),
+and `samples`, each a `time`, a `groundClearance` and the asked bones' `[x, y, z]`.
+
+- **Frame.** Metres, in the world of a script that places her with nothing: y up, ground at y 0,
+  she starts facing +Z. Positions are bone joints, not the surface.
+- **Time.** One play at speed 1. `sampleInterval` is 0.05 to 2 s (default 0.1), from 0, and the
+  end is always the last sample. Values are interpolated linearly between frames stored at 60 a
+  second.
+- **Bones.** By default `hips`, `head`, `leftFoot`, `rightFoot`; also spine to neck, shoulders,
+  arms, hands, legs and toes (`src/motionBones.ts`). Samples × bones is at most 2000.
+- **Events.** `groundClearance` is the lowest point of her shoes (the vertices skinned mostly to
+  feet and toes) above where it is when she stands with no motion. Airborne is over 0.03 m
+  (standing motions stay under 0.02). Of the longest airborne stretch of 0.1 s or more, at 60
+  frames a second: `takeoff` is its first frame, `landing` the first frame back down, `apex` the
+  frame between with the highest hips, and `apexPosition` the hips' `[x, y, z]` at that frame,
+  given whatever `bones` asks for. null where there is none; a run's short flight counts.
+
+The numbers are in `src/motionData.ts`, generated with the engine's own loader and posing in a
+headless Chrome from a clone of the media repository (nothing is fetched), with each file's
+SHA-256:
+
+```bash
+yarn build   # at the root
+yarn workspace @gui-chat-plugin/shapescript-mcp motion-data <mulmocast-media clone>
+```
+
+Run it again when `ANI_COMMIT` or the engine's retargeting of a VRM Animation changes.
 
 ## Serving it
 

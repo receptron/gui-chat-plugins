@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+- A new read-only tool, `get_motion_info`: for each of Ani's eight motions, its duration, hips
+  displacement, takeoff, apex and landing, the hips' position at the apex, and world positions of her bones in metres at regular
+  times (`sampleInterval` 0.05 to 2 s, `bones`), as JSON text. The numbers are worked out
+  beforehand from the real files (`scripts/generate-motion-data.ts`); a call fetches nothing.
+- The view fetches her files at one commit of `receptron/mulmocast-media`, the one those numbers
+  are of, in place of `main`.
+- The view has a new address, `ui://shapescript/view-0.9.0.html`; the address of 0.8.0 is still
+  answered, as the earlier ones are.
+
 ## 0.8.0
 
 - One bundled VRM character: `vrm "Ani.vrm"`, moved by `motion "Salsa.vrma"` (or `Walk`, `Run`,
