@@ -123,7 +123,13 @@ import {
   icosphereGeometry,
 } from "./meshValues";
 import { disposeObject3D, disposeScratch } from "./dispose";
-import { MAX_VRM_INSTANCES, VRM_KEY, type VrmLibrary } from "./vrm";
+import {
+  MAX_VRM_INSTANCES,
+  VRM_BONE_KEY,
+  VRM_KEY,
+  type VrmLibrary,
+} from "./vrm";
+import { vrmDanceTracks } from "./vrmDance";
 import { minkowskiSum } from "./minkowski";
 import {
   MAX_BEVEL_SEGMENTS,
@@ -1638,6 +1644,8 @@ export class Converter {
   /** Objects produced so far, checked against `maxNodes` on every node. */
   private nodeCount = 0;
   private vrmCount = 0;
+  /** The hips of each dancing VRM: what a `target` of its name follows. */
+  private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
   private vertexCount = 0;
   /** Vertices drawn by copies that allocated nothing (a repeat of a shared
@@ -2356,6 +2364,8 @@ export class Converter {
             (material as THREE.MeshBasicMaterial).wireframe = true;
       });
       this.chargeCopies([...positions.values()].reduce((a, b) => a + b, 0));
+      // (Before it is placed: the dance is worked out in the model's space.)
+      if (node.dance) this.danceVrm(node, group, what);
       this.applyExplicitTransforms(group, node.properties, true);
       this.applyCurrentTransform(group);
     } catch (error) {
@@ -2364,6 +2374,39 @@ export class Converter {
     }
     group.userData[VRM_KEY] = node.name;
     return group;
+  }
+
+  /** A `vrm`'s `dance`: a `rig humanoid`'s, put onto the model's bones. */
+  private danceVrm(node: VrmNode, group: THREE.Group, what: string): void {
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const layout = rigLayout(
+      "humanoid",
+      {
+        head: 1,
+        neck: 1,
+        body: 1,
+        legs: 1,
+        arms: 1,
+        width: 1,
+        ears: 1,
+        tail: 1,
+        wings: 1,
+        hairLength: 1,
+      },
+      RIG_HEIGHTS.humanoid,
+    );
+    const baked = this.rigDance(node, layout, refuse, undefined, what);
+    this.tracks.push(
+      ...vrmDanceTracks(group, layout, baked, refuse, node.line),
+    );
+    group.traverse((object) => {
+      // three.js keeps a skin's ball from the first pose it draws, and would
+      // leave a dancer who moved out of it undrawn.
+      if ((object as THREE.SkinnedMesh).isSkinnedMesh)
+        object.frustumCulled = false;
+      if (object.userData[VRM_BONE_KEY] === "hips")
+        this.vrmHips.set(group, object);
+    });
   }
 
   /** A `path` handed to a builder: the flat face it encloses, which `profileOf`
@@ -2832,7 +2875,7 @@ export class Converter {
     }
     if (!found) return null;
     const skeleton = this.skeletons.find(({ object }) => object === found);
-    return skeleton?.bones[0]?.object ?? found;
+    return skeleton?.bones[0]?.object ?? this.vrmHips.get(found) ?? found;
   }
 
   /** What a camera's `follow` goes with: for a skeleton or a rig, where it
@@ -8059,10 +8102,12 @@ export class Converter {
   }
 
   private rigDance(
-    node: RigNode,
+    node: Pick<RigNode, "clip" | "dance" | "line">,
     layout: RigLayout,
     refuse: (why: string) => Error,
     placing?: { marks: FormationDraftMark[]; local: THREE.Vector3[] },
+    /** What dances, as a warning names it. */
+    said = `\`rig\`${lineOf(node.line)}`,
   ): BakedDance & { travel?: TravelMark[] } {
     const dance = node.dance as NonNullable<RigNode["dance"]>;
     if (node.clip)
@@ -8092,11 +8137,10 @@ export class Converter {
     const tempo = options.tempo
       ? between(options.tempo.value, "tempo", 20, 400)
       : (jingle?.tempo ?? 120);
-    if (!options.tempo && !jingle)
-      this.unbeaten.push(`\`rig\`${lineOf(node.line)}`);
+    if (!options.tempo && !jingle) this.unbeaten.push(said);
     if (options.tempo && jingle && Math.abs(jingle.tempo - tempo) > 1e-9)
       this.warn(
-        `\`rig\`${lineOf(node.line)} dances at ${readable(tempo)} beats a minute and its \`jingle\` plays at ${readable(jingle.tempo)}: leave out the dance's \`tempo\` to dance to the music`,
+        `${said} dances at ${readable(tempo)} beats a minute and its \`jingle\` plays at ${readable(jingle.tempo)}: leave out the dance's \`tempo\` to dance to the music`,
       );
     const meter = options.meter
       ? between(options.meter.value, "meter", 1, 16, true)

@@ -11,7 +11,7 @@ import {
   VRMUtils,
   type VRM,
 } from "@pixiv/three-vrm";
-import type { VrmLibrary } from "../shapescript/vrm";
+import { VRM_BONE_KEY, type VrmLibrary } from "../shapescript/vrm";
 import { checkVrm } from "./check";
 
 export type { VrmLibrary } from "../shapescript/vrm";
@@ -88,6 +88,9 @@ async function loadOne(name: string, bytes: ArrayBuffer): Promise<VRM> {
     );
   }
   removeColliders(vrm.scene);
+  // Marked on the nodes themselves, so every clone has the marks.
+  for (const [bone, { node }] of Object.entries(vrm.humanoid.rawHumanBones))
+    node.userData[VRM_BONE_KEY] = bone;
   return vrm;
 }
 

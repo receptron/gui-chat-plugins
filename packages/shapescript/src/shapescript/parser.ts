@@ -2845,7 +2845,7 @@ export class Parser {
     );
   }
 
-  /** `vrm "name" [{ position … orientation … size … name … }]`. */
+  /** `vrm "name" [{ position … orientation … size … name … dance { … } }]`. */
   private parseVrm(): VrmNode {
     const { line } = this.advance(); // consume 'vrm'
     const node: VrmNode = {
@@ -2857,7 +2857,28 @@ export class Parser {
     if (this.current().type !== TokenType.LBRACE) return node;
     this.advance();
     this.skipNewlines();
-    node.properties = this.parseProperties();
+    for (;;) {
+      const token = this.current();
+      if (
+        this.isWord(token, "dance") &&
+        this.peek().type === TokenType.LBRACE &&
+        this.peek().line === token.line &&
+        !this.isTaken("dance")
+      ) {
+        if (node.dance)
+          throw new ParseError(
+            "A `vrm` has one `dance`, and this is another — write all its moves in one",
+            token.line,
+            token.column,
+          );
+        node.dance = this.parseRigDance();
+        this.skipNewlines();
+        continue;
+      }
+      const more = this.parseProperties();
+      if (Object.keys(more).length === 0) break;
+      Object.assign(node.properties, more);
+    }
     const token = this.current();
     const other = Object.keys(node.properties).find(
       (key) =>
@@ -2865,7 +2886,7 @@ export class Parser {
     );
     if (other !== undefined || token.type !== TokenType.RBRACE)
       throw new ParseError(
-        "`vrm` takes `position`, `orientation`, `size` and `name`: a VRM model keeps its own materials",
+        "`vrm` takes `position`, `orientation`, `size`, `name` and `dance`: a VRM model keeps its own materials",
         token.line,
         token.column,
       );

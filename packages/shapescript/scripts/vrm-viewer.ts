@@ -66,7 +66,7 @@ export async function viewerHtml(
   header { position: fixed; top: 8px; left: 8px; font: 13px system-ui; white-space: pre-line; color: #222; }
 </style>
 <body>
-<header><button id="reset">Reset view</button>
+<header><button id="reset">Reset view</button> <span id="playback" hidden><button id="play">Play</button> <input id="time" type="range" min="0" step="0.01" value="0" aria-label="Time"> <span id="clock"></span></span>
 <span id="status">Loading…</span></header>
 <script type="application/json" id="data">${data}</script>
 <script type="module">${code}</script>

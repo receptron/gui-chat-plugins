@@ -20,6 +20,10 @@ export const MAX_VRM_INSTANCES = 16;
 /** The `userData` key of a placed model: the name it was asked for by. */
 export const VRM_KEY = "shapescriptVrm";
 
+/** The `userData` key of a humanoid bone of a loaded model: its VRM name
+ *  (`hips`, `leftUpperArm`). What a `dance` moves a model by. */
+export const VRM_BONE_KEY = "shapescriptVrmBone";
+
 /** A writer of another format would drop a VRM's toon materials and rig, so
  *  it says so instead of writing a file without them. */
 export function refuseVrm(root: THREE.Object3D, format: string): void {
