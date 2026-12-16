@@ -67,6 +67,7 @@ import {
   toLinear,
   type HairPlan,
 } from "./animeIllustrated";
+import { shoulderHair } from "./animeShoulder";
 import { at } from "./at";
 import { parseShapeScript } from "./parser";
 import type { RigLayout } from "./rig";
@@ -3215,7 +3216,8 @@ function animeNodes(
             flatHair,
             { name: "illustrated hair", picture: hairAtlas },
           ),
-          ...SIDES.map(([, z]) =>
+          // (A `shoulder` cut has locks of its own at the temples.)
+          ...(style === "shoulder" ? [] : SIDES).map(([, z]) =>
             part(
               () => headSpace(templeLock(scalp, z as -1 | 1)),
               hairLinear,
@@ -3246,7 +3248,25 @@ function animeNodes(
                 hairToon,
               ),
             ]
-          : []),
+          : style === "shoulder"
+            ? [
+                part(
+                  () =>
+                    headSpace(
+                      shoulderHair(scalp, {
+                        length: hairLength,
+                        width: headSpec?.width ?? 1,
+                        depth: headSpec?.depth ?? 1,
+                        // (The generic cap stands farther off the head.)
+                        lift: illustrated ? 0.048 : 0.062,
+                      }),
+                    ),
+                  hairLinear,
+                  illustrated ? flatHair : hairToon,
+                  { name: "shoulder hair" },
+                ),
+              ]
+            : []),
       ...(illustrated
         ? []
         : [

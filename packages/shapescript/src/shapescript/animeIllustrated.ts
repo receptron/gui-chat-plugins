@@ -7,7 +7,9 @@
 //    (the column round the head from its back, the height from chin to crown)
 //    so the picture's hair is on it where the picture has it, from every side
 //    and in every viewer that reads a glTF. Its edge turns in to the scalp, so
-//    it is closed and needs no camera.
+//    it is closed and needs no camera. Over the forehead above the eyes it
+//    sinks just inside the head (`capBurial`), so the fringe seen there is the
+//    one drawn on the face.
 //  - `templeLocks`: a long curved lock each side from the temple, tapering to
 //    a point a little below the chin, its end turned in toward the neck, in
 //    front of the ear.
@@ -67,6 +69,34 @@ export const CAP = {
   templeAngle: 1.15,
 } as const;
 
+/** Where the cap goes into the head above the eyes: how far inside it ends
+ *  up (`depth`); the height above the eyes' own, for eyes of size 1, under
+ *  which it is all the way in (`above`: the hair's picture is painted plain up
+ *  to .095); the height it takes to get there (`ease`); and the angle it takes
+ *  to come out again toward the temple (`fade`). */
+export const CAP_BURIAL = {
+  depth: 0.01,
+  above: 0.115,
+  ease: 0.07,
+  fade: 0.27,
+} as const;
+
+/** How much of the way into the head the cap is (0 as it sits, 1 inside it)
+ *  at a height and an angle from the face's middle. Over the forehead, a cap
+ *  off the head would hide the drawn brows and fringe behind a flat shelf of
+ *  hair, with the plain paint over the eyes' place on it. */
+export function capBurial(y: number, angle: number, plan: HairPlan): number {
+  const k = Math.max(1, plan.eyeSize);
+  // As far round as the plain paint over an eye reaches.
+  const reach = Math.asin(
+    Math.min(0.999, ((plan.eyeX ?? 0.155) + 0.17 * k) / 0.39),
+  );
+  // (`ramp` eases at both its ends.)
+  const front = 1 - ramp(Math.abs(angle), reach, reach + CAP_BURIAL.fade);
+  const from = plan.eyeY + CAP_BURIAL.above * k;
+  return front * (1 - ramp(y, from, from + CAP_BURIAL.ease));
+}
+
 /** The temple locks: how wide each is where it is widest, the angle of its
  *  root, and the height of its tip, below the chin (head units). */
 export const TEMPLE_LOCK = { width: 0.1, angle: 1.2, tip: -0.095 } as const;
@@ -106,7 +136,8 @@ export function capEdge(angle: number, plan: HairPlan): number {
 }
 
 /** The cap: from the crown to `capEdge` at each angle, then three rows that
- *  turn the edge in to the scalp. Its texture coordinates are the head's:
+ *  turn the edge in to the scalp; above the eyes it is sunk into the head
+ *  (`capBurial`). Its texture coordinates are the head's:
  *  `u` the angle round from the back, `v` the height of the scalp point it is
  *  over, so what it shows is the head's picture at that place. */
 export function illustratedCap(
@@ -123,7 +154,8 @@ export function illustratedCap(
   for (let r = 0; r < total; r++)
     for (let c = 0; c <= cols; c++) {
       const angle = Math.PI + (c / cols) * TAU;
-      const edge = capEdge(wrap(angle), plan);
+      const round = wrap(angle);
+      const edge = capEdge(round, plan);
       let y: number;
       let lift: number;
       if (r <= rows) {
@@ -135,6 +167,7 @@ export function illustratedCap(
         y = edge - k * 0.004;
         lift = turn[k - 1] as number;
       }
+      lift = mix(lift, -CAP_BURIAL.depth, capBurial(y, round, plan));
       position.push(...scalp(y, angle, lift));
       uv.push(c / cols, clamp(y, 0, 1));
     }

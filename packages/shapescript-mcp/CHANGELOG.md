@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- With `@gui-chat-plugin/shapescript` 8.7.0: `hair shoulder` in an `animeHead` (a smooth
+  shoulder-length lob), and no dark smears on an `illustrated` face under a blinking eye or a
+  moving mouth. The guide says to add no hair lofts of one's own with it and when to give a
+  `profile`.
+- The view has a new address, `ui://shapescript/view-0.7.0.html`; the address of 0.6.0 is still
+  answered, as the earlier ones are.
+
 ## 0.6.0
 
 - Reference-driven anime characters. `check_shapescript` and `present_shapescript` take an optional

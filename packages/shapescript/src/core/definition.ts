@@ -470,7 +470,7 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   gloves with fingers, safety shorts and over-the-knee boots. Colours: hair,
   eyes, skin, color (the outfit), accent (buckle and eyelets); unset it has lavender hair, teal eyes, a navy dress and
   silver. outfit "concert" (default) or "casual" (a plain top, bare arms and hands, the same skirt and bones) and
-  hairLength 0.4 to 2.5 (twin tails, bob, long) change what it wears and its hair, never its skin or swing. Each hand
+  hairLength 0.4 to 2.5 (twin tails, bob, long, shoulder) change what it wears and its hair, never its skin or swing. Each hand
   has five fingers of two bones ("index right 1", "index right 2", thumb, middle, ring, little).
   face { … } (anime only) plays its face on the shared timeline: blink every S (about; 4 by default, 0.5 to 60) or
   blink none; key [bar|beat] T then any of expression calm|smile|happy|grin|surprised|sad|angry, mouth
@@ -500,7 +500,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   nose y Y size S length L, mouth y Y width W height H lips L spread S (lips 0 to 2.5 is how far the lips stand out
   of the face, corners included, so a smile shows from the side; spread 0.4 to 2.5 is how wide that falls off to the
   left and right; both independent of the nose), ears size S y Y point P tilt T (ears are drawn only if there
-  is an ears line), hair twintails|bob|long (three different styles; twintails is the figure's own), teeth
+  is an ears line), hair twintails|bob|long|shoulder (four different styles; twintails is the figure's own;
+  shoulder is a smooth lob to just past the shoulders with curved ends, clear of the face, with its own locks
+  at the temples, its length set by the rig's hairLength — the whole cut is made for you, so add no hair lofts or
+  other hair shapes of your own; best with illustrated), teeth
   auto|none|always|smile|grin|happy|surprised… (which expressions show teeth: by expression, never by the angle you look
   from), paint eyes brows mouth nose blush (the features a picture draws, so they are not drawn twice; default all when
   there is a front picture), rest calm|smile|… (the expression the pictures show), blend B (0.02 to 1) and seam S (0.2
@@ -520,7 +523,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   a long tapering lock at each temple, smoother broad twin tails with a dark tie and no bow, and a smoother head
   (elliptical sections from chin to neck; a given profile is followed at the middle of the face only; sunken eye
   orbits; the mouth's corners fall away). It REPLACES the generic hair (cap, fringe, side and back locks, shine), so
-  never add a second fringe; hair, ears, eyes and the rest keep working. Unlit and flat like the face. Leave it
+  never add a second fringe; hair, ears, eyes and the rest keep working (with hair shoulder its locks replace
+  the temple locks). A profile is for when the side outline of the reference matters: give one then, else leave it out. Unlit and flat like the face. Leave it
   out for the default look. Write the
   pictures' names exactly as the host tells you; make the front picture a flat, front-on face and the profile the
   same face from its right side (facing right):

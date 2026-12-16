@@ -18,9 +18,11 @@ import { astToThreeJS } from "../src/shapescript/toThreeJS";
 import { resolveAnimeHead, type HeadLine } from "../src/shapescript/animeHead";
 import {
   HEAD_SECTIONS,
+  CAP_BURIAL,
   PROFILE_FADE,
   TAIL_FULL,
   baseRows,
+  capBurial,
   capEdge,
   illustratedCap,
   illustratedHead,
@@ -291,6 +293,90 @@ describe("the cap", () => {
         );
     }
     assert.ok(uv.count === position.count);
+  });
+});
+
+describe("the cap over the forehead", () => {
+  const PROFILE =
+    "profile 0 0.3 0.2 0.34 0.285 0.46 0.43 0.33 0.55 0.46 0.8 0.36 1 0";
+  const cases: [string, string, number][] = [
+    ["the head's own shape", "", 1],
+    ["a custom profile", PROFILE, 1],
+    ["big eyes", `${PROFILE}\neyes x 0.16 y 0.43 size 1.3 tilt 0`, 1.3],
+  ];
+
+  for (const [name, extra, size] of cases)
+    it(`is inside the head over the eyes, from any side: ${name}`, () => {
+      const text = `${FRONT_LINE}\nillustrated\n${extra}`;
+      const group = build(rig(text));
+      group.updateWorldMatrix(true, true);
+      const head = named(group, "anime head")[0] as THREE.Mesh;
+      const cap = named(group, "illustrated hair")[0] as THREE.Mesh;
+      for (const mesh of [head, cap])
+        (mesh.material as THREE.Material).side = THREE.DoubleSide;
+      const { eyes } = resolve(text).spec;
+      const box = new THREE.Box3().setFromObject(head);
+      const unit = box.max.y - box.min.y;
+      const middle = box.getCenter(new THREE.Vector3());
+      const up = new THREE.Vector3(0, 1, 0);
+      /** Which is seen at a height and an angle round, looking in from a
+       *  direction turned `look` from straight on. */
+      const seen = (y: number, angle: number, look: number): string => {
+        // The head's surface there: the first of it met coming in.
+        const target = new THREE.Vector3(
+          middle.x,
+          box.min.y + y * unit,
+          middle.z,
+        );
+        const out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+        const inward = new THREE.Raycaster(
+          target.clone().addScaledVector(out, 4 * unit),
+          out.clone().negate(),
+        );
+        const [skin] = inward.intersectObject(head);
+        assert.ok(skin, `head at ${y}, ${angle}`);
+        const from = skin.point
+          .clone()
+          .addScaledVector(out.clone().applyAxisAngle(up, look), 4 * unit);
+        const ray = new THREE.Raycaster(
+          from,
+          skin.point.clone().sub(from).normalize(),
+        );
+        return ray.intersectObjects([head, cap])[0]?.object.name ?? "";
+      };
+      // Up to above the plain paint over the eyes (.095 above them).
+      const to = eyes.y + CAP_BURIAL.above * size;
+      for (let y = eyes.y - 0.04; y <= to; y += 0.008)
+        for (let angle = -0.9; angle <= 0.9; angle += 0.075)
+          for (const look of [-0.25, 0, 0.25])
+            assert.equal(
+              seen(y, angle, look),
+              "anime head",
+              `at ${y}, ${angle}, seen ${look}`,
+            );
+      // And the hair is all there above, at the sides and at the back.
+      for (const angle of [-0.6, 0, 0.6])
+        assert.equal(seen(0.85, angle, 0), "illustrated hair");
+      // (Just off the middle of the back, where the meshes' own seams are.)
+      for (const angle of [1.6, -1.6, Math.PI - 0.05])
+        assert.equal(seen(0.65, angle, 0), "illustrated hair", `at ${angle}`);
+    });
+
+  const plan: HairPlan = { eyeY: 0.43, eyeSize: 1 };
+
+  it("eases in and out, and leaves the ears' side and the back alone", () => {
+    assert.equal(capBurial(0.43 + CAP_BURIAL.above, 0, plan), 1);
+    assert.equal(capBurial(0.7, 0, plan), 0);
+    for (const angle of [1.3, -1.3, Math.PI])
+      for (let y = 0.1; y < 1; y += 0.05)
+        assert.equal(capBurial(y, angle, plan), 0);
+    // No step, so no new line: up the middle and round the forehead.
+    for (let t = 0; t < 1.6; t += 0.005)
+      for (const [a, b] of [
+        [capBurial(t, 0, plan), capBurial(t + 0.005, 0, plan)],
+        [capBurial(0.5, t, plan), capBurial(0.5, t + 0.005, plan)],
+      ] as [number, number][])
+        assert.ok(Math.abs(a - b) < 0.12, `step at ${t}`);
   });
 });
 

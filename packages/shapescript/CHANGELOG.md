@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.7.0
+
+- **No more brown band above an illustrated face's eyes.** The hair cap now sinks into the head
+  over the forehead, so the fringe and the skin between the brows are the picture's own.
+- **`hair shoulder`** in an `animeHead` (opt-in): a smooth lob to just past the shoulders, one
+  sculpted back-and-sides sheet with three tapered locks a side, a face-framing lock in front of
+  each ear, pointed ends and clear eyes and mouth. On
+  an `illustrated` head it wears the picture's hair colour with long cel shadows and a narrow
+  highlight in vertex colours, and its face-framing locks replace the temple locks. `hairLength` sets its
+  fall. Other hairstyles are unchanged.
+- **No more dark smears from an illustrated face's moving features.** What fills the head under a
+  blinking eye or a moving mouth is made of the face's own skin, at any tone and keeping its
+  shading: hair or outlines at the temples or jaw that reach the rim of a feature are rejected.
+  Heads that are not `illustrated` are filled as before.
+
 ## 8.6.0
 
 - **Reference-driven anime characters.** A `rig anime` takes an opt-in `animeHead` block: head

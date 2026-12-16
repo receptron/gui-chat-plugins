@@ -3717,7 +3717,8 @@ fist|peace|point [left|right|both]` turns the fingers over what the dance does. 
   skirt, shorts and boots. The bones, the skin and the swing of the skirt and the tails are the
   same in both. Anything else is refused, naming the line.
 - **`hairLength L`** (0.4 to 2.5, 1 unset): how far the hair hangs. The twin tails' bones go
-  longer or shorter (their `sway` is the same), and so does a `bob` or `long` from `animeHead`.
+  longer or shorter (their `sway` is the same), and so does a `bob`, `long` or `shoulder` from
+  `animeHead`.
   The sample "Anime wardrobe" shows both outfits and two lengths.
 - **`toon`** is a material line for any shape: `toon` alone, or with `shade R G B` (what its
   shadowed side is multiplied by), `outline W` (0 to 8), `ink R G B` and `gloss G` (0 to 4);
@@ -3765,7 +3766,8 @@ rig anime {
   the middle, at the temples a little under their top, and 0.16 at the back), lifted 0.02–0.04
   off the head, with the head's own fixed texture coordinates, so the picture's hair and parting
   are projected onto it (the side picture shows on the sides). It is closed, needs no camera,
-  and never covers an eye or an ear. A long tapering lock hangs at each temple to just below the
+  and never covers an eye or an ear. Over the forehead above the eyes it sinks just inside the
+  head, so the brows, fringe and skin seen there are the picture's own, on the face. A long tapering lock hangs at each temple to just below the
   chin, and the twin tails are broader and smoother, tied dark, with no bow. The generic cap,
   fringe, side locks, back locks and shine are not drawn, so the bangs are never doubled.
   `hair`, `ears`, `eyes` and the rest of the block keep working; the hair is flat and unlit like
@@ -3777,6 +3779,30 @@ rig anime {
   are on the same rows).
 - Needs a `front` picture (else it is warned of and ignored). A head that does not say it is
   exactly as it was. The hair is drawn with one more 1024 × 1024 picture, made once per head.
+- What fills the face under a blinking eye or a moving mouth is made of the picture's own skin
+  (read from the cheeks and the nose, at any tone, keeping its shading): hair or a dark outline
+  that reaches the edge of a feature is left out of the fill.
+
+**Shoulder-length hair.** `hair shoulder` is a smooth lob to just past the shoulders: one
+sculpted sheet round the back and sides, three tapered, overlapping locks a side, and a lock in
+front of each ear framing the cheek, widest about the ears, curving into points at the ends, clear
+of the eyes and mouth. It is opt-in:
+
+```
+rig anime {
+    animeHead {
+        front "front.png" eyes 0.38 0.42 0.62 0.42 mouth 0.5 0.7
+        illustrated
+        hair shoulder
+    }
+}
+```
+
+With `illustrated` it wears the picture's hair colour, flat, with long cel shadows and a narrow
+highlight in vertex colours, comes from under the cap, and its face-framing locks take the place
+of the temple locks. Without it, it takes the rig's `hair` colour. `hairLength` sets how far it falls.
+It needs no hair shapes of your own. It moves with the head and does not sway, and it covers the
+ears.
 
 The sample "An Idol's Encore" has the default colours sing and dance eight bars on a lit stage
 to an original tune: the camera cuts to her face as she winks with a peace sign, circles her
