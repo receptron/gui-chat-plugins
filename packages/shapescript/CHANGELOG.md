@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.14.0
+
+- **A VRM character has a face**: a `face` block in `vrm "name" { … }` takes `blink every S` or
+  `blink none`, and `key T` with `expression neutral|happy|smile|relaxed|sad|angry|surprised`,
+  `mouth a|i|u|e|o|n|rest`, `wink left|right` or `blink`. Expression and mouth each take a `weight`. It drives the binds of the
+  model's VRM 1.0 expressions. No `hands`, gaze or automatic lip sync with `dialogue`.
+
 ## 8.13.0
 
 - `loopBlend` on a repeated VRMA motion overlaps successive cycles in playback seconds.

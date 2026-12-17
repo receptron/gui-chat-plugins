@@ -112,7 +112,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.14.0";
+export const SERVER_VERSION = "0.15.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -135,6 +135,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.14.0.html",
   "ui://shapescript/view-0.13.0.html",
   "ui://shapescript/view-0.12.0.html",
   "ui://shapescript/view-0.11.0.html",
@@ -203,6 +204,22 @@ const layerExample = (library: boolean): string[] => [
   "}",
 ];
 
+/** The guide's example of a face over a talking motion. */
+const faceExample = (library: boolean): string[] => [
+  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
+  '    motion "Talk.vrma"',
+  "    face {",
+  "        blink every 3",
+  "        key 0 expression happy mouth rest",
+  "        key 0.5 mouth a weight 0.65",
+  "        key 0.7 mouth o",
+  "        key 0.9 mouth rest",
+  "        key 1.5 expression neutral",
+  "        key 2 wink left",
+  "    }",
+  "}",
+];
+
 /** The guide's example of gestures over a motion. */
 const gesturesExample = (library: boolean): string[] => [
   `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
@@ -220,7 +237,7 @@ const gesturesExample = (library: boolean): string[] => [
 const instructions = (library: boolean): string[] => [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
-  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. None has lip sync: never say or imply that a mouth moves with speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
+  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. A \`face\` block in the \`vrm\` block, beside the \`motion\`, sets expressions, mouth shapes, blinks and winks at times you choose. There is no automatic lip sync: never say or imply that a mouth follows speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -291,6 +308,12 @@ const first = (library: boolean): string =>
     ...layerExample(library),
     "```",
     "",
+    "A face over a talking motion (the mouth shapes are timed by hand):",
+    "",
+    "```",
+    ...faceExample(library),
+    "```",
+    "",
     "Gestures over a walk (a wave of the right hand, a nod, then a keyed tilt of the head):",
     "",
     "```",
@@ -298,7 +321,7 @@ const first = (library: boolean): string =>
     "```",
     "",
     `- ${VRMS_HERE} Names are case-sensitive.`,
-    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
+    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, \`face\`, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
     `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
     '- `loopBlend B` on the motion line blends repeats for B playback seconds (default 0, at most half a cycle, requires repeat >= 2 if positive). Match the supporting foot across the overlap. The duration is repeat * clipDuration / speed - (repeat - 1) * B. For a roughly 10 s walk use `motion "Walk.vrma" speed 0.86 repeat 2 loopBlend 1.55 plant 1`.',
     "- `plant S` on a `motion` line (0 to 1, default 0: off) stabilizes her foot contacts by leg IK, at strength S, to reduce sliding in a VRMA. It adjusts the legs only: no hand targets, balance or collision with objects, and it does not guarantee that no foot slides or sinks. It goes on a `motion` line, not on a `dance`. The stand-in cannot show its effect, so do not tell the user the feet are fixed without having looked.",
@@ -309,7 +332,9 @@ const first = (library: boolean): string =>
     "- Gestures run on the real timeline: a motion's `speed` and `repeat` do not move them. Where two turn the same bone, the later one written wins; `nod` and `shake` add to what the head and neck are already doing. At most 32 `gesture` lines for one `vrm`.",
     `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} VRMs in a script; not inside a boolean, builder or \`physics\` body.`,
     `- ${MOTION_TOOL} gives, for each motion, its duration, how far the hips travel, when she takes off and lands, and where her bones are over time, in metres: use it to time and place things by her movement. Its numbers are for the bundled ${ANI_AVATAR} only, and are of the raw motion: without layers, gestures or \`plant\`.`,
-    "- No lip sync, no facial expressions, no look-at: a `dialogue` shows captions and plays sound, and her mouth does not move.",
+    "- `face { … }` goes in the `vrm` block beside its `motion`, one statement per line. It takes `blink every S` (seconds) or `blink none`, and `key T` (T in seconds) followed by any of `expression neutral|happy|smile|relaxed|sad|angry|surprised`, `mouth a|i|u|e|o|n|rest`, `wink left|right` or `blink`. Use `key 1 expression surprised weight 0.6 mouth o weight 0.35` to soften a reaction. Each weight ranges from 0 to 1 and defaults to 1. Some expressions already open the mouth. Use `mouth rest` to remove the vowel. Use `expression neutral` before a wink if a smile closes both eyes. This is a subset of a rig's `face`: no `hands`, and none of its other expression or mouth names.",
+    "- A face moves what the avatar's own VRM 1.0 file binds to those expressions, so avatars differ and one may show nothing for a key. The server's stand-in has no expressions: a successful check does not show that a face is visible, so do not claim to have seen it.",
+    "- No automatic lip sync and no look-at (gaze): a `dialogue` shows captions and plays sound, but does not move a VRM's mouth. `mouth` keys are timed by hand and are not matched to the audio.",
     "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
     "",
     "# ShapeScript reference",

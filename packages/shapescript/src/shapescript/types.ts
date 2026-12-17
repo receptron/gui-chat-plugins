@@ -261,6 +261,9 @@ export interface VrmNode {
   layers?: VrmLayerNode[];
   /** `gesture …` lines, laid over the `motion` or `dance` (`vrmGesture.ts`). */
   gestures?: VrmGestureNode[];
+  /** `face { … }`: a `rig`'s, on the model's VRM expressions, without
+   *  `hands` (`vrmFace.ts`). */
+  face?: RigFaceNode;
   line?: number;
 }
 
@@ -1270,7 +1273,11 @@ export interface RigFaceKey {
   unit?: "beat" | "bar";
   time: Expression;
   expression?: string;
+  /** A `vrm`'s alone: how much of the expression, 0 to 1 (1 if not said). */
+  expressionWeight?: Expression;
   mouth?: string;
+  /** A `vrm`'s alone: how far the mouth opens, 0 to 1 (1 if not said). */
+  mouthWeight?: Expression;
   wink?: "left" | "right";
   blink?: true;
   hands?: { gesture: string; side?: "left" | "right" | "both" };

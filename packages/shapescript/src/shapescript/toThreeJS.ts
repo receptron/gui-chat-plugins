@@ -131,6 +131,7 @@ import {
   type VrmLibrary,
   type VrmMotion,
 } from "./vrm";
+import { vrmExpressionsOf, vrmFaceEffect, type VrmFaceKey } from "./vrmFace";
 import { MAX_VRM_LAYERS, vrmLayerTracks, type VrmLayer } from "./vrmLayer";
 import { vrmDanceTracks } from "./vrmDance";
 import { vrmMotionTracks } from "./vrmMotion";
@@ -1653,6 +1654,12 @@ export class Converter {
   /** Objects produced so far, checked against `maxNodes` on every node. */
   private nodeCount = 0;
   private vrmCount = 0;
+  /** Each placed `vrm`'s `face`, made with the model's animation. */
+  private readonly vrmFaces: {
+    target: THREE.Object3D;
+    what: string;
+    effect: ReturnType<typeof vrmFaceEffect>;
+  }[] = [];
   /** The hips of each dancing VRM: what a `target` of its name follows. */
   private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
@@ -2381,6 +2388,7 @@ export class Converter {
       if (node.layers) this.layerVrm(node, group, before, what);
       if (node.gestures) this.gestureVrm(node, group, before, what);
       if (node.dance || node.motion || node.gestures) this.followVrm(group);
+      if (node.face) this.faceVrm(node, group, what);
       this.applyExplicitTransforms(group, node.properties, true);
       this.applyCurrentTransform(group);
     } catch (error) {
@@ -2624,6 +2632,76 @@ export class Converter {
         node.line,
       ),
     );
+  }
+
+  /** A `vrm`'s `face`: its keys in seconds, on this instance's own
+   *  expressions. */
+  private faceVrm(node: VrmNode, group: THREE.Group, what: string): void {
+    const face = node.face as NonNullable<VrmNode["face"]>;
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    if (face.keys.length > MAX_POSE_KEYS)
+      throw new ShapeScriptLimitError(
+        `${what}: its \`face\` has more than ${MAX_POSE_KEYS} \`key\` lines`,
+      );
+    const keys = face.keys.map((key): VrmFaceKey => {
+      const time = this.evaluator.evaluateToNumber(key.time);
+      const seconds = this.stageSeconds(time, key.unit);
+      if (!(time >= 0 && seconds <= MAX_VRM_MOTION_SECONDS))
+        throw refuse(
+          `needs its \`face\`'s \`key\` (line ${key.line}) at a time from 0 to ${MAX_VRM_MOTION_SECONDS} seconds, not ${readable(seconds)}`,
+        );
+      const share = (
+        value: typeof key.expressionWeight,
+      ): number | undefined => {
+        if (!value) return undefined;
+        const found = this.evaluator.evaluateToNumber(value);
+        if (!(found >= 0 && found <= 1))
+          throw refuse(
+            `needs its \`face\`'s \`weight\` (line ${key.line}) from 0 to 1, not ${readable(found)}`,
+          );
+        return found;
+      };
+      const expressionWeight = share(key.expressionWeight);
+      const mouthWeight = share(key.mouthWeight);
+      return {
+        seconds,
+        ...(key.expression ? { expression: key.expression } : {}),
+        ...(expressionWeight === undefined ? {} : { expressionWeight }),
+        ...(key.mouth ? { mouth: key.mouth } : {}),
+        ...(mouthWeight === undefined ? {} : { mouthWeight }),
+        ...(key.wink ? { wink: key.wink } : {}),
+        ...(key.blink ? { blink: key.blink } : {}),
+      };
+    });
+    let every = 4;
+    if (face.blink?.none) every = 0;
+    else if (face.blink?.every) {
+      every = this.evaluator.evaluateToNumber(face.blink.every);
+      if (!(every >= 0.5 && every <= 60))
+        throw refuse(
+          `needs its \`face\`'s \`blink every\` (line ${face.blink.line}) from 0.5 to 60 seconds, not ${readable(every)}`,
+        );
+    }
+    const effect = vrmFaceEffect(
+      vrmExpressionsOf(group.children[0] as THREE.Object3D),
+      { keys, every, seed: this.vrmCount },
+      (why) => this.warn(`${what} ${why}`),
+    );
+    this.vrmFaces.push({ target: group, what, effect });
+  }
+
+  /** The faces of the models that are in the scene. */
+  private finishFaces(root: THREE.Group, motion: number): PoseEffect[] {
+    return this.vrmFaces.flatMap(({ target, what, effect }) => {
+      let top = target;
+      while (top.parent) top = top.parent;
+      if (top !== root) return [];
+      if (motion > 0 && effect.last > motion + 1e-6)
+        this.warn(
+          `${what}: its \`face\` has a key at ${readable(effect.last)} s, after the model's motion ends at ${readable(motion)} s: it is not shown`,
+        );
+      return [effect];
+    });
   }
 
   /** What a moving model needs of its draw and of a camera. */
@@ -10195,7 +10273,10 @@ export class Converter {
             motion,
             channel.times[channel.times.length - 1] ?? 0,
           );
-    const effects = this.finishParticles(root, motion);
+    const effects = [
+      ...this.finishParticles(root, motion),
+      ...this.finishFaces(root, motion),
+    ];
     if (kept.length > 0 || effects.length > 0)
       setAnimation(root, kept, effects);
     this.finishFormation(root);

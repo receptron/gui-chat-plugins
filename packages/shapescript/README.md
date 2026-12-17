@@ -210,6 +210,42 @@ its options.
 - Layers need a `motion` (not a `dance`). They apply after `plant`, in the order written, and before
   any `gesture`. A `vrm` takes at most 16.
 
+### The face: `face`
+
+```
+vrm "avatar.vrm" {
+  motion "Talk.vrma"
+  face {
+    blink every 3
+    key 0 expression happy mouth rest
+    key 0.5 mouth a weight 0.65
+    key 0.7 mouth o
+    key 0.9 mouth rest
+    key 1.5 expression neutral
+    key 2 wink left
+  }
+}
+```
+
+`face` goes in the `vrm` block, beside its `motion`, one statement per line.
+
+- `blink every S` (seconds) or `blink none`.
+- `key T` (`T` in seconds), then any of `expression neutral|happy|smile|relaxed|sad|angry|surprised`,
+  `mouth a|i|u|e|o|n|rest`, `wink left|right` or `blink`.
+- This is a subset of a [`rig`](#ready-made-characters-rig)'s `face`: no `hands`, and none of its
+  other expression or mouth names.
+- It drives the morph target binds of the model's VRM 1.0 expressions, so what shows depends on the
+  avatar's file.
+- There is no gaze, and no automatic lip sync: `dialogue` does not move a VRM's mouth.
+
+Use `key 1 expression surprised weight 0.6 mouth o weight 0.35` to soften a reaction. Each weight
+ranges from 0 to 1 and defaults to 1. Some expressions already open the mouth. Use `mouth rest` to
+remove the vowel. Use `expression neutral` before a wink if a smile closes both eyes.
+
+Expression and mouth keys hold independently and fade over 0.1 s. An avatar without its own
+`smile` uses half of `happy`. The default blink interval is about four seconds. With a jingle you
+can also use `key beat 2` or `key bar 1`.
+
 ### Dancing: `dance`
 
 ```
@@ -339,10 +375,12 @@ page in a headless browser.
 | Your own page, with `./vrm` (and the viewer above)                           | yes   |
 | The plugin's chat View and `presentShapeScript` (MulmoClaude, MulmoTerminal) | no    |
 | `renderShapeScript`, stills, `./render`                                      | no    |
-| `shapescript-mcp` and share.mulmocast.com                                    | no    |
+| `shapescript-mcp` and share.mulmocast.com                                    | some  |
 | GLB, USDZ and STL export                                                     | no    |
 
-Each of these refuses the script with an error naming the model; none leaves it out.
+Each `no` refuses the script with an error naming the model; none leaves it out.
+[`shapescript-mcp`](../shapescript-mcp/README.md) takes only its bundled avatar and public shared
+avatars, with its bundled motions.
 
 ## CSG engine: three-bvh-csg or manifold
 
