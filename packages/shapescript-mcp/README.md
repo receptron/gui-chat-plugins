@@ -304,12 +304,43 @@ of the face's `mouth` keys.
 - **Sound** is off until the button is pressed. `speech device` is optional: it speaks only where
   the browser inside the host's frame offers an on-device voice, which has not been checked in
   ChatGPT or Claude, and the mouth is not synchronized to it. Otherwise the line is captions.
-- **YomiScript.** `speech device` is the device's voice, not YomiScript, and the server has no
-  YomiScript integration and makes no audio. The instructions and guide say not to put the device's
-  voice in its place: use a line's `audio` (a recording the assistant actually has) with its kana
-  `reading`, or tell the user it cannot be done here.
+- **YomiScript** requires the optional speech service below. Where it is unavailable, use
+  an existing recording with its kana `reading` or explain the limitation. Ask before switching
+  to a device voice.
 - **What shows** depends on the vowel binds of the avatar's file. The server's stand-in has no
   expressions and gives no picture, so a successful check does not show a mouth moving.
+
+#### Japanese speech (`yomi`, opt-in)
+
+When the deployment provides `McpEnv.yomi`, pass an array of lines as the `yomi` argument to
+`present_shapescript`. The server makes the recording with YomiScript. For a VRM named `Ani`,
+the following value starts a greeting half a second into the scene.
+
+```json
+[
+  {
+    "speaker": "Ani",
+    "at": 0.5,
+    "words": [
+      { "text": "おはよう", "reading": "おはよう" },
+      { "text": "。", "reading": "" }
+    ]
+  }
+]
+```
+
+The server writes a `dialogue` above the script with each line's text, kana reading and recording
+(16 kHz mono µ-law), so a `vrm` named as the `speaker` moves its mouth. **Sound is off until the
+user presses the view's sound button.** The script must have no `dialogue` of its own. A call that
+cannot be said is refused: the device's voice and captions are never put in its place.
+
+- **Limits** are 3 lines per call and 40 words per line. A word can have 48 text characters and
+  64 reading characters. A line can have 80 text characters and 120 reading characters.
+  Exclude double quotes, backslashes and control characters. A model is at most 200,000 bytes, which holds about 9 seconds of recording.
+- **Privacy**: the words (not the script or the speaker's name) are sent to the YomiScript service
+  at share.mulmocast.com, and the sound is made by its player page. The recording is part of the
+  model: it is in the view, in the draft of a signed-in user (two days), and in a model they share
+  from that draft, where anybody can hear it.
 
 ### Gaze
 
@@ -496,6 +527,13 @@ yarn workspace @gui-chat-plugin/shapescript-mcp render-server
   `WireResult`. Errors say only what kind they are; the cause is logged on the machine.
 - A job is at most about 6 MB. One is drawn at a time and at most four are held; past that, 503.
 - Run it as an ordinary user, so Chrome's sandbox works. No flag turns the sandbox off.
+
+**Speech.** Started with `RENDERER_YOMI=on`, the same server answers `POST /yomi`
+(`{ "lines": [{ "words": [{ "text", "reading" }] }] }` → `{ "audio": [base64] }`) with the same
+token, one job at a time (503 otherwise). It sends the words to
+`https://share.mulmocast.com/mcp/yomiscript`, then opens the YomiScript player page in a browser of
+its own and runs that page's worker, so **it runs that service's code**. Without the variable the
+path is 404.
 
 ## Serving it
 

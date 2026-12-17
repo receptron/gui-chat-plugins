@@ -159,6 +159,15 @@ wrangler secret put ANIMATION_URL --config worker/wrangler.toml
 wrangler secret put ANIMATION_TOKEN --config worker/wrangler.toml
 ```
 
+Japanese speech (`present_shapescript`'s `yomi`) is off unless it is asked for on both sides: the
+renderer is started with `RENDERER_YOMI=on`, and the worker has the secret `YOMI` set to `on`
+beside the two above (a service binding does not offer it). The words of each line are sent to the
+YomiScript service (see shapescript-mcp's README, "Japanese speech").
+
+```bash
+wrangler secret put YOMI --config worker/wrangler.toml   # on
+```
+
 `manifold-3d`, ShapeScript's optional CSG kernel, is left out of the worker
 (`worker/no-manifold.ts`): the server never calls it.
 

@@ -22,8 +22,17 @@ import {
 } from "../src/animation";
 import { MOST_SCRIPT_BYTES } from "../src/mcp";
 import { MOST_VIEW_TEXTURE_BYTES, type TexturesJson } from "../src/textures";
+import {
+  MOST_YOMI_LINES,
+  wordsIn,
+  type YomiHost,
+  type YomiSpoken,
+} from "../src/yomi";
+import { YomiError } from "./yomiHost";
 
 export const LEAST_TOKEN_LENGTH = 32;
+/** The most bytes of one `/yomi` job: far past three lines at their longest. */
+export const MOST_YOMI_JOB_BYTES = 32 * 1024;
 
 /** The most bytes of one job: a script at its longest (escaped), the pictures
  *  one model may carry as base64, and room for the rest. */
@@ -90,6 +99,20 @@ export function jobIn(value: unknown): AnimationJob | undefined {
   return asked.ok ? { kind, ...scene, times: asked.value } : undefined;
 }
 
+/** The lines `value` asks to have said, or nothing. */
+export function speechIn(value: unknown): YomiSpoken[] | undefined {
+  if (!record(value) || Object.keys(value).join() !== "lines") return undefined;
+  const { lines } = value;
+  if (!Array.isArray(lines) || !lines.length || lines.length > MOST_YOMI_LINES)
+    return undefined;
+  const said = lines.flatMap((line: unknown) => {
+    if (!record(line) || Object.keys(line).join() !== "words") return [];
+    const words = wordsIn(line.words);
+    return words ? [{ words }] : [];
+  });
+  return said.length === lines.length ? said : undefined;
+}
+
 const toWire = (result: AnimationResult): WireResult =>
   result.kind === "frames" ? { ...result, png: toBase64(result.png) } : result;
 
@@ -150,9 +173,12 @@ export function renderService({
   host,
   mostBytes = MOST_JOB_BYTES,
   log = console.error,
+  yomi,
 }: {
   token: string;
   host: AnimationHost;
+  /** With it, speech is synthesized at `/yomi`, one job at a time. */
+  yomi?: YomiHost;
   mostBytes?: number;
   /** Where a failed render is told of, on this machine only. */
   log?: (cause: unknown) => void;
@@ -162,6 +188,36 @@ export function renderService({
       `the token is at least ${LEAST_TOKEN_LENGTH} random printable characters (openssl rand -hex 32)`,
     );
   const expected = digest(`Bearer ${token}`);
+  let speaking = false;
+
+  const speak = async (
+    say: YomiHost,
+    body: Buffer,
+    outgoing: ServerResponse,
+  ): Promise<void> => {
+    let lines: YomiSpoken[] | undefined;
+    try {
+      lines = speechIn(JSON.parse(body.toString("utf8")));
+    } catch {
+      lines = undefined;
+    }
+    if (!lines) return reply(outgoing, 400, { error: "not a valid job" });
+    if (speaking) return reply(outgoing, 503, { error: "busy" });
+    speaking = true;
+    try {
+      reply(outgoing, 200, { audio: await say(lines) });
+    } catch (cause) {
+      // (Only words of our own: another's may quote what was to be said.)
+      log(
+        cause instanceof YomiError
+          ? `speech failed: ${cause.message}`
+          : "speech failed",
+      );
+      reply(outgoing, 500, { error: "speech failed" });
+    } finally {
+      speaking = false;
+    }
+  };
 
   const handle = async (
     incoming: IncomingMessage,
@@ -172,7 +228,8 @@ export function renderService({
       return refuse(incoming, outgoing, 401, "unauthorized", {
         "www-authenticate": "Bearer",
       });
-    if (incoming.url !== "/")
+    const speech = incoming.url === "/yomi" ? yomi : undefined;
+    if (incoming.url !== "/" && !speech)
       return refuse(incoming, outgoing, 404, "not found");
     if (incoming.method !== "POST")
       return refuse(incoming, outgoing, 405, "method not allowed", {
@@ -181,10 +238,12 @@ export function renderService({
     const type = incoming.headers["content-type"]?.split(";")[0]?.trim();
     if (type?.toLowerCase() !== "application/json")
       return refuse(incoming, outgoing, 415, "send application/json");
-    if (Number(incoming.headers["content-length"] ?? 0) > mostBytes)
+    const most = speech ? MOST_YOMI_JOB_BYTES : mostBytes;
+    if (Number(incoming.headers["content-length"] ?? 0) > most)
       return refuse(incoming, outgoing, 413, "too large");
-    const body = await bodyOf(incoming, mostBytes);
+    const body = await bodyOf(incoming, most);
     if (!body) return refuse(incoming, outgoing, 413, "too large");
+    if (speech) return speak(speech, body, outgoing);
     let job: AnimationJob | undefined;
     try {
       job = jobIn(JSON.parse(body.toString("utf8")));

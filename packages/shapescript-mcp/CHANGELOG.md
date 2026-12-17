@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt-in Japanese speech: with `McpEnv.yomi`, `present_shapescript` takes `yomi` (up to 3 lines of
+  words with kana readings) and writes a `dialogue` with the synthesized recording into the model.
+  The private renderer synthesizes it at `/yomi` when started with `RENDERER_YOMI=on`. The
+  assistant is never sent the recording, and `show_shapescript` leaves long recordings out of the
+  source it reads.
 - `check_shapescript` adds advice, in its text, for Ani pitfalls that still build: a T pose or
   both arms raised, a fast `Talk.vrma`, silent mouth keys, and a tested hurdle for a default
   `Leap.vrma`. The guide says the same. With advice, it asks for the advice to be reviewed before
