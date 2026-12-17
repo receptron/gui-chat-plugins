@@ -142,13 +142,15 @@ export type McpEnv = Env & {
 };
 
 /** The view's address. A host keeps a view by its address, so the version is
- *  in it: a new release is a view the host has not kept. */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
+ *  in it: a new release is a view the host has not kept. The revision after it
+ *  is for a change between releases to what the host keeps (its CSP). */
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r2.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
   "ui://shapescript/view-0.16.0.html",
   "ui://shapescript/view-0.15.0.html",
@@ -211,7 +213,7 @@ const VOICES =
   'For YomiScript dialogue, embed the actual recording with `audio "…"` and a kana `reading`. This server cannot synthesize YomiScript audio. If the recording is unavailable, say so and offer captions. Only use `speech device` with permission to use the device’s own voice.';
 
 /** The same, where the server synthesizes speech. */
-const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: the server synthesizes the recording (YomiScript) and writes the lines with it. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
+const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: the server has the speech made (YomiScript) and writes the lines with it. A line it wrote with \`yomi "…" ids "…" steps "…"\` is that line's speech: keep the three unchanged when editing the script, and to change the words remove the \`dialogue\` and pass \`yomi\` again. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
 
 const voices = (yomi: boolean): string => (yomi ? YOMI_VOICES : VOICES);
 
@@ -461,7 +463,7 @@ const first = (library: boolean, yomi: boolean): string =>
     '- `reach left|right target "name" start S duration D [blend B] [weight W]`, or `reach left|right target x y z duration D` for a fixed point, goes on a line of its own in the `vrm` block. `left` and `right` are the character\'s own sides. It moves that wrist (the origin of the hand bone) toward the target in scene coordinates, by turning the upper and lower arm. A named target is an `animate` block with `name` on the `animate` itself, followed as it moves. `duration` is required, in seconds; `start`, `blend` and `weight` default as for `gaze`. At most one `reach` for each arm of one `vrm`; both arms may have one.',
     "- A target out of the arm's reach is clamped: the wrist stops short of it. `reach` does not grasp or hold anything and does not avoid collisions. It does not turn the head: add a `gaze` at the same target for her to look where she reaches.",
     "- The server's stand-in gives no picture, so a successful check of a `reach` does not show where the hand goes: do not claim to have seen it.",
-    "- A `dialogue` moves a VRM's mouth with no new syntax: write it at the root, ABOVE the `vrm`, and give the `vrm` the `name` that the lines say. It works with or without a `motion` or a `face`. The timing is a `rig anime`'s: kana or a `reading` a mora each, English only approximately, `vowels` as written; a line's recorded `audio` opens the mouth only where it is voiced. During a line its shapes take the place of the face's `mouth` keys, which hold outside the lines.",
+    "- A `dialogue` moves a VRM's mouth with no new syntax: write it at the root, ABOVE the `vrm`, and give the `vrm` the `name` that the lines say. It works with or without a `motion` or a `face`. The timing is a `rig anime`'s: kana or a `reading` a mora each, English only approximately, `vowels` as written; a line's recorded `audio` opens the mouth only where it is voiced, as does the sound the view makes of a line's `yomi` plan (before that, its `reading` times the mouth). During a line its shapes take the place of the face's `mouth` keys, which hold outside the lines.",
     "- `speech device` is optional and speaks only where the user's browser and the host's view offer an on-device voice; otherwise the line is captions. The mouth is not synchronized to the device's voice. Sound is off until the user presses the sound button.",
     `- ${voices(yomi)} \`audio\` is base64 of 16 kHz mono 8-bit µ-law, at most 12 s a line and 40 s a script.`,
     "- The mouth moves only what the avatar's VRM 1.0 file binds to the vowels: a file that lacks them shows nothing. The server's stand-in has no expressions and the check gives no picture, so a successful check does not show the mouth moving.",
@@ -1926,7 +1928,8 @@ async function present(
   const assets = withPictures(env, sent);
   const voiced = await spoken(args, env, assets);
   if (voiced && "refused" in voiced) return voiced.refused;
-  // (With speech, the script that is shown and kept has the recordings.)
+  // (With speech, the script that is shown and kept has its plans or
+  // recordings.)
   const script = voiced ? voiced.script : args.script;
   const built = await build(script, "sheet", assets, args.time, {
     sent: Object.keys(sent.assets),
@@ -2053,8 +2056,9 @@ async function answer(
       // The avatars' files are fetched from their origin (which a deployment may
       // name too: once is enough), and the loader reads a
       // model's textures from blob: addresses it makes (fetched by some
-      // browsers, drawn as an image by others).
-      const resources = [...new Set([...domains, "blob:"])];
+      // browsers, drawn as an image by others). The speech Worker imports its
+      // modules from that origin too.
+      const resources = [...new Set([...domains, ANI_ORIGIN, "blob:"])];
       const connects = [...new Set([...domains, ANI_ORIGIN, "blob:"])];
       // Both ways of saying the same: the MCP Apps fields, and the keys
       // ChatGPT read before it knew them. Which origin the view stands at is

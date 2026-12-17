@@ -14,6 +14,7 @@ import shapescriptView from "../../shapescript-mcp/dist/view.html";
 import type { AvatarBucket } from "../src/avatars";
 import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
 import { answer, type ShareEnv } from "../src/site";
+import { yomiAsset } from "../src/yomiAssets";
 
 interface Bindings extends RendererBindings {
   DB?: Database;
@@ -32,9 +33,16 @@ export default {
     if (bindings.DB) await tidy(bindings.DB);
   },
   async fetch(request: Request, bindings: Bindings): Promise<Response> {
+    const speech = await yomiAsset(
+      request,
+      bindings.AVATARS,
+      bindings.SHARE_ORIGIN,
+    );
+    if (speech) return speech;
     // Optional (src/renderer.ts): wrangler.toml names none.
     const animation = animationOf(bindings);
-    // Off unless the `YOMI` secret is "on".
+    // Off unless the `YOMI` secret is "on" or "view"; "view" also needs
+    // `YOMI_ORIGIN` and `YOMI_SERVICE_KEY` (src/renderer.ts).
     const yomi = yomiOf(bindings);
     const env: ShareEnv = {
       shapescriptView: async () => shapescriptView,

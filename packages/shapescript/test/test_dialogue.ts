@@ -31,6 +31,7 @@ import {
   dialogueVtt,
   encodeLineAudio,
   lineAudioOf,
+  lineYomiOf,
   lipCues,
   muLawByte,
   mouthsWithLines,
@@ -38,6 +39,7 @@ import {
   vowelCues,
   type ScriptDialogue,
 } from "../src/shapescript/dialogue";
+import { yomiPlanKey } from "../src/shapescript/yomiPlan";
 import { createModelDisplay } from "../src/display/instancing";
 import {
   createModelPlayback,
@@ -47,6 +49,8 @@ import {
   MIX_RATE,
   createLineSpeech,
   createModelSound,
+  createYomiVoices,
+  type YomiWorker,
   deviceVoice,
   encodeWav,
   mixModelAudio,
@@ -746,6 +750,152 @@ describe("dialogue: the sound", () => {
       6,
     );
     assert.match(none.note, /no speech synthesis/);
+  });
+});
+
+const PLANNED =
+  'line "lead" at 0.5 "やあ" reading "やあ" yomi "ja /ヤ\'ー/" ids "0 57" steps "20 20"';
+
+describe("dialogue: speech plans", () => {
+  const linesOf = (group: THREE.Group) =>
+    sceneInfoOf(group).dialogue?.lines ?? [];
+
+  const planOf = () => {
+    const group = build(ANIME(PLANNED));
+    const [line] = linesOf(group);
+    assert.ok(line);
+    const plan = lineYomiOf(line);
+    assert.ok(plan);
+    disposeObject3D(group);
+    return plan;
+  };
+  it("lasts its steps, with the mouth timed from the reading", () => {
+    const group = build(ANIME(PLANNED));
+    const [line] = linesOf(group);
+    assert.ok(line);
+    assert.equal(line?.voice, "yomi");
+    assert.equal(line?.lips, "reading");
+    assert.ok(Math.abs((line?.end ?? 0) - 1.5) < 1e-9);
+    assert.ok((line?.mouths ?? 0) > 0);
+    assert.deepEqual(lineYomiOf(line), {
+      version: 1,
+      ys: "ja /ヤ'ー/",
+      ids: [0, 57],
+      steps: [20, 20],
+    });
+    disposeObject3D(group);
+  });
+
+  it("takes the sound made of it as a recording", () => {
+    const plan = planOf();
+    const bytes = decodeLineAudio(encodeLineAudio(toneAndSilence(0.5, 0.5, 1)));
+    const group = astToThreeJS(parseShapeScript(ANIME(PLANNED)), {
+      yomiAudio: new Map([[yomiPlanKey(plan), bytes]]),
+    });
+    const [line] = linesOf(group);
+    assert.ok(line);
+    assert.equal(line?.lips, "audio");
+    assert.deepEqual(lineAudioOf(line), bytes);
+    assert.equal(mouthAt(group, 0.75), "a");
+    assert.equal(mouthAt(group, 1.3), "line");
+    disposeObject3D(group);
+  });
+
+  it("refuses a plan that is not whole, safe and alone", () => {
+    for (const [lines, extra] of [
+      [PLANNED.replace(' steps "20 20"', ""), ""],
+      [PLANNED.replace('"0 57"', '"0"'), ""],
+      [PLANNED.replace('"0 57"', '"0 -1"'), ""],
+      [PLANNED.replace('"20 20"', '"400 400"'), ""],
+      [PLANNED.replace('"20 20"', '"0 20"'), ""],
+      [`${PLANNED} audio "AAAA"`, ""],
+      [`${PLANNED} for 2`, ""],
+      [PLANNED, "speech device\n"],
+    ] as const)
+      assert.throws(() => build(ANIME(lines, extra)), /`line` on line/, lines);
+  });
+
+  /** A worker that answers, or says nothing where `answers` is false. */
+  function fakeWorker() {
+    const state = { answers: true, posted: 0, terminated: 0 };
+    const worker = (): YomiWorker => {
+      const made: YomiWorker = {
+        onmessage: null,
+        onerror: null,
+        postMessage() {
+          state.posted++;
+          if (state.answers)
+            queueMicrotask(() =>
+              made.onmessage?.({ data: { wav: new Blob(["x"]) } }),
+            );
+        },
+        terminate() {
+          state.terminated++;
+        },
+      };
+      return made;
+    };
+    const decode = async () => toneAndSilence(0.2, 0, 1);
+    return { state, options: { worker, decode, milliseconds: 20 } };
+  }
+
+  it("makes each plan's sound once, and can be tried again", async () => {
+    const { state, options } = fakeWorker();
+    const voices = createYomiVoices(options);
+    const signal = new AbortController().signal;
+    state.answers = false;
+    await assert.rejects(
+      voices.say([planOf()], signal, () => {}),
+      /too long/,
+    );
+    state.answers = true;
+    await voices.say([planOf(), planOf()], signal, () => {});
+    await voices.say([planOf()], signal, () => {});
+    assert.equal(state.posted, 2);
+    assert.equal(state.terminated, 2);
+    assert.equal(voices.audio.size, 1);
+  });
+
+  it("is made on a press, then plays from the start", async () => {
+    const audio = fakeAudio();
+    const { state, options } = fakeWorker();
+    let voiced = 0;
+    const sound = createModelSound({
+      page: null,
+      context: () => audio.context as unknown as AudioContext,
+      speech: null,
+      yomi: options,
+      onVoiced: () => voiced++,
+    });
+    const group = build(ANIME(PLANNED));
+    const playback = createModelPlayback(createModelDisplay(group), {
+      time: 2,
+      playing: false,
+    }) as ModelPlayback;
+    sound.attach(playback, undefined, sceneInfoOf(group).dialogue);
+    assert.equal(state.posted, 0);
+    await sound.turnOn();
+    assert.equal(sound.state, "on");
+    assert.equal(sound.progress, null);
+    assert.equal(voiced, 1);
+    assert.equal(sound.voiced.size, 1);
+    assert.equal(playback.playing, true);
+    assert.equal(playback.time, 0);
+    sound.dispose();
+    playback.dispose();
+    disposeObject3D(group);
+  });
+
+  it("stops when cancelled, keeping nothing", async () => {
+    const { state, options } = fakeWorker();
+    state.answers = false;
+    const voices = createYomiVoices(options);
+    const abort = new AbortController();
+    const said = voices.say([planOf()], abort.signal, () => {});
+    abort.abort();
+    await assert.rejects(said, /cancelled/);
+    assert.equal(state.terminated, 1);
+    assert.equal(voices.audio.size, 0);
   });
 });
 

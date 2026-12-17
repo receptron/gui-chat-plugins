@@ -560,7 +560,9 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   its lines (until 1 s after the last). Captions show in both viewers (and download as WebVTT). Sound is off until
   the user presses the sound button: speech device makes the lines with no audio be said by the device's own voice
   (on-device voices only; captions where there is none); audio "…" is the line's own recording, 16 kHz mono 8-bit
-  mu-law in base64 (at most 12 s a line, 40 s in all), which also times its mouth (shut where it is silent). duck D
+  mu-law in base64 (at most 12 s a line, 40 s in all), which also times its mouth (shut where it is silent);
+  yomi "ja /…/" ids "0 57 …" steps "13 3 …" (all three, not with audio, for or speech device) is a speech plan
+  a server wrote, made into sound when the sound button is pressed: keep it as it is, never write one yourself. duck D
   (0 to 1, 0.35) is the music's level while a line is said. Example:
   dialogue {
       speech device

@@ -11,6 +11,8 @@
 // and the device's own voice for the others) is `../sound`'s; nothing here
 // touches the DOM or makes a sound.
 
+import type { YomiPlan } from "./yomiPlan";
+
 /** The mouth shapes a line moves through: `anime.ts`'s vowels, and `n`
  *  closed. */
 export type LipMouth = "rest" | "n" | "a" | "i" | "u" | "e" | "o";
@@ -45,10 +47,10 @@ export const CAPTION_HOLD = 0.5;
 export const DEFAULT_DUCK = 0.35;
 
 export type DialogueLang = "ja" | "en";
-/** How a line is heard: its own recorded `audio`, the device's voice (a
- *  `speech device` dialogue, where the page has one), or not (its caption
- *  only). */
-export type DialogueVoice = "recorded" | "device" | "captions";
+/** How a line is heard: its own recorded `audio`, the speech a page makes of
+ *  its `yomi` plan, the device's voice (a `speech device` dialogue, where the
+ *  page has one), or not (its caption only). */
+export type DialogueVoice = "recorded" | "yomi" | "device" | "captions";
 
 /** A line, as worked out. */
 export interface DialogueLineInfo {
@@ -91,6 +93,19 @@ export function lineAudioOf(line: DialogueLineInfo): Uint8Array | undefined {
 /** Keeps `bytes` as `line`'s recorded sound. */
 export function keepLineAudio(line: DialogueLineInfo, bytes: Uint8Array): void {
   LINE_AUDIO.set(line, bytes);
+}
+
+/** A line's speech plan: kept out of the info, as its sound is. */
+const LINE_YOMI = new WeakMap<DialogueLineInfo, YomiPlan>();
+
+/** The speech plan of a line with `yomi`; none for any other. */
+export function lineYomiOf(line: DialogueLineInfo): YomiPlan | undefined {
+  return LINE_YOMI.get(line);
+}
+
+/** Keeps `plan` as `line`'s speech plan. */
+export function keepLineYomi(line: DialogueLineInfo, plan: YomiPlan): void {
+  LINE_YOMI.set(line, plan);
 }
 
 // ── µ-law and base64 ───────────────────────────────────────────────────────
@@ -660,6 +675,9 @@ export function describeDialogue(dialogue: ScriptDialogue): string {
   const mouths = lines.reduce((sum, line) => sum + line.mouths, 0);
   const parts = [
     count("recorded") ? `${count("recorded")} recorded` : "",
+    count("yomi")
+      ? `${count("yomi")} synthesized when the sound button is pressed`
+      : "",
     count("device")
       ? `${count("device")} said by the device's own voice where it has one`
       : "",

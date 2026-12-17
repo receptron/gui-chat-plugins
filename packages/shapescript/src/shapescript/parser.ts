@@ -2683,7 +2683,16 @@ export class Parser {
     const wrong = (why: string, token: Token): ParseError =>
       new ParseError(`${why} — ${usage}`, token.line, token.column);
     const node: DialogueNode = { type: "dialogue", line, lines: [] };
-    const OPTIONS = ["for", "reading", "vowels", "lang", "audio"] as const;
+    const OPTIONS = [
+      "for",
+      "reading",
+      "vowels",
+      "lang",
+      "audio",
+      "yomi",
+      "ids",
+      "steps",
+    ] as const;
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     while (
@@ -2752,7 +2761,7 @@ export class Parser {
             entry.text = this.parsePathValue();
           else
             throw wrong(
-              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\` or \`audio\` — not \`${String(this.current().value)}\``,
+              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\`, \`audio\`, or \`yomi\` with \`ids\` and \`steps\` — not \`${String(this.current().value)}\``,
               this.current(),
             );
         }

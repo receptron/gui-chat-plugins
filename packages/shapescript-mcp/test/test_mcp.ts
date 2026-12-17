@@ -598,9 +598,10 @@ describe("the view", () => {
   it("asks for no origin by itself, and tells ChatGPT whose it is", async () => {
     const { contents } = await ask<Read>("resources/read", { uri: VIEW_URI });
     const meta = contents[0]?._meta;
-    // (But for the bundled avatar's files, and the blob: its textures are.)
+    // (But for the bundled avatar's and the speech Worker's files, and the
+    // blob: its textures are.)
     assert.deepEqual(meta?.ui.csp, {
-      resourceDomains: ["blob:"],
+      resourceDomains: ["https://share.mulmocast.com", "blob:"],
       connectDomains: ["https://share.mulmocast.com", "blob:"],
     });
     assert.deepEqual(
@@ -609,7 +610,7 @@ describe("the view", () => {
       "the Copy button's permission is asked for",
     );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
-      resource_domains: ["blob:"],
+      resource_domains: ["https://share.mulmocast.com", "blob:"],
       connect_domains: ["https://share.mulmocast.com", "blob:"],
     });
     assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
@@ -627,7 +628,11 @@ describe("the view", () => {
     );
     const answered = (await response.json()) as { result: Read };
     assert.deepEqual(answered.result.contents[0]?._meta.ui.csp, {
-      resourceDomains: ["https://cdn.example", "blob:"],
+      resourceDomains: [
+        "https://cdn.example",
+        "https://share.mulmocast.com",
+        "blob:",
+      ],
       connectDomains: [
         "https://cdn.example",
         "https://share.mulmocast.com",
@@ -639,8 +644,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r2.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0.html",
       "ui://shapescript/view-0.17.0.html",
       "ui://shapescript/view-0.16.0.html",
       "ui://shapescript/view-0.15.0.html",

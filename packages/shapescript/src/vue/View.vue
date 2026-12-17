@@ -231,6 +231,13 @@
         }}</span>
         <span class="sr-only">{{ soundWanted ? t.soundOff : t.soundOn }}</span>
       </button>
+      <span
+        v-if="speechProgress"
+        class="speech-progress"
+        role="status"
+        data-testid="shapescript-speech-progress"
+        >{{ speechProgress }}</span
+      >
     </div>
 
     <div v-if="soundError" class="error" data-testid="shapescript-sound-error">
@@ -642,7 +649,13 @@ const playbackText = computed(() =>
 );
 /** The music of the model drawn, where its script has a `jingle`: silent until
  *  the user turns it on, and off again for another result. */
-const modelSound = createModelSound({ onChange: showSound });
+const modelSound = createModelSound({
+  onChange: showSound,
+  // The speech of `yomi` lines is made: built again, the mouths follow it.
+  onVoiced: () => loadShapeScript(),
+});
+/** How far that speech is, while it is being made. */
+const speechProgress = ref("");
 const hasMusic = ref(false);
 const soundState = ref<SoundState>("off");
 const soundError = ref("");
@@ -871,6 +884,10 @@ function showSound() {
   soundState.value = modelSound.state;
   soundError.value = modelSound.problem;
   speechNote.value = modelSound.speech;
+  const progress = modelSound.progress;
+  speechProgress.value = progress
+    ? `${progress.done + 1}/${progress.total}`
+    : "";
 }
 
 /** The captions at the time the model stands at: a function of the time
@@ -918,6 +935,7 @@ function openingTime(): number | undefined {
 function renderScript(script: string, before: PlaybackState | null) {
   const group = astToThreeJS(parseShapeScript(script), {
     wireframe: showWireframe.value,
+    yomiAudio: modelSound.voiced,
   });
   // The model stands at time 0 here, as the report and the camera's fit read
   // it: a model that does not move is never anywhere else, and has no reach

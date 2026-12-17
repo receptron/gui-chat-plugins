@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The view and a shared model's page may import modules from
+  `https://share.mulmocast.com` for the speech Worker (the page's CSP allows only `/yomi/v1/`
+  there; the MCP view's `resourceDomains` names the origin).
+- The view has a new address, `ui://shapescript/view-0.18.0-r2.html`, so that a host asks for the
+  CSP again; the address of 0.18.0 is still answered, as the earlier ones are.
 - `check_shapescript` and `present_shapescript` refuse a model whose camera was skipped for its
   `fov`, or whose `gaze camera` is unused for want of a positioned camera, saying how to write one.
   Nothing is synthesized or shown. Other warnings are as before.

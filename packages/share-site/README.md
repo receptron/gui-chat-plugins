@@ -168,6 +168,62 @@ YomiScript service (see shapescript-mcp's README, "Japanese speech").
 wrangler secret put YOMI --config worker/wrangler.toml   # on
 ```
 
+### Speech made in the view (`YOMI=view`)
+
+With the secret `YOMI` set to `view`, the worker makes no sound and needs no renderer: it sends the
+words of each line to `/mcp` at `YOMI_ORIGIN` (`speak_japanese`), with the secret
+`YOMI_SERVICE_KEY` in the `X-Yomi-Service-Key` header, and the view makes the sound from the plans
+it answers. This same worker serves `/mcp/yomiscript` on `share.mulmocast.com` in deployment and
+must not fetch from itself, so `YOMI_ORIGIN` is another address: a bare HTTPS origin (no
+credentials, path, query or fragment), and neither of the site's own. With either secret missing, or
+such an origin, there is no speech. A redirect is refused.
+
+The view gets what it needs to make the sound from
+`GET /yomi/v1/<file>`, served out of the Avatar Library's bucket to any page, cached for good. Only
+these files are served:
+
+```
+prosody_runtime.mjs  prosody_worker.mjs  word_gain.mjs
+lib/core.mjs  lib/kokoro.mjs
+ort/ort.wasm.min.mjs  ort/ort-wasm-simd-threaded.mjs  ort/ort-wasm-simd-threaded.wasm
+models/enc_w16.onnx  models/f0n_w16.onnx  models/dec_w16.onnx
+voices/jf_alpha.bin
+```
+
+Set it up in this order, from `packages/share-site`, with those files in one directory laid out as
+above:
+
+```bash
+node scripts/seed-yomi.mjs <asset directory>            # dry run, offline: checks SHA-256s
+node scripts/seed-yomi.mjs <asset directory> --upload   # after the license checks below
+yarn deploy
+wrangler secret put YOMI_ORIGIN --config worker/wrangler.toml       # https://…
+wrangler secret put YOMI_SERVICE_KEY --config worker/wrangler.toml
+wrangler secret put YOMI --config worker/wrangler.toml              # view
+```
+
+Production already has `YOMI_ORIGIN` and `YOMI_SERVICE_KEY` set. After deploying, try one spoken
+line: the tests use a fake speech server.
+
+The pinned SHA-256s are in the script. Since a cache keeps each address for good, never upload other
+bytes under `v1`: add a `v2`.
+
+**Licenses and attribution.** Uploading publishes these files, so check each before the first upload
+and whenever one changes. Nothing here has confirmed them.
+
+- `ort/*`: ONNX Runtime Web 1.31.1, MIT by its header. Give Microsoft's copyright and license
+  notice.
+- `models/*.onnx`: the model card of `receptron/yomiscript-kokoro` on Hugging Face, and of
+  Kokoro-82M, which it is named for: license, notices, training-data credits.
+- `voices/jf_alpha.bin`: the voice's entry in Kokoro's voice list: license and any credit.
+- `lib/core.mjs`, `lib/kokoro.mjs`: the license of the `@yomiscript` packages they are jsDelivr
+  bundles of (named in their headers).
+- `prosody_*.mjs`, `word_gain.mjs`: their authors' terms, and where the numbers in `word_gain.mjs`
+  came from.
+
+No license or notice file is among the files served: where one asks for its text to travel with the
+files, add it to the site before uploading.
+
 `manifold-3d`, ShapeScript's optional CSG kernel, is left out of the worker
 (`worker/no-manifold.ts`): the server never calls it.
 

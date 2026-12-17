@@ -21,8 +21,15 @@
 // `speech device` dialogue that have no `audio` are said by the device's own
 // voice as the clock passes them (./speech).
 import type { ModelPlayback, PlaybackClock } from "../display/playback";
-import type { ScriptDialogue } from "../shapescript/dialogue";
+import {
+  keepLineAudio,
+  lineAudioOf,
+  lineYomiOf,
+  type ScriptDialogue,
+} from "../shapescript/dialogue";
 import type { JingleScore } from "../shapescript/jingle";
+import { yomiPlanKey } from "../shapescript/yomiPlan";
+import { createYomiVoices, type YomiVoiceOptions } from "./yomi";
 import { hasModelSound, mixModelAudio } from "./mix";
 import {
   createLineSpeech,
@@ -42,6 +49,13 @@ export {
   type MixInput,
   type MixedSound,
 } from "./mix";
+export {
+  createYomiVoices,
+  YOMI_WORKER_URL,
+  type YomiVoiceOptions,
+  type YomiVoices,
+  type YomiWorker,
+} from "./yomi";
 export {
   createLineSpeech,
   deviceVoice,
@@ -79,6 +93,12 @@ export interface ModelSoundOptions {
   speech?: SpeechSynth | null;
   /** Makes an utterance, in place of `SpeechSynthesisUtterance`. */
   utterance?: (text: string) => SpeechUtterance;
+  /** How the speech of `yomi` lines is made. */
+  yomi?: YomiVoiceOptions;
+  /** Told when new speech was made: a viewer builds its model again with
+   *  `voiced` as `yomiAudio` and attaches it, so the mouths follow the sound.
+   *  Without it, the sound plays and the mouths keep their timing. */
+  onVoiced?: () => void;
 }
 
 export interface ModelSound {
@@ -89,6 +109,10 @@ export interface ModelSound {
    *  dialogue (which one says the lines, or why none does): "" for a model
    *  with no such line. */
   readonly speech: string;
+  /** How far the making of `yomi` speech is, while it is being made. */
+  readonly progress: { done: number; total: number } | null;
+  /** The speech made so far: the `yomiAudio` to build a model with. */
+  readonly voiced: ReadonlyMap<string, Uint8Array>;
   /** The model now drawn: its playback, its music and its lines, or null and
    *  undefined for one with none. A sound that was on goes on with the new
    *  one. */
@@ -166,6 +190,73 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
         heard: number;
       }
     | undefined;
+
+  const voices = createYomiVoices(options.yomi);
+  let progress: { done: number; total: number } | null = null;
+  /** The speech being made, and whether the model played before it paused. */
+  let saying: { abort: AbortController; played: boolean } | undefined;
+  /** Speech was made: the sound then begins with the model, from its start. */
+  let restart = false;
+  /** Stops the making of speech; `resume` lets the model it paused go on. */
+  const cancel = (resume: boolean): void => {
+    if (!saying) return;
+    const { abort, played } = saying;
+    saying = undefined;
+    progress = null;
+    restart = false;
+    abort.abort();
+    if (resume && played) playback?.play();
+  };
+
+  /** Gives each `yomi` line its sound, making what is missing. False where
+   *  this preparation is no longer the one wanted. */
+  const voiceLines = async (mine: number): Promise<boolean> => {
+    const pending = (dialogue?.lines ?? []).flatMap((line) => {
+      const plan = lineAudioOf(line) ? undefined : lineYomiOf(line);
+      return plan ? [{ line, plan }] : [];
+    });
+    if (pending.length === 0 || !playback) return true;
+    const made = pending.some(
+      ({ plan }) => !voices.audio.has(yomiPlanKey(plan)),
+    );
+    if (made) {
+      const own = {
+        abort: new AbortController(),
+        played: playback.playing,
+      };
+      saying = own;
+      restart = true;
+      playback.follow(null);
+      playback.pause();
+      silence();
+      change("preparing");
+      try {
+        await voices.say(
+          pending.map(({ plan }) => plan),
+          own.abort.signal,
+          (done, total) => {
+            progress = { done, total };
+            if (!disposed) options.onChange?.();
+          },
+        );
+      } catch (error) {
+        if (mine !== turn) return false;
+        cancel(true);
+        throw error;
+      }
+      if (mine !== turn) return false;
+      saying = undefined;
+      progress = null;
+    }
+    for (const { line, plan } of pending) {
+      const bytes = voices.audio.get(yomiPlanKey(plan));
+      if (bytes) keepLineAudio(line, bytes);
+    }
+    prepared = undefined;
+    // (A viewer that builds the model again attaches it here and now.)
+    if (made) options.onVoiced?.();
+    return mine === turn;
+  };
 
   const change = (next: SoundState, why = ""): void => {
     if (state === next && problem === why) return;
@@ -246,6 +337,14 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
     const mine = ++turn;
     const key = keyOf();
     try {
+      // (Awaited only where there is speech to make or add.)
+      if (
+        dialogue?.lines.some(
+          (line) => lineYomiOf(line) && !lineAudioOf(line),
+        ) &&
+        !(await voiceLines(mine))
+      )
+        return;
       if (prepared?.key !== key) {
         prepared = undefined;
         change("preparing");
@@ -271,9 +370,15 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       }
       change("on");
       playback.follow(clock);
+      if (restart) {
+        restart = false;
+        playback.seek(0);
+        playback.play();
+      }
     } catch (error) {
       if (mine !== turn) return;
       wanted = false;
+      restart = false;
       change("failed", error instanceof Error ? error.message : String(error));
     }
   };
@@ -296,9 +401,16 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
     get speech() {
       return speech.note;
     },
+    get progress() {
+      return progress;
+    },
+    get voiced() {
+      return voices.audio;
+    },
     attach(nextPlayback, nextScore, nextDialogue) {
       if (disposed) return;
       turn++;
+      cancel(false);
       playback?.follow(null);
       silence();
       playback = nextPlayback;
@@ -333,6 +445,8 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
     turnOff() {
       wanted = false;
       turn++;
+      cancel(true);
+      restart = false;
       playback?.follow(null);
       silence();
       change("off");
@@ -343,6 +457,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       disposed = true;
       wanted = false;
       turn++;
+      cancel(false);
       clearTimeout(resting);
       playback?.follow(null);
       silence();

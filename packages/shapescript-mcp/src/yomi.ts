@@ -1,23 +1,27 @@
 // Japanese speech for `present_shapescript`'s `yomi`, where the deployment has
-// a synthesizer (`McpEnv.yomi`): what a call may ask for, how the recordings
-// are written into the script, and the client of the private renderer's
-// `/yomi`. The recordings go into the script and the view, never into what the
-// assistant is told.
+// a speech host (`McpEnv.yomi`): what a call may ask for, how its speech
+// plans (or recordings) are written into the script, and the client of the
+// private renderer's `/yomi`. They go into the script and the view, not into
+// what a showing tells the assistant.
 
 import {
   decodeLineAudio,
   LINE_AUDIO_RATE,
   MAX_DIALOGUE_AUDIO_SECONDS,
   parseShapeScript,
+  validateYomiPlan,
+  yomiPlanSeconds,
+  type YomiPlan,
 } from "@gui-chat-plugin/shapescript";
 
 export type YomiWord = { text: string; reading: string };
 export type YomiLine = { speaker: string; at: number; words: YomiWord[] };
 export type YomiSpoken = Pick<YomiLine, "words">;
-/** Says each line, and answers its sound as a `dialogue` line's `audio` text
- *  (`encodeLineAudio`: 16 kHz mono µ-law in base64), one for each line, in
- *  order. It throws when any line cannot be said. */
-export type YomiHost = (lines: YomiSpoken[]) => Promise<string[]>;
+/** Says each line, one answer for each, in order: a compact speech plan, which
+ *  the view makes into sound, or (as before) the sound itself as a `dialogue`
+ *  line's `audio` text (`encodeLineAudio`: 16 kHz mono µ-law in base64). It
+ *  throws when any line cannot be said. */
+export type YomiHost = (lines: YomiSpoken[]) => Promise<string[] | YomiPlan[]>;
 
 export const MOST_YOMI_LINES = 3;
 export const MOST_YOMI_WORDS = 40;
@@ -37,7 +41,7 @@ export const YOMI_INPUT = {
   type: "array",
   minItems: 1,
   maxItems: MOST_YOMI_LINES,
-  description: `Optional: Japanese lines to be said aloud in a synthesized voice (YomiScript), each { speaker, at, words }. \`speaker\` is the \`name\` of the \`vrm\` that says it, \`at\` the seconds it starts at, and \`words\` the line cut into words, each { text, reading }: \`text\` as it is written and \`reading\` how it is said, in kana ("" for punctuation). The server writes the \`dialogue\` with the recording itself, so \`script\` must have no \`dialogue\` block. The words are sent to a speech service. A line is at most ${MOST_YOMI_TEXT} characters, and all the recordings together only about 9 seconds: keep lines short. Sound is off until the user presses the view's sound button.`,
+  description: `Optional: Japanese lines to be said aloud in a synthesized voice (YomiScript), each { speaker, at, words }. \`speaker\` is the \`name\` of the \`vrm\` that says it, \`at\` the seconds it starts at, and \`words\` the line cut into words, each { text, reading }: \`text\` as it is written and \`reading\` how it is said, in kana ("" for punctuation). The server writes the \`dialogue\` with the speech itself (a compact \`yomi\` \`ids\` \`steps\` plan the view turns into sound, or a recording), so \`script\` must have no \`dialogue\` block. The words are sent to a speech service. A line is at most ${MOST_YOMI_TEXT} characters and 12 seconds: keep lines short (where the server writes recordings, all of them together only about 9 seconds). Sound is off until the user presses the view's sound button, and a plan's sound is made then.`,
   items: {
     type: "object",
     properties: {
@@ -180,24 +184,38 @@ const speaks = (node: unknown): boolean =>
 export const hasDialogue = (script: string): boolean =>
   speaks(parseShapeScript(script));
 
-/** The script with the lines and their recordings above it. Throws when what
- *  was synthesized is not a recording for each line. */
+/** A line's sound as it is written in the script, and how long it lasts. Only
+ *  what was validated is written. */
+function soundIn(sound: unknown): { written: string; seconds: number } {
+  if (typeof sound === "string") {
+    // (Strict base64 within a line's most: nothing else can be written.)
+    const seconds = decodeLineAudio(sound).length / LINE_AUDIO_RATE;
+    return { written: `audio "${sound}"`, seconds };
+  }
+  const plan = validateYomiPlan(sound);
+  return {
+    written: `yomi "${plan.ys}" ids "${plan.ids.join(" ")}" steps "${plan.steps.join(" ")}"`,
+    seconds: yomiPlanSeconds(plan),
+  };
+}
+
+/** The script with the lines and their speech above it. Throws when what was
+ *  answered is not a plan or a recording for each line. */
 export function spokenScript(
   script: string,
   lines: YomiLine[],
-  audio: unknown,
+  sounds: unknown,
 ): string {
-  if (!Array.isArray(audio) || audio.length !== lines.length)
-    throw new Error("not a recording for each line");
-  let samples = 0;
+  if (!Array.isArray(sounds) || sounds.length !== lines.length)
+    throw new Error("not a sound for each line");
+  let seconds = 0;
   const written = lines.map(({ speaker, at, words }, index) => {
-    const sound: unknown = audio[index];
-    // (Strict base64 within a line's most: nothing else can be written.)
-    samples += decodeLineAudio(sound as string).length;
-    return `    line "${speaker}" at ${at.toFixed(3)} "${textOf(words)}" reading "${readingOf(words)}" audio "${sound as string}"`;
+    const sound = soundIn(sounds[index]);
+    seconds += sound.seconds;
+    return `    line "${speaker}" at ${at.toFixed(3)} "${textOf(words)}" reading "${readingOf(words)}" ${sound.written}`;
   });
-  if (samples > MAX_DIALOGUE_AUDIO_SECONDS * LINE_AUDIO_RATE)
-    throw new Error("the recordings are too long together");
+  if (seconds > MAX_DIALOGUE_AUDIO_SECONDS)
+    throw new Error("the lines are too long together");
   return ["dialogue {", ...written, "}", script].join("\n");
 }
 

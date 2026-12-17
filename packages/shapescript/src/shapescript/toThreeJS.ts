@@ -458,6 +458,7 @@ import {
   cueSeconds,
   decodeLineAudio,
   keepLineAudio,
+  keepLineYomi,
   lipCues,
   mouthsWithLines,
   textLang,
@@ -468,6 +469,13 @@ import {
   type MouthKey,
   type ScriptDialogue,
 } from "./dialogue";
+import {
+  validateYomiPlan,
+  yomiNumbers,
+  yomiPlanKey,
+  yomiPlanSeconds,
+  type YomiPlan,
+} from "./yomiPlan";
 import {
   MAX_PARTICLES,
   MAX_PARTICLE_BLOCKS,
@@ -500,7 +508,9 @@ interface DialogueDraft {
   lips: "reading" | "vowels" | "text";
   /** How many kanji of its text were guessed at (no `reading`). */
   unread: number;
+  /** Its recording, or the sound made of its `yomi` where it was handed in. */
   audio?: Uint8Array;
+  yomi?: YomiPlan;
 }
 
 /** A `dialogue`'s `line` in seconds, with its mouth keys. */
@@ -1026,6 +1036,10 @@ export interface ConversionOptions {
    *  (`loadVrmLibrary`, the `./vrm` entry). A script that names one without
    *  it is refused. */
   vrm?: VrmLibrary;
+  /** The sound made of a `dialogue`'s `yomi` plans, as µ-law bytes by
+   *  `yomiPlanKey`: a line with one is as a recorded one, its mouth timed by
+   *  the sound. Without it the mouth is timed from the line's words. */
+  yomiAudio?: ReadonlyMap<string, Uint8Array>;
   /** Evaluate every CSG block with this instead of three-bvh-csg: given the
    *  block's operation and its operands (in the block's own space, in the
    *  order the default engine takes them), it answers the result in that
@@ -3984,6 +3998,39 @@ export class Converter {
         } catch (error) {
           throw said(error instanceof Error ? error.message : String(error));
         }
+        let yomi: YomiPlan | undefined;
+        if (
+          entry.yomi !== undefined ||
+          entry.ids !== undefined ||
+          entry.steps !== undefined
+        ) {
+          if (
+            entry.yomi === undefined ||
+            entry.ids === undefined ||
+            entry.steps === undefined
+          )
+            throw said("needs `yomi`, `ids` and `steps` together");
+          if (entry.audio !== undefined)
+            throw said("has `audio` and `yomi`: one of them is its sound");
+          if (speech === "device")
+            throw said(
+              "has `yomi` in a `speech device` dialogue: take `speech device` out",
+            );
+          if (entry.length !== undefined)
+            throw said(
+              "has `for` and `yomi`: a planned line lasts as long as its steps",
+            );
+          try {
+            yomi = validateYomiPlan({
+              version: 1,
+              ys: this.evaluator.evaluate(entry.yomi),
+              ids: yomiNumbers(this.evaluator.evaluate(entry.ids), "ids"),
+              steps: yomiNumbers(this.evaluator.evaluate(entry.steps), "steps"),
+            });
+          } catch (error) {
+            throw said(error instanceof Error ? error.message : String(error));
+          }
+        }
         if (cues.length === 0 && entry.audio === undefined)
           throw said(
             "has nothing to say aloud: give it words, a `reading` in kana, or `vowels`",
@@ -4006,12 +4053,16 @@ export class Converter {
           } catch (error) {
             throw said(error instanceof Error ? error.message : String(error));
           }
-          heard += audio.length / LINE_AUDIO_RATE;
-          if (heard > MAX_DIALOGUE_AUDIO_SECONDS)
-            throw new ShapeScriptLimitError(
-              `${where}: its lines' \`audio\` comes to more than ${MAX_DIALOGUE_AUDIO_SECONDS} s (line ${entry.line})`,
-            );
         }
+        // (A plan counts as long as it says, whether or not its sound is here.)
+        heard += yomi
+          ? yomiPlanSeconds(yomi)
+          : (audio?.length ?? 0) / LINE_AUDIO_RATE;
+        if (heard > MAX_DIALOGUE_AUDIO_SECONDS)
+          throw new ShapeScriptLimitError(
+            `${where}: its lines' sound comes to more than ${MAX_DIALOGUE_AUDIO_SECONDS} s (line ${entry.line})`,
+          );
+        if (yomi) audio = this.options.yomiAudio?.get(yomiPlanKey(yomi));
         let length: number | undefined;
         if (entry.length !== undefined) {
           if (audio)
@@ -4041,6 +4092,7 @@ export class Converter {
                 : "text",
           unread: reading === undefined && vowels === undefined ? unread : 0,
           ...(audio ? { audio } : {}),
+          ...(yomi ? { yomi } : {}),
         });
       }
     } finally {
@@ -4066,10 +4118,16 @@ export class Converter {
     const lines = dialogue.drafts
       .map((draft): DialogueLine => {
         const start = this.stageSeconds(draft.time, draft.unit);
-        const said = draft.audio
-          ? draft.audio.length / LINE_AUDIO_RATE
-          : (draft.length ??
-            Math.min(MAX_LINE_SECONDS, Math.max(0.4, cueSeconds(draft.cues))));
+        // (A plan's time is its steps', with or without its sound.)
+        const said = draft.yomi
+          ? yomiPlanSeconds(draft.yomi)
+          : draft.audio
+            ? draft.audio.length / LINE_AUDIO_RATE
+            : (draft.length ??
+              Math.min(
+                MAX_LINE_SECONDS,
+                Math.max(0.4, cueSeconds(draft.cues)),
+              ));
         return { ...draft, start, end: start + said, keys: [] };
       })
       .sort((a, b) => a.start - b.start || a.line - b.line);
@@ -4118,7 +4176,7 @@ export class Converter {
       if (!speaker && !told.has(line.speaker)) {
         told.add(line.speaker);
         this.warn(
-          `${where}: "${line.speaker}" (line ${line.line}) is the name of no \`rig\` below it: its lines are captions${line.audio || dialogue.speech === "device" ? " and sound" : ""}, with no mouth to move`,
+          `${where}: "${line.speaker}" (line ${line.line}) is the name of no \`rig\` below it: its lines are captions${line.audio || line.yomi || dialogue.speech === "device" ? " and sound" : ""}, with no mouth to move`,
         );
       } else if (
         speaker &&
@@ -4155,17 +4213,20 @@ export class Converter {
         end,
         text: line.text,
         lang: line.lang,
-        voice: line.audio
-          ? "recorded"
-          : dialogue.speech === "device"
-            ? "device"
-            : "captions",
+        voice: line.yomi
+          ? "yomi"
+          : line.audio
+            ? "recorded"
+            : dialogue.speech === "device"
+              ? "device"
+              : "captions",
         lips: speaker?.face ? (line.audio ? "audio" : line.lips) : "none",
         mouths: speaker?.face
           ? line.keys.filter((key) => key.time < end - 1e-9).length
           : 0,
       };
       if (line.audio) keepLineAudio(info, line.audio);
+      if (line.yomi) keepLineYomi(info, line.yomi);
       kept.push(info);
     }
     if (kept.length === 0) return;
