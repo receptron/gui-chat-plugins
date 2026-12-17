@@ -12,8 +12,9 @@ import { tidy } from "@gui-chat-plugin/mcp-site";
 import avatarPreview from "../../shapescript-mcp/dist/avatar-preview.html";
 import shapescriptView from "../../shapescript-mcp/dist/view.html";
 import type { AvatarBucket } from "../src/avatars";
+import { answer, YOMISCRIPT, type ShareEnv } from "../src/site";
 import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
-import { answer, type ShareEnv } from "../src/site";
+
 import { yomiAsset } from "../src/yomiAssets";
 
 interface Bindings extends RendererBindings {
@@ -24,6 +25,11 @@ interface Bindings extends RendererBindings {
   X_CLIENT_SECRET?: string;
   ADMIN_TOKEN?: string;
   SHARE_ORIGIN?: string;
+  YOMI_ORIGIN?: string;
+  YOMI_LIMIT?: {
+    limit(input: { key: string }): Promise<{ success: boolean }>;
+  };
+  YOMI_SERVICE_KEY?: string;
 }
 
 export default {
@@ -41,10 +47,29 @@ export default {
     if (speech) return speech;
     // Optional (src/renderer.ts): wrangler.toml names none.
     const animation = animationOf(bindings);
-    // Off unless the `YOMI` secret is "on" or "view"; "view" also needs
-    // `YOMI_ORIGIN` and `YOMI_SERVICE_KEY` (src/renderer.ts).
+    if (
+      bindings.YOMI_LIMIT &&
+      new URL(request.url).pathname.replace(/\/+$/, "") === YOMISCRIPT
+    ) {
+      const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const { success } = await bindings.YOMI_LIMIT.limit({ key });
+      if (!success)
+        return new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "60" },
+        });
+    }
+    // Off unless the `YOMI` secret is "on" or "view".
     const yomi = yomiOf(bindings);
     const env: ShareEnv = {
+      ...(bindings.YOMI_ORIGIN && bindings.YOMI_SERVICE_KEY
+        ? {
+            yomiscript: {
+              origin: bindings.YOMI_ORIGIN,
+              key: bindings.YOMI_SERVICE_KEY,
+            },
+          }
+        : {}),
       shapescriptView: async () => shapescriptView,
       avatarPreview: async () => avatarPreview,
       ...(bindings.AVATARS ? { avatars: bindings.AVATARS } : {}),

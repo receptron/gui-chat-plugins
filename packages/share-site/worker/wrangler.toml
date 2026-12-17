@@ -27,7 +27,15 @@ pattern = "shapescript.mulmocast.com"
 custom_domain = true
 
 [vars]
+YOMI = "view"
 SHARE_ORIGIN = "https://share.mulmocast.com"
+# The upstream also requires the YOMI_SERVICE_KEY Worker secret.
+YOMI_ORIGIN = "https://yomiscript-mcp-830257137330.asia-northeast1.run.app"
+
+[[ratelimits]]
+name = "YOMI_LIMIT"
+namespace_id = "55271"
+simple = { limit = 120, period = 60 }
 
 # Where what is shared, the people who signed in and the assistants signed in
 # for them are kept. Made once, by whoever deploys:
