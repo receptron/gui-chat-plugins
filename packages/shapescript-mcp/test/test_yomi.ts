@@ -254,6 +254,80 @@ describe("a script's // @yomi line", () => {
   });
 });
 
+describe("a camera the engine does not use", () => {
+  const scene = (camera: string): string =>
+    `${camera}vrm "Ani.vrm" {\n    name "ani"\n    motion "Talk.vrma" speed 1.4\n    gaze camera duration 7.8\n    face {\n        key 0 mouth a\n    }\n}`;
+  const BAD = scene("camera {\n    position 0 1.4 2.8\n    fov 35\n}\n");
+
+  it("is refused by a check and a showing, before anything is said", async () => {
+    let requests = 0;
+    const never: YomiHost = async () => {
+      requests++;
+      return [AUDIO];
+    };
+    const unplaced = scene("camera {\n    fov 0.2\n}\n");
+    const keyed = scene(
+      "camera {\n    position 0 1.4 2.8\n    key 0 fov 35\n}\n",
+    );
+    for (const script of [BAD, keyed, scene(""), unplaced]) {
+      for (const [name, args] of [
+        [CHECK_TOOL, { script }],
+        [CHECK_TOOL, { script: `${directive()}\n${script}` }],
+        [PRESENT_TOOL, { script }],
+        [PRESENT_TOOL, { script: `${directive()}\n${script}` }],
+        [PRESENT_TOOL, { script, yomi: [LINE] }],
+      ] as const) {
+        const result = await tool(name, { title: "A", ...args }, never);
+        const said = JSON.stringify(result.content);
+        assert.ok(
+          result.isError || result.structuredContent?.ok === false,
+          said,
+        );
+        assert.match(said, /35\/180 = 0\.194444/);
+        assert.match(said, /target 0 1\.1 0/);
+        assert.equal(result._meta, undefined);
+      }
+    }
+    assert.equal(requests, 0);
+  });
+
+  it("still advises on calm speech, and not of silence beside // @yomi", async () => {
+    const script = `${directive()}\n${BAD}`;
+    const said = JSON.stringify(
+      (await tool(CHECK_TOOL, { script }, async () => [AUDIO])).content,
+    );
+    assert.match(said, /do not use `Talk\.vrma`, even at `speed 1`/);
+    assert.doesNotMatch(said, /Mouth keys make no sound/);
+  });
+
+  it("leaves other camera warnings, and expressive Talk, alone", async () => {
+    const script = scene(
+      "camera {\n    position 0 1.4 2.8\n    fov 0.194444\n    width 100\n}\n",
+    );
+    const result = await present({ script });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    assert.match(JSON.stringify(result.content), /width/);
+  });
+
+  it("is not in the guide's quiet examples, which build cleanly", async () => {
+    const [said] = (await tool(GUIDE_TOOL, {}, async () => [AUDIO])).content;
+    const guide = said?.type === "text" ? said.text : "";
+    const examples = [...guide.matchAll(/```\n([\s\S]*?)\n```/g)]
+      .map((found) => found[1] as string)
+      .filter((one) => /^(\/\/ @yomi|dialogue)/.test(one));
+    assert.equal(examples.length, 2);
+    for (const script of examples) {
+      assert.doesNotMatch(script, /motion|Talk/);
+      const result = await tool(CHECK_TOOL, { script }, async () => [AUDIO]);
+      assert.equal(result.structuredContent?.ok, true);
+      assert.doesNotMatch(
+        JSON.stringify(result.content),
+        /Not rendered|Advice:|Correct each warning/,
+      );
+    }
+  });
+});
+
 const TOKEN = "0123456789abcdefghijklmnopqrstuv";
 
 async function served(

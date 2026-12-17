@@ -230,6 +230,24 @@ const layerExample = (library: boolean): string[] => [
   "}",
 ];
 
+/** A quiet scene for ordinary talk: no full-body motion. */
+const quietScene = (library: boolean): string[] => [
+  "camera {",
+  "    position 0 1.48 1.17",
+  "    target 0 1.32 0",
+  "    fov 0.194444",
+  "}",
+  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
+  '    name "host"',
+  ...ARMS_DOWN.split("\n").map((line) => `    ${line}`),
+  "    face {",
+  "        blink every 3",
+  "        key 0 expression smile weight 0.3",
+  "    }",
+  "    gaze camera duration 8",
+  "}",
+];
+
 /** The guide's example of a face over a talking motion. */
 const faceExample = (library: boolean): string[] => [
   `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
@@ -253,10 +271,7 @@ const speechExample = (library: boolean): string[] => [
   '    line "host" at 0.5 "こんにちは!"',
   '    line "host" at 2 "Welcome to our little stage."',
   "}",
-  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
-  '    name "host"',
-  '    motion "Talk.vrma"',
-  "}",
+  ...quietScene(library),
 ];
 
 /** The guide's example of a gaze that follows a moving object. */
@@ -307,6 +322,8 @@ const gesturesExample = (library: boolean): string[] => [
   "}",
 ];
 
+const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`Talk.vrma\` (lively even at \`speed 1\`): keep Ani still with relaxed arms (\`gesture bone\` upper-arm rolls left 0.44, right -0.44, \`blend 0\`), a timed blink, a small smile and \`gaze camera\`, as in the guide's \`dialogue\` example. Use \`Talk.vrma\` only where expressive gesturing is wanted. A camera's \`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\`.`;
+
 const instructions = (library: boolean, yomi: boolean): string[] => [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
@@ -328,6 +345,7 @@ const instructionsOf = (env: McpEnv): string =>
   [
     // (First: a host may keep only the beginning.)
     ...(env.searchAvatars ? [PREFERS_ANI] : []),
+    CALM,
     ...instructions(Boolean(env.searchAvatars), Boolean(env.yomi)),
     ...(env.animation ? [ANIMATES] : []),
     ...(env.searchAvatars ? [SEARCHES] : []),
@@ -340,10 +358,7 @@ const yomiExample = (library: boolean): string[] => [
   "",
   "```",
   '// @yomi [{"speaker":"host","at":0.5,"words":[{"text":"おはよう","reading":"おはよう"},{"text":"。","reading":""}]}]',
-  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
-  '    name "host"',
-  '    motion "Talk.vrma"',
-  "}",
+  ...quietScene(library),
   "```",
 ];
 
@@ -354,6 +369,7 @@ const first = (library: boolean, yomi: boolean): string =>
     "# Before you write",
     "",
     ...(library ? [`- ${PREFERS_ANI}`] : []),
+    `- ${CALM}`,
     `- Show a model with ${PRESENT_TOOL} (a title and the script). It is built first: a script that fails is not shown, and the answer names the line.`,
     "- ONE STATEMENT PER LINE. `sphere { position 0 1 0 size 2 }` is refused: each property goes on its own line.",
     "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
@@ -394,7 +410,7 @@ const first = (library: boolean, yomi: boolean): string =>
     ...layerExample(library),
     "```",
     "",
-    "A face over a talking motion (the mouth shapes are timed by hand):",
+    "A face over an expressive talking motion (the mouth shapes are timed by hand):",
     "",
     "```",
     ...faceExample(library),
@@ -460,7 +476,7 @@ const first = (library: boolean, yomi: boolean): string =>
     ARMS_DOWN,
     "```",
     "",
-    "- A higher `speed` plays `Talk.vrma`'s gestures at a faster tempo, not larger; for calm speech try 1 or lower. Mouth keys are silent: speech to be heard needs the actual recording in a `dialogue` (above), never an unasked browser voice.",
+    "- A higher `speed` plays `Talk.vrma`'s gestures at a faster tempo, not larger; for calm speech leave it out, even at 1. Mouth keys are silent: speech to be heard needs the actual recording in a `dialogue` (above), never an unasked browser voice.",
     '- Leap, ONLY for one Ani (bundled, or version 0.20.1 from the library) at default position, orientation and size, played once: apex about 0.8 s at speed 1, 1.6 s at speed 0.5. Tested at 0.5: `cube` named "hurdle", `size 1.2 0.28 0.05`, `position 0 0.14 0.09`. Claim no such numbers for a moved Ani or another avatar.',
     "",
     "# ShapeScript reference",
@@ -1210,6 +1226,22 @@ const skippedNote = (built: Extract<Built, { ok: true }>): string =>
     ? "\nSome of the script was not drawn (the `Not rendered` line above): take those commands out, or tell the user what is missing."
     : "";
 
+/** Why a model whose camera the engine did not use is not accepted: the user
+ *  would see another view, and a `gaze camera` would look nowhere. Read from
+ *  the engine's own warnings; no other warning refuses a model. */
+const cameraRefusal = (
+  built: Extract<Built, { ok: true }>,
+): string | undefined => {
+  const lost = built.skipped.filter((warning) =>
+    /^`camera`( \(line \d+\))? was skipped: (the `key` on line \d+: )?`fov` |its `gaze camera` is not used — /.test(
+      warning,
+    ),
+  );
+  return lost.length
+    ? `${lost.join("; ")}.\n\`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\` at the root, before any \`translate\`, \`rotate\` or \`scale\`. For example, one statement per line:\ncamera {\n    position 0 1.4 2.8\n    target 0 1.1 0\n    fov 0.194444\n}`
+    : undefined;
+};
+
 /** Said where a model has no picture, so that none is looked for and the
  *  model is not built again to get one. */
 const NO_SHEET =
@@ -1763,20 +1795,34 @@ async function check(
     );
   if (speech && hasDialogue(args.script as string))
     return unchecked(HAS_DIALOGUE);
+  // (Ani is only ever stood in for: without one there is nothing to read.)
+  const advice = built.standIn
+    ? aniAdvice(args.script as string, Boolean(speech))
+    : [];
+  const advised = advice.map((one) => `Advice: ${one}\n`).join("");
+  const refusal = cameraRefusal(built);
+  if (refusal)
+    return text(
+      `The script is not accepted: ${refusal}\n${advised}Correct it and check again.`,
+      {
+        structuredContent: {
+          ok: false,
+          error: { code: "INVALID_ARGUMENT", message: refusal },
+        },
+      },
+    );
   const pending = speech
     ? "\nSpeech is pending: nothing was synthesized or sent, and whether the recordings fit is known only when the model is shown. Keep the `// @yomi` line in the script you show."
     : "";
   const animation = size
     ? await reviewed(env, args.script as string, built.textures, size)
     : undefined;
-  // (Ani is only ever stood in for: without one there is nothing to read.)
-  const advice = built.standIn ? aniAdvice(args.script as string) : [];
   const warned = Boolean(built.report.warnings.length);
   const next = advice.length
     ? `${warned ? "Correct each warning. " : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
     : `${warned ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
   const answered = withPicture(
-    `The script builds.\n${built.described}${receivedNote(sent)}\n${advice.map((one) => `Advice: ${one}\n`).join("")}${next}${pending}${skippedNote(built)}`,
+    `The script builds.\n${built.described}${receivedNote(sent)}\n${advised}${next}${pending}${skippedNote(built)}`,
     built,
     {
       structuredContent: {
@@ -1845,6 +1891,9 @@ async function spoken(
       `the script does not build${where(checked.error)}: ${checked.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
     );
   if (hasDialogue(args.script as string)) return refused(HAS_DIALOGUE);
+  const refusal = cameraRefusal(checked);
+  if (refusal)
+    return refused(`${refusal}\nCorrect it and call ${PRESENT_TOOL} again.`);
   const { lines } = asked;
   let said: string;
   try {
@@ -1886,6 +1935,11 @@ async function present(
     return text(
       `The model was not shown: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
       { isError: true, structuredContent: { error: built.error } },
+    );
+  const refusal = cameraRefusal(built);
+  if (refusal)
+    return failed(
+      `The model was not shown: ${refusal}\nCorrect it and call ${PRESENT_TOOL} again.`,
     );
   const warned = Boolean(built.report.warnings.length);
   // Kept for somebody signed in, so that sharing it does not send it again.

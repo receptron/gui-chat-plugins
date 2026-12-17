@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `check_shapescript` and `present_shapescript` refuse a model whose camera was skipped for its
+  `fov`, or whose `gaze camera` is unused for want of a positioned camera, saying how to write one.
+  Nothing is synthesized or shown. Other warnings are as before.
+- For calm talk the instructions, the guide and the Ani advice say not to use `Talk.vrma`, even at
+  speed 1. The `dialogue` and `// @yomi` examples are now a quiet scene with a camera. A check with
+  a `// @yomi` line no longer calls its mouth keys silent.
 - For a host that shows only `title` and `script` on `present_shapescript` (older ChatGPT), a first
   nonblank line `// @yomi <JSON array>` in the script asks for speech as `yomi` does, and is left
   blank in the model. `check_shapescript` validates it without synthesizing. A misplaced,
