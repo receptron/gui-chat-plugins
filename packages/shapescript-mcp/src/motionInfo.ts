@@ -1,9 +1,22 @@
 // What `get_motion_info` answers: where Ani's bones are through one of her
-// motions, read from numbers worked out beforehand (src/motionData.ts). Nothing
-// is fetched or posed here.
-import { ANI_AVATAR, ANI_MOTIONS, motionFile, type AniMotion } from "./ani";
+// motions, read from numbers worked out beforehand (src/motionData.ts). No file
+// is fetched or posed here; for "Ani" the host's library is asked which version
+// is the latest.
+import {
+  ANI_AVATAR,
+  ANI_MOTIONS,
+  isAvatarRef,
+  motionFile,
+  type AniMotion,
+} from "./ani";
+import {
+  latestLibraryAni,
+  LIBRARY_ANI_ID,
+  LIBRARY_ANI_NAME,
+} from "./libraryAni";
 import { MOTION_BONES, type MotionBone } from "./motionBones";
 import { MOTION_DATA } from "./motionData";
+import { comparedWithStill, VERIFIED_AVATAR } from "./motionEquivalence";
 
 export const DEFAULT_SAMPLE_INTERVAL = 0.1;
 export const LEAST_SAMPLE_INTERVAL = 0.05;
@@ -22,8 +35,7 @@ export const MOTION_INPUT_SCHEMA = {
   properties: {
     model: {
       type: "string",
-      enum: [ANI_AVATAR],
-      description: `The character: only "${ANI_AVATAR}" (the default).`,
+      description: `The character: "${ANI_AVATAR}" (the default, the bundled file), "${LIBRARY_ANI_NAME}" (the latest version of the library's Ani, where this server searches the library) or an exact ref of the library's Ani. "${LIBRARY_ANI_NAME}" and a ref are answered only for a file the numbers were verified for; anything else is refused.`,
     },
     motion: {
       type: "string",
@@ -54,7 +66,68 @@ type Answer = { ok: true; info: object } | { ok: false; message: string };
 const rounded = (value: number, places = 4): number =>
   Number(value.toFixed(places));
 
-export function motionInfo(args: Record<string, unknown>): Answer {
+/** What of the deployment an answer depends on. */
+export type MotionHost = {
+  searchAvatars?:
+    ((query: string, id?: string) => Promise<unknown>) | undefined;
+  /** Whether `render_frames` is offered, to name it in a refusal. */
+  animates?: boolean;
+};
+
+type Avatar =
+  | { ok: true; library: { resolvedRef: string; sha256: string } | null }
+  | { ok: false; message: string };
+
+const digestIn = (ref: string): string =>
+  ref.slice(ref.lastIndexOf("/") + 1, -".vrm".length);
+
+/** Which file `model` means, when the stored numbers hold for it. */
+async function avatarOf(model: unknown, host: MotionHost): Promise<Avatar> {
+  if (model === ANI_AVATAR) return { ok: true, library: null };
+  const refuse = (why: string): Avatar => ({
+    ok: false,
+    message: `${why}. Numbers are stored for "${ANI_AVATAR}" (the bundled file) and verified for ${VERIFIED_AVATAR.ref}; do not give them as another file's${host.animates ? " (render_frames shows how one moves)" : ""}`,
+  });
+  let ref: string;
+  if (model === LIBRARY_ANI_NAME) {
+    if (!host.searchAvatars)
+      return refuse(
+        `this server cannot search the Avatar Library, so it cannot tell which file "${LIBRARY_ANI_NAME}" is`,
+      );
+    const latest = latestLibraryAni(
+      await host.searchAvatars("", LIBRARY_ANI_ID).catch(() => null),
+    );
+    if (!latest)
+      return refuse(
+        `the Avatar Library could not give Ani (id ${LIBRARY_ANI_ID}) just now: try again later`,
+      );
+    ref = latest;
+  } else if (
+    typeof model === "string" &&
+    isAvatarRef(model) &&
+    model.split("/")[1] === LIBRARY_ANI_ID
+  )
+    ref = model;
+  else
+    return refuse(
+      `\`model\` is "${ANI_AVATAR}", "${LIBRARY_ANI_NAME}" or an exact ref of the library's Ani (id ${LIBRARY_ANI_ID})`,
+    );
+  const sha256 = digestIn(ref);
+  if (sha256 !== VERIFIED_AVATAR.sha256)
+    return refuse(
+      `the numbers have not been verified for ${ref}${model === LIBRARY_ANI_NAME ? ", the latest version of her" : ""}`,
+    );
+  if (!comparedWithStill(MOTION_DATA.source))
+    return refuse(
+      "the stored numbers have changed since that file was verified",
+    );
+  return { ok: true, library: { resolvedRef: ref, sha256 } };
+}
+
+export async function motionInfo(
+  args: Record<string, unknown>,
+  host: MotionHost = {},
+): Promise<Answer> {
   const refuse = (message: string): Answer => ({ ok: false, message });
   const unknown = Object.keys(args).filter(
     (key) => !Object.hasOwn(MOTION_INPUT_SCHEMA.properties, key),
@@ -72,7 +145,6 @@ export function motionInfo(args: Record<string, unknown>): Answer {
     sampleInterval: interval = DEFAULT_SAMPLE_INTERVAL,
     bones = DEFAULT_MOTION_BONES,
   } = args;
-  if (model !== ANI_AVATAR) return refuse(`\`model\` is "${ANI_AVATAR}"`);
   const motion: AniMotion | undefined = ANI_MOTIONS.find(
     (name) => motionFile(name) === file,
   );
@@ -98,6 +170,10 @@ export function motionInfo(args: Record<string, unknown>): Answer {
       `\`bones\` is a list, each once, of: ${MOTION_BONES.join(", ")}`,
     );
   const asked = bones as MotionBone[];
+  // Last: the library is asked only for a call that is otherwise good.
+  const avatar = await avatarOf(model, host);
+  if (!avatar.ok) return refuse(avatar.message);
+  const { library } = avatar;
 
   const data = MOTION_DATA.motions[motion];
   const { duration } = data;
@@ -173,7 +249,23 @@ export function motionInfo(args: Record<string, unknown>): Answer {
   return {
     ok: true,
     info: {
-      model: ANI_AVATAR,
+      model,
+      ...(library
+        ? {
+            ...library,
+            verification: `Not measured on this call: the file with this sha256 was run through the generator beforehand and all ${ANI_MOTIONS.length} motions equalled the numbers stored for ${ANI_AVATAR}, which \`source\` describes.`,
+            caveats: [
+              "Holds for this sha256 only: another version of Ani is another file.",
+              "The motions alone: no layers, gestures, plant, reach or gaze. Positions are of bone joints, not of the surface.",
+              "The server did not fetch the file, and does not say that the library still offers this ref.",
+              ...(model === LIBRARY_ANI_NAME
+                ? [
+                    `"${LIBRARY_ANI_NAME}" was the latest version at this call. A script keeps the ref it was pinned to: check that it is this one.`,
+                  ]
+                : []),
+            ],
+          }
+        : {}),
       motion: motionFile(motion),
       duration: rounded(duration),
       units:
