@@ -125,9 +125,8 @@ outlines), nodes, skeleton, morph weights and the pose its file has; `color` and
 apply to it. It cannot be used in a boolean, a builder, `mesh`, a value made into one of those, a
 `skinned` or a `physics` body.
 
-**Display only**: no expressions, look-at or spring bone simulation (hair and skirts move with
-their bones, without swinging), and no script control of single bones. MToon's scrolling textures
-stand still. Without a `motion` or a `dance` it stands as its file has it.
+**Display only**: no spring bone simulation (hair and skirts move with their bones, without
+swinging). MToon's scrolling textures stand still. Without a `motion` or a `dance` it stands as its file has it.
 
 ### Playing a VRM Animation: `motion`
 
@@ -236,7 +235,7 @@ vrm "avatar.vrm" {
   other expression or mouth names.
 - It drives the morph target binds of the model's VRM 1.0 expressions, so what shows depends on the
   avatar's file.
-- There is no gaze, and no automatic lip sync: `dialogue` does not move a VRM's mouth.
+- There is no automatic lip sync: `dialogue` does not move a VRM's mouth.
 
 Use `key 1 expression surprised weight 0.6 mouth o weight 0.35` to soften a reaction. Each weight
 ranges from 0 to 1 and defaults to 1. Some expressions already open the mouth. Use `mouth rest` to
@@ -245,6 +244,33 @@ remove the vowel. Use `expression neutral` before a wink if a smile closes both 
 Expression and mouth keys hold independently and fade over 0.1 s. An avatar without its own
 `smile` uses half of `happy`. The default blink interval is about four seconds. With a jingle you
 can also use `key beat 2` or `key bar 1`.
+
+### Looking: `gaze`
+
+```
+animate {
+  name "orb"
+  key 0 position -0.6 1.5 1.5
+  key 5 position 0.6 1.5 1.5
+  sphere { size 0.1 }
+}
+vrm "avatar.vrm" {
+  gaze target "orb" start 0 duration 5 blend 0.3 weight 1
+}
+```
+
+`gaze` goes in the `vrm` block, on a line of its own. It turns the head, neck and eyes, within
+their limits, toward a target in world space: an object by its `name`, followed as it moves, or a
+point, as in `gaze target 1 1.5 2 duration 5`.
+
+- `duration` is required, in seconds. `start` is 0 by default.
+- `blend` is the seconds of fade in and of fade out, by default the less of 0.25 and a quarter of
+  the `duration`. `weight` is 1 by default.
+- A `vrm` takes one `gaze`.
+  Use `gaze camera duration 5` to follow the position keys of a scripted camera.
+  Moving the viewer camera by hand has no effect on the gaze.
+  Eye tracking needs eye bones. If an avatar uses only expressions to move its eyes,
+  the head can still turn. A target directly behind the character releases the gaze.
 
 ### Dancing: `dance`
 

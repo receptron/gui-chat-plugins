@@ -111,6 +111,20 @@ describe("the server, with the avatar", () => {
     }
   });
 
+  it("checks and shows the guide's example of a gaze", async () => {
+    const example = guide()
+      .split("```")
+      .find((block) => block.includes('gaze target "orb"'));
+    assert.ok(example);
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const { result, words } = await call(tool, example);
+      assert.ok(!result.isError, words);
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Talk"],
+      });
+    }
+  });
+
   const face = (line: string) =>
     ani(`motion "Talk.vrma"\n    face {\n        ${line}\n    }`);
 

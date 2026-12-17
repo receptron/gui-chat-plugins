@@ -896,11 +896,11 @@ JingleScript 1.8.0(ジングルを書く独立した楽譜ライブラリ。共�
 
 #### 現状
 
-- 第 0 段階より前からあるもの: `vrm` 1 体につき `motion`(読み込んだ VRMA。`speed`、`repeat`)か `dance` のどちらか一つ。モーションの連結はない(合成は下の `layer` だけ)。VRM の視線、`dialogue` に合わせた自動の口パク、手の IK、VRMA の書き出しはない(`ik` と `dialogue` の口の動きは `skeleton` と `rig` のもので、VRM には効かない)。表情は下の `face` ブロックで指定する。
+- 第 0 段階より前からあるもの: `vrm` 1 体につき `motion`(読み込んだ VRMA。`speed`、`repeat`)か `dance` のどちらか一つ。モーションの連結はない(合成は下の `layer` だけ)。`dialogue` に合わせた自動の口パク、手の IK、VRMA の書き出しはない(`ik` と `dialogue` の口の動きは `skeleton` と `rig` のもので、VRM には効かない)。表情は下の `face` ブロック、視線は `gaze` 行で指定する。
 - 第 0 段階(実装済み): `vrm` ブロックの `gesture` 行。`wave` と `point`(`left` / `right`)、`nod`、`shake`、`gesture bone` のキー(モデル軸で T ポーズからのローカル回転)。`start`、`duration`、`blend`。`motion` や `dance` の上でも、単独でも使える。時刻は実時間で、同じ骨は後の行が優先する(`nod` と `shake` は下の姿勢への加算)。`vrm` 1 体につき 32 行まで。
 - 第 1 段階の一部(この PR で実装中): `vrm` ブロックの `layer "Talk.vrma" upper start 0.25 duration 3 blend 0.35 weight 0.8 speed 1 mode override` 行。マスクは `upper`、`arms`、`leftArm`、`rightArm`、`head`。`start` と `duration`(秒、ベースのモーション内)は必須。`blend`(既定は 0.25 と `duration`/4 の小さい方)、`weight`(0〜1、既定 1)、`speed`(0.1〜10、既定 1)、`mode`(`override`(既定)か `add`)は省略できる。`plant` の後、ジェスチャーの前に、選んだ骨のローカル回転だけに適用し、ルートは移動しない。レイヤーの VRMA が短ければ最後の姿勢を保つ。同じモーションの繰り返しの境目は `motion` 行の `loopBlend`(再生時間の秒数、既定 0、周期の半分まで、`repeat` が 2 以上)で重ねてつなぐ。異なるモーション間のクロスフェードは未実装で、第 1 段階の完了条件は未確認。
 - 第 2 段階の一部(実装済み): `motion` 行の `plant`(0〜1、既定 0 は無効)。脚の IK で VRMA の足の接地を安定させる。脚だけで、手の到達目標、腰や重心の制御、関節の可動域、衝突は扱わず、第 2 段階の完了条件は未確認。
-- 第 4 段階の一部(実装済み): `vrm` ブロックの `face`。表情と口形はそれぞれ `weight` で強度を調整できる。`blink every S` か `blink none`、`key T` に `expression`(`neutral`、`happy`、`smile`、`relaxed`、`sad`、`angry`、`surprised`)、`mouth`(`a`、`i`、`u`、`e`、`o`、`n`、`rest`)、`wink left|right`、`blink`。VRM 1.0 の表情のモーフバインドを動かす。`hands`、視線、`dialogue` との自動同期はなく、第 4 段階の完了条件は未確認。MCP の代役には表情がないので、見た目はサーバーの検査では確かめられない。
+- 第 4 段階の一部(実装済み): `vrm` ブロックの `face`。表情と口形はそれぞれ `weight` で強度を調整できる。`blink every S` か `blink none`、`key T` に `expression`(`neutral`、`happy`、`smile`、`relaxed`、`sad`、`angry`、`surprised`)、`mouth`(`a`、`i`、`u`、`e`、`o`、`n`、`rest`)、`wink left|right`、`blink`。VRM 1.0 の表情のモーフバインドを動かす。視線は `gaze target "名前"`、`gaze camera`（脚本のカメラ位置）、`gaze target x y z`(`duration` は必須、`start` の既定は 0、`blend` は 0.25 と `duration`/4 の小さい方、`weight` は 1)。首、頭、目の骨を可動域内でワールド座標の目標に向け、名前の付いた物体の動きを追う。`vrm` 1 体につき 1 行。`hands`、`dialogue` との自動同期はなく、第 4 段階の完了条件は未確認。MCP の代役には表情がないので、見た目はサーバーの検査では確かめられない。
 - 確認の手段: `render_frames` と `animationReview`(MCP。実ブラウザーがある配備のみ)。`get_motion_info` は素のモーションの数値だけで、レイヤー、ジェスチャー、`plant` を含まない。
 
 #### 共通の完了条件

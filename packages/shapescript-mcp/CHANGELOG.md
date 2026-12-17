@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+
+- The instructions and the guide say how to write `gaze` in a `vrm` block (the engine is 8.15.0):
+  the head and eyes turn toward a named object, followed as it moves, or a point. There is no
+  automatic lip sync, and the server's stand-in check does not show where a character looks.
+- The view has a new address, `ui://shapescript/view-0.16.0.html`; the address of 0.15.0 is still
+  answered, as the earlier ones are.
+
 ## 0.15.0
 
 - The instructions and the guide say how to write a `face` block in a `vrm` block, beside its
