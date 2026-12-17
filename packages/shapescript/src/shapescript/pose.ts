@@ -370,6 +370,13 @@ class Pose implements ModelAnimation {
     }
   }
 
+  /** Seek to where it stands as if it had not. */
+  refresh(): void {
+    const stood = this.applied ?? 0;
+    this.applied = undefined;
+    this.seek(stood);
+  }
+
   private place(
     track: PoseTrack,
     time: number,
@@ -412,6 +419,12 @@ export function setAnimation(
  *  them. */
 export function standAtStart(track: PoseTrack): void {
   new Pose([track]).seek(0);
+}
+
+/** Stand a model again where it stands, for an effect whose target was made
+ *  after its animation was (a `gaze` at the camera). */
+export function refreshPose(model: THREE.Object3D): void {
+  POSES.get(model)?.refresh();
 }
 
 /** What moves in a converted model: absent for a model with no `animate`

@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.15.0
+
+- **A VRM character can look at something**: `gaze target "orb" start 0 duration 5` or
+  `gaze target 1 1.5 2 duration 5` inside `vrm "name" { … }` turns the head, neck and eyes, within
+  limits, toward a named object, followed as it moves, or a point in world space. One per `vrm`,
+  with optional `blend` and `weight`. No automatic lip sync.
+
 ## 8.14.0
 
 - **A VRM character has a face**: a `face` block in `vrm "name" { … }` takes `blink every S` or

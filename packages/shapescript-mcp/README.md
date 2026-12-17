@@ -269,7 +269,7 @@ vrm "Ani.vrm" {
 
 `face` goes beside the `motion`: `blink every S` or `blink none`, and `key T` (seconds) with
 `expression neutral|happy|smile|relaxed|sad|angry|surprised`, `mouth a|i|u|e|o|n|rest`, `wink left|right`
-or `blink`. No `hands`, gaze or automatic lip sync with `dialogue`. It drives the avatar file's
+or `blink`. No `hands` or automatic lip sync with `dialogue`. It drives the avatar file's
 VRM 1.0 morph target binds; the server's stand-in has no expressions, so a successful check does
 not show that anything is visible on a face.
 
@@ -280,6 +280,31 @@ remove the vowel. Use `expression neutral` before a wink if a smile closes both 
 Expression and mouth keys hold independently and fade over 0.1 s. An avatar without its own
 `smile` uses half of `happy`. The default blink interval is about four seconds. With a jingle you
 can also use `key beat 2` or `key bar 1`.
+
+### Gaze
+
+```
+animate {
+  name "orb"
+  key 0 position -0.6 1.5 1.5
+  key 5 position 0.6 1.5 1.5
+  sphere { size 0.1 }
+}
+vrm "Ani.vrm" {
+    motion "Talk.vrma"
+    gaze target "orb" start 0 duration 5 blend 0.3 weight 1
+}
+```
+
+`gaze` turns the head, neck and eyes, within their limits, toward a named object of the script
+(here `"orb"`), followed as it moves, or a point (`gaze target 1 1.5 2 duration 5`), in world
+space. `duration` is required; `start` is 0, `blend` the smaller of 0.25 and a quarter of the
+duration, and `weight` 1 by default. A `vrm` takes one. The server's stand-in check answers with
+no picture, so it does not show where the character looks.
+Use `gaze camera duration 5` to follow the position keys of a scripted camera.
+Moving the viewer camera by hand has no effect on the gaze.
+Eye tracking needs eye bones. If an avatar uses only expressions to move its eyes,
+the head can still turn. A target directly behind the character releases the gaze.
 
 ### Avatar Library references
 

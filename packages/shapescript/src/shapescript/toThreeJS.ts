@@ -134,6 +134,13 @@ import {
 import { vrmExpressionsOf, vrmFaceEffect, type VrmFaceKey } from "./vrmFace";
 import { MAX_VRM_LAYERS, vrmLayerTracks, type VrmLayer } from "./vrmLayer";
 import { vrmDanceTracks } from "./vrmDance";
+import {
+  vrmGazeEffect,
+  vrmGazeRig,
+  type VrmGazeAim,
+  type VrmGazeLook,
+} from "./vrmGaze";
+import { vrmBones } from "./vrmPose";
 import { vrmMotionTracks } from "./vrmMotion";
 import {
   MAX_VRM_GESTURES,
@@ -270,6 +277,7 @@ import {
   frameKeepsShape,
   orientationQuaternion,
   poseFormulaSteps,
+  refreshPose,
   seekPose,
   setAnimation,
   standAtStart,
@@ -552,6 +560,12 @@ const tripleOf = (values: readonly number[]) => ({
   y: values[1] ?? 0,
   z: values[2] ?? 0,
 });
+
+/** A `vrm`'s `gaze` as read: a point is in numbers by now. */
+type VrmGazeDraft = Omit<VrmGazeAim, "look"> & {
+  target: string | [number, number, number] | { camera: true };
+  what: string;
+};
 
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
@@ -1660,6 +1674,8 @@ export class Converter {
     what: string;
     effect: ReturnType<typeof vrmFaceEffect>;
   }[] = [];
+  /** Each placed `vrm`'s `gaze`, its target found once the scene is built. */
+  private readonly vrmGazes: VrmGazeDraft[] = [];
   /** The hips of each dancing VRM: what a `target` of its name follows. */
   private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
@@ -1849,6 +1865,7 @@ export class Converter {
       this.finishDialogue(group);
       this.finishJingle(group);
       this.finishStage(group);
+      this.finishCameraGazes(group);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
@@ -2383,6 +2400,8 @@ export class Converter {
       // (Before it is placed: a dance or a motion is worked out in the
       // model's space.)
       const before = this.tracks.length;
+      // (Read before anything poses the bones.)
+      if (node.gaze) this.gazeVrm(node, group, what);
       if (node.dance) this.danceVrm(node, group, what);
       if (node.motion) this.moveVrm(node, group, what);
       if (node.layers) this.layerVrm(node, group, before, what);
@@ -2688,6 +2707,139 @@ export class Converter {
       (why) => this.warn(`${what} ${why}`),
     );
     this.vrmFaces.push({ target: group, what, effect });
+  }
+
+  /** A `vrm`'s `gaze`: its numbers, and the bones it turns. */
+  private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
+    const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const number = (value: Expression | undefined, otherwise: number) =>
+      value ? this.evaluator.evaluateToNumber(value) : otherwise;
+    const start = number(gaze.start, 0);
+    const duration = number(gaze.duration, 0);
+    if (!(start >= 0))
+      throw refuse(
+        `needs its \`gaze\` to \`start\` at 0 or more, not ${start}`,
+      );
+    if (!(duration >= 0.1))
+      throw refuse(
+        `needs its \`gaze\` to have a \`duration\` of 0.1 or more, not ${duration}`,
+      );
+    if (!(start + duration <= MAX_VRM_MOTION_SECONDS))
+      throw refuse(
+        `needs its \`gaze\` to end by ${MAX_VRM_MOTION_SECONDS} seconds`,
+      );
+    const blend = number(gaze.blend, Math.min(0.25, duration / 4));
+    if (!(blend >= 0 && blend <= duration / 2))
+      throw refuse(
+        `needs its \`gaze\` to have a \`blend\` from 0 to half its \`duration\`, not ${blend}`,
+      );
+    const weight = number(gaze.weight, 1);
+    if (!(weight >= 0 && weight <= 1))
+      throw refuse(
+        `needs its \`gaze\` to have a \`weight\` from 0 to 1, not ${weight}`,
+      );
+    let target: VrmGazeDraft["target"];
+    if (Array.isArray(gaze.target)) {
+      const [x, y, z] = gaze.target;
+      target = [number(x, 0), number(y, 0), number(z, 0)];
+      if (!target.every(Number.isFinite))
+        throw refuse("needs its `gaze` `target` to be three finite numbers");
+    } else target = gaze.target;
+    const rig = vrmGazeRig(group);
+    if (!rig.head) {
+      this.warn(
+        `${what}: its \`gaze\` is not used — the model has no \`head\` bone`,
+      );
+      return;
+    }
+    if (rig.missing.length > 0)
+      this.warn(
+        `${what}: its \`gaze\` goes without the bones the model does not have: ${rig.missing.join(", ")}`,
+      );
+    this.vrmGazes.push({
+      rig,
+      timing: { start, duration, blend, weight },
+      target,
+      what,
+    });
+  }
+
+  /** Where one gaze looks: undefined, with a warning, where it cannot. */
+  private gazeLook(
+    root: THREE.Group,
+    { rig, target, what }: VrmGazeDraft,
+  ): VrmGazeLook | undefined {
+    if (Array.isArray(target)) {
+      const point = new THREE.Vector3(...target);
+      return (_time, into) => {
+        into.copy(point).applyMatrix4(root.matrixWorld);
+        return true;
+      };
+    }
+    // (Read at each seek: the camera is made after the model.)
+    if (typeof target !== "string")
+      return (time, into) => {
+        const at = this.camera && cameraAt(this.camera, time).position;
+        if (!at) return false;
+        into.set(at.x, at.y, at.z).applyMatrix4(root.matrixWorld);
+        return true;
+      };
+    const unused = (why: string): undefined => {
+      this.warn(
+        `${what}: its \`gaze\` is not used — \`target "${target}"\` ${why}`,
+      );
+    };
+    let part = this.stagePart(root, target);
+    if (!part) return unused("is not in the model");
+    // Another VRM is looked in the face, not at its hips or its feet.
+    const named = root.getObjectByName(target);
+    if (named?.userData[VRM_KEY] !== undefined)
+      part = vrmBones(named).get("head") ?? part;
+    for (let at: THREE.Object3D | null = part; at; at = at.parent)
+      if (at === rig.space) return unused("is part of the model that looks");
+    const object = part;
+    return (_time, into) => {
+      object.getWorldPosition(into);
+      return true;
+    };
+  }
+
+  /** The gazes of the models that are in the scene, as one effect. */
+  private finishGazes(
+    root: THREE.Group,
+    motion: number,
+    tracks: readonly PoseTrack[],
+  ): PoseEffect[] {
+    const aims = this.vrmGazes.flatMap((draft): VrmGazeAim[] => {
+      const { rig, timing, what } = draft;
+      let top = rig.space;
+      while (top.parent) top = top.parent;
+      if (top !== root) return [];
+      const look = this.gazeLook(root, draft);
+      if (!look) return [];
+      if (motion > 0 && timing.start + timing.duration > motion + 1e-6)
+        this.warn(
+          `${what}: its \`gaze\` ends after the model's motion ends at ${readable(motion)} s: the rest is not shown`,
+        );
+      return [{ rig, timing, look }];
+    });
+    return aims.length > 0 ? [vrmGazeEffect(root, aims, tracks)] : [];
+  }
+
+  /** The gazes that look at the camera, once it is made: the model is stood
+   *  again where there is one, and they are warned of where there is none. */
+  private finishCameraGazes(root: THREE.Group): void {
+    const asking = this.vrmGazes.filter(
+      ({ target }) => typeof target === "object" && !Array.isArray(target),
+    );
+    if (asking.length === 0) return;
+    if (this.camera?.position) refreshPose(root);
+    else
+      for (const { what } of asking)
+        this.warn(
+          `${what}: its \`gaze camera\` is not used — the script has no \`camera\` with a \`position\``,
+        );
   }
 
   /** The faces of the models that are in the scene. */
@@ -10274,6 +10426,8 @@ export class Converter {
             channel.times[channel.times.length - 1] ?? 0,
           );
     const effects = [
+      // (First: what follows the bones reads them where the gaze has them.)
+      ...this.finishGazes(root, motion, kept),
       ...this.finishParticles(root, motion),
       ...this.finishFaces(root, motion),
     ];
