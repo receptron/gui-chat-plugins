@@ -148,7 +148,16 @@ Also made once, each written out in `worker/wrangler.toml`:
 - the two custom domains (`routes`): the `mulmocast.com` zone is in the account that deploys.
 
 Optional, and not set up: a service binding `ANIMATION` to a service of your own with a browser
-turns on `render_frames` and `animationReview` (see shapescript-mcp's README).
+turns on `render_frames` and `animationReview` (see shapescript-mcp's README). Without a binding,
+the pair of secrets `ANIMATION_URL` (the HTTPS address of its
+[private renderer](../shapescript-mcp/README.md#a-private-renderer-over-http)) and
+`ANIMATION_TOKEN` (that renderer's `RENDERER_TOKEN`) does the same. A binding is preferred, and a
+redirect from the address is refused:
+
+```bash
+wrangler secret put ANIMATION_URL --config worker/wrangler.toml
+wrangler secret put ANIMATION_TOKEN --config worker/wrangler.toml
+```
 
 `manifold-3d`, ShapeScript's optional CSG kernel, is left out of the worker
 (`worker/no-manifold.ts`): the server never calls it.
