@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `check_shapescript` adds advice, in its text, for Ani pitfalls that still build: a T pose or
+  both arms raised, a fast `Talk.vrma`, silent mouth keys, and a tested hurdle for a default
+  `Leap.vrma`. The guide says the same. With advice, it asks for the advice to be reviewed before
+  the model is shown.
+- A check or showing of a model with an avatar no longer reports a face or a spoken mouth as not
+  drawn because the stand-in has no VRM expressions: it says they are not evaluated.
 - `get_motion_info` takes `model: "Ani"` (the latest version of the library's Ani) and an exact ref
   of hers, where the file is one the stored numbers were verified for (version 0.20.1). The answer
   says the resolved ref, its SHA-256, how it was verified and what it does not cover. Others are
