@@ -35,6 +35,9 @@ export interface VrmMotionAsked {
   speed: number;
   /** How many times over. */
   repeat: number;
+  /** Playback seconds each time through overlaps the one before, 0 to half
+   *  of one. */
+  loopBlend?: number;
   /** How firmly the standing feet are held, 0 to 1. */
   plant: number;
 }
@@ -43,12 +46,14 @@ export interface VrmMotionAsked {
  *  a group not yet placed) through the motion. */
 export function vrmMotionTracks(
   model: THREE.Object3D,
-  { motion, speed, repeat, plant }: VrmMotionAsked,
+  { motion, speed, repeat, loopBlend = 0, plant }: VrmMotionAsked,
   refuse: (why: string) => Error,
   line?: number,
 ): PoseTrack[] {
   const length = motion.duration / speed;
-  const duration = length * repeat;
+  const duration = length * repeat - loopBlend * (repeat - 1);
+  /** From one time through's start to the next's. */
+  const stride = length - loopBlend;
   if (duration > MAX_VRM_MOTION_SECONDS)
     throw refuse(
       `has a \`motion\` of ${Number(duration.toFixed(3))} seconds, and the most is ${MAX_VRM_MOTION_SECONDS} — raise \`speed\` or lower \`repeat\``,
@@ -61,20 +66,41 @@ export function vrmMotionTracks(
     throw refuse("cannot take a `motion`: the model has no hips above y 0");
   const scale = height / motion.hipsHeight;
 
-  // Each time through goes on from where the one before ended on the ground.
+  // Each time through goes on from where the one before was on the ground,
+  // half way through their overlap (with none: from where it ended).
   const travel = motion
-    .sample(motion.duration)
-    .hips.sub(motion.sample(0).hips)
+    .sample(motion.duration - (loopBlend / 2) * speed)
+    .hips.sub(motion.sample((loopBlend / 2) * speed).hips)
     .setY(0);
+
+  /** The clip `local` playback seconds into the `cycle`th time through. */
+  const read = (cycle: number, local: number) => {
+    const pose = motion.sample(local * speed);
+    pose.hips.addScaledVector(travel, cycle);
+    return pose;
+  };
+  /** The same, faded in from the time before where they overlap. */
+  const blended = (cycle: number, local: number) => {
+    const pose = read(cycle, local);
+    if (cycle === 0 || !(local < loopBlend)) return pose;
+    const before = read(cycle - 1, local + stride);
+    const weight = THREE.MathUtils.smoothstep(local / loopBlend, 0, 1);
+    for (const [bone, turn] of pose.turns) {
+      const from = before.turns.get(bone);
+      if (from) turn.slerpQuaternions(from, turn.clone(), weight);
+    }
+    pose.hips.lerpVectors(before.hips, pose.hips.clone(), weight);
+    return pose;
+  };
 
   const tracks = vrmPoseTracks(
     model,
     nodes,
     readingTimes(duration),
     (time) => {
-      const done = length > 0 ? Math.floor(time / length + 1e-9) : 0;
+      const done = stride > 0 ? Math.floor(time / stride + 1e-9) : 0;
       const cycle = Math.min(repeat - 1, done);
-      const pose = motion.sample((time - cycle * length) * speed);
+      const pose = blended(cycle, time - cycle * stride);
       const turns = new Map<THREE.Object3D, THREE.Quaternion>();
       for (const [bone, turn] of pose.turns) {
         const node = nodes.get(bone);
@@ -83,7 +109,7 @@ export function vrmMotionTracks(
       }
       return {
         turns,
-        hips: pose.hips.addScaledVector(travel, cycle).multiplyScalar(scale),
+        hips: pose.hips.multiplyScalar(scale),
       };
     },
     line,

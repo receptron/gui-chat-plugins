@@ -153,9 +153,19 @@ each have their own.
   clip moves the body, not the mouth.
 - No contact correction unless `plant` asks for the feet's: on proportions unlike the
   performer's, feet may slide or sink and hands may miss or pass through the body. There is no ground, wall or prop collision, so place
-  what a vault goes over yourself. No clips are blended or chained.
+  what a vault goes over yourself. Use `layer` for upper-body clips.
 - The model's file pose is taken to be the T pose VRM 1.0 requires, and so is the animation's. A
   bone the model lacks is skipped, its turn still carried to the bones below it.
+
+#### Blending repeats
+
+To smooth a change of pose between cycles, overlap them in playback seconds.
+For example, `motion "Walk.vrma" speed 0.86 repeat 2 loopBlend 1.55 plant 1`
+takes about 10 seconds. Choose an overlap where both cycles have the same supporting foot.
+The rotations and hips blend first, then the engine stabilizes foot contacts.
+The overlap defaults to zero and can be at most half a cycle. A positive value requires
+at least two cycles. Place camera and layer keys within the new duration
+`repeat * clipDuration / speed - (repeat - 1) * loopBlend`.
 
 #### Foot planting: `plant`
 
@@ -171,6 +181,34 @@ correction.
 - A contact that wanders more than 0.15 of the leg's length is taken for a slide the clip means
   and left alone. A leg already straight cannot reach farther, so some slide may remain there.
 - The ground is flat, at y 0 of the model. It does not stop feet sinking or floating.
+
+#### Upper-body layers: `layer`
+
+```
+vrm "avatar.vrm" {
+  motion "Walk.vrma" repeat 4 plant 1
+  layer "Talk.vrma" upper start 0.25 duration 3 blend 0.35 weight 0.8 speed 1 mode override
+}
+```
+
+A `layer` plays part of another VRM Animation over the upper body while the `motion` goes on: a
+character that walks and talks. It goes on a line of its own, with the file, then the mask, then
+its options.
+
+- The mask is `upper` (spine, chest, neck, head, shoulders, arms, hands and fingers), `arms`,
+  `leftArm`, `rightArm` (shoulder to fingers, the character's own side) or `head` (neck, head, jaw
+  and eyes). No mask takes the hips or legs, and a layer's own travel is not used.
+- `start` and `duration` are required, in seconds of the `motion` as played. The layer must end by
+  the `motion`'s end (raise `repeat` for more). Its clip is read from its beginning; one shorter
+  than the window holds its last pose.
+- `blend` is the seconds of fade in and of fade out (0 to half the `duration`; by default the less
+  of 0.25 and a quarter of it). `weight` is 0 to 1 and `speed` 0.1 to 10, both 1 by default.
+- `mode override`, the default, takes the bones toward the layer's pose. `mode add` adds the
+  layer's turn from rest to what the bones already do.
+- Each bone takes the turn on its parent that the layer's clip has, so it sits on the `motion`
+  below it. A bone the clip or the model lacks is left to the `motion`.
+- Layers need a `motion` (not a `dance`). They apply after `plant`, in the order written, and before
+  any `gesture`. A `vrm` takes at most 16.
 
 ### Dancing: `dance`
 

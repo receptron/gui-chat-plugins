@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.13.0
+
+- `loopBlend` on a repeated VRMA motion overlaps successive cycles in playback seconds.
+- **A VRM's upper body can do something else while it moves**: a `layer` line inside
+  `vrm "name" { … }`, such as `layer "Talk.vrma" upper start 0.25 duration 3`, lays part of a second
+  VRM Animation over its `motion`, with `blend`, `weight`, `speed` and `mode override|add`, on the
+  `upper`, `arms`, `leftArm`, `rightArm` or `head` bones. The hips and legs stay the `motion`'s.
+
 ## 8.12.0
 
 - **A VRM's feet can be planted**: `motion "walk.vrma" plant 1` (0 to 1, off by default) holds a

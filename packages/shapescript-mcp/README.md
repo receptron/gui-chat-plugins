@@ -180,6 +180,16 @@ commit `ANI_COMMIT` names, so a change there does nothing here until that is mov
 server checks a script by, and the motion numbers below). A host's frame with these files has not
 been tried yet.
 
+### Blending repeats
+
+To smooth a change of pose between cycles, overlap them in playback seconds.
+For example, `motion "Walk.vrma" speed 0.86 repeat 2 loopBlend 1.55 plant 1`
+takes about 10 seconds. Choose an overlap where both cycles have the same supporting foot.
+The rotations and hips blend first, then the engine stabilizes foot contacts.
+The overlap defaults to zero and can be at most half a cycle. A positive value requires
+at least two cycles. Place camera and layer keys within the new duration
+`repeat * clipDuration / speed - (repeat - 1) * loopBlend`.
+
 ### Foot contacts (`plant`)
 
 ```
@@ -192,6 +202,30 @@ vrm "Ani.vrm" {
 to reduce sliding in a VRM Animation. It is not full-body IK (no hand targets, balance or
 collision) and does not guarantee that no foot slides or sinks. The server's stand-in cannot show
 its effect. `get_motion_info`'s numbers are of the raw motion, without it.
+
+### Layers
+
+```
+vrm "Ani.vrm" {
+    motion "Walk.vrma" plant 1
+    layer "Explain.vrma" upper start 0.5 duration 3.5 blend 0.35
+}
+```
+
+A `layer` plays another of the motions on part of the body over the base `motion`:
+`layer "<file>.vrma" <mask> start S duration D [blend B] [weight W] [speed V] [mode override|add]`.
+
+- **Mask.** `upper`, `arms`, `leftArm`, `rightArm` (the character's own side) or `head`. Only those
+  bones' own turns change, and the layer never moves the hips over the ground.
+- **Time.** `start` and `duration` are required, in seconds within the base motion. A layer motion
+  shorter than the duration holds its last pose. `start` plus `duration` must not pass the base
+  motion's end, as played. At most 16 `layer` lines for one `vrm`, and none over a `dance`.
+- **Options.** `blend` fades it in and out (default the smaller of 0.25 and `duration`/4), `weight`
+  is 0 to 1 (default 1), `speed` 0.1 to 10 (default 1), `mode` is `override` (default) or `add`.
+- **Order.** After `plant`, before gestures.
+
+A layer takes only the motions listed above: any other name or a URL is refused, and nothing is
+fetched for it. `get_motion_info`'s numbers do not include layers.
 
 ### Gestures
 

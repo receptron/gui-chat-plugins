@@ -186,6 +186,33 @@ describe("the view's files of the avatar", () => {
     );
   });
 
+  const layered = (file: string) =>
+    ani(`motion "Walk.vrma"\n    layer "${file}" upper start 0.25 duration 3`);
+
+  it("needs a layer's file as it does the motion's", async () => {
+    const files = aniFilesOf(layered("Talk.vrma"));
+    assert.deepEqual([...files], ["Ani.vrm", "Walk.vrma", "Talk.vrma"]);
+    const { asked, loader } = fakes();
+    const library = await loader.load(files);
+    assert.deepEqual(library.motionNames, ["Walk.vrma", "Talk.vrma"]);
+    assert.ok(asked.some((one) => one.endsWith("/vrm/Talk.vrma")));
+  });
+
+  it("takes no other file for a layer", async () => {
+    for (const file of [
+      "Fly.vrma",
+      "../Talk.vrma",
+      "https://example.com/Talk.vrma",
+      "Ani.vrm",
+    ]) {
+      assert.throws(() => aniFilesOf(layered(file)), /VRM Animation/, file);
+      const { result, words } = await call(PRESENT_TOOL, layered(file));
+      assert.equal(result.isError, true, words);
+      assert.equal(result._meta, undefined);
+      assert.match(words, /a `layer` line takes these same files/);
+    }
+  });
+
   it("fetches each file once, from the share site, when asked for", async () => {
     const { asked, loader } = fakes();
     const walk = new Set(["Ani.vrm", "Walk.vrma"]);

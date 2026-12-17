@@ -85,6 +85,7 @@ import {
   VrmNode,
   VrmMotionNode,
   VrmGestureNode,
+  VrmLayerNode,
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
@@ -99,6 +100,7 @@ import { ANIME_EXPRESSIONS, ANIME_GESTURES, ANIME_MOUTHS } from "./animeBones";
 import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { RIG_CLIPS, RIG_KINDS } from "./rig";
 import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
+import { VRM_LAYER_MASKS } from "./vrmLayer";
 import { at } from "./at";
 
 /** The lines of a `sway` that take values, and what each might say. */
@@ -2897,6 +2899,16 @@ export class Parser {
         continue;
       }
       if (
+        this.isWord(token, "layer") &&
+        this.peek().type === TokenType.STRING &&
+        this.peek().line === token.line &&
+        !this.isTaken("layer")
+      ) {
+        (node.layers ??= []).push(this.parseVrmLayer());
+        this.skipNewlines();
+        continue;
+      }
+      if (
         this.isWord(token, "gesture") &&
         this.peek().line === token.line &&
         !this.isTaken("gesture")
@@ -2916,12 +2928,65 @@ export class Parser {
     );
     if (other !== undefined || token.type !== TokenType.RBRACE)
       throw new ParseError(
-        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, and `gesture`: a VRM model keeps its own materials",
+        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, `layer` and `gesture`: a VRM model keeps its own materials",
         token.line,
         token.column,
       );
     this.advance();
     return node;
+  }
+
+  /** `layer "file.vrma" MASK start s duration d [blend b] [weight w]
+   *  [speed n] [mode override|add]`, on a line of its own. */
+  private parseVrmLayer(): VrmLayerNode {
+    const before = this.tokens[this.pos - 1];
+    const first = this.advance(); // consume 'layer'
+    const { line } = first;
+    const fail = (why: string, at = this.current()): ParseError =>
+      new ParseError(
+        `${why} — \`layer "Talk.vrma" upper start 0.25 duration 3\``,
+        at.line,
+        at.column,
+      );
+    if (before?.line === line && before.type !== TokenType.LBRACE)
+      throw fail("A `layer` goes on a line of its own", first);
+    const name = String(this.advance().value);
+    const word = (): string | undefined =>
+      this.current().line === line ? String(this.current().value) : undefined;
+    const mask = VRM_LAYER_MASKS.find((each) => each === word());
+    if (!mask)
+      throw fail(
+        `A \`layer\` names the bones it takes: ${VRM_LAYER_MASKS.join(", ")}`,
+      );
+    this.advance();
+    const node: Partial<VrmLayerNode> = { name, mask, line };
+    const options = [
+      "start",
+      "duration",
+      "blend",
+      "weight",
+      "speed",
+      "mode",
+    ] as const;
+    for (;;) {
+      const option = options.find((each) => each === word());
+      if (option === undefined) break;
+      if (node[option]) throw fail(`A \`layer\` has one \`${option}\``);
+      this.advance();
+      if (option !== "mode") node[option] = this.parseExpression();
+      else {
+        const mode = (["override", "add"] as const).find(
+          (each) => each === word(),
+        );
+        if (!mode) throw fail("`mode` is `override` or `add`");
+        node.mode = mode;
+        this.advance();
+      }
+    }
+    if (!node.start || !node.duration)
+      throw fail("A `layer` needs `start` and `duration`, on its line");
+    this.expectEndOfStatement();
+    return node as VrmLayerNode;
   }
 
   /** `gesture KIND [left|right | "bone"] start s duration d [blend b]`, on
@@ -2989,15 +3054,15 @@ export class Parser {
     return node as VrmGestureNode;
   }
 
-  /** `motion "walk.vrma" [speed n] [repeat n] [plant n]`, the options on its
-   *  line. */
+  /** `motion "walk.vrma" [speed n] [repeat n] [loopBlend n] [plant n]`, the
+   *  options on its line. */
   private parseVrmMotion(): VrmMotionNode {
     const { line } = this.advance(); // consume 'motion'
     const node: VrmMotionNode = { name: String(this.advance().value), line };
     for (;;) {
       const token = this.current();
-      const option = (["speed", "repeat", "plant"] as const).find((each) =>
-        this.isWord(token, each),
+      const option = (["speed", "repeat", "loopBlend", "plant"] as const).find(
+        (each) => this.isWord(token, each),
       );
       if (option === undefined || token.line !== line) return node;
       if (node[option])

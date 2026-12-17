@@ -112,7 +112,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.13.0";
+export const SERVER_VERSION = "0.14.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -135,6 +135,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.13.0.html",
   "ui://shapescript/view-0.12.0.html",
   "ui://shapescript/view-0.11.0.html",
   "ui://shapescript/view-0.10.0.html",
@@ -182,7 +183,7 @@ const UPLOADS = `A user uploads their own avatar at ${AVATAR_UPLOADS}`;
 
 /** What there is of VRM here, said wherever a script asks for something
  *  else. */
-const VRMS_HERE = `The only VRMs here are the bundled \`vrm "${ANI_AVATAR}"\` and public shared avatars by their exact ref, ${AVATAR_REF}. The only motions, for any of them, are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")}: no other file, no URL and no file of the user's.`;
+const VRMS_HERE = `The only VRMs here are the bundled \`vrm "${ANI_AVATAR}"\` and public shared avatars by their exact ref, ${AVATAR_REF}. The only motions, for any of them, are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")} (a \`layer\` line takes these same files): no other file, no URL and no file of the user's.`;
 
 /** Said where the library is searched: which avatar "Ani" is. */
 const PREFERS_ANI = `When the user asks for Ani, use the Avatar Library's Ani (id ${LIBRARY_ANI_ID}, by snakajima): write \`vrm "${LIBRARY_ANI_NAME}"\`, which this server pins to her latest public version (or call ${AVATAR_VERSIONS_TOOL} with that id and write the latest version's ref). Do not choose her by name from ${SEARCH_AVATARS_TOOL}. The bundled \`vrm "${ANI_AVATAR}"\` is another file: write it only when the user asks for that file, or a script already names it. A script that already pins a ref keeps it. If the library cannot give her, tell the user; do not switch to the bundled one. ${MOTION_TOOL}'s numbers are measured on the bundled ${ANI_AVATAR}, so for the library's Ani they are only a guide.`;
@@ -191,6 +192,14 @@ const PREFERS_ANI = `When the user asks for Ani, use the Avatar Library's Ani (i
 const plantExample = (library: boolean): string[] => [
   `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
   '    motion "Walk.vrma" speed 1 repeat 1 plant 1',
+  "}",
+];
+
+/** The guide's example of a layer over a walk. */
+const layerExample = (library: boolean): string[] => [
+  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
+  '    motion "Walk.vrma" plant 1',
+  '    layer "Explain.vrma" upper start 0.5 duration 3.5 blend 0.35',
   "}",
 ];
 
@@ -211,7 +220,7 @@ const gesturesExample = (library: boolean): string[] => [
 const instructions = (library: boolean): string[] => [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
-  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. None has lip sync: never say or imply that a mouth moves with speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
+  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. None has lip sync: never say or imply that a mouth moves with speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -276,6 +285,12 @@ const first = (library: boolean): string =>
     ...plantExample(library),
     "```",
     "",
+    "A walk with another motion layered on the upper body:",
+    "",
+    "```",
+    ...layerExample(library),
+    "```",
+    "",
     "Gestures over a walk (a wave of the right hand, a nod, then a keyed tilt of the head):",
     "",
     "```",
@@ -285,13 +300,15 @@ const first = (library: boolean): string =>
     `- ${VRMS_HERE} Names are case-sensitive.`,
     `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
     `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
+    '- `loopBlend B` on the motion line blends repeats for B playback seconds (default 0, at most half a cycle, requires repeat >= 2 if positive). Match the supporting foot across the overlap. The duration is repeat * clipDuration / speed - (repeat - 1) * B. For a roughly 10 s walk use `motion "Walk.vrma" speed 0.86 repeat 2 loopBlend 1.55 plant 1`.',
     "- `plant S` on a `motion` line (0 to 1, default 0: off) stabilizes her foot contacts by leg IK, at strength S, to reduce sliding in a VRMA. It adjusts the legs only: no hand targets, balance or collision with objects, and it does not guarantee that no foot slides or sinks. It goes on a `motion` line, not on a `dance`. The stand-in cannot show its effect, so do not tell the user the feet are fixed without having looked.",
-    "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained or blended with each other.",
+    "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained. To mix two, use `layer`.",
+    "- `layer \"<file>.vrma\" <mask> start S duration D [blend B] [weight W] [speed V] [mode override|add]`, one to a line in the `vrm` block beside its `motion`, plays another of the motions on part of the body. The mask is `upper`, `arms`, `leftArm`, `rightArm` (the character's own side) or `head`. `start` and `duration` are required, in seconds within the base motion. `blend` fades it in and out (default the smaller of 0.25 and D/4), `weight` is 0 to 1 (default 1), `speed` 0.1 to 10 (default 1), and `mode` is `override` (the default) or `add`. It turns only the masked bones, each in its own frame, and never carries the hips; a layer motion shorter than the duration holds its last pose. Layers apply after `plant` and before gestures. `start` plus `duration` must not pass the motion's end (as played, with `speed` and `repeat`). At most 16 `layer` lines for one `vrm`; a `dance` takes none.",
     "- `gesture` lines go in the `vrm` block, one to a line, over a `motion`, over a `dance` or alone: `gesture wave right start S duration D` (`wave` or `point`, `left` or `right`: the character's own side) and `gesture nod start S duration D` (`nod` or `shake`, no side). `start` and `duration` are required, in seconds. An optional `blend B` fades it in and out (default the smaller of 0.25 and D/4; at most D/2).",
     "- `gesture bone \"<VRM humanoid bone name>\" start S duration D { key T orientation roll yaw pitch }`, one `key` to a line, turns one bone: `T` is seconds from the gesture's start (0 to D), and `orientation` is in half-turns, a turn from the bone's T-pose rest in the model's axes (+x her left, +y up, +z front). A line `ease linear`, `ease smooth` (the default) or `ease hold` in the block sets the easing.",
     "- Gestures run on the real timeline: a motion's `speed` and `repeat` do not move them. Where two turn the same bone, the later one written wins; `nod` and `shake` add to what the head and neck are already doing. At most 32 `gesture` lines for one `vrm`.",
     `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} VRMs in a script; not inside a boolean, builder or \`physics\` body.`,
-    `- ${MOTION_TOOL} gives, for each motion, its duration, how far the hips travel, when she takes off and lands, and where her bones are over time, in metres: use it to time and place things by her movement. Its numbers are for the bundled ${ANI_AVATAR} only, and are of the raw motion: without gestures or \`plant\`.`,
+    `- ${MOTION_TOOL} gives, for each motion, its duration, how far the hips travel, when she takes off and lands, and where her bones are over time, in metres: use it to time and place things by her movement. Its numbers are for the bundled ${ANI_AVATAR} only, and are of the raw motion: without layers, gestures or \`plant\`.`,
     "- No lip sync, no facial expressions, no look-at: a `dialogue` shows captions and plays sound, and her mouth does not move.",
     "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
     "",

@@ -129,7 +129,9 @@ import {
   VRM_KEY,
   MAX_VRM_MOTION_SECONDS,
   type VrmLibrary,
+  type VrmMotion,
 } from "./vrm";
+import { MAX_VRM_LAYERS, vrmLayerTracks, type VrmLayer } from "./vrmLayer";
 import { vrmDanceTracks } from "./vrmDance";
 import { vrmMotionTracks } from "./vrmMotion";
 import {
@@ -2376,6 +2378,7 @@ export class Converter {
       const before = this.tracks.length;
       if (node.dance) this.danceVrm(node, group, what);
       if (node.motion) this.moveVrm(node, group, what);
+      if (node.layers) this.layerVrm(node, group, before, what);
       if (node.gestures) this.gestureVrm(node, group, before, what);
       if (node.dance || node.motion || node.gestures) this.followVrm(group);
       this.applyExplicitTransforms(group, node.properties, true);
@@ -2417,15 +2420,7 @@ export class Converter {
   private moveVrm(node: VrmNode, group: THREE.Group, what: string): void {
     const refuse = (why: string): Error => new Error(`${what} ${why}`);
     const asked = node.motion as NonNullable<VrmNode["motion"]>;
-    const library = this.options.vrm;
-    const names = library?.motionNames ?? [];
-    const motion = names.includes(asked.name)
-      ? library?.motion?.(asked.name)
-      : undefined;
-    if (!motion)
-      throw refuse(
-        `asks for \`motion "${asked.name}"\`, and no VRM Animation of that name was supplied (supplied: ${names.join(", ") || "none"})`,
-      );
+    const motion = this.vrmClip("motion", asked.name, refuse);
     const speed = asked.speed
       ? this.evaluator.evaluateToNumber(asked.speed)
       : 1;
@@ -2440,6 +2435,16 @@ export class Converter {
       throw refuse(
         `needs its \`motion\` \`repeat\` to be a whole number from 1 to 100, not ${repeat}`,
       );
+    const loopBlend = asked.loopBlend
+      ? this.evaluator.evaluateToNumber(asked.loopBlend)
+      : 0;
+    const half = motion.duration / speed / 2;
+    if (!(loopBlend >= 0 && loopBlend <= half))
+      throw refuse(
+        `needs its \`motion\` \`loopBlend\` from 0 to half the cycle (${Number(half.toFixed(3))} seconds), not ${loopBlend}`,
+      );
+    if (loopBlend > 0 && repeat === 1)
+      throw refuse("needs its `motion` `repeat` above 1 for a `loopBlend`");
     const plant = asked.plant
       ? this.evaluator.evaluateToNumber(asked.plant)
       : 0;
@@ -2448,9 +2453,91 @@ export class Converter {
     this.tracks.push(
       ...vrmMotionTracks(
         group,
-        { motion, speed, repeat, plant },
+        { motion, speed, repeat, loopBlend, plant },
         refuse,
         asked.line ?? node.line,
+      ),
+    );
+  }
+
+  /** The VRM Animation a `motion` or a `layer` names. */
+  private vrmClip(
+    command: "motion" | "layer",
+    name: string,
+    refuse: (why: string) => Error,
+  ): VrmMotion {
+    const library = this.options.vrm;
+    const names = library?.motionNames ?? [];
+    const motion = names.includes(name) ? library?.motion?.(name) : undefined;
+    if (!motion)
+      throw refuse(
+        `asks for \`${command} "${name}"\`, and no VRM Animation of that name was supplied (supplied: ${names.join(", ") || "none"})`,
+      );
+    return motion;
+  }
+
+  /** A `vrm`'s `layer` lines, over its `motion`'s tracks (from `first` on). */
+  private layerVrm(
+    node: VrmNode,
+    group: THREE.Group,
+    first: number,
+    what: string,
+  ): void {
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const lines = node.layers ?? [];
+    if (!node.motion) throw refuse("needs a `motion` for its `layer` to go on");
+    if (lines.length > MAX_VRM_LAYERS)
+      throw refuse(
+        `has ${lines.length} layers, and the most is ${MAX_VRM_LAYERS}`,
+      );
+    const layers = lines.map((line): VrmLayer => {
+      const at = `its \`layer\` on line ${line.line}`;
+      const number = (value: Expression | undefined, otherwise: number) =>
+        value ? this.evaluator.evaluateToNumber(value) : otherwise;
+      const within = (
+        option: string,
+        value: number,
+        low: number,
+        high: number,
+      ): number => {
+        if (!(value >= low && value <= high))
+          throw refuse(
+            `needs ${at} to have a \`${option}\` from ${low} to ${high}, not ${value}`,
+          );
+        return value;
+      };
+      const start = number(line.start, 0);
+      const duration = number(line.duration, 0);
+      if (!(start >= 0))
+        throw refuse(`needs ${at} to \`start\` at 0 or more, not ${start}`);
+      if (!(duration > 0))
+        throw refuse(
+          `needs ${at} to have a \`duration\` above 0, not ${duration}`,
+        );
+      return {
+        motion: this.vrmClip("layer", line.name, refuse),
+        mask: line.mask,
+        start,
+        duration,
+        blend: within(
+          "blend",
+          number(line.blend, Math.min(0.25, duration / 4)),
+          0,
+          duration / 2,
+        ),
+        weight: within("weight", number(line.weight, 1), 0, 1),
+        speed: within("speed", number(line.speed, 1), 0.1, 10),
+        mode: line.mode ?? "override",
+        line: line.line,
+      };
+    });
+    this.tracks.push(
+      ...vrmLayerTracks(
+        group,
+        this.tracks.splice(first),
+        layers,
+        refuse,
+        node.line,
       ),
     );
   }
