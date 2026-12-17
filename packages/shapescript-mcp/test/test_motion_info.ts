@@ -1,10 +1,19 @@
 // `get_motion_info`, on the numbers worked out from the real files, and the
 // rule its takeoff and landing are found by.
 
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { airborneEvents } from "../scripts/airborne";
-import { MOTION_TOOL, serve, type ToolResult } from "../src/index";
+import {
+  GUIDE_TOOL,
+  MOTION_TOOL,
+  serve,
+  type McpEnv,
+  type ToolResult,
+} from "../src/index";
+import { LIBRARY_ANI_ID } from "../src/libraryAni";
+import { comparedWithStill, VERIFIED_AVATAR } from "../src/motionEquivalence";
 import {
   ANI_BASE,
   ANI_FILES,
@@ -15,7 +24,11 @@ import {
 import { MOTION_BONES } from "../src/motionBones";
 import { MOTION_DATA } from "../src/motionData";
 
-async function call(args: Record<string, unknown>) {
+async function call(
+  args: Record<string, unknown>,
+  env: Partial<McpEnv> = {},
+  name: string = MOTION_TOOL,
+) {
   const response = await serve(
     new Request("https://shapes.example/mcp", {
       method: "POST",
@@ -23,10 +36,10 @@ async function call(args: Record<string, unknown>) {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: MOTION_TOOL, arguments: args },
+        params: { name, arguments: args },
       }),
     }),
-    { view: async () => "" },
+    { view: async () => "", ...env },
   );
   const { result } = (await response.json()) as { result: ToolResult };
   const [part] = result.content;
@@ -180,6 +193,135 @@ describe("get_motion_info", () => {
       assert.equal(result.isError, true, JSON.stringify(args));
       assert.match(words, /^No motion was read/);
     }
+  });
+});
+
+describe("get_motion_info for the library's Ani", () => {
+  const { ref, sha256 } = VERIFIED_AVATAR;
+  const otherRef = `avatars/${LIBRARY_ANI_ID}/0.21.0/${"a".repeat(64)}.vrm`;
+  const listing = (...refs: string[]) => {
+    const asked: unknown[][] = [];
+    const env: Partial<McpEnv> = {
+      searchAvatars: async (...args) => {
+        asked.push(args);
+        return {
+          items: refs.map((one) => ({
+            id: LIBRARY_ANI_ID,
+            ref: one,
+            visibility: "public",
+          })),
+        };
+      },
+    };
+    return { env, asked };
+  };
+  const walk = { motion: "Walk.vrma" };
+  type Resolved = Info & {
+    model: string;
+    resolvedRef?: string;
+    sha256?: string;
+    caveats?: string[];
+    source: { commit: string };
+  };
+  const answered = async (model?: string, env: Partial<McpEnv> = {}) => {
+    const args = model === undefined ? walk : { ...walk, model };
+    const { result, words } = await call(args, env);
+    assert.ok(!result.isError, words);
+    return JSON.parse(words) as Resolved;
+  };
+
+  it("was compared with the numbers stored today", () => {
+    // Even with unchanged inputs, a new retargeter can change the data.
+    // Re-run --verify against the library file before updating this digest.
+    assert.equal(
+      createHash("sha256").update(JSON.stringify(MOTION_DATA)).digest("hex"),
+      "cf4e64fa5559a58d1db2fdf3e0743b098102eb2944e92d4f65f9c9cf7ba0ffef",
+    );
+    assert.ok(comparedWithStill(MOTION_DATA.source));
+    assert.ok(ref.endsWith(`/${sha256}.vrm`));
+    assert.ok(
+      !comparedWithStill({ ...MOTION_DATA.source, commit: "0".repeat(40) }),
+    );
+    assert.ok(
+      !comparedWithStill({
+        ...MOTION_DATA.source,
+        sha256: { ...MOTION_DATA.source.sha256, "Walk.vrma": "0".repeat(64) },
+      }),
+    );
+  });
+
+  it("leaves the bundled and the omitted model as they were", async () => {
+    const { env, asked } = listing(ref);
+    const omitted = await answered(undefined, env);
+    assert.deepEqual(await answered("Ani.vrm", env), omitted);
+    assert.equal(omitted.model, "Ani.vrm");
+    assert.equal(omitted.resolvedRef, undefined);
+    assert.deepEqual(asked, []);
+  });
+
+  it('resolves "Ani" to the latest version and says so', async () => {
+    const { env, asked } = listing(ref);
+    const info = await answered("Ani", env);
+    assert.deepEqual(asked, [["", LIBRARY_ANI_ID]]);
+    assert.equal(info.model, "Ani");
+    assert.equal(info.resolvedRef, ref);
+    assert.equal(info.sha256, sha256);
+    assert.equal(info.source.commit, MOTION_DATA.source.commit);
+    assert.ok(info.caveats?.length);
+    assert.deepEqual(info.samples, (await answered()).samples);
+  });
+
+  it("takes the verified ref, with a library or without", async () => {
+    for (const env of [{}, listing(otherRef).env]) {
+      const info = await answered(ref, env);
+      assert.equal(info.model, ref);
+      assert.equal(info.resolvedRef, ref);
+      assert.equal(info.sha256, sha256);
+    }
+  });
+
+  const refused = async (
+    model: unknown,
+    env: Partial<McpEnv>,
+    expected: RegExp,
+  ) => {
+    const { result, words } = await call({ ...walk, model }, env);
+    assert.equal(result.isError, true, words);
+    assert.match(words, expected);
+    assert.ok(words.includes(ref), "says what can be asked for");
+  };
+
+  it("refuses a later version that was not verified", async () => {
+    const { env } = listing(ref, otherRef);
+    await refused("Ani", env, /not been verified for .*0\.21\.0/);
+  });
+
+  it('refuses "Ani" where her file cannot be told', async () => {
+    await refused("Ani", {}, /cannot search/);
+    await refused("Ani", listing().env, /could not give Ani/);
+    await refused(
+      "Ani",
+      { searchAvatars: async () => Promise.reject(new Error("down")) },
+      /could not give Ani/,
+    );
+  });
+
+  it("refuses every other ref and name", async () => {
+    for (const model of [
+      otherRef,
+      `avatars/0123456789abcdef/0.20.1/${sha256}.vrm`,
+      `https://share.mulmocast.com/${ref}`,
+      "latest",
+      "ani",
+      7,
+    ])
+      await refused(model, listing(ref).env, /^No motion was read/);
+  });
+
+  it("preserves a requested YomiScript voice in the guide", async () => {
+    const { words } = await call({}, {}, GUIDE_TOOL);
+    assert.match(words, /YomiScript dialogue, embed the actual recording/);
+    assert.match(words, /Only use `speech device` with permission/);
   });
 });
 

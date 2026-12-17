@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `get_motion_info` takes `model: "Ani"` (the latest version of the library's Ani) and an exact ref
+  of hers, where the file is one the stored numbers were verified for (version 0.20.1). The answer
+  says the resolved ref, its SHA-256, how it was verified and what it does not cover. Others are
+  refused. `motion-data <clone> --verify <avatar.vrm>` checks a file without writing.
+- The instructions and the guide say that `speech device` is not YomiScript, and is not to be put
+  in its place.
+
 ## 0.18.0
 
 - The instructions and the guide say that a `dialogue` above a named `vrm` moves its mouth (the

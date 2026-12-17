@@ -304,6 +304,10 @@ of the face's `mouth` keys.
 - **Sound** is off until the button is pressed. `speech device` is optional: it speaks only where
   the browser inside the host's frame offers an on-device voice, which has not been checked in
   ChatGPT or Claude, and the mouth is not synchronized to it. Otherwise the line is captions.
+- **YomiScript.** `speech device` is the device's voice, not YomiScript, and the server has no
+  YomiScript integration and makes no audio. The instructions and guide say not to put the device's
+  voice in its place: use a line's `audio` (a recording the assistant actually has) with its kana
+  `reading`, or tell the user it cannot be done here.
 - **What shows** depends on the vowel binds of the avatar's file. The server's stand-in has no
   expressions and gives no picture, so a successful check does not show a mouth moving.
 
@@ -374,7 +378,8 @@ alias such as `latest`, and no URL is accepted. The view and the animation rende
 `https://share.mulmocast.com/<reference>` and load the file only where its SHA-256, by WebCrypto,
 is the one in its name; the view follows no redirect for it. That origin must answer any origin
 (CORS). The server fetches nothing: its stand-in checks the form of the reference, not that the
-file is there. `get_motion_info`'s numbers are Ani's and not another avatar's.
+file is there. `get_motion_info`'s numbers are Ani's: of other avatars it answers only a file
+[verified to move the same](#how-she-moves-get_motion_info).
 
 ### "Ani" where the library is searched
 
@@ -387,12 +392,12 @@ the highest version marked `visibility: "public"` before anything reads the scri
 no valid version can be had, the call fails: the bundled file is never put in its place.
 
 `Ani.vrm`, pinned refs, drafts and shared models stay as written. Without `searchAvatars`,
-`vrm "Ani"` is not a name. `get_motion_info`'s numbers are measured on the bundled `Ani.vrm`, so
-for the library's Ani they are only a guide.
+`vrm "Ani"` is not a name. `get_motion_info`'s numbers are measured on the bundled `Ani.vrm`; for
+the library's Ani see its `model` below.
 
 ### How she moves: `get_motion_info`
 
-`{ motion: "Jump.vrma", sampleInterval?: 0.1, bones?: [...], model?: "Ani.vrm" }` answers JSON
+`{ motion: "Jump.vrma", sampleInterval?: 0.1, bones?: [...], model?: "Ani.vrm" | "Ani" | ref }` answers JSON
 text: `duration`, `hipsDisplacement` (end minus start), `events` (`takeoff`, `apex`, `landing` in seconds, and `apexPosition`),
 and `samples`, each a `time`, a `groundClearance` and the asked bones' `[x, y, z]`.
 
@@ -420,6 +425,21 @@ yarn workspace @gui-chat-plugin/shapescript-mcp motion-data <mulmocast-media clo
 ```
 
 Run it again when `ANI_COMMIT` or the engine's retargeting of a VRM Animation changes.
+
+**Which model.** Omitted or `"Ani.vrm"` is the bundled file. `"Ani"` asks `searchAvatars` for the
+latest public version of the library's Ani; an exact ref of hers needs no lookup. Both are answered
+only where the file's SHA-256 is the verified one (`src/motionEquivalence.ts`, now version 0.20.1,
+`79027667…`), and the answer adds `resolvedRef`, `sha256`, `verification` and `caveats`. Any other
+version, avatar or name is refused. To verify a file, without writing anything:
+
+```bash
+yarn workspace @gui-chat-plugin/shapescript-mcp motion-data <mulmocast-media clone> --verify <avatar.vrm>
+```
+
+It poses that file in place of `Ani.vrm`, compares all eight motions with the stored ones and exits
+1 where any differs. The equivalence is pinned to the data's media commit and file digests, and
+lapses when those change. Data generated again from the same files (after a change to the engine's
+retargeting) has the same ones: verify again then.
 
 ## Looking at motion: `render_frames` and `animationReview`
 
