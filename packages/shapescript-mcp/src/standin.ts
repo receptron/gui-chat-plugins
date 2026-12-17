@@ -1,6 +1,6 @@
 // A stand-in for an avatar where its file is not: a figure of boxes with the
-// humanoid bones a `motion` or a `dance` moves, and motions of the right length
-// that hold it still. The server checks a script with it (nothing is fetched or
+// humanoid bones a `motion`, a `dance` or a `gesture` moves, and motions of
+// the right length that hold it still. The server checks a script with it (nothing is fetched or
 // decoded there), and the view asks it which files a script needs before it
 // fetches any. It is not the avatar: nothing measured or drawn of it is.
 import * as THREE from "three";
@@ -54,6 +54,29 @@ const BONES: readonly [string, string | null, Place, Place][] = [
   ),
 ];
 
+/** The other humanoid bones a `gesture bone` may name, parent first. They
+ *  have no box, so the stand-in's size and counts are those of `BONES`. */
+const BARE_BONES: readonly [string, string][] = [
+  ["jaw", "head"],
+  ...(["left", "right"] as const).flatMap((side): [string, string][] => [
+    [`${side}Eye`, "head"],
+    [`${side}Shoulder`, "upperChest"],
+    [`${side}Toes`, `${side}Foot`],
+    ...["Thumb", "Index", "Middle", "Ring", "Little"].flatMap(
+      (finger): [string, string][] => {
+        const joints =
+          finger === "Thumb"
+            ? ["Metacarpal", "Proximal", "Distal"]
+            : ["Proximal", "Intermediate", "Distal"];
+        return joints.map((joint, index): [string, string] => [
+          `${side}${finger}${joint}`,
+          index ? `${side}${finger}${joints[index - 1]}` : `${side}Hand`,
+        ]);
+      },
+    ),
+  ]),
+];
+
 function figure(): THREE.Object3D {
   const root = new THREE.Group();
   const made = new Map<string, THREE.Object3D>();
@@ -64,6 +87,12 @@ function figure(): THREE.Object3D {
     bone.userData[BONE_KEY] = name;
     bone.add(new THREE.Mesh(new THREE.BoxGeometry(...size), material));
     (parent ? (made.get(parent) as THREE.Object3D) : root).add(bone);
+    made.set(name, bone);
+  }
+  for (const [name, parent] of BARE_BONES) {
+    const bone = new THREE.Group();
+    bone.userData[BONE_KEY] = name;
+    (made.get(parent) as THREE.Object3D).add(bone);
     made.set(name, bone);
   }
   return root;

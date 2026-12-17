@@ -10,6 +10,7 @@ import type { VrmLibrary } from "@gui-chat-plugin/shapescript";
 import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import {
   CHECK_TOOL,
+  guide,
   PRESENT_TOOL,
   serve,
   shapeKind,
@@ -80,6 +81,33 @@ describe("the server, with the avatar", () => {
     // (Whatever the dance's own rules are, it is not the avatar that is
     // missing a bone.)
     assert.doesNotMatch(checked.words, /no humanoid bone|hips above/);
+  });
+
+  it("checks and shows the guide's example of gestures", async () => {
+    const example = guide()
+      .split("```")
+      .find((block) => block.includes("gesture wave right"));
+    assert.ok(example);
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const { result, words } = await call(tool, example);
+      assert.ok(!result.isError, words);
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Walk"],
+      });
+    }
+  });
+
+  it("takes gestures with no motion, on any humanoid bone", async () => {
+    for (const bone of ["leftShoulder", "rightIndexDistal", "jaw"]) {
+      const { result, words } = await call(
+        CHECK_TOOL,
+        ani(
+          `gesture bone "${bone}" start 0 duration 1 {\n        key 0 orientation 0\n        key 1 orientation 0.1 0 0\n    }`,
+        ),
+      );
+      assert.ok(!result.isError, words);
+      assert.deepEqual(result.structuredContent?.standIn, { motions: [] });
+    }
   });
 
   it("refuses any other file, naming what there is", async () => {

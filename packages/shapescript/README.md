@@ -184,6 +184,43 @@ are not aimed, so a `clap` or `hips` may miss or pass through a body shaped unli
 so may sleeves and skirts. A `formation` does not place a `vrm`. A camera's `target "name"`
 follows a dancing model's hips.
 
+### Acting: `gesture`
+
+```
+vrm "avatar.vrm" {
+  motion "walk.vrma" repeat 3
+  gesture wave right start 0.3 duration 2
+  gesture point left start 3 duration 1
+  gesture nod start 0 duration 1
+  gesture shake start 4 duration 1 blend 0.15
+  gesture bone "head" start 5 duration 2 {
+    key 0 orientation 0
+    key 1 orientation 0 0.15 0
+    key 2 orientation 0
+  }
+}
+```
+
+A `gesture` is laid over the `motion` or `dance`, or plays on a model with neither. It moves only
+the bones it uses; the hips' place, the legs and every other bone go on as before.
+
+- `wave` and `point` take `left` or `right` (the character's own side) and pose that arm, hand and
+  fingers in place of what the arm was doing. `nod` and `shake` are added to the head's and neck's
+  own movement.
+- `start` and `duration` (0.1 or more) are seconds, on the gesture's line, and are not changed by a
+  `motion`'s `speed` or `repeat`. `blend` is the seconds of fade in and of fade out, from 0 to half
+  the duration; without it, a quarter of the duration, at most 0.25.
+- `gesture bone "name"` keys any VRM humanoid bone. A key's time is seconds from the gesture's
+  start. Its `orientation` is `roll yaw pitch` in half-turns, each from -1 to 1, turned from the
+  bone's rest pose about the model's axes, and takes the place of the bone's own movement. An
+  `ease linear`, `smooth` (the default) or `hold` line says how it goes between keys. Joint limits
+  are not checked: keep an elbow or a knee to the way it bends.
+- A later gesture goes over an earlier one on the bones they share. A `vrm` takes at most 32, each
+  ending by 120 s. One that ends after the `motion` or `dance` makes the whole longer, and the base
+  holds its last pose meanwhile.
+- The wave and the point do not look at the body: on unusual proportions a hand may pass through
+  hair or clothes.
+
 ### In a page
 
 The converter is synchronous, so the files are loaded first, with the browser entry `./vrm`:

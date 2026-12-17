@@ -256,6 +256,23 @@ export interface VrmNode {
   /** `motion "walk.vrma"`: a VRM Animation the host loaded, in place of a
    *  `dance` (`vrmMotion.ts`). */
   motion?: VrmMotionNode;
+  /** `gesture …` lines, laid over the `motion` or `dance` (`vrmGesture.ts`). */
+  gestures?: VrmGestureNode[];
+  line?: number;
+}
+
+/** `gesture wave right start 0.3 duration 2`, or
+ *  `gesture bone "head" start 0 duration 2 { key … }`. */
+export interface VrmGestureNode {
+  kind: "wave" | "point" | "nod" | "shake" | "bone";
+  side?: "left" | "right";
+  /** The humanoid bone of a `gesture bone`. */
+  bone?: string;
+  start: Expression;
+  duration: Expression;
+  blend?: Expression;
+  ease?: "linear" | "smooth" | "hold";
+  keys: AnimateKey[];
   line?: number;
 }
 

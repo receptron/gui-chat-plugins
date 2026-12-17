@@ -180,6 +180,30 @@ commit `ANI_COMMIT` names, so a change there does nothing here until that is mov
 server checks a script by, and the motion numbers below). A host's frame with these files has not
 been tried yet.
 
+### Gestures
+
+`gesture` lines in a `vrm` block add to a `motion` or a `dance`, or move her on their own:
+
+```
+vrm "Ani.vrm" {
+    motion "Walk.vrma" repeat 2
+    gesture wave right start 0.5 duration 2
+    gesture nod start 3 duration 1
+    gesture bone "head" start 5 duration 2 {
+        key 0 orientation 0
+        key 1 orientation 0.1 0 0
+        key 2 orientation 0
+    }
+}
+```
+
+`wave` and `point` take `left` or `right` (the character's own side); `nod` and `shake` take none.
+The syntax is the plugin's, and `get_shapescript_guide` gives it. The server's stand-in checks
+names and timing on a figure that has every humanoid bone; it cannot tell whether an avatar's own
+file has an optional one (a finger, a toe, the jaw): the view, which loads that file, refuses a
+`gesture bone` it lacks. `get_motion_info`'s numbers do not include
+gestures.
+
 ### Avatar Library references
 
 A published VRM of the Avatar Library is placed by its immutable reference, with the same
