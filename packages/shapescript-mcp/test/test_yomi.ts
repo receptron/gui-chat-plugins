@@ -7,7 +7,13 @@ import { describe, it } from "node:test";
 import { encodeLineAudio } from "@gui-chat-plugin/shapescript";
 import { renderService } from "../scripts/renderService";
 import { puppeteerYomiHost, YOMI_SERVER } from "../scripts/yomiHost";
-import { PRESENT_TOOL, serve, type ToolResult } from "../src/index";
+import {
+  CHECK_TOOL,
+  GUIDE_TOOL,
+  PRESENT_TOOL,
+  serve,
+  type ToolResult,
+} from "../src/index";
 import {
   serviceYomiHost,
   withoutRecordings,
@@ -145,6 +151,106 @@ describe("present_shapescript's yomi", () => {
       withoutRecordings(script),
       'line "a" at 0 "b" /* recording omitted */',
     );
+  });
+});
+
+const directive = (lines: unknown = [LINE]): string =>
+  `// @yomi ${JSON.stringify(lines)}`;
+const INLINE = `\n${directive()}\n${SCRIPT}`;
+
+const tool = (
+  name: string,
+  args: object,
+  yomi?: YomiHost,
+): Promise<ToolResult> =>
+  ask("tools/call", { name, arguments: args }, yomi) as Promise<ToolResult>;
+
+describe("a script's // @yomi line", () => {
+  let requests = 0;
+  const counted: YomiHost = async () => {
+    requests++;
+    return [AUDIO];
+  };
+
+  it("says the lines with only a title and a script, keeping line numbers", async () => {
+    const asked: YomiSpoken[][] = [];
+    const result = await present({ script: INLINE }, async (lines) => {
+      asked.push(lines);
+      return [AUDIO];
+    });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    assert.deepEqual(asked, [[{ words: WORDS }]]);
+    const { script } = result._meta?.shape as { script: string };
+    assert.equal(
+      script,
+      `dialogue {\n    line "host" at 0.500 "今日は。" reading "きょうは。" audio "${AUDIO}"\n}\n\n\n${SCRIPT}`,
+    );
+  });
+
+  it("is validated by a check, which says nothing", async () => {
+    requests = 0;
+    const result = await tool(CHECK_TOOL, { script: INLINE }, counted);
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    assert.equal(result.structuredContent?.speechPending, true);
+    assert.match(JSON.stringify(result.content), /Speech is pending/);
+    assert.equal(requests, 0);
+  });
+
+  it("is refused, not ignored, by a check and a showing alike", async () => {
+    requests = 0;
+    const dialogue = 'dialogue {\n    line "host" at 0 "a"\n}';
+    for (const script of [
+      `${SCRIPT}\n${directive()}`,
+      `// a comment\n${directive()}\n${SCRIPT}`,
+      `// @yomi\n${SCRIPT}`,
+      `// @yomi [\n${SCRIPT}`,
+      `${directive([])}\n${SCRIPT}`,
+      `${directive()}\n${directive()}\n${SCRIPT}`,
+      `${directive()}\n${dialogue}\n${SCRIPT}`,
+      `${directive()}\n${SCRIPT}\n//${"a".repeat(200_000)}`,
+    ]) {
+      for (const name of [CHECK_TOOL, PRESENT_TOOL]) {
+        const result = await tool(name, { title: "A", script }, counted);
+        assert.ok(
+          result.isError || result.structuredContent?.ok === false,
+          `${name} ${script.slice(0, 80)}`,
+        );
+        assert.equal(result._meta, undefined);
+      }
+    }
+    for (const result of [
+      await present({ script: INLINE, yomi: [LINE] }, counted),
+      await present({ script: INLINE }),
+      await tool(CHECK_TOOL, { script: INLINE }),
+    ]) {
+      assert.equal(result.isError, true);
+      assert.equal(result._meta, undefined);
+    }
+    assert.equal(requests, 0);
+  });
+
+  it("takes no other comment as asking for speech", async () => {
+    requests = 0;
+    for (const script of [
+      `// yomi [1]\n${SCRIPT}`,
+      `// @yomiko\n${SCRIPT}`,
+      `${SCRIPT} // @yomi [1]`,
+    ]) {
+      const result = await present({ script }, counted);
+      assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    }
+    assert.equal(requests, 0);
+  });
+
+  it("is in the guide, runnable, only where speech is configured", async () => {
+    const read = async (yomi?: YomiHost): Promise<string> =>
+      ((await tool(GUIDE_TOOL, {}, yomi)).content[0] as { text: string }).text;
+    assert.ok(!(await read()).includes("// @yomi"));
+    const example = /```\n(\/\/ @yomi [\s\S]*?)\n```/.exec(
+      await read(counted),
+    )?.[1];
+    const result = await present({ script: example }, counted);
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
   });
 });
 

@@ -127,6 +127,49 @@ export function yomiIn(value: unknown): YomiLine[] | undefined {
   return lines.length === value.length ? lines : undefined;
 }
 
+// For a host whose copy of the tool has no `yomi` argument (older ChatGPT shows
+// only `title` and `script`): the same array, as a comment on the first line.
+const DIRECTIVE = /^\/\/ @yomi(?=\s|$)/;
+
+export type InlineYomi =
+  { lines: YomiLine[]; script: string } | { refused: string };
+
+/** The `// @yomi` line of a script: nothing when it has none. With one, its
+ *  lines and the script with that line left blank (so the other lines keep
+ *  their numbers), or why it cannot be taken. */
+export function inlineYomi(script: unknown): InlineYomi | undefined {
+  if (typeof script !== "string" || !script.includes("// @yomi"))
+    return undefined;
+  // (The line breaks are kept, at the odd places.)
+  const parts = script.split(/(\r\n|\r|\n)/);
+  const found = parts.flatMap((part, at) =>
+    DIRECTIVE.test(part.trim()) ? [at] : [],
+  );
+  const [at] = found;
+  if (at === undefined) return undefined;
+  if (found.length > 1)
+    return { refused: "the script has more than one `// @yomi` line." };
+  if (parts.slice(0, at).some((part) => part.trim()))
+    return {
+      refused:
+        "`// @yomi` must be the first line of the script that is not blank.",
+    };
+  let value: unknown;
+  try {
+    value = JSON.parse(String(parts[at]).trim().replace(DIRECTIVE, ""));
+  } catch {
+    value = undefined;
+  }
+  const lines = yomiIn(value);
+  if (!lines)
+    return {
+      refused:
+        "the `// @yomi` line is not `// @yomi ` and then, on that one line, the JSON array `yomi` takes (1 to 3 short lines, each { speaker, at, words: [{ text, reading }] }, a reading in kana or empty for punctuation, no quotes or backslashes).",
+    };
+  parts[at] = "";
+  return { lines, script: parts.join("") };
+}
+
 const speaks = (node: unknown): boolean =>
   typeof node === "object" &&
   node !== null &&

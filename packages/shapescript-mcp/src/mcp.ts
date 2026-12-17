@@ -71,11 +71,13 @@ import {
 import { MOTION_INPUT_SCHEMA, motionInfo } from "./motionInfo";
 import {
   hasDialogue,
+  inlineYomi,
   spokenScript,
   withoutRecordings,
   YOMI_INPUT,
   yomiIn,
   type YomiHost,
+  type YomiLine,
 } from "./yomi";
 import {
   FILE_INPUT,
@@ -209,7 +211,7 @@ const VOICES =
   'For YomiScript dialogue, embed the actual recording with `audio "…"` and a kana `reading`. This server cannot synthesize YomiScript audio. If the recording is unavailable, say so and offer captions. Only use `speech device` with permission to use the device’s own voice.';
 
 /** The same, where the server synthesizes speech. */
-const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: the server synthesizes the recording (YomiScript) and writes the lines with it. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button.`;
+const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: the server synthesizes the recording (YomiScript) and writes the lines with it. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
 
 const voices = (yomi: boolean): string => (yomi ? YOMI_VOICES : VOICES);
 
@@ -333,6 +335,18 @@ const instructionsOf = (env: McpEnv): string =>
     ...(keeps(env) ? [OPENS] : []),
   ].join("\n");
 
+const yomiExample = (library: boolean): string[] => [
+  `Japanese said aloud when ${PRESENT_TOOL} shows no \`yomi\` argument (only if the user asked for speech; the words are sent to a speech service):`,
+  "",
+  "```",
+  '// @yomi [{"speaker":"host","at":0.5,"words":[{"text":"おはよう","reading":"おはよう"},{"text":"。","reading":""}]}]',
+  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
+  '    name "host"',
+  '    motion "Talk.vrma"',
+  "}",
+  "```",
+];
+
 /** What comes before the language reference: what differs here from the hosts
  *  the reference was written for, and the rules most often missed. */
 const first = (library: boolean, yomi: boolean): string =>
@@ -392,6 +406,7 @@ const first = (library: boolean, yomi: boolean): string =>
     ...speechExample(library),
     "```",
     "",
+    ...(yomi ? [...yomiExample(library), ""] : []),
     "A gaze that follows a moving object:",
     "",
     "```",
@@ -1729,6 +1744,11 @@ async function check(
       'No check was made: `inspect` is "character" (front, 45°, side, back and a face close-up of a character), or left out.',
       { isError: true },
     );
+  // (A `// @yomi` line is checked as far as can be without saying anything.)
+  const speech = inlineYomi(args.script) && yomiAsked(args, env);
+  const unchecked = (why: string): ToolResult =>
+    failed(`No check was made: ${why}`);
+  if (speech && "refused" in speech) return unchecked(speech.refused);
   const built = await build(
     args.script,
     "sheet",
@@ -1741,6 +1761,11 @@ async function check(
       `The script does not build${where(built.error)}: ${built.error.message}\nCorrect it and check again.`,
       { structuredContent: { ok: false, error: built.error } },
     );
+  if (speech && hasDialogue(args.script as string))
+    return unchecked(HAS_DIALOGUE);
+  const pending = speech
+    ? "\nSpeech is pending: nothing was synthesized or sent, and whether the recordings fit is known only when the model is shown. Keep the `// @yomi` line in the script you show."
+    : "";
   const animation = size
     ? await reviewed(env, args.script as string, built.textures, size)
     : undefined;
@@ -1751,7 +1776,7 @@ async function check(
     ? `${warned ? "Correct each warning. " : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
     : `${warned ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
   const answered = withPicture(
-    `The script builds.\n${built.described}${receivedNote(sent)}\n${advice.map((one) => `Advice: ${one}\n`).join("")}${next}${skippedNote(built)}`,
+    `The script builds.\n${built.described}${receivedNote(sent)}\n${advice.map((one) => `Advice: ${one}\n`).join("")}${next}${pending}${skippedNote(built)}`,
     built,
     {
       structuredContent: {
@@ -1760,6 +1785,7 @@ async function check(
         ...(built.pose ? { pose: built.pose } : {}),
         ...stoodIn(built),
         ...(animation ? { animationReview: animation.review } : {}),
+        ...(speech ? { speechPending: true } : {}),
       },
     },
   );
@@ -1767,41 +1793,65 @@ async function check(
   return answered;
 }
 
-/** A `yomi` call's script with its lines said, or why it is not shown. All
- *  that can be refused is, before anything is sent to be said. */
+const HAS_DIALOGUE =
+  "the script already has a `dialogue`, and `yomi` writes its own: take one of the two out.";
+
+/** What a call asks to have said, by `yomi` or by a `// @yomi` line: the lines
+ *  and the script they go above; why it is refused; or nothing. */
+function yomiAsked(
+  args: Record<string, unknown>,
+  env: McpEnv,
+): { lines: YomiLine[]; script: string } | { refused: string } | undefined {
+  const inline = inlineYomi(args.script);
+  if (inline && "refused" in inline) return inline;
+  if (!inline && args.yomi === undefined) return undefined;
+  if (inline && args.yomi !== undefined)
+    return {
+      refused:
+        "both `yomi` and a `// @yomi` line were given: take one of the two out.",
+    };
+  if (!env.yomi)
+    return {
+      refused: `this server does not synthesize speech. Leave ${inline ? "the `// @yomi` line" : "`yomi`"} out, and tell the user.`,
+    };
+  if (inline) return inline;
+  const lines = yomiIn(args.yomi);
+  if (!lines)
+    return {
+      refused:
+        "`yomi` is not as its description says (1 to 3 short lines, each { speaker, at, words: [{ text, reading }] }, a reading in kana or empty for punctuation, no quotes or backslashes).",
+    };
+  return { lines, script: args.script as string };
+}
+
+/** The script of a call that asks for speech, with its lines said, or why it is
+ *  not shown; nothing for a call that asks for none. All that can be refused
+ *  is, before anything is sent to be said. */
 async function spoken(
   args: Record<string, unknown>,
   env: McpEnv,
   assets: TextureAssets,
-): Promise<{ script: string } | { refused: ToolResult }> {
+): Promise<{ script: string } | { refused: ToolResult } | undefined> {
   const refused = (why: string): { refused: ToolResult } => ({
     refused: failed(`The model was not shown: ${why}`),
   });
-  if (!env.yomi)
-    return refused(
-      "this server does not synthesize speech. Leave `yomi` out, and tell the user.",
-    );
-  const lines = yomiIn(args.yomi);
-  if (!lines)
-    return refused(
-      "`yomi` is not as its description says (1 to 3 short lines, each { speaker, at, words: [{ text, reading }] }, a reading in kana or empty for punctuation, no quotes or backslashes).",
-    );
+  const asked = yomiAsked(args, env);
+  if (!asked) return undefined;
+  if ("refused" in asked) return refused(asked.refused);
+  // (As it was sent: its own length is what is limited.)
   const checked = await build(args.script, "none", assets, args.time);
   if (!checked.ok)
     return refused(
       `the script does not build${where(checked.error)}: ${checked.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
     );
-  const script = args.script as string;
-  if (hasDialogue(script))
-    return refused(
-      "the script already has a `dialogue`, and `yomi` writes its own: take one of the two out.",
-    );
+  if (hasDialogue(args.script as string)) return refused(HAS_DIALOGUE);
+  const { lines } = asked;
   let said: string;
   try {
     said = spokenScript(
-      script,
+      asked.script,
       lines,
-      await env.yomi(lines.map(({ words }) => ({ words }))),
+      await (env.yomi as YomiHost)(lines.map(({ words }) => ({ words }))),
     );
   } catch {
     return refused(
@@ -1825,10 +1875,9 @@ async function present(
       ? args.title.trim()
       : "3D model";
   const assets = withPictures(env, sent);
-  const voiced =
-    args.yomi === undefined ? undefined : await spoken(args, env, assets);
+  const voiced = await spoken(args, env, assets);
   if (voiced && "refused" in voiced) return voiced.refused;
-  // (With `yomi`, the script that is shown and kept has the recordings.)
+  // (With speech, the script that is shown and kept has the recordings.)
   const script = voiced ? voiced.script : args.script;
   const built = await build(script, "sheet", assets, args.time, {
     sent: Object.keys(sent.assets),

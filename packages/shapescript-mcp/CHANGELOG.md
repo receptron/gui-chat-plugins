@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- For a host that shows only `title` and `script` on `present_shapescript` (older ChatGPT), a first
+  nonblank line `// @yomi <JSON array>` in the script asks for speech as `yomi` does, and is left
+  blank in the model. `check_shapescript` validates it without synthesizing. A misplaced,
+  malformed or repeated line, one beside `yomi` or a `dialogue`, and one on a server without speech
+  are refused. The guide and instructions say so where speech is configured.
 - Opt-in Japanese speech: with `McpEnv.yomi`, `present_shapescript` takes `yomi` (up to 3 lines of
   words with kana readings) and writes a `dialogue` with the synthesized recording into the model.
   The private renderer synthesizes it at `/yomi` when started with `RENDERER_YOMI=on`. The
