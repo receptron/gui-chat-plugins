@@ -116,12 +116,21 @@ describe("the server, with the avatar", () => {
       .split("```")
       .find((block) => block.includes('line "host" at 0.5'));
     assert.ok(example);
+    assert.match(
+      example,
+      /gesture bone "leftUpperArm"[^}]*orientation 0\.44 0 0/,
+    );
+    assert.match(
+      example,
+      /gesture bone "rightUpperArm"[^}]*orientation -0\.44 0 0/,
+    );
+    assert.match(example, /gaze camera/);
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
       const { result, words } = await call(tool, example);
       assert.ok(!result.isError, words);
       assert.match(words, /Dialogue: 2 lines by "host"/);
       assert.deepEqual(result.structuredContent?.standIn, {
-        motions: ["Talk"],
+        motions: [],
       });
     }
   });

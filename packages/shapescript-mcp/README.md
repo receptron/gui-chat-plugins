@@ -291,7 +291,6 @@ dialogue {
 }
 vrm "Ani.vrm" {
     name "host"
-    motion "Talk.vrma"
 }
 ```
 
@@ -365,6 +364,9 @@ vrm "Ani.vrm" {
     gaze target "orb" start 0 duration 5 blend 0.3 weight 1
 }
 ```
+
+A camera skipped for its `fov` (half-turns, above 0 and under 1), or a `gaze camera` with no
+positioned camera, is refused by `check_shapescript` and `present_shapescript`.
 
 `gaze` turns the head, neck and eyes, within their limits, toward a named object of the script
 (here `"orb"`), followed as it moves, or a point (`gaze target 1 1.5 2 duration 5`), in world

@@ -95,7 +95,7 @@ function talkAdvice(node: VrmNode, spoken: boolean): string[] {
   return [
     ...(fast
       ? [
-          "A higher `speed` plays `Talk.vrma`'s gestures at a faster tempo (not larger), which may look restless for calm speech. If calm is what you meant, try `speed 1` or lower.",
+          "A higher `speed` plays `Talk.vrma`'s gestures at a faster tempo (not larger). For calm speech do not use `Talk.vrma`, even at `speed 1`: take the `motion` out and keep her still with relaxed arms, a blink, a small smile and `gaze camera` (the guide's `dialogue` example). Keep it only where expressive gesturing is meant.",
         ]
       : []),
     ...(silent
@@ -131,11 +131,12 @@ function leapAdvice(
   ];
 }
 
-/** The advice for a script that built, one paragraph each. */
-export function aniAdvice(script: string): string[] {
+/** The advice for a script that built, one paragraph each. `speaks` says a
+ *  recording is still to be written into it (a `// @yomi` line). */
+export function aniAdvice(script: string, speaks = false): string[] {
   const nodes = parseShapeScript(script);
   const vrms = vrmsIn(nodes);
-  const spoken = nodes.some(({ type }) => type === "dialogue");
+  const spoken = speaks || nodes.some(({ type }) => type === "dialogue");
   const anis = vrms.filter(isAni);
   // Each paragraph is a fixed text said once, so the whole stays short however
   // many Ani a script places.
