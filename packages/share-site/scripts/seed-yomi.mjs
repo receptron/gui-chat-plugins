@@ -88,6 +88,11 @@ const FILES = [
     BINARY,
     "56b479360aad9f367aeb8cef908f9201cf48b4555e488c5f4590c9dfcd978bb6",
   ],
+  [
+    "NOTICE.txt",
+    "text/plain; charset=utf-8",
+    "150eb28f9c3e62e4fea7184d85bef1350f9aacb728d78e2154871fb881504e01",
+  ],
 ];
 
 const site = fileURLToPath(new URL("..", import.meta.url));

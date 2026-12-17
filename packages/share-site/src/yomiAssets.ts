@@ -23,7 +23,11 @@ export const YOMI_FILES: ReadonlyMap<string, string> = new Map([
   ["models/f0n_w16.onnx", BINARY],
   ["models/dec_w16.onnx", BINARY],
   ["voices/jf_alpha.bin", BINARY],
+  ["NOTICE.txt", "text/plain; charset=utf-8"],
 ]);
+
+/** The licenses and notices of the files, named on each answer. */
+const LICENSE_LINK = `<${PREFIX}NOTICE.txt>; rel="license"`;
 
 const notFound = (): Response => new Response("not found", { status: 404 });
 
@@ -51,6 +55,7 @@ export async function yomiAsset(
       "cache-control": "public, max-age=31536000, immutable",
       "access-control-allow-origin": "*",
       "x-content-type-options": "nosniff",
+      link: LICENSE_LINK,
     },
   });
 }

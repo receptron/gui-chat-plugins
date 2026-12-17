@@ -188,14 +188,17 @@ lib/core.mjs  lib/kokoro.mjs
 ort/ort.wasm.min.mjs  ort/ort-wasm-simd-threaded.mjs  ort/ort-wasm-simd-threaded.wasm
 models/enc_w16.onnx  models/f0n_w16.onnx  models/dec_w16.onnx
 voices/jf_alpha.bin
+NOTICE.txt
 ```
+
+Each is answered with `Link: </yomi/v1/NOTICE.txt>; rel="license"`.
 
 Set it up in this order, from `packages/share-site`, with those files in one directory laid out as
 above:
 
 ```bash
 node scripts/seed-yomi.mjs <asset directory>            # dry run, offline: checks SHA-256s
-node scripts/seed-yomi.mjs <asset directory> --upload   # after the license checks below
+node scripts/seed-yomi.mjs <asset directory> --upload   # publishes: see the licenses below
 yarn deploy
 wrangler secret put YOMI_ORIGIN --config worker/wrangler.toml       # https://…
 wrangler secret put YOMI_SERVICE_KEY --config worker/wrangler.toml
@@ -208,21 +211,28 @@ line: the tests use a fake speech server.
 The pinned SHA-256s are in the script. Since a cache keeps each address for good, never upload other
 bytes under `v1`: add a `v2`.
 
-**Licenses and attribution.** Uploading publishes these files, so check each before the first upload
-and whenever one changes. Nothing here has confirmed them.
+To redeploy, or to fill another bucket, the pinned files already served at
+`https://share.mulmocast.com/yomi/v1/` can be the asset directory. A `yarn deploy` alone leaves the
+bucket as it is and needs no seeding. From `packages/share-site`:
 
-- `ort/*`: ONNX Runtime Web 1.31.1, MIT by its header. Give Microsoft's copyright and license
-  notice.
-- `models/*.onnx`: the model card of `receptron/yomiscript-kokoro` on Hugging Face, and of
-  Kokoro-82M, which it is named for: license, notices, training-data credits.
-- `voices/jf_alpha.bin`: the voice's entry in Kokoro's voice list: license and any credit.
-- `lib/core.mjs`, `lib/kokoro.mjs`: the license of the `@yomiscript` packages they are jsDelivr
-  bundles of (named in their headers).
-- `prosody_*.mjs`, `word_gain.mjs`: their authors' terms, and where the numbers in `word_gain.mjs`
-  came from.
+```bash
+assets=$(mktemp -d)
+for file in prosody_runtime.mjs prosody_worker.mjs word_gain.mjs lib/core.mjs lib/kokoro.mjs \
+  ort/ort.wasm.min.mjs ort/ort-wasm-simd-threaded.mjs ort/ort-wasm-simd-threaded.wasm \
+  models/enc_w16.onnx models/f0n_w16.onnx models/dec_w16.onnx voices/jf_alpha.bin NOTICE.txt; do
+  curl --fail --create-dirs -o "$assets/$file" "https://share.mulmocast.com/yomi/v1/$file"
+done
+node scripts/seed-yomi.mjs "$assets"            # checks every SHA-256
+node scripts/seed-yomi.mjs "$assets" --upload
+```
 
-No license or notice file is among the files served: where one asks for its text to travel with the
-files, add it to the site before uploading.
+Until `NOTICE.txt` has been uploaded and the worker that names it deployed, its download fails: copy
+it into the directory from the staging input instead.
+
+**Licenses and attribution.** Uploading publishes these files. `NOTICE.txt`, served beside them,
+carries the Apache-2.0 license for YomiScript and Kokoro, the MIT license for ONNX Runtime Web and
+the third-party notices. Whenever a file changes, check its terms and the notice again; a changed
+notice is other bytes too, so it also needs a new version.
 
 `manifold-3d`, ShapeScript's optional CSG kernel, is left out of the worker
 (`worker/no-manifold.ts`): the server never calls it.

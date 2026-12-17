@@ -29,7 +29,8 @@ describe("the speech files", () => {
     yomiAsset(new Request(`${SITE}${path}`, { method }), bucketOf(asked), SITE);
 
   it("serves each with its type, for any page, for good", async () => {
-    assert.equal(YOMI_FILES.size, 12);
+    assert.equal(YOMI_FILES.size, 13);
+    assert.equal(YOMI_FILES.get("NOTICE.txt"), "text/plain; charset=utf-8");
     for (const [file, type] of YOMI_FILES) {
       const asked: string[] = [];
       const answered = await ask(`/yomi/v1/${file}`, "GET", asked);
@@ -48,6 +49,10 @@ describe("the speech files", () => {
         "public, max-age=31536000, immutable",
       );
       assert.equal(answered.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(
+        answered.headers.get("link"),
+        '</yomi/v1/NOTICE.txt>; rel="license"',
+      );
     }
     assert.equal(
       YOMI_FILES.get("ort/ort-wasm-simd-threaded.wasm"),
