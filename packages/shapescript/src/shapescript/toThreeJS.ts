@@ -127,10 +127,16 @@ import {
   MAX_VRM_INSTANCES,
   VRM_BONE_KEY,
   VRM_KEY,
+  MAX_VRM_MOTION_SECONDS,
   type VrmLibrary,
 } from "./vrm";
 import { vrmDanceTracks } from "./vrmDance";
 import { vrmMotionTracks } from "./vrmMotion";
+import {
+  MAX_VRM_GESTURES,
+  vrmGestureTracks,
+  type VrmGesture,
+} from "./vrmGesture";
 import { minkowskiSum } from "./minkowski";
 import {
   MAX_BEVEL_SEGMENTS,
@@ -2367,9 +2373,11 @@ export class Converter {
       this.chargeCopies([...positions.values()].reduce((a, b) => a + b, 0));
       // (Before it is placed: a dance or a motion is worked out in the
       // model's space.)
+      const before = this.tracks.length;
       if (node.dance) this.danceVrm(node, group, what);
       if (node.motion) this.moveVrm(node, group, what);
-      if (node.dance || node.motion) this.followVrm(group);
+      if (node.gestures) this.gestureVrm(node, group, before, what);
+      if (node.dance || node.motion || node.gestures) this.followVrm(group);
       this.applyExplicitTransforms(group, node.properties, true);
       this.applyCurrentTransform(group);
     } catch (error) {
@@ -2438,6 +2446,90 @@ export class Converter {
         { motion, speed, repeat },
         refuse,
         asked.line ?? node.line,
+      ),
+    );
+  }
+
+  /** A `vrm`'s `gesture` lines, over its own tracks (from `first` on). */
+  private gestureVrm(
+    node: VrmNode,
+    group: THREE.Group,
+    first: number,
+    what: string,
+  ): void {
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const lines = node.gestures ?? [];
+    if (lines.length > MAX_VRM_GESTURES)
+      throw refuse(
+        `has ${lines.length} gestures, and the most is ${MAX_VRM_GESTURES}`,
+      );
+    const gestures = lines.map((line): VrmGesture => {
+      const at = `its \`gesture\` on line ${line.line}`;
+      const number = (value: Expression): number =>
+        this.evaluator.evaluateToNumber(value);
+      const start = number(line.start);
+      const duration = number(line.duration);
+      if (!(start >= 0))
+        throw refuse(`needs ${at} to \`start\` at 0 or more, not ${start}`);
+      if (!(duration >= 0.1))
+        throw refuse(
+          `needs ${at} to have a \`duration\` of 0.1 or more, not ${duration}`,
+        );
+      if (!(start + duration <= MAX_VRM_MOTION_SECONDS))
+        throw refuse(`needs ${at} to end by ${MAX_VRM_MOTION_SECONDS} seconds`);
+      const blend = line.blend
+        ? number(line.blend)
+        : Math.min(0.25, duration / 4);
+      if (!(blend >= 0 && blend <= duration / 2))
+        throw refuse(
+          `needs ${at} to have a \`blend\` from 0 to half its \`duration\`, not ${blend}`,
+        );
+      const gesture: VrmGesture = {
+        kind: line.kind,
+        start,
+        duration,
+        blend,
+        ...(line.side ? { side: line.side } : {}),
+        ...(line.bone === undefined ? {} : { bone: line.bone }),
+        ...(line.ease ? { ease: line.ease } : {}),
+      };
+      if (line.kind !== "bone") return gesture;
+      if (line.keys.length === 0 || line.keys.length > MAX_POSE_KEYS)
+        throw refuse(`needs ${at} to have 1 to ${MAX_POSE_KEYS} \`key\` lines`);
+      let last = -1;
+      gesture.keys = line.keys.map((key) => {
+        const on = `its \`key\` on line ${key.line}`;
+        const time = number(key.time);
+        if (!(time >= 0 && time <= duration && time > last))
+          throw refuse(
+            `needs ${on} at a time from 0 to the gesture's \`duration\`, later than the key before, not ${time}`,
+          );
+        last = time;
+        if (!key.orientation || key.position || key.size)
+          throw refuse(
+            `needs ${on} to give an \`orientation\` and nothing else`,
+          );
+        const turn = this.animateValues(
+          key.orientation,
+          "orientation",
+          refuse,
+          on,
+        );
+        if (turn.some((each) => Math.abs(each) > 1))
+          throw refuse(
+            `needs the \`orientation\` of ${on} within -1 to 1 half-turns`,
+          );
+        return { time, turn };
+      });
+      return gesture;
+    });
+    this.tracks.push(
+      ...vrmGestureTracks(
+        group,
+        this.tracks.splice(first),
+        gestures,
+        refuse,
+        node.line,
       ),
     );
   }

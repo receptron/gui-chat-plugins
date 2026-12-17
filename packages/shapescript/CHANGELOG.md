@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.11.0
+
+- **A VRM character can act**: `gesture wave right start 0.3 duration 2`, `point`, `nod` and `shake`
+  inside `vrm "name" { … }`, laid over its `motion` or `dance` (or neither) with a smooth fade in
+  and out. Only the gesture's own bones change.
+- `gesture bone "name" start s duration d { key … }` keys any humanoid bone in the same way.
+
 ## 8.10.0
 
 - **A VRM character can play a VRM Animation**: `vrm "avatar.vrm" { motion "walk.vrma" }`, with

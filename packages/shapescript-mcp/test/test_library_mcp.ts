@@ -430,6 +430,21 @@ describe('vrm "Ani" where the library is searched', () => {
       assert.match(wordsOf(result), /could not give Ani/);
     });
 
+  it("is how the guide writes gestures, checked and shown pinned", async () => {
+    const example = wordsOf(await call(env, GUIDE_TOOL, {}))
+      .split("```")
+      .find((block) => block.includes("gesture wave right"));
+    assert.ok(example?.includes('vrm "Ani" {'));
+    for (const name of [CHECK_TOOL, PRESENT_TOOL]) {
+      const result = await call(env, name, { title: "Ani", script: example });
+      assert.ok(!result.isError, wordsOf(result));
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Walk"],
+        avatars: [LATEST],
+      });
+    }
+  });
+
   it("is not taken without a library", async () => {
     const result = await call(base, CHECK_TOOL, { script });
     assert.match(wordsOf(result), /does not build/);

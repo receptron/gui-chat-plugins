@@ -84,6 +84,7 @@ import {
   TextNode,
   VrmNode,
   VrmMotionNode,
+  VrmGestureNode,
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
@@ -2895,6 +2896,15 @@ export class Parser {
         this.skipNewlines();
         continue;
       }
+      if (
+        this.isWord(token, "gesture") &&
+        this.peek().line === token.line &&
+        !this.isTaken("gesture")
+      ) {
+        (node.gestures ??= []).push(this.parseVrmGesture());
+        this.skipNewlines();
+        continue;
+      }
       const more = this.parseProperties();
       if (Object.keys(more).length === 0) break;
       Object.assign(node.properties, more);
@@ -2906,12 +2916,77 @@ export class Parser {
     );
     if (other !== undefined || token.type !== TokenType.RBRACE)
       throw new ParseError(
-        "`vrm` takes `position`, `orientation`, `size`, `name`, and `motion` or `dance`: a VRM model keeps its own materials",
+        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, and `gesture`: a VRM model keeps its own materials",
         token.line,
         token.column,
       );
     this.advance();
     return node;
+  }
+
+  /** `gesture KIND [left|right | "bone"] start s duration d [blend b]`, on
+   *  one line; a `gesture bone` then has a block of `key` lines. */
+  private parseVrmGesture(): VrmGestureNode {
+    const { line } = this.advance(); // consume 'gesture'
+    const usage =
+      '`gesture wave right start 0.3 duration 2`, `gesture nod start 0 duration 1`, or `gesture bone "head" start 0 duration 2 { key 0 orientation 0 … }`';
+    const fail = (why: string, at = this.current()): ParseError =>
+      new ParseError(`${why} — ${usage}`, at.line, at.column);
+    const word = (): string | undefined =>
+      this.current().line === line ? String(this.current().value) : undefined;
+    const kind = (["wave", "point", "nod", "shake", "bone"] as const).find(
+      (each) => each === word(),
+    );
+    if (!kind)
+      throw fail("A `gesture` is `wave`, `point`, `nod`, `shake` or `bone`");
+    this.advance();
+    const node: Partial<VrmGestureNode> = { kind, keys: [], line };
+    if (kind === "wave" || kind === "point") {
+      const side = (["left", "right"] as const).find((each) => each === word());
+      if (!side)
+        throw fail(`A \`gesture ${kind}\` needs \`left\` or \`right\``);
+      node.side = side;
+      this.advance();
+    }
+    if (kind === "bone") {
+      if (this.current().type !== TokenType.STRING || word() === undefined)
+        throw fail("A `gesture bone` needs the bone's name in quotes");
+      node.bone = String(this.advance().value);
+    }
+    for (;;) {
+      const option = (["start", "duration", "blend"] as const).find(
+        (each) => each === word(),
+      );
+      if (option === undefined) break;
+      if (node[option]) throw fail(`A \`gesture\` has one \`${option}\``);
+      this.advance();
+      node[option] = this.parseExpression();
+    }
+    if (!node.start || !node.duration)
+      throw fail("A `gesture` needs `start` and `duration`, on its line");
+    if (kind !== "bone") {
+      this.expectEndOfStatement();
+      return node as VrmGestureNode;
+    }
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (this.current().type !== TokenType.RBRACE) {
+      const token = this.current();
+      if (this.isWord(token, "key")) node.keys?.push(this.parseAnimateKey());
+      else if (this.isWord(token, "ease")) {
+        this.advance();
+        const ease = (["linear", "smooth", "hold"] as const).find(
+          (each) => each === String(this.current().value),
+        );
+        if (!ease) throw fail("`ease` is `linear`, `smooth` or `hold`");
+        node.ease = ease;
+        this.advance();
+      } else throw fail("A `gesture bone` holds `key` and `ease` lines", token);
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    return node as VrmGestureNode;
   }
 
   /** `motion "walk.vrma" [speed n] [repeat n]`, the options on its line. */

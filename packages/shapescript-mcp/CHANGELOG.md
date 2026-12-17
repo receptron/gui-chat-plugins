@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
+- The instructions and the guide say how to write gestures over a `vrm`: `wave` and `point` (left
+  or right), `nod`, `shake` and `gesture bone` keys, over a `motion` or a `dance`, or alone. The
+  stand-in figure the server checks with now has every humanoid bone (the added ones have no box,
+  so its size and counts are as before).
+- The view has a new address, `ui://shapescript/view-0.12.0.html`; the address of 0.11.0 is still
+  answered, as the earlier ones are.
 - Where the avatar library is searched, "Ani" is the library's Ani (by id): a new script may write
   `vrm "Ani"`, which is pinned to her latest public version. The bundled `Ani.vrm` is unchanged.
 
