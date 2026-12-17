@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Where the avatar library is searched, "Ani" is the library's Ani (by id): a new script may write
+  `vrm "Ani"`, which is pinned to her latest public version. The bundled `Ani.vrm` is unchanged.
+
 ## 0.11.0
 
 - The avatar library: a new page, `avatar-preview.html` (exported like `animation.html`), shows a

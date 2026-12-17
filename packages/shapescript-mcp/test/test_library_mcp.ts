@@ -21,6 +21,11 @@ import {
   type ToolResult,
 } from "../src/index";
 import { ANI_ORIGIN } from "../src/ani";
+import {
+  latestLibraryAni,
+  LIBRARY_ANI_ID,
+  pinLibraryAni,
+} from "../src/libraryAni";
 import { challengeOf, site, type Site } from "@gui-chat-plugin/mcp-site";
 import { database, fakeX } from "../scripts/sqlite";
 
@@ -304,5 +309,145 @@ describe("sharing a model with a shared avatar", () => {
     const result = await call(env, SHARE_TOOL, { ...args, script }, token);
     assert.equal(result.structuredContent?.shared, true, wordsOf(result));
     assert.deepEqual(checked, [REF]);
+  });
+});
+
+describe('vrm "Ani" where the library is searched', () => {
+  const sha = (digit: string) => digit.repeat(64);
+  const refOf = (version: string, digit: string, id = LIBRARY_ANI_ID) =>
+    `avatars/${id}/${version}/${sha(digit)}.vrm`;
+  const item = (version: string, digit: string, id = LIBRARY_ANI_ID) => ({
+    id,
+    version,
+    visibility: "public",
+    sha256: sha(digit),
+    ref: refOf(version, digit, id),
+  });
+  const LATEST = refOf("1.10.0", "c");
+  const items = [
+    { ...item("3.0.0", "d"), visibility: "unlisted" },
+    { ...item("2.0.0", "e"), visibility: "private" },
+    item("1.2.0", "a"),
+    item("1.10.0", "c"),
+    item("1.9.0", "b"),
+    item("9.0.0", "d", ID),
+    { ...item("8.0.0", "e"), ref: refOf("8.0.0", "e", ID) },
+    { ...item("7.0.0", "f"), sha256: sha("0") },
+  ];
+  const asked: unknown[][] = [];
+  const env: McpEnv = {
+    ...base,
+    searchAvatars: async (...args) => {
+      asked.push(args);
+      return { items };
+    },
+  };
+  const script = 'vrm "Ani" {\n    motion "Walk.vrma"\n}\nvrm "Ani"';
+
+  it("takes the latest version of her id alone", () => {
+    assert.equal(latestLibraryAni({ items }), LATEST);
+    for (const answer of [null, {}, { items: [item("1.0.0", "a", ID)] }])
+      assert.equal(latestLibraryAni(answer), null);
+  });
+
+  it("rewrites the command, not comments or strings", () => {
+    const kept = [
+      '// vrm "Ani"',
+      '/* a /* nested */\nvrm "Ani" */',
+      'print "vrm \\"Ani\\""',
+      'print vrm "Ani"',
+      'vrm "Ani.vrm"',
+      `vrm "${REF}"`,
+      'vrm\n"Ani"',
+      'define vrm 1\nvrm "Ani"',
+    ];
+    for (const source of kept)
+      assert.equal(pinLibraryAni(source, LATEST), source);
+    assert.equal(
+      pinLibraryAni('group { vrm /* her */ "Ani" }', LATEST),
+      `group { vrm /* her */ "${LATEST}" }`,
+    );
+  });
+
+  for (const name of [CHECK_TOOL, PRESENT_TOOL])
+    it(`is pinned once for ${name}`, async () => {
+      asked.length = 0;
+      const result = await call(env, name, { title: "Ani", script });
+      assert.deepEqual(asked, [["", LIBRARY_ANI_ID]]);
+      const pinned = script.replaceAll('"Ani"', `"${LATEST}"`);
+      assert.equal(result.structuredContent?.script, pinned);
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Walk"],
+        avatars: [LATEST],
+      });
+      if (name === PRESENT_TOOL)
+        assert.equal(
+          (result._meta?.shape as { script: string }).script,
+          pinned,
+        );
+    });
+
+  it("is pinned in what is drafted and shared", async () => {
+    const signed = await signedIn(env);
+    const shown = await call(
+      signed.env,
+      PRESENT_TOOL,
+      { title: "Ani", script },
+      signed.token,
+    );
+    const { draft } = shown.structuredContent as { draft: string };
+    asked.length = 0;
+    const shared = await call(
+      signed.env,
+      SHARE_TOOL,
+      { draft, acceptLicense: true },
+      signed.token,
+    );
+    assert.equal(shared.structuredContent?.shared, true, wordsOf(shared));
+    const source = (shared._meta?.shape as { script: string }).script;
+    assert.ok(source.includes(LATEST) && !source.includes('"Ani"'));
+    assert.deepEqual(asked, []);
+    const direct = await call(
+      signed.env,
+      SHARE_TOOL,
+      { title: "Another", script, acceptLicense: true },
+      signed.token,
+    );
+    assert.ok(String(direct.structuredContent?.script).includes(LATEST));
+  });
+
+  for (const [what, searchAvatars] of [
+    ["is down", async () => Promise.reject(new Error("down"))],
+    ["has no version", async () => ({ items: [] })],
+  ] as const)
+    it(`shows nothing when the library ${what}`, async () => {
+      const result = await call({ ...base, searchAvatars }, PRESENT_TOOL, {
+        title: "Ani",
+        script,
+      });
+      assert.equal(result.isError, true);
+      assert.equal(result._meta, undefined);
+      assert.match(wordsOf(result), /could not give Ani/);
+    });
+
+  it("is not taken without a library", async () => {
+    const result = await call(base, CHECK_TOOL, { script });
+    assert.match(wordsOf(result), /does not build/);
+  });
+
+  it("is promoted only where the library is searched", async () => {
+    for (const [given, expected] of [
+      [env, true],
+      [base, false],
+    ] as const) {
+      const { instructions } = await ask<{ instructions: string }>(
+        given,
+        "initialize",
+      );
+      const described = JSON.stringify(await toolsOf(given));
+      const guide = wordsOf(await call(given, GUIDE_TOOL, {}));
+      for (const words of [instructions, described, guide])
+        assert.equal(words.includes(LIBRARY_ANI_ID), expected);
+    }
   });
 });

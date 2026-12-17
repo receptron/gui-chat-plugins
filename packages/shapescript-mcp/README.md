@@ -199,6 +199,20 @@ is the one in its name; the view follows no redirect for it. That origin must an
 (CORS). The server fetches nothing: its stand-in checks the form of the reference, not that the
 file is there. `get_motion_info`'s numbers are Ani's and not another avatar's.
 
+### "Ani" where the library is searched
+
+With `searchAvatars`, "Ani" means the library's avatar `7ee8fce67a9c0680` (by snakajima), not an
+avatar of that name and not the bundled `Ani.vrm`: the instructions, tool descriptions and guide
+say so. A new script given to `check_shapescript`, `present_shapescript`, `render_frames` or
+`share_shapescript` may write `vrm "Ani"`. The server asks `searchAvatars("", id)` once and pins
+the highest version marked `visibility: "public"` before anything reads the script; the answer
+(`structuredContent.script`), the view, the draft and the shared model carry the pinned script. If
+no valid version can be had, the call fails: the bundled file is never put in its place.
+
+`Ani.vrm`, pinned refs, drafts and shared models stay as written. Without `searchAvatars`,
+`vrm "Ani"` is not a name. `get_motion_info`'s numbers are measured on the bundled `Ani.vrm`, so
+for the library's Ani they are only a guide.
+
 ### How she moves: `get_motion_info`
 
 `{ motion: "Jump.vrma", sampleInterval?: 0.1, bones?: [...], model?: "Ani.vrm" }` answers JSON

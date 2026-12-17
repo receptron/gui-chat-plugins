@@ -50,6 +50,13 @@ import {
 } from "./ani";
 import { standIn } from "./standin";
 import {
+  latestLibraryAni,
+  LIBRARY_ANI_ID,
+  LIBRARY_ANI_NAME,
+  pinLibraryAni,
+  writesLibraryAni,
+} from "./libraryAni";
+import {
   describeReview,
   frameSize,
   frameTimes,
@@ -111,8 +118,9 @@ export const SERVER_VERSION = "0.11.0";
 export type McpEnv = Env & {
   /** The host's library of shared avatars: those matching `query`, or with
    *  `id` the versions of that one. With it `search_avatars` and
-   *  `list_avatar_versions` are offered. It answers public avatars only, as
-   *  `{ items: [{ id, owner, name, version, license, ref, bytes, sha256 }] }`. */
+   *  `list_avatar_versions` are offered. It answers nothing private, as
+   *  `{ items: [{ id, owner, name, version, visibility, license, ref, bytes,
+   *  sha256 }] }`; `vrm "Ani"` takes only a version marked `public`. */
   searchAvatars?: (query: string, id?: string) => Promise<unknown>;
   /** Whether a shared avatar's ref may still be published: false for one that
    *  is private, withdrawn or unavailable. Asked before a script is shared. */
@@ -174,10 +182,13 @@ const UPLOADS = `A user uploads their own avatar at ${AVATAR_UPLOADS}`;
  *  else. */
 const VRMS_HERE = `The only VRMs here are the bundled \`vrm "${ANI_AVATAR}"\` and public shared avatars by their exact ref, ${AVATAR_REF}. The only motions, for any of them, are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")}: no other file, no URL and no file of the user's.`;
 
-const INSTRUCTIONS: string[] = [
+/** Said where the library is searched: which avatar "Ani" is. */
+const PREFERS_ANI = `When the user asks for Ani, use the Avatar Library's Ani (id ${LIBRARY_ANI_ID}, by snakajima): write \`vrm "${LIBRARY_ANI_NAME}"\`, which this server pins to her latest public version (or call ${AVATAR_VERSIONS_TOOL} with that id and write the latest version's ref). Do not choose her by name from ${SEARCH_AVATARS_TOOL}. The bundled \`vrm "${ANI_AVATAR}"\` is another file: write it only when the user asks for that file, or a script already names it. A script that already pins a ref keeps it. If the library cannot give her, tell the user; do not switch to the bundled one. ${MOTION_TOOL}'s numbers are measured on the bundled ${ANI_AVATAR}, so for the library's Ani they are only a guide.`;
+
+const instructions = (library: boolean): string[] => [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
-  `There is one bundled 3D character, Ani, for dancing, walking, talking gestures and the like: \`vrm "${ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. None has lip sync: never say or imply that a mouth moves with speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
+  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. None has lip sync: never say or imply that a mouth moves with speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -192,7 +203,9 @@ const SEARCHES = `Shared avatars are found with ${SEARCH_AVATARS_TOOL}, and one 
 /** What a host is told of the server, as this deployment is. */
 const instructionsOf = (env: McpEnv): string =>
   [
-    ...INSTRUCTIONS,
+    // (First: a host may keep only the beginning.)
+    ...(env.searchAvatars ? [PREFERS_ANI] : []),
+    ...instructions(Boolean(env.searchAvatars)),
     ...(env.animation ? [ANIMATES] : []),
     ...(env.searchAvatars ? [SEARCHES] : []),
     shares(env) ? SHARES : KEEPS_NOTHING,
@@ -201,52 +214,56 @@ const instructionsOf = (env: McpEnv): string =>
 
 /** What comes before the language reference: what differs here from the hosts
  *  the reference was written for, and the rules most often missed. */
-const FIRST = [
-  "# Before you write",
-  "",
-  `- Show a model with ${PRESENT_TOOL} (a title and the script). It is built first: a script that fails is not shown, and the answer names the line.`,
-  "- ONE STATEMENT PER LINE. `sphere { position 0 1 0 size 2 }` is refused: each property goes on its own line.",
-  "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
-  "- `orientation` and `rotate` take HALF-TURNS (0.5 = 90°), as roll yaw pitch. `sin` / `cos` take radians.",
-  "- Y is up. One unit is one metre in a USDZ opened in AR.",
-  "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
-  "- Build a long model along ONE axis and keep it there: give every part its place with `position` in the same frame, and avoid turning the whole body with `orientation` when its details are placed without it.",
-  "- A CHARACTER from reference pictures (a rig `anime` with an `animeHead` block; the reference tells its `front` and `side` lines and landmarks): pictures go in `textures` of " +
-    `${CHECK_TOOL} and ${PRESENT_TOOL}, each { name, data: base64 of a PNG }, and the script names them (\`front "front.png"\`). Where the host gives tools its generated or attached files (ChatGPT), pass them as \`frontImage\` and \`sideImage\` instead: they are read as "front.png" and "side.png". ` +
-    'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage` or `sideImage`, from the host\'s own file service (https, oaiusercontent.com only), at most 2 files of 1500000 bytes each, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
-    "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
-    "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
-    `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
-  "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (none for a model with a `vrm`). A lattice is still best written as loose overlapping parts with no `union` block.",
-  "",
-  "## VRM characters: the bundled Ani, and shared avatars",
-  "",
-  "```",
-  "camera {",
-  "    position 0 1 3.5",
-  "}",
-  `vrm "${ANI_AVATAR}" {`,
-  '    motion "Salsa.vrma" speed 1 repeat 2',
-  "}",
-  "```",
-  "",
-  `- ${VRMS_HERE} Names are case-sensitive.`,
-  `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
-  `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
-  "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained or blended.",
-  `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} VRMs in a script; not inside a boolean, builder or \`physics\` body.`,
-  `- ${MOTION_TOOL} gives, for each motion, its duration, how far the hips travel, when she takes off and lands, and where her bones are over time, in metres: use it to time and place things by her movement. Its numbers are for the bundled ${ANI_AVATAR} only.`,
-  "- No lip sync, no facial expressions, no look-at: a `dialogue` shows captions and plays sound, and her mouth does not move.",
-  "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
-  "",
-  "# ShapeScript reference",
-  "",
-].join("\n");
+const first = (library: boolean): string =>
+  [
+    "# Before you write",
+    "",
+    ...(library ? [`- ${PREFERS_ANI}`] : []),
+    `- Show a model with ${PRESENT_TOOL} (a title and the script). It is built first: a script that fails is not shown, and the answer names the line.`,
+    "- ONE STATEMENT PER LINE. `sphere { position 0 1 0 size 2 }` is refused: each property goes on its own line.",
+    "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
+    "- `orientation` and `rotate` take HALF-TURNS (0.5 = 90°), as roll yaw pitch. `sin` / `cos` take radians.",
+    "- Y is up. One unit is one metre in a USDZ opened in AR.",
+    "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
+    "- Build a long model along ONE axis and keep it there: give every part its place with `position` in the same frame, and avoid turning the whole body with `orientation` when its details are placed without it.",
+    "- A CHARACTER from reference pictures (a rig `anime` with an `animeHead` block; the reference tells its `front` and `side` lines and landmarks): pictures go in `textures` of " +
+      `${CHECK_TOOL} and ${PRESENT_TOOL}, each { name, data: base64 of a PNG }, and the script names them (\`front "front.png"\`). Where the host gives tools its generated or attached files (ChatGPT), pass them as \`frontImage\` and \`sideImage\` instead: they are read as "front.png" and "side.png". ` +
+      'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage` or `sideImage`, from the host\'s own file service (https, oaiusercontent.com only), at most 2 files of 1500000 bytes each, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
+      "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
+      "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
+      `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
+    "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (none for a model with a `vrm`). A lattice is still best written as loose overlapping parts with no `union` block.",
+    "",
+    library
+      ? "## VRM characters: Ani, and shared avatars"
+      : "## VRM characters: the bundled Ani, and shared avatars",
+    "",
+    "```",
+    "camera {",
+    "    position 0 1 3.5",
+    "}",
+    `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
+    '    motion "Salsa.vrma" speed 1 repeat 2',
+    "}",
+    "```",
+    "",
+    `- ${VRMS_HERE} Names are case-sensitive.`,
+    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
+    `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
+    "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained or blended.",
+    `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} VRMs in a script; not inside a boolean, builder or \`physics\` body.`,
+    `- ${MOTION_TOOL} gives, for each motion, its duration, how far the hips travel, when she takes off and lands, and where her bones are over time, in metres: use it to time and place things by her movement. Its numbers are for the bundled ${ANI_AVATAR} only.`,
+    "- No lip sync, no facial expressions, no look-at: a `dialogue` shows captions and plays sound, and her mouth does not move.",
+    "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
+    "",
+    "# ShapeScript reference",
+    "",
+  ].join("\n");
 
 /** The language reference: the one the engine's own tool carries, so the two
  *  cannot drift apart. */
-export const guide = (): string =>
-  `${FIRST}${TOOL_DEFINITION.parameters.properties.script.description}`;
+export const guide = (library = false): string =>
+  `${first(library)}${TOOL_DEFINITION.parameters.properties.script.description}`;
 
 const SCRIPT_INPUT = {
   type: "string",
@@ -443,6 +460,20 @@ const AVATARS = [
   },
 ];
 
+const WRITES_ANI = ` For Ani, \`vrm "${LIBRARY_ANI_NAME}"\` in \`script\` is pinned to the latest public version of the library's Ani (id ${LIBRARY_ANI_ID}), and the pinned script is returned; prefer it to the bundled ${ANI_AVATAR}.`;
+
+/** What each tool's description adds where the library is searched. */
+const OF_ANI: Record<string, string> = {
+  [GUIDE_TOOL]: ` Read it for how to write Ani: the library's (\`vrm "${LIBRARY_ANI_NAME}"\`) is preferred to the bundled ${ANI_AVATAR}.`,
+  [CHECK_TOOL]: WRITES_ANI,
+  [PRESENT_TOOL]: WRITES_ANI,
+  [FRAMES_TOOL]: WRITES_ANI,
+  [SHARE_TOOL]: WRITES_ANI,
+  [MOTION_TOOL]: ` The library's Ani is another file: for her these numbers are only a guide.`,
+  [SEARCH_AVATARS_TOOL]: ` Do not choose Ani by name here: she is id ${LIBRARY_ANI_ID}, written \`vrm "${LIBRARY_ANI_NAME}"\`.`,
+  [AVATAR_VERSIONS_TOOL]: ` Ani's id is ${LIBRARY_ANI_ID}: when the user asks for Ani, use her latest version.`,
+};
+
 /** Sharing a model: offered where people sign in. */
 const SHARE = {
   name: SHARE_TOOL,
@@ -547,6 +578,15 @@ const framesTool = (drafts: boolean) => ({
  * tool's name, and in its `_meta`).
  */
 function toolsOf(env: McpEnv): unknown[] {
+  const described = <T extends { name: string; description: string }>(
+    tool: T,
+  ): T =>
+    env.searchAvatars
+      ? {
+          ...tool,
+          description: `${tool.description}${OF_ANI[tool.name] ?? ""}`,
+        }
+      : tool;
   type Offered =
     | (typeof TOOLS)[number]
     | ReturnType<typeof framesTool>
@@ -573,8 +613,8 @@ function toolsOf(env: McpEnv): unknown[] {
     ...(env.searchAvatars ? AVATARS : []),
   ];
   const sharing = sharingOf(env);
-  if (!sharing || !signsIn(env)) return offered;
-  return [...offered, SHARE].map((tool) => {
+  if (!sharing || !signsIn(env)) return offered.map(described);
+  return [...offered, SHARE].map(described).map((tool) => {
     // Sharing needs somebody; showing takes them where there is one (a draft
     // is kept for them), so a host that has a token sends it; the rest are
     // for anybody.
@@ -1181,7 +1221,64 @@ async function open(
   });
 }
 
+/** Whether a call's script is new input that writes `vrm "Ani"`. */
+function writesAni(
+  name: string,
+  args: Record<string, unknown>,
+  { env, user }: Calling,
+): args is Record<string, unknown> & { script: string } {
+  const takes =
+    name === CHECK_TOOL ||
+    name === PRESENT_TOOL ||
+    (name === FRAMES_TOOL && Boolean(env.animation)) ||
+    // (Nothing is looked up for somebody who cannot share.)
+    (name === SHARE_TOOL &&
+      shares(env) &&
+      Boolean(user?.handle) &&
+      !user?.blocked);
+  return (
+    takes &&
+    args.draft === undefined &&
+    typeof args.script === "string" &&
+    // (One too long is refused as it is, unread.)
+    args.script.length <= MOST_SCRIPT_BYTES &&
+    writesLibraryAni(args.script)
+  );
+}
+
+/** A call, with `vrm "Ani"` in its script pinned before anything reads it: the
+ *  library is asked once, and the answer carries the pinned script. */
 async function call(
+  name: string,
+  args: Record<string, unknown>,
+  calling: Calling,
+): Promise<ToolResult> {
+  const { searchAvatars } = calling.env;
+  if (!searchAvatars || !writesAni(name, args, calling))
+    return dispatch(name, args, calling);
+  const ref = latestLibraryAni(
+    await searchAvatars("", LIBRARY_ANI_ID).catch(() => null),
+  );
+  if (!ref)
+    return failed(
+      `Nothing was done: the Avatar Library could not give Ani (id ${LIBRARY_ANI_ID}) just now. Tell the user, and try again later. Do not put the bundled ${ANI_AVATAR} or another avatar in her place unless the user asks for it.`,
+    );
+  const script = pinLibraryAni(args.script, ref);
+  const result = await dispatch(name, { ...args, script }, calling);
+  return {
+    ...result,
+    content: [
+      ...result.content,
+      {
+        type: "text",
+        text: `\`vrm "${LIBRARY_ANI_NAME}"\` was pinned to \`vrm "${ref}"\`. The pinned script is in \`script\` of this answer: keep that ref, not "${LIBRARY_ANI_NAME}", when you send or change this model.`,
+      },
+    ],
+    structuredContent: { ...result.structuredContent, script },
+  };
+}
+
+async function dispatch(
   name: string,
   args: Record<string, unknown>,
   calling: Calling,
@@ -1190,7 +1287,7 @@ async function call(
   // (`FALLBACK` and `Sent` are below: types and constants, used at call time.)
   if (name === SHARE_TOOL && shares(env)) return share(args, calling);
   if (name === SHOW_TOOL && keeps(env)) return open(args, calling);
-  if (name === GUIDE_TOOL) return text(guide());
+  if (name === GUIDE_TOOL) return text(guide(Boolean(env.searchAvatars)));
   if (name === SEARCH_AVATARS_TOOL && env.searchAvatars) {
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > MOST_QUERY)
