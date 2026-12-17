@@ -27,6 +27,7 @@
   "scripts": {
     "build": "vite build --config vite.view.config.ts && vite build --config vite.animation.config.ts && node scripts/inline-view.mjs && vite build && tsc -p tsconfig.build.json && node scripts/build-preview.mjs",
     "dev": "tsx scripts/dev.ts",
+    "render-server": "tsx scripts/renderServer.ts",
     "motion-data": "tsx scripts/generate-motion-data.ts",
     "verify-animation": "tsx scripts/verify-animation.ts",
     "typecheck": "tsc --noEmit",

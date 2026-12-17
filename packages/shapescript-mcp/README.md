@@ -451,12 +451,31 @@ uses it): the page's requests are answered by Node, only for the files at `ANI_C
 Library references, one job at a time in a browser of its own, ended after 120 s. It is not part of the published package.
 `serviceAnimationHost(service)` POSTs the job as JSON to a service the deployment trusts, which
 answers the same JSON a page does (`WireResult`); share-site uses one if an `ANIMATION` service
-binding is there, and none is set up.
+binding is there, or else the `ANIMATION_URL` and `ANIMATION_TOKEN` secrets, and none is set up.
 
 ```bash
 yarn build   # at the root
 yarn workspace @gui-chat-plugin/shapescript-mcp verify-animation <out dir> [mulmocast-media clone]
 ```
+
+### A private renderer over HTTP
+
+`scripts/renderServer.ts` serves that renderer to a deployment that has no browser. It runs from a
+checkout of this repository (with its dev dependencies, puppeteer among them):
+
+```bash
+yarn build   # at the root
+export RENDERER_TOKEN=$(openssl rand -hex 32)
+yarn workspace @gui-chat-plugin/shapescript-mcp render-server
+```
+
+- It listens at `127.0.0.1:8792` (`RENDERER_HOST`, `RENDERER_PORT`), in plain HTTP: put a TLS
+  proxy in front for anything beyond the machine, and keep it private.
+- It does not start without a token of 32 characters or more. `POST /` with
+  `authorization: Bearer <token>` and an `application/json` job is all it answers, with a
+  `WireResult`. Errors say only what kind they are; the cause is logged on the machine.
+- A job is at most about 6 MB. One is drawn at a time and at most four are held; past that, 503.
+- Run it as an ordinary user, so Chrome's sandbox works. No flag turns the sandbox off.
 
 ## Serving it
 

@@ -9,13 +9,13 @@
 // answers at more than one (wrangler.toml).
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import { tidy } from "@gui-chat-plugin/mcp-site";
-import { serviceAnimationHost } from "@gui-chat-plugin/shapescript-mcp";
 import avatarPreview from "../../shapescript-mcp/dist/avatar-preview.html";
 import shapescriptView from "../../shapescript-mcp/dist/view.html";
 import type { AvatarBucket } from "../src/avatars";
+import { animationOf, type RendererBindings } from "../src/renderer";
 import { answer, type ShareEnv } from "../src/site";
 
-interface Bindings {
+interface Bindings extends RendererBindings {
   DB?: Database;
   /** Optional: without it the site has no Avatar Library. */
   AVATARS?: AvatarBucket;
@@ -23,9 +23,6 @@ interface Bindings {
   X_CLIENT_SECRET?: string;
   ADMIN_TOKEN?: string;
   SHARE_ORIGIN?: string;
-  /** Optional: a service of the deployment's own that draws a model in a
-   *  browser (a service binding). wrangler.toml binds none. */
-  ANIMATION?: { fetch: (request: Request) => Promise<Response> };
 }
 
 export default {
@@ -35,6 +32,8 @@ export default {
     if (bindings.DB) await tidy(bindings.DB);
   },
   async fetch(request: Request, bindings: Bindings): Promise<Response> {
+    // Optional (src/renderer.ts): wrangler.toml names none.
+    const animation = animationOf(bindings);
     const env: ShareEnv = {
       shapescriptView: async () => shapescriptView,
       avatarPreview: async () => avatarPreview,
@@ -46,9 +45,7 @@ export default {
         ? { xClientSecret: bindings.X_CLIENT_SECRET }
         : {}),
       ...(bindings.ADMIN_TOKEN ? { adminToken: bindings.ADMIN_TOKEN } : {}),
-      ...(bindings.ANIMATION
-        ? { animation: serviceAnimationHost(bindings.ANIMATION) }
-        : {}),
+      ...(animation ? { animation } : {}),
     };
     return answer(request, env);
   },

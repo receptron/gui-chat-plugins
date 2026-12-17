@@ -1,0 +1,215 @@
+// The private HTTP renderer's request handling: the other end of
+// `serviceAnimationHost`. A job is POSTed to `/` as JSON with a bearer token,
+// and a `WireResult` comes back. It draws with whatever `AnimationHost` it is
+// given (renderServer.ts gives it puppeteer's). Like the rest of scripts/, not
+// part of the published package.
+import { createHash, timingSafeEqual } from "node:crypto";
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
+import { textureAssetFromJson } from "@gui-chat-plugin/shapescript";
+import {
+  frameSize,
+  frameTimes,
+  toBase64,
+  type AnimationHost,
+  type AnimationJob,
+  type AnimationResult,
+  type WireResult,
+} from "../src/animation";
+import { MOST_SCRIPT_BYTES } from "../src/mcp";
+import { MOST_VIEW_TEXTURE_BYTES, type TexturesJson } from "../src/textures";
+
+export const LEAST_TOKEN_LENGTH = 32;
+
+/** The most bytes of one job: a script at its longest (escaped), the pictures
+ *  one model may carry as base64, and room for the rest. */
+export const MOST_JOB_BYTES =
+  MOST_SCRIPT_BYTES * 2 +
+  Math.ceil(MOST_VIEW_TEXTURE_BYTES / 3) * 4 +
+  64 * 1024;
+
+/** Long, printable and not one character or a short run repeated. It cannot
+ *  tell that a token is random: make it with `openssl rand -hex 32`. */
+export const strongToken = (token: unknown): boolean =>
+  typeof token === "string" &&
+  token.length >= LEAST_TOKEN_LENGTH &&
+  /^[\x21-\x7e]+$/.test(token) &&
+  new Set(token).size >= 10;
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const textures = (value: unknown): TexturesJson | undefined => {
+  if (!record(value)) return undefined;
+  let left = MOST_VIEW_TEXTURE_BYTES;
+  for (const json of Object.values(value)) {
+    if (json === null) continue;
+    const asset = textureAssetFromJson(json, left);
+    if (!asset) return undefined;
+    left -= asset.data.length;
+  }
+  return value as TexturesJson;
+};
+
+/** The job `value` is, or nothing: no field is defaulted and none ignored. */
+export function jobIn(value: unknown): AnimationJob | undefined {
+  if (!record(value)) return undefined;
+  const {
+    kind,
+    script,
+    width,
+    height,
+    times,
+    textures: sent,
+    ...unknown
+  } = value;
+  if (Object.keys(unknown).length) return undefined;
+  if (
+    typeof script !== "string" ||
+    script.trim() === "" ||
+    Buffer.byteLength(script) > MOST_SCRIPT_BYTES
+  )
+    return undefined;
+  if (typeof width !== "number" || typeof height !== "number") return undefined;
+  const size = frameSize(width, height);
+  if (!size.ok) return undefined;
+  const pictures = sent === undefined ? undefined : textures(sent);
+  if (sent !== undefined && !pictures) return undefined;
+  const scene = {
+    script,
+    ...size.value,
+    ...(pictures ? { textures: pictures } : {}),
+  };
+  if (kind === "review" && times === undefined) return { kind, ...scene };
+  if (kind !== "frames") return undefined;
+  const asked = frameTimes(times);
+  return asked.ok ? { kind, ...scene, times: asked.value } : undefined;
+}
+
+const toWire = (result: AnimationResult): WireResult =>
+  result.kind === "frames" ? { ...result, png: toBase64(result.png) } : result;
+
+const digest = (text: string): Buffer =>
+  createHash("sha256").update(text).digest();
+
+/** Every answer is JSON, and an error says no more than its own few words. */
+const reply = (
+  outgoing: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): void => {
+  outgoing.writeHead(status, {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    ...headers,
+  });
+  outgoing.end(JSON.stringify(body));
+};
+
+/** An answer given without the whole body: what is left of it is dropped, and
+ *  the connection is not used again. */
+const refuse = (
+  incoming: IncomingMessage,
+  outgoing: ServerResponse,
+  status: number,
+  error: string,
+  headers: Record<string, string> = {},
+): void => {
+  incoming.resume();
+  reply(outgoing, status, { error }, { connection: "close", ...headers });
+};
+
+/** The body, or nothing once it is past `most` (however it is framed). */
+const bodyOf = (
+  incoming: IncomingMessage,
+  most: number,
+): Promise<Buffer | undefined> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    incoming.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes <= most) {
+        chunks.push(chunk);
+        return;
+      }
+      chunks.length = 0;
+      resolve(undefined);
+    });
+    incoming.on("end", () => resolve(Buffer.concat(chunks)));
+    incoming.on("error", reject);
+  });
+
+export function renderService({
+  token,
+  host,
+  mostBytes = MOST_JOB_BYTES,
+  log = console.error,
+}: {
+  token: string;
+  host: AnimationHost;
+  mostBytes?: number;
+  /** Where a failed render is told of, on this machine only. */
+  log?: (cause: unknown) => void;
+}): Server {
+  if (!strongToken(token))
+    throw new Error(
+      `the token is at least ${LEAST_TOKEN_LENGTH} random printable characters (openssl rand -hex 32)`,
+    );
+  const expected = digest(`Bearer ${token}`);
+
+  const handle = async (
+    incoming: IncomingMessage,
+    outgoing: ServerResponse,
+  ): Promise<void> => {
+    const given = digest(incoming.headers.authorization ?? "");
+    if (!timingSafeEqual(given, expected))
+      return refuse(incoming, outgoing, 401, "unauthorized", {
+        "www-authenticate": "Bearer",
+      });
+    if (incoming.url !== "/")
+      return refuse(incoming, outgoing, 404, "not found");
+    if (incoming.method !== "POST")
+      return refuse(incoming, outgoing, 405, "method not allowed", {
+        allow: "POST",
+      });
+    const type = incoming.headers["content-type"]?.split(";")[0]?.trim();
+    if (type?.toLowerCase() !== "application/json")
+      return refuse(incoming, outgoing, 415, "send application/json");
+    if (Number(incoming.headers["content-length"] ?? 0) > mostBytes)
+      return refuse(incoming, outgoing, 413, "too large");
+    const body = await bodyOf(incoming, mostBytes);
+    if (!body) return refuse(incoming, outgoing, 413, "too large");
+    let job: AnimationJob | undefined;
+    try {
+      job = jobIn(JSON.parse(body.toString("utf8")));
+    } catch {
+      job = undefined;
+    }
+    if (!job) return reply(outgoing, 400, { error: "not a valid job" });
+    try {
+      reply(outgoing, 200, toWire(await host(job)));
+    } catch (cause) {
+      log(cause);
+      if (cause instanceof Error && cause.message.includes("is busy"))
+        return reply(outgoing, 503, { error: "busy" });
+      reply(outgoing, 500, { error: "render failed" });
+    }
+  };
+
+  const server = createServer((incoming, outgoing) => {
+    handle(incoming, outgoing).catch((cause: unknown) => {
+      log(cause);
+      outgoing.destroy();
+    });
+  });
+  // How long a request has to arrive (a render may take longer to answer).
+  server.requestTimeout = 30_000;
+  server.headersTimeout = 10_000;
+  return server;
+}
