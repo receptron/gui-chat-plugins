@@ -49,6 +49,7 @@ import {
   motionFile,
 } from "./ani";
 import { standIn } from "./standin";
+import { aniAdvice, ARMS_DOWN } from "./aniAdvice";
 import {
   latestLibraryAni,
   LIBRARY_ANI_ID,
@@ -435,6 +436,17 @@ const first = (library: boolean, yomi: boolean): string =>
     "- The mouth moves only what the avatar's VRM 1.0 file binds to the vowels: a file that lacks them shows nothing. The server's stand-in has no expressions and the check gives no picture, so a successful check does not show the mouth moving.",
     "- `mouth` keys in a `face` are timed by hand and are not matched to any audio.",
     "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
+    "",
+    "Pitfalls with Ani:",
+    "",
+    "- With no `motion` or `dance` she stands in a T pose. Left upper arm roll negative with right positive raises BOTH arms overhead when they apply at the same time. Arms down (8 is the seconds it lasts: set the scene's; check any `reach` or gesture laid over it):",
+    "",
+    "```",
+    ARMS_DOWN,
+    "```",
+    "",
+    "- A higher `speed` plays `Talk.vrma`'s gestures at a faster tempo, not larger; for calm speech try 1 or lower. Mouth keys are silent: speech to be heard needs the actual recording in a `dialogue` (above), never an unasked browser voice.",
+    '- Leap, ONLY for one Ani (bundled, or version 0.20.1 from the library) at default position, orientation and size, played once: apex about 0.8 s at speed 1, 1.6 s at speed 0.5. Tested at 0.5: `cube` named "hurdle", `size 1.2 0.28 0.05`, `position 0 0.14 0.09`. Claim no such numbers for a moved Ani or another avatar.',
     "",
     "# ShapeScript reference",
     "",
@@ -1039,7 +1051,18 @@ async function build(
     // fit; one that does not goes as null, so the view draws nothing else
     // under its name. (The generated pattern is the view's own.)
     const textures = named<TextureAssetJson | null>();
-    const skipped = [...info.warnings];
+    // What the stand-in lacks and the avatar may have is not left undrawn:
+    // it cannot be told here either way.
+    const faceless = (warning: string): boolean =>
+      Boolean(standing) &&
+      /has no VRM expressions, so its (`face` is not shown|`dialogue` moves no mouth)/.test(
+        warning,
+      );
+    const skipped = info.warnings.filter((warning) => !faceless(warning));
+    if (info.warnings.some(faceless))
+      lines.push(
+        "Faces and mouths are not evaluated here: the stand-in has no expressions, and this check cannot tell which the avatar's file has.",
+      );
     /** The textures the view does draw: those sent, and its own pattern. */
     const drawn: string[] = [];
     let bytes = 0;
@@ -1721,8 +1744,14 @@ async function check(
   const animation = size
     ? await reviewed(env, args.script as string, built.textures, size)
     : undefined;
+  // (Ani is only ever stood in for: without one there is nothing to read.)
+  const advice = built.standIn ? aniAdvice(args.script as string) : [];
+  const warned = Boolean(built.report.warnings.length);
+  const next = advice.length
+    ? `${warned ? "Correct each warning. " : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
+    : `${warned ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
   const answered = withPicture(
-    `The script builds.\n${built.described}${receivedNote(sent)}\n${built.report.warnings.length ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.${skippedNote(built)}`,
+    `The script builds.\n${built.described}${receivedNote(sent)}\n${advice.map((one) => `Advice: ${one}\n`).join("")}${next}${skippedNote(built)}`,
     built,
     {
       structuredContent: {
