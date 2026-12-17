@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0
+
+- The instructions and the guide say how to write `reach` in a `vrm` block (the engine is 8.16.0):
+  one line for each arm moves its wrist toward a named `animate` block or a point, and a `gaze` at
+  the same target makes the character look there. There is no grasping or collision avoidance, and
+  the server's stand-in check does not show where a hand goes.
+- The view has a new address, `ui://shapescript/view-0.17.0.html`; the address of 0.16.0 is still
+  answered, as the earlier ones are.
+
 ## 0.16.0
 
 - The instructions and the guide say how to write `gaze` in a `vrm` block (the engine is 8.15.0):

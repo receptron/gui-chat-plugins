@@ -199,8 +199,8 @@ vrm "Ani.vrm" {
 ```
 
 `plant` (0 to 1, default 0: off) goes on a `motion` line and stabilizes foot contacts by leg IK,
-to reduce sliding in a VRM Animation. It is not full-body IK (no hand targets, balance or
-collision) and does not guarantee that no foot slides or sinks. The server's stand-in cannot show
+to reduce sliding in a VRM Animation. It is not full-body IK (it does not move the hands,
+balance the body or avoid collisions) and does not guarantee that no foot slides or sinks. The server's stand-in cannot show
 its effect. `get_motion_info`'s numbers are of the raw motion, without it.
 
 ### Layers
@@ -305,6 +305,31 @@ Use `gaze camera duration 5` to follow the position keys of a scripted camera.
 Moving the viewer camera by hand has no effect on the gaze.
 Eye tracking needs eye bones. If an avatar uses only expressions to move its eyes,
 the head can still turn. A target directly behind the character releases the gaze.
+
+### Reach
+
+```
+animate {
+  name "orb"
+  key 0 position 0.25 1.2 0.3
+  key 5 position 0.4 1.4 0.25
+  sphere { size 0.08 }
+}
+vrm "Ani.vrm" {
+    motion "Talk.vrma"
+    reach left target "orb" start 0 duration 5 blend 0.3 weight 1
+    reach right target -0.25 1.3 0.32 duration 5
+    gaze target "orb" duration 5
+}
+```
+
+`reach left|right` moves that wrist (the origin of the hand bone) toward a named `animate` block
+(here `"orb"`, with `name` on the `animate` itself), followed as it moves, or a point, in scene
+coordinates, by turning the upper and lower arm. `left` and `right` are the character's own sides,
+and each arm takes one. `duration` is required; `start`, `blend` and `weight` default as for
+`gaze`. A target out of the arm's reach is clamped. Nothing is grasped, and collisions are not
+avoided. `reach` does not turn the head: a `gaze` at the same target does. The server's stand-in
+check answers with no picture, so it does not show where a hand goes.
 
 ### Avatar Library references
 

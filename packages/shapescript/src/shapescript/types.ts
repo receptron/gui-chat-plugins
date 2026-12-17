@@ -263,6 +263,9 @@ export interface VrmNode {
   gestures?: VrmGestureNode[];
   /** `gaze …`: eyes, neck and head turned towards something (`vrmGaze.ts`). */
   gaze?: VrmGazeNode;
+  /** `reach left|right …`: an arm brought to something, one line an arm
+   *  (`vrmReach.ts`). */
+  reach?: VrmReachNode[];
   /** `face { … }`: a `rig`'s, on the model's VRM expressions, without
    *  `hands` (`vrmFace.ts`). */
   face?: RigFaceNode;
@@ -287,6 +290,17 @@ export interface VrmGestureNode {
 export interface VrmGazeNode {
   /** A name of the scene, a point in its coordinates, or the script's camera. */
   target: string | [Expression, Expression, Expression] | { camera: true };
+  start?: Expression;
+  duration: Expression;
+  blend?: Expression;
+  weight?: Expression;
+  line?: number;
+}
+
+export interface VrmReachNode {
+  side: "left" | "right";
+  /** A name of the scene, or a point in its coordinates. */
+  target: string | [Expression, Expression, Expression];
   start?: Expression;
   duration: Expression;
   blend?: Expression;
