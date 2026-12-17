@@ -66,7 +66,7 @@ it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
 Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
+listed; the addresses of earlier releases (`EARLIER_VIEW_URIS`) are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the
@@ -159,7 +159,7 @@ vrm "Ani.vrm" {
 
 The motions are `Salsa`, `Walk`, `Run`, `Jump`, `Leap`, `Talk`, `Explain` and `Charleston`
 (`.vrma`), or a `dance` in place of one. No URL and no local file of the user's is taken, a
-script places at most 4 avatars, and there is **no automatic lip sync**. She faces +Z.
+script places at most 4 avatars. A [`dialogue`](#speaking-dialogue) moves her mouth. She faces +Z.
 
 - **The server** has no copy and decodes nothing. It builds the script with a stand-in figure
   (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
@@ -269,7 +269,7 @@ vrm "Ani.vrm" {
 
 `face` goes beside the `motion`: `blink every S` or `blink none`, and `key T` (seconds) with
 `expression neutral|happy|smile|relaxed|sad|angry|surprised`, `mouth a|i|u|e|o|n|rest`, `wink left|right`
-or `blink`. No `hands` or automatic lip sync with `dialogue`. It drives the avatar file's
+or `blink`. No `hands`. It drives the avatar file's
 VRM 1.0 morph target binds; the server's stand-in has no expressions, so a successful check does
 not show that anything is visible on a face.
 
@@ -280,6 +280,32 @@ remove the vowel. Use `expression neutral` before a wink if a smile closes both 
 Expression and mouth keys hold independently and fade over 0.1 s. An avatar without its own
 `smile` uses half of `happy`. The default blink interval is about four seconds. With a jingle you
 can also use `key beat 2` or `key bar 1`.
+
+### Speaking (`dialogue`)
+
+```
+dialogue {
+    speech device
+    line "host" at 0.5 "こんにちは!"
+    line "host" at 2 "Welcome to our little stage."
+}
+vrm "Ani.vrm" {
+    name "host"
+    motion "Talk.vrma"
+}
+```
+
+A `dialogue` at the root, above a `vrm` whose `name` its lines say, moves that avatar's mouth with
+no new syntax, with or without a `motion` or a `face`. The timing is a `rig anime`'s (the plugin's
+README, "Characters that speak"): kana a mora each, English only approximately, and a line's
+recorded `audio` opens the mouth only where it is voiced. During a line its shapes take the place
+of the face's `mouth` keys.
+
+- **Sound** is off until the button is pressed. `speech device` is optional: it speaks only where
+  the browser inside the host's frame offers an on-device voice, which has not been checked in
+  ChatGPT or Claude, and the mouth is not synchronized to it. Otherwise the line is captions.
+- **What shows** depends on the vowel binds of the avatar's file. The server's stand-in has no
+  expressions and gives no picture, so a successful check does not show a mouth moving.
 
 ### Gaze
 

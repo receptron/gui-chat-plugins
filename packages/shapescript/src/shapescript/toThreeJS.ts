@@ -1681,6 +1681,8 @@ export class Converter {
     target: THREE.Object3D;
     what: string;
     effect: ReturnType<typeof vrmFaceEffect>;
+    /** A second past its last `dialogue` line; 0 without one. */
+    said: number;
   }[] = [];
   /** Each placed `vrm`'s `reach` lines, as its gazes. */
   private readonly vrmReaches: VrmReachDraft[] = [];
@@ -1764,6 +1766,8 @@ export class Converter {
   /** The names of the rigs made so far: a `formation` below one that names
    *  it is too late for it. */
   private readonly rigNames = new Set<string>();
+  /** The same of the VRMs, for a `dialogue` alone. */
+  private readonly vrmNames = new Set<string>();
   /** The script's `dialogue`, as read; its times are put in seconds when a
    *  rig first asks for them (`dialogueLines`), on the jingle's beat. */
   private dialogue:
@@ -1774,8 +1778,9 @@ export class Converter {
         duck: number;
         drafts: DialogueDraft[];
         lines?: DialogueLine[];
-        /** The rigs that say its lines: whether each has a face. */
-        speakers: Map<string, { face: boolean }>;
+        /** The rigs and VRMs that say its lines: whether each has a face (a
+         *  VRM, a mouth expression). */
+        speakers: Map<string, { face: boolean; vrm?: true }>;
       }
     | undefined;
   /** Of each rig a `formation` placed, its marks in its own space: where a
@@ -1791,6 +1796,10 @@ export class Converter {
   /** Every `animate` block converted, in the order finished: the ones whose
    *  group is still in the model at the end are the model's animation. */
   private readonly tracks: PoseTrack[] = [];
+  /** The tracks of the `anime` rigs that have no motion (their faces, and what
+   *  swings): their length is only how long the face loops, so a VRM's lines
+   *  may run past it. */
+  private readonly idleFaceTracks = new WeakSet<PoseTrack>();
   private physics: PhysicsState | undefined;
   /** The `skeleton` being converted, the innermost of them, and whether an
    *  `attach` of it is. */
@@ -2418,8 +2427,9 @@ export class Converter {
       if (node.layers) this.layerVrm(node, group, before, what);
       if (node.gestures) this.gestureVrm(node, group, before, what);
       if (node.dance || node.motion || node.gestures) this.followVrm(group);
-      if (node.face) this.faceVrm(node, group, what);
       this.applyExplicitTransforms(group, node.properties, true);
+      // (Just after: it takes the `name` those evaluated.)
+      this.faceVrm(node, group, what);
       this.applyCurrentTransform(group);
     } catch (error) {
       disposeObject3D(group);
@@ -2664,10 +2674,20 @@ export class Converter {
     );
   }
 
-  /** A `vrm`'s `face`: its keys in seconds, on this instance's own
-   *  expressions. */
+  /** A `vrm`'s `face` (its keys in seconds) and the `dialogue` lines of its
+   *  `name`, on this instance's own expressions. */
   private faceVrm(node: VrmNode, group: THREE.Group, what: string): void {
-    const face = node.face as NonNullable<VrmNode["face"]>;
+    const named = node.properties.name === undefined ? undefined : group.name;
+    if (named !== undefined) this.vrmNames.add(named);
+    // (Only where a line is this VRM's: asking works out every line's time.)
+    const spoken = this.dialogue?.drafts.some((d) => d.speaker === named)
+      ? this.dialogueLines().filter((line) => line.speaker === named)
+      : [];
+    if (!node.face && spoken.length === 0) return;
+    const face: NonNullable<VrmNode["face"]> = node.face ?? {
+      line: node.line ?? 0,
+      keys: [],
+    };
     const refuse = (why: string): Error => new Error(`${what} ${why}`);
     if (face.keys.length > MAX_POSE_KEYS)
       throw new ShapeScriptLimitError(
@@ -2703,7 +2723,7 @@ export class Converter {
         ...(key.blink ? { blink: key.blink } : {}),
       };
     });
-    let every = 4;
+    let every = node.face ? 4 : 0;
     if (face.blink?.none) every = 0;
     else if (face.blink?.every) {
       every = this.evaluator.evaluateToNumber(face.blink.every);
@@ -2712,12 +2732,44 @@ export class Converter {
           `needs its \`face\`'s \`blink every\` (line ${face.blink.line}) from 0.5 to 60 seconds, not ${readable(every)}`,
         );
     }
+    const expressions = vrmExpressionsOf(group.children[0] as THREE.Object3D);
+    if (named !== undefined && spoken.length > 0) {
+      this.checkLipKeys(spoken, named);
+      const mouthed = ["aa", "ih", "ou", "ee", "oh"].some((name) =>
+        expressions?.has(name),
+      );
+      this.dialogue?.speakers.set(named, {
+        face: mouthed || !!this.dialogue.speakers.get(named)?.face,
+        vrm: true,
+      });
+    }
     const effect = vrmFaceEffect(
-      vrmExpressionsOf(group.children[0] as THREE.Object3D),
-      { keys, every, seed: this.vrmCount },
+      expressions,
+      {
+        keys,
+        every,
+        seed: this.vrmCount,
+        lines: spoken,
+        linesOnly: !node.face,
+      },
       (why) => this.warn(`${what} ${why}`),
     );
-    this.vrmFaces.push({ target: group, what, effect });
+    this.vrmFaces.push({
+      target: group,
+      what,
+      said:
+        spoken.length > 0
+          ? Math.min(
+              Math.max(...spoken.map((line) => line.end)) + 1,
+              MAX_VRM_MOTION_SECONDS,
+            )
+          : 0,
+      // (Lines at any time do not make a timeline past a VRM's longest.)
+      effect: {
+        ...effect,
+        end: Math.min(effect.end, MAX_VRM_MOTION_SECONDS),
+      },
+    });
   }
 
   /** The numbers of a `gaze` or a `reach` line. */
@@ -2918,6 +2970,44 @@ export class Converter {
         this.warn(
           `${what}: its \`gaze camera\` is not used — the script has no \`camera\` with a \`position\``,
         );
+  }
+
+  /** Where all that moves is the faces of `rig`s standing still, lengthen
+   *  the motion to a second past the VRMs' last line: one of those faces'
+   *  tracks in `tracks` holds its last size until then. */
+  private holdForVrmLines(
+    root: THREE.Group,
+    tracks: PoseTrack[],
+    motion: number,
+  ): number {
+    const said = Math.max(
+      0,
+      ...this.vrmFaces.map(({ target, said }) => {
+        let top = target;
+        while (top.parent) top = top.parent;
+        return top === root ? said : 0;
+      }),
+    );
+    const idle = tracks.every(
+      (track) =>
+        this.idleFaceTracks.has(track) ||
+        [track.position, track.orientation, track.size, track.turn].every(
+          (channel) => !channel?.times.at(-1),
+        ),
+    );
+    if (!(motion > 0 && said > motion && idle)) return motion;
+    const index = tracks.findIndex((track) => track.size?.times.at(-1));
+    const track = tracks[index];
+    if (!track?.size) return motion;
+    const { times, values } = track.size;
+    tracks[index] = {
+      ...track,
+      size: {
+        times: [...times, said],
+        values: [...values, ...values.slice(-3)],
+      },
+    };
+    return said;
   }
 
   /** The faces of the models that are in the scene. */
@@ -3855,6 +3945,10 @@ export class Converter {
         const speaker = this.evaluator.evaluate(entry.speaker);
         if (typeof speaker !== "string" || speaker.trim() === "")
           throw said("needs who says it in quotes, as its `rig`'s `name`");
+        if (this.vrmNames.has(speaker))
+          throw said(
+            `is said by "${speaker}", a \`vrm\` written above it: write the \`dialogue\` above the VRMs that say its lines`,
+          );
         if (this.rigNames.has(speaker))
           throw said(
             `is said by "${speaker}", a \`rig\` written above it: write the \`dialogue\` above the rigs that say its lines`,
@@ -4019,7 +4113,12 @@ export class Converter {
         this.warn(
           `${where}: "${line.speaker}" (line ${line.line}) is the name of no \`rig\` below it: its lines are captions${line.audio || dialogue.speech === "device" ? " and sound" : ""}, with no mouth to move`,
         );
-      } else if (speaker && !speaker.face && !told.has(line.speaker)) {
+      } else if (
+        speaker &&
+        !speaker.face &&
+        !speaker.vrm && // (its own warnings say what it has not)
+        !told.has(line.speaker)
+      ) {
         told.add(line.speaker);
         this.warn(
           `${where}: "${line.speaker}" (line ${line.line}) is a \`rig\` with no face (only \`rig anime\` has one): its lines move no mouth`,
@@ -8250,7 +8349,9 @@ export class Converter {
       named !== undefined &&
       this.dialogue?.drafts.some((d) => d.speaker === named)
     )
-      this.dialogue.speakers.set(named, { face: kind === "anime" });
+      this.dialogue.speakers.set(named, {
+        face: kind === "anime" || !!this.dialogue.speakers.get(named)?.face,
+      });
     const marks =
       named === undefined ? undefined : this.formation?.dancers.get(named);
     let properties = node.properties;
@@ -8328,6 +8429,7 @@ export class Converter {
         ? animeHands(layout, facePlan, moved)
         : moved;
 
+    const before = this.tracks.length;
     const group = this.convertSkeleton(
       {
         type: "skeleton",
@@ -8449,6 +8551,11 @@ export class Converter {
         },
       },
     );
+    // Standing still with nothing of the script's in it, all that moves is its
+    // face and what swings with that.
+    if (kind === "anime" && !moved && node.children.length === 0)
+      for (const track of this.tracks.slice(before))
+        this.idleFaceTracks.add(track);
     if (placing && danced && named !== undefined && this.formation) {
       const { marks: written } = placing;
       const travel = danced.travel ?? [];
@@ -8628,14 +8735,22 @@ export class Converter {
           keys: line.keys.filter((key) => key.time < end - 1e-9),
         };
       });
-    const count = lines.reduce((sum, line) => sum + line.keys.length, 0);
-    if (count > MAX_LIP_KEYS)
-      throw new ShapeScriptLimitError(
-        `${this.dialogue?.where ?? "`dialogue`"}: "${spoken[0]?.speaker}"'s lines make ${count} mouth shapes, past the most, ${MAX_LIP_KEYS} — fewer or shorter lines`,
-      );
+    this.checkLipKeys(lines, spoken[0]?.speaker);
     return mouthsWithLines(own, lines).filter(
       (key) => key.time < duration - 1e-9,
     ) as { time: number; name: AnimeMouth }[];
+  }
+
+  /** No more than `MAX_LIP_KEYS` mouth keys for one speaker's lines. */
+  private checkLipKeys(
+    lines: readonly { keys: readonly unknown[] }[],
+    speaker: string | undefined,
+  ): void {
+    const count = lines.reduce((sum, line) => sum + line.keys.length, 0);
+    if (count > MAX_LIP_KEYS)
+      throw new ShapeScriptLimitError(
+        `${this.dialogue?.where ?? "`dialogue`"}: "${speaker}"'s lines make ${count} mouth shapes, past the most, ${MAX_LIP_KEYS} — fewer or shorter lines`,
+      );
   }
 
   private rigDance(
@@ -10503,6 +10618,7 @@ export class Converter {
             motion,
             channel.times[channel.times.length - 1] ?? 0,
           );
+    motion = this.holdForVrmLines(root, kept, motion);
     const effects = [
       // (First: what follows the bones reads them where these have them.)
       ...this.finishAims(root, motion, kept),

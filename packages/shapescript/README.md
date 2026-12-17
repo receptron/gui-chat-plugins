@@ -149,7 +149,8 @@ each have their own.
 - The clip is read at 60 poses a second. It plays, seeks and goes round as any motion does, and a
   camera's `target "name"` follows the hips.
 - Not read: expressions, lip sync, look-at, and any animation after the file's first. A talking
-  clip moves the body, not the mouth.
+  clip moves the body, not the mouth; for the mouth, use [`dialogue`](#characters-that-speak-dialogue)
+  or a [`face`](#the-face-face).
 - No contact correction unless `plant` asks for the feet's: on proportions unlike the
   performer's, feet may slide or sink and hands may miss or pass through the body. There is no ground, wall or prop collision, so place
   what a vault goes over yourself. Use `layer` for upper-body clips.
@@ -235,7 +236,9 @@ vrm "avatar.vrm" {
   other expression or mouth names.
 - It drives the morph target binds of the model's VRM 1.0 expressions, so what shows depends on the
   avatar's file.
-- There is no automatic lip sync: `dialogue` does not move a VRM's mouth.
+- A [`dialogue`](#characters-that-speak-dialogue) line naming the `vrm` moves its mouth by itself.
+  During a line its shapes take the place of the face's `mouth` keys, which hold outside the
+  lines.
 
 Use `key 1 expression surprised weight 0.6 mouth o weight 0.35` to soften a reaction. Each weight
 ranges from 0 to 1 and defaults to 1. Some expressions already open the mouth. Use `mouth rest` to
@@ -4152,7 +4155,7 @@ spin, goes low for the kick and cranes up for the end, under stars and confetti.
 ### Characters that speak: `dialogue`
 
 An extension of this package. What named characters say and when: captions in both viewers
-(and as WebVTT), the mouth of a `rig anime` moving with the words by itself, and the lines' own
+(and as WebVTT), the mouth of a `rig anime` or a `vrm` moving with the words by itself, and the lines' own
 sound mixed with the music. With or without a `jingle`.
 
 ```
@@ -4171,14 +4174,14 @@ rig anime {
 }
 ```
 
-- **Where**: one `dialogue` at the root, above the rigs that say its lines (a line names a `rig`'s
-  `name`; a rig written above it is refused, as for a `formation`).
+- **Where**: one `dialogue` at the root, above the rigs and `vrm`s that say its lines (a line names
+  a `rig`'s or a `vrm`'s `name`; a rig written above it is refused, as for a `formation`).
 - **`line "name" at [bar|beat] T [for S] "words" …`**: `T` in seconds, or in the jingle's bars
   and beats from its `start` (120 a minute and 0 without a jingle; a bar is 4 beats). Without
   `for` (0.2 to 20 s) a line lasts as long as its words take at an easy pace (0.13 s a mora,
   0.2 s an English syllable, a pause at each mark). A speaker's line that runs into their next
   is cut there, with a warning.
-- **The mouth** (a `rig anime` only): kana a mora a shape (small kana change the mora before,
+- **The mouth** (a `rig anime` or a `vrm`): kana a mora a shape (small kana change the mora before,
   ー holds it, っ and ん shut the lips); English by simple rules (a group of vowel letters a
   syllable, its shape from its letters, a silent final `e` dropped, the lips shut a moment before
   a group that follows `m`, `b` or `p`); a kanji is guessed as two morae and warned of — give the
@@ -4188,6 +4191,30 @@ rig anime {
   the shape it had comes back. A rig anime with no dance moves for its lines, until a second
   after the last. `lang ja|en` says which voice says the line (by default, `ja` where it has kana
   or kanji).
+- **A `vrm`'s mouth** takes the same shapes and timing, with or without a `motion` or a `face`:
+
+  ```
+  dialogue {
+      speech device
+      line "host" at 0.5 "こんにちは!"
+  }
+  vrm "avatar.vrm" {
+      name "host"
+      motion "Talk.vrma"
+  }
+  ```
+
+  It moves what the model's file binds to the VRM 1.0 vowel expressions, so a file that lacks them
+  shows nothing. Shapes estimated from text are approximate (English most of all), and they are
+  not synchronized to the device's voice.
+
+  Without other motion, the VRM gets a second after its last line, up to 120 seconds total.
+  A plain idle `rig anime` can share this timeline. Explicit motion and rigs with custom child
+  blocks keep their own duration. Check the warnings for lines cut short or skipped.
+  Mouth shapes fade over 50 ms during dialogue. Recording volume controls when to open and
+  close the mouth. The script's reading supplies the vowels, so a recording alone does not
+  identify the timing of each syllable.
+
 - **`audio "BASE64"`**: the line's own recorded sound, 16 kHz, one channel, 8-bit µ-law (G.711),
   in standard base64 with its padding, in one string. At most 12 s a line
   (`MAX_LINE_AUDIO_SECONDS`) and 40 s a script; the text's length is checked before anything is

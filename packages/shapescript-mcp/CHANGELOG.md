@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0
+
+- The instructions and the guide say that a `dialogue` above a named `vrm` moves its mouth (the
+  engine is 8.17.0), with an example, and no longer say there is no lip sync. The timing is
+  estimated from the text or a recording, the device's voice is not synchronized to it, and the
+  server's stand-in check does not show a mouth moving.
+- The view has a new address, `ui://shapescript/view-0.18.0.html`; the address of 0.17.0 is still
+  answered, as the earlier ones are.
+
 ## 0.17.0
 
 - The instructions and the guide say how to write `reach` in a `vrm` block (the engine is 8.16.0):

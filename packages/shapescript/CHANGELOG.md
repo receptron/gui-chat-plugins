@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.17.0
+
+- **A VRM character's mouth moves with its `dialogue`**: a `dialogue` at the root, above a `vrm`
+  whose `name` its lines say, moves that model's mouth with no new syntax, with or without a
+  `motion` or a `face`. The timing is a `rig anime`'s: kana a mora each, English approximately, and
+  a recorded line's `audio` opens the mouth only where it is voiced. It is not synchronized to the
+  device's voice (`speech device`). What shows depends on the vowel binds of the model's file.
+
 ## 8.16.0
 
 - **A VRM character can reach for something**: `reach left target "orb" start 0 duration 5` or
