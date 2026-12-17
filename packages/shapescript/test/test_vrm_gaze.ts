@@ -218,7 +218,10 @@ describe("vrm gaze", () => {
         .setY(head.y + 0.05);
       const timing = { start: 0, duration: 2, blend: 0, weight: 1 };
       const look = (_: number, into: THREE.Vector3) => !!into.copy(target);
-      vrmGazeEffect(model, [{ rig, timing, look }], []).seek(1);
+      vrmGazeEffect(model, [{ rig, timing, look }], []).seek(
+        1,
+        timing.duration,
+      );
       return { model, target };
     };
     for (const [at, expected] of [
