@@ -111,6 +111,21 @@ describe("the server, with the avatar", () => {
     }
   });
 
+  it("checks and shows the guide's example of speech", async () => {
+    const example = guide()
+      .split("```")
+      .find((block) => block.includes('line "host" at 0.5'));
+    assert.ok(example);
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const { result, words } = await call(tool, example);
+      assert.ok(!result.isError, words);
+      assert.match(words, /Dialogue: 2 lines by "host"/);
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Talk"],
+      });
+    }
+  });
+
   it("checks and shows the guide's example of a gaze", async () => {
     const example = guide()
       .split("```")

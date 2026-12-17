@@ -3,6 +3,7 @@
 // the same face in whatever order it is reached. The loader (`./vrm`) gives
 // each instance its `VrmExpressions`; nothing here needs `@pixiv/three-vrm`.
 import type * as THREE from "three";
+import type { MouthKey } from "./dialogue";
 import type { PoseEffect } from "./pose";
 
 /** The names a `vrm`'s `key … expression` takes. */
@@ -83,9 +84,19 @@ export interface VrmFacePlan {
   every: number;
   /** What sets one instance's automatic blinks apart from another's. */
   seed: number;
+  /** The `dialogue` lines of the instance's `name`, none overlapping: within
+   *  one, the mouth is its keys' alone. */
+  lines?: readonly {
+    start: number;
+    end: number;
+    keys: readonly MouthKey[];
+  }[];
+  /** No `face` is written: the lines are all there is to show. */
+  linesOnly?: boolean;
 }
 
 const FADE = 0.1; // seconds from one expression or mouth to the next
+const LIP_FADE = 0.05; // within a line, and out of it: syllables are short
 const SHUT = 0.05; // seconds to close an eye
 const OPEN = 0.08; // and to open it
 const BLINK_HELD = 0.07;
@@ -115,22 +126,25 @@ function blend(from: Weights, to: Weights, share: number): Weights {
   return out;
 }
 
-/** A channel that holds each value until the next, fading between them. A
- *  value at time 0 is there from the start. */
+/** A channel that holds each value until the next, fading between them over
+ *  the next one's own time (`FADE` if it has none). A value at time 0 is there
+ *  from the start. */
 function held(
-  keys: readonly (readonly [number, Weights])[],
+  keys: readonly (readonly [number, Weights, number?])[],
   time: number,
 ): Weights {
   let from: Weights = new Map();
   let to: Weights = from;
   let since = -Infinity;
-  for (const [at, value] of keys) {
+  let fade = FADE;
+  for (const [at, value, over = FADE] of keys) {
     if (at > time) break;
-    from = blend(from, to, smooth((at - since) / FADE));
+    from = blend(from, to, smooth((at - since) / fade));
     to = value;
+    fade = over;
     since = at > 0 ? at : -Infinity;
   }
-  return blend(from, to, smooth((time - since) / FADE));
+  return blend(from, to, smooth((time - since) / fade));
 }
 
 /** The `index`th automatic blink: each gap a little different, the same at
@@ -142,7 +156,8 @@ function autoBlink(every: number, seed: number, index: number): number {
 
 /** The face of one instance, as something that moves on the model's timeline.
  *  What the model has no expression for is said through `warn` and left out;
- *  without any `expressions` (a stand-in) nothing is shown. */
+ *  without any `expressions` (a stand-in) nothing is shown. `end` covers the
+ *  `lines` and a second after them. */
 export function vrmFaceEffect(
   expressions: VrmExpressions | undefined,
   plan: VrmFacePlan,
@@ -150,16 +165,24 @@ export function vrmFaceEffect(
 ): PoseEffect & { last: number } {
   const keys = [...plan.keys].sort((a, b) => a.seconds - b.seconds);
   const last = Math.max(0, ...keys.map((key) => key.seconds));
-  const end = Math.max(6, last + 2);
+  const lines = plan.lines ?? [];
+  const said = lines.length
+    ? Math.max(...lines.map((line) => line.end)) + 1
+    : 0;
+  const end = Math.max(plan.linesOnly ? 0 : Math.max(6, last + 2), said);
   if (!expressions) {
-    warn("has no VRM expressions, so its `face` is not shown");
+    warn(
+      plan.linesOnly
+        ? "has no VRM expressions, so its `dialogue` moves no mouth"
+        : "has no VRM expressions, so its `face` is not shown",
+    );
     return { last, end, seek: () => {} };
   }
   const has = (name: string): boolean => expressions.has(name);
-  const need = (name: string): void => {
+  const need = (name: string, of = "face"): void => {
     if (!has(name))
       warn(
-        `has no \`${name}\` expression, so that part of its \`face\` is not shown`,
+        `has no \`${name}\` expression, so that part of its \`${of}\` is not shown`,
       );
   };
   const one = (name: string, weight = 1): Weights => new Map([[name, weight]]);
@@ -174,10 +197,10 @@ export function vrmFaceEffect(
     need(name);
     return one(name, weight);
   };
-  const mouth = (name: string, weight = 1): Weights => {
+  const mouth = (name: string, weight = 1, of = "face"): Weights => {
     const preset = MOUTHS[name];
     if (!preset) return new Map(); // `rest` and `n`: closed
-    need(preset);
+    need(preset, of);
     return one(preset, weight);
   };
   const expressionKeys = keys.flatMap((key) =>
@@ -190,11 +213,32 @@ export function vrmFaceEffect(
         ]
       : [],
   );
-  const mouthKeys = keys.flatMap((key) =>
+  const ownMouths = keys.flatMap((key) =>
     key.mouth
       ? [[key.seconds, mouth(key.mouth, key.mouthWeight)] as const]
       : [],
   );
+  const inLine = (time: number): boolean =>
+    lines.some((line) => time >= line.start - 1e-9 && time < line.end - 1e-9);
+  // A line's keys in place of the face's own, which come back after it.
+  const mouthKeys: (readonly [number, Weights, number?])[] = [
+    ...ownMouths.filter(([at]) => !inLine(at)),
+    ...lines.flatMap((line) => [
+      ...line.keys.map(
+        (key) => [key.time, mouth(key.name, 1, "dialogue"), LIP_FADE] as const,
+      ),
+      ...(inLine(line.end)
+        ? []
+        : [
+            [
+              line.end,
+              ownMouths.filter(([at]) => at <= line.end + 1e-9).at(-1)?.[1] ??
+                new Map<string, number>(),
+              LIP_FADE,
+            ] as const,
+          ]),
+    ]),
+  ].sort((a, b) => a[0] - b[0]);
   const blinks = keys.filter((key) => key.blink).map((key) => key.seconds);
   const winks = keys.filter((key) => key.wink);
   const paired = !has("blink") && has("blinkLeft") && has("blinkRight");
