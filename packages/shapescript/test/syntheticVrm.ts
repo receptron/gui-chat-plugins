@@ -13,6 +13,7 @@ export interface SyntheticVrmOptions {
 
 /** The parts of the JSON a test changes. */
 export interface GltfDraft {
+  extensions: { VRMC_vrm: Record<string, unknown> };
   accessors: { count: number }[];
   buffers: { byteLength: number; uri?: string }[];
   images?: object[] | undefined;

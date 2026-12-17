@@ -2831,7 +2831,10 @@ export class Converter {
     const target = Array.isArray(gaze.target)
       ? this.vrmAimPoint("gaze", gaze.target, refuse)
       : gaze.target;
-    const rig = vrmGazeRig(group);
+    const painted = vrmExpressionsOf(
+      group.children[0] as THREE.Object3D,
+    )?.lookAt;
+    const rig = vrmGazeRig(group, painted);
     if (!rig.head) {
       this.warn(
         `${what}: its \`gaze\` is not used — the model has no \`head\` bone`,
@@ -2841,6 +2844,10 @@ export class Converter {
     if (rig.missing.length > 0)
       this.warn(
         `${what}: its \`gaze\` goes without the bones the model does not have: ${rig.missing.join(", ")}`,
+      );
+    if (painted && painted.missing.length > 0)
+      this.warn(
+        `${what}: its \`gaze\` goes without the expressions the model does not have: ${painted.missing.join(", ")}`,
       );
     this.vrmGazes.push({ rig, timing, target, what });
   }

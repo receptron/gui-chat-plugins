@@ -22,10 +22,10 @@ let library: VrmLibrary;
 const made: THREE.Object3D[] = [];
 
 /** The synthetic model, with the neck and eyes it does not have. */
-const withEyes = (): VrmLibrary => ({
-  names: loaded.names,
+const withEyes = (source: VrmLibrary = loaded): VrmLibrary => ({
+  names: source.names,
   create(name) {
-    const model = loaded.create(name);
+    const model = source.create(name);
     const bones = new Map<string, THREE.Object3D>();
     model.traverse((object) => {
       const bone: unknown = object.userData[VRM_BONE_KEY];
@@ -270,5 +270,164 @@ describe("vrm gaze", () => {
       ["gaze camera duration 1\ngaze camera duration 1", /one `gaze`/],
     ] as const)
       assert.throws(() => gazing(line), why, line);
+  });
+});
+
+/** What each expression moves the one morph by, to tell them apart. */
+const MORPHS = {
+  happy: 0.5,
+  lookLeft: 0.4,
+  lookRight: 0.3,
+  lookUp: 0.2,
+  lookDown: 0.1,
+};
+
+function lookingVrm(
+  type: "bone" | "expression",
+  names: readonly string[] = Object.keys(MORPHS),
+): Uint8Array {
+  const rangeMap = { inputMaxValue: 90, outputScale: 1 };
+  return syntheticVrm({
+    edit: (json) => {
+      // (The body's node is the last.)
+      const node = (json as unknown as { nodes: unknown[] }).nodes.length - 1;
+      json.extensions.VRMC_vrm.lookAt = {
+        type,
+        offsetFromHeadBone: [0, 0.06, 0],
+        rangeMapHorizontalInner: rangeMap,
+        rangeMapHorizontalOuter: rangeMap,
+        rangeMapVerticalDown: rangeMap,
+        rangeMapVerticalUp: rangeMap,
+      };
+      json.extensions.VRMC_vrm.expressions = {
+        preset: Object.fromEntries(
+          Object.entries(MORPHS)
+            .filter(([name]) => names.includes(name))
+            .map(([name, weight]) => [
+              name,
+              { morphTargetBinds: [{ node, index: 0, weight }] },
+            ]),
+        ),
+      };
+    },
+  });
+}
+
+describe("vrm gaze by expressions", () => {
+  const libraries: LoadedVrmLibrary[] = [];
+  const models: THREE.Object3D[] = [];
+  let painted: LoadedVrmLibrary;
+
+  const load = async (bytes: Uint8Array) => {
+    const each = await loadVrmLibrary({ "a.vrm": bytes });
+    libraries.push(each);
+    return each;
+  };
+  const scene = (script: string, vrm: VrmLibrary = painted): THREE.Group => {
+    const model = astToThreeJS(parseShapeScript(script), { vrm });
+    models.push(model);
+    return model;
+  };
+  const looking = (line: string, vrm?: VrmLibrary) =>
+    scene(`vrm "a.vrm" {\n${line}\n}`, vrm);
+  const morph = (model: THREE.Object3D, time: number): number => {
+    poseModel(model, time);
+    let found: number | undefined;
+    model.traverse((object) => {
+      found ??= (object as THREE.Mesh).morphTargetInfluences?.[0];
+    });
+    return found ?? Number.NaN;
+  };
+  const near = (actual: number, expected: number) =>
+    assert.ok(Math.abs(actual - expected) < 1e-3, `${actual} != ${expected}`);
+  /** A point `degrees` above the level of the eyes, far ahead. */
+  const above = (degrees: number) =>
+    `0 ${1.46 + 100 * Math.tan(THREE.MathUtils.degToRad(degrees))} 100`;
+  // The head takes 0.7 of the way, and the eyes the rest, of 90 degrees.
+  const LEFT = (MORPHS.lookLeft * 13.5) / 90;
+  const RIGHT = (MORPHS.lookRight * 13.5) / 90;
+
+  before(async () => {
+    painted = await load(lookingVrm("expression"));
+  });
+  after(() => {
+    models.forEach(disposeObject3D);
+    libraries.forEach((each) => each.dispose());
+  });
+
+  it("shows the look on the side of the target", () => {
+    for (const [target, expected] of [
+      ["2 1.46 2", LEFT],
+      ["-2 1.46 2", RIGHT],
+      [above(20), (MORPHS.lookUp * 6) / 90],
+      [above(-20), (MORPHS.lookDown * 6) / 90],
+    ] as const)
+      near(
+        morph(looking(`gaze target ${target} duration 2 blend 0`), 1),
+        expected,
+      );
+  });
+
+  it("leaves nothing of an earlier time after a seek or a reset", () => {
+    const model = looking("gaze target 2 1.46 2 start 1 duration 2 blend 0.5");
+    for (const [time, expected] of [
+      [2, LEFT],
+      [0.5, 0],
+      [2, LEFT],
+      [3, 0],
+      [2, LEFT],
+      [0, 0],
+    ] as const)
+      near(morph(model, time), expected);
+  });
+
+  it("changes sides with a target that crosses over", () => {
+    const model = scene(`${carried("2 1.46 2", "-2 1.46 2")}
+      vrm "a.vrm" { gaze target "orb" duration 4 blend 0 }`);
+    near(morph(model, 0), LEFT);
+    near(morph(model, 4), RIGHT);
+    near(morph(model, 0), LEFT);
+  });
+
+  it("keeps the face beside the look", () => {
+    const model = looking(
+      "face { blink none\nkey 0 expression happy }\ngaze target 2 1.46 2 duration 2 blend 0",
+    );
+    near(morph(model, 1), MORPHS.happy + LEFT);
+  });
+
+  it("leaves eye bones alone", () => {
+    const model = looking("gaze target 2 1.46 2 duration 2", withEyes(painted));
+    poseModel(model, 1);
+    for (const name of ["leftEye", "rightEye"])
+      assert.ok(
+        bone(model, name).quaternion.equals(new THREE.Quaternion()),
+        name,
+      );
+    assert.ok(morph(model, 1) > 0);
+  });
+
+  it("turns eye bones for a bone model, or without look expressions", async () => {
+    for (const bytes of [
+      lookingVrm("bone"),
+      lookingVrm("expression", ["happy"]),
+    ]) {
+      const model = looking(
+        "gaze target 2 1.46 2 duration 2",
+        withEyes(await load(bytes)),
+      );
+      poseModel(model, 1);
+      assert.ok(facing(model, "leftEye")[0] > facing(model, "head")[0]);
+      // (The file's own weight: no expression was written.)
+      near(morph(model, 1), 0.25);
+    }
+  });
+
+  it("warns of the look expressions a model lacks", async () => {
+    const some = await load(lookingVrm("expression", ["lookLeft"]));
+    assert.match(
+      warningsOf(looking("gaze target 2 1.46 2 duration 2", some)),
+      /lookRight, lookUp, lookDown/,
+    );
   });
 });
