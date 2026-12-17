@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+- `loopBlend` on a repeated VRMA motion overlaps successive cycles in playback seconds.
+- The instructions and the guide say how to write `layer` in a `vrm` block, which plays another
+  motion on part of the body (`upper`, `arms`, `leftArm`, `rightArm` or `head`) over the base
+  `motion` (the engine is 8.13.0). The server's stand-in, the view and the animation renderer load
+  the files a layer names, from the same list of motions.
+- The view has a new address, `ui://shapescript/view-0.14.0.html`; the address of 0.13.0 is still
+  answered, as the earlier ones are.
+
 ## 0.13.0
 
 - The instructions and the guide say how to write `plant` (0 to 1, default 0) on a `vrm`'s

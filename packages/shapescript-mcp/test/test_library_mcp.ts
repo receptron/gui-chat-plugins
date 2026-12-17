@@ -460,6 +460,23 @@ describe('vrm "Ani" where the library is searched', () => {
     }
   });
 
+  it("is how the guide writes a layer, checked and shown pinned", async () => {
+    const example = wordsOf(await call(env, GUIDE_TOOL, {}))
+      .split("```")
+      .find((block) => block.includes('layer "Explain.vrma" upper'));
+    assert.ok(example);
+    assert.ok(example.includes('vrm "Ani" {'));
+    assert.ok(example.includes('motion "Walk.vrma" plant 1'));
+    for (const name of [CHECK_TOOL, PRESENT_TOOL]) {
+      const result = await call(env, name, { title: "Ani", script: example });
+      assert.ok(!result.isError, wordsOf(result));
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Walk", "Explain"],
+        avatars: [LATEST],
+      });
+    }
+  });
+
   it("is not taken without a library", async () => {
     const result = await call(base, CHECK_TOOL, { script });
     assert.match(wordsOf(result), /does not build/);

@@ -16,7 +16,7 @@ export const MAX_VRM_GESTURES = 32;
 const RATE = 60;
 
 /** How near a gesture's end its hard edge is, in seconds. */
-const EDGE = 1e-6;
+export const EDGE = 1e-6;
 
 export interface VrmGesture {
   kind: "wave" | "point" | "nod" | "shake" | "bone";
@@ -221,8 +221,12 @@ function actsOf(
   return acts;
 }
 
-/** How much of a gesture there is at `local` seconds into it, 0 to 1. */
-function weightAt({ duration, blend }: VrmGesture, local: number): number {
+/** How much of a gesture (or a `layer`) there is at `local` seconds into it,
+ *  0 to 1. */
+export function weightAt(
+  { duration, blend }: { duration: number; blend: number },
+  local: number,
+): number {
   // (A time added to `start` and taken from it again may be a little off.)
   if (local < -EDGE / 2 || local > duration + EDGE / 2) return 0;
   if (!(blend > 0)) return 1;
@@ -234,7 +238,7 @@ function weightAt({ duration, blend }: VrmGesture, local: number): number {
 }
 
 /** A bone's local turn at a time, as its track has it. */
-function underAt(
+export function underAt(
   track: PoseTrack | undefined,
   rest: THREE.Quaternion,
   time: number,

@@ -256,6 +256,9 @@ export interface VrmNode {
   /** `motion "walk.vrma"`: a VRM Animation the host loaded, in place of a
    *  `dance` (`vrmMotion.ts`). */
   motion?: VrmMotionNode;
+  /** `layer "talk.vrma" upper …` lines, laid over the `motion`'s upper body
+   *  before any `gesture` (`vrmLayer.ts`). */
+  layers?: VrmLayerNode[];
   /** `gesture …` lines, laid over the `motion` or `dance` (`vrmGesture.ts`). */
   gestures?: VrmGestureNode[];
   line?: number;
@@ -276,10 +279,24 @@ export interface VrmGestureNode {
   line?: number;
 }
 
+export interface VrmLayerNode {
+  name: string;
+  mask: "upper" | "arms" | "leftArm" | "rightArm" | "head";
+  start: Expression;
+  duration: Expression;
+  blend?: Expression;
+  weight?: Expression;
+  speed?: Expression;
+  mode?: "override" | "add";
+  line?: number;
+}
+
 export interface VrmMotionNode {
   name: string;
   speed?: Expression;
   repeat?: Expression;
+  /** Playback seconds each repeat overlaps the one before (`vrmMotion.ts`). */
+  loopBlend?: Expression;
   /** How firmly the standing feet are held, 0 to 1 (`vrmPlant.ts`). */
   plant?: Expression;
   line?: number;
