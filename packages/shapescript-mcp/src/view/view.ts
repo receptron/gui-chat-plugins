@@ -71,7 +71,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.16.0" },
+  { name: "shapescript-view", version: "0.17.0" },
   {},
   { autoResize: true },
 );

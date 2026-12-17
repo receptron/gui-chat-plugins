@@ -272,6 +272,42 @@ point, as in `gaze target 1 1.5 2 duration 5`.
   Eye tracking needs eye bones. If an avatar uses only expressions to move its eyes,
   the head can still turn. A target directly behind the character releases the gaze.
 
+### Reaching: `reach`
+
+```
+animate {
+  name "orb"
+  key 0 position 0.25 1.2 0.3
+  key 5 position 0.4 1.4 0.25
+  sphere { size 0.08 }
+}
+vrm "avatar.vrm" {
+  reach left target "orb" start 0 duration 5 blend 0.3 weight 1
+  reach right target -0.25 1.3 0.32 duration 5
+  gaze target "orb" duration 5
+}
+```
+
+`reach` goes in the `vrm` block, on a line of its own, with the arm (`left` or `right`, the
+character's own side) and a target. It moves that wrist, the origin of the hand bone, toward the
+target by turning the upper and lower arm.
+
+- The target is in scene coordinates: an `animate` block by its `name` (written on the `animate`
+  itself), followed as it moves, or a point, `target x y z`.
+- `duration` is required, in seconds. `start`, `blend` and `weight` default as for
+  [`gaze`](#looking-gaze): 0, the less of 0.25 and a quarter of the `duration`, and 1.
+- A `vrm` takes one `reach` for each arm.
+- The arm starts from the current motion, layers and gestures. The solver leaves the hand's
+  local rotation alone. Use a hand bone gesture to turn the palm.
+- The wrist stays between 20% and 99.99% of the arm length during a full solve. The reach fades
+  near the shoulder and behind the opposite side of the torso to avoid flipping the elbow.
+- Arms are solved before gaze. When aiming at a bone on another character's head, the arm uses
+  the bone's position before gaze turns the head on that frame.
+- Nothing is grasped or held, and there is no collision avoidance: the arm may pass through the
+  body or an object.
+- `reach` does not turn the head. Add a `gaze` at the same target, as above, for the character to
+  look at what it reaches for.
+
 ### Dancing: `dance`
 
 ```

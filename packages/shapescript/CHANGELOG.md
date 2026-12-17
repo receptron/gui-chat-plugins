@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.16.0
+
+- **A VRM character can reach for something**: `reach left target "orb" start 0 duration 5` or
+  `reach right target -0.25 1.3 0.32 duration 5` inside `vrm "name" { … }` moves that wrist toward
+  a named `animate` block, followed as it moves, or a point in scene coordinates, by turning the
+  upper and lower arm. One per arm, with optional `blend` and `weight`. A target out of the arm's
+  reach is clamped. No grasping or collision avoidance.
+
 ## 8.15.0
 
 - **A VRM character can look at something**: `gaze target "orb" start 0 duration 5` or

@@ -112,7 +112,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.16.0";
+export const SERVER_VERSION = "0.17.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -135,6 +135,7 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}.html`;
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.16.0.html",
   "ui://shapescript/view-0.15.0.html",
   "ui://shapescript/view-0.14.0.html",
   "ui://shapescript/view-0.13.0.html",
@@ -237,6 +238,24 @@ const gazeExample = (library: boolean): string[] => [
   "}",
 ];
 
+/** The guide's example of both arms reaching, one after a moving object. */
+const reachExample = (library: boolean): string[] => [
+  "animate {",
+  '    name "orb"',
+  "    key 0 position 0.25 1.2 0.3",
+  "    key 5 position 0.4 1.4 0.25",
+  "    sphere {",
+  "        size 0.08",
+  "    }",
+  "}",
+  `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
+  '    motion "Talk.vrma"',
+  '    reach left target "orb" start 0 duration 5 blend 0.3 weight 1',
+  "    reach right target -0.25 1.3 0.32 duration 5",
+  '    gaze target "orb" duration 5',
+  "}",
+];
+
 /** The guide's example of gestures over a motion. */
 const gesturesExample = (library: boolean): string[] => [
   `vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" {`,
@@ -254,7 +273,7 @@ const gesturesExample = (library: boolean): string[] => [
 const instructions = (library: boolean): string[] => [
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
-  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. A \`face\` block in the \`vrm\` block, beside the \`motion\`, sets expressions, mouth shapes, blinks and winks at times you choose. A \`gaze\` line in the \`vrm\` block turns the head and eyes toward a named object or a point. There is no automatic lip sync: never say or imply that a mouth follows speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
+  `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. A \`face\` block in the \`vrm\` block, beside the \`motion\`, sets expressions, mouth shapes, blinks and winks at times you choose. A \`gaze\` line in the \`vrm\` block turns the head and eyes toward a named object or a point. A \`reach\` line moves a wrist toward a named \`animate\` block or a point. There is no automatic lip sync: never say or imply that a mouth follows speech. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR} only, not on a shared avatar.`,
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
 const KEEPS_NOTHING =
@@ -337,6 +356,12 @@ const first = (library: boolean): string =>
     ...gazeExample(library),
     "```",
     "",
+    "Both arms reaching (the left after a moving object, which the gaze follows too, the right to a point):",
+    "",
+    "```",
+    ...reachExample(library),
+    "```",
+    "",
     "Gestures over a walk (a wave of the right hand, a nod, then a keyed tilt of the head):",
     "",
     "```",
@@ -344,10 +369,10 @@ const first = (library: boolean): string =>
     "```",
     "",
     `- ${VRMS_HERE} Names are case-sensitive.`,
-    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, \`face\`, \`gaze\`, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
+    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, no lip sync, the stand-in, \`face\`, \`gaze\`, \`reach\`, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
     `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 120 s at most.`,
     '- `loopBlend B` on the motion line blends repeats for B playback seconds (default 0, at most half a cycle, requires repeat >= 2 if positive). Match the supporting foot across the overlap. The duration is repeat * clipDuration / speed - (repeat - 1) * B. For a roughly 10 s walk use `motion "Walk.vrma" speed 0.86 repeat 2 loopBlend 1.55 plant 1`.',
-    "- `plant S` on a `motion` line (0 to 1, default 0: off) stabilizes her foot contacts by leg IK, at strength S, to reduce sliding in a VRMA. It adjusts the legs only: no hand targets, balance or collision with objects, and it does not guarantee that no foot slides or sinks. It goes on a `motion` line, not on a `dance`. The stand-in cannot show its effect, so do not tell the user the feet are fixed without having looked.",
+    "- `plant S` on a `motion` line (0 to 1, default 0: off) stabilizes her foot contacts by leg IK, at strength S, to reduce sliding in a VRMA. It adjusts the legs only: it does not move the hands, balance the body or avoid collisions, and it does not guarantee that no foot slides or sinks. It goes on a `motion` line, not on a `dance`. The stand-in cannot show its effect, so do not tell the user the feet are fixed without having looked.",
     "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained. To mix two, use `layer`.",
     "- `layer \"<file>.vrma\" <mask> start S duration D [blend B] [weight W] [speed V] [mode override|add]`, one to a line in the `vrm` block beside its `motion`, plays another of the motions on part of the body. The mask is `upper`, `arms`, `leftArm`, `rightArm` (the character's own side) or `head`. `start` and `duration` are required, in seconds within the base motion. `blend` fades it in and out (default the smaller of 0.25 and D/4), `weight` is 0 to 1 (default 1), `speed` 0.1 to 10 (default 1), and `mode` is `override` (the default) or `add`. It turns only the masked bones, each in its own frame, and never carries the hips; a layer motion shorter than the duration holds its last pose. Layers apply after `plant` and before gestures. `start` plus `duration` must not pass the motion's end (as played, with `speed` and `repeat`). At most 16 `layer` lines for one `vrm`; a `dance` takes none.",
     "- `gesture` lines go in the `vrm` block, one to a line, over a `motion`, over a `dance` or alone: `gesture wave right start S duration D` (`wave` or `point`, `left` or `right`: the character's own side) and `gesture nod start S duration D` (`nod` or `shake`, no side). `start` and `duration` are required, in seconds. An optional `blend B` fades it in and out (default the smaller of 0.25 and D/4; at most D/2).",
@@ -360,6 +385,9 @@ const first = (library: boolean): string =>
     '- `gaze target "name" start S duration D [blend B] [weight W]`, or `gaze target x y z duration D` for a fixed point, goes on a line of its own in the `vrm` block. It turns the head, neck and eyes, within their limits, toward the target in world space, and follows a named object that moves. `duration` is required, in seconds; `start` defaults to 0, `blend` (the fade in and out) to the smaller of 0.25 and D/4, and `weight` to 1. At most one `gaze` line for one `vrm`.',
     "- Use `gaze camera duration 5` to follow the position keys of a scripted camera. Moving the viewer camera by hand has no effect on the gaze. Eye tracking needs eye bones. With no eye bones the head can still turn.",
     "- The server's stand-in gives no picture, so a successful check of a `gaze` does not show where the character looks: do not claim to have seen it.",
+    '- `reach left|right target "name" start S duration D [blend B] [weight W]`, or `reach left|right target x y z duration D` for a fixed point, goes on a line of its own in the `vrm` block. `left` and `right` are the character\'s own sides. It moves that wrist (the origin of the hand bone) toward the target in scene coordinates, by turning the upper and lower arm. A named target is an `animate` block with `name` on the `animate` itself, followed as it moves. `duration` is required, in seconds; `start`, `blend` and `weight` default as for `gaze`. At most one `reach` for each arm of one `vrm`; both arms may have one.',
+    "- A target out of the arm's reach is clamped: the wrist stops short of it. `reach` does not grasp or hold anything and does not avoid collisions. It does not turn the head: add a `gaze` at the same target for her to look where she reaches.",
+    "- The server's stand-in gives no picture, so a successful check of a `reach` does not show where the hand goes: do not claim to have seen it.",
     "- No automatic lip sync: a `dialogue` shows captions and plays sound, but does not move a VRM's mouth. `mouth` keys are timed by hand and are not matched to the audio.",
     "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
     "",

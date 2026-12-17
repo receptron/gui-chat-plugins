@@ -87,6 +87,7 @@ import {
   VrmGestureNode,
   VrmLayerNode,
   VrmGazeNode,
+  VrmReachNode,
   ShapeProperties,
   ShapePrimitive,
 } from "./types";
@@ -941,6 +942,13 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
 
 // Parser
 export class Parser {
+  private static readonly VRM_AIM_OPTIONS = [
+    "start",
+    "duration",
+    "blend",
+    "weight",
+  ] as const;
+
   /** Whether the expression being parsed is one value of a whitespace-separated
    *  list. See `withValueList`. */
   private valueList = false;
@@ -2943,6 +2951,22 @@ export class Parser {
         continue;
       }
       if (
+        this.isWord(token, "reach") &&
+        this.peek().line === token.line &&
+        !this.isTaken("reach")
+      ) {
+        const reach = this.parseVrmReach();
+        if (node.reach?.some(({ side }) => side === reach.side))
+          throw new ParseError(
+            `A \`vrm\` has one \`reach ${reach.side}\`, and this is another`,
+            token.line,
+            token.column,
+          );
+        (node.reach ??= []).push(reach);
+        this.skipNewlines();
+        continue;
+      }
+      if (
         this.isWord(token, "gesture") &&
         this.peek().line === token.line &&
         !this.isTaken("gesture")
@@ -2962,7 +2986,7 @@ export class Parser {
     );
     if (other !== undefined || token.type !== TokenType.RBRACE)
       throw new ParseError(
-        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, `layer`, `gesture`, `gaze` and `face`: a VRM model keeps its own materials",
+        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, `layer`, `gesture`, `gaze`, `reach` and `face`: a VRM model keeps its own materials",
         token.line,
         token.column,
       );
@@ -3035,39 +3059,92 @@ export class Parser {
       );
     const word = (): string | undefined =>
       this.current().line === line ? String(this.current().value) : undefined;
-    const value = (): Expression => {
-      // (An option's word would otherwise read as a variable of that name.)
-      if (
-        this.current().line !== line ||
-        !this.startsValue() ||
-        ["start", "duration", "blend", "weight"].includes(word() ?? "")
-      )
-        throw fail("A `gaze` is missing a number");
-      return this.parsePathValue();
-    };
     let target: VrmGazeNode["target"];
     if (word() === "camera") {
       this.advance();
       target = { camera: true };
-    } else if (word() === "target") {
-      this.advance();
-      if (this.current().type === TokenType.STRING && word() !== undefined)
-        target = String(this.advance().value);
-      else target = [value(), value(), value()];
-    } else throw fail("A `gaze` looks at a `target` or the `camera`");
-    const node: Partial<VrmGazeNode> = { target, line };
+    } else if (word() === "target")
+      target = this.parseVrmAimTarget("gaze", line, fail);
+    else throw fail("A `gaze` looks at a `target` or the `camera`");
+    return { target, line, ...this.parseVrmAimTiming("gaze", line, fail) };
+  }
+
+  /** `reach left|right target "name" | target x y z`, then a gaze's options,
+   *  on one line. */
+  private parseVrmReach(): VrmReachNode {
+    const { line } = this.advance(); // consume 'reach'
+    const fail = (why: string, at = this.current()): ParseError =>
+      new ParseError(
+        `${why} — \`reach left target "orb" duration 5\` or \`reach right target 0.3 1.3 0.32 duration 5\``,
+        at.line,
+        at.column,
+      );
+    const word = (): string | undefined =>
+      this.current().line === line ? String(this.current().value) : undefined;
+    const side = (["left", "right"] as const).find((each) => each === word());
+    if (!side) throw fail("A `reach` is of the `left` or the `right` arm");
+    this.advance();
+    if (word() !== "target") throw fail("A `reach` goes to a `target`");
+    return {
+      side,
+      target: this.parseVrmAimTarget("reach", line, fail),
+      line,
+      ...this.parseVrmAimTiming("reach", line, fail),
+    };
+  }
+
+  /** A number of a `gaze` or a `reach`, on its line. */
+  private parseVrmAimNumber(
+    command: "gaze" | "reach",
+    line: number,
+    fail: (why: string) => ParseError,
+  ): Expression {
+    // (An option's word would otherwise read as a variable of that name.)
+    if (
+      this.current().line !== line ||
+      !this.startsValue() ||
+      Parser.VRM_AIM_OPTIONS.some((each) => each === this.current().value)
+    )
+      throw fail(`A \`${command}\` is missing a number`);
+    return this.parsePathValue();
+  }
+
+  /** `target "name"` or `target x y z`. */
+  private parseVrmAimTarget(
+    command: "gaze" | "reach",
+    line: number,
+    fail: (why: string) => ParseError,
+  ): string | [Expression, Expression, Expression] {
+    this.advance(); // consume 'target'
+    const { type, line: on } = this.current();
+    if (type === TokenType.STRING && on === line)
+      return String(this.advance().value);
+    const value = () => this.parseVrmAimNumber(command, line, fail);
+    return [value(), value(), value()];
+  }
+
+  /** `[start s] duration d [blend b] [weight w]`, to the end of the line. */
+  private parseVrmAimTiming(
+    command: "gaze" | "reach",
+    line: number,
+    fail: (why: string) => ParseError,
+  ): Pick<VrmGazeNode, "start" | "duration" | "blend" | "weight"> {
+    const node: Partial<Pick<VrmGazeNode, "start" | "duration">> &
+      Pick<VrmGazeNode, "blend" | "weight"> = {};
     for (;;) {
-      const option = (["start", "duration", "blend", "weight"] as const).find(
-        (each) => each === word(),
+      const option = Parser.VRM_AIM_OPTIONS.find(
+        (each) => this.current().line === line && each === this.current().value,
       );
       if (option === undefined) break;
-      if (node[option]) throw fail(`A \`gaze\` has one \`${option}\``);
+      if (node[option]) throw fail(`A \`${command}\` has one \`${option}\``);
       this.advance();
-      node[option] = value();
+      node[option] = this.parseVrmAimNumber(command, line, fail);
     }
-    if (!node.duration) throw fail("A `gaze` needs a `duration`, on its line");
+    const { duration } = node;
+    if (!duration)
+      throw fail(`A \`${command}\` needs a \`duration\`, on its line`);
     this.expectEndOfStatement();
-    return node as VrmGazeNode;
+    return { ...node, duration };
   }
 
   /** `gesture KIND [left|right | "bone"] start s duration d [blend b]`, on

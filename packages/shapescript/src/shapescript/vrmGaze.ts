@@ -57,7 +57,10 @@ export interface VrmGazeRig {
 }
 
 /** `node`'s turn in the space of `space`, which is above it. */
-function turnIn(space: THREE.Object3D, node: THREE.Object3D): THREE.Quaternion {
+export function turnIn(
+  space: THREE.Object3D,
+  node: THREE.Object3D,
+): THREE.Quaternion {
   const turn = new THREE.Quaternion();
   for (let at = node; at !== space; at = at.parent as THREE.Object3D)
     turn.premultiply(at.quaternion);
