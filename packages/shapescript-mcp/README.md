@@ -334,6 +334,15 @@ The server writes a `dialogue` above the script with each line's text, kana read
 user presses the view's sound button.** The script must have no `dialogue` of its own. A call that
 cannot be said is refused: the device's voice and captions are never put in its place.
 
+A host that shows no `yomi` argument (older ChatGPT shows only `title` and `script`) can ask with
+the script's first nonblank line, `// @yomi ` and then the same array as JSON on that one line. The
+line is left blank in the model. No other comment asks for speech. `check_shapescript` validates it
+and synthesizes nothing.
+
+```
+// @yomi [{"speaker":"Ani","at":0.5,"words":[{"text":"おはよう","reading":"おはよう"}]}]
+```
+
 - **Limits** are 3 lines per call and 40 words per line. A word can have 48 text characters and
   64 reading characters. A line can have 80 text characters and 120 reading characters.
   Exclude double quotes, backslashes and control characters. A model is at most 200,000 bytes, which holds about 9 seconds of recording.
