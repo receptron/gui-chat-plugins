@@ -12,7 +12,7 @@ import { tidy } from "@gui-chat-plugin/mcp-site";
 import avatarPreview from "../../shapescript-mcp/dist/avatar-preview.html";
 import shapescriptView from "../../shapescript-mcp/dist/view.html";
 import type { AvatarBucket } from "../src/avatars";
-import { animationOf, type RendererBindings } from "../src/renderer";
+import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
 import { answer, type ShareEnv } from "../src/site";
 
 interface Bindings extends RendererBindings {
@@ -34,6 +34,8 @@ export default {
   async fetch(request: Request, bindings: Bindings): Promise<Response> {
     // Optional (src/renderer.ts): wrangler.toml names none.
     const animation = animationOf(bindings);
+    // Off unless the `YOMI` secret is "on".
+    const yomi = yomiOf(bindings);
     const env: ShareEnv = {
       shapescriptView: async () => shapescriptView,
       avatarPreview: async () => avatarPreview,
@@ -46,6 +48,7 @@ export default {
         : {}),
       ...(bindings.ADMIN_TOKEN ? { adminToken: bindings.ADMIN_TOKEN } : {}),
       ...(animation ? { animation } : {}),
+      ...(yomi ? { yomi } : {}),
     };
     return answer(request, env);
   },

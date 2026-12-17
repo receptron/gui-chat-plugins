@@ -45,6 +45,8 @@ export {
   MOST_SHEET_PIXEL_TESTS,
 } from "./render";
 export type { SheetOptions } from "./render";
+export { serviceYomiHost } from "./yomi";
+export type { YomiHost, YomiLine, YomiSpoken, YomiWord } from "./yomi";
 // The 3D model as one of the kinds of a site that keeps what people share
 // (@gui-chat-plugin/mcp-site): given `McpEnv.site`, models are shared there.
 export { SHAPE, shapeKind } from "./site/base";

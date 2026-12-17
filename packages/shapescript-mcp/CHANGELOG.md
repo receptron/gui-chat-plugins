@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt-in Japanese speech: with `McpEnv.yomi`, `present_shapescript` takes `yomi` (up to 3 lines of
+  words with kana readings) and writes a `dialogue` with the synthesized recording into the model.
+  The private renderer synthesizes it at `/yomi` when started with `RENDERER_YOMI=on`. The
+  assistant is never sent the recording, and `show_shapescript` leaves long recordings out of the
+  source it reads.
 - `get_motion_info` takes `model: "Ani"` (the latest version of the library's Ani) and an exact ref
   of hers, where the file is one the stored numbers were verified for (version 0.20.1). The answer
   says the resolved ref, its SHA-256, how it was verified and what it does not cover. Others are
