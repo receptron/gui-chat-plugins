@@ -2989,13 +2989,14 @@ export class Parser {
     return node as VrmGestureNode;
   }
 
-  /** `motion "walk.vrma" [speed n] [repeat n]`, the options on its line. */
+  /** `motion "walk.vrma" [speed n] [repeat n] [plant n]`, the options on its
+   *  line. */
   private parseVrmMotion(): VrmMotionNode {
     const { line } = this.advance(); // consume 'motion'
     const node: VrmMotionNode = { name: String(this.advance().value), line };
     for (;;) {
       const token = this.current();
-      const option = (["speed", "repeat"] as const).find((each) =>
+      const option = (["speed", "repeat", "plant"] as const).find((each) =>
         this.isWord(token, each),
       );
       if (option === undefined || token.line !== line) return node;

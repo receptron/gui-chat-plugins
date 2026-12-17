@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- The instructions and the guide say how to write `plant` (0 to 1, default 0) on a `vrm`'s
+  `motion` line, which stabilizes foot contacts by leg IK (the engine is 8.12.0). It is not
+  full-body IK, and `get_motion_info`'s numbers are still of the raw motion.
+- The view has a new address, `ui://shapescript/view-0.13.0.html`; the address of 0.12.0 is still
+  answered, as the earlier ones are.
+
 ## 0.12.0
 
 - The instructions and the guide say how to write gestures over a `vrm`: `wave` and `point` (left

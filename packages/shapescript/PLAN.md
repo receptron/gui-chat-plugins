@@ -890,15 +890,16 @@ JingleScript 1.8.0(ジングルを書く独立した楽譜ライブラリ。共�
 
 未達成: 服のパーツの選択は 2 種類(`concert`、`casual`)だけで、色以外の服の形は増やしていない。USDZ は頭の画像を持たず部位を描く。ホストが画像を渡せない場合の代わりは、画像なしで作ること。
 
-### 24. MotionScript: VRM の演技(第 0 段階のみ実装中、以降は計画)
+### 24. MotionScript: VRM の演技(第 0 段階は実装済み、足の接地の安定化を実装中、ほかは計画)
 
 `vrm` のアバターに、短いスクリプトで演技を指示できるようにする。この章の「現状」以外に書く機能と構文はすべて計画で、まだ使えない。構文は各段階の PR で決める。
 
 #### 現状
 
-- 第 0 段階より前からあるもの: `vrm` 1 体につき `motion`(読み込んだ VRMA。`speed`、`repeat`)か `dance` のどちらか一つ。モーションの連結と合成はない。VRM の表情、視線、口パク、IK、足の固定、VRMA の書き出しはない(`ik`、`face`、`dialogue` の口の動きは `skeleton` と `rig` のもので、VRM には効かない)。
-- 第 0 段階(この PR): `vrm` ブロックの `gesture` 行。`wave` と `point`(`left` / `right`)、`nod`、`shake`、`gesture bone` のキー(モデル軸で T ポーズからのローカル回転)。`start`、`duration`、`blend`。`motion` や `dance` の上でも、単独でも使える。時刻は実時間で、同じ骨は後の行が優先する(`nod` と `shake` は下の姿勢への加算)。`vrm` 1 体につき 32 行まで。
-- 確認の手段: `render_frames` と `animationReview`(MCP。実ブラウザーがある配備のみ)。`get_motion_info` は素のモーションの数値だけで、ジェスチャーを含まない。
+- 第 0 段階より前からあるもの: `vrm` 1 体につき `motion`(読み込んだ VRMA。`speed`、`repeat`)か `dance` のどちらか一つ。モーションの連結と合成はない。VRM の表情、視線、口パク、手の IK、VRMA の書き出しはない(`ik`、`face`、`dialogue` の口の動きは `skeleton` と `rig` のもので、VRM には効かない)。
+- 第 0 段階(実装済み): `vrm` ブロックの `gesture` 行。`wave` と `point`(`left` / `right`)、`nod`、`shake`、`gesture bone` のキー(モデル軸で T ポーズからのローカル回転)。`start`、`duration`、`blend`。`motion` や `dance` の上でも、単独でも使える。時刻は実時間で、同じ骨は後の行が優先する(`nod` と `shake` は下の姿勢への加算)。`vrm` 1 体につき 32 行まで。
+- 第 2 段階の一部(この PR で実装中): `motion` 行の `plant`(0〜1、既定 0 は無効)。脚の IK で VRMA の足の接地を安定させる。脚だけで、手の到達目標、腰や重心の制御、関節の可動域、衝突は扱わず、第 2 段階の完了条件は未確認。
+- 確認の手段: `render_frames` と `animationReview`(MCP。実ブラウザーがある配備のみ)。`get_motion_info` は素のモーションの数値だけで、ジェスチャーと `plant` を含まない。
 
 #### 共通の完了条件
 

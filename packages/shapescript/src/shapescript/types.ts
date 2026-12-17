@@ -280,6 +280,8 @@ export interface VrmMotionNode {
   name: string;
   speed?: Expression;
   repeat?: Expression;
+  /** How firmly the standing feet are held, 0 to 1 (`vrmPlant.ts`). */
+  plant?: Expression;
   line?: number;
 }
 
