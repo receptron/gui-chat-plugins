@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.12.0
+
+- **A VRM's feet can be planted**: `motion "walk.vrma" plant 1` (0 to 1, off by default) holds a
+  standing foot still over the ground by turning its leg, leaving heights, the foot's turn, the
+  hips and the upper body as the clip has them.
+
 ## 8.11.0
 
 - **A VRM character can act**: `gesture wave right start 0.3 duration 2`, `point`, `nod` and `shake`

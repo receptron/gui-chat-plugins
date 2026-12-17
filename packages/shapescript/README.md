@@ -133,14 +133,14 @@ stand still. Without a `motion` or a `dance` it stands as its file has it.
 
 ```
 vrm "avatar.vrm" {
-  motion "walk.vrma" speed 1.2 repeat 3
+  motion "walk.vrma" speed 1.2 repeat 3 plant 1
 }
 ```
 
 `motion` plays a [VRM Animation 1.0](https://vrm.dev/en/vrma/) file the host has loaded, on the
 model's humanoid bones: walking, running, jumping, vaulting, dancing, talking gestures, whatever
-the clip holds. `speed` (0.1 to 10) and `repeat` (a whole number, 1 to 100) are optional and go on
-the same line. A `vrm` has one `motion` or one `dance`, not both; different `vrm`s in a scene may
+the clip holds. `speed` (0.1 to 10), `repeat` (a whole number, 1 to 100) and `plant` (0 to 1,
+[below](#foot-planting-plant)) are optional and go on the same line. A `vrm` has one `motion` or one `dance`, not both; different `vrm`s in a scene may
 each have their own.
 
 - Each bone is turned as the file turns it from its T pose. The hips travel as in the file, scaled
@@ -151,11 +151,26 @@ each have their own.
   camera's `target "name"` follows the hips.
 - Not read: expressions, lip sync, look-at, and any animation after the file's first. A talking
   clip moves the body, not the mouth.
-- No foot or contact correction: on proportions unlike the performer's, feet may slide or sink and
-  hands may miss or pass through the body. There is no ground, wall or prop collision, so place
+- No contact correction unless `plant` asks for the feet's: on proportions unlike the
+  performer's, feet may slide or sink and hands may miss or pass through the body. There is no ground, wall or prop collision, so place
   what a vault goes over yourself. No clips are blended or chained.
 - The model's file pose is taken to be the T pose VRM 1.0 requires, and so is the animation's. A
   bone the model lacks is skipped, its turn still carried to the bones below it.
+
+#### Foot planting: `plant`
+
+`plant 1` holds a standing foot still over the ground, to remove the slide a retargeted walk or run
+can have. It is 0, the clip as it is, unless asked; between 0 and 1 takes that share of the
+correction.
+
+- A foot stands while it and its toes are near the ground and the toes are nearly still, for a
+  tenth of a second or more (at `speed` 1). It is then held where its toes (the foot, without
+  toe bones) were on average, and the correction fades in and out over 0.12 s on either side.
+- Only the thighs, shins and feet are turned, and only x and z are corrected: heights, the foot's
+  own turn, the hips, the upper body and any `gesture` stay. A knee keeps the way it bends.
+- A contact that wanders more than 0.15 of the leg's length is taken for a slide the clip means
+  and left alone. A leg already straight cannot reach farther, so some slide may remain there.
+- The ground is flat, at y 0 of the model. It does not stop feet sinking or floating.
 
 ### Dancing: `dance`
 

@@ -180,6 +180,19 @@ commit `ANI_COMMIT` names, so a change there does nothing here until that is mov
 server checks a script by, and the motion numbers below). A host's frame with these files has not
 been tried yet.
 
+### Foot contacts (`plant`)
+
+```
+vrm "Ani.vrm" {
+    motion "Walk.vrma" speed 1 repeat 1 plant 1
+}
+```
+
+`plant` (0 to 1, default 0: off) goes on a `motion` line and stabilizes foot contacts by leg IK,
+to reduce sliding in a VRM Animation. It is not full-body IK (no hand targets, balance or
+collision) and does not guarantee that no foot slides or sinks. The server's stand-in cannot show
+its effect. `get_motion_info`'s numbers are of the raw motion, without it.
+
 ### Gestures
 
 `gesture` lines in a `vrm` block add to a `motion` or a `dance`, or move her on their own:

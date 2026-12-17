@@ -4,6 +4,7 @@
 // place is scaled by how high each has its hips.
 import * as THREE from "three";
 import type { PoseTrack } from "./pose";
+import { plantVrmFeet } from "./vrmPlant";
 import { MAX_VRM_MOTION_SECONDS, type VrmMotion } from "./vrm";
 import { vrmBones, vrmPoseTracks } from "./vrmPose";
 
@@ -34,13 +35,15 @@ export interface VrmMotionAsked {
   speed: number;
   /** How many times over. */
   repeat: number;
+  /** How firmly the standing feet are held, 0 to 1. */
+  plant: number;
 }
 
 /** The pose tracks that move `model` (an instance as the library made it, in
  *  a group not yet placed) through the motion. */
 export function vrmMotionTracks(
   model: THREE.Object3D,
-  { motion, speed, repeat }: VrmMotionAsked,
+  { motion, speed, repeat, plant }: VrmMotionAsked,
   refuse: (why: string) => Error,
   line?: number,
 ): PoseTrack[] {
@@ -64,7 +67,7 @@ export function vrmMotionTracks(
     .hips.sub(motion.sample(0).hips)
     .setY(0);
 
-  return vrmPoseTracks(
+  const tracks = vrmPoseTracks(
     model,
     nodes,
     readingTimes(duration),
@@ -85,4 +88,5 @@ export function vrmMotionTracks(
     },
     line,
   );
+  return plantVrmFeet(model, nodes, tracks, plant, speed, line);
 }

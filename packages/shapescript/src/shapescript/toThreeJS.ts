@@ -2440,10 +2440,15 @@ export class Converter {
       throw refuse(
         `needs its \`motion\` \`repeat\` to be a whole number from 1 to 100, not ${repeat}`,
       );
+    const plant = asked.plant
+      ? this.evaluator.evaluateToNumber(asked.plant)
+      : 0;
+    if (!(plant >= 0 && plant <= 1))
+      throw refuse(`needs its \`motion\` \`plant\` from 0 to 1, not ${plant}`);
     this.tracks.push(
       ...vrmMotionTracks(
         group,
-        { motion, speed, repeat },
+        { motion, speed, repeat, plant },
         refuse,
         asked.line ?? node.line,
       ),
