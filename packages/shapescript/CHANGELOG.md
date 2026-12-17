@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.18.0
+
+- **`gaze` moves painted eyes**: a VRM model whose `lookAt.type` is `expression` follows the target
+  with its `lookLeft`, `lookRight`, `lookUp` and `lookDown` expressions, through the file's range
+  maps. Its head now leaves part of the way to the eyes, as with eye bones, and eye bones it may
+  have are no longer turned. `bone` models are unchanged.
+
 ## 8.17.0
 
 - **A VRM character's mouth moves with its `dialogue`**: a `dialogue` at the root, above a `vrm`

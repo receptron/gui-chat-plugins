@@ -47,6 +47,22 @@ export interface VrmExpressions {
   /** Set each of `VRM_FACE_PRESETS` (0 where not given) and apply them, with
    *  the model's own `isBinary` and overrides. */
   set(weights: ReadonlyMap<string, number>): void;
+  /** Present where the model's `lookAt.type` is `expression`, with something
+   *  to move: its eyes are turned by expressions, not by bones. */
+  lookAt?: VrmExpressionLookAt;
+}
+
+/** The `lookLeft`, `lookRight`, `lookUp` and `lookDown` of one instance. A
+ *  `gaze` writes these and nothing else (`vrmGaze.ts`). */
+export interface VrmExpressionLookAt {
+  /** From the head bone to where the model looks from, in the bone's space. */
+  offset: THREE.Vector3;
+  /** Which of the four the model has nothing for. */
+  missing: readonly string[];
+  /** Look `yaw` radians to the model's left and `pitch` up, through the file's
+   *  range maps, showing `yawShare` and `pitchShare` (0 to 1) of each. All
+   *  four are set, so nothing is left of an earlier look. */
+  set(yaw: number, pitch: number, yawShare: number, pitchShare: number): void;
 }
 
 // A registered symbol, so that the `./vrm` bundle and the core's agree.

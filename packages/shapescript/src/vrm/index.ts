@@ -13,16 +13,22 @@ import {
   VRMExpressionMorphTargetBind,
   VRMExpressionTextureTransformBind,
   VRMLoaderPlugin,
+  VRMLookAtExpressionApplier,
   VRMSpringBoneCollider,
   VRMUtils,
   type VRM,
+  type VRMLookAt,
 } from "@pixiv/three-vrm";
 import {
   VRM_BONE_KEY,
   type VrmLibrary,
   type VrmMotion,
 } from "../shapescript/vrm";
-import { setVrmExpressions, VRM_FACE_PRESETS } from "../shapescript/vrmFace";
+import {
+  setVrmExpressions,
+  VRM_FACE_PRESETS,
+  type VrmExpressionLookAt,
+} from "../shapescript/vrmFace";
 import { checkVrm } from "./check";
 import { loadVrma } from "./vrma";
 
@@ -136,6 +142,44 @@ function meshesOf(root: THREE.Object3D): THREE.Mesh[] {
   return meshes;
 }
 
+const LOOKS = ["lookLeft", "lookRight", "lookUp", "lookDown"] as const;
+
+/** The gaze of a model whose `lookAt.type` is `expression`: undefined for one
+ *  that turns eye bones, or has no look expression with anything to move. */
+function expressionLookAt(
+  lookAt: VRMLookAt | undefined,
+  manager: VRMExpressionManager,
+  apply: () => void,
+): VrmExpressionLookAt | undefined {
+  const applier = lookAt?.applier;
+  if (!lookAt || !(applier instanceof VRMLookAtExpressionApplier))
+    return undefined;
+  const missing = LOOKS.filter(
+    (name) => !manager.getExpression(name)?.binds.length,
+  );
+  if (missing.length === LOOKS.length) return undefined;
+  const {
+    rangeMapHorizontalOuter: side,
+    rangeMapVerticalUp: up,
+    rangeMapVerticalDown: down,
+  } = applier;
+  const degrees = (angle: number): number =>
+    Math.abs(angle) * THREE.MathUtils.RAD2DEG;
+  return {
+    offset: lookAt.offsetFromHeadBone.clone(),
+    missing,
+    set(yaw, pitch, yawShare, pitchShare) {
+      const across = side.map(degrees(yaw)) * yawShare;
+      const along = (pitch > 0 ? up : down).map(degrees(pitch)) * pitchShare;
+      manager.setValue("lookLeft", yaw > 0 ? across : 0);
+      manager.setValue("lookRight", yaw < 0 ? across : 0);
+      manager.setValue("lookUp", pitch > 0 ? along : 0);
+      manager.setValue("lookDown", pitch < 0 ? along : 0);
+      apply();
+    },
+  };
+}
+
 /** The template's expressions bound again to one instance's meshes and
  *  materials: the template's own binds would move the template. */
 function bindExpressions(
@@ -143,10 +187,12 @@ function bindExpressions(
   instance: THREE.Object3D,
   meshes: ReadonlyMap<THREE.Object3D, THREE.Mesh>,
   materials: ReadonlyMap<THREE.Material, THREE.Material>,
+  lookAt: VRMLookAt | undefined,
 ): void {
   const manager = new VRMExpressionManager();
   manager.blinkExpressionNames = [...source.blinkExpressionNames];
   manager.mouthExpressionNames = [...source.mouthExpressionNames];
+  manager.lookAtExpressionNames = [...source.lookAtExpressionNames];
   const textured = new Set<Updatable>();
   for (const from of source.expressions) {
     const expression = new VRMExpression(from.expressionName);
@@ -201,14 +247,19 @@ function bindExpressions(
     }
     manager.registerExpression(expression);
   }
+  const apply = (): void => {
+    manager.update();
+    // MToon reads a texture's transform when updated.
+    textured.forEach((material) => material.update?.(0));
+  };
+  const look = expressionLookAt(lookAt, manager, apply);
   setVrmExpressions(instance, {
+    ...(look ? { lookAt: look } : {}),
     has: (name) => (manager.getExpression(name)?.binds.length ?? 0) > 0,
     set(weights) {
       for (const name of VRM_FACE_PRESETS)
         manager.setValue(name, weights.get(name) ?? 0);
-      manager.update();
-      // MToon reads a texture's transform when updated.
-      textured.forEach((material) => material.update?.(0));
+      apply();
     },
   });
 }
@@ -218,6 +269,7 @@ function bindExpressions(
 function instanceOf({
   scene: template,
   expressionManager,
+  lookAt,
 }: VRM): THREE.Object3D {
   const copy = cloneSkinned(template);
   const materials = new Map<THREE.Material, THREE.Material>();
@@ -241,7 +293,7 @@ function instanceOf({
     const meshes = new Map(
       meshesOf(template).map((mesh, at) => [mesh, copies[at] as THREE.Mesh]),
     );
-    bindExpressions(expressionManager, copy, meshes, materials);
+    bindExpressions(expressionManager, copy, meshes, materials, lookAt);
   }
   return copy;
 }

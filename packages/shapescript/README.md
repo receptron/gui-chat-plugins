@@ -272,8 +272,12 @@ point, as in `gaze target 1 1.5 2 duration 5`.
 - A `vrm` takes one `gaze`.
   Use `gaze camera duration 5` to follow the position keys of a scripted camera.
   Moving the viewer camera by hand has no effect on the gaze.
-  Eye tracking needs eye bones. If an avatar uses only expressions to move its eyes,
-  the head can still turn. A target directly behind the character releases the gaze.
+- The eyes follow the way the avatar's VRM 1.0 `lookAt.type` says. A `bone` avatar turns its eye
+  bones. An `expression` avatar (painted eyes) is shown its `lookLeft`, `lookRight`, `lookUp` and
+  `lookDown`, as strong as the file's range maps make them, and its eye bones are left alone.
+  Where none of those four has anything bound to it, eye bones are turned if the model has them;
+  otherwise only the head and neck turn.
+- A target directly behind the character releases the gaze.
 
 ### Reaching: `reach`
 

@@ -4,11 +4,15 @@
 // every track has been placed. Each seek starts again from the bones' own pose,
 // so a time gives the same numbers however it is reached.
 //
+// A model whose `lookAt.type` is `expression` (painted eyes) has its eye bones
+// left alone, and is shown its `lookLeft` … `lookDown` for the rest of the way.
+//
 // A VRM 1.0 faces +Z. A turn is added on top of what the motion, dance or
 // gestures give the bones, about the axes of what holds them (the chest for the
 // head, the head for the eyes).
 import * as THREE from "three";
 import type { PoseEffect, PoseTrack } from "./pose";
+import type { VrmExpressionLookAt } from "./vrmFace";
 import { weightAt } from "./vrmGesture";
 import { vrmBones } from "./vrmPose";
 
@@ -50,7 +54,9 @@ export interface VrmGazeRig {
   head?: Bone;
   /** What holds the neck (or the head): the frame the head turns in. */
   chest?: Bone;
+  /** The eye bones turned: none where `painted` turns the eyes. */
   eyes: Bone[];
+  painted?: VrmExpressionLookAt;
   /** The bones turned, with their own local turns. */
   own: Map<THREE.Object3D, THREE.Quaternion>;
   missing: string[];
@@ -67,7 +73,10 @@ export function turnIn(
   return turn;
 }
 
-export function vrmGazeRig(space: THREE.Object3D): VrmGazeRig {
+export function vrmGazeRig(
+  space: THREE.Object3D,
+  painted?: VrmExpressionLookAt,
+): VrmGazeRig {
   const nodes = vrmBones(space);
   const missing: string[] = [];
   const read = (node: THREE.Object3D): Bone => ({
@@ -82,9 +91,11 @@ export function vrmGazeRig(space: THREE.Object3D): VrmGazeRig {
   };
   const neck = bone("neck");
   const head = bone("head");
-  const eyes = [bone("leftEye"), bone("rightEye")].filter(
-    (eye): eye is Bone => eye !== undefined,
-  );
+  const eyes = painted
+    ? []
+    : [bone("leftEye"), bone("rightEye")].filter(
+        (eye): eye is Bone => eye !== undefined,
+      );
   const top = (neck ?? head)?.node.parent;
   return {
     space,
@@ -92,6 +103,7 @@ export function vrmGazeRig(space: THREE.Object3D): VrmGazeRig {
     ...(head ? { head } : {}),
     ...(top ? { chest: read(top) } : {}),
     eyes,
+    ...(painted ? { painted } : {}),
     own: new Map(
       [neck, head, ...eyes].flatMap((each) =>
         each ? [[each.node, each.node.quaternion.clone()] as const] : [],
@@ -152,20 +164,31 @@ function turnBy(
 const frameOf = (space: THREE.Object3D, bone: Bone): THREE.Quaternion =>
   turnIn(space, bone.node).multiply(bone.rest.clone().invert());
 
-/** The way from the middle of `from` to `target` (in the model's space), as
+/** The way from `eye` (in the world) to `target` (in the model's space), as
  *  `frame` sees it. */
-function directionIn(
+function directionFrom(
   space: THREE.Object3D,
   frame: THREE.Quaternion,
-  from: readonly Bone[],
+  eye: THREE.Vector3,
   target: THREE.Vector3,
 ): THREE.Vector3 {
-  const eye = new THREE.Vector3();
-  for (const { node } of from)
-    eye.add(node.getWorldPosition(new THREE.Vector3()));
-  space.worldToLocal(eye.divideScalar(from.length));
+  space.worldToLocal(eye);
   return target.clone().sub(eye).applyQuaternion(frame.clone().invert());
 }
+
+/** The middle of `bones`, in the world. */
+function middleOf(bones: readonly Bone[]): THREE.Vector3 {
+  const middle = new THREE.Vector3();
+  for (const { node } of bones)
+    middle.add(node.getWorldPosition(new THREE.Vector3()));
+  return middle.divideScalar(bones.length);
+}
+
+/** Where painted eyes look from, in the world. */
+const paintedEye = (
+  head: Bone,
+  { offset }: VrmExpressionLookAt,
+): THREE.Vector3 => head.node.localToWorld(offset.clone());
 
 /** The turn, about the axes of `frame`, that takes `bone` `share` of the way
  *  from where it already faces to `direction`, adding nothing past `limits`. */
@@ -201,14 +224,16 @@ function turnTowards(
 
 /** Turn one model's neck and head, the scene's matrices being up to date. */
 function lookWithHead(
-  { space, neck, head, chest, eyes }: VrmGazeRig,
+  { space, neck, head, chest, eyes, painted }: VrmGazeRig,
   target: THREE.Vector3,
   weight: number,
 ): void {
   if (!head || !chest) return;
   const frame = frameOf(space, chest);
-  const from = eyes.length > 0 ? eyes : [head];
-  const direction = directionIn(space, frame, from, target);
+  const from = painted
+    ? paintedEye(head, painted)
+    : middleOf(eyes.length > 0 ? eyes : [head]);
+  const direction = directionFrom(space, frame, from, target);
   if (direction.lengthSq() < 1e-12) return;
   // Neck and head take parts of one turn, so that together they make it.
   const whole = turnTowards(
@@ -217,7 +242,7 @@ function lookWithHead(
     head,
     direction,
     VRM_GAZE_HEAD_LIMIT,
-    eyes.length > 0 ? HEAD_SHARE : 1,
+    painted || eyes.length > 0 ? HEAD_SHARE : 1,
     weight,
   );
   const part = neck ? NECK_SHARE : 0;
@@ -236,7 +261,7 @@ function lookWithEyes(
   if (!head) return;
   const frame = frameOf(space, head);
   for (const eye of eyes) {
-    const direction = directionIn(space, frame, [eye], target);
+    const direction = directionFrom(space, frame, middleOf([eye]), target);
     if (direction.lengthSq() < 1e-12) continue;
     const turn = turnTowards(
       space,
@@ -249,6 +274,22 @@ function lookWithEyes(
     );
     turnBy(space, eye.node, frame, turn);
   }
+}
+
+/** Show one model's painted eyes what its head, already turned, has left. */
+function lookWithPaint(
+  { space, head, painted }: VrmGazeRig,
+  target: THREE.Vector3,
+  weight: number,
+): void {
+  if (!head || !painted) return;
+  const frame = frameOf(space, head);
+  const from = paintedEye(head, painted);
+  const direction = directionFrom(space, frame, from, target);
+  if (direction.lengthSq() < 1e-12) return;
+  const [yaw, pitch] = anglesOf(direction);
+  const [yawFade, pitchFade] = fadesOf(direction);
+  painted.set(yaw, pitch, yawFade * weight, pitchFade * weight);
 }
 
 export interface VrmGazeAim {
@@ -274,9 +315,11 @@ export function vrmGazeEffect(
   return {
     end: Math.max(...aims.map(({ timing }) => timing.start + timing.duration)),
     seek(time) {
-      for (const { rig } of aims)
+      for (const { rig } of aims) {
         for (const [node, turn] of rig.own)
           if (!tracked.has(node)) node.quaternion.copy(turn);
+        rig.painted?.set(0, 0, 0, 0);
+      }
       root.updateMatrixWorld(true);
       for (const { rig, timing, look } of aims) {
         const weight = timing.weight * weightAt(timing, time - timing.start);
@@ -284,6 +327,7 @@ export function vrmGazeEffect(
         const target = rig.space.worldToLocal(at.clone());
         lookWithHead(rig, target, weight);
         lookWithEyes(rig, target, weight);
+        lookWithPaint(rig, target, weight);
         rig.space.updateMatrixWorld(true);
       }
     },
