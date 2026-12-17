@@ -10,5 +10,9 @@ compliant host (MulmoChat, MulmoGlass, …), one npm package per plugin under `@
 | [`@gui-chat-plugin/brep`](packages/brep)               | `presentBrep`: solid models for manufacturing, written as replicad scripts and built by the OpenCascade kernel in Node, checked on every build, shown in 3D and exported as STEP and STL                                            |
 | [`@gui-chat-plugin/common`](packages/common)           | No tools: pure helpers the plugins share (artifact path builders)                                                                                                                                                                   |
 
+[`packages/share-site`](packages/share-site/README.md) is the site at share.mulmocast.com, with the
+Avatar Library
+([日本語ドキュメント](https://github.com/receptron/Avatar3DScript/blob/main/docs/avatar-library.md)).
+
 Development: `yarn`, then `yarn typecheck`, `yarn lint`, `yarn test`, `yarn build`. Releases:
 `yarn release <package>` (see [CLAUDE.md](CLAUDE.md)). MIT.

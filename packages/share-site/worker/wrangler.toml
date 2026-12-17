@@ -6,7 +6,10 @@
 name = "shapescript-mcp"
 main = "worker.ts"
 compatibility_date = "2025-09-01"
-workers_dev = true
+# Only the mulmocast.com domains below: no workers.dev address and no preview
+# address, which would be further ways in to the same database and bucket.
+workers_dev = false
+preview_urls = false
 
 # Its addresses. Cloudflare makes the DNS records and the certificates; the
 # zone is in the account that deploys.
@@ -43,6 +46,17 @@ binding = "DB"
 database_name = "shapescript"
 database_id = "367b1d22-e46b-44fd-9f15-87db3d227f78"
 migrations_dir = "../migrations"
+
+# The Avatar Library's files, and the avatar and motions ShapeScript began with
+# (under assets/<ANI_COMMIT>/vrm/, with their credits.txt: put there by hand,
+# and one that is missing is not fetched from anywhere else). Private: only the
+# worker reads it. Made once, before the first deploy that binds it:
+#
+#   wrangler r2 bucket create mulmocast-avatars
+#   wrangler r2 object put mulmocast-avatars/assets/<ANI_COMMIT>/vrm/<file> --file <file> --remote
+[[r2_buckets]]
+binding = "AVATARS"
+bucket_name = "mulmocast-avatars"
 
 # Once a day, what is past its time is taken away (worker.ts `scheduled`).
 [triggers]

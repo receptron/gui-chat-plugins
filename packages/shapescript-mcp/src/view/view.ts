@@ -38,9 +38,9 @@ import {
   hasModelSound,
 } from "@gui-chat-plugin/shapescript/sound";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { ANI_AVATAR, ANI_CREDITS_URL } from "../ani";
+import { ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
 import { texturesIn } from "../textures";
-import { aniFilesOf, createAniLoader } from "./ani";
+import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
 
@@ -71,7 +71,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.10.0" },
+  { name: "shapescript-view", version: "0.11.0" },
   {},
   { autoResize: true },
 );
@@ -92,7 +92,7 @@ let stage: Stage | undefined;
 let shown: Shape | undefined;
 /** True under the studio lights: opt-in, and kept from model to model. */
 let studio = false;
-/** The bundled avatar's files, fetched when a script first asks for them. */
+/** The avatars' and motions' files, fetched when a script first asks. */
 const ani = createAniLoader((files) => loadVrmLibrary(files));
 /** Counts the models asked for: a load that finishes for an earlier one is
  *  not drawn over a later. */
@@ -100,7 +100,7 @@ let asking = 0;
 /** True when the avatar's files could not be had: told again, the same model
  *  is tried again. */
 let unfetched = false;
-/** True for a model with the avatar, which no export can write. */
+/** True for a model with an avatar, which no export can write. */
 let avatar = false;
 
 /** Words in place of a model: while waiting, and when there is none to show. */
@@ -559,32 +559,50 @@ function transport(
   if (button) soundSaid(button);
 }
 
-/** Under a model with the avatar: whose its motions are, and the credits. */
-function credit(files: ReadonlySet<string>): void {
-  document.getElementById("credit")?.remove();
-  if (!files.has(ANI_AVATAR)) return;
-  const line = el("div", "credit");
-  const link = el("a", "", "Credits");
-  link.href = ANI_CREDITS_URL;
+/** A link out of the view: through the host, inside a conversation. */
+function outward(words: string, address: string): HTMLAnchorElement {
+  const link = el("a", "", words);
+  link.href = address;
   link.target = "_blank";
   link.rel = "noopener";
   if (!page)
     link.onclick = (event) => {
       event.preventDefault();
       void app
-        .openLink({ url: ANI_CREDITS_URL })
+        .openLink({ url: address })
         .then((answered) => {
           if (answered.isError) throw new Error("refused");
         })
-        .catch(() => window.open(ANI_CREDITS_URL, "_blank", "noopener"));
+        .catch(() => window.open(address, "_blank", "noopener"));
     };
-  // (Any file besides the avatar is a motion.)
-  line.append(
-    files.size > 1
-      ? "Ani · motion data from mocap.cs.cmu.edu (CMU Graphics Lab) · "
-      : "Ani · ",
-    link,
-  );
+  return link;
+}
+
+/** Under a model with an avatar or a motion: whose each library avatar is, and
+ *  Ani's and the motions' credits. */
+function credit(files: ReadonlySet<string>): void {
+  document.getElementById("credit")?.remove();
+  const avatars = [...files].filter(isAvatarRef);
+  const hers = files.has(ANI_AVATAR);
+  const moved = [...files].some((file) => file.endsWith(".vrma"));
+  if (!avatars.length && !hers && !moved) return;
+  const line = el("div", "credit");
+  avatars.forEach((ref, at) => {
+    const { words, rest, url } = avatarCreditLine(ref, ani.creditOf(ref));
+    line.append(at ? "; " : "", outward(words, url), rest);
+  });
+  if (hers || moved) {
+    const whose = [
+      ...(hers ? ["Ani"] : []),
+      ...(moved
+        ? ["motion data from mocap.cs.cmu.edu (CMU Graphics Lab)"]
+        : []),
+    ];
+    line.append(
+      `${avatars.length ? "; " : ""}${whose.join(" · ")} · `,
+      outward("Credits", ANI_CREDITS_URL),
+    );
+  }
   holder.after(line);
 }
 
@@ -616,7 +634,7 @@ function fetchAndPut(shape: Shape, files: ReadonlySet<string>): void {
   takeDown();
   headline(shape, "");
   tell("");
-  say("Loading Ani…");
+  say(files.has(ANI_AVATAR) ? "Loading Ani…" : "Loading the avatar…");
   void ani.load(files).then(
     (library) => {
       if (mine === asking && shown) put(shown, files, library);
@@ -699,7 +717,7 @@ function show(shape: Shape): void {
     failed(shape, error);
     return;
   }
-  avatar = files.has(ANI_AVATAR);
+  avatar = files.size > 0;
   if (files.size === 0) return put(shape, files, undefined);
   const library = ani.held(files);
   if (library) put(shape, files, library);

@@ -55,8 +55,8 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   describes: "A 3D model to turn, read and download",
   page: view,
   // The page is one file: its script and style are in it. It asks this site
-  // (who is signed in, a report) and fetches the bundled avatar's files from
-  // the address they are served at, which may be another of this site's.
+  // (who is signed in, a report) and fetches the avatars' and motions' files
+  // from `ANI_ORIGIN`, which may be another of this site's addresses.
   csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${ANI_ORIGIN} data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 });
 

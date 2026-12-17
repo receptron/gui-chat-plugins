@@ -94,17 +94,19 @@ const rpc = async (
 };
 
 describe("the migrations", () => {
-  it("make the tables @gui-chat-plugin/mcp-site reads and writes, and no other", () => {
+  it("make the tables @gui-chat-plugin/mcp-site reads and writes, and the avatars'", () => {
     const made = database(...MIGRATIONS);
     const shared = database(SCHEMA);
-    const laid = (db: Db): unknown =>
+    const laid = (db: Db) =>
       db.raw
         .prepare(
           "SELECT type, name, tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
         )
         .all()
         .map((row) => ({
-          ...row,
+          type: row.type,
+          name: row.name,
+          tbl_name: row.tbl_name,
           columns:
             row.type === "table"
               ? db.raw
@@ -116,8 +118,15 @@ describe("the migrations", () => {
                   .all()
                   .map((column) => ({ ...column })),
         }));
-    assert.deepEqual(laid(made), laid(shared));
-    assert.ok((laid(made) as unknown[]).length >= 15);
+    // `avatars` (0003) is this site's own; all else is mcp-site's.
+    const own = laid(made).filter((row) => row.tbl_name === "avatars");
+    const rest = laid(made).filter((row) => row.tbl_name !== "avatars");
+    assert.deepEqual(rest, laid(shared));
+    assert.ok(rest.length >= 15);
+    assert.deepEqual(
+      own.map((row) => `${String(row.type)} ${String(row.name)}`),
+      ["index avatars_listed", "index avatars_user", "table avatars"],
+    );
   });
 
   it("keep what was shared when the site was ShapeScript's alone, as 3D models", async () => {

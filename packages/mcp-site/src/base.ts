@@ -68,6 +68,10 @@ export interface Site {
   about: string;
   /** Where the site's own source is, for the front page. */
   source?: string;
+  /** The site's other pages to be found from the front page and a maker's:
+   *  each at a path on the site ("/library"), which the site's own worker
+   *  answers, with a few words for its link. */
+  tools?: readonly { path: `/${string}`; label: string }[];
   /** The address what is shared is shown at ("https://share.example"),
    *  where the site is reached at more than one: a page asked at another is
    *  sent on to this one, and an address a tool gives is at this one.

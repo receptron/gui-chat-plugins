@@ -1,5 +1,10 @@
 # share-site
 
+> **アバターライブラリの正式なドキュメント(日本語):
+> [Avatar3DScript/docs/avatar-library.md](https://github.com/receptron/Avatar3DScript/blob/main/docs/avatar-library.md)**
+> (the canonical documentation of the Avatar Library). What is below is only what running it here
+> needs.
+
 The one site what is made with these MCP servers is shared at: **https://share.mulmocast.com**. One
 account (X), one page for a maker (`/<handle>`) with everything they shared whatever its kind, and
 an address for each thing (`/<handle>/<id>`). It is a Cloudflare Worker with a D1 database, and is
@@ -13,6 +18,75 @@ What signs people in, keeps what they share and shows it is
 [`@gui-chat-plugin/mcp-site`](../mcp-site). Here is what the site says of itself (`src/site.ts`:
 its name, its scope, its asking, its servers and kinds), the worker, and the database's
 migrations.
+
+## Avatar Library
+
+VRM 1.0 avatars that people upload, keep and share. It is there only where the R2 bucket is bound
+(`AVATARS`).
+
+### Domains and paths
+
+`workers_dev` and `preview_urls` are off: the worker answers at these two domains only.
+
+| Domain                      | What answers                                                              |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `share.mulmocast.com`       | Everything: the site, the library, the bundled files, `/mcp/shapescript`  |
+| `shapescript.mulmocast.com` | The site's old address (below): `/mcp` and old links. No library or files |
+
+On `share.mulmocast.com`:
+
+| Path                                            | What it is                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------- |
+| `/avatars`, `/avatars/<id>`                     | Search, your own, upload; one avatar's versions               |
+| `/avatar-preview`                               | The sandboxed page a file is drawn in                         |
+| `GET /api/avatars?q=…` (`&mine=1` for your own) | List (the public ones when not `mine`)                        |
+| `GET /api/avatars/<id>`                         | Its versions (private ones to their owner only)               |
+| `POST /api/avatars?name=…&version=…`            | Upload (the body is the file), signed in, from this site      |
+| `DELETE /api/avatars/<id>/<version>`            | Withdraw; the number is never used again                      |
+| `/avatars/<id>/<version>/<sha256>.vrm`          | The file                                                      |
+| `/assets/<ANI_COMMIT>/vrm/<file>`               | The bundled avatar (`Ani.vrm`), its motions and `credits.txt` |
+
+`POST` also takes `id` (a new version of an avatar of yours), `visibility`, `license` and
+`rights=1`.
+
+### Bundled files: the pinned commit, and no fallback
+
+`Ani.vrm`, the eight motions and `credits.txt` are those of
+[`receptron/mulmocast-media`](https://github.com/receptron/mulmocast-media) at the commit
+`ANI_COMMIT` in [`shapescript-mcp/src/ani.ts`](../shapescript-mcp/src/ani.ts) (now
+`9bd3ef9a6c372c7febd4d3ba4d2a36f57c04feda`). The bucket is their only source: nothing falls back to
+GitHub or anywhere else, so **a file that was not seeded is a 404** and a model that uses it cannot
+show it. To move the pin, change `ANI_COMMIT`, run `yarn motion-data <media checkout>` in
+`shapescript-mcp`, seed, then deploy. Keep the old commit's objects in the bucket.
+
+### Sizes and limits
+
+- A file is at most 48 MiB, to upload and to preview.
+- One person: 20 uploads begun in a day, 100 versions and 1 GiB kept at once.
+- A file must also pass `src/validateAvatar.ts`: a self-contained VRM 1.0 GLB, PNG or JPEG images,
+  no compression extensions, and limits on triangles (2 million), image size (8192 a side) and
+  more.
+
+### Visibility and consent
+
+- `private` (the default): only the owner, signed in.
+- `unlisted`: anybody who has its id or address; never in search.
+- `public`: listed and found by anybody, and by assistants.
+
+`unlisted` and `public` need a license (`CC0-1.0` or `CC-BY-4.0`) and the uploader's statement that
+they have the right to share it (`rights=1`, a checkbox on the page). Withdrawing stops the site
+serving a file (a cache may keep it for five minutes); it does not take back copies or the CC
+license on them. A shared model that names an `unlisted` avatar gives its address to whoever reads
+the model.
+
+### Content security
+
+- `/avatars` pages: `default-src 'none'`, scripts by nonce only, `connect-src` and `frame-src`
+  `'self'`, not frameable.
+- `/avatar-preview`: `sandbox allow-scripts` (an opaque origin) with `connect-src blob:`, framed by
+  this site only. It gets the file's bytes from its parent and fetches nothing.
+- The MCP view is allowed to fetch from `https://share.mulmocast.com`, and checks a library file's
+  SHA-256 against its name.
 
 ## Adding a kind
 
@@ -40,17 +114,29 @@ everybody out, or need the secrets and the data moved.
 
 ## Deploying
 
-The maintainer deploys by hand, with `wrangler` installed and signed in (`wrangler login`):
+The maintainer deploys by hand, with `wrangler` installed and signed in (`wrangler login`;
+`wrangler` is not among this repo's dependencies). From `packages/share-site`, in this order:
 
 ```bash
-yarn migrate   # wrangler d1 migrations apply: only when migrations/ has a new file
+# 1. once: the bucket. Keep it private (no r2.dev address, no domain of its own)
+wrangler r2 bucket create mulmocast-avatars
+# 2. before the first deploy, and whenever ANI_COMMIT changes: the bundled files
+node scripts/seed-avatars.mjs <mulmocast-media checkout>            # dry run: checks SHA-256s
+node scripts/seed-avatars.mjs <mulmocast-media checkout> --remote   # uploads
+# 3. when migrations/ has a new file (0003_avatars.sql, the library's table, is one)
+yarn migrate
+# 4.
 yarn deploy    # builds what it is made of, then wrangler deploy
 ```
 
+The checkout must have the pinned commit: the files are read from its git objects, not its working
+tree.
+
 A migration that changes a table the running worker reads (`0002_works.sql` does) is applied and
 the worker deployed straight after: between the two, the old worker cannot read what is shared.
+`0003_avatars.sql` only adds a table.
 
-Made once, each written out in `worker/wrangler.toml`:
+Also made once, each written out in `worker/wrangler.toml`:
 
 - the D1 database, bound as `DB`;
 - the X app's id and secret as the secrets `X_CLIENT_ID` and `X_CLIENT_SECRET`, with a callback
@@ -64,8 +150,8 @@ Made once, each written out in `worker/wrangler.toml`:
 Optional, and not set up: a service binding `ANIMATION` to a service of your own with a browser
 turns on `render_frames` and `animationReview` (see shapescript-mcp's README).
 
-The upload is about 3 MB (700 kB gzipped). `manifold-3d`, ShapeScript's optional CSG kernel, is
-left out (`worker/no-manifold.ts`): the server never calls it.
+`manifold-3d`, ShapeScript's optional CSG kernel, is left out of the worker
+(`worker/no-manifold.ts`): the server never calls it.
 
 ## Running the site
 
@@ -79,9 +165,15 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" -d '{"blocked":true}' \
   https://share.mulmocast.com/api/admin/users/<handle>      # nothing of theirs shows
 ```
 
+There is no admin call for one avatar: blocking its owner is what stops it being served.
+
 ## Scripts
 
 ```bash
 yarn typecheck
-yarn test       # the migrations, and the site asked at both of its addresses
+yarn test       # migrations, both addresses, and the library's API, pages and validator
 ```
+
+The tests use the workspace packages' `dist`, so run `yarn build` at the root first. They use
+stand-ins for D1 and R2: after a deploy, try an upload, its preview and a model with `Ani.vrm`
+by hand.

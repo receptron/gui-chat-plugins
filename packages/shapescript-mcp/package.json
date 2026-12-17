@@ -1,6 +1,6 @@
 {
   "name": "@gui-chat-plugin/shapescript-mcp",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "ShapeScript as an MCP server with an MCP Apps view: an assistant (ChatGPT, Claude) writes a 3D model as ShapeScript, has it checked, and shows it in the conversation. A function from a Request to a Response, and the view as one HTML file.",
   "type": "module",
   "main": "./dist/index.js",
@@ -14,6 +14,7 @@
     },
     "./view.html": "./dist/view.html",
     "./animation.html": "./dist/animation.html",
+    "./avatar-preview.html": "./dist/avatar-preview.html",
     "./package.json": "./package.json"
   },
   "files": [
@@ -24,7 +25,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vite build --config vite.view.config.ts && vite build --config vite.animation.config.ts && node scripts/inline-view.mjs && vite build && tsc -p tsconfig.build.json",
+    "build": "vite build --config vite.view.config.ts && vite build --config vite.animation.config.ts && node scripts/inline-view.mjs && vite build && tsc -p tsconfig.build.json && node scripts/build-preview.mjs",
     "dev": "tsx scripts/dev.ts",
     "motion-data": "tsx scripts/generate-motion-data.ts",
     "verify-animation": "tsx scripts/verify-animation.ts",

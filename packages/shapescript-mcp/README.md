@@ -64,7 +64,7 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace and with only what
 it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
-the bundled avatar's files, and only for a script that places her ([below](#the-bundled-avatar)).
+the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
 Its address has the version in it (`VIEW_URI`), the only one
 listed; the addresses of 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
@@ -145,7 +145,8 @@ them.
 
 ## The bundled avatar
 
-One VRM character, named and never addressed by a script:
+One VRM character is bundled, named and never addressed by a script (others come from the
+[Avatar Library](#avatar-library-references)):
 
 ```
 camera {
@@ -157,27 +158,46 @@ vrm "Ani.vrm" {
 ```
 
 The motions are `Salsa`, `Walk`, `Run`, `Jump`, `Leap`, `Talk`, `Explain` and `Charleston`
-(`.vrma`), or a `dance` in place of one. There is no other file: no URL and nothing of the
-user's, at most 4 of her in a script, and **no lip sync**. She faces +Z.
+(`.vrma`), or a `dance` in place of one. No URL and no local file of the user's is taken, a
+script places at most 4 avatars, and there is **no lip sync**. She faces +Z.
 
 - **The server** has no copy and decodes nothing. It builds the script with a stand-in figure
   (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
   answers with no picture and no card, says so, and sets `structuredContent.standIn`.
 - **The view** (in a conversation and on a shared page) fetches what the script asks for from
-  `https://raw.githubusercontent.com/receptron/mulmocast-media/<ANI_COMMIT>/vrm/`
+  `https://share.mulmocast.com/assets/<ANI_COMMIT>/vrm/`
   (`src/ani.ts`), each file once, and loads it with the
   plugin's `loadVrmLibrary`. A file that cannot be had is said, with **Try again**. Her toon
   materials are lit by one directional light and a little ambient, unless the script has `light`s
   of its own. The motions are credited under the model, with a link to `credits.txt`. There is no
   **Download**: no export writes a VRM.
-- **What a host must allow:** `connect` to `https://raw.githubusercontent.com` and `blob:`, and `blob:`
+- **What a host must allow:** `connect` to `https://share.mulmocast.com` and `blob:`, and `blob:`
   resources (the loader's textures). `resources/read` asks for both.
 
 The files are in [receptron/mulmocast-media](https://github.com/receptron/mulmocast-media)'s
-`vrm/`: `Ani.vrm`, the eight `.vrma` and `credits.txt`, read at the one commit `ANI_COMMIT` names,
-so a change there does nothing here until that is moved (with `ANI_MOTION_SECONDS`, which the
+`vrm/`: `Ani.vrm`, the eight `.vrma` and `credits.txt`, served by share.mulmocast.com at the one
+commit `ANI_COMMIT` names, so a change there does nothing here until that is moved (with `ANI_MOTION_SECONDS`, which the
 server checks a script by, and the motion numbers below). A host's frame with these files has not
 been tried yet.
+
+### Avatar Library references
+
+A published VRM of the Avatar Library is placed by its immutable reference, with the same
+motions (or a `dance`):
+
+```
+vrm "avatars/<id>/<version>/<sha256>.vrm" {
+    motion "Walk.vrma"
+}
+```
+
+`<id>` is 16 lowercase hex digits, `<version>` is `x.y.z` in numbers (no leading zero, no
+pre-release) and `<sha256>` is the file's, 64 lowercase hex digits (`isAvatarRef`). There is no
+alias such as `latest`, and no URL is accepted. The view and the animation renderer fetch
+`https://share.mulmocast.com/<reference>` and load the file only where its SHA-256, by WebCrypto,
+is the one in its name; the view follows no redirect for it. That origin must answer any origin
+(CORS). The server fetches nothing: its stand-in checks the form of the reference, not that the
+file is there. `get_motion_info`'s numbers are Ani's and not another avatar's.
 
 ### How she moves: `get_motion_info`
 
@@ -236,8 +256,8 @@ body), only the floor plane y = 0 and named boxes, by vertices: a thin edge can 
 A jump of more than 0.5 m between samples (a repeat starting over) is not read as travel.
 
 **A renderer.** `scripts/animationHost.ts` is one with puppeteer, for this machine (`yarn dev`
-uses it): the page's requests are answered by Node, only for Ani's files at `ANI_COMMIT`, one job
-at a time in a browser of its own, ended after 120 s. It is not part of the published package.
+uses it): the page's requests are answered by Node, only for the files at `ANI_COMMIT` and Avatar
+Library references, one job at a time in a browser of its own, ended after 120 s. It is not part of the published package.
 `serviceAnimationHost(service)` POSTs the job as JSON to a service the deployment trusts, which
 answers the same JSON a page does (`WireResult`); share-site uses one if an `ANIMATION` service
 binding is there, and none is set up.

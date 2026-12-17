@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- The avatar library: a new page, `avatar-preview.html` (exported like `animation.html`), shows a
+  VRM file, head or full body, for a site where people keep and share avatars.
+- The view has a new address, `ui://shapescript/view-0.11.0.html`; the address of 0.10.0 is still
+  answered, as the earlier ones are.
+
 ## 0.10.0
 
 - Where a deployment gives a real browser (`McpEnv.animation`), a model that moves can be looked

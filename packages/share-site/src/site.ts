@@ -16,15 +16,25 @@ import {
   shapeKind,
   type McpEnv,
 } from "@gui-chat-plugin/shapescript-mcp";
+import type { AvatarBucket } from "./avatars";
+import { library, libraryCalls } from "./library";
 
 /** What a deployment gives: a database, an X app, whoever runs the site
  *  (`SiteEnv`), and each kind's own. */
-export type ShareEnv = Omit<McpEnv, "site" | "view"> & {
+export type ShareEnv = Omit<
+  McpEnv,
+  "site" | "view" | "searchAvatars" | "checkAvatar"
+> & {
   /** ShapeScript's view (`@gui-chat-plugin/shapescript-mcp/view.html`). */
   shapescriptView: () => Promise<string>;
   /** The address what is shared is shown at, where the site is reached at
    *  more than one ("https://share.mulmocast.com"). */
   origin?: string;
+  /** The Avatar Library's bucket. Left out, the site has no library. */
+  avatars?: AvatarBucket;
+  /** The page an avatar is looked at in
+   *  (`shapescript-mcp/dist/avatar-preview.html`). */
+  avatarPreview?: () => Promise<string>;
 };
 
 /** Where ShapeScript's MCP server is; and where it was, when the site was
@@ -36,6 +46,7 @@ export const SHAPESCRIPT_BEFORE = "/mcp";
  *  told of it. */
 export const siteOf = (kinds: readonly Kind[], origin?: string): Site => ({
   name: "Mulmocast",
+  tools: [{ path: "/avatars", label: "Avatar Library" }],
   about:
     "Things made by talking with an assistant — 3D models to begin with — and shared at an address of their own.",
   source: "https://github.com/receptron/gui-chat-plugins",
@@ -80,11 +91,25 @@ export async function answer(
   request: Request,
   env: ShareEnv,
 ): Promise<Response> {
-  const { shapescriptView, origin, ...rest } = env;
+  const own = await library(request, env);
+  if (own) return own;
+  // (The library's own are not the server's, nor the rest of the site's.)
+  const {
+    shapescriptView,
+    origin,
+    avatars: _bucket,
+    avatarPreview: _preview,
+    ...rest
+  } = env;
   const site = siteOf([shapeKind(shapescriptView)], origin);
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
   if (path === SHAPESCRIPT || path === SHAPESCRIPT_BEFORE)
-    return serve(request, { ...rest, view: shapescriptView, site });
+    return serve(request, {
+      ...rest,
+      ...libraryCalls(env, origin ?? new URL(request.url).origin),
+      view: shapescriptView,
+      site,
+    });
   return (
     (await around(request, rest, site)) ??
     new Response("not found", { status: 404 })

@@ -1,7 +1,7 @@
 // The page a deployment's browser opens to look at a model while it moves
 // (`dist/animation.html`): the view's own stage, camera, lights, textures and
 // avatar loader, told a job as data and answering with data. It speaks to no
-// host and fetches nothing but the bundled avatar's files.
+// host and fetches nothing but the files of the avatars and motions.
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import type { AnimationJob, WireResult } from "../animation";
 import { texturesIn } from "../textures";
