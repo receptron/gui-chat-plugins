@@ -97,6 +97,55 @@ describe("the server, with the avatar", () => {
     }
   });
 
+  it("checks and shows the guide's example of a face", async () => {
+    const example = guide()
+      .split("```")
+      .find((block) => block.includes("key 2 wink left"));
+    assert.ok(example);
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const { result, words } = await call(tool, example);
+      assert.ok(!result.isError, words);
+      assert.deepEqual(result.structuredContent?.standIn, {
+        motions: ["Talk"],
+      });
+    }
+  });
+
+  const face = (line: string) =>
+    ani(`motion "Talk.vrma"\n    face {\n        ${line}\n    }`);
+
+  it("takes every word of a VRM face", async () => {
+    for (const line of [
+      "blink none",
+      "blink every 3",
+      ...["neutral", "happy", "relaxed", "sad", "angry", "surprised"].map(
+        (name) => `key 1 expression ${name}`,
+      ),
+      ...["a", "i", "u", "e", "o", "rest"].map((name) => `key 1 mouth ${name}`),
+      "key 1 expression smile",
+      "key 1 mouth n",
+      "key 1 wink left",
+      "key 1 wink right",
+      "key 1 blink",
+    ]) {
+      const { result, words } = await call(CHECK_TOOL, face(line));
+      assert.ok(!result.isError, `${line}: ${words}`);
+    }
+  });
+
+  it("refuses what a VRM face does not take", async () => {
+    for (const line of [
+      "key 1 expression grin",
+      "key 1 hands peace",
+      "key 1 wink both",
+      "key 1 gaze left",
+    ]) {
+      const { result, words } = await call(PRESENT_TOOL, face(line));
+      assert.equal(result.isError, true, `${line}: ${words}`);
+      assert.equal(result._meta, undefined, line);
+    }
+  });
+
   it("takes gestures with no motion, on any humanoid bone", async () => {
     for (const bone of ["leftShoulder", "rightIndexDistal", "jaw"]) {
       const { result, words } = await call(

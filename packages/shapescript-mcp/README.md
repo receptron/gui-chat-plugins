@@ -159,7 +159,7 @@ vrm "Ani.vrm" {
 
 The motions are `Salsa`, `Walk`, `Run`, `Jump`, `Leap`, `Talk`, `Explain` and `Charleston`
 (`.vrma`), or a `dance` in place of one. No URL and no local file of the user's is taken, a
-script places at most 4 avatars, and there is **no lip sync**. She faces +Z.
+script places at most 4 avatars, and there is **no automatic lip sync**. She faces +Z.
 
 - **The server** has no copy and decodes nothing. It builds the script with a stand-in figure
   (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
@@ -250,6 +250,36 @@ names and timing on a figure that has every humanoid bone; it cannot tell whethe
 file has an optional one (a finger, a toe, the jaw): the view, which loads that file, refuses a
 `gesture bone` it lacks. `get_motion_info`'s numbers do not include
 gestures.
+
+### Face
+
+```
+vrm "Ani.vrm" {
+    motion "Talk.vrma"
+    face {
+        blink every 3
+        key 0 expression happy mouth rest
+        key 0.5 mouth a weight 0.65
+        key 0.9 mouth rest
+        key 1.5 expression neutral
+        key 2 wink left
+    }
+}
+```
+
+`face` goes beside the `motion`: `blink every S` or `blink none`, and `key T` (seconds) with
+`expression neutral|happy|smile|relaxed|sad|angry|surprised`, `mouth a|i|u|e|o|n|rest`, `wink left|right`
+or `blink`. No `hands`, gaze or automatic lip sync with `dialogue`. It drives the avatar file's
+VRM 1.0 morph target binds; the server's stand-in has no expressions, so a successful check does
+not show that anything is visible on a face.
+
+Use `key 1 expression surprised weight 0.6 mouth o weight 0.35` to soften a reaction. Each weight
+ranges from 0 to 1 and defaults to 1. Some expressions already open the mouth. Use `mouth rest` to
+remove the vowel. Use `expression neutral` before a wink if a smile closes both eyes.
+
+Expression and mouth keys hold independently and fade over 0.1 s. An avatar without its own
+`smile` uses half of `happy`. The default blink interval is about four seconds. With a jingle you
+can also use `key beat 2` or `key bar 1`.
 
 ### Avatar Library references
 

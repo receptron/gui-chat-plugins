@@ -7,6 +7,11 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
+  VRMExpression,
+  VRMExpressionManager,
+  VRMExpressionMaterialColorBind,
+  VRMExpressionMorphTargetBind,
+  VRMExpressionTextureTransformBind,
   VRMLoaderPlugin,
   VRMSpringBoneCollider,
   VRMUtils,
@@ -17,6 +22,7 @@ import {
   type VrmLibrary,
   type VrmMotion,
 } from "../shapescript/vrm";
+import { setVrmExpressions, VRM_FACE_PRESETS } from "../shapescript/vrmFace";
 import { checkVrm } from "./check";
 import { loadVrma } from "./vrma";
 
@@ -120,9 +126,99 @@ function removeColliders(root: THREE.Object3D): void {
   colliders.forEach((collider) => collider.removeFromParent());
 }
 
+type Updatable = THREE.Material & { update?: (delta: number) => void };
+
+function meshesOf(root: THREE.Object3D): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((object) => {
+    if ((object as THREE.Mesh).isMesh) meshes.push(object as THREE.Mesh);
+  });
+  return meshes;
+}
+
+/** The template's expressions bound again to one instance's meshes and
+ *  materials: the template's own binds would move the template. */
+function bindExpressions(
+  source: VRMExpressionManager,
+  instance: THREE.Object3D,
+  meshes: ReadonlyMap<THREE.Object3D, THREE.Mesh>,
+  materials: ReadonlyMap<THREE.Material, THREE.Material>,
+): void {
+  const manager = new VRMExpressionManager();
+  manager.blinkExpressionNames = [...source.blinkExpressionNames];
+  manager.mouthExpressionNames = [...source.mouthExpressionNames];
+  const textured = new Set<Updatable>();
+  for (const from of source.expressions) {
+    const expression = new VRMExpression(from.expressionName);
+    expression.isBinary = from.isBinary;
+    expression.overrideBlink = from.overrideBlink;
+    expression.overrideMouth = from.overrideMouth;
+    expression.overrideLookAt = from.overrideLookAt;
+    for (const bind of from.binds) {
+      if (bind instanceof VRMExpressionMorphTargetBind) {
+        expression.addBind(
+          new VRMExpressionMorphTargetBind({
+            primitives: bind.primitives.flatMap(
+              (mesh) => meshes.get(mesh) ?? [],
+            ),
+            index: bind.index,
+            weight: bind.weight,
+          }),
+        );
+      } else if (bind instanceof VRMExpressionMaterialColorBind) {
+        const material = materials.get(bind.material);
+        if (material)
+          expression.addBind(
+            new VRMExpressionMaterialColorBind({
+              material,
+              type: bind.type,
+              targetValue: bind.targetValue,
+              targetAlpha: bind.targetAlpha,
+            }),
+          );
+      } else if (bind instanceof VRMExpressionTextureTransformBind) {
+        const material = materials.get(bind.material) as Updatable | undefined;
+        if (!material) continue;
+        // The bind gives the material textures of its own to move; they go
+        // when the material does.
+        const before = new Set<unknown>(Object.values(material));
+        expression.addBind(
+          new VRMExpressionTextureTransformBind({
+            material,
+            offset: bind.offset,
+            scale: bind.scale,
+          }),
+        );
+        const own = Object.values(material).filter(
+          (value) =>
+            !before.has(value) && !!(value as THREE.Texture | null)?.isTexture,
+        ) as THREE.Texture[];
+        material.addEventListener("dispose", () =>
+          own.forEach((texture) => texture.dispose()),
+        );
+        textured.add(material);
+      }
+    }
+    manager.registerExpression(expression);
+  }
+  setVrmExpressions(instance, {
+    has: (name) => (manager.getExpression(name)?.binds.length ?? 0) > 0,
+    set(weights) {
+      for (const name of VRM_FACE_PRESETS)
+        manager.setValue(name, weights.get(name) ?? 0);
+      manager.update();
+      // MToon reads a texture's transform when updated.
+      textured.forEach((material) => material.update?.(0));
+    },
+  });
+}
+
 /** An instance of its own: nodes, bones, morph weights and materials. The
  *  geometry and the textures are the template's. */
-function instanceOf(template: THREE.Object3D): THREE.Object3D {
+function instanceOf({
+  scene: template,
+  expressionManager,
+}: VRM): THREE.Object3D {
   const copy = cloneSkinned(template);
   const materials = new Map<THREE.Material, THREE.Material>();
   const own = (material: THREE.Material): THREE.Material => {
@@ -139,7 +235,14 @@ function instanceOf(template: THREE.Object3D): THREE.Object3D {
   });
   // MToon puts its texture transforms in its shader when updated.
   for (const material of materials.values())
-    (material as { update?: (delta: number) => void }).update?.(0);
+    (material as Updatable).update?.(0);
+  if (expressionManager) {
+    const copies = meshesOf(copy);
+    const meshes = new Map(
+      meshesOf(template).map((mesh, at) => [mesh, copies[at] as THREE.Mesh]),
+    );
+    bindExpressions(expressionManager, copy, meshes, materials);
+  }
   return copy;
 }
 
@@ -171,17 +274,17 @@ export async function loadVrmLibrary(
         `VRM "${name}" was not loaded: it is too large (${data.byteLength} bytes; at most ${most} a file and ${maxTotalBytes} together)`,
       );
   }
-  const templates = new Map<string, THREE.Object3D>();
+  const templates = new Map<string, VRM>();
   const motions = new Map<string, VrmMotion>();
   const dispose = (): void => {
-    templates.forEach(disposeTemplate);
+    templates.forEach(({ scene }) => disposeTemplate(scene));
     templates.clear();
     motions.clear();
   };
   try {
     for (const [name, data] of entries)
       if (isMotion(name)) motions.set(name, loadVrma(name, copyOf(data)));
-      else templates.set(name, (await loadOne(name, copyOf(data))).scene);
+      else templates.set(name, await loadOne(name, copyOf(data)));
   } catch (error) {
     dispose();
     throw error;

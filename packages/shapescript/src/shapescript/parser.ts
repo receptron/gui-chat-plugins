@@ -101,6 +101,7 @@ import { BUILT_IN_FUNCTION_NAMES } from "./evaluator";
 import { RIG_CLIPS, RIG_KINDS } from "./rig";
 import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { VRM_LAYER_MASKS } from "./vrmLayer";
+import { VRM_FACE_EXPRESSIONS } from "./vrmFace";
 import { at } from "./at";
 
 /** The lines of a `sway` that take values, and what each might say. */
@@ -2850,7 +2851,8 @@ export class Parser {
   }
 
   /** `vrm "name" [{ position … orientation … size … name … dance { … } }]`,
-   *  or with `motion "file.vrma" [speed n] [repeat n]` for the `dance`. */
+   *  or with `motion "file.vrma" [speed n] [repeat n]` for the `dance`; and
+   *  a `face { … }`. */
   private parseVrm(): VrmNode {
     const { line } = this.advance(); // consume 'vrm'
     const node: VrmNode = {
@@ -2899,6 +2901,22 @@ export class Parser {
         continue;
       }
       if (
+        this.isWord(token, "face") &&
+        this.peek().type === TokenType.LBRACE &&
+        this.peek().line === token.line &&
+        !this.isTaken("face")
+      ) {
+        if (node.face)
+          throw new ParseError(
+            "A `vrm` has one `face`, and this is another — write all its keys in one",
+            token.line,
+            token.column,
+          );
+        node.face = this.parseRigFace(true);
+        this.skipNewlines();
+        continue;
+      }
+      if (
         this.isWord(token, "layer") &&
         this.peek().type === TokenType.STRING &&
         this.peek().line === token.line &&
@@ -2928,7 +2946,7 @@ export class Parser {
     );
     if (other !== undefined || token.type !== TokenType.RBRACE)
       throw new ParseError(
-        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, `layer` and `gesture`: a VRM model keeps its own materials",
+        "`vrm` takes `position`, `orientation`, `size`, `name`, `motion` or `dance`, `layer`, `gesture` and `face`: a VRM model keeps its own materials",
         token.line,
         token.column,
       );
@@ -4463,8 +4481,9 @@ export class Parser {
   }
 
   /** `face { blink every 3; key bar 2 expression happy mouth a; key beat 9
-   *  wink left }`: its words read here alone, as a `dance`'s are. */
-  private parseRigFace(): RigFaceNode {
+   *  wink left }`: its words read here alone, as a `dance`'s are. A `vrm`'s
+   *  takes its own expressions, and no `hands`. */
+  private parseRigFace(vrm = false): RigFaceNode {
     const word = this.advance(); // consume 'face'
     const wrong = (why: string, token: Token): ParseError =>
       new ParseError(
@@ -4492,6 +4511,16 @@ export class Parser {
         );
       this.advance();
       return found;
+    };
+    // A `vrm`'s alone: `weight W`, right after an expression's or a mouth's name.
+    const weight = (line: number): Expression | undefined => {
+      const token = this.current();
+      if (!vrm || token.line !== line || said(token) !== "weight")
+        return undefined;
+      this.advance();
+      if (this.current().line !== line || !this.startsValue())
+        throw wrong("`weight` needs a number from 0 to 1", token);
+      return this.parsePathValue();
     };
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
@@ -4545,11 +4574,19 @@ export class Parser {
           if (name === "expression") {
             if (key.expression) throw twice();
             this.advance();
-            key.expression = pick(ANIME_EXPRESSIONS, "expression", at);
+            key.expression = pick<string>(
+              vrm ? VRM_FACE_EXPRESSIONS : ANIME_EXPRESSIONS,
+              "expression",
+              at,
+            );
+            const share = weight(token.line);
+            if (share) key.expressionWeight = share;
           } else if (name === "mouth") {
             if (key.mouth) throw twice();
             this.advance();
             key.mouth = pick(ANIME_MOUTHS, "mouth", at);
+            const share = weight(token.line);
+            if (share) key.mouthWeight = share;
           } else if (name === "wink") {
             if (key.wink) throw twice();
             this.advance();
@@ -4559,6 +4596,7 @@ export class Parser {
             this.advance();
             key.blink = true;
           } else if (name === "hands") {
+            if (vrm) throw wrong("A `vrm`'s `face` takes no `hands`", at);
             if (key.hands) throw twice();
             this.advance();
             const gesture = pick(ANIME_GESTURES, "hands", at);
