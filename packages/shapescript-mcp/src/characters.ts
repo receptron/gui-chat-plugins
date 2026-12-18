@@ -4,6 +4,14 @@ export const characters = [
   { ...ani, vrm: "Ani" },
   { ...teacher, aliases: ["はてな先生", "HatenaSensei"], vrm: "HatenaSensei.vrm" },
 ];
+export function castFor(library: boolean) {
+  return characters.map((c) => ({
+    ...c,
+    vrm: c.id === "ani" && !library ? "Ani.vrm" : c.vrm,
+    expressions: ["neutral", "happy", "smile", "relaxed", "sad", "angry", "surprised"],
+  }));
+}
+
 export function castVoice(speaker: string) {
   const key = speaker.toLowerCase().replace(/[ _-]/g, "");
   const voice = characters.find((c) =>

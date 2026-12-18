@@ -6,6 +6,7 @@ import type { SiteEnv } from "@gui-chat-plugin/mcp-site";
 import {
   ANI_COMMIT,
   HATENA_REF,
+  HATENA_REF_010,
   ANI_FILES,
   isAvatarRef,
 } from "@gui-chat-plugin/shapescript-mcp";
@@ -36,7 +37,8 @@ MEDIA.set(
   "/assets/hatena/0.1.0/HatenaSensei.vrm",
   "assets/hatena/0.1.0/HatenaSensei.vrm",
 );
-MEDIA.set("/" + HATENA_REF, "assets/hatena/0.1.0/HatenaSensei.vrm");
+MEDIA.set("/" + HATENA_REF_010, "assets/hatena/0.1.0/HatenaSensei.vrm");
+MEDIA.set("/" + HATENA_REF, "assets/hatena/0.1.1/HatenaSensei.vrm");
 const PREVIEW_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
@@ -148,6 +150,7 @@ export function libraryCalls(
         : versions(id),
     checkAvatar: async (ref) =>
       ref === HATENA_REF ||
+      ref === HATENA_REF_010 ||
       (isAvatarRef(ref) &&
       (await versions(ref.split("/")[1] ?? "")).items.some(
         (one) => one.ref === ref,

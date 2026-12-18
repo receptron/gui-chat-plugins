@@ -669,8 +669,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r10.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r11.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r10.html",
       "ui://shapescript/view-0.18.0-r9.html",
       "ui://shapescript/view-0.18.0-r8.html",
       "ui://shapescript/view-0.18.0-r7.html",
@@ -961,4 +962,10 @@ it("returns both characters with their acting and voice profiles", async () => {
   assert.equal(characters[1].vrm, "HatenaSensei.vrm");
   assert.equal(characters[1].voices.ja.default, "elder");
   assert.match(characters[1].personality, /落ち着いて説得力/);
+});
+
+it("includes profiles even for hosts without list_characters", async () => {
+  const guide = wordsOf(await callTool(GUIDE_TOOL, {}));
+  for (const word of ["ツンデレ", "落ち着いて説得力", "heroine", "elder", "hatena_sensei", "HatenaSensei.vrm", "relaxed"])
+    assert.ok(guide.includes(word), word);
 });

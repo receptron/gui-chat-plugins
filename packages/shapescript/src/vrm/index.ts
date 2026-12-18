@@ -263,6 +263,7 @@ function bindExpressions(
   setVrmExpressions(instance, {
     ...(look ? { lookAt: look } : {}),
     has: (name) => (manager.getExpression(name)?.binds.length ?? 0) > 0,
+    isBinary: (name) => manager.getExpression(name)?.isBinary ?? false,
     set(weights) {
       for (const name of VRM_FACE_PRESETS)
         manager.setValue(name, weights.get(name) ?? 0);

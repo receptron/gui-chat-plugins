@@ -44,6 +44,7 @@ export const VRM_FACE_PRESETS: readonly string[] = [
 export interface VrmExpressions {
   /** Whether the model has this expression, with something for it to move. */
   has(name: string): boolean;
+  isBinary?(name: string): boolean;
   /** Set each of `VRM_FACE_PRESETS` (0 where not given) and apply them, with
    *  the model's own `isBinary` and overrides. */
   set(weights: ReadonlyMap<string, number>): void;
@@ -205,6 +206,9 @@ export function vrmFaceEffect(
   const expression = (name: string, weight = 1): Weights => {
     // Every weight at 0 is neutral, so a model needs nothing for it.
     if (name === "neutral") return has(name) ? one(name, weight) : new Map();
+    // A gentle smile for older models with a continuous happy expression.
+    if (name === "relaxed" && !has(name) && has("happy") && !expressions.isBinary?.("happy"))
+      return one("happy", 0.3 * weight);
     // VRM has no `smile` preset: a model's own, or half of `happy`.
     if (name === "smile" && !has(name)) {
       need("happy");

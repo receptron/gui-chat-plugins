@@ -146,13 +146,14 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r10.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r11.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  listed after today's (a client may check a uri against `resources/list`
  *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r10.html",
   "ui://shapescript/view-0.18.0-r9.html",
   "ui://shapescript/view-0.18.0-r8.html",
   "ui://shapescript/view-0.18.0-r7.html",
@@ -186,9 +187,15 @@ export const EARLIER_VIEW_URIS: readonly string[] = [
 const VIEW_TYPE = "text/html;profile=mcp-app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-import { characters } from "./characters";
+import { castFor } from "./characters";
 const CAST =
-  'Use list_characters for roles, personality and voices. For はてな先生 use vrm "HatenaSensei.vrm" with name "hatena_sensei" and yomi speaker "hatena_sensei" (elder). For Ani use name and speaker "ani" (heroine). Match names exactly. Prefer standing dialogue with subtle nods and blinks. Avoid seated poses for the long coat. Omit gaze for HatenaSensei because the model lacks eye bones.';
+  "Character profiles are included in get_shapescript_guide. list_characters is optional. Prefer standing dialogue with subtle nods and blinks. Avoid seated poses for はてな先生's long coat. Omit gaze and winks for HatenaSensei.";
+const castGuide = (library: boolean) => [
+  CAST,
+  ...castFor(library).map((c) =>
+    `- ${c.name}: vrm "${c.vrm}", name and yomi speaker "${c.id}" (${c.voices.ja.default}). ${c.role}。 ${c.personality} ${c.speakingStyle} Expressions: ${c.expressions.join(", ")}.`
+  ),
+].join("\n");
 export const GUIDE_TOOL = "get_shapescript_guide";
 export const CHECK_TOOL = "check_shapescript";
 export const PRESENT_TOOL = "present_shapescript";
@@ -509,7 +516,7 @@ const first = (library: boolean, yomi: boolean): string =>
     "- The server's stand-in gives no picture, so a successful check of a `reach` does not show where the hand goes: do not claim to have seen it.",
     "- A `dialogue` moves a VRM's mouth with no new syntax: write it at the root, ABOVE the `vrm`, and give the `vrm` the `name` that the lines say. It works with or without a `motion` or a `face`. The timing is a `rig anime`'s: kana or a `reading` a mora each, English only approximately, `vowels` as written; a line's recorded `audio` opens the mouth only where it is voiced, as does the sound the view makes of a line's `yomi` plan (before that, its `reading` times the mouth). During a line its shapes take the place of the face's `mouth` keys, which hold outside the lines.",
     "- `speech device` is optional and speaks only where the user's browser and the host's view offer an on-device voice; otherwise the line is captions. The mouth is not synchronized to the device's voice. Sound is off until the user presses the sound button.",
-    CAST,
+    castGuide(library),
     `- ${voices(yomi)} \`audio\` is base64 of 16 kHz mono 8-bit µ-law, at most 12 s a line and 40 s a script.`,
     "- The mouth moves only what the avatar's VRM 1.0 file binds to the vowels: a file that lacks them shows nothing. The server's stand-in has no expressions and the check gives no picture, so a successful check does not show the mouth moving.",
     "- `mouth` keys in a `face` are timed by hand and are not matched to any audio.",
@@ -664,7 +671,7 @@ const TOOLS = [
   {
     name: "list_characters",
     title: "List ShapeScript characters",
-    description: CAST,
+    description: "Lists ShapeScript characters, VRM names, personalities, expression names and Japanese voice presets.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -1638,9 +1645,7 @@ async function dispatch(
   if (name === "list_characters")
     return text(
       JSON.stringify({
-        characters: characters.map((c) =>
-          c.id === "ani" && !env.searchAvatars ? { ...c, vrm: ANI_AVATAR } : c,
-        ),
+        characters: castFor(Boolean(env.searchAvatars)),
       }),
     );
   if (name === MOTION_TOOL) {

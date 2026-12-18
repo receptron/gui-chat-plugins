@@ -19,6 +19,8 @@ export const ANI_AVATAR = "Ani.vrm";
 
 // Older views accept immutable avatar refs but only know Ani by filename.
 export const HATENA_REF =
+  "avatars/541b5381a910766c/0.1.1/e03690d097a49a219ebfc2d84c48898bf761276ee7ad6f99c8a1f5079a3aeaaa.vrm";
+export const HATENA_REF_010 =
   "avatars/541b5381a910766c/0.1.0/541b5381a910766c3aa13015f6316bc69ff13961351c9b90e35c50fc0ecce2c1.vrm";
 
 /** Each motion and about how long it lasts, in seconds (what the server

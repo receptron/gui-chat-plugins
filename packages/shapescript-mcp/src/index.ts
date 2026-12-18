@@ -18,7 +18,7 @@ export {
   MOST_REQUEST_BYTES,
 } from "./mcp";
 export type { McpEnv, ToolContent, ToolResult } from "./mcp";
-export { HATENA_REF, ANI_BASE, ANI_FILES, ANI_COMMIT, isAvatarRef } from "./ani";
+export { HATENA_REF, HATENA_REF_010, ANI_BASE, ANI_FILES, ANI_COMMIT, isAvatarRef } from "./ani";
 export {
   serviceAnimationHost,
   MOST_FRAMES,
