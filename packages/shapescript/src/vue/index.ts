@@ -107,7 +107,7 @@ Scope: shape blocks, groups, builders and custom blocks reset transforms/materia
 for / if / switch bodies do not (a translate in a loop carries on after it).
 
 ### Units (upstream ShapeScript conventions):
-- size = DIAMETER for sphere/cylinder/cone/circle/polygon/torus, edge length for cube/square. A bare sphere fits the unit cube.
+- size = DIAMETER for sphere/cylinder/cone/circle/polygon/torus, edge length for cube/square. A bare sphere fits the unit cube. Torus size D t D (0<t<D/2) = flat XZ ring, outer diameter D, tube diameter t; D D t = XY; t D D = YZ.
 - orientation / rotate = HALF-TURNS as roll yaw pitch (Z, Y, X): 0.5 = 90°. A lone value is a roll. Trig functions still use radians.
 - Path point/curve coordinates are absolute; curve is a Bézier control point; rotate/translate/scale inside a path move the frame.
 - A path can carry its own position/orientation/size; give loft/extrude path children (not fill{}), as the upstream app requires.

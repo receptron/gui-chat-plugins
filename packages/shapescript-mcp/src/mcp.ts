@@ -381,6 +381,7 @@ const first = (library: boolean, yomi: boolean): string =>
     `- Show a model with ${PRESENT_TOOL} (a title and the script). It is built first: a script that fails is not shown, and the answer names the line.`,
     "- ONE STATEMENT PER LINE. `sphere { position 0 1 0 size 2 }` is refused: each property goes on its own line.",
     "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
+    "- A torus sized `D t D` (0 < t < D/2) is a flat ring in XZ, outer diameter D, tube diameter t; `D D t` is XY, `t D D` is YZ.",
     "- `orientation` and `rotate` take HALF-TURNS (0.5 = 90°), as roll yaw pitch. `sin` / `cos` take radians.",
     "- Y is up. One unit is one metre in a USDZ opened in AR.",
     "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
