@@ -15,7 +15,7 @@ export const LEAST_FRAME_SIDE = 64;
 export const DEFAULT_FRAME_WIDTH = 512;
 export const DEFAULT_FRAME_HEIGHT = 384;
 /** The longest motion the engine plays, so the latest time worth asking. */
-export const MOST_FRAME_TIME = 120;
+export const MOST_FRAME_TIME = 300;
 
 /** Samples a second of a review, and the most it takes of one model: a long
  *  motion is sampled more coarsely, and its review says so. */

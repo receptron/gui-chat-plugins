@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Motions of up to 300 s, as the engine now plays (a VRM's `motion` was 120 s, `physics`, `jingle`,
+  `clip` and `dance` 30 s): `render_frames` takes times from 0 to 300 s, and the instructions say
+  300 s at most for a `motion`. The review still samples at most 240 times, coarser on a long
+  motion, and says so. A `yomi` line may start at up to 300 s (it was 120).
+
 - `get_motion_info` and the Leap advice also hold for the library's Ani 0.20.2 (SHA-256
   `d3f4d2b0…`, same library id), which matched all eight motions exactly in `motion-data --verify`;
   0.20.1 still holds. "Ani" resolves to 0.20.2 when it is the latest.

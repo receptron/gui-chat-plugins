@@ -86,7 +86,7 @@ export type DanceGesture = (typeof DANCE_GESTURES)[number];
 export type DanceSide = "left" | "right";
 
 /** The longest a dance is, in seconds, and the most moves it has. */
-export const MAX_DANCE_SECONDS = 30;
+export const MAX_DANCE_SECONDS = 300;
 export const MAX_DANCE_MOVES = 64;
 /** Beats a cycle of a clip takes when it is danced: a step a beat. */
 export const DANCE_CLIP_BEATS: Record<"walk" | "run" | "jump", number> = {

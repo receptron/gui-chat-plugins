@@ -334,7 +334,7 @@ vrm "avatar.vrm" {
 
 The `dance` is a [`rig`](#ready-made-characters-rig)'s: the same moves, `with` gestures, `tempo`, `meter` and
 `blend`, on the `jingle`'s beat (write the `jingle` first), or at the dance's own `tempo` (beats a
-minute), or 120. It is at most 30 s and plays, seeks and goes round as any motion does. It is
+minute), or 120. It is at most 300 s and plays, seeks and goes round as any motion does. It is
 what a `rig humanoid` would dance, put onto the model's humanoid bones from its rest pose, which
 VRM 1.0 has as a T pose. The dancer's right is its own right, and it faces +Z. Its hips and feet
 are scaled to the length of its legs, so feet that are down stay down on other proportions; hands
@@ -374,7 +374,7 @@ the bones it uses; the hips' place, the legs and every other bone go on as befor
   `ease linear`, `smooth` (the default) or `hold` line says how it goes between keys. Joint limits
   are not checked: keep an elbow or a knee to the way it bends.
 - A later gesture goes over an earlier one on the bones they share. A `vrm` takes at most 32, each
-  ending by 120 s. One that ends after the `motion` or `dance` makes the whole longer, and the base
+  ending by 300 s. One that ends after the `motion` or `dance` makes the whole longer, and the base
   holds its last pose meanwhile.
 - The wave and the point do not look at the body: on unusual proportions a hand may pass through
   hair or clothes.
@@ -413,8 +413,8 @@ limited, so load files from people you trust.
 
 A `.vrma` is held to the same: a binary glTF with `VRMC_vrm_animation` 1.0 and a `hips` bone above
 the ground, naming nothing outside itself and requiring no other extension (no compression or
-sparse accessors). At most 16 MiB a file (`maxMotionBytes`), 32 animations a library, 120 s a clip
-(and 120 s as played, with `speed` and `repeat`), 1024 nodes, and 100,000 keys a channel.
+sparse accessors). At most 16 MiB a file (`maxMotionBytes`), 32 animations a library, 300 s a clip
+(and 300 s as played, with `speed` and `repeat`), 1024 nodes, and 100,000 keys a channel.
 
 Light it with one directional light of intensity π and a little ambient, as three-vrm's examples
 do: the plugin viewers' default rig is brighter and washes MToon out. A script's own `light`s are
@@ -3376,7 +3376,7 @@ A figure faces +x, its up is +y and its right +z, and stands on y = 0 at the rig
 - **Feet** are held by the rig's own `ik`s (above), locked to the ground while they are down and
   solved once, as the model is built. Every kind and clip holds them within 0.0007 at its own
   height, and within 0.001 at any proportions the tests try (`test/test_rig.ts`).
-- **Costs and limits.** 30 seconds a clip, 64 cycles. Keys are 30 a second, and one cycle is
+- **Costs and limits.** 300 seconds a clip, 64 cycles. Keys are 30 a second, and one cycle is
   worked out for all of them. A rig's feet count toward `MAX_IK_SOLVES`, its body is a `skinned`
   mesh and its parts are shapes, as if the script had written them. A rig is not instanced.
 - **What is refused** names the line: a kind or a clip that is not one of these, a proportion the
@@ -3458,7 +3458,7 @@ rig robot {
 - **The loop.** A dance whose sidesteps come back and whose spins are whole turns ends where it
   began, and goes round without a jump. One that does not is told how far it ends from where it
   began, and jumps back as it loops. Rigs that dance together are given the same number of beats.
-- **Costs and limits.** 30 seconds and 64 moves a dance; a spin turns half a turn a beat at most.
+- **Costs and limits.** 300 seconds and 64 moves a dance; a spin turns half a turn a beat at most.
   Keys are 30 a second, and more where feet land and leave; the feet are worked out over the whole
   dance and count toward `MAX_IK_SOLVES`, as a clip's do.
 - **What is refused** names the line: a move or an overlay that is not one of these, a `clip` and
@@ -3595,7 +3595,7 @@ it as they read an `animate`.
 
 ```
 physics {
-    duration 4                  // seconds, required, 30 at most
+    duration 4                  // seconds, required, 300 at most
     gravity 9.8                 // how much downward (9.8), or x y z
     friction 0.5                // of every body that names none (0.5), 0 to 10
     restitution 0.7             // likewise (0.5): 0 does not bounce, 1 loses nothing
@@ -3638,9 +3638,11 @@ physics {
   stops at the first thing it meets, so it goes through no box, however thin.
 - **Quiet at rest.** A meeting slower than gravity adds in three steps (0.12 at 9.8) does not bounce
   and is no impact, so a ball comes to rest, and one that rolls over a seam makes no noise.
-- **Limits.** 30 s, 32 balls, 64 boxes, and 12,000,000 pairs of bodies looked at
+- **Limits.** 300 s, 32 balls, 64 boxes, and 12,000,000 pairs of bodies looked at
   (`MAX_PHYSICS_WORK`: steps × balls × what each may meet), known and refused before the first
-  step. Collisions within a step count too, and a run that takes more than twice that is stopped.
+  step. The work, not the seconds, is what is limited (it was not raised with them), so a long run
+  takes fewer bodies: 32 balls and 64 boxes are refused for 30 s already. Collisions within a step
+  count too, and a run that takes more than twice that is stopped.
   Every number is checked to be finite and within reach.
 - A ball that falls away from everything is a warning, since the view is fitted to the whole motion.
 - `physics`, `ball` and `box` are not keywords: a script's own block, function or value of the name
@@ -3712,8 +3714,8 @@ physics {
   last 0.05 s.
 - **With a `jingle`** both play together. One with only a `reverb` (or nothing) is allowed here, and
   sets how the impacts sound; without a `jingle` the reverb is `"room"`.
-- **Limits** are the `jingle`'s, for both together: 30 s, 6 lines (each instrument that impacts play
-  is one), 160 notes and 240 s of holding (an impact's note is held 0.5 s). What is written comes
+- **Limits** are the `jingle`'s, for both together: 300 s, 6 lines (each instrument that impacts play
+  is one), 3200 notes and 2400 s of holding (an impact's note is held 0.5 s). What is written comes
   first. Where there are too many impacts the fastest are kept, the earlier of two alike, and a
   warning says how many are silent; an instrument with no line left is named in one. The same script
   always keeps the same notes.
@@ -3764,8 +3766,8 @@ animate {
 - **The sound is the clock.** While it sounds, the model's time is read from the audio being
   heard (the device's reported delay allowed for), so a seek, a pause and any number of rounds
   stay together. Muted, or in a hidden page, the model goes by the viewer's frames as ever.
-- **Limits**, checked as the script is read and before anything is rendered: a motion of 30 s, 6
-  lines, 160 notes (each of a chord counted), 8 s a note, 240 s of notes together, 4,000
+- **Limits**, checked as the script is read and before anything is rendered: a motion of 300 s, 6
+  lines, 3200 notes (each of a chord counted), 8 s a note, 2400 s of notes together, 32,000
   characters a line, and every note ending within the motion. Past one, or with a melody that
   cannot be read, the script is refused with the line to correct. A `jingle` on a model that does
   not move is a warning.
@@ -3774,7 +3776,8 @@ animate {
 - **What it costs.** The score is data ([JingleScript](https://www.npmjs.com/package/jinglescript)
   1.8.0's) and is rendered in the page, once, at the first press. That holds the page up: about
   1 s for the sample "Dancer in a Music Box" in Chrome, and 2 to 4 s for 160 notes over 30 s,
-  measured in Node.
+  measured in Node. It grows with the notes and the seconds: one local Chrome run took about 32 s
+  to prepare 3200 music box notes over 300 s. Timing varies by device and instrument.
 
 ```ts
 import { createModelSound } from "@gui-chat-plugin/shapescript/sound";
@@ -4212,7 +4215,7 @@ rig anime {
   shows nothing. Shapes estimated from text are approximate (English most of all), and they are
   not synchronized to the device's voice.
 
-  Without other motion, the VRM gets a second after its last line, up to 120 seconds total.
+  Without other motion, the VRM gets a second after its last line, up to 300 seconds total.
   A plain idle `rig anime` can share this timeline. Explicit motion and rigs with custom child
   blocks keep their own duration. Check the warnings for lines cut short or skipped.
   Mouth shapes fade over 50 ms during dialogue. Recording volume controls when to open and

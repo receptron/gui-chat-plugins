@@ -255,7 +255,7 @@ describe("vrm reach", () => {
       ["reach left target 1 1 1 duration 0", /0\.1 or more/],
       ["reach left target 1 1 1 duration 1 blend 0.6", /`blend`/],
       ["reach left target 1 1 1 duration 1 weight 2", /`weight`/],
-      ["reach left target 1 1 1 duration 200", /end by/],
+      ["reach left target 1 1 1 duration 301", /end by/],
       [
         "reach left target 1 1 1 duration 1\nreach left target 1 1 1 duration 1",
         /one `reach left`/,

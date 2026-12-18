@@ -310,8 +310,10 @@ describe("vrm face", () => {
         parseShapeScript(`rig anime {\nface {\nkey 0 expression relaxed\n}\n}`),
       /is one of calm/,
     );
-    assert.throws(() => faced("key -1 blink"), /time from 0 to 120/);
-    assert.throws(() => faced("key 1000 blink"), /time from 0 to 120/);
+    assert.throws(() => faced("key -1 blink"), /time from 0 to 300/);
+    assert.doesNotThrow(() => faced("key 300 blink"));
+    assert.throws(() => faced("key 300.01 blink"), /time from 0 to 300/);
+    assert.throws(() => faced("key 1000 blink"), /time from 0 to 300/);
     assert.throws(() => faced("blink every 0.1"), /0\.5 to 60/);
   });
 });

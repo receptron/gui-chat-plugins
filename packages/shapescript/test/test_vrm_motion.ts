@@ -4,6 +4,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { parseShapeScript } from "../src/shapescript/parser";
+import { MAX_VRM_MOTION_SECONDS } from "../src/shapescript/vrm";
 import { astToThreeJS } from "../src/shapescript/toThreeJS";
 import { animationOf, poseModel } from "../src/shapescript/pose";
 import { disposeObject3D } from "../src/shapescript/dispose";
@@ -183,7 +184,11 @@ describe("vrm motion", () => {
     assert.throws(() => move("speed 100"), /speed/);
     assert.throws(() => move("repeat 1.5"), /repeat/);
     assert.throws(() => move("repeat 0"), /repeat/);
-    assert.throws(() => move("speed 0.1 repeat 100"), /the most is 120/);
+    assert.throws(() => move("speed 0.1 repeat 100"), /the most is 300/);
+    // The walk is 2 s: 75 times at half the pace is exactly the most.
+    assert.equal(MAX_VRM_MOTION_SECONDS, 300);
+    assert.equal(lengthOf(move("speed 0.5 repeat 75")), MAX_VRM_MOTION_SECONDS);
+    assert.throws(() => move("speed 0.5 repeat 76"), /the most is 300/);
     assert.throws(() => move("speed 1 speed 2"), /one `speed`/);
   });
 

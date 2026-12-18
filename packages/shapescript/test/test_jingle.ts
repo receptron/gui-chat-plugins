@@ -151,7 +151,17 @@ describe("a jingle block", () => {
   it("holds its limits before anything is rendered", () => {
     const over = (music: string, seconds: number, why: RegExp) =>
       assert.throws(() => build(music + MOVES(seconds)), why);
-    over(jingle('musicbox "C5"'), MAX_JINGLE_SECONDS + 1, /30 s at most/);
+    assert.deepEqual(
+      [MAX_JINGLE_SECONDS, MAX_JINGLE_NOTES, MAX_JINGLE_HELD, MAX_JINGLE_TEXT],
+      [300, 3200, 2400, 32000],
+    );
+    // Seconds: the last that is played, and a moment past it.
+    assert.equal(
+      scoreOf(jingle('musicbox "C5"') + MOVES(MAX_JINGLE_SECONDS)).length
+        .seconds,
+      MAX_JINGLE_SECONDS,
+    );
+    over(jingle('musicbox "C5"'), MAX_JINGLE_SECONDS + 1, /300 s at most/);
     over(
       jingle(
         ...Array.from({ length: MAX_JINGLE_PARTS + 1 }, () => 'musicbox "C5"'),
@@ -159,25 +169,43 @@ describe("a jingle block", () => {
       4,
       /6 lines of notes at most/,
     );
-    over(
-      jingle(`musicbox "${"C5:0.01 ".repeat(MAX_JINGLE_NOTES + 1)}"`),
-      30,
-      /160 notes at most/,
+    // Notes: the most, in one line, and one more.
+    const tiny = (count: number) =>
+      jingle(`musicbox "${"C5:0.01 ".repeat(count)}"`);
+    assert.equal(
+      scoreOf(tiny(MAX_JINGLE_NOTES) + MOVES(30)).tracks[0]?.notes.length,
+      MAX_JINGLE_NOTES,
     );
-    over(
-      jingle(`musicbox "${"-".padEnd(MAX_JINGLE_TEXT + 1)}"`),
-      4,
-      /4000 characters at most/,
+    over(tiny(MAX_JINGLE_NOTES + 1), 30, /3200 notes at most/);
+    // Text: the most characters (a line of that length reads), and one more.
+    const padded = (length: number) =>
+      jingle(`musicbox "${"C5".padEnd(length)}"`);
+    assert.equal(
+      scoreOf(padded(MAX_JINGLE_TEXT) + MOVES()).tracks[0]?.notes.length,
+      1,
     );
+    over(padded(MAX_JINGLE_TEXT + 1), 4, /32000 characters at most/);
     over(jingle('organ "C4:17"'), 30, /holds "C4:17" for 8.5 s/);
+    // Held: 100 chords of 3 notes held 8 s are exactly the most; a note more
+    // is past it.
+    const chords = (parts: number, words: number) =>
+      Array.from(
+        { length: parts },
+        () => `organ "${"C4+E4+G4:16 ".repeat(words)}"`,
+      );
+    assert.equal(
+      scoreOf(jingle(...chords(4, 25)) + MOVES(MAX_JINGLE_SECONDS)).tracks
+        .length,
+      4,
+    );
     over(
-      jingle(
-        ...Array.from(
-          { length: 6 },
-          () => 'organ "C4+E4+G4:16 C4+E4+G4:16 C4+E4+G4:16"',
-        ),
-      ),
-      30,
+      jingle(...chords(4, 25), 'organ "C4:4"'),
+      MAX_JINGLE_SECONDS,
+      new RegExp(`more than ${MAX_JINGLE_HELD} s together`),
+    );
+    over(
+      jingle(...chords(6, 37)),
+      MAX_JINGLE_SECONDS,
       new RegExp(`more than ${MAX_JINGLE_HELD} s together`),
     );
     over(

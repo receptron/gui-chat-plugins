@@ -8,6 +8,7 @@ import {
   decodeLineAudio,
   LINE_AUDIO_RATE,
   MAX_DIALOGUE_AUDIO_SECONDS,
+  MAX_VRM_MOTION_SECONDS,
   parseShapeScript,
   validateYomiPlan,
   yomiPlanSeconds,
@@ -29,7 +30,8 @@ export const MOST_YOMI_WORDS = 40;
 export const MOST_YOMI_TEXT = 80;
 export const MOST_YOMI_READING = 120;
 export const MOST_YOMI_SPEAKER = 40;
-export const MOST_YOMI_AT = 120;
+/** A line starts within the engine's longest motion, which its timeline is held to. */
+export const MOST_YOMI_AT = MAX_VRM_MOTION_SECONDS;
 // speak_japanese also limits each word independently.
 const WORD_TEXT = 48;
 const WORD_READING = 64;
