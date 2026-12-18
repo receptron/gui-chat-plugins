@@ -30,6 +30,7 @@ function readingTimes(duration: number): number[] {
 }
 
 export interface VrmMotionAsked {
+  transitions?: { motion: VrmMotion; speed: number; blend: number }[];
   motion: VrmMotion;
   /** How many times as fast as the file has it. */
   speed: number;
@@ -46,12 +47,19 @@ export interface VrmMotionAsked {
  *  a group not yet placed) through the motion. */
 export function vrmMotionTracks(
   model: THREE.Object3D,
-  { motion, speed, repeat, loopBlend = 0, plant }: VrmMotionAsked,
+  {
+    motion,
+    speed,
+    repeat,
+    loopBlend = 0,
+    plant,
+    transitions = [],
+  }: VrmMotionAsked,
   refuse: (why: string) => Error,
   line?: number,
 ): PoseTrack[] {
   const length = motion.duration / speed;
-  const duration = length * repeat - loopBlend * (repeat - 1);
+  let duration = length * repeat - loopBlend * (repeat - 1);
   /** From one time through's start to the next's. */
   const stride = length - loopBlend;
   if (duration > MAX_VRM_MOTION_SECONDS)
@@ -93,14 +101,87 @@ export function vrmMotionTracks(
     return pose;
   };
 
+  // Match the horizontal position at the middle of each dissolve. Keep the
+  // native vertical displacement and run foot planting once on the result.
+  // Keep a full set of keys even when the next file omits some bones.
+  // A missing joint keeps its local rest pose, inheriting its parent's turn.
+  const names = new Map([...nodes].map(([name, node]) => [node, name]));
+  const animated = new Set<string>();
+  if (transitions.length) {
+    for (const clip of [motion, ...transitions.map((t) => t.motion)]) {
+      for (const key of clip.sample(0).turns.keys())
+        if (nodes.has(key)) animated.add(key);
+    }
+  }
+  const complete = (pose: ReturnType<VrmMotion["sample"]>) => {
+    for (const key of animated) {
+      if (pose.turns.has(key)) continue;
+      let ancestor = nodes.get(key)?.parent;
+      let inherited: THREE.Quaternion | undefined;
+      while (ancestor && !inherited) {
+        const parentName = names.get(ancestor);
+        if (parentName) inherited = pose.turns.get(parentName);
+        ancestor = ancestor.parent;
+      }
+      pose.turns.set(key, inherited?.clone() ?? new THREE.Quaternion());
+    }
+    return pose;
+  };
+  let sample = (time: number) => {
+    const cycle = Math.min(
+      repeat - 1,
+      stride > 0 ? Math.floor(time / stride + 1e-9) : 0,
+    );
+    return complete(blended(cycle, time - cycle * stride));
+  };
+  let previous = length;
+  for (const clip of transitions) {
+    const { blend, speed: rate, motion: next } = clip;
+    if (!(rate >= 0.1 && rate <= 10))
+      throw refuse("then speed must be from 0.1 to 10");
+    const seconds = next.duration / rate;
+    if (!(blend > 0 && blend <= Math.min(previous, seconds) / 2))
+      throw refuse(
+        "then blend must be positive and at most half of either clip",
+      );
+    const before = sample;
+    const start = duration - blend;
+    duration = start + seconds;
+    if (duration > MAX_VRM_MOTION_SECONDS)
+      throw refuse("motion sequence exceeds 300 seconds");
+    const ratio = motion.hipsHeight / next.hipsHeight;
+    const shift = before(start + blend / 2)
+      .hips.addScaledVector(next.sample((rate * blend) / 2).hips, -ratio)
+      .setY(0);
+    sample = (time) => {
+      if (time <= start) return before(time);
+      const local = time - start;
+      const pose = complete(next.sample(Math.min(next.duration, local * rate)));
+      pose.hips.multiplyScalar(ratio).add(shift);
+      if (local >= blend) return pose;
+      const from = before(time);
+      const weight = THREE.MathUtils.smoothstep(local, 0, blend);
+      pose.hips.lerp(from.hips, 1 - weight);
+      for (const bone of new Set([
+        ...from.turns.keys(),
+        ...pose.turns.keys(),
+      ])) {
+        const turn = from.turns.get(bone) ?? new THREE.Quaternion();
+        pose.turns.set(
+          bone,
+          turn.slerp(pose.turns.get(bone) ?? new THREE.Quaternion(), weight),
+        );
+      }
+      return pose;
+    };
+    previous = seconds;
+  }
   const tracks = vrmPoseTracks(
     model,
     nodes,
     readingTimes(duration),
     (time) => {
-      const done = stride > 0 ? Math.floor(time / stride + 1e-9) : 0;
-      const cycle = Math.min(repeat - 1, done);
-      const pose = blended(cycle, time - cycle * stride);
+      const pose = sample(time);
       const turns = new Map<THREE.Object3D, THREE.Quaternion>();
       for (const [bone, turn] of pose.turns) {
         const node = nodes.get(bone);

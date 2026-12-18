@@ -282,6 +282,40 @@ fetched for it. `get_motion_info`'s numbers do not include layers.
 
 ### Gestures
 
+For a speaking character, put the resting pose first. The idle layer relaxes
+the arms when there is no motion clip and adds subtle breathing. Set its
+intensity from 0 to 1. Omit it for a still pose.
+
+```shapescript
+// @yomi [{"speaker":"Ani","at":0.5,"accent":"おはよう:2","words":[{"text":"おはよう","reading":"おはよう"}]}]
+camera {
+    position 0 1.43 2
+    target 0 1.32 0
+    fov 0.235
+}
+vrm "Ani.vrm" {
+    name "Ani"
+    idle natural duration 4 intensity 0.4
+    gaze camera duration 4 lag 0.12
+    gesture wave right on "おはよう" offset -0.3 duration 1.6
+    gesture bow start 2.4 duration 1.2 weight 0.5
+}
+```
+
+For gesture, gaze or reach, `on "word" occurrence 2 offset -0.2` replaces
+`start`. The optional occurrence counts literal matches in that speaker's
+lines, starting at 1. The optional offset is in seconds. The cue uses the
+start of the tagged word after synthesis. Silent previews and lines without
+matching timing tags use a text-based estimate. A gaze lag lets eyes lead
+the head as a gaze begins.
+
+Use `present`, `chest`, `explain`, `think` or `beckon` with a side.
+Use `open`, `shrug`, `bow`, `clap` or `surprise` without one.
+For motion sequences, follow a motion line with
+`then "Salsa.vrma" blend 0.4 speed 1`. Up to 16 clips can overlap by
+at most half the shorter clip's playback length per transition.
+
+
 `gesture` lines in a `vrm` block add to a `motion` or a `dance`, or move her on their own:
 
 ```

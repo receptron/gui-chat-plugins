@@ -30,6 +30,7 @@ const HEAD_SHARE = 0.7;
 const NECK_SHARE = 0.35;
 
 export interface VrmGazeTiming {
+  lag?: number;
   start: number;
   duration: number;
   blend: number;
@@ -325,7 +326,29 @@ export function vrmGazeEffect(
         const weight = timing.weight * weightAt(timing, time - timing.start);
         if (!(weight > 0) || !look(time, at)) continue;
         const target = rig.space.worldToLocal(at.clone());
-        lookWithHead(rig, target, weight);
+        // Evaluate directly from scene time so a seek gives the same pose as playback.
+        const lag = timing.lag ?? 0;
+        const progress = lag
+          ? Math.min(
+              1,
+              Math.max(
+                0,
+                (time - timing.start - lag) /
+                  Math.min(0.18, (timing.duration - lag) / 2),
+              ),
+            )
+          : 1;
+        if (progress > 0) {
+          const headTarget =
+            lag && look(time - lag, at)
+              ? rig.space.worldToLocal(at.clone())
+              : target;
+          lookWithHead(
+            rig,
+            headTarget,
+            weight * progress * progress * (3 - 2 * progress),
+          );
+        }
         lookWithEyes(rig, target, weight);
         lookWithPaint(rig, target, weight);
         rig.space.updateMatrixWorld(true);

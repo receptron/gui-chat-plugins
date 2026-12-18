@@ -172,6 +172,15 @@ describe("vrm gaze", () => {
     }
   });
 
+  it("lets eyes lead the head and restores that pose when seeking back", () => {
+    const model = gazing("gaze target 2 1.5 2 duration 2 blend 0 lag 0.15");
+    poseModel(model, 0.6);
+    assert.ok(facing(model, "head")[0] > 0.1);
+    poseModel(model, 0.1);
+    assert.equal(facing(model, "head")[0], 0);
+    assert.ok(facing(model, "leftEye")[0] > 0.05);
+  });
+
   it("blends in and out, with a weight, and defines the timeline", () => {
     const model = gazing("gaze target 2 1.5 2 start 1 duration 2 blend 0.5");
     assert.equal(animationOf(model)?.duration, 3);
