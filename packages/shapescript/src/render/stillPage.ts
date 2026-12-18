@@ -85,7 +85,7 @@ async function draw(): Promise<StillAnswer> {
   const aspect = request.width / request.height;
   const view = stillCamera(
     reach ?? model,
-    info.camera && cameraAt(info.camera, request.time ?? 0),
+    info.camera && cameraAt(info.camera, request.time ?? 0, aspect),
     request,
     aspect,
   );

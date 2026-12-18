@@ -314,7 +314,7 @@ export function createViewerCamera(
   /** The angle of view for the host's viewpoint and the script as they now
    *  are. */
   const lens = (): void => {
-    const shot = script && cameraAt(script, time);
+    const shot = script && cameraAt(script, time, camera.aspect);
     const fov = home || !shot ? ownFov : (shot.fov ?? SCRIPT_CAMERA_FOV);
     if (camera.fov === fov) return;
     camera.fov = fov;
@@ -327,7 +327,7 @@ export function createViewerCamera(
         ? framingOf(home)
         : script
           ? scriptFraming(
-              cameraAt(script, time),
+              cameraAt(script, time, camera.aspect),
               subject,
               camera.fov,
               camera.aspect,

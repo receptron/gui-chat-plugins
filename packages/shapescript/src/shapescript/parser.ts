@@ -167,7 +167,17 @@ const RIG_CLIP_OPTIONS: readonly RigClipOption[] = [
 type SceneBlock = "camera" | "light";
 /** The words a `key` line of a `camera` or a `light` takes. */
 const STAGE_KEY_WORDS: Record<SceneBlock, readonly string[]> = {
-  camera: ["position", "orientation", "target", "fov", "follow"],
+  camera: [
+    "position",
+    "orientation",
+    "target",
+    "fov",
+    "follow",
+    "frame",
+    "from",
+    "fill",
+    "shot",
+  ],
   light: [
     "color",
     "colour",
@@ -2423,6 +2433,7 @@ export class Parser {
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     const fields: SceneField[] = [];
+    const shots = new Map<string, SceneField[]>();
     while (this.current().type !== TokenType.RBRACE) {
       const token = this.current();
       if (
@@ -2438,9 +2449,66 @@ export class Parser {
         );
       const block = isSceneBlock(type) ? type : undefined;
       const keyed = block ? STAGE_KEY_WORDS[block] : undefined;
-      if (block && keyed && this.isWord(token, "key") && !this.isTaken("key"))
-        fields.push(this.parseSceneKey(block, keyed));
-      else if (
+      if (
+        type === "camera" &&
+        keyed &&
+        this.isWord(token, "shot") &&
+        this.peek().type === TokenType.STRING
+      ) {
+        const preset = this.parseSceneKey("camera", keyed);
+        const name = preset.value;
+        if (
+          name.type !== "string" ||
+          !name.value ||
+          !preset.key ||
+          preset.key.cut ||
+          !preset.key.fields.some((f) => f.name === "frame") ||
+          preset.key.fields.some(
+            (f) => !["frame", "from", "fill", "fov"].includes(f.name),
+          ) ||
+          shots.has(name.value)
+        )
+          throw new ParseError(
+            "Expected a unique named shot with frame, optional from, fill and fov",
+            token.line,
+            token.column,
+          );
+        shots.set(name.value, preset.key.fields);
+        this.expectEndOfStatement();
+        this.skipNewlines();
+        continue;
+      }
+      if (block && keyed && this.isWord(token, "key") && !this.isTaken("key")) {
+        const field = this.parseSceneKey(block, keyed);
+        const use = field.key?.fields.find((f) => f.name === "shot");
+        if (use && field.key) {
+          const preset =
+            use.value.type === "string"
+              ? shots.get(use.value.value)
+              : undefined;
+          if (!preset || field.key.fields.length !== 1)
+            throw new ParseError(
+              "Use a previously defined shot by itself",
+              token.line,
+              token.column,
+            );
+          field.key.fields = [
+            ...preset,
+            {
+              name: "from",
+              value: {
+                type: "tuple",
+                elements: [0, 0, 1].map((value) => ({ type: "number", value })),
+              },
+            },
+            { name: "fill", value: { type: "number", value: 0.8 } },
+            { name: "fov", value: { type: "number", value: 0.2 } },
+          ].filter(
+            (f, i, all) => all.findIndex((p) => p.name === f.name) === i,
+          ) as SceneField[];
+        }
+        fields.push(field);
+      } else if (
         keyed &&
         this.isWord(token, "ease") &&
         this.peek().type !== TokenType.STRING &&
@@ -2487,6 +2555,7 @@ export class Parser {
     const onLine = (): boolean => this.current().line === word.line;
     const isField = (): boolean =>
       onLine() &&
+      this.current().type !== TokenType.STRING &&
       typeof this.current().value === "string" &&
       words.includes(String(this.current().value).toLowerCase());
     const counted = this.current();
@@ -2929,6 +2998,20 @@ export class Parser {
           this.expectEndOfStatement();
           this.skipNewlines();
         }
+        this.skipNewlines();
+        continue;
+      }
+      if (this.isWord(token, "seat") || this.isWord(token, "secondary")) {
+        const key = token.value as "seat" | "secondary";
+        if (node[key] || this.peek().line !== token.line)
+          throw new ParseError(
+            "Expected one value for " + key,
+            token.line,
+            token.column,
+          );
+        this.advance();
+        node[key] = this.parsePathValue();
+        this.expectEndOfStatement();
         this.skipNewlines();
         continue;
       }

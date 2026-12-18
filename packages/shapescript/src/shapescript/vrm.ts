@@ -60,3 +60,12 @@ export function refuseVrm(root: THREE.Object3D, format: string): void {
       );
   });
 }
+
+// A fresh solver per placed avatar. Keep the optional loader out of core.
+export interface SecondaryRig {
+  bones: THREE.Object3D[];
+  start(): void;
+  step(delta: number): void;
+  dispose(): void;
+}
+export const secondaryRigs = new WeakMap<THREE.Object3D, () => SecondaryRig>();

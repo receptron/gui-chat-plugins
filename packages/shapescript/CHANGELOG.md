@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Frame named subjects and switch shots. Support seated conversations, delayed torso turns and optional spring motion.
+
 - Add natural idle, ten gestures, speech cues for gestures, gaze and reach,
   delayed head turns and crossfades between VRMA clips.
 

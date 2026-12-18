@@ -94,6 +94,23 @@ describe("vrm gesture", () => {
     near(place(model, "leftHand", 2.001), rest);
   });
 
+  it("seats a talking model with ankles planted", () => {
+    const base = build("");
+    const seated = build(
+      "seat 0.4\nidle natural duration 5\ngesture nod start 1 duration 1",
+    );
+    for (const side of ["left", "right"]) {
+      const foot = side + "Foot";
+      const a = place(seated, foot, 2);
+      assert.ok(Math.abs(a.y - place(base, foot, 0).y) < 1e-5);
+      assert.ok(a.z > 0.25);
+      near(a, place(seated, foot, 1.5));
+    }
+    assert.throws(
+      () => build("seat 0.4\nmotion " + JSON.stringify("walk.vrma")),
+      /seat/,
+    );
+  });
   it("claps twice per second with the wrists close at contact", () => {
     const model = build("gesture clap start 0 duration 2");
     const gap = (t: number) =>
@@ -257,4 +274,26 @@ describe("vrm gesture", () => {
     ] as const)
       assert.throws(() => build(lines), why, lines);
   });
+});
+
+import { secondaryRigs } from "../src/shapescript/vrm";
+import { secondaryTracks } from "../src/shapescript/secondary";
+it("bakes springs deterministically and restores the bind rotation", () => {
+  const model = new THREE.Group(),
+    bone = new THREE.Bone();
+  model.add(bone);
+  secondaryRigs.set(model, () => ({
+    bones: [bone],
+    start() {},
+    step(dt) {
+      bone.rotation.z += dt;
+    },
+    dispose() {},
+  }));
+  const bake = () => secondaryTracks(model, [], 1, 0.5)[0]?.turn;
+  const result = bake();
+  assert.equal(result?.times.length, 31);
+  assert.ok(Math.abs((result?.values.at(-2) ?? NaN) - Math.sin(0.25)) < 1e-6);
+  assert.ok(Math.abs(bone.rotation.z) < 1e-12);
+  assert.deepEqual(result, bake());
 });

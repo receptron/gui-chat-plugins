@@ -174,7 +174,10 @@ describe("vrm gaze", () => {
 
   it("lets eyes lead the head and restores that pose when seeking back", () => {
     const model = gazing("gaze target 2 1.5 2 duration 2 blend 0 lag 0.15");
+    poseModel(model, 0.22);
+    assert.equal(facing(model, "spine")[0], 0);
     poseModel(model, 0.6);
+    assert.ok(facing(model, "spine")[0] > 0.01);
     assert.ok(facing(model, "head")[0] > 0.1);
     poseModel(model, 0.1);
     assert.equal(facing(model, "head")[0], 0);
