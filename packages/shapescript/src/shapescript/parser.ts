@@ -5765,7 +5765,15 @@ export class Parser {
       kind,
       kind === "ball"
         ? ["name", "radius", "velocity", "friction", "restitution", "sound"]
-        : ["name", "friction", "restitution", "sound"],
+        : [
+            "name",
+            "mass",
+            "velocity",
+            "angularvelocity",
+            "friction",
+            "restitution",
+            "sound",
+          ],
       node,
       (token) => {
         if (kind === "ball" && token.type === TokenType.SIZE)
@@ -5773,13 +5781,10 @@ export class Parser {
             token,
             "A `ball` takes a `radius`, not a `size` — `radius 0.25` is a ball 0.5 across",
           );
-        if (
-          kind === "box" &&
-          ["radius", "velocity"].some((word) => this.isAnimateLine(token, word))
-        )
+        if (kind === "box" && this.isAnimateLine(token, "radius"))
           throw refuse(
             token,
-            `A \`box\` takes no \`${String(token.value)}\`: it stands still, and \`size x y z\` is how large it is. Only a \`ball\` moves`,
+            `A \`box\` takes no \`${String(token.value)}\`: use \`size x y z\` for its full widths`,
           );
         if (
           token.type !== TokenType.POSITION &&
@@ -5794,6 +5799,12 @@ export class Parser {
         return this.parseProperty(properties);
       },
     );
+    if (kind === "box" && !node.mass && (node.velocity || node.angularvelocity))
+      throw new ParseError(
+        "A fixed box takes no `velocity` or `angularvelocity` — add `mass 1` to make it move",
+        line,
+        1,
+      );
     return node;
   }
 

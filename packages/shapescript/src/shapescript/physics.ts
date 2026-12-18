@@ -107,8 +107,7 @@ export interface PhysicsScene {
   boxes: readonly PhysicsBox[];
 }
 
-/** A collision, by the indices of what met: `ball` struck a box or another
- *  ball. */
+/** The first participant indexes moving paths (balls then dynamic boxes). */
 export interface RawImpact {
   time: number;
   speed: number;
@@ -142,7 +141,7 @@ export interface PhysicsBodyName {
   line?: number;
 }
 
-/** One ball striking something, in a model's own time. */
+/** An impact in model time. The legacy `ball` field can also name a moving box. */
 export interface PhysicsImpact {
   /** Seconds into the motion. */
   time: number;

@@ -746,8 +746,14 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
-- physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes that stand
-  still — a marble run, a drop, a pile. One block a script; write no keys, the motion is worked out once as the
+- physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes.
+  Boxes stay fixed unless given mass. For dominoes and stacks use physics with moving boxes, never scripted falls.
+  A box with mass 1 (0.001 to 10000) falls and turns, accepts velocity x y z and angularvelocity x y z
+  (radians/sec about X Y Z). Balls have unit density. With moving boxes all contacts are discrete at 240 Hz;
+  avoid high speeds through thin walls. For 16 dominoes on a fixed floor (top y=0, friction 0.55), set block
+  restitution 0.3 and friction 0.01. Loop i in 0 to 15: box with mass 1, size 0.04 0.452 0.21,
+  position (i * 0.145) 0.226 0, velocity ((i = 0) * 1.5) 0 0, angularvelocity 0 0 ((i = 0) * -7).
+  One block a script; write no keys, the motion is worked out once as the
   model is built. duration is seconds (required, 300 at most). long runs need fewer bodies
   to fit the simulation budget. gravity is how much downward (9.8; or x y z),
   friction (0.5) and restitution (0.5: 0 does not bounce, 1 bounces back as fast as it came) are for every body
@@ -755,9 +761,9 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   velocity x y z (units a second) and orientation; a box takes a size (full widths), position and orientation
   (roll yaw pitch, half-turns: a positive roll goes down toward +x). Both take name, friction and restitution. A
   body is drawn as what its block builds about its own centre, and with no shape in it as the ball or the box it
-  is, in the color of its block; put a stripe or a spot on a ball so that its rolling is seen. Only balls move, and only
+  is, in the color of its block; put a stripe or a spot on a ball so that its rolling is seen. Only
   balls and boxes are hit: every other shape in the block is scenery. Bodies may be in loops, groups and your own
-  blocks, but not in an animate, scaled, or in a boolean or a builder; balls must start clear of everything (a
+  blocks, but not in an animate, scaled, or in a boolean or a builder; moving bodies must start clear of everything (a
   ball on a floor is its radius above the floor's top). Give balls a floor or a tray with walls to end in: one
   that falls away makes the view zoom out. 32 balls and 64 boxes at most. The result lists the impacts: when,
   what struck what and how fast; check them against what you meant, and look at the model at a time):

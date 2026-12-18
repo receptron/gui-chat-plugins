@@ -312,6 +312,7 @@ import {
   type RawImpact,
   type ScriptPhysics,
 } from "./physics";
+import { simulateRigid, overlappingBoxes } from "./rigid";
 import {
   solidifiedTriangleCount,
   solidifyGeometry,
@@ -1042,7 +1043,7 @@ export interface ConversionOptions {
   /** The sound made of a `dialogue`'s `yomi` plans, as µ-law bytes by
    *  `yomiPlanKey`: a line with one is as a recorded one, its mouth timed by
    *  the sound. Without it the mouth is timed from the line's words. */
-  voiceForSpeaker?: (speaker:string)=>YomiPlan["preset"];
+  voiceForSpeaker?: (speaker: string) => YomiPlan["preset"];
   yomiAudio?: ReadonlyMap<string, Uint8Array>;
   /** Evaluate every CSG block with this instead of three-bvh-csg: given the
    *  block's operation and its operands (in the block's own space, in the
@@ -1372,6 +1373,8 @@ interface PhysicsDraft {
   /** Where it is in the group that holds it. */
   place: THREE.Matrix4;
   velocity: THREE.Vector3;
+  mass: number;
+  angularVelocity: THREE.Vector3;
   radius: number;
   size: Vector3;
   friction: number;
@@ -4174,7 +4177,7 @@ export class Converter {
         }
         if (yomi) {
           const preset = this.options.voiceForSpeaker?.(speaker);
-          if(preset) yomi = {...yomi, preset};
+          if (preset) yomi = { ...yomi, preset };
           audio = this.options.yomiAudio?.get(yomiPlanKey(yomi));
         }
         // Reader plans acquire their duration when the viewer rebuilds with audio.
@@ -10944,10 +10947,10 @@ export class Converter {
     scriptFormations.set(root, info);
   }
 
-  /** `physics { … }`: a group whose `ball`s move as `physics.ts` works out,
+  /** `physics { … }`: a group whose moving bodies are simulated,
    *  once, here. Its shapes and bodies are built first, about its own origin;
    *  the bodies are then read in its space (a `group`, a loop or a block of
-   *  the script's may hold them), the balls' groups are put directly in this
+   *  the script's may hold them), the moving groups are put directly in this
    *  one, and each gets a track of keys, as an `animate` block's. So a seek
    *  never works anything out, and where the block was written moves, turns
    *  and scales the whole of it. */
@@ -11041,7 +11044,7 @@ export class Converter {
       throw refuse("is inside another body — put them side by side");
     if (this.animateDepth > 0)
       throw refuse(
-        `is inside an \`animate\` or a \`bone\`, and ${kind === "ball" ? "a `ball` is moved by the `physics` alone" : "a `box` stands still"} — take it out of there`,
+        `is inside an \`animate\` or a \`bone\`, and ${kind === "ball" ? "a `ball` is moved by the `physics` alone" : "a `box` belongs to the physics simulation"} — take it out of there`,
       );
     const balls = kind === "ball";
     const most = balls ? MAX_PHYSICS_BALLS : MAX_PHYSICS_BOXES;
@@ -11072,6 +11075,17 @@ export class Converter {
       "velocity",
       refuse,
     );
+    const mass = node.mass ? this.physicsNumber(node.mass, "mass", refuse) : 0;
+    if (node.mass && !(mass >= 0.001 && mass <= 10000))
+      throw refuse("needs `mass` from 0.001 to 10000");
+    const [ax = 0, ay = 0, az = 0] = node.angularvelocity
+      ? this.physicsWithin(
+          this.physicsNumbers(node.angularvelocity, "angularvelocity", refuse),
+          MAX_PHYSICS_SPEED,
+          "angularvelocity",
+          refuse,
+        )
+      : [];
     const radius = node.radius
       ? this.physicsNumber(node.radius, "radius", refuse)
       : 0.5;
@@ -11149,6 +11163,10 @@ export class Converter {
       place,
       // A direction of where the ball is written, as its `position` is: its
       // own `orientation` does not turn it.
+      mass,
+      angularVelocity: new THREE.Vector3(ax, ay, az)
+        .transformDirection(frame)
+        .multiplyScalar(Math.hypot(ax, ay, az)),
       velocity: new THREE.Vector3(vx, vy, vz)
         .transformDirection(frame)
         .multiplyScalar(Math.hypot(vx, vy, vz)),
@@ -11259,7 +11277,7 @@ export class Converter {
     };
   }
 
-  /** Work the bodies of a closed `physics` out: the balls get their tracks,
+  /** Work the bodies of a closed `physics` out: moving bodies get their tracks,
    *  and the rest is what a script's `physics` is asked for afterwards. The
    *  cost is known, and refused, before the first step. */
   private runPhysics(
@@ -11271,11 +11289,17 @@ export class Converter {
   ): ScriptPhysics {
     const ballDrafts = drafts.filter(({ name }) => name.kind === "ball");
     const boxDrafts = drafts.filter(({ name }) => name.kind === "box");
-    if (ballDrafts.length === 0)
+    const dynamic = boxDrafts.filter((d) => d.mass > 0);
+    const moving = [...ballDrafts, ...dynamic];
+    if (moving.length === 0)
       throw refuse(
-        "has no `ball`, and nothing else in it moves — add one (`ball { radius 0.25 position 0 2 0 }`, a line each)",
+        "has no `ball` or box with `mass` — add one (`ball { radius 0.25 position 0 2 0 }`, a line each)",
       );
-    const work = physicsWork(duration, ballDrafts.length, boxDrafts.length);
+    const work = physicsWork(
+      duration,
+      moving.length,
+      boxDrafts.length - dynamic.length,
+    );
     if (work > MAX_PHYSICS_WORK)
       throw new ShapeScriptLimitError(
         `${refuse("is more than is worked out").message}: ${ballDrafts.length} balls and ${boxDrafts.length} boxes over ${readable(duration)} seconds are ${Math.round(work)} pairs to look at, and the most is ${MAX_PHYSICS_WORK} — fewer balls, fewer boxes or a shorter \`duration\``,
@@ -11293,15 +11317,17 @@ export class Converter {
         "position",
         (why) => new Error(`${draft.where} ${why}`),
       );
+      const rotation = new THREE.Quaternion().setFromRotationMatrix(into);
       return {
         position: position.toArray(),
         quaternion: quaternion.toArray(),
         friction: draft.friction,
         restitution: draft.restitution,
-        velocity: draft.velocity
+        angularVelocity: draft.angularVelocity
           .clone()
-          .applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(into))
+          .applyQuaternion(rotation)
           .toArray(),
+        velocity: draft.velocity.clone().applyQuaternion(rotation).toArray(),
       };
     };
     const scene = {
@@ -11311,7 +11337,8 @@ export class Converter {
         ...standing(draft),
         radius: draft.radius,
       })),
-      boxes: boxDrafts.map((draft): PhysicsBox => ({
+      boxes: boxDrafts.map((draft) => ({
+        mass: draft.mass,
         ...standing(draft),
         size: draft.size,
       })),
@@ -11327,11 +11354,21 @@ export class Converter {
       );
     }
 
+    const pair = dynamic.length && overlappingBoxes(scene);
+    if (pair)
+      throw refuse(
+        at(boxDrafts, pair[0]).where +
+          " starts inside " +
+          at(boxDrafts, pair[1]).where +
+          " — separate the boxes",
+      );
     let run: PhysicsRun;
     try {
-      run = simulatePhysics(scene, {
-        checkBudget: () => this.checkDuration(),
-      });
+      run = dynamic.length
+        ? simulateRigid(scene, () => this.checkDuration())
+        : simulatePhysics(scene, {
+            checkBudget: () => this.checkDuration(),
+          });
     } catch (error) {
       if (error instanceof PhysicsLimitError)
         throw new ShapeScriptLimitError(
@@ -11340,7 +11377,7 @@ export class Converter {
       throw error;
     }
     run.paths.forEach(({ times, positions, quaternions }, index) => {
-      const { group, name } = at(ballDrafts, index);
+      const { group, name } = at(moving, index);
       // Out of whatever block of the script's held it: the physics moves it.
       root.add(group);
       const track: PoseTrack = {
@@ -11358,7 +11395,7 @@ export class Converter {
       standAtStart(track);
       this.tracks.push(track);
     });
-    this.warnOfEscape(scene, run, ballDrafts);
+    this.warnOfEscape(scene, run, moving);
     if (run.dropped > 0)
       this.warn(
         `${refuse("has more impacts than are kept").message}: the first ${MAX_PHYSICS_IMPACTS}, and ${run.dropped} later ones are drawn and not listed`,
@@ -11370,7 +11407,7 @@ export class Converter {
       impacts: run.impacts.map(({ time, speed, ball, other }) => ({
         time,
         speed,
-        ball: at(ballDrafts, ball).name,
+        ball: at(moving, ball).name,
         other: draftOf(other).name,
       })),
       dropped: run.dropped,
@@ -11426,7 +11463,7 @@ export class Converter {
     });
     if (gone.length > 0)
       this.warn(
-        `\`physics\` lets ${gone.length === 1 ? "a ball" : `${gone.length} balls`} go far from everything else (${gone.slice(0, 4).join("; ")}${gone.length > 4 ? "; …" : ""}), and the view is fitted to the whole motion, so the model is drawn small — add a floor or walls (\`box\`) to stop ${gone.length === 1 ? "it" : "them"}, or shorten the \`duration\``,
+        `\`physics\` lets ${drafts.length > scene.balls.length ? (gone.length === 1 ? "a body" : `${gone.length} bodies`) : gone.length === 1 ? "a ball" : `${gone.length} balls`} go far from everything else (${gone.slice(0, 4).join("; ")}${gone.length > 4 ? "; …" : ""}), and the view is fitted to the whole motion, so the model is drawn small — add a floor or walls (\`box\`) to stop ${gone.length === 1 ? "it" : "them"}, or shorten the \`duration\``,
       );
   }
 

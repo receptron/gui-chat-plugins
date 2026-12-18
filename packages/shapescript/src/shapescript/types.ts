@@ -1399,6 +1399,8 @@ export interface PhysicsBodyNode {
   name?: AnimateLine;
   radius?: AnimateLine;
   velocity?: AnimateLine;
+  mass?: AnimateLine;
+  angularvelocity?: AnimateLine;
   friction?: AnimateLine;
   restitution?: AnimateLine;
   /** `sound marimba "C5" 0.8`: what it plays each time it is struck. The

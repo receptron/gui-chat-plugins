@@ -3586,10 +3586,10 @@ eight bars: the skirt flares in the spins and rides over the kicks.
 Not yet: cloth (strands do not hold to each other), a line that branches, collisions between two
 lines, a line that swings with what carries the whole skeleton.
 
-### Balls that fall and roll: `physics`
+### Rigid bodies and rolling balls: `physics`
 
 Not upstream's. In a `physics` block every `ball` falls, rolls, bounces and knocks into the others,
-and into each `box`, which stands still. The motion is worked out **once, while the model is
+and into each `box`, which stays fixed unless given a positive `mass`. The motion is worked out **once, while the model is
 built**; what comes out is keys, so a seek, a playback, `time` and the animated GLB and USDZ read
 it as they read an `animate`.
 
@@ -3629,6 +3629,41 @@ physics {
   turned by them. The whole `physics` may be moved, turned and scaled. Refused, with the line: a
   second `physics`, one inside an `animate`, a body inside an `animate`, another body, a scale, or a
   block that makes one shape of what it holds, and a ball that starts inside something.
+- **Rigid bodies.** Give a box `mass` (0.001 to 10000) to enable cannon-es for the entire
+  block. Moving boxes accept initial `velocity x y z` and `angularvelocity x y z` (right-handed
+  radians per second in the enclosing frame). Balls have unit density, so a ball of radius r
+  has mass 4πr³/3. Start moving bodies clear of each other. Contacts are discrete at 240 Hz,
+  baked at 60 Hz. Very fast objects can cross thin walls between steps. Box impacts also
+  trigger `sound`. For compatibility the first participant in an impact is still called
+  `ball`. Check its `kind` for box collisions.
+
+These dominoes start upright. Only the first receives an initial push and spin.
+
+```
+physics {
+ duration 4
+ friction 0.01
+ restitution 0.3
+ box {
+ friction 0.55
+ position 1 -0.05 0
+ size 5 0.1 2
+ }
+ for i in 0 to 15 {
+ box {
+ name "tile" i
+ mass 1
+ position (i * 0.145) 0.226 0
+ size 0.04 0.452 0.21
+ velocity ((i = 0) * 1.5) 0 0
+ angularvelocity 0 0 ((i = 0) * -7)
+ }
+ }
+}
+```
+
+With only balls and fixed boxes, the original continuous solver applies.
+
 - **Two that meet** use the geometric mean of their `friction`, and of their `restitution`. Balls
   are solid and all as dense, so one twice the radius is eight times the weight. Nothing slows a
   ball that rolls on the level, and there is no air.
