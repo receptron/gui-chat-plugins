@@ -354,6 +354,17 @@ describe("the view's files of the avatar", () => {
     ]);
   });
 
+  it("lets the shared page's speech Worker import from /yomi/v1/ only", () => {
+    const { csp } = shapeKind(async () => "");
+    const script = csp.split("; ").find((one) => one.startsWith("script-src"));
+    assert.deepEqual(script?.split(" ").slice(1), [
+      "'unsafe-inline'",
+      "'wasm-unsafe-eval'",
+      "blob:",
+      "https://share.mulmocast.com/yomi/v1/",
+    ]);
+  });
+
   it("makes no address of a name that is not hers", async () => {
     const { asked, loader } = fakes();
     await assert.rejects(loader.load(new Set(["../secret"])));

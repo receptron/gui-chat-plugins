@@ -2,21 +2,34 @@
 // service binding (`ANIMATION`), or else a renderer of its own at an HTTPS
 // address (shapescript-mcp's scripts/renderServer.ts), named by the secrets
 // `ANIMATION_URL` and `ANIMATION_TOKEN`. With neither there is none.
-// Speech (`yomi`) is the same HTTPS renderer's `/yomi`, only where `YOMI` is
-// "on".
+// Speech (`yomi`) is the same HTTPS renderer's `/yomi` where `YOMI` is "on".
+// Where it is "view" the view makes the sound itself, from plans asked of the
+// speech server (yomiPlans.ts) at `YOMI_ORIGIN` with `YOMI_SERVICE_KEY`, and no
+// renderer is needed. Without both, safely set, there is no speech.
 import {
   serviceAnimationHost,
   serviceYomiHost,
   type AnimationHost,
   type YomiHost,
 } from "@gui-chat-plugin/shapescript-mcp";
+import {
+  redirected,
+  viewYomiHost,
+  yomiPlanServer,
+  type Send,
+} from "./yomiPlans";
 
 export interface RendererBindings {
   ANIMATION?: { fetch: (request: Request) => Promise<Response> };
   ANIMATION_URL?: string;
   ANIMATION_TOKEN?: string;
-  /** "on" to have `ANIMATION_URL`'s renderer synthesize speech. */
+  /** "on" to have `ANIMATION_URL`'s renderer synthesize speech, "view" to
+   *  have the view do it. */
   YOMI?: string;
+  /** For "view": the bare HTTPS origin whose `/mcp` answers speech plans, and
+   *  the key it is asked with. */
+  YOMI_ORIGIN?: string;
+  YOMI_SERVICE_KEY?: string;
 }
 
 const httpsAddress = (text: string): string | undefined => {
@@ -29,8 +42,6 @@ const httpsAddress = (text: string): string | undefined => {
     return undefined;
   }
 };
-
-type Send = (address: string, init: RequestInit) => Promise<Response>;
 
 const plainly: Send = (address, init) => fetch(address, init);
 
@@ -60,10 +71,7 @@ function privately(
         signal: request.signal,
         redirect: "manual",
       });
-      if (
-        answered.type === "opaqueredirect" ||
-        (answered.status >= 300 && answered.status < 400)
-      )
+      if (redirected(answered))
         throw new Error("the renderer answered with a redirect");
       return answered;
     },
@@ -83,6 +91,13 @@ export function yomiOf(
   bindings: RendererBindings,
   send: Send = plainly,
 ): YomiHost | undefined {
+  if (bindings.YOMI === "view") {
+    const server = yomiPlanServer(
+      bindings.YOMI_ORIGIN,
+      bindings.YOMI_SERVICE_KEY,
+    );
+    return server && viewYomiHost(server, send);
+  }
   if (bindings.YOMI !== "on") return undefined;
   const service = privately(bindings, send, "yomi");
   return service && serviceYomiHost(service);

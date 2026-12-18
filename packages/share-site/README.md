@@ -168,6 +168,72 @@ YomiScript service (see shapescript-mcp's README, "Japanese speech").
 wrangler secret put YOMI --config worker/wrangler.toml   # on
 ```
 
+### Speech made in the view (`YOMI=view`)
+
+With the secret `YOMI` set to `view`, the worker makes no sound and needs no renderer: it sends the
+words of each line to `/mcp` at `YOMI_ORIGIN` (`speak_japanese`), with the secret
+`YOMI_SERVICE_KEY` in the `X-Yomi-Service-Key` header, and the view makes the sound from the plans
+it answers. This same worker serves `/mcp/yomiscript` on `share.mulmocast.com` in deployment and
+must not fetch from itself, so `YOMI_ORIGIN` is another address: a bare HTTPS origin (no
+credentials, path, query or fragment), and neither of the site's own. With either secret missing, or
+such an origin, there is no speech. A redirect is refused.
+
+The view gets what it needs to make the sound from
+`GET /yomi/v1/<file>`, served out of the Avatar Library's bucket to any page, cached for good. Only
+these files are served:
+
+```
+prosody_runtime.mjs  prosody_worker.mjs  word_gain.mjs
+lib/core.mjs  lib/kokoro.mjs
+ort/ort.wasm.min.mjs  ort/ort-wasm-simd-threaded.mjs  ort/ort-wasm-simd-threaded.wasm
+models/enc_w16.onnx  models/f0n_w16.onnx  models/dec_w16.onnx
+voices/jf_alpha.bin
+NOTICE.txt
+```
+
+Each is answered with `Link: </yomi/v1/NOTICE.txt>; rel="license"`.
+
+Set it up in this order, from `packages/share-site`, with those files in one directory laid out as
+above:
+
+```bash
+node scripts/seed-yomi.mjs <asset directory>            # dry run, offline: checks SHA-256s
+node scripts/seed-yomi.mjs <asset directory> --upload   # publishes: see the licenses below
+yarn deploy
+wrangler secret put YOMI_ORIGIN --config worker/wrangler.toml       # https://…
+wrangler secret put YOMI_SERVICE_KEY --config worker/wrangler.toml
+wrangler secret put YOMI --config worker/wrangler.toml              # view
+```
+
+Production already has `YOMI_ORIGIN` and `YOMI_SERVICE_KEY` set. After deploying, try one spoken
+line: the tests use a fake speech server.
+
+The pinned SHA-256s are in the script. Since a cache keeps each address for good, never upload other
+bytes under `v1`: add a `v2`.
+
+To redeploy, or to fill another bucket, the pinned files already served at
+`https://share.mulmocast.com/yomi/v1/` can be the asset directory. A `yarn deploy` alone leaves the
+bucket as it is and needs no seeding. From `packages/share-site`:
+
+```bash
+assets=$(mktemp -d)
+for file in prosody_runtime.mjs prosody_worker.mjs word_gain.mjs lib/core.mjs lib/kokoro.mjs \
+  ort/ort.wasm.min.mjs ort/ort-wasm-simd-threaded.mjs ort/ort-wasm-simd-threaded.wasm \
+  models/enc_w16.onnx models/f0n_w16.onnx models/dec_w16.onnx voices/jf_alpha.bin NOTICE.txt; do
+  curl --fail --create-dirs -o "$assets/$file" "https://share.mulmocast.com/yomi/v1/$file"
+done
+node scripts/seed-yomi.mjs "$assets"            # checks every SHA-256
+node scripts/seed-yomi.mjs "$assets" --upload
+```
+
+Until `NOTICE.txt` has been uploaded and the worker that names it deployed, its download fails: copy
+it into the directory from the staging input instead.
+
+**Licenses and attribution.** Uploading publishes these files. `NOTICE.txt`, served beside them,
+carries the Apache-2.0 license for YomiScript and Kokoro, the MIT license for ONNX Runtime Web and
+the third-party notices. Whenever a file changes, check its terms and the notice again; a changed
+notice is other bytes too, so it also needs a new version.
+
 `manifold-3d`, ShapeScript's optional CSG kernel, is left out of the worker
 (`worker/no-manifold.ts`): the server never calls it.
 

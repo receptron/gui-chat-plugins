@@ -56,8 +56,9 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   page: view,
   // The page is one file: its script and style are in it. It asks this site
   // (who is signed in, a report) and fetches the avatars' and motions' files
-  // from `ANI_ORIGIN`, which may be another of this site's addresses.
-  csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${ANI_ORIGIN} data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+  // from `ANI_ORIGIN`, which may be another of this site's addresses. The
+  // speech Worker (a blob:) imports its modules from under `/yomi/v1/` there.
+  csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: ${ANI_ORIGIN}/yomi/v1/; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${ANI_ORIGIN} data: blob:; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 });
 
 /** Where this deployment keeps shared models: the site, the kind as the

@@ -213,6 +213,7 @@ export {
   dialogueVtt,
   encodeLineAudio,
   lineAudioOf,
+  lineYomiOf,
   lipCues,
   voicedSpans,
   CAPTION_HOLD,
@@ -228,6 +229,19 @@ export {
   VTT_EXTENSION,
   VTT_MIME_TYPE,
 } from "../shapescript/dialogue";
+// A line's compact speech plan (`yomi` `ids` `steps`), which `./sound` voices.
+export {
+  validateYomiPlan,
+  yomiPlanKey,
+  yomiPlanSeconds,
+  MAX_YOMI_ID,
+  MAX_YOMI_SCRIPT,
+  MAX_YOMI_STEPS,
+  MAX_YOMI_TOKENS,
+  MIN_YOMI_STEPS,
+  YOMI_STEP_SECONDS,
+} from "../shapescript/yomiPlan";
+export type { YomiPlan } from "../shapescript/yomiPlan";
 export type {
   Caption,
   DialogueLang,

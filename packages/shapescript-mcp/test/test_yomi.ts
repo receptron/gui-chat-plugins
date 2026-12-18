@@ -145,6 +145,37 @@ describe("present_shapescript's yomi", () => {
     }
   });
 
+  it("writes a speech plan compactly, with the words and reading", async () => {
+    const plan = {
+      version: 1 as const,
+      ys: "ja /キョ'ーワ/",
+      ids: [0, 57, 0],
+      steps: [13, 3, 4],
+    };
+    const result = await present({ yomi: [LINE] }, async () => [plan]);
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    const { script } = result._meta?.shape as { script: string };
+    assert.equal(
+      script,
+      `dialogue {\n    line "host" at 0.500 "今日は。" reading "きょうは。" yomi "ja /キョ'ーワ/" ids "0 57 0" steps "13 3 4"\n}\n${SCRIPT}`,
+    );
+  });
+
+  it("shows nothing for a plan that is not safe to write", async () => {
+    const plan = { version: 1, ys: "ja /a/", ids: [0], steps: [13] };
+    for (const bad of [
+      { ...plan, ys: 'ja /a" audio "/' },
+      { ...plan, ids: [0, 1] },
+      { ...plan, ids: [1.5] },
+      { ...plan, steps: [481] },
+      { ...plan, version: 2 },
+    ]) {
+      const host = (async () => [bad]) as unknown as YomiHost;
+      const result = await present({ yomi: [LINE] }, host);
+      assert.equal(result.isError, true, JSON.stringify(bad));
+    }
+  });
+
   it("leaves long recordings out of a source the assistant reads", () => {
     const script = `line "a" at 0 "b" audio "${"A".repeat(2000)}"`;
     assert.equal(

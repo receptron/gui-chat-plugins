@@ -427,11 +427,37 @@ const sound = createModelSound({
     if (sound.state === "failed")
       tell(`The sound could not be played here: ${sound.problem}`, true);
   },
+  onVoiced: () => revoice(),
 });
+
+/** Builds the model again with the speech made for it, so its mouth follows,
+ *  with the sound left on. */
+function revoice(): void {
+  if (!stage || !shown) return;
+  try {
+    const files = aniFilesOf(shown.script);
+    stage.voice(sound.voiced);
+    const drawn = stage.draw(
+      shown.script,
+      shown.camera,
+      shown.time,
+      files.size ? (ani.held(files) ?? undefined) : undefined,
+      true,
+    );
+    transport(drawn.playback, drawn.jingle, drawn.dialogue, true);
+  } catch (error) {
+    failed(shown, error);
+  }
+}
 const soundSaid = (button: HTMLElement): void => {
   const { state } = sound;
   const on = state === "on" || state === "preparing";
-  button.textContent = state === "preparing" ? "Sound…" : "Sound";
+  const made = sound.progress;
+  button.textContent = made
+    ? `Speech ${made.done + 1}/${made.total}…`
+    : state === "preparing"
+      ? "Sound…"
+      : "Sound";
   button.title = on ? "Turn the sound off" : "Turn the sound on";
   button.setAttribute("aria-pressed", String(on));
   button.dataset.sound = state;
@@ -478,8 +504,9 @@ function transport(
   playback: ModelPlayback | null,
   jingle?: JingleScore,
   dialogue?: ScriptDialogue,
+  keepSound = false,
 ): void {
-  sound.turnOff();
+  if (!keepSound) sound.turnOff();
   sound.attach(playback, jingle, dialogue);
   playing = playback;
   speaking = playback ? dialogue : undefined;
@@ -671,6 +698,7 @@ function put(
       }
     }
     stage.supply(shape.textures);
+    stage.voice(sound.voiced);
     const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));

@@ -605,6 +605,10 @@ export interface DialogueLineNode {
   vowels?: Expression;
   lang?: string;
   audio?: Expression;
+  /** A speech plan, all three or none: `yomi "ja /…/" ids "…" steps "…"`. */
+  yomi?: Expression;
+  ids?: Expression;
+  steps?: Expression;
 }
 
 /** `particles confetti { … }` or `particles stars { … }`: bursts on the

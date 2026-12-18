@@ -328,9 +328,11 @@ the following value starts a greeting half a second into the scene.
 ]
 ```
 
-The server writes a `dialogue` above the script with each line's text, kana reading and recording
-(16 kHz mono µ-law), so a `vrm` named as the `speaker` moves its mouth. **Sound is off until the
-user presses the view's sound button.** The script must have no `dialogue` of its own. A call that
+The server writes a `dialogue` above the script with each line's text, kana reading and speech, so
+a `vrm` named as the `speaker` moves its mouth. `McpEnv.yomi` answers, for each line, a compact
+`YomiPlan` (written as `yomi "…" ids "…" steps "…"`, which stays editable in the shared script;
+the view makes its sound in the page, see the plugin's README) or, as before, a recording's base64
+text (16 kHz mono µ-law). **Sound is off until the user presses the view's sound button.** The script must have no `dialogue` of its own. A call that
 cannot be said is refused: the device's voice and captions are never put in its place.
 
 A host that shows no `yomi` argument (older ChatGPT shows only `title` and `script`) can ask with
@@ -344,9 +346,10 @@ and synthesizes nothing.
 
 - **Limits** are 3 lines per call and 40 words per line. A word can have 48 text characters and
   64 reading characters. A line can have 80 text characters and 120 reading characters.
-  Exclude double quotes, backslashes and control characters. A model is at most 200,000 bytes, which holds about 9 seconds of recording.
+  Exclude double quotes, backslashes and control characters. A model is at most 200,000 bytes, which holds about 9 seconds of recording; plans are far smaller, and are held to 12 s a line and 40 s a model.
 - **Privacy**: the words (not the script or the speaker's name) are sent to the YomiScript service
-  at share.mulmocast.com, and the sound is made by its player page. The recording is part of the
+  at share.mulmocast.com. A plan's sound is made in the viewer's page; a recording's, by the
+  renderer with the service's player page. Either is part of the
   model: it is in the view, in the draft of a signed-in user (two days), and in a model they share
   from that draft, where anybody can hear it.
 

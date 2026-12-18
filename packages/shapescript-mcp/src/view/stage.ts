@@ -70,7 +70,11 @@ export interface Stage {
     time?: number,
     /** The loaded files a `vrm` of the script places, where it has one. */
     vrm?: VrmLibrary,
+    /** The model on screen built again: the user's view of it is kept. */
+    again?: boolean,
   ): Drawn;
+  /** The speech made of `yomi` lines, for the models drawn from now on. */
+  voice(audio: ReadonlyMap<string, Uint8Array>): void;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
@@ -141,6 +145,7 @@ export function makeStage(holder: HTMLElement): Stage {
     display = undefined;
   };
   let assets: TextureAssets | undefined;
+  let voiced: ReadonlyMap<string, Uint8Array> | undefined;
 
   // Drawn when something changed, while a turn is still settling and while a
   // model that moves is playing, not on every frame of the display: most
@@ -183,10 +188,14 @@ export function makeStage(holder: HTMLElement): Stage {
     supply(textures) {
       assets = textures;
     },
-    draw(script, home, time, vrm) {
+    voice(audio) {
+      voiced = audio;
+    },
+    draw(script, home, time, vrm, again) {
       const group = astToThreeJS(parseShapeScript(script), {
         ...(assets ? { textures: assets } : {}),
         ...(vrm ? { vrm } : {}),
+        ...(voiced ? { yomiAudio: voiced } : {}),
       });
       clear();
       model = group;
@@ -235,7 +244,7 @@ export function makeStage(holder: HTMLElement): Stage {
       view.setSubject(reach ?? group);
       view.setHome(home ?? null);
       // A model put up is seen from the start, wherever the last was left.
-      view.reset();
+      if (!again) view.reset();
       redraw();
       return {
         report,

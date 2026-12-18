@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Speech plans in a `dialogue`**: a line takes `yomi "ja /…/" ids "…" steps "…"`, a compact
+  YomiScript plan, in place of a recording. The View makes its sound when the sound button is
+  pressed, with a worker from share.mulmocast.com, and the mouth then follows it. New exports:
+  `YomiPlan`, `validateYomiPlan`, `yomiPlanSeconds`, `yomiPlanKey`, `lineYomiOf` and
+  `ConversionOptions.yomiAudio`. A line's `voice` may now be `"yomi"`.
+
 ## 8.18.0
 
 - **`gaze` moves painted eyes**: a VRM model whose `lookAt.type` is `expression` follows the target

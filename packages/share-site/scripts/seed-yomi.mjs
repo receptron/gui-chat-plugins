@@ -1,0 +1,154 @@
+// Puts the files a view says Japanese with in the R2 bucket the site serves
+// them from, under /yomi/v1/. For the maintainer:
+//
+//   node scripts/seed-yomi.mjs <asset directory>            (dry run, offline)
+//   node scripts/seed-yomi.mjs <asset directory> --upload   (upload)
+//
+// Every file is checked against the SHA-256 below and staged before any is
+// uploaded. Uploading uses wrangler's own sign-in. What is served is cached for
+// good, so other bytes need a new version (v2), here and in src/yomiAssets.ts.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PREFIX = "mulmocast-avatars/yomi/v1";
+const USAGE = "usage: node scripts/seed-yomi.mjs <asset-directory> [--upload]";
+
+const SCRIPT = "text/javascript; charset=utf-8";
+const BINARY = "application/octet-stream";
+
+/** File, content type, SHA-256. */
+const FILES = [
+  [
+    "prosody_runtime.mjs",
+    SCRIPT,
+    "4290ab922896ddb7fdc426729b361124ff765b84f0afe4f8db6878b6d709b67c",
+  ],
+  [
+    "prosody_worker.mjs",
+    SCRIPT,
+    "a0f562381f245661258f233a9bd64048022597a4a076bd448a04e64f8305096c",
+  ],
+  [
+    "word_gain.mjs",
+    SCRIPT,
+    "19287d3cf1c1565a7c25d015da8a761c7fd0b2e53c412fdefbcc640171cdb759",
+  ],
+  [
+    "lib/core.mjs",
+    SCRIPT,
+    "a4d8c99d2ed21e87aaa54eef705769284e659c5407dfeee68edb0828f96275c2",
+  ],
+  [
+    "lib/kokoro.mjs",
+    SCRIPT,
+    "47b9528f23ee07c2ac98a909795fc2c107be58d7128555d2de945a854214311e",
+  ],
+  [
+    "ort/ort.wasm.min.mjs",
+    SCRIPT,
+    "c21d9c326d453a4a61398270c804d5979e118540597cb0c07f7b3d64e6098234",
+  ],
+  [
+    "ort/ort-wasm-simd-threaded.mjs",
+    SCRIPT,
+    "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3",
+  ],
+  [
+    "ort/ort-wasm-simd-threaded.wasm",
+    "application/wasm",
+    "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d",
+  ],
+  [
+    "models/enc_w16.onnx",
+    BINARY,
+    "b61109200ed3b540871bd5631e2f7dab13f35ccdfc9ddd2ca74b7381e00115e4",
+  ],
+  [
+    "models/f0n_w16.onnx",
+    BINARY,
+    "0b422c88992d4b6e8f3332765e21370e2048f5c337a215a9f81438ec34448b63",
+  ],
+  [
+    "models/dec_w16.onnx",
+    BINARY,
+    "8fb86dadfd22927672445bb7e821eb59869dd4fcdc9943b0fde634b5631837ad",
+  ],
+  [
+    "voices/jf_alpha.bin",
+    BINARY,
+    "56b479360aad9f367aeb8cef908f9201cf48b4555e488c5f4590c9dfcd978bb6",
+  ],
+  [
+    "NOTICE.txt",
+    "text/plain; charset=utf-8",
+    "150eb28f9c3e62e4fea7184d85bef1350f9aacb728d78e2154871fb881504e01",
+  ],
+];
+
+const site = fileURLToPath(new URL("..", import.meta.url));
+
+/** Copies every file to `staging`, checked: what is uploaded is what was. */
+function stage(directory, staging) {
+  for (const [name, , expected] of FILES) {
+    const bytes = readFileSync(join(directory, name));
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    if (hash !== expected)
+      throw new Error(`${name}: SHA-256 ${hash}, expected ${expected}`);
+    mkdirSync(dirname(join(staging, name)), { recursive: true });
+    writeFileSync(join(staging, name), bytes);
+    console.log(`${hash}  ${PREFIX}/${name}  ${bytes.length} B`);
+  }
+}
+
+function upload(staging) {
+  const path = [
+    join(site, "node_modules/.bin"),
+    join(site, "../../node_modules/.bin"),
+    process.env.PATH,
+  ].join(delimiter);
+  for (const [name, type] of FILES)
+    execFileSync(
+      "wrangler",
+      [
+        "r2",
+        "object",
+        "put",
+        `${PREFIX}/${name}`,
+        "--file",
+        join(staging, name),
+        "--content-type",
+        type,
+        "--remote",
+        "--config",
+        "worker/wrangler.toml",
+      ],
+      { cwd: site, env: { ...process.env, PATH: path }, stdio: "inherit" },
+    );
+}
+
+const args = process.argv.slice(2);
+const send = args.includes("--upload");
+const rest = args.filter((arg) => arg !== "--upload");
+if (rest.length !== 1 || rest[0].startsWith("-")) {
+  console.error(USAGE);
+  process.exit(1);
+}
+
+const staging = mkdtempSync(join(tmpdir(), "seed-yomi-"));
+try {
+  stage(resolve(rest[0]), staging);
+  if (send) upload(staging);
+  else console.log("dry run: nothing uploaded (--upload uploads)");
+} finally {
+  rmSync(staging, { recursive: true, force: true });
+}

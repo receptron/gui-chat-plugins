@@ -70,7 +70,7 @@ describe("the view's camera", () => {
     assert.match(stage, /view\.resize\(width, height\)/);
     // A model put up is seen from its host's viewpoint, or fitted.
     const draw = stage.slice(
-      stage.indexOf("draw(script, home, time, vrm)"),
+      stage.indexOf("draw(script, home, time, vrm, again)"),
       stage.indexOf("light(mode)"),
     );
     // (`reach`: the room a model that moves takes; none for any other.)
