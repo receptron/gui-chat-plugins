@@ -1,6 +1,6 @@
 // Which avatar, besides the bundled one, `get_motion_info`'s stored numbers
 // (src/motionData.ts) hold for. Each file listed of the library's Ani (0.20.1,
-// 0.20.2) was run through the generator and gave all eight motions exactly:
+// 0.20.2, 0.21.0) was run through the generator and gave all eight motions exactly:
 //
 //   yarn workspace @gui-chat-plugin/shapescript-mcp motion-data \
 //     <mulmocast-media clone> --verify <that .vrm file>
@@ -51,10 +51,16 @@ export const VERIFIED_AVATARS = [
     sha256: "d3f4d2b0e6c9b616335b33d2c79477481e191a9f25b5d026ee6a86bf9f789965",
     comparedWith: COMPARED_WITH,
   },
+  {
+    /** Version 0.21.0, the same library id. */
+    ref: "avatars/7ee8fce67a9c0680/0.21.0/986941fb2a5f708df1d993eefa21b8b23f9cd1b1e171d549b771bf9ef65badf5.vrm",
+    sha256: "986941fb2a5f708df1d993eefa21b8b23f9cd1b1e171d549b771bf9ef65badf5",
+    comparedWith: COMPARED_WITH,
+  },
 ] as const;
 
 /** The latest verified file. */
-export const VERIFIED_AVATAR = VERIFIED_AVATARS[1];
+export const VERIFIED_AVATAR = VERIFIED_AVATARS[2];
 
 /** Whether `ref` is a verified file (by its path, so a digest alone is not). */
 export const isVerifiedRef = (ref: string): boolean =>

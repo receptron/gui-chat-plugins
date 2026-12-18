@@ -202,7 +202,7 @@ describe("get_motion_info", () => {
 
 describe("get_motion_info for the library's Ani", () => {
   const { ref, sha256 } = VERIFIED_AVATAR;
-  const otherRef = `avatars/${LIBRARY_ANI_ID}/0.21.0/${"a".repeat(64)}.vrm`;
+  const otherRef = `avatars/${LIBRARY_ANI_ID}/0.21.1/${"a".repeat(64)}.vrm`;
   const listing = (...refs: string[]) => {
     const asked: unknown[][] = [];
     const env: Partial<McpEnv> = {
@@ -285,10 +285,12 @@ describe("get_motion_info for the library's Ani", () => {
   });
 
   it("takes every verified version, and the latest is the last", async () => {
-    assert.ok(VERIFIED_AVATARS.length >= 2);
+    assert.ok(VERIFIED_AVATARS.length >= 3);
     assert.equal(ref, VERIFIED_AVATARS.at(-1)?.ref);
-    assert.match(ref, /\/0\.20\.2\//);
-    assert.ok(VERIFIED_AVATARS.some((one) => /\/0\.20\.1\//.test(one.ref)));
+    assert.match(ref, /\/0\.21\.0\//);
+    for (const older of ["0.20.1", "0.20.2"]) {
+      assert.ok(VERIFIED_AVATARS.some((one) => one.ref.includes(`/${older}/`)));
+    }
     for (const one of VERIFIED_AVATARS) {
       assert.ok(one.ref.endsWith(`/${one.sha256}.vrm`));
       const info = await answered(one.ref);
@@ -310,7 +312,7 @@ describe("get_motion_info for the library's Ani", () => {
 
   it("refuses a later version that was not verified", async () => {
     const { env } = listing(ref, otherRef);
-    await refused("Ani", env, /not been verified for .*0\.21\.0/);
+    await refused("Ani", env, /not been verified for .*0\.21\.1/);
   });
 
   it('refuses "Ani" where her file cannot be told', async () => {
