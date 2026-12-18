@@ -7,6 +7,7 @@ import {
   LINE_AUDIO_RATE,
   MAX_LINE_AUDIO_SECONDS,
 } from "@gui-chat-plugin/shapescript";
+import { readerLine } from "../src/yomi";
 import type { YomiHost, YomiSpoken } from "../src/yomi";
 
 export const YOMI_SERVER = "https://share.mulmocast.com/mcp/yomiscript";
@@ -52,7 +53,10 @@ async function plansFor(
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "speak_japanese", arguments: { lines } },
+      params: {
+        name: "speak_japanese",
+        arguments: { lines: lines.map(readerLine) },
+      },
     }),
     redirect: "error",
     signal: AbortSignal.timeout(PLAN_MILLISECONDS),

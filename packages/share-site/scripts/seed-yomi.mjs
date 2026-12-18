@@ -1,12 +1,12 @@
 // Puts the files a view says Japanese with in the R2 bucket the site serves
-// them from, under /yomi/v1/. For the maintainer:
+// them from, under /yomi/v2/. For the maintainer:
 //
 //   node scripts/seed-yomi.mjs <asset directory>            (dry run, offline)
 //   node scripts/seed-yomi.mjs <asset directory> --upload   (upload)
 //
 // Every file is checked against the SHA-256 below and staged before any is
 // uploaded. Uploading uses wrangler's own sign-in. What is served is cached for
-// good, so other bytes need a new version (v2), here and in src/yomiAssets.ts.
+// good, so other bytes need a new version (v3), here and in src/yomiAssets.ts.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PREFIX = "mulmocast-avatars/yomi/v1";
+const PREFIX = "mulmocast-avatars/yomi/v2";
 const USAGE = "usage: node scripts/seed-yomi.mjs <asset-directory> [--upload]";
 
 const SCRIPT = "text/javascript; charset=utf-8";
@@ -31,7 +31,7 @@ const FILES = [
   [
     "prosody_runtime.mjs",
     SCRIPT,
-    "4290ab922896ddb7fdc426729b361124ff765b84f0afe4f8db6878b6d709b67c",
+    "621f2755f2bc3644a6b95480bdeaa8b5133e566c328adffe6562257e2d751454",
   ],
   [
     "prosody_worker.mjs",
@@ -46,7 +46,7 @@ const FILES = [
   [
     "lib/core.mjs",
     SCRIPT,
-    "a4d8c99d2ed21e87aaa54eef705769284e659c5407dfeee68edb0828f96275c2",
+    "91fb6633d12f9f05c06b9f48ff8f5b69295cc5ac6c72fa8e0a428b03504cb802",
   ],
   [
     "lib/kokoro.mjs",

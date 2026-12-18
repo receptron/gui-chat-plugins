@@ -144,13 +144,14 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r4.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r5.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  listed after today's (a client may check a uri against `resources/list`
  *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r4.html",
   "ui://shapescript/view-0.18.0-r3.html",
   "ui://shapescript/view-0.18.0-r2.html",
   "ui://shapescript/view-0.18.0.html",
@@ -216,7 +217,7 @@ const VOICES =
   'For YomiScript dialogue, embed the actual recording with `audio "…"` and a kana `reading`. This server cannot synthesize YomiScript audio. If the recording is unavailable, say so and offer captions. Only use `speech device` with permission to use the device’s own voice.';
 
 /** The same, where the server synthesizes speech. */
-const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: the server has the speech made (YomiScript) and writes the lines with it. A line it wrote with \`yomi "…" ids "…" steps "…"\` is that line's speech: keep the three unchanged when editing the script, and to change the words remove the \`dialogue\` and pass \`yomi\` again. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
+const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: provide words and accent for every line (e.g. 明日は:3H 休みです:0D). Join whole words into phrases, omit punctuation and start a new phrase after it. Count morae including particles (きゃ is one, っ, ん and long vowels each add one). Use 0 for level or the one-based drop, optionally followed by H/L/U/D for high/low/rising/falling pitch or lowercase for half strength. The browser determines timing and synthesizes the voice. Preserve a line's yomi and any existing ids and steps when editing the script, and to change the words remove the \`dialogue\` and pass \`yomi\` again. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
 
 const voices = (yomi: boolean): string => (yomi ? YOMI_VOICES : VOICES);
 
@@ -367,7 +368,7 @@ const yomiExample = (library: boolean): string[] => [
   `Japanese said aloud when ${PRESENT_TOOL} shows no \`yomi\` argument (only if the user asked for speech; the words are sent to a speech service):`,
   "",
   "```",
-  '// @yomi [{"speaker":"host","at":0.5,"words":[{"text":"おはよう","reading":"おはよう"},{"text":"。","reading":""}]}]',
+  '// @yomi [{"speaker":"host","at":0.5,"accent":"おはよう:2","words":[{"text":"おはよう","reading":"おはよう"},{"text":"。","reading":""}]}]',
   ...quietScene(library),
   "```",
 ];
@@ -1876,7 +1877,7 @@ function yomiAsked(
   if (!lines)
     return {
       refused:
-        "`yomi` is not as its description says (1 to 3 short lines, each { speaker, at, words: [{ text, reading }] }, a reading in kana or empty for punctuation, no quotes or backslashes).",
+        "`yomi` is not as its description says (1 to 3 short lines, each { speaker, at, words: [{ text, reading }], accent } or { speaker, at, ys }, a reading in kana or empty for punctuation, no quotes or backslashes).",
     };
   return { lines, script: args.script as string };
 }
@@ -1911,11 +1912,13 @@ async function spoken(
     said = spokenScript(
       asked.script,
       lines,
-      await (env.yomi as YomiHost)(lines.map(({ words }) => ({ words }))),
+      await (env.yomi as YomiHost)(
+        lines.map(({ speaker: _speaker, at: _at, ...speech }) => speech),
+      ),
     );
   } catch {
     return refused(
-      "the speech could not be synthesized. Tell the user so; do not use the device's voice or captions in its place unless they ask.",
+      "the speech could not be synthesized. Check phrase spelling, mora numbers and punctuation boundaries. Tell the user so; do not use the device's voice or captions in its place unless they ask.",
     );
   }
   if (new TextEncoder().encode(said).length > MOST_SCRIPT_BYTES)

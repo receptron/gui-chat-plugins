@@ -4230,13 +4230,11 @@ rig anime {
   of its loudest moment) and is shut in its silences, the shapes of its words spread over the
   voiced time. `encodeLineAudio(samples)` on `.` writes one from 16 kHz samples;
   `scripts/make-line-audio.ts` synthesises a voice-like one from vowels.
-- **`yomi "ja /…/" ids "0 57 …" steps "13 3 …"`**: a YomiScript speech plan, compact and editable
-  in place of a recording. All three together; not with `audio`, `for` or `speech device`. `ids`
-  and `steps` are as many integers (1 to 510; an id 0 to 65535, a step 1 to 480), and the line lasts its steps'
-  sum × 0.025 s (0.05 to 12 s), counted in the 40 s a script like a recording. `validateYomiPlan`
-  on `.` checks a `YomiPlan { version: 1, ys, ids, steps }`. Until there is sound, the mouth is
-  timed from the `reading` (or words). `./sound` makes it on the first press of the sound button:
-  a `blob:` module worker imports `https://share.mulmocast.com/yomi/v1/prosody_worker.mjs`
+- **`yomi "ja /<a:2H>…/"`** carries accented Japanese speech. The view estimates timing from
+  the reading until synthesis, then uses the actual audio for duration and lip sync. Older plans
+  with both `ids` and `steps` retain their original timing. Omit `audio`, `for` and `speech device`.
+  When sound is enabled,
+  a `blob:` module worker imports `https://share.mulmocast.com/yomi/v2/prosody_worker.mjs`
   (`YOMI_WORKER_URL`; the page's CSP has to allow both), the model is paused while the button
   shows how far it is, and then plays with the sound from its start. A failure or a timeout is
   shown and pressing again retries; what was made is kept in memory only. The View builds the

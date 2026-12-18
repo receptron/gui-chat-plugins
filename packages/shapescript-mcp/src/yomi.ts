@@ -16,8 +16,23 @@ import {
 } from "@gui-chat-plugin/shapescript";
 
 export type YomiWord = { text: string; reading: string };
-export type YomiLine = { speaker: string; at: number; words: YomiWord[] };
-export type YomiSpoken = Pick<YomiLine, "words">;
+export type YomiSpoken =
+  { words: YomiWord[]; accent?: string } | { ys: string };
+export type YomiLine = { speaker: string; at: number } & YomiSpoken;
+
+// Older callers only supplied words. Mark each spoken word as a level phrase
+// in that case. Never replace an explicit contour with this compatibility default.
+export function readerLine(line: YomiSpoken): YomiSpoken {
+  if ("ys" in line) return { ys: line.ys };
+  const words = line.words.map(({ text, reading }) => ({ text, reading }));
+  const accent =
+    line.accent ??
+    words
+      .filter((w) => w.reading)
+      .map((w) => w.text + ":0")
+      .join(" ");
+  return { words, accent };
+}
 /** Says each line, one answer for each, in order: a compact speech plan, which
  *  the view makes into sound, or (as before) the sound itself as a `dialogue`
  *  line's `audio` text (`encodeLineAudio`: 16 kHz mono µ-law in base64). It
@@ -43,12 +58,27 @@ export const YOMI_INPUT = {
   type: "array",
   minItems: 1,
   maxItems: MOST_YOMI_LINES,
-  description: `Optional: Japanese lines to be said aloud in a synthesized voice (YomiScript), each { speaker, at, words }. \`speaker\` is the \`name\` of the \`vrm\` that says it, \`at\` the seconds it starts at, and \`words\` the line cut into words, each { text, reading }: \`text\` as it is written and \`reading\` how it is said, in kana ("" for punctuation). The server writes the \`dialogue\` with the speech itself (a compact \`yomi\` \`ids\` \`steps\` plan the view turns into sound, or a recording), so \`script\` must have no \`dialogue\` block. The words are sent to a speech service. A line is at most ${MOST_YOMI_TEXT} characters and 12 seconds: keep lines short (where the server writes recordings, all of them together only about 9 seconds). Sound is off until the user presses the view's sound button, and a plan's sound is made then.`,
+  description:
+    "Japanese speech for a named vrm. Give speaker, at (start seconds), words [{text, reading}] and accent. Use contextual kana (particles わ・え・お) and separate punctuation with empty reading. Alternatively give speaker, at and ys alone. No dialogue in script. The speech service receives only words and accent or ys. The browser synthesizes on Sound. Keep each line within 80 characters and 12 seconds, 40 seconds total.",
   items: {
     type: "object",
     properties: {
       speaker: { type: "string", maxLength: MOST_YOMI_SPEAKER },
       at: { type: "number", minimum: 0, maximum: MOST_YOMI_AT },
+      accent: {
+        type: "string",
+        minLength: 3,
+        maxLength: 1024,
+        description:
+          "Space-separated phrases in order excluding punctuation, e.g. 明日は:3H 休みです:0D. 0 is level, otherwise the one-based mora of the fall. Optional H/L/U/D for high/low/rise/fall, lowercase for half strength. Never split a word or cross punctuation.",
+      },
+      ys: {
+        type: "string",
+        minLength: 1,
+        maxLength: 4096,
+        description:
+          "Instead of words and accent, inline Japanese YomiScript with phrase and text tags, e.g. ja /<a:3H>aɕita<t:明日> wa<t:は> <a:0D>jasɯmi<t:休み> desɯ<t:です。> ↘/",
+      },
       words: {
         type: "array",
         minItems: 1,
@@ -64,7 +94,9 @@ export const YOMI_INPUT = {
         },
       },
     },
-    required: ["speaker", "at", "words"],
+    required: ["speaker", "at"],
+    oneOf: [{ required: ["words"] }, { required: ["ys"] }],
+    not: { required: ["ys", "accent"] },
     additionalProperties: false,
   },
 };
@@ -113,16 +145,39 @@ export function wordsIn(value: unknown): YomiWord[] | undefined {
     : undefined;
 }
 
-function lineIn(value: unknown): YomiLine | undefined {
-  if (!record(value) || !only(value, ["speaker", "at", "words"]))
+export function spokenIn(value: unknown): YomiSpoken | undefined {
+  if (!record(value)) return undefined;
+  const { ys, accent } = value;
+  if (
+    only(value, ["ys"]) &&
+    quotable(ys, 4096) &&
+    ys.startsWith("ja /<a:") &&
+    ys.endsWith("/")
+  )
+    return { ys };
+  const words = wordsIn(value.words);
+  if (!words) return undefined;
+  if (only(value, ["words"])) return { words };
+  if (
+    !only(value, ["words", "accent"]) ||
+    !quotable(accent, 1024) ||
+    !/^[^\s:]+:(?:0|[1-9]\d*)[NHLUDhlud]?(?: +[^\s:]+:(?:0|[1-9]\d*)[NHLUDhlud]?)*$/u.test(
+      accent,
+    )
+  )
     return undefined;
-  const { speaker, at } = value;
+  return { words, accent };
+}
+
+function lineIn(value: unknown): YomiLine | undefined {
+  if (!record(value)) return undefined;
+  const { speaker, at, ...speech } = value;
   if (!quotable(speaker, MOST_YOMI_SPEAKER) || !speaker.trim())
     return undefined;
   if (typeof at !== "number" || !(at >= 0 && at <= MOST_YOMI_AT))
     return undefined;
-  const words = wordsIn(value.words);
-  return words ? { speaker, at, words } : undefined;
+  const spoken = spokenIn(speech);
+  return spoken ? { speaker, at, ...spoken } : undefined;
 }
 
 /** A call's `yomi`, or nothing: no field is defaulted and none ignored. */
@@ -170,7 +225,7 @@ export function inlineYomi(script: unknown): InlineYomi | undefined {
   if (!lines)
     return {
       refused:
-        "the `// @yomi` line is not `// @yomi ` and then, on that one line, the JSON array `yomi` takes (1 to 3 short lines, each { speaker, at, words: [{ text, reading }] }, a reading in kana or empty for punctuation, no quotes or backslashes).",
+        "the `// @yomi` line is not `// @yomi ` and then, on that one line, the JSON array `yomi` takes (1 to 3 short lines, each { speaker, at, words: [{ text, reading }], accent } or { speaker, at, ys }, a reading in kana or empty for punctuation, no quotes or backslashes).",
     };
   parts[at] = "";
   return { lines, script: parts.join("") };
@@ -195,9 +250,10 @@ function soundIn(sound: unknown): { written: string; seconds: number } {
     return { written: `audio "${sound}"`, seconds };
   }
   const plan = validateYomiPlan(sound);
+  if (plan.version === 2) return { written: `yomi "${plan.ys}"`, seconds: 0 };
   return {
     written: `yomi "${plan.ys}" ids "${plan.ids.join(" ")}" steps "${plan.steps.join(" ")}"`,
-    seconds: yomiPlanSeconds(plan),
+    seconds: yomiPlanSeconds(plan) ?? 0,
   };
 }
 
@@ -211,10 +267,29 @@ export function spokenScript(
   if (!Array.isArray(sounds) || sounds.length !== lines.length)
     throw new Error("not a sound for each line");
   let seconds = 0;
-  const written = lines.map(({ speaker, at, words }, index) => {
-    const sound = soundIn(sounds[index]);
+  const written = lines.map((line, index) => {
+    const { speaker, at } = line;
+    const result: unknown = sounds[index];
+    const sound = soundIn(result);
+    let text, reading;
+    if ("words" in line) {
+      text = textOf(line.words);
+      reading = readingOf(line.words);
+    } else {
+      if (
+        !record(result) ||
+        result.version !== 2 ||
+        !quotable(result.text, MOST_YOMI_TEXT) ||
+        !result.text.trim() ||
+        !quotable(result.reading, MOST_YOMI_READING) ||
+        !result.reading.trim()
+      )
+        throw new Error("missing Japanese text or reading");
+      text = result.text;
+      reading = result.reading;
+    }
     seconds += sound.seconds;
-    return `    line "${speaker}" at ${at.toFixed(3)} "${textOf(words)}" reading "${readingOf(words)}" ${sound.written}`;
+    return `    line "${speaker}" at ${at.toFixed(3)} "${text}" reading "${reading}" ${sound.written}`;
   });
   if (seconds > MAX_DIALOGUE_AUDIO_SECONDS)
     throw new Error("the lines are too long together");

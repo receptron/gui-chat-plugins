@@ -4,14 +4,16 @@
 // key: this worker serves `/mcp/yomiscript` on the site's addresses itself, and
 // does not fetch from itself. Only the words and the key are sent. Nothing of a
 // job is logged.
-import type { YomiSpoken } from "@gui-chat-plugin/shapescript-mcp";
+import { readerLine, type YomiSpoken } from "@gui-chat-plugin/shapescript-mcp";
 
-export interface YomiPlan {
-  version: 1;
-  ys: string;
-  ids: number[];
-  steps: number[];
-}
+export type YomiPlan =
+  | { version: 2; ys: string; text: string; reading: string }
+  | {
+      version: 1;
+      ys: string;
+      ids: number[];
+      steps: number[];
+    };
 
 export type Send = (address: string, init: RequestInit) => Promise<Response>;
 
@@ -75,9 +77,19 @@ async function textWithin(answered: Response): Promise<string> {
 const numbers = (value: unknown): value is number[] =>
   Array.isArray(value) && value.every((one) => Number.isFinite(one));
 
-/** The four fields a view is given, and no other. */
+/** The fields a view is given, and no other. */
 function planOf(value: unknown): YomiPlan {
   const { version, ys, ids, steps } = (value ?? {}) as Record<string, unknown>;
+  if (
+    version === 2 &&
+    typeof ys === "string" &&
+    ids === undefined &&
+    steps === undefined
+  ) {
+    const { text, reading } = value as Record<string, unknown>;
+    if (typeof text === "string" && typeof reading === "string")
+      return { version, ys, text, reading };
+  }
   if (version !== 1 || typeof ys !== "string" || !numbers(ids))
     throw new Error("the speech server answered a plan of another shape");
   if (!numbers(steps))
@@ -98,9 +110,7 @@ export const viewYomiHost =
       params: {
         name: "speak_japanese",
         arguments: {
-          lines: lines.map(({ words }) => ({
-            words: words.map(({ text, reading }) => ({ text, reading })),
-          })),
+          lines: lines.map(readerLine),
         },
       },
     });

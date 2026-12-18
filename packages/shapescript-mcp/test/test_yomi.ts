@@ -107,6 +107,8 @@ describe("present_shapescript's yomi", () => {
       { yomi: [] },
       { yomi: word("あ".repeat(49), "あ") },
       { yomi: word("あ", "あ".repeat(65)) },
+      { yomi: [{ ...LINE, accent: "今日は:?" }] },
+      { yomi: [{ ...LINE, ys: "ja /<a:0>a<t:あ>/" }] },
       { yomi: [LINE, LINE, LINE, LINE] },
       { yomi: [{ ...LINE, at: -1 }] },
       { yomi: [{ ...LINE, at: MOST_YOMI_AT + 0.001 }] },
@@ -145,6 +147,39 @@ describe("present_shapescript's yomi", () => {
       assert.equal(result.isError, true);
       assert.equal(result._meta, undefined);
     }
+  });
+
+  it("accepts phrase accents or inline ys and stores v2 without token timing", async () => {
+    const ys = "ja /<a:2H>kʲoɯwa<t:今日は。> ↘/";
+    const plan = {
+      version: 2 as const,
+      ys,
+      text: "今日は。",
+      reading: "キョウワ",
+    };
+    const result = await present(
+      {
+        yomi: [
+          { ...LINE, accent: "今日は:2H" },
+          { speaker: "host", at: 2, ys },
+        ],
+      },
+      async (lines) => {
+        assert.deepEqual(lines, [
+          { words: WORDS, accent: "今日は:2H" },
+          { ys },
+        ]);
+        return [plan, plan];
+      },
+    );
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    const { script } = result._meta?.shape as { script: string };
+    assert.ok(
+      script.includes(
+        'at 2.000 "今日は。" reading "キョウワ" yomi "' + ys + '"',
+      ),
+    );
+    assert.doesNotMatch(script, / ids | steps /);
   });
 
   it("writes a speech plan compactly, with the words and reading", async () => {

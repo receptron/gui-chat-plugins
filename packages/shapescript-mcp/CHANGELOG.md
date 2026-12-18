@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept phrase accents or inline Japanese YomiScript and store compact v2 speech plans.
+
 - **Download Movie** lets users save and retry a finished recording in chat.
   Shared pages still request the download automatically.
 
