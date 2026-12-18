@@ -270,9 +270,9 @@ describe("the notes of the impacts", () => {
 
   it("keep the fastest at the limit, the earlier of two alike, and say how many are silent", () => {
     const strikes = Array.from({ length: MAX_JINGLE_NOTES + 40 }, (_, index) =>
-      strike(1 + index * 0.1, index % 2 ? 2 : 1, index),
+      strike(1 + index * 0.09, index % 2 ? 2 : 1, index % 400),
     );
-    const { score, music, warnings } = withImpacts(empty(), strikes);
+    const { score, music, warnings } = withImpacts(empty(300), strikes);
     assert.equal(music.notes.length, MAX_JINGLE_NOTES);
     assert.equal(music.omitted, 40);
     const fast = strikes.filter(({ speed }) => speed === 2);
@@ -286,9 +286,9 @@ describe("the notes of the impacts", () => {
     assert.equal(warnings.length, 1);
     assert.match(
       sure(warnings[0]),
-      /0 of the notes written.*of 200 impacts that would sound, the 160 fastest do and 40 are silent/,
+      /0 of the notes written.*of 3240 impacts that would sound, the 3200 fastest do and 40 are silent/,
     );
-    assert.deepEqual(withImpacts(empty(), strikes), {
+    assert.deepEqual(withImpacts(empty(300), strikes), {
       score,
       music,
       warnings,
@@ -296,25 +296,29 @@ describe("the notes of the impacts", () => {
   });
 
   it("share the notes, the holding and the lines with what is written, which comes first", () => {
-    const strikes = Array.from({ length: 100 }, (_, index) =>
-      strike(1 + index * 0.2, 1 + index / 100, index),
+    const strikes = Array.from({ length: 200 }, (_, index) =>
+      strike(1 + index * 0.2, 1 + index / 200, index),
     );
-    const many = empty(30, ["musicbox", "C5:0.25 ".repeat(100)]);
+    // 3100 notes written in two lines (a note of C5:0.25 is 0.125 s): 100 left.
+    const written = MAX_JINGLE_NOTES - 100;
+    const half = "C5:0.25 ".repeat(written / 2);
+    const many = empty(300, ["musicbox", half], ["musicbox", half]);
     const mixed = withImpacts(many, strikes);
-    assert.equal(mixed.music.notes.length, MAX_JINGLE_NOTES - 100);
-    assert.deepEqual(mixed.score.tracks[0], many.tracks[0], "as written");
-    assert.match(mixed.warnings.join(), /100 of the notes written/);
+    assert.equal(mixed.music.notes.length, 100);
+    assert.deepEqual(mixed.score.tracks.slice(0, 2), many.tracks, "as written");
+    assert.match(mixed.warnings.join(), /3100 of the notes written/);
 
-    // 228 s held already (120 beats a minute): 12 s are left, 24 notes.
+    // 2386 s held already (120 beats a minute): 14 s are left, 28 notes.
+    const word = "C4+E4+G4+B4:16 ".repeat(37);
     const held = empty(
-      30,
-      ["organ", "C4+E4+G4+B4:16 ".repeat(3)],
-      ["organ", "C4+E4+G4+B4:16 ".repeat(3)],
-      ["organ", "C4+E4+G4:12"],
+      300,
+      ["organ", word],
+      ["organ", word],
       ["organ", "C4+E4+G4:12"],
     );
-    const left = withImpacts(held, strikes).music;
-    const holding = MAX_JINGLE_HELD - (4 * 24 * 2 + 18 * 2);
+    const left = withImpacts(held, strikes.slice(0, 100)).music;
+    const holding = MAX_JINGLE_HELD - (2 * 37 * 32 + 18);
+    assert.equal(holding, 14);
     assert.equal(left.notes.length, holding / IMPACT_HOLD);
 
     const full = empty(
@@ -341,7 +345,19 @@ describe("the notes of the impacts", () => {
   });
 
   it("are few enough from a script that has very many, and it says so", () => {
-    const script = `physics {
+    // (The impacts a physics block lists are limited too, to 1024: so the
+    // notes written take all but 20 of the limit, for the impacts to pass.)
+    const line = `musicbox "${"C5:0.25 ".repeat((MAX_JINGLE_NOTES - 20) / 2)}"`;
+    const script = `jingle {
+${line}
+${line}
+}
+animate {
+    key 0 position 0 0 0
+    key 200 position 1 0 0
+    cube
+}
+physics {
     duration 12
     gravity 20
     restitution 1
@@ -362,7 +378,7 @@ describe("the notes of the impacts", () => {
     assert.equal(notesOf(sure(first.jingle)).length, MAX_JINGLE_NOTES);
     assert.match(
       first.warnings.join(),
-      /`physics` \(line 1\): music has 160 notes.*fastest do and \d+ are silent/,
+      /`physics` \(line \d+\): music has 3200 notes.*3180 of the notes written.*the 20 fastest do and \d+ are silent/,
     );
     const again = infoOf(script);
     assert.deepEqual(again.jingle, first.jingle);
@@ -401,7 +417,8 @@ describe("impacts beside a jingle", () => {
       notesOf(score).map(({ time }) => time),
       notesOf(sure(infoOf(drop()).jingle)).map(({ time }) => time),
     );
-    assert.throws(() => infoOf(longer(31)), /`sound`s: .*30 s at most/);
+    assert.equal(sure(infoOf(longer(300)).jingle).length.seconds, 300);
+    assert.throws(() => infoOf(longer(301)), /`sound`s: .*300 s at most/);
   });
 
   it("are heard when they happen", async () => {

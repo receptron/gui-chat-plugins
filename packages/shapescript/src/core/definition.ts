@@ -434,7 +434,7 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   opens its wings at rest); color or material lines colour the body; accent R G B a second colour (trousers,
   paws and muzzle, breast, a robot's trim); skin R G B a person's face and hands; bare leaves out its own shapes,
   bare "head" those of one bone, to draw your own. One clip line: clip walk|run|jump, then any of repeat N (whole
-  cycles, up to 64; it loops from the end), speed S (2 is twice as quick) or duration SECONDS (of all of it, 30 at
+  cycles, up to 64; it loops from the end), speed S (2 is twice as quick) or duration SECONDS (of all of it, 300 at
   most), stride S (step length against its own, 0 steps on the spot, up to 1.4), around R (round a circle of
   radius R whose centre is the rig's position, on its left; with no repeat, as many cycles as close it). Feet are
   held still on the ground by ik while down, at any proportions; write no keys. attach "bone" { … } adds your own
@@ -748,7 +748,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   }
 - physics (not upstream's: balls that fall, roll, bounce and knock into each other and into boxes that stand
   still — a marble run, a drop, a pile. One block a script; write no keys, the motion is worked out once as the
-  model is built. duration is seconds (required, 30 at most). gravity is how much downward (9.8; or x y z),
+  model is built. duration is seconds (required, 300 at most). long runs need fewer bodies
+  to fit the simulation budget. gravity is how much downward (9.8; or x y z),
   friction (0.5) and restitution (0.5: 0 does not bounce, 1 bounces back as fast as it came) are for every body
   that names none, and two that meet use the geometric mean of theirs. A ball takes a radius (0.5), position,
   velocity x y z (units a second) and orientation; a box takes a size (full widths), position and orientation
@@ -802,7 +803,7 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   Bb3) and lasts one beat, C5:2 two beats, C5:0.5 half a beat; C4+E4+G4 is a chord, - a rest, | a bar line that
   only helps you read. tempo is beats a minute (120), start the second of the motion the first beat is at (0),
   reverb "none", "room" or "hall". Instruments: musicbox, glockenspiel, vibraphone, marimba, xylophone, electricpiano,
-  organ, ukulele. Every note must end within the motion, 30 s at most; 6 lines and 160 notes at most. Use the same defines for the music and the motion, and write music only where the user would want it):
+  organ, ukulele. Every note must end within the motion, 300 s at most; 6 lines and 3200 notes at most (a note held 8 s at most). Use the same defines for the music and the motion, and write music only where the user would want it):
   define beat 0.5
   jingle {
       tempo 60 / beat
@@ -823,8 +824,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   own note, and not the floor or the rails, which are struck often; C D E G A sound well in any order. The last
   small bounces, and two impacts on one body within 0.05 s, are one note or none. Balls that bounce little
   (restitution 0.2 to 0.4) play clean notes. A jingle beside it is optional: its lines play with the impacts, and
-  one with only a reverb sets the room. Both together have 6 lines (one for each instrument), 160 notes and a
-  motion of 30 s at most; past that the fastest impacts are kept and the result says how many are not):
+  one with only a reverb sets the room. Both together have 6 lines (one for each instrument), 3200 notes and a
+  motion of 300 s at most; past that the fastest impacts are kept and the result says how many are not):
   define notes "C5" "E5" "G5"
   jingle {
       reverb "hall"
@@ -847,7 +848,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       }
   }
 - dance (not upstream's: in a rig, in place of its clip, moves one after another on the beat of the jingle — for a
-  character that dances, or goes from one clip to another. One move a line, each beats N or bars N long (4 beats
+  character that dances, or goes from one clip to another. Up to 300 s and 64 moves. Split long passages into
+  moves of at most 256 beats each. One move a line, each beats N or bars N long (4 beats
   a bar; 1 bar without either), each blending into the next over half a beat (blend B beats, for the dance or a
   line; 0 cuts). Moves: step (knees up on the spot), tap (toe tap ahead and back, two sounds a beat), heel (heel
   dug in ahead, toe up), kick, sidestep left|right (a step and a close every 2 beats, beats in 2s, stride S),

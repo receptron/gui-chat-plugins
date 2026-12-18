@@ -26,17 +26,18 @@ export const JINGLE_INSTRUMENTS: Readonly<
 };
 
 /** The longest motion a jingle plays with, in seconds. */
-export const MAX_JINGLE_SECONDS = 30;
+export const MAX_JINGLE_SECONDS = 300;
 /** The most instrument lines of a jingle. */
 export const MAX_JINGLE_PARTS = 6;
 /** The most notes of a jingle, each pitch of a chord one of them. */
-export const MAX_JINGLE_NOTES = 160;
+export const MAX_JINGLE_NOTES = 3200;
 /** The longest a note is held, in seconds. */
 export const MAX_JINGLE_HOLD = 8;
 /** The most seconds all the notes are held together. */
-export const MAX_JINGLE_HELD = 240;
-/** The longest melody line, in characters: checked before it is read. */
-export const MAX_JINGLE_TEXT = 4000;
+export const MAX_JINGLE_HELD = 2400;
+/** The longest melody line, in characters: checked before it is read. Room
+ *  for `MAX_JINGLE_NOTES` short notes ("C#5:0.5 ") in one line. */
+export const MAX_JINGLE_TEXT = 32000;
 
 export const JINGLE_REVERBS = ["none", "room", "hall"] as const;
 export type JingleReverb = (typeof JINGLE_REVERBS)[number];

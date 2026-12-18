@@ -133,8 +133,12 @@ describe("vrm motion loopBlend", () => {
       () => move("repeat 2 loopBlend 0.1 loopBlend 0.1"),
       /one `loopBlend`/,
     );
-    // The limit is on what plays: 70 x 2 s less 69 x 1 s is under 120.
+    // The limit is on what plays: 70 x 2 s less 69 x 1 s is under 300.
     assert.equal(lengthOf(move("repeat 70 loopBlend 1")), 71);
-    assert.throws(() => move("repeat 70 loopBlend 0.1"), /the most is 120/);
+    // 100 x 4 s (half pace) less 99 x 0.5 s is 350.5 s.
+    assert.throws(
+      () => move("speed 0.5 repeat 100 loopBlend 0.5"),
+      /the most is 300/,
+    );
   });
 });

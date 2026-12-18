@@ -13,6 +13,7 @@ import {
 import { animationOf, seekPose } from "../src/shapescript/pose";
 import { disposeObject3D } from "../src/shapescript/dispose";
 import { encodeLineAudio, LINE_AUDIO_RATE } from "../src/shapescript/dialogue";
+import { MAX_VRM_MOTION_SECONDS } from "../src/shapescript/vrm";
 import { loadVrmLibrary, type LoadedVrmLibrary } from "../src/vrm/index";
 import { syntheticVrm } from "./syntheticVrm";
 
@@ -275,17 +276,17 @@ describe("vrm dialogue", () => {
 
   it("holds a still rig's timeline no longer than a VRM's longest", () => {
     const model = said(
-      `line "lead" at 119 for 5 "x"`,
+      `line "lead" at ${MAX_VRM_MOTION_SECONDS - 1} for 5 "x"`,
       `rig anime {\nname "drawn"\n}`,
       vrm("lead"),
     );
-    assert.equal(animationOf(model)?.duration, 120);
+    assert.equal(animationOf(model)?.duration, MAX_VRM_MOTION_SECONDS);
     disposeObject3D(model);
   });
 
   it("keeps to the limits and the order", () => {
     const long = said(`line "lead" at 500 "Hi"`, vrm("lead"));
-    assert.equal(animationOf(long)?.duration, 120);
+    assert.equal(animationOf(long)?.duration, MAX_VRM_MOTION_SECONDS);
     assert.match(warningsOf(long), /never said/);
     disposeObject3D(long);
     const many = Array.from(

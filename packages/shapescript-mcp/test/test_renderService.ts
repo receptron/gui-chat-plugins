@@ -99,7 +99,7 @@ describe("the private renderer", () => {
       { ...JOB, width: 4096 },
       { ...JOB, width: undefined },
       { ...JOB, times: [] },
-      { ...JOB, times: [121] },
+      { ...JOB, times: [301] },
       { ...JOB, textures: [] },
       { ...JOB, textures: { a: "https://example.com/a.png" } },
     ];
