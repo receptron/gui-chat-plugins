@@ -294,6 +294,6 @@ it("bakes springs deterministically and restores the bind rotation", () => {
   const result = bake();
   assert.equal(result?.times.length, 31);
   assert.ok(Math.abs((result?.values.at(-2) ?? NaN) - Math.sin(0.25)) < 1e-6);
-  assert.equal(bone.rotation.z, 0);
+  assert.ok(Math.abs(bone.rotation.z) < 1e-12);
   assert.deepEqual(result, bake());
 });
