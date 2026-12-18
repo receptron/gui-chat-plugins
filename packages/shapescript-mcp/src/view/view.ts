@@ -180,30 +180,31 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** Hands a file to the user: through the host where it offers that (a frame
- *  may not be let to download by itself), and as a link pressed otherwise. */
+async function hostDownload(
+  bytes: Uint8Array<ArrayBuffer>,
+  name: string,
+  mimeType: string,
+): Promise<boolean> {
+  if (!app.getHostCapabilities()?.downloadFile) return false;
+  const answered = await app
+    .downloadFile({
+      contents: [
+        {
+          type: "resource",
+          resource: { uri: `file:///${name}`, mimeType, blob: base64(bytes) },
+        },
+      ],
+    })
+    .catch(() => ({ isError: true }));
+  return !answered.isError;
+}
+
 async function give(
   bytes: Uint8Array<ArrayBuffer>,
   name: string,
   mimeType: string,
 ): Promise<void> {
-  if (app.getHostCapabilities()?.downloadFile) {
-    const answered = await app
-      .downloadFile({
-        contents: [
-          {
-            type: "resource",
-            resource: {
-              uri: `file:///${name}`,
-              mimeType,
-              blob: base64(bytes),
-            },
-          },
-        ],
-      })
-      .catch(() => ({ isError: true }));
-    if (!answered.isError) return;
-  }
+  if (await hostDownload(bytes, name, mimeType)) return;
   const address = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
   const link = el("a");
   link.href = address;
@@ -666,6 +667,8 @@ let soundful = false;
  *  one is made (`inert` also keeps the keyboard out), and the stage is held. */
 function lockControls(on: boolean): void {
   bar.inert = on;
+  const file = document.getElementById("movie-file");
+  if (file) file.inert = on;
   const row = document.getElementById("playback");
   if (row) row.inert = on;
   if (on) document.body.dataset.capturing = "";
@@ -766,6 +769,55 @@ interface Made {
   summary: string;
 }
 
+// Recording outlasts the activation from Save Movie. Keep one result until
+// dismissed or replaced, so a blocked download can be retried with a fresh click.
+function discardMovie(): void {
+  const link = document.querySelector<HTMLAnchorElement>("#movie-file a");
+  if (link) URL.revokeObjectURL(link.href);
+  document.getElementById("movie-file")?.remove();
+}
+
+function offerMovie({ bytes, name, mimeType, summary }: Made): void {
+  discardMovie();
+  const row = el("div", "movie-file");
+  const status = el("span", "", `Ready · ${name} · ${summary}`);
+  status.setAttribute("role", "status");
+  const direct = el("a", "download-movie", "Download Movie");
+  direct.href = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+  direct.download = name;
+  const hint = "If nothing downloads, try Save Movie on the shared page.";
+  direct.onclick = () => {
+    status.textContent = hint;
+  };
+  if (app.getHostCapabilities()?.downloadFile) {
+    direct.id = "direct-movie";
+    direct.textContent = "Direct download";
+    const button = el("button", "download-movie", "Download Movie");
+    button.type = "button";
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = "Requesting download…";
+      try {
+        if (!(await hostDownload(bytes, name, mimeType))) throw new Error();
+        status.textContent =
+          "Download requested. If nothing happens, try Direct download.";
+      } catch {
+        status.textContent =
+          "The host could not download the movie. Try Direct download.";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    row.append(button);
+  }
+  const close = el("button", "discard-movie", "Dismiss");
+  close.type = "button";
+  close.onclick = discardMovie;
+  row.append(direct, close, status);
+  notice.after(row);
+  row.querySelector<HTMLElement>("#download-movie")?.focus();
+}
+
 /** Saves what the model does as a file: the page's part of a recording. Takes
  *  the controls and the stage, runs `work`, puts the model back as it stood
  *  (its time, whether it played, whether its sound was on) however that ended,
@@ -858,8 +910,9 @@ async function capture(
   }
   if (!made) return;
   try {
+    if (!page && work === makeMovie) return offerMovie(made);
     await give(made.bytes, made.name, made.mimeType);
-    tell(`Saved ${made.name}: ${made.summary}.`);
+    tell(`Download requested for ${made.name}: ${made.summary}.`);
   } catch (error) {
     tell(
       `The ${label} was made but could not be saved: ${error instanceof Error ? error.message : String(error)}`,
@@ -952,7 +1005,7 @@ async function makeMovie(
         track as Partial<CanvasCaptureMediaStreamTrack> | undefined
       )?.requestFrame?.(),
   });
-  say("Saving…");
+  say("Finishing…");
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return {
     bytes,
@@ -1065,6 +1118,7 @@ function credit(files: ReadonlySet<string>): void {
 
 /** Takes down what is shown: it is not the model now asked for. */
 function takeDown(): void {
+  discardMovie();
   stopCapture("The model was taken down.");
   transport(null);
   stage?.dispose();
@@ -1163,6 +1217,7 @@ function show(shape: Shape): void {
     return;
   }
   // What was being recorded is not this model.
+  discardMovie();
   stopCapture("A new model replaced the one being recorded.");
   shown = shape;
   asking++;
@@ -1252,6 +1307,7 @@ window.addEventListener("openai:set_globals", () => void fromBridge());
 app.onteardown = () => {
   // (Nothing on its way is drawn now.)
   asking++;
+  discardMovie();
   stopCapture("The host closed the view.");
   transport(null);
   sound.dispose();

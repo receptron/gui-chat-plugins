@@ -113,8 +113,10 @@ page with nothing fetched. Pressed again it mutes. (The plugin's README, "Music:
 A model that moves has two more buttons in that row, made in the page with nothing sent anywhere:
 
 - **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
-  from time 0 to the end of the motion, once and not round again, and gives the file through the
-  host's `downloadFile` where it offers that, or as a link pressed where it does not. The file is
+  from time 0 to the end of the motion. In a chat, press **Download Movie** once it is ready.
+  If the host offers `downloadFile`, **Direct download** also lets you try the browser directly.
+  Retry until you dismiss the file, finish another movie, change models or close the view.
+  Shared pages still start the download automatically. The file is
   MP4 where the browser's `MediaRecorder` can make one (H.264, with AAC where there is sound) and
   WebM (VP9 or VP8, with Opus) where it cannot; the file's name says which. It is 30 frames a
   second. The picture is the stage's own canvas, drawn for the recording at the size asked for
