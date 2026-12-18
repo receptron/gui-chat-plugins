@@ -144,12 +144,13 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r2.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r3.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  not listed, and no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r2.html",
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
   "ui://shapescript/view-0.16.0.html",
@@ -326,8 +327,13 @@ const gesturesExample = (library: boolean): string[] => [
 
 const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`Talk.vrma\` (lively even at \`speed 1\`): keep Ani still with relaxed arms (\`gesture bone\` upper-arm rolls left 0.44, right -0.44, \`blend 0\`), a timed blink, a small smile and \`gaze camera\`, as in the guide's \`dialogue\` example. Use \`Talk.vrma\` only where expressive gesturing is wanted. A camera's \`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\`.`;
 
+/** What the view's Save Movie and GIF do, for the model. */
+const MOVIE =
+  "An animated model, a `vrm` included, can be saved by the user with Save Movie (an MP4 or WebM their browser records, with the music and Yomi audio mixed in; the device's own text-to-speech is not, and captions are not burned in) or as a short silent GIF of its first 10 s, in views that support them.";
+
 const instructions = (library: boolean, yomi: boolean): string[] => [
-  "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no downloads).",
+  "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no 3D file downloads). " +
+    MOVIE,
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
   `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. A \`face\` block in the \`vrm\` block, beside the \`motion\`, sets expressions, mouth shapes, blinks and winks at times you choose. A \`gaze\` line in the \`vrm\` block turns the head and eyes toward a named object or a point. A \`reach\` line moves a wrist toward a named \`animate\` block or a point. A \`dialogue\` at the root, above a \`vrm\` with the \`name\` its lines say, moves that avatar's mouth by itself, with timing estimated from the text (from a recording's voiced parts for a line with \`audio\`): do not promise exact lip sync, and do not say you saw the mouth move. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR}, hold for a shared avatar only where it says it verified that file, and it refuses the others.`,
   voices(yomi),
@@ -375,6 +381,7 @@ const first = (library: boolean, yomi: boolean): string =>
     `- Show a model with ${PRESENT_TOOL} (a title and the script). It is built first: a script that fails is not shown, and the answer names the line.`,
     "- ONE STATEMENT PER LINE. `sphere { position 0 1 0 size 2 }` is refused: each property goes on its own line.",
     "- `size` is a DIAMETER for sphere, cylinder, cone, circle, polygon and torus; an edge length for cube and square.",
+    "- A torus sized `D t D` (0 < t < D/2) is a flat ring in XZ, outer diameter D, tube diameter t; `D D t` is XY, `t D D` is YZ.",
     "- `orientation` and `rotate` take HALF-TURNS (0.5 = 90°), as roll yaw pitch. `sin` / `cos` take radians.",
     "- Y is up. One unit is one metre in a USDZ opened in AR.",
     "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
@@ -385,7 +392,7 @@ const first = (library: boolean, yomi: boolean): string =>
       "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
       "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
       `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
-    "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (none for a model with a `vrm`). A lattice is still best written as loose overlapping parts with no `union` block.",
+    "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (no 3D file for a model with a `vrm`; see Save Movie above). A lattice is still best written as loose overlapping parts with no `union` block.",
     "",
     library
       ? "## VRM characters: Ani, and shared avatars"
@@ -444,7 +451,7 @@ const first = (library: boolean, yomi: boolean): string =>
     "```",
     "",
     `- ${VRMS_HERE} Names are case-sensitive.`,
-    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, \`dialogue\` and its mouth, the stand-in, \`face\`, \`gaze\`, \`reach\`, no downloads) holds for a shared avatar too, but for its own looks and proportions.`,
+    `- ${UPLOADS}. Where this server offers ${SEARCH_AVATARS_TOOL} and ${AVATAR_VERSIONS_TOOL}, take the \`ref\` from them; never make one up. What is said of Ani below (\`motion\`, \`dance\`, placement, limits, \`dialogue\` and its mouth, the stand-in, \`face\`, \`gaze\`, \`reach\`, no 3D file downloads, Save Movie) holds for a shared avatar too, but for its own looks and proportions.`,
     `- Motions, in seconds: ${ANI_MOTIONS.map((name) => `"${motionFile(name)}" ${ANI_MOTION_SECONDS[name]}`).join(", ")}. \`speed\` (0.1 to 10) and \`repeat\` (a whole number) go on the motion's line; 300 s at most.`,
     '- `loopBlend B` on the motion line blends repeats for B playback seconds (default 0, at most half a cycle, requires repeat >= 2 if positive). Match the supporting foot across the overlap. The duration is repeat * clipDuration / speed - (repeat - 1) * B. For a roughly 10 s walk use `motion "Walk.vrma" speed 0.86 repeat 2 loopBlend 1.55 plant 1`.',
     "- `plant S` on a `motion` line (0 to 1, default 0: off) stabilizes her foot contacts by leg IK, at strength S, to reduce sliding in a VRMA. It adjusts the legs only: it does not move the hands, balance the body or avoid collisions, and it does not guarantee that no foot slides or sinks. It goes on a `motion` line, not on a `dance`. The stand-in cannot show its effect, so do not tell the user the feet are fixed without having looked.",
@@ -468,7 +475,7 @@ const first = (library: boolean, yomi: boolean): string =>
     `- ${voices(yomi)} \`audio\` is base64 of 16 kHz mono 8-bit µ-law, at most 12 s a line and 40 s a script.`,
     "- The mouth moves only what the avatar's VRM 1.0 file binds to the vowels: a file that lacks them shows nothing. The server's stand-in has no expressions and the check gives no picture, so a successful check does not show the mouth moving.",
     "- `mouth` keys in a `face` are timed by hand and are not matched to any audio.",
-    "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no downloads (USDZ, GLB, STL).",
+    "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no 3D file downloads (USDZ, GLB, STL); if it moves, the user can still Save Movie (see above).",
     "",
     "Pitfalls with Ani:",
     "",
@@ -594,7 +601,7 @@ const TOOLS = [
     name: PRESENT_TOOL,
     title: "Show a 3D model here",
     description:
-      "Builds a ShapeScript model and shows it to the user in the conversation, where they can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` cannot be downloaded). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
+      "Builds a ShapeScript model and shows it to the user in the conversation, where they can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` has no 3D file download; an animated one can be saved with Save Movie or as a short silent GIF). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1964,7 +1971,7 @@ async function present(
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
     : "";
   return withPicture(
-    `"${title}" is shown to the user: they can turn it, zoom${built.standIn ? " and read its source. It cannot be downloaded (no USDZ, GLB or STL)." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+    `"${title}" is shown to the user: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
       warned
         ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
         : built.sheet
@@ -2079,7 +2086,7 @@ async function answer(
         "openai/widgetDomain": new URL(request.url).origin,
         "openai/widgetPrefersBorder": true,
         "openai/widgetDescription":
-          "A 3D model, shown ready to turn: the user drags to orbit, scrolls to zoom, and can read its ShapeScript source or download it (no download for a model with a `vrm`).",
+          "A 3D model, shown ready to turn: the user drags to orbit, scrolls to zoom, and can read its ShapeScript source or download it (no 3D file download for a model with a `vrm`; an animated model can be saved as a movie).",
       };
       return {
         contents: [

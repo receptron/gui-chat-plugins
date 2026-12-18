@@ -5313,19 +5313,49 @@ export class Converter {
    *  `outerRadius` (ring) and `innerRadius` (tube) override the derivation. */
   private createTorus(node: ShapeNode, size: Vector3): THREE.BufferGeometry {
     const TUBE_TO_RING = 0.4;
-    const overall = size[0] / 2;
     const explicitTube = node.properties.innerRadius
       ? this.evaluateNumber(node.properties.innerRadius)
       : undefined;
     const explicitRing = node.properties.outerRadius
       ? this.evaluateNumber(node.properties.outerRadius)
       : undefined;
+    // `D t D`, `D D t` and `t D D` (0 < t < D/2) say outer diameter D and tube
+    // diameter t, ring in XZ, XY or YZ. Anything else keeps the legacy reading
+    // (size[0] is the overall diameter, ring in XY), as do explicit radii.
+    let plane: "XY" | "XZ" | "YZ" = "XY";
+    let tubeDiameter: number | undefined;
+    let outerDiameter = size[0];
+    if (explicitTube === undefined && explicitRing === undefined) {
+      const same = (a: number, b: number) =>
+        Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+      const thin = (d: number, t: number) => t > 0 && t < d / 2 && d > 0;
+      const [x, y, z] = size;
+      if (same(x, z) && thin(x, y)) {
+        plane = "XZ";
+        outerDiameter = x;
+        tubeDiameter = y;
+      } else if (same(x, y) && thin(x, z)) {
+        outerDiameter = x;
+        tubeDiameter = z;
+      } else if (same(y, z) && thin(y, x)) {
+        plane = "YZ";
+        outerDiameter = y;
+        tubeDiameter = x;
+      }
+    }
+    const overall = outerDiameter / 2;
     const ringRadius =
       explicitRing ??
-      (explicitTube === undefined
-        ? overall / (1 + TUBE_TO_RING)
-        : overall - explicitTube);
-    const tubeRadius = explicitTube ?? ringRadius * TUBE_TO_RING;
+      (tubeDiameter !== undefined
+        ? overall - tubeDiameter / 2
+        : explicitTube === undefined
+          ? overall / (1 + TUBE_TO_RING)
+          : overall - explicitTube);
+    const tubeRadius =
+      explicitTube ??
+      (tubeDiameter !== undefined
+        ? tubeDiameter / 2
+        : ringRadius * TUBE_TO_RING);
     if (ringRadius <= 0)
       throw new Error(
         "`torus` tube is as wide as the whole shape — its ring has no radius left",
@@ -5333,14 +5363,18 @@ export class Converter {
     this.requireExtent("torus", [ringRadius, tubeRadius]);
     const detail = this.detailLevel;
     return this.primitiveGeometry(
-      `torus/${[ringRadius, tubeRadius, detail].map(numberKey).join("/")}`,
-      () =>
-        new THREE.TorusGeometry(
+      `torus/${[ringRadius, tubeRadius, detail].map(numberKey).join("/")}${plane === "XY" ? "" : `/${plane}`}`,
+      () => {
+        const geometry = new THREE.TorusGeometry(
           ringRadius,
           tubeRadius,
           Math.max(3, Math.floor(detail / 2)),
           detail,
-        ),
+        );
+        if (plane === "XZ") geometry.rotateX(Math.PI / 2);
+        else if (plane === "YZ") geometry.rotateY(Math.PI / 2);
+        return geometry;
+      },
     );
   }
 

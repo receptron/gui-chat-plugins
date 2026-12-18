@@ -565,6 +565,59 @@ describe("the sound of a model", () => {
     assert.match(log[0] ?? "", /^start /);
   });
 
+  it("is tapped on its own audio graph for a recorder, and the tap comes off", async () => {
+    const { sound, draw, context, log } = setUp();
+    const connected: unknown[] = [];
+    const tapped = {
+      stream: { id: "stream" },
+      disconnect: () => void log.push("tap disconnected"),
+    };
+    const made = context.createGain;
+    Object.assign(context, {
+      createMediaStreamDestination: () => tapped,
+      createGain: () => {
+        const gain = made();
+        const to = gain.disconnect;
+        return Object.assign(gain, {
+          connect: (node: unknown) => void connected.push(node),
+          disconnect: (node?: unknown) => {
+            if (node !== undefined) log.push("gain off the tap");
+            to();
+          },
+        });
+      },
+    });
+    const playback = draw();
+    assert.equal(sound.tap(), undefined, "no graph before the sound is on");
+    await sound.turnOn();
+    connected.length = 0;
+    // What already sounds joins the tap at once; one tap at a time.
+    const tap = sound.tap();
+    assert.ok(tap);
+    assert.equal(tap.stream as unknown, tapped.stream);
+    assert.deepEqual(connected, [tapped]);
+    assert.equal(sound.tap(), undefined);
+    // What starts later does too, from a new beginning.
+    connected.length = 0;
+    playback.pause();
+    playback.seek(1);
+    playback.play();
+    assert.ok(connected.includes(tapped), "a new voice is tapped");
+    // Taken off: the sound goes on to the speakers, and a second release is
+    // nothing.
+    log.length = 0;
+    tap.release();
+    tap.release();
+    assert.deepEqual(log, ["gain off the tap", "tap disconnected"]);
+    connected.length = 0;
+    playback.pause();
+    playback.play();
+    assert.ok(!connected.includes(tapped), "no longer tapped");
+    assert.ok(sound.tap(), "a tap can be taken again");
+    sound.dispose();
+    assert.equal(sound.tap(), undefined, "none after dispose");
+  });
+
   it("drops a render nobody waits for, and says why one failed", async () => {
     const { sound, draw, log } = setUp();
     const playback = draw();

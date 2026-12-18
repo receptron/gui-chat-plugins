@@ -755,6 +755,42 @@ describe("upstream conventions", () => {
       /no radius left/,
     );
   });
+  it("reads a torus size of D t D, D D t or t D D as outer diameter D, tube diameter t", () => {
+    withMesh("torus {\n size 4 0.5 4\n}", (mesh) =>
+      near(extent(mesh).toArray(), [4, 0.5, 4], 1e-3),
+    );
+    withMesh("torus {\n size 4 4 0.5\n}", (mesh) =>
+      near(extent(mesh).toArray(), [4, 4, 0.5], 1e-3),
+    );
+    withMesh("torus {\n size 0.5 4 4\n}", (mesh) =>
+      near(extent(mesh).toArray(), [0.5, 4, 4], 1e-3),
+    );
+    // Flat in XZ; a quarter turn of pitch stands it upright in XY.
+    withMesh("torus {\n size 5.8 0.035 5.8\n orientation 0 0 0.5\n}", (mesh) =>
+      near(extent(mesh).toArray(), [5.8, 5.8, 0.035], 1e-3),
+    );
+    withMesh("torus {\n size 5.8 0.035 5.8\n orientation 0 0.5 0\n}", (mesh) =>
+      near(extent(mesh).toArray(), [5.8, 0.035, 5.8], 1e-3),
+    );
+  });
+  it("keeps the legacy torus reading for scalar, uniform, wide-tube and explicit-radius sizes", () => {
+    withMesh("torus {\n size 2\n}", (mesh) =>
+      near(extent(mesh).toArray().slice(0, 2), [2, 2], 1e-3),
+    );
+    withMesh("torus {\n size 2 2 2\n}", (mesh) =>
+      near(extent(mesh).toArray().slice(0, 2), [2, 2], 1e-3),
+    );
+    // Tube not under half the diameter: not the new form.
+    withMesh("torus {\n size 2 1 2\n}", (mesh) =>
+      near(extent(mesh).toArray().slice(0, 2), [2, 2], 1e-3),
+    );
+    withMesh("torus {\n size 4 0.5 4\n innerRadius 0.25\n}", (mesh) =>
+      near(extent(mesh).toArray(), [4, 4, 0.5], 1e-3),
+    );
+    withMesh("torus {\n size 4 0.5 4\n outerRadius 1\n}", (mesh) =>
+      near(extent(mesh).toArray().slice(0, 2), [2.8, 2.8], 1e-3),
+    );
+  });
   it("reads orientation as roll yaw pitch in half-turns, applied Z then Y then X", () => {
     // 0.5 half-turns = 90°: the 2-long side swings from X onto Z.
     withMesh("cube {\n orientation 0 0.5 0\n size 2 1 1\n}", (mesh) =>
