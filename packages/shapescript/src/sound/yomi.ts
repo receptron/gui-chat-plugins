@@ -57,7 +57,7 @@ const base = new URL(".", ${JSON.stringify(YOMI_WORKER_URL)});
 let engine;
 async function load() {
   const K = await import(new URL("lib/kokoro.mjs", base));
-  const { expandAccents } = await import(new URL("lib/core.mjs", base));
+  const { expandAccents, parse } = await import(new URL("lib/core.mjs", base));
   const { renderPlan, decodePlan } = await import(
     new URL("prosody_runtime.mjs", base)
   );
@@ -69,11 +69,11 @@ async function load() {
     if (!res.ok) throw Error();
     return res.arrayBuffer();
   }).init({ suffix: K.W16, executionProviders: ["wasm"] });
-  return { voice, K, expandAccents, renderPlan, decodePlan };
+  return { voice, K, expandAccents, parse, renderPlan, decodePlan };
 }
 self.onmessage = async ({ data }) => {
   try {
-    const { voice, K, expandAccents, renderPlan, decodePlan } =
+    const { voice, K, expandAccents, parse, renderPlan, decodePlan } =
       await (engine ??= load());
     if (data.version === 2) {
       const ys = expandAccents(data.ys);
@@ -95,25 +95,24 @@ self.onmessage = async ({ data }) => {
       };
     }
     const { samples } = await renderPlan(voice, data);
-    const { spans } = decodePlan(data);
-    let i = 0,
-      words = [];
-    for (const match of data.ys.matchAll(/<f0:[^>]+>|<t:([^>]+)>/gu)) {
-      if (!match[1]) {
-        i++;
-        continue;
-      }
-      const end = spans[i - 1]?.[1];
-      const start = spans[words.at(-1)?.next ?? 0]?.[0];
-      if (!(end > start)) {
-        words = [];
-        break;
-      }
-      words.push({ text: match[1], start, end, next: i });
-    }
+    const { section } = decodePlan(data);
+    const { texts } = parse(data.ys);
+    // The pinned v2 bundle predates wordTimes. Use the same token mapping there.
+    const bySpan = new Map();
+    let elapsed = 0;
+    if (!K.wordTimes) section.uid.forEach((unit, index) => {
+      const start = elapsed;
+      elapsed += data.steps[index] * K.SAMPLES_PER_STEP / K.SR;
+      const span = section.toks[unit]?.span;
+      if (span === undefined) return;
+      const prior = bySpan.get(span);
+      if (prior) prior.end = elapsed;
+      else bySpan.set(span, {text: texts[span], start, end: elapsed});
+    });
+    const words = K.wordTimes?.(section, data.steps, texts) ?? [...bySpan.values()];
     self.postMessage({
       wav: new Blob([K.wav(samples)], { type: "audio/wav" }),
-      words: i === spans.length ? words : [],
+      words,
     });
   } catch {
     self.postMessage({ error: "Cannot synthesize speech" });

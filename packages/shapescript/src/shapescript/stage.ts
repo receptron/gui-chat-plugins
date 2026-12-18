@@ -9,6 +9,7 @@
 // `target` names a part of it, which the channel holds as the object itself).
 // So a seek, a loop and a playback read it as they read the model's pose,
 // and nothing here keeps a clock or touches the DOM.
+import { VRM_BONE_KEY } from "./vrm";
 import * as THREE from "three";
 import type { ScriptCamera, ScriptLight } from "./toThreeJS";
 import { describeDialogue, type ScriptDialogue } from "./dialogue";
@@ -65,6 +66,9 @@ export interface StageCamera {
   fov?: StageChannel;
   /** What it goes with (`follow`): its `position` is then from there. */
   follow?: StageChannel;
+  frame?: StageChannel;
+  from?: StageChannel;
+  fill?: StageChannel;
   /** The names its `target`s followed, as written, each once. */
   follows: string[];
   /** How many keys, cuts, and the time of its last key. */
@@ -115,6 +119,69 @@ function read(
 }
 
 /** The index of the last key at or before `time`; -1 before the first. */
+// Fit all eight corners against both sides of the perspective frustum.
+function autoShot(
+  value: StageChannel["values"][number],
+  back: THREE.Vector3,
+  angle: number,
+  aspect: number,
+  fill: number,
+  time: number,
+) {
+  const bounds = new THREE.Box3();
+  const parts = (Array.isArray(value) ? value : [value]) as StagePoint[];
+  for (const part of parts) {
+    if ("isStageMark" in part) {
+      bounds.expandByPoint(place(part, time));
+      continue;
+    }
+    part.updateWorldMatrix(true, true);
+    const role = part.userData[VRM_BONE_KEY];
+    const size =
+      part.getWorldScale(new THREE.Vector3()).length() / Math.sqrt(3);
+    if (role && role !== "hips") {
+      const r = (role === "head" ? 0.22 : 0.12) * size;
+      const center = place(part, time).clone();
+      if (role === "head") center.y += 0.07 * size;
+      bounds.union(
+        new THREE.Box3().setFromCenterAndSize(
+          center,
+          new THREE.Vector3(2 * r, 2 * r, 2 * r),
+        ),
+      );
+    } else if (role === "hips") {
+      const body = new THREE.Box3();
+      part.traverse((o) => {
+        if (o.userData[VRM_BONE_KEY]) body.expandByPoint(place(o, time));
+      });
+      bounds.union(body.expandByScalar(0.15 * size));
+    } else bounds.expandByObject(part);
+    if (bounds.isEmpty()) bounds.expandByPoint(place(part, time));
+  }
+  const center = bounds.getCenter(new THREE.Vector3());
+  const half = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const right = new THREE.Vector3(back.z, 0, -back.x);
+  if (right.lengthSq() < 1e-10) right.set(1, 0, 0);
+  right.normalize();
+  const up = back.clone().cross(right);
+  const slope = Math.tan((angle * Math.PI) / 360) * fill;
+  let distance = half.lengthSq() < 1e-14 ? 0.25 / slope : 0.001;
+  for (const x of [-1, 1])
+    for (const y of [-1, 1])
+      for (const z of [-1, 1]) {
+        const corner = new THREE.Vector3(x, y, z).multiply(half);
+        distance = Math.max(
+          distance,
+          corner.dot(back) +
+            Math.max(
+              Math.abs(corner.dot(right)) / Math.max(0.01, aspect),
+              Math.abs(corner.dot(up)),
+            ) /
+              slope,
+        );
+      }
+  return { center, distance };
+}
 function keyBefore(times: readonly number[], time: number): number {
   let low = 0;
   let high = times.length - 1;
@@ -209,7 +276,11 @@ function way(values: readonly number[]): { x: number; y: number; z: number } {
 
 /** Where a camera stands, looks and how wide it sees at `time` (seconds):
  *  the camera itself where it has no keys and follows nothing. */
-export function cameraAt(camera: ScriptCamera, time: number): ScriptCamera {
+export function cameraAt(
+  camera: ScriptCamera,
+  time: number,
+  aspect = 1,
+): ScriptCamera {
   const { stage } = camera;
   if (!stage) return camera;
   const at = (channel: StageChannel | undefined): number[] | undefined =>
@@ -221,6 +292,48 @@ export function cameraAt(camera: ScriptCamera, time: number): ScriptCamera {
     at(stage.fov),
     at(stage.follow),
   ];
+  if (stage.frame) {
+    const channel = stage.frame;
+    const i = Math.max(0, keyBefore(channel.times, time));
+    const j = i + 1;
+    const angle = THREE.MathUtils.clamp(fov?.[0] ?? 36, 0.1, 179.9);
+    const fill = THREE.MathUtils.clamp(at(stage.fill)?.[0] ?? 0.8, 0.001, 1);
+    const back = new THREE.Vector3().fromArray(at(stage.from) ?? [0, 0, 1]);
+    if (back.lengthSq() < 1e-8) back.set(0, 0, 1);
+    back.normalize();
+    const shot = (index: number) =>
+      autoShot(
+        channel.values[index] as StageChannel["values"][number],
+        back,
+        angle,
+        aspect,
+        fill,
+        time,
+      );
+    const a = shot(i);
+    if (
+      channel.values[j] &&
+      !channel.cuts[j] &&
+      stage.ease !== "hold" &&
+      time > (channel.times[i] ?? 0)
+    ) {
+      const b = shot(j);
+      const f =
+        (time - (channel.times[i] ?? 0)) /
+        ((channel.times[j] ?? time) - (channel.times[i] ?? 0));
+      const w = stage.ease === "linear" ? f : f * f * (3 - 2 * f);
+      a.center.lerp(b.center, w);
+      a.distance = THREE.MathUtils.lerp(a.distance, b.distance, w);
+    }
+    return {
+      position: triple(
+        a.center.clone().addScaledVector(back, a.distance).toArray(),
+      ),
+      look: triple(a.center.toArray()),
+      fov: angle,
+      stage,
+    };
+  }
   // Where it goes with something, its position is from there.
   const position =
     follow && offset

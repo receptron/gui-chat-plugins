@@ -55,6 +55,7 @@ export interface VrmGazeRig {
   head?: Bone;
   /** What holds the neck (or the head): the frame the head turns in. */
   chest?: Bone;
+  torso?: Bone;
   /** The eye bones turned: none where `painted` turns the eyes. */
   eyes: Bone[];
   painted?: VrmExpressionLookAt;
@@ -97,16 +98,19 @@ export function vrmGazeRig(
     : [bone("leftEye"), bone("rightEye")].filter(
         (eye): eye is Bone => eye !== undefined,
       );
+  const torsoNode = nodes.get("chest") ?? nodes.get("spine");
+  const torso = torsoNode ? read(torsoNode) : undefined;
   const top = (neck ?? head)?.node.parent;
   return {
     space,
+    ...(torso ? { torso } : {}),
     ...(neck ? { neck } : {}),
     ...(head ? { head } : {}),
     ...(top ? { chest: read(top) } : {}),
     eyes,
     ...(painted ? { painted } : {}),
     own: new Map(
-      [neck, head, ...eyes].flatMap((each) =>
+      [torso, neck, head, ...eyes].flatMap((each) =>
         each ? [[each.node, each.node.quaternion.clone()] as const] : [],
       ),
     ),
@@ -343,6 +347,32 @@ export function vrmGazeEffect(
             lag && look(time - lag, at)
               ? rig.space.worldToLocal(at.clone())
               : target;
+          // Eyes lead, followed by the head and a smaller torso turn.
+          if (lag && rig.torso) {
+            const delay = 2 * lag;
+            const amount = THREE.MathUtils.smoothstep(
+              time - timing.start,
+              delay,
+              delay + 0.32,
+            );
+            const torso = rig.torso;
+            const frame = frameOf(rig.space, torso);
+            const dir = directionFrom(
+              rig.space,
+              frame,
+              middleOf([torso]),
+              headTarget,
+            );
+            if (amount > 0 && dir.lengthSq() > 1e-12) {
+              const yaw = Math.atan2(dir.x, dir.z);
+              const turn = turnOf(
+                THREE.MathUtils.clamp(yaw, -1, 1) * 0.18 * weight * amount,
+                0,
+              );
+              turnBy(rig.space, torso.node, frame, turn);
+              torso.node.updateWorldMatrix(true, true);
+            }
+          }
           lookWithHead(
             rig,
             headTarget,

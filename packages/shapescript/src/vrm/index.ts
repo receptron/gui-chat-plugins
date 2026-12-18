@@ -15,12 +15,15 @@ import {
   VRMLoaderPlugin,
   VRMLookAtExpressionApplier,
   VRMSpringBoneCollider,
+  VRMSpringBoneManager,
+  VRMSpringBoneJoint,
   VRMUtils,
   type VRM,
   type VRMLookAt,
 } from "@pixiv/three-vrm";
 import {
   VRM_BONE_KEY,
+  secondaryRigs,
   type VrmLibrary,
   type VrmMotion,
 } from "../shapescript/vrm";
@@ -124,12 +127,16 @@ async function loadOne(name: string, bytes: ArrayBuffer): Promise<VRM> {
 /** Spring bone colliders are objects among the bones that draw nothing, and
  *  only a simulation reads them. A static model runs none, and a clone of one
  *  has no shape and throws when the scene is measured. */
+const mounts = new WeakMap<THREE.Object3D, THREE.Object3D>();
 function removeColliders(root: THREE.Object3D): void {
   const colliders: THREE.Object3D[] = [];
   root.traverse((object) => {
     if (object instanceof VRMSpringBoneCollider) colliders.push(object);
   });
-  colliders.forEach((collider) => collider.removeFromParent());
+  colliders.forEach((collider) => {
+    if (collider.parent) mounts.set(collider, collider.parent);
+    collider.removeFromParent();
+  });
 }
 
 type Updatable = THREE.Material & { update?: (delta: number) => void };
@@ -268,6 +275,7 @@ function bindExpressions(
  *  geometry and the textures are the template's. */
 function instanceOf({
   scene: template,
+  springBoneManager,
   expressionManager,
   lookAt,
 }: VRM): THREE.Object3D {
@@ -295,6 +303,53 @@ function instanceOf({
     );
     bindExpressions(expressionManager, copy, meshes, materials, lookAt);
   }
+  if (springBoneManager?.joints.size)
+    secondaryRigs.set(copy, () => {
+      // SkeletonUtils clones in traversal order. Rebind each joint and collider
+      // to this instance and keep the shared template completely untouched.
+      const originals: THREE.Object3D[] = [];
+      template.traverse((n) => originals.push(n));
+      const clones = new Map<THREE.Object3D, THREE.Object3D>();
+      let index = 0;
+      copy.traverse((n) => clones.set(originals[index++] as THREE.Object3D, n));
+      const solver = new VRMSpringBoneManager();
+      const colliders = new Map<VRMSpringBoneCollider, VRMSpringBoneCollider>();
+      for (const joint of springBoneManager.joints) {
+        const bone = clones.get(joint.bone);
+        if (!bone || bone.userData[VRM_BONE_KEY]) continue;
+        const groups = joint.colliderGroups.map((g) => ({
+          colliders: g.colliders.flatMap((c) => {
+            const mount = mounts.get(c);
+            const parent = mount && clones.get(mount);
+            if (!parent) return [];
+            let own = colliders.get(c);
+            if (!own) {
+              own = new VRMSpringBoneCollider(c.shape);
+              own.position.copy(c.position);
+              own.quaternion.copy(c.quaternion);
+              own.scale.copy(c.scale);
+              parent.add(own);
+              colliders.set(c, own);
+            }
+            return [own];
+          }),
+        }));
+        const made = new VRMSpringBoneJoint(
+          bone,
+          joint.child ? (clones.get(joint.child) ?? null) : null,
+          { ...joint.settings },
+          groups,
+        );
+        if (joint.center) made.center = clones.get(joint.center) ?? null;
+        solver.addJoint(made);
+      }
+      return {
+        bones: [...solver.joints].map((j) => j.bone),
+        start: () => solver.setInitState(),
+        step: (dt) => solver.update(dt),
+        dispose: () => colliders.forEach((c) => c.removeFromParent()),
+      };
+    });
   return copy;
 }
 

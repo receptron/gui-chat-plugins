@@ -248,6 +248,8 @@ export interface ShapeNode {
 /** `vrm "name" { … }`: a VRM model the host loaded, placed as any shape is
  *  (`vrm.ts`). Its materials are its own. */
 export interface VrmNode {
+  seat?: Expression;
+  secondary?: Expression;
   type: "vrm";
   name: string;
   properties: ShapeProperties;

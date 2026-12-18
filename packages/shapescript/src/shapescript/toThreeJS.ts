@@ -143,6 +143,8 @@ import {
   type VrmGazeLook,
 } from "./vrmGaze";
 import { vrmReachEffect, vrmReachRig, type VrmReachAim } from "./vrmReach";
+import { secondaryTracks } from "./secondary";
+import { seatVrm } from "./vrmSeat";
 import { vrmBones } from "./vrmPose";
 import { vrmMotionTracks } from "./vrmMotion";
 import {
@@ -1702,6 +1704,7 @@ export class Converter {
   /** Each placed `vrm`'s `reach` lines, as its gazes. */
   private readonly vrmReaches: VrmReachDraft[] = [];
   /** Each placed `vrm`'s `gaze`, its target found once the scene is built. */
+  private readonly secondaryModels = new Map<THREE.Object3D, number>();
   private readonly vrmGazes: VrmGazeDraft[] = [];
   /** The hips of each dancing VRM: what a `target` of its name follows. */
   private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
@@ -2435,13 +2438,27 @@ export class Converter {
       // model's space.)
       const before = this.tracks.length;
       // (Read before anything poses the bones.)
+      if (node.secondary) {
+        const w = this.evaluator.evaluateToNumber(node.secondary);
+        if (!(w >= 0 && w <= 1))
+          throw new Error("secondary must be between 0 and 1");
+        if (w && group.children[0])
+          this.secondaryModels.set(group.children[0], w);
+      }
+      if (node.seat) {
+        if (node.motion || node.dance)
+          throw new Error(
+            "seat cannot be combined with a full body motion or dance",
+          );
+        seatVrm(group, this.evaluator.evaluateToNumber(node.seat));
+      }
       if (node.gaze) this.gazeVrm(node, group, what);
       if (node.reach) this.reachVrm(node, group, what);
       if (node.dance) this.danceVrm(node, group, what);
       if (node.motion) this.moveVrm(node, group, what);
       if (node.layers) this.layerVrm(node, group, before, what);
       if (node.gestures) this.gestureVrm(node, group, before, what);
-      if (node.dance || node.motion || node.gestures) this.followVrm(group);
+      this.followVrm(group);
       this.applyExplicitTransforms(group, node.properties, true);
       // (Just after: it takes the `name` those evaluated.)
       this.faceVrm(node, group, what);
@@ -3269,6 +3286,24 @@ export class Converter {
         return [["fov", []]];
       }
       if (name === "target") return [["look", this.stageTarget(value)]];
+      if (name === "frame") {
+        const names = this.stageTarget(value);
+        if (typeof names !== "string" && typeof names[0] !== "string")
+          throw new Error("frame needs one or more names");
+        return [["frame", names]];
+      }
+      if (name === "from") {
+        const dir = this.fieldNumbers(name, value, 3);
+        if (Math.hypot(...dir) < 1e-6)
+          throw new Error("from needs a viewing direction");
+        return [["from", dir]];
+      }
+      if (name === "fill") {
+        const [size = 0] = this.fieldNumbers(name, value, 1);
+        if (!(size > 0 && size <= 1))
+          throw new Error("fill must be above zero and at most one");
+        return [["fill", [size]]];
+      }
       if (name === "follow") {
         const names = this.stageTarget(value);
         if (typeof names !== "string" && typeof names[0] !== "string")
@@ -3295,6 +3330,15 @@ export class Converter {
       note("its `orientation` is not used — it looks at its `target`");
       read.drop("direction");
     }
+    if (
+      read.has("frame") &&
+      ["look", "direction", "follow", "position"].some((c) => read.has(c))
+    )
+      return skip(
+        "frame uses from and fill instead of position, target, orientation or follow",
+      );
+    if (!read.has("frame") && (read.has("from") || read.has("fill")))
+      return skip("from and fill require frame");
     if (read.has("follow") && !read.has("position")) {
       note(
         "its `follow` is not used — it needs a `position`, where the camera stands from what it goes with",
@@ -3573,8 +3617,13 @@ export class Converter {
     let found = root.getObjectByName(name);
     if (!found && name.includes("/")) {
       let inside: THREE.Object3D | undefined = root;
-      for (const part of name.split("/"))
-        inside = inside?.getObjectByName(part.trim());
+      for (const part of name.split("/")) {
+        if (!inside) break;
+        inside =
+          (inside.userData[VRM_KEY]
+            ? vrmBones(inside).get(part.trim())
+            : undefined) ?? inside.getObjectByName(part.trim());
+      }
       found = inside;
     }
     if (!found) return null;
@@ -10792,8 +10841,12 @@ export class Converter {
       ...this.finishParticles(root, motion),
       ...this.finishFaces(root, motion),
     ];
-    if (kept.length > 0 || effects.length > 0)
-      setAnimation(root, kept, effects);
+    if (kept.length > 0 || effects.length > 0) {
+      const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
+        secondaryTracks(model, kept, motion, weight),
+      );
+      setAnimation(root, [...kept, ...secondary], effects);
+    }
     this.finishFormation(root);
     const skeletons = this.skeletons.filter(({ object }) => {
       let top = object;
