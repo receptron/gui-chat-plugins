@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`torus` size `D t D`, `D D t`, `t D D`** (0 < t < D/2) is outer diameter D and tube diameter t,
+  the ring in XZ, XY or YZ (engine fix from `@gui-chat-plugin/shapescript`); the tool guidance says so.
 - **Save Movie and GIF** in the view, for a model that moves. **Save Movie** records one full
   playthrough, from 0 to the end and not looped, at 30 fps, 720p by default with a 1080p choice,
   from the stage's canvas at the drawing buffer the browser really gave and in the frame's own
