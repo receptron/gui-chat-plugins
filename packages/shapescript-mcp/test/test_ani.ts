@@ -358,14 +358,14 @@ describe("the view's files of the avatar", () => {
     ]);
   });
 
-  it("lets the shared page's speech Worker import from /yomi/v1/ only", () => {
+  it("lets the shared page's speech Worker import from /yomi/v2/ only", () => {
     const { csp } = shapeKind(async () => "");
     const script = csp.split("; ").find((one) => one.startsWith("script-src"));
     assert.deepEqual(script?.split(" ").slice(1), [
       "'unsafe-inline'",
       "'wasm-unsafe-eval'",
       "blob:",
-      "https://share.mulmocast.com/yomi/v1/",
+      "https://share.mulmocast.com/yomi/v2/",
     ]);
   });
 

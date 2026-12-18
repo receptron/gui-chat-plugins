@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play accented YomiScript v2 lines with lip sync timed from synthesized audio. Keep v1 plans playable.
+
 - **`torus` size `D t D`, `D D t`, `t D D`** (0 < t < D/2) is outer diameter D and tube diameter t,
   the ring in XZ, XY or YZ. The size components after the first were ignored, which gave giant
   donuts. Scalar, uniform and wide-tube sizes, and explicit `innerRadius`/`outerRadius`, read as before.

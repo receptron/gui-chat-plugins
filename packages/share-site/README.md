@@ -171,7 +171,7 @@ wrangler secret put YOMI --config worker/wrangler.toml   # on
 ### Speech made in the view (`YOMI=view`)
 
 With the secret `YOMI` set to `view`, the worker makes no sound and needs no renderer: it sends the
-words of each line to `/mcp` at `YOMI_ORIGIN` (`speak_japanese`), with the secret
+words and accents or inline YomiScript of each line to `/mcp` at `YOMI_ORIGIN` (`speak_japanese`), with the secret
 `YOMI_SERVICE_KEY` in the `X-Yomi-Service-Key` header, and the view makes the sound from the plans
 it answers. This same worker serves `/mcp/yomiscript` on `share.mulmocast.com` in deployment and
 must not fetch from itself, so `YOMI_ORIGIN` is another address: a bare HTTPS origin (no
@@ -179,7 +179,7 @@ credentials, path, query or fragment), and neither of the site's own. With eithe
 such an origin, there is no speech. A redirect is refused.
 
 The view gets what it needs to make the sound from
-`GET /yomi/v1/<file>`, served out of the Avatar Library's bucket to any page, cached for good. Only
+`GET /yomi/v2/<file>`, served out of the Avatar Library's bucket to any page, cached for good. Only
 these files are served:
 
 ```
@@ -191,7 +191,7 @@ voices/jf_alpha.bin
 NOTICE.txt
 ```
 
-Each is answered with `Link: </yomi/v1/NOTICE.txt>; rel="license"`.
+Each is answered with `Link: </yomi/v2/NOTICE.txt>; rel="license"`.
 
 Set it up in this order, from `packages/share-site`, with those files in one directory laid out as
 above:
@@ -209,10 +209,12 @@ Production already has `YOMI_ORIGIN` and `YOMI_SERVICE_KEY` set. After deploying
 line: the tests use a fake speech server.
 
 The pinned SHA-256s are in the script. Since a cache keeps each address for good, never upload other
-bytes under `v1`: add a `v2`.
+bytes under an existing version. Keep v1 available for cached views. Before deploying v2,
+stage the updated YomiScript web files including `lib/core.mjs` and `prosody_runtime.mjs`.
+Upload all 13 verified files under v2 before switching views.
 
-To redeploy, or to fill another bucket, the pinned files already served at
-`https://share.mulmocast.com/yomi/v1/` can be the asset directory. A `yarn deploy` alone leaves the
+After the first v2 deployment, to redeploy, or to fill another bucket, the pinned files already served at
+`https://share.mulmocast.com/yomi/v2/` can be the asset directory. A `yarn deploy` alone leaves the
 bucket as it is and needs no seeding. From `packages/share-site`:
 
 ```bash
@@ -220,7 +222,7 @@ assets=$(mktemp -d)
 for file in prosody_runtime.mjs prosody_worker.mjs word_gain.mjs lib/core.mjs lib/kokoro.mjs \
   ort/ort.wasm.min.mjs ort/ort-wasm-simd-threaded.mjs ort/ort-wasm-simd-threaded.wasm \
   models/enc_w16.onnx models/f0n_w16.onnx models/dec_w16.onnx voices/jf_alpha.bin NOTICE.txt; do
-  curl --fail --create-dirs -o "$assets/$file" "https://share.mulmocast.com/yomi/v1/$file"
+  curl --fail --create-dirs -o "$assets/$file" "https://share.mulmocast.com/yomi/v2/$file"
 done
 node scripts/seed-yomi.mjs "$assets"            # checks every SHA-256
 node scripts/seed-yomi.mjs "$assets" --upload

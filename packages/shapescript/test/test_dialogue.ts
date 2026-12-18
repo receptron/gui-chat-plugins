@@ -801,6 +801,26 @@ describe("dialogue: speech plans", () => {
     disposeObject3D(group);
   });
 
+  it("times accented v2 speech from the synthesized samples", () => {
+    const plan = { version: 2 as const, ys: "ja /<a:1H>jaa<t:やあ> ↘/" };
+    const script = ANIME(
+      `line "lead" at 0.5 "やあ" reading "やあ" yomi "${plan.ys}"`,
+    );
+    const draft = build(script);
+    const [line] = linesOf(draft);
+    assert.ok(line);
+    assert.deepEqual(lineYomiOf(line), plan);
+    disposeObject3D(draft);
+    const bytes = decodeLineAudio(encodeLineAudio(toneAndSilence(0.5, 0.5, 1)));
+    const group = astToThreeJS(parseShapeScript(script), {
+      yomiAudio: new Map([[yomiPlanKey(plan), bytes]]),
+    });
+    assert.equal(linesOf(group)[0]?.end, 1.5);
+    assert.equal(mouthAt(group, 0.75), "a");
+    assert.equal(mouthAt(group, 1.3), "line");
+    disposeObject3D(group);
+  });
+
   it("refuses a plan that is not whole, safe and alone", () => {
     for (const [lines, extra] of [
       [PLANNED.replace(' steps "20 20"', ""), ""],
@@ -838,6 +858,23 @@ describe("dialogue: speech plans", () => {
     const decode = async () => toneAndSilence(0.2, 0, 1);
     return { state, options: { worker, decode, milliseconds: 20 } };
   }
+
+  it("rejects overlong v2 speech before caching it", async () => {
+    const { options } = fakeWorker();
+    const voices = createYomiVoices({
+      ...options,
+      decode: async () => new Float32Array(192001),
+    });
+    await assert.rejects(
+      voices.say(
+        [{ version: 2, ys: "ja /<a:0>a<t:あ>/" }],
+        new AbortController().signal,
+        () => {},
+      ),
+      /12 second/,
+    );
+    assert.equal(voices.audio.size, 0);
+  });
 
   it("makes each plan's sound once, and can be tried again", async () => {
     const { state, options } = fakeWorker();

@@ -28,6 +28,15 @@ describe("the speech files", () => {
   const ask = (path: string, method = "GET", asked: string[] = []) =>
     yomiAsset(new Request(`${SITE}${path}`, { method }), bucketOf(asked), SITE);
 
+  it("reads v2 from its own bucket prefix", async () => {
+    const asked: string[] = [];
+    assert.equal(
+      (await ask("/yomi/v2/lib/core.mjs", "GET", asked))?.status,
+      200,
+    );
+    assert.deepEqual(asked, ["yomi/v2/lib/core.mjs"]);
+  });
+
   it("serves each with its type, for any page, for good", async () => {
     assert.equal(YOMI_FILES.size, 13);
     assert.equal(YOMI_FILES.get("NOTICE.txt"), "text/plain; charset=utf-8");
@@ -82,7 +91,7 @@ describe("the speech files", () => {
   it("leaves everything else to the site", async () => {
     const file = "/yomi/v1/word_gain.mjs";
     assert.equal(await ask(file, "POST"), null);
-    assert.equal(await ask("/yomi/v2/word_gain.mjs"), null);
+    assert.equal(await ask("/yomi/v3/word_gain.mjs"), null);
     assert.equal(
       await yomiAsset(
         new Request(`https://shapescript.mulmocast.com${file}`),
@@ -190,8 +199,18 @@ describe("the view's speech plans", () => {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "speak_japanese", arguments: { lines: LINES } },
+      params: {
+        name: "speak_japanese",
+        arguments: { lines: [{ ...LINES[0], accent: "あ:0" }] },
+      },
     });
+  });
+
+  it("keeps the reader's v2 text and reading for inline ys", async () => {
+    const ys = "ja /<a:0>a<t:あ>/";
+    const plan = { version: 2, ys, text: "あ", reading: "ア" };
+    const host = viewYomiHost(SERVER, answering({ _meta: { plans: [plan] } }));
+    assert.deepEqual(await host([{ ys }]), [plan]);
   });
 
   it("refuses what is not a plan for each line", async () => {

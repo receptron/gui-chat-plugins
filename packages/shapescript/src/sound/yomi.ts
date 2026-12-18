@@ -12,7 +12,7 @@ import { yomiPlanKey, type YomiPlan } from "../shapescript/yomiPlan";
 /** The speech worker's module. A deployment's CSP has to allow it, and a
  *  `blob:` worker. */
 export const YOMI_WORKER_URL =
-  "https://share.mulmocast.com/yomi/v1/prosody_worker.mjs";
+  "https://share.mulmocast.com/yomi/v2/prosody_worker.mjs";
 /** How long one plan may take: the first also loads the voice. */
 const PLAN_MILLISECONDS = 120_000;
 const MOST_WAV_BYTES = 4 * 1024 * 1024;
@@ -156,6 +156,13 @@ export function createYomiVoices(options: YomiVoiceOptions = {}): YomiVoices {
           );
           if (signal.aborted) throw new Error("the speech was cancelled");
           if (samples.length === 0) throw new Error("the speech has no sound");
+          if (
+            plan.version === 2 &&
+            samples.length > MAX_LINE_AUDIO_SECONDS * LINE_AUDIO_RATE
+          )
+            throw new Error(
+              "the synthesized line is longer than the 12 second limit",
+            );
           const bytes = new Uint8Array(
             Math.min(samples.length, MAX_LINE_AUDIO_SECONDS * LINE_AUDIO_RATE),
           );

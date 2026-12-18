@@ -229,7 +229,7 @@ export {
   VTT_EXTENSION,
   VTT_MIME_TYPE,
 } from "../shapescript/dialogue";
-// A line's compact speech plan (`yomi` `ids` `steps`), which `./sound` voices.
+// A line's compact speech plan (`yomi`, plus `ids` and `steps` for v1), which `./sound` voices.
 export {
   validateYomiPlan,
   yomiPlanKey,

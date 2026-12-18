@@ -2761,7 +2761,7 @@ export class Parser {
             entry.text = this.parsePathValue();
           else
             throw wrong(
-              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\`, \`audio\`, or \`yomi\` with \`ids\` and \`steps\` — not \`${String(this.current().value)}\``,
+              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\`, \`audio\`, or \`yomi\` optionally with \`ids\` and \`steps\` — not \`${String(this.current().value)}\``,
               this.current(),
             );
         }
