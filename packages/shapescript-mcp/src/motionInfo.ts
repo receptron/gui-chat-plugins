@@ -16,7 +16,7 @@ import {
 } from "./libraryAni";
 import { MOTION_BONES, type MotionBone } from "./motionBones";
 import { MOTION_DATA } from "./motionData";
-import { comparedWithStill, VERIFIED_AVATAR } from "./motionEquivalence";
+import { comparedWithStill, VERIFIED_AVATARS } from "./motionEquivalence";
 
 export const DEFAULT_SAMPLE_INTERVAL = 0.1;
 export const LEAST_SAMPLE_INTERVAL = 0.05;
@@ -86,7 +86,7 @@ async function avatarOf(model: unknown, host: MotionHost): Promise<Avatar> {
   if (model === ANI_AVATAR) return { ok: true, library: null };
   const refuse = (why: string): Avatar => ({
     ok: false,
-    message: `${why}. Numbers are stored for "${ANI_AVATAR}" (the bundled file) and verified for ${VERIFIED_AVATAR.ref}; do not give them as another file's${host.animates ? " (render_frames shows how one moves)" : ""}`,
+    message: `${why}. Numbers are stored for "${ANI_AVATAR}" (the bundled file) and verified for ${VERIFIED_AVATARS.map(({ ref }) => ref).join(", ")}; do not give them as another file's${host.animates ? " (render_frames shows how one moves)" : ""}`,
   });
   let ref: string;
   if (model === LIBRARY_ANI_NAME) {
@@ -113,7 +113,7 @@ async function avatarOf(model: unknown, host: MotionHost): Promise<Avatar> {
       `\`model\` is "${ANI_AVATAR}", "${LIBRARY_ANI_NAME}" or an exact ref of the library's Ani (id ${LIBRARY_ANI_ID})`,
     );
   const sha256 = digestIn(ref);
-  if (sha256 !== VERIFIED_AVATAR.sha256)
+  if (!VERIFIED_AVATARS.some((avatar) => avatar.sha256 === sha256))
     return refuse(
       `the numbers have not been verified for ${ref}${model === LIBRARY_ANI_NAME ? ", the latest version of her" : ""}`,
     );

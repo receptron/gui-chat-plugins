@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { CHECK_TOOL, GUIDE_TOOL, serve, type ToolResult } from "../src/index";
 import { ARMS_DOWN } from "../src/aniAdvice";
-import { VERIFIED_AVATAR } from "../src/motionEquivalence";
+import { VERIFIED_AVATARS } from "../src/motionEquivalence";
 
 const env = { view: async () => "<!doctype html>" };
 
@@ -53,7 +53,7 @@ const HURDLE = /position 0 0\.14 0\.09/;
 
 describe("Ani advice from check_shapescript", () => {
   it("gives the tested hurdle for a default half-speed Leap, before the show line", async () => {
-    for (const name of ["Ani.vrm", VERIFIED_AVATAR.ref]) {
+    for (const name of ["Ani.vrm", ...VERIFIED_AVATARS.map(({ ref }) => ref)]) {
       const said = await check(vrm(name, 'motion "Leap.vrma" speed 0.5'));
       assert.match(said, HURDLE);
       assert.ok(said.indexOf("Advice:") < said.indexOf("Review the advice"));
