@@ -57,5 +57,5 @@ export function isAvatarRef(name: string): boolean {
 }
 
 /** How many times one script may place an avatar, all of them together: each
- *  is posed and drawn on its own. (The engine's own limit of 120 s of motion holds for each.) */
+ *  is posed and drawn on its own. (The engine's own limit of 300 s of motion holds for each.) */
 export const MOST_ANI = 4;

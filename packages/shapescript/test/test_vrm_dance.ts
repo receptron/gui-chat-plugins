@@ -200,7 +200,10 @@ vrm "a.vrm" {
 
   it("refuses what it cannot dance, naming the vrm", () => {
     assert.throws(() => dance(""), /`vrm "a\.vrm"`.*no moves/);
-    assert.throws(() => dance("hold beats 200"), /the most is 30 s/);
+    assert.throws(
+      () => dance("step beats 200\nstep beats 200\nhold beats 201"),
+      /the most is 300 s/,
+    );
     assert.throws(
       () => parseShapeScript(`vrm "a.vrm" { dance { hold }\n dance { hold } }`),
       /one `dance`/,

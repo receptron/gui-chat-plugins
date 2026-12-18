@@ -266,7 +266,7 @@ describe("vrm gaze", () => {
       ["gaze camera start -1 duration 1", /`start`/],
       ["gaze camera duration 1 blend 0.6", /`blend`/],
       ["gaze camera duration 1 weight 2", /`weight`/],
-      ["gaze camera duration 200", /end by/],
+      ["gaze camera duration 301", /end by/],
       ["gaze camera duration 1\ngaze camera duration 1", /one `gaze`/],
     ] as const)
       assert.throws(() => gazing(line), why, line);

@@ -31,7 +31,7 @@ export const PHYSICS_RATE = 240;
 export const PHYSICS_KEY_RATE = 60;
 
 /** The longest a `physics` block runs, in seconds: a `jingle`'s limit too. */
-export const MAX_PHYSICS_SECONDS = 30;
+export const MAX_PHYSICS_SECONDS = 300;
 export const MAX_PHYSICS_BALLS = 32;
 export const MAX_PHYSICS_BOXES = 64;
 

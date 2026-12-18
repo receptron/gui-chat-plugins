@@ -46,7 +46,7 @@ export const RIG_CLIPS: readonly RigClipName[] = ["walk", "run", "jump"];
 
 /** The longest one clip runs, in seconds, and the most cycles it has: what is
  *  baked is known to fit before any of it is made. */
-export const MAX_CLIP_SECONDS = 30;
+export const MAX_CLIP_SECONDS = 300;
 export const MAX_CLIP_REPEATS = 64;
 
 /** What a proportion may be, against the kind's own. */

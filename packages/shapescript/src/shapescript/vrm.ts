@@ -40,7 +40,7 @@ export const MAX_VRM_INSTANCES = 16;
 
 /** The longest a `motion` may be, as its file has it and as a script plays
  *  it (with its `speed` and `repeat`). */
-export const MAX_VRM_MOTION_SECONDS = 120;
+export const MAX_VRM_MOTION_SECONDS = 300;
 
 /** The `userData` key of a placed model: the name it was asked for by. */
 export const VRM_KEY = "shapescriptVrm";

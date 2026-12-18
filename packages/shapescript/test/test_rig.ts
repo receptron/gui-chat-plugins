@@ -21,6 +21,7 @@ import { animationOf, poseModel } from "../src/shapescript/pose";
 import {
   bakeClip,
   MAX_CLIP_REPEATS,
+  MAX_CLIP_SECONDS,
   RIG_CLIPS,
   RIG_HEIGHTS,
   RIG_KINDS,
@@ -539,9 +540,15 @@ describe("what a `rig` is refused", () => {
       `rig robot {\nclip walk repeat ${MAX_CLIP_REPEATS + 1}\n}`,
       /`repeat` from 1 to 64/,
     );
+    // The longest a clip runs: exactly the limit is allowed, a little more not.
+    assert.equal(MAX_CLIP_SECONDS, 300);
+    build(
+      `rig robot {\nclip walk repeat 16 duration ${MAX_CLIP_SECONDS}\n}`,
+      (root) => assert.ok(animationOf(root)),
+    );
     refused(
-      "rig robot {\nclip walk repeat 60 speed 0.1\n}",
-      /the most is 30 s/,
+      `rig robot {\nclip walk repeat 16 duration ${MAX_CLIP_SECONDS + 0.01}\n}`,
+      /the most is 300 s/,
     );
     refused("rig quadruped {\nclip walk around 0.2\n}", /a circle too small/);
     refused(

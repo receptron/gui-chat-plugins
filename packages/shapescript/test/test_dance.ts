@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { TOOL_DEFINITION } from "../src/core/definition";
 import { samples } from "../src/core/samples";
+import { MAX_DANCE_SECONDS } from "../src/shapescript/dance";
 import { parseShapeScript } from "../src/shapescript/parser";
 import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
 import { animationOf, poseModel } from "../src/shapescript/pose";
@@ -516,7 +517,20 @@ describe("what a `dance` is refused", () => {
       /a `left` or `right`, which only/,
     );
     refused(rig("robot", "tap beats 2.5"), /a whole number/);
-    refused(rig("robot", "hold beats 100"), /the most is 30 s/);
+    // 120 beats a minute: 600 beats are the 300 s that are the most.
+    assert.equal(MAX_DANCE_SECONDS, 300);
+    build(
+      rig("robot", "step beats 200\nstep beats 200\nstep beats 200"),
+      (root) =>
+        assert.ok(
+          Math.abs((animationOf(root)?.duration ?? 0) - MAX_DANCE_SECONDS) <
+            1e-6,
+        ),
+    );
+    refused(
+      rig("robot", "step beats 200\nstep beats 200\nhold beats 201"),
+      /the most is 300 s/,
+    );
     refused(rig("robot", "walk beats 3"), /a cycle of it is 2/);
     refused(rig("robot", ""), /a `dance` with no moves/);
     refused(

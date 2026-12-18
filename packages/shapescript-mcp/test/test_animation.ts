@@ -17,6 +17,7 @@ import {
   type McpEnv,
   type ToolResult,
 } from "../src/index";
+import { MOST_FRAME_TIME } from "../src/animation";
 import { createReviewer, entersBox, reviewTimes } from "../src/view/review";
 import { hashed, saveDraft, type Site } from "@gui-chat-plugin/mcp-site";
 import { database } from "../scripts/sqlite";
@@ -141,7 +142,7 @@ describe("render_frames", () => {
       { times: [] },
       { times: [0, 1, 2, 3, 4, 5, 6] },
       { times: [-1] },
-      { times: [121] },
+      { times: [MOST_FRAME_TIME + 1] },
       { times: ["1"] },
       { times: [0], width: 513 },
       { times: [0], height: 63 },
@@ -179,6 +180,26 @@ describe("render_frames", () => {
       1,
     );
     assert.match(said(result), /3\) t = 2\.00 s \(asked 5 s/);
+  });
+
+  it("takes the latest time the engine plays, and no later", async () => {
+    assert.equal(MOST_FRAME_TIME, 300);
+    const { host, jobs } = fake();
+    const env = { view, animation: host };
+    const last = await call(env, FRAMES_TOOL, {
+      script: CUBE,
+      times: [MOST_FRAME_TIME],
+    });
+    assert.notEqual(last.isError, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(jobs[0])).times, [
+      MOST_FRAME_TIME,
+    ]);
+    const past = await call(env, FRAMES_TOOL, {
+      script: CUBE,
+      times: [MOST_FRAME_TIME + 0.001],
+    });
+    assert.equal(past.isError, true);
+    assert.equal(jobs.length, 1);
   });
 
   it("says when the renderer failed", async () => {

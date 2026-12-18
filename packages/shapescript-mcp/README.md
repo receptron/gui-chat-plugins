@@ -493,7 +493,7 @@ browser. The server has no WebGL and no VRM loader; it sends the job as data (th
 pictures, times and a size) to `animation.html`, which builds it with the view's own stage,
 camera, lights, textures and avatar loader.
 
-- **`render_frames`** `{ script | draft, times, width?, height? }`: 1 to 6 times (0 to 120 s; past
+- **`render_frames`** `{ script | draft, times, width?, height? }`: 1 to 6 times (0 to 300 s; past
   the end is the last pose), tiles of 64 to 512 pixels (512×384), one PNG in time order, each tile
   labelled. `draft` is a signed-in user's own draft; nothing is published. It also takes
   `textures`, `frontImage` and `sideImage`.

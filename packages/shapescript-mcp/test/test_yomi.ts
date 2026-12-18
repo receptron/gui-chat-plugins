@@ -15,6 +15,7 @@ import {
   type ToolResult,
 } from "../src/index";
 import {
+  MOST_YOMI_AT,
   serviceYomiHost,
   withoutRecordings,
   type YomiHost,
@@ -108,6 +109,7 @@ describe("present_shapescript's yomi", () => {
       { yomi: word("あ", "あ".repeat(65)) },
       { yomi: [LINE, LINE, LINE, LINE] },
       { yomi: [{ ...LINE, at: -1 }] },
+      { yomi: [{ ...LINE, at: MOST_YOMI_AT + 0.001 }] },
       { yomi: [{ ...LINE, url: "https://elsewhere.example/" }] },
       { yomi: [{ ...LINE, speaker: 'a" audio "AAAA' }] },
       { yomi: word('a"\n}', "あ") },

@@ -18,6 +18,7 @@ import {
   MAX_PHYSICS_BALLS,
   MAX_PHYSICS_BOXES,
   MAX_PHYSICS_IMPACTS,
+  MAX_PHYSICS_SECONDS,
   PHYSICS_RATE,
   describePhysics,
   physicsWork,
@@ -822,8 +823,18 @@ describe("physics: what is refused", () => {
   it("a block that cannot be worked out", () => {
     refuses("physics {\n ball { radius 1 }\n}", /needs a `duration`/);
     refuses(inside(""), /has no `ball`/);
-    refuses(`physics {\n duration 31\n ${A_BALL}\n}`, /from 0\.01 to 30/);
-    refuses(`physics {\n duration 0\n ${A_BALL}\n}`, /from 0\.01 to 30/);
+    assert.equal(MAX_PHYSICS_SECONDS, 300);
+    refuses(
+      `physics {\n duration 300.01\n ${A_BALL}\n}`,
+      /from 0\.01 to 300 seconds/,
+    );
+    refuses(`physics {\n duration 0\n ${A_BALL}\n}`, /from 0\.01 to 300/);
+    // The longest, on a floor: worked out, and its cost is the limit's own.
+    assert.ok(
+      physicsOf(
+        `physics {\n duration 300\n ${FLOOR}\n ball {\n position 0 0.5 0\n }\n}`,
+      ),
+    );
     refuses(`${inside(A_BALL)}\n${inside(A_BALL)}`, /script has one.*line 1/);
     refuses(inside(`gravity 1 2\n ${A_BALL}`), /one number.*or three/);
     refuses(inside(`friction -1\n ${A_BALL}`), /`friction` from 0 to 10/);
@@ -876,6 +887,10 @@ describe("physics: what is refused", () => {
     assert.ok(physicsWork(30, 32, 64) > 12_000_000);
     const before = performance.now();
     refuses(many(32, 64, 30), /32 balls and 64 boxes over 30 seconds are/);
+    // The cost, not the seconds, is what is limited: a long run of that many
+    // bodies is refused as well, as quickly.
+    assert.ok(physicsWork(300, 32, 64) > 12_000_000);
+    refuses(many(32, 64, 300), /32 balls and 64 boxes over 300 seconds are/);
     assert.ok(performance.now() - before < 1000);
   });
 });

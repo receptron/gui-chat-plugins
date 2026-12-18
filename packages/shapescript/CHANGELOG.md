@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Longer motions, up to 300 seconds**: a `physics` `duration`, a `jingle`'s motion, a rig `clip`
+  and a `dance`, and a VRM's `motion` (with `speed` and `repeat`), its `face` keys and its
+  `dialogue` timeline, are now at most 300 s (they were 30 s, and 120 s for a VRM). A `jingle` takes
+  3200 notes (160), 2400 s of holding (240) and 32,000 characters a line (4000); a note is still
+  held 8 s at most and a jingle has 6 lines. `MAX_PHYSICS_SECONDS`, `MAX_JINGLE_SECONDS`,
+  `MAX_JINGLE_NOTES`, `MAX_JINGLE_HELD`, `MAX_JINGLE_TEXT`, `MAX_CLIP_SECONDS`, `MAX_DANCE_SECONDS`
+  and `MAX_VRM_MOTION_SECONDS` have the new values. The cost limits stay: `MAX_PHYSICS_WORK` (so a
+  long `physics` takes fewer bodies), the 1024 impacts kept, 64 cycles and moves, 100 VRM `repeat`s,
+  1024 keys a track, and the sway and IK work. A longer jingle takes longer to render at the first
+  press of the sound button.
+
 - **Speech plans in a `dialogue`**: a line takes `yomi "ja /…/" ids "…" steps "…"`, a compact
   YomiScript plan, in place of a recording. The View makes its sound when the sound button is
   pressed, with a worker from share.mulmocast.com, and the mouth then follows it. New exports:
