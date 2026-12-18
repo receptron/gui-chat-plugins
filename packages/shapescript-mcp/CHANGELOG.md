@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Download Movie** lets users save and retry a finished recording in chat.
+  Shared pages still request the download automatically.
+
 - **View discovery in older conversations.** `resources/list` includes every supported
   View URI so hosts can find saved references before calling `resources/read`.
   Tools continue to reference only the current View.

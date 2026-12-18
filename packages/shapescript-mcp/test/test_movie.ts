@@ -420,8 +420,24 @@ describe("the view's part of saving a movie", () => {
       assert.match(view, new RegExp(`stopCapture\\("${reason}`));
   });
 
-  it("hands the file over through the host first, and as a link where it will not", () => {
-    // Movies and GIFs go through the one `give` the model exports use.
+  it("offers finished chat movies for a fresh click and retries", () => {
+    assert.match(
+      view,
+      /if \(!page && work === makeMovie\) return offerMovie\(made\)/,
+    );
+    const offer = view.slice(
+      view.indexOf("function offerMovie"),
+      view.indexOf("async function capture("),
+    );
+    assert.match(offer, /direct\.download = name/);
+    assert.match(offer, /button\.onclick = async[\s\S]*await hostDownload/);
+    assert.match(offer, /close\.onclick = discardMovie/);
+    assert.doesNotMatch(offer, /\.click\(\)|setTimeout/);
+    assert.match(view, /URL\.revokeObjectURL\(link\.href\)/);
+    assert.doesNotMatch(view, /Saved \$\{made\.name\}/);
+  });
+
+  it("keeps automatic handoff for shared movies and GIFs", () => {
     assert.match(view, /await give\(made\.bytes, made\.name, made\.mimeType\)/);
     assert.match(view, /getHostCapabilities\(\)\?\.downloadFile/);
     assert.match(view, /link\.download = name/);
