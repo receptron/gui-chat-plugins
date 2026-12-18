@@ -58,6 +58,7 @@ import {
   movieSize,
   movieType,
   recordPlaythrough,
+  waitForSound,
   type MovieHeight,
 } from "./movie";
 import { sameDrawing, type Shape } from "./shape";
@@ -439,8 +440,10 @@ let unheard: (() => void) | undefined;
 
 /** The music of a model with a `jingle`: silent until its button is pressed,
  *  and again for the next model. */
+const soundWatchers = new Set<() => void>();
 const sound = createModelSound({
   onChange() {
+    for (const watcher of [...soundWatchers]) watcher();
     const button = document.getElementById("sound");
     if (button) soundSaid(button);
     if (sound.state === "failed")
@@ -642,6 +645,11 @@ function transport(
 /** What is being saved as a movie or a GIF, while it is. */
 interface Capture {
   controller: AbortController;
+  /** The stage it holds. */
+  stage: Stage;
+  /** The frame's size on screen as the capture was pressed, before its own
+   *  bar changed anything: what the picture's shape is taken from. */
+  frame: { width: number; height: number };
   /** True where the model was replaced or taken down: nothing is put back. */
   replaced: boolean;
   closed: boolean;
@@ -692,6 +700,9 @@ function stopCapture(reason: string): void {
   if (!session) return;
   session.replaced = true;
   session.controller.abort(new MovieCancelled(reason));
+  // A stage that stays (the model drawn again on it) is given back; one taken
+  // down goes with its hold.
+  session.stage.release();
   closeCapture(session);
 }
 
@@ -771,8 +782,11 @@ async function capture(
   const mine = stage;
   const before = playing;
   if (capturing || !mine || !before || !shown) return;
+  // Measured before anything of the capture's own is put up.
   const session: Capture = {
     controller: new AbortController(),
+    stage: mine,
+    frame: { width: holder.clientWidth, height: holder.clientHeight },
     replaced: false,
     closed: false,
     always: [],
@@ -795,7 +809,8 @@ async function capture(
   stop.type = "button";
   stop.onclick = () => session.controller.abort(new MovieCancelled());
   box.append(words, meter, stop);
-  holder.before(box);
+  // Over the top of the stage, not beside it: the stage keeps its size.
+  holder.append(box);
   const say = (said: string, fraction?: number): void => {
     words.textContent = said;
     if (fraction === undefined) meter.removeAttribute("value");
@@ -870,11 +885,22 @@ async function makeMovie(
   const type = movieType((each) => MediaRecorder.isTypeSupported(each), heard);
   if (!type) throw new Error("this browser has no video format to record in");
   if (heard) {
-    // Turned on in the press (turnOn is the first thing awaited), and left as
-    // it was when done.
-    if (sound.state !== "on") await until(sound.turnOn(), signal);
-    if (sound.state !== "on")
-      throw new Error(sound.problem || "the sound could not be prepared");
+    // Turned on in the press (turnOn is the first thing called), and left as
+    // it was when done. It may return before the sound is ready: speech made
+    // builds the model again, whose new playback prepares on its own. So the
+    // state is waited for, and the playback read after.
+    if (sound.state !== "on") {
+      const turning = sound.turnOn();
+      turning.catch(() => undefined);
+      await waitForSound(
+        sound,
+        (listener) => {
+          soundWatchers.add(listener);
+          return () => soundWatchers.delete(listener);
+        },
+        signal,
+      );
+    }
   }
   const playback = playing;
   if (!playback || stage !== mine)
@@ -882,7 +908,11 @@ async function makeMovie(
   const tap = heard ? sound.tap() : undefined;
   if (heard && !tap) throw new Error("the sound cannot be recorded here");
   if (tap) session.always.push(() => tap.release());
-  const asked = movieSize(holder.clientWidth, holder.clientHeight, movieHeight);
+  const asked = movieSize(
+    session.frame.width,
+    session.frame.height,
+    movieHeight,
+  );
   const got = mine.hold(asked, groundOf());
   if (typeof got.canvas.captureStream !== "function")
     throw new Error("this browser cannot record the model's picture");
@@ -892,10 +922,16 @@ async function makeMovie(
   await until(frames(2), signal);
   const video = got.canvas.captureStream(MOVIE_FPS);
   const track = video.getVideoTracks()[0];
-  const stream = new MediaStream([
-    ...video.getVideoTracks(),
-    ...(tap?.stream.getAudioTracks() ?? []),
-  ]);
+  let stream: MediaStream;
+  try {
+    stream = new MediaStream([
+      ...video.getVideoTracks(),
+      ...(tap?.stream.getAudioTracks() ?? []),
+    ]);
+  } catch (error) {
+    for (const each of video.getTracks()) each.stop();
+    throw error;
+  }
   const blob = await recordPlaythrough({
     playback,
     stream,
@@ -904,6 +940,7 @@ async function makeMovie(
     makeRecorder: (from, options) =>
       new MediaRecorder(from as MediaStream, options),
     signal,
+    current: () => playing === playback,
     progress: (time) =>
       say(
         `Recording ${playbackLabel(time, playback.duration)}`,
@@ -921,7 +958,7 @@ async function makeMovie(
     bytes,
     name: `${slug(shown?.title ?? "model")}${type.extension}`,
     mimeType: type.mimeType.split(";")[0] ?? "video/mp4",
-    summary: `${got.width}×${got.height}, ${MOVIE_FPS} fps, ${
+    summary: `${got.width}×${got.height}, target ${MOVIE_FPS} fps, ${
       heard ? "with sound" : "no sound"
     }${
       heard && speaking?.speech === "device"
@@ -944,7 +981,7 @@ async function makeGif(
   const flat = document.createElement("canvas");
   const paint = flat.getContext("2d", { willReadFrequently: true });
   if (!paint) throw new Error("this browser cannot draw the pictures");
-  const small = gifSize(holder.clientWidth, holder.clientHeight);
+  const small = gifSize(session.frame.width, session.frame.height);
   const got = mine.hold(small, groundOf());
   flat.width = got.width;
   flat.height = got.height;

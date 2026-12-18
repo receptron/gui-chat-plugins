@@ -145,7 +145,10 @@ describe("the tools", () => {
     assert.match(init.instructions, /silent GIF of its first 10 s/);
     assert.match(init.instructions, /device's own text-to-speech is not/);
     assert.match(init.instructions, /captions are not burned in/);
-    assert.doesNotMatch(said.join("\n"), /has no downloads|cannot be downloaded/);
+    assert.doesNotMatch(
+      said.join("\n"),
+      /has no downloads|cannot be downloaded/,
+    );
   });
 });
 

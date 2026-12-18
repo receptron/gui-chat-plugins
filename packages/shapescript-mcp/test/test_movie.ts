@@ -14,6 +14,7 @@ import {
   movieSize,
   movieType,
   recordPlaythrough,
+  waitForSound,
   type RecorderLike,
 } from "../src/view/movie";
 
@@ -443,5 +444,161 @@ describe("the view's part of saving a movie", () => {
     assert.doesNotMatch(gif, /^import /m);
     assert.doesNotMatch(gif, /fetch\(|importScripts|new Worker|import\(/);
     assert.match(view, /encodeGif\(/);
+  });
+});
+
+describe("a movie's wait for the sound", () => {
+  /** The sound of a model with speech to make, as the viewer drives it: the
+   *  first preparation (what turnOn awaits) ends by building the model again,
+   *  and the new playback is prepared by a second one, after it has returned. */
+  function reattaching() {
+    const listeners = new Set<() => void>();
+    // (Preparing: turnOn was called in the press, before the wait.)
+    const sound = { state: "preparing", problem: "", playback: "first" };
+    const change = (state: string, problem = "") => {
+      sound.state = state;
+      sound.problem = problem;
+      for (const each of [...listeners]) each();
+    };
+    return {
+      sound,
+      listeners,
+      changes: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      change,
+      /** turnOn: the first preparation returns while the second still goes. */
+      async turnOn(later: () => void) {
+        change("preparing");
+        await Promise.resolve();
+        sound.playback = "second";
+        setTimeout(later, 5);
+      },
+    };
+  }
+  const never = () => new AbortController().signal;
+
+  it("is for the state, not for turnOn: a preparation that returns early is waited past", async () => {
+    const fake = reattaching();
+    const waiting = waitForSound(fake.sound, fake.changes, never());
+    await fake.turnOn(() => fake.change("on"));
+    assert.equal(fake.sound.state, "preparing", "turnOn has returned early");
+    await waiting;
+    assert.equal(fake.sound.state, "on");
+    assert.equal(fake.sound.playback, "second", "the new playback is the one");
+    assert.equal(fake.listeners.size, 0, "no longer watching");
+  });
+
+  it("is over at once where the sound is already on", async () => {
+    const fake = reattaching();
+    fake.sound.state = "on";
+    await waitForSound(fake.sound, fake.changes, never());
+    assert.equal(fake.listeners.size, 0);
+  });
+
+  it("fails with the sound's reason, and where it is turned off", async () => {
+    const failed = reattaching();
+    const one = waitForSound(failed.sound, failed.changes, never());
+    failed.change("preparing");
+    failed.change("failed", "no audio device");
+    await assert.rejects(one, /no audio device/);
+    const off = reattaching();
+    const two = waitForSound(off.sound, off.changes, never());
+    off.change("off");
+    await assert.rejects(two, /turned off/);
+  });
+
+  it("gives up after its timeout, and on Cancel, leaving nothing watching", async () => {
+    const slow = reattaching();
+    slow.sound.state = "preparing";
+    await assert.rejects(
+      waitForSound(slow.sound, slow.changes, never(), 10),
+      /not ready in time/,
+    );
+    assert.equal(slow.listeners.size, 0);
+    const cancel = new AbortController();
+    const waiting = waitForSound(slow.sound, slow.changes, cancel.signal);
+    cancel.abort(new MovieCancelled());
+    await assert.rejects(waiting, MovieCancelled);
+    assert.equal(slow.listeners.size, 0);
+    const before = new AbortController();
+    before.abort(new MovieCancelled());
+    await assert.rejects(
+      waitForSound(slow.sound, slow.changes, before.signal),
+      MovieCancelled,
+    );
+  });
+
+  it("is what the view does, before it reads the playback or taps the sound", () => {
+    const view = source("view.ts");
+    const press = view.slice(view.indexOf("async function makeMovie"));
+    assert.match(press, /waitForSound\(/);
+    assert.ok(
+      press.indexOf("waitForSound(") <
+        press.indexOf("const playback = playing"),
+    );
+    assert.ok(press.indexOf("sound.turnOn()") < press.indexOf("waitForSound("));
+    assert.doesNotMatch(press, /could not be prepared/);
+    // The row built again while it waits stays out of reach.
+    assert.match(view, /if \(capturing\) row\.inert = true/);
+  });
+});
+
+describe("a recording that goes wrong early", () => {
+  it("stops the tracks even where the recorder cannot be made", async () => {
+    const fake = fakePlayback(2);
+    const held = tracks();
+    await assert.rejects(
+      recordPlaythrough({
+        playback: fake.playback,
+        stream: held.stream,
+        mimeType: "video/mp4",
+        bitsPerSecond: 1,
+        makeRecorder: () => {
+          throw new Error("no such type");
+        },
+        signal: new AbortController().signal,
+        tail: 0,
+      }),
+      /no such type/,
+    );
+    assert.deepEqual(held.stopped.sort(), ["audio", "video"]);
+    assert.equal(fake.listeners.size, 0);
+  });
+
+  it("leaves a playback that was replaced alone", async () => {
+    const fake = fakePlayback(4);
+    let replaced = false;
+    const { done, controller } = run(fake, { current: () => !replaced });
+    fake.at(1);
+    fake.calls.length = 0;
+    replaced = true;
+    controller.abort(new MovieCancelled("replaced"));
+    await assert.rejects(done, MovieCancelled);
+    assert.deepEqual(fake.calls, [], "not paused, not moved");
+  });
+
+  it("gives the stage back when a capture is stopped, and measures the frame before its bar", () => {
+    const view = source("view.ts");
+    const stop = view.slice(
+      view.indexOf("function stopCapture"),
+      view.indexOf("function until"),
+    );
+    assert.match(stop, /session\.stage\.release\(\)/);
+    const start = view.slice(view.indexOf("async function capture("));
+    assert.ok(
+      start.indexOf("frame: { width: holder.clientWidth") <
+        start.indexOf("holder.append(box)"),
+    );
+    assert.match(view, /session\.frame\.width/);
+    assert.doesNotMatch(view, /movieSize\(holder\.client/);
+    assert.doesNotMatch(view, /gifSize\(holder\.client/);
+    assert.match(view, /target \$\{MOVIE_FPS\} fps/);
+    const css = readFileSync(
+      join(import.meta.dirname, "../src/view/view.css"),
+      "utf8",
+    );
+    assert.match(css, /#capture \{[^}]*position: absolute/);
   });
 });

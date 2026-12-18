@@ -112,7 +112,67 @@ export interface RecorderLike {
   stop(): void;
 }
 
+/** The part of a model's sound a movie waits on. */
+export interface SoundWatched {
+  readonly state: string;
+  readonly problem: string;
+}
+
+/** How long a movie waits for the sound (the speech of a dialogue is made
+ *  first, line by line, and the first line also loads the voice). */
+export const SOUND_WAIT_MS = 150_000;
+
+/** Waits until the sound is `on`. `turnOn` may return before that: where
+ *  speech was made, the viewer builds the model again and attaches the new
+ *  playback, which prepares on its own after the first preparation has
+ *  returned. So what is waited for is the state, however many preparations it
+ *  takes. Rejects where the sound failed or was turned off, where `signal` is
+ *  aborted (with its reason), and after `timeout` milliseconds. `changes`
+ *  subscribes to the sound's changes and returns the way to unsubscribe. */
+export function waitForSound(
+  sound: SoundWatched,
+  changes: (listener: () => void) => () => void,
+  signal: AbortSignal,
+  timeout: number = SOUND_WAIT_MS,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let done = false;
+    const held: {
+      unsubscribe?: () => void;
+      timer?: ReturnType<typeof setTimeout>;
+    } = {};
+    const aborted = (): void => end(signal.reason ?? new MovieCancelled());
+    function end(why?: unknown): void {
+      if (done) return;
+      done = true;
+      clearTimeout(held.timer);
+      held.unsubscribe?.();
+      signal.removeEventListener("abort", aborted);
+      if (why === undefined) resolve();
+      else reject(why);
+    }
+    const check = (): void => {
+      if (sound.state === "on") end();
+      else if (sound.state === "failed")
+        end(new Error(sound.problem || "the sound could not be prepared"));
+      else if (sound.state === "off")
+        end(new Error("the sound was turned off"));
+    };
+    if (signal.aborted) return aborted();
+    signal.addEventListener("abort", aborted, { once: true });
+    held.timer = setTimeout(
+      () => end(new Error("the sound was not ready in time")),
+      timeout,
+    );
+    held.unsubscribe = changes(check);
+    check();
+  });
+}
+
 export interface PlaythroughOptions {
+  /** False once the playback is no longer the model's (it was replaced): then
+   *  it is left alone, not paused or moved. */
+  current?: () => boolean;
   /** The model's playback, standing at 0 and paused. */
   playback: ModelPlayback;
   /** The picture and the sound to record; its tracks are stopped at the end,
@@ -158,26 +218,13 @@ export async function recordPlaythrough(
   const slack = options.slack ?? 5000;
   const parts: Blob[] = [];
   let failure: Error | undefined;
-  const recorder = options.makeRecorder(options.stream, {
-    mimeType: options.mimeType,
-    videoBitsPerSecond: options.bitsPerSecond,
-  });
+  const current = (): boolean => options.current?.() ?? true;
+  let recorder: RecorderLike | undefined;
   let stopped!: () => void;
   const hasStopped = new Promise<void>((done) => (stopped = done));
-  recorder.ondataavailable = (event) => {
-    if (event.data && event.data.size > 0) parts.push(event.data);
-  };
-  recorder.onstop = () => stopped();
   /** Ends the wait for the playthrough. */
   let finish!: (why: Error | undefined) => void;
   const ending = new Promise<Error | undefined>((done) => (finish = done));
-  recorder.onerror = (event) => {
-    const error = (event as { error?: { message?: string } } | null)?.error;
-    failure ??= new Error(
-      `The recorder failed${error?.message ? `: ${error.message}` : "."}`,
-    );
-    finish(failure);
-  };
   const aborted = (): void =>
     finish(
       signal.reason instanceof Error ? signal.reason : new MovieCancelled(),
@@ -187,7 +234,24 @@ export async function recordPlaythrough(
   try {
     if (signal.aborted) throw signal.reason ?? new MovieCancelled();
     signal.addEventListener("abort", aborted, { once: true });
-    recorder.start(1000);
+    // (Made inside the try: a constructor that throws still stops the tracks.)
+    const made = options.makeRecorder(options.stream, {
+      mimeType: options.mimeType,
+      videoBitsPerSecond: options.bitsPerSecond,
+    });
+    recorder = made;
+    made.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) parts.push(event.data);
+    };
+    made.onstop = () => stopped();
+    made.onerror = (event) => {
+      const error = (event as { error?: { message?: string } } | null)?.error;
+      failure ??= new Error(
+        `The recorder failed${error?.message ? `: ${error.message}` : "."}`,
+      );
+      finish(failure);
+    };
+    made.start(1000);
     let last = playback.time;
     unlisten = playback.listen(() => {
       const time = playback.time;
@@ -215,6 +279,7 @@ export async function recordPlaythrough(
     playback.play();
     const why = await ending;
     if (why) throw why;
+    if (!current()) throw new MovieCancelled("The model changed.");
     // At its end, held there while the last of it is recorded.
     playback.pause();
     playback.seek(playback.duration);
@@ -224,7 +289,7 @@ export async function recordPlaythrough(
     options.flush?.();
     if (signal.aborted) throw signal.reason ?? new MovieCancelled();
     if (failure) throw failure;
-    if (recorder.state !== "inactive") recorder.stop();
+    if (made.state !== "inactive") made.stop();
     let giveUp: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -247,14 +312,17 @@ export async function recordPlaythrough(
     clearTimeout(watchdog);
     signal.removeEventListener("abort", aborted);
     unlisten?.();
-    playback.pause();
-    recorder.ondataavailable = null;
-    recorder.onerror = null;
-    recorder.onstop = null;
-    try {
-      if (recorder.state !== "inactive") recorder.stop();
-    } catch {
-      // (Already stopped: nothing more to give back.)
+    // (A playback that was replaced is gone: not touched.)
+    if (current()) playback.pause();
+    if (recorder) {
+      recorder.ondataavailable = null;
+      recorder.onerror = null;
+      recorder.onstop = null;
+      try {
+        if (recorder.state !== "inactive") recorder.stop();
+      } catch {
+        // (Already stopped: nothing more to give back.)
+      }
     }
     for (const track of options.stream.getTracks()) {
       try {
