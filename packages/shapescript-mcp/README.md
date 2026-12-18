@@ -315,7 +315,6 @@ For motion sequences, follow a motion line with
 `then "Salsa.vrma" blend 0.4 speed 1`. Up to 16 clips can overlap by
 at most half the shorter clip's playback length per transition.
 
-
 `gesture` lines in a `vrm` block add to a `motion` or a `dance`, or move her on their own:
 
 ```
