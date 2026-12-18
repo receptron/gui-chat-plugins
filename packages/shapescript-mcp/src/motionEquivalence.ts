@@ -54,7 +54,7 @@ export const VERIFIED_AVATARS = [
 ] as const;
 
 /** The latest verified file. */
-export const VERIFIED_AVATAR = VERIFIED_AVATARS[VERIFIED_AVATARS.length - 1]!;
+export const VERIFIED_AVATAR = VERIFIED_AVATARS[1];
 
 /** Whether `ref` is a verified file (by its path, so a digest alone is not). */
 export const isVerifiedRef = (ref: string): boolean =>
