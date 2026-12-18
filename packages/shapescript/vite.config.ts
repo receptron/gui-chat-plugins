@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { deflateRawSync } from "node:zlib";
 import { resolve } from "node:path";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
@@ -17,7 +19,33 @@ import { defineConfig } from "vite";
 // `require`s three.cjs next to our three.module.js. `@gui-chat-plugin/common` is
 // a dependency, imported rather than copied.
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [
+    vue(),
+    tailwindcss(),
+    {
+      // The MCP view ships as uncompressed HTML inside JSON. Keep the font
+      // inline and lossless without spending 60 kB on outline coordinates.
+      name: "pack-helvetiker",
+      enforce: "pre",
+      resolveId(source) {
+        if (source === "./fonts/helvetiker_regular.typeface.json")
+          return "\0packed-helvetiker";
+      },
+      load(id) {
+        if (id !== "\0packed-helvetiker") return;
+        const file = resolve(
+          __dirname,
+          "src/shapescript/fonts/helvetiker_regular.typeface.json",
+        );
+        this.addWatchFile(file);
+        const bytes = deflateRawSync(readFileSync(file), { level: 9 }).toString(
+          "base64",
+        );
+        return `import {inflateSync} from "three/examples/jsm/libs/fflate.module.js";
+      export default JSON.parse(new TextDecoder().decode(inflateSync(Uint8Array.from(atob("${bytes}"), c=>c.charCodeAt(0)))));`;
+      },
+    },
+  ],
   build: {
     lib: {
       entry: {
