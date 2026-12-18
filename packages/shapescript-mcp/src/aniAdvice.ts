@@ -5,7 +5,7 @@
 import { parseShapeScript } from "@gui-chat-plugin/shapescript";
 import { ANI_AVATAR } from "./ani";
 import { LIBRARY_ANI_ID } from "./libraryAni";
-import { VERIFIED_AVATAR } from "./motionEquivalence";
+import { isVerifiedRef } from "./motionEquivalence";
 
 type VrmNode = Extract<
   ReturnType<typeof parseShapeScript>[number],
@@ -115,7 +115,7 @@ function leapAdvice(
   const [node] = vrms;
   if (vrms.length !== 1 || !node || node.motion?.name !== "Leap.vrma")
     return [];
-  if (node.name !== ANI_AVATAR && node.name !== VERIFIED_AVATAR.ref) return [];
+  if (node.name !== ANI_AVATAR && !isVerifiedRef(node.name)) return [];
   const at = nodes.indexOf(node);
   const { position, orientation, rotation, size } = node.properties;
   if (at < 0 || position || orientation || rotation || size) return [];
