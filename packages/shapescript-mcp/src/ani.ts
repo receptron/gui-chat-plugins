@@ -17,6 +17,10 @@ export const ANI_CREDITS_URL = `${ANI_BASE}credits.txt`;
 /** The avatar, as a script names it. */
 export const ANI_AVATAR = "Ani.vrm";
 
+// Older views accept immutable avatar refs but only know Ani by filename.
+export const HATENA_REF =
+  "avatars/541b5381a910766c/0.1.0/541b5381a910766c3aa13015f6316bc69ff13961351c9b90e35c50fc0ecce2c1.vrm";
+
 /** Each motion and about how long it lasts, in seconds (what the server
  *  checks a script by: it has no file). */
 export const ANI_MOTION_SECONDS = {

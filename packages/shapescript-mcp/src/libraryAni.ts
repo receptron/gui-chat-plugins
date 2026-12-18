@@ -54,7 +54,7 @@ function commentEnd(script: string, from: number): number {
 
 /** Where the script writes the command `vrm "Ani"`: the places of its quoted
  *  names. None when the script gives the word `vrm` a meaning of its own. */
-function shorthandsIn(script: string): number[] {
+function shorthandsIn(script: string, name = LIBRARY_ANI_NAME): number[] {
   const tokens = tokensOf(script);
   const own = tokens.some(
     ({ text }, index) =>
@@ -65,7 +65,7 @@ function shorthandsIn(script: string): number[] {
   return tokens.flatMap(({ text, at }, index) => {
     const word = tokens[index - 1];
     const before = tokens[index - 2]?.text ?? "\n";
-    return text === `"${LIBRARY_ANI_NAME}"` &&
+    return text === `"${name}"` &&
       word?.text === "vrm" &&
       ["\n", "{", "}"].includes(before)
       ? [at]
@@ -79,10 +79,14 @@ export const writesLibraryAni = (script: string): boolean =>
 /** The script with every `vrm "Ani"` naming `ref`. Nothing else is touched,
  *  and no line moves. */
 export function pinLibraryAni(script: string, ref: string): string {
-  const length = LIBRARY_ANI_NAME.length + 2;
+  return pinAvatar(script, LIBRARY_ANI_NAME, ref);
+}
+
+export function pinAvatar(script: string, name: string, ref: string): string {
+  const length = name.length + 2;
   const parts: string[] = [];
   let start = 0;
-  for (const at of shorthandsIn(script)) {
+  for (const at of shorthandsIn(script, name)) {
     parts.push(script.slice(start, at), JSON.stringify(ref));
     start = at + length;
   }

@@ -41,6 +41,7 @@ import {
 } from "./render";
 import {
   ANI_AVATAR,
+  HATENA_REF,
   ANI_MOTION_SECONDS,
   ANI_MOTIONS,
   ANI_ORIGIN,
@@ -55,6 +56,7 @@ import {
   LIBRARY_ANI_ID,
   LIBRARY_ANI_NAME,
   pinLibraryAni,
+  pinAvatar,
   writesLibraryAni,
 } from "./libraryAni";
 import {
@@ -144,13 +146,14 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r9.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r10.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  listed after today's (a client may check a uri against `resources/list`
  *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r9.html",
   "ui://shapescript/view-0.18.0-r8.html",
   "ui://shapescript/view-0.18.0-r7.html",
   "ui://shapescript/view-0.18.0-r6.html",
@@ -992,6 +995,9 @@ const shown = (
 ): { shape: Record<string, unknown> } => ({
   shape: {
     ...shape,
+    ...(typeof shape.script === "string" && shape.script.includes("HatenaSensei.vrm")
+      ? { script: pinAvatar(shape.script, "HatenaSensei.vrm", HATENA_REF) }
+      : {}),
     ...(Object.keys(built.textures).length ? { textures: built.textures } : {}),
     ...(built.pose && built.pose.duration > 0 ? { time: built.pose.time } : {}),
   },

@@ -38,7 +38,7 @@ import {
   hasModelSound,
 } from "@gui-chat-plugin/shapescript/sound";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
+import { HATENA_REF, ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
 import { texturesIn } from "../textures";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import {
@@ -1098,6 +1098,10 @@ function credit(files: ReadonlySet<string>): void {
   if (!avatars.length && !hers && !moved) return;
   const line = el("div", "credit");
   avatars.forEach((ref, at) => {
+    if (ref === HATENA_REF) {
+      line.append(at ? "; " : "", "はてな先生 · v0.1.0");
+      return;
+    }
     const { words, rest, url } = avatarCreditLine(ref, ani.creditOf(ref));
     line.append(at ? "; " : "", outward(words, url), rest);
   });
