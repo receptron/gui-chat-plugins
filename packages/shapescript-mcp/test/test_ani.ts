@@ -57,7 +57,11 @@ describe("the server, with the avatar", () => {
       assert.ok(!result.isError, words);
       assert.equal(pictures, 0);
       assert.match(words, /stand-in/);
-      assert.match(words, /cannot be downloaded/);
+      assert.match(words, /no 3D file download/);
+      assert.match(words, /Save Movie/);
+      assert.match(words, /device TTS excluded/);
+      assert.match(words, /captions not burned in/);
+      assert.match(words, /silent GIF of the first 10 s/);
       assert.doesNotMatch(words, /download it as/);
       assert.deepEqual(result.structuredContent?.standIn, { motions: [name] });
       assert.ok(result._meta?.shape);
