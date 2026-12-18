@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **View discovery in older conversations.** `resources/list` includes every supported
+  View URI so hosts can find saved references before calling `resources/read`.
+  Tools continue to reference only the current View.
+
 - **`torus` size `D t D`, `D D t`, `t D D`** (0 < t < D/2) is outer diameter D and tube diameter t,
   the ring in XZ, XY or YZ (engine fix from `@gui-chat-plugin/shapescript`); the tool guidance says so.
 - **Save Movie and GIF** in the view, for a model that moves. **Save Movie** records one full

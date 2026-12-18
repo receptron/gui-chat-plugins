@@ -613,7 +613,7 @@ describe("the view", () => {
     );
     assert.deepEqual(
       resources.map((one) => one.uri),
-      [VIEW_URI],
+      [VIEW_URI, ...EARLIER_VIEW_URIS],
     );
     const { contents } = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(contents[0]?.text, VIEW_HTML);
@@ -704,12 +704,22 @@ describe("the view", () => {
     }
   });
 
-  it("names only the address of today, in the list and on the tools", async () => {
-    const { resources } = await ask<{ resources: { uri: string }[] }>(
-      "resources/list",
-    );
+  it("lists today's view first, then every earlier address, with unique names; tools name only today's", async () => {
+    const { resources } = await ask<{
+      resources: { uri: string; name: string; mimeType: string }[];
+    }>("resources/list");
     const { tools } = await ask<{ tools: Tool[] }>("tools/list");
-    const said = JSON.stringify({ resources, tools });
+    assert.deepEqual(
+      resources.map((r) => r.uri),
+      [VIEW_URI, ...EARLIER_VIEW_URIS],
+    );
+    assert.equal(resources[0]?.name, "view");
+    assert.ok(
+      resources.some((r) => r.uri === "ui://shapescript/view-0.2.0.html"),
+    );
+    assert.equal(new Set(resources.map((r) => r.name)).size, resources.length);
+    for (const r of resources) assert.equal(r.mimeType, resources[0]?.mimeType);
+    const said = JSON.stringify(tools);
     assert.ok(said.includes(VIEW_URI));
     for (const uri of EARLIER_VIEW_URIS) assert.ok(!said.includes(uri), uri);
     assert.ok(!EARLIER_VIEW_URIS.includes(VIEW_URI));
