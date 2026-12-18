@@ -65,11 +65,13 @@ Apps client, the synthesizer: about 2 MB; its script is built without whitespace
 it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
-Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of earlier releases (`EARLIER_VIEW_URIS`) are still answered, with today's view under the address
-asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
-server refused, and a refusal there is its "Could not open widget". It
-builds the script again with the same engine that checked it on the server and draws it with the
+Tools reference only the current versioned View URI (`VIEW_URI`). A host may retain an older
+URI in a conversation and check it against `resources/list` before requesting the page.
+For example, ChatGPT requested 0.2.0 after 0.2.1 was deployed. The list therefore includes
+the current URI first, followed by every known alias in `EARLIER_VIEW_URIS`. For each alias,
+`resources/read` serves the current HTML under the requested URI.
+
+The View builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
 and skipped commands as a notice, the source with a copy button, **Download** (none for a model with a `vrm`; USDZ, GLB, STL —
 made in the page, handed over through the host's `downloadFile` where it offers that; and, for a
@@ -763,11 +765,9 @@ so it never carries another model's pictures; a USDZ and an STL carry no picture
   shapes took ten seconds on Cloudflare. The worker allows a request 30 s of CPU (`cpu_ms`, which
   needs the Workers Paid plan) and is stopped there. The engine's own thirty-second budget does not
   act in a worker, where the clock stands still while code runs.
-- **Verified against the stand-in host, and the fix for the earlier addresses not yet in
-  ChatGPT.** The tests ask the server as a host does, for the addresses of 0.4.0, 0.3.0, 0.2.3, 0.2.2, 0.2.1, 0.2.0 and 0.1.0 too,
-  and the view was run against the stand-in host. ChatGPT opening the view again once this is
-  deployed is still to be seen, as is whether a host's frame allows the downloads. Not tried in
-  Claude yet.
+- **Host compatibility.** Tests check that every supported View URI is listed and readable.
+  Reopening a previously failing conversation in ChatGPT still needs verification after
+  deployment. File downloads have been tested in a stand-in host only.
 - **Sharing is not tried in ChatGPT or Claude yet**, nor against X itself: the tests stand in for
   both. Whether a host shows its way to connect when `share_shapescript` asks is to be found there.
 - **Not the gallery.** A model shared here is not in mulmoserver's gallery (`manageShapeScript`),
