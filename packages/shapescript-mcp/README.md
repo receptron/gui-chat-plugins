@@ -828,7 +828,7 @@ yarn test       # the server, asked as a host asks it
 
 ### Seated conversation and automatic framing
 
-Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.
+Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Hands rest on the lap and return after each gesture. Omit manual resting arm keys when seated. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.
 
 ```shapescript
 camera {

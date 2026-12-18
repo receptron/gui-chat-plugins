@@ -84,7 +84,7 @@ function localTurn(
 
 /** The bones one gesture moves, and what it makes of each. */
 function actsOf(
-  gesture: VrmGesture,
+  gesture: Omit<VrmGesture, "kind"> & { kind: VrmGesture["kind"] | "lap" },
   restOf: (bone: string) => Rest | undefined,
   refuse: (why: string) => Error,
 ): Map<string, Act> {
@@ -98,6 +98,7 @@ function actsOf(
   };
   const acts = new Map<string, Act>();
   const { kind, duration } = gesture;
+  const lap = kind === "lap";
 
   // Small additive turns in model space. Their phases depend only on time,
   // so preview, seeking and movie export agree even across dropped frames.
@@ -293,19 +294,35 @@ function actsOf(
       f = kind === "think" ? v(-s * 0.46, 1, -0.06) : v(-s * 0.7, 0.8, 0.21);
       facing = v(0, 0, -1);
     }
-    if (kind === "clap") {
-      // Two-link IK toward the same point in front of the chest, elbows out.
+    if (lap || kind === "clap") {
+      // Two-link IK for wrist placement with an outward elbow pole.
       const a = upper.place.distanceTo(lower.place);
       const b = lower.place.distanceTo(hand.place);
-      const center = need("leftUpperArm")
-        .place.clone()
-        .lerp(need("rightUpperArm").place, 0.5);
-      const cycles = Math.max(1, Math.round(duration * 2));
-      const gap =
-        0.04 + 0.14 * (1 + Math.cos((2 * Math.PI * cycles * local) / duration));
-      const axis = center
-        .addScaledVector(new THREE.Vector3(s * gap, -0.2, 0.64), a + b)
-        .sub(upper.place);
+      const axis = new THREE.Vector3();
+      if (lap) {
+        // Rest the wrist above the middle of the thigh. Keep the elbow
+        // outside the ribs and direct the fingertips toward the knee.
+        const hip = need(side + "UpperLeg").place;
+        const knee = need(side + "LowerLeg").place;
+        const length = hip.distanceTo(knee);
+        axis
+          .copy(hip)
+          .lerp(knee, 0.54)
+          .add(new THREE.Vector3(s * 0.045, 0.317, 0).multiplyScalar(length))
+          .sub(upper.place);
+      } else {
+        const center = need("leftUpperArm")
+          .place.clone()
+          .lerp(need("rightUpperArm").place, 0.5);
+        const cycles = Math.max(1, Math.round(duration * 2));
+        const gap =
+          0.04 +
+          0.14 * (1 + Math.cos((2 * Math.PI * cycles * local) / duration));
+        axis
+          .copy(center)
+          .addScaledVector(new THREE.Vector3(s * gap, -0.2, 0.64), a + b)
+          .sub(upper.place);
+      }
       const d = THREE.MathUtils.clamp(
         axis.length(),
         Math.max(1e-6, Math.abs(a - b)),
@@ -313,7 +330,7 @@ function actsOf(
       );
       axis.normalize();
       const alongArm = (a * a - b * b + d * d) / (2 * d);
-      const pole = v(s * 0.5, -1, 0);
+      const pole = lap ? v(s * 0.55, -1, -0.8) : v(s * 0.5, -1, 0);
       pole.addScaledVector(axis, -pole.dot(axis)).normalize();
       u = axis
         .clone()
@@ -323,7 +340,7 @@ function actsOf(
           Math.sqrt(Math.max(0, a * a - alongArm * alongArm)),
         );
       f = axis.multiplyScalar(d).sub(u);
-      facing = v(-s, 0, 0);
+      facing = lap ? v(0, -1, 0) : v(-s, 0, 0);
     }
     u.normalize();
     f.normalize();
@@ -342,7 +359,7 @@ function actsOf(
     const want = facing.clone().addScaledVector(f, -facing.dot(f)).normalize();
     const roll = Math.atan2(now.clone().cross(want).dot(f), now.dot(want));
     lowerTurn.premultiply(new THREE.Quaternion().setFromAxisAngle(f, roll / 2));
-    const fingers = f.clone();
+    const fingers = lap ? v(-s * 0.17, -0.19, 1) : f.clone();
     if (kind === "beckon")
       fingers.applyAxisAngle(
         f.clone().cross(want).normalize(),
@@ -375,7 +392,11 @@ function actsOf(
       const bone = `${side}${finger}${joint}`;
       const rest = restOf(bone);
       if (!rest) continue;
-      const bend = kind === "point" && finger !== "Index" ? 1.25 : 0;
+      const bend = lap
+        ? 0.09
+        : kind === "point" && finger !== "Index"
+          ? 1.25
+          : 0;
       const turn = localTurn(
         rest,
         new THREE.Quaternion().setFromAxisAngle(curl, bend),
@@ -436,6 +457,7 @@ export function vrmGestureTracks(
   gestures: readonly VrmGesture[],
   refuse: (why: string) => Error,
   line?: number,
+  seated = false,
 ): PoseTrack[] {
   model.updateMatrixWorld(true);
   const nodes = vrmBones(model);
@@ -460,6 +482,31 @@ export function vrmGestureTracks(
       if (!list) bones.set(bone, (list = []));
       list.push({ gesture, act });
     }
+
+  // All gesture targets above were computed in the original T pose.
+  // Change only the underlying rest so gestures fade back onto the lap.
+  if (seated) {
+    const turns = new Map<THREE.Object3D, THREE.Quaternion>();
+    for (const side of ["left", "right"] as const) {
+      if (
+        !["UpperArm", "LowerArm", "Hand"].every((key) => nodes.has(side + key))
+      )
+        continue;
+      const posture = {
+        kind: "lap" as const,
+        side,
+        start: 0,
+        duration: 1,
+        blend: 0,
+      };
+      for (const [name, act] of actsOf(posture, restOf, refuse)) {
+        const joint = nodes.get(name);
+        if (joint) turns.set(joint, act(0, joint.quaternion));
+      }
+    }
+    turns.forEach((q, joint) => joint.quaternion.copy(q));
+    model.updateMatrixWorld(true);
+  }
 
   const end = Math.max(
     0,
