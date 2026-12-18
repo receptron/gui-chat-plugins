@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Rest seated hands on the lap between gestures and drape tagged skirt panels over the thighs.
+
+- Frame named subjects and switch shots. Support seated conversations, delayed torso turns and optional spring motion.
+
+- Add natural idle, ten gestures, speech cues for gestures, gaze and reach,
+  delayed head turns and crossfades between VRMA clips.
+
 - Accept phrase accents or inline Japanese YomiScript and store compact v2 speech plans.
 
 - **Download Movie** lets users save and retry a finished recording in chat.

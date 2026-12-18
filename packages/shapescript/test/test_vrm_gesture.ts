@@ -8,9 +8,12 @@ import { astToThreeJS } from "../src/shapescript/toThreeJS";
 import { animationOf, poseModel } from "../src/shapescript/pose";
 import { disposeObject3D } from "../src/shapescript/dispose";
 import { loadVrmLibrary, type LoadedVrmLibrary } from "../src/vrm/index";
+import { seatVrm } from "../src/shapescript/vrmSeat";
 import { syntheticVrm } from "./syntheticVrm";
 import { syntheticVrma } from "./syntheticVrma";
 
+import { keepSpeechTiming, speechCue } from "../src/shapescript/speechTiming";
+import { yomiPlanKey } from "../src/shapescript/yomiPlan";
 let library: LoadedVrmLibrary;
 const made: THREE.Object3D[] = [];
 
@@ -92,6 +95,160 @@ describe("vrm gesture", () => {
     near(place(model, "leftHand", 2.001), rest);
   });
 
+  it("seats a talking model with ankles planted", () => {
+    const base = build("");
+    const seated = build(
+      "seat 0.4\nidle natural duration 5\ngesture nod start 1 duration 1",
+    );
+    for (const side of ["left", "right"]) {
+      const foot = side + "Foot";
+      const a = place(seated, foot, 2);
+      assert.ok(Math.abs(a.y - place(base, foot, 0).y) < 1e-5);
+      assert.ok(a.z > 0.25);
+      near(a, place(seated, foot, 1.5));
+    }
+    assert.throws(
+      () => build("seat 0.4\nmotion " + JSON.stringify("walk.vrma")),
+      /seat/,
+    );
+  });
+  it("folds tagged skirt geometry on the seated copy only", () => {
+    const model = build("");
+    const hips = bone(model, "hips");
+    assert.ok(hips instanceof THREE.Bone);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(
+        [0, 0.61, 0.16, 0.1, 0.8, 0.13, -0.1, 0.8, 0.13],
+        3,
+      ),
+    );
+    g.setAttribute(
+      "skinIndex",
+      new THREE.Uint16BufferAttribute(new Array(12).fill(0), 4),
+    );
+    g.setAttribute(
+      "skinWeight",
+      new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4),
+    );
+    const skirt = new THREE.SkinnedMesh(g);
+    model.add(skirt);
+    skirt.bind(new THREE.Skeleton([hips]));
+    g.userData.seatedSkirt = true;
+    const plain = build("");
+    seatVrm(model, 0.43);
+    assert.notEqual(skirt.geometry, g);
+    assert.ok(skirt.geometry.getAttribute("position").getZ(0) > 0.24);
+    assert.ok(Math.abs(g.getAttribute("position").getZ(0) - 0.16) < 1e-6);
+    assert.ok(place(plain, "hips", 0).y > 0.7);
+    g.dispose();
+  });
+  it("returns a wave to the lap, including after a backward seek", () => {
+    const still = build("seat 0.4");
+    const talk = build(
+      "seat 0.4\ngesture wave left start 1 duration 2\ngesture nod start 4 duration 1",
+    );
+    for (const side of ["left", "right"]) {
+      const wrist = side + "Hand";
+      const hand = place(still, wrist, 0);
+      const thigh = place(still, side + "UpperLeg", 0);
+      const knee = place(still, side + "LowerLeg", 0);
+      assert.ok(hand.z > thigh.z && hand.z < knee.z && hand.y > thigh.y);
+      near(place(talk, wrist, 4), hand);
+      if (side === "left")
+        assert.ok(place(talk, wrist, 2).distanceTo(hand) > 0.2);
+      else near(place(talk, wrist, 2), hand);
+      near(place(talk, wrist, 0), hand);
+    }
+  });
+  it("claps twice per second with the wrists close at contact", () => {
+    const model = build("gesture clap start 0 duration 2");
+    const gap = (t: number) =>
+      place(model, "leftHand", t).distanceTo(place(model, "rightHand", t));
+    assert.ok(gap(0.75) < 0.08, String(gap(0.75)));
+    assert.ok(gap(1) > 0.2);
+  });
+
+  it("relaxes both arms, adds breathing and can be scrubbed", () => {
+    const idle = build("idle natural duration 6 intensity 0.6");
+    for (const side of ["left", "right"]) {
+      assert.ok(
+        place(idle, side + "UpperArm", 1).y - place(idle, side + "Hand", 1).y >
+          0.35,
+      );
+    }
+    const at = turn(idle, "spine", 1);
+    assert.ok(at.angleTo(turn(idle, "spine", 3)) > 0.01);
+    same(at, turn(idle, "spine", 1), "seek");
+    for (const kind of [
+      "present left",
+      "chest right",
+      "think left",
+      "explain right",
+      "beckon left",
+      "open",
+      "shrug",
+      "surprise",
+      "bow",
+    ]) {
+      const model = build(
+        "idle natural duration 4 intensity 0.6\ngesture " +
+          kind +
+          " start 1 duration 2 weight 0.7",
+      );
+      const boneName =
+        kind === "bow"
+          ? "spine"
+          : kind.endsWith("right")
+            ? "rightUpperArm"
+            : "leftUpperArm";
+      assert.ok(
+        turn(model, boneName, 2).angleTo(turn(idle, boneName, 2)) > 0.05,
+        kind,
+      );
+      same(turn(model, boneName, 3.5), turn(idle, boneName, 3.5), kind);
+    }
+  });
+
+  it("anchors a pose to the speaker's synthesized words even after seeking", () => {
+    const ys = "ja /<a:0>a<t:あ> i<t:い>/";
+    const bytes = new Uint8Array(32000);
+    keepSpeechTiming(bytes, [
+      { text: "あ", start: 0.3, end: 0.6 },
+      { text: "い", start: 1.25, end: 1.6 },
+    ]);
+    const script = `dialogue {
+      line "A" at 1 "あい" yomi "${ys}"
+    }
+    vrm "a.vrm" {
+      name "A"
+      gesture nod on "い" offset -0.25 duration 0.5
+      gaze target 1 1 2 on "あ" duration 0.3
+      reach left target 0.3 1 0.4 on "い" duration 0.5
+    }`;
+    const model = astToThreeJS(parseShapeScript(script), {
+      vrm: library,
+      yomiAudio: new Map([[yomiPlanKey({ version: 2, ys }), bytes]]),
+    });
+    made.push(model);
+    const rest = turn(model, "head", 0);
+    assert.ok(turn(model, "head", 2.25).angleTo(rest) > 0.1);
+    same(turn(model, "head", 1.95), rest, "before");
+    assert.equal(
+      speechCue(
+        [
+          { text: "あい", start: 0, end: 2 },
+          { text: "あい", start: 4, end: 6, audio: bytes },
+        ],
+        "い",
+        2,
+      ),
+      5.25,
+    );
+    assert.throws(() => build('gesture nod on "missing"'), /speech cue/);
+  });
+
   it("nods down and shakes from side to side", () => {
     const face = (model: THREE.Object3D, time: number) => {
       poseModel(model, time);
@@ -168,4 +325,26 @@ describe("vrm gesture", () => {
     ] as const)
       assert.throws(() => build(lines), why, lines);
   });
+});
+
+import { secondaryRigs } from "../src/shapescript/vrm";
+import { secondaryTracks } from "../src/shapescript/secondary";
+it("bakes springs deterministically and restores the bind rotation", () => {
+  const model = new THREE.Group(),
+    bone = new THREE.Bone();
+  model.add(bone);
+  secondaryRigs.set(model, () => ({
+    bones: [bone],
+    start() {},
+    step(dt) {
+      bone.rotation.z += dt;
+    },
+    dispose() {},
+  }));
+  const bake = () => secondaryTracks(model, [], 1, 0.5)[0]?.turn;
+  const result = bake();
+  assert.equal(result?.times.length, 31);
+  assert.ok(Math.abs((result?.values.at(-2) ?? NaN) - Math.sin(0.25)) < 1e-6);
+  assert.ok(Math.abs(bone.rotation.z) < 1e-12);
+  assert.deepEqual(result, bake());
 });

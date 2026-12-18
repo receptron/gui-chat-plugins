@@ -1,3 +1,4 @@
+import { speechCue } from "./speechTiming";
 import * as THREE from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -142,6 +143,8 @@ import {
   type VrmGazeLook,
 } from "./vrmGaze";
 import { vrmReachEffect, vrmReachRig, type VrmReachAim } from "./vrmReach";
+import { secondaryTracks } from "./secondary";
+import { seatVrm } from "./vrmSeat";
 import { vrmBones } from "./vrmPose";
 import { vrmMotionTracks } from "./vrmMotion";
 import {
@@ -1701,6 +1704,7 @@ export class Converter {
   /** Each placed `vrm`'s `reach` lines, as its gazes. */
   private readonly vrmReaches: VrmReachDraft[] = [];
   /** Each placed `vrm`'s `gaze`, its target found once the scene is built. */
+  private readonly secondaryModels = new Map<THREE.Object3D, number>();
   private readonly vrmGazes: VrmGazeDraft[] = [];
   /** The hips of each dancing VRM: what a `target` of its name follows. */
   private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
@@ -2434,13 +2438,28 @@ export class Converter {
       // model's space.)
       const before = this.tracks.length;
       // (Read before anything poses the bones.)
+      if (node.secondary) {
+        const w = this.evaluator.evaluateToNumber(node.secondary);
+        if (!(w >= 0 && w <= 1))
+          throw new Error("secondary must be between 0 and 1");
+        if (w && group.children[0])
+          this.secondaryModels.set(group.children[0], w);
+      }
+      if (node.seat) {
+        if (node.motion || node.dance)
+          throw new Error(
+            "seat cannot be combined with a full body motion or dance",
+          );
+        seatVrm(group, this.evaluator.evaluateToNumber(node.seat));
+      }
       if (node.gaze) this.gazeVrm(node, group, what);
       if (node.reach) this.reachVrm(node, group, what);
       if (node.dance) this.danceVrm(node, group, what);
       if (node.motion) this.moveVrm(node, group, what);
       if (node.layers) this.layerVrm(node, group, before, what);
-      if (node.gestures) this.gestureVrm(node, group, before, what);
-      if (node.dance || node.motion || node.gestures) this.followVrm(group);
+      if (node.gestures || node.seat)
+        this.gestureVrm(node, group, before, what);
+      this.followVrm(group);
       this.applyExplicitTransforms(group, node.properties, true);
       // (Just after: it takes the `name` those evaluated.)
       this.faceVrm(node, group, what);
@@ -2512,10 +2531,17 @@ export class Converter {
       : 0;
     if (!(plant >= 0 && plant <= 1))
       throw refuse(`needs its \`motion\` \`plant\` from 0 to 1, not ${plant}`);
+    const next = asked.transitions ?? [];
+    if (next.length > 15) throw refuse("at most 16 motion clips");
+    const transitions = next.map((clip) => ({
+      motion: this.vrmClip("motion", clip.name, refuse),
+      blend: this.evaluator.evaluateToNumber(clip.blend),
+      speed: clip.speed ? this.evaluator.evaluateToNumber(clip.speed) : 1,
+    }));
     this.tracks.push(
       ...vrmMotionTracks(
         group,
-        { motion, speed, repeat, loopBlend, plant },
+        { motion, speed, repeat, loopBlend, plant, transitions },
         refuse,
         asked.line ?? node.line,
       ),
@@ -2604,6 +2630,32 @@ export class Converter {
     );
   }
 
+  private cueTime(
+    node: VrmNode,
+    anchor: NonNullable<VrmGazeNode["anchor"]>,
+    refuse: (why: string) => Error,
+  ): number {
+    const name =
+      node.properties.name === undefined
+        ? undefined
+        : String(this.evaluator.evaluate(node.properties.name));
+    const lines = this.dialogue
+      ? this.dialogueLines().filter((line) => line.speaker === name)
+      : [];
+    const at = speechCue(lines, anchor.phrase, anchor.occurrence);
+    if (at === undefined)
+      throw refuse(
+        "cannot find speech cue " +
+          JSON.stringify(anchor.phrase) +
+          " in preceding dialogue for " +
+          (name ?? "an unnamed speaker"),
+      );
+    return Math.max(
+      0,
+      at + (anchor.offset ? this.evaluator.evaluateToNumber(anchor.offset) : 0),
+    );
+  }
+
   /** A `vrm`'s `gesture` lines, over its own tracks (from `first` on). */
   private gestureVrm(
     node: VrmNode,
@@ -2621,7 +2673,9 @@ export class Converter {
       const at = `its \`gesture\` on line ${line.line}`;
       const number = (value: Expression): number =>
         this.evaluator.evaluateToNumber(value);
-      const start = number(line.start);
+      const start = line.anchor
+        ? this.cueTime(node, line.anchor, refuse)
+        : number(line.start);
       const duration = number(line.duration);
       if (!(start >= 0))
         throw refuse(`needs ${at} to \`start\` at 0 or more, not ${start}`);
@@ -2638,7 +2692,17 @@ export class Converter {
         throw refuse(
           `needs ${at} to have a \`blend\` from 0 to half its \`duration\`, not ${blend}`,
         );
+      const weight = line.weight
+        ? number(line.weight)
+        : line.kind === "idle"
+          ? 0.4
+          : 1;
+      if (!(weight >= 0 && weight <= 1))
+        throw refuse("gesture weight must be from 0 to 1");
       const gesture: VrmGesture = {
+        weight,
+        relax:
+          line.kind === "idle" && !node.motion && !node.dance && !node.seat,
         kind: line.kind,
         start,
         duration,
@@ -2684,6 +2748,7 @@ export class Converter {
         gestures,
         refuse,
         node.line,
+        !!node.seat,
       ),
     );
   }
@@ -2789,12 +2854,18 @@ export class Converter {
   /** The numbers of a `gaze` or a `reach` line. */
   private vrmAim(
     command: "gaze" | "reach",
-    asked: Pick<VrmGazeNode, "start" | "duration" | "blend" | "weight">,
+    asked: Pick<
+      VrmGazeNode,
+      "start" | "duration" | "blend" | "weight" | "anchor"
+    >,
     refuse: (why: string) => Error,
+    node: VrmNode,
   ): VrmGazeAim["timing"] {
     const number = (value: Expression | undefined, otherwise: number) =>
       value ? this.evaluator.evaluateToNumber(value) : otherwise;
-    const start = number(asked.start, 0);
+    const start = asked.anchor
+      ? this.cueTime(node, asked.anchor, refuse)
+      : number(asked.start, 0);
     const duration = number(asked.duration, 0);
     if (!(start >= 0))
       throw refuse(
@@ -2841,7 +2912,12 @@ export class Converter {
   private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
     const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
     const refuse = (why: string): Error => new Error(`${what} ${why}`);
-    const timing = this.vrmAim("gaze", gaze, refuse);
+    const timing = this.vrmAim("gaze", gaze, refuse, node);
+    if (gaze.lag) {
+      timing.lag = this.evaluator.evaluateToNumber(gaze.lag);
+      if (!(timing.lag >= 0 && timing.lag < timing.duration))
+        throw refuse("gaze lag must be nonnegative and shorter than duration");
+    }
     const target = Array.isArray(gaze.target)
       ? this.vrmAimPoint("gaze", gaze.target, refuse)
       : gaze.target;
@@ -2870,7 +2946,7 @@ export class Converter {
   private reachVrm(node: VrmNode, group: THREE.Group, what: string): void {
     const refuse = (why: string): Error => new Error(`${what} ${why}`);
     for (const reach of node.reach ?? []) {
-      const timing = this.vrmAim("reach", reach, refuse);
+      const timing = this.vrmAim("reach", reach, refuse, node);
       const target = Array.isArray(reach.target)
         ? this.vrmAimPoint("reach", reach.target, refuse)
         : reach.target;
@@ -3213,6 +3289,24 @@ export class Converter {
         return [["fov", []]];
       }
       if (name === "target") return [["look", this.stageTarget(value)]];
+      if (name === "frame") {
+        const names = this.stageTarget(value);
+        if (typeof names !== "string" && typeof names[0] !== "string")
+          throw new Error("frame needs one or more names");
+        return [["frame", names]];
+      }
+      if (name === "from") {
+        const dir = this.fieldNumbers(name, value, 3);
+        if (Math.hypot(...dir) < 1e-6)
+          throw new Error("from needs a viewing direction");
+        return [["from", dir]];
+      }
+      if (name === "fill") {
+        const [size = 0] = this.fieldNumbers(name, value, 1);
+        if (!(size > 0 && size <= 1))
+          throw new Error("fill must be above zero and at most one");
+        return [["fill", [size]]];
+      }
       if (name === "follow") {
         const names = this.stageTarget(value);
         if (typeof names !== "string" && typeof names[0] !== "string")
@@ -3239,6 +3333,15 @@ export class Converter {
       note("its `orientation` is not used — it looks at its `target`");
       read.drop("direction");
     }
+    if (
+      read.has("frame") &&
+      ["look", "direction", "follow", "position"].some((c) => read.has(c))
+    )
+      return skip(
+        "frame uses from and fill instead of position, target, orientation or follow",
+      );
+    if (!read.has("frame") && (read.has("from") || read.has("fill")))
+      return skip("from and fill require frame");
     if (read.has("follow") && !read.has("position")) {
       note(
         "its `follow` is not used — it needs a `position`, where the camera stands from what it goes with",
@@ -3517,8 +3620,13 @@ export class Converter {
     let found = root.getObjectByName(name);
     if (!found && name.includes("/")) {
       let inside: THREE.Object3D | undefined = root;
-      for (const part of name.split("/"))
-        inside = inside?.getObjectByName(part.trim());
+      for (const part of name.split("/")) {
+        if (!inside) break;
+        inside =
+          (inside.userData[VRM_KEY]
+            ? vrmBones(inside).get(part.trim())
+            : undefined) ?? inside.getObjectByName(part.trim());
+      }
       found = inside;
     }
     if (!found) return null;
@@ -10736,8 +10844,12 @@ export class Converter {
       ...this.finishParticles(root, motion),
       ...this.finishFaces(root, motion),
     ];
-    if (kept.length > 0 || effects.length > 0)
-      setAnimation(root, kept, effects);
+    if (kept.length > 0 || effects.length > 0) {
+      const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
+        secondaryTracks(model, kept, motion, weight),
+      );
+      setAnimation(root, [...kept, ...secondary], effects);
+    }
     this.finishFormation(root);
     const skeletons = this.skeletons.filter(({ object }) => {
       let top = object;

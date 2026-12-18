@@ -282,6 +282,39 @@ fetched for it. `get_motion_info`'s numbers do not include layers.
 
 ### Gestures
 
+For a speaking character, put the resting pose first. The idle layer relaxes
+the arms when there is no motion clip and adds subtle breathing. Set its
+intensity from 0 to 1. Omit it for a still pose.
+
+```shapescript
+// @yomi [{"speaker":"Ani","at":0.5,"accent":"おはよう:2","words":[{"text":"おはよう","reading":"おはよう"}]}]
+camera {
+    position 0 1.43 2
+    target 0 1.32 0
+    fov 0.235
+}
+vrm "Ani.vrm" {
+    name "Ani"
+    idle natural duration 4 intensity 0.4
+    gaze camera duration 4 lag 0.12
+    gesture wave right on "おはよう" offset -0.3 duration 1.6
+    gesture bow start 2.4 duration 1.2 weight 0.5
+}
+```
+
+For gesture, gaze or reach, `on "word" occurrence 2 offset -0.2` replaces
+`start`. The optional occurrence counts literal matches in that speaker's
+lines, starting at 1. The optional offset is in seconds. The cue uses the
+start of the tagged word after synthesis. Silent previews and lines without
+matching timing tags use a text-based estimate. A gaze lag lets eyes lead
+the head as a gaze begins.
+
+Use `present`, `chest`, `explain`, `think` or `beckon` with a side.
+Use `open`, `shrug`, `bow`, `clap` or `surprise` without one.
+For motion sequences, follow a motion line with
+`then "Salsa.vrma" blend 0.4 speed 1`. Up to 16 clips can overlap by
+at most half the shorter clip's playback length per transition.
+
 `gesture` lines in a `vrm` block add to a `motion` or a `dance`, or move her on their own:
 
 ```
@@ -791,4 +824,22 @@ yarn build      # view (one HTML file) + server + d.ts
 yarn dev        # the server and the stand-in host on this machine
 yarn typecheck
 yarn test       # the server, asked as a host asks it
+```
+
+### Seated conversation and automatic framing
+
+Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Hands rest on the lap and return after each gesture. Omit manual resting arm keys when seated. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.
+
+```shapescript
+camera {
+ ease smooth
+ shot "wide" frame "host" "guest" from 0 0.15 1 fill 0.86
+ shot "hello" frame "host/head" from 0.45 0.02 1 fill 0.78
+ shot "reply" frame "guest/head" from -0.45 0.02 1 fill 0.78
+ key 0 shot "wide"
+ key 1.2 shot "hello"
+ key 2.6 cut shot "reply"
+ key 4.8 shot "reply"
+ key 6.8 shot "wide"
+}
 ```

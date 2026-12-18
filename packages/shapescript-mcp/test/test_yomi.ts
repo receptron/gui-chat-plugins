@@ -149,6 +149,23 @@ describe("present_shapescript's yomi", () => {
     }
   });
 
+  it("resolves spoken gestures during preflight and in the voiced script", async () => {
+    const script = `vrm "Ani.vrm" {
+      name "host"
+      idle natural duration 5 intensity 0.4
+      gesture present left on "今日" offset -0.15 duration 1
+    }`;
+    const result = await present({ script, yomi: [LINE] }, async () => [
+      { version: 2, ys: "ja /<a:2H>kʲoɯwa<t:今日は。> ↘/" },
+    ]);
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    assert.ok(
+      (result._meta?.shape as { script: string }).script.includes(
+        "gesture present",
+      ),
+    );
+  });
+
   it("accepts phrase accents or inline ys and stores v2 without token timing", async () => {
     const ys = "ja /<a:2H>kʲoɯwa<t:今日は。> ↘/";
     const plan = {

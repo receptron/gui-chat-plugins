@@ -689,3 +689,33 @@ describe("the sample and what is said of it", () => {
     assert.equal(read.camera?.stage?.cutCount, 1);
   });
 });
+
+it("fits a named pair, moves closer and cuts back for a portrait frame", () => {
+  const camera = cameraOf(`camera {
+ shot "pair" frame "a" "b"
+ shot "solo" frame "a" fill 0.9
+ key 0 shot "pair"
+ key 2 shot "solo"
+ key 3 cut shot "pair"
+ }
+ cube {
+ name "a"
+ position -2 0 0
+ }
+ cube {
+ name "b"
+ position 2 0 0
+ }`);
+  close(cameraAt(camera, 0).look?.x ?? NaN, 0);
+  close(cameraAt(camera, 1).look?.x ?? NaN, -1);
+  close(cameraAt(camera, 2.99).look?.x ?? NaN, -2);
+  close(cameraAt(camera, 3).look?.x ?? NaN, 0);
+  assert.ok(
+    (cameraAt(camera, 0, 0.5).position?.z ?? NaN) >
+      (cameraAt(camera, 0, 2).position?.z ?? NaN),
+  );
+  assert.ok(
+    (cameraAt(camera, 0).position?.z ?? NaN) >
+      (cameraAt(camera, 2).position?.z ?? NaN),
+  );
+});

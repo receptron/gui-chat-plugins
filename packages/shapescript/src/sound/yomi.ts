@@ -1,5 +1,6 @@
-// The sound of a `dialogue`'s `yomi` plans, made in the page: a worker served
-// by share.mulmocast.com takes one plan and answers a WAV, decoded here to the
+import { keepSpeechTiming } from "../shapescript/speechTiming";
+// The sound of a `dialogue`'s `yomi` plans, made in the page: a local worker
+// using the hosted engine takes one plan and answers a WAV, decoded here to the
 // µ-law a line's recording is, and kept in memory alone. Nothing is made until
 // it is asked for (./index asks from a press of the sound button).
 import {
@@ -49,20 +50,77 @@ export interface YomiVoices {
   ): Promise<void>;
 }
 
-/** The blob worker's source. It imports the hosted module when the first plan
- *  arrives, because a `worker-src blob:` CSP blocks a static import there. The
- *  module replaces `onmessage`, and is then handed that first plan. */
-const BOOTSTRAP = `self.onmessage = async function bootstrap(event) {
+// Use the same pinned engine as the hosted worker. Predict once, then
+// pass those exact steps both to synthesis and to the word alignment.
+const BOOTSTRAP = `
+const base = new URL(".", ${JSON.stringify(YOMI_WORKER_URL)});
+let engine;
+async function load() {
+  const K = await import(new URL("lib/kokoro.mjs", base));
+  const { expandAccents, parse } = await import(new URL("lib/core.mjs", base));
+  const { renderPlan, decodePlan } = await import(
+    new URL("prosody_runtime.mjs", base)
+  );
+  const ort = await import(new URL("ort/ort.wasm.min.mjs", base));
+  ort.env.wasm.wasmPaths = new URL("ort/", base).href;
+  ort.env.wasm.numThreads = 1;
+  const voice = await new K.Engine(ort, async (file) => {
+    const res = await fetch(new URL(file, base));
+    if (!res.ok) throw Error();
+    return res.arrayBuffer();
+  }).init({ suffix: K.W16, executionProviders: ["wasm"] });
+  return { voice, K, expandAccents, parse, renderPlan, decodePlan };
+}
+self.onmessage = async ({ data }) => {
   try {
-    await import(${JSON.stringify(YOMI_WORKER_URL)});
-    if (self.onmessage === bootstrap || !self.onmessage) throw Error();
-    await self.onmessage(event);
+    const { voice, K, expandAccents, parse, renderPlan, decodePlan } =
+      await (engine ??= load());
+    if (data.version === 2) {
+      const ys = expandAccents(data.ys);
+      const [section, extra] = K.plan(ys);
+      if (
+        !section ||
+        extra ||
+        section.lang !== "ja" ||
+        section.voice !== "jf_alpha" ||
+        section.ids.length > 510
+      )
+        throw Error();
+      const { dur } = await voice.predict(section);
+      data = {
+        version: 1,
+        ys,
+        ids: section.ids,
+        steps: Array.from(dur, Number),
+      };
+    }
+    const { samples } = await renderPlan(voice, data);
+    const { section } = decodePlan(data);
+    const { texts } = parse(data.ys);
+    // The pinned v2 bundle predates wordTimes. Use the same token mapping there.
+    const bySpan = new Map();
+    let elapsed = 0;
+    if (!K.wordTimes) section.uid.forEach((unit, index) => {
+      const start = elapsed;
+      elapsed += data.steps[index] * K.SAMPLES_PER_STEP / K.SR;
+      const span = section.toks[unit]?.span;
+      if (span === undefined) return;
+      const prior = bySpan.get(span);
+      if (prior) prior.end = elapsed;
+      else bySpan.set(span, {text: texts[span], start, end: elapsed});
+    });
+    const words = K.wordTimes?.(section, data.steps, texts) ?? [...bySpan.values()];
+    self.postMessage({
+      wav: new Blob([K.wav(samples)], { type: "audio/wav" }),
+      words,
+    });
   } catch {
-    self.postMessage({ error: "Cannot load the speech engine" });
+    self.postMessage({ error: "Cannot synthesize speech" });
   }
-};`;
+};
+`;
 
-/** A module worker of this page's own that imports the hosted one, which a
+/** A module worker of this page's own that imports the hosted modules, which a
  *  page of another origin could not start directly. */
 function blobWorker(): YomiWorker {
   const url = URL.createObjectURL(
@@ -105,7 +163,7 @@ const asked = (
   plan: YomiPlan,
   signal: AbortSignal,
   milliseconds: number,
-): Promise<Blob> =>
+): Promise<{ wav: Blob; words: unknown }> =>
   new Promise((resolve, reject) => {
     const settle = (end: () => void): void => {
       clearTimeout(timer);
@@ -123,10 +181,14 @@ const asked = (
     signal.addEventListener("abort", aborted);
     worker.onerror = () => fail("the speech could not be loaded");
     worker.onmessage = ({ data }) => {
-      const { wav, error } = (data ?? {}) as { wav?: unknown; error?: unknown };
+      const { wav, error, words } = (data ?? {}) as {
+        words?: unknown;
+        wav?: unknown;
+        error?: unknown;
+      };
       if (error || !(wav instanceof Blob) || wav.size > MOST_WAV_BYTES)
         return fail("the speech could not be made");
-      settle(() => resolve(wav));
+      settle(() => resolve({ wav, words }));
     };
     worker.postMessage(plan);
   });
@@ -151,9 +213,13 @@ export function createYomiVoices(options: YomiVoiceOptions = {}): YomiVoices {
           if (signal.aborted) throw new Error("the speech was cancelled");
           progress(done, missing.size);
           worker ??= make();
-          const samples = await decode(
-            await asked(worker, plan, signal, milliseconds),
+          const { wav, words } = await asked(
+            worker,
+            plan,
+            signal,
+            milliseconds,
           );
+          const samples = await decode(wav);
           if (signal.aborted) throw new Error("the speech was cancelled");
           if (samples.length === 0) throw new Error("the speech has no sound");
           if (
@@ -168,6 +234,7 @@ export function createYomiVoices(options: YomiVoiceOptions = {}): YomiVoices {
           );
           for (let i = 0; i < bytes.length; i++)
             bytes[i] = muLawByte(samples[i] as number);
+          keepSpeechTiming(bytes, words);
           audio.set(key, bytes);
           for (const oldest of audio.keys()) {
             if (audio.size <= MOST_KEPT) break;

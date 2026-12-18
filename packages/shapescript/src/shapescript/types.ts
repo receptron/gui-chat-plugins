@@ -248,6 +248,8 @@ export interface ShapeNode {
 /** `vrm "name" { … }`: a VRM model the host loaded, placed as any shape is
  *  (`vrm.ts`). Its materials are its own. */
 export interface VrmNode {
+  seat?: Expression;
+  secondary?: Expression;
   type: "vrm";
   name: string;
   properties: ShapeProperties;
@@ -274,8 +276,31 @@ export interface VrmNode {
 
 /** `gesture wave right start 0.3 duration 2`, or
  *  `gesture bone "head" start 0 duration 2 { key … }`. */
+export interface SpeechAnchor {
+  phrase: string;
+  occurrence: number;
+  offset?: Expression;
+}
 export interface VrmGestureNode {
-  kind: "wave" | "point" | "nod" | "shake" | "bone";
+  anchor?: SpeechAnchor;
+  weight?: Expression;
+  kind:
+    | "wave"
+    | "point"
+    | "nod"
+    | "shake"
+    | "bone"
+    | "idle"
+    | "clap"
+    | "present"
+    | "explain"
+    | "chest"
+    | "open"
+    | "bow"
+    | "shrug"
+    | "think"
+    | "surprise"
+    | "beckon";
   side?: "left" | "right";
   /** The humanoid bone of a `gesture bone`. */
   bone?: string;
@@ -288,6 +313,8 @@ export interface VrmGestureNode {
 }
 
 export interface VrmGazeNode {
+  anchor?: SpeechAnchor;
+  lag?: Expression;
   /** A name of the scene, a point in its coordinates, or the script's camera. */
   target: string | [Expression, Expression, Expression] | { camera: true };
   start?: Expression;
@@ -298,6 +325,7 @@ export interface VrmGazeNode {
 }
 
 export interface VrmReachNode {
+  anchor?: SpeechAnchor;
   side: "left" | "right";
   /** A name of the scene, or a point in its coordinates. */
   target: string | [Expression, Expression, Expression];
@@ -321,6 +349,7 @@ export interface VrmLayerNode {
 }
 
 export interface VrmMotionNode {
+  transitions?: { name: string; blend: Expression; speed?: Expression }[];
   name: string;
   speed?: Expression;
   repeat?: Expression;

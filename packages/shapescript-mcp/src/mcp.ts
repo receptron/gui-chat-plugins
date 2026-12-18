@@ -144,13 +144,16 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r5.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r8.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  listed after today's (a client may check a uri against `resources/list`
  *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r7.html",
+  "ui://shapescript/view-0.18.0-r6.html",
+  "ui://shapescript/view-0.18.0-r5.html",
   "ui://shapescript/view-0.18.0-r4.html",
   "ui://shapescript/view-0.18.0-r3.html",
   "ui://shapescript/view-0.18.0-r2.html",
@@ -328,7 +331,24 @@ const gesturesExample = (library: boolean): string[] => [
   "}",
 ];
 
-const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`Talk.vrma\` (lively even at \`speed 1\`): keep Ani still with relaxed arms (\`gesture bone\` upper-arm rolls left 0.44, right -0.44, \`blend 0\`), a timed blink, a small smile and \`gaze camera\`, as in the guide's \`dialogue\` example. Use \`Talk.vrma\` only where expressive gesturing is wanted. A camera's \`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\`.`;
+// Speech is produced only after preflight. Give anchored poses a temporary
+// caption so that validation can resolve the speaker and the actual words.
+function previewSpeech(script: string, lines: YomiLine[]): string {
+  if (!/\bon\s+"/u.test(script)) return script;
+  const captions = lines.map((line) => {
+    const words =
+      "words" in line
+        ? line.words.map((word) => word.text).join("")
+        : Array.from(line.ys.matchAll(/<t:([^>]+)>/gu), (m) => m[1]).join("");
+    return `line "${line.speaker}" at ${line.at} "${words}"`;
+  });
+  return "dialogue {\n" + captions.join("\n") + "\n}\n" + script;
+}
+const DIRECTION =
+  'Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Hands rest on the lap and return after each gesture. Omit manual resting arm keys when seated. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.\n ease smooth\n shot "wide" frame "host" "guest" from 0 0.15 1 fill 0.86\n shot "hello" frame "host/head" from 0.45 0.02 1 fill 0.78\n shot "reply" frame "guest/head" from -0.45 0.02 1 fill 0.78\n key 0 shot "wide"\n key 1.2 shot "hello"\n key 2.6 cut shot "reply"\n key 4.8 shot "reply"\n key 6.8 shot "wide"\n';
+const PERFORMANCE =
+  'For natural VRM conversation, use idle natural duration 8 intensity 0.35 (use the scene length, arms relaxed automatically). Omit upper-arm keys with idle. Write resting poses before gestures. For emphasis choose one or two gestures tied to actual dialogue words, e.g. gesture present left on "形を" offset -0.25 duration 1.4 or gesture nod on "こんにちは" weight 0.45. Leave quiet pauses. No idle for a perfectly still pose.';
+const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`Talk.vrma\` (lively even at \`speed 1\`): use idle natural for soft breathing. For a fixed pose only, keep Ani still with relaxed arms (\`gesture bone\` upper-arm rolls left 0.44, right -0.44, \`blend 0\`), a timed blink, a small smile and \`gaze camera\`, as in the guide's \`dialogue\` example. Use \`Talk.vrma\` only where expressive gesturing is wanted. A camera's \`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\`.`;
 
 /** What the view's Save Movie and GIF do, for the model. */
 const MOVIE =
@@ -357,6 +377,8 @@ const instructionsOf = (env: McpEnv): string =>
     // (First: a host may keep only the beginning.)
     ...(env.searchAvatars ? [PREFERS_ANI] : []),
     CALM,
+    PERFORMANCE,
+    DIRECTION,
     ...instructions(Boolean(env.searchAvatars), Boolean(env.yomi)),
     ...(env.animation ? [ANIMATES] : []),
     ...(env.searchAvatars ? [SEARCHES] : []),
@@ -460,7 +482,11 @@ const first = (library: boolean, yomi: boolean): string =>
     "- `plant S` on a `motion` line (0 to 1, default 0: off) stabilizes her foot contacts by leg IK, at strength S, to reduce sliding in a VRMA. It adjusts the legs only: it does not move the hands, balance the body or avoid collisions, and it does not guarantee that no foot slides or sinks. It goes on a `motion` line, not on a `dance`. The stand-in cannot show its effect, so do not tell the user the feet are fixed without having looked.",
     "- In place of a `motion`, a `dance { … }` as a `rig humanoid`'s also moves her. One or the other for each `vrm`, never both; motions are not chained. To mix two, use `layer`.",
     "- `layer \"<file>.vrma\" <mask> start S duration D [blend B] [weight W] [speed V] [mode override|add]`, one to a line in the `vrm` block beside its `motion`, plays another of the motions on part of the body. The mask is `upper`, `arms`, `leftArm`, `rightArm` (the character's own side) or `head`. `start` and `duration` are required, in seconds within the base motion. `blend` fades it in and out (default the smaller of 0.25 and D/4), `weight` is 0 to 1 (default 1), `speed` 0.1 to 10 (default 1), and `mode` is `override` (the default) or `add`. It turns only the masked bones, each in its own frame, and never carries the hips; a layer motion shorter than the duration holds its last pose. Layers apply after `plant` and before gestures. `start` plus `duration` must not pass the motion's end (as played, with `speed` and `repeat`). At most 16 `layer` lines for one `vrm`; a `dance` takes none.",
-    "- `gesture` lines go in the `vrm` block, one to a line, over a `motion`, over a `dance` or alone: `gesture wave right start S duration D` (`wave` or `point`, `left` or `right`: the character's own side) and `gesture nod start S duration D` (`nod` or `shake`, no side). `start` and `duration` are required, in seconds. An optional `blend B` fades it in and out (default the smaller of 0.25 and D/4; at most D/2).",
+    PERFORMANCE,
+    DIRECTION,
+    '- In a named vrm, gesture, gaze and reach take on "literal phrase" [occurrence N] [offset seconds] instead of start S, immediately after the side or target. Matches this speaker’s preceding dialogue (including yomi inputs), first occurrence by default. Negative offset anticipates a word. Sound refines estimated timing using synthesized words. Example: gaze target "orb" on "星" offset -0.2 duration 2 lag 0.12 (eyes lead head).',
+    '- Extra gestures: present, chest, explain, think, beckon take left or right. open, shrug, bow, clap, surprise take no side. Use weight 0 to 1. Bone gestures still need duration. To crossfade VRMA clips append then "Salsa.vrma" blend 0.4 speed 1 on its own line after motion. Up to 16 clips. Each overlap is positive and at most half either clip.',
+    "- `gesture` lines go in the `vrm` block, one to a line, over a `motion`, over a `dance` or alone: `gesture wave right start S duration D` (`wave` or `point`, `left` or `right`: the character's own side) and `gesture nod start S duration D` (`nod` or `shake`, no side). For numerical timing include both `start` and `duration` in seconds. An optional `blend B` fades it in and out (default the smaller of 0.25 and D/4; at most D/2).",
     "- `gesture bone \"<VRM humanoid bone name>\" start S duration D { key T orientation roll yaw pitch }`, one `key` to a line, turns one bone: `T` is seconds from the gesture's start (0 to D), and `orientation` is in half-turns, a turn from the bone's T-pose rest in the model's axes (+x her left, +y up, +z front). A line `ease linear`, `ease smooth` (the default) or `ease hold` in the block sets the easing.",
     "- Gestures run on the real timeline: a motion's `speed` and `repeat` do not move them. Where two turn the same bone, the later one written wins; `nod` and `shake` add to what the head and neck are already doing. At most 32 `gesture` lines for one `vrm`.",
     `- She takes \`position\`, \`orientation\`, \`size\` and \`name\`, keeps her own materials, stands in metres on y 0 and faces +Z: look at her from the +Z side (the fitted view does, and so does a \`camera\` at a positive z that is not turned). At most ${MOST_ANI} VRMs in a script; not inside a boolean, builder or \`physics\` body.`,
@@ -1794,7 +1820,7 @@ async function check(
     failed(`No check was made: ${why}`);
   if (speech && "refused" in speech) return unchecked(speech.refused);
   const built = await build(
-    args.script,
+    speech ? previewSpeech(args.script as string, speech.lines) : args.script,
     "sheet",
     withPictures(env, sent),
     args.time,
@@ -1897,7 +1923,12 @@ async function spoken(
   if (!asked) return undefined;
   if ("refused" in asked) return refused(asked.refused);
   // (As it was sent: its own length is what is limited.)
-  const checked = await build(args.script, "none", assets, args.time);
+  const checked = await build(
+    previewSpeech(args.script as string, asked.lines),
+    "none",
+    assets,
+    args.time,
+  );
   if (!checked.ok)
     return refused(
       `the script does not build${where(checked.error)}: ${checked.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,

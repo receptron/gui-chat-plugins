@@ -167,7 +167,17 @@ const RIG_CLIP_OPTIONS: readonly RigClipOption[] = [
 type SceneBlock = "camera" | "light";
 /** The words a `key` line of a `camera` or a `light` takes. */
 const STAGE_KEY_WORDS: Record<SceneBlock, readonly string[]> = {
-  camera: ["position", "orientation", "target", "fov", "follow"],
+  camera: [
+    "position",
+    "orientation",
+    "target",
+    "fov",
+    "follow",
+    "frame",
+    "from",
+    "fill",
+    "shot",
+  ],
   light: [
     "color",
     "colour",
@@ -2423,6 +2433,7 @@ export class Parser {
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     const fields: SceneField[] = [];
+    const shots = new Map<string, SceneField[]>();
     while (this.current().type !== TokenType.RBRACE) {
       const token = this.current();
       if (
@@ -2438,9 +2449,66 @@ export class Parser {
         );
       const block = isSceneBlock(type) ? type : undefined;
       const keyed = block ? STAGE_KEY_WORDS[block] : undefined;
-      if (block && keyed && this.isWord(token, "key") && !this.isTaken("key"))
-        fields.push(this.parseSceneKey(block, keyed));
-      else if (
+      if (
+        type === "camera" &&
+        keyed &&
+        this.isWord(token, "shot") &&
+        this.peek().type === TokenType.STRING
+      ) {
+        const preset = this.parseSceneKey("camera", keyed);
+        const name = preset.value;
+        if (
+          name.type !== "string" ||
+          !name.value ||
+          !preset.key ||
+          preset.key.cut ||
+          !preset.key.fields.some((f) => f.name === "frame") ||
+          preset.key.fields.some(
+            (f) => !["frame", "from", "fill", "fov"].includes(f.name),
+          ) ||
+          shots.has(name.value)
+        )
+          throw new ParseError(
+            "Expected a unique named shot with frame, optional from, fill and fov",
+            token.line,
+            token.column,
+          );
+        shots.set(name.value, preset.key.fields);
+        this.expectEndOfStatement();
+        this.skipNewlines();
+        continue;
+      }
+      if (block && keyed && this.isWord(token, "key") && !this.isTaken("key")) {
+        const field = this.parseSceneKey(block, keyed);
+        const use = field.key?.fields.find((f) => f.name === "shot");
+        if (use && field.key) {
+          const preset =
+            use.value.type === "string"
+              ? shots.get(use.value.value)
+              : undefined;
+          if (!preset || field.key.fields.length !== 1)
+            throw new ParseError(
+              "Use a previously defined shot by itself",
+              token.line,
+              token.column,
+            );
+          field.key.fields = [
+            ...preset,
+            {
+              name: "from",
+              value: {
+                type: "tuple",
+                elements: [0, 0, 1].map((value) => ({ type: "number", value })),
+              },
+            },
+            { name: "fill", value: { type: "number", value: 0.8 } },
+            { name: "fov", value: { type: "number", value: 0.2 } },
+          ].filter(
+            (f, i, all) => all.findIndex((p) => p.name === f.name) === i,
+          ) as SceneField[];
+        }
+        fields.push(field);
+      } else if (
         keyed &&
         this.isWord(token, "ease") &&
         this.peek().type !== TokenType.STRING &&
@@ -2487,6 +2555,7 @@ export class Parser {
     const onLine = (): boolean => this.current().line === word.line;
     const isField = (): boolean =>
       onLine() &&
+      this.current().type !== TokenType.STRING &&
       typeof this.current().value === "string" &&
       words.includes(String(this.current().value).toLowerCase());
     const counted = this.current();
@@ -2899,6 +2968,51 @@ export class Parser {
         if (node.motion || node.dance) throw second();
         node.motion = this.parseVrmMotion();
         this.skipNewlines();
+        while (
+          this.isWord(this.current(), "then") &&
+          this.peek().type === TokenType.STRING
+        ) {
+          const first = this.advance();
+          const name = String(this.advance().value);
+          if (
+            !this.isWord(this.current(), "blend") ||
+            this.current().line !== first.line
+          )
+            throw new ParseError(
+              "then needs blend in seconds",
+              first.line,
+              first.column,
+            );
+          this.advance();
+          const blend = this.parseExpression();
+          const speed =
+            this.isWord(this.current(), "speed") &&
+            this.current().line === first.line
+              ? (this.advance(), this.parseExpression())
+              : undefined;
+          (node.motion.transitions ??= []).push({
+            name,
+            blend,
+            ...(speed ? { speed } : {}),
+          });
+          this.expectEndOfStatement();
+          this.skipNewlines();
+        }
+        this.skipNewlines();
+        continue;
+      }
+      if (this.isWord(token, "seat") || this.isWord(token, "secondary")) {
+        const key = token.value as "seat" | "secondary";
+        if (node[key] || this.peek().line !== token.line)
+          throw new ParseError(
+            "Expected one value for " + key,
+            token.line,
+            token.column,
+          );
+        this.advance();
+        node[key] = this.parsePathValue();
+        this.expectEndOfStatement();
+        this.skipNewlines();
         continue;
       }
       if (
@@ -2976,7 +3090,8 @@ export class Parser {
         continue;
       }
       if (
-        this.isWord(token, "gesture") &&
+        (this.isWord(token, "gesture") ||
+          (this.isWord(token, "idle") && this.peek().value === "natural")) &&
         this.peek().line === token.line &&
         !this.isTaken("gesture")
       ) {
@@ -3133,14 +3248,57 @@ export class Parser {
   }
 
   /** `[start s] duration d [blend b] [weight w]`, to the end of the line. */
+  private speechAnchor(
+    line: number,
+    fail: (why: string) => ParseError,
+  ): VrmGestureNode["anchor"] {
+    const is = (value: string) =>
+      this.current().line === line && this.current().value === value;
+    if (!is("on")) return;
+    this.advance();
+    if (
+      this.current().line !== line ||
+      this.current().type !== TokenType.STRING
+    )
+      throw fail("on needs quoted words");
+    const phrase = String(this.advance().value);
+    if (!phrase.trim()) throw fail("Empty speech cue");
+    let occurrence = 1;
+    if (is("occurrence")) {
+      this.advance();
+      occurrence = Number(this.advance().value);
+      if (!Number.isSafeInteger(occurrence) || occurrence < 1)
+        throw fail("Expected positive occurrence");
+    }
+    if (is("offset")) {
+      this.advance();
+      return { phrase, occurrence, offset: this.parseExpression() };
+    }
+    return { phrase, occurrence };
+  }
+
   private parseVrmAimTiming(
     command: "gaze" | "reach",
     line: number,
     fail: (why: string) => ParseError,
-  ): Pick<VrmGazeNode, "start" | "duration" | "blend" | "weight"> {
+  ): Pick<
+    VrmGazeNode,
+    "start" | "duration" | "blend" | "weight" | "anchor" | "lag"
+  > {
     const node: Partial<Pick<VrmGazeNode, "start" | "duration">> &
-      Pick<VrmGazeNode, "blend" | "weight"> = {};
+      Pick<VrmGazeNode, "blend" | "weight" | "lag"> = {};
+    const anchor = this.speechAnchor(line, fail);
     for (;;) {
+      if (
+        command === "gaze" &&
+        this.current().line === line &&
+        this.current().value === "lag"
+      ) {
+        if (node.lag) throw fail("Only one gaze lag");
+        this.advance();
+        node.lag = this.parseVrmAimNumber(command, line, fail);
+        continue;
+      }
       const option = Parser.VRM_AIM_OPTIONS.find(
         (each) => this.current().line === line && each === this.current().value,
       );
@@ -3149,31 +3307,65 @@ export class Parser {
       this.advance();
       node[option] = this.parseVrmAimNumber(command, line, fail);
     }
-    const { duration } = node;
+    if (anchor && node.start) throw fail("Choose on or start");
+    const duration =
+      node.duration ??
+      (anchor ? { type: "number" as const, value: 1.2 } : undefined);
     if (!duration)
       throw fail(`A \`${command}\` needs a \`duration\`, on its line`);
     this.expectEndOfStatement();
-    return { ...node, duration };
+    return { ...node, duration, ...(anchor ? { anchor } : {}) };
   }
 
   /** `gesture KIND [left|right | "bone"] start s duration d [blend b]`, on
    *  one line; a `gesture bone` then has a block of `key` lines. */
   private parseVrmGesture(): VrmGestureNode {
-    const { line } = this.advance(); // consume 'gesture'
+    const idle = this.current().value === "idle";
+    const { line } = this.advance(); // consume gesture or idle
     const usage =
       '`gesture wave right start 0.3 duration 2`, `gesture nod start 0 duration 1`, or `gesture bone "head" start 0 duration 2 { key 0 orientation 0 … }`';
     const fail = (why: string, at = this.current()): ParseError =>
       new ParseError(`${why} — ${usage}`, at.line, at.column);
     const word = (): string | undefined =>
       this.current().line === line ? String(this.current().value) : undefined;
-    const kind = (["wave", "point", "nod", "shake", "bone"] as const).find(
-      (each) => each === word(),
-    );
+    const kind = idle
+      ? "idle"
+      : (
+          [
+            "wave",
+            "point",
+            "nod",
+            "shake",
+            "bone",
+            "present",
+            "explain",
+            "chest",
+            "open",
+            "bow",
+            "shrug",
+            "think",
+            "clap",
+            "surprise",
+            "beckon",
+          ] as const
+        ).find((each) => each === word());
     if (!kind)
-      throw fail("A `gesture` is `wave`, `point`, `nod`, `shake` or `bone`");
+      throw fail(
+        "Unknown gesture. Try wave, point, nod, shake, present, explain, chest, open, bow, shrug, think, surprise, clap, beckon or bone",
+      );
     this.advance();
     const node: Partial<VrmGestureNode> = { kind, keys: [], line };
-    if (kind === "wave" || kind === "point") {
+    if (
+      [
+        "wave",
+        "point",
+        "present",
+        "explain",
+        "chest",
+        "think",
+        "beckon",
+      ].includes(kind)
+    ) {
       const side = (["left", "right"] as const).find((each) => each === word());
       if (!side)
         throw fail(`A \`gesture ${kind}\` needs \`left\` or \`right\``);
@@ -3185,14 +3377,36 @@ export class Parser {
         throw fail("A `gesture bone` needs the bone's name in quotes");
       node.bone = String(this.advance().value);
     }
+    if (idle) {
+      node.start = { type: "number", value: 0 };
+      node.blend = { type: "number", value: 0 };
+    } else {
+      const anchor = this.speechAnchor(line, fail);
+      if (anchor) node.anchor = anchor;
+    }
     for (;;) {
-      const option = (["start", "duration", "blend"] as const).find(
+      if (idle && word() === "intensity") {
+        if (node.weight) throw fail("Only one intensity");
+        this.advance();
+        node.weight = this.parseExpression();
+        continue;
+      }
+      const option = (["start", "duration", "blend", "weight"] as const).find(
         (each) => each === word(),
       );
       if (option === undefined) break;
       if (node[option]) throw fail(`A \`gesture\` has one \`${option}\``);
       this.advance();
       node[option] = this.parseExpression();
+    }
+    if (node.anchor) {
+      if (node.start) throw fail("Choose on or start");
+      node.start = { type: "number", value: 0 };
+      if (kind !== "bone")
+        node.duration ??= {
+          type: "number",
+          value: kind === "nod" ? 0.65 : kind === "wave" ? 1.6 : 1.2,
+        };
     }
     if (!node.start || !node.duration)
       throw fail("A `gesture` needs `start` and `duration`, on its line");
