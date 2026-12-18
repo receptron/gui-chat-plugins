@@ -16,14 +16,16 @@ export const MAX_YOMI_ID = 65_535;
 export const MIN_YOMI_STEPS = 2;
 export const MAX_YOMI_STEPS = 480;
 
-export interface YomiPlan {
-  version: 1;
-  /** The YomiScript of the line: `ja /…/`. */
-  ys: string;
-  ids: number[];
-  /** How many steps each id lasts, one for each id. */
-  steps: number[];
-}
+export type YomiPlan =
+  | { version: 2; ys: string }
+  | {
+      version: 1;
+      /** The YomiScript of the line: `ja /…/`. */
+      ys: string;
+      ids: number[];
+      /** How many steps each id lasts, one for each id. */
+      steps: number[];
+    };
 
 /** What could end a quoted string in a script, or is not text. */
 const UNSAFE = /["\\\p{Cc}\p{Cs}\u2028\u2029]/u;
@@ -53,11 +55,12 @@ const integers = (
   });
 };
 
-/** `value` as a plan: a copy with its four fields alone. Throws why it is not
+/** `value` as a plan: a copy with its playback fields alone. Throws why it is not
  *  one. */
 export function validateYomiPlan(value: unknown): YomiPlan {
-  const plan = (value ?? {}) as Partial<Record<keyof YomiPlan, unknown>>;
-  if (plan.version !== 1) throw new Error("its plan's `version` is not 1");
+  const plan = (value ?? {}) as Record<string, unknown>;
+  if (plan.version !== 1 && plan.version !== 2)
+    throw new Error("unknown speech plan version");
   const { ys } = plan;
   if (
     typeof ys !== "string" ||
@@ -70,6 +73,17 @@ export function validateYomiPlan(value: unknown): YomiPlan {
     throw new Error(
       `its \`yomi\` is \`ja /…/\`, at most ${MAX_YOMI_SCRIPT} characters, with no quotes, backslashes or control characters`,
     );
+  if (plan.version === 2) {
+    if (
+      "ids" in plan ||
+      "steps" in plan ||
+      !/^ja \/<a:(?:0|[1-9]\d*)[NHLUDhlud]?>/.test(ys)
+    )
+      throw new Error(
+        "a version 2 plan starts with a Japanese phrase accent and has no ids or steps",
+      );
+    return { version: 2, ys };
+  }
   const ids = integers(plan.ids, "ids", 0, MAX_YOMI_ID);
   // (The deployed engine takes no step of zero.)
   const steps = integers(plan.steps, "steps", 1, MAX_YOMI_STEPS);
@@ -98,10 +112,14 @@ export function yomiNumbers(text: unknown, name: string): number[] {
   return text.trim().split(/\s+/).map(Number);
 }
 
-/** How long a plan's speech lasts. */
-export const yomiPlanSeconds = (plan: YomiPlan): number =>
-  plan.steps.reduce((sum, step) => sum + step, 0) * YOMI_STEP_SECONDS;
+/** Duration when known. A version 2 plan is timed in the browser. */
+export const yomiPlanSeconds = (plan: YomiPlan): number | undefined =>
+  plan.version === 2
+    ? undefined
+    : plan.steps.reduce((sum, step) => sum + step, 0) * YOMI_STEP_SECONDS;
 
 /** What a plan's sound is kept by: the same for the same plan. */
 export const yomiPlanKey = (plan: YomiPlan): string =>
-  JSON.stringify([plan.ys, plan.ids, plan.steps]);
+  plan.version === 2
+    ? JSON.stringify([2, plan.ys])
+    : JSON.stringify([plan.ys, plan.ids, plan.steps]);

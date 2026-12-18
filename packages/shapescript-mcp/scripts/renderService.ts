@@ -24,7 +24,7 @@ import { MOST_SCRIPT_BYTES } from "../src/mcp";
 import { MOST_VIEW_TEXTURE_BYTES, type TexturesJson } from "../src/textures";
 import {
   MOST_YOMI_LINES,
-  wordsIn,
+  spokenIn,
   type YomiHost,
   type YomiSpoken,
 } from "../src/yomi";
@@ -106,9 +106,8 @@ export function speechIn(value: unknown): YomiSpoken[] | undefined {
   if (!Array.isArray(lines) || !lines.length || lines.length > MOST_YOMI_LINES)
     return undefined;
   const said = lines.flatMap((line: unknown) => {
-    if (!record(line) || Object.keys(line).join() !== "words") return [];
-    const words = wordsIn(line.words);
-    return words ? [{ words }] : [];
+    const speech = spokenIn(line);
+    return speech ? [speech] : [];
   });
   return said.length === lines.length ? said : undefined;
 }
