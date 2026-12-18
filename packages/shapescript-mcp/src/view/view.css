@@ -162,6 +162,51 @@ button:disabled {
   padding: 4px 10px;
   border-top: 1px solid var(--line);
   background: var(--raised);
+  /* Its buttons go under the time in a narrow frame, all of them in reach. */
+  flex-wrap: wrap;
+}
+/* Save Movie, its size and GIF. */
+#save {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 4px;
+}
+select option {
+  color: initial;
+}
+/* While a movie or a GIF is made: nothing but Cancel is in reach. */
+[inert] {
+  opacity: 0.55;
+}
+/* Over the top of the stage (inside it), so that the stage keeps its size. */
+#capture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+}
+#capture-words {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#capture progress {
+  flex: 1;
+  min-width: 0;
 }
 #play {
   min-width: 4.5em;
@@ -171,7 +216,7 @@ button:disabled {
   min-width: 5em;
 }
 #time {
-  flex: 1;
+  flex: 1 1 8em;
   min-width: 0;
 }
 #clock {

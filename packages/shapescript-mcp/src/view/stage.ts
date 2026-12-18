@@ -99,6 +99,18 @@ export interface Stage {
     model: THREE.Object3D;
     camera: THREE.PerspectiveCamera;
   };
+  /** Fixes the drawing buffer at `size` (as the browser really gives it: what
+   *  it clamps is told back), against a solid `ground` where the script names
+   *  no background, and takes the user's hands off the camera, for a
+   *  recording. The model, its lights and its camera are as they were. Call it
+   *  again to change the size; `release` puts the stage back as it was. */
+  hold(
+    size: { width: number; height: number },
+    ground: number,
+  ): { width: number; height: number; canvas: HTMLCanvasElement };
+  /** Gives the stage back to the user and to the frame. Safe to call without
+   *  a hold. */
+  release(): void;
   dispose(): void;
 }
 
@@ -169,7 +181,16 @@ export function makeStage(holder: HTMLElement): Stage {
   // fitted view, a host's viewpoint, the user's own turn, a frame that
   // changes shape): `createViewerCamera`.
   const view = createViewerCamera(camera, controls);
+  /** While held for a recording: the drawing buffer asked for. */
+  let held: { width: number; height: number } | undefined;
   const size = (): void => {
+    if (held) {
+      renderer.setPixelRatio(1);
+      renderer.setSize(held.width, held.height, false);
+      view.resize(held.width, held.height);
+      redraw();
+      return;
+    }
     const width = holder.clientWidth;
     const height = holder.clientHeight;
     if (width === 0 || height === 0) return;
@@ -275,6 +296,39 @@ export function makeStage(holder: HTMLElement): Stage {
         model,
         camera,
       };
+    },
+    hold(want, ground) {
+      let { width, height } = want;
+      const gl = renderer.getContext();
+      renderer.setClearColor(ground, 1);
+      // What the browser gives is what is recorded: where it gives less than
+      // was asked (a limit of the device), the same shape at that size.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        held = { width, height };
+        size();
+        const got = {
+          width: gl.drawingBufferWidth,
+          height: gl.drawingBufferHeight,
+        };
+        if (got.width === width && got.height === height) break;
+        const scale = Math.min(got.width / width, got.height / height, 1);
+        width = Math.max(2, Math.floor((width * scale) / 2) * 2);
+        height = Math.max(2, Math.floor((height * scale) / 2) * 2);
+      }
+      controls.enabled = false;
+      return {
+        width: gl.drawingBufferWidth,
+        height: gl.drawingBufferHeight,
+        canvas: renderer.domElement,
+      };
+    },
+    release() {
+      if (!held) return;
+      held = undefined;
+      renderer.setClearColor(0x000000, 0);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      controls.enabled = true;
+      size();
     },
     dispose() {
       cancelAnimationFrame(frame);

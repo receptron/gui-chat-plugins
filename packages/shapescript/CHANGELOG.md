@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`ModelSound.tap()`** (`@gui-chat-plugin/shapescript/sound`): a tap on the sound's own audio
+  graph for a recorder. It returns `{ stream, release() }`, a `MediaStream` with one audio track
+  of what is sounding (the music, the recorded lines and the speech of `yomi` lines, as heard,
+  ducking included), or `undefined` before the sound has been turned on, while another tap is
+  held, and after `dispose()`. What sounds goes to the speakers as before. A `speech device` line,
+  said by the browser outside the graph, is not in it. New type `ModelSoundTap`. Nothing changes
+  for a viewer that does not call it.
+
 - **Longer motions, up to 300 seconds**: a `physics` `duration`, a `jingle`'s motion, a rig `clip`
   and a `dance`, and a VRM's `motion` (with `speed` and `repeat`), its `face` keys and its
   `dialogue` timeline, are now at most 300 s (they were 30 s, and 120 s for a VRM). A `jingle` takes

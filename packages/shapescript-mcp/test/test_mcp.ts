@@ -51,6 +51,7 @@ const wordsOf = (result: ToolResult): string =>
 
 type Tool = {
   name: string;
+  description?: string;
   inputSchema: { required?: string[] };
   annotations: { readOnlyHint: boolean };
   _meta?: Record<string, unknown> & { ui?: { resourceUri: string } };
@@ -124,6 +125,30 @@ describe("the tools", () => {
     assert.match(words, /## SYNTAX OVERVIEW/);
     assert.match(words, /### CSG Operations/);
     assert.match(words, new RegExp(PRESENT_TOOL));
+  });
+
+  it("says in the instructions, the guide and the tool that a vrm has no 3D file but can be saved as a movie", async () => {
+    const init = await ask<{ instructions: string }>("initialize", {
+      protocolVersion: "2025-06-18",
+    });
+    const { tools } = await ask<{ tools: Tool[] }>("tools/list");
+    const present = tools.find((tool) => tool.name === PRESENT_TOOL);
+    const said = [
+      init.instructions,
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      present?.description ?? "",
+    ];
+    for (const text of said) {
+      assert.match(text, /no 3D file download/);
+      assert.match(text, /Save Movie/);
+    }
+    assert.match(init.instructions, /silent GIF of its first 10 s/);
+    assert.match(init.instructions, /device's own text-to-speech is not/);
+    assert.match(init.instructions, /captions are not burned in/);
+    assert.doesNotMatch(
+      said.join("\n"),
+      /has no downloads|cannot be downloaded/,
+    );
   });
 });
 
@@ -644,8 +669,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r2.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r3.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r2.html",
       "ui://shapescript/view-0.18.0.html",
       "ui://shapescript/view-0.17.0.html",
       "ui://shapescript/view-0.16.0.html",
