@@ -124,6 +124,34 @@ button:disabled {
   display: block;
   color: var(--quiet);
 }
+#movie-file {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 10px;
+  max-height: 30%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+}
+#movie-file span {
+  flex: 1 1 14em;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+#download-movie {
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 6px;
+  padding: 4px 9px;
+  text-decoration: none;
+  font-weight: 600;
+}
+#direct-movie {
+  color: inherit;
+}
 #notice {
   flex: none;
   max-height: 30%;
