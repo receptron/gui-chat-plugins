@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- **`resources/list` also lists the addresses of earlier releases** (`EARLIER_VIEW_URIS`), after
-  today's view and with the same type and a name each of their own, for clients that check a uri
-  against the list before `resources/read`. Today's entry is unchanged; the tools name only today's
-  view, and reads and what is answered are as they were.
+- **View discovery in older conversations.** `resources/list` includes every supported
+  View URI so hosts can find saved references before calling `resources/read`.
+  Tools continue to reference only the current View.
 
 - **`torus` size `D t D`, `D D t`, `t D D`** (0 < t < D/2) is outer diameter D and tube diameter t,
   the ring in XZ, XY or YZ (engine fix from `@gui-chat-plugin/shapescript`); the tool guidance says so.
