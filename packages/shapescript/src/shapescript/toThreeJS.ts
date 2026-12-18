@@ -2457,7 +2457,8 @@ export class Converter {
       if (node.dance) this.danceVrm(node, group, what);
       if (node.motion) this.moveVrm(node, group, what);
       if (node.layers) this.layerVrm(node, group, before, what);
-      if (node.gestures) this.gestureVrm(node, group, before, what);
+      if (node.gestures || node.seat)
+        this.gestureVrm(node, group, before, what);
       this.followVrm(group);
       this.applyExplicitTransforms(group, node.properties, true);
       // (Just after: it takes the `name` those evaluated.)
@@ -2700,7 +2701,8 @@ export class Converter {
         throw refuse("gesture weight must be from 0 to 1");
       const gesture: VrmGesture = {
         weight,
-        relax: line.kind === "idle" && !node.motion && !node.dance,
+        relax:
+          line.kind === "idle" && !node.motion && !node.dance && !node.seat,
         kind: line.kind,
         start,
         duration,
@@ -2746,6 +2748,7 @@ export class Converter {
         gestures,
         refuse,
         node.line,
+        !!node.seat,
       ),
     );
   }

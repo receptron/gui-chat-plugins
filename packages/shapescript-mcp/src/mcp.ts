@@ -144,13 +144,14 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r7.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r8.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  listed after today's (a client may check a uri against `resources/list`
  *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r7.html",
   "ui://shapescript/view-0.18.0-r6.html",
   "ui://shapescript/view-0.18.0-r5.html",
   "ui://shapescript/view-0.18.0-r4.html",
@@ -344,7 +345,7 @@ function previewSpeech(script: string, lines: YomiLine[]): string {
   return "dialogue {\n" + captions.join("\n") + "\n}\n" + script;
 }
 const DIRECTION =
-  'Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.\n ease smooth\n shot "wide" frame "host" "guest" from 0 0.15 1 fill 0.86\n shot "hello" frame "host/head" from 0.45 0.02 1 fill 0.78\n shot "reply" frame "guest/head" from -0.45 0.02 1 fill 0.78\n key 0 shot "wide"\n key 1.2 shot "hello"\n key 2.6 cut shot "reply"\n key 4.8 shot "reply"\n key 6.8 shot "wide"\n';
+  'Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Hands rest on the lap and return after each gesture. Omit manual resting arm keys when seated. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.\n ease smooth\n shot "wide" frame "host" "guest" from 0 0.15 1 fill 0.86\n shot "hello" frame "host/head" from 0.45 0.02 1 fill 0.78\n shot "reply" frame "guest/head" from -0.45 0.02 1 fill 0.78\n key 0 shot "wide"\n key 1.2 shot "hello"\n key 2.6 cut shot "reply"\n key 4.8 shot "reply"\n key 6.8 shot "wide"\n';
 const PERFORMANCE =
   'For natural VRM conversation, use idle natural duration 8 intensity 0.35 (use the scene length, arms relaxed automatically). Omit upper-arm keys with idle. Write resting poses before gestures. For emphasis choose one or two gestures tied to actual dialogue words, e.g. gesture present left on "形を" offset -0.25 duration 1.4 or gesture nod on "こんにちは" weight 0.45. Leave quiet pauses. No idle for a perfectly still pose.';
 const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`Talk.vrma\` (lively even at \`speed 1\`): use idle natural for soft breathing. For a fixed pose only, keep Ani still with relaxed arms (\`gesture bone\` upper-arm rolls left 0.44, right -0.44, \`blend 0\`), a timed blink, a small smile and \`gaze camera\`, as in the guide's \`dialogue\` example. Use \`Talk.vrma\` only where expressive gesturing is wanted. A camera's \`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\`.`;

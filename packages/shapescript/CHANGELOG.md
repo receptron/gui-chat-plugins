@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rest seated hands on the lap between gestures and drape tagged skirt panels over the thighs.
+
 - Frame named subjects and switch shots. Support seated conversations, delayed torso turns and optional spring motion.
 
 - Add natural idle, ten gestures, speech cues for gestures, gaze and reach,

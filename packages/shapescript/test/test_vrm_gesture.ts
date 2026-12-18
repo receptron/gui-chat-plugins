@@ -8,6 +8,7 @@ import { astToThreeJS } from "../src/shapescript/toThreeJS";
 import { animationOf, poseModel } from "../src/shapescript/pose";
 import { disposeObject3D } from "../src/shapescript/dispose";
 import { loadVrmLibrary, type LoadedVrmLibrary } from "../src/vrm/index";
+import { seatVrm } from "../src/shapescript/vrmSeat";
 import { syntheticVrm } from "./syntheticVrm";
 import { syntheticVrma } from "./syntheticVrma";
 
@@ -110,6 +111,56 @@ describe("vrm gesture", () => {
       () => build("seat 0.4\nmotion " + JSON.stringify("walk.vrma")),
       /seat/,
     );
+  });
+  it("folds tagged skirt geometry on the seated copy only", () => {
+    const model = build("");
+    const hips = bone(model, "hips");
+    assert.ok(hips instanceof THREE.Bone);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(
+        [0, 0.61, 0.16, 0.1, 0.8, 0.13, -0.1, 0.8, 0.13],
+        3,
+      ),
+    );
+    g.setAttribute(
+      "skinIndex",
+      new THREE.Uint16BufferAttribute(new Array(12).fill(0), 4),
+    );
+    g.setAttribute(
+      "skinWeight",
+      new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4),
+    );
+    const skirt = new THREE.SkinnedMesh(g);
+    model.add(skirt);
+    skirt.bind(new THREE.Skeleton([hips]));
+    g.userData.seatedSkirt = true;
+    const plain = build("");
+    seatVrm(model, 0.43);
+    assert.notEqual(skirt.geometry, g);
+    assert.ok(skirt.geometry.getAttribute("position").getZ(0) > 0.24);
+    assert.ok(Math.abs(g.getAttribute("position").getZ(0) - 0.16) < 1e-6);
+    assert.ok(place(plain, "hips", 0).y > 0.7);
+    g.dispose();
+  });
+  it("returns a wave to the lap, including after a backward seek", () => {
+    const still = build("seat 0.4");
+    const talk = build(
+      "seat 0.4\ngesture wave left start 1 duration 2\ngesture nod start 4 duration 1",
+    );
+    for (const side of ["left", "right"]) {
+      const wrist = side + "Hand";
+      const hand = place(still, wrist, 0);
+      const thigh = place(still, side + "UpperLeg", 0);
+      const knee = place(still, side + "LowerLeg", 0);
+      assert.ok(hand.z > thigh.z && hand.z < knee.z && hand.y > thigh.y);
+      near(place(talk, wrist, 4), hand);
+      if (side === "left")
+        assert.ok(place(talk, wrist, 2).distanceTo(hand) > 0.2);
+      else near(place(talk, wrist, 2), hand);
+      near(place(talk, wrist, 0), hand);
+    }
   });
   it("claps twice per second with the wrists close at contact", () => {
     const model = build("gesture clap start 0 duration 2");
