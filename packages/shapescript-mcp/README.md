@@ -106,6 +106,55 @@ A moving model whose script has a `jingle`, or a `physics` with a body that has 
 page with nothing fetched. Pressed again it mutes. (The plugin's README, "Music: `jingle`" and
 "Impacts that sound: `sound`".) Tried in Chrome, not yet inside a host's frame.
 
+### Save Movie and GIF
+
+A model that moves has two more buttons in that row, made in the page with nothing sent anywhere:
+
+- **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
+  from time 0 to the end of the motion, once and not round again, and gives the file through the
+  host's `downloadFile` where it offers that, or as a link pressed where it does not. The file is
+  MP4 where the browser's `MediaRecorder` can make one (H.264, with AAC where there is sound) and
+  WebM (VP9 or VP8, with Opus) where it cannot; the file's name says which. It is 30 frames a
+  second. The picture is the stage's own canvas, drawn for the recording at the size asked for
+  and in the shape of the frame on screen (not stretched; a very wide frame is no wider than
+  16:9 is at that height), and the size told afterwards is the **drawing buffer the browser
+  really gave** (a device that cannot make a buffer so large gives less, and the movie is that).
+  Where the model names no background the page's own ground is behind it: a video has no
+  see-through. A VRM (an avatar, its motions and its face) is in it as drawn, since it is the same
+  canvas.
+- The **sound** is a tap on the sound's own audio graph (`ModelSound.tap()` in
+  `@gui-chat-plugin/shapescript/sound`): what goes to the speakers goes to the recorder too, so
+  the music (`jingle`), a `dialogue`'s recorded lines and the speech made for its `yomi`
+  (YomiScript) lines are in it exactly as heard, ducking and all, and nothing is recorded from the
+  microphone or the screen. Pressing **Save Movie** is the press that turns the sound on (for
+  `yomi` it makes the speech first, which takes the time it takes, with a Cancel), and the sound is
+  left as it was. A `speech device` line the device's own voice says is outside the audio graph
+  and is **not** in the movie; the notice after the save says so for such a model. Captions are
+  shown over the model in the page, not in the picture: **Download → Captions (WebVTT)** is the
+  captions for a player.
+- While it records, the **controls are held**: the play and time controls, the sound, the
+  downloads, Studio light, Reset view, full screen and the camera cannot be used (`inert`: the
+  keyboard too), and a strip over the model says the time and has **Cancel** (Escape does the
+  same). A page that goes out of sight stops it ("keep it in view"), as does a recorder that
+  fails, a playback that does not come to its end in time, a new model that replaces the one
+  being recorded, the host closing the view, and a page left; each says why in the notice (but a
+  replacement, which only stops). The recorder, its streams and the tap are given back however it
+  ends. When it is over, or cancelled, or failed, the model is put back as it stood: its time,
+  whether it was playing, its sound on or off, and its camera, its lights and its size.
+- **GIF** is short, silent and looping: the first 10 seconds of the motion (the whole of a shorter
+  one) at 10 frames a second, at most 100 pictures, the longer side at most 480 pixels, drawn at
+  even times and made by a GIF writer of about 250 lines in the page (`src/view/gif.ts`: a palette
+  of 256 colours for the whole loop by median cut, LZW, bounded in the size and number of its
+  pictures). No library, no worker and nothing fetched. Cancel and the same holds apply, and
+  it is put back the same way.
+
+Not in a movie: a `speech device` line (above), the captions over the model, and anything the
+page draws over it. **Download** and its formats are unchanged and a movie is not one of them.
+The tests use a stand-in recorder, playback and audio context; it is not yet tried in a real
+browser, nor inside a host's frame: whether a host's frame lets `MediaRecorder` run, and how
+large a file its `downloadFile` takes (a movie of the longest motion, 300 s, is large), is for a
+host to say; where its answer is an error the file is given as a link instead.
+
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
 `poseModelAt`; the answer says `Posed at 1 s of 4 s.`), and `present_shapescript` sends it as

@@ -41,6 +41,25 @@ import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import { ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
 import { texturesIn } from "../textures";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
+import {
+  GIF_FPS,
+  GIF_MAX_SECONDS,
+  encodeGif,
+  gifFrames,
+  gifSize,
+  gifTimes,
+} from "./gif";
+import {
+  DEFAULT_MOVIE_HEIGHT,
+  MOVIE_FPS,
+  MOVIE_HEIGHTS,
+  MovieCancelled,
+  movieBitrate,
+  movieSize,
+  movieType,
+  recordPlaythrough,
+  type MovieHeight,
+} from "./movie";
 import { sameDrawing, type Shape } from "./shape";
 import { makeStage, type Stage } from "./stage";
 
@@ -493,6 +512,7 @@ function captionsSaid(
 }
 window.addEventListener("pagehide", (event) => {
   // (A page kept to come back to is only silent: it can be turned on again.)
+  stopCapture("The page was left.");
   if (event.persisted) sound.turnOff();
   else sound.dispose();
 });
@@ -510,6 +530,7 @@ function transport(
   sound.attach(playback, jingle, dialogue);
   playing = playback;
   speaking = playback ? dialogue : undefined;
+  soundful = playback ? hasModelSound(jingle, dialogue) : false;
   unheard?.();
   unheard = undefined;
   document.getElementById("playback")?.remove();
@@ -576,6 +597,38 @@ function transport(
     };
     row.append(button);
   }
+  // Saved as a file: one playthrough with its sound, or a short silent loop.
+  const save = el("span", "save");
+  if (typeof MediaRecorder !== "undefined") {
+    const movie = el("button", "movie", "Save Movie");
+    movie.type = "button";
+    movie.title = "Record one playthrough, with its sound, as a video file";
+    // (In the press itself: the sound is turned on from it.)
+    movie.onclick = () => {
+      if (sound.state === "preparing")
+        return tell("Wait for the sound to be ready, then save the movie.");
+      void capture("movie", makeMovie);
+    };
+    const size = el("select", "movie-size");
+    size.setAttribute("aria-label", "Movie size");
+    for (const height of MOVIE_HEIGHTS) {
+      const option = el("option", "", `${height}p`);
+      option.value = String(height);
+      size.append(option);
+    }
+    size.value = String(movieHeight);
+    size.onchange = () => {
+      movieHeight = Number(size.value) === 1080 ? 1080 : 720;
+    };
+    save.append(movie, size);
+  }
+  const gif = el("button", "gif", "GIF");
+  gif.type = "button";
+  gif.title = `A silent looping GIF of the first ${GIF_MAX_SECONDS} seconds`;
+  gif.onclick = () => void capture("GIF", makeGif);
+  save.append(gif);
+  row.append(save);
+  if (capturing) row.inert = true;
   holder.after(row);
   if (dialogue?.speech === "device") {
     const note = el("div", "speech");
@@ -584,6 +637,346 @@ function transport(
   }
   const button = document.getElementById("sound");
   if (button) soundSaid(button);
+}
+
+/** What is being saved as a movie or a GIF, while it is. */
+interface Capture {
+  controller: AbortController;
+  /** True where the model was replaced or taken down: nothing is put back. */
+  replaced: boolean;
+  closed: boolean;
+  /** Undone however it ends, last first (a tap on the sound, a key). */
+  always: (() => void)[];
+}
+let capturing: Capture | undefined;
+/** The height of a movie, kept from model to model. */
+let movieHeight: MovieHeight = DEFAULT_MOVIE_HEIGHT;
+/** True where the model shown has sound a movie would carry. */
+let soundful = false;
+
+/** The controls a recording must not be disturbed by: none can be used while
+ *  one is made (`inert` also keeps the keyboard out), and the stage is held. */
+function lockControls(on: boolean): void {
+  bar.inert = on;
+  const row = document.getElementById("playback");
+  if (row) row.inert = on;
+  if (on) document.body.dataset.capturing = "";
+  else delete document.body.dataset.capturing;
+}
+
+/** Undoes what a capture hung on, last first. */
+function undoAll(session: Capture): void {
+  for (const undo of session.always.splice(0).reverse()) {
+    try {
+      undo();
+    } catch {
+      // (Whatever it held is gone with the page.)
+    }
+  }
+}
+
+/** Takes down what a capture put up. Safe to call again. */
+function closeCapture(session: Capture): void {
+  if (session.closed) return;
+  session.closed = true;
+  undoAll(session);
+  document.getElementById("capture")?.remove();
+  lockControls(false);
+  if (capturing === session) capturing = undefined;
+}
+
+/** The model is being replaced or taken down: a capture of it stops, and
+ *  puts nothing back (what it would put back is gone). */
+function stopCapture(reason: string): void {
+  const session = capturing;
+  if (!session) return;
+  session.replaced = true;
+  session.controller.abort(new MovieCancelled(reason));
+  closeCapture(session);
+}
+
+/** Settles with `promise`, or rejects when `signal` is aborted. */
+function until<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const stop = (): void => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", stop);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", stop);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** Resolves after `count` frames of the display (and never later than a
+ *  quarter of a second each, where the page makes none). */
+async function frames(count: number): Promise<void> {
+  for (let each = 0; each < count; each++)
+    await new Promise<void>((done) => {
+      const timer = window.setTimeout(done, 250);
+      requestAnimationFrame(() => {
+        window.clearTimeout(timer);
+        done();
+      });
+    });
+}
+
+/** The page's own ground, as a number to clear the stage with where the
+ *  model has no background: a recording has no see-through. */
+function groundOf(): number {
+  const ground = getComputedStyle(document.documentElement)
+    .getPropertyValue("--ground-b")
+    .trim();
+  const paint = document.createElement("canvas").getContext("2d");
+  if (paint) {
+    paint.fillStyle = "#010203";
+    paint.fillStyle = ground;
+    const parsed = /^#([0-9a-f]{6})$/i.exec(paint.fillStyle);
+    if (parsed?.[1] && paint.fillStyle !== "#010203")
+      return Number.parseInt(parsed[1], 16);
+  }
+  return document.documentElement.dataset.theme === "dark"
+    ? 0x14161a
+    : 0xdfe3ea;
+}
+
+/** What a capture hands over. */
+interface Made {
+  bytes: Uint8Array<ArrayBuffer>;
+  name: string;
+  mimeType: string;
+  /** What was made, for the notice. */
+  summary: string;
+}
+
+/** Saves what the model does as a file: the page's part of a recording. Takes
+ *  the controls and the stage, runs `work`, puts the model back as it stood
+ *  (its time, whether it played, whether its sound was on) however that ended,
+ *  and gives the file to the user. One at a time. Call it from a press: the
+ *  sound may be turned on in it. */
+async function capture(
+  label: string,
+  work: (
+    session: Capture,
+    mine: Stage,
+    say: (words: string, fraction?: number) => void,
+  ) => Promise<Made>,
+): Promise<void> {
+  const mine = stage;
+  const before = playing;
+  if (capturing || !mine || !before || !shown) return;
+  const session: Capture = {
+    controller: new AbortController(),
+    replaced: false,
+    closed: false,
+    always: [],
+  };
+  capturing = session;
+  const was = {
+    time: before.time,
+    playing: before.playing,
+    sound: sound.state === "on",
+  };
+  document.getElementById("menu")?.remove();
+  tell("");
+  lockControls(true);
+  const box = el("div", "capture");
+  box.setAttribute("role", "status");
+  const words = el("span", "capture-words");
+  const meter = el("progress");
+  meter.max = 1;
+  const stop = el("button", "capture-cancel", "Cancel");
+  stop.type = "button";
+  stop.onclick = () => session.controller.abort(new MovieCancelled());
+  box.append(words, meter, stop);
+  holder.before(box);
+  const say = (said: string, fraction?: number): void => {
+    words.textContent = said;
+    if (fraction === undefined) meter.removeAttribute("value");
+    else meter.value = Math.min(1, Math.max(0, fraction));
+  };
+  say(`Preparing the ${label}…`);
+  const keys = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") session.controller.abort(new MovieCancelled());
+  };
+  document.addEventListener("keydown", keys);
+  session.always.push(() => document.removeEventListener("keydown", keys));
+  let made: Made | undefined;
+  let problem: unknown;
+  try {
+    made = await work(session, mine, say);
+    if (session.controller.signal.aborted)
+      throw session.controller.signal.reason;
+  } catch (error) {
+    problem = error;
+  }
+  // Put back first, then given: the model is the user's again while the file
+  // goes.
+  if (!session.replaced && stage === mine) {
+    undoAll(session);
+    mine.release();
+    // Off before the time is put back: a sound that was not on is not left on.
+    if (!was.sound && sound.state !== "off") sound.turnOff();
+    const now = playing;
+    if (now) {
+      now.pause();
+      now.seek(was.time);
+      if (was.playing) now.play();
+    }
+  }
+  closeCapture(session);
+  if (session.replaced) return;
+  if (problem !== undefined) {
+    if (problem instanceof MovieCancelled) tell(`The ${label} was cancelled.`);
+    else
+      tell(
+        `The ${label} could not be made: ${problem instanceof Error ? problem.message : String(problem)}`,
+        true,
+      );
+    return;
+  }
+  if (!made) return;
+  try {
+    await give(made.bytes, made.name, made.mimeType);
+    tell(`Saved ${made.name}: ${made.summary}.`);
+  } catch (error) {
+    tell(
+      `The ${label} was made but could not be saved: ${error instanceof Error ? error.message : String(error)}`,
+      true,
+    );
+  }
+}
+
+/** One full playthrough of the motion, from 0 to its end and not round again,
+ *  with the sound that is heard: recorded from the canvas at the size the
+ *  stage is drawn at and from a tap on the sound's own audio graph. */
+async function makeMovie(
+  session: Capture,
+  mine: Stage,
+  say: (words: string, fraction?: number) => void,
+): Promise<Made> {
+  const { signal } = session.controller;
+  if (typeof MediaRecorder === "undefined")
+    throw new Error("this browser cannot record a movie");
+  if (document.hidden)
+    throw new Error("the page is hidden: keep it in view to record");
+  const heard = soundful;
+  const type = movieType((each) => MediaRecorder.isTypeSupported(each), heard);
+  if (!type) throw new Error("this browser has no video format to record in");
+  if (heard) {
+    // Turned on in the press (turnOn is the first thing awaited), and left as
+    // it was when done.
+    if (sound.state !== "on") await until(sound.turnOn(), signal);
+    if (sound.state !== "on")
+      throw new Error(sound.problem || "the sound could not be prepared");
+  }
+  const playback = playing;
+  if (!playback || stage !== mine)
+    throw new MovieCancelled("The model changed.");
+  const tap = heard ? sound.tap() : undefined;
+  if (heard && !tap) throw new Error("the sound cannot be recorded here");
+  if (tap) session.always.push(() => tap.release());
+  const asked = movieSize(holder.clientWidth, holder.clientHeight, movieHeight);
+  const got = mine.hold(asked, groundOf());
+  if (typeof got.canvas.captureStream !== "function")
+    throw new Error("this browser cannot record the model's picture");
+  // The first picture drawn at the size, at the start.
+  playback.pause();
+  playback.seek(0);
+  await until(frames(2), signal);
+  const video = got.canvas.captureStream(MOVIE_FPS);
+  const track = video.getVideoTracks()[0];
+  const stream = new MediaStream([
+    ...video.getVideoTracks(),
+    ...(tap?.stream.getAudioTracks() ?? []),
+  ]);
+  const blob = await recordPlaythrough({
+    playback,
+    stream,
+    mimeType: type.mimeType,
+    bitsPerSecond: movieBitrate(got.height),
+    makeRecorder: (from, options) =>
+      new MediaRecorder(from as MediaStream, options),
+    signal,
+    progress: (time) =>
+      say(
+        `Recording ${playbackLabel(time, playback.duration)}`,
+        time / playback.duration,
+      ),
+    hidden: () => document.hidden,
+    flush: () =>
+      (
+        track as Partial<CanvasCaptureMediaStreamTrack> | undefined
+      )?.requestFrame?.(),
+  });
+  say("Saving…");
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return {
+    bytes,
+    name: `${slug(shown?.title ?? "model")}${type.extension}`,
+    mimeType: type.mimeType.split(";")[0] ?? "video/mp4",
+    summary: `${got.width}×${got.height}, ${MOVIE_FPS} fps, ${
+      heard ? "with sound" : "no sound"
+    }${
+      heard && speaking?.speech === "device"
+        ? " (lines said by the device's own voice are not in it)"
+        : ""
+    }`,
+  };
+}
+
+/** A short silent loop: the first seconds of the motion, in pictures drawn at
+ *  even times and made into a GIF in the page. */
+async function makeGif(
+  session: Capture,
+  mine: Stage,
+  say: (words: string, fraction?: number) => void,
+): Promise<Made> {
+  const { signal } = session.controller;
+  const playback = playing;
+  if (!playback) throw new MovieCancelled("The model changed.");
+  const flat = document.createElement("canvas");
+  const paint = flat.getContext("2d", { willReadFrequently: true });
+  if (!paint) throw new Error("this browser cannot draw the pictures");
+  const small = gifSize(holder.clientWidth, holder.clientHeight);
+  const got = mine.hold(small, groundOf());
+  flat.width = got.width;
+  flat.height = got.height;
+  playback.pause();
+  const count = gifFrames(playback.duration);
+  const times = gifTimes(playback.duration, count);
+  const pictures: Uint8ClampedArray[] = [];
+  for (const [at, time] of times.entries()) {
+    say(`Picture ${at + 1} of ${count}`, at / count);
+    // Drawn into the 2D canvas in the task it is rendered in: a drawing
+    // buffer is not kept past it.
+    const { canvas } = mine.at(time);
+    paint.drawImage(canvas, 0, 0, got.width, got.height);
+    pictures.push(paint.getImageData(0, 0, got.width, got.height).data);
+    await until(new Promise((done) => setTimeout(done)), signal);
+  }
+  say("Making the GIF…");
+  await until(new Promise((done) => setTimeout(done)), signal);
+  const bytes = encodeGif({
+    width: got.width,
+    height: got.height,
+    frames: pictures,
+  });
+  const whole = playback.duration <= GIF_MAX_SECONDS;
+  return {
+    bytes,
+    name: `${slug(shown?.title ?? "model")}.gif`,
+    mimeType: "image/gif",
+    summary: `${got.width}×${got.height}, ${GIF_FPS} fps, ${
+      whole ? "the whole motion" : `the first ${GIF_MAX_SECONDS} s`
+    }, no sound`,
+  };
 }
 
 /** A link out of the view: through the host, inside a conversation. */
@@ -635,6 +1028,7 @@ function credit(files: ReadonlySet<string>): void {
 
 /** Takes down what is shown: it is not the model now asked for. */
 function takeDown(): void {
+  stopCapture("The model was taken down.");
   transport(null);
   stage?.dispose();
   stage = undefined;
@@ -731,6 +1125,8 @@ function show(shape: Shape): void {
     }
     return;
   }
+  // What was being recorded is not this model.
+  stopCapture("A new model replaced the one being recorded.");
   shown = shape;
   asking++;
   unfetched = false;
@@ -819,6 +1215,7 @@ window.addEventListener("openai:set_globals", () => void fromBridge());
 app.onteardown = () => {
   // (Nothing on its way is drawn now.)
   asking++;
+  stopCapture("The host closed the view.");
   transport(null);
   sound.dispose();
   stage?.dispose();

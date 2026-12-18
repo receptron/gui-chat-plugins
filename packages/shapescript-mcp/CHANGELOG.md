@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Save Movie and GIF** in the view, for a model that moves. **Save Movie** records one full
+  playthrough, from 0 to the end and not looped, at 30 fps, 720p by default with a 1080p choice,
+  from the stage's canvas at the drawing buffer the browser really gave and in the frame's own
+  shape. Its sound is a tap on the sound's audio graph (`ModelSound.tap()`), so the `jingle`, a
+  `dialogue`'s recorded lines and the speech of `yomi` lines are in it as heard; a `speech device`
+  line is not. MP4 where `MediaRecorder` makes it, else WebM. The controls and the camera are held
+  while it records, with a progress strip and Cancel (Escape); it stops cleanly, and puts the model
+  back as it stood (time, playing, sound, camera), when cancelled, when the page is hidden, when
+  the recorder fails, or when a new model, the host or a page leaving replaces what it records.
+  The file goes through the host's `downloadFile`, else as a link. **GIF** is a short silent loop
+  (the first 10 s at 10 fps, at most 100 pictures of at most 480 px) made in the page by a small
+  encoder of its own, nothing fetched. The model downloads are as they were. Needs
+  `@gui-chat-plugin/shapescript` with `ModelSound.tap()`, which is in its Unreleased.
+
 - Motions of up to 300 s, as the engine now plays (a VRM's `motion` was 120 s, `physics`, `jingle`,
   `clip` and `dance` 30 s): `render_frames` takes times from 0 to 300 s, and the instructions say
   300 s at most for a `motion`. The review still samples at most 240 times, coarser on a long

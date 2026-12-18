@@ -101,6 +101,15 @@ export interface ModelSoundOptions {
   onVoiced?: () => void;
 }
 
+/** What `ModelSound.tap` gives. */
+export interface ModelSoundTap {
+  /** The sound, as a stream with one audio track. */
+  readonly stream: MediaStream;
+  /** Takes the tap off the graph; the sound goes on to the speakers. Safe to
+   *  call again. */
+  release(): void;
+}
+
 export interface ModelSound {
   readonly state: SoundState;
   /** Why the sound `failed`. */
@@ -121,6 +130,14 @@ export interface ModelSound {
     score: JingleScore | undefined,
     dialogue?: ScriptDialogue,
   ): void;
+  /** A tap on the audio graph: what sounds goes to the page's speakers and,
+   *  as well, to `stream` (one audio track), for a recorder. Taken from the
+   *  context the sound is on with, so the sound must have been turned on;
+   *  undefined without one, while another tap is held, and after `dispose`.
+   *  What is heard is what is recorded: the music, the recorded lines and
+   *  the speech made of `yomi` lines, but not a `speech device` line, which
+   *  the browser says by itself, outside the graph. Release it when done. */
+  tap(): ModelSoundTap | undefined;
   /** Call it from a press. Settles once the music sounds, or cannot. */
   turnOn(): Promise<void>;
   turnOff(): void;
@@ -156,6 +173,8 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
   let score: JingleScore | undefined;
   let dialogue: ScriptDialogue | undefined;
   let context: AudioContext | undefined;
+  /** Where a tap takes the sound too, while one is held. */
+  let tapped: MediaStreamAudioDestinationNode | undefined;
   const speech = createLineSpeech({
     ...(options.speech === undefined ? {} : { synth: options.speech }),
     ...(options.utterance ? { utterance: options.utterance } : {}),
@@ -300,6 +319,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       gain.gain.setValueAtTime(0, when);
       gain.gain.linearRampToValueAtTime(1, when + FADE);
       source.connect(gain).connect(context.destination);
+      if (tapped) gain.connect(tapped);
       source.start(when, from);
       voice = { source, gain, when, from, heard: 0 };
       speech.from(from);
@@ -420,6 +440,32 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       if (wanted && hasModelSound(score, dialogue)) void prepare();
       else change("off");
     },
+    tap() {
+      if (disposed || !context || tapped) return undefined;
+      let node: MediaStreamAudioDestinationNode;
+      try {
+        node = context.createMediaStreamDestination();
+      } catch {
+        return undefined;
+      }
+      tapped = node;
+      // (What already sounds joins it now; what starts later joins as it
+      // starts.)
+      voice?.gain.connect(node);
+      return {
+        stream: node.stream,
+        release() {
+          if (tapped !== node) return;
+          tapped = undefined;
+          try {
+            voice?.gain.disconnect(node);
+          } catch {
+            // (Not connected: nothing sounded since.)
+          }
+          node.disconnect();
+        },
+      };
+    },
     async turnOn() {
       if (disposed || wanted || !playback || !hasModelSound(score, dialogue))
         return;
@@ -467,6 +513,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       score = undefined;
       dialogue = undefined;
       prepared = undefined;
+      tapped = undefined;
       page?.removeEventListener("visibilitychange", hidden);
       void context?.close().catch(() => undefined);
       context = undefined;
