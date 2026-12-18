@@ -89,6 +89,21 @@ const FILES = [
     "56b479360aad9f367aeb8cef908f9201cf48b4555e488c5f4590c9dfcd978bb6",
   ],
   [
+    "voices/jm_kumo.bin",
+    BINARY,
+    "09e959d239724c734d65661f06f14cdabcddfd476bfaaad905a937099ae9e64f",
+  ],
+  [
+    "voices/am_santa.bin",
+    BINARY,
+    "61150cf726ab6c5ed7a99f90a304f91f5a72c00c592e89ec94e5df11c319227a",
+  ],
+  [
+    "voices/jf_nezumi.bin",
+    BINARY,
+    "13cb71eebb0b48739d444558322aa35a8c9a489b80e1e631f14d2e6aea93026b",
+  ],
+  [
     "NOTICE.txt",
     "text/plain; charset=utf-8",
     "150eb28f9c3e62e4fea7184d85bef1350f9aacb728d78e2154871fb881504e01",

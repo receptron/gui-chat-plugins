@@ -283,7 +283,31 @@ function instanceOf({
   const materials = new Map<THREE.Material, THREE.Material>();
   const own = (material: THREE.Material): THREE.Material => {
     let made = materials.get(material);
-    if (!made) materials.set(material, (made = material.clone()));
+    if (!made) {
+      made = material.clone();
+      materials.set(material, made);
+      // Compress only bright MToon highlights before display conversion.
+      // One scale for all channels keeps skin hues under strong key lights.
+      if ("isMToonMaterial" in made && made.isMToonMaterial) {
+        const compile = made.onBeforeCompile.bind(made);
+        const key = made.customProgramCacheKey.bind(made);
+        made.customProgramCacheKey = () => key() + ":highlight-rolloff";
+        made.onBeforeCompile = (shader, renderer) => {
+          compile(shader, renderer);
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <tonemapping_fragment>",
+            `#ifndef TONE_MAPPING
+              float peak = max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b);
+              if (peak > 0.55) {
+                float excess = peak - 0.55;
+                gl_FragColor.rgb *= (0.55 + 0.45 * excess / (0.45 + excess)) / peak;
+              }
+            #endif
+            #include <tonemapping_fragment>`,
+          );
+        };
+      }
+    }
     return made;
   };
   copy.traverse((object) => {

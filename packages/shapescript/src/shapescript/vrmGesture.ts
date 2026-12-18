@@ -300,15 +300,15 @@ function actsOf(
       const b = lower.place.distanceTo(hand.place);
       const axis = new THREE.Vector3();
       if (lap) {
-        // Rest the wrist above the middle of the thigh. Keep the elbow
+        // Rest the wrist just past mid-thigh. Keep the elbow
         // outside the ribs and direct the fingertips toward the knee.
         const hip = need(side + "UpperLeg").place;
         const knee = need(side + "LowerLeg").place;
         const length = hip.distanceTo(knee);
         axis
           .copy(hip)
-          .lerp(knee, 0.54)
-          .add(new THREE.Vector3(s * 0.045, 0.317, 0).multiplyScalar(length))
+          .lerp(knee, 0.6)
+          .add(new THREE.Vector3(s * 0.045, 0.32, 0).multiplyScalar(length))
           .sub(upper.place);
       } else {
         const center = need("leftUpperArm")
@@ -359,7 +359,7 @@ function actsOf(
     const want = facing.clone().addScaledVector(f, -facing.dot(f)).normalize();
     const roll = Math.atan2(now.clone().cross(want).dot(f), now.dot(want));
     lowerTurn.premultiply(new THREE.Quaternion().setFromAxisAngle(f, roll / 2));
-    const fingers = lap ? v(-s * 0.17, -0.19, 1) : f.clone();
+    const fingers = lap ? v(-s * 0.17, -0.31, 1) : f.clone();
     if (kind === "beckon")
       fingers.applyAxisAngle(
         f.clone().cross(want).normalize(),
@@ -393,7 +393,7 @@ function actsOf(
       const rest = restOf(bone);
       if (!rest) continue;
       const bend = lap
-        ? 0.09
+        ? 0.18
         : kind === "point" && finger !== "Index"
           ? 1.25
           : 0;

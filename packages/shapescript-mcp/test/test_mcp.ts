@@ -101,11 +101,11 @@ describe("the handshake", () => {
 });
 
 describe("the tools", () => {
-  it("lists four, all read-only, and only the present tool has the view", async () => {
+  it("lists five, all read-only, and only the present tool has the view", async () => {
     const { tools } = await ask<{ tools: Tool[] }>("tools/list");
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      [GUIDE_TOOL, CHECK_TOOL, PRESENT_TOOL, MOTION_TOOL],
+      [GUIDE_TOOL, CHECK_TOOL, PRESENT_TOOL, "list_characters", MOTION_TOOL],
     );
     for (const tool of tools)
       assert.equal(tool.annotations.readOnlyHint, true, tool.name);
@@ -669,8 +669,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r8.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r9.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r8.html",
       "ui://shapescript/view-0.18.0-r7.html",
       "ui://shapescript/view-0.18.0-r6.html",
       "ui://shapescript/view-0.18.0-r5.html",
@@ -948,4 +949,15 @@ describe("the transport", () => {
     const get = await serve(new Request(ADDRESS), env);
     assert.equal(get.status, 405);
   });
+});
+
+it("returns both characters with their acting and voice profiles", async () => {
+  const { characters } = JSON.parse(
+    wordsOf(await callTool("list_characters", {})),
+  );
+  assert.equal(characters[0].voices.ja.default, "heroine");
+  assert.match(characters[0].personality, /ツンデレ/);
+  assert.equal(characters[1].vrm, "HatenaSensei.vrm");
+  assert.equal(characters[1].voices.ja.default, "elder");
+  assert.match(characters[1].personality, /落ち着いて説得力/);
 });

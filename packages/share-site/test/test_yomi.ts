@@ -38,7 +38,7 @@ describe("the speech files", () => {
   });
 
   it("serves each with its type, for any page, for good", async () => {
-    assert.equal(YOMI_FILES.size, 13);
+    assert.equal(YOMI_FILES.size, 16);
     assert.equal(YOMI_FILES.get("NOTICE.txt"), "text/plain; charset=utf-8");
     for (const [file, type] of YOMI_FILES) {
       const asked: string[] = [];
@@ -240,10 +240,25 @@ describe("the view's speech plans", () => {
     await assert.rejects(host(LINES), /redirect/);
   });
 
+  it("keeps line order across two speech requests", async () => {
+    const counts: number[] = [];
+    const host = viewYomiHost(SERVER, async (_, init) => {
+      const { lines } = JSON.parse(String(init.body)).params.arguments;
+      counts.push(lines.length);
+      const plans = lines.map(() => ({ ...PLAN, ys: "ja " + counts.length }));
+      return answering({ _meta: { plans } })();
+    });
+    const result = await host(Array(8).fill(LINES[0]));
+    assert.deepEqual(counts, [5, 3]);
+    assert.deepEqual(result.map((p) => p.ys), [
+      "ja 1", "ja 1", "ja 1", "ja 1", "ja 1", "ja 2", "ja 2", "ja 2",
+    ]);
+  });
+
   it("sends nothing past its bounds", async () => {
     const host = viewYomiHost(SERVER, async () => assert.fail("sent"));
-    await assert.rejects(host([]), /1 to 3/);
-    await assert.rejects(host([...LINES, ...LINES, ...LINES, ...LINES]));
+    await assert.rejects(host([]), /1 to 10/);
+    await assert.rejects(host(Array(11).fill(LINES[0])));
     const long = { text: "あ".repeat(20_000), reading: "あ" };
     await assert.rejects(host([{ words: [long] }]), /too large/);
   });

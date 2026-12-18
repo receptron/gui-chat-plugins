@@ -144,13 +144,14 @@ export type McpEnv = Env & {
 /** The view's address. A host keeps a view by its address, so the version is
  *  in it: a new release is a view the host has not kept. The revision after it
  *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r8.html`;
+export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r9.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
  *  listed after today's (a client may check a uri against `resources/list`
  *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
+  "ui://shapescript/view-0.18.0-r8.html",
   "ui://shapescript/view-0.18.0-r7.html",
   "ui://shapescript/view-0.18.0-r6.html",
   "ui://shapescript/view-0.18.0-r5.html",
@@ -182,6 +183,9 @@ export const EARLIER_VIEW_URIS: readonly string[] = [
 const VIEW_TYPE = "text/html;profile=mcp-app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
+import { characters } from "./characters";
+const CAST =
+  'Use list_characters for roles, personality and voices. For はてな先生 use vrm "HatenaSensei.vrm" with name "hatena_sensei" and yomi speaker "hatena_sensei" (elder). For Ani use name and speaker "ani" (heroine). Match names exactly. Prefer standing dialogue with subtle nods and blinks. Avoid seated poses for the long coat. Omit gaze for HatenaSensei because the model lacks eye bones.';
 export const GUIDE_TOOL = "get_shapescript_guide";
 export const CHECK_TOOL = "check_shapescript";
 export const PRESENT_TOOL = "present_shapescript";
@@ -210,7 +214,7 @@ const UPLOADS = `A user uploads their own avatar at ${AVATAR_UPLOADS}`;
 
 /** What there is of VRM here, said wherever a script asks for something
  *  else. */
-const VRMS_HERE = `The only VRMs here are the bundled \`vrm "${ANI_AVATAR}"\` and public shared avatars by their exact ref, ${AVATAR_REF}. The only motions, for any of them, are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")} (a \`layer\` line takes these same files): no other file, no URL and no file of the user's.`;
+const VRMS_HERE = `The only VRMs here are the bundled \`vrm "${ANI_AVATAR}"\` and \`vrm "HatenaSensei.vrm"\` and public shared avatars by their exact ref, ${AVATAR_REF}. The only motions, for any of them, are ${ANI_MOTIONS.map((name) => `\`motion "${motionFile(name)}"\``).join(", ")} (a \`layer\` line takes these same files): no other file, no URL and no file of the user's.`;
 
 /** Said where the library is searched: which avatar "Ani" is. */
 const PREFERS_ANI = `When the user asks for Ani, use the Avatar Library's Ani (id ${LIBRARY_ANI_ID}, by snakajima): write \`vrm "${LIBRARY_ANI_NAME}"\`, which this server pins to her latest public version (or call ${AVATAR_VERSIONS_TOOL} with that id and write the latest version's ref). Do not choose her by name from ${SEARCH_AVATARS_TOOL}. The bundled \`vrm "${ANI_AVATAR}"\` is another file: write it only when the user asks for that file, or a script already names it. A script that already pins a ref keeps it. If the library cannot give her, tell the user; do not switch to the bundled one. For her movement call ${MOTION_TOOL} with \`model: "${LIBRARY_ANI_NAME}"\` (or the ref a script pins): it answers only for a file its numbers were verified for, and otherwise refuses — then do not give the bundled ${ANI_AVATAR}'s numbers as hers.`;
@@ -345,7 +349,7 @@ function previewSpeech(script: string, lines: YomiLine[]): string {
   return "dialogue {\n" + captions.join("\n") + "\n}\n" + script;
 }
 const DIRECTION =
-  'Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Hands rest on the lap and return after each gesture. Omit manual resting arm keys when seated. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.\n ease smooth\n shot "wide" frame "host" "guest" from 0 0.15 1 fill 0.86\n shot "hello" frame "host/head" from 0.45 0.02 1 fill 0.78\n shot "reply" frame "guest/head" from -0.45 0.02 1 fill 0.78\n key 0 shot "wide"\n key 1.2 shot "hello"\n key 2.6 cut shot "reply"\n key 4.8 shot "reply"\n key 6.8 shot "wide"\n';
+  'Seated dialogue uses seat 0.43 inside each vrm (seat height in model metres, add stools separately, no dance or motion), idle natural duration 7 intensity 0.4 and gaze target "guest" duration 7 lag 0.13. Hands rest on the lap and return after each gesture. Omit manual resting arm keys when seated. Face inward with orientation 0 -0.32 0 on the left and 0 0.32 0 on the right. Optional secondary 0.5 bakes VRM spring motion. For one seated speaker open on frame "host/head" "host/spine" from 0 0.12 1 fill 0.82 for a medium shot. For a demonstration frame "host/head" "planet" together before cutting to the named prop alone. Extend room walls and floor past both edges of the widest shot, add a matching background, and check the first, widest and last frames with render_frames. For automatic framing, define shots in camera on separate lines. Use a key to push in and cut to switch cameras.\n ease smooth\n shot "wide" frame "host" "guest" from 0 0.15 1 fill 0.86\n shot "hello" frame "host/head" from 0.45 0.02 1 fill 0.78\n shot "reply" frame "guest/head" from -0.45 0.02 1 fill 0.78\n key 0 shot "wide"\n key 1.2 shot "hello"\n key 2.6 cut shot "reply"\n key 4.8 shot "reply"\n key 6.8 shot "wide"\n';
 const PERFORMANCE =
   'For natural VRM conversation, use idle natural duration 8 intensity 0.35 (use the scene length, arms relaxed automatically). Omit upper-arm keys with idle. Write resting poses before gestures. For emphasis choose one or two gestures tied to actual dialogue words, e.g. gesture present left on "形を" offset -0.25 duration 1.4 or gesture nod on "こんにちは" weight 0.45. Leave quiet pauses. No idle for a perfectly still pose.';
 const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`Talk.vrma\` (lively even at \`speed 1\`): use idle natural for soft breathing. For a fixed pose only, keep Ani still with relaxed arms (\`gesture bone\` upper-arm rolls left 0.44, right -0.44, \`blend 0\`), a timed blink, a small smile and \`gaze camera\`, as in the guide's \`dialogue\` example. Use \`Talk.vrma\` only where expressive gesturing is wanted. A camera's \`fov\` is in half-turns, 0 < fov < 1 (35° is 35/180 = 0.194444), and \`gaze camera\` needs a camera with a \`position\`.`;
@@ -359,6 +363,7 @@ const instructions = (library: boolean, yomi: boolean): string[] => [
     MOVIE,
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
   `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. A \`face\` block in the \`vrm\` block, beside the \`motion\`, sets expressions, mouth shapes, blinks and winks at times you choose. A \`gaze\` line in the \`vrm\` block turns the head and eyes toward a named object or a point. A \`reach\` line moves a wrist toward a named \`animate\` block or a point. A \`dialogue\` at the root, above a \`vrm\` with the \`name\` its lines say, moves that avatar's mouth by itself, with timing estimated from the text (from a recording's voiced parts for a line with \`audio\`): do not promise exact lip sync, and do not say you saw the mouth move. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR}, hold for a shared avatar only where it says it verified that file, and it refuses the others.`,
+  CAST,
   voices(yomi),
   "Every successful build returns a report — the model's size, its mesh and triangle counts, what each CSG block did, and warnings (a `difference` that removed nothing, a block that left nothing) — and, wherever one can be drawn, a PICTURE of the model as built, in four views. You cannot see the user's view, so this picture is how you see your own work: look at it every time, and compare it with what you meant. A part lying at an angle to the rest, parts floating apart, a part facing the wrong way or far out of scale is a mistake in the script: correct it and show the model again before telling the user it is done.",
 ];
@@ -501,6 +506,7 @@ const first = (library: boolean, yomi: boolean): string =>
     "- The server's stand-in gives no picture, so a successful check of a `reach` does not show where the hand goes: do not claim to have seen it.",
     "- A `dialogue` moves a VRM's mouth with no new syntax: write it at the root, ABOVE the `vrm`, and give the `vrm` the `name` that the lines say. It works with or without a `motion` or a `face`. The timing is a `rig anime`'s: kana or a `reading` a mora each, English only approximately, `vowels` as written; a line's recorded `audio` opens the mouth only where it is voiced, as does the sound the view makes of a line's `yomi` plan (before that, its `reading` times the mouth). During a line its shapes take the place of the face's `mouth` keys, which hold outside the lines.",
     "- `speech device` is optional and speaks only where the user's browser and the host's view offer an on-device voice; otherwise the line is captions. The mouth is not synchronized to the device's voice. Sound is off until the user presses the sound button.",
+    CAST,
     `- ${voices(yomi)} \`audio\` is base64 of 16 kHz mono 8-bit µ-law, at most 12 s a line and 40 s a script.`,
     "- The mouth moves only what the avatar's VRM 1.0 file binds to the vowels: a file that lacks them shows nothing. The server's stand-in has no expressions and the check gives no picture, so a successful check does not show the mouth moving.",
     "- `mouth` keys in a `face` are timed by hand and are not matched to any audio.",
@@ -651,6 +657,17 @@ const TOOLS = [
     },
     annotations: reads,
     _meta: { ...shows, "openai/fileParams": FILE_PARAM_NAMES },
+  },
+  {
+    name: "list_characters",
+    title: "List ShapeScript characters",
+    description: CAST,
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: reads,
   },
   {
     name: MOTION_TOOL,
@@ -1093,7 +1110,7 @@ async function build(
   }
   const refs = [...ani.used].filter(isAvatarRef);
   const standing =
-    ani.used.has(ANI_AVATAR) || refs.length
+    ani.used.has(ANI_AVATAR) || ani.used.has("HatenaSensei.vrm") || refs.length
       ? {
           motions: ANI_MOTIONS.filter((name) => ani.used.has(motionFile(name))),
           ...(refs.length ? { avatars: refs } : {}),
@@ -1109,9 +1126,11 @@ async function build(
       ...(pose ? [describePoseAt(pose)] : []),
       ...(standing
         ? [
-            standing.avatars
-              ? `Not loaded here: ${[...(ani.used.has(ANI_AVATAR) ? [ANI_AVATAR] : []), ...standing.avatars].join(", ")}. The script was checked with a stand-in figure, so the size and counts below are not the real model's.`
-              : `${ANI_AVATAR} is not loaded here: the script was checked with a stand-in figure, so the size and counts below are not hers.`,
+            ani.used.has("HatenaSensei.vrm")
+              ? "Avatar geometry is checked with stand-ins. The viewer loads the selected models."
+              : standing.avatars
+                ? `Not loaded here: ${[...(ani.used.has(ANI_AVATAR) ? [ANI_AVATAR] : []), ...standing.avatars].join(", ")}. The script was checked with a stand-in figure, so the size and counts below are not the real model's.`
+                : `${ANI_AVATAR} is not loaded here: the script was checked with a stand-in figure, so the size and counts below are not hers.`,
           ]
         : []),
       describeShapeReport(report),
@@ -1610,6 +1629,14 @@ async function dispatch(
       );
     return text(JSON.stringify(await env.searchAvatars("", id)));
   }
+  if (name === "list_characters")
+    return text(
+      JSON.stringify({
+        characters: characters.map((c) =>
+          c.id === "ani" && !env.searchAvatars ? { ...c, vrm: ANI_AVATAR } : c,
+        ),
+      }),
+    );
   if (name === MOTION_TOOL) {
     const read = await motionInfo(args, {
       searchAvatars: env.searchAvatars,
@@ -1903,7 +1930,7 @@ function yomiAsked(
   if (!lines)
     return {
       refused:
-        "`yomi` is not as its description says (1 to 3 short lines, each { speaker, at, words: [{ text, reading }], accent } or { speaker, at, ys }, a reading in kana or empty for punctuation, no quotes or backslashes).",
+        "`yomi` is not as its description says (1 to 10 short lines, each { speaker, at, words: [{ text, reading }], accent } or { speaker, at, ys }, a reading in kana or empty for punctuation, no quotes or backslashes).",
     };
   return { lines, script: args.script as string };
 }

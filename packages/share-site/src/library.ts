@@ -31,6 +31,10 @@ const MEDIA = new Map(
   ]),
 );
 
+MEDIA.set(
+  "/assets/hatena/0.1.0/HatenaSensei.vrm",
+  "assets/hatena/0.1.0/HatenaSensei.vrm",
+);
 const PREVIEW_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 

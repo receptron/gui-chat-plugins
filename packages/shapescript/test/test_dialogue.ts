@@ -10,6 +10,7 @@
 // only this page's speech is cancelled; a dialogue works with no music; what
 // is wrong is said with its line; and the existing scripts are unchanged.
 
+import { keepSpeechTiming } from "../src/shapescript/speechTiming";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -30,6 +31,7 @@ import {
   decodeLineAudio,
   dialogueVtt,
   encodeLineAudio,
+  keepLineAudio,
   lineAudioOf,
   lineYomiOf,
   lipCues,
@@ -403,6 +405,29 @@ describe("dialogue: captions", () => {
       ),
     ),
   ).dialogue as ScriptDialogue;
+
+  it("pages long Japanese subtitles at spoken pauses on forward and backward seeks", () => {
+    const first = "真ん中で輝いているのが、太陽です、";
+    const last = "そして、この青い星が地球です。";
+    const base = dialogue.lines[0];
+    assert.ok(base);
+    const line = {
+      ...base,
+      start: 1,
+      end: 10,
+      text: first + last,
+    };
+    const audio = new Uint8Array(1);
+    keepLineAudio(line, audio);
+    keepSpeechTiming(audio, [
+      { text: first, start: 0, end: 2 },
+      { text: last, start: 3, end: 8 },
+    ]);
+    const at = (t: number) => captionsAt({ lines: [line] }, t)[0]?.text;
+    assert.equal(at(4), last);
+    assert.equal(at(3.9), first);
+    assert.equal(at(9), last);
+  });
 
   it("shows each line from its start until a while after it, or the speaker's next", () => {
     const at = (t: number) =>

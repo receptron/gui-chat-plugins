@@ -1042,6 +1042,7 @@ export interface ConversionOptions {
   /** The sound made of a `dialogue`'s `yomi` plans, as µ-law bytes by
    *  `yomiPlanKey`: a line with one is as a recorded one, its mouth timed by
    *  the sound. Without it the mouth is timed from the line's words. */
+  voiceForSpeaker?: (speaker:string)=>YomiPlan["preset"];
   yomiAudio?: ReadonlyMap<string, Uint8Array>;
   /** Evaluate every CSG block with this instead of three-bvh-csg: given the
    *  block's operation and its operands (in the block's own space, in the
@@ -4171,7 +4172,11 @@ export class Converter {
             throw said(error instanceof Error ? error.message : String(error));
           }
         }
-        if (yomi) audio = this.options.yomiAudio?.get(yomiPlanKey(yomi));
+        if (yomi) {
+          const preset = this.options.voiceForSpeaker?.(speaker);
+          if(preset) yomi = {...yomi, preset};
+          audio = this.options.yomiAudio?.get(yomiPlanKey(yomi));
+        }
         // Reader plans acquire their duration when the viewer rebuilds with audio.
         heard +=
           (yomi && yomiPlanSeconds(yomi)) ??

@@ -226,7 +226,7 @@ describe("the server, with the avatar", () => {
       assert.equal(result.isError, true, script);
       assert.match(
         words,
-        /The only VRMs here are the bundled `vrm "Ani\.vrm"` and public shared avatars by their exact ref/,
+        /The only VRMs here are the bundled `vrm "Ani\.vrm"` and `vrm "HatenaSensei\.vrm"` and public shared avatars by their exact ref/,
         script,
       );
       assert.match(words, /A URL is not accepted/, script);

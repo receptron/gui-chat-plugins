@@ -1,3 +1,4 @@
+import {castVoice} from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
 // lights (those of the plugin's View, so a model looks the same in both).
 import * as THREE from "three";
@@ -216,6 +217,7 @@ export function makeStage(holder: HTMLElement): Stage {
       const group = astToThreeJS(parseShapeScript(script), {
         ...(assets ? { textures: assets } : {}),
         ...(vrm ? { vrm } : {}),
+        voiceForSpeaker: castVoice,
         ...(voiced ? { yomiAudio: voiced } : {}),
       });
       clear();

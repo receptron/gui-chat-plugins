@@ -1,6 +1,7 @@
 // `yomi`: what present_shapescript takes and writes with a fake synthesizer,
 // the renderer's `/yomi`, and its host with a fake server and sound.
 
+import { castVoice } from "../src/characters";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
@@ -109,7 +110,7 @@ describe("present_shapescript's yomi", () => {
       { yomi: word("あ", "あ".repeat(65)) },
       { yomi: [{ ...LINE, accent: "今日は:?" }] },
       { yomi: [{ ...LINE, ys: "ja /<a:0>a<t:あ>/" }] },
-      { yomi: [LINE, LINE, LINE, LINE] },
+      { yomi: Array(11).fill(LINE) },
       { yomi: [{ ...LINE, at: -1 }] },
       { yomi: [{ ...LINE, at: MOST_YOMI_AT + 0.001 }] },
       { yomi: [{ ...LINE, url: "https://elsewhere.example/" }] },
@@ -522,4 +523,11 @@ describe("the renderer's speech", () => {
       await assert.rejects(host(JOB.lines));
     }
   });
+});
+
+it("maps speaker aliases to character voices", () => {
+  for (const name of ["hatena_sensei", "はてな先生", "ハテナ先生", "HatenaSensei"])
+    assert.equal(castVoice(name), "elder");
+  assert.equal(castVoice("Ani"), "heroine");
+  assert.equal(castVoice("guest"), undefined);
 });

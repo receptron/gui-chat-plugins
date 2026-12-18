@@ -11,6 +11,7 @@
 // and the device's own voice for the others) is `../sound`'s; nothing here
 // touches the DOM or makes a sound.
 
+import { captionAtTime } from "./speechTiming";
 import type { YomiPlan } from "./yomiPlan";
 
 /** The mouth shapes a line moves through: `anime.ts`'s vowels, and `n`
@@ -610,7 +611,10 @@ export function captionsAt(
       const [from, until] = captionSpan(dialogue, line);
       return time >= from - 1e-9 && time < until - 1e-9;
     })
-    .map(({ speaker, text }) => ({ speaker, text }));
+    .map((line) => ({
+      speaker: line.speaker,
+      text: captionAtTime({ ...line, audio: lineAudioOf(line) }, time),
+    }));
 }
 
 const vttTime = (seconds: number): string => {
