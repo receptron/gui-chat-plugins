@@ -64,6 +64,7 @@ function armAdvice(anis: VrmNode[]): string[] {
     !overhead(node) &&
     !node.motion &&
     !node.dance &&
+    !node.gestures?.some((g) => g.kind === "idle") &&
     !(moves(node, "left") && moves(node, "right"));
   const said = [
     ...(anis.some(overhead)

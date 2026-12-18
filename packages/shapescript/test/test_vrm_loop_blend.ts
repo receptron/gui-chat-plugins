@@ -51,11 +51,51 @@ describe("vrm motion loopBlend", () => {
     library = await loadVrmLibrary({
       "a.vrm": syntheticVrm(),
       "walk.vrma": syntheticVrma(),
+      "short.vrma": syntheticVrma({
+        edit(json) {
+          delete json.extensions.VRMC_vrm_animation.humanoid.humanBones
+            .leftUpperArm;
+        },
+      }),
     });
   });
   after(() => {
     made.forEach(disposeObject3D);
     library.dispose();
+  });
+
+  it("crossfades subsequent clips at their speeds without a root jump", () => {
+    const model = move(
+      "",
+      'then "walk.vrma" blend 0.4 speed 2\nthen "walk.vrma" blend 0.3',
+    );
+    close(lengthOf(model), 4.3, "sequence");
+    for (const t of [1.6, 2, 2.3, 2.6]) {
+      assert.ok(
+        hipsAt(model, t - 0.001).distanceTo(hipsAt(model, t + 0.001)) < 0.01,
+      );
+      assert.ok(
+        spineAt(model, t - 0.001).angleTo(spineAt(model, t + 0.001)) < 0.025,
+      );
+    }
+    assert.throws(() => move("", 'then "walk.vrma" blend 1.1'), /half/);
+  });
+
+  it("fills missing arm tracks through clip changes", () => {
+    const model = move(
+      "",
+      'then "short.vrma" blend 0.4\nthen "walk.vrma" blend 0.4',
+    );
+    for (const t of [1, 2, 2.8, 3.6, 4.9]) {
+      const q = boneAt(model, "leftUpperArm", t).quaternion;
+      close(q.length(), 1, "unit quaternion");
+      if (t === 2.8)
+        close(
+          q.angleTo(new THREE.Quaternion(0, 0, -Math.SQRT1_2, Math.SQRT1_2)),
+          0,
+          "relaxed",
+        );
+    }
   });
 
   it("shortens the whole by each overlap, at its speed", () => {

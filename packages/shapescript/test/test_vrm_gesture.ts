@@ -11,6 +11,8 @@ import { loadVrmLibrary, type LoadedVrmLibrary } from "../src/vrm/index";
 import { syntheticVrm } from "./syntheticVrm";
 import { syntheticVrma } from "./syntheticVrma";
 
+import { keepSpeechTiming, speechCue } from "../src/shapescript/speechTiming";
+import { yomiPlanKey } from "../src/shapescript/yomiPlan";
 let library: LoadedVrmLibrary;
 const made: THREE.Object3D[] = [];
 
@@ -90,6 +92,93 @@ describe("vrm gesture", () => {
     near(place(model, "leftHand", 0.999), rest);
     assert.ok(place(model, "leftHand", 1.25).distanceTo(rest) > 0.3);
     near(place(model, "leftHand", 2.001), rest);
+  });
+
+  it("claps twice per second with the wrists close at contact", () => {
+    const model = build("gesture clap start 0 duration 2");
+    const gap = (t: number) =>
+      place(model, "leftHand", t).distanceTo(place(model, "rightHand", t));
+    assert.ok(gap(0.75) < 0.08, String(gap(0.75)));
+    assert.ok(gap(1) > 0.2);
+  });
+
+  it("relaxes both arms, adds breathing and can be scrubbed", () => {
+    const idle = build("idle natural duration 6 intensity 0.6");
+    for (const side of ["left", "right"]) {
+      assert.ok(
+        place(idle, side + "UpperArm", 1).y - place(idle, side + "Hand", 1).y >
+          0.35,
+      );
+    }
+    const at = turn(idle, "spine", 1);
+    assert.ok(at.angleTo(turn(idle, "spine", 3)) > 0.01);
+    same(at, turn(idle, "spine", 1), "seek");
+    for (const kind of [
+      "present left",
+      "chest right",
+      "think left",
+      "explain right",
+      "beckon left",
+      "open",
+      "shrug",
+      "surprise",
+      "bow",
+    ]) {
+      const model = build(
+        "idle natural duration 4 intensity 0.6\ngesture " +
+          kind +
+          " start 1 duration 2 weight 0.7",
+      );
+      const boneName =
+        kind === "bow"
+          ? "spine"
+          : kind.endsWith("right")
+            ? "rightUpperArm"
+            : "leftUpperArm";
+      assert.ok(
+        turn(model, boneName, 2).angleTo(turn(idle, boneName, 2)) > 0.05,
+        kind,
+      );
+      same(turn(model, boneName, 3.5), turn(idle, boneName, 3.5), kind);
+    }
+  });
+
+  it("anchors a pose to the speaker's synthesized words even after seeking", () => {
+    const ys = "ja /<a:0>a<t:あ> i<t:い>/";
+    const bytes = new Uint8Array(32000);
+    keepSpeechTiming(bytes, [
+      { text: "あ", start: 0.3, end: 0.6 },
+      { text: "い", start: 1.25, end: 1.6 },
+    ]);
+    const script = `dialogue {
+      line "A" at 1 "あい" yomi "${ys}"
+    }
+    vrm "a.vrm" {
+      name "A"
+      gesture nod on "い" offset -0.25 duration 0.5
+      gaze target 1 1 2 on "あ" duration 0.3
+      reach left target 0.3 1 0.4 on "い" duration 0.5
+    }`;
+    const model = astToThreeJS(parseShapeScript(script), {
+      vrm: library,
+      yomiAudio: new Map([[yomiPlanKey({ version: 2, ys }), bytes]]),
+    });
+    made.push(model);
+    const rest = turn(model, "head", 0);
+    assert.ok(turn(model, "head", 2.25).angleTo(rest) > 0.1);
+    same(turn(model, "head", 1.95), rest, "before");
+    assert.equal(
+      speechCue(
+        [
+          { text: "あい", start: 0, end: 2 },
+          { text: "あい", start: 4, end: 6, audio: bytes },
+        ],
+        "い",
+        2,
+      ),
+      5.25,
+    );
+    assert.throws(() => build('gesture nod on "missing"'), /speech cue/);
   });
 
   it("nods down and shakes from side to side", () => {

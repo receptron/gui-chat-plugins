@@ -1,3 +1,4 @@
+import { speechCue } from "./speechTiming";
 import * as THREE from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -2512,10 +2513,17 @@ export class Converter {
       : 0;
     if (!(plant >= 0 && plant <= 1))
       throw refuse(`needs its \`motion\` \`plant\` from 0 to 1, not ${plant}`);
+    const next = asked.transitions ?? [];
+    if (next.length > 15) throw refuse("at most 16 motion clips");
+    const transitions = next.map((clip) => ({
+      motion: this.vrmClip("motion", clip.name, refuse),
+      blend: this.evaluator.evaluateToNumber(clip.blend),
+      speed: clip.speed ? this.evaluator.evaluateToNumber(clip.speed) : 1,
+    }));
     this.tracks.push(
       ...vrmMotionTracks(
         group,
-        { motion, speed, repeat, loopBlend, plant },
+        { motion, speed, repeat, loopBlend, plant, transitions },
         refuse,
         asked.line ?? node.line,
       ),
@@ -2604,6 +2612,32 @@ export class Converter {
     );
   }
 
+  private cueTime(
+    node: VrmNode,
+    anchor: NonNullable<VrmGazeNode["anchor"]>,
+    refuse: (why: string) => Error,
+  ): number {
+    const name =
+      node.properties.name === undefined
+        ? undefined
+        : String(this.evaluator.evaluate(node.properties.name));
+    const lines = this.dialogue
+      ? this.dialogueLines().filter((line) => line.speaker === name)
+      : [];
+    const at = speechCue(lines, anchor.phrase, anchor.occurrence);
+    if (at === undefined)
+      throw refuse(
+        "cannot find speech cue " +
+          JSON.stringify(anchor.phrase) +
+          " in preceding dialogue for " +
+          (name ?? "an unnamed speaker"),
+      );
+    return Math.max(
+      0,
+      at + (anchor.offset ? this.evaluator.evaluateToNumber(anchor.offset) : 0),
+    );
+  }
+
   /** A `vrm`'s `gesture` lines, over its own tracks (from `first` on). */
   private gestureVrm(
     node: VrmNode,
@@ -2621,7 +2655,9 @@ export class Converter {
       const at = `its \`gesture\` on line ${line.line}`;
       const number = (value: Expression): number =>
         this.evaluator.evaluateToNumber(value);
-      const start = number(line.start);
+      const start = line.anchor
+        ? this.cueTime(node, line.anchor, refuse)
+        : number(line.start);
       const duration = number(line.duration);
       if (!(start >= 0))
         throw refuse(`needs ${at} to \`start\` at 0 or more, not ${start}`);
@@ -2638,7 +2674,16 @@ export class Converter {
         throw refuse(
           `needs ${at} to have a \`blend\` from 0 to half its \`duration\`, not ${blend}`,
         );
+      const weight = line.weight
+        ? number(line.weight)
+        : line.kind === "idle"
+          ? 0.4
+          : 1;
+      if (!(weight >= 0 && weight <= 1))
+        throw refuse("gesture weight must be from 0 to 1");
       const gesture: VrmGesture = {
+        weight,
+        relax: line.kind === "idle" && !node.motion && !node.dance,
         kind: line.kind,
         start,
         duration,
@@ -2789,12 +2834,18 @@ export class Converter {
   /** The numbers of a `gaze` or a `reach` line. */
   private vrmAim(
     command: "gaze" | "reach",
-    asked: Pick<VrmGazeNode, "start" | "duration" | "blend" | "weight">,
+    asked: Pick<
+      VrmGazeNode,
+      "start" | "duration" | "blend" | "weight" | "anchor"
+    >,
     refuse: (why: string) => Error,
+    node: VrmNode,
   ): VrmGazeAim["timing"] {
     const number = (value: Expression | undefined, otherwise: number) =>
       value ? this.evaluator.evaluateToNumber(value) : otherwise;
-    const start = number(asked.start, 0);
+    const start = asked.anchor
+      ? this.cueTime(node, asked.anchor, refuse)
+      : number(asked.start, 0);
     const duration = number(asked.duration, 0);
     if (!(start >= 0))
       throw refuse(
@@ -2841,7 +2892,12 @@ export class Converter {
   private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
     const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
     const refuse = (why: string): Error => new Error(`${what} ${why}`);
-    const timing = this.vrmAim("gaze", gaze, refuse);
+    const timing = this.vrmAim("gaze", gaze, refuse, node);
+    if (gaze.lag) {
+      timing.lag = this.evaluator.evaluateToNumber(gaze.lag);
+      if (!(timing.lag >= 0 && timing.lag < timing.duration))
+        throw refuse("gaze lag must be nonnegative and shorter than duration");
+    }
     const target = Array.isArray(gaze.target)
       ? this.vrmAimPoint("gaze", gaze.target, refuse)
       : gaze.target;
@@ -2870,7 +2926,7 @@ export class Converter {
   private reachVrm(node: VrmNode, group: THREE.Group, what: string): void {
     const refuse = (why: string): Error => new Error(`${what} ${why}`);
     for (const reach of node.reach ?? []) {
-      const timing = this.vrmAim("reach", reach, refuse);
+      const timing = this.vrmAim("reach", reach, refuse, node);
       const target = Array.isArray(reach.target)
         ? this.vrmAimPoint("reach", reach.target, refuse)
         : reach.target;
