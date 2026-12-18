@@ -479,7 +479,7 @@ const first = (library: boolean, yomi: boolean): string =>
     "```",
     "",
     "- A higher `speed` plays `Talk.vrma`'s gestures at a faster tempo, not larger; for calm speech leave it out, even at 1. Mouth keys are silent: speech to be heard needs the actual recording in a `dialogue` (above), never an unasked browser voice.",
-    '- Leap, ONLY for one Ani (bundled, or version 0.20.1 from the library) at default position, orientation and size, played once: apex about 0.8 s at speed 1, 1.6 s at speed 0.5. Tested at 0.5: `cube` named "hurdle", `size 1.2 0.28 0.05`, `position 0 0.14 0.09`. Claim no such numbers for a moved Ani or another avatar.',
+    '- Leap, ONLY for one Ani (bundled, or version 0.20.1 or 0.20.2 from the library) at default position, orientation and size, played once: apex about 0.8 s at speed 1, 1.6 s at speed 0.5. Tested at 0.5: `cube` named "hurdle", `size 1.2 0.28 0.05`, `position 0 0.14 0.09`. Claim no such numbers for a moved Ani or another avatar.',
     "",
     "# ShapeScript reference",
     "",

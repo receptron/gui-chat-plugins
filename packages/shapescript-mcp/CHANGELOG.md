@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `get_motion_info` and the Leap advice also hold for the library's Ani 0.20.2 (SHA-256
+  `d3f4d2b0…`, same library id), which matched all eight motions exactly in `motion-data --verify`;
+  0.20.1 still holds. "Ani" resolves to 0.20.2 when it is the latest.
+
 - The view and a shared model's page may import modules from
   `https://share.mulmocast.com` for the speech Worker (the page's CSP allows only `/yomi/v1/`
   there; the MCP view's `resourceDomains` names the origin).

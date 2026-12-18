@@ -473,8 +473,8 @@ Run it again when `ANI_COMMIT` or the engine's retargeting of a VRM Animation ch
 
 **Which model.** Omitted or `"Ani.vrm"` is the bundled file. `"Ani"` asks `searchAvatars` for the
 latest public version of the library's Ani; an exact ref of hers needs no lookup. Both are answered
-only where the file's SHA-256 is the verified one (`src/motionEquivalence.ts`, now version 0.20.1,
-`79027667…`), and the answer adds `resolvedRef`, `sha256`, `verification` and `caveats`. Any other
+only where the file's SHA-256 is a verified one (`src/motionEquivalence.ts`: version 0.20.1,
+`79027667…`, and the latest, 0.20.2, `d3f4d2b0…`), and the answer adds `resolvedRef`, `sha256`, `verification` and `caveats`. Any other
 version, avatar or name is refused. To verify a file, without writing anything:
 
 ```bash

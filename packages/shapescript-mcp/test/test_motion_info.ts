@@ -13,7 +13,11 @@ import {
   type ToolResult,
 } from "../src/index";
 import { LIBRARY_ANI_ID } from "../src/libraryAni";
-import { comparedWithStill, VERIFIED_AVATAR } from "../src/motionEquivalence";
+import {
+  comparedWithStill,
+  VERIFIED_AVATAR,
+  VERIFIED_AVATARS,
+} from "../src/motionEquivalence";
 import {
   ANI_BASE,
   ANI_FILES,
@@ -277,6 +281,19 @@ describe("get_motion_info for the library's Ani", () => {
       assert.equal(info.model, ref);
       assert.equal(info.resolvedRef, ref);
       assert.equal(info.sha256, sha256);
+    }
+  });
+
+  it("takes every verified version, and the latest is the last", async () => {
+    assert.ok(VERIFIED_AVATARS.length >= 2);
+    assert.equal(ref, VERIFIED_AVATARS.at(-1)?.ref);
+    assert.match(ref, /\/0\.20\.2\//);
+    assert.ok(VERIFIED_AVATARS.some((one) => /\/0\.20\.1\//.test(one.ref)));
+    for (const one of VERIFIED_AVATARS) {
+      assert.ok(one.ref.endsWith(`/${one.sha256}.vrm`));
+      const info = await answered(one.ref);
+      assert.equal(info.resolvedRef, one.ref);
+      assert.equal(info.sha256, one.sha256);
     }
   });
 
