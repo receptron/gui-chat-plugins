@@ -148,7 +148,8 @@ export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r3.html`;
 /** The addresses earlier releases gave the view. A host that kept a tool's
  *  description from then asks for the view by the address in it, and is
  *  answered with the view of today under the address it asked by. They are
- *  not listed, and no tool names them. */
+ *  listed after today's (a client may check a uri against `resources/list`
+ *  before reading it), but no tool names them. */
 export const EARLIER_VIEW_URIS: readonly string[] = [
   "ui://shapescript/view-0.18.0-r2.html",
   "ui://shapescript/view-0.18.0.html",
@@ -2046,6 +2047,16 @@ async function answer(
             title: "A 3D model, shown",
             mimeType: VIEW_TYPE,
           },
+          // Listed after today's so a client that checks a uri against the
+          // list before reading it does not refuse an address it kept.
+          ...EARLIER_VIEW_URIS.map((uri) => ({
+            uri,
+            name: uri
+              .replace(/^ui:\/\/shapescript\//, "")
+              .replace(/\.html$/, ""),
+            title: "A 3D model, shown",
+            mimeType: VIEW_TYPE,
+          })),
         ],
       };
     case "resources/templates/list":

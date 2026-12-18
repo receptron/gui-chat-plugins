@@ -66,7 +66,9 @@ it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
 Its address has the version in it (`VIEW_URI`), the only one
-listed; the addresses of earlier releases (`EARLIER_VIEW_URIS`) are still answered, with today's view under the address
+the tools name; `resources/list` gives it first and then the addresses of earlier releases
+(`EARLIER_VIEW_URIS`, each with a name of its own), for clients that check a uri against the list
+before reading, and they are still answered, with today's view under the address
 asked by, because a host keeps one: ChatGPT asked for 0.2.0's after 0.2.1 was deployed, the
 server refused, and a refusal there is its "Could not open widget". It
 builds the script again with the same engine that checked it on the server and draws it with the

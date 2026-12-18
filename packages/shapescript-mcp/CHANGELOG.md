@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`resources/list` also lists the addresses of earlier releases** (`EARLIER_VIEW_URIS`), after
+  today's view and with the same type and a name each of their own, for clients that check a uri
+  against the list before `resources/read`. Today's entry is unchanged; the tools name only today's
+  view, and reads and what is answered are as they were.
+
 - **`torus` size `D t D`, `D D t`, `t D D`** (0 < t < D/2) is outer diameter D and tube diameter t,
   the ring in XZ, XY or YZ (engine fix from `@gui-chat-plugin/shapescript`); the tool guidance says so.
 - **Save Movie and GIF** in the view, for a model that moves. **Save Movie** records one full
