@@ -1026,3 +1026,54 @@ describe("physics evidence for a chain reaction", () => {
       );
   });
 });
+
+describe("sampled overlap advice", () => {
+  const tile = (x: number, t: number) => `animate {
+ ease linear
+ key 0 position ${x} 0.33 0 orientation 0
+ key ${t} orientation 0
+ key ${t + 0.25} orientation 0.105
+ key ${t + 0.43} orientation 0.42
+ cube {
+ position 0 0.18 0
+ size 0.036 0.36 0.21
+ }
+ }`;
+  it("reports the intersection during the fall even when the final pose clears", async () => {
+    const script = [tile(-1, 29), tile(-0.852, 29.25)].join("\n");
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const said = wordsOf(
+        await callTool(tool, { title: "Tiles", script, time: 30 }),
+      );
+      assert.match(
+        said,
+        /Overlap warning: cube .*line 1\).*line 12\) at 29\..*rigid-body physics/,
+      );
+    }
+  });
+  it("ignores parallel tiles and permanent overlap", async () => {
+    for (const x of [-0.852, -1]) {
+      const script = [tile(-1, 29), tile(x, 29)].join("\n");
+      assert.doesNotMatch(
+        wordsOf(await callTool(CHECK_TOOL, { script })),
+        /Overlap warning/,
+      );
+    }
+  });
+  it("checks between keys and ignores tangency", async () => {
+    for (const y of [0, 1]) {
+      const script = `cube
+ animate {
+ key 0 position -2 ${y} 0
+ key 1 position 2 ${y} 0
+ sphere
+ }`;
+      assert.equal(
+        wordsOf(await callTool(CHECK_TOOL, { script })).includes(
+          "Overlap warning",
+        ),
+        y === 0,
+      );
+    }
+  });
+});

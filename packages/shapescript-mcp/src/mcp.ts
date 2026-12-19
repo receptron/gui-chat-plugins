@@ -7,6 +7,7 @@
 // nothing kept. Written out by hand, as MulmoGames' server is, so that it runs
 // anywhere a Request can be answered: a Cloudflare Worker, a Firebase
 // function, node's own http (scripts/dev.ts).
+import { overlapAdvice } from "./overlap";
 import { physicsRule, rampExample, physicsAdvice } from "./physicsAdvice";
 import type { Object3D } from "three";
 import {
@@ -1218,7 +1219,7 @@ async function build(
       );
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
-    lines.push(...physicsAdvice(nodes, info.physics));
+    lines.push(...overlapAdvice(group), ...physicsAdvice(nodes, info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));
     const stage = describeStage(info);
     if (stage) lines.push(stage);

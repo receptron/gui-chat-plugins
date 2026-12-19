@@ -390,6 +390,7 @@ export {
   // A tool's or a download's optional `time`: one way in for all of them.
   poseTimeOf,
   poseModelAt,
+  poseMatrixAt,
   describePoseAt,
   // A model's whole motion as samples a file plays: what a GLB's animation
   // and a USDZ's time samples are both written from.
