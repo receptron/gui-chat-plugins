@@ -967,6 +967,62 @@ it("returns both characters with their acting and voice profiles", async () => {
 
 it("includes profiles even for hosts without list_characters", async () => {
   const guide = wordsOf(await callTool(GUIDE_TOOL, {}));
-  for (const word of ["ツンデレ", "落ち着いて説得力", "heroine", "elder", "hatena_sensei", "HatenaSensei.vrm", "relaxed"])
+  for (const word of [
+    "ツンデレ",
+    "落ち着いて説得力",
+    "heroine",
+    "elder",
+    "hatena_sensei",
+    "HatenaSensei.vrm",
+    "relaxed",
+  ])
     assert.ok(guide.includes(word), word);
+});
+
+describe("physics evidence for a chain reaction", () => {
+  it("flags keyed motion in both tools without rejecting the scene", async () => {
+    const sphere = `animate {
+      key 0 position 0 2 0
+      key 1 position 1 1 0
+      key 2 position 2 0 0
+      key 3 position 3 1 0
+      key 4 position 4 0 0
+      sphere
+    }`;
+    const tile = `animate {
+      key 0 orientation 0
+      key 1 orientation 0.2
+      key 2 orientation 0.4
+      cube
+    }`;
+    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+      const said = wordsOf(
+        await callTool(tool, {
+          title: "Chain",
+          script: [sphere, tile, tile, tile].join("\n"),
+        }),
+      );
+      assert.match(said, /sphere motion at line 1 and 3 cube rotations/);
+      assert.match(said, /No impacts were verified/);
+    }
+    assert.doesNotMatch(
+      wordsOf(await callTool(CHECK_TOOL, { script: tile })),
+      /Physics advisory/,
+    );
+  });
+  it("runs the guide sample and follows all twelve tiles to one bell strike", async () => {
+    const guide = wordsOf(await callTool(GUIDE_TOOL, {}));
+    const script = guide
+      .split("## Ball, two ramps")[1]
+      ?.match(/physics \{[\s\S]*?\n\}\n(?=\n)/)?.[0];
+    assert.ok(script);
+    const said = wordsOf(await callTool(CHECK_TOOL, { script }));
+    assert.match(said, /Impacts that sound: 1 .*bell/);
+    assert.match(said, /ball#1\/box#6 /);
+    for (let i = 6; i <= 17; i++)
+      assert.ok(
+        said.includes([`box#${i}`, `box#${i + 1}`].sort().join("/")),
+        said,
+      );
+  });
 });

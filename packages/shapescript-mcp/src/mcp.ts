@@ -7,6 +7,7 @@
 // nothing kept. Written out by hand, as MulmoGames' server is, so that it runs
 // anywhere a Request can be answered: a Cloudflare Worker, a Firebase
 // function, node's own http (scripts/dev.ts).
+import { physicsRule, rampExample, physicsAdvice } from "./physicsAdvice";
 import type { Object3D } from "three";
 import {
   astToThreeJS,
@@ -370,6 +371,7 @@ const MOVIE =
   "An animated model, a `vrm` included, can be saved by the user with Save Movie (an MP4 or WebM their browser records, with the music and Yomi audio mixed in; the device's own text-to-speech is not, and captions are not burned in) or as a short silent GIF of its first 10 s, in views that support them.";
 
 const instructions = (library: boolean, yomi: boolean): string[] => [
+  physicsRule,
   "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no 3D file downloads). " +
     MOVIE,
   `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
@@ -541,7 +543,10 @@ const first = (library: boolean, yomi: boolean): string =>
 /** The language reference: the one the engine's own tool carries, so the two
  *  cannot drift apart. */
 export const guide = (library = false, yomi = false): string =>
-  `${first(library, yomi)}${TOOL_DEFINITION.parameters.properties.script.description}`;
+  `${first(library, yomi)}
+${physicsRule}
+${rampExample}
+${TOOL_DEFINITION.parameters.properties.script.description}`;
 
 const SCRIPT_INPUT = {
   type: "string",
@@ -627,7 +632,7 @@ const TOOLS = [
   {
     name: CHECK_TOOL,
     title: "Check a ShapeScript model",
-    description: `Builds a ShapeScript model without showing it. Returns the mistake with its line when it does not build, and otherwise the report of what was built: size, mesh and triangle counts, what each CSG block did, and warnings, with a picture of the model in four views for you to look at. Use it for a model of many parts, to see and correct it before the user does; ${PRESENT_TOOL} builds and answers in the same way.`,
+    description: `Builds a ShapeScript model without showing it. ${physicsRule} Returns the mistake with its line when it does not build, and otherwise the report of what was built: size, mesh and triangle counts, what each CSG block did, and warnings, with a picture of the model in four views for you to look at. Use it for a model of many parts, to see and correct it before the user does; ${PRESENT_TOOL} builds and answers in the same way.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -1101,13 +1106,15 @@ async function build(
         message: `The script is longer than ${MOST_SCRIPT_BYTES} bytes. Use loops and \`define\` rather than writing each part out.`,
       },
     };
+  let nodes: ReturnType<typeof parseShapeScript>;
   let group: Object3D;
   const ani = standIn();
   try {
     // Without its pictures, but for the ones a shape lays by its own
     // coordinates (a character's head): the pictures drawn here show plain
     // colours.
-    group = astToThreeJS(parseShapeScript(script), {
+    nodes = parseShapeScript(script);
+    group = astToThreeJS(nodes, {
       textures: assets,
       drawTextures: "mapped",
       vrm: ani.library,
@@ -1211,6 +1218,7 @@ async function build(
       );
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
+    lines.push(...physicsAdvice(nodes, info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));
     const stage = describeStage(info);
     if (stage) lines.push(stage);
