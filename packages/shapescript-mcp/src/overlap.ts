@@ -3,19 +3,24 @@ import {
   poseMatrixAt,
   type PoseTrack,
 } from "@gui-chat-plugin/shapescript";
-import { Box3, Mesh, Object3D, Sphere, Vector3 } from "three";
+import { Box3, Group, Matrix4, Mesh, Object3D, Sphere, Vector3 } from "three";
 import { OBB } from "three/examples/jsm/math/OBB.js";
 
-// Compare siblings in their common frame. Sampling individual tracks leaves
+// Compare within the nearest common animated frame. Sampling individual tracks leaves
 // the requested still, the avatar and all other animation effects untouched.
-function primitive(child: Object3D, track?: PoseTrack) {
+function primitive(
+  child: Object3D,
+  before: Matrix4,
+  local: Matrix4,
+  track?: PoseTrack,
+) {
   if (!(child instanceof Mesh) || !child.visible) return;
   const geometry = child.geometry;
   const round = geometry.type === "SphereGeometry";
   if (!round && geometry.type !== "BoxGeometry") return;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const bounds: Box3 = geometry.boundingBox;
-  const local = child.matrix.clone();
+
   const name = round ? "sphere" : "cube";
   return {
     track,
@@ -23,7 +28,9 @@ function primitive(child: Object3D, track?: PoseTrack) {
       ? name + " (animate line " + track.line + ")"
       : "static " + name,
     at(time: number) {
-      const matrix = track ? poseMatrixAt(track, time).multiply(local) : local;
+      const matrix = track
+        ? poseMatrixAt(track, time).premultiply(before).multiply(local)
+        : local;
       if (matrix.determinant() <= 0) return;
       const box = new OBB().fromBox3(bounds).applyMatrix4(matrix);
       bounds.getCenter(box.center).applyMatrix4(matrix);
@@ -59,9 +66,30 @@ function intersects(a: OBB | Sphere, b: OBB | Sphere) {
 export function overlapAdvice(group: Object3D): string[] {
   const tracks = animationOf(group)?.tracks;
   if (!tracks) return [];
+  // A static group can wrap the animate block or the primitive inside it.
+  // Compose each placement once, stopping at independently moving frames.
+  const animated = new Set(tracks.map((t) => t.target));
+  function collect(
+    root: Object3D,
+    bodies: Body[],
+    before: Matrix4,
+    track?: PoseTrack,
+    local = new Matrix4(),
+  ) {
+    for (const child of root.children) {
+      if (!child.visible || animated.has(child)) continue;
+      const placement = local.clone().multiply(child.matrix);
+      if (child instanceof Group)
+        collect(child, bodies, before, track, placement);
+      else {
+        const body = primitive(child, before, placement, track);
+        if (body) bodies.push(body);
+      }
+    }
+  }
   const families = new Map<Object3D, { bodies: Body[]; times: Set<number> }>();
   for (const t of tracks) {
-    const parent = t.target.parent;
+    let parent = t.target.parent;
     if (
       !parent ||
       !t.line ||
@@ -70,9 +98,13 @@ export function overlapAdvice(group: Object3D): string[] {
       !(t.position || t.orientation)
     )
       continue;
-    const bodies = t.target.children
-      .map((o) => primitive(o, t))
-      .filter((b): b is Body => !!b);
+    const before = new Matrix4();
+    while (parent !== group && parent.parent && !animated.has(parent)) {
+      before.premultiply(parent.matrix);
+      parent = parent.parent;
+    }
+    const bodies: Body[] = [];
+    collect(t.target, bodies, before, t);
     if (!bodies.length) continue;
     const family = families.get(parent) ?? { bodies: [], times: new Set([0]) };
     const { times } = family;
@@ -96,10 +128,7 @@ export function overlapAdvice(group: Object3D): string[] {
   for (const [parent, { bodies, times }] of families) {
     const sorted = [...times].sort((a, b) => a - b);
     const moving = bodies.length;
-    for (const child of parent.children) {
-      const fixed = primitive(child);
-      if (fixed) bodies.push(fixed);
-    }
+    collect(parent, bodies, new Matrix4());
     const count = Math.min(
       sorted.length,
       Math.floor(budget / (moving * bodies.length)),

@@ -976,6 +976,7 @@ type Built =
   | {
       ok: true;
       described: string;
+      hasOverlap: boolean;
       report: ShapeReport;
       sheet: Uint8Array | null;
       /** The five views of a character, when asked for (`inspect`): null
@@ -1219,7 +1220,9 @@ async function build(
       );
     if (info.skeletons) lines.push(describeSkeletons(info.skeletons));
     if (info.physics) lines.push(describePhysics(info.physics));
-    lines.push(...overlapAdvice(group), ...physicsAdvice(nodes, info.physics));
+    const overlaps = overlapAdvice(group);
+    lines.unshift(...overlaps);
+    lines.push(...physicsAdvice(nodes, info.physics));
     if (info.jingle) lines.push(describeJingle(info.jingle));
     const stage = describeStage(info);
     if (stage) lines.push(stage);
@@ -1240,6 +1243,7 @@ async function build(
         : undefined;
     return {
       ok: true,
+      hasOverlap: overlaps.length > 0,
       described: lines.join("\n"),
       report,
       sheet,
@@ -1904,9 +1908,10 @@ async function check(
     ? await reviewed(env, args.script as string, built.textures, size)
     : undefined;
   const warned = Boolean(built.report.warnings.length);
-  const next = advice.length
-    ? `${warned ? "Correct each warning. " : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
-    : `${warned ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
+  const next =
+    advice.length || built.hasOverlap
+      ? `${warned ? "Correct each warning. " : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
+      : `${warned ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
   const answered = withPicture(
     `The script builds.\n${built.described}${receivedNote(sent)}\n${advised}${next}${pending}${skippedNote(built)}`,
     built,
@@ -2056,11 +2061,13 @@ async function present(
     : "";
   return withPicture(
     `"${title}" is shown to the user: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
-      warned
-        ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
-        : built.sheet
-          ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
-          : "Tell the user it is shown, in a line; do not repeat the script."
+      built.hasOverlap
+        ? `For unintended intersections, fix the motion and recheck before calling ${PRESENT_TOOL} again. If unresolved, tell the user which parts overlap and when. Intentional overlaps can stay.`
+        : warned
+          ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
+          : built.sheet
+            ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
+            : "Tell the user it is shown, in a line; do not repeat the script."
     }${sound}${skippedNote(built)}${sharing}`,
     built,
     {

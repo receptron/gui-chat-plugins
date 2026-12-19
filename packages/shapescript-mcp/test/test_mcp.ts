@@ -1077,3 +1077,40 @@ describe("sampled overlap advice", () => {
     }
   });
 });
+
+it("checks dominoes in separate groups in the apparatus frame", async () => {
+  const tile = (x: number, t: number) => `group {
+ position ${x} .605 0
+ animate {
+ key ${t} orientation 0 0 0
+ key ${t + 0.25} orientation .073 0 0
+ key ${t + 0.54} orientation .35 0 0
+ cube {
+ position -.018 .121 0
+ size .036 .242 .16
+ }
+ }
+}`;
+  const scene = (x: number) => `group {
+ position 0 0 1
+ animate {
+ key 22 size .001
+ key 22.65 size 1
+ key 34.25 size 1
+ key 34.75 size .001
+ ${tile(0.19, 30)}
+ ${tile(x, 30.25)}
+ }
+}`;
+  for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    const said = wordsOf(
+      await callTool(tool, { title: "Tiles", script: scene(0.274) }),
+    );
+    assert.match(said, /Overlap warning: cube .* and cube .* at 30\./);
+    if (tool === PRESENT_TOOL) assert.match(said, /If unresolved/);
+  }
+  assert.doesNotMatch(
+    wordsOf(await callTool(CHECK_TOOL, { script: scene(0.8) })),
+    /Overlap warning/,
+  );
+});
