@@ -250,9 +250,10 @@ describe("the view's speech plans", () => {
     });
     const result = await host(Array(8).fill(LINES[0]));
     assert.deepEqual(counts, [5, 3]);
-    assert.deepEqual(result.map((p) => p.ys), [
-      "ja 1", "ja 1", "ja 1", "ja 1", "ja 1", "ja 2", "ja 2", "ja 2",
-    ]);
+    assert.deepEqual(
+      result.map((p) => p.ys),
+      ["ja 1", "ja 1", "ja 1", "ja 1", "ja 1", "ja 2", "ja 2", "ja 2"],
+    );
   });
 
   it("sends nothing past its bounds", async () => {

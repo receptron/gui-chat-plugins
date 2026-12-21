@@ -56,8 +56,9 @@ it("clips a sloping mesh to a concave boundary and roots tufts on the same plane
 });
 it("selects an imported node, including its placement, without changing the GLB", async () => {
   const model = await loadGlb(await shapeScriptToGlb(slope), false);
-  model.children[0]!.name = "Fairway";
-  const extra = model.children[0]!.clone();
+  assert.ok(model.children[0]);
+  model.children[0].name = "Fairway";
+  const extra = model.children[0].clone();
   extra.position.x = 50;
   extra.name = "Other";
   model.add(extra);
@@ -76,8 +77,8 @@ grass {
     assert.equal(root.children.length, direct ? 1 : 2);
     const turf = root.children.at(-1) as Mesh;
     turf.geometry.computeBoundingBox();
-    assert.deepEqual(turf.geometry.boundingBox!.min.toArray(), [10, 1, 2]);
-    assert.deepEqual(turf.geometry.boundingBox!.max.toArray(), [18, 7, 10]);
+    assert.deepEqual(turf.geometry.boundingBox?.min.toArray(), [10, 1, 2]);
+    assert.deepEqual(turf.geometry.boundingBox?.max.toArray(), [18, 7, 10]);
     assert.throws(
       () =>
         astToThreeJS(parseShapeScript(script.replace("Fairway", "Bad")), opts),
@@ -109,6 +110,6 @@ it("uses a horizontal fill and an explicit polygon as terrain", () => {
   ]) {
     const script = `grass {\n type rough\n count 1\n surface {\n${shape}\n }\n}`;
     const root = astToThreeJS(parseShapeScript(script));
-    assert.equal(root.children[0]!.children.length, 1);
+    assert.equal(root.children[0]?.children.length, 1);
   }
 });

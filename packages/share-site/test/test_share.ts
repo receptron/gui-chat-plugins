@@ -552,15 +552,20 @@ it("serves only the current visible version and retries failed R2 cleanup", asyn
   db.raw.exec("UPDATE works SET hidden=1");
   assert.equal((await preview()).status, 404);
   assert.equal((await get()).status, 404);
-  const publishPart = db.raw.prepare("UPDATE works SET part=?,asset_key=?,hidden=0 WHERE id='aaaaaaaaaa'");
-  publishPart.run(JSON.stringify({path:"alice/ball",version:1,textureKey:key}),key);
-  publishPart.run(JSON.stringify({path:"alice/ball",version:2}),null);
-  assert.equal((await preview()).status,200);
-  assert.equal((await get()).status,404);
-  await sweepTextures(db,bucket);
-  assert.deepEqual(deleted,[]);
+  const publishPart = db.raw.prepare(
+    "UPDATE works SET part=?,asset_key=?,hidden=0 WHERE id='aaaaaaaaaa'",
+  );
+  publishPart.run(
+    JSON.stringify({ path: "alice/ball", version: 1, textureKey: key }),
+    key,
+  );
+  publishPart.run(JSON.stringify({ path: "alice/ball", version: 2 }), null);
+  assert.equal((await preview()).status, 200);
+  assert.equal((await get()).status, 404);
+  await sweepTextures(db, bucket);
+  assert.deepEqual(deleted, []);
   db.raw.exec("UPDATE works SET listed=0 WHERE id='aaaaaaaaaa'");
-  assert.equal((await preview()).status,404);
+  assert.equal((await preview()).status, 404);
   db.raw.exec("DELETE FROM works WHERE id='aaaaaaaaaa'");
   assert.equal((await preview()).status, 404);
   assert.equal((await get()).status, 404);

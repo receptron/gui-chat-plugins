@@ -363,36 +363,81 @@ body[data-page] {
   margin-left: auto;
 }
 
-#buttons { max-width:100%; }
-#publish, #publication .primary {
-  background:#1855bc;
-  color:white;
-  border-color:transparent;
-  font-weight:600;
+#buttons {
+  max-width: 100%;
 }
-#publish:hover, #publication .primary:enabled:hover {background:#104295;}
+#publish,
+#publication .primary {
+  background: #1855bc;
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+#publish:hover,
+#publication .primary:enabled:hover {
+  background: #104295;
+}
 dialog {
-  background:var(--raised);
-  color:var(--text);
-  border:1px solid var(--line);
-  border-radius:14px;
-  padding:18px;
-  width:min(430px,94vw);
-  max-height:92vh;
-  overflow:auto;
-  overflow-wrap:anywhere;
-  box-shadow:0 12px 48px #0003;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  width: min(430px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-shadow: 0 12px 48px #0003;
 }
-dialog::backdrop {background:#08132380}
-dialog h2 {font-size:18px; margin:0 0 12px}
-#publication label {display:block;line-height:1.55}
-#publication input:not([type=checkbox]), #publication select {
-  font:inherit; width:100%; padding:7px; margin:4px 0 10px;
-  background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;
+dialog::backdrop {
+  background: #08132380;
 }
-dialog p {color:var(--quiet);margin:0 0 12px}
-#publication input[type=checkbox] {margin:0;vertical-align:middle}
-#publication label+button {text-decoration:underline;border:0;padding:3px 0}
-#publication [role=status]:not(:empty) {padding:8px;background:var(--warn-bg);color:var(--warn-text);margin-top:8px;border-radius:6px}
-.publish-actions {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;margin-top:12px}
-.publish-actions button {padding:6px 10px}
+dialog h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+#publication label {
+  display: block;
+  line-height: 1.55;
+}
+#publication input:not([type="checkbox"]),
+#publication select {
+  font: inherit;
+  width: 100%;
+  padding: 7px;
+  margin: 4px 0 10px;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+dialog p {
+  color: var(--quiet);
+  margin: 0 0 12px;
+}
+#publication input[type="checkbox"] {
+  margin: 0;
+  vertical-align: middle;
+}
+#publication label + button {
+  text-decoration: underline;
+  border: 0;
+  padding: 3px 0;
+}
+#publication [role="status"]:not(:empty) {
+  padding: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  margin-top: 8px;
+  border-radius: 6px;
+}
+.publish-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.publish-actions button {
+  padding: 6px 10px;
+}

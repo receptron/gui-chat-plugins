@@ -20,7 +20,7 @@ import {
   site,
   type Site,
 } from "@gui-chat-plugin/mcp-site";
-import {loadMapAsset,type MapAsset} from "../src/view/mapFile";
+import { loadMapAsset, type MapAsset } from "../src/view/mapFile";
 import { encodePng } from "../src/render";
 import { textureAssetToJson } from "@gui-chat-plugin/shapescript";
 import { readMap, type TextureStore } from "../src/upload";
@@ -30,11 +30,17 @@ function memoryStore(): TextureStore {
   return {
     origin: "https://shapes.example",
     allow: async () => true,
-    convert: async () => { throw Error("unexpected conversion"); },
-    save: async () => { throw Error("unexpected draft"); },
+    convert: async () => {
+      throw Error("unexpected conversion");
+    },
+    save: async () => {
+      throw Error("unexpected draft");
+    },
     read: async () => null,
-    publish: async (key, bytes) => { objects.set(key, bytes); },
-    shared: async key => objects.get(key) ?? null,
+    publish: async (key, bytes) => {
+      objects.set(key, bytes);
+    },
+    shared: async (key) => objects.get(key) ?? null,
   };
 }
 import { database, fakeX } from "../scripts/sqlite";
@@ -686,7 +692,11 @@ describe("sharing a model", () => {
     const share = tools.find((one) => one.name === SHARE_TOOL);
     assert.deepEqual(share?.securitySchemes?.[0]?.type, "oauth2");
     assert.ok(share?._meta?.securitySchemes);
-    assert.ok((share?._meta as { ui: { visibility: string[] } }).ui.visibility.includes("app"));
+    assert.ok(
+      (share?._meta as { ui: { visibility: string[] } }).ui.visibility.includes(
+        "app",
+      ),
+    );
     for (const one of tools.filter((each) => each.name !== SHARE_TOOL))
       assert.equal(one.securitySchemes?.[0]?.type, "noauth", one.name);
     // Showing takes somebody signed in where there is one: a host with a
@@ -761,17 +771,26 @@ describe("sharing a model", () => {
   it("opens legacy D1 maps and removes the old parts on replacement", async () => {
     const { env, db, token } = await member();
     const { id, url } = await shareCube(env, token);
-    const pixels = await readMap(await encodePng(new Uint8Array(24).fill(55), 4, 2));
+    const pixels = await readMap(
+      await encodePng(new Uint8Array(24).fill(55), 4, 2),
+    );
     const asset = { "texture.png": textureAssetToJson(pixels) };
-    db.raw.prepare("UPDATE works SET script=?, asset_key='legacy' WHERE id=?")
+    db.raw
+      .prepare("UPDATE works SET script=?, asset_key='legacy' WHERE id=?")
       .run('sphere { texture "texture.png" }', id);
-    db.raw.prepare("INSERT INTO work_assets VALUES (?, 'legacy', 0, ?)")
+    db.raw
+      .prepare("INSERT INTO work_assets VALUES (?, 'legacy', 0, ?)")
       .run(id, JSON.stringify(asset));
     const html = await (await at(env, new URL(url).pathname)).text();
-    const page = JSON.parse(html.split('id="shared">')[1]?.split("</script>")[0] ?? "");
+    const page = JSON.parse(
+      html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+    );
     assert.deepEqual(page.asset, asset);
     const opened = await tool(env, SHOW_TOOL, { shape: id });
-    assert.deepEqual((opened._meta?.shape as { textures: unknown }).textures, asset);
+    assert.deepEqual(
+      (opened._meta?.shape as { textures: unknown }).textures,
+      asset,
+    );
     await shareCube(env, token, "New version", { update: id });
     assert.equal(db.raw.prepare("SELECT * FROM work_assets").all().length, 0);
   });
@@ -822,9 +841,18 @@ describe("sharing a model", () => {
     db.raw.exec(
       "CREATE TRIGGER fail_part BEFORE UPDATE ON works BEGIN SELECT RAISE(ABORT, 'failed part'); END;",
     );
-    const replacement = await tool(env, SHARE_TOOL, {
-      title: "Replacement", script, textureImage, update: id, acceptLicense: true,
-    }, token);
+    const replacement = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: "Replacement",
+        script,
+        textureImage,
+        update: id,
+        acceptLicense: true,
+      },
+      token,
+    );
     assert.equal(replacement.isError, true);
     db.raw.exec("DROP TRIGGER fail_part");
     env.fetch = async () => {
@@ -846,16 +874,36 @@ describe("sharing a model", () => {
     assert.equal(map.data.at(-1), 72);
     const opened = await tool(env, SHOW_TOOL, { shape: id });
     assert.deepEqual(opened._meta?.shape, shared._meta?.shape);
-    const inline = await tool(env, SHARE_TOOL, {
-      title: "Inline", script, update: id, acceptLicense: true,
-      textures: [{name:"texture.png",data:Buffer.from(png).toString("base64")}],
-    }, token);
+    const inline = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: "Inline",
+        script,
+        update: id,
+        acceptLicense: true,
+        textures: [
+          { name: "texture.png", data: Buffer.from(png).toString("base64") },
+        ],
+      },
+      token,
+    );
     assert.ok(!inline.isError, wordsOf(inline));
     assert.equal(count(), 0);
     await shareCube(env, token, "Updated", { update: id });
     assert.equal(count(), 0);
-    assert.equal(db.raw.prepare("SELECT asset_key FROM texture_gc WHERE delete_after = 0").all().length, 2);
-    assert.equal(db.raw.prepare("SELECT asset_key FROM texture_gc WHERE delete_after > 0").all().length, 1);
+    assert.equal(
+      db.raw
+        .prepare("SELECT asset_key FROM texture_gc WHERE delete_after = 0")
+        .all().length,
+      2,
+    );
+    assert.equal(
+      db.raw
+        .prepare("SELECT asset_key FROM texture_gc WHERE delete_after > 0")
+        .all().length,
+      1,
+    );
   });
 
   it("shares what was shown, by its draft, at an address under the maker's handle", async () => {
@@ -895,19 +943,29 @@ describe("sharing a model", () => {
     const db = database();
     const alice = await member(ALICE, db);
     const bob = await member(BOB, db);
-    const present = (args: object) => tool(alice.env, PRESENT_TOOL, args, alice.token);
+    const present = (args: object) =>
+      tool(alice.env, PRESENT_TOOL, args, alice.token);
     const original = await present({ title: "Saved", script: CUBE });
     const draft = (original.structuredContent as { draft: string }).draft;
     const replay = await present({ draft });
     assert.ok(!replay.isError, wordsOf(replay));
     assert.deepEqual(replay._meta, original._meta);
-    assert.equal((replay.structuredContent as {draft:string}).draft, draft);
-    assert.equal((db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {n:number}).n, 1);
-    assert.ok((await tool(bob.env, PRESENT_TOOL, {draft}, bob.token)).isError);
-    assert.ok((await tool(alice.env, PRESENT_TOOL, {draft})).isError);
-    assert.ok((await present({draft, script:"sphere"})).isError);
+    assert.equal((replay.structuredContent as { draft: string }).draft, draft);
+    assert.equal(
+      (
+        db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {
+          n: number;
+        }
+      ).n,
+      1,
+    );
+    assert.ok(
+      (await tool(bob.env, PRESENT_TOOL, { draft }, bob.token)).isError,
+    );
+    assert.ok((await tool(alice.env, PRESENT_TOOL, { draft })).isError);
+    assert.ok((await present({ draft, script: "sphere" })).isError);
     db.raw.prepare("UPDATE drafts SET expires_at = 0 WHERE id = ?").run(draft);
-    assert.ok((await present({draft})).isError);
+    assert.ok((await present({ draft })).isError);
   });
 
   it("keeps a draft for whose it is", async () => {
@@ -955,7 +1013,10 @@ describe("sharing a model", () => {
     assert.equal(again.isError, true);
     assert.match(wordsOf(again), new RegExp(`update: "${first.id}"`));
     assert.match(wordsOf(again), /fresh: true/);
-    const choices = again.structuredContent?.conflicts as { id: string; title: string }[];
+    const choices = again.structuredContent?.conflicts as {
+      id: string;
+      title: string;
+    }[];
     assert.equal(choices[0]?.id, first.id);
     assert.equal(choices[0]?.title, "A cube");
 
@@ -1442,8 +1503,6 @@ describe("whoever runs the site", () => {
   });
 });
 
-
-
 it("uploads once, resolves the private id for its owner, and publishes independent pixels", async () => {
   const { env, token, db } = await member();
   const png = await encodePng(new Uint8Array(16 * 8 * 3).fill(123), 16, 8);
@@ -1538,7 +1597,9 @@ it("uploads once, resolves the private id for its owner, and publishes independe
   assert.equal(shown.isError, undefined, wordsOf(shown));
   const shape = shown._meta?.shape as { mapAsset: MapAsset };
   assert.equal(shape.mapAsset.url, url);
-  const publish = (shown._meta?.shape as {publish: {draft:string;textureId:string}}).publish;
+  const publish = (
+    shown._meta?.shape as { publish: { draft: string; textureId: string } }
+  ).publish;
   assert.equal(publish.draft, shown.structuredContent?.draft);
   assert.equal(publish.textureId, texture_id);
   assert.doesNotMatch(JSON.stringify(shown.content), /secret|token=/);
@@ -1567,7 +1628,10 @@ it("uploads once, resolves the private id for its owner, and publishes independe
   );
   assert.equal(shared.isError, undefined, wordsOf(shared));
   assert.equal(shared.structuredContent?.title, "Public Earth");
-  assert.equal((shared._meta?.shape as { publish?: unknown }).publish, undefined);
+  assert.equal(
+    (shared._meta?.shape as { publish?: unknown }).publish,
+    undefined,
+  );
   saved = undefined;
   assert.ok((await tool(env, PRESENT_TOOL, args, token)).isError);
   const html = await (
@@ -1579,13 +1643,31 @@ it("uploads once, resolves the private id for its owner, and publishes independe
   const page = JSON.parse(
     html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
   );
-  const ref = (shared._meta?.shape as {mapAsset: MapAsset}).mapAsset;
-  assert.match(ref.url, /^https:\/\/[a-z0-9.-]+\/api\/textures\/[a-f0-9]{32}\?token=[a-f0-9]{32}$/);
+  const ref = (shared._meta?.shape as { mapAsset: MapAsset }).mapAsset;
+  assert.match(
+    ref.url,
+    /^https:\/\/[a-z0-9.-]+\/api\/textures\/[a-f0-9]{32}\?token=[a-f0-9]{32}$/,
+  );
   assert.notEqual(ref.url, url);
-  assert.ok(page.asset.textureKey.startsWith("permanent/" + new URL(ref.url).searchParams.get("token") + "-"));
+  assert.ok(
+    page.asset.textureKey.startsWith(
+      "permanent/" + new URL(ref.url).searchParams.get("token") + "-",
+    ),
+  );
   const bytes = await env.textureStore.shared(page.asset.textureKey);
   assert.ok(bytes);
-  assert.equal((await loadMapAsset(ref, async () => new Response(bytes.slice(), {headers: {"Content-Type":"image/png"}}))).data[0], 123);
+  assert.equal(
+    (
+      await loadMapAsset(
+        ref,
+        async () =>
+          new Response(bytes.slice(), {
+            headers: { "Content-Type": "image/png" },
+          }),
+      )
+    ).data[0],
+    123,
+  );
   const reopened = await tool(env, SHOW_TOOL, { shape: page.id });
   assert.deepEqual(reopened._meta?.shape, shared._meta?.shape);
   assert.equal(db.raw.prepare("SELECT * FROM work_assets").all().length, 0);
@@ -1648,10 +1730,16 @@ it("keeps private GLB bytes out of the bridge and publishes an independent copy"
     script: 'model "model.glb" { size 2 }',
     model_id,
   };
-  const mapped = await tool(env, PRESENT_TOOL, {
-    ...args,
-    script: 'grass {\n type green\n count 2\n surface { model "model.glb" }\n}',
-  }, token);
+  const mapped = await tool(
+    env,
+    PRESENT_TOOL,
+    {
+      ...args,
+      script:
+        'grass {\n type green\n count 2\n surface { model "model.glb" }\n}',
+    },
+    token,
+  );
   assert.equal(mapped.isError, undefined, wordsOf(mapped));
   assert.equal((mapped._meta?.shape as { modelUrl: string }).modelUrl, url);
   const shown = await tool(env, PRESENT_TOOL, args, token);
@@ -1781,17 +1869,21 @@ light { color 0.5 }`;
     shape: saved.structuredContent?.id,
   });
   assert.equal(reopened.isError, undefined, wordsOf(reopened));
-  const pageHtml = await (await at(env, new URL(String(saved.structuredContent?.url)).pathname)).text();
-  const pageData = JSON.parse(pageHtml.split('id="shared">')[1]?.split("</script>")[0] ?? "");
+  const pageHtml = await (
+    await at(env, new URL(String(saved.structuredContent?.url)).pathname)
+  ).text();
+  const pageData = JSON.parse(
+    pageHtml.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+  );
   assert.equal(pageData.source, consumer);
   assert.match(pageData.script, /part define Cart/);
   assert.ok(wordsOf(reopened).includes(consumer));
   assert.doesNotMatch(wordsOf(reopened), /part define Cart/);
   for (const response of [placed, saved, reopened]) {
-    const view = response._meta?.shape as {source:string;script:string};
-    assert.equal(view.source,consumer);
-    assert.match(view.script,/part define Cart/);
-    assert.doesNotMatch(view.script,/light \{ color 0.5/);
+    const view = response._meta?.shape as { source: string; script: string };
+    assert.equal(view.source, consumer);
+    assert.match(view.script, /part define Cart/);
+    assert.doesNotMatch(view.script, /light \{ color 0.5/);
   }
   assert.doesNotMatch(wordsOf(reopened), /light \{ color 0.5/);
   db.raw.prepare("DELETE FROM works WHERE id=?").run(id as string);
@@ -1888,7 +1980,8 @@ it("pins a decal to a part version and copies its PNG into nested publications",
       token,
     );
     assert.equal(result.isError, undefined, wordsOf(result));
-    return result.structuredContent!;
+    assert.ok(result.structuredContent);
+    return result.structuredContent;
   };
   const ball = { script, title: "Logo", part: { name: "Ball" } };
   const one = await publish({ ...ball, textures: await image(80) });
@@ -1963,19 +2056,24 @@ it("uses a private survey ZIP and retains the complete archive for a shared scen
   const { zipSync } = await import("three/examples/jsm/libs/fflate.module.js");
   const { features } = await import("../src/catalog");
   const { loadModelAsset } = await import("../src/modelAsset");
-  const grid = [2,2,0.5,0.5,0,0.5,0,0.5];
+  const grid = [2, 2, 0.5, 0.5, 0, 0.5, 0, 0.5];
   const files = {
-    "terrain.json": new TextEncoder().encode(JSON.stringify({size:[2,2],height:grid,surface:grid,datum:0})),
-    "height.f32": new Uint8Array(new Float32Array([0,1,2,3]).buffer),
-    "surface.u8": new Uint8Array([3,4,5,6]),
+    "terrain.json": new TextEncoder().encode(
+      JSON.stringify({ size: [2, 2], height: grid, surface: grid, datum: 0 }),
+    ),
+    "height.f32": new Uint8Array(new Float32Array([0, 1, 2, 3]).buffer),
+    "surface.u8": new Uint8Array([3, 4, 5, 6]),
   };
   const bytes = zipSync(files);
-  await assert.rejects(loadModelAsset(bytes.slice(0,-1)), /ZIP/);
-  await assert.rejects(loadModelAsset(zipSync({...files, "extra.txt":files["surface.u8"]})), /Unexpected/);
-  const damaged = zipSync(files, {level:0});
-  damaged[30+"terrain.json".length] = 0;
+  await assert.rejects(loadModelAsset(bytes.slice(0, -1)), /ZIP/);
+  await assert.rejects(
+    loadModelAsset(zipSync({ ...files, "extra.txt": files["surface.u8"] })),
+    /Unexpected/,
+  );
+  const damaged = zipSync(files, { level: 0 });
+  damaged[30 + "terrain.json".length] = 0;
   await assert.rejects(loadModelAsset(damaged), /Damaged/);
-  const {env, token} = await member();
+  const { env, token } = await member();
   const model_id = "b".repeat(32);
   const url = ORIGIN + "/api/textures/" + model_id + "?token=" + "3".repeat(32);
   let owner = "";
@@ -1987,24 +2085,52 @@ it("uses a private survey ZIP and retains the complete archive for a shared scen
       owner = user;
       return model_id;
     },
-    async read(user,id) {
-      return user===owner && id===model_id ? {url,png:bytes} : null;
+    async read(user, id) {
+      return user === owner && id === model_id ? { url, png: bytes } : null;
     },
   };
-  env.fetch = async () => new Response(bytes.slice(),{headers:{"content-type":"application/zip"}});
-  const file={file_id:"file-terrain",file_name:"course.zip",download_url:"https://files.oaiusercontent.com/course"};
-  const uploaded=await tool(env,"upload_model",{file},token);
-  assert.equal(uploaded.structuredContent?.model_id,model_id,wordsOf(uploaded));
-  const script=features.find(f=>f.name==="terrain")!.example;
-  const shown=await tool(env,PRESENT_TOOL,{script,title:"Course",model_id},token);
-  assert.equal(shown.isError,undefined,wordsOf(shown));
-  assert.equal((shown._meta?.shape as {modelUrl:string}).modelUrl,url);
-  const shared=await tool(env,SHARE_TOOL,{draft:shown.structuredContent?.draft,model_id,acceptLicense:true},token);
-  assert.equal(shared.isError,undefined,wordsOf(shared));
-  owner="";
-  const opened=await tool(env,SHOW_TOOL,{shape:shared.structuredContent?.id});
-  assert.equal(opened.isError,undefined,wordsOf(opened));
-  const link=(opened._meta?.shape as {modelUrl:string}).modelUrl;
-  assert.match(link,/permanent\/[a-f0-9]{32}\.zip$/);
-  assert.deepEqual(await env.textureStore.shared(link.slice(link.indexOf("permanent/"))),bytes);
+  env.fetch = async () =>
+    new Response(bytes.slice(), {
+      headers: { "content-type": "application/zip" },
+    });
+  const file = {
+    file_id: "file-terrain",
+    file_name: "course.zip",
+    download_url: "https://files.oaiusercontent.com/course",
+  };
+  const uploaded = await tool(env, "upload_model", { file }, token);
+  assert.equal(
+    uploaded.structuredContent?.model_id,
+    model_id,
+    wordsOf(uploaded),
+  );
+  const terrain = features.find((f) => f.name === "terrain");
+  assert.ok(terrain);
+  const script = terrain.example;
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { script, title: "Course", model_id },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.equal((shown._meta?.shape as { modelUrl: string }).modelUrl, url);
+  const shared = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: shown.structuredContent?.draft, model_id, acceptLicense: true },
+    token,
+  );
+  assert.equal(shared.isError, undefined, wordsOf(shared));
+  owner = "";
+  const opened = await tool(env, SHOW_TOOL, {
+    shape: shared.structuredContent?.id,
+  });
+  assert.equal(opened.isError, undefined, wordsOf(opened));
+  const link = (opened._meta?.shape as { modelUrl: string }).modelUrl;
+  assert.match(link, /permanent\/[a-f0-9]{32}\.zip$/);
+  assert.deepEqual(
+    await env.textureStore.shared(link.slice(link.indexOf("permanent/"))),
+    bytes,
+  );
 });

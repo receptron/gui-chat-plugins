@@ -152,8 +152,8 @@ export function libraryCalls(
       ref === HATENA_REF ||
       ref === HATENA_REF_010 ||
       (isAvatarRef(ref) &&
-      (await versions(ref.split("/")[1] ?? "")).items.some(
-        (one) => one.ref === ref,
-      )),
+        (await versions(ref.split("/")[1] ?? "")).items.some(
+          (one) => one.ref === ref,
+        )),
   };
 }

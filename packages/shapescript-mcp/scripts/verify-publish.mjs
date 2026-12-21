@@ -64,7 +64,8 @@ try {
             },
           });
         if (m.method === "ui/notifications/initialized") {
-          window.initializedBeforeBuild = !frame.contentDocument.body.dataset.shown;
+          window.initializedBeforeBuild =
+            !frame.contentDocument.body.dataset.shown;
           window.plain = () =>
             send({
               method: "ui/notifications/tool-result",

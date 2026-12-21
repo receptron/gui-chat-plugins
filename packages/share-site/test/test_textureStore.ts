@@ -88,5 +88,8 @@ it("separates owner access and the view capability and expires both after a day"
   const zip = await store.save("alice", png, "zip");
   const terrain = await store.read("alice", zip);
   assert.ok(terrain);
-  assert.equal((await get(terrain.url)).headers.get("content-type"), "application/zip");
+  assert.equal(
+    (await get(terrain.url)).headers.get("content-type"),
+    "application/zip",
+  );
 });

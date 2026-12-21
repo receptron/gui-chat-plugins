@@ -8,7 +8,13 @@ import {
   type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
 import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { ANI_BASE, ANI_FILES, ANI_ORIGIN, HATENA_REF, isAvatarRef } from "../ani";
+import {
+  ANI_BASE,
+  ANI_FILES,
+  ANI_ORIGIN,
+  HATENA_REF,
+  isAvatarRef,
+} from "../ani";
 import { standIn } from "../standin";
 
 /** The files `script` needs: none for one with no `vrm`. Read by building it

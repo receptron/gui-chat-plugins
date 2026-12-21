@@ -29,9 +29,12 @@ export class Survey extends T.Group {
         !a
           .slice(0, 2)
           .every((v) => Number.isInteger(v) && v >= 2 && v <= 8192) ||
-        a[0]! * a[1]! !== n ||
+        (a[0] as number) * (a[1] as number) !== n ||
         !a.every((v) => Math.abs(v) < 1e7) ||
-        !Math.abs(a[3]! * a[7]! - a[4]! * a[6]!)
+        !Math.abs(
+          (a[3] as number) * (a[7] as number) -
+            (a[4] as number) * (a[6] as number),
+        )
       )
         throw Error("Invalid terrain grid dimensions or registration");
     }
@@ -65,8 +68,8 @@ export class Survey extends T.Group {
       g = v - j,
       H = this.heights;
     return (
-      (1 - g) * ((1 - f) * H[k]! + f * H[k + 1]!) +
-      g * ((1 - f) * H[k + w]! + f * H[k + w + 1]!) -
+      (1 - g) * ((1 - f) * (H[k] as number) + f * (H[k + 1] as number)) +
+      g * ((1 - f) * (H[k + w] as number) + f * (H[k + w + 1] as number)) -
       this.grid.datum
     );
   }
@@ -84,7 +87,7 @@ export class Survey extends T.Group {
     return this.mask[
       T.MathUtils.clamp(Math.round(c + a * x + b * z), 0, w - 1) +
         w * T.MathUtils.clamp(Math.round(r + d * x + e * z), 0, h - 1)
-    ]!;
+    ] as number;
   }
 }
 
@@ -174,7 +177,7 @@ export function surfaceDistances(
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = 2 * (y * w + x),
-        kind = field[i]!;
+        kind = field[i] as number;
       const above = y ? i - 2 * w : i,
         below = y < h - 1 ? i + 2 * w : i;
       const l = x ? -2 : 0,
@@ -218,18 +221,21 @@ export function surfaceDistances(
       for (let dy = -6; dy <= 6; dy++) {
         const row = Math.min(h - 1, Math.max(0, y + dy)) * w;
         for (let dx = -6; dx <= 6; dx++) {
-          const other =
-            field[2 * (row + Math.min(w - 1, Math.max(0, x + dx)))]!;
+          const other = field[
+            2 * (row + Math.min(w - 1, Math.max(0, x + dx)))
+          ] as number;
           if (other === 7 || other === 8) {
             paved += (verge[dy + 6] ?? 0) * (verge[dx + 6] ?? 0);
             if (!pavedKind && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
               vergeSample = true;
           } else if (pavedKind && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
             vergeSample = true;
-          votes[other]! += weights[dy + 6]! * weights[dx + 6]!;
+          votes[other] =
+            (votes[other] ?? 0) +
+            (weights[dy + 6] as number) * (weights[dx + 6] as number);
         }
       }
-      const own = votes[kind]!;
+      const own = votes[kind] as number;
       votes[kind] = 0;
       let rival = 0;
       for (const v of votes) rival = Math.max(rival, v);
@@ -401,7 +407,7 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
             }
           }
           p.setXYZ(k, x, y, z);
-          const color = colors[palette[data.surface(x, z)]!]!;
+          const color = colors[palette[data.surface(x, z)] ?? 0] as T.Color;
           rgb.setXYZ(k, color.r, color.g, color.b);
         }
         geo.setAttribute("color", rgb);
@@ -411,7 +417,7 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
       }
       let level = 16;
       const mesh = new T.Mesh(tile(level), material);
-      const box = mesh.geometry.boundingBox!.clone();
+      const box = (mesh.geometry.boundingBox as T.Box3).clone();
       const local = new T.Vector3();
       // Keep the tile identity when other scene objects are instanced.
       mesh.onBeforeRender = () => {};

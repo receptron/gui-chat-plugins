@@ -54,16 +54,17 @@ export async function forView(textures: TexturesJson) {
     asset.data.byteLength,
   );
   const checksum = crc32(data);
-  for (let i = data.length - 1; i >= 4; --i) data[i] = data[i]! - data[i - 4]!;
+  for (let i = data.length - 1; i >= 4; --i)
+    data[i] = (data[i] as number) - (data[i - 4] as number);
   // Store green and the differences from green in separate planes.
   const planes = new Uint8Array(data.length);
   const n = width * height;
   for (let i = 0; i < n; i++) {
-    const green = data[4 * i + 1]!;
+    const green = data[4 * i + 1] as number;
     planes[i] = green;
-    planes[n + i] = data[4 * i]! - green;
-    planes[2 * n + i] = data[4 * i + 2]! - green;
-    planes[3 * n + i] = data[4 * i + 3]!;
+    planes[n + i] = (data[4 * i] as number) - green;
+    planes[2 * n + i] = (data[4 * i + 2] as number) - green;
+    planes[3 * n + i] = data[4 * i + 3] as number;
   }
   const compressed = new Blob([planes])
     .stream()
@@ -90,7 +91,10 @@ export async function forView(textures: TexturesJson) {
   };
 }
 
-function unpack(value: unknown, reject: (reason: string) => null): TextureAsset | null {
+function unpack(
+  value: unknown,
+  reject: (reason: string) => null,
+): TextureAsset | null {
   const size = textureAssetJsonBytes(value);
   if (!size || size > MAP_BYTES) return reject("dimensions");
   const { width, height, checksum, length, pages } = value as {
@@ -132,14 +136,17 @@ function unpack(value: unknown, reject: (reason: string) => null): TextureAsset 
     const data = new Uint8Array(size);
     const n = width * height;
     for (let i = 0; i < n; i++) {
-      const green = planes[i]!;
-      data[4 * i] = planes[n + i]! + green;
+      const green = planes[i] as number;
+      data[4 * i] = (planes[n + i] as number) + green;
       data[4 * i + 1] = green;
-      data[4 * i + 2] = planes[2 * n + i]! + green;
-      data[4 * i + 3] = planes[3 * n + i]!;
+      data[4 * i + 2] = (planes[2 * n + i] as number) + green;
+      data[4 * i + 3] = planes[3 * n + i] as number;
     }
-    for (let i = 4; i < size; i++) data[i] = data[i]! + data[i - 4]!;
-    return crc32(data) === checksum ? { width, height, data } : reject("checksum");
+    for (let i = 4; i < size; i++)
+      data[i] = (data[i] as number) + (data[i - 4] as number);
+    return crc32(data) === checksum
+      ? { width, height, data }
+      : reject("checksum");
   } catch {
     return reject("base64-or-deflate");
   }
@@ -177,7 +184,10 @@ const WITHHELD: TextureAsset = Object.freeze({
  *  (`MAP_BYTES` for texture.png, `MOST_VIEW_TEXTURE_BYTES` for the rest), before a byte of it is
  *  decoded, and one that is past it, or is no picture, is withheld like one
  *  the server sent null for. */
-export function texturesIn(value: unknown, onMapError?: (reason: string) => void): TextureAssets | undefined {
+export function texturesIn(
+  value: unknown,
+  onMapError?: (reason: string) => void,
+): TextureAssets | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return undefined;
   const found = named<TextureAsset>();
@@ -190,7 +200,10 @@ export function texturesIn(value: unknown, onMapError?: (reason: string) => void
       json &&
       typeof json === "object" &&
       Object.hasOwn(json, "pages")
-        ? unpack(json, reason => { onMapError?.(reason); return null; })
+        ? unpack(json, (reason) => {
+            onMapError?.(reason);
+            return null;
+          })
         : json && typeof json === "object" && Object.hasOwn(json, "full")
           ? fullPicture(json, budget)
           : textureAssetFromJson(json, budget);

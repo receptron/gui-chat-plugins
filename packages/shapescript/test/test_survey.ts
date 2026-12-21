@@ -31,7 +31,7 @@ it("registers independently rotated height and class rasters", () => {
   assert.equal(data.surface(-1, 1), 3);
   const root = draw(source);
   const lod = surveyLOD(root);
-  const tile = root.children[0]!.children[0] as Mesh;
+  const tile = root.children[0]?.children[0] as Mesh;
   const coarse = tile.geometry.getAttribute("position").count;
   lod(new Vector3());
   assert.ok(tile.geometry.getAttribute("position").count > coarse);
@@ -71,7 +71,10 @@ it("reduces staircase error on a diagonal while keeping the source codes", () =>
     assert.equal(field[i - 2], 3);
     assert.equal(field[i], 4);
     const crossing =
-      right - 1 + field[i - 1]! / (field[i - 1]! + field[i + 1]!);
+      right -
+      1 +
+      (field[i - 1] as number) /
+        ((field[i - 1] as number) + (field[i + 1] as number));
     const expected = y / 3 + 14 - 1 / 6;
     before += Math.abs(right - 0.5 - expected);
     after += Math.abs(crossing - expected);

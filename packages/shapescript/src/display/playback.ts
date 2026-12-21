@@ -317,7 +317,8 @@ export function createModelPlayback(
       const passed = last === undefined ? 0 : (now - last) / 1000;
       last = now;
       const told = clock?.time();
-      const next = told ?? (time + (passed > 0 && Number.isFinite(passed) ? passed : 0));
+      const next =
+        told ?? time + (passed > 0 && Number.isFinite(passed) ? passed : 0);
       // Clamp before posing or notifying. The canvas can be captured in this very frame.
       if (!loop && (next >= duration || next < time)) {
         const moved = stand(duration);
@@ -327,9 +328,10 @@ export function createModelPlayback(
         tell();
         return moved;
       }
-      const moved = told !== undefined
-        ? stand(told)
-        : passed > 0 && Number.isFinite(passed) && stand(next % duration);
+      const moved =
+        told !== undefined
+          ? stand(told)
+          : passed > 0 && Number.isFinite(passed) && stand(next % duration);
       if (told === undefined) clock?.start(time, loop);
       if (moved) tell();
       return moved;

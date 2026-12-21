@@ -368,7 +368,14 @@ export async function saveDraft(
     // (Each part told from the next, whatever is in it: a title may have a
     // line's end in it as a script has.)
     const digest = await hashed(
-      JSON.stringify([day, user.id, kind.key, title, script, ...(source === undefined ? [] : [source])]),
+      JSON.stringify([
+        day,
+        user.id,
+        kind.key,
+        title,
+        script,
+        ...(source === undefined ? [] : [source]),
+      ]),
     );
     // (Twelve letters of the hash, as letters and digits.)
     const id = (digest.match(/../g) ?? [])
@@ -386,7 +393,15 @@ export async function saveDraft(
         `INSERT INTO drafts (id, user_id, kind, title, script, source, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET expires_at = excluded.expires_at`,
       )
-      .bind(id, user.id, kind.key, title, script, source ?? null, now + DRAFT_SECONDS)
+      .bind(
+        id,
+        user.id,
+        kind.key,
+        title,
+        script,
+        source ?? null,
+        now + DRAFT_SECONDS,
+      )
       .run();
     return id;
   } catch {
@@ -423,11 +438,20 @@ export async function loadDraft(
       "SELECT user_id, title, script, source FROM drafts WHERE id = ? AND kind = ? AND expires_at > ?",
     )
     .bind(id, kind.key, Math.floor(Date.now() / 1000))
-    .first<{ user_id: string; title: string; script: string; source: string | null }>();
+    .first<{
+      user_id: string;
+      title: string;
+      script: string;
+      source: string | null;
+    }>();
   if (!kept)
     return `draft "${id}" was not found or is past its two days: pass \`title\` and \`script\` instead`;
   if (kept.user_id !== user.id) return "that draft belongs to another account";
-  return { title: kept.title, script: kept.script, ...(kept.source != null ? { source: kept.source } : {}) };
+  return {
+    title: kept.title,
+    script: kept.script,
+    ...(kept.source != null ? { source: kept.source } : {}),
+  };
 }
 
 /** Everything under /api/works/ and /api/admin/. `parts` is the path after

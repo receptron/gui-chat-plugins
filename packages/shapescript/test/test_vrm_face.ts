@@ -214,8 +214,14 @@ describe("vrm face", () => {
   });
 
   it("prefers relaxed and only approximates it with continuous happy", () => {
-    for (const [file, expected] of [["native.vrm", 0.2], ["a.vrm", 0.075]] as const) {
-      const model = faced("blink none\nkey 0 expression relaxed weight 0.5", file);
+    for (const [file, expected] of [
+      ["native.vrm", 0.2],
+      ["a.vrm", 0.075],
+    ] as const) {
+      const model = faced(
+        "blink none\nkey 0 expression relaxed weight 0.5",
+        file,
+      );
       assert.doesNotMatch(warningsOf(model), /relaxed/);
       near(morphOf(model), expected);
       disposeObject3D(model);

@@ -9,9 +9,7 @@
       "provider": "YomiScript",
       "engine": "kokoro",
       "default": "elder",
-      "alternatives": [
-        "detective"
-      ]
+      "alternatives": ["detective"]
     }
   },
   "personality": "落ち着いて説得力がある。相手の疑問を受け止め、身近な例と根拠を示して納得を促す。"

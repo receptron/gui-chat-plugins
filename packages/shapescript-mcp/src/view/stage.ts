@@ -1,4 +1,4 @@
-import {castVoice} from "../characters";
+import { castVoice } from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
 // lights (those of the plugin's View, so a model looks the same in both).
 import * as THREE from "three";
@@ -82,7 +82,10 @@ export interface Stage {
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
-  supply(textures: TextureAssets | undefined, models?:ReadonlyMap<string,THREE.Group>): void;
+  supply(
+    textures: TextureAssets | undefined,
+    models?: ReadonlyMap<string, THREE.Group>,
+  ): void;
   /** Looks at the model again from where it was first seen: the host's
    *  viewpoint, the script's camera, or the fitted view. */
   reset(): void;
@@ -177,7 +180,9 @@ export function makeStage(holder: HTMLElement): Stage {
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
     if (!model) return;
-    release(titles); titles.clear();labels.length=0;
+    release(titles);
+    titles.clear();
+    labels.length = 0;
     fx?.dispose();
     fx = undefined;
     playback?.dispose();
@@ -191,7 +196,7 @@ export function makeStage(holder: HTMLElement): Stage {
     display = undefined;
     detail = undefined;
   };
-  let models:ReadonlyMap<string,THREE.Group>|undefined;
+  let models: ReadonlyMap<string, THREE.Group> | undefined;
   let assets: TextureAssets | undefined;
   let voiced: ReadonlyMap<string, Uint8Array> | undefined;
 
@@ -246,9 +251,11 @@ export function makeStage(holder: HTMLElement): Stage {
   redraw();
 
   return {
-    fonts(value){fonts=value;},
+    fonts(value) {
+      fonts = value;
+    },
     supply(textures, library) {
-      models=library;
+      models = library;
       assets = textures;
     },
     voice(audio) {
@@ -257,7 +264,7 @@ export function makeStage(holder: HTMLElement): Stage {
     draw(script, home, time, vrm, again) {
       const group = astToThreeJS(parseShapeScript(script), {
         fonts,
-        ...(models?{models}:{}),
+        ...(models ? { models } : {}),
         ...(assets ? { textures: assets } : {}),
         ...(vrm ? { vrm } : {}),
         voiceForSpeaker: castVoice,
@@ -293,7 +300,8 @@ export function makeStage(holder: HTMLElement): Stage {
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil(span * resolution) + 4;
         canvas.height = Math.ceil(height * resolution) + 4;
-        const ctx = canvas.getContext("2d")!;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw Error("Canvas unavailable");
         ctx.setTransform(
           resolution,
           0,

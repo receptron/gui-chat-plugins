@@ -8,7 +8,7 @@ type P = THREE.Vector2;
 function clip(points: V[], a: P, b: P): V[] {
   const side = (p: V) => (b.x - a.x) * (p.z - a.y) - (b.y - a.y) * (p.x - a.x);
   const out: V[] = [];
-  let prev = points[points.length - 1]!,
+  let prev = points[points.length - 1] as V,
     d = side(prev);
   for (const p of points) {
     const e = side(p);
@@ -21,7 +21,7 @@ function clip(points: V[], a: P, b: P): V[] {
 }
 
 function regions(points: P[]) {
-  if (points.length > 1 && points[0]!.equals(points[points.length - 1]!))
+  if (points.length > 1 && points[0]?.equals(points[points.length - 1] as P))
     points.pop();
   if (points.length < 3 || points.length > 512)
     throw Error("grass boundary needs 3..512 points");
@@ -29,7 +29,7 @@ function regions(points: P[]) {
   if (!faces.length) throw Error("Invalid grass boundary");
   let area = 0;
   const triangles = faces.map((face) => {
-    const p = face.map((i) => points[i]!);
+    const p = face.map((i) => points[i] as P);
     const signed = THREE.ShapeUtils.area(p);
     area += Math.abs(signed);
     if (signed < 0) p.reverse();
@@ -120,7 +120,7 @@ export function terrainSurface(
       }
       box.min.set(Math.min(a.x, b.x, c.x), Math.min(a.z, b.z, c.z));
       box.max.set(Math.max(a.x, b.x, c.x), Math.max(a.z, b.z, c.z));
-      if (!bounds!.intersectsBox(box)) continue;
+      if (!bounds?.intersectsBox(box)) continue;
       const candidates = masks(box);
       work += candidates.length;
       if (work > 30000000)
@@ -129,9 +129,9 @@ export function terrainSurface(
         if (!mask.box.intersectsBox(box)) continue;
         let poly = [a, b, c];
         for (let j = 0; j < 3 && poly.length; j++)
-          poly = clip(poly, mask.p[j]!, mask.p[(j + 1) % 3]!);
+          poly = clip(poly, mask.p[j] as P, mask.p[(j + 1) % 3] as P);
         for (let j = 2; j < poly.length; j++)
-          emit(poly[0]!, poly[j - 1]!, poly[j]!);
+          emit(poly[0] as V, poly[j - 1] as V, poly[j] as V);
       }
     }
   });
@@ -153,7 +153,7 @@ export function terrainSurface(
       hi = areas.length - 1;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (areas[mid]! < r) lo = mid + 1;
+      if ((areas[mid] as number) < r) lo = mid + 1;
       else hi = mid;
     }
     const i = lo * 3,

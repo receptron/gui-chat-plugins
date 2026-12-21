@@ -37,12 +37,14 @@ const fontGuide =
   'Use font "Noto Sans JP" or "Noto Serif JP" (weight 400 or 700), "Zen Maru Gothic" (400) for rounded lettering, or "Great Vibes" (400) for Latin script. For Japanese choose a JP face or Zen Maru Gothic.';
 const letteringNotes = {
   text: 'For solid 3D letters put font, weight, depth and optional bevel on separate lines inside text. Keep bevel below half the depth. Bare text "..." uses the default outlines unless a font is in scope. A text value in define or extrude supplies paths only. For depth and bevel draw the text block directly inside a group or animate.',
-  overlay: 'For words that stay fixed on screen, put overlay at the scene root. Set start and end in seconds and allow time for fades. Use text for letters that move with the scene.',
+  overlay:
+    "For words that stay fixed on screen, put overlay at the scene root. Set start and end in seconds and allow time for fades. Use text for letters that move with the scene.",
 };
 
 export const discovery =
   "Before building effects by hand, check list_features() for built-ins, search_features({query}) for Japanese or English keywords, or get_feature({name}) for syntax and an example.\n" +
-  letteringHint + "\n" +
+  letteringHint +
+  "\n" +
   environmentHints +
   "\n" +
   index;

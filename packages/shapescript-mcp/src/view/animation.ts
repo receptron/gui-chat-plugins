@@ -66,7 +66,9 @@ async function run(job: AnimationJob): Promise<WireResult> {
     stage.supply(
       texturesIn(job.textures),
       job.glb
-        ? await loadModelAsset(Uint8Array.from(atob(job.glb), (c) => c.charCodeAt(0)))
+        ? await loadModelAsset(
+            Uint8Array.from(atob(job.glb), (c) => c.charCodeAt(0)),
+          )
         : undefined,
     );
     stage.fonts(job.fonts);

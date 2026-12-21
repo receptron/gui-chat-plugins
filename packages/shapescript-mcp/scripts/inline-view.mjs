@@ -13,7 +13,10 @@ const style = transformSync(
 ).code;
 const built = join(here, "dist/view-script.js");
 // The final inline module has no further tree-shaking stage.
-const script = readFileSync(built, "utf8").replace(/\/\*\s*[@#]__PURE__\s*\*\//g, "");
+const script = readFileSync(built, "utf8").replace(
+  /\/\*\s*[@#]__PURE__\s*\*\//g,
+  "",
+);
 
 // Inside a <script> element the HTML parser reads two things in the text:
 // "</script", which ends the element, and "<!--", which begins a state where a

@@ -2,13 +2,25 @@ import ani from "./characters/ani.json" with { type: "json" };
 import teacher from "./characters/hatena_sensei.json" with { type: "json" };
 export const characters = [
   { ...ani, vrm: "Ani" },
-  { ...teacher, aliases: ["はてな先生", "HatenaSensei"], vrm: "HatenaSensei.vrm" },
+  {
+    ...teacher,
+    aliases: ["はてな先生", "HatenaSensei"],
+    vrm: "HatenaSensei.vrm",
+  },
 ];
 export function castFor(library: boolean) {
   return characters.map((c) => ({
     ...c,
     vrm: c.id === "ani" && !library ? "Ani.vrm" : c.vrm,
-    expressions: ["neutral", "happy", "smile", "relaxed", "sad", "angry", "surprised"],
+    expressions: [
+      "neutral",
+      "happy",
+      "smile",
+      "relaxed",
+      "sad",
+      "angry",
+      "surprised",
+    ],
   }));
 }
 

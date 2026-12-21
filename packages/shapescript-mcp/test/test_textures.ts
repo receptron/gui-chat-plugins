@@ -265,7 +265,7 @@ describe("the textures the view reads", () => {
     picture.width = picture.height = 1;
     const errors: string[] = [];
     picture.pages[0][0] = "cut";
-    texturesIn(wire, reason => errors.push(reason));
+    texturesIn(wire, (reason) => errors.push(reason));
     assert.deepEqual(errors, ["chunk-length"]);
     assert.equal(texturesIn(wire)?.["texture.png"]?.data.length, 0);
   });
@@ -396,7 +396,10 @@ describe("a model the view is told of again", () => {
       source,
       /if \(!unfetched && shown && sameDrawing\(shown, shape\)\) \{/,
     );
-    assert.match(source, /const textures = texturesIn\(shape\.textures, onMapError\);/);
+    assert.match(
+      source,
+      /const textures = texturesIn\(shape\.textures, onMapError\);/,
+    );
   });
 
   it("goes into a download as it is, not decoded a second time", () => {

@@ -51,6 +51,9 @@ it("links nested imports only in executable text", () => {
   const linked = linkParts(source, parts);
   assert.equal(partDirectives(linked).imports.length, 0);
   assert.equal(partDirectives(linked).exports.length, 1);
-  assert.match(partDirectives(linked).exports[0]!.block, /part define Wheel/);
+  assert.match(
+    partDirectives(linked).exports[0]?.block ?? "",
+    /part define Wheel/,
+  );
   astToThreeJS(parseShapeScript(linked));
 });

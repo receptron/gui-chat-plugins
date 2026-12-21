@@ -23,7 +23,7 @@ export const REVIEW_RATE = 30;
 export const MOST_REVIEW_SAMPLES = 240;
 
 type Scene = {
-  fonts?:import("./fonts").Faces;
+  fonts?: import("./fonts").Faces;
   glb?: string;
   script: string;
   /** The deployment's and the call's pictures, as the view is sent them. */

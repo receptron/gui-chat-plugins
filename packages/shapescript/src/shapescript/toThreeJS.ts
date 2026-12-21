@@ -813,7 +813,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(physics ? { physics } : {}),
     ...(skeletons ? { skeletons } : {}),
     ...(textures ? { textures } : {}),
-    ...(captions.has(group)?{overlays:captions.get(group)}:{}),
+    ...(captions.has(group) ? { overlays: captions.get(group) } : {}),
     ...(info.postprocess ? { postprocess: info.postprocess } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
@@ -1127,7 +1127,7 @@ export interface ConversionOptions {
    *  `test-pattern` is there in either case. A script reaches no other
    *  picture: a name with no asset is reported and the shape keeps its
    *  colour. */
-  fonts?: Record<string,Record<string,import("./text").Glyph>> | undefined;
+  fonts?: Record<string, Record<string, import("./text").Glyph>> | undefined;
   textures?: TextureAssets;
   /** `false` builds the model without its pictures: every shape in its plain
    *  colour, with the same warnings and the same `sceneInfoOf(…).textures`.
@@ -2331,7 +2331,18 @@ export class Converter {
   }
 
   private convertNode(node: SceneNode): THREE.Object3D | null {
-    if (this.inTerrain && ["animate","physics","vrm","scatter","rig","skinned","sway"].includes(node.type))
+    if (
+      this.inTerrain &&
+      [
+        "animate",
+        "physics",
+        "vrm",
+        "scatter",
+        "rig",
+        "skinned",
+        "sway",
+      ].includes(node.type)
+    )
       throw Error("grass surface needs static meshes");
     this.nodeDepth++;
     try {
@@ -2439,7 +2450,10 @@ export class Converter {
         this.applyExplicitTransforms(group, node.properties, true);
         this.applyCurrentTransform(group);
         if (this.nodeDepth === 1 && group.name)
-          this.terrainModels.set(group.name, this.terrainModels.has(group.name) ? null : group);
+          this.terrainModels.set(
+            group.name,
+            this.terrainModels.has(group.name) ? null : group,
+          );
         return group;
       }
       case "vrm":
@@ -2494,16 +2508,25 @@ export class Converter {
       case "nature": {
         // A single compact kiawe has 1452 triangles. Allow individually
         // positioned trees without relaxing the limit for forests or effects.
-        const compact = node.kind === "tree" &&
-          !node.fields.some(f => f.name === "count") &&
-          node.fields.some(({name,value}) => name === "type" &&
-            ((value.type === "identifier" && value.name === "kiawe") ||
-             (value.type === "string" && value.value === "kiawe")));
-        if (this.nodeDepth > 1 || (compact ? ++this.individualKiawe > 320 : ++this.natureCount > 16))
+        const compact =
+          node.kind === "tree" &&
+          !node.fields.some((f) => f.name === "count") &&
+          node.fields.some(
+            ({ name, value }) =>
+              name === "type" &&
+              ((value.type === "identifier" && value.name === "kiawe") ||
+                (value.type === "string" && value.value === "kiawe")),
+          );
+        if (
+          this.nodeDepth > 1 ||
+          (compact ? ++this.individualKiawe > 320 : ++this.natureCount > 16)
+        )
           throw Error(
             node.kind +
               lineOf(node.line) +
-              (compact ? " use up to 320 individual kiawe trees at the root" : " use up to 16 natural effects at the root"),
+              (compact
+                ? " use up to 320 individual kiawe trees at the root"
+                : " use up to 16 natural effects at the root"),
           );
         if (
           node.kind === "sky" ||
@@ -2517,10 +2540,16 @@ export class Converter {
           if (effect) this.naturalEffects.push(effect);
           return null;
         }
-        const mapped = node.kind === "grass" && (node.surface || node.boundary ||
-          node.fields.some(f => f.name === "target" || f.name === "node"));
-        const { object, effect } = mapped ? this.mappedTurf(node) :
-          nature(node.kind, node.fields, (...args) => this.fieldNumbers(...args));
+        const mapped =
+          node.kind === "grass" &&
+          (node.surface ||
+            node.boundary ||
+            node.fields.some((f) => f.name === "target" || f.name === "node"));
+        const { object, effect } = mapped
+          ? this.mappedTurf(node)
+          : nature(node.kind, node.fields, (...args) =>
+              this.fieldNumbers(...args),
+            );
         object.traverse((part) => {
           if (part instanceof THREE.Mesh)
             this.chargeAllocated(part.geometry.getAttribute("position").count);
@@ -2531,14 +2560,17 @@ export class Converter {
         return object;
       }
       case "terrain": {
-        if (this.nodeDepth !== 1 || this.hasSurvey) throw Error("Use one terrain at the root");
+        if (this.nodeDepth !== 1 || this.hasSurvey)
+          throw Error("Use one terrain at the root");
         const data = this.options.models?.get("terrain.zip");
-        if (!(data instanceof Survey)) throw Error("Supply the terrain ZIP with upload_model and model_id");
+        if (!(data instanceof Survey))
+          throw Error("Supply the terrain ZIP with upload_model and model_id");
         this.hasSurvey = true;
         this.options.onModelUsed?.("terrain.zip");
         const object = surveyMesh(data, node.fields);
-        object.traverse(o => {
-          if (o instanceof THREE.Mesh) this.chargeAllocated(o.geometry.getAttribute("position").count);
+        object.traverse((o) => {
+          if (o instanceof THREE.Mesh)
+            this.chargeAllocated(o.geometry.getAttribute("position").count);
         });
         this.applyCurrentTransform(object);
         return object;
@@ -5107,19 +5139,24 @@ export class Converter {
 
   private mappedTurf(node: Extract<SceneNode, { type: "nature" }>) {
     const selector = (name: string) => {
-      const fields = node.fields.filter(f => f.name === name);
-      if (!fields.length) return;
-      const value = this.evaluator.evaluate(fields[0]!.value);
+      const fields = node.fields.filter((f) => f.name === name);
+      if (!fields[0]) return;
+      const value = this.evaluator.evaluate(fields[0].value);
       if (fields.length !== 1 || typeof value !== "string" || !value)
         throw Error("grass needs a single nonempty string for " + name);
       return value;
     };
-    const target = selector("target"), part = selector("node");
-    if (!!target === !!node.surface) throw Error("grass needs exactly one surface or target");
+    const target = selector("target"),
+      part = selector("node");
+    if (!!target === !!node.surface)
+      throw Error("grass needs exactly one surface or target");
     let source: THREE.Object3D;
     if (target) {
       const model = this.terrainModels.get(target);
-      if (!model) throw Error("grass target needs a unique earlier root model named " + target);
+      if (!model)
+        throw Error(
+          "grass target needs a unique earlier root model named " + target,
+        );
       source = model;
     } else {
       const temporary = new THREE.Group();
@@ -5127,7 +5164,7 @@ export class Converter {
         this.resetFrame();
         this.inTerrain = true;
         try {
-          this.addChildren(temporary, node.surface!);
+          this.addChildren(temporary, node.surface ?? []);
         } finally {
           this.inTerrain = false;
         }
@@ -5136,19 +5173,25 @@ export class Converter {
     }
     if (part) {
       const matches: THREE.Object3D[] = [];
-      source.traverse(o => {
-        if (o !== source && (o.userData.name === part || o.name === part)) matches.push(o);
+      source.traverse((o) => {
+        if (o !== source && (o.userData.name === part || o.name === part))
+          matches.push(o);
       });
-      if (matches.length !== 1) throw Error("grass node needs a unique mesh or group named " + part);
-      source = matches[0]!;
+      if (!matches[0] || matches.length !== 1)
+        throw Error("grass node needs a unique mesh or group named " + part);
+      source = matches[0];
     }
-    const boundary = node.boundary?.map(value => {
+    const boundary = node.boundary?.map((value) => {
       const pair = this.fieldNumbers("point", value, 2);
       if (pair.length !== 2) throw Error("grass boundary needs point X Z");
       return new THREE.Vector2(pair[0], pair[1]);
     });
-    const fields = node.fields.filter(f => !["target", "node"].includes(f.name));
-    const terrain = terrainSurface(source, boundary, n => this.chargeEstimate(n));
+    const fields = node.fields.filter(
+      (f) => !["target", "node"].includes(f.name),
+    );
+    const terrain = terrainSurface(source, boundary, (n) =>
+      this.chargeEstimate(n),
+    );
     return turf(fields, (...args) => this.fieldNumbers(...args), terrain);
   }
 
@@ -5285,7 +5328,8 @@ export class Converter {
     layers: SceneField[][],
   ) {
     for (const fields of layers) {
-      const field = (key: string) => fields.find((f) => f.name === key)!.value;
+      const field = (key: string) =>
+        (fields.find((f) => f.name === key) as SceneField).value;
       const name = this.evaluator.evaluate(field("texture"));
       const position = new THREE.Vector3(
         ...this.evaluateVector3(field("position")),

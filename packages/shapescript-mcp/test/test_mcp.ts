@@ -23,9 +23,16 @@ import { EARLIER_VIEW_URIS } from "../src/mcp";
 const VIEW_HTML = "<!doctype html><title>view</title>";
 const env = {
   view: async () => VIEW_HTML,
-  fontFetch: async (url: string) => new Response(readFileSync(
-    join(import.meta.dirname, "../../share-site/worker/public", new URL(url).pathname),
-  )),
+  fontFetch: async (url: string) =>
+    new Response(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          "../../share-site/worker/public",
+          new URL(url).pathname,
+        ),
+      ),
+    ),
 };
 const ADDRESS = "https://shapes.example/mcp";
 
@@ -112,7 +119,16 @@ describe("the tools", () => {
     const { tools } = await ask<{ tools: Tool[] }>("tools/list");
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      [GUIDE_TOOL, "list_features", "get_feature", "search_features", CHECK_TOOL, PRESENT_TOOL, "list_characters", MOTION_TOOL],
+      [
+        GUIDE_TOOL,
+        "list_features",
+        "get_feature",
+        "search_features",
+        CHECK_TOOL,
+        PRESENT_TOOL,
+        "list_characters",
+        MOTION_TOOL,
+      ],
     );
     for (const tool of tools)
       assert.equal(tool.annotations.readOnlyHint, true, tool.name);
@@ -132,35 +148,54 @@ describe("the tools", () => {
     assert.match(quick, /search_features/);
     assert.match(quick, /rainbow, water/);
     assert.match(quick, /topic:"full"/);
-    assert.equal(quick, wordsOf(await callTool(GUIDE_TOOL, {topic:"overview"})));
-    const init = await ask<{instructions:string}>("initialize", {protocolVersion:"2025-06-18"});
-    assert.match(init.instructions.slice(0,500), /search_features/);
+    assert.equal(
+      quick,
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "overview" })),
+    );
+    const init = await ask<{ instructions: string }>("initialize", {
+      protocolVersion: "2025-06-18",
+    });
+    assert.match(init.instructions.slice(0, 500), /search_features/);
   });
 
   it("routes lettering and movie title requests to named fonts before scripting", async () => {
-    const init = await ask<{ instructions: string }>("initialize", { protocolVersion: "2025-06-18" });
+    const init = await ask<{ instructions: string }>("initialize", {
+      protocolVersion: "2025-06-18",
+    });
     for (const start of [
       init.instructions,
       wordsOf(await callTool(GUIDE_TOOL, {})),
       wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
     ]) {
-      assert.match(start.slice(0, 500), /font.*get_feature\(\{name:"text"\}\).*get_feature\(\{name:"overlay"\}\)/);
+      assert.match(
+        start.slice(0, 500),
+        /font.*get_feature\(\{name:"text"\}\).*get_feature\(\{name:"overlay"\}\)/,
+      );
     }
     for (const [name, queries] of [
       ["text", ["立体文字", "看板", "3D title", "lettering"]],
       ["overlay", ["テロップ", "字幕", "title", "subtitles", "credits"]],
     ] as const) {
       const detail = wordsOf(await callTool("get_feature", { name }));
-      const example = detail.split("\n\n")[0]!;
+      const example = detail.split("\n\n")[0] ?? "";
       assert.match(example, /font "/);
       assert.match(detail, name === "text" ? /half the depth/ : /1080/);
       for (const query of queries) {
         const result = wordsOf(await callTool("search_features", { query }));
         assert.ok(result.startsWith(example), query);
-        assert.match(result, /Noto Sans JP.*Noto Serif JP.*Zen Maru Gothic.*Great Vibes/);
+        assert.match(
+          result,
+          /Noto Sans JP.*Noto Serif JP.*Zen Maru Gothic.*Great Vibes/,
+        );
       }
     }
-    for (const query of ["書体", "筆記体", "fonts", "Great Vibes", "Noto Serif JP"]) {
+    for (const query of [
+      "書体",
+      "筆記体",
+      "fonts",
+      "Great Vibes",
+      "Noto Serif JP",
+    ]) {
       const result = wordsOf(await callTool("search_features", { query }));
       assert.match(result, /text \{[\s\S]*overlay \{/);
     }
@@ -169,55 +204,90 @@ describe("the tools", () => {
   it("lists and retrieves every indexed feature and checks its example", async () => {
     const all = wordsOf(await callTool("list_features", {}));
     const quick = wordsOf(await callTool(GUIDE_TOOL, {}));
-    const init = await ask<{instructions:string}>("initialize", {protocolVersion:"2025-06-18"});
-    assert.match(init.instructions.slice(0,500), /海面 → water/);
-    assert.equal(new Set(features.map(f => f.name.toLowerCase())).size, features.length);
+    const init = await ask<{ instructions: string }>("initialize", {
+      protocolVersion: "2025-06-18",
+    });
+    assert.match(init.instructions.slice(0, 500), /海面 → water/);
+    assert.equal(
+      new Set(features.map((f) => f.name.toLowerCase())).size,
+      features.length,
+    );
     for (const f of features) {
       assert.ok(all.includes(`- ${f.name} — ${f.description}`), f.name);
-      assert.ok(quick.includes(f.name) && init.instructions.includes(f.name), f.name);
-      const answer = wordsOf(await callTool("get_feature", {name:f.name}));
+      assert.ok(
+        quick.includes(f.name) && init.instructions.includes(f.name),
+        f.name,
+      );
+      const answer = wordsOf(await callTool("get_feature", { name: f.name }));
       assert.ok(f.example && answer.startsWith(f.example + "\n\n"), f.name);
-      assert.ok(answer.includes(f.description) && answer.length <= 8000, f.name);
-      const built = await callTool(CHECK_TOOL, {script:f.example});
+      assert.ok(
+        answer.includes(f.description) && answer.length <= 8000,
+        f.name,
+      );
+      const built = await callTool(CHECK_TOOL, { script: f.example });
       assert.ok(!built.isError, f.name + " " + wordsOf(built));
     }
   });
 
   it("filters the catalog and resolves keywords to the same detail", async () => {
-    const environment = wordsOf(await callTool("list_features", {category:"Environment"}));
+    const environment = wordsOf(
+      await callTool("list_features", { category: "Environment" }),
+    );
     assert.match(environment, /water .*海面/);
     assert.doesNotMatch(environment, /camera/);
-    const detail = wordsOf(await callTool("get_feature", {name:"Water"}));
+    const detail = wordsOf(await callTool("get_feature", { name: "Water" }));
     for (const query of ["海面を描く", "波", "ＯＣＥＡＮ"])
-      assert.equal(wordsOf(await callTool("search_features", {query})), detail);
-    for (const name of [undefined, 42, "", "unknown", "constructor", "__proto__"])
-      assert.ok((await callTool("get_feature", {name})).isError);
-    assert.ok((await callTool("list_features", {category:"unknown"})).isError);
+      assert.equal(
+        wordsOf(await callTool("search_features", { query })),
+        detail,
+      );
+    for (const name of [
+      undefined,
+      42,
+      "",
+      "unknown",
+      "constructor",
+      "__proto__",
+    ])
+      assert.ok((await callTool("get_feature", { name })).isError);
+    assert.ok(
+      (await callTool("list_features", { category: "unknown" })).isError,
+    );
   });
 
   it("finds built-ins and serves working examples for water and rainbows", async () => {
-    for (const [query,keyword] of [["海面","water"],["二重虹","rainbow"]] as const) {
-      const answer = wordsOf(await callTool("search_features",{query}));
-      assert.ok(answer.includes(keyword+" {"));
+    for (const [query, keyword] of [
+      ["海面", "water"],
+      ["二重虹", "rainbow"],
+    ] as const) {
+      const answer = wordsOf(await callTool("search_features", { query }));
+      assert.ok(answer.includes(keyword + " {"));
       assert.ok(answer.length < 2000);
-      const built = await callTool(CHECK_TOOL,{script:answer.split("\n\n")[0]});
+      const built = await callTool(CHECK_TOOL, {
+        script: answer.split("\n\n")[0],
+      });
       assert.ok(!built.isError, wordsOf(built));
     }
-    for(const [query, match] of [
-      ["ocean", /water \{/], ["雲", /cirrus/], ["天の川", /milkyWay/],
-      ["物理演算", /physics/], ["影",/shadow true/], ["木目", /grain/],
-      ["芝生", /fairway/], ["PARTICLES",/particles glow/],
+    for (const [query, match] of [
+      ["ocean", /water \{/],
+      ["雲", /cirrus/],
+      ["天の川", /milkyWay/],
+      ["物理演算", /physics/],
+      ["影", /shadow true/],
+      ["木目", /grain/],
+      ["芝生", /fairway/],
+      ["PARTICLES", /particles glow/],
       ["LiDAR", /target "Course"[\s\S]*boundary \{/],
       ["実測地形", /surface \{ model "model.glb"/],
-      ["xxxxunknown",/No matching section/],
+      ["xxxxunknown", /No matching section/],
     ] as const) {
-      const answer = wordsOf(await callTool("search_features",{query}));
+      const answer = wordsOf(await callTool("search_features", { query }));
       assert.match(answer, match);
-      assert.ok(answer.length<=8000);
+      assert.ok(answer.length <= 8000);
     }
     for (const query of [undefined, 42, " ", "a".repeat(101)])
-      assert.ok((await callTool("search_features",{query})).isError);
-    assert.ok((await callTool(GUIDE_TOOL,{topic:"invalid"})).isError);
+      assert.ok((await callTool("search_features", { query })).isError);
+    assert.ok((await callTool(GUIDE_TOOL, { topic: "invalid" })).isError);
   });
 
   it("gives the engine's own reference as the guide, with this server's notes first", async () => {
@@ -728,7 +798,12 @@ describe("the view", () => {
     // blob: its textures are.)
     assert.deepEqual(meta?.ui.csp, {
       resourceDomains: ["https://share.mulmocast.com", "blob:"],
-      connectDomains: ["https://share.mulmocast.com", "blob:", "https://*.oaiusercontent.com", "https://oaiusercontent.com"],
+      connectDomains: [
+        "https://share.mulmocast.com",
+        "blob:",
+        "https://*.oaiusercontent.com",
+        "https://oaiusercontent.com",
+      ],
     });
     assert.deepEqual(
       (meta?.ui as { permissions?: unknown }).permissions,
@@ -737,7 +812,12 @@ describe("the view", () => {
     );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
       resource_domains: ["https://share.mulmocast.com", "blob:"],
-      connect_domains: ["https://share.mulmocast.com", "blob:", "https://*.oaiusercontent.com", "https://oaiusercontent.com"],
+      connect_domains: [
+        "https://share.mulmocast.com",
+        "blob:",
+        "https://*.oaiusercontent.com",
+        "https://oaiusercontent.com",
+      ],
     });
     assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
   });
@@ -763,7 +843,8 @@ describe("the view", () => {
         "https://cdn.example",
         "https://share.mulmocast.com",
         "blob:",
-        "https://*.oaiusercontent.com", "https://oaiusercontent.com",
+        "https://*.oaiusercontent.com",
+        "https://oaiusercontent.com",
       ],
     });
   });

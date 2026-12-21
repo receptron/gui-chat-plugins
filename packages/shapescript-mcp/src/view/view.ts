@@ -1,4 +1,4 @@
-import {loadFonts} from "../fonts";
+import { loadFonts } from "../fonts";
 import { browserUrl, browserModel } from "./browser";
 import { dismissPublish, publishDialog } from "./publish";
 import { sharedMap } from "../sharedMap";
@@ -42,9 +42,24 @@ import {
   hasModelSound,
 } from "@gui-chat-plugin/shapescript/sound";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { HATENA_REF, HATENA_REF_010, ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
-import { loadMapAsset, type MapAsset, loadMapInput, mapData, type MapInput, loadMapFile, type MapFile, type FileBridge } from "./mapFile";
-import {loadModelAsset} from "../modelAsset";
+import {
+  HATENA_REF,
+  HATENA_REF_010,
+  ANI_AVATAR,
+  ANI_CREDITS_URL,
+  isAvatarRef,
+} from "../ani";
+import {
+  loadMapAsset,
+  type MapAsset,
+  loadMapInput,
+  mapData,
+  type MapInput,
+  loadMapFile,
+  type MapFile,
+  type FileBridge,
+} from "./mapFile";
+import { loadModelAsset } from "../modelAsset";
 import { VIEW_REVISION, texturesIn } from "../textures";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import {
@@ -85,7 +100,8 @@ const pageIn = (): Page | null => {
       document.getElementById("shared")?.textContent ?? "",
     ) as Page & { asset?: unknown };
     const key = (kept.asset as { textureKey?: string } | undefined)?.textureKey;
-    if(key && /\.(glb|zip)$/.test(key))kept.modelUrl=location.origin+"/api/textures/"+kept.id+"/"+key;
+    if (key && /\.(glb|zip)$/.test(key))
+      kept.modelUrl = location.origin + "/api/textures/" + kept.id + "/" + key;
     else if (key) kept.mapAsset = sharedMap(location.origin, kept.id, key);
     const textures = texturesIn(kept.asset);
     if (textures) kept.textures = textures;
@@ -200,15 +216,14 @@ async function hostDownload(
   mimeType: string,
 ): Promise<boolean> {
   if (!app.getHostCapabilities()?.downloadFile) return false;
-  const answered = await app
-    .downloadFile({
-      contents: [
-        {
-          type: "resource",
-          resource: { uri: `file:///${name}`, mimeType, blob: base64(bytes) },
-        },
-      ],
-    });
+  const answered = await app.downloadFile({
+    contents: [
+      {
+        type: "resource",
+        resource: { uri: `file:///${name}`, mimeType, blob: base64(bytes) },
+      },
+    ],
+  });
   if (answered.isError) throw answered;
   return true;
 }
@@ -329,7 +344,12 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
         const bytes = await (time === undefined
           ? format.make(shape.script, { models, textures })
           : "animated" in format
-            ? format.make(shape.script, { models, time, animation: true, textures })
+            ? format.make(shape.script, {
+                models,
+                time,
+                animation: true,
+                textures,
+              })
             : format.make(shape.script, { models, time, textures }));
         await give(
           bytes,
@@ -392,10 +412,14 @@ function source(shape: Shape, button: HTMLButtonElement): void {
         const canvas = el("canvas");
         canvas.width = width;
         canvas.height = height;
-        canvas.setAttribute("aria-label", info.textContent!);
+        canvas.setAttribute("aria-label", info.textContent ?? "");
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.putImageData(new ImageData(new Uint8ClampedArray(map.data), width, height), 0, 0);
+          ctx.putImageData(
+            new ImageData(new Uint8ClampedArray(map.data), width, height),
+            0,
+            0,
+          );
           preview.append(canvas);
         } else preview.textContent = "Texture preview unavailable";
       }
@@ -471,7 +495,7 @@ function headline(shape: Shape, summary: string): void {
     to.title = "Open the model in a browser to save a movie";
     to.onclick = async () => {
       try {
-        const url = address ?? await browserUrl(shape);
+        const url = address ?? (await browserUrl(shape));
         if (shown !== shape) return;
         const host = bridge();
         if (!app.getHostCapabilities()?.openLinks) {
@@ -482,9 +506,15 @@ function headline(shape: Shape, summary: string): void {
           }
         }
         const result = await app.openLink({ url });
-        if (result.isError) throw Error("The host declined to open the browser.");
+        if (result.isError)
+          throw Error("The host declined to open the browser.");
       } catch (error) {
-        tell(error instanceof Error ? error.message : "Could not open the browser.", true);
+        tell(
+          error instanceof Error
+            ? error.message
+            : "Could not open the browser.",
+          true,
+        );
       }
     };
     buttons.append(to);
@@ -1232,7 +1262,7 @@ function put(
     if (shape.textures?.["texture.png"]?.width === 0)
       throw new Error("texture.png failed transfer validation");
     stage.fonts(faces);
-    stage.supply(shape.textures,shape.models);
+    stage.supply(shape.textures, shape.models);
     stage.voice(sound.voiced);
     const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
     surfaced = drawn.report.triangles > 0;
@@ -1240,14 +1270,15 @@ function put(
     headline(shape, summarizeShapeReport(drawn.report));
     credit(files);
     const skipped = drawn.skipped.map((message) =>
-      message.replace("its width and height are not whole numbers of pixels", "the view received incomplete or invalid texture data"),
+      message.replace(
+        "its width and height are not whole numbers of pixels",
+        "the view received incomplete or invalid texture data",
+      ),
     );
     tell(
       [
         ...drawn.report.warnings,
-        ...(skipped.length
-          ? [`Warnings: ${skipped.join("; ")}`]
-          : []),
+        ...(skipped.length ? [`Warnings: ${skipped.join("; ")}`] : []),
       ].join("\n"),
     );
     document.body.dataset.shown = shape.title;
@@ -1260,18 +1291,27 @@ function put(
 let published: { original: Shape; result: Shape } | undefined;
 function show(shape: Shape): void {
   // Hosts may replay the original presentation on every globals change.
-  if (published && !shape.url && shape.publish &&
-      published.original.publish?.draft === shape.publish.draft &&
-      published.original.publish?.textureId === shape.publish.textureId &&
-      sameDrawing(published.original, shape)) shape = published.result;
+  if (
+    published &&
+    !shape.url &&
+    shape.publish &&
+    published.original.publish?.draft === shape.publish.draft &&
+    published.original.publish?.textureId === shape.publish.textureId &&
+    sameDrawing(published.original, shape)
+  )
+    shape = published.result;
   else published = undefined;
   // The same model told twice (what was asked, then what was answered) is
   // built once. The same by what is drawn: a model sent again with other
   // pictures under the same names, or to be seen from another place, is not.
   if (!unfetched && shown && sameDrawing(shown, shape)) {
     // (The same model, now shared: only its bar changes.)
-    if (shown.url !== shape.url || shown.publish?.draft !== shape.publish?.draft ||
-        shown.publish?.textureId !== shape.publish?.textureId || !!shown.publish !== !!shape.publish) {
+    if (
+      shown.url !== shape.url ||
+      shown.publish?.draft !== shape.publish?.draft ||
+      shown.publish?.textureId !== shape.publish?.textureId ||
+      !!shown.publish !== !!shape.publish
+    ) {
       dismissPublish();
       shown = shape;
       headline(shape, summaryShown);
@@ -1326,7 +1366,10 @@ function readyShape(shape: Shape) {
   else fetchAndPut(shape, files);
 }
 
-const shapeIn = (value: unknown, onMapError?: (reason: string) => void): Shape | null => {
+const shapeIn = (
+  value: unknown,
+  onMapError?: (reason: string) => void,
+): Shape | null => {
   const shape = (value ?? {}) as Partial<Shape>;
   const camera = readViewpoint(shape.camera);
   const textures = texturesIn(shape.textures, onMapError);
@@ -1356,7 +1399,7 @@ const shapeIn = (value: unknown, onMapError?: (reason: string) => void): Shape |
 // view alone, on a bridge of its own, which may fill after the standard
 // messages came or in place of them.
 type Bridge = FileBridge & {
-  openExternal?: (options: {href:string}) => void;
+  openExternal?: (options: { href: string }) => void;
   toolInput?: unknown;
   toolResponseMetadata?: { shape?: unknown } | null;
 };
@@ -1370,9 +1413,12 @@ let askedWithMap = false;
 let askedData: unknown;
 
 let delivery = 0;
-let loading: {id:string; data:unknown; promise:ReturnType<typeof loadMapFile>} | undefined;
+let loading:
+  | { id: string; data: unknown; promise: ReturnType<typeof loadMapFile> }
+  | undefined;
 
-let modelLoad: { url: string; promise: ReturnType<typeof loadModelAsset> } | undefined;
+let modelLoad:
+  { url: string; promise: ReturnType<typeof loadModelAsset> } | undefined;
 async function fetchGlb(url: string) {
   if (
     !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.(glb|zip))$/.test(
@@ -1391,7 +1437,9 @@ async function fetchGlb(url: string) {
 
 function displayResult(value: unknown, source = "toolresult"): boolean {
   let reason = "invalid-format";
-  const shape = shapeIn(value, code => { reason = code; });
+  const shape = shapeIn(value, (code) => {
+    reason = code;
+  });
   if (!shape) return false;
   const mine = ++delivery;
   const url = (value as Shape).modelUrl;
@@ -1422,15 +1470,47 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
       },
     );
   }
-  const { mapFile: ref, mapInput, mapAsset, mapTrace } = value as {mapAsset?:MapAsset; mapInput?:MapInput; mapFile?: MapFile; mapTrace?: unknown};
-  const trace = typeof mapTrace === "string" && /^[a-f0-9]{8}-[a-f0-9]{3}$/.test(mapTrace)
-    ? mapTrace : "untracked";
+  const {
+    mapFile: ref,
+    mapInput,
+    mapAsset,
+    mapTrace,
+  } = value as {
+    mapAsset?: MapAsset;
+    mapInput?: MapInput;
+    mapFile?: MapFile;
+    mapTrace?: unknown;
+  };
+  const trace =
+    typeof mapTrace === "string" && /^[a-f0-9]{8}-[a-f0-9]{3}$/.test(mapTrace)
+      ? mapTrace
+      : "untracked";
   const map = shape.textures?.["texture.png"];
-  const route = mapAsset ? "upload" : mapInput ? "base64" : ref ? "mapFile" : map ? "inline" : "missing";
+  const route = mapAsset
+    ? "upload"
+    : mapInput
+      ? "base64"
+      : ref
+        ? "mapFile"
+        : map
+          ? "inline"
+          : "missing";
   const label = "r" + VIEW_REVISION + " " + trace + " " + source + " " + route;
   const log = (stage: string, bytes?: number) =>
-    console.info("[ShapeScript texture]", {label, delivery: mine, stage, bytes});
-  if (mapAsset || mapInput || ref || map || mapTrace || shape.script.includes('"texture.png"'))
+    console.info("[ShapeScript texture]", {
+      label,
+      delivery: mine,
+      stage,
+      bytes,
+    });
+  if (
+    mapAsset ||
+    mapInput ||
+    ref ||
+    map ||
+    mapTrace ||
+    shape.script.includes('"texture.png"')
+  )
     log("received");
   const info = (value as Shape).publish;
   if (info && !page && !shape.url) shape.publish = { ...info };
@@ -1441,7 +1521,16 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
       log(problem);
       shown = undefined;
       asking++;
-      failed(shape, Error("texture.png failed transfer validation [" + label + " " + problem + "]"));
+      failed(
+        shape,
+        Error(
+          "texture.png failed transfer validation [" +
+            label +
+            " " +
+            problem +
+            "]",
+        ),
+      );
       return true;
     }
     if (map) log("validated", map.data.byteLength);
@@ -1449,32 +1538,67 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
     return true;
   }
   const data = mapInput
-    ? (source === "bridge" ? mapData(bridge()?.toolInput) ?? askedData : askedData ?? mapData(bridge()?.toolInput))
+    ? source === "bridge"
+      ? (mapData(bridge()?.toolInput) ?? askedData)
+      : (askedData ?? mapData(bridge()?.toolInput))
     : undefined;
   if (shape.publish) {
     if (ref) shape.publish.fileId = ref.fileId;
     if (mapInput && typeof data === "string") shape.publish.base64 = data;
   }
-  const id = JSON.stringify(mapAsset ? ["upload",mapAsset] : mapInput ? ["input", mapInput.checksum, mapInput.width, mapInput.height] :
-    ["file", ref?.fileId, ref?.width, ref?.height]);
+  const id = JSON.stringify(
+    mapAsset
+      ? ["upload", mapAsset]
+      : mapInput
+        ? ["input", mapInput.checksum, mapInput.width, mapInput.height]
+        : ["file", ref?.fileId, ref?.width, ref?.height],
+  );
   if (loading?.id !== id || loading.data !== data) {
     dismissPublish();
     if (!shown) say("Loading original texture…");
-    if (mapInput) log("input-base64-chars", typeof data === "string" ? data.length : 0);
-    loading = {id, data, promise: mapAsset ? loadMapAsset(mapAsset) : mapInput ? loadMapInput(mapInput, data) : ref ? loadMapFile(ref, bridge(), fetch, log) : Promise.reject(Error("Missing texture reference"))};
+    if (mapInput)
+      log("input-base64-chars", typeof data === "string" ? data.length : 0);
+    loading = {
+      id,
+      data,
+      promise: mapAsset
+        ? loadMapAsset(mapAsset)
+        : mapInput
+          ? loadMapInput(mapInput, data)
+          : ref
+            ? loadMapFile(ref, bridge(), fetch, log)
+            : Promise.reject(Error("Missing texture reference")),
+    };
   }
-  void loading.promise.then(map => {
-    if (mine !== delivery) return log("superseded");
-    log("validated", map.data.byteLength);
-    ready({...shape,...(mapAsset ? {mapAsset} : {}),textures:{...shape.textures,"texture.png":map}});
-  }, error => {
-    if (mine !== delivery) return;
-    loading = undefined;
-    shown = undefined;
-    asking++;
-    log(mapAsset ? "upload-failed" : mapInput ? "input-failed" : "file-failed");
-    failed(shape, Error((error instanceof Error ? error.message : "File error") + " [" + label + "]"));
-  });
+  void loading.promise.then(
+    (map) => {
+      if (mine !== delivery) return log("superseded");
+      log("validated", map.data.byteLength);
+      ready({
+        ...shape,
+        ...(mapAsset ? { mapAsset } : {}),
+        textures: { ...shape.textures, "texture.png": map },
+      });
+    },
+    (error) => {
+      if (mine !== delivery) return;
+      loading = undefined;
+      shown = undefined;
+      asking++;
+      log(
+        mapAsset ? "upload-failed" : mapInput ? "input-failed" : "file-failed",
+      );
+      failed(
+        shape,
+        Error(
+          (error instanceof Error ? error.message : "File error") +
+            " [" +
+            label +
+            "]",
+        ),
+      );
+    },
+  );
   return true;
 }
 
@@ -1490,7 +1614,10 @@ app.addEventListener("toolinput", (params) => {
   delivery++;
   asked = shapeIn(params.arguments);
   askedData = mapData(params.arguments);
-  askedWithMap = params.arguments?.texture_id != null || askedData != null || params.arguments?.textureImage != null;
+  askedWithMap =
+    params.arguments?.texture_id != null ||
+    askedData != null ||
+    params.arguments?.textureImage != null;
   if (!shown) say("Building the model…");
 });
 app.addEventListener("toolresult", (result) => {
@@ -1504,11 +1631,26 @@ app.addEventListener("toolresult", (result) => {
   }
   const meta = (result._meta ?? {}) as { shape?: unknown };
   if (!displayResult(meta.shape) && !fromBridge() && asked) {
-    if (askedWithMap || /(?:^|[{}\n])\s*(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\s+"texture\.png"/i.test(asked.script)) {
-      console.info("[ShapeScript texture]", {revision: VIEW_REVISION, stage: "missing-result-metadata"});
+    if (
+      askedWithMap ||
+      /(?:^|[{}\n])\s*(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\s+"texture\.png"/i.test(
+        asked.script,
+      )
+    ) {
+      console.info("[ShapeScript texture]", {
+        revision: VIEW_REVISION,
+        stage: "missing-result-metadata",
+      });
       shown = undefined;
       asking++;
-      failed(asked, Error("texture.png missing result metadata [r" + VIEW_REVISION + " toolinput]"));
+      failed(
+        asked,
+        Error(
+          "texture.png missing result metadata [r" +
+            VIEW_REVISION +
+            " toolinput]",
+        ),
+      );
       return;
     }
     show(asked);
@@ -1680,18 +1822,24 @@ fit();
 if (standalone) {
   document.body.dataset.page = "";
   say("Opening the model…");
-  void browserModel().then(model => {
-    if (!model) {
-      say("Sign in to open your private draft.");
-      tell("Use the same account you connected to ShapeScript.");
-      const login = el("a", "", "Sign in with X");
-      login.href = "/api/auth/x/start?next=" + encodeURIComponent(location.pathname + (location.search === "?data" ? "?data" : ""));
-      document.getElementById("message")?.append(" ", login);
-      return;
-    }
-    document.title = model.title + " — ShapeScript";
-    if (!displayResult(model, "browser")) throw Error("Invalid model.");
-  }).catch(error => say(error.message));
+  void browserModel()
+    .then((model) => {
+      if (!model) {
+        say("Sign in to open your private draft.");
+        tell("Use the same account you connected to ShapeScript.");
+        const login = el("a", "", "Sign in with X");
+        login.href =
+          "/api/auth/x/start?next=" +
+          encodeURIComponent(
+            location.pathname + (location.search === "?data" ? "?data" : ""),
+          );
+        document.getElementById("message")?.append(" ", login);
+        return;
+      }
+      document.title = model.title + " — ShapeScript";
+      if (!displayResult(model, "browser")) throw Error("Invalid model.");
+    })
+    .catch((error) => say(error.message));
 } else if (page) {
   // A page of its own: no host to wait for.
   document.body.dataset.page = "";
@@ -1699,7 +1847,11 @@ if (standalone) {
   else show(page);
   foot(page);
 } else {
-  say(bridge()?.toolResponseMetadata?.shape ? "Building the model…" : "Waiting for the model…");
+  say(
+    bridge()?.toolResponseMetadata?.shape
+      ? "Building the model…"
+      : "Waiting for the model…",
+  );
   // Some hosts only provide window.openai and never answer ui/initialize.
   const begin = () => {
     stopStartup();

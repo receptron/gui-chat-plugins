@@ -140,7 +140,11 @@ export type {
 export { samples } from "./samples";
 
 // Re-export ShapeScript utilities
-export { partDirectives, linkParts, parseShapeScript } from "../shapescript/parser";
+export {
+  partDirectives,
+  linkParts,
+  parseShapeScript,
+} from "../shapescript/parser";
 export {
   astToThreeJS,
   sceneInfoOf,

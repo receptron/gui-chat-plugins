@@ -168,7 +168,11 @@ export async function textureResponse(
     if (!obj) return new Response(null, { status: 404, headers });
     headers.set(
       "Content-Type",
-      assetKey.endsWith(".zip") ? "application/zip" : assetKey.endsWith(".glb") ? "model/gltf-binary" : "image/png",
+      assetKey.endsWith(".zip")
+        ? "application/zip"
+        : assetKey.endsWith(".glb")
+          ? "model/gltf-binary"
+          : "image/png",
     );
     headers.set("Content-Length", String(obj.size));
     console.info("[ShapeScript texture]", {
@@ -202,7 +206,11 @@ export async function textureResponse(
     return missing(!obj ? "missing" : !live(obj) ? "expired" : "denied");
   headers.set(
     "Content-Type",
-    obj.customMetadata.kind === "zip" ? "application/zip" : obj.customMetadata.kind === "glb" ? "model/gltf-binary" : "image/png",
+    obj.customMetadata.kind === "zip"
+      ? "application/zip"
+      : obj.customMetadata.kind === "glb"
+        ? "model/gltf-binary"
+        : "image/png",
   );
   headers.set("Content-Length", String(obj.size));
   console.info("[ShapeScript texture]", {

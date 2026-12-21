@@ -366,7 +366,9 @@ export function turf(
       const world = new THREE.Sphere(),
         eye = new THREE.Vector3();
       tufts.onBeforeRender = (_renderer, _scene, camera) => {
-        world.copy(geo.boundingSphere!).applyMatrix4(tufts.matrixWorld);
+        world
+          .copy(geo.boundingSphere as THREE.Sphere)
+          .applyMatrix4(tufts.matrixWorld);
         eye.setFromMatrixPosition(camera.matrixWorld);
         geo.setDrawRange(
           0,

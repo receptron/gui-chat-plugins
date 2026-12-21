@@ -2509,7 +2509,10 @@ export class Parser {
 
   /** `{ name value … }`, one field a line, from its opening brace to past its
    *  closing one. */
-  private parseSceneFields(type: string, terrain?: { surface?: SceneNode[]; boundary?: Expression[] }): SceneField[] {
+  private parseSceneFields(
+    type: string,
+    terrain?: { surface?: SceneNode[]; boundary?: Expression[] },
+  ): SceneField[] {
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     const fields: SceneField[] = [];
@@ -2527,16 +2530,28 @@ export class Parser {
           token.line,
           token.column,
         );
-      if (terrain && (token.value === "surface" || token.value === "boundary")) {
+      if (
+        terrain &&
+        (token.value === "surface" || token.value === "boundary")
+      ) {
         const field = token.value;
-        if (terrain[field]) throw new ParseError("Duplicate grass " + field, token.line, token.column);
+        if (terrain[field])
+          throw new ParseError(
+            "Duplicate grass " + field,
+            token.line,
+            token.column,
+          );
         this.advance();
         if (field === "surface") terrain.surface = this.parseBlock();
         else {
           const points = this.parseSceneFields("boundary");
-          if (points.some(p => p.name !== "point"))
-            throw new ParseError("Expected boundary point X Z", token.line, token.column);
-          terrain.boundary = points.map(p => p.value);
+          if (points.some((p) => p.name !== "point"))
+            throw new ParseError(
+              "Expected boundary point X Z",
+              token.line,
+              token.column,
+            );
+          terrain.boundary = points.map((p) => p.value);
         }
         this.expectEndOfStatement();
         this.skipNewlines();
@@ -2546,9 +2561,20 @@ export class Parser {
         this.advance();
         const code = this.expect(TokenType.NUMBER);
         const style = this.advance();
-        if (!Number.isInteger(code.value) || typeof style.value !== "string" || style.line !== token.line)
-          throw new ParseError("Expected surface ID style", token.line, token.column);
-        fields.push({ name: "surface" + code.value, value: { type: "string", value: style.value } });
+        if (
+          !Number.isInteger(code.value) ||
+          typeof style.value !== "string" ||
+          style.line !== token.line
+        )
+          throw new ParseError(
+            "Expected surface ID style",
+            token.line,
+            token.column,
+          );
+        fields.push({
+          name: "surface" + code.value,
+          value: { type: "string", value: style.value },
+        });
         this.expectEndOfStatement();
         this.skipNewlines();
         continue;
@@ -3042,7 +3068,11 @@ export class Parser {
 
   private parseFont(): SceneNode {
     this.advance();
-    return { type: "ignored", command: "font", font: this.parseVectorOrExpression() };
+    return {
+      type: "ignored",
+      command: "font",
+      font: this.parseVectorOrExpression(),
+    };
   }
 
   /** `vrm "name"`, on the same line, where the script has given the word no
@@ -3649,7 +3679,14 @@ export class Parser {
    *  case-sensitive (`define WrapWidth "W"` then `text { WrapWidth }`). */
   private textOption(
     token: Token,
-  ): "wrapWidth" | "lineSpacing" | "font" | "weight" | "depth" | "bevel" | undefined {
+  ):
+    | "wrapWidth"
+    | "lineSpacing"
+    | "font"
+    | "weight"
+    | "depth"
+    | "bevel"
+    | undefined {
     if (token.type !== TokenType.IDENTIFIER) return undefined;
     const name = String(token.value);
     if (this.values.has(name) || this.blocks.has(name)) return undefined;
@@ -6609,15 +6646,29 @@ export class Parser {
               this.advance();
               const terrain = kind === "grass" ? {} : undefined;
               const fields = this.parseSceneFields(kind, terrain);
-              return { type: "nature", kind, line: token.line, fields, ...terrain };
+              return {
+                type: "nature",
+                kind,
+                line: token.line,
+                fields,
+                ...terrain,
+              };
             }
           if (this.isOwnBlock(token, "terrain")) {
             this.advance();
-            return { type: "terrain", line: token.line, fields: this.parseSceneFields("terrain") };
+            return {
+              type: "terrain",
+              line: token.line,
+              fields: this.parseSceneFields("terrain"),
+            };
           }
           if (this.isOwnBlock(token, "overlay")) {
             this.advance();
-            return { type: "overlay", line: token.line, fields: this.parseSceneFields("overlay") };
+            return {
+              type: "overlay",
+              line: token.line,
+              fields: this.parseSceneFields("overlay"),
+            };
           }
           if (this.isOwnBlock(token, "postprocess")) {
             this.advance();
@@ -6804,61 +6855,99 @@ export function parseShapeScript(script: string): SceneNode[] {
 }
 
 /** Locate actual declarations, ignoring braces and keywords in strings and comments. */
-export function partDirectives(source:string){
- const tokens=new Lexer(source).tokenize();
- const offsets=[0];
- for(let i=0;i<source.length;i++)if(source[i]==="\n")offsets.push(i+1);
- const at=(t:Token)=>(offsets[t.line-1]??0)+t.column-1;
- const sceneOnly =
-   tokens.some(
-     (t) =>
-       t.type !== TokenType.STRING &&
-       /^(camera|light|sky|water|background|overlay|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
-         String(t.value),
-       ),
-   ) ||
-   tokens.some(
-     (t, i) =>
-       t.type === TokenType.TEXTURE &&
-       (tokens[i + 1]?.type !== TokenType.STRING ||
-         tokens[i + 1]?.value !== "texture.png"),
-   );
- const imports:{ref:string;alias:string;start:number;end:number}[]=[];
- const exports:{name:string;block:string}[]=[];
- let depth=0;
- for(const [i,t] of tokens.entries()){
- if(t.type===TokenType.LBRACE)depth++;
- if(t.type===TokenType.RBRACE)depth--;
- if(t.type!==TokenType.IDENTIFIER)continue;
- const next=tokens[i+1],name=tokens[i+2],alias=tokens[i+3];
- if(t.value==="import" && next?.type===TokenType.STRING){
- if(name?.value!=="as"||alias?.type!==TokenType.IDENTIFIER||alias.line!==t.line||!/^\s*import\s+"[a-zA-Z0-9_./@-]+"\s+as\s+[A-Za-z_][A-Za-z0-9_]*$/.test(source.slice(at(t),at(alias)+String(alias.value).length)))
- throw new ParseError('Expected import "author/part@1.0" as Alias',t.line,t.column);
- imports.push({ref:String(next.value),alias:String(alias.value),start:at(t),end:at(alias)+String(alias.value).length});
- }
- if(t.value==="export" && next?.type===TokenType.DEFINE){
- if(depth!==0||name?.type!==TokenType.IDENTIFIER||alias?.type!==TokenType.LBRACE)throw new ParseError("Export a top-level block",t.line,t.column);
- let level=1;
- for(let j=i+4;j<tokens.length;j++){
- const end=tokens[j];if(!end)break;
- if(end.type===TokenType.LBRACE)level++;
- if(end.type===TokenType.RBRACE && --level===0){
- exports.push({name:String(name.value),block:source.slice(at(alias),at(end)+1)});break;
- }
- }
- }
- }
- return {imports,exports,sceneOnly};
+export function partDirectives(source: string) {
+  const tokens = new Lexer(source).tokenize();
+  const offsets = [0];
+  for (let i = 0; i < source.length; i++)
+    if (source[i] === "\n") offsets.push(i + 1);
+  const at = (t: Token) => (offsets[t.line - 1] ?? 0) + t.column - 1;
+  const sceneOnly =
+    tokens.some(
+      (t) =>
+        t.type !== TokenType.STRING &&
+        /^(camera|light|sky|water|background|overlay|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
+          String(t.value),
+        ),
+    ) ||
+    tokens.some(
+      (t, i) =>
+        t.type === TokenType.TEXTURE &&
+        (tokens[i + 1]?.type !== TokenType.STRING ||
+          tokens[i + 1]?.value !== "texture.png"),
+    );
+  const imports: { ref: string; alias: string; start: number; end: number }[] =
+    [];
+  const exports: { name: string; block: string }[] = [];
+  let depth = 0;
+  for (const [i, t] of tokens.entries()) {
+    if (t.type === TokenType.LBRACE) depth++;
+    if (t.type === TokenType.RBRACE) depth--;
+    if (t.type !== TokenType.IDENTIFIER) continue;
+    const next = tokens[i + 1],
+      name = tokens[i + 2],
+      alias = tokens[i + 3];
+    if (t.value === "import" && next?.type === TokenType.STRING) {
+      if (
+        name?.value !== "as" ||
+        alias?.type !== TokenType.IDENTIFIER ||
+        alias.line !== t.line ||
+        !/^\s*import\s+"[a-zA-Z0-9_./@-]+"\s+as\s+[A-Za-z_][A-Za-z0-9_]*$/.test(
+          source.slice(at(t), at(alias) + String(alias.value).length),
+        )
+      )
+        throw new ParseError(
+          'Expected import "author/part@1.0" as Alias',
+          t.line,
+          t.column,
+        );
+      imports.push({
+        ref: String(next.value),
+        alias: String(alias.value),
+        start: at(t),
+        end: at(alias) + String(alias.value).length,
+      });
+    }
+    if (t.value === "export" && next?.type === TokenType.DEFINE) {
+      if (
+        depth !== 0 ||
+        name?.type !== TokenType.IDENTIFIER ||
+        alias?.type !== TokenType.LBRACE
+      )
+        throw new ParseError("Export a top-level block", t.line, t.column);
+      let level = 1;
+      for (let j = i + 4; j < tokens.length; j++) {
+        const end = tokens[j];
+        if (!end) break;
+        if (end.type === TokenType.LBRACE) level++;
+        if (end.type === TokenType.RBRACE && --level === 0) {
+          exports.push({
+            name: String(name.value),
+            block: source.slice(at(alias), at(end) + 1),
+          });
+          break;
+        }
+      }
+    }
+  }
+  return { imports, exports, sceneOnly };
 }
 
 /** Resolve exact versions once. The returned source also works offline. */
-export function linkParts(source:string, parts:ReadonlyMap<string,string>){
- let result="",cursor=0;
- for(const {ref,alias,start,end} of partDirectives(source).imports){
- const block=parts.get(ref);
- if(!block)throw Error("Missing part "+ref);
- result+=source.slice(cursor,start)+"// @part "+ref+" (CC BY 4.0)\npart define "+alias+" "+block;
- cursor=end;
- }
- return result+source.slice(cursor);
+export function linkParts(source: string, parts: ReadonlyMap<string, string>) {
+  let result = "",
+    cursor = 0;
+  for (const { ref, alias, start, end } of partDirectives(source).imports) {
+    const block = parts.get(ref);
+    if (!block) throw Error("Missing part " + ref);
+    result +=
+      source.slice(cursor, start) +
+      "// @part " +
+      ref +
+      " (CC BY 4.0)\npart define " +
+      alias +
+      " " +
+      block;
+    cursor = end;
+  }
+  return result + source.slice(cursor);
 }

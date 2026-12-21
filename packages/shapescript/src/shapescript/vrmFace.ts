@@ -207,7 +207,12 @@ export function vrmFaceEffect(
     // Every weight at 0 is neutral, so a model needs nothing for it.
     if (name === "neutral") return has(name) ? one(name, weight) : new Map();
     // A gentle smile for older models with a continuous happy expression.
-    if (name === "relaxed" && !has(name) && has("happy") && !expressions.isBinary?.("happy"))
+    if (
+      name === "relaxed" &&
+      !has(name) &&
+      has("happy") &&
+      !expressions.isBinary?.("happy")
+    )
       return one("happy", 0.3 * weight);
     // VRM has no `smile` preset: a model's own, or half of `happy`.
     if (name === "smile" && !has(name)) {

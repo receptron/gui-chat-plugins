@@ -14,7 +14,7 @@ export async function loadFonts(
   if (!/\bfont\b/.test(script)) return faces;
   const pages = new Set([0]);
   for (const match of script.matchAll(/"([^"\n]*)"/g)) {
-    for (const c of match[1]!) pages.add(c.charCodeAt(0) >> 9);
+    for (const c of match[1] ?? "") pages.add(c.charCodeAt(0) >> 9);
   }
   for (const name of [
     "Great Vibes",
@@ -71,7 +71,7 @@ export async function loadFonts(
   if (jobs.length > 48) throw Error("Too many font pages in this scene");
   await Promise.all(
     Array.from({ length: Math.min(4, jobs.length) }, async () => {
-      while (jobs.length) await jobs.pop()!();
+      while (jobs.length) await jobs.pop()?.();
     }),
   );
   return faces;

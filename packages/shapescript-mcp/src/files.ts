@@ -113,7 +113,14 @@ export async function fetchFile(
         // is followed. (Not `credentials` or `referrerPolicy`: a Worker
         // refuses the one and has no use for the other, and neither it nor
         // node sends a cookie or a referrer of its own.)
-        headers: { accept: upload==="glb"?"model/gltf-binary, application/zip, application/x-zip-compressed, application/octet-stream":upload ? "image/png, image/jpeg, image/webp" : "image/png" },
+        headers: {
+          accept:
+            upload === "glb"
+              ? "model/gltf-binary, application/zip, application/x-zip-compressed, application/octet-stream"
+              : upload
+                ? "image/png, image/jpeg, image/webp"
+                : "image/png",
+        },
         redirect: "manual",
         signal: abort.signal,
       });
@@ -131,8 +138,20 @@ export async function fetchFile(
         `it could not be read (the host's file service answered ${response.status})`,
       );
     const type = response.headers.get("content-type");
-    if(upload==="glb" && type && !/^(model\/gltf-binary|application\/(?:octet-stream|zip|x-zip-compressed))(;|$)/i.test(type))throw new FileError("Expected a GLB file or terrain ZIP");
-    if (upload===true && type && !/^(image\/(png|jpeg|webp)|application\/octet-stream)(;|$)/i.test(type)) throw new FileError("expected PNG, JPEG or WebP");
+    if (
+      upload === "glb" &&
+      type &&
+      !/^(model\/gltf-binary|application\/(?:octet-stream|zip|x-zip-compressed))(;|$)/i.test(
+        type,
+      )
+    )
+      throw new FileError("Expected a GLB file or terrain ZIP");
+    if (
+      upload === true &&
+      type &&
+      !/^(image\/(png|jpeg|webp)|application\/octet-stream)(;|$)/i.test(type)
+    )
+      throw new FileError("expected PNG, JPEG or WebP");
     if (!upload && type && !/^image\/png\b/i.test(type))
       throw new FileError(
         "it is not a PNG (send a PNG: the picture the host made, or saved as PNG)",
@@ -270,7 +289,10 @@ export async function filePicturesIn(
         };
       throw cause;
     }
-    const kept = param.property === "textureImage" ? decoded : fitPixels(decoded, KEPT_PICTURE_PIXELS);
+    const kept =
+      param.property === "textureImage"
+        ? decoded
+        : fitPixels(decoded, KEPT_PICTURE_PIXELS);
     assets[param.name] = kept;
     notes.push(
       kept === decoded

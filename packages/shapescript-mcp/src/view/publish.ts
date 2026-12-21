@@ -217,7 +217,9 @@ export function publishDialog(
             },
           }
         : {}),
-      ...(info.draft ? { draft: info.draft } : { script: shape.source ?? shape.script }),
+      ...(info.draft
+        ? { draft: info.draft }
+        : { script: shape.source ?? shape.script }),
       ...(choices.value === "new"
         ? { fresh: true }
         : choices.value

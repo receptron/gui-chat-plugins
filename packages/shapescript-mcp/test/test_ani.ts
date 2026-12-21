@@ -21,10 +21,14 @@ import { standIn } from "../src/standin";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "../src/view/ani";
 
 it("supplies Hatena to Ani-only views without rewriting comments or speaker names", async () => {
-  const source = '// vrm "HatenaSensei.vrm"\nvrm "Ani.vrm" { name "ani" }\nvrm "HatenaSensei.vrm" { name "hatena_sensei" }';
+  const source =
+    '// vrm "HatenaSensei.vrm"\nvrm "Ani.vrm" { name "ani" }\nvrm "HatenaSensei.vrm" { name "hatena_sensei" }';
   const { result } = await call(PRESENT_TOOL, source);
   const { script } = result._meta?.shape as { script: string };
-  assert.equal(script, source.replace('vrm "HatenaSensei.vrm" {', `vrm "${HATENA_REF}" {`));
+  assert.equal(
+    script,
+    source.replace('vrm "HatenaSensei.vrm" {', `vrm "${HATENA_REF}" {`),
+  );
   assert.ok(isAvatarRef(HATENA_REF));
   assert.deepEqual([...aniFilesOf(script)], ["Ani.vrm", HATENA_REF]);
 });

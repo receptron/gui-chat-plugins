@@ -12,14 +12,14 @@ load it.
 
 ## What an assistant gets
 
-| Tool                    | Does                                                                                                   | View |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ | ---- |
-| `get_shapescript_guide` | Returns basic syntax and a feature index. Pass `{topic: "full"}` for the complete reference. | no |
-| `list_features` | Lists the built-in catalog with short descriptions. Pass `{category: "Environment"}` to narrow it down. | no |
-| `get_feature` | Returns a copyable example, keywords and reference notes for a listed name such as `{name: "water"}`. | no |
-| `search_features` | Looks up one built-in by English keyword or Japanese alias, e.g. `{query: "海面"}` or `{query: "虹"}`. Returns matching documentation locally, up to 8,000 characters. | no |
-| `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built. Shows nothing. | no   |
-| `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).            | yes  |
+| Tool                    | Does                                                                                                                                                                   | View |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `get_shapescript_guide` | Returns basic syntax and a feature index. Pass `{topic: "full"}` for the complete reference.                                                                           | no   |
+| `list_features`         | Lists the built-in catalog with short descriptions. Pass `{category: "Environment"}` to narrow it down.                                                                | no   |
+| `get_feature`           | Returns a copyable example, keywords and reference notes for a listed name such as `{name: "water"}`.                                                                  | no   |
+| `search_features`       | Looks up one built-in by English keyword or Japanese alias, e.g. `{query: "海面"}` or `{query: "虹"}`. Returns matching documentation locally, up to 8,000 characters. | no   |
+| `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built. Shows nothing.                                                                 | no   |
+| `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).                                                                            | yes  |
 
 `get_motion_info` answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
 it has no view.

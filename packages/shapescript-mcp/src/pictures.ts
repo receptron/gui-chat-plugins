@@ -61,7 +61,11 @@ export type Pictures =
 
 /** The PNG of a `data` string: base64, or a `data:image/png;base64,` address.
  *  A message when it is neither. */
-export function bytesOf(data: unknown, label: string, map: boolean): Uint8Array | string {
+export function bytesOf(
+  data: unknown,
+  label: string,
+  map: boolean,
+): Uint8Array | string {
   if (typeof data !== "string" || data === "")
     return `${label}: \`data\` is the PNG as base64 text.`;
   const limit = map ? MOST_MAP_BYTES : MOST_PICTURE_BYTES;
@@ -161,7 +165,10 @@ export async function picturesIn(value: unknown): Promise<Pictures> {
         };
       throw cause;
     }
-    const kept = name === "texture.png" ? decoded : fitPixels(decoded, KEPT_PICTURE_PIXELS);
+    const kept =
+      name === "texture.png"
+        ? decoded
+        : fitPixels(decoded, KEPT_PICTURE_PIXELS);
     assets[name] = kept;
     notes.push(
       kept === decoded

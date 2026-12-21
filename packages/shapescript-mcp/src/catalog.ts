@@ -13,7 +13,8 @@ type Entry = [
   keywords: string,
   example: string,
 ];
-const fontKeywords = "書体 フォント 筆記体 明朝 ゴシック font fonts typeface typography noto serif sans gothic vibes";
+const fontKeywords =
+  "書体 フォント 筆記体 明朝 ゴシック font fonts typeface typography noto serif sans gothic vibes";
 const groups: Record<string, Entry[]> = {
   Environment: [
     [

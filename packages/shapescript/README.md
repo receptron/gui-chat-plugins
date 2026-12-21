@@ -637,7 +637,6 @@ nominal `height`, leaf `color r g b`, integer `seed` and `count` (1–40 trees
 or 1–40000 blades). Wind ranges from 0 (still) to 1 and runs for 12 seconds
 unless you specify `duration`. Add a ground surface separately.
 
-
 - **Primitives**: `cube`, `sphere`, `icosphere`, `cylinder`, `cone`, `torus`, `circle`, `square`,
   `roundrect`, `polygon`
 - **Properties**: `position X Y Z`, `orientation ROLL YAW PITCH` (alias `rotation`), `size X Y Z`,
@@ -1025,8 +1024,8 @@ It is a subset of upstream's light
 | `spread`                             | A spotlight's alone: the whole angle of its cone in half-turns, from 0 to 1. 0.25 (45°) without one, as upstream (`SCRIPT_LIGHT_SPREAD`).                                                                                   |
 | `penumbra`                           | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one, as upstream (`SCRIPT_LIGHT_PENUMBRA`).               |
 | `intensity`, `target`, `key`, `ease` | This package's own: the brightness in place of the colour's alpha, what a spotlight aims at, and how the light is at a time of the model's motion ([below](#a-camera-and-lights-that-move-key-target-cut)).                 |
-| `shadow true` or `shadow false` | Enable shadows between opaque meshes for a directional, point or spot light. Off by default. This is a fixed setting, outside the keys. |
-| anything else          | Named in a warning and not used.                                                                                                                                                                                            |
+| `shadow true` or `shadow false`      | Enable shadows between opaque meshes for a directional, point or spot light. Off by default. This is a fixed setting, outside the keys.                                                                                     |
+| anything else                        | Named in a warning and not used.                                                                                                                                                                                            |
 
 Which of `position` and `orientation` a light has says what kind it is, as upstream:
 
@@ -5112,10 +5111,16 @@ grass {
 Supply the bytes directly in the host. Each key is a local filename.
 
 ```ts
-import { loadGlb, parseShapeScript, astToThreeJS } from "@gui-chat-plugin/shapescript";
+import {
+  loadGlb,
+  parseShapeScript,
+  astToThreeJS,
+} from "@gui-chat-plugin/shapescript";
 
 const models = new Map([["cart.glb", await loadGlb(bytes)]]);
-const scene = astToThreeJS(parseShapeScript('model "cart.glb" { size 1.5 }'), { models });
+const scene = astToThreeJS(parseShapeScript('model "cart.glb" { size 1.5 }'), {
+  models,
+});
 ```
 
 The default scene keeps its origin, axes, child transforms and core PBR materials.
