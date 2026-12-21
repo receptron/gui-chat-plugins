@@ -1129,9 +1129,9 @@ Size is width and depth in metres, centered at X=Z=0, X east and Z south.
 For each grid use [columns, rows, c, a, b, r, d, e]. Sample column c+aX+bZ
 and row r+dX+eZ with edge clamping. Local Y is bilinear height minus datum.
 The viewer adjusts mesh resolution by camera distance. The surface texture
-uses the full mask, cubic B-splines on two-class turf and sand boundaries,
-and tapered procedural blades for close views. Paths and multi-way junctions
-retain the distance blend. Sand receives an additional depression in the
+uses the full mask, cubic B-splines across surface boundaries and tapered
+procedural blades for close views. At junctions the viewer smooths the road
+edge independently of the grass types beside it. Sand receives an additional depression in the
 display mesh (`bunkerDepth` in metres, default 0.32, range 0–2). Use
 `bunkerDepth 0` for surveys that already capture the sand contours.
 For dryland trees use `tree { type kiawe }` with a distinct seed per location.

@@ -144,3 +144,29 @@ it("rounds a single sand spur without removing detached sand or editing the mask
   assert.equal(field[62], 6);
   assert.equal(mask[24], 6);
 });
+
+it("keeps the verge aligned as rough gives way to fairway beside a diagonal path", () => {
+  const n = 48;
+  for (const road of [7, 8]) {
+    const field = (split: boolean) =>
+      surfaceDistances(
+        Uint8Array.from({ length: n * n }, (_, i) => {
+          const y = Math.floor(i / n);
+          const x = (i % n) - Math.floor(y / 3) - 12;
+          return x >= 0 && x < 6 ? road : split && y >= 24 ? 3 : 1;
+        }),
+        n,
+        n,
+        palette,
+      );
+    const plain = field(false),
+      junction = field(true);
+    for (let y = 18; y <= 30; y++) {
+      const x = Math.floor(y / 3) + 12;
+      for (const dx of [-1, 0, 5, 6]) {
+        const k = 2 * (y * n + x + dx) + 1;
+        assert.equal(junction[k], plain[k]);
+      }
+    }
+  }
+});

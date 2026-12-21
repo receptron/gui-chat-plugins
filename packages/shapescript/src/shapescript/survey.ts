@@ -133,6 +133,11 @@ export function surfaceDistances(
   const sum = weights.reduce((a, b) => a + b, 0);
   // Near a straight boundary Gaussian coverage changes at 1/(sigma*sqrt(2*pi)).
   const scale = (sigma * Math.sqrt(2 * Math.PI)) / (2 * sum * sum);
+  // Roads are often only a few samples wide. A narrower kernel keeps
+  // the opposite verge from moving the centre of this edge.
+  const verge = weights.map((x) => x ** 2.5);
+  const area = verge.reduce((a, b) => a + b, 0) ** 2;
+  const roadScale = (scale * sum * sum) / area / Math.sqrt(2.5);
   const votes = new Float64Array(styles.length);
   // Trim a one-sample spur on a broad sand bank only in the display
   // field. Require a solid row of sand behind it and turf on three sides.
@@ -188,27 +193,39 @@ export function surfaceDistances(
         continue;
       // A sub-kernel-width strip has two opposing edges. Pin the two
       // crossings to halfway between samples so the strip keeps its width.
+      const pavedKind = kind === 7 || kind === 8;
       if (
         (field[i + l] !== kind && field[i + r] !== kind) ||
         (field[above] !== kind && field[below] !== kind) ||
-        (x >= 2 && field[i - 2] !== kind && field[i - 4] !== field[i - 2]) ||
-        (x + 2 < w && field[i + 2] !== kind && field[i + 4] !== field[i + 2]) ||
-        (y >= 2 &&
-          field[above] !== kind &&
-          field[above - 2 * w] !== field[above]) ||
-        (y + 2 < h &&
-          field[below] !== kind &&
-          field[below + 2 * w] !== field[below])
+        (!pavedKind &&
+          ((x >= 2 && field[i - 2] !== kind && field[i - 4] !== field[i - 2]) ||
+            (x + 2 < w &&
+              field[i + 2] !== kind &&
+              field[i + 4] !== field[i + 2]) ||
+            (y >= 2 &&
+              field[above] !== kind &&
+              field[above - 2 * w] !== field[above]) ||
+            (y + 2 < h &&
+              field[below] !== kind &&
+              field[below + 2 * w] !== field[below])))
       ) {
         field[i + 1] = 85;
         continue;
       }
       votes.fill(0);
+      let paved = 0,
+        vergeSample = false;
       for (let dy = -6; dy <= 6; dy++) {
         const row = Math.min(h - 1, Math.max(0, y + dy)) * w;
         for (let dx = -6; dx <= 6; dx++) {
           const other =
             field[2 * (row + Math.min(w - 1, Math.max(0, x + dx)))]!;
+          if (other === 7 || other === 8) {
+            paved += (verge[dy + 6] ?? 0) * (verge[dx + 6] ?? 0);
+            if (!pavedKind && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
+              vergeSample = true;
+          } else if (pavedKind && Math.abs(dx) <= 1 && Math.abs(dy) <= 1)
+            vergeSample = true;
           votes[other]! += weights[dy + 6]! * weights[dx + 6]!;
         }
       }
@@ -217,7 +234,11 @@ export function surfaceDistances(
       let rival = 0;
       for (const v of votes) rival = Math.max(rival, v);
       // Keep the filtered class at every sample, including one-pixel paths.
-      const distance = (own - rival) * scale;
+      // Treat all neighbouring turf as one side of the road, even
+      // where its classification changes along the verge.
+      const distance = vergeSample
+        ? (pavedKind ? 1 : -1) * (2 * paved - area) * roadScale
+        : (own - rival) * scale;
       field[i + 1] = Math.round(170 * Math.min(1.5, Math.max(0.09, distance)));
     }
   return field;
@@ -408,6 +429,10 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
   return group;
 }
 
+// terrainBlend accumulates one cubic score per class in the cell, with
+// duplicate corners counted only once. Interpolate the paved area separately
+// so a change of lawn beside a path cannot widen it by splitting the opposing
+// vote between rough and fairway. Fade to bilinear coverage at distance.
 const surveyShader = `
 varying vec2 groundXZ;
 uniform sampler2D surveyMap;
@@ -458,47 +483,48 @@ vec4 terrainBlend(vec2 st){
   bool uniformCell=all(equal(id,id.xxxx));
   if(uniformCell && id.x!=6) return surfaceColor(id.x);
   vec4 w=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
-  vec4 dist=w*vec4(a.g,b.g,c.g,d.g)*1.5;
-  // Merge repeated corners before comparing the top two classes. Their
-  // score difference is the interpolated signed distance at a two-way edge.
+  vec4 dist=vec4(0.);
+  float lip=1., verge=0.;
+
+  if(footprint<1.5){
+    vec4 wx=cubicBasis(f.x),wy=cubicBasis(f.y);
+    float sand=0.;
+    for(int y=0;y<4;y++) for(int x=0;x<4;x++){
+      vec2 rg=texture2D(surveyMap,base+vec2(x-1,y-1)*texel).rg;
+      int style=int(rg.r*255.+.5);
+      float weight=wx[x]*wy[y];
+      float magnitude=rg.g*1.5;
+      dist+=vec4(equal(id,ivec4(style)))*weight*magnitude;
+      verge+=weight*magnitude*(style==7||style==8?1.:-1.);
+      sand+=weight*magnitude*(style==6?1.:-1.);
+    }
+
+    if(any(equal(id,ivec4(6))))
+      lip-=.35*smoothstep(-.1,.12,sand)*(1.-smoothstep(.12,.58,sand))*(1.-smoothstep(.3,1.,footprint));
+  }
   for(int i=1;i<4;i++) for(int j=0;j<i;j++) if(id[i]==id[j]){
-    dist[j]+=dist[i]; dist[i]=0.;
+    dist[i]=0.;
     w[j]+=w[i]; w[i]=0.;
     break;
   }
-  // Only smooth a simple two-class edge. Preserve the existing multi-way
-  // blend at junctions and the width of thin cart paths and roads.
-  if(footprint<1.){
-    int rival=id.x;
-    for(int i=1;i<4;i++) if(id[i]!=id.x) rival=id[i];
-    if(id.x<7 && rival<7){
-      vec4 wx=cubicBasis(f.x),wy=cubicBasis(f.y);
-      float sd=0.;
-      bool simple=true;
-      for(int y=0;y<4;y++) for(int x=0;x<4;x++){
-        vec2 sampleRG=texture2D(surveyMap,base+vec2(x-1,y-1)*texel).rg;
-        int style=int(sampleRG.r*255.+.5);
-        if(style!=id.x && style!=rival) simple=false;
-        sd+=wx[x]*wy[y]*sampleRG.g*(style==id.x?1.5:-1.5);
-      }
-      if(simple || uniformCell){
-        float aa=max(.09,footprint*.65);
-        float t=mix(smoothstep(-aa,aa,sd),w.x,smoothstep(.32,1.,footprint));
-        vec4 paint=uniformCell?surfaceColor(id.x):mix(surfaceColor(rival),surfaceColor(id.x),t);
-        if(id.x==6||rival==6){
-          float inward=id.x==6?sd:-sd;
-          paint.rgb*=1.-.35*smoothstep(-.1,.12,inward)*(1.-smoothstep(.12,.58,inward))*(1.-smoothstep(.3,1.,footprint));
-        }
-        return paint;
-      }
-    }
+
+  if(footprint<1.5){
+    float aa=max(.09,footprint*.65);
+    vec4 paved=vec4(equal(id,ivec4(7)))+vec4(equal(id,ivec4(8)));
+    vec4 hard=dist*paved, soft=dist-hard;
+    vec4 scores=dist;
+    float road=dot(hard,vec4(1.)), land=dot(soft,vec4(1.));
+    if(road>0. && land>0.) scores=soft;
+    float top=max(max(scores.x,scores.y),max(scores.z,scores.w));
+    vec4 coverage=1.-smoothstep(vec4(0.),vec4(min(top,aa)),top-scores);
+    coverage/=dot(coverage,vec4(1.));
+    if(road>0. && land>0.)
+      coverage=mix(coverage,hard/road,smoothstep(-aa,aa,verge));
+    w=mix(coverage,w,smoothstep(.42,1.5,footprint));
   }
-  float top=max(max(dist.x,dist.y),max(dist.z,dist.w));
-  float edge=min(top,max(.105,footprint*.7));
-  vec4 coverage=1.-smoothstep(vec4(0.),vec4(edge),top-dist);
-  coverage/=dot(coverage,vec4(1.));
-  w=mix(coverage,w,smoothstep(.32,1.,footprint));
-  return w.x*surfaceColor(id.x)+w.y*surfaceColor(id.y)+w.z*surfaceColor(id.z)+w.w*surfaceColor(id.w);
+  vec4 paint=w.x*surfaceColor(id.x)+w.y*surfaceColor(id.y)+w.z*surfaceColor(id.z)+w.w*surfaceColor(id.w);
+  paint.rgb*=lip;
+  return paint;
 }
 vec3 surveyPaint(){
   vec3 p=vec3(groundXZ,1.);
