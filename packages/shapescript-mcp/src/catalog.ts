@@ -13,6 +13,7 @@ type Entry = [
   keywords: string,
   example: string,
 ];
+const fontKeywords = "書体 フォント 筆記体 明朝 ゴシック font fonts typeface typography noto serif sans gothic vibes";
 const groups: Record<string, Entry[]> = {
   Environment: [
     [
@@ -353,8 +354,18 @@ const groups: Record<string, Entry[]> = {
     ["bend", "Curve a solid", "曲げ", "bend {\nangle .25\ncube\n}"],
     ["twist", "Twist a solid", "ねじり", "twist {\nangle .25\ncube\n}"],
     ["taper", "Narrow one end", "先細り", "taper {\nfactor .5\ncube\n}"],
-    ["text", "3D lettering", "文字 テキスト フォント font weight depth bevel Noto Sans JP Noto Serif JP Zen Maru Gothic Great Vibes", 'text {\n font "Noto Sans JP"\n weight 700\n depth 0.12\n bevel 0.003\n "メリークリスマス"\n}'],
-    ["overlay","Screen titles","テロップ 字幕 タイトル font fadeIn fadeOut", 'overlay {\n text "Happy Holidays!"\n font "Great Vibes"\n size 72\n color #FFD700\n align center\n x 0.5\n y 0.85\n start 8\n fadeIn 1\n end 12\n fadeOut 1\n}'],
+    [
+      "text",
+      "3D lettering and signs with font, weight, depth and bevel",
+      `立体文字 文字 テキスト 看板 立体タイトル lettering letters sign signage 3dtext weight depth bevel ${fontKeywords}`,
+      'text {\n font "Noto Sans JP"\n weight 700\n depth 0.12\n bevel 0.003\n "メリークリスマス"\n}',
+    ],
+    [
+      "overlay",
+      "Screen titles and subtitles with font and timed fades",
+      `テロップ 字幕 タイトル エンドカード エンドロール title titles subtitle subtitles caption captions credits endcard fadeIn fadeOut ${fontKeywords}`,
+      'overlay {\n text "Happy Holidays!"\n font "Great Vibes"\n size 72\n color #FFD700\n align center\n x 0.5\n y 0.85\n start 8\n fadeIn 1\n end 12\n fadeOut 1\n}',
+    ],
     ["model", "Host-supplied GLB", "glb gltf", 'model "model.glb"'],
   ],
   Characters: [

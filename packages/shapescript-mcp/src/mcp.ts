@@ -207,7 +207,7 @@ export const EARLIER_VIEW_URIS: readonly string[] = [
 const VIEW_TYPE = "text/html;profile=mcp-app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-import { categories, discovery, FEATURE_TOOL, GET_FEATURE_TOOL, getFeature, LIST_FEATURES_TOOL, listFeatures, overview, searchFeatures } from "./features";
+import { categories, discovery, FEATURE_TOOL, GET_FEATURE_TOOL, getFeature, letteringHint, LIST_FEATURES_TOOL, listFeatures, overview, searchFeatures } from "./features";
 import { castFor } from "./characters";
 const CAST =
   "Character profiles are included in get_shapescript_guide with topic full. list_characters is optional. Prefer standing dialogue with subtle nods and blinks. Avoid seated poses for はてな先生's long coat. Omit gaze and winks for HatenaSensei.";
@@ -439,6 +439,7 @@ const yomiExample = (library: boolean): string[] => [
 const first = (library: boolean, yomi: boolean, uploads: boolean): string =>
   [
     "# Before you write",
+    `- ${letteringHint}`,
     "",
     ...(library ? [`- ${PREFERS_ANI}`] : []),
     `- ${CALM}`,
@@ -650,7 +651,7 @@ const TOOLS = [
     name: GUIDE_TOOL,
     title: "Read how ShapeScript is written",
     description:
-      "Call once for concise syntax and a built-in index. Use search_features for specific syntax and examples. Request topic full only for the complete reference including character profiles.",
+      "Call once for concise syntax and a built-in index. Look up built-ins before coding, including text for 3D fonts and overlay for screen titles. Request topic full only for the complete reference including character profiles.",
     inputSchema: {
       type: "object",
       properties: { topic: { type: "string", enum: ["overview", "full"], default: "overview" } },
@@ -684,7 +685,7 @@ const TOOLS = [
   {
     name: FEATURE_TOOL,
     title: "Look up ShapeScript features",
-    description: "Find built-ins by Japanese or English keyword, e.g. 海面 or ocean. Returns examples and matching reference excerpts. Use one feature per query.",
+    description: "Find built-ins by Japanese or English keyword, e.g. 海面, ocean, 立体文字, font, or subtitles. Returns examples and matching reference excerpts. Use one feature per query.",
     inputSchema: {
       type: "object",
       properties: { query: {type: "string", minLength: 1, maxLength: 100} },

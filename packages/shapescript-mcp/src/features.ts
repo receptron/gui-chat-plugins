@@ -31,14 +31,27 @@ const environmentHints = features
   .filter((f) => f.category === "Environment")
   .map((f) => f.keywords[0] + " → " + f.name)
   .join(", ");
+export const letteringHint =
+  'For visible words, choose a font explicitly. Use get_feature({name:"text"}) for 3D lettering (立体文字, signs) or get_feature({name:"overlay"}) for screen titles and subtitles (字幕).';
+const fontGuide =
+  'Use font "Noto Sans JP" or "Noto Serif JP" (weight 400 or 700), "Zen Maru Gothic" (400) for rounded lettering, or "Great Vibes" (400) for Latin script. For Japanese choose a JP face or Zen Maru Gothic.';
+const letteringNotes = {
+  text: 'For solid 3D letters put font, weight, depth and optional bevel on separate lines inside text. Keep bevel below half the depth. Bare text "..." uses the default outlines unless a font is in scope. A text value in define or extrude supplies paths only. For depth and bevel draw the text block directly inside a group or animate.',
+  overlay: 'For words that stay fixed on screen, put overlay at the scene root. Set start and end in seconds and allow time for fades. Use text for letters that move with the scene.',
+};
+
 export const discovery =
   "Before building effects by hand, check list_features() for built-ins, search_features({query}) for Japanese or English keywords, or get_feature({name}) for syntax and an example.\n" +
+  letteringHint + "\n" +
   environmentHints +
   "\n" +
   index;
 
 export const overview = `# ShapeScript quick guide
 Use list_features() for descriptions, search_features({query}) for Japanese or English keywords and get_feature({name}) for syntax and an example. get_shapescript_guide({topic:"full"}) returns the complete long reference.
+
+${letteringHint}
+${fontGuide}
 
 ## Writing a scene
 One statement per line, // comments, Y up. Put each property on its own line.
@@ -74,7 +87,7 @@ const aliases = features.flatMap((f) =>
 );
 
 function terms(query: string) {
-  const q = normalize(query);
+  const q = normalize(query).replace(/\b3d[ -]+titles?\b/g, "3dtext");
   const words = q
     .split(/[^a-z0-9_]+/)
     .filter(
@@ -116,6 +129,7 @@ function terms(query: string) {
 
 // Some feature names are common words in unrelated examples.
 const preferredSections: Record<string, RegExp> = {
+  overlay: /^- overlay /,
   model: /^- (For an attached GLB|When the host supplies a GLB)/,
   define: /^### Variables|^- Custom shapes with options/,
   postprocess: /^- Optional root postprocess/,
@@ -167,6 +181,11 @@ export function searchFeatures(query: string, reference: string): string {
       `${f.category} / ${f.name} — ${f.description}${f.keywords.length ? "\nKeywords: " + f.keywords.join(", ") : ""}`,
     );
   }
+  const lettering = keys.filter((key) => key === "text" || key === "overlay");
+  if (lettering.length) {
+    results.push(fontGuide);
+    for (const key of lettering) results.push(letteringNotes[key]);
+  }
   const sections = reference.split(
     /\n(?=###? |# |- |UNITS |Shapes: |Properties: |Materials \()/,
   );
@@ -175,6 +194,8 @@ export function searchFeatures(query: string, reference: string): string {
     words: normalize(text).split(/[^a-z0-9_]+/),
   }));
   for (const key of keys) {
+    // The dedicated notes above cover text. Avoid incidental mentions in dialogue and publishing.
+    if (key === "text") continue;
     const preferred = preferredSections[key];
     const ranked = indexed
       .map(({ text, words }) => ({

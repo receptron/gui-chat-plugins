@@ -137,6 +137,35 @@ describe("the tools", () => {
     assert.match(init.instructions.slice(0,500), /search_features/);
   });
 
+  it("routes lettering and movie title requests to named fonts before scripting", async () => {
+    const init = await ask<{ instructions: string }>("initialize", { protocolVersion: "2025-06-18" });
+    for (const start of [
+      init.instructions,
+      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
+    ]) {
+      assert.match(start.slice(0, 500), /font.*get_feature\(\{name:"text"\}\).*get_feature\(\{name:"overlay"\}\)/);
+    }
+    for (const [name, queries] of [
+      ["text", ["立体文字", "看板", "3D title", "lettering"]],
+      ["overlay", ["テロップ", "字幕", "title", "subtitles", "credits"]],
+    ] as const) {
+      const detail = wordsOf(await callTool("get_feature", { name }));
+      const example = detail.split("\n\n")[0]!;
+      assert.match(example, /font "/);
+      assert.match(detail, name === "text" ? /half the depth/ : /1080/);
+      for (const query of queries) {
+        const result = wordsOf(await callTool("search_features", { query }));
+        assert.ok(result.startsWith(example), query);
+        assert.match(result, /Noto Sans JP.*Noto Serif JP.*Zen Maru Gothic.*Great Vibes/);
+      }
+    }
+    for (const query of ["書体", "筆記体", "fonts", "Great Vibes", "Noto Serif JP"]) {
+      const result = wordsOf(await callTool("search_features", { query }));
+      assert.match(result, /text \{[\s\S]*overlay \{/);
+    }
+  });
+
   it("lists and retrieves every indexed feature and checks its example", async () => {
     const all = wordsOf(await callTool("list_features", {}));
     const quick = wordsOf(await callTool(GUIDE_TOOL, {}));
