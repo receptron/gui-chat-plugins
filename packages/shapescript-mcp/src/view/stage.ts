@@ -9,6 +9,7 @@ import {
   createModelDisplay,
   createModelPlayback,
   createViewerCamera,
+  createPostprocess,
   createViewerLighting,
   disposeObject3D,
   motionReach,
@@ -79,7 +80,7 @@ export interface Stage {
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
-  supply(textures: TextureAssets | undefined): void;
+  supply(textures: TextureAssets | undefined, models?:ReadonlyMap<string,THREE.Group>): void;
   /** Looks at the model again from where it was first seen: the host's
    *  viewpoint, the script's camera, or the fitted view. */
   reset(): void;
@@ -140,6 +141,11 @@ export function makeStage(holder: HTMLElement): Stage {
   // The model, and what is drawn for it: the model itself, or a tree beside
   // it where its repeated shapes are instances (one draw call a run). The
   // camera, the ground and the report read the model.
+  let fx: ReturnType<typeof createPostprocess> | undefined;
+  const renderScene = () => {
+    if (fx) fx.render(scene, camera, playback?.time);
+    else renderer.render(scene, camera);
+  };
   let model: THREE.Object3D | undefined;
   let display: ModelDisplay | undefined;
   /** The model's playback, where it moves. */
@@ -147,6 +153,8 @@ export function makeStage(holder: HTMLElement): Stage {
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
     if (!model) return;
+    fx?.dispose();
+    fx = undefined;
     playback?.dispose();
     playback = null;
     // (The lights hold the model, to fit the ground under it.)
@@ -157,12 +165,14 @@ export function makeStage(holder: HTMLElement): Stage {
     model = undefined;
     display = undefined;
   };
+  let models:ReadonlyMap<string,THREE.Group>|undefined;
   let assets: TextureAssets | undefined;
   let voiced: ReadonlyMap<string, Uint8Array> | undefined;
 
   // Drawn when something changed, while a turn is still settling and while a
   // model that moves is playing, not on every frame of the display: most
   // models stand still, and a conversation may hold several views.
+  let firstDraw = false;
   let frame = 0;
   const redraw = (): void => {
     if (frame !== 0) return;
@@ -170,10 +180,13 @@ export function makeStage(holder: HTMLElement): Stage {
       frame = 0;
       // (Its listener asks for the frame after, as does whatever pauses it,
       // plays it or drags its time.)
-      playback?.frame(now);
+      // A frame requested before a long build can have a stale timestamp.
+      // Start the playback clock only after the opening shot has rendered.
+      if (!firstDraw) playback?.frame(now);
+      firstDraw = false;
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
-      renderer.render(scene, camera);
+      renderScene();
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
@@ -207,7 +220,8 @@ export function makeStage(holder: HTMLElement): Stage {
   redraw();
 
   return {
-    supply(textures) {
+    supply(textures, library) {
+      models=library;
       assets = textures;
     },
     voice(audio) {
@@ -215,6 +229,7 @@ export function makeStage(holder: HTMLElement): Stage {
     },
     draw(script, home, time, vrm, again) {
       const group = astToThreeJS(parseShapeScript(script), {
+        ...(models?{models}:{}),
         ...(assets ? { textures: assets } : {}),
         ...(vrm ? { vrm } : {}),
         voiceForSpeaker: castVoice,
@@ -231,6 +246,7 @@ export function makeStage(holder: HTMLElement): Stage {
       display = createModelDisplay(group);
       scene.add(display.object);
       const info = sceneInfoOf(group);
+      if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
       lighting.setScript(info.lights ?? (vrm ? TOON_LIGHTS : null));
@@ -241,6 +257,7 @@ export function makeStage(holder: HTMLElement): Stage {
           ? { reducedMotion: prefersReducedMotion(window) }
           : { time, playing: false },
       );
+      firstDraw = true;
       playback?.listen(redraw);
       // The shadow goes where the model does, from where it opens.
       playback?.listen(() => lighting.update());
@@ -291,7 +308,7 @@ export function makeStage(holder: HTMLElement): Stage {
     at(time, render = true) {
       if (!model) throw new Error("there is no model on the stage");
       playback?.seek(time);
-      if (render) renderer.render(scene, camera);
+      if (render) renderScene();
       return {
         time: playback?.time ?? 0,
         canvas: renderer.domElement,

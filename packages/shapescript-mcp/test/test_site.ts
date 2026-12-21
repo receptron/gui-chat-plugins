@@ -20,6 +20,23 @@ import {
   site,
   type Site,
 } from "@gui-chat-plugin/mcp-site";
+import {loadMapAsset,type MapAsset} from "../src/view/mapFile";
+import { encodePng } from "../src/render";
+import { textureAssetToJson } from "@gui-chat-plugin/shapescript";
+import { readMap, type TextureStore } from "../src/upload";
+
+function memoryStore(): TextureStore {
+  const objects = new Map<string, Uint8Array>();
+  return {
+    origin: "https://shapes.example",
+    allow: async () => true,
+    convert: async () => { throw Error("unexpected conversion"); },
+    save: async () => { throw Error("unexpected draft"); },
+    read: async () => null,
+    publish: async (key, bytes) => { objects.set(key, bytes); },
+    shared: async key => objects.get(key) ?? null,
+  };
+}
 import { database, fakeX } from "../scripts/sqlite";
 
 const ORIGIN = "https://shapes.example";
@@ -669,6 +686,7 @@ describe("sharing a model", () => {
     const share = tools.find((one) => one.name === SHARE_TOOL);
     assert.deepEqual(share?.securitySchemes?.[0]?.type, "oauth2");
     assert.ok(share?._meta?.securitySchemes);
+    assert.ok((share?._meta as { ui: { visibility: string[] } }).ui.visibility.includes("app"));
     for (const one of tools.filter((each) => each.name !== SHARE_TOOL))
       assert.equal(one.securitySchemes?.[0]?.type, "noauth", one.name);
     // Showing takes somebody signed in where there is one: a host with a
@@ -740,6 +758,106 @@ describe("sharing a model", () => {
     );
   });
 
+  it("opens legacy D1 maps and removes the old parts on replacement", async () => {
+    const { env, db, token } = await member();
+    const { id, url } = await shareCube(env, token);
+    const pixels = await readMap(await encodePng(new Uint8Array(24).fill(55), 4, 2));
+    const asset = { "texture.png": textureAssetToJson(pixels) };
+    db.raw.prepare("UPDATE works SET script=?, asset_key='legacy' WHERE id=?")
+      .run('sphere { texture "texture.png" }', id);
+    db.raw.prepare("INSERT INTO work_assets VALUES (?, 'legacy', 0, ?)")
+      .run(id, JSON.stringify(asset));
+    const html = await (await at(env, new URL(url).pathname)).text();
+    const page = JSON.parse(html.split('id="shared">')[1]?.split("</script>")[0] ?? "");
+    assert.deepEqual(page.asset, asset);
+    const opened = await tool(env, SHOW_TOOL, { shape: id });
+    assert.deepEqual((opened._meta?.shape as { textures: unknown }).textures, asset);
+    await shareCube(env, token, "New version", { update: id });
+    assert.equal(db.raw.prepare("SELECT * FROM work_assets").all().length, 0);
+  });
+
+  it("publishes the full map only on explicit sharing and replaces it with the work", async () => {
+    const { env, db, token } = await member();
+    env.textureStore = memoryStore();
+    const png = await encodePng(
+      new Uint8Array(1774 * 887 * 4).fill(72),
+      1774,
+      887,
+      4,
+    );
+    env.fetch = async () =>
+      new Response(png, { headers: { "content-type": "image/png" } });
+    const textureImage = {
+      download_url: "https://files.oaiusercontent.com/private-url",
+      file_id: "private-id",
+    };
+    const script = 'sphere { texture "texture.png" }';
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "Earth", script, textureImage },
+      token,
+    );
+    const draft = (shown.structuredContent as { draft: string }).draft;
+    const count = () =>
+      db.raw.prepare("SELECT part FROM work_assets").all().length;
+    assert.equal(count(), 0);
+    const missing = await tool(
+      env,
+      SHARE_TOOL,
+      { draft, acceptLicense: true },
+      token,
+    );
+    assert.equal(missing.isError, true);
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      { draft, acceptLicense: true, textureImage },
+      token,
+    );
+    assert.equal(shared.isError, undefined, wordsOf(shared));
+    const { id, url } = shared.structuredContent as { id: string; url: string };
+    assert.equal(count(), 0);
+    // A failed replacement must leave both the old work and its pixels intact.
+    db.raw.exec(
+      "CREATE TRIGGER fail_part BEFORE UPDATE ON works BEGIN SELECT RAISE(ABORT, 'failed part'); END;",
+    );
+    const replacement = await tool(env, SHARE_TOOL, {
+      title: "Replacement", script, textureImage, update: id, acceptLicense: true,
+    }, token);
+    assert.equal(replacement.isError, true);
+    db.raw.exec("DROP TRIGGER fail_part");
+    env.fetch = async () => {
+      throw new Error("expired");
+    };
+    const html = await (await at(env, new URL(url).pathname)).text();
+    assert.doesNotMatch(html, /private-url|private-id/);
+    const page = JSON.parse(
+      html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+    );
+    assert.equal(page.title, "Earth");
+    assert.match(page.asset.textureKey, /^permanent\//);
+    const bytes = await env.textureStore.shared(page.asset.textureKey);
+    assert.ok(bytes);
+    const map = await readMap(bytes);
+    assert.equal(map?.width, 1774);
+    assert.equal(map?.height, 887);
+    assert.equal(map?.data[0], 72);
+    assert.equal(map.data.at(-1), 72);
+    const opened = await tool(env, SHOW_TOOL, { shape: id });
+    assert.deepEqual(opened._meta?.shape, shared._meta?.shape);
+    const inline = await tool(env, SHARE_TOOL, {
+      title: "Inline", script, update: id, acceptLicense: true,
+      textures: [{name:"texture.png",data:Buffer.from(png).toString("base64")}],
+    }, token);
+    assert.ok(!inline.isError, wordsOf(inline));
+    assert.equal(count(), 0);
+    await shareCube(env, token, "Updated", { update: id });
+    assert.equal(count(), 0);
+    assert.equal(db.raw.prepare("SELECT asset_key FROM texture_gc WHERE delete_after = 0").all().length, 2);
+    assert.equal(db.raw.prepare("SELECT asset_key FROM texture_gc WHERE delete_after > 0").all().length, 1);
+  });
+
   it("shares what was shown, by its draft, at an address under the maker's handle", async () => {
     const { env, token } = await member();
     const shown = await tool(
@@ -771,6 +889,25 @@ describe("sharing a model", () => {
       script: CUBE,
       url: told.url,
     });
+  });
+
+  it("reopens a private draft in the current View without copying or publishing it", async () => {
+    const db = database();
+    const alice = await member(ALICE, db);
+    const bob = await member(BOB, db);
+    const present = (args: object) => tool(alice.env, PRESENT_TOOL, args, alice.token);
+    const original = await present({ title: "Saved", script: CUBE });
+    const draft = (original.structuredContent as { draft: string }).draft;
+    const replay = await present({ draft });
+    assert.ok(!replay.isError, wordsOf(replay));
+    assert.deepEqual(replay._meta, original._meta);
+    assert.equal((replay.structuredContent as {draft:string}).draft, draft);
+    assert.equal((db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {n:number}).n, 1);
+    assert.ok((await tool(bob.env, PRESENT_TOOL, {draft}, bob.token)).isError);
+    assert.ok((await tool(alice.env, PRESENT_TOOL, {draft})).isError);
+    assert.ok((await present({draft, script:"sphere"})).isError);
+    db.raw.prepare("UPDATE drafts SET expires_at = 0 WHERE id = ?").run(draft);
+    assert.ok((await present({draft})).isError);
   });
 
   it("keeps a draft for whose it is", async () => {
@@ -818,6 +955,9 @@ describe("sharing a model", () => {
     assert.equal(again.isError, true);
     assert.match(wordsOf(again), new RegExp(`update: "${first.id}"`));
     assert.match(wordsOf(again), /fresh: true/);
+    const choices = again.structuredContent?.conflicts as { id: string; title: string }[];
+    assert.equal(choices[0]?.id, first.id);
+    assert.equal(choices[0]?.title, "A cube");
 
     const bigger = CUBE.replace("size 1", "size 2");
     const updated = await tool(
@@ -1300,4 +1440,515 @@ describe("whoever runs the site", () => {
     assert.equal(more.isError, true);
     assert.match(wordsOf(more), /cannot share/);
   });
+});
+
+
+
+it("uploads once, resolves the private id for its owner, and publishes independent pixels", async () => {
+  const { env, token, db } = await member();
+  const png = await encodePng(new Uint8Array(16 * 8 * 3).fill(123), 16, 8);
+  const texture_id = "1".repeat(32);
+  const url =
+    "https://share.mulmocast.com/api/textures/" +
+    texture_id +
+    "?token=" +
+    "2".repeat(32);
+  let saved: string | undefined;
+  let downloads = 0;
+  env.fetch = async () => {
+    downloads++;
+    return new Response(png);
+  };
+  env.textureStore = {
+    ...memoryStore(),
+    origin: new URL(url).origin,
+    allow: async () => true,
+    convert: async () => {
+      throw Error("unexpected conversion");
+    },
+    async save(owner, bytes) {
+      assert.deepEqual(bytes, png);
+      saved = owner;
+      return texture_id;
+    },
+    async read(owner, id) {
+      return owner === saved && id === texture_id ? { url, png } : null;
+    },
+  };
+  const list = await (
+    await mcp(env, { jsonrpc: "2.0", id: 1, method: "tools/list" })
+  ).json();
+  const tools = list.result.tools;
+  assert.deepEqual(
+    tools.find((t: { name: string }) => t.name === "upload_texture")._meta[
+      "openai/fileParams"
+    ],
+    ["image"],
+  );
+  for (const name of [PRESENT_TOOL, SHARE_TOOL, "check_shapescript"])
+    assert.ok(
+      tools.find((t: { name: string }) => t.name === name).inputSchema
+        .properties.texture_id,
+    );
+  const image = {
+    download_url: "https://files.oaiusercontent.com/secret",
+    file_id: "file-secret",
+  };
+  assert.ok((await tool(env, "upload_texture", { image })).isError);
+  assert.ok(
+    (await tool(env, "upload_texture", { image, base64: "abc" }, token))
+      .isError,
+  );
+  assert.ok(
+    (
+      await tool(
+        env,
+        "upload_texture",
+        { image: { download_url: "https://example.org/a" } },
+        token,
+      )
+    ).isError,
+  );
+  const upload = await tool(env, "upload_texture", { image }, token);
+  assert.equal(upload.isError, undefined, wordsOf(upload));
+  assert.deepEqual(upload.structuredContent, {
+    texture_id,
+    width: 16,
+    height: 8,
+    expires_in_seconds: 86400,
+  });
+  assert.doesNotMatch(JSON.stringify(upload), /secret|token=/);
+  const args = {
+    title: "Earth",
+    script: 'sphere { texture "texture.png" }',
+    texture_id,
+  };
+  const bob = await member(BOB, db);
+  bob.env.textureStore = env.textureStore;
+  assert.ok((await tool(bob.env, PRESENT_TOOL, args, bob.token)).isError);
+  assert.ok(
+    (await tool(env, PRESENT_TOOL, { ...args, textureImage: image }, token))
+      .isError,
+  );
+  assert.equal(
+    (await tool(env, "check_shapescript", args, token)).isError,
+    undefined,
+  );
+  const shown = await tool(env, PRESENT_TOOL, args, token);
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  const shape = shown._meta?.shape as { mapAsset: MapAsset };
+  assert.equal(shape.mapAsset.url, url);
+  const publish = (shown._meta?.shape as {publish: {draft:string;textureId:string}}).publish;
+  assert.equal(publish.draft, shown.structuredContent?.draft);
+  assert.equal(publish.textureId, texture_id);
+  assert.doesNotMatch(JSON.stringify(shown.content), /secret|token=/);
+  assert.doesNotMatch(
+    JSON.stringify(shape),
+    /mapInput|mapFile|"textures"|secret/,
+  );
+  const fetchMap = async () =>
+    new Response(png, {
+      headers: {
+        "content-type": "image/png",
+        "content-length": String(png.length),
+      },
+    });
+  assert.equal((await loadMapAsset(shape.mapAsset, fetchMap)).data[0], 123);
+  await assert.rejects(
+    loadMapAsset({ ...shape.mapAsset, checksum: 0 }, fetchMap),
+    /match/,
+  );
+  const draft = (shown.structuredContent as { draft: string }).draft;
+  const shared = await tool(
+    env,
+    SHARE_TOOL,
+    { draft, texture_id, title: "Public Earth", acceptLicense: true },
+    token,
+  );
+  assert.equal(shared.isError, undefined, wordsOf(shared));
+  assert.equal(shared.structuredContent?.title, "Public Earth");
+  assert.equal((shared._meta?.shape as { publish?: unknown }).publish, undefined);
+  saved = undefined;
+  assert.ok((await tool(env, PRESENT_TOOL, args, token)).isError);
+  const html = await (
+    await at(
+      env,
+      new URL((shared.structuredContent as { url: string }).url).pathname,
+    )
+  ).text();
+  const page = JSON.parse(
+    html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+  );
+  const ref = (shared._meta?.shape as {mapAsset: MapAsset}).mapAsset;
+  assert.match(ref.url, /^https:\/\/[a-z0-9.-]+\/api\/textures\/[a-f0-9]{32}\?token=[a-f0-9]{32}$/);
+  assert.notEqual(ref.url, url);
+  assert.ok(page.asset.textureKey.startsWith("permanent/" + new URL(ref.url).searchParams.get("token") + "-"));
+  const bytes = await env.textureStore.shared(page.asset.textureKey);
+  assert.ok(bytes);
+  assert.equal((await loadMapAsset(ref, async () => new Response(bytes.slice(), {headers: {"Content-Type":"image/png"}}))).data[0], 123);
+  const reopened = await tool(env, SHOW_TOOL, { shape: page.id });
+  assert.deepEqual(reopened._meta?.shape, shared._meta?.shape);
+  assert.equal(db.raw.prepare("SELECT * FROM work_assets").all().length, 0);
+  assert.doesNotMatch(JSON.stringify(page), /token=|secret/);
+  assert.equal(downloads, 1);
+  assert.equal(
+    (
+      await tool(
+        env,
+        "upload_texture",
+        { base64: Buffer.from(png).toString("base64") },
+        token,
+      )
+    ).isError,
+    undefined,
+  );
+});
+
+it("keeps private GLB bytes out of the bridge and publishes an independent copy", async () => {
+  const { env, token } = await member();
+  const { shapeScriptToGlb } = await import("@gui-chat-plugin/shapescript");
+  const bytes = await shapeScriptToGlb("cube { color 1 0 0 }");
+  const model_id = "4".repeat(32);
+  const url = ORIGIN + "/api/textures/" + model_id + "?token=" + "3".repeat(32);
+  let owner = "";
+  env.textureStore = {
+    ...memoryStore(),
+    async save(user, data, kind) {
+      assert.equal(kind, "glb");
+      assert.deepEqual(data, bytes);
+      owner = user;
+      return model_id;
+    },
+    async read(user, id) {
+      return user === owner && id === model_id ? { url, png: bytes } : null;
+    },
+  };
+  const base64 = Buffer.from(bytes).toString("base64");
+  assert.ok((await tool(env, "upload_model", { base64 })).isError);
+  const fromText = await tool(env, "upload_model", { base64 }, token);
+  assert.equal(
+    fromText.structuredContent?.model_id,
+    model_id,
+    wordsOf(fromText),
+  );
+  env.fetch = async () =>
+    new Response(bytes.slice(), {
+      headers: { "content-type": "model/gltf-binary" },
+    });
+  const file = {
+    file_id: "file-glb",
+    download_url: "https://files.oaiusercontent.com/secret-model",
+    file_name: "cart.glb",
+  };
+  const upload = await tool(env, "upload_model", { file }, token);
+  assert.doesNotMatch(JSON.stringify(upload), /secret-model|token=/);
+  assert.equal(upload.structuredContent?.model_id, model_id, wordsOf(upload));
+  const args = {
+    title: "GLB",
+    script: 'model "model.glb" { size 2 }',
+    model_id,
+  };
+  const shown = await tool(env, PRESENT_TOOL, args, token);
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.equal((shown._meta?.shape as { modelUrl: string }).modelUrl, url);
+  assert.ok(!JSON.stringify(shown).includes(base64));
+  assert.ok(
+    (await tool(env, PRESENT_TOOL, { ...args, script: "cube" }, token)).isError,
+  );
+  const shared = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: shown.structuredContent?.draft, model_id, acceptLicense: true },
+    token,
+  );
+  assert.equal(shared.isError, undefined, wordsOf(shared));
+  owner = "";
+  const opened = await tool(env, SHOW_TOOL, {
+    shape: shared.structuredContent?.id,
+  });
+  assert.equal(opened.isError, undefined, wordsOf(opened));
+  const publicUrl = (opened._meta?.shape as { modelUrl: string }).modelUrl;
+  assert.match(publicUrl, /permanent\/[a-f0-9]{32}\.glb$/);
+  assert.equal(
+    publicUrl,
+    (shared._meta?.shape as { modelUrl: string }).modelUrl,
+  );
+  assert.deepEqual(
+    await env.textureStore.shared(
+      publicUrl.slice(publicUrl.indexOf("permanent/")),
+    ),
+    bytes,
+  );
+});
+
+it("part publication, discovery, pinned reuse and visibility", async () => {
+  const { env, token, db } = await member();
+  const script = `export define GolfCart {
+ option bodyColor #ffffff
+ cube {
+ size 2 0.6 1
+ color bodyColor
+ }
+ for i in 0 to 1 {
+ for j in 0 to 1 {
+ sphere {
+ position (i*1.4-0.7) -0.3 (j*0.9-0.45)
+ size 0.4
+ }
+ }
+ }
+}
+GolfCart
+light { color 0.5 }`;
+  const part = { name: "GolfCart", category: "Vehicles", tags: ["golf"] };
+  const shown = await tool(env, PRESENT_TOOL, { title: "Cart", script }, token);
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.deepEqual(
+    (shown._meta?.shape as { publish: { parts: string[] } }).publish.parts,
+    ["GolfCart"],
+  );
+  const draft = shown.structuredContent?.draft;
+  assert.ok(draft);
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    { draft, part, acceptLicense: true },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/golf-cart@1.0",
+    id = published.structuredContent?.id;
+  assert.equal(published.structuredContent?.partRef, ref);
+  const list = await tool(env, "search_parts", {
+    query: "golf",
+    category: "vehicles",
+  });
+  assert.match(wordsOf(list), /golf-cart@1.0/);
+  const inspected = await tool(env, "get_part", { ref });
+  assert.match(wordsOf(inspected), /bodyColor/);
+  const consumer =
+    'import "' +
+    ref +
+    '" as Cart\nCart {\n bodyColor #ff0000\n position 2 0 0\n}\nCart {\n bodyColor #0000ff\n position -2 0 0\n}';
+  const placed = await tool(
+    env,
+    PRESENT_TOOL,
+    { script: consumer, title: "Course" },
+    token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  const changed = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      update: id,
+      title: "Cart",
+      script: script.replace("2 0.6", "3 0.6"),
+      part,
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(
+    changed.structuredContent?.partRef,
+    ref.replace("1.0", "2.0"),
+    wordsOf(changed),
+  );
+  assert.deepEqual(
+    (await tool(env, "get_part", { ref })).structuredContent?.size,
+    inspected.structuredContent?.size,
+  );
+  db.raw.prepare("UPDATE works SET hidden=1 WHERE id=?").run(id as string);
+  assert.equal((await tool(env, "get_part", { ref })).isError, true);
+  assert.deepEqual(
+    (await tool(env, "search_parts", {})).structuredContent?.parts,
+    [],
+  );
+  const reopened = await tool(env, SHOW_TOOL, {
+    shape: saved.structuredContent?.id,
+  });
+  assert.equal(reopened.isError, undefined, wordsOf(reopened));
+  const pageHtml = await (await at(env, new URL(String(saved.structuredContent?.url)).pathname)).text();
+  const pageData = JSON.parse(pageHtml.split('id="shared">')[1]?.split("</script>")[0] ?? "");
+  assert.equal(pageData.source, consumer);
+  assert.match(pageData.script, /part define Cart/);
+  assert.ok(wordsOf(reopened).includes(consumer));
+  assert.doesNotMatch(wordsOf(reopened), /part define Cart/);
+  for (const response of [placed, saved, reopened]) {
+    const view = response._meta?.shape as {source:string;script:string};
+    assert.equal(view.source,consumer);
+    assert.match(view.script,/part define Cart/);
+    assert.doesNotMatch(view.script,/light \{ color 0.5/);
+  }
+  assert.doesNotMatch(wordsOf(reopened), /light \{ color 0.5/);
+  db.raw.prepare("DELETE FROM works WHERE id=?").run(id as string);
+  const recreated = await tool(
+    env,
+    SHARE_TOOL,
+    { title: "Another cart", script, part, acceptLicense: true },
+    token,
+  );
+  assert.equal(
+    recreated.structuredContent?.partRef,
+    ref.replace("1.0", "3.0"),
+    wordsOf(recreated),
+  );
+  assert.equal((await tool(env, "get_part", { ref })).isError, true);
+});
+
+it("part publication is opt-in and requires an independent, licensed definition", async () => {
+  const { env, token } = await member();
+  const script = "export define TestCart { cube }\nTestCart";
+  const args = { title: "Cart", script, part: { name: "TestCart" } };
+  const publish = (extra: Record<string, unknown>) =>
+    tool(env, SHARE_TOOL, { ...args, ...extra }, token);
+  assert.equal((await publish({})).isError, true);
+  assert.equal(
+    (await publish({ acceptLicense: true, part: { name: "Other" } })).isError,
+    true,
+  );
+  assert.equal(
+    (
+      await publish({
+        acceptLicense: true,
+        script: "export define TestCart { light { color 1 } }\ncube",
+      })
+    ).isError,
+    true,
+  );
+  const ordinary = await publish({ acceptLicense: true, part: undefined });
+  assert.equal(ordinary.isError, undefined, wordsOf(ordinary));
+  assert.deepEqual(
+    (await tool(env, "search_parts", {})).structuredContent?.parts,
+    [],
+  );
+  assert.equal(
+    (
+      await tool(env, PRESENT_TOOL, {
+        title: "test",
+        script: 'import "Alice_3D/cart" as Cart\nCart',
+      })
+    ).isError,
+    true,
+  );
+});
+
+it("pins a decal to a part version and copies its PNG into nested publications", async () => {
+  const { env, db, token } = await member();
+  env.textureStore = memoryStore();
+  const image = async (n: number) => [
+    {
+      name: "texture.png",
+      data: Buffer.from(
+        await encodePng(new Uint8Array(32).fill(n), 4, 2, 4),
+      ).toString("base64"),
+    },
+  ];
+  const base = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Plain",
+      script: "export define Plain { sphere }\nPlain",
+      part: { name: "Plain" },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(base.isError, undefined, wordsOf(base));
+  const script = `export define Ball {
+    import "${base.structuredContent?.partRef}" as Blank
+    Blank {
+      decal {
+        texture "texture.png"
+        position 0 0 1
+        size 0.6 0.3
+      }
+    }
+  }
+  Ball`;
+  const publish = async (args: Record<string, unknown>) => {
+    const result = await tool(
+      env,
+      SHARE_TOOL,
+      { ...args, acceptLicense: true },
+      token,
+    );
+    assert.equal(result.isError, undefined, wordsOf(result));
+    return result.structuredContent!;
+  };
+  const ball = { script, title: "Logo", part: { name: "Ball" } };
+  const one = await publish({ ...ball, textures: await image(80) });
+  const ref = one.partRef;
+  await publish({ ...ball, update: one.id, textures: await image(160) });
+  const collision = await tool(
+    env,
+    PRESENT_TOOL,
+    {
+      title: "Mixed",
+      script: `import "${ref}" as A
+import "Alice_3D/ball@2.0" as B
+A
+B`,
+    },
+    token,
+  );
+  assert.equal(collision.isError, true);
+  assert.match(wordsOf(collision), /distinct part texture/);
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.structuredContent?.textured, true, wordsOf(inspected));
+  const nested = `export define SetBall {
+    import "${ref}" as Ball
+    Ball
+  }
+  SetBall`;
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { script: nested, title: "Set" },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  const shape = shown._meta?.shape as {
+    mapAsset: MapAsset;
+    publish: { partTexture: boolean };
+  };
+  assert.equal(shape.publish.partTexture, true);
+  assert.equal(shape.mapAsset.width, 4);
+  const conflict = await tool(
+    env,
+    PRESENT_TOOL,
+    { script: nested, title: "Conflict", textures: await image(42) },
+    token,
+  );
+  assert.equal(conflict.isError, true);
+  const two = await publish({
+    draft: shown.structuredContent?.draft,
+    part: { name: "SetBall" },
+  });
+  db.raw.prepare("DELETE FROM works WHERE id=?").run(String(one.id));
+  const reuse = `import "${two.partRef}" as SetBall\nSetBall`;
+  const placed = await tool(
+    env,
+    PRESENT_TOOL,
+    { script: reuse, title: "Play" },
+    token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const copy = (placed._meta?.shape as { mapAsset: MapAsset }).mapAsset;
+  assert.notEqual(copy.url, shape.mapAsset.url);
+  assert.equal(copy.checksum, shape.mapAsset.checksum);
+  const key = db.raw
+    .prepare("SELECT asset_key FROM works WHERE id=?")
+    .get(String(two.id))?.asset_key;
+  const bytes = await env.textureStore.shared(String(key));
+  assert.ok(bytes);
+  assert.equal((await readMap(bytes)).data[0], 80);
 });

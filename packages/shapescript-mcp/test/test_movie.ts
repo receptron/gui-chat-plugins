@@ -430,7 +430,8 @@ describe("the view's part of saving a movie", () => {
       view.indexOf("async function capture("),
     );
     assert.match(offer, /direct\.download = name/);
-    assert.match(offer, /button\.onclick = async[\s\S]*await hostDownload/);
+    assert.match(offer, /button\.onclick = async[\s\S]*await until\(hostDownload/);
+    assert.match(offer, /upload\.onclick = async[\s\S]*host\.uploadFile!\(file\)/);
     assert.match(offer, /close\.onclick = discardMovie/);
     assert.doesNotMatch(offer, /\.click\(\)|setTimeout/);
     assert.match(view, /URL\.revokeObjectURL\(link\.href\)/);

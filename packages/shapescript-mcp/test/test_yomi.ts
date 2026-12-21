@@ -330,7 +330,7 @@ describe("a script's // @yomi line", () => {
 
   it("is in the guide, runnable, only where speech is configured", async () => {
     const read = async (yomi?: YomiHost): Promise<string> =>
-      ((await tool(GUIDE_TOOL, {}, yomi)).content[0] as { text: string }).text;
+      ((await tool(GUIDE_TOOL, { topic: "full" }, yomi)).content[0] as { text: string }).text;
     assert.ok(!(await read()).includes("// @yomi"));
     const example = /```\n(\/\/ @yomi [\s\S]*?)\n```/.exec(
       await read(counted),
@@ -396,7 +396,7 @@ describe("a camera the engine does not use", () => {
   });
 
   it("is not in the guide's quiet examples, which build cleanly", async () => {
-    const [said] = (await tool(GUIDE_TOOL, {}, async () => [AUDIO])).content;
+    const [said] = (await tool(GUIDE_TOOL, { topic: "full" }, async () => [AUDIO])).content;
     const guide = said?.type === "text" ? said.text : "";
     const examples = [...guide.matchAll(/```\n([\s\S]*?)\n```/g)]
       .map((found) => found[1] as string)

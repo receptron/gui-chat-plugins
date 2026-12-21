@@ -18,7 +18,21 @@ export function database(...sql: string[]): Database & { raw: DatabaseSync } {
     }),
     run: async () => raw.prepare(text).run(...(values as never[])),
   });
-  return { raw, prepare: (text) => statement(text, []) };
+  return {
+    raw,
+    prepare: (text) => statement(text, []),
+    async batch(statements) {
+      raw.exec("BEGIN");
+      try {
+        const results = await Promise.all(statements.map((s) => s.all()));
+        raw.exec("COMMIT");
+        return results;
+      } catch (error) {
+        raw.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
 }
 
 /** X, as `SiteEnv.outside`: whoever asks is this account. */

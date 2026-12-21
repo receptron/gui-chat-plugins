@@ -14,7 +14,7 @@ const CRC = new Uint32Array(256).map((_, n) => {
 });
 
 /** The CRC-32 a PNG chunk ends with. */
-export function crc32(bytes: Uint8Array): number {
+export function crc32(bytes: Uint8Array | Uint8ClampedArray): number {
   let value = 0xffffffff;
   for (const byte of bytes)
     value = (CRC[(value ^ byte) & 0xff] as number) ^ (value >>> 8);

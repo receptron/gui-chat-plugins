@@ -85,3 +85,22 @@ fallthrough = true
 # Workers Paid plan; on the free plan remove this, and a request has 10 ms.)
 [limits]
 cpu_ms = 30000
+
+# Private uploads. Expire draft/ objects after one day via R2 lifecycle.
+[[r2_buckets]]
+binding = "TEXTURES"
+bucket_name = "mulmocast-shape-textures"
+
+[images]
+binding = "IMAGES"
+
+[[ratelimits]]
+name = "TEXTURE_LIMIT"
+namespace_id = "55272"
+simple = { limit = 10, period = 60 }
+
+# Application events only. Request URLs can carry private read tokens.
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1

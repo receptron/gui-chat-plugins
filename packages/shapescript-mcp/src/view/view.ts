@@ -1,3 +1,5 @@
+import { dismissPublish, publishDialog } from "./publish";
+import { sharedMap } from "../sharedMap";
 // A ShapeScript model shown inside an assistant's conversation: the view of
 // the MCP server's present tool (MCP Apps). The host — ChatGPT, Claude — shows
 // this page in a frame and hands it what the tool was asked and what it
@@ -39,7 +41,9 @@ import {
 } from "@gui-chat-plugin/shapescript/sound";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import { HATENA_REF, HATENA_REF_010, ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
-import { texturesIn } from "../textures";
+import { loadMapAsset, type MapAsset, loadMapInput, mapData, type MapInput, loadMapFile, type MapFile, type FileBridge } from "./mapFile";
+import {loadGlb} from "@gui-chat-plugin/shapescript";
+import { VIEW_REVISION, texturesIn } from "../textures";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import {
   GIF_FPS,
@@ -67,6 +71,7 @@ import { makeStage, type Stage } from "./stage";
 /** A shared model, as the server writes it into its page. */
 type Page = Shape & {
   id: string;
+  mapAsset?: MapAsset;
   listed: boolean;
   author: { id: string; handle: string | null; name: string };
   authorPath: string | null;
@@ -76,7 +81,13 @@ const pageIn = (): Page | null => {
   try {
     const kept = JSON.parse(
       document.getElementById("shared")?.textContent ?? "",
-    ) as Page;
+    ) as Page & { asset?: unknown };
+    const key = (kept.asset as { textureKey?: string } | undefined)?.textureKey;
+    if(key?.endsWith(".glb"))kept.modelUrl=location.origin+"/api/textures/"+kept.id+"/"+key;
+    else if (key) kept.mapAsset = sharedMap(location.origin, kept.id, key);
+    const textures = texturesIn(kept.asset);
+    if (textures) kept.textures = textures;
+    delete kept.asset;
     return typeof kept.script === "string" && typeof kept.id === "string"
       ? kept
       : null;
@@ -275,6 +286,16 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
   if (open) return open.remove();
   const menu = el("div", "menu");
+  const movie = document.getElementById("download-movie");
+  if (movie) {
+    const movieItem = el("button", "", "Download Movie");
+    movieItem.type = "button";
+    movieItem.onclick = () => {
+      menu.remove();
+      if (movie.isConnected) movie.click();
+    };
+    menu.append(movieItem);
+  }
   for (const format of FORMATS) {
     // A model that stands still is offered what it always was.
     if ("animated" in format && !playing) continue;
@@ -307,15 +328,16 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
       // (shape.textures is already decoded, by shapeIn: decoding it again
       // finds no encoded pictures in it and writes a file with no images.)
       const textures = shape.textures ?? {};
+      const models = shape.models ?? new Map();
       try {
         // (A model that stands still is asked for as it always was.)
         // An "(animated)" item's file stands the same way, and plays the
         // whole motion as well.
         const bytes = await (time === undefined
-          ? format.make(shape.script, { textures })
+          ? format.make(shape.script, { models, textures })
           : "animated" in format
-            ? format.make(shape.script, { time, animation: true, textures })
-            : format.make(shape.script, { time, textures }));
+            ? format.make(shape.script, { models, time, animation: true, textures })
+            : format.make(shape.script, { models, time, textures }));
         await give(
           bytes,
           `${slug(shape.title)}${format.extension}`,
@@ -335,8 +357,7 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   button.after(menu);
 }
 
-/** The model's own source over the model, as text: what was drawn is this and
- *  nothing else, and it is a way to take the model elsewhere. */
+/** Display and copy the authored source. Rendering uses the linked snapshot. */
 function source(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("source");
   if (open) {
@@ -344,13 +365,14 @@ function source(shape: Shape, button: HTMLButtonElement): void {
     button.textContent = "Source";
     return;
   }
+  const original = shape.source ?? shape.script;
   const panel = el("div", "source");
   const top = el("div");
   const copy = el("button", "copy", "Copy");
   copy.type = "button";
   copy.onclick = () =>
     void navigator.clipboard
-      .writeText(shape.script)
+      .writeText(original)
       .then(() => "Copied")
       // (A frame may not be let to write there: the text can still be selected.)
       .catch(() => "Select the text to copy it")
@@ -358,7 +380,41 @@ function source(shape: Shape, button: HTMLButtonElement): void {
         copy.textContent = words;
       });
   top.append(copy);
-  panel.append(top, el("pre", "", shape.script));
+  const code = el("pre", "", original);
+  panel.append(top, code);
+  const map = shape.textures?.["texture.png"];
+  if (map?.width) {
+    const { width, height } = map;
+    const toggle = el("button", "texture", "Texture");
+    const info = el("span", "", `texture.png · ${width} × ${height}`);
+    const zoom = el("button", "", "1:1");
+    const preview = el("figure");
+    info.hidden = zoom.hidden = preview.hidden = true;
+    top.prepend(toggle);
+    top.append(info, zoom);
+    panel.append(preview);
+    toggle.onclick = () => {
+      // Keep the full atlas, including alpha, independent of each decal's crop.
+      if (!preview.firstChild) {
+        const canvas = el("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.setAttribute("aria-label", info.textContent!);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.putImageData(new ImageData(new Uint8ClampedArray(map.data), width, height), 0, 0);
+          preview.append(canvas);
+        } else preview.textContent = "Texture preview unavailable";
+      }
+      const show = preview.hidden;
+      code.hidden = copy.hidden = show;
+      info.hidden = zoom.hidden = preview.hidden = !show;
+      toggle.textContent = show ? "Code" : "Texture";
+    };
+    zoom.onclick = () => {
+      zoom.textContent = preview.classList.toggle("actual") ? "Fit" : "1:1";
+    };
+  }
   holder.append(panel);
   button.textContent = "Hide source";
 }
@@ -398,7 +454,21 @@ function headline(shape: Shape, summary: string): void {
     }
     light.setAttribute("aria-pressed", String(studio));
   };
-  buttons.append(see, ...(avatar ? [] : [get]), again, light);
+  buttons.append(see, ...(avatar ? [] : [get]));
+  const info = shape.publish;
+  if (!page && !shape.url && info && summary) {
+    const publish = el("button", "publish", "Publish");
+    publish.type = "button";
+    publish.onclick = () =>
+      publishDialog(app, bridge(), shape, info, (url, title) => {
+        if (shown !== shape) return;
+        published = { original: shape, result: { ...shape, url, title } };
+        shown = published.result;
+        headline(shown, summaryShown);
+      });
+    buttons.append(publish);
+  }
+  buttons.append(again, light);
   // A model that is shared has a page of its own: the way there, from a
   // conversation.
   const address = page ? undefined : shape.url;
@@ -429,9 +499,18 @@ function headline(shape: Shape, summary: string): void {
         .catch(() => undefined);
     buttons.append(full);
   }
+  const map = shape.textures?.["texture.png"];
+  const resolution = map?.width ? `Map ${map.width} × ${map.height} · ` : "";
+  const credits = partCredits(shape);
   bar.replaceChildren(
     el("span", "title", shape.title),
-    el("span", "summary", summary),
+    el(
+      "span",
+      "summary",
+      resolution +
+        summary +
+        (credits.length ? " · CC BY 4.0 " + credits.join(", ") : ""),
+    ),
     buttons,
   );
 }
@@ -769,41 +848,75 @@ interface Made {
   summary: string;
 }
 
+function partCredits(shape: Shape) {
+  return [
+    ...new Set(
+      Array.from(
+        shape.script.matchAll(/\/\/ @part ([\w/-]+@[\d.]+) /g),
+        (m) => m[1],
+      ),
+    ),
+  ];
+}
+
 // Recording outlasts the activation from Save Movie. Keep one result until
 // dismissed or replaced, so a blocked download can be retried with a fresh click.
 function discardMovie(): void {
-  const link = document.querySelector<HTMLAnchorElement>("#movie-file a");
+  const link = document.querySelector<HTMLAnchorElement>("#direct-movie");
   if (link) URL.revokeObjectURL(link.href);
   document.getElementById("movie-file")?.remove();
 }
 
 function offerMovie({ bytes, name, mimeType, summary }: Made): void {
   discardMovie();
-  const row = el("div", "movie-file");
-  const status = el("span", "", `Ready · ${name} · ${summary}`);
+  const ready = el("div", "movie-file");
+  const trigger = el("button", "download-movie", "Download Movie");
+  const dialog = el("dialog", "movie-confirm");
+  dialog.setAttribute("aria-labelledby", "movie-heading");
+  const ja = (app.getHostContext()?.locale ?? navigator.language).startsWith("ja");
+  const back = el("button", "close-movie", ja ? "閉じる" : "Close");
+  back.onclick = () => dialog.close();
+  trigger.onclick = () => dialog.showModal();
+  const row = el("div");
+  row.className = "publish-actions";
+  const status = el("p");
+  dialog.append(
+    el("h2", "movie-heading", ja ? "動画のダウンロード" : "Download Movie"),
+    el("p", "", name + " · " + summary),
+    el("p", "", ja
+      ? "保存しても作品は公開されません。動画を配布する際は、素材のライセンスとクレジットをご確認ください。"
+      : "Downloading does not publish your work. Check asset licenses and credits before distributing the movie."),
+  );
+  const parts = shown && partCredits(shown);
+  if (parts?.length) dialog.append(el("p", "", "CC BY 4.0 · " + parts.join(", ")));
+  const credit = document.getElementById("credit");
+  if (credit) dialog.append(el("p", "", credit.innerText));
+  dialog.append(status, row);
   status.setAttribute("role", "status");
-  const direct = el("a", "download-movie", "Download Movie");
-  direct.href = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+  const file = new File([bytes], name, { type: mimeType });
+  const direct = el("a", "direct-movie", "Direct download");
+  direct.href = URL.createObjectURL(file);
   direct.download = name;
-  const hint = "If nothing downloads, try Save Movie on the shared page.";
+  const host = bridge();
+  const canUpload = !!(host?.uploadFile && host.getFileDownloadUrl);
+  const canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
+  const hint = "If nothing downloads, try " + (canUpload ? "Upload to ChatGPT."
+    : canShare ? "Share file." : "Save Movie on the shared page.");
   direct.onclick = () => {
     status.textContent = hint;
   };
   if (app.getHostCapabilities()?.downloadFile) {
-    direct.id = "direct-movie";
-    direct.textContent = "Direct download";
-    const button = el("button", "download-movie", "Download Movie");
+    const button = el("button", "host-movie", "Download");
     button.type = "button";
     button.onclick = async () => {
       button.disabled = true;
       status.textContent = "Requesting download…";
       try {
-        if (!(await hostDownload(bytes, name, mimeType))) throw new Error();
-        status.textContent =
-          "Download requested. If nothing happens, try Direct download.";
+        if (!(await until(hostDownload(bytes, name, mimeType), AbortSignal.timeout(15000))))
+          throw new Error();
+        status.textContent = "Download requested. " + hint;
       } catch {
-        status.textContent =
-          "The host could not download the movie. Try Direct download.";
+        status.textContent = "Download unconfirmed. Try Direct download. " + hint;
       } finally {
         button.disabled = false;
       }
@@ -813,9 +926,64 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
   const close = el("button", "discard-movie", "Dismiss");
   close.type = "button";
   close.onclick = discardMovie;
-  row.append(direct, close, status);
-  notice.after(row);
-  row.querySelector<HTMLElement>("#download-movie")?.focus();
+  row.append(direct);
+  if (canShare) {
+    const share = el("button", "share-movie", "Share file");
+    share.onclick = async () => {
+      try {
+        await navigator.share({ files: [file] });
+      } catch (error) {
+        status.textContent = error instanceof Error && error.name === "AbortError"
+          ? "Sharing cancelled." : "Sharing unavailable. " + hint;
+      }
+    };
+    row.append(share);
+  }
+  // A sandbox can silently block blob downloads. Only send the recording
+  // to ChatGPT on an explicit click, and reuse its file ID on link retries.
+  if (host?.uploadFile && host.getFileDownloadUrl) {
+    const upload = el("button", "upload-movie", "Upload to ChatGPT");
+    const open = el("button", "open-movie", "Open download link");
+    open.hidden = true;
+    let fileId: string | undefined;
+    upload.onclick = async () => {
+      upload.disabled = true;
+      status.textContent = fileId ? "Getting link…" : "Uploading movie to ChatGPT…";
+      try {
+        const signal = AbortSignal.timeout(90000);
+        if (!fileId) {
+          fileId = (await until(host.uploadFile!(file), signal)).fileId;
+          if (!fileId) throw new Error();
+          upload.textContent = "Refresh link";
+        }
+        if (!row.isConnected) return;
+        const { downloadUrl } = await until(host.getFileDownloadUrl!({ fileId }), signal);
+        if (new URL(downloadUrl).protocol !== "https:") throw new Error();
+        if (!row.isConnected) return;
+        open.onclick = async () => {
+          try {
+            if (host.openExternal) await host.openExternal({ href: downloadUrl });
+            else if ((await app.openLink({ url: downloadUrl })).isError) throw new Error();
+          } catch {
+            status.textContent = "Could not open the link. Try Refresh link.";
+          }
+        };
+        open.hidden = false;
+        status.textContent = "Uploaded to ChatGPT. Open the temporary link to save your movie.";
+        open.focus();
+      } catch {
+        status.textContent = fileId ? "Could not get a download link. Try Refresh link."
+          : "ChatGPT upload failed. Try Direct download or save on the shared page.";
+      } finally {
+        upload.disabled = false;
+      }
+    };
+    row.append(open, upload);
+  }
+  row.append(back);
+  ready.append(trigger, close, el("span", "", "Ready · " + name), dialog);
+  notice.after(ready);
+  trigger.focus();
 }
 
 /** Saves what the model does as a file: the page's part of a recording. Takes
@@ -1122,6 +1290,7 @@ function credit(files: ReadonlySet<string>): void {
 
 /** Takes down what is shown: it is not the model now asked for. */
 function takeDown(): void {
+  dismissPublish();
   discardMovie();
   stopCapture("The model was taken down.");
   transport(null);
@@ -1186,18 +1355,23 @@ function put(
         studio = false;
       }
     }
-    stage.supply(shape.textures);
+    if (shape.textures?.["texture.png"]?.width === 0)
+      throw new Error("texture.png failed transfer validation");
+    stage.supply(shape.textures,shape.models);
     stage.voice(sound.voiced);
     const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
     surfaced = drawn.report.triangles > 0;
     headline(shape, summarizeShapeReport(drawn.report));
     credit(files);
     transport(drawn.playback, drawn.jingle, drawn.dialogue);
+    const skipped = drawn.skipped.map((message) =>
+      message.replace("its width and height are not whole numbers of pixels", "the view received incomplete or invalid texture data"),
+    );
     tell(
       [
         ...drawn.report.warnings,
-        ...(drawn.skipped.length
-          ? [`Not drawn: ${drawn.skipped.join("; ")}`]
+        ...(skipped.length
+          ? [`Warnings: ${skipped.join("; ")}`]
           : []),
       ].join("\n"),
     );
@@ -1208,18 +1382,28 @@ function put(
   }
 }
 
+let published: { original: Shape; result: Shape } | undefined;
 function show(shape: Shape): void {
+  // Hosts may replay the original presentation on every globals change.
+  if (published && !shape.url && shape.publish &&
+      published.original.publish?.draft === shape.publish.draft &&
+      published.original.publish?.textureId === shape.publish.textureId &&
+      sameDrawing(published.original, shape)) shape = published.result;
+  else published = undefined;
   // The same model told twice (what was asked, then what was answered) is
   // built once. The same by what is drawn: a model sent again with other
   // pictures under the same names, or to be seen from another place, is not.
   if (!unfetched && shown && sameDrawing(shown, shape)) {
     // (The same model, now shared: only its bar changes.)
-    if (shown.url !== shape.url) {
+    if (shown.url !== shape.url || shown.publish?.draft !== shape.publish?.draft ||
+        shown.publish?.textureId !== shape.publish?.textureId || !!shown.publish !== !!shape.publish) {
+      dismissPublish();
       shown = shape;
       headline(shape, summaryShown);
     }
     return;
   }
+  dismissPublish();
   // What was being recorded is not this model.
   discardMovie();
   stopCapture("A new model replaced the one being recorded.");
@@ -1244,13 +1428,14 @@ function show(shape: Shape): void {
   else fetchAndPut(shape, files);
 }
 
-const shapeIn = (value: unknown): Shape | null => {
+const shapeIn = (value: unknown, onMapError?: (reason: string) => void): Shape | null => {
   const shape = (value ?? {}) as Partial<Shape>;
   const camera = readViewpoint(shape.camera);
-  const textures = texturesIn(shape.textures);
+  const textures = texturesIn(shape.textures, onMapError);
   return typeof shape.script === "string" && shape.script.trim() !== ""
     ? {
         script: shape.script,
+        ...(typeof shape.source === "string" ? { source: shape.source } : {}),
         title:
           typeof shape.title === "string" && shape.title.trim()
             ? shape.title
@@ -1272,7 +1457,9 @@ const shapeIn = (value: unknown): Shape | null => {
 // ChatGPT also keeps what the tool was asked, and what it answered for the
 // view alone, on a bridge of its own, which may fill after the standard
 // messages came or in place of them.
-type Bridge = {
+type Bridge = FileBridge & {
+  uploadFile?: (file: File) => Promise<{ fileId: string }>;
+  openExternal?: (input: { href: string }) => void | Promise<void>;
   toolInput?: unknown;
   toolResponseMetadata?: { shape?: unknown } | null;
 };
@@ -1282,33 +1469,172 @@ const bridge = (): Bridge | undefined =>
 /** What was asked for and not yet answered. Not drawn until the answer says
  *  the script builds: a refused script is not shown as if it had been. */
 let asked: Shape | null = null;
+let askedWithMap = false;
+let askedData: unknown;
+
+let delivery = 0;
+let loading: {id:string; data:unknown; promise:ReturnType<typeof loadMapFile>} | undefined;
+
+let modelLoad: { url: string; promise: ReturnType<typeof loadGlb> } | undefined;
+async function fetchGlb(url: string) {
+  if (
+    !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.glb)$/.test(
+      url,
+    )
+  )
+    throw Error("Invalid GLB link");
+  const r = await fetch(url, {
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+  });
+  if (!r.ok) throw Error("GLB unavailable or expired.");
+  return loadGlb(new Uint8Array(await r.arrayBuffer()));
+}
+
+function displayResult(value: unknown, source = "toolresult"): boolean {
+  let reason = "invalid-format";
+  const shape = shapeIn(value, code => { reason = code; });
+  if (!shape) return false;
+  const mine = ++delivery;
+  const url = (value as Shape).modelUrl;
+  function ready(next: Shape) {
+    if (!url) {
+      modelLoad = undefined;
+      show(next);
+      return;
+    }
+    if (modelLoad?.url !== url) modelLoad = { url, promise: fetchGlb(url) };
+    if (!shown) say("Loading GLB…");
+    void modelLoad.promise.then(
+      (model) => {
+        if (mine === delivery)
+          show({
+            ...next,
+            modelUrl: url,
+            models: new Map([["model.glb", model]]),
+          });
+      },
+      (error) => {
+        if (mine === delivery) {
+          modelLoad = undefined;
+          shown = undefined;
+          asking++;
+          failed(next, error);
+        }
+      },
+    );
+  }
+  const { mapFile: ref, mapInput, mapAsset, mapTrace } = value as {mapAsset?:MapAsset; mapInput?:MapInput; mapFile?: MapFile; mapTrace?: unknown};
+  const trace = typeof mapTrace === "string" && /^[a-f0-9]{8}-[a-f0-9]{3}$/.test(mapTrace)
+    ? mapTrace : "untracked";
+  const map = shape.textures?.["texture.png"];
+  const route = mapAsset ? "upload" : mapInput ? "base64" : ref ? "mapFile" : map ? "inline" : "missing";
+  const label = "r" + VIEW_REVISION + " " + trace + " " + source + " " + route;
+  const log = (stage: string, bytes?: number) =>
+    console.info("[ShapeScript texture]", {label, delivery: mine, stage, bytes});
+  if (mapAsset || mapInput || ref || map || mapTrace || shape.script.includes('"texture.png"'))
+    log("received");
+  const info = (value as Shape).publish;
+  if (info && !page && !shape.url) shape.publish = { ...info };
+  if (!mapAsset && !ref && !mapInput) {
+    loading = undefined;
+    if (map?.width === 0 || (!map && mapTrace)) {
+      const problem = map ? reason : "no-map-metadata";
+      log(problem);
+      shown = undefined;
+      asking++;
+      failed(shape, Error("texture.png failed transfer validation [" + label + " " + problem + "]"));
+      return true;
+    }
+    if (map) log("validated", map.data.byteLength);
+    ready(shape);
+    return true;
+  }
+  const data = mapInput
+    ? (source === "bridge" ? mapData(bridge()?.toolInput) ?? askedData : askedData ?? mapData(bridge()?.toolInput))
+    : undefined;
+  if (shape.publish) {
+    if (ref) shape.publish.fileId = ref.fileId;
+    if (mapInput && typeof data === "string") shape.publish.base64 = data;
+  }
+  const id = JSON.stringify(mapAsset ? ["upload",mapAsset] : mapInput ? ["input", mapInput.checksum, mapInput.width, mapInput.height] :
+    ["file", ref?.fileId, ref?.width, ref?.height]);
+  if (loading?.id !== id || loading.data !== data) {
+    dismissPublish();
+    if (!shown) say("Loading original texture…");
+    if (mapInput) log("input-base64-chars", typeof data === "string" ? data.length : 0);
+    loading = {id, data, promise: mapAsset ? loadMapAsset(mapAsset) : mapInput ? loadMapInput(mapInput, data) : ref ? loadMapFile(ref, bridge(), fetch, log) : Promise.reject(Error("Missing texture reference"))};
+  }
+  void loading.promise.then(map => {
+    if (mine !== delivery) return log("superseded");
+    log("validated", map.data.byteLength);
+    ready({...shape,textures:{...shape.textures,"texture.png":map}});
+  }, error => {
+    if (mine !== delivery) return;
+    loading = undefined;
+    shown = undefined;
+    asking++;
+    log(mapAsset ? "upload-failed" : mapInput ? "input-failed" : "file-failed");
+    failed(shape, Error((error instanceof Error ? error.message : "File error") + " [" + label + "]"));
+  });
+  return true;
+}
+
+// A preloaded bridge can take several seconds to build a scene. Give the
+// host its initialized notification first, even if globals arrive early.
+let startup: number | undefined;
+function stopStartup() {
+  window.clearTimeout(startup);
+  startup = undefined;
+}
 
 app.addEventListener("toolinput", (params) => {
+  delivery++;
   asked = shapeIn(params.arguments);
+  askedData = mapData(params.arguments);
+  askedWithMap = params.arguments?.texture_id != null || askedData != null || params.arguments?.textureImage != null;
   if (!shown) say("Building the model…");
 });
 app.addEventListener("toolresult", (result) => {
+  stopStartup();
   if (result.isError) {
+    delivery++;
     asked = null;
+    askedData = undefined;
     if (!shown) say("The model was not shown: its script does not build.");
     return;
   }
   const meta = (result._meta ?? {}) as { shape?: unknown };
-  const shape =
-    shapeIn(meta.shape) ??
-    shapeIn(bridge()?.toolResponseMetadata?.shape) ??
-    asked;
-  if (shape) show(shape);
+  if (!displayResult(meta.shape) && !fromBridge() && asked) {
+    if (askedWithMap || /(?:^|[{}\n])\s*(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\s+"texture\.png"/i.test(asked.script)) {
+      console.info("[ShapeScript texture]", {revision: VIEW_REVISION, stage: "missing-result-metadata"});
+      shown = undefined;
+      asking++;
+      failed(asked, Error("texture.png missing result metadata [r" + VIEW_REVISION + " toolinput]"));
+      return;
+    }
+    show(asked);
+  }
 });
 app.addEventListener("toolcancelled", () => {
+  stopStartup();
+  delivery++;
   asked = null;
+  askedData = undefined;
   if (!shown) say("The model was not shown.");
 });
 // (Only what was answered for the view: what was asked is not yet known to
 // build.)
-window.addEventListener("openai:set_globals", () => void fromBridge());
+window.addEventListener("openai:set_globals", () => {
+  if (startup === undefined) fromBridge();
+});
 // The host is taking the view away: what it held on the graphics card goes.
 app.onteardown = () => {
+  stopStartup();
+  dismissPublish();
+  delivery++;
+  loading = undefined;
   // (Nothing on its way is drawn now.)
   asking++;
   discardMovie();
@@ -1326,9 +1652,7 @@ window.addEventListener("resize", fit);
 
 /** Shows what ChatGPT's bridge already holds of the answer, if anything. */
 const fromBridge = (): boolean => {
-  const shape = shapeIn(bridge()?.toolResponseMetadata?.shape);
-  if (shape) show(shape);
-  return shape !== null;
+  return displayResult(bridge()?.toolResponseMetadata?.shape, "bridge");
 };
 
 /** Asks this site something as its own page does, and reads the answer. */
@@ -1460,20 +1784,29 @@ fit();
 if (page) {
   // A page of its own: no host to wait for.
   document.body.dataset.page = "";
-  show(page);
+  if (page.mapAsset || page.modelUrl) displayResult(page, "shared");
+  else show(page);
   foot(page);
 } else {
-  say("Waiting for the model…");
-  // Before the handshake and whatever comes of it: a host may have filled its
-  // bridge before this script ran, and may speak nothing else.
-  fromBridge();
-  app
-    .connect()
-    .then(() => {
+  say(bridge()?.toolResponseMetadata?.shape ? "Building the model…" : "Waiting for the model…");
+  // Some hosts only provide window.openai and never answer ui/initialize.
+  const begin = () => {
+    stopStartup();
+    fromBridge();
+  };
+  startup = window.setTimeout(begin, 750);
+  app.connect().then(
+    () => {
       fit();
-      fromBridge();
-    })
-    .catch(() => {
+      if (startup !== undefined) {
+        stopStartup();
+        startup = window.setTimeout(begin, 0);
+      }
+    },
+    () => {
+      if (startup === undefined) return;
+      stopStartup();
       if (!fromBridge() && !shown) say("The model could not be shown here.");
-    });
+    },
+  );
 }

@@ -14,16 +14,19 @@ import { named } from "./textures";
 
 /** The most pictures one call may carry. */
 export const MOST_PICTURES = 4;
-/** The most bytes one PNG file may be, decoded from base64. */
+/** The most bytes one character PNG file may be, decoded from base64. */
 export const MOST_PICTURE_BYTES = 1_500_000;
+export const MOST_MAP_BYTES = 4_000_000;
+export const MOST_MAP_TEXT = Math.ceil(MOST_MAP_BYTES / 3) * 4 + 64;
 /** The longest side, and the most pixels, of a picture sent: past these it is
  *  refused before it is inflated. */
 export const MOST_PICTURE_SIDE = 2048;
 export const MOST_PICTURE_PIXELS = 3_000_000;
-/** What the engine and the view are given of a picture: it is made smaller to
+/** What the engine and the view are given of a character picture: it is made smaller to
  *  this many pixels (a 724 × 362 picture is 1 MiB), so that a call's pictures
  *  together fit what one answer carries to the view. */
 export const KEPT_PICTURE_PIXELS = 512 * 512;
+
 /** The characters of base64 the most bytes need, with the prefix of a data
  *  address. */
 export const MOST_PICTURE_TEXT = Math.ceil((MOST_PICTURE_BYTES * 4) / 3) + 64;
@@ -58,11 +61,12 @@ export type Pictures =
 
 /** The PNG of a `data` string: base64, or a `data:image/png;base64,` address.
  *  A message when it is neither. */
-function bytesOf(data: unknown, label: string): Uint8Array | string {
+export function bytesOf(data: unknown, label: string, map: boolean): Uint8Array | string {
   if (typeof data !== "string" || data === "")
     return `${label}: \`data\` is the PNG as base64 text.`;
-  if (data.length > MOST_PICTURE_TEXT)
-    return `${label}: the picture is longer than ${MOST_PICTURE_BYTES} bytes. Send it smaller (a face needs about 1000 pixels across at most).`;
+  const limit = map ? MOST_MAP_BYTES : MOST_PICTURE_BYTES;
+  if (data.length > (map ? MOST_MAP_TEXT : MOST_PICTURE_TEXT))
+    return `${label}: the picture is longer than ${limit} bytes.`;
   let text = data;
   if (/^data:/i.test(text)) {
     const match = /^data:image\/png;base64,/i.exec(text);
@@ -81,8 +85,8 @@ function bytesOf(data: unknown, label: string): Uint8Array | string {
   } catch {
     return `${label}: \`data\` is not valid base64.`;
   }
-  if (binary.length > MOST_PICTURE_BYTES)
-    return `${label}: the picture is ${binary.length} bytes, and the most is ${MOST_PICTURE_BYTES}.`;
+  if (binary.length > limit)
+    return `${label}: the picture is ${binary.length} bytes, and the most is ${limit}.`;
   const bytes = new Uint8Array(binary.length);
   for (let k = 0; k < binary.length; k++) bytes[k] = binary.charCodeAt(k);
   return bytes;
@@ -141,7 +145,7 @@ export async function picturesIn(value: unknown): Promise<Pictures> {
         ok: false,
         message: `${label}: two pictures are named "${name}".`,
       };
-    const bytes = bytesOf(data, `${label} ("${name}")`);
+    const bytes = bytesOf(data, `${label} ("${name}")`, name === "texture.png");
     if (typeof bytes === "string") return { ok: false, message: bytes };
     let decoded: TextureAsset;
     try {
@@ -157,7 +161,7 @@ export async function picturesIn(value: unknown): Promise<Pictures> {
         };
       throw cause;
     }
-    const kept = fitPixels(decoded, KEPT_PICTURE_PIXELS);
+    const kept = name === "texture.png" ? decoded : fitPixels(decoded, KEPT_PICTURE_PIXELS);
     assets[name] = kept;
     notes.push(
       kept === decoded

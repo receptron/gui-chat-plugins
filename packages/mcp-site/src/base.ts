@@ -14,6 +14,8 @@ export interface Statement {
 /** The database: Cloudflare's D1, or anything that answers as it does. */
 export interface Database {
   prepare(sql: string): Statement;
+  /** Execute as one transaction, rolling back all statements on failure. */
+  batch?(statements: Statement[]): Promise<{ results: unknown[] }[]>;
 }
 
 /** What a deployment gives a site that signs people in. */

@@ -403,13 +403,14 @@ export async function encodePng(
   pixels: Uint8Array,
   width: number,
   height: number,
+  channels: 3 | 4 = 3,
 ): Promise<Uint8Array<ArrayBuffer>> {
   // Each row begins with the byte that says it is not filtered.
-  const raw = new Uint8Array((width * 3 + 1) * height);
+  const raw = new Uint8Array((width * channels + 1) * height);
   for (let y = 0; y < height; y++)
     raw.set(
-      pixels.subarray(y * width * 3, (y + 1) * width * 3),
-      y * (width * 3 + 1) + 1,
+      pixels.subarray(y * width * channels, (y + 1) * width * channels),
+      y * (width * channels + 1) + 1,
     );
   const packed = new Uint8Array(
     await new Response(
@@ -420,7 +421,7 @@ export async function encodePng(
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  header.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB, no interlace
+  header.set([8, channels === 4 ? 6 : 2, 0, 0, 0], 8);
   const parts = [
     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk("IHDR", header),

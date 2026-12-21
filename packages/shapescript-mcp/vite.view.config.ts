@@ -1,4 +1,6 @@
+import { deflateRawSync } from "node:zlib";
 import { resolve } from "node:path";
+import ts from "typescript";
 import { defineConfig } from "vite";
 
 // The view's script as ONE file with everything in it — the engine, three and
@@ -10,6 +12,62 @@ import { defineConfig } from "vite";
 // the printable STL and the manifold CSG engine, neither of which the view
 // calls. Bundled, it would add its WebAssembly loader to every view.
 export default defineConfig({
+  // Keep the resource below the host response budget. Three ships GLSL as
+  // string literals. Pack the long ones together and restore them verbatim
+  // before Three initializes, using the inflater already bundled for fonts.
+  plugins: [
+    {
+      name: "pack-three-shaders",
+      transform(code, id) {
+        const engine = id.includes("/shapescript/dist/") && id.endsWith(".js");
+        if (!engine && !id.endsWith("/three/build/three.module.js")) return;
+        const chunks: string[] = [];
+        let source: string;
+        if (engine) {
+          const file = ts.createSourceFile(
+            id,
+            code,
+            ts.ScriptTarget.Latest,
+            false,
+            ts.ScriptKind.JS,
+          );
+          let offset = 0;
+          const parts: string[] = [];
+          function pack(node: ts.Node) {
+            if (
+              ts.isStringLiteral(node) &&
+              node.text.length > 400 &&
+              /(uniform |varying |void main|gl_FragColor)/.test(node.text)
+            ) {
+              parts.push(
+                code.slice(offset, node.getStart(file)),
+                `shaderStrings[${chunks.push(node.text) - 1}]`,
+              );
+              offset = node.end;
+            }
+            ts.forEachChild(node, pack);
+          }
+          pack(file);
+          source = parts.join("") + code.slice(offset);
+        } else
+          source = code.replace(
+            /^var (\w+) = ("[^\n]{128,}");$/gm,
+            (line, name, literal) => {
+              if (!literal.includes("\\n")) return line;
+              const index = chunks.push(JSON.parse(literal)) - 1;
+              return `var ${name} = shaderStrings[${index}];`;
+            },
+          );
+        if (!chunks.length) return;
+        const data = deflateRawSync(JSON.stringify(chunks), {
+          level: 9,
+        }).toString("base64");
+        return `import {inflateSync} from "three/examples/jsm/libs/fflate.module.js";
+        const shaderStrings = JSON.parse(new TextDecoder().decode(inflateSync(Uint8Array.from(atob("${data}"), c => c.charCodeAt(0)))));
+        ${source}`;
+      },
+    },
+  ],
   define: { "process.env.NODE_ENV": '"production"' },
   build: {
     outDir: "dist",

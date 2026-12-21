@@ -1,9 +1,10 @@
 // The host's files (`frontImage`, `sideImage`: OpenAI's `openai/fileParams`):
 // which addresses are read, how (no redirect, no header of the caller's, a
 // time and a byte limit), what is said when one cannot be, and that no
-// address, id or token is ever echoed. No test makes a request: `fetch` is
+// address or token is ever echoed. Only the view gets the surface file ID. No test makes a request: `fetch` is
 // always a mock.
 
+import { loadMapFile, loadMapInput, mapData, type MapInput } from "../src/view/mapFile";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync, crc32 as zlibCrc32 } from "node:zlib";
@@ -18,7 +19,7 @@ import {
 } from "../src/files";
 import { MOST_PICTURE_BYTES } from "../src/pictures";
 
-const png = (width = 8, height = 8): Uint8Array => {
+const png = (width = 8, height = 8, level = 6): Uint8Array => {
   const raw = new Uint8Array((width * 4 + 1) * height);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++)
@@ -38,7 +39,7 @@ const png = (width = 8, height = 8): Uint8Array => {
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk("IHDR", header),
-    chunk("IDAT", deflateSync(raw)),
+    chunk("IDAT", deflateSync(raw, {level})),
     chunk("IEND", new Uint8Array(0)),
   ]);
 };
@@ -250,12 +251,13 @@ describe("the file inputs", () => {
     file_name: "front.png",
   });
 
-  it("are two, named for the script, and described as the host describes files", () => {
+  it("are named for the script, and described as the host describes files", () => {
     assert.deepEqual(
       FILE_PARAMS.map((p) => [p.property, p.name]),
       [
         ["frontImage", "front.png"],
         ["sideImage", "side.png"],
+        ["textureImage", "texture.png"],
       ],
     );
     assert.deepEqual(Object.keys(FILE_INPUT.properties).sort(), [
@@ -459,8 +461,9 @@ describe("through the tools", () => {
       assert.deepEqual(tool._meta?.["openai/fileParams"], [
         "frontImage",
         "sideImage",
+        "textureImage",
       ]);
-      for (const key of ["frontImage", "sideImage"]) {
+      for (const key of ["frontImage", "sideImage", "textureImage"]) {
         const schema = tool.inputSchema.properties[key] as typeof FILE_INPUT & {
           description: string;
         };
@@ -503,6 +506,115 @@ describe("through the tools", () => {
       JSON.stringify(result),
       /TOKEN123|file_front|oaiusercontent/,
     );
+  });
+
+  it("keeps original map pixels even with character pictures", async () => {
+    for (const [width, expected, count] of [[1200, 1200, 0], [1774, 1774, 0], [2048, 2048, 2]] as const) {
+      const { fetcher } = mock(() => okPng(png(width, width / 2)));
+      const read = await filePicturesIn(
+        { textureImage: file("earth") },
+        new Set(["front.png", "side.png"].slice(0, count)),
+        fetcher,
+      );
+      assert.ok(read.ok);
+      assert.equal(read.assets["texture.png"]?.width, expected);
+      assert.equal(read.assets["texture.png"]?.height, expected / 2);
+    }
+  });
+
+  it("requires the map on present and refuses an unused file", async () => {
+    const { fetcher } = mock(() => okPng(png(64, 32)));
+    const missing = await post(PRESENT_TOOL, {
+      title: "Earth", script: 'sphere { texture "texture.png" }',
+    }, fetcher);
+    assert.equal(missing.isError,true);
+    assert.match(words(missing),/textureImage/);
+    const unused = await post(PRESENT_TOOL, {
+      title: "Earth", script: "sphere", textureImage: file("earth"),
+    }, fetcher);
+    assert.equal(unused.isError,true);
+    assert.match(words(unused),/not used/);
+  });
+
+  it("validates original Base64 maps from tool input without copying them into the result", async () => {
+    const bytes = png(1200, 600, 0);
+    assert.ok(bytes.length > MOST_PICTURE_BYTES);
+    const data = Buffer.from(bytes).toString("base64");
+    const args = {
+      title: "Earth", script: 'sphere { texture "texture.png" }',
+      textures: [{ name: "texture.png", data }],
+    };
+    const result = await post(PRESENT_TOOL, args);
+    assert.ok(!result.isError, words(result));
+    const shape = result._meta?.shape as {mapInput:MapInput};
+    assert.ok(JSON.stringify(shape).length < 500);
+    assert.equal(shape.mapInput.width, 1200);
+    const map = await loadMapInput(shape.mapInput, mapData(args));
+    assert.equal(map.data.length, 1200*600*4);
+    assert.equal(map.data[0], 240);
+    await assert.rejects(loadMapInput(shape.mapInput, undefined), /missing/);
+    await assert.rejects(loadMapInput(shape.mapInput, data.slice(0, 60)));
+    await assert.rejects(loadMapInput({...shape.mapInput,checksum:0}, "data:image/png;base64,"+data), /checksum/);
+    const over = await post(PRESENT_TOOL, {...args, textures:[{name:"texture.png",data:"A".repeat(5333340)}]});
+    assert.equal(over.isError, true);
+    assert.match(words(over), /4000000/);
+  });
+
+  it("links present and View diagnostics without logging file credentials or content", async t => {
+    const logs = t.mock.method(console, "info", () => {});
+    const { fetcher } = mock(() => okPng(png(64, 32)));
+    const result = await post(PRESENT_TOOL, {
+      title: "private-title", script: 'sphere { texture "texture.png" }',
+      textureImage: file("earth"),
+    }, fetcher);
+    const trace = (result._meta?.shape as {mapTrace:string}).mapTrace;
+    assert.match(trace, /^[a-f0-9]{8}-[a-f0-9]{3}$/);
+    const entries = logs.mock.calls.map(c => c.arguments[1]);
+    assert.deepEqual(entries.map(e => e.trace), [trace, trace]);
+    assert.equal(entries[1].route, "mapFile");
+    assert.doesNotMatch(JSON.stringify(entries), /private-title|TOKEN123|file_earth|https:|sphere|texture.png/);
+  });
+
+  it("passes a host surface map to a sphere and rejects conflicting inline names", async () => {
+    const { fetcher, calls } = mock(() => okPng(png(64, 32)));
+    const args = {
+      title: "Globe",
+      script: 'sphere { texture "texture.png" }',
+      textureImage: file("earth"),
+    };
+    const result = await post(PRESENT_TOOL, args, fetcher);
+    assert.match(words(result), /Textures: "texture.png"/);
+    const meta = result._meta as {shape: {mapFile: {fileId:string;width:number;height:number}; textures?:unknown}};
+    assert.deepEqual(meta.shape.mapFile,{fileId:"file_earth",width:64,height:32});
+    assert.equal(meta.shape.textures,undefined);
+    assert.ok(!JSON.stringify(result).includes("TOKEN123"));
+    assert.ok(!JSON.stringify(result.structuredContent).includes("file_earth"));
+    const map = await loadMapFile(meta.shape.mapFile, {
+      async getFileDownloadUrl({fileId}) {
+        assert.equal(fileId,"file_earth");
+        return {downloadUrl:"https://files.oaiusercontent.com/fresh"};
+      },
+    },async (url, init)=>{
+      assert.equal(url,"https://files.oaiusercontent.com/fresh");
+      assert.equal(init?.credentials,"omit");
+      return okPng(png(64,32));
+    });
+    assert.equal(map.data.length,64*32*4);
+    const duplicate = await post(
+      CHECK_TOOL,
+      {
+        ...args,
+        textures: [
+          {
+            name: "texture.png",
+            data: Buffer.from(png(16, 16)).toString("base64"),
+          },
+        ],
+      },
+      fetcher,
+    );
+    assert.match(words(duplicate), /which .textures. has too/);
+    assert.equal(calls.length, 1);
   });
 
   it("puts them on the view of a present, by their names", async () => {

@@ -165,7 +165,7 @@ describe("Ani advice from check_shapescript", () => {
   });
 
   it("teaches the same in the guide", async () => {
-    const said = await call(GUIDE_TOOL, {});
+    const said = await call(GUIDE_TOOL, { topic: "full" });
     assert.match(said, /T pose/);
     assert.match(said, /key 0 orientation -0\.44 0 0/);
     assert.match(said, /Mouth keys are silent/);

@@ -1,3 +1,4 @@
+import type { Publication } from "./publish";
 // What the view is told to show, and whether it is already showing it. No
 // DOM: the view's page (./view.ts) and its tests both load this.
 import type { TextureAssets, Viewpoint } from "@gui-chat-plugin/shapescript";
@@ -7,12 +8,16 @@ import { sameTextures } from "../textures";
  *  where to look at it from, in place of the fitted view: the server sends
  *  none, a host comparing pictures with another viewer's may. */
 export type Shape = {
+  modelUrl?: string;
+  models?: ReadonlyMap<string, import("three").Group>;
   title: string;
   script: string;
+  source?: string;
   url?: string;
+  publish?: Publication;
   camera?: Viewpoint;
   /** The pictures the script's `texture "name"` may draw: the server's, sent
-   *  with the model. A page that shows a shared model has none. */
+   *  with the model. A shared page may carry its public surface map. */
   textures?: TextureAssets;
   /** Seconds into its motion to show a model that moves at: it opens
    *  standing there, paused, in place of playing from the start. The tool's
@@ -42,7 +47,9 @@ export const sameViewpoint = (
  *  pixel of them — and opened at the same time. (Where it is shared, `url`,
  *  is not part of the drawing.) */
 export const sameDrawing = (a: Shape, b: Shape): boolean =>
+  a.modelUrl === b.modelUrl &&
   a.script === b.script &&
+  a.source === b.source &&
   a.title === b.title &&
   a.time === b.time &&
   sameViewpoint(a.camera, b.camera) &&

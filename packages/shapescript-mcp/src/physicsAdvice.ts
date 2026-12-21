@@ -1,11 +1,12 @@
 import type { SceneNode, ScriptPhysics } from "@gui-chat-plugin/shapescript";
 
 export const physicsRule =
-  "For rolling balls, impacts and domino chains, use one top-level physics block with ball, fixed box ramps and mass on moving boxes. Never substitute animate keys for collisions. Check the final script with check_shapescript. Report only recorded impacts from that script. A jingle or a keyed motion is no evidence of contact.";
+  "For rolling balls, impacts and domino chains, use one top-level physics block with ball, fixed box ramps and mass on moving boxes. Use start in seconds inside physics to delay motion without a hidden ramp. Never substitute animate keys for collisions. Check the final script with check_shapescript. Report only recorded impacts from that script. A jingle or a keyed motion is no evidence of contact.";
 
 export const rampExample = `## Ball, two ramps, twelve dominoes and a bell
-Positive roll slopes down toward +X. Leave clearance for the entire ball at each turn. The clock starts at zero. Match camera cuts to measured impacts. Keep the physics block outside animate.
+Positive roll slopes down toward +X. Leave clearance for the entire ball at each turn. Here the bodies wait in view until 25 s and run for 10 s. Impact times already include start. Match camera cuts to measured impacts. Keep the physics block outside animate.
 physics {
+ start 25
  duration 10
  restitution 0.15
  friction 0.35

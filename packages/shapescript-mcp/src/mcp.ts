@@ -1,3 +1,4 @@
+import { sharedViewMap } from "./sharedMap";
 // ShapeScript spoken as MCP, for an assistant (ChatGPT, Claude) to make a 3D
 // model with somebody: it reads how ShapeScript is written, writes a model,
 // has it checked until it builds, and shows it in the conversation (an MCP
@@ -35,6 +36,7 @@ import {
   type TextureAssets,
 } from "@gui-chat-plugin/shapescript";
 import {
+  encodePng,
   renderCard,
   renderInspection,
   renderSheet,
@@ -86,18 +88,37 @@ import {
 import {
   FILE_INPUT,
   FILE_PARAMS,
+  MOST_MAP_BYTES,
   filePicturesIn,
   TRUSTED_FILE_HOST,
 } from "./files";
 import {
   MOST_PICTURE_BYTES,
   MOST_PICTURE_TEXT,
+  MOST_MAP_TEXT,
   MOST_PICTURES,
   picturesIn,
 } from "./pictures";
-import { MOST_VIEW_TEXTURE_BYTES, named, type TexturesJson } from "./textures";
+import {loadGlb} from "@gui-chat-plugin/shapescript";
+import { partDirectives } from "@gui-chat-plugin/shapescript";
+import {
+  partHelp,
+  partTools,
+  partInput,
+  searchParts,
+  getPart,
+  example,
+  resolveParts,
+  preparePart,
+  reference,
+} from "./parts";
+import {modelTool,modelHelp,uploadModel} from "./model";
+import { textureTag, uploadTool, UPLOAD_TOOL, readMap, upload, transfer, type TextureStore } from "./upload";
+import { crc32 } from "./png";
+import { VIEW_REVISION, MAP_BYTES, MOST_VIEW_TEXTURE_BYTES, named, forView, texturesIn, type TexturesJson } from "./textures";
 import {
   addressOf,
+  assetOf,
   makerAddressOf,
   alike,
   idIn,
@@ -131,6 +152,9 @@ export const SERVER_VERSION = "0.18.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
+  textureStore?: TextureStore;
+  /** Scoped to one invocation. */
+  glb?: {bytes:Uint8Array;url:string};
   /** The host's library of shared avatars: those matching `query`, or with
    *  `id` the versions of that one. With it `search_avatars` and
    *  `list_avatar_versions` are offered. It answers nothing private, as
@@ -145,26 +169,17 @@ export type McpEnv = Env & {
   yomi?: YomiHost;
 };
 
-/** The view's address. A host keeps a view by its address, so the version is
- *  in it: a new release is a view the host has not kept. The revision after it
- *  is for a change between releases to what the host keeps (its CSP). */
-export const VIEW_URI = `ui://shapescript/view-${SERVER_VERSION}-r12.html`;
-/** The addresses earlier releases gave the view. A host that kept a tool's
- *  description from then asks for the view by the address in it, and is
- *  answered with the view of today under the address it asked by. They are
- *  listed after today's (a client may check a uri against `resources/list`
- *  before reading it), but no tool names them. */
+// An address is a host cache key and can live in a conversation indefinitely.
+// Keep the already deployed r43 address for compatibility generation 1.
+// Never derive these addresses from package versions or diagnostic builds.
+// For a breaking change, retain this generation and its reader before adding
+// another. New tool results must also work with the cached generation.
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r43.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
-  "ui://shapescript/view-0.18.0-r11.html",
-  "ui://shapescript/view-0.18.0-r10.html",
-  "ui://shapescript/view-0.18.0-r9.html",
-  "ui://shapescript/view-0.18.0-r8.html",
-  "ui://shapescript/view-0.18.0-r7.html",
-  "ui://shapescript/view-0.18.0-r6.html",
-  "ui://shapescript/view-0.18.0-r5.html",
-  "ui://shapescript/view-0.18.0-r4.html",
-  "ui://shapescript/view-0.18.0-r3.html",
-  "ui://shapescript/view-0.18.0-r2.html",
+  ...Array.from(
+    { length: 41 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${42 - i}.html`,
+  ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
   "ui://shapescript/view-0.16.0.html",
@@ -190,9 +205,10 @@ export const EARLIER_VIEW_URIS: readonly string[] = [
 const VIEW_TYPE = "text/html;profile=mcp-app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
+import { categories, discovery, FEATURE_TOOL, GET_FEATURE_TOOL, getFeature, LIST_FEATURES_TOOL, listFeatures, overview, searchFeatures } from "./features";
 import { castFor } from "./characters";
 const CAST =
-  "Character profiles are included in get_shapescript_guide. list_characters is optional. Prefer standing dialogue with subtle nods and blinks. Avoid seated poses for はてな先生's long coat. Omit gaze and winks for HatenaSensei.";
+  "Character profiles are included in get_shapescript_guide with topic full. list_characters is optional. Prefer standing dialogue with subtle nods and blinks. Avoid seated poses for はてな先生's long coat. Omit gaze and winks for HatenaSensei.";
 const castGuide = (library: boolean) => [
   CAST,
   ...castFor(library).map((c) =>
@@ -373,9 +389,9 @@ const MOVIE =
 
 const instructions = (library: boolean, yomi: boolean): string[] => [
   physicsRule,
-  "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation, where they can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no 3D file downloads). " +
+  "ShapeScript is a small text language for 3D models: primitives, constructive solid geometry (union, difference, intersection), extrusions, lathes, lofts, loops and functions. This server builds a model from ShapeScript and shows it to the user inside the conversation. The user can turn it, zoom, read its source and download it as USDZ (AR on Apple devices), GLB or STL (but not a model with a `vrm`, which has no 3D file downloads). " +
     MOVIE,
-  `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) write the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
+  `When the user asks for a 3D model, a part, a mechanism, a piece of furniture, a molecule, a geometric or mathematical figure, or anything else best seen in three dimensions: 1) call ${GUIDE_TOOL} once and follow it closely — this dialect has rules a guess gets wrong (one statement per line, sizes are diameters, orientations are half-turns); 2) look up relevant built-ins via search_features before writing the model; 3) call ${PRESENT_TOOL} to show it. A script with a mistake is not shown: the mistake is returned with its line, to be corrected and sent again. ${CHECK_TOOL} builds a script without showing it, for a step you want to verify first.`,
   `${library ? "There is a 3D character, Ani" : "There is one bundled 3D character, Ani"}, for dancing, walking, talking gestures and the like: \`vrm "${library ? LIBRARY_ANI_NAME : ANI_AVATAR}" { motion "Salsa.vrma" }\`, the motion on a line of its own. A wave, a point, a nod, a shake of the head or keyed turns of a bone are \`gesture\` lines in the same block, over a motion or alone (${GUIDE_TOOL} has the syntax). \`plant 1\` on a \`motion\` line stabilizes foot contacts with leg IK (off by default; it is not full-body IK and does not guarantee that no foot slides or sinks). A \`layer\` line plays another of the motions on part of the body over the base one (talking arms over a walk). Shared avatars are placed and moved the same way. ${VRMS_HERE} ${UPLOADS}. A \`face\` block in the \`vrm\` block, beside the \`motion\`, sets expressions, mouth shapes, blinks and winks at times you choose. A \`gaze\` line in the \`vrm\` block turns the head and eyes toward a named object or a point. A \`reach\` line moves a wrist toward a named \`animate\` block or a point. A \`dialogue\` at the root, above a \`vrm\` with the \`name\` its lines say, moves that avatar's mouth by itself, with timing estimated from the text (from a recording's voiced parts for a line with \`audio\`): do not promise exact lip sync, and do not say you saw the mouth move. ${GUIDE_TOOL} says how to write them. To time or place anything by Ani's movement (a jump, a camera, a prop), read ${MOTION_TOOL} rather than guessing: its numbers are measured on ${ANI_AVATAR}, hold for a shared avatar only where it says it verified that file, and it refuses the others.`,
   CAST,
   voices(yomi),
@@ -393,6 +409,8 @@ const SEARCHES = `Shared avatars are found with ${SEARCH_AVATARS_TOOL}, and one 
 /** What a host is told of the server, as this deployment is. */
 const instructionsOf = (env: McpEnv): string =>
   [
+    discovery,
+    ...(env.textureStore && shares(env) ? [transfer,modelHelp] : []),
     // (First: a host may keep only the beginning.)
     ...(env.searchAvatars ? [PREFERS_ANI] : []),
     CALM,
@@ -402,7 +420,7 @@ const instructionsOf = (env: McpEnv): string =>
     ...(env.animation ? [ANIMATES] : []),
     ...(env.searchAvatars ? [SEARCHES] : []),
     shares(env) ? SHARES : KEEPS_NOTHING,
-    ...(keeps(env) ? [OPENS] : []),
+    ...(keeps(env) ? [OPENS,partHelp] : []),
   ].join("\n");
 
 const yomiExample = (library: boolean): string[] => [
@@ -416,7 +434,7 @@ const yomiExample = (library: boolean): string[] => [
 
 /** What comes before the language reference: what differs here from the hosts
  *  the reference was written for, and the rules most often missed. */
-const first = (library: boolean, yomi: boolean): string =>
+const first = (library: boolean, yomi: boolean, uploads: boolean): string =>
   [
     "# Before you write",
     "",
@@ -430,13 +448,16 @@ const first = (library: boolean, yomi: boolean): string =>
     "- Y is up. One unit is one metre in a USDZ opened in AR.",
     "- Read the report in the answer, and LOOK AT THE PICTURE that comes with it: four views of the model as built (a model of lines alone, or a very heavy one, has the report and no picture). A script that builds is not yet the model you meant. The usual mistakes show at once there: a body turned or tilted against its details (an `orientation` in the wrong unit, or about the wrong axis), a `translate` or `rotate` inside a loop that carried on after it, parts built in different frames.",
     "- Build a long model along ONE axis and keep it there: give every part its place with `position` in the same frame, and avoid turning the whole body with `orientation` when its details are placed without it.",
+    uploads ? '- SURFACE TEXTURES: For Earth generate a seamless 2:1 equirectangular map with north up and no labels or lighting. ' + transfer :
+    '- SURFACE TEXTURES: For a textured Earth, generate a flat, seamless 2:1 equirectangular PNG with north up, no labels, margins or lighting. Use sphere { texture "texture.png" }. On each check_shapescript, present_shapescript and render_frames call, pass textures: [{name:"texture.png", data:"<complete base64 of original PNG>"}] or a host file via textureImage. Never send both, resize, invent URLs or omit the map. Other shapes use triplanar projection. Share only with permission, sending the same PNG again.',
     "- A CHARACTER from reference pictures (a rig `anime` with an `animeHead` block; the reference tells its `front` and `side` lines and landmarks): pictures go in `textures` of " +
       `${CHECK_TOOL} and ${PRESENT_TOOL}, each { name, data: base64 of a PNG }, and the script names them (\`front "front.png"\`). Where the host gives tools its generated or attached files (ChatGPT), pass them as \`frontImage\` and \`sideImage\` instead: they are read as "front.png" and "side.png". ` +
-      'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage` or `sideImage`, from the host\'s own file service (https, oaiusercontent.com only), at most 2 files of 1500000 bytes each, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
+      'With NO reference: generate an original FRONT picture first (full face, looking at the viewer, plain background), then a matching PROFILE picture (the face turned to the RIGHT of the picture, which is what `side "side.png"` assumes; for a given profile that faces left write `side "side.png" facing left`) using the front as the reference. With only a FRONT reference: generate the matching side from it. With BOTH: use them as given. The server makes no images and fetches no address you put in `textures` (send bytes there); the one thing it fetches is a host file given as `frontImage`, `sideImage` or `textureImage`, from the host\'s own file service (https, oaiusercontent.com only), 1500000 bytes per character file or 4000000 for textureImage, and at most 4 pictures in all. If your host cannot send an image you hold, say so and build the character from the `animeHead` numbers alone, without `front`/`side`. ' +
       "For a FRONT picture with detailed bangs, add an `illustrated` line (alone, no values) to the `animeHead`: the hair is then drawn from the picture too — one smooth cap and a lock at each temple wearing the picture's own hair and fringe, smooth twin tails in the picture's hair colour with a near-black tie, and a rounder head with shaped eye sockets — in place of the generic fringe and locks. It needs a `front` picture (otherwise it is ignored with a warning); a custom `profile` fades into the default dome above 0.85 of the head's height, so the crown stays round. Check the close-up for eyes the hair covers, temple locks that should reach the chin, and the neck. " +
       "For shoulder-length hair (a lob), write `hair shoulder` in the `animeHead`: a smooth cut to just past the shoulders with curved ends and its own temple locks, in the picture's hair colour. Add no hair lofts or other hair shapes of your own; set its length with the rig's `hairLength`. Use a `profile` when the reference's side outline matters. " +
       `Then call ${CHECK_TOOL} with \`inspect: "character"\`: five pictures (front, 45°, side, back, face close-up). COMPARE them with the references — the eyes, mouth and nose where the picture has them, the hair and its colour, the profile — and correct the script until they agree, before ${PRESENT_TOOL}. Pictures are kept for the call only, and never published by sharing.`,
-    "- This server has no files and no other tools. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (no 3D file for a model with a `vrm`; see Save Movie above). A lattice is still best written as loose overlapping parts with no `union` block.",
+    ...(uploads ? [`- ${modelHelp}`, `- ${partHelp}`] : []),
+    "- This server has no local filesystem access. Where the reference below mentions `exportShapeScriptStl`, `artifacts/shapes/` or a `path`, that is another host: here the user downloads USDZ, GLB or STL from the view (no 3D file for a model with a `vrm`; see Save Movie above). A lattice is still best written as loose overlapping parts with no `union` block.",
     "",
     library
       ? "## VRM characters: Ani, and shared avatars"
@@ -543,8 +564,8 @@ const first = (library: boolean, yomi: boolean): string =>
 
 /** The language reference: the one the engine's own tool carries, so the two
  *  cannot drift apart. */
-export const guide = (library = false, yomi = false): string =>
-  `${first(library, yomi)}
+export const guide = (library = false, yomi = false, uploads = false): string =>
+  `${first(library, yomi, uploads)}
 ${physicsRule}
 ${rampExample}
 ${TOOL_DEFINITION.parameters.properties.script.description}`;
@@ -561,7 +582,7 @@ const TIME_INPUT = {
 const TEXTURES_INPUT = {
   type: "array",
   maxItems: MOST_PICTURES,
-  description: `Optional: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link given here, and an entry that gives one is refused (a host's own file goes in \`frontImage\`/\`sideImage\` instead). Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
+  description: `For a surface map send {name:"texture.png", data:"<original PNG base64>"} up to ${MOST_MAP_BYTES} bytes, 2048 pixels per side and 3000000 pixels. For character references only: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link given here, and an entry that gives one is refused (a host's own file goes in \`frontImage\`/\`sideImage\` instead). Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
   items: {
     type: "object",
     properties: {
@@ -572,7 +593,7 @@ const TEXTURES_INPUT = {
       },
       data: {
         type: "string",
-        maxLength: MOST_PICTURE_TEXT,
+        maxLength: MOST_MAP_TEXT,
         description: "The PNG file as base64 text.",
       },
     },
@@ -589,6 +610,10 @@ const fileInput = (what: string, name: string) => ({
   description: `Optional, only where the host exposes generated or attached files to tools (ChatGPT does: it fills { download_url, file_id, mime_type, file_name }): the ${what} picture of a character, a PNG. A script names it "${name}" (\`${name === "front.png" ? "front" : "side"} "${name}"\` in its \`animeHead\`). Read only from the host's own file service (an https address on ${TRUSTED_FILE_HOST}, never followed to another), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; used for this call and this model's view only, never saved or shared. Where the host does not offer files, send the PNG in \`textures\`.`,
 });
 const FILE_INPUTS = {
+  textureImage: {
+    ...FILE_INPUT,
+    description: `Optional, only where the host exposes generated or attached files. Attach the original generated or uploaded PNG as this top-level file parameter. ChatGPT supplies file_id and download_url. Do not resize, encode as text or invent a URL. Use the map and write \`texture "texture.png"\` inside the shape. For a globe generate a flat 2:1 equirectangular map. Send the original PNG when it fits. Surface maps retain their original resolution. Up to ${MOST_MAP_BYTES} bytes, 2048 pixels per side, 3 million pixels. Only for this call and view. Send the file again on each call.`,
+  },
   frontImage: fileInput("front", "front.png"),
   sideImage: fileInput(
     'side (profile, the face turned to the right; for one turned left, write `facing left` after `side "side.png"` in the script)',
@@ -613,6 +638,7 @@ const reads = {
 const shows = {
   ui: { resourceUri: VIEW_URI, visibility: ["model", "app"] },
   "openai/outputTemplate": VIEW_URI,
+  "openai/widgetAccessible": true,
   "openai/toolInvocation/invoking": "Building the model",
   "openai/toolInvocation/invoked": "Model ready",
 };
@@ -622,10 +648,45 @@ const TOOLS = [
     name: GUIDE_TOOL,
     title: "Read how ShapeScript is written",
     description:
-      "Returns the ShapeScript reference for this server: syntax, primitives, materials, CSG, paths and builders, units, and complete examples. Call it once before writing a model.",
+      "Call once for concise syntax and a built-in index. Use search_features for specific syntax and examples. Request topic full only for the complete reference including character profiles.",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: { topic: { type: "string", enum: ["overview", "full"], default: "overview" } },
+      additionalProperties: false,
+    },
+    annotations: reads,
+  },
+  {
+    name: LIST_FEATURES_TOOL,
+    title: "List ShapeScript features",
+    description: "Browse the built-in feature catalog by category before writing a script. Omit category for all entries. Pass a listed name to get_feature.",
+    inputSchema: {
+      type: "object",
+      properties: { category: { type: "string", enum: categories } },
+      additionalProperties: false,
+    },
+    annotations: reads,
+  },
+  {
+    name: GET_FEATURE_TOOL,
+    title: "Get a ShapeScript feature",
+    description: "Get syntax, an example and reference notes by name from list_features. For Japanese or English keywords use search_features.",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", minLength: 1, maxLength: 100 } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    annotations: reads,
+  },
+  {
+    name: FEATURE_TOOL,
+    title: "Look up ShapeScript features",
+    description: "Find built-ins by Japanese or English keyword, e.g. 海面 or ocean. Returns examples and matching reference excerpts. Use one feature per query.",
+    inputSchema: {
+      type: "object",
+      properties: { query: {type: "string", minLength: 1, maxLength: 100} },
+      required: ["query"],
       additionalProperties: false,
     },
     annotations: reads,
@@ -653,7 +714,7 @@ const TOOLS = [
     name: PRESENT_TOOL,
     title: "Show a 3D model here",
     description:
-      "Builds a ShapeScript model and shows it to the user in the conversation, where they can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` has no 3D file download; an animated one can be saved with Save Movie or as a short silent GIF). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
+      "Builds a ShapeScript model and shows it to the user in the conversation. The user can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` has no 3D file download; an animated one can be saved with Save Movie or as a short silent GIF). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
     inputSchema: {
       type: "object",
       properties: {
@@ -773,7 +834,7 @@ const OF_ANI: Record<string, string> = {
 const SHARE = {
   name: SHARE_TOOL,
   title: "Share a 3D model",
-  description: `Publishes a ShapeScript model to a page of its own under the user's X handle (/<handle>/<id>), where anybody with the address can turn it, read its source and download it. Call it only when the user asks to share or publish. Pass \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`. A model is shared under ${LICENSE} (${LICENSE_URL}): ask the user whether they agree, and pass \`acceptLicense: true\` only after they said yes. A model the user already shared is changed with \`update\` (its id or address): the same address, the newer model. The user must be signed in with X: the host asks them to connect if they are not. Returns the address.`,
+  description: `Publishes a ShapeScript model to a page of its own under the user's X handle (/<handle>/<id>), where anybody with the address can turn it, read its source and download it. Call it only when the user asks to share or publish. For texture.png provided by an imported part, send no extra image. For a user-supplied map, include the same surface map even with a draft and ask for permission to publish the image with the model. Pass \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`. A model is shared under ${LICENSE} (${LICENSE_URL}): ask the user whether they agree, and pass \`acceptLicense: true\` only after they said yes. A model the user already shared is changed with \`update\` (its id or address): the same address, the newer model. The user must be signed in with X: the host asks them to connect if they are not. Returns the address.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -783,9 +844,19 @@ const SHARE = {
       },
       title: {
         type: "string",
-        description: "The model's title, when no `draft` is passed.",
+        description: "Public title. Defaults to the draft title when sharing a draft.",
       },
       script: SCRIPT_INPUT,
+      textures: {
+        ...TEXTURES_INPUT,
+        maxItems: 1,
+        description: "Only texture.png as original PNG base64. Publishing includes this surface map. Send only with the user’s agreement.",
+      },
+      textureImage: {
+        ...FILE_INPUT,
+        description: "The PNG for texture.png. Publishing includes this surface map under the model license. Send only with the user's agreement.",
+      },
+      part:partInput,
       acceptLicense: {
         type: "boolean",
         description: `true once the user agreed, in this conversation, to publish this model under ${LICENSE}.`,
@@ -810,7 +881,7 @@ const SHARE = {
     openWorldHint: true,
     idempotentHint: false,
   },
-  _meta: shows,
+  _meta: { ...shows, "openai/fileParams": ["textureImage"] },
 };
 
 const REVIEW_INPUT = {
@@ -872,6 +943,8 @@ const framesTool = (drafts: boolean) => ({
  * says whether it needs somebody signed in (where a host reads it: beside the
  * tool's name, and in its `_meta`).
  */
+const usesMap = (name:string) => [CHECK_TOOL,PRESENT_TOOL,FRAMES_TOOL,SHARE_TOOL].includes(name);
+
 function toolsOf(env: McpEnv): unknown[] {
   const described = <T extends { name: string; description: string }>(
     tool: T,
@@ -882,16 +955,16 @@ function toolsOf(env: McpEnv): unknown[] {
           description: `${tool.description}${OF_ANI[tool.name] ?? ""}`,
         }
       : tool;
-  type Offered =
-    | (typeof TOOLS)[number]
-    | ReturnType<typeof framesTool>
-    | (typeof AVATARS)[number]
-    | typeof SHOW
-    | typeof SHARE;
+  type Offered = {
+    name: string;
+    description: string;
+    inputSchema: { properties: object };
+    _meta?: object;
+  };
   const offered: Offered[] = [
-    ...TOOLS.map((tool) =>
+    ...TOOLS.map((tool): Offered =>
       tool.name === PRESENT_TOOL && env.yomi
-        ? ({
+        ? {
             ...tool,
             inputSchema: {
               ...tool.inputSchema,
@@ -900,9 +973,9 @@ function toolsOf(env: McpEnv): unknown[] {
                 yomi: YOMI_INPUT,
               },
             },
-          } as typeof tool)
+          }
         : tool.name === CHECK_TOOL && env.animation
-          ? ({
+          ? {
               ...tool,
               inputSchema: {
                 ...tool.inputSchema,
@@ -911,24 +984,24 @@ function toolsOf(env: McpEnv): unknown[] {
                   animationReview: REVIEW_INPUT,
                 },
               },
-            } as typeof tool)
+            }
           : tool,
     ),
     ...(env.animation ? [framesTool(shares(env))] : []),
-    ...(keeps(env) ? [SHOW] : []),
+    ...(keeps(env) ? [SHOW,...partTools] : []),
     ...(env.searchAvatars ? AVATARS : []),
   ];
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env)) return offered.map(described);
-  return [...offered, SHARE].map(described).map((tool) => {
+  return [...offered, SHARE, ...(env.textureStore ? [uploadTool,modelTool] : [])].map(described).map((tool) => {
     // Sharing needs somebody; showing takes them where there is one (a draft
     // is kept for them), so a host that has a token sends it; the rest are
     // for anybody.
     const securitySchemes = schemesOf(
       sharing.site,
-      tool.name === SHARE_TOOL
+      tool.name === SHARE_TOOL || tool.name === UPLOAD_TOOL || tool.name === modelTool.name
         ? "somebody"
-        : tool.name === PRESENT_TOOL || tool.name === FRAMES_TOOL
+        : tool.name === PRESENT_TOOL || tool.name === FRAMES_TOOL || (env.textureStore && tool.name === CHECK_TOOL)
           ? "either"
           : "nobody",
     );
@@ -937,13 +1010,34 @@ function toolsOf(env: McpEnv): unknown[] {
     const drafts =
       tool.name === PRESENT_TOOL
         ? {
-            description: `${tool.description} For a user signed in, the title and script are kept here as a private draft for two days, and its \`draft\` id is returned, so that ${SHARE_TOOL} can publish it without sending it again; nothing is published by showing.`,
+            description: `${tool.description} For a user signed in, the title and script are kept here as a private draft for two days, and its \`draft\` id is returned, so that ${SHARE_TOOL} can publish it without sending it again; nothing is published by showing. When an earlier View fails to open, pass its draft instead of title and script, or resend the original title and script if the draft expired. For published models use show_shapescript.`,
             annotations: { ...reads, readOnlyHint: false },
           }
         : {};
+    const inputSchema = tool.name === PRESENT_TOOL ? {
+      ...tool.inputSchema,
+      required: [],
+      properties: {
+        ...tool.inputSchema.properties,
+        draft: {
+          type: "string",
+          pattern: "^[A-Za-z0-9]{12}$",
+          description: "Reopen your own unexpired draft in a fresh View. Pass its id instead of title and script. Resend the same private assets if used.",
+        },
+      },
+    } : tool.inputSchema;
     return {
       ...tool,
       ...drafts,
+      inputSchema,
+      ...(env.textureStore && usesMap(tool.name) ? {
+        description: modelHelp+" "+transfer + " " + (drafts.description ?? tool.description),
+        inputSchema: {...inputSchema, properties: {
+          ...inputSchema.properties,
+          model_id:{type:"string",pattern:"^[a-f0-9]{32}$",description:"ID from upload_model for model.glb"},
+          texture_id: {type:"string",pattern:"^[a-f0-9]{32}$",description:"ID from upload_texture. Do not also send textureImage or texture.png bytes."},
+        }},
+      } : {}),
       securitySchemes,
       _meta: { ...("_meta" in tool ? tool._meta : {}), securitySchemes },
     };
@@ -952,7 +1046,7 @@ function toolsOf(env: McpEnv): unknown[] {
 
 /** What a call is made with: the deployment, the request it came in, and who
  *  is signed in through the host that calls. */
-type Calling = { env: McpEnv; request: Request; user: Member | null };
+type Calling = { source?: string; env: McpEnv; request: Request; user: Member | null; uploaded?: {asset: TextureAssets[string];url:string} };
 
 export type ToolContent =
   | { type: "text"; text: string }
@@ -1004,16 +1098,16 @@ type Built =
 
 /** What goes to the view of a model that built: `_meta.shape`. A model that
  *  moves, asked for at a time, is opened there. */
-const shown = (
+const shown = async (
   built: Extract<Built, { ok: true }>,
-  shape: { title: string; script: unknown; url?: string },
-): { shape: Record<string, unknown> } => ({
+  shape: { title: string; script: unknown; url?: string;modelUrl?:string },
+): Promise<{ shape: Record<string, unknown> }> => ({
   shape: {
     ...shape,
     ...(typeof shape.script === "string" && shape.script.includes("HatenaSensei.vrm")
       ? { script: pinAvatar(shape.script, "HatenaSensei.vrm", HATENA_REF) }
       : {}),
-    ...(Object.keys(built.textures).length ? { textures: built.textures } : {}),
+    ...(Object.keys(built.textures).length ? { textures: await forView(built.textures) } : {}),
     ...(built.pose && built.pose.duration > 0 ? { time: built.pose.time } : {}),
   },
 });
@@ -1030,12 +1124,15 @@ function release(root: Object3D): void {
 }
 
 /** A picture as an MCP content part. */
-function pictured(bytes: Uint8Array): ToolContent {
+function encoded(bytes: Uint8Array) {
   let binary = "";
   // In pieces: one call with every byte as an argument overflows the stack.
   for (let at = 0; at < bytes.length; at += 0x8000)
     binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return { type: "image", data: btoa(binary), mimeType: "image/png" };
+  return btoa(binary);
+}
+function pictured(bytes:Uint8Array):ToolContent{
+  return { type: "image", data: encoded(bytes), mimeType: "image/png" };
 }
 
 /**
@@ -1084,7 +1181,7 @@ async function build(
   asked?: unknown,
   /** What the call asks besides: the five views of a character, and the
    *  names of the pictures it sent (to say which the script did not use). */
-  more: { inspect?: boolean; sent?: string[] } = {},
+  more: { glb?:McpEnv["glb"]; inspect?: boolean; sent?: string[] } = {},
 ): Promise<Built> {
   let time: number | undefined;
   try {
@@ -1116,11 +1213,22 @@ async function build(
     // coordinates (a character's head): the pictures drawn here show plain
     // colours.
     nodes = parseShapeScript(script);
+    const model = more.glb && (await loadGlb(more.glb.bytes, false));
+    if (model) model.userData.importedGlb = true;
     group = astToThreeJS(nodes, {
+      ...(model ? { models: new Map([["model.glb", model]]) } : {}),
       textures: assets,
       drawTextures: "mapped",
       vrm: ani.library,
     });
+    if (model) {
+      let used = false;
+      group.traverse((o) => {
+        if (o.userData.importedGlb) used = true;
+      });
+      if (!used)
+        throw Error('Unused model_id. Place model "model.glb" in the scene.');
+    }
   } catch (cause) {
     const error = diagnosed(cause, "EVALUATION_ERROR");
     return {
@@ -1183,14 +1291,16 @@ async function build(
         drawn.push(name);
         continue;
       }
-      if (bytes + asset.data.length > MOST_VIEW_TEXTURE_BYTES) {
+      const isMap = name === "texture.png";
+      const remaining = isMap ? MAP_BYTES : MOST_VIEW_TEXTURE_BYTES - bytes;
+      if (asset.data.length > remaining) {
         skipped.push(
-          `texture "${name}" is too large to send to the view (${MOST_VIEW_TEXTURE_BYTES} bytes of pixels a model at most) — the shape is drawn with its colour instead`,
+          `texture "${name}" is too large to send to the view (${remaining} pixel bytes available) — the shape is drawn with its colour instead`,
         );
         textures[name] = null;
         continue;
       }
-      bytes += asset.data.length;
+      if (!isMap) bytes += asset.data.length;
       textures[name] = textureAssetToJson(asset);
       drawn.push(name);
     }
@@ -1209,7 +1319,7 @@ async function build(
     if (skipped.length) lines.push(`Not rendered: ${skipped.join("; ")}`);
     if (drawn.length)
       lines.push(
-        `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — drawn in the view the user sees. A picture that comes with this answer shows the plain colour in their place (a character's head, drawn from its pictures, is shown as it is).`,
+        `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — ${drawn.includes("texture.png") ? "validated by the server for the view" : "drawn in the view the user sees"}. A picture that comes with this answer shows the plain colour in their place (a character's head, drawn from its pictures, is shown as it is).`,
       );
     const unused = (more.sent ?? []).filter(
       (name) => !(info.textures ?? []).includes(name),
@@ -1365,9 +1475,15 @@ const signInFirst = (request: Request, site: Site): ToolResult =>
 
 const failed = (words: string): ToolResult => text(words, { isError: true });
 
+// Only the server captures source, before linking or pinning. It is never executed.
+function withSource(meta: { shape: Record<string, unknown> }, source?: string) {
+  if (source !== undefined && source !== meta.shape.script) meta.shape.source = source;
+  return meta;
+}
+
 async function share(
   args: Record<string, unknown>,
-  { env, request, user }: Calling,
+  { env, request, user, uploaded, source }: Calling,
 ): Promise<ToolResult> {
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env))
@@ -1392,7 +1508,16 @@ async function share(
     const loaded = await loadDraft(db, user, kind, args.draft);
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
     // (As it will be kept: what is compared with the titles already shared.)
-    given = { title: titled(loaded.title), script: loaded.script };
+    source = loaded.source;
+    if (source && loaded.script.includes("texture.png")) {
+      try {
+        const { image } = await resolveParts(db, source, MOST_SCRIPT_BYTES);
+        if (image) uploaded = await importedImage(env, image, args);
+      } catch (error) {
+        return failed(String(error));
+      }
+    }
+    given = { title: titled(args.title ?? loaded.title), script: loaded.script };
   } else if (typeof args.script === "string" && args.script.trim()) {
     given = { title: titled(args.title), script: args.script };
   } else
@@ -1417,7 +1542,7 @@ async function share(
     const same = await alike(db, user.id, kind, given.title);
     const first = same[0];
     return first
-      ? failed(
+      ? text(
           `Not shared yet: the user already shared ${same.length === 1 ? "a model" : "models"} with this title — ${same
             .map(
               (one) =>
@@ -1426,6 +1551,7 @@ async function share(
             .join(
               "; ",
             )}. Ask the user which they mean, then call ${SHARE_TOOL} again with the same arguments: to replace that model at its address add \`update: "${first.id}"\`; to publish this as a separate model add \`fresh: true\`.`,
+          { isError: true, structuredContent: { conflicts: same } },
         )
       : null;
   };
@@ -1435,11 +1561,47 @@ async function share(
   }
   // Built here, whatever was checked before: nothing is published that does
   // not build, and its card is drawn from what was built.
-  const built = await build(given.script, "card", env.textures);
+  // Only a surface map explicitly resubmitted for publication is public.
+  if (args.textures != null && (!Array.isArray(args.textures) || args.textures.length !== 1 ||
+      args.textures[0]?.name !== "texture.png" || args.textureImage != null))
+    return failed("Not shared: supply only texture.png via textures or textureImage.");
+  const maps = uploaded ? {ok:true as const,assets:{"texture.png":uploaded.asset},notes:[]} : args.textures != null ? await picturesIn(args.textures)
+    : await filePicturesIn({ textureImage: args.textureImage }, new Set(), env.fetch);
+  if (!maps.ok) return failed(`Not shared: ${maps.message}`);
+  const built = await build(given.script, "card", withPictures(env, maps),undefined,{glb:env.glb});
   if (!built.ok)
     return failed(
       `Not shared: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it, show it with ${PRESENT_TOOL}, and share that.`,
     );
+  let partUsesMap=false;
+  let part: Awaited<ReturnType<typeof preparePart>> | undefined;
+  if (args.part !== undefined) {
+    try {
+      part = await preparePart(
+        db,
+        user.handle,
+        update,
+        given.script,
+        args.part,
+      );
+      const preview = await build(example(part), "none",maps.assets);
+      if (!preview.ok)
+        return failed("Part cannot build alone: " + preview.error.message);
+      if (preview.textures["texture.png"]) partUsesMap = true;
+      if (!preview.report.size || preview.skipped.length)
+        return failed(
+          "Part must draw standalone geometry without missing resources.",
+        );
+    } catch (error) {
+      return failed(String(error));
+    }
+  }
+  const map = maps.assets["texture.png"] && built.textures["texture.png"];
+  if (maps.assets["texture.png"] && !map)
+    return failed("Not shared: this model does not draw the supplied surface map.");
+  if (!map && (built.textures["texture.png"] ||
+      built.skipped.some(line => line.startsWith('texture "texture.png"'))))
+    return failed("Not shared: send the original PNG via textures or textureImage again with permission to publish it, including when sharing a draft.");
   // Nothing new is published on an avatar others cannot load.
   const { checkAvatar } = env;
   if (checkAvatar)
@@ -1450,12 +1612,64 @@ async function share(
           `Not shared: the avatar "${ref}" cannot be used in a shared model — it is private, withdrawn or unavailable${env.searchAvatars ? ` (look for another with ${SEARCH_AVATARS_TOOL})` : ""}. Tell the user so.`,
         );
     }
+  const pixels = maps.assets["texture.png"];
+  const store = env.textureStore;
+  let assetKey: string | undefined;
+  if (env.glb && pixels)
+    return failed(
+      "Embed the texture in the GLB before sharing. Only one public file is supported.",
+    );
+  if (env.glb || pixels) {
+    if (!store)
+      return failed("Not shared: permanent texture storage is unavailable.");
+    const data = pixels?.data;
+    assetKey =
+      !pixels || !data
+        ? "permanent/" + crypto.randomUUID().replaceAll("-", "") + ".glb"
+        : `permanent/${crypto.randomUUID().replaceAll("-", "")}-${pixels.width}-${pixels.height}-${crc32(data)}.png`;
+    // A failed or interrupted publish leaves a collectible object. Only
+    // committing this exact key in works makes the object accessible.
+    await db
+      .prepare(
+        "INSERT INTO texture_gc(asset_key, delete_after) VALUES (?, unixepoch() + 86400)",
+      )
+      .bind(assetKey)
+      .run();
+    if (env.glb) await store.publish(assetKey, env.glb.bytes);
+    else if (pixels && data)
+      await store.publish(
+        assetKey,
+        await encodePng(
+          new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+          pixels.width,
+          pixels.height,
+          4,
+        ),
+      );
+  }
+  if (part && partUsesMap) {
+    if (!assetKey?.endsWith(".png"))
+      return failed("Part needs a published texture.png.");
+    part.textureKey = assetKey;
+  }
   const kept = await keep(db, user, kind, {
     title: given.title,
     script: given.script,
+    ...(source !== undefined && source !== given.script ? { source } : {}),
     card: built.card,
+    ...(part ? { part: JSON.stringify(part) } : {}),
+    ...(assetKey ? { assetKey } : {}),
     ...(update === undefined ? {} : { update }),
     fresh: args.fresh === true,
+  }).catch((error) => {
+    if (part && String(error).includes("Part version conflict"))
+      return {
+        ok: false as const,
+        titled: false,
+        error:
+          "Part changed during publication. Check the current version and try again",
+      };
+    throw error;
   });
   // (One of the same title was shared while this one was being built.)
   if (!kept.ok && kept.titled) {
@@ -1472,6 +1686,7 @@ async function share(
   const title = titled(given.title);
   return text(
     [
+      ...(part?["Reusable part "+reference(part)]:[]),
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
         : `"${title}" is shared at ${address} — anybody with that address can turn it${built.standIn ? " and read its source" : ", read its source and download it"}.`,
@@ -1493,7 +1708,7 @@ async function share(
       ...(/\banimeHead\b/.test(given.script) &&
       /\b(front|side)\s+"/.test(given.script)
         ? [
-            "Its head's pictures are NOT shared (pictures sent in a conversation stay private to it, and sharing publishes the script alone): the shared page draws the character's own features in their place. Tell the user so.",
+            "Its head's pictures are NOT shared (pictures sent in a conversation stay private to it, and character references are omitted): the shared page draws the character's own features in their place. Tell the user so.",
           ]
         : []),
     ].join(" "),
@@ -1501,13 +1716,17 @@ async function share(
       structuredContent: {
         title,
         shared: true,
+        ...(part?{partRef:reference(part)}:{}),
         updated: kept.updated,
         id: kept.id,
         url: address,
         license: LICENSE,
         ...stoodIn(built),
       },
-      _meta: shown(built, { title, script: given.script, url: address }),
+      _meta: withSource(env.glb && store && assetKey ? await shown(built,{title,script:given.script,url:address,modelUrl:store.origin+"/api/textures/"+kept.id+"/"+assetKey}) : assetKey && store
+        ? await presentedView(built, title, given.script, undefined, pixels,
+            sharedViewMap(store.origin, kept.id, assetKey).url, address)
+        : await shown(built, { title, script: given.script, url: address }), source),
     },
   );
 }
@@ -1534,11 +1753,32 @@ async function open(
   const by = shape.author.handle
     ? `@${shape.author.handle}`
     : shape.author.name;
-  const built = await build(shape.script, "sheet", env.textures);
-  const readable = withoutRecordings(shape.script);
+  let saved: TextureAssets | undefined;
+  let glb:McpEnv["glb"];
+  let mapUrl: string | undefined;
+  if (shape.assetKey?.startsWith("permanent/")) {
+    const store = env.textureStore;
+    const png = await store?.shared(shape.assetKey);
+    if (!store || !png) return failed("Shared texture unavailable.");
+    if(shape.assetKey.endsWith(".glb")){
+      glb={bytes:png,url:store.origin+"/api/textures/"+shape.id+"/"+shape.assetKey};
+    }else{
+    const ref = sharedViewMap(store.origin, shape.id, shape.assetKey);
+    const pixels = await readMap(png);
+    if (pixels.width !== ref.width || pixels.height !== ref.height || crc32(pixels.data) !== ref.checksum)
+      return failed("Shared texture failed pixel validation.");
+    saved = { "texture.png": pixels };
+    mapUrl = ref.url;
+    }
+  } else {
+    saved = texturesIn(await assetOf(sharing.db, shape));
+  }
+  const built = await build(shape.script, "sheet", withPictures(env, { assets: saved ?? {} }),undefined,{glb});
+  const original = shape.source ?? shape.script;
+  const readable = withoutRecordings(original);
   const said = [
     `"${shape.title}" by ${by} (${address}), shared under ${LICENSE}, ${built.ok ? "is shown to the user" : "could not be built here, so it is not shown"}.`,
-    ...(readable !== shape.script
+    ...(readable !== original
       ? [
           "The view keeps the recordings. They are omitted from the source below.",
         ]
@@ -1564,11 +1804,14 @@ async function open(
   if (!built.ok) return text(said, { ...more, isError: true });
   return withPicture(said, built, {
     ...more,
-    _meta: shown(built, {
+    _meta: withSource(mapUrl
+      ? await presentedView(built, shape.title, shape.script, undefined, saved?.["texture.png"], mapUrl, address)
+      : await shown(built, {
       title: shape.title,
+      ...(glb?{modelUrl:glb.url}:{}),
       script: shape.script,
       url: address,
-    }),
+    }), shape.source),
   });
 }
 
@@ -1597,6 +1840,48 @@ function writesAni(
   );
 }
 
+// Log only protocol facts. Tool arguments, file IDs and signed URLs are private.
+async function tracedCall(
+  name: string,
+  args: Record<string, unknown>,
+  calling: Calling,
+): Promise<ToolResult> {
+  const inline = Array.isArray(args.textures) &&
+    args.textures.some(item => item?.name === "texture.png");
+  if (name !== PRESENT_TOOL || (!inline && args.textureImage == null &&
+      !(typeof args.script === "string" && args.script.includes("texture.png"))))
+    return call(name, args, calling);
+
+  const trace = crypto.randomUUID().slice(0, 12);
+  const file = args.textureImage as Record<string, unknown> | undefined;
+  const data = inline && args.textures instanceof Array
+    ? args.textures.find(item => item?.name === "texture.png")?.data : undefined;
+  const context = { revision: VIEW_REVISION, trace, tag:await textureTag(args.texture_id) };
+  console.info("[ShapeScript texture]", { ...context, stage: "present",
+    inline, encodedLength: typeof data === "string" ? data.length : undefined, textureImage: file != null, fileIdPresent: typeof file?.file_id === "string",
+    downloadUrlPresent: typeof file?.download_url === "string" });
+  let result: ToolResult | undefined;
+  try {
+    result = await call(name, args, calling);
+    return result;
+  } finally {
+    const shape = result?._meta?.shape as {
+      mapTrace?: string;
+      mapAsset?: {width:number;height:number};
+      mapInput?: { width: number; height: number };
+      mapFile?: { width: number; height: number };
+      textures?: Record<string, { width: number; height: number; length?: number }>;
+    } | undefined;
+    const map = shape?.mapAsset ?? shape?.mapInput ?? shape?.mapFile ?? shape?.textures?.["texture.png"];
+    if (shape && map) shape.mapTrace = trace;
+    console.info("[ShapeScript texture]", { ...context, stage: "result",
+      route: !result ? "exception" : result.isError ? "refused" :
+        shape?.mapAsset ? "upload" : shape?.mapInput ? "base64" : shape?.mapFile ? "mapFile" : map ? "inline" : "none",
+      width: map?.width, height: map?.height,
+      encodedLength: shape?.textures?.["texture.png"]?.length });
+  }
+}
+
 /** A call, with `vrm "Ani"` in its script pinned before anything reads it: the
  *  library is asked once, and the answer carries the pinned script. */
 async function call(
@@ -1604,6 +1889,7 @@ async function call(
   args: Record<string, unknown>,
   calling: Calling,
 ): Promise<ToolResult> {
+  if (typeof args.script === "string") calling = { ...calling, source: args.script };
   const { searchAvatars } = calling.env;
   if (!searchAvatars || !writesAni(name, args, calling))
     return dispatch(name, args, calling);
@@ -1629,17 +1915,202 @@ async function call(
   };
 }
 
+async function importedImage(
+  env: McpEnv,
+  image: { id: string; key: string },
+  args: Record<string, unknown>,
+) {
+  if (
+    args.texture_id != null ||
+    args.textureImage != null ||
+    (Array.isArray(args.textures) &&
+      args.textures.some((t) => t?.name === "texture.png"))
+  )
+    throw Error(
+      "This import already provides texture.png. Omit the separate surface map.",
+    );
+  const store = env.textureStore;
+  if (!store) throw Error("Part texture storage unavailable.");
+  const map = sharedViewMap(store.origin, image.id, image.key);
+  const png = await store.shared(image.key);
+  if (!png) throw Error("Missing published part texture.");
+  const asset = await readMap(png);
+  if (
+    asset.width !== map.width ||
+    asset.height !== map.height ||
+    crc32(asset.data) !== map.checksum
+  )
+    throw Error("Invalid published part texture.");
+  return { asset, url: map.url };
+}
+
 async function dispatch(
   name: string,
   args: Record<string, unknown>,
   calling: Calling,
 ): Promise<ToolResult> {
+  try {
+    const site = sharingOf(calling.env);
+    if (name === PRESENT_TOOL && args.draft !== undefined) {
+      const { env, user, request } = calling;
+      if (!site || !signsIn(env)) return failed("Drafts unavailable. Resend title and script.");
+      if (!user) return text("Sign in to reopen your private draft.", {
+        isError: true,
+        _meta: signInMeta(request, site.site, "Sign in to reopen your draft"),
+      });
+      if (user.blocked) return failed("Account blocked.");
+      if (args.script !== undefined || args.title !== undefined || args.yomi !== undefined)
+        return failed("Use draft alone in place of title, script and yomi.");
+      const loaded = await loadDraft(site.db, user, site.kind, args.draft);
+      if (typeof loaded === "string") return failed(loaded);
+      // Replay the saved expansion, including pinned avatars and speech.
+      // Only consult the original imports for a published texture reference.
+      if (loaded.source && loaded.script.includes("texture.png")) {
+        const { image } = await resolveParts(site.db, loaded.source, MOST_SCRIPT_BYTES);
+        if (image) calling = { ...calling, uploaded: await importedImage(env, image, args) };
+      }
+      if (loaded.source) calling = { ...calling, source: loaded.source };
+      args = { ...args, title: loaded.title, script: loaded.script };
+    }
+    if (site && name === "search_parts") {
+      const parts = await searchParts(site.db, args);
+      return text(JSON.stringify(parts), { structuredContent: { parts } });
+    }
+    if (site && name === "get_part") {
+      const { part, info } = await getPart(site.db, args.ref);
+      const image = part.textureKey
+        ? await importedImage(
+            calling.env,
+            { id: info.workId, key: part.textureKey },
+            args,
+          )
+        : undefined;
+      const preview = await build(example(part),"sheet",image?{"texture.png":image.asset}:{});
+      if (!preview.ok) return failed(preview.error.message);
+      return withPicture(JSON.stringify(info), preview, {
+        structuredContent: { ...info, size: preview.report.size },
+      });
+    }
+    if (
+      usesMap(name) &&
+      !(name === PRESENT_TOOL && args.draft !== undefined) &&
+      typeof args.script === "string" &&
+      args.script.includes("import") &&
+      args.script.length <= MOST_SCRIPT_BYTES &&
+      site
+    ) {
+      const { script, image } = await resolveParts(
+        site.db,
+        args.script,
+        MOST_SCRIPT_BYTES,
+      );
+      args={...args,script};
+      if(image)calling={...calling,uploaded:await importedImage(calling.env,image,args)};
+    }
+  } catch (error) {
+    return failed(String(error));
+  }
+  if (name === modelTool.name || args.model_id !== undefined) {
+    const { env, user, request } = calling,
+      store = env.textureStore,
+      sharing = sharingOf(env);
+    if (!store || !sharing || !signsIn(env))
+      return failed("GLB storage unavailable.");
+    if (!user)
+      return text("Sign in to use private GLB files.", {
+        isError: true,
+        _meta: signInMeta(request, sharing.site, "Sign in to use GLB files"),
+      });
+    if (user.blocked) return failed("Account blocked.");
+    try {
+      if (name === modelTool.name) {
+        const result = await uploadModel(args, store, user.id, env.fetch);
+        return text(JSON.stringify(result), { structuredContent: result });
+      }
+      const id = args.model_id;
+      if (
+        !usesMap(name) ||
+        typeof id !== "string" ||
+        !/^[a-f0-9]{32}$/.test(id)
+      )
+        return failed("Expected model_id from upload_model.");
+      const file = await store.read(user.id, id);
+      if (!file) return failed("GLB unavailable or expired. Upload again.");
+      calling = {
+        ...calling,
+        env: { ...env, glb: { bytes: file.png, url: file.url } },
+      };
+    } catch (e) {
+      return failed("GLB upload or lookup failed: " + whyNot(e));
+    }
+  }
   const { env } = calling;
+  if (name === UPLOAD_TOOL || args.texture_id !== undefined) {
+    const start = Date.now();
+    const trace = crypto.randomUUID().slice(0,12);
+    const log = (stage:string, facts:Record<string,unknown>={}) =>
+      console.info("[ShapeScript texture]", {revision:VIEW_REVISION, trace, stage, elapsedMs:Date.now()-start,...facts});
+    log(name===UPLOAD_TOOL?"upload":"resolve", {
+      tool: usesMap(name) || name===UPLOAD_TOOL ? name : "unknown",
+      auth: !calling.user ? "required" : calling.user.blocked ? "blocked" : "ok",
+      image:args.image!=null,base64:args.base64!=null,
+      tag:await textureTag(args.texture_id),
+    });
+    const store = env.textureStore;
+    const sharing = sharingOf(env);
+    if (!store || !sharing || !signsIn(env)) return failed("Texture uploads unavailable here.");
+    const {user,request} = calling;
+    if (!user) return text("Sign in to ShapeScript to upload or reuse a private texture.", {
+      isError:true, _meta:signInMeta(request,sharing.site,"Sign in to use private textures"),
+    });
+    if (user.blocked) return failed("This account cannot use private textures.");
+    if (name === UPLOAD_TOOL) {
+      try {
+        const result = await upload(args,store,user.id,env.fetch,(stage,bytes)=>log("upload-"+stage,{bytes}));
+        log("uploaded",{tag:await textureTag(result.texture_id),width:result.width,height:result.height});
+        return text(JSON.stringify(result),{structuredContent:result});
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        log("upload-failed",{reason: /too long to read/.test(message) ? "timeout" : /most is|longer than|exceeds/.test(message) ? "size" : /redirect/.test(message) ? "redirect" : /rate limit/.test(message) ? "rate-limit" : /address/.test(message) ? "address" : "rejected",
+          status: /service answered (\d{3})/.exec(message)?.[1]});
+        return failed("Texture upload failed: " + (error instanceof Error ? error.message : "image unavailable"));
+      }
+    }
+    const id = args.texture_id;
+    if (!usesMap(name) || typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id))
+      return failed("Expected a texture_id from upload_texture.");
+    if (args.textureImage != null || (Array.isArray(args.textures) && args.textures.some(t=>t?.name === "texture.png")))
+      return failed("Supply texture_id alone for texture.png.");
+    const stored = await store.read(user.id,id).catch(()=>{log("store-error");return null});
+    log(stored?"resolved":"unavailable",{bytes:stored?.png.byteLength});
+    if (!stored) return failed("Texture unavailable or expired. Upload the original image again.");
+    calling = {...calling,uploaded:{asset:await readMap(stored.png),url:stored.url}};
+  }
   // (`FALLBACK` and `Sent` are below: types and constants, used at call time.)
   if (name === SHARE_TOOL && shares(env)) return share(args, calling);
   if (name === SHOW_TOOL && keeps(env)) return open(args, calling);
-  if (name === GUIDE_TOOL)
-    return text(guide(Boolean(env.searchAvatars), Boolean(env.yomi)));
+  if (name === LIST_FEATURES_TOOL) {
+    if (args.category !== undefined && (typeof args.category !== "string" || !categories.includes(args.category)))
+      return failed("Choose a category from " + categories.join(", ") + " or omit it.");
+    return text(listFeatures(args.category));
+  }
+  if (name === GET_FEATURE_TOOL) {
+    if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 100)
+      return failed("Use a feature name from list_features().");
+    const result = getFeature(args.name, guide(Boolean(env.searchAvatars), Boolean(env.yomi), !!env.textureStore && shares(env)));
+    return result ? text(result) : failed("Unknown feature. Use list_features() or search_features({query}).");
+  }
+  if (name === GUIDE_TOOL || name === FEATURE_TOOL) {
+    if (name === GUIDE_TOOL) {
+      if (args.topic === undefined || args.topic === "overview")
+        return text([overview, physicsRule, ...(keeps(env) ? ["For reusable models call search_parts and get_part. Pin the exact version in import."] : []), CAST].join("\n"));
+      if (args.topic !== "full") return failed("Use topic overview or full. For a keyword use search_features.");
+    } else if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 100) {
+      return failed("Use a nonempty query of up to 100 characters.");
+    }
+    const full = guide(Boolean(env.searchAvatars), Boolean(env.yomi), !!env.textureStore && shares(env));
+    return text(name === GUIDE_TOOL ? full : searchFeatures(args.query as string, full));
+  }
   if (name === SEARCH_AVATARS_TOOL && env.searchAvatars) {
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > MOST_QUERY)
@@ -1685,16 +2156,17 @@ async function dispatch(
     }
     // (Whatever the tool, the pictures are read first: a call with a picture
     // that cannot be read is told so, and nothing is built from half of them.)
+    const fileCount = FILE_PARAMS.filter(({ property }) => args[property] != null).length;
     const inline = await picturesIn(args.textures);
     const refuse = (message: string): ToolResult =>
-      text(`No picture was used: ${message}${FALLBACK}`, {
+      text(`No picture was used: ${message}${args.textureImage != null || (Array.isArray(args.textures) && args.textures.some(t => t?.name === "texture.png")) ? " Supply the original PNG as Base64 in textures or as textureImage. Do not omit the map." : FALLBACK}`, {
         isError: true,
         structuredContent: { error: { code: "INVALID_ARGUMENT", message } },
       });
     if (!inline.ok) return refuse(inline.message);
-    // The host's files (`frontImage`, `sideImage`), where it gives them.
+    // The host's files (including `textureImage`), where it gives them.
     let sent: Sent = inline;
-    if (FILE_PARAMS.some(({ property }) => args[property] != null)) {
+    if (fileCount > 0) {
       const files = await filePicturesIn(
         args,
         new Set(Object.keys(inline.assets)),
@@ -1711,6 +2183,10 @@ async function dispatch(
           `more than ${MOST_PICTURES} pictures in all (\`textures\` and the files together)`,
         );
       sent = { ok: true, assets, notes: [...inline.notes, ...files.notes] };
+    }
+    if (calling.uploaded) {
+      if (Object.keys(sent.assets).length >= MOST_PICTURES) return failed("Too many pictures including texture_id.");
+      sent = {...sent,assets:{...sent.assets,"texture.png":calling.uploaded.asset}};
     }
     if (name === FRAMES_TOOL) return frames(args, calling, sent);
     return name === CHECK_TOOL
@@ -1745,7 +2221,7 @@ const FALLBACK =
  *  and where they go (nowhere beyond this model's view). */
 const receivedNote = (sent: Sent): string =>
   sent.notes.length
-    ? `\nPictures received: ${sent.notes.join(", ")}. They are used for this call and for the view of this model only: they are not saved, and sharing a model publishes its script alone (a shared copy draws the character's own features, not these pictures).`
+    ? `\nPictures received: ${sent.notes.join(", ")}. They are used for this call and for the view of this model only: they are not saved, and to publish a surface map supply it again to share_shapescript with the user's permission. Character references stay private.`
     : "";
 
 /** A renderer's failure, as much of it as is worth reading. */
@@ -1786,8 +2262,23 @@ async function frames(
     const loaded = await loadDraft(sharing.db, user, sharing.kind, args.draft);
     if (typeof loaded === "string") return refused(loaded);
     script = loaded.script;
+    if (loaded.source && loaded.script.includes("texture.png")) {
+      try {
+        const { image } = await resolveParts(
+          sharing.db,
+          loaded.source,
+          MOST_SCRIPT_BYTES,
+        );
+        if (image) {
+          const { asset } = await importedImage(env, image, args);
+          sent = { ...sent, assets: { ...sent.assets, "texture.png": asset } };
+        }
+      } catch (error) {
+        return refused(String(error));
+      }
+    }
   }
-  const built = await build(script, "none", withPictures(env, sent));
+  const built = await build(script, "none", withPictures(env, sent),undefined,{glb:env.glb});
   if (!built.ok)
     return refused(
       `the script does not build${where(built.error)}: ${built.error.message}`,
@@ -1797,21 +2288,22 @@ async function frames(
       kind: "frames",
       script: script as string,
       textures: built.textures,
+      ...(env.glb?{glb:encoded(env.glb.bytes)}:{}),
       times: times.value,
       ...size.value,
     });
     if (drawn.kind !== "frames") throw new Error("no frames came back");
     const listed = drawn.frames
       .map(
-        ({ requested, time }, index) =>
-          `${index + 1}) t = ${time.toFixed(2)} s${Math.abs(requested - time) > 1e-6 ? ` (asked ${requested} s: past the end, the last pose)` : ""}`,
+        ({ requested, time,metrics }, index) =>
+          `${index + 1}) t = ${time.toFixed(2)} s${Math.abs(requested - time) > 1e-6 ? ` (asked ${requested} s: past the end, the last pose)` : ""}${metrics?" ("+metrics+")":""}`,
       )
       .join("; ");
     return {
       content: [
         {
           type: "text",
-          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; captions and sound are not in it.${receivedNote(sent)}`,
+          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some(f=>f.metrics)?"Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. ":""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; captions and sound are not in it.${receivedNote(sent)}`,
         },
         pictured(drawn.png),
       ],
@@ -1832,6 +2324,7 @@ async function reviewed(
   try {
     const done = await (env.animation as AnimationHost)({
       kind: "review",
+      ...(env.glb?{glb:encoded(env.glb.bytes)}:{}),
       script,
       textures,
       ...size,
@@ -1876,7 +2369,7 @@ async function check(
     "sheet",
     withPictures(env, sent),
     args.time,
-    { inspect: args.inspect === "character", sent: Object.keys(sent.assets) },
+    { glb:env.glb, inspect: args.inspect === "character", sent: Object.keys(sent.assets) },
   );
   if (!built.ok)
     return text(
@@ -1980,7 +2473,7 @@ async function spoken(
     previewSpeech(args.script as string, asked.lines),
     "none",
     assets,
-    args.time,
+    args.time,{glb:env.glb},
   );
   if (!checked.ok)
     return refused(
@@ -2012,9 +2505,30 @@ async function spoken(
   return { script: said };
 }
 
+// ChatGPT already holds this file. Only its reference crosses the result
+// bridge. Do not retain its signed URL or put the file ID in model content.
+async function presentedView(built: Extract<Built, { ok: true }>, title: string,
+  script: unknown, input: unknown, inline: TextureAssets[string] | undefined, assetUrl?:string, url?:string) {
+  const map = built.textures["texture.png"];
+  if ((!input && !inline) || !map) return shown(built, { title, script });
+  const textures = { ...built.textures };
+  delete textures["texture.png"];
+  const meta = await shown({ ...built, textures }, { title, script, ...(url ? {url} : {}) });
+  // The original Base64 is already in the tool input. Never send a second
+  // multi-megabyte copy across the result bridge.
+  if (inline) {
+    meta.shape[assetUrl ? "mapAsset" : "mapInput"] = { ...(assetUrl ? {url:assetUrl} : {}), width: map.width, height: map.height, checksum: crc32(inline.data) };
+    return meta;
+  }
+  meta.shape.mapFile = {
+    fileId: (input as {file_id:string}).file_id, width: map.width, height: map.height,
+  };
+  return meta;
+}
+
 async function present(
   args: Record<string, unknown>,
-  { env, user }: Calling,
+  { env, user, uploaded, source }: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
   const title =
@@ -2022,19 +2536,24 @@ async function present(
       ? args.title.trim()
       : "3D model";
   const assets = withPictures(env, sent);
-  const voiced = await spoken(args, env, assets);
+  const voiced = args.draft === undefined ? await spoken(args, env, assets) : undefined;
   if (voiced && "refused" in voiced) return voiced.refused;
   // (With speech, the script that is shown and kept has its plans or
   // recordings.)
   const script = voiced ? voiced.script : args.script;
   const built = await build(script, "sheet", assets, args.time, {
-    sent: Object.keys(sent.assets),
+    glb:env.glb, sent: Object.keys(sent.assets),
   });
   if (!built.ok)
     return text(
       `The model was not shown: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it and call ${PRESENT_TOOL} again.`,
       { isError: true, structuredContent: { error: built.error } },
     );
+  if (!built.textures["texture.png"] &&
+      (sent.assets["texture.png"] || built.skipped.some(line => line.startsWith('texture "texture.png"'))))
+    return failed(sent.assets["texture.png"]
+      ? 'The supplied surface map was not used. Put texture "texture.png" inside the target shape.'
+      : 'This model requires texture.png. Send the original PNG via textures (Base64) or textureImage on this present_shapescript call.');
   const refusal = cameraRefusal(built);
   if (refusal)
     return failed(
@@ -2044,27 +2563,46 @@ async function present(
   // Kept for somebody signed in, so that sharing it does not send it again.
   // (Nobody else writes anything here; and only the script: never a picture.)
   const kept = sharingOf(env);
-  const draft =
-    kept && signsIn(env) && user && !user.blocked
-      ? await saveDraft(kept.db, user, kept.kind, title, String(script))
+  const draft = typeof args.draft === "string"
+    ? args.draft.trim()
+    : kept && signsIn(env) && user && !user.blocked
+      ? await saveDraft(kept.db, user, kept.kind, title, String(script), source === script ? undefined : source)
       : undefined;
+  const meta = await presentedView(
+    built, title, script, args.textureImage,
+    args.textureImage ? undefined : sent.assets["texture.png"], uploaded?.url,
+  );
+  withSource(meta, source);
+  if(env.glb)meta.shape.modelUrl=env.glb.url;
+  if (shares(env) && !user?.blocked && (!built.textures["texture.png"] || env.textureStore)) {
+    const parts = partDirectives(String(script)).exports.map((e) => e.name);
+    meta.shape.publish = {
+      ...(parts.length ? { parts } : {}),
+      ...(draft ? { draft } : {}),
+      ...(user?.handle ? { author: user.handle } : {}),
+      ...(env.glb ? { modelId: args.model_id } : {}),
+      ...(uploaded ? args.texture_id ? { textureId: args.texture_id } : {partTexture:true} : {}),
+    };
+  }
   const how = draft
-    ? ` with { "draft": "${draft}" }`
+    ? ` with { "draft": "${draft}" }${env.glb?" and the same model_id with permission to publish the entire GLB":""}`
     : voiced
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
   const sharing = shares(env)
-    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.`
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
     : "";
   const sound = voiced
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
     : "";
   return withPicture(
-    `"${title}" is shown to the user: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+    `"${title}" ${env.glb ? "was sent to the View with the GLB. The CPU preview uses base colours only. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "is shown to the user"}: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
       built.hasOverlap
         ? `For unintended intersections, fix the motion and recheck before calling ${PRESENT_TOOL} again. If unresolved, tell the user which parts overlap and when. Intentional overlaps can stay.`
         : warned
           ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
+          : sent.assets["texture.png"]
+            ? "Report the validated dimensions. Do not claim the view loaded the texture."
           : built.sheet
             ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise tell the user it is shown, in a line; do not repeat the script.`
             : "Tell the user it is shown, in a line; do not repeat the script."
@@ -2080,7 +2618,7 @@ async function present(
       },
       // The source goes to the view only: the model wrote it and need not
       // read it again.
-      _meta: shown(built, { title, script }),
+      _meta: meta,
     },
   );
 }
@@ -2117,7 +2655,7 @@ async function answer(
       try {
         // (What is past its time goes, whoever calls and whatever for.)
         if (env.db && keeps(env)) await tidy(env.db).catch(() => undefined);
-        return await call(
+        return await tracedCall(
           String(params.name),
           (params.arguments ?? {}) as Record<string, unknown>,
           { env, request, user },
@@ -2160,14 +2698,16 @@ async function answer(
         (uri !== VIEW_URI && !EARLIER_VIEW_URIS.includes(uri))
       )
         throw new RangeError(`there is nothing at ${String(uri)}`);
-      const domains = [...(env.viewDomains ?? [])];
+      // Only known public URIs, never tool arguments or credentials.
+      console.info("[ShapeScript view]", { uri, revision: VIEW_REVISION, stage: "read" });
+      const domains = [...(env.viewDomains ?? []), ...(env.textureStore ? [env.textureStore.origin] : [])];
       // The avatars' files are fetched from their origin (which a deployment may
       // name too: once is enough), and the loader reads a
       // model's textures from blob: addresses it makes (fetched by some
       // browsers, drawn as an image by others). The speech Worker imports its
       // modules from that origin too.
       const resources = [...new Set([...domains, ANI_ORIGIN, "blob:"])];
-      const connects = [...new Set([...domains, ANI_ORIGIN, "blob:"])];
+      const connects = [...new Set([...domains, ANI_ORIGIN, "blob:", "https://*.oaiusercontent.com", "https://oaiusercontent.com"])];
       // Both ways of saying the same: the MCP Apps fields, and the keys
       // ChatGPT read before it knew them. Which origin the view stands at is
       // each host's own to say, so the standard `domain` is left out;
@@ -2208,8 +2748,10 @@ async function answer(
 
 /** The most bytes in one request: a script at its longest, and room for the
  *  envelope around it. */
-export const MOST_REQUEST_BYTES =
-  MOST_SCRIPT_BYTES * 2 + MOST_PICTURES * (MOST_PICTURE_TEXT + 256);
+export const MOST_REQUEST_BYTES = Math.max(
+  16_000_000 + 65536, // upload_model with base64 and the JSON-RPC envelope
+  MOST_SCRIPT_BYTES * 2 + MOST_PICTURES * (MOST_PICTURE_TEXT + 256) + MOST_MAP_TEXT - MOST_PICTURE_TEXT,
+);
 
 /** The most messages in one batch. */
 export const MOST_BATCH = 8;

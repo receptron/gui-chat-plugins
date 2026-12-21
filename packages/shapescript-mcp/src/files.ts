@@ -15,11 +15,12 @@
 //   - a time limit, and the body read as a stream that is stopped at the most
 //     a picture may be, however large the server says it is;
 //   - the same PNG limits as a picture sent inline, in the same decoder.
-// Nothing about the address or the file's id goes into an answer or a log.
+// Only a surface map ID goes to the private view metadata. No URL is returned.
 import type { TextureAsset } from "@gui-chat-plugin/shapescript";
 import { decodePng, fitPixels, PngError } from "./png";
 import {
   KEPT_PICTURE_PIXELS,
+  MOST_MAP_BYTES,
   MOST_PICTURE_BYTES,
   MOST_PICTURE_PIXELS,
   MOST_PICTURE_SIDE,
@@ -27,7 +28,7 @@ import {
 } from "./pictures";
 
 /** The inputs a host may fill with a file, and the name a script reads each
- *  by. The same two names an inline `textures` entry uses, so a script does
+ *  by. The same names an inline `textures` entry uses, so a script does
  *  not change with how the picture came. */
 export const FILE_PARAMS = [
   { property: "frontImage", name: "front.png", what: "front" },
@@ -36,7 +37,10 @@ export const FILE_PARAMS = [
     name: "side.png",
     what: "side (profile, facing right)",
   },
+  { property: "textureImage", name: "texture.png", what: "surface texture" },
 ] as const;
+
+export { MOST_MAP_BYTES } from "./pictures";
 
 /** The host whose files are read, and no other. */
 export const TRUSTED_FILE_HOST = "oaiusercontent.com";
@@ -89,6 +93,8 @@ export async function fetchFile(
   address: string,
   fetcher: typeof fetch = fetch,
   timeoutMs = FILE_TIMEOUT_MS,
+  maxBytes = MOST_PICTURE_BYTES,
+  upload: boolean | "glb" = false,
 ): Promise<Uint8Array> {
   const url = trustedFileAddress(address);
   if (!url)
@@ -107,7 +113,7 @@ export async function fetchFile(
         // is followed. (Not `credentials` or `referrerPolicy`: a Worker
         // refuses the one and has no use for the other, and neither it nor
         // node sends a cookie or a referrer of its own.)
-        headers: { accept: "image/png" },
+        headers: { accept: upload==="glb"?"model/gltf-binary, application/octet-stream":upload ? "image/png, image/jpeg, image/webp" : "image/png" },
         redirect: "manual",
         signal: abort.signal,
       });
@@ -125,15 +131,15 @@ export async function fetchFile(
         `it could not be read (the host's file service answered ${response.status})`,
       );
     const type = response.headers.get("content-type");
-    if (type && !/^image\/png\b/i.test(type))
+    if(upload==="glb" && type && !/^(model\/gltf-binary|application\/octet-stream)(;|$)/i.test(type))throw new FileError("Expected a GLB file");
+    if (upload===true && type && !/^(image\/(png|jpeg|webp)|application\/octet-stream)(;|$)/i.test(type)) throw new FileError("expected PNG, JPEG or WebP");
+    if (!upload && type && !/^image\/png\b/i.test(type))
       throw new FileError(
         "it is not a PNG (send a PNG: the picture the host made, or saved as PNG)",
       );
     const said = Number(response.headers.get("content-length"));
-    if (Number.isFinite(said) && said > MOST_PICTURE_BYTES)
-      throw new FileError(
-        `it is ${said} bytes, and the most is ${MOST_PICTURE_BYTES}`,
-      );
+    if (Number.isFinite(said) && said > maxBytes)
+      throw new FileError(`it is ${said} bytes, and the most is ${maxBytes}`);
     if (!response.body) throw new FileError("it came with no content");
     const reader = response.body.getReader();
     const parts: Uint8Array[] = [];
@@ -153,10 +159,10 @@ export async function fetchFile(
         if (abort.signal.aborted) throw new Error("aborted");
         if (done) break;
         total += value.length;
-        if (total > MOST_PICTURE_BYTES) {
+        if (total > maxBytes) {
           await reader.cancel().catch(() => undefined);
           throw new FileError(
-            `it is longer than ${MOST_PICTURE_BYTES} bytes, the most a picture may be`,
+            `it is longer than ${maxBytes} bytes, the most a picture may be`,
           );
         }
         parts.push(value);
@@ -187,9 +193,10 @@ export type FilePictures =
 
 /** What an argument that is a file object must be: strings under the names
  *  the host fills in. A message when it is not (naming no address). */
-function fileObject(
+export function fileObject(
   value: unknown,
   property: string,
+  requireId = true,
 ): { download_url: string } | string {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return `\`${property}\` is a file the host gives: { download_url, file_id, mime_type, file_name }.`;
@@ -199,7 +206,7 @@ function fileObject(
       return `\`${property}.${key}\` is a string.`;
   if (typeof file.download_url !== "string" || file.download_url === "")
     return `\`${property}\` has no \`download_url\`: it is a file the host exposes to tools, and this host did not.`;
-  if (typeof file.file_id !== "string" || file.file_id === "")
+  if (requireId && (typeof file.file_id !== "string" || file.file_id === ""))
     return `\`${property}\` has no \`file_id\`.`;
   if (file.download_url.length > 4096)
     return `\`${property}.download_url\` is not an address of a file.`;
@@ -207,9 +214,9 @@ function fileObject(
 }
 
 /**
- * The pictures given as host files (`frontImage`, `sideImage`): each read
- * under the rules above, decoded by the PNG reader with the inline limits,
- * and named for the script (`front.png`, `side.png`). Whole or not at all, as
+ * The pictures given as host files (including `textureImage`): each read
+ * under the rules above, decoded by the PNG reader with the inline pixel limits,
+ * and named for the script (`front.png`, `side.png`, `texture.png`). Whole or not at all, as
  * inline pictures are: a half-read set would draw a face from one picture and
  * say nothing of the other. `taken` is the names already in use.
  */
@@ -239,13 +246,18 @@ export async function filePicturesIn(
       ok: false,
       message: `more than ${MOST_PICTURES} pictures in all (\`textures\` and the files together)`,
     };
-  // One at a time, and at most these two: each is read, decoded and fitted to
+  // One at a time, and at most these three: each is read, decoded and fitted to
   // its small copy before the next is fetched, so only one full-size decode
   // is alive at once, and a call cannot make the server read more.
   for (const { param, file } of parsed) {
     let decoded;
     try {
-      const bytes = await fetchFile(file.download_url, fetcher);
+      const bytes = await fetchFile(
+        file.download_url,
+        fetcher,
+        FILE_TIMEOUT_MS,
+        param.property === "textureImage" ? MOST_MAP_BYTES : MOST_PICTURE_BYTES,
+      );
       decoded = await decodePng(bytes, {
         maxSide: MOST_PICTURE_SIDE,
         maxPixels: MOST_PICTURE_PIXELS,
@@ -258,7 +270,7 @@ export async function filePicturesIn(
         };
       throw cause;
     }
-    const kept = fitPixels(decoded, KEPT_PICTURE_PIXELS);
+    const kept = param.property === "textureImage" ? decoded : fitPixels(decoded, KEPT_PICTURE_PIXELS);
     assets[param.name] = kept;
     notes.push(
       kept === decoded

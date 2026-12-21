@@ -3,14 +3,21 @@
 // what came. No DOM and nothing of the server: both ends load this.
 import {
   textureAssetFromJson,
+  textureAssetJsonBytes,
   type TextureAsset,
   type TextureAssetJson,
   type TextureAssets,
 } from "@gui-chat-plugin/shapescript";
 
+import { unzlibSync } from "three/examples/jsm/libs/fflate.module.js";
+import { crc32 } from "./png";
+import { toBase64 } from "./animation";
+
+export const VIEW_REVISION = 44;
+export const MAP_BYTES = 3_000_000 * 4;
+
 /** The most pixel bytes of textures (a deployment's `McpEnv.textures`, and the
- *  pictures a call sends, each made at most 512 × 512) that go to the view
- *  with one model: four such pictures, 4 MiB. They travel in the
+ *  pictures a call sends, excluding the separate texture.png budget) that go to the view with one model: 4 MiB. They travel in the
  *  tool's answer, as base64. A texture past this stays behind, is said so,
  *  and the view draws its shape in its plain colour. The view holds what it
  *  is sent to the same. */
@@ -28,6 +35,134 @@ export type TexturesJson = Record<string, TextureAssetJson | null>;
 export const named = <T>(): Record<string, T> =>
   Object.create(null) as Record<string, T>;
 
+// Keep each string short. Only the original resolution is sent.
+const PART = 8192;
+// r15 carried up to 1,954 raw RGBA strings in one array. Keep both
+// strings and collections small across the host bridge. Subtract the
+// previous pixel before DEFLATE so smooth colour gradients compress well.
+const CHUNK = 4096;
+const PAGE = 64;
+export async function forView(textures: TexturesJson) {
+  const map = textures["texture.png"];
+  if (!map || map.rgba.length <= PART) return textures;
+  const asset = textureAssetFromJson(map, MAP_BYTES);
+  if (!asset) return { ...textures, "texture.png": null };
+  const { width, height } = asset;
+  const data = new Uint8Array(
+    asset.data.buffer,
+    asset.data.byteOffset,
+    asset.data.byteLength,
+  );
+  const checksum = crc32(data);
+  for (let i = data.length - 1; i >= 4; --i) data[i] = data[i]! - data[i - 4]!;
+  // Store green and the differences from green in separate planes.
+  const planes = new Uint8Array(data.length);
+  const n = width * height;
+  for (let i = 0; i < n; i++) {
+    const green = data[4 * i + 1]!;
+    planes[i] = green;
+    planes[n + i] = data[4 * i]! - green;
+    planes[2 * n + i] = data[4 * i + 2]! - green;
+    planes[3 * n + i] = data[4 * i + 3]!;
+  }
+  const compressed = new Blob([planes])
+    .stream()
+    .pipeThrough(new CompressionStream("deflate"));
+  const encoded = toBase64(
+    new Uint8Array(await new Response(compressed).arrayBuffer()),
+  );
+  const pages: string[][] = [];
+  for (let i = 0; i < encoded.length; i += CHUNK * PAGE) {
+    const page: string[] = [];
+    for (let j = i; j < Math.min(i + CHUNK * PAGE, encoded.length); j += CHUNK)
+      page.push(encoded.slice(j, j + CHUNK));
+    pages.push(page);
+  }
+  return {
+    ...textures,
+    "texture.png": {
+      width,
+      height,
+      checksum,
+      length: encoded.length,
+      pages,
+    },
+  };
+}
+
+function unpack(value: unknown, reject: (reason: string) => null): TextureAsset | null {
+  const size = textureAssetJsonBytes(value);
+  if (!size || size > MAP_BYTES) return reject("dimensions");
+  const { width, height, checksum, length, pages } = value as {
+    width: number;
+    height: number;
+    checksum: number;
+    length: number;
+    pages: unknown;
+  };
+  if (
+    !Number.isInteger(length) ||
+    length < 8 ||
+    length > 17_000_000 ||
+    !Array.isArray(pages) ||
+    pages.length !== Math.ceil(length / (CHUNK * PAGE))
+  )
+    return reject("page-count");
+  const chunks: string[] = [];
+  let left = length;
+  for (const page of pages) {
+    if (
+      !Array.isArray(page) ||
+      page.length !== Math.min(PAGE, Math.ceil(left / CHUNK))
+    )
+      return reject("chunk-count");
+    for (const part of page) {
+      if (typeof part !== "string" || part.length !== Math.min(left, CHUNK))
+        return reject("chunk-length");
+      chunks.push(part);
+      left -= part.length;
+    }
+  }
+  try {
+    const raw = atob(chunks.join(""));
+    const packed = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) packed[i] = raw.charCodeAt(i);
+    const planes = unzlibSync(packed, { out: new Uint8Array(size + 1) });
+    if (planes.length !== size) return reject("inflated-length");
+    const data = new Uint8Array(size);
+    const n = width * height;
+    for (let i = 0; i < n; i++) {
+      const green = planes[i]!;
+      data[4 * i] = planes[n + i]! + green;
+      data[4 * i + 1] = green;
+      data[4 * i + 2] = planes[2 * n + i]! + green;
+      data[4 * i + 3] = planes[3 * n + i]!;
+    }
+    for (let i = 4; i < size; i++) data[i] = data[i]! + data[i - 4]!;
+    return crc32(data) === checksum ? { width, height, data } : reject("checksum");
+  } catch {
+    return reject("base64-or-deflate");
+  }
+}
+
+function fullPicture(value: unknown, left: number): TextureAsset | null {
+  const full = (value as { full?: { parts?: unknown } } | null)?.full;
+  const bytes = textureAssetJsonBytes(full);
+  const parts = full?.parts;
+  if (!bytes || bytes > left || !Array.isArray(parts)) return null;
+  const length = Math.ceil(bytes / 3) * 4;
+  if (parts.length !== Math.ceil(length / PART)) return null;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (
+      typeof part !== "string" ||
+      part.length !== Math.min(PART, length - i * PART)
+    )
+      return null;
+  }
+  return textureAssetFromJson({ ...full, rgba: parts.join("") }, left);
+}
+
 /** What stands under a name whose picture did not come: no picture at all,
  *  which the engine reports and draws the shape's plain colour for. */
 const WITHHELD: TextureAsset = Object.freeze({
@@ -39,17 +174,27 @@ const WITHHELD: TextureAsset = Object.freeze({
 /** The textures a server sent, as the view gives them to the engine; nothing
  *  where it sent none. Read as what a stranger may have written: each
  *  picture's size is checked, and counted against what one answer carries
- *  (`MOST_VIEW_TEXTURE_BYTES`, all of them together), before a byte of it is
+ *  (`MAP_BYTES` for texture.png, `MOST_VIEW_TEXTURE_BYTES` for the rest), before a byte of it is
  *  decoded, and one that is past it, or is no picture, is withheld like one
  *  the server sent null for. */
-export function texturesIn(value: unknown): TextureAssets | undefined {
+export function texturesIn(value: unknown, onMapError?: (reason: string) => void): TextureAssets | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return undefined;
   const found = named<TextureAsset>();
   let left = MOST_VIEW_TEXTURE_BYTES;
   for (const [name, json] of Object.entries(value)) {
-    const asset = textureAssetFromJson(json, left);
-    if (asset) left -= asset.data.length;
+    const budget = name === "texture.png" ? MAP_BYTES : left;
+    // Never fall back to the thumbnail of an earlier answer.
+    const asset =
+      name === "texture.png" &&
+      json &&
+      typeof json === "object" &&
+      Object.hasOwn(json, "pages")
+        ? unpack(json, reason => { onMapError?.(reason); return null; })
+        : json && typeof json === "object" && Object.hasOwn(json, "full")
+          ? fullPicture(json, budget)
+          : textureAssetFromJson(json, budget);
+    if (asset && name !== "texture.png") left -= asset.data.length;
     found[name] = asset ?? WITHHELD;
   }
   return Object.keys(found).length ? found : undefined;

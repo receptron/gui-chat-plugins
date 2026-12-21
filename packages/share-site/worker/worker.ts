@@ -1,3 +1,9 @@
+import {
+  textureResponse,
+  sweepTextures,
+  textureStore,
+  type TextureBindings,
+} from "../src/textureStore";
 // The site on Cloudflare Workers: `yarn deploy` (after signing in with
 // `wrangler login`). Each kind's view is one HTML file, bundled into the
 // worker as text (wrangler.toml), so nothing else is hosted.
@@ -17,14 +23,14 @@ import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
 
 import { yomiAsset } from "../src/yomiAssets";
 
-interface Bindings extends RendererBindings {
+interface Bindings extends RendererBindings, TextureBindings {
   DB?: Database;
   /** Optional: without it the site has no Avatar Library. */
   AVATARS?: AvatarBucket;
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
   ADMIN_TOKEN?: string;
-  SHARE_ORIGIN?: string;
+
   YOMI_ORIGIN?: string;
   YOMI_LIMIT?: {
     limit(input: { key: string }): Promise<{ success: boolean }>;
@@ -36,9 +42,14 @@ export default {
   // Once a day (wrangler.toml), whether or not anybody calls: drafts past
   // their two days go.
   async scheduled(_event: unknown, bindings: Bindings): Promise<void> {
-    if (bindings.DB) await tidy(bindings.DB);
+    if (bindings.DB) {
+      await tidy(bindings.DB);
+      await sweepTextures(bindings.DB, bindings.TEXTURES);
+    }
   },
   async fetch(request: Request, bindings: Bindings): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith("/api/textures/"))
+      return textureResponse(request, bindings);
     const speech = await yomiAsset(
       request,
       bindings.AVATARS,
@@ -62,6 +73,7 @@ export default {
     // Off unless the `YOMI` secret is "on" or "view".
     const yomi = yomiOf(bindings);
     const env: ShareEnv = {
+      textureStore: textureStore(bindings),
       ...(bindings.YOMI_ORIGIN && bindings.YOMI_SERVICE_KEY
         ? {
             yomiscript: {

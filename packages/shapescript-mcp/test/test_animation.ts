@@ -53,6 +53,7 @@ function fake(): { host: AnimationHost; jobs: AnimationJob[] } {
           frames: job.times.map((requested) => ({
             requested,
             time: Math.min(requested, 2),
+            metrics: "near-black 2.1%",
           })),
         };
       const model = new THREE.Group();
@@ -179,6 +180,7 @@ describe("render_frames", () => {
       result.content.filter((part) => part.type === "image").length,
       1,
     );
+    assert.match(said(result), /near-black 2.1%/);
     assert.match(said(result), /3\) t = 2\.00 s \(asked 5 s/);
   });
 

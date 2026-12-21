@@ -249,6 +249,27 @@ describe("the textures the view reads", () => {
     data: new Uint8Array(width * height * 4).fill(value),
   });
 
+  it("keeps every map pixel and rejects clipped transfers", async () => {
+    const map = testPatternTexture(1774);
+    const result = await callTool(
+      PRESENT_TOOL,
+      'sphere { texture "texture.png" }',
+      { view, textures: { "texture.png": map } },
+    );
+    const wire = JSON.parse(JSON.stringify(sent(result)));
+    const picture = wire["texture.png"];
+    assert.equal(picture.rgba, undefined);
+    assert.ok(picture.pages.flat().every((p: string) => p.length <= 4096));
+    assert.deepEqual(texturesIn(wire)?.["texture.png"], map);
+    picture.rgba = "AAAAAA==";
+    picture.width = picture.height = 1;
+    const errors: string[] = [];
+    picture.pages[0][0] = "cut";
+    texturesIn(wire, reason => errors.push(reason));
+    assert.deepEqual(errors, ["chunk-length"]);
+    assert.equal(texturesIn(wire)?.["texture.png"]?.data.length, 0);
+  });
+
   it("are none for what is no dictionary of them", () => {
     for (const none of [undefined, null, "x", 3, [], {}])
       assert.equal(texturesIn(none), undefined);
@@ -375,7 +396,7 @@ describe("a model the view is told of again", () => {
       source,
       /if \(!unfetched && shown && sameDrawing\(shown, shape\)\) \{/,
     );
-    assert.match(source, /const textures = texturesIn\(shape\.textures\);/);
+    assert.match(source, /const textures = texturesIn\(shape\.textures, onMapError\);/);
   });
 
   it("goes into a download as it is, not decoded a second time", () => {
@@ -383,8 +404,8 @@ describe("a model the view is told of again", () => {
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
     );
-    // Only shapeIn decodes; the download takes the decoded pictures as they are.
-    assert.equal(source.match(/texturesIn\(/g)?.length, 1);
+    // Each of pageIn and shapeIn decodes once. Downloads use decoded pictures.
+    assert.equal(source.match(/texturesIn\(/g)?.length, 2);
     assert.match(source, /const textures = shape\.textures \?\? \{\};/);
     // Decoding what is already decoded withholds every picture: the bug.
     const decoded = texturesIn({

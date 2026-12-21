@@ -4,6 +4,14 @@
 デプロイ元は `local/shape-prod-1217`(commit `03c7d6d`)。`gcloud` と `wrangler` の認証が必要です。
 コマンドは、特記がなければリポジトリのルートで、**同じシェル**のまま順に実行してください。
 
+## 更新対象の判断
+
+`yarn deploy` で更新されるのは Worker と View です。パーサー、描画機能、画像転送を変更した場合は、同じビルドの `dist/animation.html` を含む Cloud Run も更新してください。新構文の追加時はレンダラーを先に更新します。既存の本番設定を維持するイメージ更新には、手順3の deploy の代わりに次を使えます。
+
+```sh
+gcloud run services update shapescript-render --project mulmoserver --region asia-northeast1 --image "$image"
+```
+
 ## 1. ビルドと最小コンテキストの作成
 
 ```sh
@@ -97,6 +105,16 @@ curl -sS https://share.mulmocast.com/mcp/shapescript \
 
 期待値: エラー(`error` / `isError`)がなく、画像が返ること。Worker → Cloud Run の認証もこれで確認できます。
 あわせて `/mcp/yomiscript` が引き続き応答することを、接続済みのホストから確認してください。
+
+### デカールとアニメーションの動作確認
+
+リポジトリルートで次を実行します。通常の球の静止画と回転モデルの animationReview を本番で検証します。`--golf` 付きでは公開部品 snakajima/golf-ball@1.0 に5枚のデカールを貼り、3フレームとレビューを確認します。作品は公開しません。
+
+```sh
+node --import tsx ops/renderer/check-decals.mjs --golf
+```
+
+出力された decal-sphere.png と decal-ball.png で赤い H が見えることを確認します。
 
 ## 6. ロールバック
 

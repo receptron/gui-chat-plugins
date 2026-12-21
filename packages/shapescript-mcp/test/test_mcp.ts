@@ -17,6 +17,7 @@ import {
   serve,
   type ToolResult,
 } from "../src/index";
+import { features } from "../src/catalog";
 import { EARLIER_VIEW_URIS } from "../src/mcp";
 
 const VIEW_HTML = "<!doctype html><title>view</title>";
@@ -91,7 +92,8 @@ describe("the handshake", () => {
       readFileSync(join(import.meta.dirname, "../package.json"), "utf8"),
     ) as { version: string };
     assert.equal(SERVER_VERSION, manifest.version);
-    assert.ok(VIEW_URI.includes(manifest.version));
+    // The widget cache key is independent of the server release.
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r43.html");
     const view = readFileSync(
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
@@ -101,11 +103,11 @@ describe("the handshake", () => {
 });
 
 describe("the tools", () => {
-  it("lists five, all read-only, and only the present tool has the view", async () => {
+  it("lists six, all read-only, and only the present tool has the view", async () => {
     const { tools } = await ask<{ tools: Tool[] }>("tools/list");
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      [GUIDE_TOOL, CHECK_TOOL, PRESENT_TOOL, "list_characters", MOTION_TOOL],
+      [GUIDE_TOOL, "list_features", "get_feature", "search_features", CHECK_TOOL, PRESENT_TOOL, "list_characters", MOTION_TOOL],
     );
     for (const tool of tools)
       assert.equal(tool.annotations.readOnlyHint, true, tool.name);
@@ -119,8 +121,71 @@ describe("the tools", () => {
     assert.equal(withView[0]?._meta?.["openai/outputTemplate"], VIEW_URI);
   });
 
+  it("keeps the default guide compact and advertises feature discovery", async () => {
+    const quick = wordsOf(await callTool(GUIDE_TOOL, {}));
+    assert.ok(quick.length < 3500);
+    assert.match(quick, /search_features/);
+    assert.match(quick, /rainbow, water/);
+    assert.match(quick, /topic:"full"/);
+    assert.equal(quick, wordsOf(await callTool(GUIDE_TOOL, {topic:"overview"})));
+    const init = await ask<{instructions:string}>("initialize", {protocolVersion:"2025-06-18"});
+    assert.match(init.instructions.slice(0,500), /search_features/);
+  });
+
+  it("lists and retrieves every indexed feature and checks its example", async () => {
+    const all = wordsOf(await callTool("list_features", {}));
+    const quick = wordsOf(await callTool(GUIDE_TOOL, {}));
+    const init = await ask<{instructions:string}>("initialize", {protocolVersion:"2025-06-18"});
+    assert.match(init.instructions.slice(0,500), /海面 → water/);
+    assert.equal(new Set(features.map(f => f.name.toLowerCase())).size, features.length);
+    for (const f of features) {
+      assert.ok(all.includes(`- ${f.name} — ${f.description}`), f.name);
+      assert.ok(quick.includes(f.name) && init.instructions.includes(f.name), f.name);
+      const answer = wordsOf(await callTool("get_feature", {name:f.name}));
+      assert.ok(f.example && answer.startsWith(f.example + "\n\n"), f.name);
+      assert.ok(answer.includes(f.description) && answer.length <= 8000, f.name);
+      const built = await callTool(CHECK_TOOL, {script:f.example});
+      assert.ok(!built.isError, f.name + " " + wordsOf(built));
+    }
+  });
+
+  it("filters the catalog and resolves keywords to the same detail", async () => {
+    const environment = wordsOf(await callTool("list_features", {category:"Environment"}));
+    assert.match(environment, /water .*海面/);
+    assert.doesNotMatch(environment, /camera/);
+    const detail = wordsOf(await callTool("get_feature", {name:"Water"}));
+    for (const query of ["海面を描く", "波", "ＯＣＥＡＮ"])
+      assert.equal(wordsOf(await callTool("search_features", {query})), detail);
+    for (const name of [undefined, 42, "", "unknown", "constructor", "__proto__"])
+      assert.ok((await callTool("get_feature", {name})).isError);
+    assert.ok((await callTool("list_features", {category:"unknown"})).isError);
+  });
+
+  it("finds built-ins and serves working examples for water and rainbows", async () => {
+    for (const [query,keyword] of [["海面","water"],["二重虹","rainbow"]] as const) {
+      const answer = wordsOf(await callTool("search_features",{query}));
+      assert.ok(answer.includes(keyword+" {"));
+      assert.ok(answer.length < 2000);
+      const built = await callTool(CHECK_TOOL,{script:answer.split("\n\n")[0]});
+      assert.ok(!built.isError, wordsOf(built));
+    }
+    for(const [query, match] of [
+      ["ocean", /water \{/], ["雲", /cirrus/], ["天の川", /milkyWay/],
+      ["物理演算", /physics/], ["影",/shadow true/], ["木目", /grain/],
+      ["芝生", /fairway/], ["PARTICLES",/particles glow/],
+      ["xxxxunknown",/No matching section/],
+    ] as const) {
+      const answer = wordsOf(await callTool("search_features",{query}));
+      assert.match(answer, match);
+      assert.ok(answer.length<=8000);
+    }
+    for (const query of [undefined, 42, " ", "a".repeat(101)])
+      assert.ok((await callTool("search_features",{query})).isError);
+    assert.ok((await callTool(GUIDE_TOOL,{topic:"invalid"})).isError);
+  });
+
   it("gives the engine's own reference as the guide, with this server's notes first", async () => {
-    const words = wordsOf(await callTool(GUIDE_TOOL, {}));
+    const words = wordsOf(await callTool(GUIDE_TOOL, { topic: "full" }));
     assert.ok(words.startsWith("# Before you write"));
     assert.match(words, /## SYNTAX OVERVIEW/);
     assert.match(words, /### CSG Operations/);
@@ -135,7 +200,7 @@ describe("the tools", () => {
     const present = tools.find((tool) => tool.name === PRESENT_TOOL);
     const said = [
       init.instructions,
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       present?.description ?? "",
     ];
     for (const text of said) {
@@ -274,7 +339,7 @@ describe("a model that impacts play", () => {
 
   it("is written about in the guide, and answered with what sounds and when", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- sound \(not upstream's: .*\n[\s\S]*sound marimba "C5" 0\.8/,
     );
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
@@ -312,7 +377,7 @@ describe("a model with a skeleton", () => {
 
   it("is written about in the guide, and answered with its bones", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- skeleton [\s\S]*bone "hips" \{[\s\S]*attach /,
     );
     for (const tool of [CHECK_TOOL, PRESENT_TOOL])
@@ -333,7 +398,7 @@ describe("a model with a skeleton", () => {
 
   it("is told how its feet are held, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- ik \(in a skeleton[\s\S]*pole 1 0 0[\s\S]*lock n \/ 2/,
     );
     const leg = (reach: number) => `skeleton {
@@ -364,7 +429,7 @@ describe("a model with a skeleton", () => {
 
   it("is told how one mesh bends over its bones, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- skinned \(in a skeleton[\s\S]*skinned \{\n\s+smoothUnion \{/,
     );
     const arm = (lines: string) => `skeleton {
@@ -404,7 +469,7 @@ describe("a model with a skeleton", () => {
 
   it("is told of ready-made characters, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- rig \(not upstream's[\s\S]*rig quadruped \{[\s\S]*clip walk repeat 4/,
     );
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
@@ -428,7 +493,7 @@ describe("a model with a skeleton", () => {
 
   it("is told of dances to the music, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- dance \(not upstream's[\s\S]*jingle \{[\s\S]*rig robot \{[\s\S]*sidestep beats 4 left with wave right/,
     );
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
@@ -452,7 +517,7 @@ describe("a model with a skeleton", () => {
 
   it("is told of hair that sways, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- sway \(not upstream's[\s\S]*sway "pigtail " side \{[\s\S]*collide "head"/,
     );
     const STRAND = `skeleton {\nduration 2\nbone "hand" {\nposition 0 2 0\nmotion position 0.6 * sin(pi * time) 0 0\ncube { size 0.1 }\nbone "s 1" {\nposition 0 -0.3 0\nbone "s 2" {\nposition 0 -0.3 0\nbone "s 3" {\nposition 0 -0.3 0\n}\n}\n}\n}\nSWAY\n}`;
@@ -477,7 +542,7 @@ describe("a model with a skeleton", () => {
 
   it("is told of a camera and lights that move, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- Directed camera and stage lights \(not upstream's\)[\s\S]*key bar 4 cut position[\s\S]*target "lead\/head"/,
     );
     const SHOT = `animate {\nname "box"\nkey 0 position 0\nkey 4 position 2\ncube\n}\ncamera {\nKEYS\n}\nlight {\nposition 0 4 0\ntarget "box"\nkey 0 color red\nkey 2 color blue\n}`;
@@ -504,7 +569,7 @@ describe("a model with a skeleton", () => {
 
   it("is told of characters that speak, in the guide and in an answer", async () => {
     assert.match(
-      wordsOf(await callTool(GUIDE_TOOL, {})),
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- dialogue \(not upstream's[\s\S]*speech device[\s\S]*16 kHz mono 8-bit[\s\S]*line "idol" at bar 1 "こんにちは!"/,
     );
     const SAID = `dialogue {\nLINES\n}\nrig anime {\nname "host"\n}`;
@@ -627,7 +692,7 @@ describe("the view", () => {
     // blob: its textures are.)
     assert.deepEqual(meta?.ui.csp, {
       resourceDomains: ["https://share.mulmocast.com", "blob:"],
-      connectDomains: ["https://share.mulmocast.com", "blob:"],
+      connectDomains: ["https://share.mulmocast.com", "blob:", "https://*.oaiusercontent.com", "https://oaiusercontent.com"],
     });
     assert.deepEqual(
       (meta?.ui as { permissions?: unknown }).permissions,
@@ -636,7 +701,7 @@ describe("the view", () => {
     );
     assert.deepEqual(meta?.["openai/widgetCSP"], {
       resource_domains: ["https://share.mulmocast.com", "blob:"],
-      connect_domains: ["https://share.mulmocast.com", "blob:"],
+      connect_domains: ["https://share.mulmocast.com", "blob:", "https://*.oaiusercontent.com", "https://oaiusercontent.com"],
     });
     assert.equal(meta?.["openai/widgetDomain"], "https://shapes.example");
   });
@@ -662,6 +727,7 @@ describe("the view", () => {
         "https://cdn.example",
         "https://share.mulmocast.com",
         "blob:",
+        "https://*.oaiusercontent.com", "https://oaiusercontent.com",
       ],
     });
   });
@@ -669,8 +735,39 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r12.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r43.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r42.html",
+      "ui://shapescript/view-0.18.0-r41.html",
+      "ui://shapescript/view-0.18.0-r40.html",
+      "ui://shapescript/view-0.18.0-r39.html",
+      "ui://shapescript/view-0.18.0-r38.html",
+      "ui://shapescript/view-0.18.0-r37.html",
+      "ui://shapescript/view-0.18.0-r36.html",
+      "ui://shapescript/view-0.18.0-r35.html",
+      "ui://shapescript/view-0.18.0-r34.html",
+      "ui://shapescript/view-0.18.0-r33.html",
+      "ui://shapescript/view-0.18.0-r32.html",
+      "ui://shapescript/view-0.18.0-r31.html",
+      "ui://shapescript/view-0.18.0-r30.html",
+      "ui://shapescript/view-0.18.0-r29.html",
+      "ui://shapescript/view-0.18.0-r28.html",
+      "ui://shapescript/view-0.18.0-r27.html",
+      "ui://shapescript/view-0.18.0-r26.html",
+      "ui://shapescript/view-0.18.0-r25.html",
+      "ui://shapescript/view-0.18.0-r24.html",
+      "ui://shapescript/view-0.18.0-r23.html",
+      "ui://shapescript/view-0.18.0-r22.html",
+      "ui://shapescript/view-0.18.0-r21.html",
+      "ui://shapescript/view-0.18.0-r20.html",
+      "ui://shapescript/view-0.18.0-r19.html",
+      "ui://shapescript/view-0.18.0-r18.html",
+      "ui://shapescript/view-0.18.0-r17.html",
+      "ui://shapescript/view-0.18.0-r16.html",
+      "ui://shapescript/view-0.18.0-r15.html",
+      "ui://shapescript/view-0.18.0-r14.html",
+      "ui://shapescript/view-0.18.0-r13.html",
+      "ui://shapescript/view-0.18.0-r12.html",
       "ui://shapescript/view-0.18.0-r11.html",
       "ui://shapescript/view-0.18.0-r10.html",
       "ui://shapescript/view-0.18.0-r9.html",
@@ -966,7 +1063,7 @@ it("returns both characters with their acting and voice profiles", async () => {
 });
 
 it("includes profiles even for hosts without list_characters", async () => {
-  const guide = wordsOf(await callTool(GUIDE_TOOL, {}));
+  const guide = wordsOf(await callTool(GUIDE_TOOL, { topic: "full" }));
   for (const word of [
     "ツンデレ",
     "落ち着いて説得力",
@@ -1011,12 +1108,13 @@ describe("physics evidence for a chain reaction", () => {
     );
   });
   it("runs the guide sample and follows all twelve tiles to one bell strike", async () => {
-    const guide = wordsOf(await callTool(GUIDE_TOOL, {}));
+    const guide = wordsOf(await callTool(GUIDE_TOOL, { topic: "full" }));
     const script = guide
       .split("## Ball, two ramps")[1]
       ?.match(/physics \{[\s\S]*?\n\}\n(?=\n)/)?.[0];
     assert.ok(script);
     const said = wordsOf(await callTool(CHECK_TOOL, { script }));
+    assert.match(said, /Physics: start 25 s, 10 s/);
     assert.match(said, /Impacts that sound: 1 .*bell/);
     assert.match(said, /ball#1\/box#6 /);
     for (let i = 6; i <= 17; i++)
