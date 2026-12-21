@@ -101,6 +101,7 @@ try {
   // Confirm the MCP path transfers the complete recording with a single click.
   await page.evaluate(() => {
     const frame = document.querySelector("iframe");
+    frame.sandbox = "allow-scripts allow-same-origin";
     window.downloads = [];
     window.addEventListener("message", ({ data: m, source }) => {
       if (source !== frame.contentWindow || m?.jsonrpc !== "2.0") return;
@@ -122,23 +123,35 @@ try {
   });
   await local.waitForSelector("#movie", { timeout: 7000 });
   await local.click("#movie");
-  await local.waitForSelector("button#host-movie", { timeout: 15000 });
-  await local.click("#host-movie");
+  await local.waitForSelector("button#download-movie", { timeout: 15000 });
+  assert.equal(await local.$("#host-movie, #local-movie, #upload-movie"), null);
+  assert.equal(await page.evaluate(() => window.downloads.length), 0);
+  await local.click("#download-movie");
   await local.waitForFunction(
-    () =>
-      document.getElementById("movie-file").innerText.includes("unconfirmed"),
+    () => document.getElementById("movie-file").innerText.includes("retry"),
     { timeout: 5000 },
   );
-  await local.click("#host-movie");
-  await page.waitForFunction(() => window.downloads.length === 2, {
-    timeout: 5000,
-  });
-  const saved = await page.evaluate(() => window.downloads[1]);
-  const recorded = await local.$eval("#download-movie", async (a) =>
-    Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer())),
+  await local.click("#get");
+  await local.click("button#menu-movie");
+  await local.waitForFunction(
+    () =>
+      document
+        .getElementById("movie-file")
+        .innerText.includes("Download requested."),
+    { timeout: 5000 },
   );
-  assert.deepEqual(Buffer.from(saved.blob, "base64"), Buffer.from(recorded));
-  console.log("MCP denial, retry and recorded bytes OK");
+  const downloads = await page.evaluate(() => window.downloads);
+  assert.equal(downloads.length, 2);
+  assert.deepEqual(downloads[0], downloads[1]);
+  assert.match(downloads[1].uri, /^file:\/\/\/local\.(mp4|webm)$/);
+  assert.ok(Buffer.from(downloads[1].blob, "base64").length > 100);
+  assert.equal(await local.$("#local-movie"), null);
+  await local.click("#discard-movie");
+  await local.click("#get");
+  assert.equal(await local.$("#menu-movie"), null);
+  console.log(
+    "Host download via primary button, denial and identical menu retry OK",
+  );
   console.log("Direct download on disk matches the recorded movie");
   console.log(
     "Trusted clicks, user activation, menu download and local video tab OK",

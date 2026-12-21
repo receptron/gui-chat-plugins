@@ -130,10 +130,10 @@ A model that moves has two more buttons in that row, made in the page with nothi
 
 - **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
   from time 0 to the end of the motion. In a chat, press **Download Movie** once it is ready.
-  The button and menu link both download the local recording directly. No upload
-  or publication is needed. If the frame blocks downloads, paste the local blob URL
-  into a new tab in the same browser and save from the video player before closing
-  the View. **Save via host** and **Share file** appear where supported.
+  Both the button and the menu use the host's download feature when available.
+  Otherwise they use a browser download. If the frame blocks it, paste the local
+  blob URL into a new tab in the same browser and save from the video player
+  before closing the View. **Share file** appears where supported.
   Retry until you dismiss the file, finish another movie, change models or close the view.
   Shared pages still start the download automatically. The file is
   MP4 where the browser's `MediaRecorder` can make one (H.264, with AAC where there is sound) and

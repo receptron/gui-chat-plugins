@@ -286,16 +286,10 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
   if (open) return open.remove();
   const menu = el("div", "menu");
-  const movie = document.querySelector<HTMLAnchorElement>("#download-movie");
-  if (movie) {
-    // Keep the actual link attached through the browser's default action.
-    const item = el("a", "menu-movie", movie.textContent ?? "");
-    item.href = movie.href;
-    item.download = movie.download;
-    item.onclick = (event) => {
-      movie.onclick?.call(item, event);
-      setTimeout(() => menu.remove(), 0);
-    };
+  if (movieAction) {
+    const item = movieAction("menu-movie");
+    // Leave a browser download link attached through its default action.
+    item.addEventListener("click", () => setTimeout(() => menu.remove(), 0));
     menu.append(item);
   }
   for (const format of FORMATS) {
@@ -863,8 +857,11 @@ function partCredits(shape: Shape) {
 
 // Recording outlasts the activation from Save Movie. Keep one result until
 // dismissed or replaced, so a blocked download can be retried with a fresh click.
+let movieAction: ((id: string) => HTMLButtonElement | HTMLAnchorElement) | undefined;
+
 function discardMovie(): void {
-  const link = document.querySelector<HTMLAnchorElement>("#download-movie");
+  movieAction = undefined;
+  const link = document.querySelector<HTMLAnchorElement>("a#download-movie");
   if (link) URL.revokeObjectURL(link.href);
   if (document.getElementById("menu-movie")) document.getElementById("menu")?.remove();
   document.getElementById("movie-file")?.remove();
@@ -876,46 +873,59 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
   const status = el("span", "", `Ready · ${name} · ${summary}`);
   status.setAttribute("role", "status");
   const file = new File([bytes], name, { type: mimeType });
-  const direct = el("a", "download-movie", "Download Movie");
-  direct.href = URL.createObjectURL(file);
-  direct.download = name;
-  const local = el("input", "local-movie");
-  local.readOnly = true;
-  local.hidden = true;
-  local.value = direct.href;
-  local.setAttribute("aria-label", "Local movie URL");
-  local.onclick = () => local.select();
-  // The browser handles the trusted click itself. Never await, synthesize
-  // another click or send this blob URL to the host's external link handler.
-  direct.onclick = (event) => {
-    event.stopPropagation();
-    console.info("[ShapeScript movie]", {
-      trusted: event.isTrusted, active: navigator.userActivation?.isActive,
-      prevented: event.defaultPrevented, bytes: file.size, mimeType,
-    });
-    setTimeout(() => {
-      local.hidden = false;
-      status.textContent = "If blocked, paste this local URL into a new tab in the same browser and save the video. Keep this View open.";
-    }, 0);
-  };
-  row.append(direct);
   if (app.getHostCapabilities()?.downloadFile) {
-    const button = el("button", "host-movie", "Save via host");
-    button.onclick = async () => {
-      button.disabled = true;
+    // Both controls share one in-flight request. A denial leaves the recording
+    // ready for a new user gesture and never triggers a second download.
+    let pending = false;
+    const save = async () => {
+      if (pending) return;
+      pending = true;
+      primary.setAttribute("disabled", "");
       status.textContent = "Requesting download…";
       try {
-        if (!(await until(hostDownload(bytes, name, mimeType), AbortSignal.timeout(15000))))
-          throw new Error();
-        status.textContent = "Download requested.";
+        const request = hostDownload(bytes, name, mimeType);
+        const accepted = await until(request, AbortSignal.timeout(15000));
+        status.textContent = accepted
+          ? "Download requested."
+          : "Download declined or failed. You can retry.";
       } catch {
-        status.textContent = "Download unconfirmed. Try Download Movie.";
+        status.textContent = "Download unconfirmed. You can retry.";
       } finally {
-        button.disabled = false;
+        pending = false;
+        primary.removeAttribute("disabled");
       }
     };
-    row.append(button);
+    movieAction = (id) => {
+      const button = el("button", id, "Download Movie");
+      button.type = "button";
+      button.onclick = save;
+      return button;
+    };
+  } else {
+    const url = URL.createObjectURL(file);
+    const local = el("input", "local-movie");
+    local.readOnly = true;
+    local.hidden = true;
+    local.value = url;
+    local.setAttribute("aria-label", "Local movie URL");
+    local.onclick = () => local.select();
+    row.append(local);
+    movieAction = (id) => {
+      const direct = el("a", id, "Download Movie");
+      direct.href = url;
+      direct.download = name;
+      direct.onclick = (event) => {
+        event.stopPropagation();
+        setTimeout(() => {
+          local.hidden = false;
+          status.textContent = "If blocked, paste this local URL into a new tab in the same browser and save the video. Keep this View open.";
+        }, 0);
+      };
+      return direct;
+    };
   }
+  const primary = movieAction("download-movie");
+  row.prepend(primary);
   const close = el("button", "discard-movie", "Dismiss");
   close.type = "button";
   close.onclick = discardMovie;
@@ -937,9 +947,9 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
     };
     row.append(share);
   }
-  row.append(close, status, local);
+  row.append(close, status);
   notice.after(row);
-  direct.focus();
+  primary.focus();
 }
 
 /** Saves what the model does as a file: the page's part of a recording. Takes

@@ -430,10 +430,11 @@ describe("the view's part of saving a movie", () => {
       view.indexOf("async function capture("),
     );
     assert.match(offer, /direct\.download = name/);
-    assert.match(offer, /button\.onclick = async[\s\S]*await until\(hostDownload/);
-    assert.match(offer, /upload\.onclick = async[\s\S]*host\.uploadFile!\(file\)/);
+    assert.match(offer, /if \(app\.getHostCapabilities\(\)\?\.downloadFile\)/);
+    assert.match(offer, /const request = hostDownload\(bytes, name, mimeType\)/);
+    assert.match(offer, /button\.onclick = save/);
     assert.match(offer, /close\.onclick = discardMovie/);
-    assert.doesNotMatch(offer, /\.click\(\)|setTimeout/);
+    assert.doesNotMatch(offer, /\.click\(\)|uploadFile|fetch\(|Save via host/);
     assert.match(view, /URL\.revokeObjectURL\(link\.href\)/);
     assert.doesNotMatch(view, /Saved \$\{made\.name\}/);
   });
