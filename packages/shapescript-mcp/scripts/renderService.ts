@@ -81,6 +81,7 @@ export function jobIn(value: unknown): AnimationJob | undefined {
     height,
     times,
     glb,
+    fonts,
     textures: sent,
     ...unknown
   } = value;
@@ -104,7 +105,28 @@ export function jobIn(value: unknown): AnimationJob | undefined {
       !/^[a-zA-Z0-9+/]+={0,2}$/.test(glb))
   )
     return undefined;
+  if (
+    fonts !== undefined &&
+    (!record(fonts) ||
+      Object.keys(fonts).length > 6 ||
+      !Object.values(fonts).every(
+        (face) =>
+          record(face) &&
+          Object.entries(face).every(
+            ([key, g]) =>
+              key.length === 1 &&
+              record(g) &&
+              typeof g.ha === "number" &&
+              Number.isFinite(g.ha) &&
+              typeof g.o === "string" &&
+              g.o.length < 65536 &&
+              /^[mlqb 0-9-]*$/.test(g.o),
+          ),
+      ))
+  )
+    return undefined;
   const scene = {
+    ...(fonts ? { fonts: fonts as import("../src/fonts").Faces } : {}),
     ...(typeof glb === "string" ? { glb } : {}),
     script,
     ...size.value,

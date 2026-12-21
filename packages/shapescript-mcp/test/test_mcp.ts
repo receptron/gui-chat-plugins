@@ -21,7 +21,12 @@ import { features } from "../src/catalog";
 import { EARLIER_VIEW_URIS } from "../src/mcp";
 
 const VIEW_HTML = "<!doctype html><title>view</title>";
-const env = { view: async () => VIEW_HTML };
+const env = {
+  view: async () => VIEW_HTML,
+  fontFetch: async (url: string) => new Response(readFileSync(
+    join(import.meta.dirname, "../../share-site/worker/public", new URL(url).pathname),
+  )),
+};
 const ADDRESS = "https://shapes.example/mcp";
 
 const post = (body: unknown, more: Parameters<typeof serve>[1] = env) =>

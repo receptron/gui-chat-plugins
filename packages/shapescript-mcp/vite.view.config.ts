@@ -19,7 +19,7 @@ export default defineConfig({
     {
       name: "pack-three-shaders",
       transform(code, id) {
-        const engine = id.includes("/shapescript/dist/") && id.endsWith(".js");
+        const engine = (id.includes("/shapescript/dist/") || id.includes("/@pixiv/three-vrm")) && id.endsWith(".js");
         if (!engine && !id.endsWith("/three/build/three.module.js")) return;
         const chunks: string[] = [];
         let source: string;
@@ -35,7 +35,7 @@ export default defineConfig({
           const parts: string[] = [];
           function pack(node: ts.Node) {
             if (
-              ts.isStringLiteral(node) &&
+              (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
               node.text.length > 400 &&
               /(uniform |varying |void main|gl_FragColor)/.test(node.text)
             ) {

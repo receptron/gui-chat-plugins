@@ -216,6 +216,7 @@ export type SceneNode =
       line: number;
       fields: SceneField[];
     }
+  | { type: "overlay"; line: number; fields: SceneField[] }
   | { type: "postprocess"; line: number; fields: SceneField[] }
   | ParticlesNode
   | DialogueNode
@@ -692,10 +693,10 @@ export interface SceneKey {
   fields: SceneField[];
 }
 
-/** A command upstream renders but this renderer does not (`font`):
- *  parsed and skipped, with a warning naming it. */
+/** Compatibility command. A font can be resolved by the host. */
 export interface IgnoredNode {
   type: "ignored";
+  font?: Expression;
   command: string;
 }
 
@@ -1473,7 +1474,9 @@ export interface TextNode {
   wrapWidth?: Expression;
   /** `linespacing`: extra distance between lines, in world units. */
   lineSpacing?: Expression;
-  /** `font` inside the block: accepted and skipped with a warning. */
+  weight?: Expression;
+  depth?: Expression;
+  bevel?: Expression;
   font?: Expression;
 }
 

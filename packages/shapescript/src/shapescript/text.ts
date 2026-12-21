@@ -11,7 +11,7 @@ import { at, defined } from "./at";
  *  at that size. Glyph outlines become closed rings, grouped into shapes with
  *  holes, which builders fill or extrude and the scene draws as strokes. */
 
-interface Glyph {
+export interface Glyph {
   /** Horizontal advance, in font units. */
   ha: number;
   /** Outline commands: `m x y`, `l x y`, `q x y cx cy`, `b x y c1x c1y c2x c2y`. */
@@ -33,6 +33,7 @@ export const MAX_TEXT_LENGTH = 2000;
 const DEGENERATE_RING_AREA = 1e-12;
 
 export interface TextLayoutOptions {
+  face?: Record<string, Glyph> | undefined;
   wrapWidth?: number;
   lineSpacing: number;
   /** Segments per outline curve. */
@@ -154,23 +155,29 @@ export function shapesFromRings(
 const glyphFor = (char: string): Glyph | undefined => glyphs[char];
 
 /** The advance of a string in world units. */
-function widthOf(text: string): number {
+function widthOf(text: string, face?: Record<string, Glyph>): number {
   let width = 0;
   for (const char of text)
     width +=
-      defined(glyphFor(char) ?? glyphFor(FALLBACK_GLYPH), "the fallback glyph")
-        .ha * UNIT;
+      defined(
+        face?.[char] ?? glyphFor(char) ?? glyphFor(FALLBACK_GLYPH),
+        "the fallback glyph",
+      ).ha * UNIT;
   return width;
 }
 
 /** Greedy word wrap at `width` world units; a word wider than the width
  *  stands on its own line. */
-function wrapLine(line: string, width: number): string[] {
+function wrapLine(
+  line: string,
+  width: number,
+  face?: Record<string, Glyph>,
+): string[] {
   const lines: string[] = [];
   let current = "";
   for (const word of line.split(" ")) {
     const candidate = current ? `${current} ${word}` : word;
-    if (current && widthOf(candidate) > width) {
+    if (current && widthOf(candidate, face) > width) {
       lines.push(current);
       current = word;
     } else {
@@ -204,18 +211,19 @@ export function layoutText(
     .flatMap((line) =>
       options.wrapWidth === undefined
         ? [line]
-        : wrapLine(line, options.wrapWidth),
+        : wrapLine(line, options.wrapWidth, options.face),
     );
   lines.forEach((line, row) => {
     const y = -row * (LINE_HEIGHT + options.lineSpacing);
     let x = 0;
     for (const char of line) {
-      let glyph = glyphFor(char);
+      const original = options.face?.[char] ?? glyphFor(char);
+      let glyph = original;
       if (!glyph) {
         layout.missing.push(char);
         glyph = defined(glyphFor(FALLBACK_GLYPH), "the fallback glyph");
       }
-      const key = glyph === glyphFor(char) ? char : FALLBACK_GLYPH;
+      const key = glyph === original ? char : FALLBACK_GLYPH;
       const outline =
         outlines.get(key) ?? outlineOf(glyph, options.curveSegments);
       outlines.set(key, outline);

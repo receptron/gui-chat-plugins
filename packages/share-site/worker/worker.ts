@@ -24,6 +24,7 @@ import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
 import { yomiAsset } from "../src/yomiAssets";
 
 interface Bindings extends RendererBindings, TextureBindings {
+  ASSETS: {fetch(url:string):Promise<Response>};
   DB?: Database;
   /** Optional: without it the site has no Avatar Library. */
   AVATARS?: AvatarBucket;
@@ -73,6 +74,7 @@ export default {
     // Off unless the `YOMI` secret is "on" or "view".
     const yomi = yomiOf(bindings);
     const env: ShareEnv = {
+      fontFetch: url=>bindings.ASSETS.fetch(url),
       textureStore: textureStore(bindings),
       ...(bindings.YOMI_ORIGIN && bindings.YOMI_SERVICE_KEY
         ? {

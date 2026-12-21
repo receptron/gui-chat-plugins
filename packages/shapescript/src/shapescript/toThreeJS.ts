@@ -600,7 +600,22 @@ type VrmGazeDraft = Omit<VrmGazeAim, "look"> & {
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
  *  the root group's `userData`. */
+interface Caption {
+  shapes: THREE.Shape[];
+  color: THREE.Color;
+  size: number;
+  align: string;
+  x: number;
+  y: number;
+  start: number;
+  end: number;
+  fadein: number;
+  fadeout: number;
+}
+const captions = new WeakMap<THREE.Object3D, Caption[]>();
+
 export interface ShapeScriptSceneInfo {
+  overlays?: Caption[] | undefined;
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
   postprocess?: Postprocess;
@@ -795,6 +810,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(physics ? { physics } : {}),
     ...(skeletons ? { skeletons } : {}),
     ...(textures ? { textures } : {}),
+    ...(captions.has(group)?{overlays:captions.get(group)}:{}),
     ...(info.postprocess ? { postprocess: info.postprocess } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
@@ -1107,6 +1123,7 @@ export interface ConversionOptions {
    *  `test-pattern` is there in either case. A script reaches no other
    *  picture: a name with no asset is reported and the shape keeps its
    *  colour. */
+  fonts?: Record<string,Record<string,import("./text").Glyph>> | undefined;
   textures?: TextureAssets;
   /** `false` builds the model without its pictures: every shape in its plain
    *  colour, with the same warnings and the same `sceneInfoOf(…).textures`.
@@ -1518,6 +1535,7 @@ interface IkDraft {
 }
 
 type TransformState = {
+  font?: string | undefined;
   matrix: THREE.Matrix4;
   /** The frame this scope began in: what `orientation` as a command turns
    *  within. The enclosing block's turn is in it, and is kept. */
@@ -1770,6 +1788,7 @@ export class Converter {
   private atmosphere?: Atmosphere;
   private natureCount = 0;
   private readonly naturalEffects: PoseEffect[] = [];
+  private overlays: Caption[] = [];
   private postprocess?: Postprocess;
   private background: RGBA | undefined;
   /** The script's first `camera` block, whether or not anything in it was
@@ -1974,6 +1993,7 @@ export class Converter {
         });
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.atmosphere?.attach(group);
+      if (this.overlays.length) captions.set(group, this.overlays);
       this.finishAnimation(group);
       this.finishDialogue(group);
       this.finishJingle(group);
@@ -2488,6 +2508,85 @@ export class Converter {
         this.applyCurrentTransform(object);
         return object;
       }
+      case "overlay": {
+        if (this.nodeDepth > 1 || this.overlays.length >= 16)
+          throw Error("Use up to 16 overlays at the root");
+        const c: Caption = {
+          shapes: [],
+          color: new THREE.Color(1, 1, 1),
+          size: 64,
+          align: "center",
+          x: 0.5,
+          y: 0.85,
+          start: 0,
+          end: Infinity,
+          fadein: 0,
+          fadeout: 0,
+        };
+        let text = "",
+          font = this.currentTransform().font,
+          weight = 400;
+        for (const { name, value } of node.fields) {
+          switch (name) {
+            case "text":
+              text = String(this.evaluator.evaluate(value));
+              break;
+            case "font":
+              font = String(this.evaluator.evaluate(value));
+              break;
+            case "weight":
+              weight = this.evaluateNumber(value);
+              break;
+            case "color":
+              c.color = this.glowColor(this.evaluator.evaluate(value));
+              break;
+            case "align":
+              c.align =
+                value.type === "identifier"
+                  ? value.name
+                  : String(this.evaluator.evaluate(value));
+              break;
+            case "x":
+            case "y":
+            case "size":
+            case "start":
+            case "end":
+            case "fadein":
+            case "fadeout":
+              c[name] = this.evaluateNumber(value);
+              if (!Number.isFinite(c[name]) || c[name] < 0)
+                throw Error("Invalid overlay " + name);
+              break;
+            default:
+              throw Error("Unknown overlay field " + name);
+          }
+        }
+        if (
+          !text.trim() ||
+          text.length > 256 ||
+          c.size < 1 ||
+          c.size > 4096 ||
+          c.start + c.fadein > 300 ||
+          (Number.isFinite(c.end) && c.end > 300) ||
+          c.end <= c.start ||
+          c.x > 1 ||
+          c.y > 1 ||
+          !["left", "center", "right"].includes(c.align) ||
+          (c.fadeout && !isFinite(c.end))
+        )
+          throw Error("Invalid overlay text, alignment or timing");
+        const layout = layoutText(text, {
+          face: this.textFace(font, weight),
+          lineSpacing: 0.18,
+          curveSegments: 8,
+        });
+        this.chargeEstimate(layout.rings.reduce((n, r) => n + r.length, 0));
+        if (layout.missing.length)
+          this.warn("Missing overlay glyphs: " + layout.missing.join(""));
+        c.shapes = layout.shapes;
+        this.overlays.push(c);
+        return null;
+      }
       case "postprocess": {
         const where = "postprocess" + lineOf(node.line);
         if (this.nodeDepth > 1 || this.postprocess)
@@ -2599,6 +2698,13 @@ export class Converter {
         this.particleDrafts.push(this.readParticles(node));
         return null;
       case "ignored":
+        if (node.font) {
+          const name = String(this.evaluator.evaluate(node.font));
+          if (this.options.fonts && Object.hasOwn(this.options.fonts, name)) {
+            this.currentTransform().font = name;
+            return null;
+          }
+        }
         this.warn(
           `\`${node.command}\` is not rendered by this viewer and was skipped`,
         );
@@ -6906,6 +7012,7 @@ export class Converter {
   private pushTransform(): void {
     const current = this.currentTransform();
     this.transformStack.push({
+      font: current.font,
       matrix: current.matrix.clone(),
       base: current.matrix.clone(),
       material: cloneMaterialState(current.material),
@@ -7812,15 +7919,33 @@ export class Converter {
     );
   }
 
+  private textFace(name: string | undefined, weight: number) {
+    if (weight !== 400 && weight !== 700) throw Error("Use weight 400 or 700");
+    if (!name) return undefined;
+    const key = name + (weight === 700 ? " 700" : "");
+    const face =
+      this.options.fonts && Object.hasOwn(this.options.fonts, key)
+        ? this.options.fonts[key]
+        : undefined;
+    if (!face)
+      this.warn("`font` is not rendered by this viewer and was skipped");
+    return face;
+  }
+
   /** `text`: laid out from the origin (see `layoutText`). Inside a builder or
    *  as a value it is the filled glyphs, which `fill` and `extrude` read back
    *  as shapes with holes; in the scene it draws as outlines, as upstream
    *  draws paths. `size` scales it — upstream's line height is one unit. */
   private convertText(node: TextNode): THREE.Object3D | null {
     return this.withShapeOptions(node.properties, () => {
-      if (node.font !== undefined)
-        this.warn("`font` is not rendered by this viewer and was skipped");
+      const face = this.textFace(
+        node.font
+          ? String(this.evaluator.evaluate(node.font))
+          : this.currentTransform().font,
+        node.weight ? this.evaluateNumber(node.weight) : 400,
+      );
       const layout = layoutText(this.textOf(node), {
+        face,
         ...(node.wrapWidth === undefined
           ? {}
           : { wrapWidth: this.textWrapWidth(node.wrapWidth) }),
@@ -7829,7 +7954,7 @@ export class Converter {
             ? 0
             : this.evaluateNumber(node.lineSpacing),
         curveSegments: Math.max(
-          1,
+          face || node.depth ? 8 : 1,
           Math.floor(this.detailLevel / TEXT_CURVE_DETAIL_DIVISOR),
         ),
       });
@@ -7848,6 +7973,23 @@ export class Converter {
             true,
           ),
         );
+      }
+      if (face || node.depth || node.bevel) {
+        const depth = node.depth ? this.evaluateNumber(node.depth) : 0;
+        const b = node.bevel ? this.evaluateNumber(node.bevel) : 0;
+        if (!(depth >= 0 && b >= 0 && (b === 0 || b * 2 < depth)))
+          throw Error("Text bevel must be smaller than half the depth");
+        this.chargeEstimate(points * (depth ? (b ? 54 : 18) : 6));
+        const geometry = depth
+          ? new THREE.ExtrudeGeometry(layout.shapes, {
+              depth: depth - 2 * b,
+              bevelEnabled: b > 0,
+              bevelThickness: b,
+              bevelSize: b,
+              bevelSegments: 3,
+            }).translate(0, 0, -depth / 2 + b)
+          : new THREE.ShapeGeometry(layout.shapes);
+        return this.finishMesh(geometry, node);
       }
       return this.textOutline(node, layout, points);
     });
@@ -11442,11 +11584,18 @@ export class Converter {
       ...this.finishFaces(root, motion),
       ...this.naturalEffects,
     ];
-    if (kept.length > 0 || effects.length > 0) {
+    // A timed title may outlast all 3D motion. Hold the last pose until then.
+    const titlesEnd = Math.max(
+      0,
+      ...this.overlays.map((c) =>
+        Number.isFinite(c.end) ? c.end : c.start + c.fadein,
+      ),
+    );
+    if (kept.length > 0 || effects.length > 0 || titlesEnd > 0) {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
         secondaryTracks(model, kept, motion, weight),
       );
-      setAnimation(root, [...kept, ...secondary], effects);
+      setAnimation(root, [...kept, ...secondary], effects, titlesEnd);
     }
     this.finishFormation(root);
     const skeletons = this.skeletons.filter(({ object }) => {
@@ -12694,7 +12843,8 @@ export class Converter {
         for (let i = 0; i <= su; i++) {
           const u = i === su ? u1 : u0 + ((u1 - u0) * i) / su;
           const numbers = sample(u, v);
-          const place = () => `at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"}`;
+          const place = () =>
+            `at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"}`;
           if (
             numbers.length !== 3 ||
             !numbers.every(

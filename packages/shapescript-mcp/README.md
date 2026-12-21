@@ -1044,3 +1044,48 @@ one surface PNG, including its imports. Repeat a part or use multiple crops
 of one PNG. Mixing different part image keys or overriding an imported map
 is rejected. Drafts require the original part version to remain available.
 Publication copies its pixels to an independent permanent object.
+
+### Type in the View and in movies
+
+Use the exact family names in quotes. The two Noto faces support weight 400
+and 700. Zen Maru Gothic and Great Vibes use 400. Great Vibes is for Latin
+lettering. Bare text keeps the original outline behavior. A selected face
+gives a filled surface, with optional depth and bevel in local units.
+
+```shapescript
+text {
+  font "Noto Serif JP"
+  weight 700
+  depth 0.12
+  bevel 0.003
+  "銀河鉄道"
+}
+overlay {
+  text "Happy Holidays!"
+  font "Great Vibes"
+  size 96
+  color #FFD700
+  align center
+  x 0.5
+  y 0.8
+  start 1
+  fadeIn 1
+  end 8
+  fadeOut 1
+}
+```
+
+Overlay positions run from the top left (0, 0) to bottom right (1, 1).
+Size is relative to a 1080-pixel frame height. Times are seconds. Titles
+are composited after postprocessing and excluded from geometry exports.
+
+The Worker and browser load compressed outline pages from
+`share-site/worker/public/fonts/v1`. The animation job carries its glyphs
+so the isolated renderer can stay offline. Deploy the renderer with the
+updated job schema before enabling the Worker. Each family has a copy of
+its OFL in that directory. Sources from Google Fonts include
+[Noto Sans JP](https://github.com/google/fonts/tree/main/ofl/notosansjp),
+[Noto Serif JP](https://github.com/google/fonts/tree/main/ofl/notoserifjp),
+[Zen Maru Gothic](https://github.com/google/fonts/tree/main/ofl/zenmarugothic)
+and [Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes).
+See `scripts/font-outlines.py` for regeneration.

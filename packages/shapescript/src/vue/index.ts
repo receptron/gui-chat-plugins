@@ -124,7 +124,7 @@ Ranges are values (define r 1 to 5 step 2; for i in r; if 3 in r). A bare path d
 Polygon supports sides (3–256). String literals and join/split/trim are supported. print records output for you.
 Use the tool schema for exact syntax and builder limits. This is a modeling subset of upstream ShapeScript;
 imports, svgpath and object values are refused by name;
-text "Hello" makes glyph outlines (built-in font; font is ignored) from x 0 on baseline y 0, one unit per line — fill or
+text "Hello" makes glyph outlines (built-in font in this host) from x 0 on baseline y 0, one unit per line — fill or
 extrude it for faces/solids, a text block with size and one "line" per line, t.bounds.width to centre it;
 minkowski { a b } sums shapes, inset(mesh d) offsets a mesh value's faces (together they round edges),
 bevel { radius R / segments N / one cube } (one per line) rounds that cube's edges and corners within its size,

@@ -972,7 +972,12 @@ group scales it. Not supported: extrude twist, svgpath.
   Helvetica-like font, left margin at x 0 and first baseline at y 0, one unit per line (size scales it). Bare text draws
   outlines; fill text "Hi" makes faces and extrude { size 1 1 0.3 text "Hi" } solids. Values interpolate:
   text "Bob has " apples " apples", text i. Centre it with its bounds: define t text "Hi" then
-  translate -t.bounds.width/2 -t.bounds.height/2 before fill t. font is accepted and ignored (one face only).
+  translate -t.bounds.width/2 -t.bounds.height/2 before fill t. In MCP View, text blocks with font "Noto Sans JP" or "Noto Serif JP"
+  (weight 400 or 700), "Zen Maru Gothic" or Latin script "Great Vibes" (400) draw solid faces. Use one field per line,
+  depth 0.12 and optional bevel 0.003 for 3D. Use an explicit Japanese font for Japanese.
+- overlay { text "Title" } draws camera-independent titles in the View and movie. Same font and weight options.
+  One field per line. size in pixels at 1080 high, color, align left/center/right, x and y in 0..1 from top left
+  (defaults 0.5, 0.85), start and end in seconds, fadeIn and fadeOut durations (fadeOut needs end).
 - mesh { polygon { point x y z … } … }: a mesh from explicit faces; polygon { color red … point a … }
   (one point per line) takes 3D points (a tuple works: point v) and a colour per face. Faces may come from a function: mesh { for f in faces { face f } }.
 

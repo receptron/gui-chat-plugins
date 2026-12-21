@@ -1,3 +1,4 @@
+import {loadFonts} from "../fonts";
 import { browserUrl, browserModel } from "./browser";
 import { dismissPublish, publishDialog } from "./publish";
 import { sharedMap } from "../sharedMap";
@@ -1230,6 +1231,7 @@ function put(
     }
     if (shape.textures?.["texture.png"]?.width === 0)
       throw new Error("texture.png failed transfer validation");
+    stage.fonts(faces);
     stage.supply(shape.textures,shape.models);
     stage.voice(sound.voiced);
     const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
@@ -1286,6 +1288,30 @@ function show(shape: Shape): void {
   document.getElementById("source")?.remove();
   document.getElementById("menu")?.remove();
   document.getElementById("credit")?.remove();
+  faces = undefined;
+  if (/\bfont\b/.test(shape.script)) {
+    const mine = asking;
+    takeDown();
+    say("Loading fonts…");
+    loadFonts(shape.script).then(
+      (result) => {
+        if (mine !== asking) return;
+        faces = result;
+        readyShape(shape);
+      },
+      (error) => {
+        if (mine === asking) {
+          unfetched = true;
+          failed(shape, error);
+        }
+      },
+    );
+    return;
+  }
+  readyShape(shape);
+}
+let faces: import("../fonts").Faces | undefined;
+function readyShape(shape: Shape) {
   let files: ReadonlySet<string>;
   try {
     files = aniFilesOf(shape.script);

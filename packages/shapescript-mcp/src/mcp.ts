@@ -1,3 +1,4 @@
+import { loadFonts, type Faces, type FontFetch } from "./fonts";
 import { sharedViewMap } from "./sharedMap";
 // ShapeScript spoken as MCP, for an assistant (ChatGPT, Claude) to make a 3D
 // model with somebody: it reads how ShapeScript is written, writes a model,
@@ -152,6 +153,7 @@ export const SERVER_VERSION = "0.18.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
+  fontFetch?: FontFetch | undefined;
   textureStore?: TextureStore;
   /** Scoped to one invocation. */
   glb?: {bytes:Uint8Array;url:string};
@@ -1069,6 +1071,7 @@ type Built =
   | { ok: false; error: ShapeScriptDiagnostic }
   | {
       ok: true;
+      fonts: Faces;
       described: string;
       hasOverlap: boolean;
       report: ShapeReport;
@@ -1181,7 +1184,7 @@ async function build(
   asked?: unknown,
   /** What the call asks besides: the five views of a character, and the
    *  names of the pictures it sent (to say which the script did not use). */
-  more: { glb?:McpEnv["glb"]; inspect?: boolean; sent?: string[] } = {},
+  more: { fontFetch?: FontFetch | undefined; glb?:McpEnv["glb"]; inspect?: boolean; sent?: string[] } = {},
 ): Promise<Built> {
   let time: number | undefined;
   try {
@@ -1206,6 +1209,7 @@ async function build(
       },
     };
   let nodes: ReturnType<typeof parseShapeScript>;
+  let fonts: Faces;
   let group: Object3D;
   const ani = standIn();
   try {
@@ -1215,7 +1219,9 @@ async function build(
     nodes = parseShapeScript(script);
     const model = more.glb && (await loadGlb(more.glb.bytes, false));
     if (model) model.userData.importedGlb = true;
+    fonts = await loadFonts(script, more.fontFetch);
     group = astToThreeJS(nodes, {
+      fonts,
       ...(model ? { models: new Map([["model.glb", model]]) } : {}),
       textures: assets,
       drawTextures: "mapped",
@@ -1353,6 +1359,7 @@ async function build(
         : undefined;
     return {
       ok: true,
+      fonts,
       hasOverlap: overlaps.length > 0,
       described: lines.join("\n"),
       report,
@@ -1568,7 +1575,7 @@ async function share(
   const maps = uploaded ? {ok:true as const,assets:{"texture.png":uploaded.asset},notes:[]} : args.textures != null ? await picturesIn(args.textures)
     : await filePicturesIn({ textureImage: args.textureImage }, new Set(), env.fetch);
   if (!maps.ok) return failed(`Not shared: ${maps.message}`);
-  const built = await build(given.script, "card", withPictures(env, maps),undefined,{glb:env.glb});
+  const built = await build(given.script, "card", withPictures(env, maps),undefined,{fontFetch:env.fontFetch,glb:env.glb});
   if (!built.ok)
     return failed(
       `Not shared: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it, show it with ${PRESENT_TOOL}, and share that.`,
@@ -1584,7 +1591,7 @@ async function share(
         given.script,
         args.part,
       );
-      const preview = await build(example(part), "none",maps.assets);
+      const preview = await build(example(part), "none",maps.assets,undefined,{fontFetch:env.fontFetch});
       if (!preview.ok)
         return failed("Part cannot build alone: " + preview.error.message);
       if (preview.textures["texture.png"]) partUsesMap = true;
@@ -1773,7 +1780,7 @@ async function open(
   } else {
     saved = texturesIn(await assetOf(sharing.db, shape));
   }
-  const built = await build(shape.script, "sheet", withPictures(env, { assets: saved ?? {} }),undefined,{glb});
+  const built = await build(shape.script, "sheet", withPictures(env, { assets: saved ?? {} }),undefined,{glb,fontFetch:env.fontFetch});
   const original = shape.source ?? shape.script;
   const readable = withoutRecordings(original);
   const said = [
@@ -1985,7 +1992,7 @@ async function dispatch(
             args,
           )
         : undefined;
-      const preview = await build(example(part),"sheet",image?{"texture.png":image.asset}:{});
+      const preview = await build(example(part),"sheet",image?{"texture.png":image.asset}:{},undefined,{fontFetch:calling.env.fontFetch});
       if (!preview.ok) return failed(preview.error.message);
       return withPicture(JSON.stringify(info), preview, {
         structuredContent: { ...info, size: preview.report.size },
@@ -2278,7 +2285,7 @@ async function frames(
       }
     }
   }
-  const built = await build(script, "none", withPictures(env, sent),undefined,{glb:env.glb});
+  const built = await build(script, "none", withPictures(env, sent),undefined,{fontFetch:env.fontFetch,glb:env.glb});
   if (!built.ok)
     return refused(
       `the script does not build${where(built.error)}: ${built.error.message}`,
@@ -2288,6 +2295,7 @@ async function frames(
       kind: "frames",
       script: script as string,
       textures: built.textures,
+      ...(Object.keys(built.fonts).length?{fonts:built.fonts}:{}),
       ...(env.glb?{glb:encoded(env.glb.bytes)}:{}),
       times: times.value,
       ...size.value,
@@ -2303,7 +2311,7 @@ async function frames(
       content: [
         {
           type: "text",
-          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some(f=>f.metrics)?"Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. ":""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; captions and sound are not in it.${receivedNote(sent)}`,
+          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some(f=>f.metrics)?"Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. ":""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${receivedNote(sent)}`,
         },
         pictured(drawn.png),
       ],
@@ -2320,10 +2328,12 @@ async function reviewed(
   script: string,
   textures: TexturesJson,
   size: { width: number; height: number },
+  fonts: Faces,
 ): Promise<{ words: string; review: unknown }> {
   try {
     const done = await (env.animation as AnimationHost)({
       kind: "review",
+      ...(Object.keys(fonts).length?{fonts}:{}),
       ...(env.glb?{glb:encoded(env.glb.bytes)}:{}),
       script,
       textures,
@@ -2369,7 +2379,7 @@ async function check(
     "sheet",
     withPictures(env, sent),
     args.time,
-    { glb:env.glb, inspect: args.inspect === "character", sent: Object.keys(sent.assets) },
+    { fontFetch:env.fontFetch,glb:env.glb, inspect: args.inspect === "character", sent: Object.keys(sent.assets) },
   );
   if (!built.ok)
     return text(
@@ -2398,7 +2408,7 @@ async function check(
     ? "\nSpeech is pending: nothing was synthesized or sent, and whether the recordings fit is known only when the model is shown. Keep the `// @yomi` line in the script you show."
     : "";
   const animation = size
-    ? await reviewed(env, args.script as string, built.textures, size)
+    ? await reviewed(env, args.script as string, built.textures, size,built.fonts)
     : undefined;
   const warned = Boolean(built.report.warnings.length);
   const next =
@@ -2473,7 +2483,7 @@ async function spoken(
     previewSpeech(args.script as string, asked.lines),
     "none",
     assets,
-    args.time,{glb:env.glb},
+    args.time,{fontFetch:env.fontFetch,glb:env.glb},
   );
   if (!checked.ok)
     return refused(
@@ -2542,7 +2552,7 @@ async function present(
   // recordings.)
   const script = voiced ? voiced.script : args.script;
   const built = await build(script, "sheet", assets, args.time, {
-    glb:env.glb, sent: Object.keys(sent.assets),
+    fontFetch:env.fontFetch,glb:env.glb, sent: Object.keys(sent.assets),
   });
   if (!built.ok)
     return text(

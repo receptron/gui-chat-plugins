@@ -76,6 +76,7 @@ async function run(job: AnimationJob): Promise<WireResult> {
           ])
         : undefined,
     );
+    stage.fonts(job.fonts);
     const drawn = stage.draw(job.script, undefined, 0, library);
     const duration = drawn.playback?.duration ?? 0;
     if (job.kind === "review") {

@@ -77,6 +77,7 @@ export interface Stage {
   ): Drawn;
   /** The speech made of `yomi` lines, for the models drawn from now on. */
   voice(audio: ReadonlyMap<string, Uint8Array>): void;
+  fonts(faces: import("../fonts").Faces | undefined): void;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
@@ -142,9 +143,29 @@ export function makeStage(holder: HTMLElement): Stage {
   // it where its repeated shapes are instances (one draw call a run). The
   // camera, the ground and the report read the model.
   let fx: ReturnType<typeof createPostprocess> | undefined;
+  let fonts: import("../fonts").Faces | undefined;
+  const titles = new THREE.Scene();
+  const screen = new THREE.OrthographicCamera(0, 1, 1, 0, 0, 2);
+  screen.position.z = 1;
+  const labels: Array<(t: number, w: number) => void> = [];
   const renderScene = () => {
     if (fx) fx.render(scene, camera, playback?.time);
     else renderer.render(scene, camera);
+    if (labels.length) {
+      const canvas = renderer.domElement;
+      const width = (1080 * canvas.width) / canvas.height;
+      for (const label of labels) label(playback?.time ?? 0, width);
+      screen.right = width;
+      screen.top = 1080;
+      screen.updateProjectionMatrix();
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      try {
+        renderer.render(titles, screen);
+      } finally {
+        renderer.autoClear = auto;
+      }
+    }
   };
   let model: THREE.Object3D | undefined;
   let display: ModelDisplay | undefined;
@@ -153,6 +174,7 @@ export function makeStage(holder: HTMLElement): Stage {
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
     if (!model) return;
+    release(titles); titles.clear();labels.length=0;
     fx?.dispose();
     fx = undefined;
     playback?.dispose();
@@ -220,6 +242,7 @@ export function makeStage(holder: HTMLElement): Stage {
   redraw();
 
   return {
+    fonts(value){fonts=value;},
     supply(textures, library) {
       models=library;
       assets = textures;
@@ -229,6 +252,7 @@ export function makeStage(holder: HTMLElement): Stage {
     },
     draw(script, home, time, vrm, again) {
       const group = astToThreeJS(parseShapeScript(script), {
+        fonts,
         ...(models?{models}:{}),
         ...(assets ? { textures: assets } : {}),
         ...(vrm ? { vrm } : {}),
@@ -246,6 +270,81 @@ export function makeStage(holder: HTMLElement): Stage {
       display = createModelDisplay(group);
       scene.add(display.object);
       const info = sceneInfoOf(group);
+      for (const c of info.overlays ?? []) {
+        if (!c.shapes.length) continue;
+        // Supersample once, then mipmap for smooth lettering even if the
+        // WebGL surface or movie target has no multisampling.
+        const paths = c.shapes.map((shape) => shape.extractPoints(1));
+        const box = new THREE.Box2();
+        for (const path of paths)
+          for (const point of path.shape) box.expandByPoint(point);
+        const { x: span, y: height } = box.getSize(new THREE.Vector2());
+        const resolution = Math.min(
+          c.size * 3,
+          4092 / span,
+          2044 / height,
+          Math.sqrt(1500000 / (span * height)),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(span * resolution) + 4;
+        canvas.height = Math.ceil(height * resolution) + 4;
+        const ctx = canvas.getContext("2d")!;
+        ctx.setTransform(
+          resolution,
+          0,
+          0,
+          -resolution,
+          2 - box.min.x * resolution,
+          2 + box.max.y * resolution,
+        );
+        ctx.fillStyle = "white";
+        for (const path of paths) {
+          ctx.beginPath();
+          for (const ring of [path.shape, ...path.holes]) {
+            ring.forEach((p, i) =>
+              i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
+            );
+            ctx.closePath();
+          }
+          ctx.fill("evenodd");
+        }
+        const geometry = new THREE.PlaneGeometry(
+          canvas.width / resolution,
+          canvas.height / resolution,
+        );
+        const ink = new THREE.MeshBasicMaterial({
+          color: c.color,
+          map: new THREE.CanvasTexture(canvas),
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const mesh = new THREE.Mesh(geometry, ink);
+        titles.add(mesh);
+        labels.push((t, w) => {
+          const scale = Math.min(c.size, (w * 0.96) / span);
+          mesh.scale.setScalar(scale);
+          mesh.position.set(
+            c.x * w +
+              ((c.align === "left" ? 1 : c.align === "right" ? -1 : 0) *
+                span *
+                scale) /
+                2,
+            (1 - c.y) * 1080,
+            0,
+          );
+          mesh.visible = t >= c.start && t < c.end;
+          ink.opacity = Math.max(
+            0,
+            Math.min(
+              1,
+              c.fadein ? (t - c.start) / c.fadein : 1,
+              c.fadeout ? (c.end - t) / c.fadeout : 1,
+            ),
+          );
+        });
+      }
       if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.

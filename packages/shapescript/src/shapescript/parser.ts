@@ -2125,6 +2125,7 @@ export class Parser {
       this.physicsBlock(token) !== undefined ||
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
+      this.isOwnBlock(token, "overlay") ||
       this.isOwnBlock(token, "postprocess") ||
       [
         "water",
@@ -3001,7 +3002,7 @@ export class Parser {
     }
   }
 
-  /** `font "Name"`: consumed and dropped, as the built-in face is the only one. */
+  /** `font "Name"`: select a host-supplied face in the current scope. */
   private isFontCommand(token: Token): boolean {
     return (
       token.type === TokenType.IDENTIFIER &&
@@ -3012,10 +3013,9 @@ export class Parser {
     );
   }
 
-  private skipFont(): SceneNode {
+  private parseFont(): SceneNode {
     this.advance();
-    this.parseVectorOrExpression();
-    return { type: "ignored", command: "font" };
+    return { type: "ignored", command: "font", font: this.parseVectorOrExpression() };
   }
 
   /** `vrm "name"`, on the same line, where the script has given the word no
@@ -3622,10 +3622,11 @@ export class Parser {
    *  case-sensitive (`define WrapWidth "W"` then `text { WrapWidth }`). */
   private textOption(
     token: Token,
-  ): "wrapWidth" | "lineSpacing" | "font" | undefined {
+  ): "wrapWidth" | "lineSpacing" | "font" | "weight" | "depth" | "bevel" | undefined {
     if (token.type !== TokenType.IDENTIFIER) return undefined;
     const name = String(token.value);
     if (this.values.has(name) || this.blocks.has(name)) return undefined;
+    if (name === "weight" || name === "depth" || name === "bevel") return name;
     return name === "wrapwidth"
       ? "wrapWidth"
       : name === "linespacing"
@@ -6586,6 +6587,10 @@ export class Parser {
                 fields: this.parseSceneFields(kind),
               };
             }
+          if (this.isOwnBlock(token, "overlay")) {
+            this.advance();
+            return { type: "overlay", line: token.line, fields: this.parseSceneFields("overlay") };
+          }
           if (this.isOwnBlock(token, "postprocess")) {
             this.advance();
             return {
@@ -6596,7 +6601,7 @@ export class Parser {
           }
           if (this.isParticlesBlock(token)) return this.parseParticles();
           if (this.isDialogueBlock(token)) return this.parseDialogue();
-          if (this.isFontCommand(token)) return this.skipFont();
+          if (this.isFontCommand(token)) return this.parseFont();
           if (
             this.isWord(token, "model") &&
             !this.isTaken("model") &&
@@ -6780,7 +6785,7 @@ export function partDirectives(source:string){
    tokens.some(
      (t) =>
        t.type !== TokenType.STRING &&
-       /^(camera|light|sky|water|background|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
+       /^(camera|light|sky|water|background|overlay|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
          String(t.value),
        ),
    ) ||
