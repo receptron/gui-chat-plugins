@@ -163,7 +163,7 @@ describe("the view's download of a model that moves", () => {
     // model that stands still is not offered.
     assert.match(
       click,
-      /"animated" in format\s+\? format\.make\(shape\.script, \{ models, time, animation: true, textures \}\)/,
+      /"animated" in format\s+\? format\.make\(shape\.script, \{\s+models,\s+time,\s+animation: true,\s+textures,?\s+\}\)/,
     );
     assert.match(view, /if \("animated" in format && !playing\) continue;/);
     assert.equal(view.split("animation: true").length - 1, 1);
