@@ -126,15 +126,46 @@ export function surfaceDistances(
   palette: number[],
 ) {
   const field = new Uint8Array(mask.length * 2);
-  const sigma = 1.45;
-  const weights = Array.from({ length: 9 }, (_, i) =>
-    Math.exp(-((i - 4) ** 2) / (2 * sigma * sigma)),
+  const sigma = 1.9;
+  const weights = Array.from({ length: 13 }, (_, i) =>
+    Math.exp(-((i - 6) ** 2) / (2 * sigma * sigma)),
   );
   const sum = weights.reduce((a, b) => a + b, 0);
   // Near a straight boundary Gaussian coverage changes at 1/(sigma*sqrt(2*pi)).
   const scale = (sigma * Math.sqrt(2 * Math.PI)) / (2 * sum * sum);
   const votes = new Float64Array(styles.length);
-  for (let i = 0; i < mask.length; i++) field[2 * i] = palette[mask[i]!]!;
+  // Trim a one-sample spur on a broad sand bank only in the display
+  // field. Require a solid row of sand behind it and turf on three sides.
+  // Read the original mask so the filter cannot erode a chain of pixels.
+  const style = (i: number) => palette[mask[i] ?? 0] ?? 0;
+  for (let i = 0; i < mask.length; i++) {
+    let kind = style(i);
+    if (
+      kind === 6 &&
+      i >= w &&
+      i < mask.length - w &&
+      i % w > 0 &&
+      i % w < w - 1
+    ) {
+      for (const step of [1, -1, w, -w]) {
+        const side = Math.abs(step) === 1 ? w : 1;
+        const turf = style(i - step);
+        if (
+          turf > 0 &&
+          turf < 6 &&
+          style(i + side) === turf &&
+          style(i - side) === turf &&
+          style(i + step) === 6 &&
+          style(i + step + side) === 6 &&
+          style(i + step - side) === 6
+        ) {
+          kind = turf;
+          break;
+        }
+      }
+    }
+    field[2 * i] = kind;
+  }
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = 2 * (y * w + x),
@@ -173,19 +204,19 @@ export function surfaceDistances(
         continue;
       }
       votes.fill(0);
-      for (let dy = -4; dy <= 4; dy++) {
+      for (let dy = -6; dy <= 6; dy++) {
         const row = Math.min(h - 1, Math.max(0, y + dy)) * w;
-        for (let dx = -4; dx <= 4; dx++) {
+        for (let dx = -6; dx <= 6; dx++) {
           const other =
             field[2 * (row + Math.min(w - 1, Math.max(0, x + dx)))]!;
-          votes[other]! += weights[dy + 4]! * weights[dx + 4]!;
+          votes[other]! += weights[dy + 6]! * weights[dx + 6]!;
         }
       }
       const own = votes[kind]!;
       votes[kind] = 0;
       let rival = 0;
       for (const v of votes) rival = Math.max(rival, v);
-      // Keep the original class at every sample, including one-pixel paths.
+      // Keep the filtered class at every sample, including one-pixel paths.
       const distance = (own - rival) * scale;
       field[i + 1] = Math.round(170 * Math.min(1.5, Math.max(0.09, distance)));
     }
@@ -197,7 +228,8 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
     palette = Array.from({ length: 256 }, (_, i) =>
       i === 2 ? 1 : i < 10 ? i : 0,
     );
-  let stripe = 4,
+  let bunkerDepth = 0.32,
+    stripe = 4,
     angle = 0,
     pattern = 1;
   for (const { name, value } of fields) {
@@ -214,7 +246,9 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
       (name === "surfacemap" && v === "surface.u8")
     )
       continue;
-    if (name === "stripe" && typeof v === "number" && v > 0 && v <= 1000)
+    if (name === "bunkerdepth" && typeof v === "number" && v >= 0 && v <= 2)
+      bunkerDepth = v;
+    else if (name === "stripe" && typeof v === "number" && v > 0 && v <= 1000)
       stripe = v;
     else if (
       name === "direction" &&
@@ -249,6 +283,27 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
     number,
     number,
   ];
+  // Blend the extra sand depression inside the lip. Sample
+  // in metres so a rotated or non-square mask doesn't stretch the falloff.
+  function ground(x: number, z: number) {
+    const y = data.elevation(x, z);
+    if (!bunkerDepth || palette[data.surface(x, z)] !== 6) return y;
+    let inside = 0;
+    for (let i = 0; i < 8; i++) {
+      const angle = (i * Math.PI) / 4;
+      for (const radius of [0.45, 1.05, 1.65])
+        if (
+          palette[
+            data.surface(
+              x + radius * Math.cos(angle),
+              z + radius * Math.sin(angle),
+            )
+          ] === 6
+        )
+          inside++;
+    }
+    return y - bunkerDepth * T.MathUtils.smoothstep(inside, 12, 24);
+  }
   // CPU-only checks and thumbnails never compile a GPU material.
   let texture: T.DataTexture | undefined;
   const material = new T.MeshStandardMaterial({
@@ -309,7 +364,7 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
             v = Math.floor(k / (n + 1)),
             x = x0 + (u * dx) / n,
             z = z0 + (v * dz) / n;
-          let y = data.elevation(x, z);
+          let y = ground(x, z);
           // All neighbours share the same edge samples, even at different detail.
           if (n > 16 && (u === 0 || v === 0 || u === n || v === n)) {
             const step = n / 16,
@@ -318,8 +373,8 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
               const sx = u % step ? dx / 16 : 0,
                 sz = v % step ? dz / 16 : 0;
               y = T.MathUtils.lerp(
-                data.elevation(x - t * sx, z - t * sz),
-                data.elevation(x + (1 - t) * sx, z + (1 - t) * sz),
+                ground(x - t * sx, z - t * sz),
+                ground(x + (1 - t) * sx, z + (1 - t) * sz),
                 t,
               );
             }
@@ -363,8 +418,32 @@ float fleck(vec2 p) {
   q+=dot(q,q.yzx+33.33);
   return fract((q.x+q.y)*q.z)-.5;
 }
+// Cubic B-spline basis. The zero contour of the reconstructed field is
+// curved even across cell boundaries. Never interpolate category numbers.
+vec4 cubicBasis(float x){
+  float y=1.-x;
+  return vec4(y*y*y,4.-6.*x*x+3.*x*x*x,4.-6.*y*y+3.*y*y*y,x*x*x)/6.;
+}
+float noiseTurf(vec2 p){
+  vec2 i=floor(p), f=smoothstep(vec2(0.),vec2(1.),fract(p));
+  return mix(mix(fleck(i),fleck(i+vec2(1,0)),f.x),
+             mix(fleck(i+vec2(0,1)),fleck(i+1.),f.x),f.y);
+}
+// One tapered leaf per jittered cell. Derivative filtering fades the
+// silhouettes before they become narrower than a pixel.
+float leaf(vec2 p,float px){
+  vec2 cell=floor(p);
+  vec2 q=fract(p)-.5;
+  float tilt=fleck(cell);
+  q.x+=tilt*.4+q.y*tilt*.6;
+  q.y+=fleck(cell+37.)*.22;
+  px=max(.0001,px);
+  float width=.095-.19*q.y;
+  return (1.-smoothstep(width-px,width+px,abs(q.x)))*
+    (1.-smoothstep(.26,.4,abs(q.y)))*(.5+q.y+tilt);
+}
 vec4 surfaceColor(int kind){
-  return vec4(paints[kind],kind==3?.19:(kind==4||kind==5?.08:0.));
+  return vec4(paints[kind],kind==6?-1.:(kind==3?.19:(kind==4||kind==5?.08:(kind==1||kind==2?.001:0.))));
 }
 vec4 terrainBlend(vec2 st){
   vec2 texel=1./vec2(textureSize(surveyMap,0));
@@ -376,7 +455,8 @@ vec4 terrainBlend(vec2 st){
   vec2 c=texture2D(surveyMap,base+vec2(0.,texel.y)).rg;
   vec2 d=texture2D(surveyMap,base+texel).rg;
   ivec4 id=ivec4(vec4(a.r,b.r,c.r,d.r)*255.+.5);
-  if(all(equal(id,id.xxxx))) return surfaceColor(id.x);
+  bool uniformCell=all(equal(id,id.xxxx));
+  if(uniformCell && id.x!=6) return surfaceColor(id.x);
   vec4 w=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
   vec4 dist=w*vec4(a.g,b.g,c.g,d.g)*1.5;
   // Merge repeated corners before comparing the top two classes. Their
@@ -385,6 +465,33 @@ vec4 terrainBlend(vec2 st){
     dist[j]+=dist[i]; dist[i]=0.;
     w[j]+=w[i]; w[i]=0.;
     break;
+  }
+  // Only smooth a simple two-class edge. Preserve the existing multi-way
+  // blend at junctions and the width of thin cart paths and roads.
+  if(footprint<1.){
+    int rival=id.x;
+    for(int i=1;i<4;i++) if(id[i]!=id.x) rival=id[i];
+    if(id.x<7 && rival<7){
+      vec4 wx=cubicBasis(f.x),wy=cubicBasis(f.y);
+      float sd=0.;
+      bool simple=true;
+      for(int y=0;y<4;y++) for(int x=0;x<4;x++){
+        vec2 sampleRG=texture2D(surveyMap,base+vec2(x-1,y-1)*texel).rg;
+        int style=int(sampleRG.r*255.+.5);
+        if(style!=id.x && style!=rival) simple=false;
+        sd+=wx[x]*wy[y]*sampleRG.g*(style==id.x?1.5:-1.5);
+      }
+      if(simple || uniformCell){
+        float aa=max(.09,footprint*.65);
+        float t=mix(smoothstep(-aa,aa,sd),w.x,smoothstep(.32,1.,footprint));
+        vec4 paint=uniformCell?surfaceColor(id.x):mix(surfaceColor(rival),surfaceColor(id.x),t);
+        if(id.x==6||rival==6){
+          float inward=id.x==6?sd:-sd;
+          paint.rgb*=1.-.35*smoothstep(-.1,.12,inward)*(1.-smoothstep(.12,.58,inward))*(1.-smoothstep(.3,1.,footprint));
+        }
+        return paint;
+      }
+    }
   }
   float top=max(max(dist.x,dist.y),max(dist.z,dist.w));
   float edge=min(top,max(.105,footprint*.7));
@@ -399,9 +506,17 @@ vec3 surveyPaint(){
   vec4 paint=terrainBlend(st);
   vec2 uv=mat2(cuts.x,-cuts.y,cuts.y,cuts.x)*groundXZ;
   float px=length(fwidth(groundXZ));
-  float grain=fleck(floor(p.xy*.55))*.08+fleck(floor(p.xy*7.))*.19*(1.-smoothstep(.04,.3,px));
-  grain+=fleck(floor(uv*vec2(150.,60.)))*.45*(1.-smoothstep(.005,.03,px));
-  if(cuts.w>.5){
+  float grain=noiseTurf(p.xy*.55)*.08*(1.-smoothstep(.7,3.,px));
+  if(px<.3) grain+=noiseTurf(uv*vec2(8.,5.))*.17*(1.-smoothstep(.04,.3,px));
+  if(px<.035){
+    grain+=noiseTurf(uv*vec2(97.,61.))*.35*(1.-smoothstep(.006,.035,px));
+    if(paint.a>0.){
+      vec2 blades=uv*(paint.a<.01?vec2(58.,24.):vec2(110.,55.));
+      grain+=.48*(leaf(blades,px*35.)+leaf(mat2(.8,.6,-.6,.8)*blades+12.,px*35.)-.12)
+          *(1.-smoothstep(.003,.014,px));
+    }
+  }
+  if(cuts.w>.5 && paint.a>.01){
     vec2 bands=smoothstep(vec2(-.22),vec2(.22),sin(uv*3.14159/cuts.z))-.5;
     grain+=(bands.x+(cuts.w>1.5?bands.y:0.))*paint.a*(1.-smoothstep(.3,1.2,px/cuts.z));
   }

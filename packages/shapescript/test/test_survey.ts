@@ -91,3 +91,56 @@ it("preserves narrow paths, three-way contacts and merged rough codes", () => {
   const rough = surfaceDistances(new Uint8Array([1, 2, 2, 1]), 2, 2, [0, 1, 1]);
   assert.deepEqual([...rough], [1, 255, 1, 255, 1, 255, 1, 255]);
 });
+
+it("sculpts remapped sand without modifying the survey or adjacent turf", () => {
+  const n = 65;
+  const mask = Uint8Array.from({ length: n * n }, (_, i) =>
+    Math.abs((i % n) - 32) < 16 ? 42 : 3,
+  );
+  const survey = new Survey(new Float32Array(4).fill(10), mask, {
+    ...grid,
+    size: [16, 16],
+    surface: [n, n, 32, 4, 0, 32, 0, 4],
+  });
+  function make(depth: string) {
+    const root = astToThreeJS(
+      parseShapeScript(
+        source.replace("surface 2 firstcut", "surface 42 bunker\n" + depth),
+      ),
+      {
+        models: new Map([["terrain.zip", survey]]),
+      },
+    );
+    const lod = surveyLOD(root);
+    const mesh = root.children[0]?.children[0] as Mesh;
+    assert.ok(mesh instanceof Mesh);
+    for (const y of [1000, 350, 130, 10]) {
+      lod(new Vector3(0, y, 0));
+      const pos = mesh.geometry.getAttribute("position");
+      assert.equal(pos.getY(0), 0);
+      const middle = (pos.count - 1) / 2;
+      assert.ok(
+        Math.abs(
+          pos.getY(middle) + (depth ? Number(depth.split(" ")[1]) : 0.32),
+        ) < 1e-6,
+      );
+    }
+  }
+  make("");
+  make("bunkerDepth 0");
+  make("bunkerDepth .55");
+  assert.equal(survey.elevation(0, 0), 0);
+  assert.equal(survey.surface(0, 0), 42);
+  assert.throws(() => make("bunkerDepth 3"), /Invalid terrain/);
+  assert.throws(() => make("bunkerDepth -1"), /Invalid terrain/);
+});
+it("rounds a single sand spur without removing detached sand or editing the mask", () => {
+  const mask = Uint8Array.from({ length: 49 }, (_, i) =>
+    i >= 28 || i === 24 || i === 8 ? 6 : 3,
+  );
+  const field = surfaceDistances(mask, 7, 7, palette);
+  assert.equal(field[48], 3);
+  assert.equal(field[16], 6);
+  assert.equal(field[62], 6);
+  assert.equal(mask[24], 6);
+});

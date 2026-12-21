@@ -13,7 +13,7 @@ import { unzlibSync } from "three/examples/jsm/libs/fflate.module.js";
 import { crc32 } from "./png";
 import { toBase64 } from "./animation";
 
-export const VIEW_REVISION = 52;
+export const VIEW_REVISION = 53;
 export const MAP_BYTES = 3_000_000 * 4;
 
 /** The most pixel bytes of textures (a deployment's `McpEnv.textures`, and the

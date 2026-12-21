@@ -1794,6 +1794,7 @@ export class Converter {
   private readonly csgRecords = new Map<CSGNode, CsgBlockRecord>();
   private atmosphere?: Atmosphere;
   private natureCount = 0;
+  private individualKiawe = 0;
   private readonly naturalEffects: PoseEffect[] = [];
   private overlays: Caption[] = [];
   private postprocess?: Postprocess;
@@ -2491,11 +2492,18 @@ export class Converter {
         this.handleDialogue(node);
         return null;
       case "nature": {
-        if (this.nodeDepth > 1 || ++this.natureCount > 16)
+        // A single compact kiawe has 1452 triangles. Allow individually
+        // positioned trees without relaxing the limit for forests or effects.
+        const compact = node.kind === "tree" &&
+          !node.fields.some(f => f.name === "count") &&
+          node.fields.some(({name,value}) => name === "type" &&
+            ((value.type === "identifier" && value.name === "kiawe") ||
+             (value.type === "string" && value.value === "kiawe")));
+        if (this.nodeDepth > 1 || (compact ? ++this.individualKiawe > 320 : ++this.natureCount > 16))
           throw Error(
             node.kind +
               lineOf(node.line) +
-              " use up to 16 natural effects at the root",
+              (compact ? " use up to 320 individual kiawe trees at the root" : " use up to 16 natural effects at the root"),
           );
         if (
           node.kind === "sky" ||

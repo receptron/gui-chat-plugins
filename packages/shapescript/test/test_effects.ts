@@ -272,6 +272,7 @@ it("grows reproducible groves and grass, with reversible wind", () => {
   for (const spec of [
     "tree { type pine",
     "tree { type oak",
+    "tree { type kiawe",
     "tree { type birch",
     "grass { count 40000",
   ]) {

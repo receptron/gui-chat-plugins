@@ -26,8 +26,8 @@ export function vegetation(
           : value.type === "string"
             ? value.value
             : "";
-      if (!["oak", "birch", "pine"].includes(species))
-        throw Error("tree type needs oak, birch or pine");
+      if (!["oak", "birch", "pine", "kiawe"].includes(species))
+        throw Error("tree type needs oak, birch, pine or kiawe");
       values.set(name, []);
       continue;
     }
@@ -54,6 +54,7 @@ export function vegetation(
   const scalar = (name: string, d: number) => values.get(name)?.[0] ?? d;
   const pine = species === "pine",
     birch = species === "birch";
+  const kiawe = species === "kiawe";
   const count = scalar("count", lawn ? 8000 : 1),
     height = scalar("height", lawn ? 0.24 : 4),
     seed = scalar("seed", 37),
@@ -66,9 +67,11 @@ export function vegetation(
         ? [0.21, 0.41, 0.044]
         : pine
           ? [0.044, 0.17, 0.082]
-          : birch
-            ? [0.29, 0.5, 0.055]
-            : [0.11, 0.32, 0.033]),
+          : kiawe
+            ? [0.18, 0.235, 0.044]
+            : birch
+              ? [0.29, 0.5, 0.055]
+              : [0.11, 0.32, 0.033]),
   );
   if (
     !Number.isInteger(seed) ||
@@ -149,7 +152,13 @@ export function vegetation(
       const a = rand() * tau;
       const center = p
         .clone()
-        .add(radial(a, r * Math.sqrt(rand()), r * (rand() - 0.5)));
+        .add(
+          radial(
+            a,
+            r * Math.sqrt(rand()),
+            r * (rand() - 0.5) + r * 0.18 * Math.cos(3 * a),
+          ),
+        );
       blade(
         center,
         a + rand() - 0.5,
@@ -157,7 +166,7 @@ export function vegetation(
         r * (rand() - (birch ? 1.1 : 0.44)),
         r * (0.13 + rand() * 0.23) * (2 - detail),
         c,
-        0.63 + rand() * 0.65,
+        (0.63 + rand() * 0.65) * (1 + (0.38 * (center.y - p.y)) / r),
       );
     }
   }
@@ -222,6 +231,57 @@ export function vegetation(
           );
     i++;
     h = height * (count === 1 ? 1 : 0.73 + rand() * 0.44);
+    // Sparse, spreading dryland canopy. Keep a single mesh and a fixed
+    // triangle budget per tree for large plantings at surveyed positions.
+    if (kiawe) {
+      const fork = base.clone().add(radial(a, h * 0.07, h * 0.31));
+      stem(base, fork, h * 0.042, h * 0.024);
+      for (let j = 0; j < 10; j++) {
+        const yaw = a + j * 2.4 + rand() * 0.4;
+        const reach = h * (0.17 + rand() * 0.35);
+        const elbow = fork
+          .clone()
+          .add(radial(yaw, reach * 0.52, h * (0.1 + 0.16 * rand())));
+        stem(fork, elbow, h * 0.019, h * 0.01);
+        for (const side of [-1, 1]) {
+          const tip = elbow
+            .clone()
+            .add(
+              radial(
+                yaw + side * 0.59,
+                reach * 0.56,
+                h * (0.21 + rand() * 0.25) - reach * 0.35,
+              ),
+            );
+          stem(elbow, tip, h * 0.011, h * 0.003);
+          const c = tint.clone().multiplyScalar(0.55 + rand() * 0.52);
+          c.r *= 0.82 + 0.4 * rand();
+          for (let k = 0; k < 18; k++) {
+            const phi = k * 2.4 + yaw,
+              r = Math.sqrt(rand());
+            const start = tip
+              .clone()
+              .add(
+                radial(
+                  phi,
+                  h * 0.16 * r,
+                  h * (0.075 * (1 - r) + 0.09 * (rand() - 0.5)),
+                ),
+              );
+            blade(
+              start,
+              phi,
+              h * (0.075 + 0.12 * rand()),
+              h * (0.07 - r * 0.12),
+              h * (0.049 + rand() * 0.056),
+              c,
+              1.3 - 0.57 * r,
+            );
+          }
+        }
+      }
+      continue;
+    }
     const levels = pine ? 16 + Math.floor(rand() * 6) : 10;
     let p = base;
     const radius = h * (pine ? 0.022 : birch ? 0.016 : 0.036);

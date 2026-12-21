@@ -56,13 +56,13 @@ const groups: Record<string, Entry[]> = {
     [
       "tree",
       "Trees and forests",
-      "樹木 木 森 松 trees forest oak pine",
+      "樹木 木 森 松 trees forest oak pine kiawe キアヴェ",
       "tree { type oak }",
     ],
     [
       "terrain",
       "LiDAR terrain ZIP with independent height and surface maps",
-      "標高 高さマップ 地表マスク lidar dem heightmap surfacemap 地形データ",
+      "標高 高さマップ 地表マスク バンカー bunkerDepth bunker lidar dem heightmap surfacemap 地形データ",
       'terrain {\n  heightMap "height.f32"\n  surfaceMap "surface.u8"\n  surface 2 rough\n  mowing checker\n  stripe 5\n}',
     ],
     [
