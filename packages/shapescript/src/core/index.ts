@@ -516,3 +516,5 @@ export type {
   ModelDisplayOptions,
   ModelDisplayStats,
 } from "../display/instancing";
+
+export { Survey, surveyLOD } from "../shapescript/survey";

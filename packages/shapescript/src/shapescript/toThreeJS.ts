@@ -483,6 +483,9 @@ import {
   type YomiPlan,
 } from "./yomiPlan";
 import { Atmosphere } from "./sky";
+import { Survey, surveyMesh } from "./survey";
+import { terrainSurface } from "./terrain";
+import { turf } from "./turf";
 import { nature } from "./nature";
 import type { Postprocess } from "../display/postprocess";
 import { MAX_GLOW, particleFormula } from "./glow";
@@ -1071,6 +1074,7 @@ export interface ConversionOptions {
   vrm?: VrmLibrary;
   /** Static scenes returned by loadGlb, keyed by the exact script filename. */
   models?: ReadonlyMap<string, THREE.Group>;
+  onModelUsed?: (name: string) => void;
   /** The sound made of a `dialogue`'s `yomi` plans, as µ-law bytes by
    *  `yomiPlanKey`: a line with one is as a recorded one, its mouth timed by
    *  the sound. Without it the mouth is timed from the line's words. */
@@ -1735,6 +1739,9 @@ export class Converter {
   /** Objects produced so far, checked against `maxNodes` on every node. */
   private nodeCount = 0;
   private modelCount = 0;
+  private hasSurvey = false;
+  private inTerrain = false;
+  private terrainModels = new Map<string, THREE.Group | null>();
   private vrmCount = 0;
   /** Each placed `vrm`'s `face`, made with the model's animation. */
   private readonly vrmFaces: {
@@ -2323,6 +2330,8 @@ export class Converter {
   }
 
   private convertNode(node: SceneNode): THREE.Object3D | null {
+    if (this.inTerrain && ["animate","physics","vrm","scatter","rig","skinned","sway"].includes(node.type))
+      throw Error("grass surface needs static meshes");
     this.nodeDepth++;
     try {
       return this.convertNodeAtDepth(node);
@@ -2425,8 +2434,11 @@ export class Converter {
         });
         const group = new THREE.Group();
         group.add(source.clone());
+        this.options.onModelUsed?.(node.name);
         this.applyExplicitTransforms(group, node.properties, true);
         this.applyCurrentTransform(group);
+        if (this.nodeDepth === 1 && group.name)
+          this.terrainModels.set(group.name, this.terrainModels.has(group.name) ? null : group);
         return group;
       }
       case "vrm":
@@ -2497,14 +2509,29 @@ export class Converter {
           if (effect) this.naturalEffects.push(effect);
           return null;
         }
-        const { object, effect } = nature(node.kind, node.fields, (...args) =>
-          this.fieldNumbers(...args),
-        );
+        const mapped = node.kind === "grass" && (node.surface || node.boundary ||
+          node.fields.some(f => f.name === "target" || f.name === "node"));
+        const { object, effect } = mapped ? this.mappedTurf(node) :
+          nature(node.kind, node.fields, (...args) => this.fieldNumbers(...args));
         object.traverse((part) => {
           if (part instanceof THREE.Mesh)
             this.chargeAllocated(part.geometry.getAttribute("position").count);
         });
         if (effect) this.naturalEffects.push(effect);
+        // A named model already includes the root transform.
+        if (!mapped || node.surface) this.applyCurrentTransform(object);
+        return object;
+      }
+      case "terrain": {
+        if (this.nodeDepth !== 1 || this.hasSurvey) throw Error("Use one terrain at the root");
+        const data = this.options.models?.get("terrain.zip");
+        if (!(data instanceof Survey)) throw Error("Supply the terrain ZIP with upload_model and model_id");
+        this.hasSurvey = true;
+        this.options.onModelUsed?.("terrain.zip");
+        const object = surveyMesh(data, node.fields);
+        object.traverse(o => {
+          if (o instanceof THREE.Mesh) this.chargeAllocated(o.geometry.getAttribute("position").count);
+        });
         this.applyCurrentTransform(object);
         return object;
       }
@@ -5068,6 +5095,53 @@ export class Converter {
     const [number = 0] = this.fieldNumbers(name, value, 1);
     if (number < 0 || number > 1) throw new Error(`\`${name}\` is from 0 to 1`);
     return number;
+  }
+
+  private mappedTurf(node: Extract<SceneNode, { type: "nature" }>) {
+    const selector = (name: string) => {
+      const fields = node.fields.filter(f => f.name === name);
+      if (!fields.length) return;
+      const value = this.evaluator.evaluate(fields[0]!.value);
+      if (fields.length !== 1 || typeof value !== "string" || !value)
+        throw Error("grass needs a single nonempty string for " + name);
+      return value;
+    };
+    const target = selector("target"), part = selector("node");
+    if (!!target === !!node.surface) throw Error("grass needs exactly one surface or target");
+    let source: THREE.Object3D;
+    if (target) {
+      const model = this.terrainModels.get(target);
+      if (!model) throw Error("grass target needs a unique earlier root model named " + target);
+      source = model;
+    } else {
+      const temporary = new THREE.Group();
+      this.inScope(temporary, () => {
+        this.resetFrame();
+        this.inTerrain = true;
+        try {
+          this.addChildren(temporary, node.surface!);
+        } finally {
+          this.inTerrain = false;
+        }
+      });
+      source = temporary;
+    }
+    if (part) {
+      const matches: THREE.Object3D[] = [];
+      source.traverse(o => {
+        if (o !== source && (o.userData.name === part || o.name === part)) matches.push(o);
+      });
+      if (matches.length !== 1) throw Error("grass node needs a unique mesh or group named " + part);
+      source = matches[0]!;
+    }
+    const boundary = node.boundary?.map(value => {
+      const pair = this.fieldNumbers("point", value, 2);
+      if (pair.length !== 2) throw Error("grass boundary needs point X Z");
+      return new THREE.Vector2(pair[0], pair[1]);
+    });
+    const fields = node.fields.filter(f => !["target", "node"].includes(f.name));
+    const terrain = terrainSurface(source, boundary, n => this.chargeEstimate(n));
+    return turf(fields, (...args) => this.fieldNumbers(...args), terrain);
   }
 
   /** One to `most` finite numbers of a camera's or a light's field. Stricter

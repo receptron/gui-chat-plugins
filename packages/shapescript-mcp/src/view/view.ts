@@ -44,7 +44,7 @@ import {
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import { HATENA_REF, HATENA_REF_010, ANI_AVATAR, ANI_CREDITS_URL, isAvatarRef } from "../ani";
 import { loadMapAsset, type MapAsset, loadMapInput, mapData, type MapInput, loadMapFile, type MapFile, type FileBridge } from "./mapFile";
-import {loadGlb} from "@gui-chat-plugin/shapescript";
+import {loadModelAsset} from "../modelAsset";
 import { VIEW_REVISION, texturesIn } from "../textures";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import {
@@ -85,7 +85,7 @@ const pageIn = (): Page | null => {
       document.getElementById("shared")?.textContent ?? "",
     ) as Page & { asset?: unknown };
     const key = (kept.asset as { textureKey?: string } | undefined)?.textureKey;
-    if(key?.endsWith(".glb"))kept.modelUrl=location.origin+"/api/textures/"+kept.id+"/"+key;
+    if(key && /\.(glb|zip)$/.test(key))kept.modelUrl=location.origin+"/api/textures/"+kept.id+"/"+key;
     else if (key) kept.mapAsset = sharedMap(location.origin, kept.id, key);
     const textures = texturesIn(kept.asset);
     if (textures) kept.textures = textures;
@@ -1372,21 +1372,21 @@ let askedData: unknown;
 let delivery = 0;
 let loading: {id:string; data:unknown; promise:ReturnType<typeof loadMapFile>} | undefined;
 
-let modelLoad: { url: string; promise: ReturnType<typeof loadGlb> } | undefined;
+let modelLoad: { url: string; promise: ReturnType<typeof loadModelAsset> } | undefined;
 async function fetchGlb(url: string) {
   if (
-    !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.glb)$/.test(
+    !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.(glb|zip))$/.test(
       url,
     )
   )
-    throw Error("Invalid GLB link");
+    throw Error("Invalid model link");
   const r = await fetch(url, {
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",
   });
-  if (!r.ok) throw Error("GLB unavailable or expired.");
-  return loadGlb(new Uint8Array(await r.arrayBuffer()));
+  if (!r.ok) throw Error("Model unavailable or expired.");
+  return loadModelAsset(new Uint8Array(await r.arrayBuffer()));
 }
 
 function displayResult(value: unknown, source = "toolresult"): boolean {
@@ -1402,14 +1402,14 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
       return;
     }
     if (modelLoad?.url !== url) modelLoad = { url, promise: fetchGlb(url) };
-    if (!shown) say("Loading GLB…");
+    if (!shown) say("Loading model…");
     void modelLoad.promise.then(
       (model) => {
         if (mine === delivery)
           show({
             ...next,
             modelUrl: url,
-            models: new Map([["model.glb", model]]),
+            models: model,
           });
       },
       (error) => {

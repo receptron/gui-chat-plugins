@@ -4,7 +4,7 @@
 // host and fetches nothing but the files of the avatars and motions.
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import type { AnimationJob, WireResult } from "../animation";
-import { loadGlb } from "@gui-chat-plugin/shapescript";
+import { loadModelAsset } from "../modelAsset";
 import { texturesIn } from "../textures";
 import { aniFilesOf, createAniLoader } from "./ani";
 import { createReviewer, reviewTimes } from "./review";
@@ -66,14 +66,7 @@ async function run(job: AnimationJob): Promise<WireResult> {
     stage.supply(
       texturesIn(job.textures),
       job.glb
-        ? new Map([
-            [
-              "model.glb",
-              await loadGlb(
-                Uint8Array.from(atob(job.glb), (c) => c.charCodeAt(0)),
-              ),
-            ],
-          ])
+        ? await loadModelAsset(Uint8Array.from(atob(job.glb), (c) => c.charCodeAt(0)))
         : undefined,
     );
     stage.fonts(job.fonts);

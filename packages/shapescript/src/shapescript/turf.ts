@@ -18,11 +18,28 @@ const V = THREE.Vector3;
 export function turf(
   fields: SceneField[],
   read: (name: string, value: Expression, n: number) => number[],
+  terrain?: ReturnType<typeof import("./terrain").terrainSurface>,
 ) {
   const vals = new Map<string, number[]>();
   let type = "",
     mow = "";
   for (const { name, value } of fields) {
+    if (
+      terrain &&
+      [
+        "size",
+        "position",
+        "slope",
+        "undulation",
+        "putt",
+        "start",
+        "resistance",
+        "cup",
+        "green",
+        "bunker",
+      ].includes(name)
+    )
+      throw Error("grass " + name + " requires generated terrain");
     if (vals.has(name)) throw Error("grass duplicate " + name);
     if (name === "type" || name === "mowing") {
       const word =
@@ -153,32 +170,39 @@ export function turf(
         : zone(x, z) < 0.32
           ? cuts[2]
           : cut;
-  const ground = new THREE.PlaneGeometry(w, d, 128, 128).rotateX(-Math.PI / 2);
+  const ground =
+    terrain?.ground ??
+    new THREE.PlaneGeometry(w, d, 128, 128).rotateX(-Math.PI / 2);
   const p = ground.getAttribute("position"),
     distances = [];
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i),
-      z = p.getZ(i),
-      b = pit(x, z);
-    const y =
-      x * sx +
-      z * sz +
-      wave *
-        (0.66 * Math.sin((x * 6) / w + phase) * Math.cos((z * 7) / d) +
-          0.34 * Math.sin((z * 9) / d + (x * 3) / w + phase));
-    p.setY(
-      i,
-      y -
-        (sand
-          ? Math.min(rx, rz) *
-            0.24 *
-            (1 - THREE.MathUtils.smoothstep(b, -Math.min(rx, rz) * 0.72, 0.1))
-          : 0),
+  if (!terrain) {
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        z = p.getZ(i),
+        b = pit(x, z);
+      const y =
+        x * sx +
+        z * sz +
+        wave *
+          (0.66 * Math.sin((x * 6) / w + phase) * Math.cos((z * 7) / d) +
+            0.34 * Math.sin((z * 9) / d + (x * 3) / w + phase));
+      p.setY(
+        i,
+        y -
+          (sand
+            ? Math.min(rx, rz) *
+              0.24 *
+              (1 - THREE.MathUtils.smoothstep(b, -Math.min(rx, rz) * 0.72, 0.1))
+            : 0),
+      );
+      distances.push(zone(x, z), b);
+    }
+    ground.setAttribute(
+      "edges",
+      new THREE.Float32BufferAttribute(distances, 2),
     );
-    distances.push(zone(x, z), b);
+    ground.computeVertexNormals();
   }
-  ground.setAttribute("edges", new THREE.Float32BufferAttribute(distances, 2));
-  ground.computeVertexNormals();
   // Match the two triangles of PlaneGeometry, including along the diagonal.
   function elevation(x: number, z: number) {
     const u = clamp((x / w + 0.5) * 128, 0, 128),
@@ -195,6 +219,12 @@ export function turf(
           p.getY(i + 129) * (1 - f);
   }
   const mat = new THREE.MeshStandardMaterial({ color: grass, roughness: 0.94 });
+  if (terrain) {
+    // Keep the original surface visible outside the polygon.
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -1;
+    mat.polygonOffsetUnits = -1;
+  }
   mat.onBeforeCompile = (shader) => {
     const params = {
       cutInfo: new THREE.Vector4(Math.cos(a), Math.sin(a), stripe, pattern),
@@ -253,19 +283,27 @@ export function turf(
     roots: number[] = [],
     indices: number[] = [];
   for (let i = 0; i < count; i++) {
-    const x = (random() - 0.5) * w,
-      z = (random() - 0.5) * d,
+    const anchor = terrain?.sample(random);
+    const x = anchor?.x ?? (random() - 0.5) * w,
+      z = anchor?.z ?? (random() - 0.5) * d,
       c = surface(x, z);
     if (c.name === "bunker" || (cup && Math.hypot(x - cx, z - cz) < 0.056))
       continue;
     const h = (c === cut ? height : c.height) * (0.6 + random() * 0.65);
     if (!h) continue;
-    const y = elevation(x, z),
+    const y = anchor?.y ?? elevation(x, z),
       leaf = c === cut ? grass : new THREE.Color(c.color);
     const breadth = Math.min(0.003, h * 0.09),
       angle = random() * Math.PI * 2,
       dx = Math.cos(angle),
       dz = Math.sin(angle);
+    // Keep all three blade bases tangent to the sampled face, even on a bank.
+    const normal = terrain?.normal;
+    const slope =
+      normal && normal.y > 1e-6
+        ? -(normal.x * dx + normal.z * dz) / normal.y
+        : 0;
+    const tangent = 1 / Math.hypot(1, slope);
     const intensity = 0.74 + random() * 0.56,
       lean = 0.12 + random() * 0.51;
     for (let j = 0; j < 3; j++) {
@@ -278,14 +316,14 @@ export function turf(
         [0.7, 0.59],
         [0, 1],
       ] as const) {
-        const s = offset + side * breadth,
+        const s = (offset + side * breadth) * tangent,
           l = h * (lean * t * t + j * 0.13 * t);
         points.push(
           x + s * dx + l * dz,
-          y + t * h * (1 - 0.11 * j),
+          y + slope * s + t * h * (1 - 0.11 * j),
           z + s * dz - l * dx,
         );
-        roots.push(y);
+        roots.push(y + slope * s);
         const b = (0.7 + t * 0.52) * intensity;
         colors.push(leaf.r * b, leaf.g * b, leaf.b * b);
         if (wind) weights.push(t * t * h * wind * 0.45);
@@ -320,7 +358,24 @@ export function turf(
           "#include <begin_vertex>\n transformed.y=mix(position.y,rootY-.005,smoothstep(5.,18.,distance(cameraPosition,(modelMatrix*vec4(position,1.)).xyz)));",
         );
     };
-    object.add(new THREE.Mesh(geo, blades));
+    const tufts = new THREE.Mesh(geo, blades);
+    if (terrain) {
+      // Beyond the shader fade, skip drawing all blade triangles. Restore the
+      // range for exports and other cameras immediately after the draw.
+      geo.computeBoundingSphere();
+      const world = new THREE.Sphere(),
+        eye = new THREE.Vector3();
+      tufts.onBeforeRender = (_renderer, _scene, camera) => {
+        world.copy(geo.boundingSphere!).applyMatrix4(tufts.matrixWorld);
+        eye.setFromMatrixPosition(camera.matrixWorld);
+        geo.setDrawRange(
+          0,
+          world.distanceToPoint(eye) > 18 + height ? 0 : Infinity,
+        );
+      };
+      tufts.onAfterRender = () => geo.setDrawRange(0, Infinity);
+    }
+    object.add(tufts);
     if (wind) {
       const rest = pos.clone();
       sway = (time) => {

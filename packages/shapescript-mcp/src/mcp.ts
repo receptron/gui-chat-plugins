@@ -100,7 +100,7 @@ import {
   MOST_PICTURES,
   picturesIn,
 } from "./pictures";
-import {loadGlb} from "@gui-chat-plugin/shapescript";
+import {loadModelAsset,isZip} from "./modelAsset";
 import { partDirectives } from "@gui-chat-plugin/shapescript";
 import {
   partHelp,
@@ -1037,7 +1037,7 @@ function toolsOf(env: McpEnv): unknown[] {
         description: modelHelp+" "+transfer + " " + (drafts.description ?? tool.description),
         inputSchema: {...inputSchema, properties: {
           ...inputSchema.properties,
-          model_id:{type:"string",pattern:"^[a-f0-9]{32}$",description:"ID from upload_model for model.glb"},
+          model_id:{type:"string",pattern:"^[a-f0-9]{32}$",description:"ID from upload_model for model.glb or terrain ZIP"},
           texture_id: {type:"string",pattern:"^[a-f0-9]{32}$",description:"ID from upload_texture. Do not also send textureImage or texture.png bytes."},
         }},
       } : {}),
@@ -1218,24 +1218,21 @@ async function build(
     // coordinates (a character's head): the pictures drawn here show plain
     // colours.
     nodes = parseShapeScript(script);
-    const model = more.glb && (await loadGlb(more.glb.bytes, false));
-    if (model) model.userData.importedGlb = true;
+    const model = more.glb && (await loadModelAsset(more.glb.bytes, false));
+    let usedModel = false;
     fonts = await loadFonts(script, more.fontFetch);
     group = astToThreeJS(nodes, {
       fonts,
-      ...(model ? { models: new Map([["model.glb", model]]) } : {}),
+      ...(model ? {
+        models: model,
+        onModelUsed: () => { usedModel = true; },
+      } : {}),
       textures: assets,
       drawTextures: "mapped",
       vrm: ani.library,
     });
-    if (model) {
-      let used = false;
-      group.traverse((o) => {
-        if (o.userData.importedGlb) used = true;
-      });
-      if (!used)
-        throw Error('Unused model_id. Place model "model.glb" in the scene.');
-    }
+    if (model && !usedModel)
+      throw Error('Unused model_id. Place terrain or model "model.glb" in the scene.');
   } catch (cause) {
     const error = diagnosed(cause, "EVALUATION_ERROR");
     return {
@@ -1633,7 +1630,7 @@ async function share(
     const data = pixels?.data;
     assetKey =
       !pixels || !data
-        ? "permanent/" + crypto.randomUUID().replaceAll("-", "") + ".glb"
+        ? "permanent/" + crypto.randomUUID().replaceAll("-", "") + (env.glb && isZip(env.glb.bytes)?".zip":".glb")
         : `permanent/${crypto.randomUUID().replaceAll("-", "")}-${pixels.width}-${pixels.height}-${crc32(data)}.png`;
     // A failed or interrupted publish leaves a collectible object. Only
     // committing this exact key in works makes the object accessible.
@@ -1768,7 +1765,7 @@ async function open(
     const store = env.textureStore;
     const png = await store?.shared(shape.assetKey);
     if (!store || !png) return failed("Shared texture unavailable.");
-    if(shape.assetKey.endsWith(".glb")){
+    if(/\.(glb|zip)$/.test(shape.assetKey)){
       glb={bytes:png,url:store.origin+"/api/textures/"+shape.id+"/"+shape.assetKey};
     }else{
     const ref = sharedViewMap(store.origin, shape.id, shape.assetKey);
@@ -2023,11 +2020,11 @@ async function dispatch(
       store = env.textureStore,
       sharing = sharingOf(env);
     if (!store || !sharing || !signsIn(env))
-      return failed("GLB storage unavailable.");
+      return failed("Model storage unavailable.");
     if (!user)
-      return text("Sign in to use private GLB files.", {
+      return text("Sign in to use private model files.", {
         isError: true,
-        _meta: signInMeta(request, sharing.site, "Sign in to use GLB files"),
+        _meta: signInMeta(request, sharing.site, "Sign in to use model files"),
       });
     if (user.blocked) return failed("Account blocked.");
     try {
@@ -2043,13 +2040,13 @@ async function dispatch(
       )
         return failed("Expected model_id from upload_model.");
       const file = await store.read(user.id, id);
-      if (!file) return failed("GLB unavailable or expired. Upload again.");
+      if (!file) return failed("Model unavailable or expired. Upload again.");
       calling = {
         ...calling,
         env: { ...env, glb: { bytes: file.png, url: file.url } },
       };
     } catch (e) {
-      return failed("GLB upload or lookup failed: " + whyNot(e));
+      return failed("Model upload or lookup failed: " + whyNot(e));
     }
   }
   const { env } = calling;
@@ -2596,7 +2593,7 @@ async function present(
     };
   }
   const how = draft
-    ? ` with { "draft": "${draft}" }${env.glb?" and the same model_id with permission to publish the entire GLB":""}`
+    ? ` with { "draft": "${draft}" }${env.glb?" and the same model_id with permission to publish the entire GLB or terrain ZIP":""}`
     : voiced
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
@@ -2607,7 +2604,7 @@ async function present(
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
     : "";
   return withPicture(
-    `"${title}" ${env.glb ? "was sent to the View with the GLB. The CPU preview uses base colours only. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "is shown to the user"}: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still use Open in Browser followed by Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+    `"${title}" ${env.glb ? "was sent to the View with the uploaded model. The CPU preview uses base colours only. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "is shown to the user"}: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still use Open in Browser followed by Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
       built.hasOverlap
         ? `For unintended intersections, fix the motion and recheck before calling ${PRESENT_TOOL} again. If unresolved, tell the user which parts overlap and when. Intentional overlaps can stay.`
         : warned

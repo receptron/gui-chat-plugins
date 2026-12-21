@@ -76,8 +76,8 @@ export function publishDialog(
         )) +
     (info.modelId
       ? tr(
-          "Anyone can download the entire GLB and view the source.",
-          "GLBファイル全体とソースコードが公開されます。",
+          "Anyone can download the entire GLB or terrain ZIP and view the source.",
+          "GLBまたは地形ZIPの全内容とソースコードが公開されます。",
         )
       : map
         ? tr(

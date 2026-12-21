@@ -1089,3 +1089,49 @@ its OFL in that directory. Sources from Google Fonts include
 [Zen Maru Gothic](https://github.com/google/fonts/tree/main/ofl/zenmarugothic)
 and [Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes).
 See `scripts/font-outlines.py` for regeneration.
+
+### Registered terrain
+
+Call `upload_model` once with a terrain ZIP (up to 12 MB) and pass its
+`model_id` to check, present, render and share. A scene uses one uploaded model.
+Publishing copies **the entire ZIP**, including optional metadata and routing.
+Check redistribution rights and include any required attribution before sharing.
+
+```shapescript
+terrain {
+  heightMap "height.f32"
+  surfaceMap "surface.u8"
+  surface 2 rough
+  mowing checker
+  stripe 5
+  direction 30
+}
+```
+
+Use a single-disk, unencrypted ZIP (store or deflate, no archive comment).
+At the root include little-endian Float32 heights in metres and unsigned
+8-bit surface codes, both row-major, up to 12,000,000 bytes each. Include
+`terrain.json` (up to 16 KiB) with the two grid registrations. The original
+Kukio archive is recognized by its README formulas. Optional files are
+`README.txt` (32 KiB) and `routing.jsonl` (1 MB). Routing is preserved but
+does not draw flags or paths automatically.
+
+```json
+{
+  "size": [100, 80],
+  "datum": 120,
+  "height": [101, 81, 50, 1, 0, 40, 0, 1],
+  "surface": [201, 161, 100, 2, 0, 80, 0, 2]
+}
+```
+
+Size is width and depth in metres, centered at X=Z=0, X east and Z south.
+For each grid use [columns, rows, c, a, b, r, d, e]. Sample column c+aX+bZ
+and row r+dX+eZ with edge clamping. Local Y is bilinear height minus datum.
+The viewer adjusts mesh resolution by camera distance. The surface texture
+uses the full mask and blends adjacent colors. Defaults are 0 other, 1 and
+2 rough, 3 fairway, 4 green, 5 tee, 6 bunker, 7 path, 8 road and 9 water.
+Override any byte code with a surface line. Use firstcut only where known.
+Mowing supports none, stripes and checker, stripe width in metres and direction
+in degrees. Terrain is visual only. Ball physics and rolling resistance do not
+sample these grids.

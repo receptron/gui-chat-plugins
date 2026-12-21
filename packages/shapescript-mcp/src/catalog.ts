@@ -60,9 +60,15 @@ const groups: Record<string, Entry[]> = {
       "tree { type oak }",
     ],
     [
+      "terrain",
+      "LiDAR terrain ZIP with independent height and surface maps",
+      "標高 高さマップ 地表マスク lidar dem heightmap surfacemap 地形データ",
+      'terrain {\n  heightMap "height.f32"\n  surfaceMap "surface.u8"\n  surface 2 rough\n  mowing checker\n  stripe 5\n}',
+    ],
+    [
       "grass",
-      "Grass and golf turf",
-      "芝生 草むら 芝 ゴルフ場 グリーン フェアウェイ turf lawn fairway green bunker putt 芝草 パット",
+      "Grass and golf turf on generated terrain or a mesh",
+      "芝生 草むら 芝 ゴルフ場 グリーン フェアウェイ turf lawn fairway green bunker putt 芝草 パット 地形 実測 フェアウェー lidar terrain boundary mowing rough",
       "grass { type fairway }",
     ],
     [

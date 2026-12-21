@@ -213,9 +213,12 @@ export type SceneNode =
   | {
       type: "nature";
       kind: import("./nature").NatureKind;
+      surface?: SceneNode[];
+      boundary?: Expression[];
       line: number;
       fields: SceneField[];
     }
+  | { type: "terrain"; line: number; fields: SceneField[] }
   | { type: "overlay"; line: number; fields: SceneField[] }
   | { type: "postprocess"; line: number; fields: SceneField[] }
   | ParticlesNode

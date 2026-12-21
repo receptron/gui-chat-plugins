@@ -207,6 +207,8 @@ describe("the tools", () => {
       ["ocean", /water \{/], ["雲", /cirrus/], ["天の川", /milkyWay/],
       ["物理演算", /physics/], ["影",/shadow true/], ["木目", /grain/],
       ["芝生", /fairway/], ["PARTICLES",/particles glow/],
+      ["LiDAR", /target "Course"[\s\S]*boundary \{/],
+      ["実測地形", /surface \{ model "model.glb"/],
       ["xxxxunknown",/No matching section/],
     ] as const) {
       const answer = wordsOf(await callTool("search_features",{query}));

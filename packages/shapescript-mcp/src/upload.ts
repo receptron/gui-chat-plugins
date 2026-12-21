@@ -14,7 +14,7 @@ export interface TextureStore {
   shared(key: string): Promise<Uint8Array | null>;
   allow(owner: string): Promise<boolean>;
   convert(bytes: Uint8Array): Promise<Uint8Array>;
-  save(owner: string, png: Uint8Array, kind?: "glb"): Promise<string>;
+  save(owner: string, png: Uint8Array, kind?: "glb" | "zip"): Promise<string>;
   read(
     owner: string,
     id: string,

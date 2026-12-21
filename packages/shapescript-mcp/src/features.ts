@@ -150,7 +150,8 @@ const preferredSections: Record<string, RegExp> = {
   functions: /^### Built-in Functions/,
   units: /^UNITS /,
   shadow: /^- A light /,
-  grass: /^- (Golf turf|Plant root)/,
+  terrain: /^- Terrain ZIP/,
+  grass: /^- (Surveyed golf terrain|Golf turf)/,
   sky: /^- Outdoor backgrounds/,
   for: /^### Control Flow/,
   motion: /^- animate /,
@@ -209,7 +210,7 @@ export function searchFeatures(query: string, reference: string): string {
       .sort((a, b) => a.index - b.index);
     for (const hit of ranked
       .filter((hit) => hit.index < 25 || hit === ranked[0])
-      .slice(0, 2)) {
+      .slice(0, key === "grass" ? 3 : 2)) {
       if (!results.includes(hit.text) && hit.text.length <= 6500)
         results.push(hit.text);
     }

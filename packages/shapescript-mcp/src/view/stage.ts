@@ -4,6 +4,7 @@ import {castVoice} from "../characters";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
+  surveyLOD,
   VIEWER_FOV,
   astToThreeJS,
   createModelDisplay,
@@ -148,7 +149,9 @@ export function makeStage(holder: HTMLElement): Stage {
   const screen = new THREE.OrthographicCamera(0, 1, 1, 0, 0, 2);
   screen.position.z = 1;
   const labels: Array<(t: number, w: number) => void> = [];
+  let detail: ReturnType<typeof surveyLOD> | undefined;
   const renderScene = () => {
+    detail?.(camera.position);
     if (fx) fx.render(scene, camera, playback?.time);
     else renderer.render(scene, camera);
     if (labels.length) {
@@ -186,6 +189,7 @@ export function makeStage(holder: HTMLElement): Stage {
     release(model);
     model = undefined;
     display = undefined;
+    detail = undefined;
   };
   let models:ReadonlyMap<string,THREE.Group>|undefined;
   let assets: TextureAssets | undefined;
@@ -268,6 +272,7 @@ export function makeStage(holder: HTMLElement): Stage {
       const motion = motionReach(group);
       const reach = motion?.room ?? null;
       display = createModelDisplay(group);
+      detail = surveyLOD(group);
       scene.add(display.object);
       const info = sceneInfoOf(group);
       for (const c of info.overlays ?? []) {

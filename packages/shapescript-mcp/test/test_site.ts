@@ -1648,6 +1648,12 @@ it("keeps private GLB bytes out of the bridge and publishes an independent copy"
     script: 'model "model.glb" { size 2 }',
     model_id,
   };
+  const mapped = await tool(env, PRESENT_TOOL, {
+    ...args,
+    script: 'grass {\n type green\n count 2\n surface { model "model.glb" }\n}',
+  }, token);
+  assert.equal(mapped.isError, undefined, wordsOf(mapped));
+  assert.equal((mapped._meta?.shape as { modelUrl: string }).modelUrl, url);
   const shown = await tool(env, PRESENT_TOOL, args, token);
   assert.equal(shown.isError, undefined, wordsOf(shown));
   assert.equal((shown._meta?.shape as { modelUrl: string }).modelUrl, url);
@@ -1951,4 +1957,54 @@ B`,
   const bytes = await env.textureStore.shared(String(key));
   assert.ok(bytes);
   assert.equal((await readMap(bytes)).data[0], 80);
+});
+
+it("uses a private survey ZIP and retains the complete archive for a shared scene", async () => {
+  const { zipSync } = await import("three/examples/jsm/libs/fflate.module.js");
+  const { features } = await import("../src/catalog");
+  const { loadModelAsset } = await import("../src/modelAsset");
+  const grid = [2,2,0.5,0.5,0,0.5,0,0.5];
+  const files = {
+    "terrain.json": new TextEncoder().encode(JSON.stringify({size:[2,2],height:grid,surface:grid,datum:0})),
+    "height.f32": new Uint8Array(new Float32Array([0,1,2,3]).buffer),
+    "surface.u8": new Uint8Array([3,4,5,6]),
+  };
+  const bytes = zipSync(files);
+  await assert.rejects(loadModelAsset(bytes.slice(0,-1)), /ZIP/);
+  await assert.rejects(loadModelAsset(zipSync({...files, "extra.txt":files["surface.u8"]})), /Unexpected/);
+  const damaged = zipSync(files, {level:0});
+  damaged[30+"terrain.json".length] = 0;
+  await assert.rejects(loadModelAsset(damaged), /Damaged/);
+  const {env, token} = await member();
+  const model_id = "b".repeat(32);
+  const url = ORIGIN + "/api/textures/" + model_id + "?token=" + "3".repeat(32);
+  let owner = "";
+  env.textureStore = {
+    ...memoryStore(),
+    async save(user, data, kind) {
+      assert.equal(kind, "zip");
+      assert.deepEqual(data, bytes);
+      owner = user;
+      return model_id;
+    },
+    async read(user,id) {
+      return user===owner && id===model_id ? {url,png:bytes} : null;
+    },
+  };
+  env.fetch = async () => new Response(bytes.slice(),{headers:{"content-type":"application/zip"}});
+  const file={file_id:"file-terrain",file_name:"course.zip",download_url:"https://files.oaiusercontent.com/course"};
+  const uploaded=await tool(env,"upload_model",{file},token);
+  assert.equal(uploaded.structuredContent?.model_id,model_id,wordsOf(uploaded));
+  const script=features.find(f=>f.name==="terrain")!.example;
+  const shown=await tool(env,PRESENT_TOOL,{script,title:"Course",model_id},token);
+  assert.equal(shown.isError,undefined,wordsOf(shown));
+  assert.equal((shown._meta?.shape as {modelUrl:string}).modelUrl,url);
+  const shared=await tool(env,SHARE_TOOL,{draft:shown.structuredContent?.draft,model_id,acceptLicense:true},token);
+  assert.equal(shared.isError,undefined,wordsOf(shared));
+  owner="";
+  const opened=await tool(env,SHOW_TOOL,{shape:shared.structuredContent?.id});
+  assert.equal(opened.isError,undefined,wordsOf(opened));
+  const link=(opened._meta?.shape as {modelUrl:string}).modelUrl;
+  assert.match(link,/permanent\/[a-f0-9]{32}\.zip$/);
+  assert.deepEqual(await env.textureStore.shared(link.slice(link.indexOf("permanent/"))),bytes);
 });

@@ -2136,6 +2136,7 @@ export class Parser {
         "rainbow",
         "tree",
         "grass",
+        "terrain",
       ].some((k) => this.isOwnBlock(token, k)) ||
       this.isParticlesBlock(token) ||
       this.isDialogueBlock(token) ||
@@ -2508,7 +2509,7 @@ export class Parser {
 
   /** `{ name value … }`, one field a line, from its opening brace to past its
    *  closing one. */
-  private parseSceneFields(type: string): SceneField[] {
+  private parseSceneFields(type: string, terrain?: { surface?: SceneNode[]; boundary?: Expression[] }): SceneField[] {
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     const fields: SceneField[] = [];
@@ -2526,6 +2527,32 @@ export class Parser {
           token.line,
           token.column,
         );
+      if (terrain && (token.value === "surface" || token.value === "boundary")) {
+        const field = token.value;
+        if (terrain[field]) throw new ParseError("Duplicate grass " + field, token.line, token.column);
+        this.advance();
+        if (field === "surface") terrain.surface = this.parseBlock();
+        else {
+          const points = this.parseSceneFields("boundary");
+          if (points.some(p => p.name !== "point"))
+            throw new ParseError("Expected boundary point X Z", token.line, token.column);
+          terrain.boundary = points.map(p => p.value);
+        }
+        this.expectEndOfStatement();
+        this.skipNewlines();
+        continue;
+      }
+      if (type === "terrain" && token.value === "surface") {
+        this.advance();
+        const code = this.expect(TokenType.NUMBER);
+        const style = this.advance();
+        if (!Number.isInteger(code.value) || typeof style.value !== "string" || style.line !== token.line)
+          throw new ParseError("Expected surface ID style", token.line, token.column);
+        fields.push({ name: "surface" + code.value, value: { type: "string", value: style.value } });
+        this.expectEndOfStatement();
+        this.skipNewlines();
+        continue;
+      }
       const block = isSceneBlock(type) ? type : undefined;
       const keyed = block ? STAGE_KEY_WORDS[block] : undefined;
       if (
@@ -6580,13 +6607,14 @@ export class Parser {
           ] as const)
             if (this.isOwnBlock(token, kind)) {
               this.advance();
-              return {
-                type: "nature",
-                kind,
-                line: token.line,
-                fields: this.parseSceneFields(kind),
-              };
+              const terrain = kind === "grass" ? {} : undefined;
+              const fields = this.parseSceneFields(kind, terrain);
+              return { type: "nature", kind, line: token.line, fields, ...terrain };
             }
+          if (this.isOwnBlock(token, "terrain")) {
+            this.advance();
+            return { type: "terrain", line: token.line, fields: this.parseSceneFields("terrain") };
+          }
           if (this.isOwnBlock(token, "overlay")) {
             this.advance();
             return { type: "overlay", line: token.line, fields: this.parseSceneFields("overlay") };
