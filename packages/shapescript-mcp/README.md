@@ -131,7 +131,10 @@ A model that moves has two more buttons in that row, made in the page with nothi
 - **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
   from time 0 to the end of the motion. In a chat, press **Download Movie** once it is ready.
   Both the button and the menu use the host's download feature when available.
-  Otherwise they use a browser download. If the frame blocks it, paste the local
+  The View shows the recording size and, for host downloads, its Base64 size.
+  Failed requests show the error code and message when provided. A timeout means
+  the host did not confirm the request within 15 seconds.
+  Without host support they use a browser download. If the frame blocks it, paste the local
   blob URL into a new tab in the same browser and save from the video player
   before closing the View. **Share file** appears where supported.
   Retry until you dismiss the file, finish another movie, change models or close the view.

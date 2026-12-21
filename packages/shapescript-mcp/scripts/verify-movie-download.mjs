@@ -116,7 +116,20 @@ try {
         });
       if (m.method === "ui/download-file") {
         window.downloads.push(m.params.contents[0].resource);
-        reply({ isError: window.downloads.length === 1 });
+        if (window.downloads.length === 1) return reply({ isError: true });
+        if (window.downloads.length === 2)
+          return reply({ isError: true, code: 413, message: "Too large" });
+        if (window.downloads.length === 3)
+          return source.postMessage(
+            {
+              jsonrpc: "2.0",
+              id: m.id,
+              error: { code: -32001, message: "Host refused file" },
+            },
+            "*",
+          );
+        if (window.downloads.length === 4) return; // No host confirmation.
+        reply({ isError: false });
       }
     });
     frame.srcdoc = frame.srcdoc + " ";
@@ -126,11 +139,24 @@ try {
   await local.waitForSelector("button#download-movie", { timeout: 15000 });
   assert.equal(await local.$("#host-movie, #local-movie, #upload-movie"), null);
   assert.equal(await page.evaluate(() => window.downloads.length), 0);
-  await local.click("#download-movie");
-  await local.waitForFunction(
-    () => document.getElementById("movie-file").innerText.includes("retry"),
-    { timeout: 5000 },
-  );
+  const sizes = () => local.$eval("#movie-sizes", (e) => e.textContent);
+  const before = await sizes();
+  for (const expectedError of [
+    "isError without details",
+    "413 · Too large",
+    "-32001",
+    "No download confirmation after 15 s",
+  ]) {
+    await local.click("#download-movie");
+    await local.waitForFunction(
+      () => document.getElementById("movie-file").innerText.includes("retry"),
+      { timeout: 20000 },
+    );
+    const status = await local.$eval("#movie-file", (e) => e.innerText);
+    assert.ok(status.includes(expectedError), status);
+    if (expectedError === "-32001") assert.match(status, /Host refused file/);
+    assert.equal(await sizes(), before);
+  }
   await local.click("#get");
   await local.click("button#menu-movie");
   await local.waitForFunction(
@@ -141,8 +167,17 @@ try {
     { timeout: 5000 },
   );
   const downloads = await page.evaluate(() => window.downloads);
-  assert.equal(downloads.length, 2);
-  assert.deepEqual(downloads[0], downloads[1]);
+  assert.equal(downloads.length, 5);
+  for (const file of downloads) assert.deepEqual(file, downloads[0]);
+  const encoded = downloads[0].blob;
+  const expectedSizes = await local.evaluate(
+    (raw, base64) =>
+      `Movie ${raw.toLocaleString()} bytes · Base64 ${base64.toLocaleString()} bytes`,
+    Buffer.from(encoded, "base64").length,
+    encoded.length,
+  );
+  assert.equal(before, expectedSizes);
+  assert.equal(await sizes(), before);
   assert.match(downloads[1].uri, /^file:\/\/\/local\.(mp4|webm)$/);
   assert.ok(Buffer.from(downloads[1].blob, "base64").length > 100);
   assert.equal(await local.$("#local-movie"), null);

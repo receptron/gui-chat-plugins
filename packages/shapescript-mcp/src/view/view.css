@@ -138,6 +138,7 @@ button:disabled {
   border-bottom: 1px solid var(--line);
   background: var(--raised);
 }
+#movie-sizes { flex-basis: 100%; color: var(--quiet); }
 #movie-file span {
   flex: 1 1 14em;
   color: var(--quiet);

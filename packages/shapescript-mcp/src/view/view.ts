@@ -205,9 +205,9 @@ async function hostDownload(
           resource: { uri: `file:///${name}`, mimeType, blob: base64(bytes) },
         },
       ],
-    })
-    .catch(() => ({ isError: true }));
-  return !answered.isError;
+    });
+  if (answered.isError) throw answered;
+  return true;
 }
 
 async function give(
@@ -215,7 +215,7 @@ async function give(
   name: string,
   mimeType: string,
 ): Promise<void> {
-  if (await hostDownload(bytes, name, mimeType)) return;
+  if (await hostDownload(bytes, name, mimeType).catch(() => false)) return;
   const address = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
   const link = el("a");
   link.href = address;
@@ -867,13 +867,29 @@ function discardMovie(): void {
   document.getElementById("movie-file")?.remove();
 }
 
+// Only display diagnostic fields. Never stringify the response or the movie.
+function downloadFailure(error: unknown): string {
+  const outer = error as { error?: unknown; isError?: boolean };
+  const detail = (outer?.error ?? error) as { code?: unknown; message?: unknown };
+  const code = detail?.code;
+  const message = typeof detail === "string" ? detail : detail?.message;
+  const reason = [
+    typeof code === "number" || typeof code === "string" ? String(code) : "",
+    typeof message === "string" ? message : "",
+  ].filter(Boolean).join(" · ").slice(0, 300);
+  return reason || (outer?.isError ? "Host returned isError without details" : "No error details");
+}
+
 function offerMovie({ bytes, name, mimeType, summary }: Made): void {
   discardMovie();
   const row = el("div", "movie-file");
   const status = el("span", "", `Ready · ${name} · ${summary}`);
   status.setAttribute("role", "status");
+  const sizes = el("small", "movie-sizes", `Movie ${bytes.length.toLocaleString()} bytes`);
   const file = new File([bytes], name, { type: mimeType });
   if (app.getHostCapabilities()?.downloadFile) {
+    // Padded Base64 is ASCII. Count it without encoding a second copy.
+    sizes.textContent += ` · Base64 ${(4 * Math.ceil(bytes.length / 3)).toLocaleString()} bytes`;
     // Both controls share one in-flight request. A denial leaves the recording
     // ready for a new user gesture and never triggers a second download.
     let pending = false;
@@ -882,14 +898,17 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
       pending = true;
       primary.setAttribute("disabled", "");
       status.textContent = "Requesting download…";
+      const deadline = AbortSignal.timeout(15000);
       try {
         const request = hostDownload(bytes, name, mimeType);
-        const accepted = await until(request, AbortSignal.timeout(15000));
+        const accepted = await until(request, deadline);
         status.textContent = accepted
           ? "Download requested."
-          : "Download declined or failed. You can retry.";
-      } catch {
-        status.textContent = "Download unconfirmed. You can retry.";
+          : "Host download unavailable. You can retry.";
+      } catch (error) {
+        status.textContent = deadline.aborted && error === deadline.reason
+          ? "No download confirmation after 15 s. You can retry."
+          : `Download failed. ${downloadFailure(error)}. You can retry.`;
       } finally {
         pending = false;
         primary.removeAttribute("disabled");
@@ -947,7 +966,7 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
     };
     row.append(share);
   }
-  row.append(close, status);
+  row.append(close, status, sizes);
   notice.after(row);
   primary.focus();
 }
