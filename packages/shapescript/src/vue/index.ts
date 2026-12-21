@@ -146,7 +146,7 @@ noise color C / bump B / scale S / seed N (any of them, on one line) draws a sol
 refraction ior 1.5 thickness T (after material glass, T about the shape's depth) makes glass that bends the OPAQUE shapes behind it (a lens, a crystal ball);
 texture "test-pattern" draws a generated grid on a sphere and projects it on any other shape (any other texture name is drawn only if the host supplied it, and reported otherwise), a root-level
 camera block (position X Y Z, orientation ROLL YAW PITCH, fov N: one field per line) is where the view opens,
-and root-level light blocks (color, position, orientation, spread, penumbra: one field per line) light it.
+and root-level light blocks (color, position, orientation, spread, penumbra, shadow: one field per line) light it.
 If presentShapeScript returns an error diagnostic, correct the script and retry; no visualization was created.
 
 Keep visualizations clear, well-organized, and use expressions and control flow.`;

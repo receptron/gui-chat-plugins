@@ -178,6 +178,9 @@ export interface ImpactMusic {
 
 /** What a script's `physics` worked out, besides the motion itself. */
 export interface ScriptPhysics {
+  /** Offset in model seconds. Omitted for a run starting at zero. */
+  start?: number;
+  /** Simulated seconds, excluding the initial hold. */
   duration: number;
   balls: PhysicsBodyName[];
   boxes: PhysicsBodyName[];
@@ -934,7 +937,7 @@ export function describePhysics(physics: ScriptPhysics): string {
         `${short(time)} s ${bodyLabel(ball)} on ${bodyLabel(other)} at ${short(speed)}`,
     );
   const rest = total - listed.length;
-  return `Physics: ${short(duration)} s, ${count(balls.length, "ball")}, ${count(boxes.length, "box", "boxes")}, ${count(total, "impact")}${listed.length > 0 ? ` (${listed.join("; ")}${rest > 0 ? `; and ${rest} more` : ""})` : ""}.${music ? ` ${describeMusic(music)}` : ""}`;
+  return `Physics: ${physics.start ? `start ${short(physics.start)} s, ` : ""}${short(duration)} s, ${count(balls.length, "ball")}, ${count(boxes.length, "box", "boxes")}, ${count(total, "impact")}${listed.length > 0 ? ` (${listed.join("; ")}${rest > 0 ? `; and ${rest} more` : ""})` : ""}.${music ? ` ${describeMusic(music)}` : ""}`;
 }
 
 /** What the impacts play, in a sentence. */

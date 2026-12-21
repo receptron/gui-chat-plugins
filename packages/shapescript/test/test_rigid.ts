@@ -70,3 +70,28 @@ it("rejects invalid masses and initial penetration", () => {
     /starts inside/,
   );
 });
+
+it("delays rigid bodies and their sound together", () => {
+  const model = build(`physics {
+start 25
+duration 2
+gravity 0
+box {
+name "bell"
+mass 1
+sound glockenspiel "C6" 1
+}
+ball {
+position -2 0 0
+velocity 2 0 0
+}
+}`);
+  const info = sceneInfoOf(model).physics;
+  const hit = info?.impacts[0]?.time;
+  assert.ok(hit && Math.abs(hit - 25.5) < 0.01);
+  assert.equal(info?.music?.notes[0]?.time, hit);
+  seekPose(model, 26);
+  assert.ok((model.getObjectByName("bell")?.position.x ?? 0) > 0);
+  seekPose(model, 24);
+  assert.equal(model.getObjectByName("bell")?.position.x, 0);
+});

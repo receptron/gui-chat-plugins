@@ -23,6 +23,51 @@ export default defineConfig({
     vue(),
     tailwindcss(),
     {
+      // The full Three LTC tables exceed the MCP response limit. Keep every
+      // fourth sample plus both endpoints and reconstruct the 64² lookup grid.
+      name: "compact-area-light",
+      transform(code, id) {
+        if (!id.endsWith("/lights/RectAreaLightTexturesLib.js")) return;
+        let count = 0;
+        const packed = code.replace(
+          /const LTC_MAT_([12]) = \[(.*?)\];/g,
+          (_, i, body: string) => {
+            const values = body
+              .split(",")
+              .map((v) => Number(v.replaceAll(" ", "")));
+            if (values.length !== 64 * 64 * 4 || !values.every(Number.isFinite))
+              throw Error("Unexpected LTC data");
+            const grid = Array.from({ length: 17 }, (_, j) =>
+              Math.min(63, j * 4),
+            );
+            const samples = grid.flatMap((y) =>
+              grid.flatMap((x) =>
+                values.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 4),
+              ),
+            );
+            const data = deflateRawSync(
+              new Uint8Array(new Float32Array(samples).buffer),
+            ).toString("base64");
+            count++;
+            return `const LTC_MAT_${i}=expand("${data}");`;
+          },
+        );
+        if (count !== 2) throw Error("Missing Three LTC data");
+        return `import {inflateSync} from "three/examples/jsm/libs/fflate.module.js";
+        function expand(data){
+          const source=new Float32Array(inflateSync(Uint8Array.from(atob(data),c=>c.charCodeAt(0))).buffer);
+          return Array.from({length:16384},(_,i)=>{
+            const x=(i>>2)%64,y=i>>8;
+            const index=((y>>2)*17+(x>>2))*4+(i%4);
+            const t=x%4/(x>=60?3:4),u=y%4/(y>=60?3:4);
+            const line=k=>source[k]*(1-t)+source[k+4]*t;
+            return line(index)*(1-u)+line(index+68)*u;
+          });
+        }
+        ${packed}`;
+      },
+    },
+    {
       // The MCP view ships as uncompressed HTML inside JSON. Keep the font
       // inline and lossless without spending 60 kB on outline coordinates.
       name: "pack-helvetiker",

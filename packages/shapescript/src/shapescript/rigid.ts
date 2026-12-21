@@ -3,6 +3,8 @@ import {
   Body,
   Box,
   GSSolver,
+  HingeConstraint,
+  Spring,
   Material,
   Sphere,
   Vec3,
@@ -23,8 +25,19 @@ import {
   type Triple,
 } from "./physics";
 
+export type Joint =
+  | { kind: "hinge"; axis: Triple; pivot: Triple; motor?: number }
+  | {
+      kind: "spring";
+      anchor: Triple;
+      stiffness: number;
+      damping: number;
+      restLength: number;
+    };
+
 export interface RigidScene extends PhysicsScene {
   boxes: readonly (PhysicsScene["boxes"][number] & {
+    joint?: Joint;
     mass: number;
     velocity: Triple;
     angularVelocity: Triple;
@@ -128,6 +141,37 @@ export function simulateRigid(
     }
     world.addBody(body);
   }
+  // Append shapeless anchors after the bodies to preserve impact/path indices.
+  const springs: Spring[] = [];
+  entries.forEach(({ data }, index) => {
+    if (!("joint" in data) || !data.joint) return;
+    const joint = data.joint;
+    const body = at(world.bodies, index);
+    const fixed = new Body({
+      mass: 0,
+      position: body.pointToWorldFrame(
+        new Vec3(...(joint.kind === "hinge" ? joint.pivot : joint.anchor)),
+      ),
+    });
+    world.addBody(fixed);
+    if (joint.kind === "hinge") {
+      const axisA = new Vec3(...joint.axis);
+      const hinge = new HingeConstraint(body, fixed, {
+        pivotA: new Vec3(...joint.pivot),
+        axisA,
+        axisB: body.vectorToWorldFrame(axisA),
+      });
+      if (joint.motor !== undefined) {
+        hinge.enableMotor();
+        hinge.setMotorSpeed(joint.motor);
+        body.allowSleep = false;
+      }
+      world.addConstraint(hinge);
+    } else {
+      body.allowSleep = false;
+      springs.push(new Spring(fixed, body, joint));
+    }
+  });
   function sample() {
     paths.forEach(({ times, positions, quaternions }, i) => {
       const { position: p, quaternion: q } = at(world.bodies, i);
@@ -143,6 +187,7 @@ export function simulateRigid(
   for (let step = 1; step <= steps; step++) {
     if (step % 16 === 1) checkBudget();
     const next = step === steps ? scene.duration : step / PHYSICS_RATE;
+    for (const spring of springs) spring.applyForce();
     world.step(next - time);
     for (const [key, speed] of contacts) {
       if (run.impacts.length < MAX_PHYSICS_IMPACTS)

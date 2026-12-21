@@ -111,6 +111,7 @@ export interface MaterialExpr {
 }
 
 export interface MaterialProperties {
+  finish?: SceneField[];
   color?: Color | Expression;
   opacity?: number | Expression;
   metallicity?: number | Expression;
@@ -209,9 +210,17 @@ export type SceneNode =
   | PhysicsBodyNode
   | JingleNode
   | FormationNode
+  | {
+      type: "nature";
+      kind: import("./nature").NatureKind;
+      line: number;
+      fields: SceneField[];
+    }
+  | { type: "postprocess"; line: number; fields: SceneField[] }
   | ParticlesNode
   | DialogueNode
   | TextNode
+  | { type: "model"; name: string; properties: ShapeProperties; line: number }
   | VrmNode
   | GroupNode
   | DetailNode
@@ -407,6 +416,7 @@ export type ShapePrimitive =
   | "polygon";
 
 export interface ShapeProperties extends MaterialProperties {
+  decal?: SceneField[][];
   position?: Vector3 | Expression;
   rotation?: Vector3 | Expression;
   orientation?: Vector3 | Expression; // Alias for rotation
@@ -475,6 +485,7 @@ export interface TransformNode {
 }
 
 export interface DefineNode {
+  part?: "export" | "import";
   type: "define";
   name: string;
   value?: Expression; // For variable definitions, or a function's result expression
@@ -1374,6 +1385,8 @@ export interface SkinLineNode {
  *  stand still. Worked out once, while the model is built. Not upstream's:
  *  an extension of this package. */
 export interface PhysicsNode {
+  /** Seconds on the model clock before the bodies start moving. */
+  start?: AnimateLine;
   type: "physics";
   /** 1-based line of the block's keyword; absent in a tree not parsed from
    *  source. */
@@ -1401,6 +1414,11 @@ export interface PhysicsBodyNode {
   velocity?: AnimateLine;
   mass?: AnimateLine;
   angularvelocity?: AnimateLine;
+  hinge?: AnimateLine;
+  pivot?: AnimateLine;
+  motor?: AnimateLine;
+  spring?: AnimateLine;
+  anchor?: AnimateLine;
   friction?: AnimateLine;
   restitution?: AnimateLine;
   /** `sound marimba "C5" 0.8`: what it plays each time it is struck. The
@@ -1424,6 +1442,9 @@ export interface ScatterNode {
   line?: number;
   /** How many copies. */
   count?: Expression;
+  spacing?: Expression;
+  slope?: Expression;
+  altitude?: [Expression, Expression];
   /** Where the scatter's own generator starts: 0 when absent. Not the
    *  script's `seed`. */
   seed?: Expression;

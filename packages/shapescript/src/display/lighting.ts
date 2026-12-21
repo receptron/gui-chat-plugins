@@ -1,3 +1,4 @@
+import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 // The lights a viewer draws a model under: the plugin's View and the MCP view
 // share them, so a model looks the same in both.
 //
@@ -27,6 +28,8 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { refractionOf } from "../shapescript/refraction";
+import { localReflections } from "./localReflections";
+import { captureSky } from "../shapescript/sky";
 import { aimOf, lightAt } from "../shapescript/stage";
 import type { ScriptLight } from "../shapescript/toThreeJS";
 import { poseBoxReader } from "./playback";
@@ -52,14 +55,20 @@ export const SCRIPT_LIGHT_INTENSITY = Math.PI;
 export const SCRIPT_LIGHT_NAME = "script-light";
 
 /** A script's light as the Three.js light that draws it. Where a light is
- *  and which way it shines are the script's, in the model's coordinates; it
- *  does not dim with distance (this package's choice: no falloff was taken
- *  from upstream) and casts no shadow. */
+ *  and which way it shines are the script's, in the model's coordinates. Its
+ *  point and spot lights have constant attenuation. Rectangular lights
+ *  follow their apparent solid angle. */
+let areaReady = false;
 function lightOf(light: ScriptLight): THREE.Light {
   const { position } = light;
   const direction = aimOf(light);
-  const made: THREE.Light =
-    position && direction
+  if (light.area && !areaReady) {
+    RectAreaLightUniformsLib.init();
+    areaReady = true;
+  }
+  const made: THREE.Light = light.area
+    ? new THREE.RectAreaLight(0xffffff, 1, ...light.area)
+    : position && direction
       ? new THREE.SpotLight(0xffffff, 1, 0, 0, 0, 0)
       : position
         ? new THREE.PointLight(0xffffff, 1, 0, 0)
@@ -67,6 +76,16 @@ function lightOf(light: ScriptLight): THREE.Light {
           ? new THREE.DirectionalLight()
           : new THREE.AmbientLight();
   made.name = SCRIPT_LIGHT_NAME;
+  if (
+    light.shadow &&
+    (made instanceof THREE.DirectionalLight ||
+      made instanceof THREE.SpotLight ||
+      made instanceof THREE.PointLight)
+  ) {
+    made.castShadow = true;
+    const size = light.kind === "point" ? 512 : 1024;
+    made.shadow.mapSize.set(size, size);
+  }
   return shine(made, light);
 }
 
@@ -78,7 +97,14 @@ function shine(made: THREE.Light, light: ScriptLight): THREE.Light {
   const { position } = light;
   const direction = aimOf(light);
   const spot = made as THREE.SpotLight;
-  if (spot.isSpotLight && position && direction) {
+  if (made instanceof THREE.RectAreaLight && position && direction) {
+    made.position.copy(position);
+    made.lookAt(
+      position.x + direction.x,
+      position.y + direction.y,
+      position.z + direction.z,
+    );
+  } else if (spot.isSpotLight && position && direction) {
     // (Three.js takes half the cone, and no more than a quarter turn.)
     spot.angle = THREE.MathUtils.degToRad(
       (light.spread ?? SCRIPT_LIGHT_SPREAD) / 2,
@@ -94,10 +120,45 @@ function shine(made: THREE.Light, light: ScriptLight): THREE.Light {
     spot.target.updateMatrixWorld();
   } else if ((made as THREE.PointLight).isPointLight && position)
     made.position.set(position.x, position.y, position.z);
-  else if ((made as THREE.DirectionalLight).isDirectionalLight && direction)
-    // Shines from its position toward its target, which stays the origin.
-    made.position.set(-direction.x, -direction.y, -direction.z);
+  else if (made instanceof THREE.DirectionalLight && direction)
+    made.position
+      .set(-direction.x, -direction.y, -direction.z)
+      .add(made.target.position);
   return made;
+}
+
+// Fit the entire motion once. A moving light only changes the projection,
+// never the mesh flags or the bounds. Moving both ends of a directional
+// light together keeps its illumination independent of the model's centre.
+function fitShadow(light: THREE.Light, bounds: THREE.Sphere): void {
+  const { center, radius } = bounds;
+  if (light instanceof THREE.DirectionalLight) {
+    light.position
+      .sub(light.target.position)
+      .normalize()
+      .multiplyScalar(radius * 2)
+      .add(center);
+    light.target.position.copy(center);
+    light.target.updateMatrixWorld();
+    const lens = light.shadow.camera;
+    const half = radius * 1.05;
+    lens.left = lens.bottom = -half;
+    lens.right = lens.top = half;
+    lens.near = radius * 0.9;
+    lens.far = radius * 3.1;
+    lens.updateProjectionMatrix();
+    light.shadow.normalBias = radius * 0.001;
+  } else if (
+    light instanceof THREE.PointLight ||
+    light instanceof THREE.SpotLight
+  ) {
+    const lens = light.shadow.camera;
+    const distance = center.distanceTo(light.position);
+    lens.far = distance + radius * 1.1;
+    lens.near = Math.max(lens.far * 0.0001, (distance - radius) * 0.45);
+    lens.updateProjectionMatrix();
+    light.shadow.normalBias = radius * 0.001;
+  }
 }
 
 /** The camera's vertical angle of view in both viewers, in degrees. */
@@ -316,6 +377,47 @@ export function createViewerLighting(
   let scripted: THREE.Light[] = [];
   /** Those that change or follow something, with what each is made of. */
   let staged: { made: THREE.Light; light: ScriptLight }[] = [];
+  let skyMap: ReturnType<typeof captureSky>;
+
+  let bounds: THREE.Sphere | undefined;
+  const changed = new Map<THREE.Mesh, [boolean, boolean]>();
+  const clearShadows = () => {
+    if (!bounds) return;
+    for (const [mesh, [cast, receive]] of changed) {
+      mesh.castShadow = cast;
+      mesh.receiveShadow = receive;
+    }
+    changed.clear();
+    bounds = undefined;
+    renderer.shadowMap.enabled = found.shadows;
+  };
+  const scriptShadows = () => {
+    if (
+      studio ||
+      !casting ||
+      !subject ||
+      !scripted.some((light) => light.castShadow)
+    )
+      return;
+    const box = room ?? new THREE.Box3().setFromObject(subject);
+    if (box.isEmpty()) return;
+    bounds = box.getBoundingSphere(new THREE.Sphere());
+    bounds.radius = Math.max(bounds.radius, 1e-6);
+    renderer.shadowMap.enabled = true;
+    for (const light of scripted)
+      if (light.castShadow) fitShadow(light, bounds);
+    casting.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material)
+        ? mesh.material
+        : [mesh.material];
+      // A translucent atmosphere or a particle must not eclipse a planet.
+      if (materials.every((m) => m.transparent && !m.alphaTest)) return;
+      changed.set(mesh, [mesh.castShadow, mesh.receiveShadow]);
+      mesh.castShadow = mesh.receiveShadow = true;
+    });
+  };
 
   /** Says which lights are lit, for the rig entered and the script's lights
    *  as they now are. The studio rig is its own; under the default one the
@@ -344,7 +446,10 @@ export function createViewerLighting(
     environment = undefined;
   };
 
+  let releaseLocal: (() => void) | undefined;
   const unreflect = (): void => {
+    releaseLocal?.();
+    releaseLocal = undefined;
     for (const metal of reflecting) {
       metal.envMap = null;
       metal.envMapIntensity = 1;
@@ -359,8 +464,19 @@ export function createViewerLighting(
   const reflect = (): void => {
     unreflect();
     if (studio) return;
+    if (skyMap) {
+      scene.environment = skyMap.texture;
+      scene.environmentIntensity = skyMap.strength;
+      if (casting && options.metalReflections !== false)
+        releaseLocal = localReflections(scene, renderer, casting, true);
+      return;
+    }
     const metals = metalsToLight();
-    if (metals.length === 0) return;
+    if (metals.length === 0) {
+      if (casting && options.metalReflections !== false)
+        releaseLocal = localReflections(scene, renderer, casting, false);
+      return;
+    }
     try {
       environment ??= makeEnvironment(renderer);
     } catch {
@@ -372,8 +488,19 @@ export function createViewerLighting(
       metal.envMapIntensity = reflectionOf(metal);
     }
     reflecting = metals;
+    if (casting)
+      releaseLocal = localReflections(scene, renderer, casting, false);
   };
 
+  const releaseSky = () => {
+    if (!skyMap) return;
+    if (scene.environment === skyMap.texture) {
+      scene.environment = found.environment;
+      scene.environmentIntensity = found.environmentIntensity;
+    }
+    skyMap.dispose();
+    skyMap = undefined;
+  };
   const unscript = (): void => {
     for (const light of scripted) {
       scene.remove(light);
@@ -561,11 +688,18 @@ export function createViewerLighting(
       return mode;
     },
     get reflections() {
-      return studio ? studio.settings.environment : reflecting.length > 0;
+      return studio
+        ? studio.settings.environment
+        : !!skyMap || !!releaseLocal || reflecting.length > 0;
     },
     setMode(next, settings) {
+      clearShadows();
       unreflect();
       leave();
+      if (skyMap) {
+        scene.environment = found.environment;
+        scene.environmentIntensity = found.environmentIntensity;
+      }
       mode = next;
       // Entered whole or not at all: a map that cannot be made (a lost
       // context) leaves the default rig, and the caller told.
@@ -576,41 +710,53 @@ export function createViewerLighting(
         mode = "default";
         throw error;
       } finally {
+        scriptShadows();
         arrange();
         reflect();
       }
     },
     setSubject(next, drawn, reach, poses) {
+      clearShadows();
       uncast();
       unreflect();
+      releaseSky();
+      if (next) skyMap = captureSky(next, renderer);
       subject = next;
       casting = next ? (drawn ?? next) : null;
       room = next && reach && !reach.isEmpty() ? reach.clone() : null;
       stances = room && poses ? poses : [];
       fit();
+      scriptShadows();
       reflect();
     },
     update() {
       studio?.follow?.();
     },
     setTime(time) {
-      for (const { made, light } of staged) shine(made, lightAt(light, time));
+      for (const { made, light } of staged) {
+        shine(made, lightAt(light, time));
+        if (bounds && made.castShadow) fitShadow(made, bounds);
+      }
     },
     setScript(lights) {
+      clearShadows();
       unscript();
-      scripted = (lights ?? []).map(lightOf);
-      staged = (lights ?? []).flatMap((light, index) => {
-        const made = scripted[index];
-        return light.stage && made ? [{ made, light }] : [];
-      });
+      for (const light of lights ?? []) {
+        const made = lightOf(light);
+        scripted.push(made);
+        if (light.stage) staged.push({ made, light });
+      }
       if (scripted.length > 0) scene.add(...scripted);
+      scriptShadows();
       arrange();
       reflect();
     },
     dispose() {
+      clearShadows();
       unreflect();
       leave();
       dropEnvironment();
+      releaseSky();
       unscript();
       subject = null;
       casting = null;

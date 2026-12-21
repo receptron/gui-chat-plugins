@@ -1,0 +1,277 @@
+import { scatterRandom } from "./scatter";
+import * as THREE from "three";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+
+// Long waves deform the mesh (including its silhouette and exported pose).
+// Short waves perturb the lighting and the reflection in the same direction.
+const ripples = `
+varying float crest;
+uniform vec3 weather;
+uniform float seaTime;
+vec2 drops(vec2 p){
+  vec2 cell=floor(p);
+  float id=fract(sin(dot(cell,vec2(7.37,53.1)))*1783.);
+  float age=fract(seaTime*1.34+id);
+  vec2 d=fract(p)-.5+.24*(fract(id*vec2(56.7,31.9))-.5);
+  float r=length(d);
+  float delta=r-age*.38;
+  return d/max(.01,r)*sin(89.*delta)*exp(-260.*delta*delta)*(1.-age)*(1.-smoothstep(.32,.38,r));
+}
+uniform float seaStrength, seaAbove;
+uniform sampler2D seaMirror;
+uniform vec2 seaOrigin;
+varying vec4 seaProjection;
+varying vec2 seaPoint;
+// Gradient of compact, overlapping wavelets on a triangular lattice.
+// Hash fixed cell coordinates, never time, so highlights travel continuously.
+vec2 gust(vec2 p){
+  vec2 cell=floor(p+(p.x+p.y)*.3660254);
+  vec2 a=p-cell+(cell.x+cell.y)*.21132487;
+  vec2 stepCell=a.x>a.y ? vec2(1.,0.) : vec2(0.,1.);
+  vec2 b=a-stepCell+.21132487;
+  vec2 c=a-.57735027;
+  vec3 x=vec3(a.x,b.x,c.x), y=vec3(a.y,b.y,c.y);
+  vec3 ix=mod(cell.x+vec3(0.,stepCell.x,1.),289.);
+  vec3 iy=mod(cell.y+vec3(0.,stepCell.y,1.),289.);
+  vec3 h=mod((34.*iy+1.)*iy,289.)+ix;
+  h=mod((34.*h+1.)*h,289.);
+  vec3 r=2.*fract(h/41.)-1.;
+  vec3 gy=abs(r)-.5, gx=r-floor(r+.5);
+  vec3 f=max(.5-x*x-y*y,0.);
+  vec3 f3=f*f*f;
+  vec3 df=-8.*f3*(gx*x+gy*y);
+  return 130.*vec2(dot(f3*f,gx)+dot(df,x),dot(f3*f,gy)+dot(df,y));
+}
+vec2 slopes(vec2 p) {
+  vec2 wind=vec2(.27,.963);
+  vec2 eddy=gust(p*.27-wind*seaTime*.18);
+  vec2 q=p+.075*eddy;
+  float footprint=max(length(dFdx(p)),length(dFdy(p)));
+  vec2 s=vec2(0.);
+  float k=1.32;
+  mat2 axes=mat2(wind.y,wind.x,-wind.x,wind.y);
+  for(int i=0;i<6;i++){
+    vec2 local=axes*q;
+    vec2 uv=local*vec2(.67,1.)*k-vec2(.12,1.)*sqrt(k*1.56)*seaTime;
+    float resolved=1.-smoothstep(.12,.62,k*footprint);
+    s+=resolved*(gust(uv)*vec2(.67,1.))*axes;
+    axes=mat2(.858,.514,-.514,.858)*axes;
+    k*=1.94;
+  }
+  return s*seaStrength*(.69+.15*eddy.x);
+}
+`;
+
+const waters = new WeakSet<THREE.Object3D>();
+export function sea(
+  w: number,
+  h: number,
+  color: THREE.Color,
+  opacity: number,
+  a: number,
+  seed: number,
+  foam = 0,
+  rain = 0,
+) {
+  const random = scatterRandom(seed);
+  const origin = new THREE.Vector2(random() * 32, random() * 32);
+  const segments = (length: number) =>
+    Math.max(32, Math.min(144, Math.ceil(length * 8)));
+  const geometry = new THREE.PlaneGeometry(
+    w,
+    h,
+    segments(w),
+    segments(h),
+  ).rotateX(-Math.PI / 2);
+  const p = geometry.getAttribute("position"),
+    base = p.clone();
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.22,
+    opacity,
+    transparent: opacity < 1,
+    side: THREE.DoubleSide,
+  });
+  const object = new THREE.Mesh(geometry, material);
+  object.userData.skipProbe = true;
+  waters.add(object);
+  const clock = { value: 0 },
+    above = { value: 1 };
+  const localEye = new THREE.Vector3();
+  // Three's planar reflector uses local XY with a +Z normal. Keep the actual
+  // mesh in XZ so exports, bounds and transforms use the same coordinates.
+  const mirror = new Reflector(geometry, {
+    textureWidth: 512,
+    textureHeight: 512,
+    multisample: 0,
+  });
+  const plane = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+  const uniforms = (mirror.material as THREE.ShaderMaterial).uniforms;
+  material.addEventListener("dispose", () => mirror.dispose());
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      weather: { value: new THREE.Vector3(foam, rain, a) },
+      seaTime: clock,
+      seaOrigin: { value: origin },
+      seaAbove: above,
+      seaStrength: { value: Math.min(0.038, a * 0.28) },
+      seaMirror: uniforms.tDiffuse,
+      seaMatrix: uniforms.textureMatrix,
+    });
+    shader.vertexShader =
+      `uniform mat4 seaMatrix;
+   varying float crest;
+   varying vec4 seaProjection;
+   varying vec2 seaPoint;
+   ` +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+    crest=position.y;
+    seaPoint=position.xz;
+    seaProjection=seaMatrix*vec4(position.x,-position.z,0.,1.);`,
+      );
+    shader.fragmentShader =
+      ripples +
+      shader.fragmentShader
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+     vec2 slope=slopes(seaPoint+seaOrigin);
+     vec2 st=seaPoint+seaOrigin;
+     float resolve=1.-smoothstep(.006,.035,length(fwidth(st)));
+     if(weather.y>0.) slope+=.17*weather.y*resolve*(drops(st*2.1)+drops(st*3.2+.6));
+     normal=normalize(normal-mat3(viewMatrix)*vec3(slope.x,0.,slope.y));
+     vec3 seaN=inverseTransformDirection(normal,viewMatrix);
+   `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+     vec3 eye=normalize(vViewPosition);
+     float grazing=1.-clamp(dot(normal,eye),0.,1.);
+     float fresnel=seaAbove*(.021+.979*pow(grazing,5.));
+     vec2 uv=seaProjection.xy/seaProjection.w;
+     vec3 tilt=mat3(viewMatrix)*vec3(seaN.x,0.,seaN.z);
+     uv+=vec2(-tilt.x*.42,tilt.z*1.45);
+     vec3 reflected=texture2D(seaMirror,clamp(uv,.001,.999)).rgb;
+     outgoingLight=mix(totalDiffuse,reflected,fresnel)+totalSpecular;
+     if(weather.x>0.){
+       vec2 q=st-vec2(.14,.38)*seaTime;
+       float froth=crest/max(.0001,weather.z)+.065*gust(q*4.).x+.04*resolve*gust(q*19.).x;
+       outgoingLight=mix(outgoingLight,vec3(.81,.91,.97)*(.07+dot(totalDiffuse+reflected,vec3(.38))),weather.x*smoothstep(.24,.51,froth));
+     }
+     #include <opaque_fragment>`,
+        );
+  };
+  object.onBeforeRender = (renderer, scene, camera, geom, mat, group) => {
+    localEye.setFromMatrixPosition(camera.matrixWorld);
+    above.value = object.worldToLocal(localEye).y > 0 ? 1 : 0;
+    if (!above.value) return;
+    // Use a renderable target on mobile GPUs without float colour attachments.
+    if (
+      !renderer.extensions.has("EXT_color_buffer_float") &&
+      !renderer.extensions.has("EXT_color_buffer_half_float")
+    )
+      mirror.getRenderTarget().texture.type = THREE.UnsignedByteType;
+    const hidden: THREE.Object3D[] = [];
+    scene.traverseVisible((node) => {
+      if (waters.has(node)) hidden.push(node);
+    });
+    // Suppress every water sheet in the mirror pass to avoid nested reflections.
+    for (const node of hidden) node.visible = false;
+    const target = renderer.getRenderTarget(),
+      xr = renderer.xr.enabled,
+      shadows = renderer.shadowMap.autoUpdate;
+    try {
+      mirror.matrixWorld.multiplyMatrices(object.matrixWorld, plane);
+      mirror.onBeforeRender(renderer, scene, camera, geom, mat, group);
+    } finally {
+      for (const node of hidden) node.visible = true;
+      renderer.xr.enabled = xr;
+      renderer.shadowMap.autoUpdate = shadows;
+      renderer.setRenderTarget(target);
+    }
+  };
+  const scale = Math.max(1, w / 32, h / 32);
+  // Split each swell into nearby directions and frequencies. Their differing
+  // phase speeds produce moving groups of crests instead of parallel ridges.
+  const bands = [
+    [0.27, 0.46, 4.6],
+    [1.17, 0.24, 2.63],
+    [-0.61, 0.16, 1.51],
+    [0.08, 0.09, 1.03],
+    [2.42, 0.05, 0.67],
+  ] as const;
+  const columns = geometry.parameters.widthSegments + 1;
+  const rows = geometry.parameters.heightSegments + 1;
+  // Separate x and z phases to keep trig work linear in the grid dimensions.
+  const waves = bands.flatMap(([heading, weight, length], band) => {
+    const weights = [-1, 0, 1].map(() => 0.4 + random());
+    const sum = weights.reduce((x, y) => x + y, 0);
+    return weights.map((strength, j) => {
+      const side = j - 1;
+      const angle = heading + (side + random() - 0.5) * (0.21 + 0.053 * band);
+      const k =
+        (2 * Math.PI) /
+        (length *
+          scale *
+          (1 + (side + random() - 0.5) * (0.136 + 0.013 * band)));
+      const dx = Math.sin(angle),
+        dz = Math.cos(angle);
+      const phase = random() * 2 * Math.PI;
+      const xPhase = (i: number) => base.getX(i) * k * dx + phase;
+      const part = (weight * strength) / sum;
+      return {
+        dx,
+        dz,
+        omega: Math.sqrt(9.81 * k),
+        amp: a * part,
+        drift: Math.min(a * 0.46, 0.65 / k) * part,
+        cosX: Float32Array.from({ length: columns }, (_, i) =>
+          Math.cos(xPhase(i)),
+        ),
+        sinX: Float32Array.from({ length: columns }, (_, i) =>
+          Math.sin(xPhase(i)),
+        ),
+        zPhase: Float32Array.from(
+          { length: rows },
+          (_, i) => base.getZ(i * columns) * k * dz,
+        ),
+        cosZ: 0,
+        sinZ: 0,
+      };
+    });
+  });
+  function update(time: number) {
+    clock.value = time;
+    for (let row = 0; row < rows; row++) {
+      const offset = row * columns;
+      for (const wave of waves) {
+        const theta = Number(wave.zPhase[row]) - wave.omega * time;
+        wave.sinZ = Math.sin(theta);
+        wave.cosZ = Math.cos(theta);
+      }
+      for (let col = 0; col < columns; col++) {
+        const i = offset + col;
+        let u = base.getX(i),
+          y = 0,
+          v = base.getZ(i);
+        for (const wave of waves) {
+          const c = Number(wave.cosX[col]),
+            s = Number(wave.sinX[col]);
+          const shift = wave.drift * (c * wave.cosZ - s * wave.sinZ);
+          u += wave.dx * shift;
+          v += wave.dz * shift;
+          y += wave.amp * (s * wave.cosZ + c * wave.sinZ);
+        }
+        p.setXYZ(i, u, y, v);
+      }
+    }
+    p.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }
+  return { object, update };
+}

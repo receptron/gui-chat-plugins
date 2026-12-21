@@ -719,3 +719,28 @@ it("fits a named pair, moves closer and cuts back for a portrait frame", () => {
       (cameraAt(camera, 2).position?.z ?? NaN),
   );
 });
+
+it("only warns when a zero key overrides a conflicting explicit value", () => {
+  assert.deepEqual(
+    infoOf(
+      shot(
+        "position 0 1.5 3.4",
+        "key 0 position 0 1.5 3.4 target 0 1 0",
+        "key 1 position 0 1 3",
+      ),
+    ).warnings,
+    [],
+  );
+  for (const color of ["0.44", "#a6ddff"])
+    assert.deepEqual(
+      infoOf(lamp("color " + color, "key 0 intensity 0", "key 1 intensity 0.5"))
+        .warnings,
+      [],
+    );
+  assert.match(
+    infoOf(
+      lamp("intensity 1", "key 0 intensity 0", "key 1 intensity 0.5"),
+    ).warnings.join(" "),
+    /intensity/,
+  );
+});

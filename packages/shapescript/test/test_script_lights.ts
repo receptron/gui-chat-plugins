@@ -775,3 +775,83 @@ describe("both viewers and the script's lights", () => {
     assert.doesNotMatch(view, /new THREE\.\w*Light\(/);
   });
 });
+
+describe("script shadows", () => {
+  it("are opt-in and require a non-ambient light", () => {
+    assert.deepEqual(
+      light(lit("orientation 0", "shadow false")),
+      light(lit("orientation 0")),
+    );
+    assert.match(at(infoOf(lit("shadow true")).warnings, 0), /ambient/);
+    assert.equal(light(lit("shadow true")).shadow, undefined);
+  });
+
+  it("fit the full motion, follow staged directions and restore both rigs", () => {
+    const { lighting, scripted, renderer } = setup();
+    const group = model(
+      lit(
+        "shadow true",
+        "key 0 orientation 0 0 0",
+        "key 2 orientation 0 0.5 0",
+      ),
+    );
+    const mesh = at(group.children, 0);
+    const room = new THREE.Box3(
+      new THREE.Vector3(9, 4, -2),
+      new THREE.Vector3(11, 6, 2),
+    );
+    lighting.setScript(sceneInfoOf(group).lights ?? null);
+    lighting.setSubject(group, group, room);
+    const sun = at(scripted(), 0) as THREE.DirectionalLight;
+    assert.ok(
+      sun.castShadow &&
+        mesh.castShadow &&
+        mesh.receiveShadow &&
+        renderer.shadowMap.enabled,
+    );
+    assert.deepEqual(sun.target.position.toArray(), [10, 5, 0]);
+    assert.ok(sun.shadow.camera.right > 2);
+    const before = sun.position.clone();
+    lighting.setTime(2);
+    assert.ok(before.distanceTo(sun.position) > 1);
+    lighting.setMode("studio");
+    assert.equal(mesh.receiveShadow, false);
+    lighting.setMode("default");
+    assert.equal(mesh.receiveShadow, true);
+    lighting.setScript(null);
+    assert.ok(
+      !mesh.castShadow && !mesh.receiveShadow && !renderer.shadowMap.enabled,
+    );
+    lighting.dispose();
+  });
+
+  it("fits point and spot lights and restores preexisting flags", () => {
+    for (const extra of [[], ["orientation 0"]]) {
+      const { lighting, scripted, renderer } = setup();
+      const group = model(lit("position 0 0 1000", ...extra, "shadow true"));
+      const mesh = at(group.children, 0);
+      mesh.receiveShadow = true;
+      lighting.setSubject(group);
+      lighting.setScript(sceneInfoOf(group).lights ?? null);
+      const lamp = at(scripted(), 0) as THREE.PointLight | THREE.SpotLight;
+      assert.ok(
+        lamp.castShadow && lamp.shadow.camera.far > 1000 && mesh.castShadow,
+      );
+      lighting.dispose();
+      assert.ok(
+        !mesh.castShadow && mesh.receiveShadow && !renderer.shadowMap.enabled,
+      );
+    }
+  });
+});
+
+it("keeps rectangular light dimensions and target", () => {
+  const panel = light(`light {
+ area 3 2
+ position 0 4 1
+ target 0 0 0
+}
+sphere`);
+  assert.equal(panel.kind, "area");
+  assert.deepEqual(panel.area, [3, 2]);
+});

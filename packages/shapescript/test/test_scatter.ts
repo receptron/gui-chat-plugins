@@ -588,3 +588,30 @@ describe("the samples of a scatter", () => {
     });
   });
 });
+
+it("respects elevation, slope and separation with bounded retries", () => {
+  const scatter = (gap: number) =>
+    astToThreeJS(
+      parseShapeScript(`scatter {
+ count 20
+ seed 4
+ altitude .4 .6
+ slope .1
+ spacing ${gap}
+ surface { cube { size 8 1 8 } }
+ sphere { size .1 }
+}`),
+    );
+  const points: THREE.Vector3[] = [];
+  scatter(0.6).traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      const p = o.position;
+      assert.ok(Math.abs(p.y - 0.5) < 1e-12);
+      for (const q of points) assert.ok(q.distanceTo(p) >= 0.6);
+      points.push(p);
+    }
+  });
+  assert.equal(points.length, 20);
+  assert.throws(() => scatter(20), /placed/);
+  assert.throws(() => scatter(-1), /spacing/);
+});

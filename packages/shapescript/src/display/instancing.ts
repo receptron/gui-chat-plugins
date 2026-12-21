@@ -29,6 +29,7 @@ import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
 import { forgetBounds } from "../shapescript/pose";
 import { outlinesOf } from "./outline";
+import { skyOf } from "../shapescript/sky";
 import { particlesOf } from "../shapescript/particles";
 import { skinsOf } from "../shapescript/skin";
 import { movedRoots } from "./playback";
@@ -308,11 +309,13 @@ export function createModelDisplay(
   // So are the ink lines of its `toon` shapes (`outline.ts`).
   const particles = particlesOf(source)?.object;
   const outlines = outlinesOf(display.object);
-  if (!particles && !outlines) return display;
+  const sky = skyOf(source);
+  if (!particles && !outlines && !sky) return display;
   const stage = new THREE.Group();
   stage.name = STAGE_NAME;
   stage.add(display.object);
   if (particles) stage.add(particles);
+  if (sky) stage.add(sky.object);
   if (outlines) stage.add(outlines.group);
   return {
     source,
@@ -324,6 +327,7 @@ export function createModelDisplay(
       stage.removeFromParent();
       stage.clear();
       outlines?.dispose();
+      sky?.dispose();
       display.dispose();
     },
   };

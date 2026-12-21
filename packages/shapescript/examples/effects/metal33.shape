@@ -1,0 +1,56 @@
+sky {
+ sun -.65 .16 -1
+ ibl .86
+}
+clouds { type cirrus }
+camera {
+ position 0 1.6 5.3
+ target 0 .62 0
+ fov .16
+}
+postprocess {
+ ao 2.3
+ samples 4
+ reach .72
+ bounce .65
+}
+light {
+ area 2.2 1.5
+ position -2 4 2
+ target 0 .3 0
+ color 1 .9 .76 10
+}
+cube {
+ position 0 -.16 0
+ size 12 .32 7
+ color .18 .15 .19
+}
+light {
+ orientation 0 -.2 .33
+ color 1 .86 .73 .48
+ shadow true
+}
+detail 64
+sphere {
+ position -.95 .6 0
+ size 1.2
+ material pearl
+}
+sphere {
+ position .25 .47 .14
+ size .94
+ color 1 .69 .28
+ metallicity 1
+ finish { clearcoat .65
+ anisotropy .4 }
+ roughness .14
+}
+sphere {
+ position 1.15 .36 .42
+ size .72
+ color .82 .94 1
+ metallicity 1
+ finish { clearcoat .65
+ anisotropy .4 }
+ roughness .09
+}

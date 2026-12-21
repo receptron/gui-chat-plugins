@@ -943,6 +943,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
     const value = properties[key];
     if (value !== undefined) material[key] = value as Expression;
   }
+  if (properties.finish) material.finish = properties.finish;
   if (properties.grain) material.grain = properties.grain;
   if (properties.noise) material.noise = properties.noise;
   if (properties.refraction) material.refraction = properties.refraction;
@@ -969,6 +970,7 @@ export class Parser {
   private callable = new Set<string>(BUILT_IN_FUNCTION_NAMES);
   /** Custom block names, so a user-defined `light` is still invoked rather
    *  than skipped as the upstream light source. */
+  private partNames = new Set<string>();
   private blocks = new Set<string>();
   /** Names a plain `define` gave a value, so a keyword reused as a symbol
    *  (`define hull (0.2 0.2 0.2)` then `color hull`) reads as that symbol
@@ -1609,6 +1611,13 @@ export class Parser {
           this.parseExpression();
         return true;
       case TokenType.IDENTIFIER: {
+        if (this.isOwnBlock(token, "finish")) {
+          if (properties.finish)
+            throw new ParseError("duplicate finish", token.line, token.column);
+          this.advance();
+          properties.finish = this.parseSceneFields("finish");
+          return true;
+        }
         if (this.isGrainLine(token)) {
           properties.grain = this.parseGrain();
           return true;
@@ -1675,6 +1684,8 @@ export class Parser {
    *  block's closing brace — the parser-side mirror of the runtime scope. */
   private scoped<T>(parse: () => T): T {
     const callable = this.callable;
+    const partNames = this.partNames;
+    this.partNames = new Set(partNames);
     const blocks = this.blocks;
     const values = this.values;
     this.callable = new Set(callable);
@@ -1684,6 +1695,7 @@ export class Parser {
       return parse();
     } finally {
       this.callable = callable;
+      this.partNames = partNames;
       this.blocks = blocks;
       this.values = values;
     }
@@ -1694,6 +1706,31 @@ export class Parser {
     const nodes = this.parseBlockContents();
     this.expect(TokenType.RBRACE);
     return nodes;
+  }
+
+  private parseDecal(props: ShapeProperties): boolean {
+    const token = this.current();
+    if (!this.isOwnBlock(token, "decal")) return false;
+
+    this.advance();
+    const fields = this.parseSceneFields("decal");
+    (props.decal ??= []).push(fields);
+    const keys = new Set(["texture", "position", "size", "crop"]);
+    for (const field of fields)
+      if (!keys.delete(field.name))
+        throw new ParseError(
+          "Unknown or duplicate decal field " + field.name,
+          token.line,
+          token.column,
+        );
+    keys.delete("crop");
+    if (keys.size)
+      throw new ParseError(
+        "decal needs texture, position and size",
+        token.line,
+        token.column,
+      );
+    return true;
   }
 
   private parseShape(primitive: ShapePrimitive): ShapeNode {
@@ -1715,6 +1752,11 @@ export class Parser {
           const token = this.current();
           if (token.type === TokenType.RBRACE || token.type === TokenType.EOF)
             break;
+          if (this.parseDecal(properties)) {
+            this.expectEndOfStatement();
+            this.skipNewlines();
+            continue;
+          }
           if (primitive !== "polygon")
             throw new ParseError(
               `Unexpected token in ${primitive}: ${token.type}`,
@@ -1927,12 +1969,30 @@ export class Parser {
     };
   }
 
-  private parseDefine(): DefineNode {
+  private parseDefine(part?: "export" | "import"): DefineNode {
     this.advance(); // consume 'define'
 
     const nameToken = this.expectIdentifier();
     const name = nameToken.value as string;
 
+    if (this.partNames.has(name))
+      throw new ParseError(
+        "Duplicate part name " + name,
+        nameToken.line,
+        nameToken.column,
+      );
+    if (part) this.partNames.add(name);
+    if (
+      part &&
+      (this.current().type !== TokenType.LBRACE ||
+        this.isTaken(name) ||
+        nameToken.type !== TokenType.IDENTIFIER)
+    )
+      throw new ParseError(
+        "A part needs a unique block name",
+        nameToken.line,
+        nameToken.column,
+      );
     // `define name(a b) { … }` — a function with a return value
     if (
       this.current().type === TokenType.LPAREN &&
@@ -1952,6 +2012,12 @@ export class Parser {
       const body: SceneNode[] = [];
 
       this.scoped(() => {
+        if (part) {
+          this.partNames = new Set();
+          this.blocks = new Set();
+          this.values = new Set();
+          this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
+        }
         while (
           this.current().type !== TokenType.RBRACE &&
           this.current().type !== TokenType.EOF
@@ -1996,6 +2062,7 @@ export class Parser {
       return {
         type: "define",
         name,
+        ...(part ? { part } : {}),
         options,
         body,
       };
@@ -2058,6 +2125,17 @@ export class Parser {
       this.physicsBlock(token) !== undefined ||
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
+      this.isOwnBlock(token, "postprocess") ||
+      [
+        "water",
+        "cloth",
+        "smoke",
+        "sky",
+        "clouds",
+        "rainbow",
+        "tree",
+        "grass",
+      ].some((k) => this.isOwnBlock(token, k)) ||
       this.isParticlesBlock(token) ||
       this.isDialogueBlock(token) ||
       unsupportedMessage(name) !== undefined
@@ -2872,9 +2950,25 @@ export class Parser {
         );
       this.advance();
       const unit = name === "burst" ? this.timeUnit(token) : undefined;
-      const values: Expression[] = [];
-      while (this.current().line === token.line && this.startsValue())
-        values.push(this.parsePathValue());
+      const values = this.scoped(() => {
+        if (name === "motion") {
+          if (
+            this.current().line !== token.line ||
+            this.lineWord(this.current()) !== "position"
+          )
+            throw new ParseError(
+              "Use `motion position X Y Z`",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          for (const variable of ["i", "time", "age"]) this.bindName(variable);
+        }
+        const parts: Expression[] = [];
+        while (this.current().line === token.line && this.startsValue())
+          parts.push(this.parsePathValue());
+        return parts;
+      });
       node.lines.push({
         line: token.line,
         name: name === "colour" ? "color" : name,
@@ -4158,7 +4252,10 @@ export class Parser {
             displace[option] = this.parsePathValue();
           }
           node.displace = displace;
-        } else if (!this.parseProperty(node.properties))
+        } else if (
+          !this.parseDecal(node.properties) &&
+          !this.parseProperty(node.properties)
+        )
           throw new ParseError(
             `Unexpected \`${String(token.value)}\` in a \`parametric\` — it takes \`point x y z\` (in \`u\` and \`v\`), \`define\`s, \`range u a b\`, \`range v a b\`, \`segments\`, \`wrap\`, \`displace\` and a shape's own options`,
             token.line,
@@ -4376,8 +4473,16 @@ export class Parser {
         statements(children, () => false);
         this.expect(TokenType.RBRACE);
         node.surface = { line: token.line, children };
-      } else if (this.isWord(token, "count") || this.isWord(token, "turn")) {
-        const option = token.value === "count" ? "count" : "turn";
+      } else if (this.isWord(token, "altitude")) {
+        once(token, node.altitude !== undefined, "altitude");
+        this.advance();
+        node.altitude = [this.parsePathValue(), this.parsePathValue()];
+      } else if (
+        ["count", "turn", "spacing", "slope"].some((word) =>
+          this.isWord(token, word),
+        )
+      ) {
+        const option = token.value as "count" | "turn" | "spacing" | "slope";
         once(token, node[option] !== undefined, option);
         this.advance();
         node[option] = this.parseExpression();
@@ -5741,7 +5846,7 @@ export class Parser {
     const node: PhysicsNode = { type: "physics", line, children: [] };
     this.parsePhysicsLines(
       "physics",
-      ["duration", "gravity", "friction", "restitution"],
+      ["start", "duration", "gravity", "friction", "restitution"],
       node,
     );
     return node;
@@ -5770,6 +5875,11 @@ export class Parser {
             "mass",
             "velocity",
             "angularvelocity",
+            "hinge",
+            "pivot",
+            "motor",
+            "spring",
+            "anchor",
             "friction",
             "restitution",
             "sound",
@@ -6241,6 +6351,14 @@ export class Parser {
 
     const token = this.current();
 
+    if (
+      token.type === TokenType.IDENTIFIER &&
+      (token.value === "export" || token.value === "part") &&
+      this.peek().type === TokenType.DEFINE
+    ) {
+      this.advance();
+      return this.parseDefine(token.value === "export" ? "export" : "import");
+    }
     type CSGOperation =
       "union" | "difference" | "intersection" | "xor" | "stencil";
     type BuilderType =
@@ -6449,9 +6567,79 @@ export class Parser {
           if (physics) return this.parsePhysicsBody(physics);
           if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFormationBlock(token)) return this.parseFormation();
+          for (const kind of [
+            "water",
+            "cloth",
+            "smoke",
+            "sky",
+            "clouds",
+            "rainbow",
+            "tree",
+            "grass",
+          ] as const)
+            if (this.isOwnBlock(token, kind)) {
+              this.advance();
+              return {
+                type: "nature",
+                kind,
+                line: token.line,
+                fields: this.parseSceneFields(kind),
+              };
+            }
+          if (this.isOwnBlock(token, "postprocess")) {
+            this.advance();
+            return {
+              type: "postprocess",
+              line: token.line,
+              fields: this.parseSceneFields("postprocess"),
+            };
+          }
           if (this.isParticlesBlock(token)) return this.parseParticles();
           if (this.isDialogueBlock(token)) return this.parseDialogue();
           if (this.isFontCommand(token)) return this.skipFont();
+          if (
+            this.isWord(token, "model") &&
+            !this.isTaken("model") &&
+            this.peek().type === TokenType.STRING &&
+            this.peek().line === token.line
+          ) {
+            this.advance();
+            const file = String(this.advance().value);
+            if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.glb$/i.test(file))
+              throw new ParseError(
+                "Expected a local .glb filename",
+                token.line,
+                token.column,
+              );
+            const block = this.current().type === TokenType.LBRACE;
+            if (block) {
+              this.advance();
+              this.skipNewlines();
+            }
+            const properties = block ? this.parseProperties() : {};
+            if (block) {
+              if (
+                this.current().type !== TokenType.RBRACE ||
+                Object.keys(properties).some(
+                  (k) =>
+                    ![
+                      "position",
+                      "orientation",
+                      "rotation",
+                      "size",
+                      "name",
+                    ].includes(k),
+                )
+              )
+                throw new ParseError(
+                  "model takes position, orientation, size and name",
+                  token.line,
+                  token.column,
+                );
+              this.advance();
+            }
+            return { type: "model", name: file, properties, line: token.line };
+          }
           if (this.isVrmCommand(token)) return this.parseVrm();
           const unsupported = unsupportedMessage(name);
           if (unsupported !== undefined)
@@ -6495,8 +6683,9 @@ export class Parser {
         this.current().type !== TokenType.RBRACE &&
         this.current().type !== TokenType.EOF
       ) {
-        // Check for standard properties first
-        if (STANDARD_PROPERTY_TOKENS.has(this.current().type)) {
+        if (this.parseDecal(properties)) {
+          this.expectEndOfStatement();
+        } else if (STANDARD_PROPERTY_TOKENS.has(this.current().type)) {
           const props = this.parseProperties();
           Object.assign(properties, props);
         } else if (this.current().type === TokenType.IDENTIFIER) {
@@ -6579,4 +6768,64 @@ export function parseShapeScript(script: string): SceneNode[] {
       error instanceof Error ? error.message : "Unknown parse error",
     );
   }
+}
+
+/** Locate actual declarations, ignoring braces and keywords in strings and comments. */
+export function partDirectives(source:string){
+ const tokens=new Lexer(source).tokenize();
+ const offsets=[0];
+ for(let i=0;i<source.length;i++)if(source[i]==="\n")offsets.push(i+1);
+ const at=(t:Token)=>(offsets[t.line-1]??0)+t.column-1;
+ const sceneOnly =
+   tokens.some(
+     (t) =>
+       t.type !== TokenType.STRING &&
+       /^(camera|light|sky|water|background|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
+         String(t.value),
+       ),
+   ) ||
+   tokens.some(
+     (t, i) =>
+       t.type === TokenType.TEXTURE &&
+       (tokens[i + 1]?.type !== TokenType.STRING ||
+         tokens[i + 1]?.value !== "texture.png"),
+   );
+ const imports:{ref:string;alias:string;start:number;end:number}[]=[];
+ const exports:{name:string;block:string}[]=[];
+ let depth=0;
+ for(const [i,t] of tokens.entries()){
+ if(t.type===TokenType.LBRACE)depth++;
+ if(t.type===TokenType.RBRACE)depth--;
+ if(t.type!==TokenType.IDENTIFIER)continue;
+ const next=tokens[i+1],name=tokens[i+2],alias=tokens[i+3];
+ if(t.value==="import" && next?.type===TokenType.STRING){
+ if(name?.value!=="as"||alias?.type!==TokenType.IDENTIFIER||alias.line!==t.line||!/^\s*import\s+"[a-zA-Z0-9_./@-]+"\s+as\s+[A-Za-z_][A-Za-z0-9_]*$/.test(source.slice(at(t),at(alias)+String(alias.value).length)))
+ throw new ParseError('Expected import "author/part@1.0" as Alias',t.line,t.column);
+ imports.push({ref:String(next.value),alias:String(alias.value),start:at(t),end:at(alias)+String(alias.value).length});
+ }
+ if(t.value==="export" && next?.type===TokenType.DEFINE){
+ if(depth!==0||name?.type!==TokenType.IDENTIFIER||alias?.type!==TokenType.LBRACE)throw new ParseError("Export a top-level block",t.line,t.column);
+ let level=1;
+ for(let j=i+4;j<tokens.length;j++){
+ const end=tokens[j];if(!end)break;
+ if(end.type===TokenType.LBRACE)level++;
+ if(end.type===TokenType.RBRACE && --level===0){
+ exports.push({name:String(name.value),block:source.slice(at(alias),at(end)+1)});break;
+ }
+ }
+ }
+ }
+ return {imports,exports,sceneOnly};
+}
+
+/** Resolve exact versions once. The returned source also works offline. */
+export function linkParts(source:string, parts:ReadonlyMap<string,string>){
+ let result="",cursor=0;
+ for(const {ref,alias,start,end} of partDirectives(source).imports){
+ const block=parts.get(ref);
+ if(!block)throw Error("Missing part "+ref);
+ result+=source.slice(cursor,start)+"// @part "+ref+" (CC BY 4.0)\npart define "+alias+" "+block;
+ cursor=end;
+ }
+ return result+source.slice(cursor);
 }

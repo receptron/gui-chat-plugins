@@ -1,5 +1,7 @@
+import { applyTranslucency } from "./translucency";
 import { speechCue } from "./speechTiming";
 import * as THREE from "three";
+import { projectDecal, drawDecals, type Decal } from "./decal";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
@@ -312,7 +314,7 @@ import {
   type RawImpact,
   type ScriptPhysics,
 } from "./physics";
-import { simulateRigid, overlappingBoxes } from "./rigid";
+import { simulateRigid, overlappingBoxes, type Joint } from "./rigid";
 import {
   solidifiedTriangleCount,
   solidifyGeometry,
@@ -480,6 +482,10 @@ import {
   yomiPlanSeconds,
   type YomiPlan,
 } from "./yomiPlan";
+import { Atmosphere } from "./sky";
+import { nature } from "./nature";
+import type { Postprocess } from "../display/postprocess";
+import { MAX_GLOW, particleFormula } from "./glow";
 import {
   MAX_PARTICLES,
   MAX_PARTICLE_BLOCKS,
@@ -546,6 +552,8 @@ interface StageKeyDraft {
 
 /** A `camera`'s or a `light`'s fields, as read (`readStage`). */
 interface StageRead {
+  /** A light color supplies brightness even without an intensity line. */
+  implicitIntensity?: boolean;
   statics: Map<string, StageValue>;
   keys: StageKeyDraft[];
   ease: StageEase;
@@ -595,6 +603,7 @@ type VrmGazeDraft = Omit<VrmGazeAim, "look"> & {
 export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
+  postprocess?: Postprocess;
   /** The script's `camera`, when it has one that says where to look from or
    *  how wide: for a viewer, and no part of the model. */
   camera?: ScriptCamera;
@@ -677,7 +686,8 @@ export const MAX_SCRIPT_LIGHTS = 8;
  *  Lights that are not ambient take the place of a viewer's default lights;
  *  ambient ones are added to whichever lights there are. */
 export interface ScriptLight {
-  kind: "ambient" | "directional" | "point" | "spot";
+  kind: "ambient" | "directional" | "point" | "spot" | "area";
+  area?: [number, number];
   /** `color`, as written (red, green, blue: 0 to 1). White without one. */
   color: [number, number, number];
   /** The alpha of `color`: 1 without one, and for full brightness. */
@@ -695,6 +705,8 @@ export interface ScriptLight {
    *  inward, the light fades over (0 to 1). Absent without one: the viewer
    *  then uses SCRIPT_LIGHT_PENUMBRA (../display/lighting). */
   penumbra?: number;
+  /** Enable shadow mapping for this non-ambient light. */
+  shadow?: boolean;
   /** Where what a spotlight's `target` names is at a time: what it aims at,
    *  in place of its `direction` (`aimOf`). Only in `lightAt`'s answer. */
   look?: { x: number; y: number; z: number };
@@ -783,6 +795,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(physics ? { physics } : {}),
     ...(skeletons ? { skeletons } : {}),
     ...(textures ? { textures } : {}),
+    ...(info.postprocess ? { postprocess: info.postprocess } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
     ...(lights ? { lights } : {}),
@@ -1040,6 +1053,8 @@ export interface ConversionOptions {
    *  (`loadVrmLibrary`, the `./vrm` entry). A script that names one without
    *  it is refused. */
   vrm?: VrmLibrary;
+  /** Static scenes returned by loadGlb, keyed by the exact script filename. */
+  models?: ReadonlyMap<string, THREE.Group>;
   /** The sound made of a `dialogue`'s `yomi` plans, as µ-law bytes by
    *  `yomiPlanKey`: a line with one is as a recorded one, its mouth timed by
    *  the sound. Without it the mouth is timed from the line's words. */
@@ -1349,6 +1364,8 @@ type MaterialState = {
   texture?: string | undefined;
   /** Wood grain drawn over the colour (`grain y`, `material wood`). A colour
    *  does not end it; a texture in force is drawn in its place. */
+  surface?: import("./evaluator").Surface | undefined;
+  iridescence?: number | undefined;
   grain?: Grain | undefined;
   /** A noise over the colour (`noise color … bump …`). It and a grain take
    *  each other's place: the later of the two is the one drawn. */
@@ -1366,6 +1383,7 @@ type MaterialState = {
 
 /** A `ball` or a `box` as it was written, until its `physics` is closed. */
 interface PhysicsDraft {
+  joint?: Joint;
   name: PhysicsBodyName;
   /** Its keyword and line, for an error. */
   where: string;
@@ -1545,6 +1563,8 @@ function materialKey(state: MaterialState): string {
     state.glow?.toArray() ?? null,
     state.smoothing ?? null,
     state.texture ?? null,
+    state.surface ?? null,
+    state.iridescence ?? 0,
     state.grain ?? null,
     state.noise ?? null,
     state.refraction ?? null,
@@ -1696,6 +1716,7 @@ export class Converter {
   private detailLevel: number = 32; // Default detail level for curved shapes
   /** Objects produced so far, checked against `maxNodes` on every node. */
   private nodeCount = 0;
+  private modelCount = 0;
   private vrmCount = 0;
   /** Each placed `vrm`'s `face`, made with the model's animation. */
   private readonly vrmFaces: {
@@ -1746,6 +1767,10 @@ export class Converter {
   /** One record per CSG block of the script, keyed by its node: a block in a
    *  loop is one node evaluated many times. */
   private readonly csgRecords = new Map<CSGNode, CsgBlockRecord>();
+  private atmosphere?: Atmosphere;
+  private natureCount = 0;
+  private readonly naturalEffects: PoseEffect[] = [];
+  private postprocess?: Postprocess;
   private background: RGBA | undefined;
   /** The script's first `camera` block, whether or not anything in it was
    *  usable: a later one is not looked from. */
@@ -1876,6 +1901,38 @@ export class Converter {
     this.options = options;
     this.symbols = new SymbolTable();
     this.evaluator = new Evaluator(this.symbols, options.randomSeed);
+    // Resolve against the baked timeline. No callbacks during playback or seeking.
+    this.evaluator.impact = (query, args) => {
+      const result = this.physics?.result;
+      if (!result) throw Error("Put impact queries after physics");
+      const [a, b, n = 1] = args;
+      if (
+        typeof a !== "string" ||
+        typeof b !== "string" ||
+        a === b ||
+        typeof n !== "number" ||
+        !Number.isSafeInteger(n) ||
+        n < 1 ||
+        args.length > (query === "impactcount" ? 2 : 3)
+      )
+        throw Error(
+          "Use two distinct body names and a positive occurrence number for impactTime or impactSpeed",
+        );
+      const bodies = [...result.balls, ...result.boxes];
+      for (const id of [a, b])
+        if (bodies.filter((body) => body.name === id).length !== 1)
+          throw Error("Expected one physics body named " + id);
+      const hits = result.impacts.filter(
+        ({ ball, other }) =>
+          (ball.name === a && other.name === b) ||
+          (ball.name === b && other.name === a),
+      );
+      if (query === "impactcount") return hits.length;
+      const hit = hits[n - 1];
+      if (!hit)
+        throw Error("No recorded impact " + n + " between " + a + " and " + b);
+      return query === "impacttime" ? hit.time : hit.speed;
+    };
     // `detail` is readable as a symbol before any `detail` command runs.
     this.symbols.set("detail", this.detailLevel);
     // Shapes as values and shape-building functions are built here.
@@ -1901,16 +1958,45 @@ export class Converter {
       this.finishGrains(group);
       this.finishRefractions(group);
       finishToons(group);
+      if (this.decalMaps.size)
+        group.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          for (const mat of materialsOf(o)) {
+            const decal = mat.userData.decal as Decal[] | undefined;
+            if (!decal) continue;
+            Reflect.deleteProperty(mat.userData, "decal");
+            if (
+              this.options.drawTextures !== false &&
+              this.options.drawTextures !== "mapped"
+            )
+              drawDecals(mat, decal, this.decalMaps);
+          }
+        });
       if (textures.length > 0) scriptTextures.set(group, textures);
+      this.atmosphere?.attach(group);
       this.finishAnimation(group);
       this.finishDialogue(group);
       this.finishJingle(group);
       this.finishStage(group);
+      // An empty sky has no geometry for the usual automatic framing.
+      if (
+        this.atmosphere &&
+        !this.cameraSeen &&
+        !group.children.length &&
+        !particlesOf(group)
+      ) {
+        this.camera = {
+          position: { x: 0, y: 1, z: 6 },
+          look: { x: 0, y: 2.35, z: 0 },
+          fov: 64,
+        };
+      }
       this.finishCameraGazes(group);
       const info: ShapeScriptSceneInfo = {
         warnings: this.warnings,
         logs: this.logs,
         csg: [...this.csgRecords.values()],
+        ...(this.postprocess ? { postprocess: this.postprocess } : {}),
         ...(this.background ? { background: this.background } : {}),
       };
       group.userData = info;
@@ -2303,6 +2389,26 @@ export class Converter {
         return this.convertPhysicsBody(node);
       case "text":
         return this.convertText(node);
+      case "model": {
+        if (this.shapeDepth || this.valueSink || this.bodyDepth || this.skin)
+          throw Error("Place a GLB directly in the scene or a group");
+        const source = this.options.models?.get(node.name);
+        if (!source)
+          throw Error("No GLB supplied for " + node.name + lineOf(node.line));
+        if (++this.modelCount > 64)
+          throw new ShapeScriptLimitError("Too many GLB instances");
+        source.traverse((o) => {
+          if (o instanceof THREE.Mesh)
+            this.chargeCopies(
+              o.geometry.index?.count ?? o.geometry.attributes.position.count,
+            );
+        });
+        const group = new THREE.Group();
+        group.add(source.clone());
+        this.applyExplicitTransforms(group, node.properties, true);
+        this.applyCurrentTransform(group);
+        return group;
+      }
       case "vrm":
         return this.convertVrm(node);
       case "group":
@@ -2352,6 +2458,135 @@ export class Converter {
       case "dialogue":
         this.handleDialogue(node);
         return null;
+      case "nature": {
+        if (this.nodeDepth > 1 || ++this.natureCount > 16)
+          throw Error(
+            node.kind +
+              lineOf(node.line) +
+              " use up to 16 natural effects at the root",
+          );
+        if (
+          node.kind === "sky" ||
+          node.kind === "clouds" ||
+          node.kind === "rainbow"
+        ) {
+          const air = (this.atmosphere ??= new Atmosphere());
+          const effect = air.add(node.kind, node.fields, (...args) =>
+            this.fieldNumbers(...args),
+          );
+          if (effect) this.naturalEffects.push(effect);
+          return null;
+        }
+        const { object, effect } = nature(node.kind, node.fields, (...args) =>
+          this.fieldNumbers(...args),
+        );
+        object.traverse((part) => {
+          if (part instanceof THREE.Mesh)
+            this.chargeAllocated(part.geometry.getAttribute("position").count);
+        });
+        if (effect) this.naturalEffects.push(effect);
+        this.applyCurrentTransform(object);
+        return object;
+      }
+      case "postprocess": {
+        const where = "postprocess" + lineOf(node.line);
+        if (this.nodeDepth > 1 || this.postprocess)
+          throw Error(where + ": use one block at the root");
+        const fx: Postprocess = {
+          tone: "aces",
+          exposure: 1,
+          bloom: 0,
+          threshold: 0.8,
+          radius: 0.5,
+        };
+        const seen = new Set<string>();
+        for (const { name, value } of node.fields) {
+          if (seen.has(name)) throw Error(where + ": duplicate " + name);
+          seen.add(name);
+          if (name === "tone") {
+            const mode =
+              value.type === "identifier"
+                ? value.name
+                : value.type === "string"
+                  ? value.value
+                  : "";
+            if (mode !== "aces" && mode !== "reinhard" && mode !== "linear")
+              throw Error(where + ": tone needs aces, reinhard or linear");
+            fx.tone = mode;
+          } else if (name === "rackfocus") {
+            const v = this.fieldNumbers(name, value, 3);
+            const [start = -1, end = -1, distance = 0] = v;
+            if (
+              start < 0 ||
+              end <= start ||
+              end > 300 ||
+              distance <= 0 ||
+              distance > 1e6
+            )
+              throw Error(
+                where + " rackFocus needs start, end and final distance",
+              );
+            fx.rackFocus = [start, end, distance];
+          } else if (name === "fogcolor" || name === "rayorigin") {
+            const count = name === "fogcolor" ? 3 : 2;
+            const values = this.fieldNumbers(name, value, count);
+            if (values.length !== count || values.some((v) => v < 0 || v > 1))
+              throw Error(
+                where + " " + name + " needs " + count + " values from 0 to 1",
+              );
+            if (name === "fogcolor")
+              fx.fogColor = values as [number, number, number];
+            else fx.rayOrigin = values as [number, number];
+          } else if (
+            name === "samples" ||
+            name === "ao" ||
+            name === "bounce" ||
+            name === "reach" ||
+            name === "focus" ||
+            name === "aperture" ||
+            name === "fog" ||
+            name === "rays"
+          ) {
+            const n = at(this.fieldNumbers(name, value, 1), 0);
+            const hi = {
+              samples: 4,
+              ao: 4,
+              bounce: 3,
+              reach: 10000,
+              focus: 1e6,
+              aperture: 32,
+              fog: 100,
+              rays: 5,
+            }[name];
+            if (n < 0 || n > hi || (name === "focus" && n === 0))
+              throw Error(where + " invalid " + name);
+            if (name === "samples" && n !== 1 && n !== 4)
+              throw Error(where + " samples must be 1 or 4");
+            fx[name] = n;
+          } else if (
+            name === "bloom" ||
+            name === "threshold" ||
+            name === "radius" ||
+            name === "exposure"
+          ) {
+            const [n] = this.fieldNumbers(name, value, 1);
+            const hi = { bloom: 5, radius: 1, threshold: 64, exposure: 16 }[
+                name
+              ],
+              lo = name === "exposure" ? 0.01 : 0;
+            if (n === undefined || n < lo || n > hi)
+              throw Error(where + ": " + name + " needs " + lo + " to " + hi);
+            fx[name] = n;
+          } else throw Error(where + ": unknown field " + name);
+        }
+        if (fx.reach === 0) throw Error(where + " reach must be positive");
+        if (fx.rackFocus && !fx.aperture)
+          throw Error(where + " rackFocus requires aperture");
+        if (fx.aperture && !fx.focus)
+          throw Error(where + " aperture requires focus distance");
+        this.postprocess = fx;
+        return null;
+      }
       case "particles":
         if (this.nodeDepth > 1)
           throw new Error(
@@ -3565,7 +3800,19 @@ export class Converter {
         // first key, unless that key is at 0 s itself.
         const own = statics.get(channel);
         const first = keyed[0]?.time ?? Infinity;
-        if (own !== undefined && first <= 0)
+        const initial = keyed[0]?.value;
+        const sameValue =
+          own === initial ||
+          (Array.isArray(own) &&
+            Array.isArray(initial) &&
+            own.length === initial.length &&
+            own.every((v, i) => v === initial[i]));
+        if (
+          own !== undefined &&
+          first <= 0 &&
+          !sameValue &&
+          !(channel === "intensity" && read.implicitIntensity)
+        )
           notes.push(
             `its own \`${STAGE_WORDS[channel] ?? channel}\` line is not used — it has a key of it at 0 s`,
           );
@@ -3717,7 +3964,7 @@ export class Converter {
    *  these at a time, and `ease`.
    *
    *  Which of `position` and `orientation` (or `target`) it has says what
-   *  kind it is (`ScriptLight`). Anything else (`shadow`, …) is named in a
+   *  kind it is (`ScriptLight`). Anything else is named in a
    *  warning, as
    *  are a `spread` or a `penumbra` on a light that is no spotlight, a light
    *  inside a block, a loop or a condition, or after a `translate`, `rotate`
@@ -3737,12 +3984,31 @@ export class Converter {
         "only a light at the root of the script (in no block, loop or condition), before any `translate`, `rotate` or `scale`, is used",
       );
 
+    let area: [number, number] | undefined;
+    let shadow = false;
     const unused: string[] = [];
     /** A light's word as the channels it sets. */
     const word = (
       name: string,
       value: Expression,
+      keyed: boolean,
     ): [string, StageValue][] | undefined => {
+      if (name === "area" && !keyed) {
+        const [w = 0, h = 0] = this.fieldNumbers(name, value, 2);
+        if (area || w <= 0 || h <= 0 || w > 10000 || h > 10000)
+          throw Error("area requires positive width and height up to 10000");
+        area = [w, h];
+        return [];
+      }
+      if (
+        name === "shadow" &&
+        !keyed &&
+        value.type === "identifier" &&
+        (value.name === "true" || value.name === "false")
+      ) {
+        shadow = value.name === "true";
+        return [];
+      }
       if (name === "color" || name === "colour") {
         const [red, green, blue, alpha] = this.requireFiniteColor(
           rgbaOf(this.evaluator.evaluate(value)),
@@ -3791,6 +4057,11 @@ export class Converter {
     }
 
     const notes: string[] = [];
+    // RGB and hex colors both supply a default alpha of 1. Only report
+    // overriding an intensity line or a non-default color alpha.
+    read.implicitIntensity =
+      read.statics.get("intensity")?.[0] === 1 &&
+      !node.fields.some((field) => field.name === "intensity");
     const positioned = read.has("position");
     if (read.has("look") && !positioned) {
       notes.push(
@@ -3803,13 +4074,17 @@ export class Converter {
       read.drop("direction");
     }
     const aimed = read.has("direction") || read.has("look");
-    const kind: ScriptLight["kind"] = positioned
-      ? aimed
-        ? "spot"
-        : "point"
-      : aimed
-        ? "directional"
-        : "ambient";
+    if (area && (!positioned || !aimed))
+      return skip("area needs position and target or orientation");
+    const kind: ScriptLight["kind"] = area
+      ? "area"
+      : positioned
+        ? aimed
+          ? "spot"
+          : "point"
+        : aimed
+          ? "directional"
+          : "ambient";
     if (
       kind !== "ambient" &&
       this.lights.filter((light) => light.kind !== "ambient").length >=
@@ -3818,7 +4093,16 @@ export class Converter {
       return skip(
         `only the script's first ${MAX_SCRIPT_LIGHTS} lights that are not ambient are used`,
       );
-
+    if (area && shadow) {
+      notes.push(
+        "area does not cast shadow maps, use a separate spotlight for cast shadows",
+      );
+      shadow = false;
+    }
+    if (shadow && kind === "ambient") {
+      notes.push("an ambient light has no direction and cannot cast a shadow");
+      shadow = false;
+    }
     const cone = (["spread", "penumbra"] as const).filter((one) =>
       read.has(one),
     );
@@ -3835,7 +4119,13 @@ export class Converter {
     if (notes.length > 0) this.warn(`${where}: ${notes.join("; ")}`);
 
     const index = this.lights.length;
-    const plain: ScriptLight = { kind, color: [1, 1, 1], intensity: 1 };
+    const plain: ScriptLight = {
+      ...(area ? { area } : {}),
+      kind,
+      color: [1, 1, 1],
+      intensity: 1,
+      ...(shadow ? { shadow } : {}),
+    };
     if (read.staged) {
       this.lights.push(plain);
       this.stageDrafts.push({
@@ -3867,7 +4157,7 @@ export class Converter {
           ? tripleOf(direction)
           : undefined;
     this.lights.push({
-      kind,
+      ...plain,
       color: Array.isArray(color)
         ? [color[0] ?? 1, color[1] ?? 1, color[2] ?? 1]
         : [1, 1, 1],
@@ -4382,6 +4672,7 @@ export class Converter {
       kind,
       ...(node.line === undefined ? {} : { line: node.line }),
     };
+    const glow = kind === "glow" || kind === "trail";
     if (kind === "stars") delete draft.floor;
     const bursts: (typeof this.particleDrafts)[number]["bursts"] = [];
     const colors: [number, number, number][] = [];
@@ -4424,7 +4715,76 @@ export class Converter {
             throw said(`needs three numbers, \`x y z\`, each within ${most}`);
           return all as [number, number, number];
         };
-        if (name === "burst") {
+        if (glow && (name === "scale" || name === "brightness")) {
+          const [min, max, ...extra] = numbers();
+          const low = name === "scale" ? 0.001 : 0;
+          const high = name === "scale" ? 100 : 64;
+          if (
+            min === undefined ||
+            min < low ||
+            min > high ||
+            extra.length ||
+            (max !== undefined && (max < min || max > high))
+          )
+            throw said(
+              "needs a value or an increasing range within " +
+                low +
+                " to " +
+                high,
+            );
+          if (name === "scale") {
+            draft.scale = min;
+            if (max !== undefined) draft.maxScale = max;
+          } else draft.brightness = [min, max ?? min];
+        } else if (glow && name === "noise") {
+          const [amount, frequency = 1, speed = 0, ...extra] = numbers();
+          if (
+            amount === undefined ||
+            amount < 0 ||
+            amount > 100 ||
+            frequency <= 0 ||
+            frequency > 1000 ||
+            Math.abs(speed) > 100 ||
+            extra.length
+          )
+            throw said(
+              "needs amplitude 0..100, optional frequency (0..1000] and drift -100..100",
+            );
+          draft.noise = [amount, frequency, speed];
+        } else if (glow && name === "motion") {
+          particleFormula(values);
+          draft.formula = values;
+        } else if (glow && (name === "follow" || name === "surface")) {
+          const text = values[0];
+          if (
+            values.length !== 1 ||
+            text?.type !== "string" ||
+            !text.value.trim()
+          )
+            throw said("needs a quoted object name");
+          draft[name] = text.value;
+        } else if (glow && (name === "emitter" || name === "blend")) {
+          const arg = values[0];
+          const value =
+            values.length === 1 && arg?.type === "identifier" ? arg.name : "";
+          if (name === "blend") {
+            if (value !== "normal" && value !== "additive")
+              throw said("needs normal or additive");
+            draft.blend = value;
+          } else {
+            if (value !== "box" && value !== "disk" && value !== "sphere")
+              throw said("needs box, disk or sphere");
+            draft.emitter = value;
+          }
+        } else if (glow && name === "radius") draft.radius = one(0, 10000);
+        else if (glow && name === "vortex") draft.vortex = one(-1000, 1000);
+        else if (glow && name === "attraction")
+          draft.attraction = one(-100, 100);
+        else if (glow && name === "fade") draft.fade = one(0, 1);
+        else if (glow && name === "rate") draft.rate = one(1, MAX_GLOW);
+        else if (glow && (name === "spin" || name === "floor"))
+          throw said("is only for solid particles");
+        else if (name === "burst") {
           if (bursts.length >= MAX_PARTICLE_BURSTS)
             throw said(`is past the most, ${MAX_PARTICLE_BURSTS} a block`);
           bursts.push({
@@ -4441,7 +4801,8 @@ export class Converter {
           if (colors.length >= 16) throw said("is past the most, 16 colours");
           colors.push([r, g, b]);
         } else if (name === "seed") draft.seed = one(0, 2 ** 31, true);
-        else if (name === "count") draft.count = one(1, MAX_PARTICLES, true);
+        else if (name === "count")
+          draft.count = one(1, glow ? MAX_GLOW : MAX_PARTICLES, true);
         else if (name === "position") draft.position = three(10_000);
         else if (name === "area") draft.area = three(10_000);
         else if (name === "velocity") draft.velocity = three(1_000);
@@ -4455,7 +4816,9 @@ export class Converter {
         else if (name === "floor") draft.floor = one(-10_000, 10_000);
         else
           throw said(
-            "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, life, scale, floor and color",
+            glow
+              ? "is not a glow or trail option. Use rate or burst and count, seed, position, emitter, radius, area, surface, follow, motion position, velocity, speed, gravity, wind, drag, vortex, attraction, life, scale, brightness, noise, fade, blend or color"
+              : "is not a line of it: it takes burst, count, seed, position, area, velocity, speed, gravity, wind, drag, spin, life, scale, floor and color",
           );
       }
     } catch (error) {
@@ -4464,6 +4827,34 @@ export class Converter {
       throw refuse(error instanceof Error ? error.message : String(error));
     } finally {
       this.symbols.popScope();
+    }
+    if (glow) {
+      if (
+        ![
+          "motion",
+          "follow",
+          "surface",
+          "area",
+          "emitter",
+          "speed",
+          "velocity",
+        ].some((key) => seen.has(key))
+      )
+        draft.speed = 1.2;
+      if (kind === "trail" && !draft.follow)
+        throw refuse('trail needs follow "name"');
+      if (draft.surface && (draft.follow || draft.emitter || seen.has("area")))
+        throw refuse("surface replaces follow, emitter and area");
+      if (seen.has("radius") && (!draft.emitter || draft.emitter === "box"))
+        throw refuse("radius needs emitter disk or sphere");
+      if (seen.has("area") && draft.emitter && draft.emitter !== "box")
+        throw refuse("area needs a box emitter");
+      if (draft.rate) {
+        if (bursts.length || seen.has("count"))
+          throw refuse("rate replaces count and burst");
+        draft.count = Math.ceil(draft.rate * draft.life);
+        draft.fade ??= 1;
+      }
     }
     if (colors.length > 0) draft.colors = colors;
     if (bursts.length === 0) bursts.push({ time: 0, line: node.line ?? 0 });
@@ -4484,16 +4875,34 @@ export class Converter {
   }
 
   /** The particles, made once the model's motion is known: each burst in
-   *  seconds, every block bounded by `MAX_PARTICLES` together. Answers what
+   *  seconds, separate limits for solid and luminous particles. Answers what
    *  moves on the model's timeline with them. */
-  private finishParticles(root: THREE.Group, duration: number): PoseEffect[] {
+  private finishParticles(
+    root: THREE.Group,
+    duration: number,
+    tracks: readonly PoseTrack[],
+  ): PoseEffect[] {
     if (this.particleDrafts.length === 0) return [];
-    let total = 0;
+    let total = 0,
+      glowing = 0;
     const drafts = this.particleDrafts.map(({ where, draft, bursts }) => {
       const seconds = bursts
         .map(({ time, unit }) => this.stageSeconds(time, unit))
         .sort((a, b) => a - b);
-      total += draft.count * seconds.length;
+      if (draft.kind === "glow" || draft.kind === "trail") {
+        if (draft.follow && draft.count * seconds.length > 32768)
+          throw new Error(
+            where + ": follow supports up to 32768 particles per block",
+          );
+        glowing += draft.count * seconds.length;
+        if (glowing > MAX_GLOW)
+          throw new Error(
+            where +
+              ": at most " +
+              MAX_GLOW +
+              " glow and trail particles together; reduce count, bursts, rate or life",
+          );
+      } else total += draft.count * seconds.length;
       if (total > MAX_PARTICLES)
         throw new Error(
           `${where}: the model's particles come to ${total} (\`count\` a \`burst\`), and the most is ${MAX_PARTICLES} — fewer, or fewer bursts`,
@@ -4507,7 +4916,7 @@ export class Converter {
         );
       return { ...draft, bursts: seconds };
     });
-    return [setParticles(root, drafts)];
+    return [setParticles(root, drafts, tracks)];
   }
 
   private finishJingle(root: THREE.Group): void {
@@ -4682,6 +5091,50 @@ export class Converter {
     }
   }
 
+  private stamp(
+    object: THREE.Object3D,
+    frame: THREE.Matrix4,
+    layers: SceneField[][],
+  ) {
+    for (const fields of layers) {
+      const field = (key: string) => fields.find((f) => f.name === key)!.value;
+      const name = this.evaluator.evaluate(field("texture"));
+      const position = new THREE.Vector3(
+        ...this.evaluateVector3(field("position")),
+      );
+      const [width, height] = this.evaluateSize(field("size"));
+      if (
+        typeof name !== "string" ||
+        !name ||
+        !position.lengthSq() ||
+        width <= 0 ||
+        height <= 0
+      )
+        throw Error(
+          "decal needs a texture, nonzero position and positive size",
+        );
+      const cropField = fields.find((f) => f.name === "crop");
+      const crop = cropField
+        ? this.evaluator.evaluate(cropField.value)
+        : [0, 0, 1, 1];
+      if (
+        !Array.isArray(crop) ||
+        crop.length !== 4 ||
+        !crop.every((v) => typeof v === "number" && Number.isFinite(v))
+      )
+        throw Error("decal crop needs four numbers");
+      const [x, y, w, h] = crop as [number, number, number, number];
+      if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1 || y + h > 1)
+        throw Error("decal crop must fit inside the image");
+      projectDecal(object, frame, name, position, width, height, [
+        x,
+        1 - y - h,
+        w,
+        h,
+      ]);
+    }
+  }
+
   /** Wrap a finished geometry in a mesh with the node's material and
    *  placement. `scaleBySize` is for builders and groups, whose `size` scales
    *  the result; a primitive's `size` is already in its geometry. */
@@ -4707,6 +5160,10 @@ export class Converter {
       );
       this.applyExplicitTransforms(mesh, node.properties, scaleBySize);
       this.applyCurrentTransform(mesh);
+      if (node.properties.decal) {
+        mesh.updateMatrix();
+        this.stamp(mesh, mesh.matrix, node.properties.decal);
+      }
       return mesh;
     } catch (error) {
       // What other shapes draw with stays theirs.
@@ -5522,6 +5979,11 @@ export class Converter {
       state.opacity *= this.evaluateNumber(properties.opacity);
     if (properties.metallicity !== undefined)
       state.metallicity = this.evaluateNumber(properties.metallicity);
+    if (properties.finish)
+      state.surface = {
+        ...state.surface,
+        ...this.evaluator.evaluateSurface(properties.finish),
+      };
     if (properties.roughness !== undefined)
       state.roughness = this.evaluateNumber(properties.roughness);
     if (properties.glow !== undefined)
@@ -5598,6 +6060,10 @@ export class Converter {
     // How each material's picture is to be laid, from every mesh the
     // material is on (a clone of a mesh shares its material): null where
     // one of them cannot take it, and projected where they differ.
+    const decals = new Map<string, THREE.Texture | null>();
+    const dataMaps = new Map<string, THREE.Texture>();
+    const used: string[] = [];
+    let bytes = 0;
     const asked = new Map<
       THREE.MeshStandardMaterial,
       TextureProjection | null
@@ -5606,6 +6072,64 @@ export class Converter {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       for (const material of materialsOf(mesh)) {
+        for (const decal of (material.userData.decal ?? []) as Decal[]) {
+          if (decals.has(decal.name)) continue;
+          const asset = findTextureAsset(
+            decal.name,
+            this.options.textures ?? textureAssets(),
+          );
+          if (!asset || textureAssetProblem(asset) !== null)
+            throw Error("Missing or invalid decal texture " + decal.name);
+          bytes += asset.data.length;
+          if (bytes > MAX_TEXTURE_BYTES)
+            throw Error("Decals exceed texture budget");
+          used.push(decal.name);
+          if (
+            this.options.drawTextures === false ||
+            this.options.drawTextures === "mapped"
+          )
+            decals.set(decal.name, null);
+          else {
+            const map = textureFromAsset(asset, decal.name);
+            map.wrapS = THREE.ClampToEdgeWrapping;
+            decals.set(decal.name, map);
+            Object.assign(material, { decalMap: map });
+          }
+        }
+        const maps = material.userData.surfaceMaps;
+        if (maps) {
+          for (const key of [
+            "normalMap",
+            "roughnessMap",
+            "metalnessMap",
+            "displacementMap",
+          ] as const) {
+            const name = maps[key];
+            if (!name) continue;
+            if (!mesh.geometry.hasAttribute("uv"))
+              throw Error(key + " needs UV coordinates");
+            if (!dataMaps.has(name) && !used.includes(name)) {
+              const asset = findTextureAsset(
+                name,
+                this.options.textures ?? textureAssets(),
+              );
+              if (!asset || textureAssetProblem(asset) !== null)
+                throw Error("Missing or invalid " + key + " " + name);
+              bytes += asset.data.length;
+              if (bytes > MAX_TEXTURE_BYTES)
+                throw Error("Surface maps exceed texture budget");
+              used.push(name);
+              if (this.options.drawTextures !== false) {
+                const map = textureFromAsset(asset, name);
+                map.colorSpace = THREE.NoColorSpace;
+                dataMaps.set(name, map);
+              }
+            }
+            const map = dataMaps.get(name);
+            if (map) (material as THREE.MeshStandardMaterial)[key] = map;
+          }
+          Reflect.deleteProperty(material.userData, "surfaceMaps");
+        }
         if (typeof material.userData[TEXTURE_KEY] !== "string") continue;
         const standard = material as THREE.MeshStandardMaterial;
         const before = asked.get(standard);
@@ -5628,8 +6152,6 @@ export class Converter {
       string,
       Partial<Record<TextureProjection, THREE.Texture>>
     >();
-    const used: string[] = [];
-    let bytes = 0;
     for (const [material, projection] of asked) {
       const name = String(material.userData[TEXTURE_KEY]);
       Reflect.deleteProperty(material.userData, TEXTURE_KEY);
@@ -5665,8 +6187,10 @@ export class Converter {
       if (projection === "uv") applyTexture(material, texture);
       else applyTriplanarTexture(material, texture);
     }
+    this.decalMaps = decals;
     return used;
   }
+  private decalMaps = new Map<string, THREE.Texture | null>();
 
   /** Once the model is built, and after its textures: draw each grain on the
    *  materials that asked for it, unless a picture was put there. One noise
@@ -5705,13 +6229,18 @@ export class Converter {
   /** After the pictures, the grains and the noises, whose shaders it adds to:
    *  each refracting material once, however many meshes it is on. */
   private finishRefractions(group: THREE.Group): void {
-    if (!this.drawsAllTextures) return;
     const refracting = new Set<THREE.Material>();
     group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      for (const material of materialsOf(mesh))
-        if (refractionOf(material)) refracting.add(material);
+      for (const material of materialsOf(mesh)) {
+        if (material.userData.thinLight) {
+          applyTranslucency(material, material.userData.thinLight);
+          Reflect.deleteProperty(material.userData, "thinLight");
+        }
+        if (this.drawsAllTextures && refractionOf(material))
+          refracting.add(material);
+      }
     });
     refracting.forEach(applyRefraction);
   }
@@ -5738,8 +6267,12 @@ export class Converter {
     if (material.refraction !== undefined)
       state.refraction = material.refraction ?? undefined;
     if (material.toon !== undefined) state.toon = material.toon ?? undefined;
-    if (material.presetOpacity !== undefined)
+    if (material.surface)
+      state.surface = { ...state.surface, ...material.surface };
+    if (material.presetOpacity !== undefined) {
+      state.iridescence = material.iridescence;
       state.presetOpacity = material.presetOpacity;
+    }
   }
 
   private createMaterial(
@@ -5821,6 +6354,35 @@ export class Converter {
           : { [TOON_KEY]: state.toon }),
       },
     };
+    const f = state.surface;
+    if (state.iridescence || f) {
+      const material = new THREE.MeshPhysicalMaterial({
+        ...parameters,
+        ...refraction,
+        iridescence: state.iridescence ?? 0,
+        clearcoat: f?.clearcoat ?? (state.iridescence ? 0.5 : 0),
+        clearcoatRoughness: f?.coatroughness ?? 0.12,
+        anisotropy: f?.anisotropy ?? 0,
+        anisotropyRotation: (f?.angle ?? 0) * Math.PI,
+      });
+      if (f) {
+        if (f.reflections !== undefined)
+          material.userData.localReflection = f.reflections;
+        if (f.translucency) material.userData.thinLight = f.translucency;
+        material.displacementScale = f.relief ?? 0.05;
+        if (f.metalnessmap && state.metallicity === undefined)
+          material.metalness = 1;
+        if (f.roughnessmap && state.roughness === undefined)
+          material.roughness = 1;
+        material.userData.surfaceMaps = {
+          normalMap: f.normalmap,
+          roughnessMap: f.roughnessmap,
+          metalnessMap: f.metalnessmap,
+          displacementMap: f.displacementmap,
+        };
+      }
+      return material;
+    }
     if (!refraction) return new THREE.MeshStandardMaterial(parameters);
     return new THREE.MeshPhysicalMaterial({
       roughness: REFRACTION_ROUGHNESS,
@@ -6225,6 +6787,8 @@ export class Converter {
         );
         const placed = this.placeValue(definition);
         if (placed) group.add(placed);
+        const decal = (node.properties as ShapeProperties).decal;
+        if (decal) this.stamp(group, this.currentTransform().matrix, decal);
       });
     }
 
@@ -6255,7 +6819,7 @@ export class Converter {
     }
     const group = new THREE.Group();
     const body = defineNode.body;
-    const { position, orientation, rotation, size, name, ...rest } =
+    const { position, orientation, rotation, size, name, decal, ...rest } =
       node.properties as ShapeProperties & Record<string, unknown>;
     // The call's option values are the CALLER's expressions, evaluated in the
     // caller's scope before the body's own options exist. Evaluated inside, a
@@ -6280,19 +6844,28 @@ export class Converter {
           rest as MaterialProperties,
           this.currentTransform().material,
         );
-        for (const option of defineNode.options ?? []) {
-          this.symbols.set(
-            option.name,
-            this.evaluator.evaluate(option.defaultValue),
-          );
-        }
-        for (const [key, value] of overrides) this.symbols.set(key, value);
         if (name !== undefined)
           group.name = String(this.evaluator.evaluate(name as Expression));
-        // Convert the body, under the call's own `detail` / `smoothing`.
-        this.withShapeOptions(rest as ShapeProperties, () =>
-          this.addChildren(group, body),
-        );
+        const drawBody = () => {
+          for (const option of defineNode.options ?? []) {
+            this.symbols.set(
+              option.name,
+              this.evaluator.evaluate(option.defaultValue),
+            );
+          }
+          for (const [key, value] of overrides) this.symbols.set(key, value);
+          // Convert the body, under the call's own `detail` / `smoothing`.
+          this.withShapeOptions(rest as ShapeProperties, () =>
+            this.addChildren(group, body),
+          );
+        };
+        if (defineNode.part) {
+          for (const [key] of overrides)
+            if (!defineNode.options?.some((o) => o.name === key))
+              throw Error("Unknown part option " + key);
+          this.symbols.isolated(drawBody);
+        } else drawBody();
+        if (decal) this.stamp(group, this.currentTransform().base, decal);
       });
     } finally {
       this.customShapeDepth--;
@@ -8202,7 +8775,16 @@ export class Converter {
         );
       this.checkDuration();
       const moved = new THREE.Vector3();
-      for (const place of scatterPlaces(surface, options)) {
+      const places = scatterPlaces(surface, options);
+      if (places.length < count)
+        throw refuse(
+          "placed " +
+            places.length +
+            " of " +
+            count +
+            " candidates within the sampling budget. Reduce count or spacing, or widen slope and altitude.",
+        );
+      for (const place of places) {
         const copy = (only ?? source).clone();
         if (only) {
           // Its own placement, then the copy's: a turn and one scale after a
@@ -10766,8 +11348,15 @@ export class Converter {
         const middle = reach(read((duration * (step - 0.5)) / steps));
         const here = reach(read(at(times, step)));
         middle.forEach((each, axis) => {
-          const even = (at(before, axis) + at(here, axis)) / 2;
-          off = Math.max(off, Math.abs(each - even));
+          const start = at(before, axis);
+          const end = at(here, axis);
+          const error = Math.abs(each - (start + end) / 2);
+          // A nearly constant formula can have a span made entirely of
+          // roundoff. Compare each axis separately so a large fixed offset
+          // cannot mask real motion on a different axis.
+          const roundoff =
+            8 * Number.EPSILON * Math.max(1, Math.abs(start), Math.abs(end));
+          if (error > roundoff) off = Math.max(off, error);
         });
         values.push(...here);
         before = here;
@@ -10849,8 +11438,9 @@ export class Converter {
     const effects = [
       // (First: what follows the bones reads them where these have them.)
       ...this.finishAims(root, motion, kept),
-      ...this.finishParticles(root, motion),
+      ...this.finishParticles(root, motion, kept),
       ...this.finishFaces(root, motion),
+      ...this.naturalEffects,
     ];
     if (kept.length > 0 || effects.length > 0) {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
@@ -10973,6 +11563,13 @@ export class Converter {
       throw refuse(
         `needs its \`duration\` from 0.01 to ${MAX_PHYSICS_SECONDS} seconds, not ${duration}`,
       );
+    const start = node.start
+      ? this.physicsNumber(node.start, "start", refuse)
+      : 0;
+    if (start < 0 || start + duration > MAX_PHYSICS_SECONDS)
+      throw refuse(
+        `needs a nonnegative \`start\` and must end by ${MAX_PHYSICS_SECONDS} seconds`,
+      );
     let gravity: Vector3 = [0, -9.8, 0];
     if (node.gravity) {
       const said = this.physicsNumbers(node.gravity, "gravity", refuse);
@@ -11001,6 +11598,7 @@ export class Converter {
       physics.result = this.runPhysics(
         group,
         physics.bodies,
+        start,
         duration,
         gravity,
         refuse,
@@ -11078,6 +11676,54 @@ export class Converter {
     const mass = node.mass ? this.physicsNumber(node.mass, "mass", refuse) : 0;
     if (node.mass && !(mass >= 0.001 && mass <= 10000))
       throw refuse("needs `mass` from 0.001 to 10000");
+    let joint: Joint | undefined;
+    const triple = (
+      field: "hinge" | "pivot" | "spring" | "anchor",
+    ): Vector3 => {
+      const line = node[field];
+      if (!line) throw refuse("requires " + field);
+      const v = this.physicsNumbers(line, field, refuse);
+      if (v.length !== 3) throw refuse(field + " requires three numbers");
+      return this.physicsWithin(
+        v,
+        MAX_PHYSICS_DISTANCE,
+        field,
+        refuse,
+      ) as Vector3;
+    };
+    if (node.hinge || node.pivot || node.motor) {
+      if (!mass || !node.hinge || node.spring || node.anchor)
+        throw refuse("a hinge requires mass and a hinge axis, without spring");
+      const axis = new THREE.Vector3(...triple("hinge"));
+      if (axis.length() < 1e-8) throw refuse("hinge needs a nonzero axis");
+      joint = {
+        kind: "hinge",
+        axis: axis.normalize().toArray(),
+        pivot: node.pivot ? triple("pivot") : [0, 0, 0],
+      };
+      if (node.motor) {
+        joint.motor = this.physicsNumber(node.motor, "motor", refuse);
+        if (Math.abs(joint.motor) > 60)
+          throw refuse("motor speed must be within ±60 radians per second");
+      }
+    } else if (node.spring || node.anchor) {
+      const [stiffness, damping, restLength] = triple("spring");
+      if (
+        !mass ||
+        stiffness <= 0 ||
+        damping < 0 ||
+        restLength < 0 ||
+        stiffness / mass > 14400 ||
+        damping / mass > 120
+      )
+        throw refuse(
+          "spring needs mass, positive stiffness <= 14400 × mass, damping from 0 to 120 × mass and nonnegative rest length",
+        );
+      const anchor = triple("anchor");
+      if (!Math.hypot(...anchor))
+        throw refuse("spring anchor needs a nonzero offset");
+      joint = { kind: "spring", anchor, stiffness, damping, restLength };
+    }
     const [ax = 0, ay = 0, az = 0] = node.angularvelocity
       ? this.physicsWithin(
           this.physicsNumbers(node.angularvelocity, "angularvelocity", refuse),
@@ -11157,6 +11803,7 @@ export class Converter {
     if (name.name !== undefined) group.name = name.name;
     group.applyMatrix4(place);
     physics.bodies.push({
+      ...(joint ? { joint } : {}),
       name,
       where,
       group,
@@ -11283,6 +11930,7 @@ export class Converter {
   private runPhysics(
     root: THREE.Group,
     drafts: readonly PhysicsDraft[],
+    start: number,
     duration: number,
     gravity: Vector3,
     refuse: (why: string) => Error,
@@ -11339,6 +11987,7 @@ export class Converter {
       })),
       boxes: boxDrafts.map((draft) => ({
         mass: draft.mass,
+        ...(draft.joint ? { joint: draft.joint } : {}),
         ...standing(draft),
         size: draft.size,
       })),
@@ -11376,36 +12025,44 @@ export class Converter {
         );
       throw error;
     }
-    run.paths.forEach(({ times, positions, quaternions }, index) => {
-      const { group, name } = at(moving, index);
-      // Out of whatever block of the script's held it: the physics moves it.
-      root.add(group);
-      const track: PoseTrack = {
-        target: group,
-        ...(name.line === undefined ? {} : { line: name.line }),
-        ease: "linear",
-        rest: {
-          position: group.position.clone(),
-          quaternion: group.quaternion.clone(),
-          scale: new THREE.Vector3(1, 1, 1),
-        },
-        position: { times, values: positions },
-        turn: { times, values: quaternions },
-      };
-      standAtStart(track);
-      this.tracks.push(track);
-    });
+    // Keep both solvers on local time. Pose channels hold their first sample
+    // before the first key, so waiting costs no simulation steps.
+    run.paths.forEach(
+      ({ times: localTimes, positions, quaternions }, index) => {
+        const times = start
+          ? localTimes.map((time) => start + time)
+          : localTimes;
+        const { group, name } = at(moving, index);
+        // Out of whatever block of the script's held it: the physics moves it.
+        root.add(group);
+        const track: PoseTrack = {
+          target: group,
+          ...(name.line === undefined ? {} : { line: name.line }),
+          ease: "linear",
+          rest: {
+            position: group.position.clone(),
+            quaternion: group.quaternion.clone(),
+            scale: new THREE.Vector3(1, 1, 1),
+          },
+          position: { times, values: positions },
+          turn: { times, values: quaternions },
+        };
+        standAtStart(track);
+        this.tracks.push(track);
+      },
+    );
     this.warnOfEscape(scene, run, moving);
     if (run.dropped > 0)
       this.warn(
         `${refuse("has more impacts than are kept").message}: the first ${MAX_PHYSICS_IMPACTS}, and ${run.dropped} later ones are drawn and not listed`,
       );
     return {
+      ...(start ? { start } : {}),
       duration,
       balls: ballDrafts.map(({ name }) => name),
       boxes: boxDrafts.map(({ name }) => name),
       impacts: run.impacts.map(({ time, speed, ball, other }) => ({
-        time,
+        time: start + time,
         speed,
         ball: at(moving, ball).name,
         other: draftOf(other).name,
@@ -11481,6 +12138,9 @@ export class Converter {
     align: boolean;
     size: [number, number];
     turn: number;
+    spacing: number;
+    slope: number;
+    altitude?: [number, number];
   } {
     if (node.count === undefined)
       throw refuse(
@@ -11516,9 +12176,32 @@ export class Converter {
       throw refuse(
         `needs \`turn\` from 0 (every copy as it was built) to 1 (turned any way round), in half-turns, not ${turn}`,
       );
+    const spacing =
+      node.spacing === undefined
+        ? 0
+        : this.evaluator.evaluateToNumber(node.spacing);
+    const slope =
+      node.slope === undefined
+        ? 1
+        : this.evaluator.evaluateToNumber(node.slope);
+    const altitude = node.altitude?.map((v) =>
+      this.evaluator.evaluateToNumber(v),
+    ) as [number, number] | undefined;
+    if (!Number.isFinite(spacing) || spacing < 0)
+      throw refuse("needs nonnegative spacing");
+    if (!Number.isFinite(slope) || slope < 0 || slope > 1)
+      throw refuse("needs slope from 0 to 1");
+    if (
+      altitude &&
+      (!altitude.every(Number.isFinite) || altitude[0] > altitude[1])
+    )
+      throw refuse("needs altitude low high");
     return {
       count,
       seed,
+      spacing,
+      slope: slope * Math.PI,
+      ...(altitude ? { altitude } : {}),
       align: node.align === true,
       size: [least, most],
       turn: turn * Math.PI,
@@ -12011,7 +12694,7 @@ export class Converter {
         for (let i = 0; i <= su; i++) {
           const u = i === su ? u1 : u0 + ((u1 - u0) * i) / su;
           const numbers = sample(u, v);
-          const place = `at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"}`;
+          const place = () => `at u = ${readable(u)}, v = ${readable(v)}: it is ${numbers.map(String).join(" ") || "nothing"}`;
           if (
             numbers.length !== 3 ||
             !numbers.every(
@@ -12019,7 +12702,7 @@ export class Converter {
             )
           )
             throw refuse(
-              `has a ${called} that is not three finite numbers ${place} — a division by 0, a root or a logarithm of a negative number, or a value that is not a number`,
+              `has a ${called} that is not three finite numbers ${place()} — a division by 0, a root or a logarithm of a negative number, or a value that is not a number`,
             );
           // A geometry's numbers are 32-bit: one past their range would be
           // written there as Infinity.
@@ -12029,7 +12712,7 @@ export class Converter {
             )
           )
             throw refuse(
-              `has a ${called} too far away to draw ${place} — a coordinate of a surface is at most about 3.4e38`,
+              `has a ${called} too far away to draw ${place()} — a coordinate of a surface is at most about 3.4e38`,
             );
           points.set(numbers as number[], (j * (su + 1) + i) * 3);
         }
@@ -12867,6 +13550,7 @@ const STANDARD_KEYS: Record<string, true> = {
   opacity: true,
   material: true,
   metallicity: true,
+  finish: true,
   roughness: true,
   glow: true,
   texture: true,

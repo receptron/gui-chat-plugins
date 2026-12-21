@@ -1,0 +1,64 @@
+background 0.018 0.035 0.09
+camera {
+ position 0 2 7
+ target 0 .85 0
+ fov .19
+}
+light { color .42 }
+light {
+ orientation 0 -.14 .18
+ color 1 .93 .8 1.1
+ shadow true
+}
+postprocess {
+ focus 7
+ rackFocus 1 3 9
+ aperture 12
+ fog .03
+ fogColor .12 .22 .38
+ rays 1
+ rayOrigin .72 .88
+ bloom .25
+ threshold .75
+}
+water {
+ position 0 -.05 0
+ size 14 10
+ amplitude .09
+}
+cloth {
+ position -1 1.8 0
+ size 2 1
+ color .9 .12 .07
+ amplitude .32
+}
+cylinder {
+ position -2 1 0
+ size .055 3 .055
+ material rust
+}
+cube {
+ position 0 .14 0
+ size 5 .28 1
+ material marble
+}
+smoke {
+ position .18 .3 0
+ size 1.4 2.5
+ amplitude .5
+}
+sphere {
+ position 1.45 .93 0
+ size 1.3
+ material iridescent
+}
+sphere {
+ position -.96 .65 0
+ size .74
+ material pearl
+}
+sphere {
+ position 1.9 2.6 -2
+ size .45
+ glow 1 .6 .16
+}

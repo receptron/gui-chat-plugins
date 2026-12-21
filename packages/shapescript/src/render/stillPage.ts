@@ -14,6 +14,7 @@
 // not a second description of it. It fetches the request beside itself and
 // nothing else.
 import * as THREE from "three";
+import { createPostprocess } from "../display/postprocess";
 import { createModelDisplay } from "../display/instancing";
 import { createViewerLighting } from "../display/lighting";
 import { motionReach } from "../display/playback";
@@ -102,7 +103,14 @@ async function draw(): Promise<StillAnswer> {
     view.framing.target.z,
   );
 
-  renderer.render(scene, camera);
+  if (info.postprocess) {
+    const fx = createPostprocess(renderer, info.postprocess);
+    try {
+      fx.render(scene, camera, request.time);
+    } finally {
+      fx.dispose();
+    }
+  } else renderer.render(scene, camera);
   const png = renderer.domElement.toDataURL("image/png");
 
   const materials = new Set<THREE.Material>();

@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
-import { parseShapeScript } from "../src/shapescript/parser";
+import { linkParts, parseShapeScript } from "../src/shapescript/parser";
 import {
   astToThreeJS,
   sceneInfoOf,
@@ -1015,5 +1015,123 @@ describe("presentShapeScript and a texture", () => {
     );
     // On a cube too: projected, with nothing to tell.
     assert.doesNotMatch(await run('texture "Earth.png"\ncube'), /texture/);
+  });
+});
+
+it("shares linear packed finish channels, keeping the physical finish", () => {
+  const { group, material } = only(
+    `define glaze material {
+ metallicity 1
+ finish {
+ clearcoat .8
+ translucency .4
+ anisotropy .5
+ roughnessMap "texture.png"
+ metalnessMap "texture.png"
+ displacementMap "texture.png"
+ relief .04
+ }
+}
+sphere { material glaze }`,
+    { textures: { "texture.png": flat(2, 2) } },
+  );
+  assert.ok(material instanceof THREE.MeshPhysicalMaterial);
+  assert.match(material.customProgramCacheKey(), /thin-light/);
+  assert.equal(material.clearcoat, 0.8);
+  assert.equal(material.anisotropy, 0.5);
+  assert.equal(material.displacementScale, 0.04);
+  assert.equal(material.roughnessMap?.colorSpace, THREE.NoColorSpace);
+  assert.equal(material.roughnessMap, material.metalnessMap);
+  assert.equal(material.roughnessMap, material.displacementMap);
+  assert.deepEqual(sceneInfoOf(group).textures, ["texture.png"]);
+  assert.throws(
+    () => model('sphere { finish { normalMap "missing.png" } }'),
+    /missing.png/,
+  );
+  assert.throws(() => model("sphere { finish { clearcoat 2 } }"), /clearcoat/);
+  disposeObject3D(group);
+});
+
+describe("caller-supplied decals", () => {
+  const decal =
+    'decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n}';
+  const opts = { textures: { "texture.png": testPatternTexture(64) } };
+  it("isolates each part instance and keeps its finish", () => {
+    const group = model(
+      linkParts(
+        `import "alice/ball@1.0" as GolfBall
+    GolfBall
+    GolfBall {
+      position 2 0 0
+      size 3
+      ${decal}
+      ${decal.replace("0 0 1", "0 0 -1")}
+      ${decal.replace("0 0 1", "1 0 0").replace("}", "crop 0 0.5 1 0.5\n}")}
+    }`,
+        new Map([
+          [
+            "alice/ball@1.0",
+            `{
+      option shellRoughness 0.22
+      sphere { roughness shellRoughness }
+    }`,
+          ],
+        ]),
+      ),
+      opts,
+    );
+    try {
+      const [plain, printed] = meshesOf(group).map(materialOf);
+      assert.ok(plain && printed);
+      assert.equal("decalMap" in plain, false);
+      assert.equal(printed.roughness, 0.22);
+      assert.deepEqual(sceneInfoOf(group).textures, ["texture.png"]);
+      const shader = {
+        vertexShader: THREE.ShaderLib.standard.vertexShader,
+        fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+        uniforms: {} as Record<string, THREE.IUniform>,
+      };
+      printed.onBeforeCompile(
+        shader as Parameters<typeof printed.onBeforeCompile>[0],
+        {} as THREE.WebGLRenderer,
+      );
+      assert.ok(shader.uniforms.decalFrame?.value.equals(new THREE.Matrix4()));
+      assert.equal(
+        shader.uniforms.decalImage?.value,
+        shader.uniforms.decalImage2?.value,
+      );
+      assert.deepEqual(
+        shader.uniforms.decalCrop2?.value.toArray(),
+        [0, 0, 1, 0.5],
+      );
+      assert.equal(
+        new THREE.Vector3(0, 0, -1).applyMatrix4(
+          shader.uniforms.decalFrame1?.value,
+        ).z,
+        1,
+      );
+      assert.match(shader.fragmentShader, /ink.rgb,ink.a/);
+    } finally {
+      disposeObject3D(group);
+    }
+  });
+  it("rejects incomplete or invalid decals", () => {
+    assert.throws(
+      () =>
+        model(
+          "sphere { " + decal.replace("}", "crop 0 0.8 1 0.5\n}") + " }",
+          opts,
+        ),
+      /crop/,
+    );
+    assert.throws(() => model("sphere { decal { size 1 } }"), /decal needs/);
+    assert.throws(
+      () => model("sphere { " + decal + " }"),
+      /Missing or invalid decal/,
+    );
+    assert.throws(
+      () => model("sphere { " + decal.replace("0 0 1", "0 0 0") + " }", opts),
+      /nonzero/,
+    );
   });
 });

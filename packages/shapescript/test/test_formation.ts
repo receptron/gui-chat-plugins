@@ -525,12 +525,12 @@ describe("particles", () => {
       /the most is 4096/,
     );
     refused(
-      `cube\n${Array(9).fill("particles stars {\n}").join("\n")}`,
-      /8 at most/,
+      `cube\n${Array(65).fill("particles stars {\n count 1\n}").join("\n")}`,
+      /64 at most/,
     );
     refused(
       `cube\nparticles snow {\n}`,
-      /its kind is confetti or stars, not `snow`/,
+      /its kind is confetti or stars or glow or trail, not `snow`/,
     );
     refused(
       `cube\nparticles stars {\n    drag 0\n}`,

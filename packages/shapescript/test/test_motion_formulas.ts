@@ -265,6 +265,30 @@ describe("the work and the accuracy of a motion", () => {
     );
   });
 
+  it("ignores roundoff in a constant motion sampled at 160 steps", () => {
+    for (const scale of [1, 1000]) {
+      build(
+        block(
+          "duration 10",
+          "steps 160",
+          `motion position ${scale} * (sin(time) * sin(time) + cos(time) * cos(time))`,
+        ),
+        (_, warnings) => assert.deepEqual(warnings, []),
+      );
+    }
+  });
+
+  it("still reports a tiny jump alongside a large constant coordinate", () => {
+    build(
+      block(
+        "duration 2",
+        "steps 160",
+        "motion position 1000000000 (0.00000001 * floor(time)) 0",
+      ),
+      (_, warnings) => assert.match(at(warnings, 0), /a jump/),
+    );
+  });
+
   it("says a jump is drawn as a move over one step", () =>
     build(block("duration 2", "motion position floor(time)"), (_, warnings) =>
       assert.match(at(warnings, 0), /that is 0\.5 from its formula/),

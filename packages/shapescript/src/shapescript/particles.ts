@@ -1,3 +1,4 @@
+// Glow and trail use the GPU path in glow.ts. Solid particles use
 // `particles confetti { … }` and `particles stars { … }`: bursts of confetti
 // and stars on the model's own timeline, thrown at a time (a second, a beat,
 // a bar of the `jingle`) and falling, fluttering and twinkling. Not
@@ -12,28 +13,29 @@
 //
 // They are of the stage, as the script's camera and lights are, and no part
 // of the model: its size, its report and every export are the same with
-// them as without. A block is one `THREE.InstancedMesh` beside the model,
+// them as without. A solid block is one `THREE.InstancedMesh` beside the model,
 // one draw call for all its particles, whose matrices a seek writes
 // (`PoseEffect`); `createModelDisplay` puts it in the viewers' scene.
 import * as THREE from "three";
 import { disposeWith } from "./dispose";
-import type { PoseEffect } from "./pose";
+import { drawGlow, type GlowOptions } from "./glow";
+import type { PoseEffect, PoseTrack } from "./pose";
 
-export const PARTICLE_KINDS = ["confetti", "stars"] as const;
+export const PARTICLE_KINDS = ["confetti", "stars", "glow", "trail"] as const;
 export type ParticleKind = (typeof PARTICLE_KINDS)[number];
 
 /** The most particles of a model, every block's bursts together: each is an
  *  instance, written at every frame. */
 export const MAX_PARTICLES = 4096;
 /** The most `particles` blocks a model has: a draw call each. */
-export const MAX_PARTICLE_BLOCKS = 8;
+export const MAX_PARTICLE_BLOCKS = 64;
 /** The most `burst` lines a block has. */
 export const MAX_PARTICLE_BURSTS = 64;
 
 type V3 = [number, number, number];
 
 /** A `particles` block, its numbers read. Times are seconds. */
-export interface ParticlesDraft {
+export interface ParticlesDraft extends GlowOptions {
   kind: ParticleKind;
   line?: number;
   seed: number;
@@ -76,13 +78,32 @@ export interface ScriptParticles {
   life: number;
   /** Its instances: `count` a burst. */
   instances: number;
+  rate?: number;
 }
+
+const glowDefaults: Omit<ParticlesDraft, "kind" | "bursts" | "line"> = {
+  seed: 1,
+  count: 512,
+  position: [0, 0, 0],
+  area: [0, 0, 0],
+  velocity: [0, 0, 0],
+  speed: 0,
+  gravity: 0,
+  wind: [0, 0, 0],
+  drag: 1,
+  spin: 0,
+  life: 6,
+  scale: 0.04,
+  colors: [[0.4, 0.8, 1]],
+};
 
 /** What a block is without a line of it. */
 export const PARTICLE_DEFAULTS: Record<
   ParticleKind,
   Omit<ParticlesDraft, "kind" | "bursts" | "line">
 > = {
+  glow: glowDefaults,
+  trail: { ...glowDefaults, life: 1, rate: 120, fade: 1 },
   confetti: {
     seed: 1,
     count: 150,
@@ -383,10 +404,26 @@ const FIELDS = new WeakMap<THREE.Object3D, ParticleField>();
 export function setParticles(
   model: THREE.Object3D,
   drafts: readonly ParticlesDraft[],
+  tracks: readonly PoseTrack[] = [],
 ): ParticleField {
   const object = new THREE.Group();
   object.name = "shapescript-particles";
-  const blocks = drafts.map(drawBlock);
+  const blocks = drafts.map((draft, index) => {
+    if (draft.kind === "glow" || draft.kind === "trail")
+      return drawGlow(
+        model,
+        draft,
+        tracks,
+        sequence(Math.imul(draft.seed | 0, 0x9e3779b1) + index * 7919),
+      );
+    const drawn = drawBlock(draft, index);
+    return {
+      mesh: drawn.mesh,
+      count: drawn.burst.length,
+      seek: (time: number, duration: number) =>
+        standBlock(drawn, time, duration),
+    };
+  });
   for (const { mesh } of blocks) object.add(mesh);
   const field: ParticleField = {
     object,
@@ -401,10 +438,11 @@ export function setParticles(
       bursts: draft.bursts,
       seed: draft.seed,
       life: draft.life,
-      instances: blocks[index]?.burst.length ?? 0,
+      instances: blocks[index]?.count ?? 0,
+      ...(draft.rate ? { rate: draft.rate } : {}),
     })),
     seek(time, duration) {
-      for (const block of blocks) standBlock(block, time, duration);
+      for (const block of blocks) block.seek(time, duration);
     },
   };
   FIELDS.set(model, field);
@@ -424,14 +462,15 @@ const said = (value: number): string => String(Number(value.toFixed(2)));
 export function describeParticles(info: readonly ScriptParticles[]): string {
   if (info.length === 0) return "";
   const all = info.reduce((sum, { instances }) => sum + instances, 0);
-  const each = info.map(
-    ({ kind, line, count, bursts, seed, life }) =>
-      `${kind}${line === undefined ? "" : ` (line ${line})`}, ${count} a burst at ${bursts
-        .slice(0, 8)
-        .map(said)
-        .join(
-          ", ",
-        )}${bursts.length > 8 ? ` and ${bursts.length - 8} more` : ""} s, ${said(life)} s each, seed ${seed}`,
+  const each = info.map(({ kind, line, count, bursts, seed, life, rate }) =>
+    rate
+      ? `${kind}, ${rate} per second, ${said(life)} s each, seed ${seed}`
+      : `${kind}${line === undefined ? "" : ` (line ${line})`}, ${count} a burst at ${bursts
+          .slice(0, 8)
+          .map(said)
+          .join(
+            ", ",
+          )}${bursts.length > 8 ? ` and ${bursts.length - 8} more` : ""} s, ${said(life)} s each, seed ${seed}`,
   );
   return `Particles: ${each.join("; ")}: ${all} in all, in ${info.length} draw call${info.length === 1 ? "" : "s"}.`;
 }
