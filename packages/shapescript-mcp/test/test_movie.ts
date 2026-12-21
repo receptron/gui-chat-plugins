@@ -122,7 +122,8 @@ function fakePlayback(duration: number) {
     get playing() {
       return playing;
     },
-    play() {
+    play(options?: { loop?: boolean }) {
+      assert.equal(options?.loop, false);
       calls.push("play");
       playing = true;
     },
@@ -224,7 +225,7 @@ describe("one playthrough, recorded", () => {
     fake.at(1);
     fake.at(2.5);
     fake.at(3.9);
-    // The playback loops: this frame is the start again, which is not recorded.
+    // Simulate an external clock wrapping despite the one-shot request.
     fake.at(0.03);
     const blob = await done;
     assert.equal(blob.type, "video/mp4");

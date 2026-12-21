@@ -198,6 +198,24 @@ describe("the playback of a model that moves", () => {
     assert.equal(playback.time, 0.25);
   });
 
+  it("holds the final pose before drawing a late movie frame, then loops in preview", () => {
+    const { playback, display } = playbackOf(LAMP, { playing: false });
+    const times: number[] = [];
+    playback.listen(() => times.push(playback.time));
+    playback.play({ loop: false });
+    playback.frame(0);
+    playback.frame(3989);
+    playback.frame(4080);
+    playback.frame(4200);
+    assert.deepEqual(times, [0, 3.989, 4]);
+    assert.equal(playback.playing, false);
+    assert.deepEqual(drawnAt(display.object), freshAt(LAMP, 4));
+    playback.play();
+    playback.frame(5000);
+    playback.frame(5250);
+    assert.equal(playback.time, 0.25);
+  });
+
   it("pauses where it is, and goes on from there without the time paused", () => {
     const { playback } = playbackOf(LAMP);
     playback.frame(0);

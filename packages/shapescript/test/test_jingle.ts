@@ -437,8 +437,11 @@ function fakePage() {
       loopEnd: 0,
       connect: (to: unknown) => to,
       disconnect() {},
-      start(_when: number, from: number) {
-        assert.equal(this.loop, true);
+      start(_when: number, from: number, duration?: number) {
+        if (!this.loop) {
+          log.push(`once ${from} for ${duration}`);
+          return;
+        }
         log.push(`start ${from} of ${this.loopEnd}`);
       },
       stop: () => void log.push("stop"),
@@ -530,6 +533,21 @@ describe("the sound of a model", () => {
     playback.frame(10_000);
     playback.frame(10_500);
     assert.equal(playback.time, 3.5, "on by the frames, muted");
+  });
+
+  it("ends movie sound and picture together even when the audio clock passes the end", async () => {
+    const { sound, draw, context, log } = setUp();
+    const playback = draw();
+    await sound.turnOn();
+    playback.pause();
+    playback.play({ loop: false });
+    context.currentTime = 3.99;
+    playback.frame(0);
+    context.currentTime = 4.085;
+    playback.frame(1);
+    assert.equal(playback.time, 4);
+    assert.equal(playback.playing, false);
+    assert.deepEqual(log, ["start 0 of 4", "stop", "once 0 for 4", "stop"]);
   });
 
   it("renders a score once, and goes on with a model built again", async () => {
