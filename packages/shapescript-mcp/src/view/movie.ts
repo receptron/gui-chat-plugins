@@ -204,8 +204,7 @@ export interface PlaythroughOptions {
 }
 
 /** Records one playthrough of the motion: from time 0 to its end, once, and
- *  no further (the playback loops, so it is stopped and put at its end the
- *  moment it comes round). Returns the recording. Rejects with a
+ *  no further. Returns the recording. Rejects with a
  *  `MovieCancelled` where the signal was aborted, and with an `Error` where
  *  the recorder failed, the page was hidden, or the playthrough did not come
  *  to its end in time. Whatever happens, the recorder is stopped, its tracks
@@ -276,7 +275,7 @@ export async function recordPlaythrough(
         ),
       playback.duration * 1000 + slack,
     );
-    playback.play();
+    playback.play({ loop: false });
     const why = await ending;
     if (why) throw why;
     if (!current()) throw new MovieCancelled("The model changed.");

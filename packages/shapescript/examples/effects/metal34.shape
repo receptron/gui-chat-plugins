@@ -1,0 +1,42 @@
+background .023 .021 .019
+camera {
+ position 0 1.65 5.3
+ target 0 .69 0
+ fov .148
+}
+postprocess {
+ tone aces
+ exposure .86
+ ao 2
+ samples 4
+ reach .72
+}
+light { color .21 .21 .23 }
+light {
+ area 2.2 1.5
+ position -2 4 2
+ target 0 .3 0
+ color 1 .97 .93 6
+}
+cube {
+ position 0 -.16 0
+ size 12 .32 7
+ color .105 .09 .085
+ roughness .65
+}
+light {
+ orientation 0 -.2 .33
+ color 1 .95 .89 .6
+ shadow true
+}
+detail 96
+sphere {
+ position -.78 .75 0
+ size 1.5
+ material gold
+}
+sphere {
+ position .78 .75 0
+ size 1.5
+ material silver
+}

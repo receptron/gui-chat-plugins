@@ -3,12 +3,20 @@
 // answers `resources/read` with and nothing else has to be hosted.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { transformSync } from "esbuild";
 
 const here = join(import.meta.dirname, "..");
 const page = readFileSync(join(here, "src/view/view.html"), "utf8");
-const style = readFileSync(join(here, "src/view/view.css"), "utf8");
+const style = transformSync(
+  readFileSync(join(here, "src/view/view.css"), "utf8"),
+  { loader: "css", minify: true },
+).code;
 const built = join(here, "dist/view-script.js");
-const script = readFileSync(built, "utf8");
+// The final inline module has no further tree-shaking stage.
+const script = readFileSync(built, "utf8").replace(
+  /\/\*\s*[@#]__PURE__\s*\*\//g,
+  "",
+);
 
 // Inside a <script> element the HTML parser reads two things in the text:
 // "</script", which ends the element, and "<!--", which begins a state where a

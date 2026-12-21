@@ -21,7 +21,11 @@ import {
   type WireResult,
 } from "../src/animation";
 import { MOST_SCRIPT_BYTES } from "../src/mcp";
-import { MOST_VIEW_TEXTURE_BYTES, type TexturesJson } from "../src/textures";
+import {
+  MAP_BYTES,
+  MOST_VIEW_TEXTURE_BYTES,
+  type TexturesJson,
+} from "../src/textures";
 import {
   MOST_YOMI_LINES,
   spokenIn,
@@ -38,7 +42,7 @@ export const MOST_YOMI_JOB_BYTES = 32 * 1024;
  *  one model may carry as base64, and room for the rest. */
 export const MOST_JOB_BYTES =
   MOST_SCRIPT_BYTES * 2 +
-  Math.ceil(MOST_VIEW_TEXTURE_BYTES / 3) * 4 +
+  Math.ceil((MAP_BYTES + MOST_VIEW_TEXTURE_BYTES) / 3) * 4 +
   64 * 1024;
 
 /** Long, printable and not one character or a short run repeated. It cannot
@@ -55,11 +59,14 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const textures = (value: unknown): TexturesJson | undefined => {
   if (!record(value)) return undefined;
   let left = MOST_VIEW_TEXTURE_BYTES;
-  for (const json of Object.values(value)) {
+  for (const [name, json] of Object.entries(value)) {
     if (json === null) continue;
-    const asset = textureAssetFromJson(json, left);
+    const asset = textureAssetFromJson(
+      json,
+      name === "texture.png" ? MAP_BYTES : left,
+    );
     if (!asset) return undefined;
-    left -= asset.data.length;
+    if (name !== "texture.png") left -= asset.data.length;
   }
   return value as TexturesJson;
 };
@@ -73,6 +80,8 @@ export function jobIn(value: unknown): AnimationJob | undefined {
     width,
     height,
     times,
+    glb,
+    fonts,
     textures: sent,
     ...unknown
   } = value;
@@ -88,7 +97,37 @@ export function jobIn(value: unknown): AnimationJob | undefined {
   if (!size.ok) return undefined;
   const pictures = sent === undefined ? undefined : textures(sent);
   if (sent !== undefined && !pictures) return undefined;
+  if (
+    glb !== undefined &&
+    (typeof glb !== "string" ||
+      !glb.length ||
+      glb.length > 16000000 ||
+      !/^[a-zA-Z0-9+/]+={0,2}$/.test(glb))
+  )
+    return undefined;
+  if (
+    fonts !== undefined &&
+    (!record(fonts) ||
+      Object.keys(fonts).length > 6 ||
+      !Object.values(fonts).every(
+        (face) =>
+          record(face) &&
+          Object.entries(face).every(
+            ([key, g]) =>
+              key.length === 1 &&
+              record(g) &&
+              typeof g.ha === "number" &&
+              Number.isFinite(g.ha) &&
+              typeof g.o === "string" &&
+              g.o.length < 65536 &&
+              /^[mlqb 0-9-]*$/.test(g.o),
+          ),
+      ))
+  )
+    return undefined;
   const scene = {
+    ...(fonts ? { fonts: fonts as import("../src/fonts").Faces } : {}),
+    ...(typeof glb === "string" ? { glb } : {}),
     script,
     ...size.value,
     ...(pictures ? { textures: pictures } : {}),

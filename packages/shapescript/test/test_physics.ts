@@ -1055,3 +1055,32 @@ describe("physics: the sample", () => {
     }
   });
 });
+
+it("holds the initial pose until start and reports impacts in model time", () => {
+  const delayed = DROP.replace("duration 3", "start 23.75\n duration 3");
+  const model = convert(delayed);
+  const physics = sure(sceneInfoOf(model).physics);
+  assert.equal(physics.start, 23.75);
+  assert.equal(physics.duration, 3);
+  assert.match(describePhysics(physics), /start 23.75 s/);
+  assert.equal(animationOf(model)?.duration, 26.75);
+  assert.deepEqual(
+    physics.impacts.map((i) => i.time),
+    physicsOf(DROP).impacts.map((i) => i.time + 23.75),
+  );
+  const reference = convert(DROP);
+  const red = sure(model.getObjectByName("red"));
+  for (const t of [0, 23, 23.75, 24, 27, 20]) {
+    poseModel(model, t);
+    poseModel(reference, Math.min(3, Math.max(0, t - 23.75)));
+    const original = sure(reference.getObjectByName("red"));
+    near(red.position.distanceTo(original.position), 0, 1e-8);
+    near(red.quaternion.angleTo(original.quaternion), 0, 1e-6);
+  }
+  assert.throws(() => convert(delayed.replace("23.75", "-1")), /start/);
+  assert.throws(() => convert(delayed.replace("23.75", "298")), /300/);
+  assert.throws(
+    () => convert(delayed.replace("23.75", "1\n start 2")),
+    /one .start/,
+  );
+});

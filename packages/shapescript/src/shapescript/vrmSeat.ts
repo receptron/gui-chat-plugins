@@ -128,11 +128,13 @@ function drapeSkirt(
       const front = THREE.MathUtils.smoothstep(z, -0.05, 0.32);
       const back = THREE.MathUtils.smoothstep(-z, 0.02, 0.38);
       point.z += front * down * 0.66 - back * Math.max(0, -0.13 - y) * 0.5;
+      // Let the front hem fall toward the knee underneath the fingers.
       const top =
         Math.max(0.27, y) +
         rise * down * 0.68 -
         0.05 * down +
-        0.02 * Math.sin(5 * down);
+        0.02 * Math.sin(5 * down) -
+        0.055 * THREE.MathUtils.smoothstep(point.z, 0.68, 0.95);
       point.y = THREE.MathUtils.lerp(Math.max(-0.18, y), top, front);
       point.multiplyScalar(length).add(pivot).applyMatrix4(inverse);
       points.setXYZ(i, point.x, point.y, point.z);

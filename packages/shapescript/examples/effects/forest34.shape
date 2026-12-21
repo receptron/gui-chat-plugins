@@ -1,0 +1,53 @@
+sky {
+ sun -.55 .32 -1
+ ibl .56
+}
+clouds { type cirrus }
+camera {
+ position 0 1.2 7
+ target 0 1.72 0
+ fov .205
+}
+light {
+ orientation 0 -.32 .2
+ color 1 .88 .62 1.65
+ shadow true
+}
+light { color .32 .36 .43 }
+cube {
+ size 60 .1 50
+ position 0 -.05 0
+ color .06 .115 .026
+}
+tree {
+ type pine
+ position 0 0 -7
+ size 22 8
+ count 28
+ height 5.2
+ seed 7
+ wind .35
+}
+tree {
+ type oak
+ height 4
+ position -1.9 0 -.8
+ seed 5
+ wind .5
+}
+tree {
+ type birch
+ height 3.7
+ count 3
+ position 2.7 0 -.8
+ size 3.6 3
+ seed 6
+ wind .65
+}
+grass {
+ size 12 11
+ height .29
+ count 39000
+ wind .68
+ seed 15
+}

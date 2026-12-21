@@ -324,6 +324,7 @@ class Pose implements ModelAnimation {
     private readonly skins: readonly THREE.SkinnedMesh[] = [],
     /** What moves with the tracks and is not a group of the model. */
     private readonly effects: readonly PoseEffect[] = [],
+    minimumDuration = 0,
   ) {
     let duration = 0;
     for (const track of tracks)
@@ -335,7 +336,7 @@ class Pose implements ModelAnimation {
     // with none.)
     if (!(duration > 0))
       for (const effect of effects) duration = Math.max(duration, effect.end);
-    this.duration = duration;
+    this.duration = Math.max(duration, minimumDuration);
     this.hints = tracks.map(() => [0, 0, 0]);
   }
 
@@ -407,8 +408,9 @@ export function setAnimation(
   model: THREE.Object3D,
   tracks: readonly PoseTrack[],
   effects: readonly PoseEffect[] = [],
+  minimumDuration = 0,
 ): void {
-  const pose = new Pose(tracks, skinsOf(model), effects);
+  const pose = new Pose(tracks, skinsOf(model), effects, minimumDuration);
   pose.seek(0);
   POSES.set(model, pose);
 }

@@ -6,7 +6,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { database } from "@gui-chat-plugin/mcp-site/testing";
-import { ANI_COMMIT, ANI_FILES } from "@gui-chat-plugin/shapescript-mcp";
+import {
+  HATENA_REF,
+  HATENA_REF_010,
+  ANI_COMMIT,
+  ANI_FILES,
+} from "@gui-chat-plugin/shapescript-mcp";
 import type { AvatarBucket } from "../src/avatars";
 import { libraryCalls } from "../src/library";
 import { answer, type ShareEnv } from "../src/site";
@@ -59,6 +64,19 @@ describe("the files the library began with", () => {
     (file) => `assets/${ANI_COMMIT}/vrm/${file}`,
   );
   const env = envOf({ avatars: bucketOf(...keys) });
+
+  it("serves the hashed Hatena ref from the same bundled object", async () => {
+    const old = "assets/hatena/0.1.0/HatenaSensei.vrm";
+    const key = "assets/hatena/0.1.1/HatenaSensei.vrm";
+    const env = envOf({ avatars: bucketOf(old, key) });
+    assert.equal(
+      await (await ask(env, SHARE + "/" + HATENA_REF_010)).text(),
+      old,
+    );
+    const got = await ask(env, SHARE + "/" + HATENA_REF);
+    assert.equal(got.status, 200);
+    assert.equal(await got.text(), key);
+  });
 
   it("are served from the bucket, to any origin, for good", async () => {
     for (const key of keys) {

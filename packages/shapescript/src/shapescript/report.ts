@@ -15,6 +15,7 @@ export interface ShapeReport {
   /** Bounding box of everything drawn, in ShapeScript units: width (X),
    *  height (Y), depth (Z). Null when nothing is drawn. */
   size: [number, number, number] | null;
+  particlesOnly?: true;
   /** Meshes drawn. A CSG block is one, however many shapes went into it. */
   meshes: number;
   /** Bare paths and text outlines, which draw as lines. */
@@ -92,13 +93,14 @@ export function shapeReportOf(group: THREE.Object3D): ShapeReport {
   // By vertex: a rotated shape's own box, turned, is larger than the shape.
   const box = new THREE.Box3().setFromObject(group, true);
   const extent = box.isEmpty() ? null : box.getSize(new THREE.Vector3());
-  const { csg } = sceneInfoOf(group);
+  const { csg, particles } = sceneInfoOf(group);
   const warnings = csg.flatMap(csgWarnings);
-  if (meshes + paths === 0)
+  if (meshes + paths === 0 && !particles?.length)
     warnings.unshift(
       "Nothing is drawn: the script places no shape, or every block came out empty. The user sees an empty view.",
     );
   return {
+    ...(!extent && particles?.length ? { particlesOnly: true as const } : {}),
     size: extent ? [extent.x, extent.y, extent.z] : null,
     meshes,
     paths,
@@ -144,6 +146,7 @@ function describeCsg(record: CsgBlockRecord): string {
 
 /** One line of what is drawn: size and counts. The View shows it too. */
 export function summarizeShapeReport(report: ShapeReport): string {
+  if (report.particlesOnly) return "Particles only. Play the view to see them.";
   if (!report.size) return "Nothing is drawn.";
   const [x, y, z] = report.size.map(rounded);
   const drawn = [

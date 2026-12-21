@@ -1,0 +1,51 @@
+background .004 .011 .018
+camera {
+ position 0 0 4
+ target 0 0 0
+ fov .238
+}
+postprocess {
+ samples 4
+ tone aces
+ exposure 1.05
+ bloom .14
+ threshold .96
+}
+light { color .16 .14 .15 }
+light {
+ orientation 0 -.81 .115
+ color 1 .61 .4 1.5
+}
+light {
+ area 1.6 .55
+ position -1.7 2 1.2
+ target 0 0 0
+ color .95 .8 1 3
+}
+detail 48
+for j in 0 to 3 {
+ for i in 0 to 12 {
+ group {
+ orientation (i*2/13+j*.08) 0 0
+ sphere {
+ position 0 (.75-j*.127) (j*.14)
+ size (.41-j*.06) (1.26-j*.17) .082
+ orientation 0 .085 (.04+j*.025)
+ color 1 (.022+j*.042) (.073+j*.022)
+ finish {
+ translucency .53
+ clearcoat .25
+ }
+ }
+ }
+ }
+}
+detail 10
+for i in 1 to 130 {
+ sphere {
+ position (.023*sqrt(i)*sin(i*2.4)) (.023*sqrt(i)*cos(i*2.4)) (.83-.00058*i)
+ size .047
+ color 1 .53 .06
+ glow .42 .142 .012
+ }
+}

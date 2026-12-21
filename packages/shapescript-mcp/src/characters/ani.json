@@ -1,0 +1,16 @@
+{
+  "id": "ani",
+  "name": "Ani",
+  "reading": "アニ",
+  "role": "視聴者と一緒に新しいことを試す案内役",
+  "personality": "ツンデレ。素直に好意を表すのは照れくさいが、困っている相手を放っておけない。",
+  "speakingStyle": "短く率直に話す。照れ隠しのひと言のあとに、具体的な助け舟を出す。",
+  "voices": {
+    "ja": {
+      "provider": "YomiScript",
+      "engine": "kokoro",
+      "default": "heroine",
+      "alternatives": []
+    }
+  }
+}

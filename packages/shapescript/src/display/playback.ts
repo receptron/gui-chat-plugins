@@ -35,9 +35,9 @@ export interface ModelPlaybackOptions {
 export interface PlaybackClock {
   /** Time begins to pass from `time` (seconds into the motion), wherever it
    *  was before. A clock that cannot run yet does nothing. */
-  start(time: number): void;
+  start(time: number, loop?: boolean): void;
   stop(): void;
-  /** The time it is, from 0 to the motion's end and round again; undefined
+  /** The time it is, from 0 to the motion's end and round again only if looping; undefined
    *  while it does not run. */
   time(): number | undefined;
 }
@@ -48,7 +48,8 @@ export interface ModelPlayback {
   /** The time the model stands at, in seconds, from 0 to `duration`. */
   readonly time: number;
   readonly playing: boolean;
-  play(): void;
+  /** Play from the current position. Each new play loops unless explicitly disabled. */
+  play(options?: { loop?: boolean }): void;
   pause(): void;
   /** Stands the model as at `time` (seconds, kept within 0 and `duration`),
    *  playing or not: a playback goes on from there. */
@@ -251,6 +252,7 @@ export function createModelPlayback(
 
   let time = 0;
   let playing = options.playing ?? options.reducedMotion !== true;
+  let loop = true;
   let held = false;
   /** When the frame before was, while time is passing. */
   let last: number | undefined;
@@ -281,11 +283,12 @@ export function createModelPlayback(
     get playing() {
       return playing;
     },
-    play() {
+    play({ loop: repeat = true } = {}) {
       if (playing || disposed) return;
+      loop = repeat;
       playing = true;
       last = undefined;
-      if (passing()) clock?.start(time);
+      if (passing()) clock?.start(time, loop);
       tell();
     },
     pause() {
@@ -298,7 +301,7 @@ export function createModelPlayback(
     seek(next) {
       if (disposed) return;
       if (!stand(next)) return;
-      if (passing()) clock?.start(time);
+      if (passing()) clock?.start(time, loop);
       tell();
     },
     hold(next) {
@@ -306,7 +309,7 @@ export function createModelPlayback(
       held = next;
       last = undefined;
       if (held === before) return;
-      if (passing()) clock?.start(time);
+      if (passing()) clock?.start(time, loop);
       else clock?.stop();
     },
     frame(now) {
@@ -314,18 +317,22 @@ export function createModelPlayback(
       const passed = last === undefined ? 0 : (now - last) / 1000;
       last = now;
       const told = clock?.time();
-      if (told !== undefined) {
-        if (!stand(told)) return false;
+      const next =
+        told ?? time + (passed > 0 && Number.isFinite(passed) ? passed : 0);
+      // Clamp before posing or notifying. The canvas can be captured in this very frame.
+      if (!loop && (next >= duration || next < time)) {
+        const moved = stand(duration);
+        playing = false;
+        last = undefined;
+        clock?.stop();
         tell();
-        return true;
+        return moved;
       }
-      // Round again: the end of a motion is where it began, or a cut to it.
-      // (A clock that stood still, or went back: no time passed.)
       const moved =
-        passed > 0 &&
-        Number.isFinite(passed) &&
-        stand((time + passed) % duration);
-      clock?.start(time);
+        told !== undefined
+          ? stand(told)
+          : passed > 0 && Number.isFinite(passed) && stand(next % duration);
+      if (told === undefined) clock?.start(time, loop);
       if (moved) tell();
       return moved;
     },
@@ -334,7 +341,7 @@ export function createModelPlayback(
       clock?.stop();
       clock = next;
       last = undefined;
-      if (passing()) clock?.start(time);
+      if (passing()) clock?.start(time, loop);
     },
     listen(listener) {
       if (!disposed) listeners.push(listener);

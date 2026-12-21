@@ -123,3 +123,72 @@ CREATE TABLE counts (
   day TEXT NOT NULL,
   n   INTEGER NOT NULL
 );
+ALTER TABLE works ADD COLUMN asset_key TEXT;
+CREATE TABLE work_assets (
+  work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+  asset_key TEXT NOT NULL,
+  part INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (work_id, part)
+);
+CREATE TRIGGER replace_work_asset AFTER UPDATE OF asset_key ON works
+BEGIN
+  DELETE FROM work_assets WHERE work_id = OLD.id;
+END;
+-- Register each upload before writing R2. A committed work claims its key
+-- atomically. Unclaimed uploads and retired versions are swept by cron.
+CREATE TABLE texture_gc (
+  asset_key TEXT PRIMARY KEY CHECK (asset_key GLOB 'permanent/*'),
+  delete_after INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX texture_gc_due ON texture_gc(delete_after);
+CREATE UNIQUE INDEX work_texture ON works(asset_key) WHERE asset_key GLOB 'permanent/*';
+CREATE TRIGGER claim_texture AFTER INSERT ON works WHEN NEW.asset_key GLOB 'permanent/*'
+BEGIN
+  DELETE FROM texture_gc WHERE asset_key = NEW.asset_key;
+END;
+CREATE TRIGGER exchange_texture AFTER UPDATE OF asset_key ON works WHEN OLD.asset_key IS NOT NEW.asset_key
+BEGIN
+  DELETE FROM texture_gc WHERE asset_key = NEW.asset_key;
+  INSERT INTO texture_gc(asset_key) SELECT OLD.asset_key WHERE OLD.asset_key GLOB 'permanent/*';
+END;
+CREATE TRIGGER retire_texture AFTER DELETE ON works WHEN OLD.asset_key GLOB 'permanent/*'
+BEGIN
+  INSERT INTO texture_gc(asset_key) VALUES (OLD.asset_key);
+END;
+
+-- A reusable part is an optional publication of a single definition. The
+-- version and the work commit together, including on concurrent updates.
+ALTER TABLE works ADD COLUMN part TEXT;
+CREATE TABLE part_versions (
+  path TEXT NOT NULL COLLATE NOCASE,
+  version INTEGER NOT NULL,
+  work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  PRIMARY KEY(path,version)
+);
+CREATE INDEX part_work ON part_versions(work_id);
+-- Retain only the highest number after deletion, never a deleted source.
+CREATE TABLE part_numbers (path TEXT PRIMARY KEY COLLATE NOCASE, version INTEGER NOT NULL);
+CREATE TRIGGER number_part BEFORE INSERT ON part_versions
+BEGIN
+  SELECT CASE WHEN NEW.version<>COALESCE((SELECT version FROM part_numbers WHERE path=NEW.path),0)+1
+    OR EXISTS (SELECT 1 FROM part_versions WHERE path=NEW.path AND work_id<>NEW.work_id)
+    THEN RAISE(ABORT,'Part version conflict') END;
+  INSERT INTO part_numbers VALUES(NEW.path,NEW.version)
+    ON CONFLICT(path) DO UPDATE SET version=excluded.version;
+END;
+CREATE TRIGGER part_created AFTER INSERT ON works WHEN NEW.part IS NOT NULL
+BEGIN
+  INSERT INTO part_versions VALUES(json_extract(NEW.part,'$.path'),json_extract(NEW.part,'$.version'),NEW.id,NEW.part);
+END;
+CREATE TRIGGER part_updated AFTER UPDATE OF part ON works WHEN NEW.part IS NOT NULL
+BEGIN
+  INSERT INTO part_versions VALUES(json_extract(NEW.part,'$.path'),json_extract(NEW.part,'$.version'),NEW.id,NEW.part);
+END;
+
+-- Original MCP input when the runnable snapshot differs.
+ALTER TABLE works ADD COLUMN source TEXT;
+ALTER TABLE drafts ADD COLUMN source TEXT;
+-- A superseded work image may still belong to a pinned part version.
+CREATE INDEX part_texture ON part_versions(json_extract(data,'$.textureKey'));

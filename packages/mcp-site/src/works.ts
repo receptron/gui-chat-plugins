@@ -62,8 +62,10 @@ export type Shared = {
   /** `Kind.key`. */
   kind: string;
   title: string;
+  assetKey?: string;
   /** Its source, as its kind reads it. */
   script: string;
+  source?: string;
   listed: boolean;
   created: string;
   updated: string;
@@ -122,10 +124,12 @@ export const idIn = (given: unknown): string | null => {
 };
 
 type Row = {
+  asset_key: string | null;
   id: string;
   kind: string;
   title: string;
   script: string;
+  source: string | null;
   listed: number;
   created_at: string;
   updated_at: string;
@@ -135,9 +139,11 @@ type Row = {
 };
 const sharedOf = (row: Row): Shared => ({
   id: row.id,
+  ...(row.asset_key ? { assetKey: row.asset_key } : {}),
   kind: row.kind,
   title: row.title,
   script: row.script,
+  ...(row.source != null ? { source: row.source } : {}),
   listed: row.listed !== 0,
   created: row.created_at,
   updated: row.updated_at,
@@ -154,13 +160,30 @@ export async function workOf(db: Database, id: string): Promise<Shared | null> {
   if (!WORK_ID.test(id)) return null;
   const row = await db
     .prepare(
-      `SELECT w.id, w.kind, w.title, w.script, w.listed, w.created_at, w.updated_at, w.user_id, u.handle, u.display_name
+      `SELECT w.id, w.kind, w.title, w.script, w.source, w.asset_key, w.listed, w.created_at, w.updated_at, w.user_id, u.handle, u.display_name
        FROM works w JOIN users u ON u.id = w.user_id
        WHERE w.id = ? AND w.hidden = 0 AND u.blocked = 0`,
     )
     .bind(id)
     .first<Row>();
   return row ? sharedOf(row) : null;
+}
+
+/** Load only on a full page or when opening in the app, never on a listing. */
+export async function assetOf(db: Database, work: Shared): Promise<unknown> {
+  if (!work.assetKey) return undefined;
+  if (work.assetKey.startsWith("permanent/"))
+    return { textureKey: work.assetKey };
+  // Legacy shared pages stored JSON in D1.
+  const { results } = await db
+    .prepare(
+      "SELECT data FROM work_assets WHERE work_id = ? AND asset_key = ? ORDER BY part",
+    )
+    .bind(work.id, work.assetKey)
+    .all<{ data: string }>();
+  if (!results.length)
+    throw new Error("The work changed while opening it. Reload.");
+  return JSON.parse(results.map((row) => row.data).join(""));
 }
 
 /** The works of a kind somebody shared under a title, the newest first: what
@@ -207,6 +230,10 @@ export async function keep(
     title: string;
     script: string;
     card: Uint8Array | null;
+    /** External asset reference, written atomically with this version. */
+    assetKey?: string;
+    part?: string;
+    source?: string;
     update?: string;
     /** A new one is kept although the user shares one of the same title. */
     fresh?: boolean;
@@ -226,12 +253,13 @@ export async function keep(
   // picture of another, and one that was not kept changed no picture.
   const card =
     given.card && given.card.length <= MOST_CARD_BYTES ? given.card : null;
-  let id: string;
+  const id = given.update ?? drawn(10);
+  const key = given.assetKey ?? null;
   let listed = true;
   if (given.update !== undefined) {
     const changed = await db
       .prepare(
-        `UPDATE works SET title = ?, title_key = ?, script = ?, card = ?, updated_at = ?
+        `UPDATE works SET title = ?, title_key = ?, script = ?, card = ?, asset_key = ?, part = ?, source = ?, updated_at = ?
          WHERE id = ? AND user_id = ? AND kind = ? AND hidden = 0 RETURNING id, listed`,
       )
       .bind(
@@ -239,6 +267,9 @@ export async function keep(
         keyOf(title),
         given.script,
         card,
+        key,
+        given.part ?? null,
+        given.source ?? null,
         at,
         given.update,
         user.id,
@@ -250,16 +281,15 @@ export async function keep(
         ok: false,
         error: `there is no ${kind.one} "${given.update}" of this user's to update`,
       };
-    id = changed.id;
+
     listed = changed.listed !== 0;
   } else {
-    id = drawn(10);
     // Looked at and written at once: of two shared at the same moment, the
     // second is the one too many, or the second of its title.
     const made = await db
       .prepare(
-        `INSERT INTO works (id, user_id, kind, title, title_key, script, card, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+        `INSERT INTO works (id, user_id, kind, title, title_key, script, card, asset_key, part, source, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE (SELECT COUNT(*) FROM works WHERE user_id = ?) < ?
            AND (? = 1 OR NOT EXISTS (SELECT 1 FROM works WHERE user_id = ? AND kind = ? AND title_key = ? AND hidden = 0))
          RETURNING id`,
@@ -272,6 +302,9 @@ export async function keep(
         keyOf(title),
         given.script,
         card,
+        key,
+        given.part ?? null,
+        given.source ?? null,
         at,
         at,
         user.id,
@@ -327,6 +360,7 @@ export async function saveDraft(
   kind: Kind,
   title: string,
   script: string,
+  source?: string,
 ): Promise<string | undefined> {
   try {
     const now = Math.floor(Date.now() / 1000);
@@ -334,7 +368,14 @@ export async function saveDraft(
     // (Each part told from the next, whatever is in it: a title may have a
     // line's end in it as a script has.)
     const digest = await hashed(
-      JSON.stringify([day, user.id, kind.key, title, script]),
+      JSON.stringify([
+        day,
+        user.id,
+        kind.key,
+        title,
+        script,
+        ...(source === undefined ? [] : [source]),
+      ]),
     );
     // (Twelve letters of the hash, as letters and digits.)
     const id = (digest.match(/../g) ?? [])
@@ -349,10 +390,18 @@ export async function saveDraft(
     await tidy(db);
     await db
       .prepare(
-        `INSERT INTO drafts (id, user_id, kind, title, script, expires_at) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO drafts (id, user_id, kind, title, script, source, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET expires_at = excluded.expires_at`,
       )
-      .bind(id, user.id, kind.key, title, script, now + DRAFT_SECONDS)
+      .bind(
+        id,
+        user.id,
+        kind.key,
+        title,
+        script,
+        source ?? null,
+        now + DRAFT_SECONDS,
+      )
       .run();
     return id;
   } catch {
@@ -380,20 +429,29 @@ export async function loadDraft(
   user: Member,
   kind: Kind,
   raw: unknown,
-): Promise<{ title: string; script: string } | string> {
+): Promise<{ title: string; script: string; source?: string } | string> {
   const id = typeof raw === "string" ? raw.trim() : "";
   if (!DRAFT_ID.test(id))
     return `"${id.slice(0, 40)}" is not a draft id (the 12 characters the present tool answered with)`;
   const kept = await db
     .prepare(
-      "SELECT user_id, title, script FROM drafts WHERE id = ? AND kind = ? AND expires_at > ?",
+      "SELECT user_id, title, script, source FROM drafts WHERE id = ? AND kind = ? AND expires_at > ?",
     )
     .bind(id, kind.key, Math.floor(Date.now() / 1000))
-    .first<{ user_id: string; title: string; script: string }>();
+    .first<{
+      user_id: string;
+      title: string;
+      script: string;
+      source: string | null;
+    }>();
   if (!kept)
     return `draft "${id}" was not found or is past its two days: pass \`title\` and \`script\` instead`;
   if (kept.user_id !== user.id) return "that draft belongs to another account";
-  return { title: kept.title, script: kept.script };
+  return {
+    title: kept.title,
+    script: kept.script,
+    ...(kept.source != null ? { source: kept.source } : {}),
+  };
 }
 
 /** Everything under /api/works/ and /api/admin/. `parts` is the path after
@@ -462,6 +520,7 @@ export async function api(
       kind: work.kind,
       title: work.title,
       script: work.script,
+      source: work.source,
       path: pathOf(work),
       author: { handle: work.author.handle, name: work.author.name },
       license: LICENSE,
@@ -758,6 +817,8 @@ export async function pages(
       kind: work.kind,
       title: work.title,
       script: work.script,
+      source: work.source,
+      asset: await assetOf(db, work),
       listed: work.listed,
       updated: work.updated,
       author: work.author,

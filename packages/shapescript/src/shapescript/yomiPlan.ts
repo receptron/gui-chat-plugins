@@ -16,7 +16,7 @@ export const MAX_YOMI_ID = 65_535;
 export const MIN_YOMI_STEPS = 2;
 export const MAX_YOMI_STEPS = 480;
 
-export type YomiPlan =
+export type YomiPlan = { preset?: "elder" | "heroine" } & (
   | { version: 2; ys: string }
   | {
       version: 1;
@@ -25,7 +25,8 @@ export type YomiPlan =
       ids: number[];
       /** How many steps each id lasts, one for each id. */
       steps: number[];
-    };
+    }
+);
 
 /** What could end a quoted string in a script, or is not text. */
 const UNSAFE = /["\\\p{Cc}\p{Cs}\u2028\u2029]/u;
@@ -120,6 +121,8 @@ export const yomiPlanSeconds = (plan: YomiPlan): number | undefined =>
 
 /** What a plan's sound is kept by: the same for the same plan. */
 export const yomiPlanKey = (plan: YomiPlan): string =>
-  plan.version === 2
-    ? JSON.stringify([2, plan.ys])
-    : JSON.stringify([plan.ys, plan.ids, plan.steps]);
+  plan.preset
+    ? JSON.stringify(plan)
+    : plan.version === 2
+      ? JSON.stringify([2, plan.ys])
+      : JSON.stringify([plan.ys, plan.ids, plan.steps]);

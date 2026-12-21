@@ -16,9 +16,22 @@ import {
   shapeKind,
   type ToolResult,
 } from "../src/index";
-import { ANI_MOTIONS, isAvatarRef, motionFile } from "../src/ani";
+import { HATENA_REF, ANI_MOTIONS, isAvatarRef, motionFile } from "../src/ani";
 import { standIn } from "../src/standin";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "../src/view/ani";
+
+it("supplies Hatena to Ani-only views without rewriting comments or speaker names", async () => {
+  const source =
+    '// vrm "HatenaSensei.vrm"\nvrm "Ani.vrm" { name "ani" }\nvrm "HatenaSensei.vrm" { name "hatena_sensei" }';
+  const { result } = await call(PRESENT_TOOL, source);
+  const { script } = result._meta?.shape as { script: string };
+  assert.equal(
+    script,
+    source.replace('vrm "HatenaSensei.vrm" {', `vrm "${HATENA_REF}" {`),
+  );
+  assert.ok(isAvatarRef(HATENA_REF));
+  assert.deepEqual([...aniFilesOf(script)], ["Ani.vrm", HATENA_REF]);
+});
 
 const env = { view: async () => "" };
 
@@ -226,7 +239,7 @@ describe("the server, with the avatar", () => {
       assert.equal(result.isError, true, script);
       assert.match(
         words,
-        /The only VRMs here are the bundled `vrm "Ani\.vrm"` and public shared avatars by their exact ref/,
+        /The only VRMs here are the bundled `vrm "Ani\.vrm"` and `vrm "HatenaSensei\.vrm"` and public shared avatars by their exact ref/,
         script,
       );
       assert.match(words, /A URL is not accepted/, script);

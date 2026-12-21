@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
+
+- View r37 adds optional part publication, versioned imports, search_parts and get_part. Apply migration 0006 before rollout.
+
+- View r36 loads embedded GLB models via upload_model, supports frame rendering and publishes the original file.
+
+- View r35 supports golf turf and putts and keeps r34 addresses working.
+
+- View r34 adds polished metals, trees and grass.
+
+- View r33 packs shader sources and adds the new lighting and surface controls. Browser frame review reports exposure and edge statistics.
+- View r32 supports night skies and the Milky Way and retains previous view addresses.
+
+- View r31 renders sky, clouds and rainbows. Keep earlier view addresses readable.
+
+- View r30 randomizes swell groups and wind ripples with a repeatable water seed. Depth blur integrates adjacent pixels before bloom.
+
+- View r29 adds moving planar reflections and multiscale waves to water and prevents sharp edges from leaking into defocused backgrounds.
+
+- View r28 supports the new physics cues, joints, optical effects, materials and scenery. Drive focus pulls from the player clock and keep earlier view addresses readable.
+
 - Rest seated hands on the lap between gestures and drape tagged skirt panels over the thighs.
 
 - Frame named subjects and switch shots. Support seated conversations, delayed torso turns and optional spring motion.

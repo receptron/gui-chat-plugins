@@ -1,0 +1,502 @@
+// The index, tool descriptions and lookups all use these entries.
+// Examples use real line breaks so a caller can copy them directly.
+export interface Feature {
+  category: string;
+  name: string;
+  description: string;
+  keywords: string[];
+  example: string;
+}
+type Entry = [
+  name: string,
+  description: string,
+  keywords: string,
+  example: string,
+];
+const fontKeywords =
+  "書体 フォント 筆記体 明朝 ゴシック font fonts typeface typography noto serif sans gothic vibes";
+const groups: Record<string, Entry[]> = {
+  Environment: [
+    [
+      "sky",
+      "Daylight and sunset",
+      "空 太陽 夕焼け 日没 sunset sun",
+      "sky { sun -.45 .35 -1 }",
+    ],
+    ["stars", "Star field in sky", "星 星空 夜空 night", "sky { stars 1 }"],
+    [
+      "milkyWay",
+      "Galactic band in sky",
+      "天の川 galaxy milky",
+      "sky { milkyWay 1 }",
+    ],
+    [
+      "aurora",
+      "Northern lights in sky",
+      "オーロラ northern",
+      "sky { aurora 1 }",
+    ],
+    [
+      "clouds",
+      "Wind-driven clouds",
+      "雲 入道雲 筋雲 ウロコ雲 うろこ雲 cloud cumulus cirrus cirrocumulus 巻雲 積雲",
+      "clouds { type cumulus }",
+    ],
+    [
+      "rainbow",
+      "Single or double rainbow",
+      "虹 二重虹 にじ レインボー rainbows 副虹",
+      "sky { sun 0 .24 1 }\ncamera {\n  position 0 1 6\n  target 0 2.25 0\n  fov .34\n}\nrainbow {\n  intensity .75\n  secondary .55\n}",
+    ],
+    [
+      "water",
+      "Reflective sea, pond and waves",
+      "海面 水面 波紋 波浪 海洋 海 波 湖 池 川 水 ocean sea wave waves pond lake 海水 水平線 foam rain",
+      "sky { sun -.4 .07 -1 }\ncamera {\n  position 0 1 5\n  target 0 0 0\n}\nwater {\n  size 40 40\n  amplitude .04\n  speed .6\n  seed 37\n  duration 12\n}",
+    ],
+    [
+      "tree",
+      "Trees and forests",
+      "樹木 木 森 松 trees forest oak pine kiawe キアヴェ",
+      "tree { type oak }",
+    ],
+    [
+      "terrain",
+      "LiDAR terrain ZIP with independent height and surface maps",
+      "標高 高さマップ 地表マスク バンカー bunkerDepth bunker lidar dem heightmap surfacemap 地形データ",
+      'terrain {\n  heightMap "height.f32"\n  surfaceMap "surface.u8"\n  surface 2 rough\n  mowing checker\n  stripe 5\n}',
+    ],
+    [
+      "grass",
+      "Grass and golf turf on generated terrain or a mesh",
+      "芝生 草むら 芝 ゴルフ場 グリーン フェアウェイ turf lawn fairway green bunker putt 芝草 パット 地形 実測 フェアウェー lidar terrain boundary mowing rough",
+      "grass { type fairway }",
+    ],
+    [
+      "scatter",
+      "Copies on a surface",
+      "散布 分布",
+      "scatter {\ncount 12\nsurface { sphere }\nsphere { size .1 }\n}",
+    ],
+  ],
+  "Motion and effects": [
+    [
+      "animate",
+      "Move a group",
+      "動き アニメーション キーフレーム animation",
+      "animate {\nkey 0 position 0 0 0\nkey 2 position 1 0 0\nsphere\n}",
+    ],
+    [
+      "key",
+      "Timed transform",
+      "キー",
+      "animate {\nkey 0 position 0 0 0\nkey 2 position 1 0 0\nsphere\n}",
+    ],
+    [
+      "motion",
+      "Formula over time",
+      "時間式",
+      "animate {\nduration 3\nmotion position sin(time) 0 0\nsphere\n}",
+    ],
+    [
+      "particles",
+      "Bursts and emitters",
+      "粒子 火花 花火 パーティクル sparks fireworks 発光",
+      "particles glow { count 80 }",
+    ],
+    [
+      "particles glow",
+      "Luminous particles",
+      "発光粒子",
+      "particles glow { count 80 }",
+    ],
+    [
+      "particles trail",
+      "Follow a moving object",
+      "trail 軌跡 残像",
+      'animate {\nname "comet"\nkey 0 position -1 0 0\nkey 2 position 1 0 0\nsphere { size .1 }\n}\nparticles trail { follow "comet" }',
+    ],
+    [
+      "cloth",
+      "Waving fabric",
+      "旗 布 flag fabric 布地",
+      "cloth { amplitude .2 }",
+    ],
+    ["smoke", "Rising plume", "煙 噴煙 煙突", "smoke { duration 5 }"],
+    [
+      "physics",
+      "Rigid bodies and gravity",
+      "物理演算 物理 衝突 ドミノ 反発 重力 dominoes collision 衝突判定",
+      "physics {\nduration 3\nball { position 0 2 0 }\nbox { size 4 .1 4 }\n}",
+    ],
+    [
+      "ball",
+      "Rolling physics body",
+      "ボール",
+      "physics {\nduration 3\nball { position 0 2 0 }\nbox { size 4 .1 4 }\n}",
+    ],
+    [
+      "box",
+      "Physics obstacle or domino",
+      "障害物",
+      "physics {\nduration 3\nball { position 0 2 0 }\nbox { size 4 .1 4 }\n}",
+    ],
+    [
+      "impactTime",
+      "First collision time",
+      "衝突時刻",
+      'physics {\nduration 3\nball {\nname "orb"\nposition 0 2 0\n}\nbox {\nname "floor"\nsize 4 .1 4\n}\n}\ndefine hit impactTime("orb" "floor")',
+    ],
+    [
+      "sound",
+      "Collision notes",
+      "効果音 音 打音",
+      'physics {\nduration 3\nball { position 0 2 0 }\nbox {\nsize 4 .1 4\nsound marimba "C5" .6\n}\n}',
+    ],
+    [
+      "jingle",
+      "Instrument tracks",
+      "音楽 楽器 music bgm メロディ",
+      'jingle { marimba "C5 E5 G5" }\nsphere',
+    ],
+  ],
+  Cinematography: [
+    [
+      "camera",
+      "Lens and framing",
+      "カメラ 画角 視点 target fov",
+      "camera {\nposition 0 1 5\ntarget 0 0 0\n}\nsphere",
+    ],
+    [
+      "light",
+      "Scene lighting",
+      "照明 ライト 光源",
+      "light { color .6 }\nsphere",
+    ],
+    [
+      "shadow",
+      "Cast shadows from a light",
+      "影 shadows 日陰",
+      "light {\norientation 0 .2 .25\nshadow true\n}\nsphere\ncube {\nposition 0 -.55 0\nsize 4 .1 4\n}",
+    ],
+    [
+      "postprocess",
+      "Exposure and tone mapping",
+      "露出 後処理 tone exposure",
+      "postprocess { tone aces }\nsphere",
+    ],
+    [
+      "bloom",
+      "Highlight glow",
+      "ブルーム",
+      "postprocess { bloom .4 }\nsphere { glow 1 .8 .3 }",
+    ],
+    [
+      "focus",
+      "Depth of field",
+      "ピント ボケ ぼけ 被写界深度 blur aperture",
+      "camera { position 0 0 5 }\npostprocess {\nfocus 5\naperture 4\n}\nsphere",
+    ],
+    [
+      "rackFocus",
+      "Shift focus over time",
+      "ピント送り",
+      "camera { position 0 0 5 }\npostprocess {\nfocus 5\naperture 4\nrackFocus 0 3 7\n}\nsphere",
+    ],
+  ],
+  Surfaces: [
+    [
+      "material",
+      "Surface presets",
+      "材質 素材 質感 materials ceramic marble ice iridescent 大理石",
+      "sphere { material ceramic }",
+    ],
+    ["color", "RGB or hex colour", "色 colour", "sphere { color #3584da }"],
+    ["opacity", "Transparency", "透明", "sphere { opacity .5 }"],
+    [
+      "roughness",
+      "Surface gloss control",
+      "テカリ 粗さ",
+      "sphere { roughness .22 }",
+    ],
+    [
+      "metallicity",
+      "Metallic response",
+      "金属 metal",
+      "sphere { metallicity .8 }",
+    ],
+    ["glass", "Transparent preset", "ガラス", "sphere { material glass }"],
+    [
+      "refraction",
+      "Refractive glass",
+      "屈折 lens",
+      "sphere {\nmaterial glass\nrefraction ior 1.5 thickness .9\n}",
+    ],
+    ["gold", "Gold preset", "金 ゴールド", "sphere { material gold }"],
+    ["silver", "Silver preset", "銀", "sphere { material silver }"],
+    ["pearl", "Pearlescent preset", "真珠", "sphere { material pearl }"],
+    [
+      "wood",
+      "Wood grain",
+      "木目 木材 grain",
+      "cube {\nmaterial wood\ngrain y\n}",
+    ],
+    [
+      "noise",
+      "Procedural surface texture",
+      "ノイズ bump",
+      "sphere { noise bump .3 }",
+    ],
+    [
+      "finish",
+      "Clearcoat and anisotropy",
+      "コート clearcoat",
+      "sphere { finish { clearcoat .8 } }",
+    ],
+    ["toon", "Cel shading", "セル画", "sphere { toon }"],
+    [
+      "texture",
+      "Image mapping",
+      "テクスチャ 画像 textures png",
+      'sphere { texture "texture.png" }',
+    ],
+    [
+      "decal",
+      "Cropped image on a surface",
+      "デカール ロゴ ステッカー logo decals crop",
+      'sphere {\ndecal {\ntexture "texture.png"\nposition 0 0 1\nsize .5 .2\n}\n}',
+    ],
+  ],
+  Geometry: [
+    ["cube", "Box primitive", "立方体 直方体", "cube { size 1 2 1 }"],
+    ["sphere", "Round primitive", "球 球体", "sphere { size 2 }"],
+    [
+      "icosphere",
+      "Triangulated sphere",
+      "正二十面体",
+      "icosphere { detail 2 }",
+    ],
+    ["cylinder", "Cylinder", "円柱", "cylinder { size 1 2 }"],
+    ["cone", "Cone", "円錐", "cone { size 1 2 }"],
+    ["torus", "Ring", "輪 ドーナツ", "torus { size 2 .3 2 }"],
+    ["circle", "Circular profile", "円", "circle"],
+    ["square", "Square profile", "正方形", "square"],
+    ["roundrect", "Rounded rectangle", "角丸長方形", "roundrect { radius .1 }"],
+    ["polygon", "Polygon profile", "多角形", "polygon { sides 6 }"],
+    ["group", "Local transform scope", "グループ", "group { sphere }"],
+    [
+      "CSG",
+      "Boolean operations",
+      "union difference intersection 合成 差分",
+      "difference {\ncube\nsphere { size 1.2 }\n}",
+    ],
+    [
+      "path",
+      "Outline and curves",
+      "経路 曲線 arc curve",
+      "extrude { path {\npoint 0 0\npoint 1 0\npoint 0 1\npoint 0 0\n} }",
+    ],
+    [
+      "extrude",
+      "Extrude a profile",
+      "押し出し along",
+      "extrude polygon { sides 3 }",
+    ],
+    ["fill", "Flat face", "塗りつぶし", "fill { square }"],
+    [
+      "lathe",
+      "Revolve a profile",
+      "回転体",
+      "lathe { path {\npoint 0 0\npoint 1 0\npoint .5 1\npoint 0 1\n} }",
+    ],
+    [
+      "loft",
+      "Join cross sections",
+      "断面",
+      "loft {\nsquare\ncircle { position 0 0 1 }\n}",
+    ],
+    ["bevel", "Rounded edges", "面取り 角丸", "bevel {\nradius .1\ncube\n}"],
+    [
+      "tube",
+      "Pipe along points",
+      "管 パイプ",
+      "tube {\nradius .1\npoint 0 0 0\npoint 1 1 0\n}",
+    ],
+    [
+      "hull",
+      "Convex envelope",
+      "凸包",
+      "hull {\ncube\nsphere { position 2 0 0 }\n}",
+    ],
+    [
+      "mesh",
+      "Explicit polygon faces",
+      "メッシュ",
+      "mesh { polygon {\npoint 0 0 0\npoint 1 0 0\npoint 0 1 0\n} }",
+    ],
+    [
+      "parametric",
+      "Formula surface",
+      "曲面 数式 パラメトリック",
+      "parametric { point u v (.2 * sin(u * pi)) }",
+    ],
+    [
+      "smoothUnion",
+      "Blended solids",
+      "smoothDifference smoothIntersection shell 融合",
+      "smoothUnion {\nblend .1\nball 0 0 0 radius .5\nball .6 0 0 radius .5\n}",
+    ],
+    [
+      "subdivision",
+      "Smooth a loft",
+      "細分化",
+      "subdivision { loft {\nsquare\nsquare { position 0 0 1 }\n} }",
+    ],
+    [
+      "mirror",
+      "Reflect geometry",
+      "鏡映 対称",
+      "mirror { sphere { position 1 0 0 } }",
+    ],
+    ["bend", "Curve a solid", "曲げ", "bend {\nangle .25\ncube\n}"],
+    ["twist", "Twist a solid", "ねじり", "twist {\nangle .25\ncube\n}"],
+    ["taper", "Narrow one end", "先細り", "taper {\nfactor .5\ncube\n}"],
+    [
+      "text",
+      "3D lettering and signs with font, weight, depth and bevel",
+      `立体文字 文字 テキスト 看板 立体タイトル lettering letters sign signage 3dtext weight depth bevel ${fontKeywords}`,
+      'text {\n font "Noto Sans JP"\n weight 700\n depth 0.12\n bevel 0.003\n "メリークリスマス"\n}',
+    ],
+    [
+      "overlay",
+      "Screen titles and subtitles with font and timed fades",
+      `テロップ 字幕 タイトル エンドカード エンドロール title titles subtitle subtitles caption captions credits endcard fadeIn fadeOut ${fontKeywords}`,
+      'overlay {\n text "Happy Holidays!"\n font "Great Vibes"\n size 72\n color #FFD700\n align center\n x 0.5\n y 0.85\n start 8\n fadeIn 1\n end 12\n fadeOut 1\n}',
+    ],
+    ["model", "Host-supplied GLB", "glb gltf", 'model "model.glb"'],
+  ],
+  Characters: [
+    [
+      "vrm",
+      "Avatar model",
+      "アバター キャラクター avatar",
+      'vrm "Ani.vrm" { name "ani" }',
+    ],
+    [
+      "gesture",
+      "Avatar gestures",
+      "身振り ジェスチャー",
+      'vrm "Ani.vrm" { gesture wave right start 0 duration 2 }',
+    ],
+    [
+      "face",
+      "Avatar expressions",
+      "表情",
+      'vrm "Ani.vrm" { face { key 0 expression smile } }',
+    ],
+    [
+      "gaze",
+      "Look direction",
+      "視線",
+      'vrm "Ani.vrm" { gaze camera duration 3 }',
+    ],
+    [
+      "reach",
+      "Hand target",
+      "手を伸ばす",
+      'vrm "Ani.vrm" { reach right target -.25 1.3 .32 duration 5 }',
+    ],
+    [
+      "dialogue",
+      "Speech and captions",
+      "台詞 セリフ 会話 音声 字幕",
+      'vrm "Ani.vrm" { name "ani" }\ndialogue {\nspeech device\nline "ani" at 1 "Hello"\n}',
+    ],
+    [
+      "dance",
+      "Beat-synced moves",
+      "踊り ダンス",
+      "rig anime { dance { step beats 4 } }",
+    ],
+    [
+      "rig",
+      "Built-in character bodies",
+      "リグ humanoid chibi robot quadruped bird",
+      "rig humanoid { height 1.8 }",
+    ],
+    [
+      "animeHead",
+      "Anime head in rig anime",
+      "アニメ顔",
+      "rig anime { animeHead { } }",
+    ],
+    [
+      "skeleton",
+      "Custom joints",
+      "骨格 bone",
+      'skeleton { bone "root" { sphere } }',
+    ],
+    [
+      "ik",
+      "Inverse kinematics",
+      "逆運動学",
+      'skeleton {\nbone "leg" {\nbone "shin" {\nposition 0 -1 0\nbone "foot" {\nposition 0 -1 0\nsphere { size .2 }\n}\n}\n}\nik "foot" {\npole 1 0 0\nlock 0 2 position 0 -1.8 0\n}\n}',
+    ],
+  ],
+  Language: [
+    [
+      "define",
+      "Variables and custom shapes",
+      "定義",
+      "define diameter 2\nsphere { size diameter }",
+    ],
+    [
+      "option",
+      "Custom block parameters",
+      "引数",
+      "define Bead {\noption diameter .2\nsphere { size diameter }\n}\nBead { diameter .4 }",
+    ],
+    [
+      "for",
+      "Iteration",
+      "繰り返し ループ loops",
+      "for i in 1 to 3 { sphere { position i 0 0 } }",
+    ],
+    ["if", "Conditional", "条件", "if true { sphere }"],
+    [
+      "switch",
+      "Branch by value",
+      "分岐",
+      "switch 2 {\ncase 2\nsphere\nelse\ncube\n}",
+    ],
+    [
+      "functions",
+      "Math and built-ins",
+      "関数 数学 sin cos",
+      "sphere { size (1 + sin(.5)) }",
+    ],
+    [
+      "units",
+      "Half turns and radians",
+      "単位 回転 角度 orientation radians",
+      "cube { orientation 0 .25 0 }",
+    ],
+    [
+      "seed",
+      "Deterministic random values",
+      "乱数 rnd random",
+      "seed 42\nsphere { size (1 + rnd) }",
+    ],
+  ],
+};
+
+export const features: Feature[] = Object.entries(groups).flatMap(
+  ([category, entries]) =>
+    entries.map(([name, description, keywords, example]) => ({
+      name,
+      category,
+      description,
+      keywords: keywords.split(" ").filter(Boolean),
+      example,
+    })),
+);

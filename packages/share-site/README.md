@@ -263,3 +263,26 @@ yarn test       # migrations, both addresses, and the library's API, pages and v
 The tests use the workspace packages' `dist`, so run `yarn build` at the root first. They use
 stand-ins for D1 and R2: after a deploy, try an upload, its preview and a model with `Ani.vrm`
 by hand.
+
+### ShapeScript texture uploads
+
+Before enabling the worker, create the private R2 bucket
+`mulmocast-shape-textures` and set a lifecycle rule deleting objects with
+prefix `draft/` after one day. Keep public bucket access disabled. The worker
+also checks age on every read. Configure the Images binding for JPEG and
+WebP conversion to PNG at original resolution. PNG input skips conversion.
+The texture upload rate limit is 10 per minute per signed-in account.
+Keep query strings on /api/textures/ out of logs because the token grants
+temporary read access. Apply migrations through 0005 before deployment.
+Keep permanent/ outside the draft lifecycle. Public texture requests check
+the current work, its visibility and its author before serving R2 bytes.
+The daily job deletes up to 80 queued objects, including superseded and deleted
+versions and uploads unclaimed after 24 hours. The original draft stays private
+until expiry. Legacy work_assets rows remain readable until replacement.
+
+Filter Worker application logs by `[ShapeScript texture]`. The per-call
+`trace` groups upload stages and matches presentation events to browser
+console messages. The 12-hex `tag` links uploaded, resolved, result and
+serve events for the same image. A serve event means a response started.
+Only the browser can report successful pixel validation. Keep invocation
+logging off to avoid recording the query string of private reads.

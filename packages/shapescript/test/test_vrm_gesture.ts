@@ -155,6 +155,10 @@ describe("vrm gesture", () => {
       const thigh = place(still, side + "UpperLeg", 0);
       const knee = place(still, side + "LowerLeg", 0);
       assert.ok(hand.z > thigh.z && hand.z < knee.z && hand.y > thigh.y);
+      // In the fixture the hand extends along the signed local X axis.
+      const fingers = new THREE.Vector3(side === "left" ? 1 : -1, 0, 0);
+      fingers.transformDirection(bone(still, wrist).matrixWorld);
+      assert.ok(fingers.z > 0.85 && fingers.y < -0.25);
       near(place(talk, wrist, 4), hand);
       if (side === "left")
         assert.ok(place(talk, wrist, 2).distanceTo(hand) > 0.2);

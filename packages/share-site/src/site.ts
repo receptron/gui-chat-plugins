@@ -6,8 +6,11 @@
 // its MCP server at /mcp and a model at /shapes/<handle>/<id>. Both still
 // answer: the server where the hosts that have its address call it, and a
 // model's old address by sending whoever opens it on to the one it has now.
+import { voice, type VoiceService } from "./yomiscript";
 import {
   site as around,
+  loadDraft,
+  userOf,
   type Kind,
   type Site,
 } from "@gui-chat-plugin/mcp-site";
@@ -35,16 +38,22 @@ export type ShareEnv = Omit<
   /** The page an avatar is looked at in
    *  (`shapescript-mcp/dist/avatar-preview.html`). */
   avatarPreview?: () => Promise<string>;
+  yomiscript?: VoiceService;
 };
 
 /** Where ShapeScript's MCP server is; and where it was, when the site was
  *  its alone. */
+export const YOMISCRIPT = "/mcp/yomiscript";
 export const SHAPESCRIPT = "/mcp/shapescript";
 export const SHAPESCRIPT_BEFORE = "/mcp";
 
 /** The site, as the parts that sign people in and keep what they share are
  *  told of it. */
-export const siteOf = (kinds: readonly Kind[], origin?: string): Site => ({
+export const siteOf = (
+  kinds: readonly Kind[],
+  origin?: string,
+  withVoice = false,
+): Site => ({
   name: "Mulmocast",
   tools: [{ path: "/avatars", label: "Avatar Library" }],
   about:
@@ -64,6 +73,16 @@ export const siteOf = (kinds: readonly Kind[], origin?: string): Site => ({
       about:
         "3D models written as text, shown in the conversation to turn, read and download as USDZ, GLB or STL.",
     },
+    ...(withVoice
+      ? [
+          {
+            path: YOMISCRIPT,
+            name: "YomiScript",
+            about:
+              "Speak Japanese in the conversation with contextual readings and browser synthesis.",
+          },
+        ]
+      : []),
     // Kept for the hosts that have it: not offered to a new one.
     // It is also what a host means that names no server, as it was then.
     { path: SHAPESCRIPT_BEFORE, name: "ShapeScript", unnamed: true },
@@ -99,10 +118,48 @@ export async function answer(
     origin,
     avatars: _bucket,
     avatarPreview: _preview,
+    yomiscript,
     ...rest
   } = env;
-  const site = siteOf([shapeKind(shapescriptView)], origin);
+  const kind = shapeKind(shapescriptView);
+  const site = siteOf([kind], origin, !!yomiscript);
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (
+    request.method === "GET" &&
+    /^\/movie\/open(?:\/[A-Za-z0-9]{12})?$/.test(path)
+  ) {
+    const html = (await shapescriptView()).replace(
+      "<body>",
+      "<body data-movie>",
+    );
+    return new Response(html, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": kind.csp,
+        "referrer-policy": "no-referrer",
+        "cache-control": "no-store",
+        "x-frame-options": "DENY",
+        "x-robots-tag": "noindex",
+      },
+    });
+  }
+  const movie = /^\/api\/movie\/([A-Za-z0-9]{12})$/.exec(path);
+  if (movie && request.method === "GET" && rest.db) {
+    const headers = {
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    };
+    const user = await userOf(request, rest, site);
+    if (!user) return new Response(null, { status: 401, headers });
+    const draft = await loadDraft(rest.db, user, kind, movie[1]);
+    if (typeof draft === "string" || user.blocked)
+      return new Response(null, { status: 404, headers });
+    return Response.json(draft, { headers });
+  }
+  if (path === YOMISCRIPT)
+    return yomiscript
+      ? voice(request, yomiscript)
+      : new Response("not found", { status: 404 });
   if (path === SHAPESCRIPT || path === SHAPESCRIPT_BEFORE)
     return serve(request, {
       ...rest,

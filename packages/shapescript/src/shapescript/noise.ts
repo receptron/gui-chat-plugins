@@ -21,6 +21,7 @@ import * as THREE from "three";
 
 /** A noise as evaluated. */
 export interface Noise {
+  pattern?: "vein";
   /** The colour the shape's own is blended towards where the noise is high
    *  (red, green, blue, as a script writes them); null for a noise that
    *  leaves the colour alone (`noise bump 0.5`). */
@@ -95,7 +96,7 @@ export type NoisePoint = readonly [number, number, number];
 /** The noise at a point: 0 to 1, about 0.5 on average. The same noise and the
  *  same point give the same bits on every machine. */
 export function noiseValueAt(
-  noise: Pick<Noise, "scale" | "seed">,
+  noise: Pick<Noise, "scale" | "seed" | "pattern">,
   [x, y, z]: NoisePoint,
 ): number {
   const seed = noiseSeed(noise.seed);
@@ -108,7 +109,12 @@ export function noiseValueAt(
     weight /= 2;
     size *= 2;
   }
-  return sum / total;
+  const n = sum / total;
+  return noise.pattern === "vein"
+    ? Math.exp(
+        -6 * Math.abs(Math.sin((x + 0.55 * y + 0.35 * z) * k * 3 + 9 * n)),
+      )
+    : n;
 }
 
 /** How much of the second colour is drawn at a point: 0 to 1. */
@@ -229,6 +235,7 @@ float noiseOctave(highp vec3 at, highp uint seed) {
   );
 }
 float noiseValue(highp vec3 at) {
+  vec3 startAt=at;
   float sum = 0.0;
   float weight = 1.0;
   float total = 0.0;
@@ -238,7 +245,11 @@ float noiseValue(highp vec3 at) {
     weight *= 0.5;
     at *= 2.0;
   }
-  return sum / total;
+  #ifdef NOISE_VEIN
+    return exp(-6.*abs(sin(dot(startAt,vec3(1.,.55,.35))*3.+9.*sum/total)));
+  #else
+    return sum / total;
+  #endif
 }
 // The normal of a surface raised by a height that changes by dH from this
 // pixel to the next one across and the next one down (Mikkelsen's bump
@@ -310,6 +321,8 @@ export function applyNoise(
   if (!draw) return;
   drawn.add(material);
   const { colour, shape, seed } = noiseUniforms(noise);
+  if (noise.pattern === "vein")
+    material.defines = { ...material.defines, NOISE_VEIN: "" };
   if (noise.bump > 0)
     material.defines = { ...material.defines, NOISE_BUMP: "" };
   material.onBeforeCompile = (shader) => {

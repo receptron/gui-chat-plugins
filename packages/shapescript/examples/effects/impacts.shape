@@ -1,0 +1,57 @@
+background .035 .07 .11
+camera {
+ position 0 1 6
+ target 0 0 0
+ fov .2
+}
+light {color .6}
+light {
+ orientation 0 -.18 -.24
+ color 1 .87 .7 1.6
+}
+physics {
+ duration 4
+ gravity 0
+ ball {
+ name "ball"
+ radius .2
+ position -2 0 0
+ velocity 1.5 0 0
+ color #FF9920
+ }
+ box {
+ name "bar"
+ size .24 1.5 .24
+ position 0 .4 0
+ mass .05
+ hinge 0 0 1
+ pivot 0 .65 0
+ sound glockenspiel "C6"
+ color #22DDBB
+ }
+ box {
+ position 1.7 0 0
+ size .18 1 .18
+ mass 1
+ hinge 0 0 1
+ motor 3
+ color #FF5566
+ }
+ box {
+ position -1 -1 0
+ size .3 .3 .3
+ mass 1
+ anchor 0 0.6 0
+ spring 40 .4 .3
+ color #88BBFF
+ }
+}
+define hit impactTime("ball" "bar")
+particles stars {
+ burst hit
+ count 72
+ position -.12 0 0
+ color #FFBD55
+ speed 2
+ life 1
+}

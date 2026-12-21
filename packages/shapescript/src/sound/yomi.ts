@@ -73,8 +73,15 @@ async function load() {
 }
 self.onmessage = async ({ data }) => {
   try {
-    const { voice, K, expandAccents, parse, renderPlan, decodePlan } =
+    const { voice: engineVoice, K, expandAccents, parse, renderPlan, decodePlan } =
       await (engine ??= load());
+    // Keep the original plan intact for validation and word timing.
+    const blend = data.preset === "elder" ? "jm_kumo+am_santa@0.35" :
+      data.preset === "heroine" ? "jf_nezumi+jf_alpha@0.25" : undefined;
+    const voice = blend ? {
+      predict: section => engineVoice.predict({...section,voice:blend}),
+      synthSection: (section,...args) => engineVoice.synthSection({...section,voice:blend},...args)
+    } : engineVoice;
     if (data.version === 2) {
       const ys = expandAccents(data.ys);
       const [section, extra] = K.plan(ys);

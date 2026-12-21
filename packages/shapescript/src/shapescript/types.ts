@@ -111,6 +111,7 @@ export interface MaterialExpr {
 }
 
 export interface MaterialProperties {
+  finish?: SceneField[];
   color?: Color | Expression;
   opacity?: number | Expression;
   metallicity?: number | Expression;
@@ -209,9 +210,21 @@ export type SceneNode =
   | PhysicsBodyNode
   | JingleNode
   | FormationNode
+  | {
+      type: "nature";
+      kind: import("./nature").NatureKind;
+      surface?: SceneNode[];
+      boundary?: Expression[];
+      line: number;
+      fields: SceneField[];
+    }
+  | { type: "terrain"; line: number; fields: SceneField[] }
+  | { type: "overlay"; line: number; fields: SceneField[] }
+  | { type: "postprocess"; line: number; fields: SceneField[] }
   | ParticlesNode
   | DialogueNode
   | TextNode
+  | { type: "model"; name: string; properties: ShapeProperties; line: number }
   | VrmNode
   | GroupNode
   | DetailNode
@@ -407,6 +420,7 @@ export type ShapePrimitive =
   | "polygon";
 
 export interface ShapeProperties extends MaterialProperties {
+  decal?: SceneField[][];
   position?: Vector3 | Expression;
   rotation?: Vector3 | Expression;
   orientation?: Vector3 | Expression; // Alias for rotation
@@ -475,6 +489,7 @@ export interface TransformNode {
 }
 
 export interface DefineNode {
+  part?: "export" | "import";
   type: "define";
   name: string;
   value?: Expression; // For variable definitions, or a function's result expression
@@ -681,10 +696,10 @@ export interface SceneKey {
   fields: SceneField[];
 }
 
-/** A command upstream renders but this renderer does not (`font`):
- *  parsed and skipped, with a warning naming it. */
+/** Compatibility command. A font can be resolved by the host. */
 export interface IgnoredNode {
   type: "ignored";
+  font?: Expression;
   command: string;
 }
 
@@ -1374,6 +1389,8 @@ export interface SkinLineNode {
  *  stand still. Worked out once, while the model is built. Not upstream's:
  *  an extension of this package. */
 export interface PhysicsNode {
+  /** Seconds on the model clock before the bodies start moving. */
+  start?: AnimateLine;
   type: "physics";
   /** 1-based line of the block's keyword; absent in a tree not parsed from
    *  source. */
@@ -1399,6 +1416,13 @@ export interface PhysicsBodyNode {
   name?: AnimateLine;
   radius?: AnimateLine;
   velocity?: AnimateLine;
+  mass?: AnimateLine;
+  angularvelocity?: AnimateLine;
+  hinge?: AnimateLine;
+  pivot?: AnimateLine;
+  motor?: AnimateLine;
+  spring?: AnimateLine;
+  anchor?: AnimateLine;
   friction?: AnimateLine;
   restitution?: AnimateLine;
   /** `sound marimba "C5" 0.8`: what it plays each time it is struck. The
@@ -1422,6 +1446,9 @@ export interface ScatterNode {
   line?: number;
   /** How many copies. */
   count?: Expression;
+  spacing?: Expression;
+  slope?: Expression;
+  altitude?: [Expression, Expression];
   /** Where the scatter's own generator starts: 0 when absent. Not the
    *  script's `seed`. */
   seed?: Expression;
@@ -1450,7 +1477,9 @@ export interface TextNode {
   wrapWidth?: Expression;
   /** `linespacing`: extra distance between lines, in world units. */
   lineSpacing?: Expression;
-  /** `font` inside the block: accepted and skipped with a warning. */
+  weight?: Expression;
+  depth?: Expression;
+  bevel?: Expression;
   font?: Expression;
 }
 

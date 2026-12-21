@@ -57,6 +57,19 @@ export interface FunctionValue {
 
 /** An evaluated `material { … }` block. Colours carry alpha; a texture is
  *  kept only so the renderer can warn about it. */
+export interface Surface {
+  clearcoat?: number;
+  reflections?: number;
+  translucency?: number;
+  coatroughness?: number;
+  anisotropy?: number;
+  angle?: number;
+  normalmap?: string;
+  roughnessmap?: string;
+  metalnessmap?: string;
+  displacementmap?: string;
+  relief?: number;
+}
 export interface MaterialValue {
   kind: "material";
   color?: RGBA;
@@ -75,6 +88,8 @@ export interface MaterialValue {
   toon?: Toon | null;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
    *  `opacity` multiplies, so one preset after another starts afresh. */
+  surface?: Surface;
+  iridescence?: number;
   presetOpacity?: number;
 }
 
@@ -177,6 +192,78 @@ export const MATERIAL_PRESETS: Readonly<Record<string, MaterialValue>> = {
   },
 };
 
+// Complete finishes, including the procedural pattern or optical coating.
+function finish(
+  color: RGBA,
+  metallicity: number,
+  roughness: number,
+  noise: Noise | null = null,
+  iridescence = 0,
+): MaterialValue {
+  return {
+    kind: "material",
+    color,
+    metallicity,
+    roughness,
+    noise,
+    iridescence,
+    presetOpacity: 1,
+    grain: null,
+    refraction: null,
+  };
+}
+export const FINISHES: Readonly<Record<string, MaterialValue>> = {
+  marble: finish([0.94, 0.93, 0.89, 1], 0, 0.18, {
+    pattern: "vein",
+    color: [0.17, 0.21, 0.27],
+    scale: 6,
+    seed: 3,
+    bump: 0.002,
+  }),
+  snow: finish([0.99, 0.99, 1, 1], 0, 0.87, {
+    color: [0.75, 0.85, 0.98],
+    scale: 0.32,
+    seed: 8,
+    bump: 0.16,
+  }),
+  rust: finish([0.16, 0.08, 0.045, 1], 0.42, 0.85, {
+    color: [0.78, 0.26, 0.06],
+    scale: 1.7,
+    seed: 9,
+    bump: 0.24,
+  }),
+  ice: {
+    ...finish([0.68, 0.88, 1, 1], 0, 0.11, {
+      color: [0.96, 0.99, 1],
+      scale: 3,
+      seed: 15,
+      bump: 0.035,
+    }),
+    presetOpacity: 0.65,
+  },
+  gold: {
+    ...finish([1, 0.71, 0.29, 1], 1, 0.19, null),
+    surface: { reflections: 1 },
+  },
+  silver: {
+    ...finish([0.97, 0.96, 0.93, 1], 1, 0.145, null),
+    surface: { reflections: 1 },
+  },
+  pearl: finish([1, 0.89, 0.8, 1], 0.12, 0.21, null, 0.38),
+  iridescent: finish([0.28, 0.32, 0.48, 1], 0.68, 0.18, null, 1),
+  hologram: {
+    ...finish([0.18, 0.86, 1, 1], 0.35, 0.12, null, 1),
+    presetOpacity: 0.48,
+  },
+  lava: finish([0.075, 0.035, 0.018, 1], 0, 0.84, {
+    pattern: "vein",
+    color: [1, 0.32, 0.01],
+    scale: 5,
+    seed: 13,
+    bump: 0.07,
+  }),
+};
+
 /** The most a `noise` line's `bump` may be: beyond it the shading is of a
  *  surface far steeper than any dent, and reads as speckle. */
 export const MAX_NOISE_BUMP = 4;
@@ -228,8 +315,22 @@ export class SymbolTable {
       this.set(name, value);
     for (const [name, value] of Object.entries(NAMED_COLORS))
       this.set(name, value);
-    for (const [name, value] of Object.entries(MATERIAL_PRESETS))
+    for (const [name, value] of Object.entries({
+      ...MATERIAL_PRESETS,
+      ...FINISHES,
+    }))
       this.set(name, value);
+  }
+
+  /** Parts see only built-ins, their own locals and evaluated arguments. */
+  isolated<T>(run: () => T): T {
+    const outer = this.scopes;
+    this.scopes = new SymbolTable().scopes;
+    try {
+      return run();
+    } finally {
+      this.scopes = outer;
+    }
   }
 
   private innermost(): Scope {
@@ -587,6 +688,9 @@ const builtInFunctions: Record<string, (...args: Value[]) => Value> = {
 export const BUILT_IN_FUNCTION_NAMES: readonly string[] = [
   ...Object.keys(builtInFunctions),
   "inset",
+  "impactTime",
+  "impactSpeed",
+  "impactCount",
 ];
 
 // Accepts `undefined` so callers can index into a `Value[]` under
@@ -731,6 +835,7 @@ export class Evaluator {
    *  one nested in it, reset when a new outermost one starts. */
   private forExpressionWork = 0;
 
+  impact?: (query: string, args: Value[]) => number;
   constructor(symbols?: SymbolTable, seed?: number) {
     this.symbols = symbols || new SymbolTable(seed);
     if (seed !== undefined) this.symbols.reseed(seed);
@@ -904,6 +1009,14 @@ export class Evaluator {
         const name = expr.name.toLowerCase();
         // `rand()` shares the seeded generator behind `rnd`, so it cannot be
         // served from the shared function table.
+        if (
+          this.impact &&
+          ["impacttime", "impactspeed", "impactcount"].includes(name)
+        )
+          return this.impact(
+            name,
+            expr.args.map((arg) => this.evaluate(arg)),
+          );
         if (name === "rand") return this.random();
         if (name === "inset")
           return this.inset(expr.args.map((arg) => this.evaluate(arg)));
@@ -1043,6 +1156,44 @@ export class Evaluator {
     return range;
   }
 
+  evaluateSurface(fields: import("./types").SceneField[]) {
+    const result: Surface = {};
+    for (const { name, value } of fields) {
+      if (Object.hasOwn(result, name)) throw Error("duplicate finish " + name);
+      if (
+        name === "normalmap" ||
+        name === "roughnessmap" ||
+        name === "metalnessmap" ||
+        name === "displacementmap"
+      ) {
+        const v = this.evaluate(value);
+        if (typeof v !== "string" || !v)
+          throw Error(name + " needs a texture name");
+        result[name] = v;
+      } else if (
+        name === "clearcoat" ||
+        name === "reflections" ||
+        name === "translucency" ||
+        name === "coatroughness" ||
+        name === "anisotropy" ||
+        name === "angle" ||
+        name === "relief"
+      ) {
+        const v = this.evaluateToNumber(value);
+        if (
+          !Number.isFinite(v) ||
+          (name === "angle"
+            ? Math.abs(v) > 2
+            : name === "relief"
+              ? Math.abs(v) > 10
+              : v < 0 || v > 1)
+        )
+          throw Error("invalid finish " + name);
+        result[name] = v;
+      } else throw Error("unknown finish " + name);
+    }
+    return result;
+  }
   private evaluateMaterial(expr: MaterialExpr): MaterialValue {
     const material: MaterialValue = { kind: "material" };
     const { color, opacity, metallicity, roughness, glow, texture } =
@@ -1056,6 +1207,8 @@ export class Evaluator {
     if (roughness !== undefined)
       material.roughness = this.evaluateToNumber(roughness);
     if (texture) material.texture = String(this.evaluate(texture));
+    if (expr.properties.finish)
+      material.surface = this.evaluateSurface(expr.properties.finish);
     if (expr.properties.grain)
       material.grain = this.evaluateGrain(expr.properties.grain);
     if (expr.properties.noise)

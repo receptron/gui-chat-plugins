@@ -1,3 +1,9 @@
+import { sharedViewMap } from "@gui-chat-plugin/shapescript-mcp";
+import {
+  textureResponse,
+  sweepTextures,
+  type TextureBindings,
+} from "../src/textureStore";
 // The one site, as it is deployed: its database made by the migrations (and
 // what was shared before the second of them kept), ShapeScript's server at
 // the address it has now and at the one it began with, and the pages of the
@@ -131,7 +137,7 @@ describe("the migrations", () => {
 
   it("keep what was shared when the site was ShapeScript's alone, as 3D models", async () => {
     const { db } = await before();
-    db.raw.exec(String(MIGRATIONS[1]));
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
     const rows = (sql: string): unknown[] =>
       db.raw
         .prepare(sql)
@@ -189,7 +195,7 @@ describe("the migrations", () => {
 describe("the site, after it was ShapeScript's alone", () => {
   const moved = async (): Promise<{ env: ShareEnv; token: string }> => {
     const { db, token } = await before();
-    db.raw.exec(String(MIGRATIONS[1]));
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
     return { env: envOf(db), token };
   };
   const get = (env: ShareEnv, address: string): Promise<Response> =>
@@ -238,10 +244,16 @@ describe("the site, after it was ShapeScript's alone", () => {
         (listed.result.tools as { name: string }[]).map((tool) => tool.name),
         [
           "get_shapescript_guide",
+          "list_features",
+          "get_feature",
+          "search_features",
           "check_shapescript",
           "present_shapescript",
+          "list_characters",
           "get_motion_info",
           "show_shapescript",
+          "search_parts",
+          "get_part",
           "share_shapescript",
         ],
         address,
@@ -412,7 +424,7 @@ describe("a character's pictures, through the deployed path", () => {
 
   it("offers the file inputs the host fills, and reads them from its own file service alone", async () => {
     const { db } = await before();
-    db.raw.exec(String(MIGRATIONS[1]));
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
     const asked: string[] = [];
     const env: ShareEnv = {
       ...envOf(db),
@@ -435,10 +447,14 @@ describe("a character's pictures, through the deployed path", () => {
       assert.deepEqual(tool?._meta?.["openai/fileParams"], [
         "frontImage",
         "sideImage",
+        "textureImage",
       ]);
       assert.ok(tool?.inputSchema.properties.frontImage);
       assert.ok(tool?.inputSchema.properties.sideImage);
+      assert.ok(tool?.inputSchema.properties.textureImage);
     }
+    const publish = tools.find((one) => one.name === "share_shapescript");
+    assert.deepEqual(publish?._meta?.["openai/fileParams"], ["textureImage"]);
     const script =
       'rig anime {\n  animeHead {\n    front "front.png"\n    side "side.png" facing right\n  }\n}';
     const file = (name: string) => ({
@@ -469,5 +485,140 @@ describe("a character's pictures, through the deployed path", () => {
     assert.equal(other.result.isError, true);
     assert.equal(asked.length, 0);
     assert.doesNotMatch(JSON.stringify(other.result), /evil\.example/);
+  });
+});
+
+it("serves only the current visible version and retries failed R2 cleanup", async () => {
+  const { db } = await before();
+  for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+  const key = "permanent/" + "b".repeat(32) + "-2-1-456.png";
+  const bytes = new Uint8Array([1, 2, 3]);
+  const deleted: string[] = [];
+  const bucket: TextureBindings["TEXTURES"] = {
+    async put() {},
+    async head() {
+      return null;
+    },
+    async get(path) {
+      assert.equal(path, key);
+      return {
+        uploaded: new Date(0),
+        size: bytes.length,
+        body: new Blob([bytes]).stream(),
+        arrayBuffer: async () => bytes.buffer,
+      };
+    },
+    async delete(keys) {
+      deleted.push(...keys);
+    },
+  };
+  const bindings = {
+    DB: db,
+    TEXTURES: bucket,
+    SHARE_ORIGIN: SHARE,
+    IMAGES: {
+      info: async () => ({ format: "png" }),
+      input: () => {
+        throw Error();
+      },
+    },
+    TEXTURE_LIMIT: { limit: async () => ({ success: true }) },
+  };
+  const get = () =>
+    textureResponse(
+      new Request(SHARE + "/api/textures/aaaaaaaaaa/" + key),
+      bindings,
+    );
+  const alias = sharedViewMap(SHARE, "aaaaaaaaaa", key).url;
+  const preview = (url = alias) => textureResponse(new Request(url), bindings);
+  assert.equal((await preview()).status, 404);
+  db.raw.prepare("INSERT INTO texture_gc(asset_key) VALUES (?)").run(key);
+  assert.equal((await get()).status, 404);
+  db.raw.prepare("UPDATE works SET asset_key=? WHERE id='aaaaaaaaaa'").run(key);
+  await sweepTextures(db, bucket);
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(
+    new Uint8Array(await (await preview()).arrayBuffer()),
+    bytes,
+  );
+  assert.equal(
+    (await preview(alias.replace(/token=.*/, "token=" + "a".repeat(32))))
+      .status,
+    404,
+  );
+  const res = await get();
+  assert.equal(res.headers.get("content-type"), "image/png");
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
+  db.raw.exec("UPDATE works SET hidden=1");
+  assert.equal((await preview()).status, 404);
+  assert.equal((await get()).status, 404);
+  const publishPart = db.raw.prepare(
+    "UPDATE works SET part=?,asset_key=?,hidden=0 WHERE id='aaaaaaaaaa'",
+  );
+  publishPart.run(
+    JSON.stringify({ path: "alice/ball", version: 1, textureKey: key }),
+    key,
+  );
+  publishPart.run(JSON.stringify({ path: "alice/ball", version: 2 }), null);
+  assert.equal((await preview()).status, 200);
+  assert.equal((await get()).status, 404);
+  await sweepTextures(db, bucket);
+  assert.deepEqual(deleted, []);
+  db.raw.exec("UPDATE works SET listed=0 WHERE id='aaaaaaaaaa'");
+  assert.equal((await preview()).status, 404);
+  db.raw.exec("DELETE FROM works WHERE id='aaaaaaaaaa'");
+  assert.equal((await preview()).status, 404);
+  assert.equal((await get()).status, 404);
+  await assert.rejects(
+    sweepTextures(db, {
+      ...bucket,
+      delete: async () => {
+        throw Error("offline");
+      },
+    }),
+  );
+  await sweepTextures(db, bucket);
+  await sweepTextures(db, bucket);
+  assert.deepEqual(deleted, [key]);
+});
+
+describe("browser movie recording", () => {
+  it("serves a model-free shell and restricts the draft to its signed-in owner", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const env = envOf(db);
+    const token = "a".repeat(40);
+    const hash = Buffer.from(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
+    ).toString("hex");
+    db.raw
+      .prepare("INSERT INTO sessions VALUES (?, 'u1', 4000000000, 'then')")
+      .run(hash);
+    const shell = await answer(
+      new Request(SHARE + "/movie/open/dddddddddddd"),
+      env,
+    );
+    assert.equal(shell.headers.get("x-frame-options"), "DENY");
+    const html = await shell.text();
+    assert.match(html, /<body data-movie>/);
+    assert.doesNotMatch(html, /A draft/);
+    const read = (signed = true) =>
+      answer(
+        new Request(SHARE + "/api/movie/dddddddddddd", {
+          headers: signed ? { cookie: "__Host-ss_session=" + token } : {},
+        }),
+        env,
+      );
+    assert.equal((await read(false)).status, 401);
+    const owner = await read();
+    assert.match(owner.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(await owner.json(), { title: "A draft", script: "cone" });
+    db.raw.exec("UPDATE drafts SET expires_at=1");
+    assert.equal((await read()).status, 404);
+    db.raw.exec(
+      "INSERT INTO users (id, handle, handle_lower, display_name, blocked, created_at, updated_at) VALUES ('u2','Bob','bob','Bob',0,'then','then')",
+    );
+    db.raw.exec("UPDATE drafts SET user_id='u2', expires_at=4000000000");
+    assert.equal((await read()).status, 404);
   });
 });

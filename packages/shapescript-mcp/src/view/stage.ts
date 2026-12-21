@@ -1,13 +1,16 @@
+import { castVoice } from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
 // lights (those of the plugin's View, so a model looks the same in both).
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
+  surveyLOD,
   VIEWER_FOV,
   astToThreeJS,
   createModelDisplay,
   createModelPlayback,
   createViewerCamera,
+  createPostprocess,
   createViewerLighting,
   disposeObject3D,
   motionReach,
@@ -75,10 +78,14 @@ export interface Stage {
   ): Drawn;
   /** The speech made of `yomi` lines, for the models drawn from now on. */
   voice(audio: ReadonlyMap<string, Uint8Array>): void;
+  fonts(faces: import("../fonts").Faces | undefined): void;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
    *  generated `test-pattern` is there besides. */
-  supply(textures: TextureAssets | undefined): void;
+  supply(
+    textures: TextureAssets | undefined,
+    models?: ReadonlyMap<string, THREE.Group>,
+  ): void;
   /** Looks at the model again from where it was first seen: the host's
    *  viewpoint, the script's camera, or the fitted view. */
   reset(): void;
@@ -139,6 +146,33 @@ export function makeStage(holder: HTMLElement): Stage {
   // The model, and what is drawn for it: the model itself, or a tree beside
   // it where its repeated shapes are instances (one draw call a run). The
   // camera, the ground and the report read the model.
+  let fx: ReturnType<typeof createPostprocess> | undefined;
+  let fonts: import("../fonts").Faces | undefined;
+  const titles = new THREE.Scene();
+  const screen = new THREE.OrthographicCamera(0, 1, 1, 0, 0, 2);
+  screen.position.z = 1;
+  const labels: Array<(t: number, w: number) => void> = [];
+  let detail: ReturnType<typeof surveyLOD> | undefined;
+  const renderScene = () => {
+    detail?.(camera.position);
+    if (fx) fx.render(scene, camera, playback?.time);
+    else renderer.render(scene, camera);
+    if (labels.length) {
+      const canvas = renderer.domElement;
+      const width = (1080 * canvas.width) / canvas.height;
+      for (const label of labels) label(playback?.time ?? 0, width);
+      screen.right = width;
+      screen.top = 1080;
+      screen.updateProjectionMatrix();
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      try {
+        renderer.render(titles, screen);
+      } finally {
+        renderer.autoClear = auto;
+      }
+    }
+  };
   let model: THREE.Object3D | undefined;
   let display: ModelDisplay | undefined;
   /** The model's playback, where it moves. */
@@ -146,6 +180,11 @@ export function makeStage(holder: HTMLElement): Stage {
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
     if (!model) return;
+    release(titles);
+    titles.clear();
+    labels.length = 0;
+    fx?.dispose();
+    fx = undefined;
     playback?.dispose();
     playback = null;
     // (The lights hold the model, to fit the ground under it.)
@@ -155,13 +194,16 @@ export function makeStage(holder: HTMLElement): Stage {
     release(model);
     model = undefined;
     display = undefined;
+    detail = undefined;
   };
+  let models: ReadonlyMap<string, THREE.Group> | undefined;
   let assets: TextureAssets | undefined;
   let voiced: ReadonlyMap<string, Uint8Array> | undefined;
 
   // Drawn when something changed, while a turn is still settling and while a
   // model that moves is playing, not on every frame of the display: most
   // models stand still, and a conversation may hold several views.
+  let firstDraw = false;
   let frame = 0;
   const redraw = (): void => {
     if (frame !== 0) return;
@@ -169,10 +211,13 @@ export function makeStage(holder: HTMLElement): Stage {
       frame = 0;
       // (Its listener asks for the frame after, as does whatever pauses it,
       // plays it or drags its time.)
-      playback?.frame(now);
+      // A frame requested before a long build can have a stale timestamp.
+      // Start the playback clock only after the opening shot has rendered.
+      if (!firstDraw) playback?.frame(now);
+      firstDraw = false;
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
-      renderer.render(scene, camera);
+      renderScene();
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
@@ -206,7 +251,11 @@ export function makeStage(holder: HTMLElement): Stage {
   redraw();
 
   return {
-    supply(textures) {
+    fonts(value) {
+      fonts = value;
+    },
+    supply(textures, library) {
+      models = library;
       assets = textures;
     },
     voice(audio) {
@@ -214,8 +263,11 @@ export function makeStage(holder: HTMLElement): Stage {
     },
     draw(script, home, time, vrm, again) {
       const group = astToThreeJS(parseShapeScript(script), {
+        fonts,
+        ...(models ? { models } : {}),
         ...(assets ? { textures: assets } : {}),
         ...(vrm ? { vrm } : {}),
+        voiceForSpeaker: castVoice,
         ...(voiced ? { yomiAudio: voiced } : {}),
       });
       clear();
@@ -227,8 +279,86 @@ export function makeStage(holder: HTMLElement): Stage {
       const motion = motionReach(group);
       const reach = motion?.room ?? null;
       display = createModelDisplay(group);
+      detail = surveyLOD(group);
       scene.add(display.object);
       const info = sceneInfoOf(group);
+      for (const c of info.overlays ?? []) {
+        if (!c.shapes.length) continue;
+        // Supersample once, then mipmap for smooth lettering even if the
+        // WebGL surface or movie target has no multisampling.
+        const paths = c.shapes.map((shape) => shape.extractPoints(1));
+        const box = new THREE.Box2();
+        for (const path of paths)
+          for (const point of path.shape) box.expandByPoint(point);
+        const { x: span, y: height } = box.getSize(new THREE.Vector2());
+        const resolution = Math.min(
+          c.size * 3,
+          4092 / span,
+          2044 / height,
+          Math.sqrt(1500000 / (span * height)),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(span * resolution) + 4;
+        canvas.height = Math.ceil(height * resolution) + 4;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw Error("Canvas unavailable");
+        ctx.setTransform(
+          resolution,
+          0,
+          0,
+          -resolution,
+          2 - box.min.x * resolution,
+          2 + box.max.y * resolution,
+        );
+        ctx.fillStyle = "white";
+        for (const path of paths) {
+          ctx.beginPath();
+          for (const ring of [path.shape, ...path.holes]) {
+            ring.forEach((p, i) =>
+              i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
+            );
+            ctx.closePath();
+          }
+          ctx.fill("evenodd");
+        }
+        const geometry = new THREE.PlaneGeometry(
+          canvas.width / resolution,
+          canvas.height / resolution,
+        );
+        const ink = new THREE.MeshBasicMaterial({
+          color: c.color,
+          map: new THREE.CanvasTexture(canvas),
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const mesh = new THREE.Mesh(geometry, ink);
+        titles.add(mesh);
+        labels.push((t, w) => {
+          const scale = Math.min(c.size, (w * 0.96) / span);
+          mesh.scale.setScalar(scale);
+          mesh.position.set(
+            c.x * w +
+              ((c.align === "left" ? 1 : c.align === "right" ? -1 : 0) *
+                span *
+                scale) /
+                2,
+            (1 - c.y) * 1080,
+            0,
+          );
+          mesh.visible = t >= c.start && t < c.end;
+          ink.opacity = Math.max(
+            0,
+            Math.min(
+              1,
+              c.fadein ? (t - c.start) / c.fadein : 1,
+              c.fadeout ? (c.end - t) / c.fadeout : 1,
+            ),
+          );
+        });
+      }
+      if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
       lighting.setScript(info.lights ?? (vrm ? TOON_LIGHTS : null));
@@ -239,6 +369,7 @@ export function makeStage(holder: HTMLElement): Stage {
           ? { reducedMotion: prefersReducedMotion(window) }
           : { time, playing: false },
       );
+      firstDraw = true;
       playback?.listen(redraw);
       // The shadow goes where the model does, from where it opens.
       playback?.listen(() => lighting.update());
@@ -289,7 +420,7 @@ export function makeStage(holder: HTMLElement): Stage {
     at(time, render = true) {
       if (!model) throw new Error("there is no model on the stage");
       playback?.seek(time);
-      if (render) renderer.render(scene, camera);
+      if (render) renderScene();
       return {
         time: playback?.time ?? 0,
         canvas: renderer.domElement,

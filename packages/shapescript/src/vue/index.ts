@@ -124,7 +124,7 @@ Ranges are values (define r 1 to 5 step 2; for i in r; if 3 in r). A bare path d
 Polygon supports sides (3–256). String literals and join/split/trim are supported. print records output for you.
 Use the tool schema for exact syntax and builder limits. This is a modeling subset of upstream ShapeScript;
 imports, svgpath and object values are refused by name;
-text "Hello" makes glyph outlines (built-in font; font is ignored) from x 0 on baseline y 0, one unit per line — fill or
+text "Hello" makes glyph outlines (built-in font in this host) from x 0 on baseline y 0, one unit per line — fill or
 extrude it for faces/solids, a text block with size and one "line" per line, t.bounds.width to centre it;
 minkowski { a b } sums shapes, inset(mesh d) offsets a mesh value's faces (together they round edges),
 bevel { radius R / segments N / one cube } (one per line) rounds that cube's edges and corners within its size,
@@ -146,7 +146,7 @@ noise color C / bump B / scale S / seed N (any of them, on one line) draws a sol
 refraction ior 1.5 thickness T (after material glass, T about the shape's depth) makes glass that bends the OPAQUE shapes behind it (a lens, a crystal ball);
 texture "test-pattern" draws a generated grid on a sphere and projects it on any other shape (any other texture name is drawn only if the host supplied it, and reported otherwise), a root-level
 camera block (position X Y Z, orientation ROLL YAW PITCH, fov N: one field per line) is where the view opens,
-and root-level light blocks (color, position, orientation, spread, penumbra: one field per line) light it.
+and root-level light blocks (color, position, orientation, spread, penumbra, shadow: one field per line) light it.
 If presentShapeScript returns an error diagnostic, correct the script and retry; no visualization was created.
 
 Keep visualizations clear, well-organized, and use expressions and control flow.`;

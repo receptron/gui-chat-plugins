@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Load self-contained GLBs with loadGlb and place them with model "file.glb".
+
+- Add golf turf with mowing patterns, graded greens, bunkers and seekable putts.
+
+- Add reflective gold and silver, seeded oak, birch and pine groves and wind-blown grass.
+
+- Add sky lighting, rectangular lights, screen-space shading, multisampling, physical surface maps, thin transmission, auroras, rain ripples, sea foam and filtered scattering.
+- Add seeded star fields and a Milky Way band with adjustable direction and brightness.
+
+- Add sunlight, drifting volumetric clouds and single or double rainbows to the sky reflected by water.
+
+- Add impact timing and speed queries, fixed hinges, motors and springs on dynamic boxes, focus pulls, fog and light shafts, eight surface finishes and animated water, cloth and smoke.
+
 - Rest seated hands on the lap between gestures and drape tagged skirt panels over the thighs.
 
 - Frame named subjects and switch shots. Support seated conversations, delayed torso turns and optional spring motion.

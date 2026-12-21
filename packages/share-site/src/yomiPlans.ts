@@ -26,7 +26,7 @@ export interface YomiPlanServer {
 const OWN_HOSTS = new Set(["share.mulmocast.com", "shapescript.mulmocast.com"]);
 
 const PLAN_MILLISECONDS = 30_000;
-const MOST_LINES = 3;
+const MOST_LINES = 10;
 const MOST_JOB_BYTES = 32 * 1024;
 const MOST_ANSWER_BYTES = 2 * 1024 * 1024;
 
@@ -102,7 +102,12 @@ export const viewYomiHost =
   (server: YomiPlanServer, send: Send, milliseconds = PLAN_MILLISECONDS) =>
   async (lines: YomiSpoken[]): Promise<YomiPlan[]> => {
     if (!lines.length || lines.length > MOST_LINES)
-      throw new Error("not 1 to 3 lines of speech");
+      throw new Error("not 1 to 10 lines of speech");
+    if (lines.length > 5) {
+      const batch = viewYomiHost(server, send, milliseconds);
+      const first = await batch(lines.slice(0, 5));
+      return first.concat(await batch(lines.slice(5)));
+    }
     const body = JSON.stringify({
       jsonrpc: "2.0",
       id: 1,

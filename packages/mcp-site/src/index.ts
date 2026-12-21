@@ -49,6 +49,7 @@ export {
   keep,
   alike,
   workOf,
+  assetOf,
   saveDraft,
   loadDraft,
   tidy,

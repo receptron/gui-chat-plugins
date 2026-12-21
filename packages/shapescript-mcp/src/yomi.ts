@@ -39,7 +39,7 @@ export function readerLine(line: YomiSpoken): YomiSpoken {
  *  throws when any line cannot be said. */
 export type YomiHost = (lines: YomiSpoken[]) => Promise<string[] | YomiPlan[]>;
 
-export const MOST_YOMI_LINES = 3;
+export const MOST_YOMI_LINES = 10;
 export const MOST_YOMI_WORDS = 40;
 /** Of one line, all its words together. */
 export const MOST_YOMI_TEXT = 80;
@@ -225,7 +225,7 @@ export function inlineYomi(script: unknown): InlineYomi | undefined {
   if (!lines)
     return {
       refused:
-        "the `// @yomi` line is not `// @yomi ` and then, on that one line, the JSON array `yomi` takes (1 to 3 short lines, each { speaker, at, words: [{ text, reading }], accent } or { speaker, at, ys }, a reading in kana or empty for punctuation, no quotes or backslashes).",
+        "the `// @yomi` line is not `// @yomi ` and then, on that one line, the JSON array `yomi` takes (1 to 10 short lines, each { speaker, at, words: [{ text, reading }], accent } or { speaker, at, ys }, a reading in kana or empty for punctuation, no quotes or backslashes).",
     };
   parts[at] = "";
   return { lines, script: parts.join("") };

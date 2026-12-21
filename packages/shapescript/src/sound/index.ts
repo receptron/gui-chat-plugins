@@ -303,24 +303,24 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
     context?.state === "running" && page?.hidden !== true;
 
   const clock: PlaybackClock = {
-    start(time) {
+    start(time, loop = true) {
       silence();
       if (!context || !prepared || !playback || !sounding()) return;
       const length = playback.duration;
       const source = context.createBufferSource();
       const gain = context.createGain();
       const when = context.currentTime + FADE / 2;
-      const from = time % length;
+      const from = loop ? time % length : time;
       source.buffer = prepared.buffer;
-      // Round and round with the model, with no gap and no other clock.
-      source.loop = true;
+      source.loop = loop;
       source.loopStart = 0;
       source.loopEnd = length;
       gain.gain.setValueAtTime(0, when);
       gain.gain.linearRampToValueAtTime(1, when + FADE);
       source.connect(gain).connect(context.destination);
       if (tapped) gain.connect(tapped);
-      source.start(when, from);
+      if (loop) source.start(when, from);
+      else source.start(when, from, length - from);
       voice = { source, gain, when, from, heard: 0 };
       speech.from(from);
     },
@@ -340,7 +340,10 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
         voice.heard,
         context.currentTime - late - voice.when,
       );
-      const time = (voice.from + voice.heard) % playback.duration;
+      const elapsed = voice.from + voice.heard;
+      const time = voice.source.loop
+        ? elapsed % playback.duration
+        : Math.min(elapsed, playback.duration);
       speech.at(time);
       return time;
     },

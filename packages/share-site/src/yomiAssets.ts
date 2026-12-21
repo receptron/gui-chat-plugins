@@ -23,6 +23,9 @@ export const YOMI_FILES: ReadonlyMap<string, string> = new Map([
   ["models/f0n_w16.onnx", BINARY],
   ["models/dec_w16.onnx", BINARY],
   ["voices/jf_alpha.bin", BINARY],
+  ["voices/jm_kumo.bin", BINARY],
+  ["voices/am_santa.bin", BINARY],
+  ["voices/jf_nezumi.bin", BINARY],
   ["NOTICE.txt", "text/plain; charset=utf-8"],
 ]);
 

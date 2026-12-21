@@ -316,6 +316,7 @@ import {
 } from "../display/lighting";
 import { readViewpoint, type Viewpoint } from "../display/comparison";
 import { createViewerCamera, type ViewerCamera } from "../display/camera";
+import { createPostprocess } from "../display/postprocess";
 import { createModelDisplay, type ModelDisplay } from "../display/instancing";
 import {
   createModelPlayback,
@@ -612,6 +613,7 @@ watch(canExport, (ok) => {
 let scene: THREE.Scene;
 let camera: THREE.PerspectiveCamera;
 let renderer: THREE.WebGLRenderer;
+let fx: ReturnType<typeof createPostprocess> | undefined;
 let controls: OrbitControls;
 /** Where the camera stands, by the rules the MCP view has too: the camera the
  *  user left, else the host's viewpoint, else the script's own `camera`, else
@@ -848,6 +850,8 @@ function handleResize() {
 // geometry and material is disposed, and this runs again on every script edit
 // and wireframe toggle, so the leak ends in a lost WebGL context.
 function clearScene() {
+  fx?.dispose();
+  fx = undefined;
   // Before the model goes: the lights hold it, to fit the ground under it.
   lighting?.setSubject(null);
   playback?.dispose();
@@ -947,6 +951,7 @@ function renderScript(script: string, before: PlaybackState | null) {
   scene.add(display.object);
   sceneObjects.push(display);
   const info = sceneInfoOf(group);
+  if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
   // The script's own `light` blocks: lit under the default lights, and kept
   // unlit while the studio ones are on.
   lighting?.setScript(info.lights ?? null);
@@ -1041,7 +1046,8 @@ function animate(now?: number) {
   // (The first call is the View's own, with no time: no time has passed.)
   if (now !== undefined) playback?.frame(now);
   controls.update();
-  renderer.render(scene, camera);
+  if (fx) fx.render(scene, camera, playback?.time);
+  else renderer.render(scene, camera);
 }
 
 function cancelCameraSave() {

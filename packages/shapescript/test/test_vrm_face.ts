@@ -24,7 +24,7 @@ interface Draft {
 /** The synthetic VRM with expressions on its one morph, each of a weight of
  *  its own, so that the sum says which are on. `angry` colours the skin.
  *  `binary` makes `happy` on or off, and over the eyes and the mouth. */
-function faceVrm(binary = false): Uint8Array {
+function faceVrm(binary = false, relaxed = false): Uint8Array {
   return syntheticVrm({
     edit: (draft) => {
       const json = draft as unknown as Draft;
@@ -44,6 +44,7 @@ function faceVrm(binary = false): Uint8Array {
                 }
               : {}),
           },
+          ...(relaxed ? { relaxed: morph(0.4) } : {}),
           aa: morph(0.2),
           ih: morph(0.15),
           blink: morph(0.1),
@@ -91,6 +92,7 @@ describe("vrm face", () => {
   before(async () => {
     library = await loadVrmLibrary({
       "a.vrm": faceVrm(),
+      "native.vrm": faceVrm(false, true),
       "bare.vrm": syntheticVrm(),
       "binary.vrm": faceVrm(true),
     });
@@ -209,6 +211,24 @@ describe("vrm face", () => {
     );
     assert.match(warningsOf(danced), /after the model's motion/);
     disposeObject3D(danced);
+  });
+
+  it("prefers relaxed and only approximates it with continuous happy", () => {
+    for (const [file, expected] of [
+      ["native.vrm", 0.2],
+      ["a.vrm", 0.075],
+    ] as const) {
+      const model = faced(
+        "blink none\nkey 0 expression relaxed weight 0.5",
+        file,
+      );
+      assert.doesNotMatch(warningsOf(model), /relaxed/);
+      near(morphOf(model), expected);
+      disposeObject3D(model);
+    }
+    const binary = faced("key 0 expression relaxed", "binary.vrm");
+    assert.match(warningsOf(binary), /no `relaxed` expression/);
+    disposeObject3D(binary);
   });
 
   it("warns of what a model has no expression for", () => {

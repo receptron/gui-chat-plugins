@@ -5,21 +5,26 @@ ShapeScript for an assistant that is not a GUI Chat Protocol host: an **MCP serv
 show it in the conversation. The engine is [`@gui-chat-plugin/shapescript`](../shapescript); this
 package is the way in, built the way MulmoGames' server is.
 
+View r35 adds [golf terrain and putting](../shapescript/README.md#golf-turf). View r34 supports [polished metals and seeded vegetation](../shapescript/README.md#shapescript-language) in both the widget and frame renderer.
+
 This is not a plugin: it has no `ToolPlugin` and no Vue View, and MulmoChat and MulmoGlass do not
 load it.
 
 ## What an assistant gets
 
-| Tool                    | Does                                                                                                   | View |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ | ---- |
-| `get_shapescript_guide` | Returns the language reference (the engine's own, from `TOOL_DEFINITION`) under a few notes for here.  | no   |
-| `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built. Shows nothing. | no   |
-| `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).            | yes  |
+| Tool                    | Does                                                                                                                                                                   | View |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `get_shapescript_guide` | Returns basic syntax and a feature index. Pass `{topic: "full"}` for the complete reference.                                                                           | no   |
+| `list_features`         | Lists the built-in catalog with short descriptions. Pass `{category: "Environment"}` to narrow it down.                                                                | no   |
+| `get_feature`           | Returns a copyable example, keywords and reference notes for a listed name such as `{name: "water"}`.                                                                  | no   |
+| `search_features`       | Looks up one built-in by English keyword or Japanese alias, e.g. `{query: "海面"}` or `{query: "虹"}`. Returns matching documentation locally, up to 8,000 characters. | no   |
+| `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built. Shows nothing.                                                                 | no   |
+| `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).                                                                            | yes  |
 
-A fourth, `get_motion_info`, answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
+`get_motion_info` answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
 it has no view.
 
-All four only read: nothing is saved, nothing is published, nobody signs in. A deployment that
+These tools only read: nothing is saved, nothing is published, nobody signs in. A deployment that
 keeps shared models (below) offers two more:
 
 | Tool                | Does                                                                                                                | View |
@@ -65,11 +70,22 @@ Apps client, the synthesizer: about 2 MB; its script is built without whitespace
 it uses of the client's libraries, and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
-Tools reference only the current versioned View URI (`VIEW_URI`). A host may retain an older
+The first compatibility generation keeps the deployed r43 address (`VIEW_URI`).
+Package updates and diagnostic `VIEW_REVISION` changes do not change it.
+Keep tool results readable by cached clients. A breaking HTML, JavaScript, CSS or CSP
+change needs a new cache key and a retained reader for the prior generation. A host may retain an older
 URI in a conversation and check it against `resources/list` before requesting the page.
 For example, ChatGPT requested 0.2.0 after 0.2.1 was deployed. The list therefore includes
 the current URI first, followed by every known alias in `EARLIER_VIEW_URIS`. For each alias,
-`resources/read` serves the current HTML under the requested URI.
+`resources/read` serves compatible HTML under the requested URI. The server logs the
+known URI and build revision when it receives the read. It cannot change a host's
+stored tool binding or force a host to request the resource.
+
+If an older conversation cannot load a widget, open a published work with
+`show_shapescript({shape})`. Signed-in owners can reopen a two-day draft with
+`present_shapescript({draft})`, supplying the original private assets again when needed.
+This uses the saved script and draft ID without extending its expiry or publishing it.
+For expired drafts, present the original title and script again.
 
 The View builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
@@ -110,13 +126,17 @@ page with nothing fetched. Pressed again it mutes. (The plugin's README, "Music:
 
 ### Save Movie and GIF
 
-A model that moves has two more buttons in that row, made in the page with nothing sent anywhere:
+In chat, choose **Open in Browser** to record a movie. Shared models open on
+their own page. For private drafts, sign in with the same account if prompted.
+Drafts last two days and uploaded assets last 24 hours. Nothing is published.
+For models without a draft, the browser link contains the compressed source.
+The link can also contain temporary asset credentials or inline textures.
+Keep it private. If the compressed payload exceeds 1,450,000 bytes, use
+`upload_texture` and present the model with its `texture_id`.
 
-- **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
-  from time 0 to the end of the motion. In a chat, press **Download Movie** once it is ready.
-  If the host offers `downloadFile`, **Direct download** also lets you try the browser directly.
-  Retry until you dismiss the file, finish another movie, change models or close the view.
-  Shared pages still start the download automatically. The file is
+- **Save Movie** on the browser page records one full playthrough locally
+  at 720p (default) or 1080p and starts the download in that browser.
+  Video bytes stay in the browser. The file is
   MP4 where the browser's `MediaRecorder` can make one (H.264, with AAC where there is sound) and
   WebM (VP9 or VP8, with Opus) where it cannot; the file's name says which. It is 30 frames a
   second. The picture is the stage's own canvas, drawn for the recording at the size asked for
@@ -153,11 +173,9 @@ A model that moves has two more buttons in that row, made in the page with nothi
   it is put back the same way.
 
 Not in a movie: a `speech device` line (above), the captions over the model, and anything the
-page draws over it. **Download** and its formats are unchanged and a movie is not one of them.
-The tests use a stand-in recorder, playback and audio context; it is not yet tried in a real
-browser, nor inside a host's frame: whether a host's frame lets `MediaRecorder` run, and how
-large a file its `downloadFile` takes (a movie of the longest motion, 300 s, is large), is for a
-host to say; where its answer is an error the file is given as a link instead.
+page draws over it. GIF and 3D exports remain available in chat.
+Run `node scripts/verify-movie-download.mjs` after building to test the chat
+button, browser handoff and local recording in Chromium.
 
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
@@ -175,7 +193,7 @@ model's card and its sheet are the first pose. (The plugin's README, "At a time"
 A script's own `light` blocks light the model here as in the plugin's View (a subset of
 upstream's, in the plugin's README under "The script's own lights": `color` with its alpha as
 the brightness, `position`, `orientation`, `spread`, `penumbra`; ambient, directional, point and
-spot). Ambient lights are added to the default lights and any other kind takes their place, up
+spot). Add `shadow true` inside a non-ambient light to cast shadows between opaque meshes during playback. Ambient lights are added to the default lights and any other kind takes their place, up
 to 8 of them. **Studio light** overrides them, and pressing it again gives them back as they
 were. What is not used of a light is in the notice. The report, the four-view sheet (`viewShape`)
 and the downloads do not change.
@@ -672,12 +690,12 @@ host's own `frontImage` / `sideImage` file, below), and a name with no picture i
 the `Not rendered` line and drawn in the shape's colour. The engine's generated `test-pattern`
 needs no deployment. The pictures a shown model draws go to the view inside the tool's answer
 (`_meta.shape.textures`, base64), up to `MOST_VIEW_TEXTURE_BYTES` of pixels a model (4 MiB, four
-512 × 512 pictures); one past that stays behind (its name goes with `null`), is said so on the
+512 × 512 pictures) plus a separate 12,000,000-byte allowance for texture.png; one past that stays behind (its name goes with `null`), is said so on the
 `Not rendered` line, is not among the textures the answer says the view draws, and its shape is
 in its colour in the view. That holds for a deployment's own `test-pattern` too: one that is too
 large, or that the engine cannot draw, is in the colour in the view, not in the generated grid.
 The view reads what it is sent as a stranger's: a picture's stated size is checked, and counted
-against the same `MOST_VIEW_TEXTURE_BYTES` for all of a model's pictures together, before any of
+against the same budgets, before any of
 it is decoded. A model told again is built again when its pictures' pixels or its camera differ,
 not only its script. The four-view sheet and the card show the plain colour, which
 the answer says, and so do the downloads (no export carries a picture). A shared model's page is
@@ -690,6 +708,15 @@ ChatGPT's own keys (`openai/outputTemplate`, `openai/widgetCSP`, `openai/widgetD
 new release.
 
 ## Sharing
+
+The conversation View offers **Publish** on a successfully drawn presentation
+when sharing is enabled. It shows the title, publication scope and CC BY 4.0
+terms in English or Japanese. Confirmation calls `share_shapescript` through
+the host using the draft and texture ID when available. Other presentations
+send their script, and only the surface image if one is present. The title
+can be changed without rewriting the draft. When a title already exists, the
+server returns `structuredContent.conflicts`. The user must choose a new copy
+or a specific replacement and confirm again. Shared pages have no Publish button.
 
 A model is shared at a site that keeps what people make with these servers: one account, one page
 for a maker, a model beside whatever else they shared. The site is
@@ -763,6 +790,48 @@ making and showing a model needs no account). It is one of the servers of the si
 it is deployed are. `https://shapescript.mulmocast.com/mcp`, where the server began, still answers
 for the hosts that have that address.
 
+## Surface maps
+
+On the hosted site, sign in and call `upload_texture` once. Pass the generated
+or attached file as `image` (ChatGPT fills `download_url` and may include
+`file_id`). PNG, JPEG and WebP are accepted. A client without file support
+can send a PNG in `base64` instead. Use only one input. The server checks
+the image at full resolution and returns `texture_id`, width, height and TTL.
+Pass that ID as `texture_id` to check, render, present and, with permission,
+share, even with a draft. The script uses `texture "texture.png"`.
+
+View r32 reads the original-size PNG via an expiring bearer link in
+`_meta.shape.mapAsset` and validates its dimensions and decoded pixel CRC-32.
+Anyone with this link can read the image during the 24-hour lifetime. Keep
+it private. Only the uploader can reuse the ID. An expired preview requires
+a new upload. Shared pages keep their own pixels independently of this link.
+
+For older clients, pass a generated or attached PNG as `textures: [{name: "texture.png", data: "<PNG base64>"}]` or as a host file via `textureImage` on each call to `check_shapescript`,
+`present_shapescript` or `render_frames`. Use `texture "texture.png"` inside a shape.
+For Earth, generate a flat 2:1 equirectangular map, north up, with matching edges.
+Other shapes use triplanar projection. The file is limited to 4,000,000 bytes and uses
+the same host, pixel, and picture count restrictions as character images. The interactive
+view receives the original texture.png at up to 3,000,000 pixels, maximum 2048 per side.
+For these Base64 inputs the conversation view reads the original Base64 PNG from the tool input.
+The result carries only its dimensions and pixel CRC-32. The view checks both
+before drawing. The host must expose the complete input to the view.
+For file references, attach the original PNG as the top-level
+`textureImage` file parameter on every present call. The host supplies
+`file_id` and `download_url`. The server validates the PNG, then sends only
+`_meta.shape.mapFile` (fileId, width, height) for that map. The view requests
+a fresh URL with `window.openai.getFileDownloadUrl({fileId})` and reads the PNG
+from the host file service. This requires the ChatGPT file bridge and browser
+access to the returned URL. No temporary copy is saved on the site.
+There is no thumbnail fallback. The view shows the decoded map dimensions
+beside the title. When publishing, pass the same PNG via `textures` or `textureImage` to `share_shapescript` even for a draft.
+Obtain permission to publish the surface image along with the model. Only its decoded pixels
+are stored with the shared version. The host URL, PNG metadata and character references stay private.
+Apply share-site migrations through 0005 before rolling out the server.
+Sharing requires a texture store. The worker writes a full-resolution RGBA PNG
+under a unique R2 permanent/ key, then commits that key with the work. Both
+the shared page and the MCP view fetch that version. Legacy D1 images remain
+readable until replaced.
+
 ## Reference pictures for a character
 
 `check_shapescript` and `present_shapescript` take pictures for a `rig anime` character's
@@ -777,8 +846,8 @@ for the hosts that have that address.
   another host, 10 s for a file. Both ways may be mixed, but not for the same name.
 
 Limits: at most **4 pictures** in a call (`textures` and files together, counted before any file
-is fetched); a PNG of at most **1,500,000 bytes**, **2048 pixels** a side and 3,000,000 pixels;
-each is kept as a copy of at most 512 × 512, and at most 4 MiB of them go to the view with a
+is fetched); a character or inline PNG of at most **1,500,000 bytes**, **2048 pixels** a side and 3,000,000 pixels;
+each character picture is kept at up to 262,144 pixels, and at most 4 MiB of them go to the view with a
 model. Files are fetched, decoded and shrunk one at a time. A picture that cannot be read refuses
 the whole call and says what to do without it. Nothing is saved: the pictures serve the call and
 that model's view, and **sharing publishes the script alone**, so a shared copy draws the
@@ -815,7 +884,7 @@ so it never carries another model's pictures; a USDZ and an STL carry no picture
 - **No likes, comments or list of everybody's models**, and no page for whoever runs the site.
 - **No printable STL.** The view's STL is the model as displayed. The watertight export
   (`exportShapeScriptStl`, manifold) is not offered.
-- **English only.**
+- The publication dialog supports Japanese and English. The main toolbar is in English.
 
 ## Scripts
 
@@ -824,6 +893,7 @@ yarn build      # view (one HTML file) + server + d.ts
 yarn dev        # the server and the stand-in host on this machine
 yarn typecheck
 yarn test       # the server, asked as a host asks it
+node scripts/verify-publish.mjs  # after build, using a local stand-in host
 ```
 
 ### Seated conversation and automatic framing
@@ -843,3 +913,232 @@ camera {
  key 6.8 shot "wide"
 }
 ```
+
+### Reviewing rendered frames
+
+Each new browser-rendered frame includes approximate percentages of near-black and near-white pixels, mean local luminance change and the fraction of strong edges within four pixels of the frame boundary. Measurements exclude time labels. Compare them across frames and inspect the sheet before concluding that focus, exposure or framing needs adjustment. A night sky may legitimately be mostly dark. Earlier rendering services may omit measurements.
+
+For a packed material map, use the existing texture upload and reference the same `"texture.png"` in the desired `finish` fields. See the [channel layout and examples](../shapescript/README.md#lighting-and-natural-surfaces).
+
+### GLB in View r36
+
+With private asset storage enabled, sign in and call `upload_model` with
+`file` (ChatGPT attachment) or `base64` (raw GLB). Send the returned
+`model_id` on check, present, render and share calls, including drafts.
+Use one self-contained GLB per work and reuse its alias as needed.
+
+```shapescript
+animate {
+  key 0 position -2 0 0
+  key 4 position 2 0 0
+  model "model.glb" {
+    orientation 0 0.25 0
+    size 1.5
+  }
+}
+```
+
+The CPU preview uses base colours. View and render_frames load embedded images.
+Upload links expire after 24 hours. Publishing copies the entire original file,
+including metadata and unused content, into permanent storage accessible to
+anyone with the public link. Obtain permission first. A separate texture.png
+cannot be published alongside the GLB. See the engine README for file limits.
+
+### Reusable parts (View r37)
+
+Apply migrations through `share-site/migrations/0007_source.sql` before upgrading the server.
+From r38 the Source panel, Copy and show_shapescript use the submitted source.
+The server stores it alongside the runnable snapshot when they differ. Existing
+works without a separate source still show their saved script. A copied import
+needs the pinned part to remain available when building a new scene.
+A single publication can list one exported definition. The complete scene is
+still visible on its public page. For example, this simple cart has a body,
+roof, supports and four wheels.
+
+```shapescript
+export define GolfCart {
+  option bodyColor #298363
+  cube {
+    position 0 0.53 0
+    size 2 0.38 1
+    color bodyColor
+  }
+  cube {
+    position 0 1.62 0
+    size 1.88 0.09 1.04
+    color #f2eadb
+  }
+  for i in 0 to 1 {
+    for j in 0 to 1 {
+      cylinder {
+        position (i * 1.4 - 0.7) 0.25 (j * 1 - 0.5)
+        size 0.5 0.15 0.5
+        orientation 0 0 0.5
+        color #25272a
+      }
+      cylinder {
+        position (i * 1.4 - 0.7) 1.15 (j * 0.88 - 0.44)
+        size 0.04 0.86 0.04
+        color #aaa8a5
+      }
+    }
+  }
+}
+GolfCart
+light { color 0.7 }
+```
+
+Choose **Publish** and check **Publish as a reusable part**. Select GolfCart,
+enter an optional category and comma-separated tags, and confirm CC BY 4.0.
+In `share_shapescript` send `part: {name:"GolfCart", category:"Vehicles", tags:["golf"]}`
+only when requested and with the user's license agreement. Omitting `part`
+publishes a regular work and removes an updated work from the part catalog.
+
+Use `search_parts` with `query` or `category`, then `get_part` with the exact
+`ref` to see the preview, options, dimensions and usage. Replace the example
+reference with one returned by the server.
+
+```shapescript
+import "alice/golf-cart@1.0" as Cart
+Cart {
+  position -1.5 0 0
+  bodyColor #b62040
+}
+Cart {
+  position 1.5 0 0
+  bodyColor #1066ad
+}
+```
+
+The server resolves up to eight import declarations per script before building
+or saving. Keep the expanded script within 200,000 bytes. Reuse the alias for
+additional instances. Define helpers and import dependencies inside the
+export. Keep scene settings and external assets other than the published surface PNG outside. Each published part
+revision gets a new number (1.0, 2.0, …). Search returns the current revision.
+Hidden, unlisted or deleted works cannot supply new imports. Saved scenes
+retain the resolved definitions and credits, including nested dependencies.
+
+### Textured parts (View r40)
+
+Publish an exported definition that uses `texture "texture.png"` directly or
+in a decal. Include the PNG and confirm its publication under the work's
+license. A logo can be added to an existing untextured part this way.
+
+```shapescript
+export define PrintedBall {
+  import "alice/golf-ball@1.0" as GolfBall
+  GolfBall {
+    decal {
+      texture "texture.png"
+      position 0 0 1
+      size 0.6 0.3
+    }
+  }
+}
+PrintedBall
+```
+
+Use the actual published reference. A consumer importing PrintedBall supplies
+no image. Search and inspection report `textured: true`. Each work can use
+one surface PNG, including its imports. Repeat a part or use multiple crops
+of one PNG. Mixing different part image keys or overriding an imported map
+is rejected. Drafts require the original part version to remain available.
+Publication copies its pixels to an independent permanent object.
+
+### Type in the View and in movies
+
+Use the exact family names in quotes. The two Noto faces support weight 400
+and 700. Zen Maru Gothic and Great Vibes use 400. Great Vibes is for Latin
+lettering. Bare text keeps the original outline behavior. A selected face
+gives a filled surface, with optional depth and bevel in local units.
+
+```shapescript
+text {
+  font "Noto Serif JP"
+  weight 700
+  depth 0.12
+  bevel 0.003
+  "銀河鉄道"
+}
+overlay {
+  text "Happy Holidays!"
+  font "Great Vibes"
+  size 96
+  color #FFD700
+  align center
+  x 0.5
+  y 0.8
+  start 1
+  fadeIn 1
+  end 8
+  fadeOut 1
+}
+```
+
+Overlay positions run from the top left (0, 0) to bottom right (1, 1).
+Size is relative to a 1080-pixel frame height. Times are seconds. Titles
+are composited after postprocessing and excluded from geometry exports.
+
+The Worker and browser load compressed outline pages from
+`share-site/worker/public/fonts/v1`. The animation job carries its glyphs
+so the isolated renderer can stay offline. Deploy the renderer with the
+updated job schema before enabling the Worker. Each family has a copy of
+its OFL in that directory. Sources from Google Fonts include
+[Noto Sans JP](https://github.com/google/fonts/tree/main/ofl/notosansjp),
+[Noto Serif JP](https://github.com/google/fonts/tree/main/ofl/notoserifjp),
+[Zen Maru Gothic](https://github.com/google/fonts/tree/main/ofl/zenmarugothic)
+and [Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes).
+See `scripts/font-outlines.py` for regeneration.
+
+### Registered terrain
+
+Call `upload_model` once with a terrain ZIP (up to 12 MB) and pass its
+`model_id` to check, present, render and share. A scene uses one uploaded model.
+Publishing copies **the entire ZIP**, including optional metadata and routing.
+Check redistribution rights and include any required attribution before sharing.
+
+```shapescript
+terrain {
+  heightMap "height.f32"
+  surfaceMap "surface.u8"
+  surface 2 rough
+  mowing checker
+  stripe 5
+  direction 30
+}
+```
+
+Use a single-disk, unencrypted ZIP (store or deflate, no archive comment).
+At the root include little-endian Float32 heights in metres and unsigned
+8-bit surface codes, both row-major, up to 12,000,000 bytes each. Include
+`terrain.json` (up to 16 KiB) with the two grid registrations. The original
+Kukio archive is recognized by its README formulas. Optional files are
+`README.txt` (32 KiB) and `routing.jsonl` (1 MB). Routing is preserved but
+does not draw flags or paths automatically.
+
+```json
+{
+  "size": [100, 80],
+  "datum": 120,
+  "height": [101, 81, 50, 1, 0, 40, 0, 1],
+  "surface": [201, 161, 100, 2, 0, 80, 0, 2]
+}
+```
+
+Size is width and depth in metres, centered at X=Z=0, X east and Z south.
+For each grid use [columns, rows, c, a, b, r, d, e]. Sample column c+aX+bZ
+and row r+dX+eZ with edge clamping. Local Y is bilinear height minus datum.
+The viewer adjusts mesh resolution by camera distance. The surface texture
+uses the full mask, cubic B-splines across surface boundaries and tapered
+procedural blades for close views. At junctions the viewer smooths the road
+edge independently of the grass types beside it. Sand receives an additional depression in the
+display mesh (`bunkerDepth` in metres, default 0.32, range 0–2). Use
+`bunkerDepth 0` for surveys that already capture the sand contours.
+For dryland trees use `tree { type kiawe }` with a distinct seed per location.
+Up to 320 single kiawe trees (omit count) can accompany the 16 natural effects.
+Terrain class defaults are 0 other, 1 and
+2 rough, 3 fairway, 4 green, 5 tee, 6 bunker, 7 path, 8 road and 9 water.
+Override any byte code with a surface line. Use firstcut only where known.
+Mowing supports none, stripes and checker, stripe width in metres and direction
+in degrees. Terrain is visual only. Ball physics and rolling resistance do not
+sample these grids.

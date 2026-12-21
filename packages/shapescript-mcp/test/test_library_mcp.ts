@@ -125,7 +125,7 @@ describe("the avatar library", () => {
   });
 
   it("says how to upload and how a ref is written", async () => {
-    const words = wordsOf(await call(base, GUIDE_TOOL, {}));
+    const words = wordsOf(await call(base, GUIDE_TOOL, { topic: "full" }));
     assert.ok(words.includes("https://share.mulmocast.com/avatars"));
     assert.ok(words.includes("avatars/<id>/<version>/<sha256>.vrm"));
   });
@@ -173,6 +173,8 @@ describe("a model with a shared avatar", () => {
     assert.deepEqual(read.contents[0]?._meta.ui.csp.connectDomains, [
       ANI_ORIGIN,
       "blob:",
+      "https://*.oaiusercontent.com",
+      "https://oaiusercontent.com",
     ]);
   });
 });
@@ -431,7 +433,7 @@ describe('vrm "Ani" where the library is searched', () => {
     });
 
   it("is how the guide writes gestures, checked and shown pinned", async () => {
-    const example = wordsOf(await call(env, GUIDE_TOOL, {}))
+    const example = wordsOf(await call(env, GUIDE_TOOL, { topic: "full" }))
       .split("```")
       .find((block) => block.includes("gesture wave right"));
     assert.ok(example?.includes('vrm "Ani" {'));
@@ -446,7 +448,7 @@ describe('vrm "Ani" where the library is searched', () => {
   });
 
   it("is how the guide writes plant, checked and shown pinned", async () => {
-    const example = wordsOf(await call(env, GUIDE_TOOL, {}))
+    const example = wordsOf(await call(env, GUIDE_TOOL, { topic: "full" }))
       .split("```")
       .find((block) => block.includes("repeat 1 plant 1"));
     assert.ok(example?.includes('vrm "Ani" {'));
@@ -461,7 +463,7 @@ describe('vrm "Ani" where the library is searched', () => {
   });
 
   it("is how the guide writes a layer, checked and shown pinned", async () => {
-    const example = wordsOf(await call(env, GUIDE_TOOL, {}))
+    const example = wordsOf(await call(env, GUIDE_TOOL, { topic: "full" }))
       .split("```")
       .find((block) => block.includes('layer "Explain.vrma" upper'));
     assert.ok(example);
@@ -492,7 +494,7 @@ describe('vrm "Ani" where the library is searched', () => {
         "initialize",
       );
       const described = JSON.stringify(await toolsOf(given));
-      const guide = wordsOf(await call(given, GUIDE_TOOL, {}));
+      const guide = wordsOf(await call(given, GUIDE_TOOL, { topic: "full" }));
       for (const words of [instructions, described, guide])
         assert.equal(words.includes(LIBRARY_ANI_ID), expected);
     }

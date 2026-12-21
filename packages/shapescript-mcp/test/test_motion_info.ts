@@ -338,7 +338,7 @@ describe("get_motion_info for the library's Ani", () => {
   });
 
   it("preserves a requested YomiScript voice in the guide", async () => {
-    const { words } = await call({}, {}, GUIDE_TOOL);
+    const { words } = await call({ topic: "full" }, {}, GUIDE_TOOL);
     assert.match(words, /YomiScript dialogue, embed the actual recording/);
     assert.match(words, /Only use `speech device` with permission/);
   });

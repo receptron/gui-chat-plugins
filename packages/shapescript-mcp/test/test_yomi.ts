@@ -1,6 +1,7 @@
 // `yomi`: what present_shapescript takes and writes with a fake synthesizer,
 // the renderer's `/yomi`, and its host with a fake server and sound.
 
+import { castVoice } from "../src/characters";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
@@ -109,7 +110,7 @@ describe("present_shapescript's yomi", () => {
       { yomi: word("あ", "あ".repeat(65)) },
       { yomi: [{ ...LINE, accent: "今日は:?" }] },
       { yomi: [{ ...LINE, ys: "ja /<a:0>a<t:あ>/" }] },
-      { yomi: [LINE, LINE, LINE, LINE] },
+      { yomi: Array(11).fill(LINE) },
       { yomi: [{ ...LINE, at: -1 }] },
       { yomi: [{ ...LINE, at: MOST_YOMI_AT + 0.001 }] },
       { yomi: [{ ...LINE, url: "https://elsewhere.example/" }] },
@@ -329,7 +330,11 @@ describe("a script's // @yomi line", () => {
 
   it("is in the guide, runnable, only where speech is configured", async () => {
     const read = async (yomi?: YomiHost): Promise<string> =>
-      ((await tool(GUIDE_TOOL, {}, yomi)).content[0] as { text: string }).text;
+      (
+        (await tool(GUIDE_TOOL, { topic: "full" }, yomi)).content[0] as {
+          text: string;
+        }
+      ).text;
     assert.ok(!(await read()).includes("// @yomi"));
     const example = /```\n(\/\/ @yomi [\s\S]*?)\n```/.exec(
       await read(counted),
@@ -395,7 +400,9 @@ describe("a camera the engine does not use", () => {
   });
 
   it("is not in the guide's quiet examples, which build cleanly", async () => {
-    const [said] = (await tool(GUIDE_TOOL, {}, async () => [AUDIO])).content;
+    const [said] = (
+      await tool(GUIDE_TOOL, { topic: "full" }, async () => [AUDIO])
+    ).content;
     const guide = said?.type === "text" ? said.text : "";
     const examples = [...guide.matchAll(/```\n([\s\S]*?)\n```/g)]
       .map((found) => found[1] as string)
@@ -522,4 +529,16 @@ describe("the renderer's speech", () => {
       await assert.rejects(host(JOB.lines));
     }
   });
+});
+
+it("maps speaker aliases to character voices", () => {
+  for (const name of [
+    "hatena_sensei",
+    "はてな先生",
+    "ハテナ先生",
+    "HatenaSensei",
+  ])
+    assert.equal(castVoice(name), "elder");
+  assert.equal(castVoice("Ani"), "heroine");
+  assert.equal(castVoice("guest"), undefined);
 });

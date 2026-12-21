@@ -624,6 +624,19 @@ the rules admit and the composite index serves.
 
 ## ShapeScript language
 
+[Polished metals](examples/effects/metal34.shape) use `material gold` or `material silver`.
+The renderer captures the surroundings at the initial pose for the two largest
+eligible non-instanced mesh materials. The maps stay fixed during playback.
+Use `finish { reflections 1 }` on custom materials to opt in or 0 to opt out.
+With sky IBL, metals with metallicity ≥ 0.9 and roughness ≤ 0.32 opt in automatically.
+
+[The meadow](examples/effects/forest34.shape) combines root-level `tree` and `grass`
+blocks. Use `type oak`, `type birch` or `type pine` on trees. Give each block a
+base centre with `position x y z`, planting footprint with `size width depth`,
+nominal `height`, leaf `color r g b`, integer `seed` and `count` (1–40 trees
+or 1–40000 blades). Wind ranges from 0 (still) to 1 and runs for 12 seconds
+unless you specify `duration`. Add a ground surface separately.
+
 - **Primitives**: `cube`, `sphere`, `icosphere`, `cylinder`, `cone`, `torus`, `circle`, `square`,
   `roundrect`, `polygon`
 - **Properties**: `position X Y Z`, `orientation ROLL YAW PITCH` (alias `rotation`), `size X Y Z`,
@@ -1011,7 +1024,8 @@ It is a subset of upstream's light
 | `spread`                             | A spotlight's alone: the whole angle of its cone in half-turns, from 0 to 1. 0.25 (45°) without one, as upstream (`SCRIPT_LIGHT_SPREAD`).                                                                                   |
 | `penumbra`                           | A spotlight's alone: how much of the cone, from its edge inward, the light fades over, from 0 (a sharp edge) to 1 (fading all the way from the middle). 1 without one, as upstream (`SCRIPT_LIGHT_PENUMBRA`).               |
 | `intensity`, `target`, `key`, `ease` | This package's own: the brightness in place of the colour's alpha, what a spotlight aims at, and how the light is at a time of the model's motion ([below](#a-camera-and-lights-that-move-key-target-cut)).                 |
-| anything else (`shadow`, …)          | Named in a warning and not used.                                                                                                                                                                                            |
+| `shadow true` or `shadow false`      | Enable shadows between opaque meshes for a directional, point or spot light. Off by default. This is a fixed setting, outside the keys.                                                                                     |
+| anything else                        | Named in a warning and not used.                                                                                                                                                                                            |
 
 Which of `position` and `orientation` a light has says what kind it is, as upstream:
 
@@ -1031,7 +1045,27 @@ lights are not counted.
 
 A white light with no alpha shows a surface facing it in the surface's own colour
 (`SCRIPT_LIGHT_INTENSITY`), and a light is as bright far away as near: nothing dims with
-distance. No script light casts a shadow.
+distance. For an eclipse, aim one directional light along -Z and move the nearer sphere across the beam.
+Use a side view to see both bodies. Ambient light and glow remain visible in shadow.
+
+```
+light {
+    orientation 0 0 0
+    shadow true
+}
+light { color 0.06 }
+sphere { size 1 }
+animate {
+    key 0 position -1 0 -2
+    key 2 position 0 0 -2
+    key 4 position 1 0 -2
+    sphere { size 0.4 }
+}
+```
+
+The shadow map covers the model's motion. Distant scenery reduces detail, and point lights
+require six views per update. The light's `penumbra` controls spotlight falloff only.
+The shadow does not simulate refraction through an atmosphere.
 
 **Studio Lighting overrides them.** Under the studio rig no script light is lit and the picture
 is the studio's own, the same with a script's lights as without. Leaving it gives the script's
@@ -2905,7 +2939,8 @@ animate {
   formulas `MAX_POSE_FORMULA_READS` (65,536) times in all; past either the script is refused. A
   duration past 17 seconds is read at fewer than 60 steps a second unless `steps` says more.
 - **Accuracy.** The second reading of each step is at its middle, and says how far the formula
-  is there from the even move between the step's ends. Where that is more than 1/200
+  is there from the even move between the step's ends. The check ignores floating-point
+  roundoff on each axis. Where the remaining difference is more than 1/200
   (`POSE_FORMULA_ACCURACY`) of how far the formula takes the block in all, the model is still
   built and a warning gives both numbers and the steps to raise. A jump in a formula (`floor`)
   is drawn as a move over one step, and is warned of the same way.
@@ -3586,16 +3621,17 @@ eight bars: the skirt flares in the spins and rides over the kicks.
 Not yet: cloth (strands do not hold to each other), a line that branches, collisions between two
 lines, a line that swings with what carries the whole skeleton.
 
-### Balls that fall and roll: `physics`
+### Rigid bodies and rolling balls: `physics`
 
 Not upstream's. In a `physics` block every `ball` falls, rolls, bounces and knocks into the others,
-and into each `box`, which stands still. The motion is worked out **once, while the model is
+and into each `box`, which stays fixed unless given a positive `mass`. The motion is worked out **once, while the model is
 built**; what comes out is keys, so a seek, a playback, `time` and the animated GLB and USDZ read
 it as they read an `animate`.
 
 ```
 physics {
-    duration 4                  // seconds, required, 300 at most
+    start 0                     // optional, seconds on the model clock
+    duration 4                  // simulated seconds, required
     gravity 9.8                 // how much downward (9.8), or x y z
     friction 0.5                // of every body that names none (0.5), 0 to 10
     restitution 0.7             // likewise (0.5): 0 does not bounce, 1 loses nothing
@@ -3621,6 +3657,10 @@ physics {
 }
 ```
 
+- **Timing.** With `start 25` and `duration 10`, bodies are visible and held in their initial
+  poses until 25 s, move until 35 s, then hold their final poses. Impacts and sounds use model
+  time. The default start is 0. Start must be nonnegative and the run must end by 300 s.
+  Only simulated seconds count toward the work budget.
 - **What is drawn.** A body is drawn as what its block builds, about its own centre, and a ball
   carries that as it rolls. With no shape in it, it is drawn as the ball or the box it is. What is
   hit is always the ball or the box, whatever is drawn. Other shapes in the block are scenery:
@@ -3629,10 +3669,45 @@ physics {
   turned by them. The whole `physics` may be moved, turned and scaled. Refused, with the line: a
   second `physics`, one inside an `animate`, a body inside an `animate`, another body, a scale, or a
   block that makes one shape of what it holds, and a ball that starts inside something.
+- **Rigid bodies.** Give a box `mass` (0.001 to 10000) to enable cannon-es for the entire
+  block. Moving boxes accept initial `velocity x y z` and `angularvelocity x y z` (right-handed
+  radians per second in the enclosing frame). Balls have unit density, so a ball of radius r
+  has mass 4πr³/3. Start moving bodies clear of each other. Contacts are discrete at 240 Hz,
+  baked at 60 Hz. Very fast objects can cross thin walls between steps. Box impacts also
+  trigger `sound`. For compatibility the first participant in an impact is still called
+  `ball`. Check its `kind` for box collisions.
+
+These dominoes start upright. Only the first receives an initial push and spin.
+
+```
+physics {
+ duration 4
+ friction 0.01
+ restitution 0.3
+ box {
+ friction 0.55
+ position 1 -0.05 0
+ size 5 0.1 2
+ }
+ for i in 0 to 15 {
+ box {
+ name "tile" i
+ mass 1
+ position (i * 0.145) 0.226 0
+ size 0.04 0.452 0.21
+ velocity ((i = 0) * 1.5) 0 0
+ angularvelocity 0 0 ((i = 0) * -7)
+ }
+ }
+}
+```
+
+With only balls and fixed boxes, the original continuous solver applies.
+
 - **Two that meet** use the geometric mean of their `friction`, and of their `restitution`. Balls
   are solid and all as dense, so one twice the radius is eight times the weight. Nothing slows a
   ball that rolls on the level, and there is no air.
-- **The same every time.** It goes in steps of 1/240 s from time 0, in the order the bodies are
+- **The same every time.** It goes in steps of 1/240 s from the start of the run, in the order the bodies are
   written, with no clock and no random number, and a step uses only arithmetic and `Math.sqrt`,
   which engines round alike. So the server, the page and a file have one run. Within a step a ball
   stops at the first thing it meets, so it goes through no box, however thin.
@@ -3668,7 +3743,30 @@ keys (188 radians a second) is drawn turning the other way. The sample "Marble R
 three ramps and a stair of chime bars; `scripts/verify-playback.ts` plays it in both viewers and
 holds the marbles of a download from the page to where Node has them.
 
-Not yet: boxes that move, other shapes that fall, joints, and what an `animate` moves being hit.
+The solver handles balls and boxes. Objects moved by `animate` stay outside the simulation.
+
+### Cueing effects from impacts and driving boxes
+
+See [the swinging bar](examples/effects/impacts.shape). After the physics block,
+`define hit impactTime("ball" "bar")` makes `hit` an absolute time including
+`physics.start`. Use `burst hit` in a particle block, `key hit intensity 1`
+in a light, or `key (hit + 0.1) size 1` in an animation. Give both bodies
+distinct unique names. Either order works. A third argument selects the hit
+(starting at 1). `impactSpeed` uses the same arguments. A missing occurrence
+is an error. `impactCount("ball" "bar")` counts the recorded hits, possibly zero.
+The queries use the same capped impact list as sound, so seeking never fires
+a callback twice.
+
+Inside a moving box with mass, choose one fixed support. Each field goes on its own line.
+
+- `hinge 0 0 1` turns around a local axis through the box centre.
+  `pivot 0 0.5 0` moves the pivot in the box's own coordinates. That point stays
+  fixed in simulation space. Optional `motor 2` drives the hinge at a target of
+  2 radians per second (signed, magnitude at most 60).
+- `anchor 0 2 0` fixes the anchor at an offset in the box's initial local frame.
+  `spring 40 4 1` connects it to the centre with stiffness 40, damping 4 and
+  rest length 1. Stiffness must be positive and at most 14400 times the mass.
+  Damping ranges from zero to 120 times the mass. Rest length is nonnegative.
 
 ### Impacts that sound: `sound`
 
@@ -3980,8 +4078,8 @@ cylinder {
   without the bounce of its dance), or from a part's place. `follow "a" "b" "c"` and
   `target "a" "b" "c"` go with the middle of several names (8 at most). A `follow` without a
   `position` is reported unused.
-- **`particles confetti { … }` and `particles stars { … }`**, at the root of the script, 8 blocks
-  at most: `burst t` (one line a burst, 64 at most; `burst 0` if none), `count` pieces a burst,
+- **`particles confetti { … }` and `particles stars { … }`**, at the root of the script, up to
+  64 blocks across all particle kinds: `burst t` (one line a burst, 64 at most; `burst 0` if none), `count` pieces a burst,
   `seed`, `position` and `area` (the box they start in), `velocity` and `speed` (how fast, in a
   seeded direction about it), `gravity`, `wind`, `drag` (0.1 to 20), `spin`, `life` (seconds),
   `scale`, `floor` (the height confetti lands flat on; stars have none) and `color` lines (one a
@@ -3992,8 +4090,190 @@ cylinder {
   the start as the motion loops, without a seam. A model whose only motion is particles plays for
   its last burst and life.
 
-**Drawn beside the model.** Each block is one instanced mesh (one draw call), its matrices
-written at each seek; both viewers draw it with the model (`createModelDisplay`), and a viewer
+**Luminous particles and trails.** Use an explicit camera and a dark background.
+Each block below draws a single GPU point cloud. Use one field per line.
+
+```shapescript
+background #000105
+camera {
+ position 0 2 6
+ target 0 0 0
+ fov 0.25
+}
+animate {
+ name "comet"
+ duration 12
+ motion position 2 * cos(time * pi / 3) sin(time * pi / 3) 0
+ sphere { size 0.1 }
+}
+particles trail {
+ follow "comet"
+ rate 300
+ life 2
+ scale 0.05
+ speed 0.1
+ color #88DDFF
+ fade 1
+}
+particles glow {
+ count 20000
+ emitter disk
+ radius 2
+ vortex 0.8
+ attraction 0.1
+ life 12
+ scale 0.02
+ color #5588FF
+ color #FF88CC
+}
+```
+
+- Use `count` per burst (default burst at zero) or `rate` per second. A trail
+  requires `follow "name"` and defaults to 120 per second. It samples the named
+  object's origin along its animate tracks at each birth. Continuous emission
+  starts afresh on each loop. The combined budget is 131,072 luminous points,
+  counting each burst or rounding rate × lifetime up per block. Each block
+  that samples a named object's position with `follow` is limited to 32,768.
+- Use `area X Y Z` for a box, `emitter disk` in XZ or `emitter sphere` with
+  `radius`. Alternatively, `surface "name"` samples a mesh or group by triangle
+  area in its initial pose (up to 500,000 triangles). It does not track deformation.
+- `scale` sets diameter. `blend additive` is the default, or use `blend normal`.
+  `fade` is the fraction of life spent fading out (default 1 for continuous
+  emission and 0 for bursts). `vortex` rotates offsets about Y in radians per
+  second. `attraction` contracts offsets exponentially per second, with negative
+  values expanding them. These are visual effects without particle collisions.
+- For glow and trail, `scale 0.01 0.06` varies the diameter between the two
+  bounds (0.001 to 100). `brightness 0.1 2` varies the multiplier on the linear
+  colour (0 to 64). One number fixes either field. The seed makes the ranges
+  repeatable and changing them preserves the particle positions.
+- `noise 0.15 2 0.3` adds a smooth 3D displacement field before vortex and
+  attraction. The numbers are amplitude per axis (0 to 100), spatial frequency
+  (positive up to 1000, default 1), and drift in cells per second (−100 to 100,
+  default 0). Nearby particles move together. Noise uses absolute time.
+- A single line such as `motion position cos(i) * 0.5 sin(time + i) * 0.2 age * 0.1`
+  adds an offset to each point. Use zero-based slot index `i`, `time` and `age` in
+  seconds, `pi`, numbers, arithmetic, sin, cos, sqrt, abs, floor, ceil, exp, min,
+  max and pow. Each block allows 512 syntax nodes across all three expressions.
+
+**HDR and bloom.** Add one optional root block. It applies to the whole frame,
+including glowing surfaces, lights reflected by solid objects and particles.
+
+```shapescript
+postprocess {
+ tone aces
+ exposure 0.85
+ bloom 0.5
+ threshold 0.8
+ radius 0.45
+}
+```
+
+The viewer accumulates linear light in a half-float buffer. Above `threshold`
+(peak colour channel from 0 to 64, default 0.8), highlights spread into
+neighbouring pixels. `bloom` controls strength (0 to 5, default 0) and `radius`
+weights the blur from narrow to wide (0 to 1, default 0.5). The combined light
+is mapped to display colours with `exposure` (0.01 to 16, default 1) and
+`tone` (`aces` by default, or `reinhard` or `linear`). Start with a dark
+background. Lower brightness for densely overlapping particles. This block
+requires WebGL floating-point colour buffer support and adds rendering passes.
+Omit it to keep the standard renderer.
+
+**Focus and atmosphere.** See [the waterside scene](examples/effects/garden.shape).
+In the same `postprocess` block, `focus 7` sets axial camera distance and
+`aperture 12` sets maximum blur radius in pixels (0–32). Optional
+`rackFocus 1 3 9` smoothly shifts focus from 7 to 9 between seconds 1 and 3
+of the existing animation. Depth blur uses the visible depth buffer, so
+transparent layers can share the focus of objects behind them.
+Start with aperture 2–5 for fine detail. Blur samples use matched colour and
+depth texels to keep sharp edges from bleeding into the background.
+`fog 0.03` applies exponential squared fog to fog-aware materials, with
+`fogColor 0.12 0.22 0.38` in linear RGB. `rays 1` (0–5) scatters visible
+highlights above threshold near `rayOrigin 0.72 0.88`, normalized from bottom left.
+These shafts are a screen-space effect. The origin stays fixed when the camera moves.
+
+**Sky and clouds.** A sky fills the WebGL background and appears in water reflections.
+It adds no export geometry. Set `sky { sun -.45 .35 -1 }` to point toward
+the sun. Its elevation controls the sky colour and cloud lighting. Use
+`light` blocks for the objects. Either clouds or a rainbow enables the sky.
+
+```shapescript
+camera {
+ position 0 1 6
+ target 0 2.25 0
+ fov .34
+}
+sky { sun 0 .24 1 }
+clouds {
+ type cirrus
+ position 0 10 -14
+ size 40 2 22
+ coverage .35
+ density .75
+ wind .28 0 .04
+ seed 42
+ duration 12
+}
+rainbow {
+ intensity .75
+ secondary .5
+}
+```
+
+Choose `cumulus` (default, tall billows), `cirrus` (wisps along the wind)
+or `cirrocumulus` (rows of small puffs). Use up to three root cloud layers.
+Each occupies a box with XYZ centre and dimensions. Height sets the scale of
+the details. Wind moves the pattern in scene units per second. Use coverage
+0–1, density 0–3, integer seed −10000 to 10000 and duration .001–300 seconds.
+Keep the boxes behind the subjects since the sky is a background effect.
+
+The primary rainbow (intensity 0–3) arcs about 42 degrees from the direction
+opposite the sun. With a rainbow, the default sun is behind a camera looking
+toward −Z. A positive secondary fraction (0–1) adds a fainter reversed arc.
+
+**Night sky.** Use `sky { stars 1 }` for a star field alone. Add the Milky Way
+with a bright core and dark dust lanes using the following settings.
+
+```shapescript
+sky {
+ stars 1
+ milkyWay 1
+ tilt .22
+ azimuth 0
+ seed 42
+}
+```
+
+Brightness ranges from 0 to 4 for each component. Specifying either one
+places the sun below the horizon unless you supply `sun` explicitly.
+With a sun alone the stars and band both fade in at dusk. Tilt and azimuth
+are in half turns (−2 to 2). At zero azimuth look toward −Z and slightly up.
+An integer seed from −10000 to 10000 selects a repeatable artistic sky.
+The stars are procedural and do not represent catalogued constellations.
+Clouds can obscure them and water can reflect them.
+
+**Animated scenery.** Up to 16 root blocks in total. `water` ripples in XZ,
+`cloth` waves in XY with its left edge pinned, and `smoke` rises from its base.
+Use `position x y z`, `size width height` (depth for water), `color r g b`,
+`opacity` (0–1), `amplitude` (0–100) and `speed` (0–50). The default
+`duration 8` supplies a timeline when no tracks set one (up to 300 seconds).
+These are procedural viewer effects. They do not collide with bodies or
+export as animated vertex caches.
+
+In WebGL each visible water surface renders a planar reflection of the scene
+above it, excluding other water surfaces. Long Gerstner waves deform the mesh.
+Inside water, use an integer `seed` from −10000 to 10000 (default 37) to vary the directions, lengths, weights and phases without changing them on replay. Smaller ripples change the reflected image and lighting, with stronger
+reflection at grazing angles. Try amplitude 0.04 and speed 0.6 for sheltered
+water, or amplitude 0 for a still surface. Give the sky a colour and place
+a bright object above the horizon to see its reflection. The mirror uses a
+512 × 512 render target per sheet. It does not simulate underwater refraction.
+
+**Finishes.** Use `material marble` or `material lava` for winding veins,
+`snow`, `rust` or `ice` for textured surfaces and `pearl`, `iridescent` or
+`hologram` for thin-film colour. Aim a directional light at the surface
+to bring out specular highlights.
+
+**Drawn beside the model.** Each block uses one draw call. Confetti and stars
+use an instanced mesh. Both viewers draw the effect with the model (`createModelDisplay`), and a viewer
 still at a `time` shows it then. Particles are never part of the model: its size, the report,
 the thumbnails and the GLB, USDZ and STL files are the same with them as without.
 
@@ -4746,3 +5026,145 @@ yarn tsx scripts/measure-skeleton.ts <dir> [--gpu]  # the walking robot: build, 
 yarn tsx scripts/measure-skinning.ts  # a skinned arm bent and twisted: volume, thinnest section, normals; and the elephant's build, seek and files
 yarn tsx scripts/measure-rigs.ts <dir> [--kind quadruped] [--clip walk] [--numbers]  # every rig and clip: build time, feet, GLB size, and a sheet of eight stills (after yarn build)
 ```
+
+## Lighting and natural surfaces
+
+See [sunlit waves](examples/effects/coast33.shape), [the aurora and forest](examples/effects/island33.shape), [metal and pearl](examples/effects/metal33.shape) and [backlit petals](examples/effects/petal33.shape).
+
+```shapescript
+sky {
+ sun .37 .18 -1
+ ibl .6
+}
+light {
+ area 2 1
+ position -2 4 2
+ target 0 0 0
+ color 1 .92 .82 10
+}
+postprocess {
+ samples 4
+ ao 1
+ reach .4
+ bounce .5
+}
+sphere {
+ color .7 .24 .1
+ metallicity .85
+ roughness .24
+ finish {
+ clearcoat .7
+ coatRoughness .1
+ anisotropy .45
+ angle .12
+ }
+}
+```
+
+- `ibl` (0–8, default 0) captures a filtered sky once when the scene loads. Studio lighting has its own environment. Water mirrors the live sky separately.
+- `area` sets the width and height of a one-sided rectangle. Animate its position, target and intensity. A separate point, spot or directional light can cast shadows.
+- `samples 4` requests multisampling for geometry edges on the HDR target. The default is 1. Ambient occlusion (`ao` 0–4) and approximate colour bleed (`bounce` 0–3) sample visible surfaces within `reach` scene units. Hidden surfaces and offscreen objects cannot contribute.
+- In `finish`, use 0–1 for coat strength, coat roughness, anisotropy and thin diffuse `translucency`. The latter mixes front and back lighting for leaves and fabric under point, spot or directional lights. The anisotropy angle uses half-turns. For meshes with UVs, use a quoted asset name on each map line. `normalMap` reads tangent-space RGB. `displacementMap`, `roughnessMap` and `metalnessMap` can share a single linear PNG with heights in red, roughness in green and metallicity in blue. Set `relief` for displacement in local units (default 0.05). Use fine geometry. Vertex displacement affects drawing only.
+- For a moving night sky, add `aurora .8` (0–3) and `duration 12` in `sky`. In `water`, use `foam` for breaking crests and `rain` for expanding surface rings (each 0–1).
+- In `scatter`, `spacing .3` keeps origins at least 0.3 units apart. `altitude .1 3` selects a local Y range and `slope .25` allows normals up to 45° from up. If bounded sampling cannot place every copy, reduce the count or relax a filter.
+
+## Golf turf
+
+Use a root-level `grass` block with a type to build the ground and its blades together.
+Without a type, grass retains its original meadow behaviour.
+See [a green with a bunker](examples/effects/course35.shape) and
+[a breaking putt](examples/effects/putt35.shape).
+
+```shapescript
+grass {
+ type green
+ size 4 6
+ mowing stripes
+ stripe .27
+ direction 30
+ slope .025 0
+ cup 0 0
+ putt .2 1.5 0 -1.32
+ resistance .55
+ duration 4
+}
+```
+
+- Choose `green`, `fairway`, `firstcut`, `rough` or `bunker`. Mowing accepts
+  `none`, `stripes` or `checker`. Give the stripe width in metres and direction
+  in degrees (zero runs parallel to Z). The sand uses the same direction for rake marks.
+- Set `position x y z` for the patch centre and `size width depth` in metres.
+  `slope x z` gives rise per metre along each axis. `undulation` adds rolling relief
+  in metres. `green rx rz` adds a central green with a first-cut collar and
+  `bunker x z rx rz` adds a sand hollow. All coordinates are local to the patch.
+- Use `height` in metres, `color r g b`, integer `seed`, `count` (0–40000 tuft
+  attempts) and `wind` (0–1). Zero count keeps just the shaded surface.
+- `putt x z vx vz` starts a ball at local X/Z with velocity in m/s at `start`
+  seconds. `duration` is the end time (default 8, maximum 60 seconds).
+  `resistance` overrides the base cut's rolling deceleration in m/s².
+  The ball follows the triangle surface and stops at the patch boundary.
+  A slow putt passing inside `cup x z` drops in. This is an approximate rolling
+  model for animation. It does not interact with separate physics bodies.
+
+### Place a binary glTF model
+
+Supply the bytes directly in the host. Each key is a local filename.
+
+```ts
+import {
+  loadGlb,
+  parseShapeScript,
+  astToThreeJS,
+} from "@gui-chat-plugin/shapescript";
+
+const models = new Map([["cart.glb", await loadGlb(bytes)]]);
+const scene = astToThreeJS(parseShapeScript('model "cart.glb" { size 1.5 }'), {
+  models,
+});
+```
+
+The default scene keeps its origin, axes, child transforms and core PBR materials.
+The loader uses browser image decoding. Pass false as the second argument for
+geometry and base colours in a headless CPU check. Use a static triangle mesh
+with embedded PNG or JPEG images. Animation tracks in the file are ignored.
+Skins, morph targets, sparse accessors, required extensions, compressed meshes
+and external files are unsupported. Limits include 12 MB per GLB, 500,000
+triangles, 1,024 nodes, 24 million image pixels and 64 placements per script.
+
+### Decals on part instances
+
+Supply a transparent PNG with the scene. A part consumer can stamp the same
+artwork onto both sides and use the lower half for a different marking.
+Replace the example import with the part's published reference.
+
+```shapescript
+import "alice/ball@1.0" as GolfBall
+GolfBall {
+  decal {
+    texture "texture.png"
+    position 0 0 1
+    size 0.65 0.325
+    crop 0 0 1 0.5
+  }
+  decal {
+    texture "texture.png"
+    position 0 0 -1
+    size 0.65 0.325
+    crop 0 0 1 0.5
+  }
+  decal {
+    texture "texture.png"
+    position 1 0 0
+    size 0.65 0.325
+    crop 0 0.5 1 0.5
+  }
+}
+```
+
+Each decal projects from the given local direction toward the origin onto
+front-facing surfaces in that half of the model. Use local width and height
+for size. Optional crop values are left, top, width and height as fractions
+of the PNG. Leave transparent padding around each design. Up to eight
+layers per surface blend in order before lighting. Decals also work on
+primitives and parametric surfaces. The WebGL view renders them at runtime.
+Mesh downloads do not bake them into the exported material.

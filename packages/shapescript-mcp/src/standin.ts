@@ -112,8 +112,9 @@ export function standIn(): StandIn {
   // The engine asks `names.includes(name)`, and the library's references
   // cannot be listed: any well-formed one is taken. (The list itself, which
   // the engine's refusal says, is still Ani alone.)
-  const names = Object.assign([ANI_AVATAR], {
-    includes: (name: string) => name === ANI_AVATAR || isAvatarRef(name),
+  const names = Object.assign([ANI_AVATAR, "HatenaSensei.vrm"], {
+    includes: (name: string) =>
+      name === ANI_AVATAR || name === "HatenaSensei.vrm" || isAvatarRef(name),
   });
   return {
     used,

@@ -8,7 +8,13 @@ import {
   type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
 import type { LoadedVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import { ANI_BASE, ANI_FILES, ANI_ORIGIN, isAvatarRef } from "../ani";
+import {
+  ANI_BASE,
+  ANI_FILES,
+  ANI_ORIGIN,
+  HATENA_REF,
+  isAvatarRef,
+} from "../ani";
 import { standIn } from "../standin";
 
 /** The files `script` needs: none for one with no `vrm`. Read by building it
@@ -111,9 +117,14 @@ export function createAniLoader(
   const fetched = async (file: string): Promise<ArrayBuffer> => {
     // (A bundled name or a reference alone is ever made into an address.)
     const ref = isAvatarRef(file);
-    if (!ref && !ANI_FILES.includes(file))
+    const teacher = file === "HatenaSensei.vrm";
+    if (!ref && !teacher && !ANI_FILES.includes(file))
       throw new Error(`There is no "${file}"`);
-    const address = ref ? `${ANI_ORIGIN}/${file}` : `${ANI_BASE}${file}`;
+    const address = teacher
+      ? ANI_ORIGIN + "/" + HATENA_REF
+      : ref
+        ? `${ANI_ORIGIN}/${file}`
+        : `${ANI_BASE}${file}`;
     const answered = await fetchFile(address, {
       mode: "cors",
       credentials: "omit",
@@ -129,6 +140,7 @@ export function createAniLoader(
         `"${file}" could not be fetched (HTTP ${answered.status})`,
       );
     const bytes = await answered.arrayBuffer();
+    if (teacher) await verify(HATENA_REF, bytes);
     if (ref) {
       await verify(file, bytes);
       const credit = creditIn(file, answered.headers.get("x-avatar-credit"));

@@ -1,0 +1,380 @@
+import * as THREE from "three";
+import { scatterRandom } from "./scatter";
+import type { PoseEffect } from "./pose";
+import type { SceneField, Expression } from "./types";
+
+const V = THREE.Vector3;
+const tau = 2 * Math.PI;
+function radial(a: number, r: number, y: number) {
+  return new V(Math.cos(a) * r, y, Math.sin(a) * r);
+}
+
+export function vegetation(
+  kind: "tree" | "grass",
+  fields: SceneField[],
+  read: (name: string, value: Expression, most: number) => number[],
+) {
+  const lawn = kind === "grass";
+  let species = "oak";
+  const values = new Map<string, number[]>();
+  for (const { name, value } of fields) {
+    if (values.has(name)) throw Error(kind + " duplicate " + name);
+    if (!lawn && name === "type") {
+      species =
+        value.type === "identifier"
+          ? value.name
+          : value.type === "string"
+            ? value.value
+            : "";
+      if (!["oak", "birch", "pine", "kiawe"].includes(species))
+        throw Error("tree type needs oak, birch, pine or kiawe");
+      values.set(name, []);
+      continue;
+    }
+    const n = ["position", "color"].includes(name)
+      ? 3
+      : name === "size"
+        ? 2
+        : ["count", "seed", "height", "wind", "duration"].includes(name)
+          ? 1
+          : 0;
+    if (!n) throw Error(kind + " unknown field " + name);
+    const v = read(name, value, n);
+    if (
+      v.length !== n ||
+      v.some(
+        (x) =>
+          !Number.isFinite(x) ||
+          Math.abs(x) > (name === "count" ? 40000 : 10000),
+      )
+    )
+      throw Error(kind + " invalid " + name);
+    values.set(name, v);
+  }
+  const scalar = (name: string, d: number) => values.get(name)?.[0] ?? d;
+  const pine = species === "pine",
+    birch = species === "birch";
+  const kiawe = species === "kiawe";
+  const count = scalar("count", lawn ? 8000 : 1),
+    height = scalar("height", lawn ? 0.24 : 4),
+    seed = scalar("seed", 37),
+    wind = scalar("wind", 0),
+    end = scalar("duration", 12);
+  const [w = 6, d = 6] = values.get("size") ?? [];
+  const tint = new THREE.Color().fromArray(
+    values.get("color") ??
+      (lawn
+        ? [0.21, 0.41, 0.044]
+        : pine
+          ? [0.044, 0.17, 0.082]
+          : kiawe
+            ? [0.18, 0.235, 0.044]
+            : birch
+              ? [0.29, 0.5, 0.055]
+              : [0.11, 0.32, 0.033]),
+  );
+  if (
+    !Number.isInteger(seed) ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > (lawn ? 40000 : 40) ||
+    Math.min(w, d, height, end) <= 0 ||
+    end > 300 ||
+    wind < 0 ||
+    wind > 1 ||
+    tint.toArray().some((x) => x < 0 || x > 1)
+  )
+    throw Error(kind + " values out of range");
+  const rand = scatterRandom(seed);
+  const points: number[] = [],
+    colors: number[] = [],
+    indices: number[] = [],
+    weights: number[] = [];
+  let base = new V(),
+    h = height;
+  function vertex(p: THREE.Vector3, c: THREE.Color, b = 1) {
+    points.push(p.x, p.y, p.z);
+    colors.push(c.r * b, c.g * b, c.b * b);
+    if (wind)
+      weights.push(((wind * (p.y - base.y) ** 2) / h) * (lawn ? 0.58 : 0.047));
+    return points.length / 3 - 1;
+  }
+  // A curved blade, also used for small sprays of foliage.
+  function blade(
+    p: THREE.Vector3,
+    a: number,
+    length: number,
+    rise: number,
+    width: number,
+    c: THREE.Color,
+    b: number,
+  ) {
+    const side = radial(a + Math.PI / 2, width, 0);
+    const mid = p
+      .clone()
+      .add(radial(a, length * 0.34, rise * 0.65 + length * 0.18));
+    const i = vertex(p.clone().sub(side), c, b * 0.48);
+    vertex(p.clone().add(side), c, b * 0.48);
+    side.multiplyScalar(0.74);
+    vertex(mid.clone().sub(side), c, b);
+    vertex(mid.add(side), c, b);
+    vertex(p.clone().add(radial(a, length, rise)), c, b * 1.3);
+    indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2, i + 2, i + 3, i + 4);
+  }
+  const wood = new THREE.Color(birch ? 0xe1dacf : 0x70472c);
+  function stem(p: THREE.Vector3, q: THREE.Vector3, r: number, s: number) {
+    const axis = q.clone().sub(p).normalize();
+    const u = axis
+        .clone()
+        .cross(new V(0, 0, 1))
+        .normalize(),
+      v = axis.clone().cross(u);
+    const start = points.length / 3;
+    for (let j = 0; j < 6; j++) {
+      const a = (tau * j) / 6;
+      const dir = u
+        .clone()
+        .multiplyScalar(Math.cos(a))
+        .addScaledVector(v, Math.sin(a));
+      const b = 0.64 + rand() * 0.45;
+      vertex(p.clone().addScaledVector(dir, r), wood, b);
+      vertex(q.clone().addScaledVector(dir, s), wood, b);
+      const i = start + j * 2,
+        k = start + ((j + 1) % 6) * 2;
+      indices.push(i, k, i + 1, k, k + 1, i + 1);
+    }
+  }
+  const detail = Math.min(1, 4 / count);
+  function crown(p: THREE.Vector3, r: number) {
+    const c = tint.clone().multiplyScalar(((0.55 + rand() * 0.7) * p.y) / h);
+    c.r *= 0.75 + rand() * 0.9;
+    for (let j = 0; j < 12 + detail * 65; j++) {
+      const a = rand() * tau;
+      const center = p
+        .clone()
+        .add(
+          radial(
+            a,
+            r * Math.sqrt(rand()),
+            r * (rand() - 0.5) + r * 0.18 * Math.cos(3 * a),
+          ),
+        );
+      blade(
+        center,
+        a + rand() - 0.5,
+        r * (0.37 + rand() * 0.6),
+        r * (rand() - (birch ? 1.1 : 0.44)),
+        r * (0.13 + rand() * 0.23) * (2 - detail),
+        c,
+        (0.63 + rand() * 0.65) * (1 + (0.38 * (center.y - p.y)) / r),
+      );
+    }
+  }
+  function branch(
+    p: THREE.Vector3,
+    a: number,
+    len: number,
+    r: number,
+    level: number,
+  ) {
+    const q = p
+      .clone()
+      .add(radial(a, len * (0.56 + rand() * 0.4), len * (0.22 + rand() * 0.8)));
+    stem(p, q, r, r * 0.55);
+    if (level === 0) {
+      crown(q, h * (birch ? 0.056 : 0.088));
+      return;
+    }
+    for (const sign of [-1, 1])
+      branch(
+        q,
+        a + sign * (0.29 + rand() * 0.89),
+        len * (0.56 + rand() * 0.27),
+        r * 0.59,
+        level - 1,
+      );
+  }
+  for (let i = 0; i < count;) {
+    const a = rand() * tau;
+    if (lawn) {
+      base = new V((rand() - 0.5) * w, 0, (rand() - 0.5) * d);
+      const patch =
+        Math.sin(base.x * 2 + Math.sin(base.z * 3)) +
+        Math.cos(base.z * 4 + base.x);
+      h = height * (0.72 + rand() * 0.45 + 0.16 * patch);
+      const c = tint.clone().multiplyScalar(0.78 + rand() * 0.4);
+      c.r *= 1 + 0.22 * patch;
+      for (let j = 0; j < 7 && i < count; j++, i++)
+        blade(
+          base.clone().add(radial(a + j, h * 0.13, 0)),
+          a + j * 2.4,
+          h * (0.1 + rand() * 0.68),
+          h * (0.47 + rand() * 0.62),
+          height * (0.013 + 0.018 * rand()),
+          c,
+          0.55 + rand() * 0.58,
+        );
+      continue;
+    }
+    const cols = Math.min(
+        count,
+        Math.max(1, Math.round(Math.sqrt((count * w) / d))),
+      ),
+      rows = Math.ceil(count / cols);
+    base =
+      count === 1
+        ? new V()
+        : new V(
+            (((i % cols) + 0.15 + 0.7 * rand()) / cols - 0.5) * w,
+            0,
+            ((Math.floor(i / cols) + 0.15 + 0.7 * rand()) / rows - 0.5) * d,
+          );
+    i++;
+    h = height * (count === 1 ? 1 : 0.73 + rand() * 0.44);
+    // Sparse, spreading dryland canopy. Keep a single mesh and a fixed
+    // triangle budget per tree for large plantings at surveyed positions.
+    if (kiawe) {
+      const fork = base.clone().add(radial(a, h * 0.07, h * 0.31));
+      stem(base, fork, h * 0.042, h * 0.024);
+      for (let j = 0; j < 10; j++) {
+        const yaw = a + j * 2.4 + rand() * 0.4;
+        const reach = h * (0.17 + rand() * 0.35);
+        const elbow = fork
+          .clone()
+          .add(radial(yaw, reach * 0.52, h * (0.1 + 0.16 * rand())));
+        stem(fork, elbow, h * 0.019, h * 0.01);
+        for (const side of [-1, 1]) {
+          const tip = elbow
+            .clone()
+            .add(
+              radial(
+                yaw + side * 0.59,
+                reach * 0.56,
+                h * (0.21 + rand() * 0.25) - reach * 0.35,
+              ),
+            );
+          stem(elbow, tip, h * 0.011, h * 0.003);
+          const c = tint.clone().multiplyScalar(0.55 + rand() * 0.52);
+          c.r *= 0.82 + 0.4 * rand();
+          for (let k = 0; k < 18; k++) {
+            const phi = k * 2.4 + yaw,
+              r = Math.sqrt(rand());
+            const start = tip
+              .clone()
+              .add(
+                radial(
+                  phi,
+                  h * 0.16 * r,
+                  h * (0.075 * (1 - r) + 0.09 * (rand() - 0.5)),
+                ),
+              );
+            blade(
+              start,
+              phi,
+              h * (0.075 + 0.12 * rand()),
+              h * (0.07 - r * 0.12),
+              h * (0.049 + rand() * 0.056),
+              c,
+              1.3 - 0.57 * r,
+            );
+          }
+        }
+      }
+      continue;
+    }
+    const levels = pine ? 16 + Math.floor(rand() * 6) : 10;
+    let p = base;
+    const radius = h * (pine ? 0.022 : birch ? 0.016 : 0.036);
+    for (let j = 0; j < levels; j++) {
+      const t = (j + 1) / levels;
+      const q = p
+        .clone()
+        .add(
+          radial(
+            rand() * tau,
+            h * (pine ? 0.002 : 0.018),
+            (h * (pine ? 0.98 : birch ? 0.86 : 0.73)) / levels,
+          ),
+        );
+      stem(p, q, radius * (1 - j / levels), radius * (1 - t + 0.015));
+      if (pine && j >= 3) {
+        for (let k = 0; k < 6; k++) {
+          const angle = a + j * 2.4 + (k * tau) / 6 + rand() * 0.36;
+          const len = h * (1.07 - t) * (0.21 + 0.14 * rand());
+          const origin = q.clone().lerp(p, rand() * 0.87);
+          const tip = origin
+            .clone()
+            .add(
+              radial(
+                angle,
+                len,
+                len * ((t - 0.65) * 0.46 + rand() * 0.38 - 0.16),
+              ),
+            );
+          stem(origin, tip, h * 0.005, h * 0.001);
+          for (let l = 0; l < 6 + detail * 22; l++) {
+            const f = rand(),
+              scale = h * 0.036 + (1 - f) * len * 0.66;
+            blade(
+              origin.clone().lerp(tip, f),
+              angle + (rand() - 0.5) * 2.9,
+              scale,
+              scale * (rand() - 0.65),
+              scale * (0.15 + 0.22 * (1 - detail)),
+              tint,
+              (0.4 + t * 0.78) * (0.65 + rand() * 0.8),
+            );
+          }
+        }
+      } else if (!pine && j >= 2) {
+        for (let k = 0; k < 2; k++)
+          branch(
+            q,
+            a + j * 2.4 + k * 2.95,
+            h * (birch ? 0.085 : 0.165) * (1.18 - t * 0.36),
+            radius * (1.16 - t) * 0.54,
+            2,
+          );
+      }
+      p = q;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  const pos = new THREE.Float32BufferAttribute(points, 3);
+  geometry.setAttribute("position", pos);
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const object = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.87,
+    }),
+  );
+  object.position.fromArray(values.get("position") ?? [0, 0, 0]);
+  if (!wind) return { object, effect: undefined };
+  const rest = pos.clone();
+  const effect: PoseEffect = {
+    end,
+    seek(time) {
+      for (let i = 0; i < pos.count; i++) {
+        const x = rest.getX(i),
+          z = rest.getZ(i);
+        const gust =
+          (weights[i] ?? 0) *
+          (0.48 * Math.sin(time * 2.8 - x * 1.7 + z) +
+            0.32 * Math.sin(time * 4 - x * 3.4 - z * 2) +
+            0.32);
+        pos.setX(i, x + gust);
+        pos.setZ(i, z + 0.31 * gust);
+      }
+      pos.needsUpdate = true;
+      geometry.boundingSphere = null;
+      geometry.boundingBox = null;
+    },
+  };
+  effect.seek(0, end);
+  return { object, effect };
+}

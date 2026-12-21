@@ -122,7 +122,8 @@ function fakePlayback(duration: number) {
     get playing() {
       return playing;
     },
-    play() {
+    play(options?: { loop?: boolean }) {
+      assert.equal(options?.loop, false);
       calls.push("play");
       playing = true;
     },
@@ -224,7 +225,7 @@ describe("one playthrough, recorded", () => {
     fake.at(1);
     fake.at(2.5);
     fake.at(3.9);
-    // The playback loops: this frame is the start again, which is not recorded.
+    // Simulate an external clock wrapping despite the one-shot request.
     fake.at(0.03);
     const blob = await done;
     assert.equal(blob.type, "video/mp4");
@@ -420,21 +421,10 @@ describe("the view's part of saving a movie", () => {
       assert.match(view, new RegExp(`stopCapture\\("${reason}`));
   });
 
-  it("offers finished chat movies for a fresh click and retries", () => {
-    assert.match(
-      view,
-      /if \(!page && work === makeMovie\) return offerMovie\(made\)/,
-    );
-    const offer = view.slice(
-      view.indexOf("function offerMovie"),
-      view.indexOf("async function capture("),
-    );
-    assert.match(offer, /direct\.download = name/);
-    assert.match(offer, /button\.onclick = async[\s\S]*await hostDownload/);
-    assert.match(offer, /close\.onclick = discardMovie/);
-    assert.doesNotMatch(offer, /\.click\(\)|setTimeout/);
-    assert.match(view, /URL\.revokeObjectURL\(link\.href\)/);
-    assert.doesNotMatch(view, /Saved \$\{made\.name\}/);
+  it("opens the browser for chat movies and records only outside the host", () => {
+    assert.match(view, /"Open in Browser"/);
+    assert.match(view, /if \(\(page \|\| standalone\) && typeof MediaRecorder/);
+    assert.doesNotMatch(view, /offerMovie|download-movie|movieAction/);
   });
 
   it("keeps automatic handoff for shared movies and GIFs", () => {

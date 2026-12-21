@@ -23,6 +23,8 @@ export const REVIEW_RATE = 30;
 export const MOST_REVIEW_SAMPLES = 240;
 
 type Scene = {
+  fonts?: import("./fonts").Faces;
+  glb?: string;
   script: string;
   /** The deployment's and the call's pictures, as the view is sent them. */
   textures?: TexturesJson;
@@ -39,7 +41,7 @@ export interface FramesResult {
   png: Uint8Array;
   /** Of each tile: the time asked for and the time drawn (a time past the
    *  end of the motion is its last pose). */
-  frames: { requested: number; time: number }[];
+  frames: { requested: number; time: number; metrics?: string }[];
   duration: number;
 }
 

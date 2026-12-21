@@ -45,6 +45,9 @@ export interface ScatterSurface {
 }
 
 export interface ScatterOptions {
+  spacing?: number;
+  slope?: number;
+  altitude?: readonly [number, number];
   count: number;
   /** The generator's start: a number of the scatter's own. */
   seed: number;
@@ -189,7 +192,29 @@ export function scatterPlaces(
   // The mesh whose normal matrix is held.
   let held = -1;
   let facing = 1;
-  for (let i = 0; i < options.count; i++) {
+  const gap = options.spacing ?? 0;
+  const minY = Math.cos(options.slope ?? Math.PI);
+  const cells = new Map<string, THREE.Vector3[]>();
+  // Only the adjacent cells can contain a point within the exclusion radius.
+  function reserve(point: THREE.Vector3) {
+    const x = Math.floor(point.x / gap),
+      y = Math.floor(point.y / gap),
+      z = Math.floor(point.z / gap);
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (let k = -1; k <= 1; k++) {
+          const nearby = cells.get([x + i, y + j, z + k].join());
+          if (nearby?.some((p) => point.distanceToSquared(p) < gap * gap))
+            return false;
+        }
+    const key = [x, y, z].join();
+    const bucket = cells.get(key) ?? [];
+    bucket.push(point);
+    cells.set(key, bucket);
+    return true;
+  }
+  const attempts = options.count + Math.min(100000, options.count * 20 + 64);
+  for (let i = 0; i < attempts && places.length < options.count; i++) {
     const draws: number[] = [];
     for (let k = 0; k < DRAWS; k++) draws.push(random());
     const [pick = 0, along = 0, across = 0, grown = 0, spun = 0] = draws;
@@ -234,6 +259,12 @@ export function scatterPlaces(
     if (!(normal.lengthSq() > 1e-12)) normal.copy(flat);
     normal.normalize();
 
+    if (
+      options.altitude &&
+      (position.y < options.altitude[0] || position.y > options.altitude[1])
+    )
+      continue;
+    if (normal.y < minY - 1e-9 || (gap > 0 && !reserve(position))) continue;
     const quaternion = new THREE.Quaternion();
     if (options.align) quaternion.setFromUnitVectors(up, normal);
     if (options.turn !== 0)

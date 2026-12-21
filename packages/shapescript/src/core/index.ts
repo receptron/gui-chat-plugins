@@ -140,7 +140,11 @@ export type {
 export { samples } from "./samples";
 
 // Re-export ShapeScript utilities
-export { parseShapeScript } from "../shapescript/parser";
+export {
+  partDirectives,
+  linkParts,
+  parseShapeScript,
+} from "../shapescript/parser";
 export {
   astToThreeJS,
   sceneInfoOf,
@@ -261,6 +265,7 @@ export type {
   CsgOperand,
 } from "../shapescript/toThreeJS";
 export type { SceneNode } from "../shapescript/types";
+export { loadGlb, MAX_GLB_BYTES } from "../shapescript/glb";
 export type { ConversionOptions } from "../shapescript/toThreeJS";
 // Texture assets: the pictures a host supplies in memory for a script's
 // `texture "name"`, and the generated one to check a mapping with.
@@ -326,6 +331,7 @@ export type { ShapeReport } from "../shapescript/report";
 // What a viewer draws a model under and from where: the lights the View and
 // the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
 // compare them with. Display only; nothing here touches the DOM.
+export { createPostprocess, type Postprocess } from "../display/postprocess";
 export {
   createViewerLighting,
   roomEnvironment,
@@ -390,6 +396,7 @@ export {
   // A tool's or a download's optional `time`: one way in for all of them.
   poseTimeOf,
   poseModelAt,
+  poseMatrixAt,
   describePoseAt,
   // A model's whole motion as samples a file plays: what a GLB's animation
   // and a USDZ's time samples are both written from.
@@ -513,3 +520,5 @@ export type {
   ModelDisplayOptions,
   ModelDisplayStats,
 } from "../display/instancing";
+
+export { Survey, surveyLOD } from "../shapescript/survey";
