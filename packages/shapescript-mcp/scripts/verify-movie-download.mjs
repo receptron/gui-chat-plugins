@@ -1,5 +1,5 @@
 // Run after yarn build. Use a real recorder, a sandbox with downloads blocked
-// and a stand-in ChatGPT bridge. No recording leaves the browser.
+// and another allowing downloads. No recording leaves the browser.
 import puppeteer from "puppeteer";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -19,143 +19,85 @@ try {
   const page = await browser.newPage();
   await page.setRequestInterception(true);
   page.on("request", (r) => r.abort());
-  await page.evaluate((view) => {
-    const frame = document.createElement("iframe");
-    frame.sandbox = "allow-scripts allow-same-origin";
-    frame.style = "width:720px;height:500px";
-    frame.srcdoc = view.replace(
-      "<head>",
-      () => `<head><script>
-      window.uploads=0;
-      const realFetch=window.fetch;
-      window.fetch=async (url,options)=>{
-        if(!String(url).startsWith("https://share.mulmocast.com/api/movies/upload/"+"a".repeat(32)+"?ext="))return realFetch(url,options);
-        window.uploads++;
-        window.movieFile=options.body;
-        return new Response("b".repeat(32));
-      };
-      window.blobClicks=0;
-      document.addEventListener("click", e=>{if(e.target.download)window.blobClicks++});
-      window.openai={
-        toolResponseMetadata:{shape:{title:"Golf",script:"animate {\\n key 0 position 0 0 0\\n key 1 position 1 0 0\\n sphere\\n}" }},
-        async callTool(name){
-          if(name!=="prepare_movie_download")throw Error("wrong tool");
-          if(!window.retry){window.retry=true;throw Error("unavailable")}
-          return {structuredContent:{ticket:"a".repeat(32)}}
-        },
-        openExternal({href}){window.opened=href}
-      }
-    </script>`,
-    );
-    document.body.append(frame);
-  }, view);
-  const frame = page.frames()[1];
-  await frame.waitForSelector("#movie", { timeout: 7000 });
-  await frame.click("#movie");
-  await frame.waitForSelector("#download-movie", { timeout: 15000 });
-  await frame.click("#download-movie");
-  assert.equal(await frame.evaluate(() => window.blobClicks), 1);
-  assert.equal(await frame.$("#movie-confirm"), null);
-  await frame.click("#get");
-  assert.equal(
-    await frame.$eval("#menu button", (e) => e.textContent),
-    "Download Movie",
-  );
-  await frame.click("#menu button");
-  assert.equal(await frame.evaluate(() => window.uploads), 0);
-  assert.equal(await frame.evaluate(() => window.blobClicks), 2);
-  await frame.click("#upload-movie");
-  await frame.waitForSelector("#upload-movie:not([disabled])");
-  assert.match(
-    await frame.$eval("#movie-file [role=status]", (e) => e.textContent),
-    /Sign in/,
-  );
-  await frame.click("#upload-movie");
-  await frame.waitForSelector("#open-movie:not([hidden])");
-  assert.equal(
-    await frame.evaluate(async () => {
-      const a = document.querySelector("#movie-file a");
-      const bytes = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
-      const file = window.movieFile;
-      const uploaded = new Uint8Array(await file.arrayBuffer());
-      return (
-        bytes.length > 100 &&
-        bytes.length === uploaded.length &&
-        bytes.every((v, i) => v === uploaded[i])
-      );
-    }),
-    true,
-  );
-  await frame.click("#open-movie");
-  assert.equal(
-    await frame.evaluate(() => window.opened),
-    "https://share.mulmocast.com/api/movies/" + "b".repeat(32),
-  );
-  assert.equal(await frame.evaluate(() => window.uploads), 1);
-  assert.equal(
-    await frame.$eval("#movie-link", (e) => e.value),
-    "https://share.mulmocast.com/api/movies/" + "b".repeat(32),
-  );
-  await frame.evaluate(() => {
-    window.openai.openExternal = () => {
-      throw Error("blocked");
-    };
-  });
-  await frame.click("#open-movie");
-  assert.match(
-    await frame.$eval("#movie-file [role=status]", (e) => e.innerText),
-    /copy the private link/,
-  );
-  await frame.click("#discard-movie");
-  assert.equal(await frame.$("#movie-file"), null);
-  // A separate iframe permits a real browser download without a file bridge.
   const session = await browser.target().createCDPSession();
   await session.send("Browser.setDownloadBehavior", {
     behavior: "allow",
     downloadPath: dir,
   });
-  await page.evaluate((view) => {
-    const other = document.createElement("iframe");
-    other.sandbox = "allow-scripts allow-same-origin allow-downloads";
-    other.style = "width:720px;height:500px";
-    other.srcdoc = view.replace(
-      "<head>",
-      () =>
-        "<head><script>window.openai=" +
-        JSON.stringify({
-          toolResponseMetadata: {
-            shape: {
-              title: "Local",
-              script:
-                "animate {\n key 0 position 0 0 0\n key 1 position 1 0 0\n sphere\n}",
-            },
-          },
-        }) +
-        "</script>",
+  const script =
+    "animate {\n key 0 position 0 0 0\n key 1 position 1 0 0\n sphere\n}";
+  const mount = async (allowed) => {
+    await page.evaluate(
+      ({ view, script, allowed }) => {
+        const frame = document.createElement("iframe");
+        frame.sandbox =
+          "allow-scripts allow-same-origin" +
+          (allowed ? " allow-downloads" : "");
+        frame.style = "width:720px;height:500px";
+        frame.srcdoc = view.replace(
+          "<head>",
+          () =>
+            "<head><script>window.openai=" +
+            JSON.stringify({
+              toolResponseMetadata: { shape: { title: "Local", script } },
+            }) +
+            `;
+      window.clicks=[];
+      document.addEventListener("click",e=>{
+        if(e.target.download)window.clicks.push([e.isTrusted,navigator.userActivation.isActive]);
+      },true);
+      // Simulate a shell that intercepts ordinary link clicks.
+      document.addEventListener("click",e=>{if(e.target.href)e.preventDefault()});
+      </script>`,
+        );
+        document.body.replaceChildren(frame);
+      },
+      { view, script, allowed },
     );
-    document.body.replaceChildren(other);
-  }, view);
-  const local = page.frames()[1];
-  await local.waitForSelector("#movie");
-  await local.click("#movie");
-  await local.waitForSelector("a#download-movie", { timeout: 15000 });
-  const expected = await local.$eval("#download-movie", async (a) => ({
-    name: a.download,
-    bytes: Array.from(
-      new Uint8Array(await (await fetch(a.href)).arrayBuffer()),
-    ),
-  }));
-  await local.click("#download-movie");
+    const frame = page.frames()[1];
+    await frame.waitForSelector("#movie");
+    await frame.click("#movie");
+    await frame.waitForSelector("a#download-movie", { timeout: 15000 });
+    assert.equal(await frame.$("#upload-movie"), null);
+    return frame;
+  };
+  const readMovie = async (frame) =>
+    frame.$eval("#download-movie", async (a) => ({
+      name: a.download,
+      bytes: Array.from(
+        new Uint8Array(await (await fetch(a.href)).arrayBuffer()),
+      ),
+    }));
+  const blocked = await mount(false);
+  await blocked.click("#download-movie");
+  await blocked.waitForSelector("#local-movie:not([hidden])");
+  const url = await blocked.$eval("#local-movie", (e) => e.value);
+  assert.ok(url.startsWith("blob:"));
+  const tab = await browser.newPage();
+  await tab.goto(url, { waitUntil: "domcontentloaded" });
+  await tab.waitForSelector("video", { timeout: 5000 });
+  await tab.close();
+  await blocked.click("#discard-movie");
+  assert.equal(await blocked.$("#movie-file"), null);
+  const local = await mount(true);
+  const expected = await readMovie(local);
   const path = join(dir, expected.name);
-  for (let i = 0; i < 50; i++) {
-    try {
-      readFileSync(path);
-      break;
-    } catch {
+  for (const selector of ["#download-movie", "#menu-movie"]) {
+    if (selector === "#menu-movie") await local.click("#get");
+    await local.click(selector);
+    for (let i = 0; i < 50; i++) {
+      try {
+        if (readFileSync(path).length === expected.bytes.length) break;
+      } catch {}
       await pause(100);
     }
+    assert.deepEqual(readFileSync(path), Buffer.from(expected.bytes));
+    rmSync(path);
   }
-  assert.ok(readFileSync(path).equals(Buffer.from(expected.bytes)));
+  assert.deepEqual(await local.evaluate(() => window.clicks), [
+    [true, true],
+    [true, true],
+  ]);
   // Confirm the MCP path transfers the complete recording with a single click.
   await page.evaluate(() => {
     const frame = document.querySelector("iframe");
@@ -180,26 +122,26 @@ try {
   });
   await local.waitForSelector("#movie", { timeout: 7000 });
   await local.click("#movie");
-  await local.waitForSelector("button#download-movie", { timeout: 15000 });
-  await local.click("#download-movie");
+  await local.waitForSelector("button#host-movie", { timeout: 15000 });
+  await local.click("#host-movie");
   await local.waitForFunction(
     () =>
       document.getElementById("movie-file").innerText.includes("unconfirmed"),
     { timeout: 5000 },
   );
-  await local.click("#download-movie");
+  await local.click("#host-movie");
   await page.waitForFunction(() => window.downloads.length === 2, {
     timeout: 5000,
   });
   const saved = await page.evaluate(() => window.downloads[1]);
-  const recorded = await local.$eval("#direct-movie", async (a) =>
+  const recorded = await local.$eval("#download-movie", async (a) =>
     Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer())),
   );
   assert.deepEqual(Buffer.from(saved.blob, "base64"), Buffer.from(recorded));
   console.log("MCP denial, retry and recorded bytes OK");
   console.log("Direct download on disk matches the recorded movie");
   console.log(
-    "Movie recording, explicit upload, byte equality, link retry and dismissal OK",
+    "Trusted clicks, user activation, menu download and local video tab OK",
   );
 } finally {
   await browser.close();

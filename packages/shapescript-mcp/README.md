@@ -130,13 +130,10 @@ A model that moves has two more buttons in that row, made in the page with nothi
 
 - **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
   from time 0 to the end of the motion. In a chat, press **Download Movie** once it is ready.
-  It requests a host download when supported (with **Direct download** as a local option)
-  or uses the browser download directly. Downloading does not publish the work.
-  **Share file** opens the system share sheet when it can handle the video.
-  In restricted frames, **Upload to ShapeScript · 1h link** sends the completed
-  recording (up to 90 MB) to ShapeScript only on request. Sign-in is required.
-  Open the download link or paste it into a browser. Anyone with the URL can
-  download the movie for one hour. The draft bucket lifecycle removes the file.
+  The button and menu link both download the local recording directly. No upload
+  or publication is needed. If the frame blocks downloads, paste the local blob URL
+  into a new tab in the same browser and save from the video player before closing
+  the View. **Save via host** and **Share file** appear where supported.
   Retry until you dismiss the file, finish another movie, change models or close the view.
   Shared pages still start the download automatically. The file is
   MP4 where the browser's `MediaRecorder` can make one (H.264, with AAC where there is sound) and

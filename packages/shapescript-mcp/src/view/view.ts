@@ -286,15 +286,17 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
   if (open) return open.remove();
   const menu = el("div", "menu");
-  const movie = document.getElementById("download-movie");
+  const movie = document.querySelector<HTMLAnchorElement>("#download-movie");
   if (movie) {
-    const movieItem = el("button", "", "Download Movie");
-    movieItem.type = "button";
-    movieItem.onclick = () => {
-      menu.remove();
-      if (movie.isConnected) movie.click();
+    // Keep the actual link attached through the browser's default action.
+    const item = el("a", "menu-movie", movie.textContent ?? "");
+    item.href = movie.href;
+    item.download = movie.download;
+    item.onclick = (event) => {
+      movie.onclick?.call(item, event);
+      setTimeout(() => menu.remove(), 0);
     };
-    menu.append(movieItem);
+    menu.append(item);
   }
   for (const format of FORMATS) {
     // A model that stands still is offered what it always was.
@@ -862,8 +864,9 @@ function partCredits(shape: Shape) {
 // Recording outlasts the activation from Save Movie. Keep one result until
 // dismissed or replaced, so a blocked download can be retried with a fresh click.
 function discardMovie(): void {
-  const link = document.querySelector<HTMLAnchorElement>("#movie-file a[download]");
+  const link = document.querySelector<HTMLAnchorElement>("#download-movie");
   if (link) URL.revokeObjectURL(link.href);
+  if (document.getElementById("menu-movie")) document.getElementById("menu")?.remove();
   document.getElementById("movie-file")?.remove();
 }
 
@@ -873,56 +876,55 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
   const status = el("span", "", `Ready · ${name} · ${summary}`);
   status.setAttribute("role", "status");
   const file = new File([bytes], name, { type: mimeType });
-  const direct = el("a", "direct-movie", "Direct download");
+  const direct = el("a", "download-movie", "Download Movie");
   direct.href = URL.createObjectURL(file);
   direct.download = name;
-  const host = bridge();
-  const canUpload = !!(host?.callTool || app.getHostCapabilities()?.serverTools);
+  const local = el("input", "local-movie");
+  local.readOnly = true;
+  local.hidden = true;
+  local.value = direct.href;
+  local.setAttribute("aria-label", "Local movie URL");
+  local.onclick = () => local.select();
+  // The browser handles the trusted click itself. Never await, synthesize
+  // another click or send this blob URL to the host's external link handler.
+  direct.onclick = (event) => {
+    event.stopPropagation();
+    console.info("[ShapeScript movie]", {
+      trusted: event.isTrusted, active: navigator.userActivation?.isActive,
+      prevented: event.defaultPrevented, bytes: file.size, mimeType,
+    });
+    setTimeout(() => {
+      local.hidden = false;
+      status.textContent = "If blocked, paste this local URL into a new tab in the same browser and save the video. Keep this View open.";
+    }, 0);
+  };
+  row.append(direct);
+  if (app.getHostCapabilities()?.downloadFile) {
+    const button = el("button", "host-movie", "Save via host");
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = "Requesting download…";
+      try {
+        if (!(await until(hostDownload(bytes, name, mimeType), AbortSignal.timeout(15000))))
+          throw new Error();
+        status.textContent = "Download requested.";
+      } catch {
+        status.textContent = "Download unconfirmed. Try Download Movie.";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    row.append(button);
+  }
+  const close = el("button", "discard-movie", "Dismiss");
+  close.type = "button";
+  close.onclick = discardMovie;
   let canShare = false;
   try {
     canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
   } catch {
     // File sharing may be denied in a frame.
   }
-  const native = !!app.getHostCapabilities()?.downloadFile;
-  const trace = (action: string) => console.info("[ShapeScript movie]", {
-    action, native, canUpload, canShare, mimeType, bytes: bytes.length,
-  });
-  trace("ready");
-  const hint = "If nothing downloads, try " + (canUpload ? "Upload to ShapeScript for a 1-hour link."
-    : canShare ? "Share file." : "Save Movie on the shared page.");
-  direct.onclick = () => {
-    trace("browser-request");
-    status.textContent = hint;
-  };
-  if (native) {
-    const button = el("button", "download-movie", "Download Movie");
-    button.type = "button";
-    button.onclick = async () => {
-      button.disabled = true;
-      trace("host-request");
-      status.textContent = "Requesting download…";
-      try {
-        if (!(await until(hostDownload(bytes, name, mimeType), AbortSignal.timeout(15000))))
-          throw new Error();
-        trace("host-accepted");
-        status.textContent = "Download requested. " + hint;
-      } catch {
-        trace("host-failed");
-        status.textContent = "Download unconfirmed. Try Direct download. " + hint;
-      } finally {
-        button.disabled = false;
-      }
-    };
-    row.append(button);
-  } else {
-    direct.id = "download-movie";
-    direct.textContent = "Download Movie";
-  }
-  const close = el("button", "discard-movie", "Dismiss");
-  close.type = "button";
-  close.onclick = discardMovie;
-  row.append(direct);
   if (canShare) {
     const share = el("button", "share-movie", "Share file");
     share.onclick = async () => {
@@ -930,78 +932,14 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
         await navigator.share({ files: [file] });
       } catch (error) {
         status.textContent = error instanceof Error && error.name === "AbortError"
-          ? "Sharing cancelled." : "Sharing unavailable. " + hint;
+          ? "Sharing cancelled." : "Sharing unavailable.";
       }
     };
     row.append(share);
   }
-  // Upload only after explicit selection. Send bytes straight to the
-  // ShapeScript origin rather than serializing a video in a tool call.
-  if (canUpload) {
-    const upload = el("button", "upload-movie", "Upload to ShapeScript · 1h link");
-    const open = el("button", "open-movie", "Open download link");
-    const url = el("input", "movie-link");
-    url.readOnly = true;
-    url.setAttribute("aria-label", "Temporary movie URL");
-    url.onclick = () => url.select();
-    url.hidden = open.hidden = true;
-    upload.onclick = async () => {
-      if (file.size > 90000000) {
-        status.textContent = "Over 90 MB. Try recording at 720p.";
-        return;
-      }
-      upload.disabled = true;
-      const tool = "prepare_movie_download";
-      const base = "https://share.mulmocast.com/api/movies/";
-      let problem = "Sign in to ShapeScript or reconnect to request a link.";
-      try {
-        trace("ticket");
-        status.textContent = "Requesting upload…";
-        const result = await until(host?.callTool && !app.getHostContext()
-          ? host.callTool(tool, {}) : app.callServerTool({name:tool,arguments:{}}), AbortSignal.timeout(30000));
-        const ticket = (result.structuredContent as {ticket?:unknown})?.ticket;
-        if (result.isError || typeof ticket !== "string" || !/^[a-f0-9]{32}$/.test(ticket)) throw Error();
-        if (!row.isConnected) return;
-        trace("upload");
-        status.textContent = "Uploading to ShapeScript…";
-        problem = "Movie upload failed. Try again.";
-        const response = await fetch(base+"upload/"+ticket+"?ext="+name.split(".").pop(), {
-          method:"POST", body:file.slice(), credentials:"omit", redirect:"error",
-          referrerPolicy:"no-referrer", signal:AbortSignal.timeout(120000),
-        });
-        if (!response.ok) throw Error();
-        const id = await response.text();
-        if (!/^[a-f0-9]{32}$/.test(id)) throw Error();
-        const downloadUrl = base + id;
-        if (!row.isConnected) return;
-        trace("link-ready");
-        url.value = downloadUrl;
-        open.onclick = async () => {
-          trace("open-link");
-          status.textContent = "If nothing opens, copy the private link into your browser.";
-          try {
-            if (host?.openExternal) await host.openExternal({ href: downloadUrl });
-            else if ((await app.openLink({ url: downloadUrl })).isError) throw new Error();
-          } catch {
-            trace("open-failed");
-            url.select();
-          }
-        };
-        url.hidden = open.hidden = false;
-        status.textContent = "Anyone with this link can download for 1 hour. Keep it private.";
-        open.focus();
-      } catch {
-        trace("failed");
-        status.textContent = problem;
-      } finally {
-        upload.disabled = false;
-      }
-    };
-    row.append(upload, open, url);
-  }
-  row.append(close, status);
+  row.append(close, status, local);
   notice.after(row);
-  document.getElementById("download-movie")?.focus();
+  direct.focus();
 }
 
 /** Saves what the model does as a file: the page's part of a recording. Takes
@@ -1476,8 +1414,6 @@ const shapeIn = (value: unknown, onMapError?: (reason: string) => void): Shape |
 // view alone, on a bridge of its own, which may fill after the standard
 // messages came or in place of them.
 type Bridge = FileBridge & {
-  callTool?: (name: string, args: Record<string, unknown>) => ReturnType<App["callServerTool"]>;
-  openExternal?: (input: { href: string }) => void | Promise<void>;
   toolInput?: unknown;
   toolResponseMetadata?: { shape?: unknown } | null;
 };

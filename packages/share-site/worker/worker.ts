@@ -1,4 +1,3 @@
-import { movieResponse } from "../src/movie";
 import {
   textureResponse,
   sweepTextures,
@@ -25,7 +24,6 @@ import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
 import { yomiAsset } from "../src/yomiAssets";
 
 interface Bindings extends RendererBindings, TextureBindings {
-  TEXTURES: TextureBindings["TEXTURES"] & import("../src/movie").MovieBucket;
   DB?: Database;
   /** Optional: without it the site has no Avatar Library. */
   AVATARS?: AvatarBucket;
@@ -50,8 +48,6 @@ export default {
     }
   },
   async fetch(request: Request, bindings: Bindings): Promise<Response> {
-    if (new URL(request.url).pathname.startsWith("/api/movies/"))
-      return movieResponse(request, bindings.TEXTURES);
     if (new URL(request.url).pathname.startsWith("/api/textures/"))
       return textureResponse(request, bindings);
     const speech = await yomiAsset(

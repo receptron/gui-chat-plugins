@@ -53,13 +53,6 @@ export function textureStore(bindings: TextureBindings): TextureStore {
   const { TEXTURES: bucket, SHARE_ORIGIN: origin, IMAGES: images } = bindings;
   return {
     origin,
-    async movieTicket() {
-      const ticket = random();
-      await bucket.put("draft/movie-ticket-" + ticket, new Uint8Array(0), {
-        customMetadata: { id: random() },
-      });
-      return ticket;
-    },
     async publish(key, png) {
       if (!key.startsWith("permanent/")) throw Error("Invalid public key");
       await bucket.put(key, png, { customMetadata: {} });
