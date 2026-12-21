@@ -116,6 +116,82 @@ export function surveyLOD(root: T.Object3D) {
   };
 }
 
+// Narrow-band distance to a locally smoothed class boundary, in mask texels.
+// Store the winning style and its positive distance. The shader supplies
+// the negative sign for every other style. No per-class full-size grids.
+export function surfaceDistances(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  palette: number[],
+) {
+  const field = new Uint8Array(mask.length * 2);
+  const sigma = 1.45;
+  const weights = Array.from({ length: 9 }, (_, i) =>
+    Math.exp(-((i - 4) ** 2) / (2 * sigma * sigma)),
+  );
+  const sum = weights.reduce((a, b) => a + b, 0);
+  // Near a straight boundary Gaussian coverage changes at 1/(sigma*sqrt(2*pi)).
+  const scale = (sigma * Math.sqrt(2 * Math.PI)) / (2 * sum * sum);
+  const votes = new Float64Array(styles.length);
+  for (let i = 0; i < mask.length; i++) field[2 * i] = palette[mask[i]!]!;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = 2 * (y * w + x),
+        kind = field[i]!;
+      const above = y ? i - 2 * w : i,
+        below = y < h - 1 ? i + 2 * w : i;
+      const l = x ? -2 : 0,
+        r = x < w - 1 ? 2 : 0;
+      field[i + 1] = 255;
+      if (
+        field[above + l] === kind &&
+        field[above] === kind &&
+        field[above + r] === kind &&
+        field[i + l] === kind &&
+        field[i + r] === kind &&
+        field[below + l] === kind &&
+        field[below] === kind &&
+        field[below + r] === kind
+      )
+        continue;
+      // A sub-kernel-width strip has two opposing edges. Pin the two
+      // crossings to halfway between samples so the strip keeps its width.
+      if (
+        (field[i + l] !== kind && field[i + r] !== kind) ||
+        (field[above] !== kind && field[below] !== kind) ||
+        (x >= 2 && field[i - 2] !== kind && field[i - 4] !== field[i - 2]) ||
+        (x + 2 < w && field[i + 2] !== kind && field[i + 4] !== field[i + 2]) ||
+        (y >= 2 &&
+          field[above] !== kind &&
+          field[above - 2 * w] !== field[above]) ||
+        (y + 2 < h &&
+          field[below] !== kind &&
+          field[below + 2 * w] !== field[below])
+      ) {
+        field[i + 1] = 85;
+        continue;
+      }
+      votes.fill(0);
+      for (let dy = -4; dy <= 4; dy++) {
+        const row = Math.min(h - 1, Math.max(0, y + dy)) * w;
+        for (let dx = -4; dx <= 4; dx++) {
+          const other =
+            field[2 * (row + Math.min(w - 1, Math.max(0, x + dx)))]!;
+          votes[other]! += weights[dy + 4]! * weights[dx + 4]!;
+        }
+      }
+      const own = votes[kind]!;
+      votes[kind] = 0;
+      let rival = 0;
+      for (const v of votes) rival = Math.max(rival, v);
+      // Keep the original class at every sample, including one-pixel paths.
+      const distance = (own - rival) * scale;
+      field[i + 1] = Math.round(170 * Math.min(1.5, Math.max(0.09, distance)));
+    }
+  return field;
+}
+
 export function surveyMesh(data: Survey, fields: SceneField[]) {
   const seen = new Set<string>(),
     palette = Array.from({ length: 256 }, (_, i) =>
@@ -173,22 +249,27 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
     number,
     number,
   ];
-  const texture = new T.DataTexture(data.mask, w, h, T.RedFormat);
-  texture.needsUpdate = true;
-  const lut = new T.DataTexture(Uint8Array.from(palette), 256, 1, T.RedFormat);
-  lut.needsUpdate = true;
+  // CPU-only checks and thumbnails never compile a GPU material.
+  let texture: T.DataTexture | undefined;
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.97,
   });
   material.addEventListener("dispose", () => {
-    texture.dispose();
-    lut.dispose();
+    texture?.dispose();
   });
   material.onBeforeCompile = (s) => {
+    if (!texture) {
+      texture = new T.DataTexture(
+        surfaceDistances(data.mask, w, h, palette),
+        w,
+        h,
+        T.RGFormat,
+      );
+      texture.needsUpdate = true;
+    }
     const params = {
       surveyMap: texture,
-      classes: lut,
       paints: colors,
       gridX: new T.Vector3(a / w, b / w, (c + 0.5) / w),
       gridZ: new T.Vector3(d / h, e / h, (r + 0.5) / h),
@@ -274,7 +355,7 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
 
 const surveyShader = `
 varying vec2 groundXZ;
-uniform sampler2D surveyMap,classes;
+uniform sampler2D surveyMap;
 uniform vec3 paints[10],gridX,gridZ;
 uniform vec4 cuts;
 float fleck(vec2 p) {
@@ -282,20 +363,40 @@ float fleck(vec2 p) {
   q+=dot(q,q.yzx+33.33);
   return fract((q.x+q.y)*q.z)-.5;
 }
-vec4 surfaceColor(vec2 st){
-  float id=texture2D(surveyMap,st).r*255.;
-  int kind=int(texture2D(classes,vec2((id+.5)/256.,.5)).r*255.+.5);
+vec4 surfaceColor(int kind){
   return vec4(paints[kind],kind==3?.19:(kind==4||kind==5?.08:0.));
+}
+vec4 terrainBlend(vec2 st){
+  vec2 texel=1./vec2(textureSize(surveyMap,0));
+  vec2 f=fract(st/texel-.5);
+  vec2 base=st-f*texel;
+  float footprint=length(fwidth(st/texel));
+  vec2 a=texture2D(surveyMap,base).rg;
+  vec2 b=texture2D(surveyMap,base+vec2(texel.x,0.)).rg;
+  vec2 c=texture2D(surveyMap,base+vec2(0.,texel.y)).rg;
+  vec2 d=texture2D(surveyMap,base+texel).rg;
+  ivec4 id=ivec4(vec4(a.r,b.r,c.r,d.r)*255.+.5);
+  if(all(equal(id,id.xxxx))) return surfaceColor(id.x);
+  vec4 w=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
+  vec4 dist=w*vec4(a.g,b.g,c.g,d.g)*1.5;
+  // Merge repeated corners before comparing the top two classes. Their
+  // score difference is the interpolated signed distance at a two-way edge.
+  for(int i=1;i<4;i++) for(int j=0;j<i;j++) if(id[i]==id[j]){
+    dist[j]+=dist[i]; dist[i]=0.;
+    w[j]+=w[i]; w[i]=0.;
+    break;
+  }
+  float top=max(max(dist.x,dist.y),max(dist.z,dist.w));
+  float edge=min(top,max(.105,footprint*.7));
+  vec4 coverage=1.-smoothstep(vec4(0.),vec4(edge),top-dist);
+  coverage/=dot(coverage,vec4(1.));
+  w=mix(coverage,w,smoothstep(.32,1.,footprint));
+  return w.x*surfaceColor(id.x)+w.y*surfaceColor(id.y)+w.z*surfaceColor(id.z)+w.w*surfaceColor(id.w);
 }
 vec3 surveyPaint(){
   vec3 p=vec3(groundXZ,1.);
   vec2 st=vec2(dot(gridX,p),dot(gridZ,p));
-  // Interpolate paints, never categorical IDs.
-  vec2 texel=1./vec2(textureSize(surveyMap,0));
-  vec2 f=fract(st/texel-.5);
-  vec2 base=st-f*texel;
-  vec4 paint=mix(mix(surfaceColor(base),surfaceColor(base+vec2(texel.x,0.)),f.x),
-                 mix(surfaceColor(base+vec2(0.,texel.y)),surfaceColor(base+texel),f.x),f.y);
+  vec4 paint=terrainBlend(st);
   vec2 uv=mat2(cuts.x,-cuts.y,cuts.y,cuts.x)*groundXZ;
   float px=length(fwidth(groundXZ));
   float grain=fleck(floor(p.xy*.55))*.08+fleck(floor(p.xy*7.))*.19*(1.-smoothstep(.04,.3,px));

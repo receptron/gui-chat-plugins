@@ -1,3 +1,4 @@
+import { surfaceDistances } from "../src/shapescript/survey";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { Mesh, Vector3 } from "three";
@@ -52,4 +53,41 @@ it("rejects invalid survey dimensions, elevation, duplicate classes and missing 
     /Invalid terrain/,
   );
   assert.throws(() => astToThreeJS(parseShapeScript(source)), /upload_model/);
+});
+
+const palette = Array.from({ length: 10 }, (_, i) => i);
+it("reduces staircase error on a diagonal while keeping the source codes", () => {
+  const n = 64;
+  const mask = Uint8Array.from({ length: n * n }, (_, i) =>
+    i % n < Math.floor(i / n) / 3 + 14 ? 3 : 4,
+  );
+  const source = mask.slice();
+  const field = surfaceDistances(mask, n, n, palette);
+  let before = 0,
+    after = 0;
+  for (let y = 6; y < n - 6; y++) {
+    const right = Math.ceil(y / 3 + 14);
+    const i = 2 * (y * n + right);
+    assert.equal(field[i - 2], 3);
+    assert.equal(field[i], 4);
+    const crossing =
+      right - 1 + field[i - 1]! / (field[i - 1]! + field[i + 1]!);
+    const expected = y / 3 + 14 - 1 / 6;
+    before += Math.abs(right - 0.5 - expected);
+    after += Math.abs(crossing - expected);
+  }
+  assert.deepEqual(mask, source);
+  assert.ok(after < before * 0.45, JSON.stringify({ before, after }));
+});
+it("preserves narrow paths, three-way contacts and merged rough codes", () => {
+  const mask = Uint8Array.from({ length: 81 }, (_, i) =>
+    i % 9 === 4 ? 7 : i % 9 < 4 ? 1 : i < 45 ? 4 : 6,
+  );
+  const field = surfaceDistances(mask, 9, 9, palette);
+  for (let i = 0; i < 81; i++) {
+    assert.equal(field[2 * i], mask[i]);
+    if (Math.abs((i % 9) - 4) <= 1) assert.equal(field[2 * i + 1], 85);
+  }
+  const rough = surfaceDistances(new Uint8Array([1, 2, 2, 1]), 2, 2, [0, 1, 1]);
+  assert.deepEqual([...rough], [1, 255, 1, 255, 1, 255, 1, 255]);
 });

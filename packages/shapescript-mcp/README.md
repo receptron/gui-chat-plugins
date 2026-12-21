@@ -1129,7 +1129,7 @@ Size is width and depth in metres, centered at X=Z=0, X east and Z south.
 For each grid use [columns, rows, c, a, b, r, d, e]. Sample column c+aX+bZ
 and row r+dX+eZ with edge clamping. Local Y is bilinear height minus datum.
 The viewer adjusts mesh resolution by camera distance. The surface texture
-uses the full mask and blends adjacent colors. Defaults are 0 other, 1 and
+uses the full mask and estimates signed distances near class boundaries for smooth close-ups. Defaults are 0 other, 1 and
 2 rough, 3 fairway, 4 green, 5 tee, 6 bunker, 7 path, 8 road and 9 water.
 Override any byte code with a surface line. Use firstcut only where known.
 Mowing supports none, stripes and checker, stripe width in metres and direction
