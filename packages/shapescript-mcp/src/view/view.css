@@ -115,9 +115,7 @@ button:disabled {
   background: var(--raised);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
 }
-#menu-movie { color: inherit; text-decoration: none; }
-#menu-movie:hover { background: var(--hover); }
-#menu button, #menu-movie {
+#menu button {
   border: 0;
   text-align: left;
   padding: 6px 8px;
@@ -126,33 +124,6 @@ button:disabled {
   display: block;
   color: var(--quiet);
 }
-#movie-file {
-  flex: none;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  padding: 6px 10px;
-  max-height: 30%;
-  overflow: auto;
-  border-bottom: 1px solid var(--line);
-  background: var(--raised);
-}
-#movie-sizes { flex-basis: 100%; color: var(--quiet); }
-#movie-file span {
-  flex: 1 1 14em;
-  color: var(--quiet);
-  overflow-wrap: anywhere;
-}
-#download-movie {
-  color: var(--bg);
-  background: var(--text);
-  border-radius: 6px;
-  padding: 4px 9px;
-  text-decoration: none;
-  font-weight: 600;
-}
-#local-movie { min-width: 0; flex: 1 1 12em; }
 #notice {
   flex: none;
   max-height: 30%;

@@ -1,3 +1,4 @@
+import { browserUrl, browserModel } from "./browser";
 import { dismissPublish, publishDialog } from "./publish";
 import { sharedMap } from "../sharedMap";
 // A ShapeScript model shown inside an assistant's conversation: the view of
@@ -97,6 +98,7 @@ const pageIn = (): Page | null => {
 };
 /** The shared model this page is of; null inside an assistant's conversation. */
 const page = pageIn();
+const standalone = document.body.hasAttribute("data-movie");
 
 const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
@@ -286,12 +288,6 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
   if (open) return open.remove();
   const menu = el("div", "menu");
-  if (movieAction) {
-    const item = movieAction("menu-movie");
-    // Leave a browser download link attached through its default action.
-    item.addEventListener("click", () => setTimeout(() => menu.remove(), 0));
-    menu.append(item);
-  }
   for (const format of FORMATS) {
     // A model that stands still is offered what it always was.
     if ("animated" in format && !playing) continue;
@@ -467,17 +463,29 @@ function headline(shape: Shape, summary: string): void {
   buttons.append(again, light);
   // A model that is shared has a page of its own: the way there, from a
   // conversation.
-  const address = page ? undefined : shape.url;
-  if (address) {
-    const to = el("button", "open", "Open its page");
+  const address = page || standalone ? undefined : shape.url;
+  if (address || (!page && !standalone && playing && summary)) {
+    const to = el("button", "open", "Open in Browser");
     to.type = "button";
-    to.onclick = () =>
-      void app
-        .openLink({ url: address })
-        .then((answered) => {
-          if (answered.isError) throw new Error("refused");
-        })
-        .catch(() => window.open(address, "_blank", "noopener"));
+    to.title = "Open the model in a browser to save a movie";
+    to.onclick = async () => {
+      try {
+        const url = address ?? await browserUrl(shape);
+        if (shown !== shape) return;
+        const host = bridge();
+        if (!app.getHostCapabilities()?.openLinks) {
+          if (host?.openExternal) return host.openExternal({ href: url });
+          if (!app.getHostContext()) {
+            window.open(url, "_blank", "noopener,noreferrer");
+            return;
+          }
+        }
+        const result = await app.openLink({ url });
+        if (result.isError) throw Error("The host declined to open the browser.");
+      } catch (error) {
+        tell(error instanceof Error ? error.message : "Could not open the browser.", true);
+      }
+    };
     buttons.append(to);
   }
   const modes = app.getHostContext()?.availableDisplayModes;
@@ -678,7 +686,7 @@ function transport(
   }
   // Saved as a file: one playthrough with its sound, or a short silent loop.
   const save = el("span", "save");
-  if (typeof MediaRecorder !== "undefined") {
+  if ((page || standalone) && typeof MediaRecorder !== "undefined") {
     const movie = el("button", "movie", "Save Movie");
     movie.type = "button";
     movie.title = "Record one playthrough, with its sound, as a video file";
@@ -742,8 +750,6 @@ let soundful = false;
  *  one is made (`inert` also keeps the keyboard out), and the stage is held. */
 function lockControls(on: boolean): void {
   bar.inert = on;
-  const file = document.getElementById("movie-file");
-  if (file) file.inert = on;
   const row = document.getElementById("playback");
   if (row) row.inert = on;
   if (on) document.body.dataset.capturing = "";
@@ -855,122 +861,6 @@ function partCredits(shape: Shape) {
   ];
 }
 
-// Recording outlasts the activation from Save Movie. Keep one result until
-// dismissed or replaced, so a blocked download can be retried with a fresh click.
-let movieAction: ((id: string) => HTMLButtonElement | HTMLAnchorElement) | undefined;
-
-function discardMovie(): void {
-  movieAction = undefined;
-  const link = document.querySelector<HTMLAnchorElement>("a#download-movie");
-  if (link) URL.revokeObjectURL(link.href);
-  if (document.getElementById("menu-movie")) document.getElementById("menu")?.remove();
-  document.getElementById("movie-file")?.remove();
-}
-
-// Only display diagnostic fields. Never stringify the response or the movie.
-function downloadFailure(error: unknown): string {
-  const outer = error as { error?: unknown; isError?: boolean };
-  const detail = (outer?.error ?? error) as { code?: unknown; message?: unknown };
-  const code = detail?.code;
-  const message = typeof detail === "string" ? detail : detail?.message;
-  const reason = [
-    typeof code === "number" || typeof code === "string" ? String(code) : "",
-    typeof message === "string" ? message : "",
-  ].filter(Boolean).join(" · ").slice(0, 300);
-  return reason || (outer?.isError ? "Host returned isError without details" : "No error details");
-}
-
-function offerMovie({ bytes, name, mimeType, summary }: Made): void {
-  discardMovie();
-  const row = el("div", "movie-file");
-  const status = el("span", "", `Ready · ${name} · ${summary}`);
-  status.setAttribute("role", "status");
-  const sizes = el("small", "movie-sizes", `Movie ${bytes.length.toLocaleString()} bytes`);
-  const file = new File([bytes], name, { type: mimeType });
-  if (app.getHostCapabilities()?.downloadFile) {
-    // Padded Base64 is ASCII. Count it without encoding a second copy.
-    sizes.textContent += ` · Base64 ${(4 * Math.ceil(bytes.length / 3)).toLocaleString()} bytes`;
-    // Both controls share one in-flight request. A denial leaves the recording
-    // ready for a new user gesture and never triggers a second download.
-    let pending = false;
-    const save = async () => {
-      if (pending) return;
-      pending = true;
-      primary.setAttribute("disabled", "");
-      status.textContent = "Requesting download…";
-      const deadline = AbortSignal.timeout(15000);
-      try {
-        const request = hostDownload(bytes, name, mimeType);
-        const accepted = await until(request, deadline);
-        status.textContent = accepted
-          ? "Download requested."
-          : "Host download unavailable. You can retry.";
-      } catch (error) {
-        status.textContent = deadline.aborted && error === deadline.reason
-          ? "No download confirmation after 15 s. You can retry."
-          : `Download failed. ${downloadFailure(error)}. You can retry.`;
-      } finally {
-        pending = false;
-        primary.removeAttribute("disabled");
-      }
-    };
-    movieAction = (id) => {
-      const button = el("button", id, "Download Movie");
-      button.type = "button";
-      button.onclick = save;
-      return button;
-    };
-  } else {
-    const url = URL.createObjectURL(file);
-    const local = el("input", "local-movie");
-    local.readOnly = true;
-    local.hidden = true;
-    local.value = url;
-    local.setAttribute("aria-label", "Local movie URL");
-    local.onclick = () => local.select();
-    row.append(local);
-    movieAction = (id) => {
-      const direct = el("a", id, "Download Movie");
-      direct.href = url;
-      direct.download = name;
-      direct.onclick = (event) => {
-        event.stopPropagation();
-        setTimeout(() => {
-          local.hidden = false;
-          status.textContent = "If blocked, paste this local URL into a new tab in the same browser and save the video. Keep this View open.";
-        }, 0);
-      };
-      return direct;
-    };
-  }
-  const primary = movieAction("download-movie");
-  row.prepend(primary);
-  const close = el("button", "discard-movie", "Dismiss");
-  close.type = "button";
-  close.onclick = discardMovie;
-  let canShare = false;
-  try {
-    canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
-  } catch {
-    // File sharing may be denied in a frame.
-  }
-  if (canShare) {
-    const share = el("button", "share-movie", "Share file");
-    share.onclick = async () => {
-      try {
-        await navigator.share({ files: [file] });
-      } catch (error) {
-        status.textContent = error instanceof Error && error.name === "AbortError"
-          ? "Sharing cancelled." : "Sharing unavailable.";
-      }
-    };
-    row.append(share);
-  }
-  row.append(close, status, sizes);
-  notice.after(row);
-  primary.focus();
-}
-
 /** Saves what the model does as a file: the page's part of a recording. Takes
  *  the controls and the stage, runs `work`, puts the model back as it stood
  *  (its time, whether it played, whether its sound was on) however that ended,
@@ -1063,7 +953,6 @@ async function capture(
   }
   if (!made) return;
   try {
-    if (!page && work === makeMovie) return offerMovie(made);
     await give(made.bytes, made.name, made.mimeType);
     tell(`Download requested for ${made.name}: ${made.summary}.`);
   } catch (error) {
@@ -1228,7 +1117,7 @@ function outward(words: string, address: string): HTMLAnchorElement {
   link.href = address;
   link.target = "_blank";
   link.rel = "noopener";
-  if (!page)
+  if (!page && !standalone)
     link.onclick = (event) => {
       event.preventDefault();
       void app
@@ -1276,7 +1165,6 @@ function credit(files: ReadonlySet<string>): void {
 /** Takes down what is shown: it is not the model now asked for. */
 function takeDown(): void {
   dismissPublish();
-  discardMovie();
   stopCapture("The model was taken down.");
   transport(null);
   stage?.dispose();
@@ -1346,9 +1234,9 @@ function put(
     stage.voice(sound.voiced);
     const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
     surfaced = drawn.report.triangles > 0;
+    transport(drawn.playback, drawn.jingle, drawn.dialogue);
     headline(shape, summarizeShapeReport(drawn.report));
     credit(files);
-    transport(drawn.playback, drawn.jingle, drawn.dialogue);
     const skipped = drawn.skipped.map((message) =>
       message.replace("its width and height are not whole numbers of pixels", "the view received incomplete or invalid texture data"),
     );
@@ -1390,7 +1278,6 @@ function show(shape: Shape): void {
   }
   dismissPublish();
   // What was being recorded is not this model.
-  discardMovie();
   stopCapture("A new model replaced the one being recorded.");
   shown = shape;
   asking++;
@@ -1443,6 +1330,7 @@ const shapeIn = (value: unknown, onMapError?: (reason: string) => void): Shape |
 // view alone, on a bridge of its own, which may fill after the standard
 // messages came or in place of them.
 type Bridge = FileBridge & {
+  openExternal?: (options: {href:string}) => void;
   toolInput?: unknown;
   toolResponseMetadata?: { shape?: unknown } | null;
 };
@@ -1552,7 +1440,7 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
   void loading.promise.then(map => {
     if (mine !== delivery) return log("superseded");
     log("validated", map.data.byteLength);
-    ready({...shape,textures:{...shape.textures,"texture.png":map}});
+    ready({...shape,...(mapAsset ? {mapAsset} : {}),textures:{...shape.textures,"texture.png":map}});
   }, error => {
     if (mine !== delivery) return;
     loading = undefined;
@@ -1620,7 +1508,6 @@ app.onteardown = () => {
   loading = undefined;
   // (Nothing on its way is drawn now.)
   asking++;
-  discardMovie();
   stopCapture("The host closed the view.");
   transport(null);
   sound.dispose();
@@ -1764,7 +1651,22 @@ function foot(of: Page): void {
 }
 
 fit();
-if (page) {
+if (standalone) {
+  document.body.dataset.page = "";
+  say("Opening the model…");
+  void browserModel().then(model => {
+    if (!model) {
+      say("Sign in to open your private draft.");
+      tell("Use the same account you connected to ShapeScript.");
+      const login = el("a", "", "Sign in with X");
+      login.href = "/api/auth/x/start?next=" + encodeURIComponent(location.pathname + (location.search === "?data" ? "?data" : ""));
+      document.getElementById("message")?.append(" ", login);
+      return;
+    }
+    document.title = model.title + " — ShapeScript";
+    if (!displayResult(model, "browser")) throw Error("Invalid model.");
+  }).catch(error => say(error.message));
+} else if (page) {
   // A page of its own: no host to wait for.
   document.body.dataset.page = "";
   if (page.mapAsset || page.modelUrl) displayResult(page, "shared");

@@ -385,7 +385,7 @@ const CALM = `For ordinary or calm talk use no full-body \`motion\`, and not \`T
 
 /** What the view's Save Movie and GIF do, for the model. */
 const MOVIE =
-  "An animated model, a `vrm` included, can be saved by the user with Save Movie (an MP4 or WebM their browser records, with the music and Yomi audio mixed in; the device's own text-to-speech is not, and captions are not burned in) or as a short silent GIF of its first 10 s, in views that support them.";
+  "An animated model, a `vrm` included, can be saved by the user with Open in Browser followed by Save Movie (an MP4 or WebM their browser records, with the music and Yomi audio mixed in; the device's own text-to-speech is not, and captions are not burned in) or as a short silent GIF of its first 10 s, in views that support them.";
 
 const instructions = (library: boolean, yomi: boolean): string[] => [
   physicsRule,
@@ -545,7 +545,7 @@ const first = (library: boolean, yomi: boolean, uploads: boolean): string =>
     `- ${voices(yomi)} \`audio\` is base64 of 16 kHz mono 8-bit µ-law, at most 12 s a line and 40 s a script.`,
     "- The mouth moves only what the avatar's VRM 1.0 file binds to the vowels: a file that lacks them shows nothing. The server's stand-in has no expressions and the check gives no picture, so a successful check does not show the mouth moving.",
     "- `mouth` keys in a `face` are timed by hand and are not matched to any audio.",
-    "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no 3D file downloads (USDZ, GLB, STL); if it moves, the user can still Save Movie (see above).",
+    "- The server has no copy of her: it checks the script with a stand-in figure and answers with NO picture, and the report's sizes and counts are the stand-in's. Her file is loaded in the user's view. Do not claim to have seen her. A model with her has no 3D file downloads (USDZ, GLB, STL); if it moves, the user can still use Open in Browser followed by Save Movie (see above).",
     "",
     "Pitfalls with Ani:",
     "",
@@ -714,7 +714,7 @@ const TOOLS = [
     name: PRESENT_TOOL,
     title: "Show a 3D model here",
     description:
-      "Builds a ShapeScript model and shows it to the user in the conversation. The user can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` has no 3D file download; an animated one can be saved with Save Movie or as a short silent GIF). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
+      "Builds a ShapeScript model and shows it to the user in the conversation. The user can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a `vrm` has no 3D file download; an animated one can be saved with Open in Browser followed by Save Movie or as a short silent GIF). A script that does not build is not shown: the mistake is returned with its line instead. Returns the report of what was built and a picture of it in four views, which is how you see what the user sees.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2596,7 +2596,7 @@ async function present(
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
     : "";
   return withPicture(
-    `"${title}" ${env.glb ? "was sent to the View with the GLB. The CPU preview uses base colours only. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "is shown to the user"}: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+    `"${title}" ${env.glb ? "was sent to the View with the GLB. The CPU preview uses base colours only. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "is shown to the user"}: they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still use Open in Browser followed by Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
       built.hasOverlap
         ? `For unintended intersections, fix the motion and recheck before calling ${PRESENT_TOOL} again. If unresolved, tell the user which parts overlap and when. Intentional overlaps can stay.`
         : warned

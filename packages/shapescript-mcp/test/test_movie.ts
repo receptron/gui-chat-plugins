@@ -420,23 +420,10 @@ describe("the view's part of saving a movie", () => {
       assert.match(view, new RegExp(`stopCapture\\("${reason}`));
   });
 
-  it("offers finished chat movies for a fresh click and retries", () => {
-    assert.match(
-      view,
-      /if \(!page && work === makeMovie\) return offerMovie\(made\)/,
-    );
-    const offer = view.slice(
-      view.indexOf("function offerMovie"),
-      view.indexOf("async function capture("),
-    );
-    assert.match(offer, /direct\.download = name/);
-    assert.match(offer, /if \(app\.getHostCapabilities\(\)\?\.downloadFile\)/);
-    assert.match(offer, /const request = hostDownload\(bytes, name, mimeType\)/);
-    assert.match(offer, /button\.onclick = save/);
-    assert.match(offer, /close\.onclick = discardMovie/);
-    assert.doesNotMatch(offer, /\.click\(\)|uploadFile|fetch\(|Save via host/);
-    assert.match(view, /URL\.revokeObjectURL\(link\.href\)/);
-    assert.doesNotMatch(view, /Saved \$\{made\.name\}/);
+  it("opens the browser for chat movies and records only outside the host", () => {
+    assert.match(view, /"Open in Browser"/);
+    assert.match(view, /if \(\(page \|\| standalone\) && typeof MediaRecorder/);
+    assert.doesNotMatch(view, /offerMovie|download-movie|movieAction/);
   });
 
   it("keeps automatic handoff for shared movies and GIFs", () => {

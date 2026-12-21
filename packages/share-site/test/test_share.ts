@@ -576,3 +576,44 @@ it("serves only the current visible version and retries failed R2 cleanup", asyn
   await sweepTextures(db, bucket);
   assert.deepEqual(deleted, [key]);
 });
+
+describe("browser movie recording", () => {
+  it("serves a model-free shell and restricts the draft to its signed-in owner", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const env = envOf(db);
+    const token = "a".repeat(40);
+    const hash = Buffer.from(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
+    ).toString("hex");
+    db.raw
+      .prepare("INSERT INTO sessions VALUES (?, 'u1', 4000000000, 'then')")
+      .run(hash);
+    const shell = await answer(
+      new Request(SHARE + "/movie/open/dddddddddddd"),
+      env,
+    );
+    assert.equal(shell.headers.get("x-frame-options"), "DENY");
+    const html = await shell.text();
+    assert.match(html, /<body data-movie>/);
+    assert.doesNotMatch(html, /A draft/);
+    const read = (signed = true) =>
+      answer(
+        new Request(SHARE + "/api/movie/dddddddddddd", {
+          headers: signed ? { cookie: "__Host-ss_session=" + token } : {},
+        }),
+        env,
+      );
+    assert.equal((await read(false)).status, 401);
+    const owner = await read();
+    assert.match(owner.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(await owner.json(), { title: "A draft", script: "cone" });
+    db.raw.exec("UPDATE drafts SET expires_at=1");
+    assert.equal((await read()).status, 404);
+    db.raw.exec(
+      "INSERT INTO users (id, handle, handle_lower, display_name, blocked, created_at, updated_at) VALUES ('u2','Bob','bob','Bob',0,'then','then')",
+    );
+    db.raw.exec("UPDATE drafts SET user_id='u2', expires_at=4000000000");
+    assert.equal((await read()).status, 404);
+  });
+});

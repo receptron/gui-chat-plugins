@@ -126,19 +126,17 @@ page with nothing fetched. Pressed again it mutes. (The plugin's README, "Music:
 
 ### Save Movie and GIF
 
-A model that moves has two more buttons in that row, made in the page with nothing sent anywhere:
+In chat, choose **Open in Browser** to record a movie. Shared models open on
+their own page. For private drafts, sign in with the same account if prompted.
+Drafts last two days and uploaded assets last 24 hours. Nothing is published.
+For models without a draft, the browser link contains the compressed source.
+The link can also contain temporary asset credentials or inline textures.
+Keep it private. If the compressed payload exceeds 1,450,000 bytes, use
+`upload_texture` and present the model with its `texture_id`.
 
-- **Save Movie** (with a `720p` / `1080p` choice, 720p by default) records **one full playthrough**,
-  from time 0 to the end of the motion. In a chat, press **Download Movie** once it is ready.
-  Both the button and the menu use the host's download feature when available.
-  The View shows the recording size and, for host downloads, its Base64 size.
-  Failed requests show the error code and message when provided. A timeout means
-  the host did not confirm the request within 15 seconds.
-  Without host support they use a browser download. If the frame blocks it, paste the local
-  blob URL into a new tab in the same browser and save from the video player
-  before closing the View. **Share file** appears where supported.
-  Retry until you dismiss the file, finish another movie, change models or close the view.
-  Shared pages still start the download automatically. The file is
+- **Save Movie** on the browser page records one full playthrough locally
+  at 720p (default) or 1080p and starts the download in that browser.
+  Video bytes stay in the browser. The file is
   MP4 where the browser's `MediaRecorder` can make one (H.264, with AAC where there is sound) and
   WebM (VP9 or VP8, with Opus) where it cannot; the file's name says which. It is 30 frames a
   second. The picture is the stage's own canvas, drawn for the recording at the size asked for
@@ -175,10 +173,9 @@ A model that moves has two more buttons in that row, made in the page with nothi
   it is put back the same way.
 
 Not in a movie: a `speech device` line (above), the captions over the model, and anything the
-page draws over it. The **Download** menu includes the finished movie while it is available.
-Run `node scripts/verify-movie-download.mjs` after building to test Chromium recording
-in a sandbox with a simulated ChatGPT file bridge. Host support for video types and
-file sizes may vary.
+page draws over it. GIF and 3D exports remain available in chat.
+Run `node scripts/verify-movie-download.mjs` after building to test the chat
+button, browser handoff and local recording in Chromium.
 
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,

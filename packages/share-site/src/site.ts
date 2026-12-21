@@ -9,6 +9,8 @@
 import { voice, type VoiceService } from "./yomiscript";
 import {
   site as around,
+  loadDraft,
+  userOf,
   type Kind,
   type Site,
 } from "@gui-chat-plugin/mcp-site";
@@ -119,8 +121,41 @@ export async function answer(
     yomiscript,
     ...rest
   } = env;
-  const site = siteOf([shapeKind(shapescriptView)], origin, !!yomiscript);
+  const kind = shapeKind(shapescriptView);
+  const site = siteOf([kind], origin, !!yomiscript);
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (
+    request.method === "GET" &&
+    /^\/movie\/open(?:\/[A-Za-z0-9]{12})?$/.test(path)
+  ) {
+    const html = (await shapescriptView()).replace(
+      "<body>",
+      "<body data-movie>",
+    );
+    return new Response(html, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": kind.csp,
+        "referrer-policy": "no-referrer",
+        "cache-control": "no-store",
+        "x-frame-options": "DENY",
+        "x-robots-tag": "noindex",
+      },
+    });
+  }
+  const movie = /^\/api\/movie\/([A-Za-z0-9]{12})$/.exec(path);
+  if (movie && request.method === "GET" && rest.db) {
+    const headers = {
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    };
+    const user = await userOf(request, rest, site);
+    if (!user) return new Response(null, { status: 401, headers });
+    const draft = await loadDraft(rest.db, user, kind, movie[1]);
+    if (typeof draft === "string" || user.blocked)
+      return new Response(null, { status: 404, headers });
+    return Response.json(draft, { headers });
+  }
   if (path === YOMISCRIPT)
     return yomiscript
       ? voice(request, yomiscript)
