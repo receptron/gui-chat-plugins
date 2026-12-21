@@ -945,6 +945,14 @@ const framesTool = (drafts: boolean) => ({
  */
 const usesMap = (name:string) => [CHECK_TOOL,PRESENT_TOOL,FRAMES_TOOL,SHARE_TOOL].includes(name);
 
+const movieTool = {
+  name: "prepare_movie_download",
+  description: "Reserve one temporary recording upload for the signed-in View. No publication.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  annotations: { ...reads, readOnlyHint: false, idempotentHint: false },
+  _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true, "openai/visibility": "private" },
+};
+
 function toolsOf(env: McpEnv): unknown[] {
   const described = <T extends { name: string; description: string }>(
     tool: T,
@@ -993,13 +1001,13 @@ function toolsOf(env: McpEnv): unknown[] {
   ];
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env)) return offered.map(described);
-  return [...offered, SHARE, ...(env.textureStore ? [uploadTool,modelTool] : [])].map(described).map((tool) => {
+  return [...offered, SHARE, ...(env.textureStore?.movieTicket ? [movieTool] : []), ...(env.textureStore ? [uploadTool,modelTool] : [])].map(described).map((tool) => {
     // Sharing needs somebody; showing takes them where there is one (a draft
     // is kept for them), so a host that has a token sends it; the rest are
     // for anybody.
     const securitySchemes = schemesOf(
       sharing.site,
-      tool.name === SHARE_TOOL || tool.name === UPLOAD_TOOL || tool.name === modelTool.name
+      tool.name === movieTool.name || tool.name === SHARE_TOOL || tool.name === UPLOAD_TOOL || tool.name === modelTool.name
         ? "somebody"
         : tool.name === PRESENT_TOOL || tool.name === FRAMES_TOOL || (env.textureStore && tool.name === CHECK_TOOL)
           ? "either"
@@ -1951,6 +1959,16 @@ async function dispatch(
 ): Promise<ToolResult> {
   try {
     const site = sharingOf(calling.env);
+    if (name === movieTool.name) {
+      const {env, user, request} = calling;
+      const store = env.textureStore;
+      if (!site || !signsIn(env) || !store?.movieTicket) return failed("Movie storage unavailable.");
+      if (!user) return text("Sign in to ShapeScript to save the movie.", {
+        isError: true, _meta: signInMeta(request, site.site, "Sign in to save a movie"),
+      });
+      if (user.blocked || !(await store.allow("movie:" + user.id))) return failed("Movie upload unavailable.");
+      return text("Reserved a temporary movie upload.", { structuredContent: { ticket: await store.movieTicket() } });
+    }
     if (name === PRESENT_TOOL && args.draft !== undefined) {
       const { env, user, request } = calling;
       if (!site || !signsIn(env)) return failed("Drafts unavailable. Resend title and script.");

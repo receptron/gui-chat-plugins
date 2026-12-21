@@ -9,6 +9,7 @@ import {
 import { decodePng } from "./png";
 
 export interface TextureStore {
+  movieTicket?(): Promise<string>;
   origin: string;
   publish(key: string, png: Uint8Array): Promise<void>;
   shared(key: string): Promise<Uint8Array | null>;

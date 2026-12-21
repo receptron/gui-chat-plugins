@@ -862,66 +862,62 @@ function partCredits(shape: Shape) {
 // Recording outlasts the activation from Save Movie. Keep one result until
 // dismissed or replaced, so a blocked download can be retried with a fresh click.
 function discardMovie(): void {
-  const link = document.querySelector<HTMLAnchorElement>("#direct-movie");
+  const link = document.querySelector<HTMLAnchorElement>("#movie-file a[download]");
   if (link) URL.revokeObjectURL(link.href);
   document.getElementById("movie-file")?.remove();
 }
 
 function offerMovie({ bytes, name, mimeType, summary }: Made): void {
   discardMovie();
-  const ready = el("div", "movie-file");
-  const trigger = el("button", "download-movie", "Download Movie");
-  const dialog = el("dialog", "movie-confirm");
-  dialog.setAttribute("aria-labelledby", "movie-heading");
-  const ja = (app.getHostContext()?.locale ?? navigator.language).startsWith("ja");
-  const back = el("button", "close-movie", ja ? "閉じる" : "Close");
-  back.onclick = () => dialog.close();
-  trigger.onclick = () => dialog.showModal();
-  const row = el("div");
-  row.className = "publish-actions";
-  const status = el("p");
-  dialog.append(
-    el("h2", "movie-heading", ja ? "動画のダウンロード" : "Download Movie"),
-    el("p", "", name + " · " + summary),
-    el("p", "", ja
-      ? "保存しても作品は公開されません。動画を配布する際は、素材のライセンスとクレジットをご確認ください。"
-      : "Downloading does not publish your work. Check asset licenses and credits before distributing the movie."),
-  );
-  const parts = shown && partCredits(shown);
-  if (parts?.length) dialog.append(el("p", "", "CC BY 4.0 · " + parts.join(", ")));
-  const credit = document.getElementById("credit");
-  if (credit) dialog.append(el("p", "", credit.innerText));
-  dialog.append(status, row);
+  const row = el("div", "movie-file");
+  const status = el("span", "", `Ready · ${name} · ${summary}`);
   status.setAttribute("role", "status");
   const file = new File([bytes], name, { type: mimeType });
   const direct = el("a", "direct-movie", "Direct download");
   direct.href = URL.createObjectURL(file);
   direct.download = name;
   const host = bridge();
-  const canUpload = !!(host?.uploadFile && host.getFileDownloadUrl);
-  const canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
-  const hint = "If nothing downloads, try " + (canUpload ? "Upload to ChatGPT."
+  const canUpload = !!(host?.callTool || app.getHostCapabilities()?.serverTools);
+  let canShare = false;
+  try {
+    canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
+  } catch {
+    // File sharing may be denied in a frame.
+  }
+  const native = !!app.getHostCapabilities()?.downloadFile;
+  const trace = (action: string) => console.info("[ShapeScript movie]", {
+    action, native, canUpload, canShare, mimeType, bytes: bytes.length,
+  });
+  trace("ready");
+  const hint = "If nothing downloads, try " + (canUpload ? "Upload to ShapeScript for a 1-hour link."
     : canShare ? "Share file." : "Save Movie on the shared page.");
   direct.onclick = () => {
+    trace("browser-request");
     status.textContent = hint;
   };
-  if (app.getHostCapabilities()?.downloadFile) {
-    const button = el("button", "host-movie", "Download");
+  if (native) {
+    const button = el("button", "download-movie", "Download Movie");
     button.type = "button";
     button.onclick = async () => {
       button.disabled = true;
+      trace("host-request");
       status.textContent = "Requesting download…";
       try {
         if (!(await until(hostDownload(bytes, name, mimeType), AbortSignal.timeout(15000))))
           throw new Error();
+        trace("host-accepted");
         status.textContent = "Download requested. " + hint;
       } catch {
+        trace("host-failed");
         status.textContent = "Download unconfirmed. Try Direct download. " + hint;
       } finally {
         button.disabled = false;
       }
     };
     row.append(button);
+  } else {
+    direct.id = "download-movie";
+    direct.textContent = "Download Movie";
   }
   const close = el("button", "discard-movie", "Dismiss");
   close.type = "button";
@@ -939,51 +935,73 @@ function offerMovie({ bytes, name, mimeType, summary }: Made): void {
     };
     row.append(share);
   }
-  // A sandbox can silently block blob downloads. Only send the recording
-  // to ChatGPT on an explicit click, and reuse its file ID on link retries.
-  if (host?.uploadFile && host.getFileDownloadUrl) {
-    const upload = el("button", "upload-movie", "Upload to ChatGPT");
+  // Upload only after explicit selection. Send bytes straight to the
+  // ShapeScript origin rather than serializing a video in a tool call.
+  if (canUpload) {
+    const upload = el("button", "upload-movie", "Upload to ShapeScript · 1h link");
     const open = el("button", "open-movie", "Open download link");
-    open.hidden = true;
-    let fileId: string | undefined;
+    const url = el("input", "movie-link");
+    url.readOnly = true;
+    url.setAttribute("aria-label", "Temporary movie URL");
+    url.onclick = () => url.select();
+    url.hidden = open.hidden = true;
     upload.onclick = async () => {
+      if (file.size > 90000000) {
+        status.textContent = "Over 90 MB. Try recording at 720p.";
+        return;
+      }
       upload.disabled = true;
-      status.textContent = fileId ? "Getting link…" : "Uploading movie to ChatGPT…";
+      const tool = "prepare_movie_download";
+      const base = "https://share.mulmocast.com/api/movies/";
+      let problem = "Sign in to ShapeScript or reconnect to request a link.";
       try {
-        const signal = AbortSignal.timeout(90000);
-        if (!fileId) {
-          fileId = (await until(host.uploadFile!(file), signal)).fileId;
-          if (!fileId) throw new Error();
-          upload.textContent = "Refresh link";
-        }
+        trace("ticket");
+        status.textContent = "Requesting upload…";
+        const result = await until(host?.callTool && !app.getHostContext()
+          ? host.callTool(tool, {}) : app.callServerTool({name:tool,arguments:{}}), AbortSignal.timeout(30000));
+        const ticket = (result.structuredContent as {ticket?:unknown})?.ticket;
+        if (result.isError || typeof ticket !== "string" || !/^[a-f0-9]{32}$/.test(ticket)) throw Error();
         if (!row.isConnected) return;
-        const { downloadUrl } = await until(host.getFileDownloadUrl!({ fileId }), signal);
-        if (new URL(downloadUrl).protocol !== "https:") throw new Error();
+        trace("upload");
+        status.textContent = "Uploading to ShapeScript…";
+        problem = "Movie upload failed. Try again.";
+        const response = await fetch(base+"upload/"+ticket+"?ext="+name.split(".").pop(), {
+          method:"POST", body:file.slice(), credentials:"omit", redirect:"error",
+          referrerPolicy:"no-referrer", signal:AbortSignal.timeout(120000),
+        });
+        if (!response.ok) throw Error();
+        const id = await response.text();
+        if (!/^[a-f0-9]{32}$/.test(id)) throw Error();
+        const downloadUrl = base + id;
         if (!row.isConnected) return;
+        trace("link-ready");
+        url.value = downloadUrl;
         open.onclick = async () => {
+          trace("open-link");
+          status.textContent = "If nothing opens, copy the private link into your browser.";
           try {
-            if (host.openExternal) await host.openExternal({ href: downloadUrl });
+            if (host?.openExternal) await host.openExternal({ href: downloadUrl });
             else if ((await app.openLink({ url: downloadUrl })).isError) throw new Error();
           } catch {
-            status.textContent = "Could not open the link. Try Refresh link.";
+            trace("open-failed");
+            url.select();
           }
         };
-        open.hidden = false;
-        status.textContent = "Uploaded to ChatGPT. Open the temporary link to save your movie.";
+        url.hidden = open.hidden = false;
+        status.textContent = "Anyone with this link can download for 1 hour. Keep it private.";
         open.focus();
       } catch {
-        status.textContent = fileId ? "Could not get a download link. Try Refresh link."
-          : "ChatGPT upload failed. Try Direct download or save on the shared page.";
+        trace("failed");
+        status.textContent = problem;
       } finally {
         upload.disabled = false;
       }
     };
-    row.append(open, upload);
+    row.append(upload, open, url);
   }
-  row.append(back);
-  ready.append(trigger, close, el("span", "", "Ready · " + name), dialog);
-  notice.after(ready);
-  trigger.focus();
+  row.append(close, status);
+  notice.after(row);
+  document.getElementById("download-movie")?.focus();
 }
 
 /** Saves what the model does as a file: the page's part of a recording. Takes
@@ -1458,7 +1476,7 @@ const shapeIn = (value: unknown, onMapError?: (reason: string) => void): Shape |
 // view alone, on a bridge of its own, which may fill after the standard
 // messages came or in place of them.
 type Bridge = FileBridge & {
-  uploadFile?: (file: File) => Promise<{ fileId: string }>;
+  callTool?: (name: string, args: Record<string, unknown>) => ReturnType<App["callServerTool"]>;
   openExternal?: (input: { href: string }) => void | Promise<void>;
   toolInput?: unknown;
   toolResponseMetadata?: { shape?: unknown } | null;

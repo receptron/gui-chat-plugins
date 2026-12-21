@@ -1952,3 +1952,18 @@ B`,
   assert.ok(bytes);
   assert.equal((await readMap(bytes)).data[0], 80);
 });
+
+it("requires a signed-in user for a private movie ticket and exposes the tool to the View only", async () => {
+  const {env,token,db}=await member();
+  const name="prepare_movie_download";
+  let issued=0;
+  env.textureStore={...memoryStore(),allow:async()=>true, movieTicket:async()=>{issued++;return "a".repeat(32)}};
+  const list=await (await mcp(env,{jsonrpc:"2.0",id:1,method:"tools/list"})).json();
+  assert.deepEqual(list.result.tools.find((t:{name:string})=>t.name===name)._meta.ui.visibility,["app"]);
+  assert.ok((await tool(env,name,{})).isError);
+  assert.equal(issued,0);
+  const result=await tool(env,name,{},token);
+  assert.equal(result.structuredContent?.ticket,"a".repeat(32));
+  assert.equal(issued,1);
+  db.raw.close();
+});
