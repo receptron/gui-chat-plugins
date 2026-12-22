@@ -44,10 +44,32 @@ yarn workspace @gui-chat-plugin/shapescript-mcp verify-editor   # tries it in Ch
 | Duplicate a shot       | **Duplicate**: the copy plays straight after it.                              |
 | Add a shot             | Choose a scene by **New shot of**, then **Insert after** (the selected shot). |
 | Delete a shot          | **Delete**.                                                                   |
+| Give it a camera move  | Search by **Camera**, choose the move, then **Try** or **Apply** (see below). |
 | Undo, redo (200 steps) | The buttons, `Ctrl/⌘ Z`, `Shift Ctrl/⌘ Z` or `Ctrl Y`.                        |
 
 The track shows the shots on two rows, so the frames two of them share are seen; the hatched start
 of a shot is its transition.
+
+## A camera move
+
+A move of the [shot library](../../shapescript/CAMERA-SHOTS.md) (an orbit, a dolly, a crane…: found
+by name, alias or tag, as `searchCameraShots` finds them) is written into the selected shot's
+`.shape` as the `camera` block `cameraShot` makes, with its defaults, timed to the span of the
+source the shot plays. A scene is one file, so every shot of that scene has the camera.
+
+- **Try** draws it on the stage and changes nothing else; **Cancel**, or any other edit, puts the
+  shape back. **Apply** is an edit like the others: undo takes it back, to the character.
+- The block takes the place of the first `camera` at the root of the script (the one the viewers
+  look from), comments inside it included, or is put at the start of a script that has none. The
+  rest of the text is not touched. A block that is not found plainly (a block comment or a brace
+  inside it, something beside it on its lines, a transform before it) is left alone, with the
+  reason; and the result is kept only where the parser reads it as the same script with that one
+  camera. The functions are in [`camera.ts`](./camera.ts) (`test/test_editor_camera.ts`).
+- The shape is not in the `.movie.json`: **Save shapes…** writes each changed shape under its own
+  name, where you say (the file read is replaced only if you choose it). Until then the title says
+  `unsaved shapes`, and saving the movie alone says so too.
+- `path` is not offered (it needs its points), and no option of a move can be set here: those are
+  edits to the file.
 
 ## Tracks: subtitles and sound cues
 

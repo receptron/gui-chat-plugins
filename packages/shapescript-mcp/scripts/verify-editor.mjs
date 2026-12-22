@@ -4,7 +4,13 @@
 // at the root, or the packages this one depends on). Nothing leaves this
 // machine: the page is served to the test browser from 127.0.0.1.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
@@ -665,11 +671,100 @@ try {
   await frames(20);
   assert.equal((await items("cue")) + (await items("subtitle")), 0);
 
+  // ---- A camera move for the selected shot's shape (editor/camera.ts) ----
+  const RED = "shapes/red.shape";
+  const picture = () => page.$eval("#preview", (canvas) => canvas.toDataURL());
+  const search = async (words) => {
+    await page.$eval(
+      "#shot-search",
+      (field, words) => {
+        field.value = words;
+        field.dispatchEvent(new Event("input"));
+      },
+      words,
+    );
+    return page.$$eval("#shot-preset option", (all) =>
+      all.map((option) => option.value),
+    );
+  };
+  await (await page.$("#movie-file")).uploadFile(join(dir, "check.movie.json"));
+  await frames(43);
+  await (await page.$("#shape-files")).uploadFile(join(dir, "shapes"));
+  await page.waitForFunction(
+    () => !document.getElementById("notice").textContent.includes("No shape"),
+  );
+  // (Shot a, of the red scene, is the one selected; both shapes are built.)
+  await page.waitForFunction(
+    () => document.getElementById("stages").childElementCount === 2,
+  );
+  await seek(5);
+  const plain = await picture();
+  // Found by an alias; none found, nothing to press; all but `path` listed.
+  assert.deepEqual(await search("vertigo"), ["dolly-zoom"]);
+  assert.deepEqual(await search("no such move"), []);
+  assert.equal(await page.$eval("#shot-apply", (b) => b.disabled), true);
+  assert.equal((await search("")).includes("path"), false);
+  assert.equal((await search("jib"))[0], "crane");
+  // Tried: drawn on the stage, in no file and no history; Cancel puts it back.
+  await page.click("#shot-preview");
+  assert.match(
+    await text("#notice"),
+    /Trying crane on shapes\/red\.shape \(a camera block added\)/,
+  );
+  const craned = await picture();
+  assert.notEqual(craned, plain, "the camera is seen in the preview");
+  assert.doesNotMatch(await text("#title"), /unsaved/);
+  await page.click("#shot-cancel");
+  assert.equal(await picture(), plain);
+  assert.equal(await text("#notice"), "");
+  // Applied: an edit of the shape, which the movie's file does not hold.
+  await page.click("#shot-apply");
+  assert.equal(await picture(), craned);
+  assert.match(await text("#title"), /unsaved shapes$/);
+  await frames(43);
+  await page.evaluate(() => (window.files = {}));
+  await page.click("#save");
+  assert.deepEqual(JSON.parse(await files("check.movie.json")), MOVIE);
+  assert.match(await text("#notice"), /not the shapes given a camera/);
+  await page.click("#save-shapes");
+  const original = readFileSync(join(dir, RED), "utf8");
+  // The shot plays 0 to 2 s of its source: so does the move, before the rest.
+  assert.match(
+    await files("red.shape"),
+    /^camera \{\n {4}ease smooth\n {4}key 0 position [^\n]+\n {4}key 2 position [^\n]+\n\}\n/,
+  );
+  assert.ok((await files("red.shape")).endsWith(`}\n${original}`));
+  assert.doesNotMatch(await text("#title"), /unsaved/);
+  assert.equal(await page.$eval("#save-shapes", (b) => b.disabled), true);
+  // Undone: the shape as its file had it, which is then what is to be saved.
+  await page.click("#undo");
+  assert.equal(await picture(), plain);
+  assert.match(await text("#title"), /unsaved shapes$/);
+  await page.evaluate(() => (window.files = {}));
+  await page.click("#save-shapes");
+  assert.equal(await files("red.shape"), original);
+  // Another move over it replaces that block: the shape has one camera.
+  await page.click("#redo");
+  await search("turntable");
+  await page.click("#shot-apply");
+  assert.match(
+    await text("#notice"),
+    /orbit on .* \(its camera block replaced\)/,
+  );
+  assert.notEqual(await picture(), craned);
+  await page.evaluate(() => (window.files = {}));
+  await page.click("#save-shapes");
+  const orbited = await files("red.shape");
+  assert.equal(orbited.match(/camera \{/g).length, 1);
+  assert.match(orbited, /^camera \{\n {4}ease curve\n/);
+  assert.ok(orbited.endsWith(`}\n${original}`));
+  assert.equal(readFileSync(join(dir, RED), "utf8"), original);
+
   assert.deepEqual(errors, []);
   console.log(
     "Movie editor OK: files, preview, transitions, play, edits, undo, save, " +
       "malformed files, measured lengths, rename, duplicate, insert, " +
-      "subtitles, cues, sound.",
+      "subtitles, cues, sound, camera moves.",
   );
 } catch (error) {
   // What the page said, for whoever reads the failure.
