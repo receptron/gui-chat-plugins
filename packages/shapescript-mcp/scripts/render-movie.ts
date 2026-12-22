@@ -9,6 +9,7 @@
 //   yarn build   (at the root: the page is bundled from the built engine)
 //   yarn tsx scripts/render-movie.ts model.shape -o model.mp4
 //   yarn tsx scripts/render-movie.ts film.movie.json --audio music.shape
+//   yarn tsx scripts/render-movie.ts film.movie.json --audio film.cues.json
 //
 // The page reaches no network: its requests are answered here, and only the
 // page itself and its script are. Usage and options: MOVIE.md.
@@ -27,6 +28,8 @@ import type {
   MoviePage,
   MovieShown,
 } from "./movie-page";
+import { shutterOffsets } from "./movieBlur";
+import { readCues, soundOfCues } from "./movieCues";
 import {
   USAGE,
   UsageError,
@@ -36,10 +39,13 @@ import {
   checkWav,
   claimTarget,
   commitTarget,
+  distinctShown,
   dropTarget,
   ffprobeBeside,
   frameTime,
+  isCues,
   localFonts,
+  movieBlurShown,
   movieShown,
   ownSoundAt,
   parseMovieArgs,
@@ -49,6 +55,7 @@ import {
   readMovie,
   readProbe,
   readShape,
+  shapeBlurShown,
   sheetLayout,
   soundOf,
   soundProbeArgs,
@@ -83,7 +90,14 @@ async function main(argv: readonly string[]): Promise<void> {
       ? resolve(options.audio)
       : undefined;
   const score = scored ? readShape(scored, "the score") : undefined;
-  let audio = options.audio && !scored ? checkWav(options.audio) : undefined;
+  const cued =
+    options.audio && isCues(options.audio) ? resolve(options.audio) : undefined;
+  const cues = cued ? readCues(cued) : undefined;
+  let audio =
+    options.audio && !scored && !cued ? checkWav(options.audio) : undefined;
+  /** Where in a frame its pictures are taken: one, unless motion blur was
+   *  asked for. */
+  const offsets = shutterOffsets(options.shutter, options.samples);
   const fontFolder = resolve(options.fonts ?? FONTS);
   const faces = new Map<string, Faces>();
   for (const [name, { script }] of scenes) {
@@ -96,6 +110,8 @@ async function main(argv: readonly string[]): Promise<void> {
     input,
     ...[...scenes.values()].map((scene) => scene.path),
     ...(scored ? [scored] : []),
+    ...(cued ? [cued] : []),
+    ...[...(cues?.sources.values() ?? [])].map((source) => source.path),
     ...(audio ? [audio] : []),
   ];
   let target: MovieTarget | undefined;
@@ -239,6 +255,10 @@ async function main(argv: readonly string[]): Promise<void> {
     for (const name of scenes.keys()) await open(name);
     let plan: FramePlan;
     let shownAt: (index: number) => MovieShown;
+    /** A frame's pictures: more than one where it has motion blur. */
+    let blurAt: (index: number) => MovieShown[];
+    /** Seconds the whole of it lasts, whatever part is rendered. */
+    let whole: number;
     let panels: { label: string; index: number }[];
     /** Where the movie's own sound is in its one scene's: none for a movie
      *  of several shots. */
@@ -258,6 +278,9 @@ async function main(argv: readonly string[]): Promise<void> {
       });
       plan = frames;
       shownAt = (index) => movieShown(timeline, frames.first + index);
+      blurAt = (index) =>
+        movieBlurShown(timeline, frames.first + index, offsets);
+      whole = timeline.seconds;
       panels = boardPanels(timeline, frames, options.panels).map((panel) => ({
         label: panel.label,
         index: panel.frame - frames.first,
@@ -276,6 +299,8 @@ async function main(argv: readonly string[]): Promise<void> {
       shownAt = (index) => ({
         layers: [{ scene: "", time: frameTime(frames, index), weight: 1 }],
       });
+      blurAt = (index) => shapeBlurShown(frames, index, offsets);
+      whole = Math.max(duration, frames.to);
       panels = spreadFrames(frames.count, options.panels).map((index) => ({
         label: `${frameTime(frames, index).toFixed(2)} s`,
         index,
@@ -287,7 +312,7 @@ async function main(argv: readonly string[]): Promise<void> {
         );
     }
     console.error(
-      `${plan.count} frames, ${options.width}x${options.height} at ${plan.fps} a second (${Number(plan.from.toFixed(6))} s to ${Number(plan.to.toFixed(6))} s)${options.draft ? ", draft" : ""}`,
+      `${plan.count} frames, ${options.width}x${options.height} at ${plan.fps} a second (${Number(plan.from.toFixed(6))} s to ${Number(plan.to.toFixed(6))} s)${options.draft ? ", draft" : ""}${offsets.length > 1 ? `, each the mean of ${offsets.length} pictures over ${options.shutter} of a frame` : ""}`,
     );
 
     // The sound: a WAV as it is, a score rendered here, or (for one scene
@@ -316,6 +341,17 @@ async function main(argv: readonly string[]): Promise<void> {
         );
       unheard(sound.unheard);
       audio = wav(sound.wav);
+    } else if (cues) {
+      // (Mixed for the whole timeline and cut to this part: the WAV begins
+      // at the movie's first frame, so nothing more is cut from its start.)
+      const sound = await soundOfCues(cues, {
+        duration: Math.max(whole, plan.to),
+        from: plan.from,
+        until: plan.to,
+      });
+      unheard(sound.unheard);
+      audio = wav(sound.wav);
+      audioFrom = 0;
     } else if (!audio && !options.silent && sounding) {
       const sound =
         own && known.get(own.scene)?.sound
@@ -375,10 +411,23 @@ async function main(argv: readonly string[]): Promise<void> {
         ...(audioFrom === undefined ? {} : { audioFrom }),
       });
       for (let index = 0; index < plan.count; index++) {
-        const png = await page.evaluate(
-          (shown) => (window as unknown as Held).shapescriptMovie.frame(shown),
-          await ready(shownAt(index)),
-        );
+        // (With no motion blur, a frame is its one picture, as ever.)
+        const pictures =
+          offsets.length > 1 ? distinctShown(blurAt(index)) : [shownAt(index)];
+        const [only] = pictures;
+        for (const picture of pictures) await ready(picture);
+        const png =
+          only && pictures.length === 1
+            ? await page.evaluate(
+                (shown) =>
+                  (window as unknown as Held).shapescriptMovie.frame(shown),
+                only,
+              )
+            : await page.evaluate(
+                (shown) =>
+                  (window as unknown as Held).shapescriptMovie.blurred(shown),
+                pictures,
+              );
         await encoder.write(Buffer.from(png, "base64"));
         if (show && (index % 10 === 9 || index === plan.count - 1))
           process.stderr.write(`\rframe ${index + 1} / ${plan.count}`);

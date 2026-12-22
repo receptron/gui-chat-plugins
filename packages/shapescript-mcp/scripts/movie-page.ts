@@ -7,6 +7,7 @@
 import type { Faces } from "../src/fonts";
 import { aniFilesOf } from "../src/view/ani";
 import { makeStage, type Stage } from "../src/view/stage";
+import { frameSum } from "./movieBlur";
 
 export interface MovieJob {
   /** The name the scene is drawn by afterwards; "" unless given. */
@@ -66,6 +67,9 @@ export interface MoviePage {
   open(job: MovieJob): MovieOpened;
   /** The frame, as a PNG in base64. */
   frame(shown: MovieShown): string;
+  /** One frame with motion blur: the mean of these pictures of it (each the
+   *  frame a little later, `movieBlur.ts`), as a PNG in base64. */
+  blurred(shown: MovieShown[]): string;
   /** Starts an empty sheet. */
   sheet(layout: MovieSheet): void;
   /** Draws a frame into panel `index` of the sheet, with `label` under it. */
@@ -179,6 +183,19 @@ const page: MoviePage = {
   },
   frame(shown) {
     return png(compose(shown));
+  },
+  blurred(shown) {
+    const [only] = shown;
+    if (only && shown.length === 1) return page.frame(only);
+    if (!paper) throw new Error("no movie is open");
+    const { width, height } = paper;
+    const sum = frameSum(width * height);
+    for (const one of shown)
+      sum.add(pen(compose(one)).getImageData(0, 0, width, height).data);
+    const mean = new ImageData(width, height);
+    sum.mean(mean.data);
+    pen(paper).putImageData(mean, 0, 0);
+    return png(paper);
   },
   sheet(layout) {
     const canvas = document.createElement("canvas");
