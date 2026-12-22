@@ -4191,6 +4191,44 @@ depth texels to keep sharp edges from bleeding into the background.
 highlights above threshold near `rayOrigin 0.72 0.88`, normalized from bottom left.
 These shafts are a screen-space effect. The origin stays fixed when the camera moves.
 
+**Film grade.** Four more fields in the same `postprocess` block finish the
+frame after the bloom and the focus above.
+
+```shapescript
+postprocess {
+ look cinematic
+ bloom 0.4
+ grain 0.2
+}
+```
+
+- `vignette 0.4` (0 to 1, default 0) darkens the scene light toward the corners,
+  before tone mapping.
+- `contrast 1.2` (0 to 2, default 1) steepens or flattens the tone-mapped picture
+  about middle grey. Black stays black.
+- `saturation 0.8` (0 to 2, default 1) scales colourfulness. 0 is monochrome.
+- `grain 0.2` (0 to 1, default 0) adds monochrome film grain, weaker in
+  highlights and absent where a transparent canvas is empty. The pattern is a
+  hash of the pixel and of the animation time in 24ths of a second. No clock
+  and no random number is read, so a frame rendered twice at one size is the
+  same frame, a paused model holds its grain, and a model that does not move
+  has one pattern.
+- `look` names a starting point: `neutral` (nothing), `cinematic`, `noir`,
+  `vintage`, `dream` or `vivid`. A look only sets the fields below. Any of them
+  written in the block replaces the look's value, wherever the line is.
+
+| look        | bloom | threshold | radius | contrast | saturation | vignette | grain |
+| ----------- | ----- | --------- | ------ | -------- | ---------- | -------- | ----- |
+| `cinematic` | 0.25  |           |        | 1.12     | 0.9        | 0.35     | 0.12  |
+| `noir`      |       |           |        | 1.35     | 0          | 0.55     | 0.3   |
+| `vintage`   | 0.2   |           | 0.7    | 0.9      | 0.7        | 0.45     | 0.4   |
+| `dream`     | 0.8   | 0.6       | 0.8    | 0.9      | 1.1        | 0.2      |       |
+| `vivid`     |       |           |        | 1.1      | 1.35       |          |       |
+
+A field left at its default (`grain 0`, `vignette 0`, `contrast 1`,
+`saturation 1`, `look neutral`) compiles nothing into the output pass: the block
+draws exactly as it does without the line.
+
 **Sky and clouds.** A sky fills the WebGL background and appears in water reflections.
 It adds no export geometry. Set `sky { sun -.45 .35 -1 }` to point toward
 the sun. Its elevation controls the sky colour and cloud lighting. Use
@@ -5172,3 +5210,11 @@ of the PNG. Leave transparent padding around each design. Up to eight
 layers per surface blend in order before lighting. Decals also work on
 primitives and parametric surfaces. The WebGL view renders them at runtime.
 Mesh downloads do not bake them into the exported material.
+
+## Movie timeline
+
+`compileMovie` cuts named scenes (`.shape` sources) into shots on whole frames: source trims, speed
+ramps, handles, cuts and overlapping `dissolve`, `wipe` and `fadeBlack` transitions.
+`sampleMovieFrame` and `sampleMovieStoryboard` read the result. It is data only: nothing is
+rendered or composited. See [docs/TIMELINE.md](docs/TIMELINE.md) and
+[an example movie](examples/movie/timeline.json).

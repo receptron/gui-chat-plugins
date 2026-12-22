@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add list_shots, search_shots and get_shot for the camera shot library and get_timeline, which compiles a JSON movie to whole frames with a storyboard. See CAMERA-MCP.md.
+
 - View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
 
 - View r37 adds optional part publication, versioned imports, search_parts and get_part. Apply migration 0006 before rollout.

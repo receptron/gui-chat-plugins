@@ -267,6 +267,14 @@ export type {
   CsgEvaluator,
   CsgOperand,
 } from "../shapescript/toThreeJS";
+// A script's `overlay`s (`sceneInfoOf(model).overlays`): where a viewer draws
+// each one's sprites at a time, in a frame of a width.
+export { OVERLAY_HEIGHT, overlayFrame } from "../shapescript/overlay";
+export type {
+  Overlay,
+  OverlayDraw,
+  OverlaySprite,
+} from "../shapescript/overlay";
 export type { SceneNode } from "../shapescript/types";
 export { loadGlb, MAX_GLB_BYTES } from "../shapescript/glb";
 export type { ConversionOptions } from "../shapescript/toThreeJS";
@@ -334,7 +342,12 @@ export type { ShapeReport } from "../shapescript/report";
 // What a viewer draws a model under and from where: the lights the View and
 // the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
 // compare them with. Display only; nothing here touches the DOM.
-export { createPostprocess, type Postprocess } from "../display/postprocess";
+export {
+  POSTPROCESS_LOOKS,
+  createPostprocess,
+  type Postprocess,
+  type PostprocessLook,
+} from "../display/postprocess";
 export {
   createViewerLighting,
   roomEnvironment,
@@ -525,3 +538,43 @@ export type {
 } from "../display/instancing";
 
 export { Survey, surveyLOD } from "../shapescript/survey";
+
+// Named camera moves written out as the `key` lines of a `camera` block: an
+// orbit, a dolly, a crane, a truck, a dolly zoom, a smooth path, and
+// sequences of them (CAMERA-SHOTS.md).
+export {
+  cameraShot,
+  cameraSequence,
+  cameraShotKeyLine,
+  validateCameraShot,
+  validateCameraSequence,
+  listCameraShots,
+  searchCameraShots,
+  getCameraShot,
+  CameraShotError,
+  CAMERA_SHOT_NAMES,
+  MAX_CAMERA_SHOT_KEYS,
+  DEFAULT_CAMERA_SHOT_FOV,
+} from "../movie/cameraShots";
+export type {
+  CameraShotName,
+  CameraShotPreset,
+  CameraShotParam,
+  CameraShotParamKind,
+  CameraShotScript,
+  CameraShotKey,
+  CameraShotPoint,
+  CameraShotTarget,
+  CameraShotEase,
+  CameraShotUnit,
+  CameraShotCommonOptions,
+  CameraShotOptionsMap,
+  OrbitShotOptions,
+  DollyShotOptions,
+  CraneShotOptions,
+  TruckShotOptions,
+  DollyZoomShotOptions,
+  PathShotOptions,
+  CameraSequenceShot,
+  CameraSequenceOptions,
+} from "../movie/cameraShots";

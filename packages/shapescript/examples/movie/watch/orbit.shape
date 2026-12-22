@@ -1,0 +1,675 @@
+// NOVA / 01, shot 3 of 4: ORBIT (10 s). The camera flies a slow arc round
+// the finished watch, from the nine o'clock side to the crown.
+// The film is cut by watch.movie.json; the music is music.shape.
+define T 10
+background 0.006 0.008 0.016
+camera {
+    ease curve
+    key 0 position -6.8 0.6 7.2 target 0 0 0 fov 0.2
+    key 3.3 position -1.2 2.5 9.6 target 0 0 0 fov 0.2
+    key 6.6 position 5.4 1.7 8.2 target 0.2 0 0 fov 0.19
+    key 10 position 8.6 0.5 4.4 target 0.5 0 0 fov 0.17
+}
+postprocess {
+    tone aces
+    exposure 0.95
+    samples 4
+    ao 1.2
+    reach 0.4
+    bloom 0.14
+    threshold 1.5
+    radius 0.5
+    focus 9.8
+    aperture 3
+}
+light { color 0.15 0.16 0.2 }
+light {
+    area 5 4
+    position -5 6 7
+    target 0 0 0
+    color 1 0.96 0.9 7
+}
+light {
+    area 2 6
+    position 7 1 4
+    target 0 0 0
+    color 0.72 0.84 1 3
+}
+light {
+    orientation 0 0.25 0.2
+    color 1 0.95 0.88 0.5
+}
+light {
+    position 0 0 -2
+    target 0 0 -10
+    spread 0.5
+    color 0.16 0.3 0.9 6
+}
+
+// ---- NOVA / 01: the watch (the same lines in every scene of the film) ----
+// Dial toward +z, twelve o'clock toward +y. One unit is about a centimetre.
+detail 64
+define lume (0.78 0.93 0.8)
+define applied (1 0.7 0.3)
+define sapphire (0.002 0.011 0.065)
+define leather (0.085 0.036 0.016)
+define thread (0.86 0.74 0.5)
+define blued (0.06 0.12 0.42)
+define rhodium (0.62 0.64 0.68)
+
+// A wheel of the going train: a rim, four spokes, a hub, a jewel and teeth
+// of module 0.026, so wheels a pitch radius apart mesh.
+define Wheel {
+    option teeth 24
+    define pitch 0.013 * teeth
+    material gold
+    roughness 0.26
+    difference {
+        extrude {
+            size 2 * pitch - 0.05
+            size 1 1 0.035
+            circle
+        }
+        extrude {
+            size 2 * pitch - 0.16
+            size 1 1 0.1
+            circle
+        }
+    }
+    for i in 1 to teeth {
+        group {
+            orientation 2 * i / teeth
+            cube {
+                position 0 pitch 0
+                size 0.036 0.056 0.035
+            }
+        }
+    }
+    for i in 1 to 4 {
+        cube {
+            orientation i / 2 + 0.25
+            size 0.045 2 * pitch - 0.1 0.03
+        }
+    }
+    extrude {
+        size 0.13 0.13 0.045
+        circle
+    }
+    sphere {
+        position 0 0 0.02
+        size 0.06
+        color 0.75 0.03 0.1
+        roughness 0.08
+    }
+}
+
+// The movement: a rhodium main plate, five wheels in mesh, the balance
+// beating at 2 Hz under its bridge, and blued screws.
+define Movement {
+    extrude {
+        position 0 0 0
+        size 3.5 3.5 0.04
+        color rhodium
+        metallicity 1
+        roughness 0.5
+        noise color 0.42 0.44 0.48 scale 0.1 bump 0.25 seed 4
+        circle
+    }
+    for spot in ((-1.35 -0.55) (1.4 0.2) (-0.35 1.42) (-1.1 -1.0) (1.05 -1.1) (0.3 1.05)) {
+        extrude {
+            position spot[0] spot[1] 0.03
+            size 0.12 0.12 0.03
+            color blued
+            metallicity 1
+            roughness 0.2
+            circle
+        }
+        cube {
+            position spot[0] spot[1] 0.046
+            orientation spot[0]
+            size 0.1 0.018 0.004
+            color 0.01 0.02 0.08
+        }
+    }
+    group {
+        position -0.78 0.52 0.06
+        animate {
+            key 0 orientation 0
+            key T orientation 0.1042 * T
+            Wheel {
+                teeth 48
+            }
+        }
+    }
+    group {
+        position 0 0 0.1
+        animate {
+            key 0 orientation 0.04
+            key T orientation 0.04 - 0.2083 * T
+            Wheel {
+                teeth 24
+            }
+        }
+    }
+    group {
+        position 0.72 0.42 0.06
+        animate {
+            key 0 orientation 0
+            key T orientation 0.125 * T
+            Wheel {
+                teeth 40
+            }
+        }
+    }
+    group {
+        position 0.8 -0.3 0.1
+        animate {
+            key 0 orientation 0.06
+            key T orientation 0.06 - 0.3125 * T
+            Wheel {
+                teeth 16
+            }
+        }
+    }
+    group {
+        position 0.4 -0.55 0.06
+        animate {
+            key 0 orientation 0
+            key T orientation 0.25 * T
+            Wheel {
+                teeth 20
+            }
+        }
+    }
+    // The balance and its hairspring
+    group {
+        position 0 -0.82 0.135
+        animate {
+            duration T
+            motion orientation 0.42 * sin(4 * pi * time)
+            torus {
+                size 0.86 0.86 0.07
+                material gold
+            }
+            for i in 0 to 2 {
+                cube {
+                    orientation i * 2 / 3
+                    position 0 0 0
+                    size 0.05 0.8 0.03
+                    material gold
+                }
+            }
+            for i in 0 to 3 {
+                sphere {
+                    position 0.43 * cos(i * pi / 2 + 0.6) 0.43 * sin(i * pi / 2 + 0.6) 0
+                    size 0.07
+                    material gold
+                }
+            }
+            for i in 1 to 4 {
+                torus {
+                    position 0 0 0.03
+                    size 0.11 * i 0.11 * i 0.012
+                    color blued
+                    metallicity 1
+                    roughness 0.25
+                }
+            }
+        }
+    }
+    // The balance bridge, with its jewel and two screws
+    bevel {
+        radius 0.02
+        segments 2
+        cube {
+            position 0 -0.82 0.195
+            orientation 0.13
+            size 1.1 0.13 0.045
+            color rhodium
+            metallicity 1
+            roughness 0.3
+        }
+    }
+    extrude {
+        position 0 -0.82 0.212
+        size 0.15 0.15 0.03
+        material gold
+        circle
+    }
+    sphere {
+        position 0 -0.82 0.225
+        size 0.085
+        color 0.75 0.03 0.1
+        roughness 0.08
+    }
+}
+
+// An applied index: a polished gold bar, chamfered, with a lume strip.
+define Index {
+    bevel {
+        radius 0.022
+        segments 1
+        cube {
+            position 0 1.33 0.29
+            size 0.11 0.4 0.06
+            color applied
+            metallicity 0.86
+            roughness 0.28
+        }
+    }
+    cube {
+        position 0 1.33 0.322
+        size 0.05 0.3 0.006
+        color lume
+        glow 0.14
+    }
+}
+
+// The dial: sunray sapphire blue, opened at six over the balance, with a
+// raised minute track, applied indices filled with lume, and the name.
+define Dial {
+    difference {
+        extrude {
+            position 0 0 0.24
+            size 3.5 3.5 0.04
+            color sapphire
+            metallicity 0.35
+            roughness 0.5
+            finish {
+                reflections 0.08
+                clearcoat 0.3
+                coatRoughness 0.1
+            }
+            circle
+        }
+        extrude {
+            position 0 -0.82 0.24
+            size 1.16 1.16 0.2
+            circle
+        }
+    }
+    torus {
+        position 0 -0.82 0.262
+        size 1.2 1.2 0.06
+        material gold
+    }
+    // The minute track
+    difference {
+        extrude {
+            position 0 0 0.285
+            size 3.5 3.5 0.05
+            color 0.008 0.022 0.085
+            metallicity 0.4
+            roughness 0.45
+            circle
+        }
+        extrude {
+            position 0 0 0.285
+            size 3.22 3.22 0.2
+            circle
+        }
+    }
+    for i in 1 to 60 {
+        group {
+            orientation i / 30
+            cube {
+                position 0 1.68 0.312
+                size 0.014 0.09 0.004
+                color 0.92 0.93 0.95
+            }
+        }
+    }
+    // Six is the opening; twelve is a pair.
+    for i in (1 2 3 4 5 7 8 9 10 11) {
+        group {
+            orientation i / 6
+            Index
+        }
+    }
+    for side in (-0.085 0.085) {
+        Index {
+            position side 0 0
+        }
+    }
+    define brand text "NOVA"
+    extrude {
+        position -brand.bounds.width * 0.15 0.56 0.266
+        size 0.3 0.3 0.012
+        color applied
+        metallicity 0.86
+        roughness 0.28
+        brand
+    }
+    define reference text "/ 01"
+    extrude {
+        position -reference.bounds.width * 0.07 0.34 0.264
+        size 0.14 0.14 0.008
+        color 0.88 0.9 0.94
+        reference
+    }
+}
+
+// A hand: a chamfered gold blade with a lume inlay and a short tail.
+define Hand {
+    option length 1
+    option width 0.12
+    bevel {
+        radius width * 0.49
+        edges z
+        cube {
+            position 0 length / 2 - 0.16 0
+            size width length + 0.32 0.022
+            color applied
+            metallicity 0.86
+            roughness 0.28
+        }
+    }
+    cube {
+        position 0 length * 0.58 0.012
+        size width * 0.42 length * 0.6 0.004
+        color lume
+        glow 0.14
+    }
+}
+
+// The hands stand at ten past ten; the seconds hand sweeps.
+define Hands {
+    group {
+        position 0 0 0.35
+        orientation 1.695
+        Hand {
+            length 0.92
+            width 0.17
+        }
+    }
+    group {
+        position 0 0 0.38
+        orientation 0.283
+        Hand {
+            length 1.42
+            width 0.125
+        }
+    }
+    group {
+        position 0 0 0.41
+        animate {
+            key 0 orientation 1.3
+            key T orientation 1.3 + T / 30
+            cube {
+                position 0 0.55 0
+                size 0.022 2.1 0.012
+                color applied
+                metallicity 0.86
+                roughness 0.28
+            }
+            extrude {
+                position 0 -0.36 0
+                size 0.13 0.13 0.012
+                color applied
+                metallicity 0.86
+                roughness 0.28
+                circle
+            }
+            sphere {
+                position 0 1.2 0.004
+                size 0.055
+                color lume
+                glow 0.5
+            }
+        }
+    }
+    bevel {
+        radius 0.03
+        segments 4
+        rim +z
+        extrude {
+            position 0 0 0.4
+            size 0.2 0.2 0.1
+            material gold
+            circle
+        }
+    }
+}
+
+// The case: a satin band cut for the movement, a caseback, four lugs
+// with their screws and spring bars, and the crown guards.
+define CaseBody {
+    extrude {
+        position 0 0 -0.012
+        size 3.5 3.5 0.02
+        color 0.025 0.025 0.03
+        roughness 0.6
+        circle
+    }
+    difference {
+        bevel {
+            radius 0.14
+            segments 8
+            extrude {
+                size 4.3 4.3 0.9
+                material gold
+                roughness 0.3
+                circle
+            }
+        }
+        extrude {
+            position 0 0 0.3
+            size 3.56 3.56 0.64
+            circle
+        }
+    }
+    bevel {
+        radius 0.05
+        segments 4
+        rim -z
+        extrude {
+            position 0 0 -0.5
+            size 3.7 3.7 0.12
+            material gold
+            circle
+        }
+    }
+    for side in (-1 1) {
+        for x in (-1.36 1.36) {
+            bevel {
+                radius 0.16
+                segments 6
+                cube {
+                    position x side * 2.08 -0.12
+                    orientation 0 0 side * 0.07
+                    size 0.5 1.25 0.56
+                    material gold
+                }
+            }
+            extrude {
+                position x + sign(x) * 0.252 side * 2.38 -0.17
+                orientation 0 0.5 0
+                size 0.17 0.17 0.02
+                material gold
+                roughness 0.3
+                circle
+            }
+            cube {
+                position x + sign(x) * 0.263 side * 2.38 -0.17
+                orientation 0 0 0.3
+                size 0.006 0.13 0.022
+                color 0.12 0.07 0.02
+            }
+        }
+        cylinder {
+            position 0 side * 2.38 -0.17
+            orientation 0.5
+            size 0.12 2.3 0.12
+            material gold
+        }
+        bevel {
+            radius 0.09
+            segments 4
+            cube {
+                position 2.1 side * 0.47 0
+                orientation side * 0.08
+                size 0.34 0.3 0.42
+                material gold
+            }
+        }
+    }
+}
+
+// The bezel: a polished ring with a coin edge, and the sapphire crystal.
+define Bezel {
+    difference {
+        bevel {
+            radius 0.1
+            segments 8
+            rim +z
+            extrude {
+                position 0 0 0.56
+                size 4.12 4.12 0.22
+                material gold
+                circle
+            }
+        }
+        extrude {
+            position 0 0 0.56
+            size 3.5 3.5 0.4
+            circle
+        }
+    }
+    for i in 1 to 72 {
+        group {
+            orientation i / 36
+            cylinder {
+                position 0 2.045 0.52
+                orientation 0 0 0.5
+                size 0.1 0.13 0.1
+                color applied
+                metallicity 0.8
+                roughness 0.3
+            }
+        }
+    }
+    bevel {
+        radius 0.04
+        segments 4
+        rim +z
+        extrude {
+            position 0 0 0.56
+            size 3.5 3.5 0.08
+            color 0.8 0.9 1
+            opacity 0.07
+            roughness 0.03
+            circle
+        }
+    }
+}
+
+// The crown at three: a stem, a fluted barrel with a bevelled cap, and a
+// sapphire cabochon.
+define Crown {
+    group {
+        position 2.1 0 0
+        orientation 0 -0.5 0
+        extrude {
+            position 0 0 0.1
+            size 0.3 0.3 0.24
+            material gold
+            roughness 0.3
+            circle
+        }
+        bevel {
+            radius 0.1
+            segments 6
+            rim +z
+            extrude {
+                position 0 0 0.42
+                size 0.66 0.66 0.44
+                material gold
+                circle
+            }
+        }
+        for i in 1 to 22 {
+            group {
+                orientation i / 11
+                cylinder {
+                    position 0 0.33 0.38
+                    orientation 0 0 0.5
+                    size 0.055 0.3 0.055
+                    material gold
+                }
+            }
+        }
+        sphere {
+            position 0 0 0.62
+            size 0.26 0.26 0.12
+            color 0.02 0.07 0.4
+            roughness 0.05
+            metallicity 0.3
+        }
+    }
+}
+
+// One strap: padded leather curving behind the wrist side, saddle
+// stitched. The second is the first, turned half way round.
+define Strap {
+    define bend 4.4
+    define sweep 1.1
+    define steps 22
+    group {
+        orientation 0 -0.5 0
+        for layer in ((2.2 0.13) (1.56 0.17)) {
+            extrude {
+                size 1 1 layer[0]
+                color leather
+                roughness 0.62
+                noise color 0.06 0.022 0.01 scale 0.22 bump 0.9 seed 2
+                path {
+                    for i in 0 to steps {
+                        define a sweep * i / steps
+                        point 0.17 + bend - (bend + layer[1]) * cos(a) 2.3 + (bend + layer[1]) * sin(a)
+                    }
+                    for i in 0 to steps {
+                        define a sweep * (steps - i) / steps
+                        point 0.17 + bend - (bend - 0.13) * cos(a) 2.3 + (bend - 0.13) * sin(a)
+                    }
+                    point 0.17 - 0.13 2.3
+                }
+            }
+        }
+    }
+    for i in 1 to 30 {
+        define a sweep * (i - 0.5) / 31
+        for x in (-0.94 0.94) {
+            cube {
+                position x 2.3 + (bend + 0.132) * sin(a) -0.17 - bend + (bend + 0.132) * cos(a)
+                orientation 0 0 a / pi
+                size 0.022 0.085 0.012
+                color thread
+                roughness 0.8
+            }
+        }
+    }
+}
+
+define Watch {
+    Movement
+    Dial
+    Hands
+    CaseBody
+    Bezel
+    Crown
+    Strap
+    group {
+        orientation 1
+        Strap
+    }
+}
+// ---- end of the watch ----
+
+// ---- the scene ----
+cube {
+    position 0 0 -10
+    size 90 60 0.2
+    color 0.004 0.006 0.015
+    roughness 0.85
+}
+Watch

@@ -14,6 +14,8 @@ import {
   createViewerLighting,
   disposeObject3D,
   motionReach,
+  OVERLAY_HEIGHT,
+  overlayFrame,
   parseShapeScript,
   prefersReducedMotion,
   sceneInfoOf,
@@ -152,6 +154,7 @@ export function makeStage(holder: HTMLElement): Stage {
   const screen = new THREE.OrthographicCamera(0, 1, 1, 0, 0, 2);
   screen.position.z = 1;
   const labels: Array<(t: number, w: number) => void> = [];
+  const inks: { dispose(): void }[] = [];
   let detail: ReturnType<typeof surveyLOD> | undefined;
   const renderScene = () => {
     detail?.(camera.position);
@@ -159,10 +162,10 @@ export function makeStage(holder: HTMLElement): Stage {
     else renderer.render(scene, camera);
     if (labels.length) {
       const canvas = renderer.domElement;
-      const width = (1080 * canvas.width) / canvas.height;
+      const width = (OVERLAY_HEIGHT * canvas.width) / canvas.height;
       for (const label of labels) label(playback?.time ?? 0, width);
       screen.right = width;
-      screen.top = 1080;
+      screen.top = OVERLAY_HEIGHT;
       screen.updateProjectionMatrix();
       const auto = renderer.autoClear;
       renderer.autoClear = false;
@@ -183,6 +186,7 @@ export function makeStage(holder: HTMLElement): Stage {
     release(titles);
     titles.clear();
     labels.length = 0;
+    for (const ink of inks.splice(0)) ink.dispose();
     fx?.dispose();
     fx = undefined;
     playback?.dispose();
@@ -283,79 +287,88 @@ export function makeStage(holder: HTMLElement): Stage {
       scene.add(display.object);
       const info = sceneInfoOf(group);
       for (const c of info.overlays ?? []) {
-        if (!c.shapes.length) continue;
-        // Supersample once, then mipmap for smooth lettering even if the
-        // WebGL surface or movie target has no multisampling.
-        const paths = c.shapes.map((shape) => shape.extractPoints(1));
-        const box = new THREE.Box2();
-        for (const path of paths)
-          for (const point of path.shape) box.expandByPoint(point);
-        const { x: span, y: height } = box.getSize(new THREE.Vector2());
-        const resolution = Math.min(
-          c.size * 3,
-          4092 / span,
-          2044 / height,
-          Math.sqrt(1500000 / (span * height)),
-        );
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(span * resolution) + 4;
-        canvas.height = Math.ceil(height * resolution) + 4;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw Error("Canvas unavailable");
-        ctx.setTransform(
-          resolution,
-          0,
-          0,
-          -resolution,
-          2 - box.min.x * resolution,
-          2 + box.max.y * resolution,
-        );
-        ctx.fillStyle = "white";
-        for (const path of paths) {
-          ctx.beginPath();
-          for (const ring of [path.shape, ...path.holes]) {
-            ring.forEach((p, i) =>
-              i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
-            );
-            ctx.closePath();
+        // Each sprite (a title, a unit of one, a shape, a bar) once:
+        // supersampled, then mipmapped for smooth edges even if the WebGL
+        // surface or movie target has no multisampling. Many share a budget.
+        const budget = Math.min(1500000, 6000000 / c.sprites.length);
+        const sprites = c.sprites.map((sprite) => {
+          const [left, bottom, right, top] = sprite.box;
+          const span = right - left;
+          const height = top - bottom;
+          const resolution = Math.min(
+            c.size * 3,
+            4092 / span,
+            2044 / height,
+            Math.sqrt(budget / (span * height)),
+          );
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(span * resolution) + 4;
+          canvas.height = Math.ceil(height * resolution) + 4;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw Error("Canvas unavailable");
+          ctx.setTransform(
+            resolution,
+            0,
+            0,
+            -resolution,
+            2 - left * resolution,
+            2 + top * resolution,
+          );
+          ctx.fillStyle = "white";
+          for (const path of sprite.shapes.map((s) => s.extractPoints(1))) {
+            ctx.beginPath();
+            for (const ring of [path.shape, ...path.holes]) {
+              ring.forEach((p, i) =>
+                i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
+              );
+              ctx.closePath();
+            }
+            ctx.fill("evenodd");
           }
-          ctx.fill("evenodd");
-        }
-        const geometry = new THREE.PlaneGeometry(
-          canvas.width / resolution,
-          canvas.height / resolution,
-        );
-        const ink = new THREE.MeshBasicMaterial({
-          color: c.color,
-          map: new THREE.CanvasTexture(canvas),
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-          toneMapped: false,
-        });
-        const mesh = new THREE.Mesh(geometry, ink);
-        titles.add(mesh);
-        labels.push((t, w) => {
-          const scale = Math.min(c.size, (w * 0.96) / span);
-          mesh.scale.setScalar(scale);
-          mesh.position.set(
-            c.x * w +
-              ((c.align === "left" ? 1 : c.align === "right" ? -1 : 0) *
-                span *
-                scale) /
-                2,
-            (1 - c.y) * 1080,
-            0,
-          );
-          mesh.visible = t >= c.start && t < c.end;
-          ink.opacity = Math.max(
-            0,
-            Math.min(
-              1,
-              c.fadein ? (t - c.start) / c.fadein : 1,
-              c.fadeout ? (c.end - t) / c.fadeout : 1,
+          const made = {
+            geometry: new THREE.PlaneGeometry(
+              canvas.width / resolution,
+              canvas.height / resolution,
             ),
-          );
+            map: new THREE.CanvasTexture(canvas),
+          };
+          // (A counter's digits are not all on a mesh when it is taken down.)
+          inks.push(made.geometry, made.map);
+          return made;
+        });
+        const meshes: THREE.Mesh<
+          THREE.PlaneGeometry,
+          THREE.MeshBasicMaterial
+        >[] = [];
+        labels.push((t, w) => {
+          const draws = overlayFrame(c, t, w);
+          draws.forEach((d, i) => {
+            const made = sprites[d.sprite];
+            if (!made) return;
+            let mesh = meshes[i];
+            if (!mesh) {
+              mesh = new THREE.Mesh(
+                made.geometry,
+                new THREE.MeshBasicMaterial({
+                  color: c.color,
+                  map: made.map,
+                  transparent: true,
+                  depthTest: false,
+                  depthWrite: false,
+                  toneMapped: false,
+                }),
+              );
+              meshes[i] = mesh;
+              titles.add(mesh);
+            }
+            mesh.geometry = made.geometry;
+            mesh.material.map = made.map;
+            mesh.material.opacity = d.opacity;
+            mesh.position.set(d.x, d.y, 0);
+            mesh.scale.set(d.sx, d.sy, 1);
+            mesh.rotation.z = d.rotation;
+          });
+          meshes.forEach((mesh, i) => (mesh.visible = i < draws.length));
         });
       }
       if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
