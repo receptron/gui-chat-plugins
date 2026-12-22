@@ -4,6 +4,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { transformSync } from "esbuild";
+import { packStrings } from "./pack-strings.mjs";
 
 const here = join(import.meta.dirname, "..");
 const page = readFileSync(join(here, "src/view/view.html"), "utf8");
@@ -12,10 +13,11 @@ const style = transformSync(
   { loader: "css", minify: true },
 ).code;
 const built = join(here, "dist/view-script.js");
-// The final inline module has no further tree-shaking stage.
-const script = readFileSync(built, "utf8").replace(
-  /\/\*\s*[@#]__PURE__\s*\*\//g,
-  "",
+// The final inline module has no further tree-shaking stage. Its longer
+// strings are then kept deflated (pack-strings.mjs): the page is answered as
+// text, by the byte, and a host has a most it will take.
+const script = packStrings(
+  readFileSync(built, "utf8").replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""),
 );
 
 // Inside a <script> element the HTML parser reads two things in the text:
