@@ -416,3 +416,107 @@ describe("examples/overlays", () => {
     }
   });
 });
+
+describe("examples/overlays/timeline-ja", () => {
+  const script = readFileSync(
+    join(import.meta.dirname, "../examples/overlays/timeline-ja.shape"),
+    "utf8",
+  );
+  // Every character the script has, in both weights it asks for.
+  const glyphs = face([...new Set(script)].join(""));
+  const model = astToThreeJS(parseShapeScript(script), {
+    fonts: { "Noto Sans JP": glyphs, "Noto Sans JP 700": glyphs },
+  });
+  const info = sceneInfoOf(model);
+  const overlays = info.overlays ?? [];
+  const FRAMES = [1920, 1080, 607.5];
+  const at = (i: number): Overlay => {
+    const c = overlays[i];
+    assert.ok(c);
+    return c;
+  };
+  const [HEADING, AXIS, BARS, LINE, CAPTION, COUNT] = [1, 3, 10, 11, 12, 13];
+  const YEARS = [5, 7, 9];
+
+  it("builds with nothing reported and lasts 10 s", () => {
+    assert.deepEqual(info.warnings, []);
+    assert.equal(animationOf(model)?.duration, 10);
+    assert.equal(overlays.length, 14);
+    assert.ok(overlays.every((c) => c.safe === "auto"));
+  });
+
+  it("keeps every overlay inside each frame's safe area throughout", () => {
+    for (const width of FRAMES)
+      for (let t = 0; t <= 10; t += 0.25)
+        overlays.forEach((c, i) => {
+          const [l, top, r, b] = overlayPlacement(c, width).margins;
+          for (const d of overlayFrame(c, t, width)) {
+            // (A turned sprite is read by its centre.)
+            const [x0, y0, x1, y1] = d.rotation
+              ? [d.x, d.y, d.x, d.y]
+              : edges(c, d);
+            assert.ok(
+              x0 >= l * width - 1e-6 &&
+                x1 <= (1 - r) * width + 1e-6 &&
+                y0 >= b * 1080 - 1e-6 &&
+                y1 <= (1 - top) * 1080 + 1e-6,
+              `overlay ${i} at ${t}s in ${width}: ${[x0, y0, x1, y1].join(" ")}`,
+            );
+          }
+        });
+  });
+
+  it("shrinks nothing to fit: each stands at the size its frame gives it", () => {
+    for (const width of FRAMES)
+      for (const i of [0, HEADING, ...YEARS, BARS, LINE, CAPTION, COUNT]) {
+        const c = at(i);
+        const [d] = overlayFrame(c, 9, width);
+        assert.ok(d);
+        near(d.sy, overlayPlacement(c, width).size, `overlay ${i} in ${width}`);
+      }
+  });
+
+  it("stands the heading, the years, the chart and the count apart", () => {
+    for (const width of FRAMES) {
+      const boxes = [HEADING, ...YEARS, BARS, CAPTION, COUNT].map((i) =>
+        around(at(i), overlayFrame(at(i), 9, width)),
+      );
+      boxes.forEach((a, i) =>
+        boxes
+          .slice(i + 1)
+          .forEach((b, j) =>
+            assert.ok(
+              a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1],
+              `${i} and ${i + 1 + j} overlap in ${width}`,
+            ),
+          ),
+      );
+      // The years hang under a level axis, and the line lies over its bars.
+      const [axis] = overlayFrame(at(AXIS), 9, width);
+      assert.ok(axis);
+      near(axis.rotation ?? 0, 0);
+      for (const b of boxes.slice(1, 4)) assert.ok(b[3] < axis.y);
+      const [bars, line] = [BARS, LINE].map((i) =>
+        overlayPlacement(at(i), width),
+      );
+      assert.deepEqual(
+        [line?.x, line?.y, line?.size],
+        [bars?.x, bars?.y, bars?.size],
+      );
+    }
+  });
+
+  it("brings the years in from the oldest, then counts up to 78,000万km", () => {
+    const shown = (t: number) =>
+      YEARS.map((i) => overlayFrame(at(i), t, 1920).length);
+    assert.deepEqual(shown(1.9), [0, 0, 0]);
+    assert.deepEqual(shown(2.5), [2, 0, 0]);
+    assert.deepEqual(shown(3.3), [2, 2, 0]);
+    assert.deepEqual(shown(4.1), [2, 2, 2]);
+    const counter = at(COUNT).counter;
+    assert.ok(counter);
+    assert.equal(counterText(counter, 0), "0万km");
+    assert.equal(counterText(counter, 2.5), "78,000万km");
+    assert.deepEqual(overlayFrame(at(COUNT), 9.5, 1920), []);
+  });
+});

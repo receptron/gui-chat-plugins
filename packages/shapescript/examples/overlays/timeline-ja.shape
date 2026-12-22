@@ -1,0 +1,271 @@
+// An infographic timeline in Japanese, over a ringed planet: a chapter
+// heading, three milestones on an axis, a chart and a count-up. The probe
+// and its numbers are invented. Every overlay sits inside `safe auto`; the
+// heading and the axis keep their places in every frame, and the tall and
+// square frames make room for the chart and the count under them.
+// See OVERLAYS.md.
+background .02 .03 .07
+camera {
+ position 0 1.4 9
+ target 0 -.4 0
+ fov .2
+}
+light {color .35}
+light {
+ orientation 0 -.2 -.3
+ color 1 .9 .8 1.2
+}
+animate {
+ key 0 orientation .05 0 .04
+ key 10 orientation .05 .4 .04
+ sphere {
+  size 1.3
+  color #14274D
+ }
+ cylinder {
+  size 2.6 .02 2.6
+  color #1C3564
+ }
+}
+
+// The chapter, its heading cut into words, and a rule drawn on under it.
+overlay {
+ text "第2章"
+ font "Noto Sans JP"
+ weight 700
+ size 34
+ portraitSize 28
+ color #FFC857
+ slide 30
+ x .5
+ y 0
+ safe auto
+ start .2
+ fadeIn .4
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ text "探査機ノヴァの航跡"
+ font "Noto Sans JP"
+ weight 700
+ size 72
+ portraitSize 52
+ by word
+ stagger .15
+ rise 30
+ x .5
+ y .1
+ safe auto
+ start .4
+ fadeIn .5
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ shape line
+ x .3
+ y .165
+ to .7 .165
+ thickness 4
+ color #FFC857
+ safe auto
+ start .9
+ fadeIn .6
+ end 9.5
+ fadeOut .5
+}
+
+// The axis, drawn from left to right, and a dot and a year as it passes.
+overlay {
+ shape line
+ x .08
+ y .29
+ to .92 .29
+ thickness 3
+ color #8FA3C8
+ safe auto
+ start 1.5
+ fadeIn 3
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ shape ellipse
+ width 22
+ height 22
+ color #FFC857
+ pop .2
+ x .2
+ y .29
+ safe auto
+ start 1.9
+ fadeIn .3
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ text "2031年\n打ち上げ"
+ font "Noto Sans JP"
+ weight 700
+ size 40
+ portraitSize 30
+ by line
+ stagger .2
+ rise 20
+ x .2
+ y .37
+ safe auto
+ start 2
+ fadeIn .4
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ shape ellipse
+ width 22
+ height 22
+ color #FFC857
+ pop .2
+ x .5
+ y .29
+ safe auto
+ start 2.7
+ fadeIn .3
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ text "2034年\n火星通過"
+ font "Noto Sans JP"
+ weight 700
+ size 40
+ portraitSize 30
+ by line
+ stagger .2
+ rise 20
+ x .5
+ y .37
+ safe auto
+ start 2.8
+ fadeIn .4
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ shape ellipse
+ width 22
+ height 22
+ color #FFC857
+ pop .2
+ x .8
+ y .29
+ safe auto
+ start 3.5
+ fadeIn .3
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ text "2038年\n木星到達"
+ font "Noto Sans JP"
+ weight 700
+ size 40
+ portraitSize 30
+ by line
+ stagger .2
+ rise 20
+ x .8
+ y .37
+ safe auto
+ start 3.6
+ fadeIn .4
+ end 9.5
+ fadeOut .5
+}
+
+// The distance a year, as bars, and the speed as a line over them.
+overlay {
+ chart bars
+ values 2 4 5 7 9 10 12 15
+ max 15
+ width 520
+ height 240
+ gap .3
+ color #3FB8AF
+ align left
+ x 0
+ y .8
+ squareSize .75
+ squareY .82
+ portraitSize .85
+ portraitY .64
+ safe auto
+ start 4.4
+ fadeIn .5
+ stagger .1
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ chart line
+ values 3 6 5 8 9 11 12 14
+ max 15
+ width 520
+ height 240
+ thickness 5
+ color #FFFFFF
+ align left
+ x 0
+ y .8
+ squareSize .75
+ squareY .82
+ portraitSize .85
+ portraitY .64
+ safe auto
+ start 5.2
+ fadeIn 1.2
+ end 9.5
+ fadeOut .5
+}
+
+// What the count is of, and the count: 7億8,000万 km, in units of 万.
+overlay {
+ text "総航行距離"
+ font "Noto Sans JP"
+ size 36
+ portraitSize 28
+ color #8FA3C8
+ align right
+ x 1
+ y .72
+ squareY .76
+ portraitY .83
+ safe auto
+ start 5.6
+ fadeIn .4
+ end 9.5
+ fadeOut .5
+}
+overlay {
+ counter 78000
+ text "{}万km"
+ font "Noto Sans JP"
+ weight 700
+ separator ","
+ duration 2.5
+ size 110
+ squareSize 78
+ portraitSize 72
+ color #FFC857
+ align right
+ x 1
+ y .84
+ squareY .88
+ portraitY 1
+ safe auto
+ start 5.8
+ fadeIn .3
+ end 9.5
+ fadeOut .5
+}
