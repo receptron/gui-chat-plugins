@@ -16,6 +16,7 @@ import {
   parseShapeScript,
   sampleMovieFrame,
   sceneInfoOf,
+  searchCameraShots,
   type MovieFrameLayer,
   type MovieSpec,
   type MovieTimeline,
@@ -23,6 +24,7 @@ import {
 } from "@gui-chat-plugin/shapescript";
 import { renderModelAudio } from "@gui-chat-plugin/shapescript/sound";
 import { makeStage, type Stage } from "../src/view/stage";
+import { applyCameraShot, changedShapes } from "./camera";
 import {
   MOST_MOVIE_BYTES,
   MOST_NAME_LENGTH,
@@ -88,16 +90,23 @@ const ctx = preview.getContext("2d") as CanvasRenderingContext2D;
 const track = $("track");
 const lanes = $("lanes");
 
-/** What the page edits: the movie, and the two tracks kept in files of their
- *  own. One history holds all three. */
+/** What the page edits: the movie, the two tracks kept in files of their
+ *  own, and the shapes given a camera (their whole text, by their path in the
+ *  folder). One history holds them all. */
 interface Doc {
   spec: MovieSpec;
   cues: CueSheet;
   subtitles: readonly Subtitle[];
+  shapes: Readonly<Record<string, string>>;
 }
 type Part = keyof Doc;
-const PARTS = ["spec", "cues", "subtitles"] as const;
-const PART_NAMES = { spec: "movie", cues: "cues", subtitles: "subtitles" };
+const PARTS = ["spec", "cues", "subtitles", "shapes"] as const;
+const PART_NAMES = {
+  spec: "movie",
+  cues: "cues",
+  subtitles: "subtitles",
+  shapes: "shapes",
+};
 
 let history: History<Doc> | undefined;
 let timeline: MovieTimeline | undefined;
@@ -115,6 +124,11 @@ let message = "";
 /** The chosen folder's `.shape` files by path, and each scene's script. */
 const shapeFiles = new Map<string, File>();
 const scripts = new Map<string, string>();
+/** Each scene's file in the folder, and each file's text as it was read. */
+const paths = new Map<string, string>();
+const fileTexts = new Map<string, string>();
+/** A camera being tried on a shape: drawn, and in no history yet. */
+let pending: { path: string; text: string } | undefined;
 const stages = new Map<string, { stage: Stage; holder: HTMLElement }>();
 /** Scenes whose script did not build, and why. */
 const broken = new Map<string, string>();
@@ -146,6 +160,37 @@ function dropStages(): void {
   stages.clear();
   broken.clear();
   measured.clear();
+}
+
+/** The shapes read are forgotten, and a camera being tried with them. */
+function forgetShapes(): void {
+  dropStages();
+  scripts.clear();
+  paths.clear();
+  fileTexts.clear();
+  pending = undefined;
+}
+
+/** A shape's text as the page now has it: its file's, or with the camera it
+ *  was given. */
+const shapeText = (path: string): string | undefined =>
+  history?.present.shapes[path] ?? fileTexts.get(path);
+
+/** Each scene's script made what its shape's text now is (a camera tried,
+ *  applied or undone): one that changed is built again, and measured. */
+function syncShapes(): void {
+  for (const [scene, path] of paths) {
+    const text = pending?.path === path ? pending.text : shapeText(path);
+    if (text === undefined || scripts.get(scene) === text) continue;
+    scripts.set(scene, text);
+    const old = stages.get(scene);
+    old?.stage.dispose();
+    old?.holder.remove();
+    stages.delete(scene);
+    broken.delete(scene);
+    measured.delete(scene);
+    stageFor(scene);
+  }
 }
 
 /** The stage a scene is drawn on, built when first asked for; or why not. */
@@ -361,6 +406,7 @@ function select(index: number): void {
 /** The page made again from the movie as it now is. */
 function rebuild(): void {
   if (!history) return;
+  syncShapes();
   // As it will render: with the shapes' lengths as measured, where they fit.
   const made = renderCheck(history.present.spec).timeline;
   timeline = made;
@@ -403,6 +449,8 @@ function rebuild(): void {
   $<HTMLButtonElement>("undo").disabled = history.past.length === 0;
   $<HTMLButtonElement>("redo").disabled = history.future.length === 0;
   $<HTMLFieldSetElement>("inspector").disabled = false;
+  $<HTMLButtonElement>("shot-cancel").disabled = !pending;
+  $<HTMLButtonElement>("save-shapes").disabled = !unsaved().includes("shapes");
   const edited = unsaved().map((part) => PART_NAMES[part]);
   $("title").textContent =
     `${made.name ?? fileName} · ${made.fps} fps · ${made.frames} frames (${made.seconds.toFixed(2)} s)` +
@@ -420,6 +468,7 @@ function apply(
   then = selected,
 ): void {
   if (!history || !timeline) return;
+  pending = undefined;
   try {
     const before = history.present.spec;
     const next = edit(before, timeline);
@@ -442,8 +491,69 @@ function apply(
 
 function travel(step: (history: History<Doc>) => History<Doc>): void {
   if (!history) return;
+  pending = undefined;
   history = step(history);
   message = "";
+  rebuild();
+}
+
+// ---- Camera --------------------------------------------------------------
+
+/** The presets the search finds, best first: those that need no more than a
+ *  name (a `path` needs its points, which are an edit to the file). */
+function listShots(): void {
+  const found = searchCameraShots(input("shot-search").value).filter(
+    (preset) => !preset.params.some((param) => param.required),
+  );
+  $("shot-preset").replaceChildren(
+    ...found.map((preset) => {
+      const option = new Option(preset.title, preset.name);
+      option.title = preset.description;
+      return option;
+    }),
+  );
+  for (const id of ["shot-preview", "shot-apply"])
+    $<HTMLButtonElement>(id).disabled = found.length === 0;
+}
+
+/** The chosen preset as the camera of the selected shot's shape, over the
+ *  span of the source the shot plays: tried on the stage (`keep` false), where
+ *  **Cancel** puts the shape back, or applied, as an edit undo takes back. The
+ *  file is not written until its shapes are saved. */
+function shoot(keep: boolean): void {
+  const shot = timeline?.shots[selected];
+  if (!history || !shot) return;
+  pending = undefined;
+  try {
+    const path = paths.get(shot.scene);
+    const source = path === undefined ? undefined : shapeText(path);
+    if (path === undefined || source === undefined)
+      throw new Error(
+        `No shape for scene "${shot.scene}": choose the folder that holds it.`,
+      );
+    const span = shot.sourceOut - shot.sourceIn;
+    const made = applyCameraShot(source, input("shot-preset").value, {
+      start: Math.max(0, shot.sourceIn),
+      duration: span > 0 ? span : 4,
+    });
+    const what = `${made.shot.shots.join(", ")} on ${path} (${made.replaced === null ? "a camera block added" : "its camera block replaced"})`;
+    if (keep) {
+      const { spec } = history.present;
+      const before = renderCheck(spec);
+      const shapes = { ...history.present.shapes, [path]: made.text };
+      history = commit(history, { ...history.present, shapes });
+      syncShapes();
+      const lost = newlyUnrenderable(before, renderCheck(spec));
+      message =
+        `Applied ${what}: Save shapes… writes it, undo takes it back.` +
+        (lost.length ? ` ${lost.join(", ")} cannot render now.` : "");
+    } else {
+      pending = { path, text: made.text };
+      message = `Trying ${what}: Apply keeps it, Cancel puts the shape back.`;
+    }
+  } catch (error) {
+    message = errorText(error);
+  }
   rebuild();
 }
 
@@ -664,6 +774,7 @@ function change(
   kind = item?.kind,
 ): void {
   if (!history) return;
+  pending = undefined;
   try {
     const { index, ...parts } = edit(history.present);
     history = commit(history, { ...history.present, ...parts });
@@ -683,8 +794,7 @@ function change(
  *  began meanwhile, which then has the page. */
 async function linkShapes(): Promise<boolean> {
   const mine = ++linking;
-  dropStages();
-  scripts.clear();
+  forgetShapes();
   if (!history) return true;
   const { scenes } = history.present.spec;
   const found = resolveSources(scenes, [...shapeFiles.keys()]);
@@ -701,7 +811,12 @@ async function linkShapes(): Promise<boolean> {
     }
   }
   if (mine !== linking) return false;
-  for (const [scene, script] of read) scripts.set(scene, script);
+  for (const [scene, script] of read) {
+    const path = found.get(scene) ?? "";
+    paths.set(scene, path);
+    fileTexts.set(path, script);
+    scripts.set(scene, shapeText(path) ?? script);
+  }
   for (const [scene, why] of unread) {
     scripts.set(scene, "");
     broken.set(scene, why);
@@ -722,7 +837,12 @@ async function openMovie(file: File): Promise<void> {
     if (file.size > MOST_MOVIE_BYTES) throw new Error("The movie is too large");
     const spec = parseMovie(await file.text());
     setPlaying(false);
-    history = startHistory<Doc>({ spec, cues: NO_CUES, subtitles: [] });
+    history = startHistory<Doc>({
+      spec,
+      cues: NO_CUES,
+      subtitles: [],
+      shapes: {},
+    });
     saved = history.present;
     fileName = file.name;
     const stem = file.name.replace(/(\.movie)?\.json$/i, "");
@@ -738,8 +858,7 @@ async function openMovie(file: File): Promise<void> {
     return;
   }
   // Shown at once, as slates; then with its shapes, read and measured.
-  dropStages();
-  scripts.clear();
+  forgetShapes();
   rebuild();
   if (await linkShapes()) rebuild();
 }
@@ -798,7 +917,9 @@ async function write(
   return name;
 }
 
-/** The movie, or one of its tracks, written to its own file. */
+/** The movie, one of its tracks, or the shapes given a camera, each written
+ *  to a file of its own: a shape under its own name, wherever its user says
+ *  (over the file it was read from only where they choose that file). */
 async function save(part: Part = "spec"): Promise<void> {
   if (!history || !saved) return;
   const doc = history.present;
@@ -806,6 +927,16 @@ async function save(part: Part = "spec"): Promise<void> {
   try {
     if (part === "spec")
       fileName = await write(serializeMovie(doc.spec), fileName, ...json);
+    else if (part === "shapes")
+      for (const [path, text] of changedShapes(doc.shapes, saved.shapes, (at) =>
+        fileTexts.get(at),
+      ))
+        await write(
+          text,
+          path.split("/").pop() ?? path,
+          "text/plain",
+          ".shape",
+        );
     else if (part === "cues")
       trackNames.cues = await write(
         serializeCues(doc.cues),
@@ -820,7 +951,11 @@ async function save(part: Part = "spec"): Promise<void> {
         ".vtt",
       );
     saved = { ...saved, [part]: doc[part] };
-    message = "";
+    // (A movie's file has none of its shapes in it.)
+    message =
+      part === "spec" && unsaved().includes("shapes")
+        ? "The movie was saved, but not the shapes given a camera: Save shapes… writes them."
+        : "";
   } catch (error) {
     if ((error as Error).name === "AbortError") return;
     message = `Not saved. ${errorText(error)}`;
@@ -837,6 +972,7 @@ async function openTrack(
   if (!history || !saved) return;
   try {
     if (file.size > MOST_TRACK_BYTES) throw new Error("The file is too large");
+    pending = undefined;
     const text = await file.text();
     const read = part === "cues" ? parseCues(text) : parseVtt(text);
     history = commit(history, { ...history.present, [part]: read });
@@ -878,6 +1014,16 @@ input("shape-files").onchange = (event) => {
   void openShapes(files);
 };
 $("save").onclick = () => void save();
+$("save-shapes").onclick = () => void save("shapes");
+input("shot-search").oninput = listShots;
+listShots();
+$("shot-preview").onclick = () => shoot(false);
+$("shot-apply").onclick = () => shoot(true);
+$("shot-cancel").onclick = () => {
+  pending = undefined;
+  message = "";
+  rebuild();
+};
 $("undo").onclick = () => travel(undo);
 $("redo").onclick = () => travel(redo);
 $("play").onclick = () => setPlaying(!playing);

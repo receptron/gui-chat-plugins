@@ -230,6 +230,13 @@
       <button id="open">Open movie…</button>
       <button id="folder">Shapes folder…</button>
       <button id="save" disabled>Save…</button>
+      <button
+        id="save-shapes"
+        disabled
+        title="Write each shape that was given a camera"
+      >
+        Save shapes…
+      </button>
       <button id="undo" disabled title="Ctrl/⌘ Z">Undo</button>
       <button id="redo" disabled title="Shift Ctrl/⌘ Z">Redo</button>
       <span id="title">No movie: open a .movie.json</span>
@@ -284,6 +291,27 @@
         <button id="insert" title="Add a shot of that scene after this one">
           Insert after
         </button>
+      </div>
+      <div class="bar">
+        <label
+          >Camera
+          <input
+            id="shot-search"
+            type="search"
+            size="14"
+            placeholder="search moves"
+            autocomplete="off"
+        /></label>
+        <select
+          id="shot-preset"
+          aria-label="Camera move"
+          title="The move the camera of this shot's shape makes while the shot plays"
+        ></select>
+        <button id="shot-preview" title="Draw it without keeping it">
+          Try
+        </button>
+        <button id="shot-apply">Apply</button>
+        <button id="shot-cancel" disabled>Cancel</button>
       </div>
     </fieldset>
     <div class="bar" id="tracks">
