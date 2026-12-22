@@ -1,5 +1,13 @@
 export { FEATURE_TOOL, GET_FEATURE_TOOL, LIST_FEATURES_TOOL } from "./features";
 export {
+  LIST_SHOTS_TOOL,
+  SEARCH_SHOTS_TOOL,
+  GET_SHOT_TOOL,
+  TIMELINE_TOOL,
+  MOST_TIMELINE_SHOTS,
+  MOST_PANELS_PER_SHOT,
+} from "./camera";
+export {
   serve,
   guide,
   SERVER_VERSION,

@@ -5210,3 +5210,11 @@ of the PNG. Leave transparent padding around each design. Up to eight
 layers per surface blend in order before lighting. Decals also work on
 primitives and parametric surfaces. The WebGL view renders them at runtime.
 Mesh downloads do not bake them into the exported material.
+
+## Movie timeline
+
+`compileMovie` cuts named scenes (`.shape` sources) into shots on whole frames: source trims, speed
+ramps, handles, cuts and overlapping `dissolve`, `wipe` and `fadeBlack` transitions.
+`sampleMovieFrame` and `sampleMovieStoryboard` read the result. It is data only: nothing is
+rendered or composited. See [docs/TIMELINE.md](docs/TIMELINE.md) and
+[an example movie](examples/movie/timeline.json).

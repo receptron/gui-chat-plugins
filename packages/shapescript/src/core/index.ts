@@ -538,3 +538,43 @@ export type {
 } from "../display/instancing";
 
 export { Survey, surveyLOD } from "../shapescript/survey";
+
+// Named camera moves written out as the `key` lines of a `camera` block: an
+// orbit, a dolly, a crane, a truck, a dolly zoom, a smooth path, and
+// sequences of them (CAMERA-SHOTS.md).
+export {
+  cameraShot,
+  cameraSequence,
+  cameraShotKeyLine,
+  validateCameraShot,
+  validateCameraSequence,
+  listCameraShots,
+  searchCameraShots,
+  getCameraShot,
+  CameraShotError,
+  CAMERA_SHOT_NAMES,
+  MAX_CAMERA_SHOT_KEYS,
+  DEFAULT_CAMERA_SHOT_FOV,
+} from "../movie/cameraShots";
+export type {
+  CameraShotName,
+  CameraShotPreset,
+  CameraShotParam,
+  CameraShotParamKind,
+  CameraShotScript,
+  CameraShotKey,
+  CameraShotPoint,
+  CameraShotTarget,
+  CameraShotEase,
+  CameraShotUnit,
+  CameraShotCommonOptions,
+  CameraShotOptionsMap,
+  OrbitShotOptions,
+  DollyShotOptions,
+  CraneShotOptions,
+  TruckShotOptions,
+  DollyZoomShotOptions,
+  PathShotOptions,
+  CameraSequenceShot,
+  CameraSequenceOptions,
+} from "../movie/cameraShots";

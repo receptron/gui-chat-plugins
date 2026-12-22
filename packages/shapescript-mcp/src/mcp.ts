@@ -76,6 +76,7 @@ import {
   type AnimationHost,
 } from "./animation";
 import { MOTION_INPUT_SCHEMA, motionInfo } from "./motionInfo";
+import { cameraCall, cameraTools } from "./camera";
 import {
   hasDialogue,
   inlineYomi,
@@ -798,6 +799,8 @@ const TOOLS = [
     inputSchema: MOTION_INPUT_SCHEMA,
     annotations: reads,
   },
+  // Camera shots and the movie timeline (./camera): computed, nothing built.
+  ...cameraTools.map((tool) => ({ ...tool, annotations: reads })),
 ];
 
 /** Opening a shared model: offered where models are kept. */
@@ -2492,6 +2495,14 @@ async function dispatch(
         characters: castFor(Boolean(env.searchAvatars)),
       }),
     );
+  const camera = cameraCall(name, args);
+  if (camera)
+    return camera.ok
+      ? text(JSON.stringify(camera.value), { structuredContent: camera.value })
+      : text(camera.message, {
+          isError: true,
+          ...(camera.value ? { structuredContent: camera.value } : {}),
+        });
   if (name === MOTION_TOOL) {
     const read = await motionInfo(args, {
       searchAvatars: env.searchAvatars,

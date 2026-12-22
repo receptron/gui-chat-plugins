@@ -1,0 +1,46 @@
+{
+  "name": "Effects reel",
+  "fps": 24,
+  "scenes": [
+    { "name": "garden", "source": "../effects/garden.shape" },
+    { "name": "impacts", "source": "../effects/impacts.shape", "duration": 4 },
+    { "name": "coast", "source": "../effects/coast33.shape" }
+  ],
+  "shots": [
+    { "name": "establish", "scene": "garden", "frames": 72 },
+    {
+      "name": "swing",
+      "scene": "impacts",
+      "in": 0.5,
+      "out": 3.5,
+      "handles": 6,
+      "transition": { "kind": "dissolve", "frames": 12 }
+    },
+    {
+      "name": "slow-swing",
+      "scene": "impacts",
+      "in": 1,
+      "frames": 48,
+      "speed": [
+        { "frame": 0, "speed": 1 },
+        { "frame": 12, "speed": 0.25 },
+        { "frame": 36, "speed": 0.25 },
+        { "frame": 48, "speed": 1 }
+      ]
+    },
+    {
+      "name": "coast",
+      "scene": "coast",
+      "frames": 96,
+      "transition": { "kind": "wipe", "frames": 16, "direction": "left" }
+    },
+    {
+      "name": "garden-close",
+      "scene": "garden",
+      "in": 2,
+      "frames": 60,
+      "speed": 0.5,
+      "transition": { "kind": "fadeBlack", "frames": 24, "ease": "smooth" }
+    }
+  ]
+}
