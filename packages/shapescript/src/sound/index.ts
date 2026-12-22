@@ -63,6 +63,19 @@ export {
   type MovieAudioScene,
 } from "./movie";
 export {
+  CUE_DUCK,
+  CUE_MAX_CUES,
+  CUE_MAX_GAIN,
+  CUE_MAX_RATE,
+  CUE_MAX_WORK,
+  CUE_MIN_RATE,
+  CUE_RATE,
+  mixMovieCues,
+  type MovieCue,
+  type MovieCueLayer,
+  type MovieCueOptions,
+} from "./cues";
+export {
   createYomiVoices,
   YOMI_WORKER_URL,
   type YomiVoiceOptions,
