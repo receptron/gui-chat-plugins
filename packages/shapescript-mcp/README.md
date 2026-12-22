@@ -66,8 +66,9 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 ## The view
 
 `dist/view.html` is one file with all its code in it (the engine, three, the VRM loader, the MCP
-Apps client, the synthesizer: about 2 MB; its script is built without whitespace and with only what
-it uses of the client's libraries, and a test holds the
+Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
+it uses of the client's libraries and with its longer strings deflated in one table that the page
+inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
 The first compatibility generation keeps the deployed r43 address (`VIEW_URI`).
