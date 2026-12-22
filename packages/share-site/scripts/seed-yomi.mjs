@@ -20,14 +20,16 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PREFIX = "mulmocast-avatars/yomi/v2";
-const USAGE = "usage: node scripts/seed-yomi.mjs <asset-directory> [--upload]";
+const chibi = process.argv.includes("--chibi");
+const PREFIX = "mulmocast-avatars/yomi/" + (chibi ? "chibi-0.2.0" : "v2");
+const USAGE =
+  "usage: node scripts/seed-yomi.mjs <asset-directory> [--chibi] [--upload]";
 
 const SCRIPT = "text/javascript; charset=utf-8";
 const BINARY = "application/octet-stream";
 
 /** File, content type, SHA-256. */
-const FILES = [
+const KOKORO = [
   [
     "prosody_runtime.mjs",
     SCRIPT,
@@ -110,6 +112,31 @@ const FILES = [
   ],
 ];
 
+// npm pack yomiscript@0.2.0, extract and pass package/dist with --chibi.
+const CHIBI = [
+  [
+    "browser.mjs",
+    SCRIPT,
+    "fee11a1730636d3e2e03eddcdf43e5eafc991047a13866d0deb0fd06a9f914d3",
+  ],
+  [
+    "ja-chibi_engine.mjs",
+    SCRIPT,
+    "c3f9cc78164943eb54d7c4c0e22f9b082c5a87bd3e1726f7396c845430d9d817",
+  ],
+  [
+    "ja-chibi_voices.mjs",
+    SCRIPT,
+    "a8e1b51cbe86fe54447496a142087bede32417cebe1e2c8cc08014cf12f57fb3",
+  ],
+  [
+    "CHIBI-LICENSE",
+    "text/plain; charset=utf-8",
+    "36dbd4235ba07efde1f88e70f553403b04a0d964892d21afbcdb28f41bcd3bd8",
+  ],
+];
+const FILES = chibi ? CHIBI : KOKORO;
+
 const site = fileURLToPath(new URL("..", import.meta.url));
 
 /** Copies every file to `staging`, checked: what is uploaded is what was. */
@@ -153,7 +180,7 @@ function upload(staging) {
 
 const args = process.argv.slice(2);
 const send = args.includes("--upload");
-const rest = args.filter((arg) => arg !== "--upload");
+const rest = args.filter((arg) => arg !== "--upload" && arg !== "--chibi");
 if (rest.length !== 1 || rest[0].startsWith("-")) {
   console.error(USAGE);
   process.exit(1);

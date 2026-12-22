@@ -4,10 +4,18 @@
 // version in the path.
 import type { AvatarBucket } from "./avatars";
 
-const PREFIXES = ["/yomi/v1/", "/yomi/v2/"];
+const CHIBI = "/yomi/chibi-0.2.0/";
+const PREFIXES = [CHIBI, "/yomi/v1/", "/yomi/v2/"];
 
 const SCRIPT = "text/javascript; charset=utf-8";
 const BINARY = "application/octet-stream";
+
+export const CHIBI_FILES: ReadonlyMap<string, string> = new Map([
+  ["browser.mjs", SCRIPT],
+  ["ja-chibi_engine.mjs", SCRIPT],
+  ["ja-chibi_voices.mjs", SCRIPT],
+  ["CHIBI-LICENSE", "text/plain; charset=utf-8"],
+]);
 
 /** Each file and its content type. */
 export const YOMI_FILES: ReadonlyMap<string, string> = new Map([
@@ -31,7 +39,7 @@ export const YOMI_FILES: ReadonlyMap<string, string> = new Map([
 
 const notFound = (): Response => new Response("not found", { status: 404 });
 
-/** Answers GET and HEAD under /yomi/v1/ and /yomi/v2/; null for anything else. `origin`,
+/** Answers GET and HEAD for pinned Chibi and Kokoro assets; null for anything else. `origin`,
  *  where given, is the one address the files are at. */
 export async function yomiAsset(
   request: Request,
@@ -44,7 +52,7 @@ export async function yomiAsset(
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   if (origin && url.origin !== new URL(origin).origin) return null;
   const file = url.pathname.slice(prefix.length);
-  const type = YOMI_FILES.get(file);
+  const type = (prefix === CHIBI ? CHIBI_FILES : YOMI_FILES).get(file);
   if (!type) return notFound();
   const object = await bucket?.get(url.pathname.slice(1));
   if (!object) return notFound();
@@ -56,7 +64,7 @@ export async function yomiAsset(
       "cache-control": "public, max-age=31536000, immutable",
       "access-control-allow-origin": "*",
       "x-content-type-options": "nosniff",
-      link: `<${prefix}NOTICE.txt>; rel="license"`,
+      link: `<${prefix}${prefix === CHIBI ? "CHIBI-LICENSE" : "NOTICE.txt"}>; rel="license"`,
     },
   });
 }

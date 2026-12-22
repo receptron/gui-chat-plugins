@@ -106,6 +106,7 @@ describe("present_shapescript's yomi", () => {
     ];
     for (const args of [
       { yomi: [] },
+      { yomi: [{ ...LINE, voice: "unknown" }] },
       { yomi: word("あ".repeat(49), "あ") },
       { yomi: word("あ", "あ".repeat(65)) },
       { yomi: [{ ...LINE, accent: "今日は:?" }] },
@@ -179,7 +180,7 @@ describe("present_shapescript's yomi", () => {
       {
         yomi: [
           { ...LINE, accent: "今日は:2H" },
-          { speaker: "host", at: 2, ys },
+          { speaker: "host", at: 2, ys, voice: "eri" },
         ],
       },
       async (lines) => {
@@ -194,7 +195,7 @@ describe("present_shapescript's yomi", () => {
     const { script } = result._meta?.shape as { script: string };
     assert.ok(
       script.includes(
-        'at 2.000 "今日は。" reading "キョウワ" yomi "' + ys + '"',
+        'at 2.000 "今日は。" reading "キョウワ" yomi "' + ys + '" voice "eri"',
       ),
     );
     assert.doesNotMatch(script, / ids | steps /);

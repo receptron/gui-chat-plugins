@@ -416,13 +416,14 @@ of the face's `mouth` keys.
 #### Japanese speech (`yomi`, opt-in)
 
 When the deployment provides `McpEnv.yomi`, pass an array of lines as the `yomi` argument to
-`present_shapescript`. The server makes the recording with YomiScript. For a VRM named `Ani`,
+`present_shapescript`. The production host prepares an accented YomiScript plan and the browser synthesizes it. For a VRM named `Ani`,
 the following value starts a greeting half a second into the scene.
 
 ```json
 [
   {
     "speaker": "Ani",
+    "voice": "aya",
     "at": 0.5,
     "accent": "おはよう:2",
     "words": [
@@ -433,7 +434,12 @@ the following value starts a greeting half a second into the scene.
 ]
 ```
 
-Give one accent per phrase, e.g. `明日は:3H 休みです:0D`. Older requests that omit accents
+For browser synthesis, set `voice` on each line to `saya` (紗耶), `aya` (彩), `akane` (茜),
+`tsubaki` (椿) or `eri` (絵里). Repeat it for the same character. Omission retains cast presets
+and otherwise defaults to Saya. Use numeric accents for Chibi. Detailed pitch contours select Kokoro. The client keeps the choice in the script. Hosts returning
+recordings or fixed token timings require omitting this field.
+
+Give one accent per phrase, e.g. `明日は:3 休みです:0`. Older requests that omit accents
 use level pitch per word. With the view reader, a line can instead supply `ys` alone alongside
 `speaker` and `at`, e.g. `ja /<a:2>ohajoɯ<t:おはよう。> ↘/`. Only the speech fields go to the reader.
 

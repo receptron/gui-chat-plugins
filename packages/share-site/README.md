@@ -178,7 +178,22 @@ must not fetch from itself, so `YOMI_ORIGIN` is another address: a bare HTTPS or
 credentials, path, query or fragment), and neither of the site's own. With either secret missing, or
 such an origin, there is no speech. A redirect is refused.
 
-The view gets what it needs to make the sound from
+Before deploying the Chibi reader, stage the pinned browser modules and Apache license
+once in R2. From `packages/share-site` run the following commands. The upload rechecks
+all four hashes. Keep earlier prefixes for cached views.
+
+```sh
+assets=$(mktemp -d)
+npm pack yomiscript@0.2.0 --ignore-scripts --pack-destination "$assets"
+tar -xzf "$assets/yomiscript-0.2.0.tgz" -C "$assets"
+node scripts/seed-yomi.mjs "$assets/package/dist" --chibi
+node scripts/seed-yomi.mjs "$assets/package/dist" --chibi --upload
+```
+
+The browser fetches `browser.mjs`, `ja-chibi_voices.mjs` and `ja-chibi_engine.mjs` from
+`/yomi/chibi-0.2.0/` with a license link to `CHIBI-LICENSE` there.
+
+The view gets its Kokoro fallback from
 `GET /yomi/v2/<file>`, served out of the Avatar Library's bucket to any page, cached for good. Only
 these files are served:
 

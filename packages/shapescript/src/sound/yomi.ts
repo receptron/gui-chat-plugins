@@ -53,7 +53,7 @@ export interface YomiVoices {
 // Use the same pinned engine as the hosted worker. Predict once, then
 // pass those exact steps both to synthesis and to the word alignment.
 const BOOTSTRAP = `
-const base = new URL(".", ${JSON.stringify(YOMI_WORKER_URL)});
+
 let engine;
 async function load() {
   const K = await import(new URL("lib/kokoro.mjs", base));
@@ -73,6 +73,18 @@ async function load() {
 }
 self.onmessage = async ({ data }) => {
   try {
+    if (data.version === 2 && data.preset !== "elder" && data.preset !== "heroine") {
+      try {
+        const J = await import(new URL("../chibi-0.2.0/browser.mjs", base));
+        if (J.narratorFor(data.ys) !== "kokoro") {
+          const { samples, sampleRate } = await J.synthesize(data.ys, { voice: data.preset });
+          self.postMessage({ wav: new Blob([J.wav(samples, sampleRate)], { type: "audio/wav" }) });
+          return;
+        }
+      } catch {
+        // Older asset hosts may have only the original Kokoro files.
+      }
+    }
     const { voice: engineVoice, K, expandAccents, parse, renderPlan, decodePlan } =
       await (engine ??= load());
     // Keep the original plan intact for validation and word timing.
@@ -131,7 +143,13 @@ self.onmessage = async ({ data }) => {
  *  page of another origin could not start directly. */
 function blobWorker(): YomiWorker {
   const url = URL.createObjectURL(
-    new Blob([BOOTSTRAP], { type: "text/javascript" }),
+    new Blob(
+      [
+        `const base = new URL(".", ${JSON.stringify(YOMI_WORKER_URL)});\n`,
+        BOOTSTRAP,
+      ],
+      { type: "text/javascript" },
+    ),
   );
   let made: Worker;
   try {

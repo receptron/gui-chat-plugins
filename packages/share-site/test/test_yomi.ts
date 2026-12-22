@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { AvatarBucket } from "../src/avatars";
 import { yomiOf } from "../src/renderer";
-import { YOMI_FILES, yomiAsset } from "../src/yomiAssets";
+import { CHIBI_FILES, YOMI_FILES, yomiAsset } from "../src/yomiAssets";
 import { viewYomiHost, type Send } from "../src/yomiPlans";
 
 const SITE = "https://share.mulmocast.com";
@@ -27,6 +27,19 @@ const bucketOf = (asked: string[]): AvatarBucket => ({
 describe("the speech files", () => {
   const ask = (path: string, method = "GET", asked: string[] = []) =>
     yomiAsset(new Request(`${SITE}${path}`, { method }), bucketOf(asked), SITE);
+
+  it("serves only the pinned Chibi modules and license on their own prefix", async () => {
+    for (const [file, type] of CHIBI_FILES) {
+      const path = "/yomi/chibi-0.2.0/" + file;
+      const keys: string[] = [];
+      const res = await ask(path, "GET", keys);
+      assert.deepEqual(keys, [path.slice(1)]);
+      assert.equal(res?.headers.get("content-type"), type);
+      assert.match(res?.headers.get("link") ?? "", /CHIBI-LICENSE/);
+      assert.equal((await ask("/yomi/v2/" + file))?.status, 404);
+    }
+    assert.equal((await ask("/yomi/chibi-0.2.0/lib/core.mjs"))?.status, 404);
+  });
 
   it("reads v2 from its own bucket prefix", async () => {
     const asked: string[] = [];
@@ -291,9 +304,11 @@ describe("seeding the speech files", () => {
 
   it("has the files the site serves", () => {
     const text = readFileSync(script, "utf8");
-    const named = [...text.matchAll(/^ {4}"([\w./-]+\.\w+)",$/gm)].map(
-      (found) => found[1],
-    );
+    const named = [
+      ...text
+        .slice(0, text.indexOf("const CHIBI ="))
+        .matchAll(/^ {4}"([\w./-]+\.\w+)",$/gm),
+    ].map((found) => found[1]);
     assert.deepEqual(named, [...YOMI_FILES.keys()]);
   });
 

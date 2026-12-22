@@ -284,7 +284,7 @@ const VOICES =
   'For YomiScript dialogue, embed the actual recording with `audio "…"` and a kana `reading`. This server cannot synthesize YomiScript audio. If the recording is unavailable, say so and offer captions. Only use `speech device` with permission to use the device’s own voice.';
 
 /** The same, where the server synthesizes speech. */
-const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: provide words and accent for every line (e.g. 明日は:3H 休みです:0D). Join whole words into phrases, omit punctuation and start a new phrase after it. Count morae including particles (きゃ is one, っ, ん and long vowels each add one). Use 0 for level or the one-based drop, optionally followed by H/L/U/D for high/low/rising/falling pitch or lowercase for half strength. The browser determines timing and synthesizes the voice. Preserve a line's yomi and any existing ids and steps when editing the script, and to change the words remove the \`dialogue\` and pass \`yomi\` again. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
+const YOMI_VOICES = `For Japanese said aloud, pass \`yomi\` to present_shapescript and write no \`dialogue\` of your own: choose an optional voice per line (saya 紗耶 by default, aya 彩, akane 茜, tsubaki 椿 or eri 絵里). Keep it consistent per character. Omit voice to keep a cast preset. Provide words and accent for every line (e.g. 明日は:3 休みです:0). Join whole words into phrases, omit punctuation and start a new phrase after it. Count morae including particles (きゃ is one, っ, ん and long vowels each add one). Use 0 for level or the one-based drop. Use numbers alone for Chibi voices. H/L/U/D pitch contours select Kokoro instead. The browser determines timing and synthesizes the voice. Preserve a line's yomi, voice and any existing ids and steps when editing the script, and to change the words remove the \`dialogue\` and pass \`yomi\` again. If that fails, tell the user; do not put \`speech device\` or captions in its place unless they ask. Only use \`speech device\` with permission to use the device's own voice. Sound is off until the user presses the sound button. If your ${PRESENT_TOOL} shows no \`yomi\` argument, do not stop: make the first nonblank line of \`script\` \`// @yomi \` followed by the same array as JSON on that one line. Either way, only when the user asked for speech: the words are sent to a speech service.`;
 
 const voices = (yomi: boolean): string => (yomi ? YOMI_VOICES : VOICES);
 
@@ -2879,7 +2879,9 @@ async function spoken(
       asked.script,
       lines,
       await (env.yomi as YomiHost)(
-        lines.map(({ speaker: _speaker, at: _at, ...speech }) => speech),
+        lines.map(
+          ({ speaker: _speaker, at: _at, voice: _voice, ...speech }) => speech,
+        ),
       ),
     );
   } catch {

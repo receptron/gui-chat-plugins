@@ -4513,9 +4513,13 @@ rig anime {
 - **`yomi "ja /<a:2H>…/"`** carries accented Japanese speech. The view estimates timing from
   the reading until synthesis, then uses the actual audio for duration and lip sync. Older plans
   with both `ids` and `steps` retain their original timing. Omit `audio`, `for` and `speech device`.
-  When sound is enabled,
-  a `blob:` module worker imports `https://share.mulmocast.com/yomi/v2/prosody_worker.mjs`
-  (`YOMI_WORKER_URL`; the page's CSP has to allow both), the model is paused while the button
+  For an untimed line, append `voice "aya"` to override the character preset. Options are
+  `saya` (default without a preset), `aya`, `akane`, `tsubaki` and `eri`. A `blob:` module worker
+  loads YomiScript 0.2.0 from `https://share.mulmocast.com/yomi/chibi-0.2.0/`. Allow the worker,
+  that origin and WebAssembly in the CSP. Kokoro under `/yomi/v2/` handles legacy timings,
+  cast blends, unsupported contours and unavailable Chibi assets. Chibi returns no word
+  timestamps, so phrase gestures use estimates within the synthesized duration.
+  When sound is enabled, the model is paused while the button
   shows how far it is, and then plays with the sound from its start. A failure or a timeout is
   shown and pressing again retries; what was made is kept in memory only. The View builds the
   model again with it (`ConversionOptions.yomiAudio`), so the mouth follows the sound. The script

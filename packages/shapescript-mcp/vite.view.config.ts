@@ -41,7 +41,9 @@ export default defineConfig({
               (ts.isStringLiteral(node) ||
                 ts.isNoSubstitutionTemplateLiteral(node)) &&
               node.text.length > 400 &&
-              /(uniform |varying |void main|gl_FragColor)/.test(node.text)
+              /(uniform |varying |void main|gl_FragColor|self\.onmessage)/.test(
+                node.text,
+              )
             ) {
               parts.push(
                 code.slice(offset, node.getStart(file)),
