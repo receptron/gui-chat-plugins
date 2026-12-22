@@ -5,7 +5,17 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -25,6 +35,7 @@ import {
   decodeArguments,
   DEFAULT_OPTIONS,
   main,
+  MAX_ALLOW_FILE,
   parseAllowFile,
   parseCommand,
   parseProbe,
@@ -939,6 +950,264 @@ describe("a review, with the tools stood in for", () => {
       ["no-frames"],
     );
   });
+
+  describe("what the command writes, and what it reads", () => {
+    const MOVIE = "not a movie, but the tools are stood in for";
+    const links = process.platform !== "win32";
+
+    /** A folder with a movie in it, and the command run there. */
+    async function within(
+      run: (place: {
+        dir: string;
+        file: string;
+        review: (...argv: string[]) => Promise<number>;
+        /** How many times the movie was asked about. */
+        probes: () => number;
+        /** The folder's files, and that the movie is as it was. */
+        files: () => string[];
+      }) => Promise<void>,
+      tools = movie([VIDEO]).tools,
+    ) {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "review-movie-")));
+      const file = join(dir, "movie.mp4");
+      writeFileSync(file, MOVIE);
+      let probes = 0;
+      const counted: MovieTools = {
+        ...tools,
+        probe: (path) => (probes++, tools.probe(path)),
+      };
+      try {
+        await run({
+          dir,
+          file,
+          review: (...argv) => main(argv, {}, () => {}, counted),
+          probes: () => probes,
+          files: () => {
+            assert.equal(readFileSync(file, "utf8"), MOVIE);
+            return readdirSync(dir).sort();
+          },
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    const refused = (pattern: RegExp) => (cause: unknown) =>
+      cause instanceof UsageError && pattern.test(cause.message);
+
+    it("writes the report and the sheet where there was nothing", async () => {
+      await within(async ({ dir, file, review, files }) => {
+        assert.equal(await review(file), 1);
+        assert.deepEqual(files(), [
+          "movie.mp4",
+          "movie.mp4.review.json",
+          "movie.mp4.review.png",
+        ]);
+        const report = join(dir, "r.json");
+        const sheet = join(dir, "s.png");
+        assert.equal(
+          await review(file, "--report", report, "--sheet", sheet),
+          1,
+        );
+        const written = JSON.parse(readFileSync(report, "utf8"));
+        assert.equal(written.contactSheet.path, sheet);
+        const image = await decodePng(readFileSync(sheet), {
+          maxSide: 8192,
+          maxPixels: 1 << 24,
+        });
+        assert.equal(image.width, written.contactSheet.width);
+      });
+    });
+
+    it("does not write over the movie, nor over any file that is there", async () => {
+      await within(async ({ dir, file, review, probes, files }) => {
+        const other = join(dir, "other.txt");
+        writeFileSync(other, "kept");
+        for (const flag of ["--report", "--sheet"])
+          for (const path of [file, other, dir])
+            await assert.rejects(
+              review(file, flag, path),
+              refused(/already there/),
+              `${flag} ${path}`,
+            );
+        // Nor over what an earlier run left, the names being its own.
+        writeFileSync(file + ".review.json", "an earlier report");
+        await assert.rejects(review(file), refused(/already there/));
+        writeFileSync(file + ".review.png", "an earlier sheet");
+        await assert.rejects(
+          review(file, "--report", join(dir, "r.json")),
+          refused(/review\.png is already there/),
+        );
+        assert.equal(probes(), 0, "refused before the movie is read");
+        // A sheet that will not be written is in nobody's way.
+        assert.equal(
+          await review(file, "--report", join(dir, "r.json"), "--no-sheet"),
+          1,
+        );
+        assert.deepEqual(files(), [
+          "movie.mp4",
+          "movie.mp4.review.json",
+          "movie.mp4.review.png",
+          "other.txt",
+          "r.json",
+        ]);
+        assert.equal(readFileSync(other, "utf8"), "kept");
+        assert.equal(
+          readFileSync(file + ".review.json", "utf8"),
+          "an earlier report",
+        );
+        assert.equal(
+          readFileSync(file + ".review.png", "utf8"),
+          "an earlier sheet",
+        );
+      });
+    });
+
+    it("knows a file by another spelling of its path", async () => {
+      await within(async ({ dir, file, review, probes, files }) => {
+        mkdirSync(join(dir, "sub"));
+        const spelled = [
+          [dir, "sub", "..", "movie.mp4"].join("/"),
+          [dir, ".", "movie.mp4"].join("/"),
+        ];
+        if (links) {
+          symlinkSync(dir, join(dir, "sub", "back"));
+          spelled.push(join(dir, "sub", "back", "movie.mp4"));
+        }
+        for (const flag of ["--report", "--sheet"])
+          for (const path of spelled)
+            await assert.rejects(
+              review(file, flag, path),
+              refused(/already there/),
+              `${flag} ${path}`,
+            );
+        // The report and the sheet as one file, spelled twice.
+        const same = [[dir, "sub", "..", "out"].join("/"), join(dir, "out")];
+        if (links) same.push(join(dir, "sub", "back", "out"));
+        for (const sheet of same)
+          await assert.rejects(
+            review(file, "--report", join(dir, "out"), "--sheet", sheet),
+            refused(/the same file/),
+            sheet,
+          );
+        await assert.rejects(
+          review(file, "--sheet", file + ".review.json"),
+          refused(/the same file/),
+        );
+        await assert.rejects(
+          review(file, "--report", join(dir, "nowhere", "r.json")),
+          refused(/its folder is not there/),
+        );
+        assert.equal(probes(), 0);
+        assert.deepEqual(files(), ["movie.mp4", "sub"]);
+      });
+    });
+
+    it("does not write through a link", { skip: !links }, async () => {
+      await within(async ({ dir, file, review, probes, files }) => {
+        const other = join(dir, "other.txt");
+        writeFileSync(other, "kept");
+        symlinkSync(file, join(dir, "to-movie"));
+        symlinkSync("other.txt", join(dir, "to-other"));
+        symlinkSync(join(dir, "nothing-yet"), join(dir, "to-nothing"));
+        // The report's own name, as a link somebody left.
+        symlinkSync(file, file + ".review.json");
+        for (const flag of ["--report", "--sheet"])
+          for (const name of ["to-movie", "to-other", "to-nothing"])
+            await assert.rejects(
+              review(file, flag, join(dir, name)),
+              refused(/already there/),
+              `${flag} ${name}`,
+            );
+        await assert.rejects(review(file), refused(/already there/));
+        assert.equal(probes(), 0);
+        assert.equal(readFileSync(other, "utf8"), "kept");
+        assert.equal(existsSync(join(dir, "nothing-yet")), false);
+        assert.deepEqual(files(), [
+          "movie.mp4",
+          "movie.mp4.review.json",
+          "other.txt",
+          "to-movie",
+          "to-nothing",
+          "to-other",
+        ]);
+      });
+    });
+
+    it("makes its files itself: one that appears meanwhile is kept", async () => {
+      for (const late of ["r.json", "s.png"]) {
+        const { tools } = movie([VIDEO]);
+        let dir = "";
+        // Somebody else writes there while the movie is read.
+        const racing: MovieTools = {
+          ...tools,
+          probe: async (path) => {
+            writeFileSync(join(dir, late), "theirs");
+            return tools.probe(path);
+          },
+        };
+        await within(async (place) => {
+          dir = place.dir;
+          await assert.rejects(
+            place.review(
+              place.file,
+              "--report",
+              join(dir, "r.json"),
+              "--sheet",
+              join(dir, "s.png"),
+            ),
+            refused(/already there/),
+          );
+          assert.equal(readFileSync(join(dir, late), "utf8"), "theirs");
+          // And the other one is not left behind without it.
+          assert.deepEqual(place.files(), ["movie.mp4", late].sort());
+        }, racing);
+      }
+    });
+
+    it("reads an --allow-file, a file of a bounded size, and keeps it", async () => {
+      await within(async ({ dir, file, review, probes, files }) => {
+        const allow = join(dir, "movie.allow.json");
+        const ranges = JSON.stringify([
+          { allow: "dark:1-1.5", why: "the lights go out" },
+        ]);
+        writeFileSync(allow, ranges);
+        for (const flag of ["--report", "--sheet"])
+          await assert.rejects(
+            review(file, "--allow-file", allow, flag, allow),
+            refused(/already there/),
+          );
+        assert.equal(readFileSync(allow, "utf8"), ranges);
+
+        const large = join(dir, "large.json");
+        writeFileSync(large, `[${" ".repeat(MAX_ALLOW_FILE)}]`);
+        await assert.rejects(
+          review(file, "--allow-file", large),
+          refused(/--allow-file .*more than 1048576 bytes/),
+        );
+        for (const path of [dir, join(dir, "none.json")])
+          await assert.rejects(
+            review(file, "--allow-file", path),
+            refused(/--allow-file .*cannot read it/),
+          );
+        assert.equal(probes(), 0);
+        assert.deepEqual(files(), [
+          "large.json",
+          "movie.allow.json",
+          "movie.mp4",
+        ]);
+
+        // At the limit it is read, and what it allows is no finding.
+        writeFileSync(
+          allow,
+          ranges + " ".repeat(MAX_ALLOW_FILE - ranges.length),
+        );
+        assert.equal(await review(file, "--allow-file", allow), 0);
+        const report = JSON.parse(readFileSync(file + ".review.json", "utf8"));
+        assert.deepEqual(report.allow, [{ spec: "dark:1-1.5", used: true }]);
+        assert.equal(report.allowed.length, 1);
+      });
+    });
+  });
 });
 
 describe("a real movie", { skip: !process.env.REVIEW_MOVIE_FFMPEG }, () => {
@@ -1018,7 +1287,17 @@ describe("a real movie", { skip: !process.env.REVIEW_MOVIE_FFMPEG }, () => {
       });
       assert.equal(image.width, report.contactSheet.width);
       const allowed = await main(
-        [file, "--allow", "dark:2-3", "--allow", "frozen:3-", "--no-sheet"],
+        [
+          file,
+          "--allow",
+          "dark:2-3",
+          "--allow",
+          "frozen:3-",
+          "--no-sheet",
+          // The first run's report is there, and is not written over.
+          "--report",
+          join(dir, "allowed.json"),
+        ],
         process.env,
         () => {},
       );

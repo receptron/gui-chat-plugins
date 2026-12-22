@@ -10,8 +10,15 @@
 // movieReview.ts. MOVIE-REVIEW.md says what each option is for.
 import { execFile, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import {
+  lstat,
+  open,
+  realpath,
+  stat,
+  unlink,
+  type FileHandle,
+} from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -725,6 +732,7 @@ Exit status: 0 nothing wrong, 1 findings, 2 it could not be reviewed.
 Output
   --report <path>        the report (default: <movie>.review.json)
   --sheet <path>         the contact sheet (default: <movie>.review.png)
+                         Neither is written over a file that is there
   --no-sheet             no contact sheet
   --json                 print the report instead of the summary
   --per-frame            every frame's numbers in the report
@@ -737,6 +745,7 @@ What is meant
                          included), to the end (12-) or all
   --allow-file <path>    a JSON array of such strings, or of
                          {"allow": "dark:0-1", "why": "fade in"}
+                         (a file of at most 1 MiB)
   --audio <required|forbidden|any>   whether there should be sound (any)
 
 Thresholds (luma and shares from 0 to 1, times in seconds)
@@ -945,6 +954,97 @@ export function parseAllowFile(text: string): AllowRange[] {
   });
 }
 
+/** The most of an `--allow-file` that is read, in bytes. */
+export const MAX_ALLOW_FILE = 1 << 20;
+
+/** What an `--allow-file` says: a file, and no more of it than
+ *  `MAX_ALLOW_FILE`, however long it is or grows while it is read. */
+async function readAllowFile(path: string): Promise<string> {
+  const refused = (why: string) =>
+    new UsageError(`--allow-file ${path}: ${why}`);
+  const large = () => refused(`more than ${MAX_ALLOW_FILE} bytes`);
+  // Asked before it is opened: opening a pipe would wait for its other end.
+  const info = await stat(path).catch(() => undefined);
+  if (!info?.isFile()) throw refused("cannot read it");
+  if (info.size > MAX_ALLOW_FILE) throw large();
+  const handle = await open(path, "r").catch(() => {
+    throw refused("cannot read it");
+  });
+  try {
+    if (!(await handle.stat()).isFile()) throw refused("cannot read it");
+    const bytes = Buffer.alloc(MAX_ALLOW_FILE + 1);
+    let filled = 0;
+    while (filled < bytes.length) {
+      const { bytesRead } = await handle.read(
+        bytes,
+        filled,
+        bytes.length - filled,
+        filled,
+      );
+      if (!bytesRead) break;
+      filled += bytesRead;
+    }
+    if (filled > MAX_ALLOW_FILE) throw large();
+    return bytes.toString("utf8", 0, filled);
+  } finally {
+    await handle.close();
+  }
+}
+
+const taken = (path: string) =>
+  new UsageError(
+    `${path} is already there, and nothing is written over a file: move it away, or say where to write (--report, --sheet)`,
+  );
+
+/** Where something will be written, by the real name of its folder, so that
+ *  two spellings of one place are one path. There must be nothing there yet:
+ *  not the movie, not any other file, not a link (to a file or to nothing). */
+async function outputPath(path: string): Promise<string> {
+  const full = resolve(path);
+  const folder = await realpath(dirname(full)).catch(() => {
+    throw new UsageError(`${path}: its folder is not there`);
+  });
+  const real = join(folder, basename(full));
+  const there = await lstat(real).then(
+    () => true,
+    (cause: NodeJS.ErrnoException) => {
+      if (cause.code === "ENOENT") return false;
+      throw new UsageError(`${path}: ${cause.message}`);
+    },
+  );
+  if (there) throw taken(real);
+  return real;
+}
+
+/** Each of `outputs` in a file of its own that this makes: all of them are
+ *  made before anything is written, and one that turns out to be there (made
+ *  since it was looked for, or another spelling of one of the others) is
+ *  refused and leaves none of them behind. */
+async function writeNew(
+  outputs: { path: string; data: string | Uint8Array }[],
+): Promise<void> {
+  const made: { path: string; handle: FileHandle }[] = [];
+  try {
+    for (const { path } of outputs)
+      made.push({
+        path,
+        // "wx": only a file that is not there, and never through a link.
+        handle: await open(path, "wx").catch((cause: NodeJS.ErrnoException) => {
+          throw cause.code === "EEXIST" ? taken(path) : cause;
+        }),
+      });
+    for (const [index, { handle }] of made.entries())
+      await handle.writeFile(outputs[index]?.data ?? "");
+  } catch (cause) {
+    for (const { path, handle } of made) {
+      await handle.close().catch(() => undefined);
+      await unlink(path).catch(() => undefined);
+    }
+    throw cause;
+  }
+  for (const { handle } of made) await handle.close();
+}
+
 /** The report in a few lines, for whoever ran it. */
 export function summary(report: Report): string {
   const { probe, analysis } = report;
@@ -1008,11 +1108,13 @@ export function summary(report: Report): string {
   return lines.join("\n");
 }
 
-/** The command, run: the exit status. */
+/** The command, run: the exit status. `tools` is ffmpeg, unless a test
+ *  stands in for it. */
 export async function main(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
   out: (text: string) => void = console.log,
+  tools?: MovieTools,
 ): Promise<number> {
   const command = parseCommand(argv, env);
   if (command.help) {
@@ -1023,29 +1125,41 @@ export async function main(
   const info = await stat(file).catch(() => undefined);
   if (!info?.isFile())
     throw new UsageError(`${command.file}: there is no such file`);
-  if (command.allowFile) {
-    const text = await readFile(command.allowFile, "utf8").catch(() => {
-      throw new UsageError(`--allow-file ${command.allowFile}: cannot read it`);
-    });
-    command.options.allow.push(...parseAllowFile(text));
-  }
+  // Where it will write is settled before the movie is read: nothing is
+  // reviewed for a report that could not be kept.
+  const reportPath = await outputPath(command.report ?? file + ".review.json");
+  const sheetPath =
+    command.options.tiles > 0
+      ? await outputPath(command.sheet ?? file + ".review.png")
+      : undefined;
+  if (sheetPath === reportPath)
+    throw new UsageError(
+      `--report and --sheet are the same file: ${reportPath}`,
+    );
+  if (command.allowFile)
+    command.options.allow.push(
+      ...parseAllowFile(await readAllowFile(command.allowFile)),
+    );
   const { report, sheet } = await reviewMovie(
     file,
     command.options,
-    ffmpegTools(command.limits),
+    tools ?? ffmpegTools(command.limits),
     command.strict,
   );
-  if (sheet && report.contactSheet) {
-    const path = resolve(command.sheet ?? file + ".review.png");
-    await writeFile(path, sheet);
-    report.contactSheet.path = path;
+  const outputs: { path: string; data: string | Uint8Array }[] = [];
+  if (sheet && sheetPath && report.contactSheet) {
+    report.contactSheet.path = sheetPath;
+    outputs.push({ path: sheetPath, data: sheet });
   }
-  const path = resolve(command.report ?? file + ".review.json");
-  await writeFile(path, JSON.stringify(report, null, 2) + "\n");
+  outputs.push({
+    path: reportPath,
+    data: JSON.stringify(report, null, 2) + "\n",
+  });
+  await writeNew(outputs);
   out(
     command.json
       ? JSON.stringify(report, null, 2)
-      : summary(report) + `\n  report ${path}`,
+      : summary(report) + `\n  report ${reportPath}`,
   );
   return report.ok ? 0 : 1;
 }

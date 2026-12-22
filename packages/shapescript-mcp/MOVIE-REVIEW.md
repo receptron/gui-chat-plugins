@@ -124,6 +124,9 @@ For a movie that is reviewed again and again, keep the ranges beside it:
 yarn review-movie movie.mp4 --allow-file movie.allow.json
 ```
 
+The file is only read, and no more of it than 1 MiB (1,048,576 bytes): a longer one, or a path
+that is not a file, is a mistake in the command (exit status 2).
+
 ## The contact sheet
 
 `<movie>.review.png` (or `--sheet <path>`; `--no-sheet` for none) has, in the order of the movie:
@@ -236,6 +239,14 @@ Findings about a stream (`missing-video`, `silent-audio`, …) have no times. `-
 `frames`: for every frame its `time`, `mean` and `p99` luma, the share `clippedHigh`, its
 `change` from the frame before, and what it `is` (`dark`, `white`, `still`, `underexposed`,
 `overexposed`), for plotting or for choosing thresholds.
+
+**It writes only files it makes.** The report and the sheet go where there is nothing yet: a path
+that is the movie, the `--allow-file`, any other file or folder, or a link (to a file or to
+nothing) is refused, by whatever spelling it is given (`sub/../movie.mp4`, a linked folder), and
+so are a `--report` and a `--sheet` that are one file. That is settled before the movie is read,
+and each file is then created as a new one, so one that appears meanwhile is kept too. An earlier
+run's `<movie>.review.json` and `<movie>.review.png` count: move them away, or say where to write
+with `--report` and `--sheet`. All of these are exit status 2, with nothing written.
 
 A frame's number is its place among the frames ffmpeg decodes from the first video stream,
 counted from 0, and `ffmpeg -i movie.mp4 -vf "select=eq(n\,149)" -frames:v 1 f149.png` gives the
