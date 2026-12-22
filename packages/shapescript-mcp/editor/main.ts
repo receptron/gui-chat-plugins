@@ -70,6 +70,7 @@ import {
   type CueSheet,
   type Subtitle,
 } from "./tracks";
+import { EXAMPLE_ID, exampleFiles, parseExample } from "./example";
 
 const WIDTH = 960;
 const HEIGHT = 540;
@@ -877,6 +878,22 @@ input("shape-files").onchange = (event) => {
   picked.value = "";
   void openShapes(files);
 };
+// An exported page's example (example.ts), where it carries one: a button
+// that opens it as the two dialogs would have, and nothing until it is pressed.
+const example = parseExample(document.getElementById(EXAMPLE_ID)?.textContent);
+if (example) {
+  const button = document.createElement("button");
+  button.id = "open-example";
+  button.textContent = `Open example: ${example.label}`;
+  button.onclick = async () => {
+    if (unsaved().length)
+      if (!confirm("Open the example and lose the unsaved edits?")) return;
+    const { movie, shapes } = exampleFiles(example);
+    await openShapes(shapes);
+    await openMovie(movie);
+  };
+  $("folder").after(button);
+}
 $("save").onclick = () => void save();
 $("undo").onclick = () => travel(undo);
 $("redo").onclick = () => travel(redo);

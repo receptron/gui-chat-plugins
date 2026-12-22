@@ -32,6 +32,7 @@
     "verify-animation": "tsx scripts/verify-animation.ts",
     "editor": "vite --config editor/vite.config.ts",
     "editor:build": "vite build --config editor/vite.config.ts",
+    "editor:export": "node scripts/export-editor.mjs",
     "verify-editor": "node scripts/verify-editor.mjs",
     "review-movie": "tsx scripts/review-movie.ts",
     "typecheck": "tsc --noEmit",
