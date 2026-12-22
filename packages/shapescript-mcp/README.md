@@ -177,6 +177,9 @@ page draws over it. GIF and 3D exports remain available in chat.
 Run `node scripts/verify-movie-download.mjs` after building to test the chat
 button, browser handoff and local recording in Chromium.
 
+To cut several shapes into one movie (a [timeline](../shapescript/docs/TIMELINE.md): shots, speeds,
+transitions), `yarn editor` opens a page on this machine: [`editor/`](./editor/README.md).
+
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
 `poseModelAt`; the answer says `Posed at 1 s of 4 s.`), and `present_shapescript` sends it as
