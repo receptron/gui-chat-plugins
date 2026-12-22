@@ -21,12 +21,29 @@ import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { after, describe, it } from "node:test";
 import {
+  MovieTimelineError,
+  compileMovie,
+  type MovieSpec,
+  type MovieTimeline,
+} from "@gui-chat-plugin/shapescript";
+import {
   DEFAULT_GROUND,
   MOST_MOVIE_FRAMES,
   MOST_SHAPE_BYTES,
+  MOST_SHEET_WIDTH,
   UsageError,
+  boardPanels,
   checkProbe,
+  checkSound,
   checkWav,
+  movieShown,
+  ownSoundAt,
+  planMovie,
+  readMovie,
+  sheetLayout,
+  soundOf,
+  soundProbeArgs,
+  spreadFrames,
   claimTarget,
   commitTarget,
   dropTarget,
@@ -61,14 +78,20 @@ describe("the command line", () => {
   it("has the view's movie as its default", () => {
     assert.deepEqual(parseMovieArgs(["a/clock.shape"]), {
       input: "a/clock.shape",
+      movie: false,
       out: join("a", "clock.mp4"),
       fps: 30,
+      fpsAsked: false,
       width: 1280,
       height: 720,
       from: 0,
       to: undefined,
       draft: false,
       audio: undefined,
+      silent: false,
+      shot: undefined,
+      storyboard: undefined,
+      panels: 3,
       ground: DEFAULT_GROUND,
       fonts: undefined,
       ffmpeg: "ffmpeg",
@@ -142,10 +165,54 @@ describe("the command line", () => {
       ["a.shape", "--to", "99999"],
       ["a.shape", "--from", "2", "--to", "2"],
       ["a.shape", "--audio", "sound.mp3"],
+      ["a.shape", "--audio", "a.wav", "--silent"],
+      ["a.shape", "--shot", "one"],
+      ["a.movie.json", "--shot", "one", "--from", "1"],
+      ["a.shape", "--storyboard", "sheet.jpg"],
+      ["a.shape", "--panels", "0"],
+      ["a.shape", "--panels", "2.5"],
       ["a.shape", "--background", "red"],
       ["a.shape", "--unknown"],
     ])
       assert.throws(() => parseMovieArgs(args), UsageError, args.join(" "));
+  });
+
+  it("takes a movie of shots, one shot of it, a score and a storyboard", () => {
+    const options = parseMovieArgs([
+      "films/watch.movie.json",
+      "--shot",
+      "hero",
+      "--audio",
+      "music.shape",
+      "--storyboard",
+      "sheet.png",
+      "--panels",
+      "2",
+      "-o",
+      "hero.mp4",
+    ]);
+    assert.equal(options.movie, true);
+    assert.equal(options.fpsAsked, false);
+    assert.deepEqual(
+      [options.shot, options.audio, options.storyboard, options.panels],
+      ["hero", "music.shape", "sheet.png", 2],
+    );
+    assert.equal(options.out, "hero.mp4");
+    // Beside the edit, by its name without `.movie.json`.
+    assert.equal(
+      parseMovieArgs(["films/watch.movie.json"]).out,
+      join("films", "watch.mp4"),
+    );
+    assert.equal(parseMovieArgs(["a.json", "--fps", "24"]).fpsAsked, true);
+  });
+
+  it("makes only the sheet where only a storyboard is asked for", () => {
+    const only = parseMovieArgs(["a.shape", "--storyboard", "a.png"]);
+    assert.equal(only.out, undefined);
+    assert.equal(
+      parseMovieArgs(["a.shape", "--storyboard", "a.png", "-o", "a.mp4"]).out,
+      "a.mp4",
+    );
   });
 });
 
@@ -363,6 +430,34 @@ describe("ffmpeg", () => {
     );
   });
 
+  it("starts the sound where it is told the movie's first frame is", () => {
+    const audio = join(dir, "ok.wav");
+    const args = ffmpegArgs({ plan, draft: false, part, audio, audioFrom: 0 });
+    assert.match(
+      after1(args, "-af") ?? "",
+      /^atrim=start=0\.000000:duration=2\.500000,/,
+    );
+  });
+
+  it("is checked to have sound as long as the picture, where asked", () => {
+    const probed = (duration?: string): string =>
+      JSON.stringify({
+        streams:
+          duration === undefined ? [] : [{ codec_name: "aac", duration }],
+      });
+    assert.deepEqual(soundProbeArgs(part).slice(2, 4), [
+      "-select_streams",
+      "a:0",
+    ]);
+    assert.equal(checkSound(probed("2.500000"), plan), 2.5);
+    // (An AAC frame of the encoder's rounding is not a cut.)
+    assert.equal(checkSound(probed("2.521333"), plan), 2.521333);
+    assert.throws(() => checkSound(probed(), plan), /no sound/);
+    assert.throws(() => checkSound(probed("2.1"), plan), /2\.100 s, not/);
+    assert.throws(() => checkSound(probed("3"), plan), /3\.000 s, not/);
+    assert.throws(() => checkSound(probed("N/A"), plan), /how long/);
+  });
+
   it("takes only absolute paths: none can be read as an option", () => {
     assert.throws(
       () => ffmpegArgs({ plan, draft: false, part: "-y.mp4" }),
@@ -477,5 +572,244 @@ describe("ffmpeg", () => {
     const encoder = startEncoder("ffmpeg", encoding, run);
     child.emit("error", Object.assign(new Error("spawn"), { code: "ENOENT" }));
     await assert.rejects(encoder.finish(), /ffmpeg was not found/);
+  });
+});
+
+describe("a movie of shots", () => {
+  // Three shots of two scenes, 24 a second: a 12-frame dissolve into the
+  // second and an 8-frame wipe into the third. 48 + 48 + 24 - 20 = 100.
+  const spec: MovieSpec = {
+    fps: 24,
+    scenes: [
+      { name: "a", source: "a.shape" },
+      { name: "b", source: "sub/b.shape" },
+    ],
+    shots: [
+      { name: "open", scene: "a", frames: 48 },
+      {
+        name: "middle",
+        scene: "b",
+        in: 1,
+        frames: 48,
+        speed: 0.5,
+        transition: { kind: "dissolve", frames: 12 },
+      },
+      {
+        name: "close",
+        scene: "a",
+        in: 2,
+        frames: 24,
+        transition: { kind: "wipe", frames: 8, direction: "up" },
+      },
+    ],
+  };
+  const timeline = compileMovie(spec);
+  const folder = join(dir, "film");
+  mkdirSync(join(folder, "sub"), { recursive: true });
+  writeFileSync(join(folder, "a.shape"), "cube");
+  writeFileSync(join(folder, "sub", "b.shape"), "sphere");
+  const edit = (name: string, content: unknown): string => {
+    const path = join(folder, name);
+    writeFileSync(
+      path,
+      typeof content === "string" ? content : JSON.stringify(content),
+    );
+    return path;
+  };
+
+  it("is read with its scenes, from its own directory", () => {
+    const movie = readMovie(edit("film.movie.json", spec));
+    assert.deepEqual(movie.spec, spec);
+    assert.deepEqual(
+      [...movie.scenes],
+      [
+        ["a", { path: join(folder, "a.shape"), script: "cube" }],
+        ["b", { path: join(folder, "sub", "b.shape"), script: "sphere" }],
+      ],
+    );
+  });
+
+  it("is the same movie read as what compileMovie made of it", () => {
+    const movie = readMovie(edit("compiled.movie.json", timeline));
+    assert.deepEqual(compileMovie(movie.spec), timeline);
+    assert.equal(movie.scenes.size, 2);
+  });
+
+  it("is refused for what is wrong with it, before a scene is read", () => {
+    assert.throws(() => readMovie(edit("bad.json", "{")), /not JSON/);
+    assert.throws(() => readMovie(edit("list.json", [])), /not a movie/);
+    assert.throws(
+      () =>
+        readMovie(
+          edit("lost.json", {
+            ...spec,
+            shots: [{ scene: "nowhere", frames: 4 }],
+          }),
+        ),
+      MovieTimelineError,
+    );
+    assert.throws(
+      () =>
+        readMovie(
+          edit("gone.json", {
+            ...spec,
+            scenes: [{ name: "a", source: "gone.shape" }],
+            shots: [{ scene: "a", frames: 4 }],
+          }),
+        ),
+      /scene "a" is not there/,
+    );
+  });
+
+  it("is all of its frames, at its own rate", () => {
+    assert.deepEqual(planMovie(timeline), {
+      fps: 24,
+      from: 0,
+      to: 100 / 24,
+      count: 100,
+      seconds: 100 / 24,
+      first: 0,
+    });
+    assert.equal(planMovie(timeline, { fps: 24 }).count, 100);
+    assert.throws(() => planMovie(timeline, { fps: 30 }), UsageError);
+  });
+
+  it("is a part of it, taken to whole frames", () => {
+    const part = planMovie(timeline, { from: 1.01, to: 2 });
+    assert.deepEqual(
+      [part.first, part.count, part.from, part.to],
+      [24, 24, 1, 2],
+    );
+    // (A `to` past the end is the end.)
+    assert.equal(planMovie(timeline, { from: 4, to: 60 }).count, 4);
+    assert.throws(() => planMovie(timeline, { from: 5 }), UsageError);
+  });
+
+  it("is one shot of it, with the frames it shares", () => {
+    const middle = planMovie(timeline, { shot: "middle" });
+    assert.deepEqual([middle.first, middle.count], [36, 48]);
+    assert.equal(middle.from, 1.5);
+    assert.throws(
+      () => planMovie(timeline, { shot: "coda" }),
+      /no shot "coda": it has open, middle, close/,
+    );
+  });
+
+  it("draws one scene at its own time, at the shot's speed", () => {
+    assert.deepEqual(movieShown(timeline, 10), {
+      layers: [{ scene: "a", time: 10 / 24, weight: 1 }],
+    });
+    // Frame 60 is the middle shot's 24th, at half speed from 1 s.
+    assert.deepEqual(movieShown(timeline, 60), {
+      layers: [{ scene: "b", time: 1.5, weight: 1 }],
+    });
+  });
+
+  it("draws two scenes in a transition, each at its own time", () => {
+    const { layers, mix } = movieShown(timeline, 40);
+    assert.deepEqual(mix, { kind: "dissolve", black: 0 });
+    assert.deepEqual(
+      layers.map((layer) => layer.scene),
+      ["a", "b"],
+    );
+    assert.equal(layers[0]?.time, 40 / 24);
+    assert.equal(layers[1]?.time, 1 + (4 * 0.5) / 24);
+    assert.ok(Math.abs((layers[1]?.weight ?? 0) - 5 / 13) < 1e-9);
+    assert.ok(
+      Math.abs((layers[0]?.weight ?? 0) + (layers[1]?.weight ?? 0) - 1) < 1e-9,
+    );
+    assert.deepEqual(movieShown(timeline, 80).mix, {
+      kind: "wipe",
+      black: 0,
+      direction: "up",
+    });
+  });
+
+  it("has stills of each shot in its storyboard, outside the transitions", () => {
+    const all = boardPanels(timeline, planMovie(timeline), 2);
+    assert.deepEqual(
+      all.map((panel) => panel.label.split("  ")[0]),
+      ["1 open", "1 open", "2 middle", "2 middle", "3 close", "3 close"],
+    );
+    for (const panel of all)
+      assert.equal(movieShown(timeline, panel.frame).mix, undefined);
+    assert.match(all[0]?.label ?? "", /^1 open {2}0\.38 s$/);
+    const one = boardPanels(
+      timeline,
+      planMovie(timeline, { shot: "close" }),
+      2,
+    );
+    assert.deepEqual(
+      one.map((panel) => panel.label.split("  ")[0]),
+      ["3 close", "3 close"],
+    );
+  });
+
+  it("spreads a single scene's stills over its frames", () => {
+    assert.deepEqual(spreadFrames(60, 3), [10, 30, 50]);
+    assert.deepEqual(spreadFrames(2, 5), [0, 1]);
+  });
+
+  it("lays the stills on a sheet no wider than a screen", () => {
+    const size = { width: 640, height: 360 };
+    assert.deepEqual(sheetLayout(12, size), {
+      columns: 4,
+      rows: 3,
+      width: 480,
+      height: 270,
+      label: 27,
+      gap: 8,
+    });
+    assert.equal(sheetLayout(3, { width: 320, height: 180 }).width, 320);
+    const many = sheetLayout(400, size);
+    assert.ok(
+      many.gap + many.columns * (many.width + many.gap) <= MOST_SHEET_WIDTH,
+    );
+    assert.throws(() => sheetLayout(0, size), /no still/);
+    assert.throws(() => sheetLayout(401, size), UsageError);
+  });
+
+  it("has its one scene's own sound only when played straight", () => {
+    const one = (shot: MovieSpec["shots"][number]): MovieTimeline =>
+      compileMovie({ ...spec, shots: [shot] });
+    assert.equal(ownSoundAt(one({ scene: "a", in: 1.5, frames: 24 })), 1.5);
+    assert.equal(
+      ownSoundAt(one({ scene: "a", frames: 24, speed: 0.5 })),
+      undefined,
+    );
+    assert.equal(ownSoundAt(timeline), undefined);
+  });
+});
+
+describe("a script's own sound", () => {
+  const moving = `animate {
+    key 0 orientation 0
+    key 2 orientation 0.5
+    cube
+}`;
+
+  it("is rendered as a WAV as long as its motion", async () => {
+    const sound = await soundOf(
+      `jingle {\n    tempo 120\n    vibraphone "C4 E4 G4 C5" 0.7\n}\n${moving}`,
+    );
+    assert.ok(sound);
+    assert.equal(sound.seconds, 2);
+    assert.equal(sound.unheard, 0);
+    const head = Buffer.from(sound.wav.subarray(0, 12)).toString("latin1");
+    assert.equal(head.slice(0, 4) + head.slice(8), "RIFFWAVE");
+    // 16-bit stereo: four bytes a sample, after the 44 of the header.
+    const bytes = new DataView(sound.wav.buffer, sound.wav.byteOffset);
+    assert.equal(sound.wav.length, 44 + 2 * bytes.getUint32(24, true) * 4);
+    assert.ok(sound.wav.subarray(44).some((byte) => byte !== 0));
+    // (And the file handling takes it for one.)
+    assert.equal(checkWav(file("made.wav", sound.wav)), join(dir, "made.wav"));
+  });
+
+  it("is none for a script with no sound, or one that stands still", async () => {
+    assert.equal(await soundOf(moving), undefined);
+    assert.equal(
+      await soundOf('jingle {\n    vibraphone "C4 E4" 0.7\n}\ncube'),
+      undefined,
+    );
   });
 });

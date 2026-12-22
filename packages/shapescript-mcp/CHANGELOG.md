@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `scripts/render-movie.ts` renders a `.movie.json` of shots with dissolves, wipes and fades through black, one `--shot` or a part of it, a `--storyboard` sheet, and sound: a single scene's own, or `--audio` with a WAV or a `.shape` score. ffprobe checks the sound is as long as the picture. See MOVIE.md.
+
 - View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
 
 - View r37 adds optional part publication, versioned imports, search_parts and get_part. Apply migration 0006 before rollout.
