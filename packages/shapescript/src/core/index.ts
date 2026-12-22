@@ -235,6 +235,9 @@ export {
 } from "../shapescript/dialogue";
 // A line's compact speech plan (`yomi`, plus `ids` and `steps` for v1), which `./sound` voices.
 export {
+  JAPANESE_VOICES,
+  isJapaneseVoice,
+  type JapaneseVoice,
   validateYomiPlan,
   yomiPlanKey,
   yomiPlanSeconds,

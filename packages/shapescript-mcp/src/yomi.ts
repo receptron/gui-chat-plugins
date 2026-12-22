@@ -5,6 +5,9 @@
 // what a showing tells the assistant.
 
 import {
+  JAPANESE_VOICES,
+  isJapaneseVoice,
+  type JapaneseVoice,
   decodeLineAudio,
   LINE_AUDIO_RATE,
   MAX_DIALOGUE_AUDIO_SECONDS,
@@ -18,7 +21,11 @@ import {
 export type YomiWord = { text: string; reading: string };
 export type YomiSpoken =
   { words: YomiWord[]; accent?: string } | { ys: string };
-export type YomiLine = { speaker: string; at: number } & YomiSpoken;
+export type YomiLine = {
+  speaker: string;
+  at: number;
+  voice?: JapaneseVoice;
+} & YomiSpoken;
 
 // Older callers only supplied words. Mark each spoken word as a level phrase
 // in that case. Never replace an explicit contour with this compatibility default.
@@ -63,6 +70,12 @@ export const YOMI_INPUT = {
   items: {
     type: "object",
     properties: {
+      voice: {
+        type: "string",
+        enum: JAPANESE_VOICES,
+        description:
+          "Japanese Chibi voice for this line. Repeat the same voice for a speaker. Defaults to the character preset or saya.",
+      },
       speaker: { type: "string", maxLength: MOST_YOMI_SPEAKER },
       at: { type: "number", minimum: 0, maximum: MOST_YOMI_AT },
       accent: {
@@ -70,14 +83,14 @@ export const YOMI_INPUT = {
         minLength: 3,
         maxLength: 1024,
         description:
-          "Space-separated phrases in order excluding punctuation, e.g. 明日は:3H 休みです:0D. 0 is level, otherwise the one-based mora of the fall. Optional H/L/U/D for high/low/rise/fall, lowercase for half strength. Never split a word or cross punctuation.",
+          "Space-separated phrases in order excluding punctuation, e.g. 明日は:3 休みです:0. 0 is level, otherwise the one-based mora of the fall. Use numeric accents for Chibi. H/L/U/D and lowercase variants select Kokoro. Never split a word or cross punctuation.",
       },
       ys: {
         type: "string",
         minLength: 1,
         maxLength: 4096,
         description:
-          "Instead of words and accent, inline Japanese YomiScript with phrase and text tags, e.g. ja /<a:3H>aɕita<t:明日> wa<t:は> <a:0D>jasɯmi<t:休み> desɯ<t:です。> ↘/",
+          "Instead of words and accent, inline Japanese YomiScript with phrase and text tags, e.g. ja /<a:3>aɕita<t:明日> wa<t:は> <a:0>jasɯmi<t:休み> desɯ<t:です。> ↘/",
       },
       words: {
         type: "array",
@@ -171,13 +184,16 @@ export function spokenIn(value: unknown): YomiSpoken | undefined {
 
 function lineIn(value: unknown): YomiLine | undefined {
   if (!record(value)) return undefined;
-  const { speaker, at, ...speech } = value;
+  const { speaker, at, voice, ...speech } = value;
+  if (voice !== undefined && !isJapaneseVoice(voice)) return undefined;
   if (!quotable(speaker, MOST_YOMI_SPEAKER) || !speaker.trim())
     return undefined;
   if (typeof at !== "number" || !(at >= 0 && at <= MOST_YOMI_AT))
     return undefined;
   const spoken = spokenIn(speech);
-  return spoken ? { speaker, at, ...spoken } : undefined;
+  return spoken
+    ? { speaker, at, ...(voice ? { voice } : {}), ...spoken }
+    : undefined;
 }
 
 /** A call's `yomi`, or nothing: no field is defaulted and none ignored. */
@@ -271,6 +287,15 @@ export function spokenScript(
     const { speaker, at } = line;
     const result: unknown = sounds[index];
     const sound = soundIn(result);
+    if (line.voice) {
+      if (
+        !isJapaneseVoice(line.voice) ||
+        !record(result) ||
+        result.version !== 2
+      )
+        throw new Error("voice needs an untimed Japanese speech plan");
+      sound.written += ` voice "${line.voice}"`;
+    }
     let text, reading;
     if ("words" in line) {
       text = textOf(line.words);

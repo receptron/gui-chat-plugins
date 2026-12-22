@@ -476,6 +476,7 @@ import {
   type ScriptDialogue,
 } from "./dialogue";
 import {
+  isJapaneseVoice,
   validateYomiPlan,
   yomiNumbers,
   yomiPlanKey,
@@ -4638,8 +4639,16 @@ export class Converter {
             throw said(error instanceof Error ? error.message : String(error));
           }
         }
+        if (entry.voice !== undefined) {
+          const preset = this.evaluator.evaluate(entry.voice);
+          if (yomi?.version !== 2 || !isJapaneseVoice(preset))
+            throw said(
+              'voice requires untimed yomi and "saya", "aya", "akane", "tsubaki" or "eri"',
+            );
+          yomi.preset = preset;
+        }
         if (yomi) {
-          const preset = this.options.voiceForSpeaker?.(speaker);
+          const preset = yomi.preset ?? this.options.voiceForSpeaker?.(speaker);
           if (preset) yomi = { ...yomi, preset };
           audio = this.options.yomiAudio?.get(yomiPlanKey(yomi));
         }

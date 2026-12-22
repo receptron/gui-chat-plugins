@@ -16,7 +16,19 @@ export const MAX_YOMI_ID = 65_535;
 export const MIN_YOMI_STEPS = 2;
 export const MAX_YOMI_STEPS = 480;
 
-export type YomiPlan = { preset?: "elder" | "heroine" } & (
+export const JAPANESE_VOICES = [
+  "saya",
+  "aya",
+  "akane",
+  "tsubaki",
+  "eri",
+] as const;
+export type JapaneseVoice = (typeof JAPANESE_VOICES)[number];
+export function isJapaneseVoice(value: unknown): value is JapaneseVoice {
+  return JAPANESE_VOICES.some((name) => name === value);
+}
+
+export type YomiPlan = { preset?: "elder" | "heroine" | JapaneseVoice } & (
   | { version: 2; ys: string }
   | {
       version: 1;

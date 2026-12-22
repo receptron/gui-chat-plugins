@@ -826,6 +826,37 @@ describe("dialogue: speech plans", () => {
     disposeObject3D(group);
   });
 
+  it("keeps an explicit Chibi voice across a rebuild and separates cached takes", () => {
+    const keys = new Set<string>();
+    for (const preset of ["saya", "aya", "akane", "tsubaki", "eri"]) {
+      const group = astToThreeJS(
+        parseShapeScript(
+          ANIME(
+            `line "lead" at 0 "雨" reading "あめ" yomi "ja /<a:1>ame<t:雨> ↘/" voice "${preset}"`,
+          ),
+        ),
+        { voiceForSpeaker: () => "elder" },
+      );
+      const [line] = linesOf(group);
+      assert.ok(line);
+      const plan = lineYomiOf(line);
+      assert.ok(plan);
+      assert.equal(plan.preset, preset);
+      keys.add(yomiPlanKey(plan));
+      disposeObject3D(group);
+    }
+    assert.equal(keys.size, 5);
+    assert.throws(
+      () => build(ANIME('line "lead" at 0 "あ" voice "eri"')),
+      /voice/,
+    );
+    assert.throws(
+      () =>
+        build(ANIME('line "lead" at 0 "あ" yomi "ja /<a:0>a ↘/" voice "bad"')),
+      /voice/,
+    );
+  });
+
   it("times accented v2 speech from the synthesized samples", () => {
     const plan = { version: 2 as const, ys: "ja /<a:1H>jaa<t:やあ> ↘/" };
     const script = ANIME(
