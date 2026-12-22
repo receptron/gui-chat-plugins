@@ -18,6 +18,7 @@ import {
   MAX_TEXT_LENGTH,
   type TextLayout,
 } from "./text";
+import { makeOverlay, overlayEnd, type Overlay } from "./overlay";
 import {
   Brush,
   Evaluator as CSGEvaluator,
@@ -604,18 +605,7 @@ type VrmGazeDraft = Omit<VrmGazeAim, "look"> & {
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
  *  the root group's `userData`. */
-interface Caption {
-  shapes: THREE.Shape[];
-  color: THREE.Color;
-  size: number;
-  align: string;
-  x: number;
-  y: number;
-  start: number;
-  end: number;
-  fadein: number;
-  fadeout: number;
-}
+type Caption = Overlay;
 const captions = new WeakMap<THREE.Object3D, Caption[]>();
 
 export interface ShapeScriptSceneInfo {
@@ -2579,80 +2569,33 @@ export class Converter {
       case "overlay": {
         if (this.nodeDepth > 1 || this.overlays.length >= 16)
           throw Error("Use up to 16 overlays at the root");
-        const c: Caption = {
-          shapes: [],
-          color: new THREE.Color(1, 1, 1),
-          size: 64,
-          align: "center",
-          x: 0.5,
-          y: 0.85,
-          start: 0,
-          end: Infinity,
-          fadein: 0,
-          fadeout: 0,
-        };
-        let text = "",
-          font = this.currentTransform().font,
-          weight = 400;
+        let font = this.currentTransform().font,
+          weight = 400,
+          color = new THREE.Color(1, 1, 1);
+        const raw: Record<string, unknown> = {};
         for (const { name, value } of node.fields) {
-          switch (name) {
-            case "text":
-              text = String(this.evaluator.evaluate(value));
-              break;
-            case "font":
-              font = String(this.evaluator.evaluate(value));
-              break;
-            case "weight":
-              weight = this.evaluateNumber(value);
-              break;
-            case "color":
-              c.color = this.glowColor(this.evaluator.evaluate(value));
-              break;
-            case "align":
-              c.align =
-                value.type === "identifier"
-                  ? value.name
-                  : String(this.evaluator.evaluate(value));
-              break;
-            case "x":
-            case "y":
-            case "size":
-            case "start":
-            case "end":
-            case "fadein":
-            case "fadeout":
-              c[name] = this.evaluateNumber(value);
-              if (!Number.isFinite(c[name]) || c[name] < 0)
-                throw Error("Invalid overlay " + name);
-              break;
-            default:
-              throw Error("Unknown overlay field " + name);
-          }
+          // (Words, not values: `align center`, `by word`, `safe auto`.)
+          const read =
+            value.type === "identifier" &&
+            /^(align|by|order|shape|chart|\w*safe)$/.test(name)
+              ? value.name
+              : this.evaluator.evaluate(value);
+          if (name === "font") font = String(read);
+          else if (name === "weight") weight = this.evaluateNumber(value);
+          else if (name === "color") color = this.glowColor(read);
+          else raw[name] = read;
         }
-        if (
-          !text.trim() ||
-          text.length > 256 ||
-          c.size < 1 ||
-          c.size > 4096 ||
-          c.start + c.fadein > 300 ||
-          (Number.isFinite(c.end) && c.end > 300) ||
-          c.end <= c.start ||
-          c.x > 1 ||
-          c.y > 1 ||
-          !["left", "center", "right"].includes(c.align) ||
-          (c.fadeout && !isFinite(c.end))
-        )
-          throw Error("Invalid overlay text, alignment or timing");
-        const layout = layoutText(text, {
-          face: this.textFace(font, weight),
-          lineSpacing: 0.18,
-          curveSegments: 8,
-        });
-        this.chargeEstimate(layout.rings.reduce((n, r) => n + r.length, 0));
-        if (layout.missing.length)
-          this.warn("Missing overlay glyphs: " + layout.missing.join(""));
-        c.shapes = layout.shapes;
-        this.overlays.push(c);
+        const made = makeOverlay(
+          raw,
+          color,
+          raw.text !== undefined || raw.counter !== undefined
+            ? this.textFace(font, weight)
+            : undefined,
+        );
+        this.chargeEstimate(made.points);
+        if (made.missing.length)
+          this.warn("Missing overlay glyphs: " + made.missing.join(""));
+        this.overlays.push(made.overlay);
         return null;
       }
       case "postprocess": {
@@ -11720,12 +11663,7 @@ export class Converter {
       ...this.naturalEffects,
     ];
     // A timed title may outlast all 3D motion. Hold the last pose until then.
-    const titlesEnd = Math.max(
-      0,
-      ...this.overlays.map((c) =>
-        Number.isFinite(c.end) ? c.end : c.start + c.fadein,
-      ),
-    );
+    const titlesEnd = Math.max(0, ...this.overlays.map(overlayEnd));
     if (kept.length > 0 || effects.length > 0 || titlesEnd > 0) {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
         secondaryTracks(model, kept, motion, weight),

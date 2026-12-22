@@ -369,8 +369,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "overlay",
-      "Screen titles and subtitles with font and timed fades",
-      `テロップ 字幕 タイトル エンドカード エンドロール title titles subtitle subtitles caption captions credits endcard fadeIn fadeOut ${fontKeywords}`,
+      "Screen titles, subtitles, kinetic text, 2D shapes, charts and counters with timed fades and safe areas",
+      `テロップ 字幕 タイトル エンドカード エンドロール キネティック グラフ カウンター title titles subtitle subtitles caption captions credits endcard fadeIn fadeOut kinetic typography stagger chart bars counter safe portrait ${fontKeywords}`,
       'overlay {\n text "Happy Holidays!"\n font "Great Vibes"\n size 72\n color #FFD700\n align center\n x 0.5\n y 0.85\n start 8\n fadeIn 1\n end 12\n fadeOut 1\n}',
     ],
     ["model", "Host-supplied GLB", "glb gltf", 'model "model.glb"'],

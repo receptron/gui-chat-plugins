@@ -267,6 +267,14 @@ export type {
   CsgEvaluator,
   CsgOperand,
 } from "../shapescript/toThreeJS";
+// A script's `overlay`s (`sceneInfoOf(model).overlays`): where a viewer draws
+// each one's sprites at a time, in a frame of a width.
+export { OVERLAY_HEIGHT, overlayFrame } from "../shapescript/overlay";
+export type {
+  Overlay,
+  OverlayDraw,
+  OverlaySprite,
+} from "../shapescript/overlay";
 export type { SceneNode } from "../shapescript/types";
 export { loadGlb, MAX_GLB_BYTES } from "../shapescript/glb";
 export type { ConversionOptions } from "../shapescript/toThreeJS";

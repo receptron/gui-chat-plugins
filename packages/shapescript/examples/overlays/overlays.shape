@@ -1,0 +1,151 @@
+// Screen overlays over a turning cube: a kinetic title in Japanese and
+// English, a plate and a rule drawn in 2D, a counter and two charts. Every
+// overlay sits inside `safe auto`, and the tall and square frames stack what
+// stands side by side in the wide one.
+// See OVERLAYS.md.
+background .04 .05 .09
+camera {
+ position 0 1.2 6
+ target 0 0 0
+ fov .2
+}
+light {color .5}
+light {
+ orientation 0 -.2 -.3
+ color 1 .9 .8 1.5
+}
+animate {
+ key 0 orientation 0 0 0
+ key 8 orientation 0 .5 0
+ cube {
+  size 1.2
+  color #3366FF
+ }
+}
+
+// A plate behind the title, and a rule that draws on under it.
+overlay {
+ shape rect
+ width 900
+ height 150
+ radius 24
+ color .01 .015 .03
+ x .5
+ y .14
+ safe auto
+ start .2
+ fadeIn .4
+ pop .9
+ end 7.5
+ fadeOut .5
+}
+overlay {
+ shape line
+ x .25
+ y .24
+ to .75 .24
+ thickness 4
+ color #FFD700
+ safe auto
+ start .6
+ fadeIn .8
+ end 7.5
+ fadeOut .5
+}
+
+// Words cut by the dictionary: 銀河 / 鉄道 / の / 夜.
+overlay {
+ text "銀河鉄道の夜"
+ font "Noto Sans JP"
+ weight 700
+ size 84
+ by word
+ stagger .18
+ rise 40
+ x .5
+ y .14
+ safe auto
+ start .4
+ fadeIn .5
+ end 7.5
+ fadeOut .5
+}
+// Letter by letter, from the middle outwards.
+overlay {
+ text "Night on the Galactic Railroad"
+ size 34
+ color #A0B4FF
+ by grapheme
+ order center
+ stagger .03
+ pop .4
+ x .5
+ y .3
+ safe auto
+ start 1.4
+ fadeIn .3
+ end 7.5
+ fadeOut .5
+}
+
+// Bars that grow one after another, and a line drawn through them.
+overlay {
+ chart bars
+ values 3 5 4 8 6 9
+ width 520
+ height 240
+ gap .3
+ color #22DDBB
+ align left
+ x 0
+ y .78
+ portraitY .55
+ squareY .62
+ safe auto
+ start 2.5
+ fadeIn .6
+ stagger .12
+ end 7.5
+ fadeOut .5
+}
+overlay {
+ chart line
+ values 2 4 3 7 6 9
+ max 9
+ width 520
+ height 240
+ thickness 5
+ color #FFFFFF
+ align left
+ x 0
+ y .78
+ portraitY .55
+ squareY .62
+ safe auto
+ start 3.4
+ fadeIn 1.2
+ end 7.5
+ fadeOut .5
+}
+
+// A count up, with tabular digits and a thousands separator.
+overlay {
+ counter 12800
+ text "{} km"
+ separator ","
+ duration 2.5
+ size 110
+ color #FFD700
+ align right
+ x 1
+ y .8
+ portraitY .9
+ portraitSize 90
+ squareY .9
+ squareSize 90
+ safe auto
+ start 3
+ fadeIn .3
+ end 7.5
+ fadeOut .5
+}
