@@ -178,6 +178,13 @@ Not in a movie: a `speech device` line (above), the captions over the model, and
 page draws over it. GIF and 3D exports remain available in chat.
 Run `node scripts/verify-movie-download.mjs` after building to test the chat
 button, browser handoff and local recording in Chromium.
+Run `yarn review-movie <movie>` on a saved movie to have it looked at without watching it
+(ffmpeg on your machine): dark, white and frozen stretches, missing streams, exposure, and a
+contact sheet of the frames either side of each change of shot. [MOVIE-REVIEW.md](./MOVIE-REVIEW.md)
+says what it reports and how to say what is meant.
+
+To cut several shapes into one movie (a [timeline](../shapescript/docs/TIMELINE.md): shots, speeds,
+transitions), `yarn editor` opens a page on this machine: [`editor/`](./editor/README.md).
 
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
