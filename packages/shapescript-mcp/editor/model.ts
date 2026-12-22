@@ -45,28 +45,30 @@ export const serializeMovie = (spec: MovieSpec): string =>
 
 // ---- History -------------------------------------------------------------
 
-export interface History {
-  past: readonly MovieSpec[];
-  present: MovieSpec;
-  future: readonly MovieSpec[];
+/** The states a page went through: movies, or (the page's) a movie with its
+ *  tracks. */
+export interface History<T = MovieSpec> {
+  past: readonly T[];
+  present: T;
+  future: readonly T[];
 }
 
 const MOST_UNDO = 200;
 
-export const startHistory = (spec: MovieSpec): History => ({
+export const startHistory = <T = MovieSpec>(spec: T): History<T> => ({
   past: [],
   present: spec,
   future: [],
 });
 
 /** An edit made: what was redone is forgotten. */
-export const commit = (history: History, spec: MovieSpec): History => ({
+export const commit = <T>(history: History<T>, spec: T): History<T> => ({
   past: [...history.past, history.present].slice(-MOST_UNDO),
   present: spec,
   future: [],
 });
 
-export function undo(history: History): History {
+export function undo<T>(history: History<T>): History<T> {
   const present = history.past.at(-1);
   if (present === undefined) return history;
   return {
@@ -76,7 +78,7 @@ export function undo(history: History): History {
   };
 }
 
-export function redo(history: History): History {
+export function redo<T>(history: History<T>): History<T> {
   const [present, ...future] = history.future;
   if (present === undefined) return history;
   return { past: [...history.past, history.present], present, future };
