@@ -68,6 +68,18 @@ after the end card begins. As a WAV, from `packages/shapescript`:
 yarn tsx scripts/render-sound.ts examples/movie/watch/music.shape nova-01.wav
 ```
 
+## The film
+
+From `packages/shapescript-mcp`, after `yarn build` at the root, the edit and the score become one
+MP4 and a sheet of stills (`MOVIE.md` there has the options, `--shot hero` and `--draft` among
+them):
+
+```sh
+W=../shapescript/examples/movie/watch
+yarn tsx scripts/render-movie.ts $W/watch.movie.json --size 640x360 --audio $W/music.shape \
+  -o /tmp/NOVA-01.mp4 --storyboard /tmp/NOVA-sheet.png
+```
+
 ## Checking
 
 `yarn test` in `packages/shapescript` parses and converts all five scripts with no warning, and
