@@ -128,6 +128,10 @@ describe("the tools", () => {
         PRESENT_TOOL,
         "list_characters",
         MOTION_TOOL,
+        "list_shots",
+        "search_shots",
+        "get_shot",
+        "get_timeline",
       ],
     );
     for (const tool of tools)
