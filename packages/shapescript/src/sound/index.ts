@@ -46,9 +46,35 @@ export {
   hasModelSound,
   mixModelAudio,
   renderModelAudio,
+  renderMusic,
   type MixInput,
   type MixedSound,
 } from "./mix";
+export {
+  MOVIE_AUDIO_FADE,
+  MOVIE_AUDIO_MAX_FPS,
+  MOVIE_AUDIO_MAX_SAMPLES,
+  MOVIE_AUDIO_MAX_SECONDS,
+  mixMovieAudio,
+  movieFrameCount,
+  renderMovieAudio,
+  type MovieAudio,
+  type MovieAudioOptions,
+  type MovieAudioScene,
+} from "./movie";
+export {
+  CUE_DUCK,
+  CUE_MAX_CUES,
+  CUE_MAX_GAIN,
+  CUE_MAX_RATE,
+  CUE_MAX_WORK,
+  CUE_MIN_RATE,
+  CUE_RATE,
+  mixMovieCues,
+  type MovieCue,
+  type MovieCueLayer,
+  type MovieCueOptions,
+} from "./cues";
 export {
   createYomiVoices,
   YOMI_WORKER_URL,

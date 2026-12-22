@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ShapeScript movie editor</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font:
+          13px system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        background: #14171c;
+        color: #e6e8eb;
+        display: grid;
+        gap: 10px;
+        max-width: 1100px;
+        margin-inline: auto;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      input[type="number"] {
+        width: 5.5em;
+      }
+      input[type="file"] {
+        display: none;
+      }
+      #preview {
+        width: 100%;
+        max-height: 56vh;
+        aspect-ratio: 16 / 9;
+        object-fit: contain;
+        background: #000;
+        border-radius: 6px;
+      }
+      #seek {
+        flex: 1;
+        min-width: 120px;
+      }
+      #clock {
+        font-variant-numeric: tabular-nums;
+        min-width: 15em;
+        text-align: right;
+      }
+      #track {
+        position: relative;
+        height: 92px;
+        background: #1c2027;
+        border-radius: 6px;
+        overflow: hidden;
+        touch-action: none;
+        user-select: none;
+        cursor: text;
+      }
+      .shot {
+        position: absolute;
+        height: 34px;
+        box-sizing: border-box;
+        border: 1px solid #0008;
+        border-radius: 4px;
+        background: hsl(var(--hue) 45% 38%);
+        overflow: hidden;
+        white-space: nowrap;
+        padding: 2px 8px;
+        cursor: grab;
+      }
+      .shot.selected {
+        outline: 2px solid #fff;
+        z-index: 1;
+      }
+      /* A shot that cannot render with the shapes as they are. */
+      .shot.unrenderable {
+        border: 2px dashed #ff5b4f;
+        background: hsl(var(--hue) 20% 26%);
+      }
+      .shot.unrenderable::after {
+        content: "⚠";
+        position: absolute;
+        right: 10px;
+        top: 1px;
+        color: #ff8a80;
+      }
+      fieldset .bar + .bar {
+        margin-top: 8px;
+      }
+      .shot small {
+        display: block;
+        opacity: 0.75;
+      }
+      .shot i {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 7px;
+        cursor: ew-resize;
+        background: #fff3;
+      }
+      .shot i.head {
+        left: 0;
+      }
+      .shot i.tail {
+        right: 0;
+      }
+      .shot b {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: repeating-linear-gradient(
+          135deg,
+          #fff5 0 4px,
+          #0000 4px 8px
+        );
+        pointer-events: none;
+      }
+      #playhead {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        margin-left: -1px;
+        background: #ff5b4f;
+        pointer-events: none;
+        z-index: 2;
+      }
+      #notice {
+        min-height: 1.3em;
+        white-space: pre-wrap;
+        color: #ffcf70;
+      }
+      #stages {
+        position: fixed;
+        left: -20000px;
+        top: 0;
+        visibility: hidden;
+      }
+      fieldset {
+        border: 1px solid #333a45;
+        border-radius: 6px;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <button id="open">Open movie…</button>
+      <button id="folder">Shapes folder…</button>
+      <button id="save" disabled>Save…</button>
+      <button id="undo" disabled title="Ctrl/⌘ Z">Undo</button>
+      <button id="redo" disabled title="Shift Ctrl/⌘ Z">Redo</button>
+      <span id="title">No movie: open a .movie.json</span>
+      <input id="movie-file" type="file" accept=".json,application/json" />
+      <input id="shape-files" type="file" webkitdirectory multiple />
+    </div>
+    <canvas id="preview" width="960" height="540"></canvas>
+    <div class="bar">
+      <button id="play" disabled title="Space">Play</button>
+      <input id="seek" type="range" min="0" max="0" value="0" disabled />
+      <span id="clock"></span>
+    </div>
+    <div id="track"><div id="playhead"></div></div>
+    <fieldset id="inspector" disabled>
+      <legend id="shot-name">No shot selected</legend>
+      <div class="bar">
+        <button id="earlier" title="Play this shot earlier">◀ Move</button>
+        <button id="later" title="Play this shot later">Move ▶</button>
+        <label>In (s) <input id="in" type="number" min="0" step="any" /></label>
+        <label
+          >Frames <input id="frames" type="number" min="1" step="1"
+        /></label>
+        <label
+          >Speed <input id="speed" type="number" min="0" max="100" step="any"
+        /></label>
+        <label
+          >Transition
+          <select id="kind"></select
+        ></label>
+        <label
+          >for
+          <input id="overlap" type="number" min="1" step="1" /> frames</label
+        >
+        <select id="direction" title="The way a wipe's edge travels"></select>
+        <select id="ease"></select>
+      </div>
+      <div class="bar">
+        <label
+          >Name <input id="name" type="text" size="18" autocomplete="off"
+        /></label>
+        <button id="duplicate" title="Play this shot once more, after itself">
+          Duplicate
+        </button>
+        <button id="remove">Delete</button>
+        <label
+          >New shot of
+          <select id="scene"></select
+        ></label>
+        <button id="insert" title="Add a shot of that scene after this one">
+          Insert after
+        </button>
+      </div>
+    </fieldset>
+    <div id="notice" role="status"></div>
+    <div id="stages"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

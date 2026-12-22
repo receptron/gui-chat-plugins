@@ -30,6 +30,9 @@
     "render-server": "tsx scripts/renderServer.ts",
     "motion-data": "tsx scripts/generate-motion-data.ts",
     "verify-animation": "tsx scripts/verify-animation.ts",
+    "editor": "vite --config editor/vite.config.ts",
+    "editor:build": "vite build --config editor/vite.config.ts",
+    "verify-editor": "node scripts/verify-editor.mjs",
     "review-movie": "tsx scripts/review-movie.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/test_*.ts"

@@ -22,7 +22,9 @@ load it.
 | `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).                                                                            | yes  |
 
 `get_motion_info` answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
-it has no view.
+it has no view. `list_shots`, `search_shots`, `get_shot` and `get_timeline` give named camera
+moves as `camera` blocks and compile a JSON movie to whole frames with a storyboard; they have no
+view either, and [CAMERA-MCP.md](./CAMERA-MCP.md) describes them.
 
 These tools only read: nothing is saved, nothing is published, nobody signs in. A deployment that
 keeps shared models (below) offers two more:
@@ -180,6 +182,9 @@ Run `yarn review-movie <movie>` on a saved movie to have it looked at without wa
 (ffmpeg on your machine): dark, white and frozen stretches, missing streams, exposure, and a
 contact sheet of the frames either side of each change of shot. [MOVIE-REVIEW.md](./MOVIE-REVIEW.md)
 says what it reports and how to say what is meant.
+
+To cut several shapes into one movie (a [timeline](../shapescript/docs/TIMELINE.md): shots, speeds,
+transitions), `yarn editor` opens a page on this machine: [`editor/`](./editor/README.md).
 
 `check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
 the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
