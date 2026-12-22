@@ -36,6 +36,7 @@ import {
   astToThreeJS,
   compileMovie,
   findMovieShot,
+  movieSourceTime,
   parseShapeScript,
   sampleMovieFrame,
   sampleMovieStoryboard,
@@ -49,6 +50,7 @@ import {
 } from "@gui-chat-plugin/shapescript/sound";
 import type { FontFetch } from "../src/fonts";
 import { MOVIE_FPS, movieSize } from "../src/view/movie";
+import { DEFAULT_SAMPLES, DEFAULT_SHUTTER, MOST_SAMPLES } from "./movieBlur";
 import type { MovieSheet, MovieShown } from "./movie-page";
 
 /** The most a `.shape` file may hold: what the server takes of a script. */
@@ -83,8 +85,13 @@ export const USAGE = `usage: render-movie <model.shape | edit.movie.json> [optio
       --shot <name>      only that shot of a .movie.json
       --storyboard <png> a sheet of stills, some of each shot
       --panels <n>       stills a shot has in the sheet (default ${DEFAULT_PANELS})
-      --audio <file>     the sound, from time 0: a .wav, or a .shape whose
-                         sound is rendered (default: a single scene's own)
+      --shutter <0..1>   motion blur: the part of a frame the shutter is open
+                         (default 0, none; ${DEFAULT_SHUTTER} with only --samples)
+      --samples <n>      pictures a blurred frame is the mean of, from 1 to ${MOST_SAMPLES}
+                         (default 1, none; ${DEFAULT_SAMPLES} with only --shutter)
+      --audio <file>     the sound, from time 0: a .wav, a .shape whose sound
+                         is rendered, or a .cues.json of sounds and their
+                         times (default: a single scene's own)
       --silent           no sound at all
       --background <hex> behind a model with no background (default ${`#${DEFAULT_GROUND.toString(16).padStart(6, "0")}`})
       --fonts <dir>      the font outline pages (default: share-site's)
@@ -115,7 +122,12 @@ export interface MovieOptions {
   /** Undefined: the end of the model's motion. */
   to: number | undefined;
   draft: boolean;
-  /** A `.wav`, or a `.shape` whose sound is rendered. */
+  /** The part of a frame its pictures are spread over, 0 to 1: 0 for no
+   *  motion blur. */
+  shutter: number;
+  /** The pictures a frame is the mean of: 1 for no motion blur. */
+  samples: number;
+  /** A `.wav`, a `.shape` whose sound is rendered, or a `.cues.json`. */
   audio: string | undefined;
   /** No sound, not even a single scene's own. */
   silent: boolean;
@@ -130,6 +142,9 @@ export interface MovieOptions {
   ffmpeg: string;
   force: boolean;
 }
+
+/** True for the name of a cue list (`film.cues.json`): `--audio` takes one. */
+export const isCues = (path: string): boolean => /\.cues\.json$/i.test(path);
 
 const even = (value: number): number => Math.max(2, Math.round(value / 2) * 2);
 
@@ -194,6 +209,8 @@ export function parseMovieArgs(argv: readonly string[]): MovieOptions {
         from: { type: "string" },
         to: { type: "string" },
         draft: { type: "boolean" },
+        shutter: { type: "string" },
+        samples: { type: "string" },
         audio: { type: "string" },
         silent: { type: "boolean" },
         shot: { type: "string" },
@@ -243,6 +260,33 @@ export function parseMovieArgs(argv: readonly string[]): MovieOptions {
   if (to !== undefined && to <= from)
     throw new UsageError("--to is later than --from");
 
+  // (Motion blur is asked for: either option alone gives the other a value
+  // that blurs, and neither is no blur at all.)
+  const shutter =
+    values.shutter === undefined
+      ? values.samples === undefined
+        ? 0
+        : DEFAULT_SHUTTER
+      : /^(\d+(\.\d+)?|\.\d+)$/.test(values.shutter)
+        ? Number(values.shutter)
+        : NaN;
+  if (!(shutter >= 0 && shutter <= 1))
+    throw new UsageError(
+      `--shutter is the part of a frame the shutter is open, from 0 to 1, not "${values.shutter}"`,
+    );
+  const samples =
+    values.samples === undefined
+      ? values.shutter === undefined
+        ? 1
+        : DEFAULT_SAMPLES
+      : /^\d+$/.test(values.samples)
+        ? Number(values.samples)
+        : NaN;
+  if (!(samples >= 1 && samples <= MOST_SAMPLES))
+    throw new UsageError(
+      `--samples is a whole number from 1 to ${MOST_SAMPLES}, not "${values.samples}"`,
+    );
+
   let ground = DEFAULT_GROUND;
   if (values.background !== undefined) {
     const hex = /^#?([0-9a-f]{6})$/i.exec(values.background);
@@ -284,10 +328,11 @@ export function parseMovieArgs(argv: readonly string[]): MovieOptions {
     throw new UsageError(`the movie is an .mp4 file, not "${out}"`);
   if (
     values.audio !== undefined &&
-    ![".wav", ".shape"].includes(extname(values.audio).toLowerCase())
+    ![".wav", ".shape"].includes(extname(values.audio).toLowerCase()) &&
+    !isCues(values.audio)
   )
     throw new UsageError(
-      `--audio is a .wav or a .shape file, not "${values.audio}"`,
+      `--audio is a .wav, a .shape or a .cues.json file, not "${values.audio}"`,
     );
   if (values.audio !== undefined && values.silent)
     throw new UsageError("--silent is no sound: not with --audio");
@@ -303,6 +348,8 @@ export function parseMovieArgs(argv: readonly string[]): MovieOptions {
     from,
     to,
     draft,
+    shutter,
+    samples,
     audio: values.audio,
     silent: values.silent ?? false,
     shot: values.shot,
@@ -797,6 +844,31 @@ export function checkSound(json: string, plan: FramePlan): number {
 
 /** The most a `.movie.json` may hold. */
 export const MOST_MOVIE_BYTES = 2_000_000;
+/** The most scenes one movie may have, and the most sources one cue list. */
+export const MOST_SCENES = 64;
+/** The most text all of a movie's scenes may be together, in bytes; and all
+ *  of a cue list's sources. Each is held as a string, parsed and built. */
+export const MOST_SOURCE_BYTES = 8_000_000;
+
+/** Throws unless the `.shape` files at `paths` (absolute, one for each use)
+ *  are few and small enough to load: no more than `MOST_SCENES`, and no more
+ *  than `MOST_SOURCE_BYTES` together, by the sizes the files have now. None
+ *  is opened: what is too much is refused before any of it is in memory. */
+export function checkSources(
+  paths: readonly { path: string; what: string }[],
+  said: { many: string; all: string },
+): void {
+  if (paths.length > MOST_SCENES)
+    throw new Error(
+      `${paths.length} ${said.many} is more than the ${MOST_SCENES} ${said.all} may have`,
+    );
+  let bytes = 0;
+  for (const { path, what } of paths) bytes += regular(path, what);
+  if (bytes > MOST_SOURCE_BYTES)
+    throw new Error(
+      `the ${said.many} are ${bytes} bytes together: ${MOST_SOURCE_BYTES} at most for ${said.all}`,
+    );
+}
 
 export interface MovieFile {
   /** What `compileMovie` takes. */
@@ -875,14 +947,16 @@ export function readMovie(path: string): MovieFile {
     Array.isArray(json.transitions) && typeof json.frames === "number";
   const spec = (compiled ? specOf(json) : json) as MovieSpec;
   compileMovie(spec);
+  const sources = spec.scenes.map((scene) => ({
+    name: scene.name,
+    path: resolve(dirname(path), scene.source),
+    what: `scene "${scene.name}"`,
+  }));
+  // (How many, and how much together, before any is in memory.)
+  checkSources(sources, { many: "scenes", all: "one movie" });
   const scenes = new Map<string, { path: string; script: string }>();
-  for (const scene of spec.scenes) {
-    const source = resolve(dirname(path), scene.source);
-    scenes.set(scene.name, {
-      path: source,
-      script: readShape(source, `scene "${scene.name}"`),
-    });
-  }
+  for (const { name, path: source, what } of sources)
+    scenes.set(name, { path: source, script: readShape(source, what) });
   return { spec, scenes };
 }
 
@@ -961,6 +1035,66 @@ export function movieShown(timeline: MovieTimeline, frame: number): MovieShown {
         }
       : {}),
   };
+}
+
+/** The pictures a frame of the timeline is the mean of, with motion blur:
+ *  the frame itself, then the same shots stood later in their own sources,
+ *  `offsets` of a frame on (`shutterOffsets`), each at its shot's own speed
+ *  there. The shots and their shares are the frame's own throughout: a
+ *  picture is never of the shot after a cut, and a transition's mix does not
+ *  move inside a frame. Past a shot's last frame, where it has no source of
+ *  its own to read, it goes on as fast as it was going. */
+export function movieBlurShown(
+  timeline: MovieTimeline,
+  frame: number,
+  offsets: readonly number[],
+): MovieShown[] {
+  const shown = movieShown(timeline, frame);
+  const { layers } = sampleMovieFrame(timeline, frame);
+  const later = (index: number, offset: number): number => {
+    const layer = layers[index];
+    const shot = layer && timeline.shots[layer.shot];
+    if (!layer || !shot || !(offset > 0)) return layer?.sourceTime ?? 0;
+    const at = layer.localFrame;
+    if (at + offset <= shot.frames - 1 + shot.handles.tail)
+      return movieSourceTime(timeline, shot, at + offset);
+    if (at - offset >= -shot.handles.head)
+      return (
+        2 * layer.sourceTime - movieSourceTime(timeline, shot, at - offset)
+      );
+    return layer.sourceTime;
+  };
+  return offsets.map((offset) => ({
+    ...shown,
+    layers: shown.layers.map((layer, index) => ({
+      ...layer,
+      time: later(index, offset),
+    })),
+  }));
+}
+
+/** The pictures of frame `index` of one `.shape`'s movie, with motion blur:
+ *  the model at the frame's time, then `offsets` of a frame later. */
+export const shapeBlurShown = (
+  plan: FramePlan,
+  index: number,
+  offsets: readonly number[],
+): MovieShown[] =>
+  offsets.map((offset) => ({
+    layers: [{ scene: "", time: frameTime(plan, index + offset), weight: 1 }],
+  }));
+
+/** A frame's pictures, or the one of them where they are all the same
+ *  (nothing moves in the frame: a still model, a freeze), which is then drawn
+ *  once and not averaged. Pictures of which only some are the same are all
+ *  kept: each is its share of the time the shutter is open. */
+export function distinctShown(shown: readonly MovieShown[]): MovieShown[] {
+  const [first, ...more] = shown;
+  if (!first) return [];
+  const key = JSON.stringify(first);
+  return more.every((one) => JSON.stringify(one) === key)
+    ? [first]
+    : [...shown];
 }
 
 export interface BoardPanel {

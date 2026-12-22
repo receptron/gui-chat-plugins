@@ -87,6 +87,8 @@ describe("the command line", () => {
       from: 0,
       to: undefined,
       draft: false,
+      shutter: 0,
+      samples: 1,
       audio: undefined,
       silent: false,
       shot: undefined,
