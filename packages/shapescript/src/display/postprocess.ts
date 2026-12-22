@@ -19,6 +19,70 @@ export interface Postprocess {
   radius: number;
   exposure: number;
   tone: "aces" | "reinhard" | "linear";
+  /** Darkening toward the corners, 0 to 1. Absent or 0 leaves the frame alone. */
+  vignette?: number;
+  /** Display contrast about middle grey, 0 to 2. Absent or 1 is unchanged. */
+  contrast?: number;
+  /** Colourfulness, 0 (monochrome) to 2. Absent or 1 is unchanged. */
+  saturation?: number;
+  /** Film grain strength, 0 to 1. Absent or 0 draws none. */
+  grain?: number;
+}
+
+export type PostprocessLook = Partial<
+  Pick<
+    Postprocess,
+    | "exposure"
+    | "bloom"
+    | "threshold"
+    | "radius"
+    | "vignette"
+    | "contrast"
+    | "saturation"
+    | "grain"
+  >
+>;
+
+/** Named starting points for `look`. A field written in the block replaces
+ *  the look's value. `neutral` changes nothing. */
+export const POSTPROCESS_LOOKS: Readonly<Record<string, PostprocessLook>> = {
+  neutral: {},
+  cinematic: {
+    bloom: 0.25,
+    contrast: 1.12,
+    saturation: 0.9,
+    vignette: 0.35,
+    grain: 0.12,
+  },
+  noir: { contrast: 1.35, saturation: 0, vignette: 0.55, grain: 0.3 },
+  vintage: {
+    bloom: 0.2,
+    radius: 0.7,
+    contrast: 0.9,
+    saturation: 0.7,
+    vignette: 0.45,
+    grain: 0.4,
+  },
+  dream: {
+    bloom: 0.8,
+    threshold: 0.6,
+    radius: 0.8,
+    contrast: 0.9,
+    saturation: 1.1,
+    vignette: 0.2,
+  },
+  vivid: { contrast: 1.1, saturation: 1.35 },
+};
+
+/** Grain changes this many times per second of animation time. */
+export const GRAIN_FPS = 24;
+
+/** The grain pattern's index at an animation time. It depends on nothing
+ *  else, so a frame rendered twice gets the same grain. */
+export function grainFrameAt(time = 0): number {
+  return Number.isFinite(time) && time > 0
+    ? Math.floor(time * GRAIN_FPS + 1e-4)
+    : 0;
 }
 
 const vertexShader = `
@@ -176,6 +240,24 @@ uniform vec2 rayOrigin;
 uniform sampler2D nearGlow,midGlow,farGlow,haze;
 uniform float strength,radius;
 #endif
+#ifdef VIGNETTE
+uniform float vignette;
+#endif
+#ifdef GRADE
+uniform float contrast,saturation;
+#endif
+#ifdef GRAIN
+uniform float grain,grainFrame;
+// Integer hash (PCG3D), exact on every GPU.
+float grainAt(uvec3 v){
+  v=v*1664525u+1013904223u;
+  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
+  v^=v>>16u;
+  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
+  // Two uniform samples make a triangular distribution centred on zero.
+  return (float(v.x>>8u)+float(v.y>>8u))/16777216.-1.;
+}
+#endif
 void main(){
   vec4 c=texture2D(src,coord);
   #ifdef SHAFTS
@@ -198,11 +280,43 @@ void main(){
       weights.z*texture2D(farGlow,coord).rgb+
       weights.w*texture2D(haze,coord).rgb);
   #endif
+  #ifdef VIGNETTE
+    // Lens falloff on scene light, so bright corners roll off through tone mapping.
+    c.rgb*=1.-vignette*smoothstep(.3,1.,length(coord-.5)*1.414214);
+  #endif
   gl_FragColor=vec4(clamp(c.rgb,0.,65504.),clamp(c.a,0.,1.));
   #include <tonemapping_fragment>
+  #ifdef GRADE
+    // The alpha the ungraded pixel gets: the grade never changes coverage.
+    vec3 shown=linearToOutputTexel(gl_FragColor).rgb;
+    float alpha=max(gl_FragColor.a,max(max(shown.r,shown.g),shown.b));
+    vec3 graded=clamp(gl_FragColor.rgb,0.,1.);
+    // The colour is premultiplied. Grade it under its coverage, so an edge
+    // keeps its weight and an empty pixel stays empty.
+    float cover=max(gl_FragColor.a,max(max(graded.r,graded.g),graded.b));
+    if(cover>0.){
+      graded/=cover;
+      graded=max(mix(vec3(dot(graded,vec3(.2126,.7152,.0722))),graded,saturation),0.);
+      // Pivot on linear middle grey. Black stays black, except at contrast 0:
+      // flat middle grey, written out because pow(0,0) is undefined.
+      graded=contrast>0.?min(.18*pow(graded/.18,vec3(contrast)),1.):vec3(.18);
+      gl_FragColor.rgb=graded*cover;
+    }
+  #endif
   #include <colorspace_fragment>
+  #ifdef GRAIN
+    // Scale by coverage so an empty transparent canvas stays empty.
+    float peak=max(max(gl_FragColor.r,gl_FragColor.g),gl_FragColor.b);
+    float luma=dot(clamp(gl_FragColor.rgb,0.,1.),vec3(.2126,.7152,.0722));
+    float noise=grainAt(uvec3(uvec2(gl_FragCoord.xy),uint(grainFrame)));
+    gl_FragColor.rgb=max(gl_FragColor.rgb+noise*grain*.16*(1.-.5*luma)*max(clamp(c.a,0.,1.),min(peak,1.)),0.);
+  #endif
   // Preserve additive light even over a transparent canvas.
-  gl_FragColor.a=max(gl_FragColor.a,max(max(gl_FragColor.r,gl_FragColor.g),gl_FragColor.b));
+  #ifdef GRADE
+    gl_FragColor.a=alpha;
+  #else
+    gl_FragColor.a=max(gl_FragColor.a,max(max(gl_FragColor.r,gl_FragColor.g),gl_FragColor.b));
+  #endif
 }`;
 
 export function createPostprocess(
@@ -327,11 +441,17 @@ export function createPostprocess(
         }),
       },
     );
+  const graded =
+    (options.contrast ?? 1) !== 1 || (options.saturation ?? 1) !== 1;
+  const grainFrame = { value: 0 };
   const output = new THREE.ShaderMaterial({
     defines: {
       ...(levels.length ? { BLOOM: 1 } : {}),
 
       ...(options.rays ? { SHAFTS: 1 } : {}),
+      ...(options.vignette ? { VIGNETTE: 1 } : {}),
+      ...(graded ? { GRADE: 1 } : {}),
+      ...(options.grain ? { GRAIN: 1 } : {}),
     },
     vertexShader,
     fragmentShader: outputShader,
@@ -350,6 +470,11 @@ export function createPostprocess(
       haze: { value: levels[3]?.vertical.texture },
       strength: { value: options.bloom },
       radius: { value: options.radius },
+      vignette: { value: options.vignette ?? 0 },
+      contrast: { value: options.contrast ?? 1 },
+      saturation: { value: options.saturation ?? 1 },
+      grain: { value: options.grain ?? 0 },
+      grainFrame,
     },
     depthTest: false,
     depthWrite: false,
@@ -369,6 +494,7 @@ export function createPostprocess(
           THREE.MathUtils.smoothstep(time, from, to),
         );
       }
+      grainFrame.value = grainFrameAt(time);
       const original = renderer.getRenderTarget();
       const tone = renderer.toneMapping,
         exposure = renderer.toneMappingExposure;

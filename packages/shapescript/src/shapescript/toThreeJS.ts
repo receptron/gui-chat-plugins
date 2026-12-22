@@ -489,7 +489,11 @@ import { Survey, surveyMesh } from "./survey";
 import { terrainSurface } from "./terrain";
 import { turf } from "./turf";
 import { nature } from "./nature";
-import type { Postprocess } from "../display/postprocess";
+import {
+  POSTPROCESS_LOOKS,
+  type Postprocess,
+  type PostprocessLook,
+} from "../display/postprocess";
 import { MAX_GLOW, particleFormula } from "./glow";
 import {
   MAX_PARTICLES,
@@ -2610,6 +2614,7 @@ export class Converter {
           radius: 0.5,
         };
         const seen = new Set<string>();
+        let preset: PostprocessLook = {};
         for (const { name, value } of node.fields) {
           if (seen.has(name)) throw Error(where + ": duplicate " + name);
           seen.add(name);
@@ -2623,6 +2628,34 @@ export class Converter {
             if (mode !== "aces" && mode !== "reinhard" && mode !== "linear")
               throw Error(where + ": tone needs aces, reinhard or linear");
             fx.tone = mode;
+          } else if (name === "look") {
+            const look =
+              value.type === "identifier"
+                ? value.name
+                : value.type === "string"
+                  ? value.value
+                  : "";
+            const found = Object.hasOwn(POSTPROCESS_LOOKS, look)
+              ? POSTPROCESS_LOOKS[look]
+              : undefined;
+            if (!found)
+              throw Error(
+                where +
+                  ": look needs " +
+                  Object.keys(POSTPROCESS_LOOKS).join(", "),
+              );
+            preset = found;
+          } else if (
+            name === "vignette" ||
+            name === "grain" ||
+            name === "contrast" ||
+            name === "saturation"
+          ) {
+            const [n] = this.fieldNumbers(name, value, 1);
+            const hi = name === "vignette" || name === "grain" ? 1 : 2;
+            if (n === undefined || !(n >= 0 && n <= hi))
+              throw Error(where + ": " + name + " needs 0 to " + hi);
+            fx[name] = n;
           } else if (name === "rackfocus") {
             const v = this.fieldNumbers(name, value, 3);
             const [start = -1, end = -1, distance = 0] = v;
@@ -2688,6 +2721,11 @@ export class Converter {
               throw Error(where + ": " + name + " needs " + lo + " to " + hi);
             fx[name] = n;
           } else throw Error(where + ": unknown field " + name);
+        }
+        // A look fills in only what the block did not write, in any order.
+        for (const key of Object.keys(preset) as (keyof PostprocessLook)[]) {
+          const n = preset[key];
+          if (n !== undefined && !seen.has(key)) fx[key] = n;
         }
         if (fx.reach === 0) throw Error(where + " reach must be positive");
         if (fx.rackFocus && !fx.aperture)
