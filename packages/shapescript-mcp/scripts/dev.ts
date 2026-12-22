@@ -11,12 +11,14 @@
 //               is @dev_maker, and the stand-in host can call as them
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { MOST_REQUEST_BYTES, serve } from "../src/mcp";
 import { hashed, site, type Site } from "@gui-chat-plugin/mcp-site";
 import { shapeKind, type Env } from "../src/site/base";
 import { database, fakeX } from "./sqlite";
 import { puppeteerAnimationHost } from "./animationHost";
+import { localMovieHost, movieShelf } from "./movieHost";
 import { STUDIO_COMPARISON, samples } from "@gui-chat-plugin/shapescript";
 
 const PORT = Number(process.env.PORT ?? 8791);
@@ -59,6 +61,18 @@ const env: Env = {
   animation: puppeteerAnimationHost({
     page: () => readFile(RENDERER, "utf8"),
   }),
+  // The movie tools, only where MOVIE_CLI names the root of the package that
+  // has the movie CLI (the directory above its scripts/render-movie.ts, not
+  // scripts/ itself): movies are kept in MOVIE_SHELF, or beside the
+  // temporary files.
+  ...(process.env.MOVIE_CLI
+    ? {
+        movie: localMovieHost({
+          cli: resolve(process.env.MOVIE_CLI),
+          ...movieShelf(resolve(process.env.MOVIE_SHELF ?? tmpdir())),
+        }),
+      }
+    : {}),
   site: SITE,
   allowedOrigins: OWN,
   db,

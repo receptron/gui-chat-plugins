@@ -77,6 +77,7 @@ import {
 } from "./animation";
 import { MOTION_INPUT_SCHEMA, motionInfo } from "./motionInfo";
 import { cameraCall, cameraTools } from "./camera";
+import { movieCall, movieTools, type MovieHost } from "./movieRender";
 import {
   hasDialogue,
   inlineYomi,
@@ -186,6 +187,9 @@ export type McpEnv = Env & {
   /** Says Japanese lines aloud (src/yomi.ts). With it `present_shapescript`
    *  takes `yomi`; without it, no speech is synthesized. */
   yomi?: YomiHost;
+  /** Renders a movie somewhere else (src/movieRender.ts). With it the five
+   *  movie tools are offered; without it, none of them is. */
+  movie?: MovieHost;
 };
 
 // An address is a host cache key and can live in a conversation indefinitely.
@@ -1039,6 +1043,7 @@ function toolsOf(env: McpEnv): unknown[] {
           : tool,
     ),
     ...(env.animation ? [framesTool(shares(env))] : []),
+    ...(typeof env.movie === "function" ? movieTools : []),
     ...(keeps(env) ? [SHOW, ...partTools] : []),
     ...(env.searchAvatars ? AVATARS : []),
   ];
@@ -2503,6 +2508,11 @@ async function dispatch(
           isError: true,
           ...(camera.value ? { structuredContent: camera.value } : {}),
         });
+  const movie =
+    typeof env.movie === "function"
+      ? movieCall(name, args, env.movie)
+      : undefined;
+  if (movie) return movie;
   if (name === MOTION_TOOL) {
     const read = await motionInfo(args, {
       searchAvatars: env.searchAvatars,

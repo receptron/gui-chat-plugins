@@ -8,6 +8,19 @@ export {
   MOST_PANELS_PER_SHOT,
 } from "./camera";
 export {
+  STORYBOARD_TOOL,
+  RENDER_MOVIE_TOOL,
+  RENDER_PREVIEW_TOOL,
+  RENDER_SHOT_TOOL,
+  REVIEW_MOVIE_TOOL,
+  MOVIE_ARTIFACT,
+  MOST_MOVIE_SCENES,
+  MOST_SCENE_BYTES,
+  MOST_RENDER_SHOTS,
+  MOST_MOVIE_SECONDS,
+} from "./movieRender";
+export type { MovieHost, MovieJob, MovieResult } from "./movieRender";
+export {
   serve,
   guide,
   SERVER_VERSION,
