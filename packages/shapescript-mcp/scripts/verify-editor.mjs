@@ -50,6 +50,24 @@ const MOVIE = {
 };
 writeFileSync(join(dir, "check.movie.json"), JSON.stringify(MOVIE));
 writeFileSync(join(dir, "bad.movie.json"), '{"fps":29.97}');
+writeFileSync(join(dir, "empty.movie.json"), "");
+writeFileSync(join(dir, "binary.movie.json"), Buffer.from([0, 159, 146, 150]));
+writeFileSync(join(dir, "list.movie.json"), "[]");
+// A folder whose red.shape does not build.
+mkdirSync(join(dir, "broken"));
+writeFileSync(join(dir, "broken/red.shape"), "cube {\n size 1\n");
+const ONE = {
+  fps: 10,
+  scenes: [{ name: "red", source: "red.shape", duration: 4 }],
+};
+writeFileSync(
+  join(dir, "fit.movie.json"),
+  JSON.stringify({ name: "Fit", ...ONE, shots: [{ scene: "red" }] }),
+);
+writeFileSync(
+  join(dir, "long.movie.json"),
+  JSON.stringify({ ...ONE, shots: [{ scene: "red", frames: 30 }] }),
+);
 
 const server = await createServer({
   configFile: new URL("../editor/vite.config.ts", import.meta.url).pathname,
@@ -286,9 +304,159 @@ try {
   await page.waitForFunction(
     () => !document.getElementById("title").textContent.includes("unsaved"),
   );
+
+  // A file that is no movie, opened over one: told, and the movie stays.
+  for (const [name, why] of [
+    ["empty.movie.json", /empty/],
+    ["binary.movie.json", /not JSON/],
+    ["list.movie.json", /object with fps/],
+  ]) {
+    await (await page.$("#movie-file")).uploadFile(join(dir, name));
+    await page.waitForFunction(
+      (name) =>
+        document
+          .getElementById("notice")
+          .textContent.startsWith(`${name} was not opened`),
+      {},
+      name,
+    );
+    assert.match(await text("#notice"), why);
+    assert.equal(await names(), "dab");
+  }
+
+  // Past the end of a shape as measured (red plays 2 s): the file has no
+  // duration to refuse it by, so the edit is kept, and the shot is marked.
+  const flagged = (count) =>
+    page.waitForSelector(`body[data-unrenderable="${count}"]`, {
+      timeout: 5000,
+    });
+  await flagged(0);
+  await page.click('.shot[data-shot="1"]');
+  await set("#frames", "25");
+  await frames(46);
+  await flagged(1);
+  assert.match(await text("#notice"), /kept, but a cannot render now/);
+  assert.match(
+    await text("#notice"),
+    /Cannot render, shot "a": The shot plays to 2\.4s, past the 2s of scene "red"/,
+  );
+  assert.deepEqual(
+    await page.$$eval(".shot.unrenderable", (blocks) =>
+      blocks.map((block) => [block.dataset.shot, block.title]),
+    ),
+    [
+      [
+        "1",
+        'wipe, 5 frames\nThe shot plays to 2.4s, past the 2s of scene "red".',
+      ],
+    ],
+  );
+  // Still marked after another edit, which is not blamed for it.
+  await page.click("#later");
+  assert.equal(await names(), "dba");
+  await flagged(1);
+  assert.doesNotMatch(await text("#notice"), /kept, but/);
+  assert.match(await text("#notice"), /Cannot render, shot "a"/);
+  await page.click("#undo");
+  await page.click("#undo");
+  await frames(41);
+  await flagged(0);
+  assert.equal(await text("#notice"), "");
+
+  // Rename: typed, refused where another shot has the name, and given back.
+  await page.click('.shot[data-shot="1"]');
+  assert.equal(await page.$eval("#name", (field) => field.value), "a");
+  await set("#name", " opening ");
+  assert.equal(await names(), "dopeningb");
+  assert.match(await text("#shot-name"), /^opening · red/);
+  await set("#name", "d");
+  assert.match(await text("#notice"), /both named "d"/);
+  assert.equal(await names(), "dopeningb");
+  assert.equal(await page.$eval("#name", (field) => field.value), "opening");
+  await set("#name", "");
+  assert.equal(await names(), "dshot-2b");
+  assert.equal(
+    await page.$eval("#name", (field) => field.placeholder),
+    "shot-2",
+  );
+  await page.click("#undo");
+  assert.equal(await names(), "dopeningb");
+
+  // Duplicate: the copy follows, selected, arriving as the shot did.
+  await page.click("#duplicate");
+  await frames(56);
+  assert.deepEqual(
+    await page.$$eval(".shot", (blocks) =>
+      blocks.map((block) => block.firstChild.textContent),
+    ),
+    ["d", "opening", "opening copy", "b"],
+  );
+  assert.match(await text("#shot-name"), /^opening copy · red/);
+  assert.equal(await page.$eval("#kind", (field) => field.value), "wipe");
+
+  // Insert: a second of the chosen scene after the selected shot, cut in.
+  assert.deepEqual(
+    await page.$$eval("#scene option", (all) => all.map((one) => one.value)),
+    ["red", "blue"],
+  );
+  await set("#scene", "blue");
+  await page.click("#insert");
+  await frames(66);
+  assert.match(await text("#shot-name"), /^blue · blue · source 0\.00–1\.00 s/);
+  assert.equal(await page.$eval("#frames", (field) => field.value), "10");
+  assert.equal(await page.$eval("#kind", (field) => field.value), "cut");
+  // (The copy plays 25..44; the new shot cuts in at 45.)
+  await seek(44);
+  near(await pixel(0.02, 0.02), [255, 0, 0], "the copy's last frame");
+  await seek(45);
+  near(await pixel(0.02, 0.02), [0, 0, 255], "the new shot");
+  assert.match(await text("#clock"), /^blue · frame 45 /);
+  await page.click("#save");
+  await page.waitForFunction(() => window.savedMovie.includes("opening copy"));
+  const edited = JSON.parse(await page.evaluate(() => window.savedMovie));
+  assert.deepEqual(
+    edited.shots.map((shot) => [shot.name, shot.scene, shot.frames]),
+    [
+      ["d", "blue", 15],
+      ["opening", "red", 20],
+      ["opening copy", "red", 20],
+      ["blue", "blue", 10],
+      ["b", "blue", 20],
+    ],
+  );
+  await flagged(0);
+
+  // A shape that does not build: its scene's shots cannot render, and say so.
+  await (await page.$("#shape-files")).uploadFile(join(dir, "broken"));
+  await flagged(2);
+  assert.match(
+    await text("#notice"),
+    /Cannot render, shot "opening": The shape of scene "red" does not build: /,
+  );
+  assert.match(await text("#notice"), /No shape for blue/);
+  await (await page.$("#shape-files")).uploadFile(join(dir, "shapes"));
+  await flagged(0);
+  await page.waitForFunction(
+    () => document.getElementById("notice").textContent === "",
+  );
+
+  // A shot that plays to its scene's end is as long as the shape measures
+  // (2 s), which is what renders: not the 4 s the file says.
+  await (await page.$("#movie-file")).uploadFile(join(dir, "fit.movie.json"));
+  await frames(20);
+  assert.match(await text("#title"), /^Fit · 10 fps · 20 frames/);
+  await seek(19);
+  near(await pixel(0.02, 0.02), [255, 0, 0], "the last frame of the fit");
+  // And one the measure leaves no room for is marked as soon as it is open.
+  await (await page.$("#movie-file")).uploadFile(join(dir, "long.movie.json"));
+  await frames(30);
+  await flagged(1);
+  assert.match(await text("#notice"), /Cannot render, shot "shot-1": /);
+
   assert.deepEqual(errors, []);
   console.log(
-    "Movie editor OK: files, preview, transitions, play, edits, undo, save.",
+    "Movie editor OK: files, preview, transitions, play, edits, undo, save, " +
+      "malformed files, measured lengths, rename, duplicate, insert.",
   );
 } catch (error) {
   // What the page said, for whoever reads the failure.

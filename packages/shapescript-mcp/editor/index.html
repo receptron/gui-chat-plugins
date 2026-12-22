@@ -81,6 +81,21 @@
         outline: 2px solid #fff;
         z-index: 1;
       }
+      /* A shot that cannot render with the shapes as they are. */
+      .shot.unrenderable {
+        border: 2px dashed #ff5b4f;
+        background: hsl(var(--hue) 20% 26%);
+      }
+      .shot.unrenderable::after {
+        content: "⚠";
+        position: absolute;
+        right: 10px;
+        top: 1px;
+        color: #ff8a80;
+      }
+      fieldset .bar + .bar {
+        margin-top: 8px;
+      }
       .shot small {
         display: block;
         opacity: 0.75;
@@ -179,7 +194,22 @@
         >
         <select id="direction" title="The way a wipe's edge travels"></select>
         <select id="ease"></select>
+      </div>
+      <div class="bar">
+        <label
+          >Name <input id="name" type="text" size="18" autocomplete="off"
+        /></label>
+        <button id="duplicate" title="Play this shot once more, after itself">
+          Duplicate
+        </button>
         <button id="remove">Delete</button>
+        <label
+          >New shot of
+          <select id="scene"></select
+        ></label>
+        <button id="insert" title="Add a shot of that scene after this one">
+          Insert after
+        </button>
       </div>
     </fieldset>
     <div id="notice" role="status"></div>

@@ -9,8 +9,14 @@ import {
   type MovieSpec,
 } from "@gui-chat-plugin/shapescript";
 import {
+  checkRender,
   commit,
+  duplicateShot,
+  insertShot,
+  issueText,
   moveShot,
+  newlyUnrenderable,
+  renameShot,
   parseMovie,
   redo,
   removeShot,
@@ -304,4 +310,243 @@ test("a folder's files are matched to the scenes' sources by name alone", () => 
     ).get("up"),
     "x/shapes/a.shape",
   );
+});
+
+test("a file that is not a movie is refused, and says what it is instead", () => {
+  assert.throws(() => parseMovie(""), /empty/);
+  assert.throws(() => parseMovie(" \n\t"), SyntaxError);
+  assert.throws(() => parseMovie("\u0000\u0001PNG"), /not JSON/);
+  assert.throws(() => parseMovie("[".repeat(200_000)), SyntaxError);
+  assert.throws(() => parseMovie(undefined as unknown as string), SyntaxError);
+  // JSON, but no movie: the compiler's to say, and it never gets past it.
+  for (const text of ["null", "[]", '"movie"', "7", '{"fps":24}', "1e999"])
+    assert.throws(() => parseMovie(text), MovieTimelineError, text);
+  for (const wrong of [
+    { scenes: {} },
+    { shots: "all" },
+    { shots: [null] },
+    { shots: [{ scene: "garden", frames: "many" }] },
+    { shots: [{ scene: "garden", frames: -3 }] },
+    { extra: 1 },
+  ])
+    assert.throws(
+      () => parseMovie(JSON.stringify({ ...reel(), ...wrong })),
+      MovieTimelineError,
+    );
+  // A byte order mark, as some editors save one, is not part of the movie.
+  assert.deepEqual(parseMovie(`\uFEFF${REEL}`), reel());
+});
+
+test("a new shot cuts in after another, named for its scene", () => {
+  const spec = reel();
+  const timeline = compileMovie(spec);
+  const added = insertShot(spec, timeline, 2, "garden");
+  assert.deepEqual(names(added), [
+    "establish",
+    "swing",
+    "garden",
+    "slow-swing",
+    "coast",
+    "garden-close",
+  ]);
+  assert.deepEqual(added.shots[2], {
+    name: "garden",
+    scene: "garden",
+    in: 0,
+    frames: 24,
+  });
+  // The shot after it arrives as it did, now from the new one.
+  assert.deepEqual(added.shots[3]?.transition, spec.shots[2]?.transition);
+  compileMovie(added);
+  // Again: another name. At either end; and nowhere else.
+  const twice = insertShot(added, compileMovie(added), 0, "garden");
+  assert.equal(twice.shots[0]?.name, "garden 2");
+  assert.equal(twice.shots[1]?.transition, undefined);
+  compileMovie(twice);
+  assert.equal(
+    insertShot(spec, timeline, 5, "coast").shots[5]?.name,
+    "coast 2",
+  );
+  assert.throws(() => insertShot(spec, timeline, 6, "coast"), RangeError);
+  assert.throws(() => insertShot(spec, timeline, 1.5, "coast"), RangeError);
+  assert.throws(() => insertShot(spec, timeline, 1, "sea"), /no scene "sea"/);
+  assert.deepEqual(spec, reel());
+});
+
+test("a new shot is no longer than its scene, and a join it breaks cuts", () => {
+  const spec: MovieSpec = {
+    fps: 24,
+    scenes: [
+      { name: "blink", source: "blink.shape", duration: 0.25 },
+      { name: "shot-1", source: "still.shape" },
+    ],
+    shots: [
+      { scene: "shot-1", frames: 48 },
+      {
+        scene: "shot-1",
+        frames: 48,
+        transition: { kind: "dissolve", frames: 12 },
+      },
+    ],
+  };
+  const timeline = compileMovie(spec);
+  // Frames 0..6 of a quarter second at 24 fps; 12 do not fit in them.
+  const short = insertShot(spec, timeline, 1, "blink");
+  assert.equal(short.shots[1]?.frames, 7);
+  assert.equal(short.shots[2]?.transition, undefined);
+  compileMovie(short);
+  // As measured, the scene is shorter still: frames 0..2 end by 0.1 s.
+  const measured = compileMovie(spec, { durations: { blink: 0.1 } });
+  const shorter = insertShot(spec, measured, 2, "blink");
+  assert.equal(shorter.shots[2]?.frames, 3);
+  compileMovie(shorter, { durations: { blink: 0.1 } });
+  // A name a shot has by its place, or would come to have, is not given.
+  const still = insertShot(spec, timeline, 2, "shot-1");
+  assert.deepEqual(names(still), [undefined, undefined, "shot-1 2"]);
+  compileMovie(still);
+});
+
+test("a duplicated shot plays again after itself, under another name", () => {
+  const spec = reel();
+  const twice = duplicateShot(spec, 1);
+  assert.deepEqual(names(twice).slice(0, 4), [
+    "establish",
+    "swing",
+    "swing copy",
+    "slow-swing",
+  ]);
+  assert.deepEqual(twice.shots[2], { ...spec.shots[1], name: "swing copy" });
+  assert.equal(compileMovie(twice).shots.length, 6);
+  assert.equal(duplicateShot(twice, 1).shots[2]?.name, "swing copy 2");
+  // A ramp is copied, not shared; the first shot's copy cuts in as it does.
+  const ramp = duplicateShot(spec, 2);
+  assert.deepEqual(ramp.shots[3]?.speed, spec.shots[2]?.speed);
+  assert.notEqual(ramp.shots[3]?.speed, spec.shots[2]?.speed);
+  const first = duplicateShot(spec, 0);
+  assert.equal(first.shots[1]?.transition, undefined);
+  assert.equal(first.shots[2]?.transition?.kind, "dissolve");
+  compileMovie(first);
+  assert.throws(() => duplicateShot(spec, 5), RangeError);
+  assert.deepEqual(spec, reel());
+});
+
+test("a copy whose transition does not fit between the two cuts in", () => {
+  const spec: MovieSpec = {
+    fps: 24,
+    scenes: [{ name: "a", source: "a.shape" }],
+    shots: [
+      { scene: "a", frames: 48 },
+      { scene: "a", frames: 20, transition: { kind: "wipe", frames: 12 } },
+      { scene: "a", frames: 48, transition: { kind: "wipe", frames: 6 } },
+    ],
+  };
+  compileMovie(spec);
+  // Two wipes of 12 frames in and out of a shot of 20 overlap each other.
+  const twice = duplicateShot(spec, 1);
+  assert.deepEqual(
+    twice.shots.map((shot) => [shot.name, shot.transition?.frames]),
+    [
+      [undefined, undefined],
+      [undefined, 12],
+      ["shot-2 copy", undefined],
+      [undefined, 6],
+    ],
+  );
+  compileMovie(twice);
+});
+
+test("a shot is renamed, or given back the name of its place", () => {
+  const spec = reel();
+  const named = renameShot(spec, 1, "  the swing ");
+  assert.equal(named.shots[1]?.name, "the swing");
+  assert.deepEqual({ ...named.shots[1], name: "swing" }, spec.shots[1]);
+  assert.equal(compileMovie(named).shots[1]?.name, "the swing");
+  assert.equal(renameShot(spec, 1, "swing"), spec);
+  const bare = renameShot(spec, 1, " ");
+  assert.equal("name" in (bare.shots[1] ?? {}), false);
+  assert.equal(compileMovie(bare).shots[1]?.name, "shot-2");
+  assert.equal(renameShot(bare, 1, ""), bare);
+  // Another shot's name is the compiler's to refuse; a long one is not kept.
+  assert.throws(
+    () => compileMovie(renameShot(spec, 1, "coast")),
+    /both named "coast"/,
+  );
+  assert.throws(() => renameShot(spec, 1, "x".repeat(81)), /at most 80/);
+  assert.throws(() => renameShot(spec, 9, "x"), RangeError);
+  assert.deepEqual(spec, reel());
+});
+
+test("a movie is checked against its shapes as measured, shot by shot", () => {
+  const spec: MovieSpec = {
+    fps: 10,
+    scenes: [
+      { name: "red", source: "red.shape", duration: 4 },
+      { name: "blue", source: "blue.shape" },
+    ],
+    shots: [
+      { name: "a", scene: "red", frames: 20 },
+      { name: "b", scene: "blue", frames: 20 },
+      { name: "c", scene: "red", in: 0.5 },
+    ],
+  };
+  // Nothing measured: the movie's own word, and "c" plays to red's 4 s.
+  const own = checkRender(spec);
+  assert.deepEqual([own.measured, own.issues], [true, []]);
+  assert.equal(own.timeline.shots[2]?.frames, 35);
+  // Red measures 3 s: all still renders, and "c" is as long as a renderer
+  // will make it, not as the file said.
+  const fits = checkRender(spec, { red: 3, gone: 9, blue: NaN });
+  assert.deepEqual([fits.measured, fits.issues], [true, []]);
+  assert.equal(fits.timeline.shots[2]?.frames, 25);
+  assert.equal(fits.timeline.frames, 65);
+  // Red measures 1.5 s: "a" reads past it. The timeline is the file's own.
+  const short = checkRender(spec, { red: 1.5 });
+  assert.equal(short.measured, false);
+  assert.equal(short.timeline.frames, own.timeline.frames);
+  assert.deepEqual(
+    short.issues.map((issue) => [issue.shot, issue.name, issue.path]),
+    [[0, "a", "shots[0]"]],
+  );
+  const [told] = short.issues.map(issueText);
+  assert.match(told ?? "", /^shot "a": .*past the 1\.5s/);
+  // A shape that does not build: every shot of its scene.
+  const bad = checkRender(spec, { red: 3 }, { blue: "Unknown command" });
+  assert.equal(bad.measured, true);
+  assert.deepEqual(
+    bad.issues.map((issue) => [issue.shot, issue.message]),
+    [[1, 'The shape of scene "blue" does not build: Unknown command']],
+  );
+  assert.throws(() => checkRender({ ...spec, fps: 0 }), MovieTimelineError);
+});
+
+test("an edit is flagged for the shots it left unable to render", () => {
+  const spec: MovieSpec = {
+    fps: 10,
+    scenes: [{ name: "red", source: "red.shape" }],
+    shots: [
+      { name: "a", scene: "red", frames: 20 },
+      { name: "b", scene: "red", frames: 30 },
+    ],
+  };
+  const measured = { red: 2 };
+  const before = checkRender(spec, measured);
+  assert.deepEqual(
+    before.issues.map((issue) => issue.name),
+    ["b"],
+  );
+  // The file allows any length; the shape, 2 s.
+  const longer = trimShot(spec, before.timeline, 0, "tail", 5);
+  compileMovie(longer);
+  const after = checkRender(longer, measured);
+  assert.deepEqual(newlyUnrenderable(before, after), ["a"]);
+  // What could not render before a move is not the move's doing.
+  const moved = checkRender(moveShot(spec, 1, 0), measured);
+  assert.deepEqual(newlyUnrenderable(before, moved), []);
+  // And an edit that mends it is not flagged.
+  const mended = checkRender(
+    trimShot(spec, before.timeline, 1, "tail", -9),
+    measured,
+  );
+  assert.deepEqual(mended.issues, []);
+  assert.deepEqual(newlyUnrenderable(before, mended), []);
 });

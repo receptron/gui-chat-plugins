@@ -8,7 +8,6 @@ import {
   MOVIE_WIPE_DIRECTIONS,
   compileMovie,
   sampleMovieFrame,
-  validateMovie,
   type MovieFrameLayer,
   type MovieSpec,
   type MovieTimeline,
@@ -17,11 +16,18 @@ import {
 import { makeStage, type Stage } from "../src/view/stage";
 import {
   MOST_MOVIE_BYTES,
+  MOST_NAME_LENGTH,
+  checkRender,
   commit,
+  duplicateShot,
+  insertShot,
+  issueText,
   moveShot,
+  newlyUnrenderable,
   parseMovie,
   redo,
   removeShot,
+  renameShot,
   resolveSources,
   retimeShot,
   serializeMovie,
@@ -30,6 +36,7 @@ import {
   trimShot,
   undo,
   type History,
+  type RenderCheck,
 } from "./model";
 
 const WIDTH = 960;
@@ -65,6 +72,14 @@ const stages = new Map<string, { stage: Stage; holder: HTMLElement }>();
 const broken = new Map<string, string>();
 /** How long each scene's motion is, as its stage found it. */
 const measured = new Map<string, number>();
+/** Counts the times the shapes were read: a reading that another has
+ *  followed leaves the page alone. */
+let linking = 0;
+
+/** The movie against its shapes as they are: the lengths measured and the
+ *  shapes that do not build. */
+const renderCheck = (spec: MovieSpec): RenderCheck =>
+  checkRender(spec, Object.fromEntries(measured), Object.fromEntries(broken));
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -107,7 +122,9 @@ function stageFor(scene: string): Stage | string {
     stage = makeStage(holder);
     stage.hold({ width: WIDTH, height: HEIGHT }, GROUND);
     const drawn = stage.draw(script, undefined, 0);
-    if (drawn.playback) measured.set(scene, drawn.playback.duration);
+    const length = drawn.playback?.duration;
+    if (length !== undefined && Number.isFinite(length) && length > 0)
+      measured.set(scene, length);
     stages.set(scene, { stage, holder });
     return stage;
   } catch (error) {
@@ -183,27 +200,40 @@ function draw(): void {
   notice();
 }
 
-/** What the last edit was refused for, the scenes with no shape, and what the
- *  shots read past the ends of the shapes as measured. */
+/** What the last edit was refused for, the scenes with no shape, and the
+ *  shots that cannot render with the shapes as they are (marked on the track
+ *  too): one that reads past the end of a shape as measured, or whose shape
+ *  does not build. */
 let noticed = "";
 let noticedOf: MovieSpec | undefined;
 function notice(): void {
   const spec = history?.present;
   // (Asked every frame drawn; worked out when something it tells changed.)
-  const state = `${message}\n${scripts.size}\n${[...measured.keys()]}`;
+  const state = `${message}\n${scripts.size}\n${[...measured]}\n${[...broken.keys()]}`;
   if (state === noticed && spec === noticedOf) return;
   [noticed, noticedOf] = [state, spec];
   const lines = message ? [message] : [];
+  const why = new Map<number, string[]>();
   if (spec) {
     const missing = spec.scenes.filter((scene) => !scripts.has(scene.name));
     if (missing.length)
       lines.push(
         `No shape for ${missing.map((scene) => `${scene.name} (${scene.source})`).join(", ")}: choose the folder that holds them.`,
       );
-    const durations = Object.fromEntries(measured);
-    for (const issue of validateMovie(spec, { durations }))
-      lines.push(`Warning, ${issue.path}: ${issue.message}`);
+    for (const issue of renderCheck(spec).issues) {
+      lines.push(`Cannot render, ${issueText(issue)}`);
+      if (issue.shot !== null)
+        why.set(issue.shot, [...(why.get(issue.shot) ?? []), issue.message]);
+    }
   }
+  for (const block of track.querySelectorAll<HTMLElement>(".shot")) {
+    const reasons = why.get(Number(block.dataset.shot));
+    block.classList.toggle("unrenderable", reasons !== undefined);
+    block.title = [block.dataset.join, ...(reasons ?? [])]
+      .filter(Boolean)
+      .join("\n");
+  }
+  document.body.dataset.unrenderable = String(why.size);
   $("notice").textContent = lines.join("\n");
 }
 
@@ -245,6 +275,8 @@ function select(index: number): void {
   const shot = timeline?.shots[index];
   if (!spec || !shot || !timeline) return;
   const join = shot.transitionIn;
+  input("name").value = spec.name ?? "";
+  input("name").placeholder = shot.name;
   $("shot-name").textContent =
     `${shot.name} · ${shot.scene} · source ${shot.sourceIn.toFixed(2)}–${shot.sourceOut.toFixed(2)} s`;
   input("in").value = String(+shot.sourceIn.toFixed(4));
@@ -267,8 +299,10 @@ function select(index: number): void {
 /** The page made again from the movie as it now is. */
 function rebuild(): void {
   if (!history) return;
-  const made = compileMovie(history.present);
+  // As it will render: with the shapes' lengths as measured, where they fit.
+  const made = renderCheck(history.present).timeline;
   timeline = made;
+  noticedOf = undefined;
   frame = Math.min(frame, made.frames - 1);
   selected = Math.min(selected, made.shots.length - 1);
   for (const block of track.querySelectorAll(".shot")) block.remove();
@@ -286,7 +320,7 @@ function rebuild(): void {
       const overlap = document.createElement("b");
       overlap.style.width = `${(join.frames / shot.frames) * 100}%`;
       block.append(overlap);
-      block.title = `${join.kind}, ${join.frames} frames`;
+      block.dataset.join = `${join.kind}, ${join.frames} frames`;
     }
     for (const edge of ["head", "tail"]) {
       const handle = document.createElement("i");
@@ -295,6 +329,10 @@ function rebuild(): void {
     }
     track.append(block);
   }
+  const scene = $<HTMLSelectElement>("scene");
+  const chosen = scene.value || made.shots[selected]?.scene;
+  scene.replaceChildren(...scenes.map((name) => new Option(name)));
+  if (chosen !== undefined && scenes.includes(chosen)) scene.value = chosen;
   const seek = input("seek");
   seek.max = String(made.frames - 1);
   seek.disabled = false;
@@ -317,13 +355,19 @@ function apply(
 ): void {
   if (!history || !timeline) return;
   try {
-    const next = edit(history.present, timeline);
-    if (next !== history.present) {
+    const before = history.present;
+    const next = edit(before, timeline);
+    message = "";
+    if (next !== before) {
       compileMovie(next);
       history = commit(history, next);
       selected = then;
+      // Kept, as the movie's own durations allow it; told, where the shapes
+      // as they are do not.
+      const lost = newlyUnrenderable(renderCheck(before), renderCheck(next));
+      if (lost.length)
+        message = `That edit was kept, but ${lost.join(", ")} cannot render now: undo takes it back.`;
     }
-    message = "";
   } catch (error) {
     message = errorText(error);
   }
@@ -339,16 +383,43 @@ function travel(step: (history: History) => History): void {
 
 // ---- Files ---------------------------------------------------------------
 
-/** Reads the scripts of the movie's scenes out of the chosen folder. */
-async function linkShapes(): Promise<void> {
+/** Reads the scripts of the movie's scenes out of the chosen folder, and
+ *  builds each once to measure how long it plays. False where another reading
+ *  began meanwhile, which then has the page. */
+async function linkShapes(): Promise<boolean> {
+  const mine = ++linking;
   dropStages();
   scripts.clear();
-  if (!history) return;
-  const found = resolveSources(history.present.scenes, [...shapeFiles.keys()]);
+  if (!history) return true;
+  const { scenes } = history.present;
+  const found = resolveSources(scenes, [...shapeFiles.keys()]);
+  const read = new Map<string, string>();
+  const unread = new Map<string, string>();
   for (const [scene, path] of found) {
     const file = shapeFiles.get(path);
-    if (file) scripts.set(scene, await file.text());
+    if (!file) continue;
+    try {
+      read.set(scene, await file.text());
+    } catch (error) {
+      // (A file moved or locked since it was chosen.)
+      unread.set(scene, `${path} could not be read: ${errorText(error)}`);
+    }
   }
+  if (mine !== linking) return false;
+  for (const [scene, script] of read) scripts.set(scene, script);
+  for (const [scene, why] of unread) {
+    scripts.set(scene, "");
+    broken.set(scene, why);
+  }
+  // Last to first, so the scenes kept built are the ones played first; a
+  // task each, for the page to answer in between.
+  for (const scene of [...scenes].reverse()) {
+    if (!read.has(scene.name)) continue;
+    stageFor(scene.name);
+    await new Promise((done) => setTimeout(done));
+    if (mine !== linking) return false;
+  }
+  return true;
 }
 
 async function openMovie(file: File): Promise<void> {
@@ -361,12 +432,17 @@ async function openMovie(file: File): Promise<void> {
     fileName = file.name;
     frame = selected = 0;
     message = "";
-    await linkShapes();
-    rebuild();
   } catch (error) {
+    // The movie that was open, if one was, stays as it is.
     message = `${file.name} was not opened. ${errorText(error)}`;
     notice();
+    return;
   }
+  // Shown at once, as slates; then with its shapes, read and measured.
+  dropStages();
+  scripts.clear();
+  rebuild();
+  if (await linkShapes()) rebuild();
 }
 
 async function openShapes(files: readonly File[]): Promise<void> {
@@ -375,7 +451,7 @@ async function openShapes(files: readonly File[]): Promise<void> {
     if (!/\.shape$/i.test(file.name) || file.size > MOST_SHAPE_BYTES) continue;
     shapeFiles.set(file.webkitRelativePath || file.name, file);
   }
-  await linkShapes();
+  if (!(await linkShapes())) return;
   message = shapeFiles.size ? "" : "No .shape files were found there.";
   if (history) rebuild();
   else notice();
@@ -500,6 +576,17 @@ $("earlier").onclick = () =>
 $("later").onclick = () =>
   apply((spec) => moveShot(spec, selected, selected + 1), selected + 1);
 $("remove").onclick = () => apply((spec) => removeShot(spec, selected));
+$("duplicate").onclick = () =>
+  apply((spec) => duplicateShot(spec, selected), selected + 1);
+// A new shot goes after the selected one, and is then the one selected.
+$("insert").onclick = () =>
+  apply(
+    (spec, made) => insertShot(spec, made, selected + 1, input("scene").value),
+    selected + 1,
+  );
+input("name").maxLength = MOST_NAME_LENGTH;
+input("name").onchange = () =>
+  apply((spec) => renameShot(spec, selected, input("name").value));
 
 // The track: a press on a shot selects it, a drag of its body moves it among
 // the others and a drag of an end trims it; anywhere else moves the playhead.

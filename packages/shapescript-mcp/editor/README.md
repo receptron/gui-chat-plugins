@@ -17,13 +17,15 @@ yarn workspace @gui-chat-plugin/shapescript-mcp verify-editor   # tries it in Ch
 
 1. **Open movie…** picks a `.movie.json` (the spec `compileMovie` takes;
    [`examples/movie/timeline.json`](../../shapescript/examples/movie/timeline.json) is one). A movie
-   that does not compile is not opened, and the page lists why.
+   that does not compile is not opened, and the page lists why; so for a file that is empty, not
+   JSON, or JSON that is no movie. The movie already open stays as it was.
 2. **Shapes folder…** picks the folder its scenes' `.shape` files are in (for the example,
    `examples/effects`). A scene's `source` is matched to a file by the end of its path
    (`../effects/garden.shape` is `effects/garden.shape` in the folder, or a lone `garden.shape`);
    a source that fits two files equally is left unmatched rather than guessed. Only `.shape` files
-   up to 4 MB are kept, and only those the movie names are read. Scenes without a file are drawn as
-   a slate, so a movie can be cut before its shapes are chosen.
+   up to 4 MB are kept, and only those the movie names are read. Each is built once as it is read,
+   to measure how long it plays. Scenes without a file are drawn as a slate, so a movie can be cut
+   before its shapes are chosen.
 3. **Save…** writes the movie as edited, through the browser's save dialog (a download where the
    browser has none).
 
@@ -36,6 +38,9 @@ yarn workspace @gui-chat-plugin/shapescript-mcp verify-editor   # tries it in Ch
 | Trim                   | Drag a shot's left or right end, or type **In** (seconds) and **Frames**.     |
 | Change speed           | Type **Speed**: the shot plays the same span of its source in more or fewer.  |
 | Set a transition       | Choose its kind, frames, ease, and a wipe's direction, for the selected shot. |
+| Rename a shot          | Type **Name**. Emptied, the shot has the name of its place (`shot-3`).        |
+| Duplicate a shot       | **Duplicate**: the copy plays straight after it.                              |
+| Add a shot             | Choose a scene by **New shot of**, then **Insert after** (the selected shot). |
 | Delete a shot          | **Delete**.                                                                   |
 | Undo, redo (200 steps) | The buttons, `Ctrl/⌘ Z`, `Shift Ctrl/⌘ Z` or `Ctrl Y`.                        |
 
@@ -55,8 +60,25 @@ reasons are shown under the track.
   fits, the joins the move made become cuts.
 - A speed ramp is kept through other edits and when its tail is trimmed (it ends at the speed it
   had reached). Typing a speed replaces it; its head cannot be trimmed until then.
-- Where a shot reads past the end of a shape as its stage measured it, the page warns and saves
-  all the same: the movie's own `duration`s are what is checked.
+- A new shot cuts in, plays its scene from the start for a second (less where the scene is shorter)
+  and is named for its scene. A copy has the shot's span, speed, handles and transition, and is
+  named `<name> copy`; where the transition does not fit between the two, the copy cuts in. Either
+  way the shot that follows keeps its transition where it still fits.
+- A name another shot has is refused, as the compiler refuses it.
+
+## What can render
+
+A renderer goes by how long each shape really plays, not by the `duration` the file gives its
+scene, so the page does too (`checkRender` in `model.ts`): with a folder chosen, the timeline is
+compiled with the lengths measured, as `compileMovie(spec, { durations })` would be. A shot that
+plays to the end of its scene is then as long on the track as it will be in the render.
+
+Where the movie does not compile so, it **cannot render**: a shot reads past the end of its shape,
+or its shape does not build. The shots at fault are outlined in red on the track with the reason as
+their tooltip, and each is listed under the track; the timeline shown is then the file's own. An
+edit the file's own `duration`s allow is kept even when it leaves a shot unable to render, and the
+page says which shot it was (undo takes it back); a movie in that state can be saved, to be mended
+in its shapes. A shape that stands still has no length and is never read past.
 
 ## Limits
 
@@ -64,4 +86,9 @@ reasons are shown under the track.
   avatars or motion files.
 - Six scenes are kept built at once; another is built when the playhead reaches it, which a heavy
   shape makes a pause.
-- No new shots or scenes, no editing of ramp keys, handles or names: those are edits to the file.
+- Every scene the folder has a shape for is built when the folder is chosen, to be measured: a
+  movie of many heavy shapes takes a while to open, and the page says nothing while it does.
+- A movie whose shots rely on a length only its shapes have (no `frames` or `out`, and no
+  `duration` on the scene) does not compile on its own, and is not opened.
+- No new scenes, no editing of ramp keys or handles, no renaming of scenes or of the movie: those
+  are edits to the file.
