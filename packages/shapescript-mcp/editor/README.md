@@ -66,7 +66,7 @@ empty. The title says which of the three files has unsaved edits.
 | Change a cue          | **Source**, **Layer**, **Gain**, **Trim**, **Duration**, **Fade in** / **out**. |
 | Delete one            | **Delete**, in the lower inspector.                                             |
 | Read, write subtitles | **Import subtitles…**, **Export subtitles…**: a `.vtt`.                         |
-| Read, write cues      | **Open cues…**, **Save cues…**: a `.cues.json`.                                 |
+| Read, write cues      | **Open cues…**, **Save cues…**: a `.cues.json`, as `render-movie.ts` takes one. |
 | Hear the cues         | **Sound: off** → **on**, then **Play**.                                         |
 | Undo, redo            | As for the shots: one history holds the movie and both tracks.                  |
 
@@ -77,40 +77,66 @@ start. The page lays the text out itself, at the foot of the picture: it is a ca
 browser would put a text track on.
 
 **A cue** lays the sound of a `.shape` (its `jingle` and the recorded lines of its `dialogue`, mixed
-as the viewers play them) on the movie:
+as the viewers play them) on the movie. The file is the cue list
+[`render-movie.ts --audio film.cues.json`](../MOVIE.md#a-cue-list) mixes into a rendered movie, and
+no other: what **Save cues…** writes is read by its reader (`readCues`, `scripts/movieCues.ts`), and
+what that reads **Open cues…** opens.
 
 ```json
 {
+  "sources": {
+    "theme": { "kind": "score", "shape": "music.shape" },
+    "door": { "kind": "effect", "shape": "sounds/door.shape" }
+  },
   "cues": [
     {
-      "source": "theme.shape",
+      "source": "theme",
       "at": 0,
-      "layer": "music",
       "gain": 0.6,
       "trim": 1.5,
       "duration": 8,
       "fadeIn": 0.5,
       "fadeOut": 2
     },
-    { "source": "sounds/door.shape", "at": 3.2, "layer": "effect" }
+    { "source": "door", "at": 3.2 },
+    { "source": "theme", "at": 20, "gain": 0.3 }
   ]
 }
 ```
 
 | Key                 | Is                                                                               |
 | ------------------- | -------------------------------------------------------------------------------- |
-| `source`            | The `.shape` whose sound it is, found in the shapes folder as a scene's is.      |
-| `at`                | When on the movie it starts, in seconds (0 or later).                            |
-| `layer`             | `music`, `effect` or `dialogue`: its lane. `effect` unless given.                |
-| `gain`              | How loud, 0 to 4: 1 unless given.                                                |
+| `sources`           | The `.shape` files that sound, each by a name the cues use.                      |
+| `kind`              | What a source is: `score`, `effect` or `voice`. Here, its cues' lane.            |
+| `shape`             | Its `.shape`: here found in the shapes folder as a scene's is.                   |
+| `source`            | The name of the source a cue plays. Several cues may play one.                   |
+| `at`                | When on the movie it starts, in seconds: 0 to 600.                               |
+| `gain`              | How loud, 0 to 8: 1 unless given.                                                |
 | `trim`              | Where in the source it starts, in seconds: 0 unless given.                       |
-| `duration`          | How long it sounds, in seconds: to the source's end unless given.                |
+| `duration`          | How long it sounds, in seconds (above 0): to the source's end unless given.      |
 | `fadeIn`, `fadeOut` | Seconds it takes to come in and to go: 0 unless given, shortened to fit the cue. |
 
-A file that is not this is not opened, and the page says which key of which cue is at fault; an
-edit the same check refuses changes nothing. What else a file says, beside `cues` or in a cue, is
-written back as it was read. The functions are in [`tracks.ts`](./tracks.ts)
-(`test/test_editor_tracks.ts`).
+In the page a cue has its `.shape` (**Source**) and its lane (**Layer**), and the file's `sources`
+are made of those when it is saved:
+
+- A lane is a kind: `music` is a `score`, `dialogue` a `voice`, and `effect` an `effect`.
+- Cues with the same `.shape` on the same lane are written as cues of one source, each with its own
+  time, gain, trim, duration and fades. So are two sources of a file opened that name one `.shape`
+  with one kind. The same `.shape` on two lanes is two sources, since a source has one kind.
+- A source keeps the name it had in the file opened. A cue made here, or given another **Source**,
+  has its source named for its `.shape` (`sounds/door.shape` is `door`); a name already another's
+  gets a number (`door-2`).
+
+The limits and checks are the reader's: 64 sources, 256 cues, a file of 2,000,000 bytes, every time
+from 0 to 600 s, and nothing in the file but the keys above (a misspelt `fadeout` is told, not
+dropped). A file that is not a cue list is not opened, and the page says which key of which cue or
+source is at fault: so for the file this page wrote before (`cues` with a `source` path and a
+`layer` each, no `sources`), which no renderer read. A source no cue plays is refused, as there. An
+edit the same checks refuse changes nothing, and with no cue there is nothing to save: a cue list
+has one at least. A source's `.shape` is found from the cue list's own directory by the renderer,
+and by the end of its path in the shapes folder here: keep the cue list beside its shapes for both
+to find them. The functions are in [`tracks.ts`](./tracks.ts) (`test/test_editor_tracks.ts`, which
+hands what they write to `readCues` on disk).
 
 **Sound** is off when the page opens, and nothing sounds and no audio device is asked for until
 **Sound** is pressed; then the cues are heard while the movie plays, from the playhead. Each source
@@ -155,10 +181,12 @@ in its shapes. A shape that stands still has no length and is never read past.
 
 - The preview is 960 × 540 and draws shapes alone: no pictures for `texture`, no fonts, no avatars
   or motion files. A scene's own sound is not heard, only the cues.
-- The tracks are previewed here and nowhere else yet: the compiler and the renderers take the
-  `.movie.json` alone, so a rendered movie has neither. Layers are lanes: no ducking of music under
-  dialogue, no level of a layer's own. A line the device would say (`speech device`) is not in a
-  cue's sound. A cue or subtitle past the movie's end is kept, off the lanes' right edge.
+- The compiler takes the `.movie.json` alone. The cues reach a rendered movie as its `--audio`
+  (`render-movie.ts`, [MOVIE.md](../MOVIE.md#a-cue-list)); the subtitles are previewed here and
+  nowhere else yet. What is heard here is a preview of that mix, not the mix: layers are lanes, with
+  no ducking of the scores under a voice as the renderer has, and no level of a layer's own. A line
+  the device would say (`speech device`) is not in a cue's sound. A cue or subtitle past the movie's
+  end is kept, off the lanes' right edge (a cue to 600 s, the renderer's limit).
 - Six scenes are kept built at once; another is built when the playhead reaches it, which a heavy
   shape makes a pause.
 - Every scene the folder has a shape for is built when the folder is chosen, to be measured: a

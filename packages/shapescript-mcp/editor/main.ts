@@ -993,7 +993,7 @@ for (const key of CUE_NUMBERS)
   input(`cue-${key}`).onchange = () =>
     editCue({ [key]: number(`cue-${key}`) ?? null });
 input("cue-source").onchange = () =>
-  editCue({ source: input("cue-source").value });
+  editCue({ source: input("cue-source").value.trim() });
 input("cue-layer").onchange = () =>
   editCue({ layer: input("cue-layer").value as CueLayer });
 $("item-remove").onclick = () => {

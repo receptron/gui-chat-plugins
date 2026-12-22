@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { tsImport } from "tsx/esm/api";
 import { createServer } from "vite";
 
 const dir = mkdtempSync(join(tmpdir(), "shape-editor-"));
@@ -69,17 +70,18 @@ writeFileSync(
   JSON.stringify({ ...ONE, shots: [{ scene: "red", frames: 30 }] }),
 );
 // The tracks: a shape with music (and motion, which a jingle plays with), the
-// cues that lay it on the movie, and subtitles.
+// cues that lay it on the movie (a cue list, as `render-movie.ts --audio`
+// takes one: MOVIE.md), and subtitles.
 writeFileSync(
   join(dir, "shapes/tune.shape"),
   'jingle {\n tempo 120\n musicbox "C5 E5 G5 E5"\n}\nanimate {\n key 0 position 0 0 0\n key 2 position 1 0 0\n sphere\n}\n',
 );
 const CUES = {
+  sources: { tune: { kind: "score", shape: "tune.shape" } },
   cues: [
     {
-      source: "tune.shape",
+      source: "tune",
       at: 1,
-      layer: "music",
       gain: 0.5,
       trim: 0.5,
       duration: 1,
@@ -90,7 +92,12 @@ const CUES = {
 writeFileSync(join(dir, "check.cues.json"), JSON.stringify(CUES));
 writeFileSync(
   join(dir, "bad.cues.json"),
-  '{"cues":[{"source":"tune.wav","at":0}]}',
+  JSON.stringify({ ...CUES, cues: [{ source: "tuna", at: 0 }] }),
+);
+// The editor's file of before, which the renderer never read.
+writeFileSync(
+  join(dir, "old.cues.json"),
+  '{"cues":[{"source":"tune.shape","at":0,"layer":"music"}]}',
 );
 writeFileSync(
   join(dir, "check.vtt"),
@@ -569,6 +576,18 @@ try {
   );
   assert.match(await text("#notice"), /bad\.cues\.json .*cues\[0\]\.source/);
   assert.equal(await items("cue"), 0);
+  await (await page.$("#cues-file")).uploadFile(join(dir, "old.cues.json"));
+  await page.waitForFunction(() =>
+    document.getElementById("notice").textContent.includes("old.cues.json"),
+  );
+  assert.match(await text("#notice"), /not opened.*"sources", by name/);
+  assert.equal(await items("cue"), 0);
+  // With no cue there is no file to write: a cue list has one at least.
+  await page.click("#save-cues");
+  await page.waitForFunction(() =>
+    document.getElementById("notice").textContent.includes("Not saved"),
+  );
+  assert.match(await text("#notice"), /at least one cue/);
   await (await page.$("#cues-file")).uploadFile(join(dir, "check.cues.json"));
   await page.waitForSelector('.item[data-kind="cue"]');
   await page.click('.item[data-kind="cue"]');
@@ -612,7 +631,28 @@ try {
   await set("#cue-layer", "dialogue");
   assert.equal(await text("#item-name"), "Cue 2 · dialogue");
   await set("#cue-gain", "9");
-  assert.match(await text("#notice"), /gain is at most 4/);
+  assert.match(await text("#notice"), /gain is .* at most 8/);
+  // The same shape again on the music layer: one source with the first cue.
+  await set("#cue-source", " tune.shape ");
+  await set("#cue-layer", "music");
+  await set("#cue-at", "3");
+  await set("#cue-gain", "2");
+  await page.click("#save-cues");
+  const two = await files("check.cues.json");
+  assert.deepEqual(JSON.parse(two), {
+    ...CUES,
+    cues: [...CUES.cues, { source: "tune", at: 3, gain: 2 }],
+  });
+  // What the page wrote is a file the renderer's own reader takes, from disk.
+  const { readCues } = await tsImport("./movieCues.ts", import.meta.url);
+  writeFileSync(join(dir, "shapes/saved.cues.json"), two);
+  const onDisk = readCues(join(dir, "shapes/saved.cues.json"));
+  assert.deepEqual(onDisk.cues, JSON.parse(two).cues);
+  assert.deepEqual(
+    [...onDisk.sources].map(([name, { kind, path }]) => [name, kind, path]),
+    [["tune", "score", join(dir, "shapes/tune.shape")]],
+  );
+  await page.evaluate(() => delete window.files["check.cues.json"]);
   await page.click("#item-remove");
   assert.equal(await items("cue"), 1);
   // Saved to a file of their own; the movie's file has neither track in it.
