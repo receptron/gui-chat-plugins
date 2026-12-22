@@ -1,18 +1,27 @@
 // The movie editor's page: a `.movie.json` and the shapes it names, both files
 // its user picks, drawn frame by frame on the view's own stages (one a scene),
 // and a track of the shots to reorder, trim, retime and join. The edits are
-// model.ts's; the timeline compiler decides whether each stands.
+// model.ts's; the timeline compiler decides whether each stands. Beside the
+// shots are two tracks of their own (tracks.ts): subtitles, shown over the
+// picture, and sound cues, heard once the sound is turned on.
 import {
   MOVIE_TRANSITION_EASES,
   MOVIE_TRANSITIONS,
   MOVIE_WIPE_DIRECTIONS,
+  animationOf,
+  astToThreeJS,
   compileMovie,
+  disposeObject3D,
+  ensureCsgEngine,
+  parseShapeScript,
   sampleMovieFrame,
+  sceneInfoOf,
   type MovieFrameLayer,
   type MovieSpec,
   type MovieTimeline,
   type MovieTransitionSpec,
 } from "@gui-chat-plugin/shapescript";
+import { renderModelAudio } from "@gui-chat-plugin/shapescript/sound";
 import { makeStage, type Stage } from "../src/view/stage";
 import {
   MOST_MOVIE_BYTES,
@@ -38,6 +47,29 @@ import {
   type History,
   type RenderCheck,
 } from "./model";
+import {
+  CUE_LAYERS,
+  MOST_TRACK_BYTES,
+  NO_CUES,
+  addCue,
+  addSubtitle,
+  captionText,
+  cueLevel,
+  cueSpan,
+  parseCues,
+  parseVtt,
+  removeCue,
+  removeSubtitle,
+  serializeCues,
+  serializeVtt,
+  setCue,
+  setSubtitle,
+  subtitlesAt,
+  type AudioCue,
+  type CueLayer,
+  type CueSheet,
+  type Subtitle,
+} from "./tracks";
 
 const WIDTH = 960;
 const HEIGHT = 540;
@@ -54,11 +86,27 @@ const input = (id: string) => $<HTMLInputElement>(id);
 const preview = $<HTMLCanvasElement>("preview");
 const ctx = preview.getContext("2d") as CanvasRenderingContext2D;
 const track = $("track");
+const lanes = $("lanes");
 
-let history: History | undefined;
+/** What the page edits: the movie, and the two tracks kept in files of their
+ *  own. One history holds all three. */
+interface Doc {
+  spec: MovieSpec;
+  cues: CueSheet;
+  subtitles: readonly Subtitle[];
+}
+type Part = keyof Doc;
+const PARTS = ["spec", "cues", "subtitles"] as const;
+const PART_NAMES = { spec: "movie", cues: "cues", subtitles: "subtitles" };
+
+let history: History<Doc> | undefined;
 let timeline: MovieTimeline | undefined;
-let saved: MovieSpec | undefined;
+/** Each part as its file last had it. */
+let saved: Doc | undefined;
 let fileName = "untitled.movie.json";
+const trackNames = { cues: "", subtitles: "" };
+/** The subtitle or cue the lower inspector shows. */
+let item: { kind: "subtitle" | "cue"; index: number } | undefined;
 let frame = 0;
 let selected = 0;
 let playing: { from: number; at: number } | undefined;
@@ -83,6 +131,10 @@ const renderCheck = (spec: MovieSpec): RenderCheck =>
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** The parts edited since their files were read or written. */
+const unsaved = (): Part[] =>
+  PARTS.filter((part) => history && history.present[part] !== saved?.[part]);
 
 // ---- Stages --------------------------------------------------------------
 
@@ -192,7 +244,14 @@ function draw(): void {
   });
   const seek = input("seek");
   seek.value = String(frame);
-  $("playhead").style.left = `${((frame + 0.5) / timeline.frames) * 100}%`;
+  const head = `${((frame + 0.5) / timeline.frames) * 100}%`;
+  $("playhead").style.left = $("lanehead").style.left = head;
+  $("caption").textContent = subtitlesAt(
+    history?.present.subtitles ?? [],
+    sample.time,
+  )
+    .map((one) => captionText(one.text))
+    .join("\n");
   $("clock").textContent =
     `${sample.layers.map((layer) => layer.name).join(" → ")} · ` +
     `frame ${frame} / ${timeline.frames - 1} · ${sample.time.toFixed(2)} s`;
@@ -205,13 +264,13 @@ function draw(): void {
  *  too): one that reads past the end of a shape as measured, or whose shape
  *  does not build. */
 let noticed = "";
-let noticedOf: MovieSpec | undefined;
+let noticedOf: Doc | undefined;
 function notice(): void {
-  const spec = history?.present;
+  const spec = history?.present.spec;
   // (Asked every frame drawn; worked out when something it tells changed.)
-  const state = `${message}\n${scripts.size}\n${[...measured]}\n${[...broken.keys()]}`;
-  if (state === noticed && spec === noticedOf) return;
-  [noticed, noticedOf] = [state, spec];
+  const state = `${message}\n${scripts.size}\n${[...measured]}\n${[...broken.keys()]}\n${soundOn}${sounds.size}`;
+  if (state === noticed && history?.present === noticedOf) return;
+  [noticed, noticedOf] = [state, history?.present];
   const lines = message ? [message] : [];
   const why = new Map<number, string[]>();
   if (spec) {
@@ -225,6 +284,7 @@ function notice(): void {
       if (issue.shot !== null)
         why.set(issue.shot, [...(why.get(issue.shot) ?? []), issue.message]);
     }
+    lines.push(...silent());
   }
   for (const block of track.querySelectorAll<HTMLElement>(".shot")) {
     const reasons = why.get(Number(block.dataset.shot));
@@ -245,6 +305,7 @@ function setPlaying(on: boolean): void {
   playing = on ? { from: frame, at: performance.now() } : undefined;
   $("play").textContent = on ? "Pause" : "Play";
   if (on) requestAnimationFrame(tick);
+  sound();
   draw();
 }
 
@@ -264,6 +325,7 @@ function seekTo(to: number): void {
   if (!timeline) return;
   frame = Math.max(0, Math.min(timeline.frames - 1, Math.floor(to)));
   if (playing) playing = { from: frame, at: performance.now() };
+  sound();
   draw();
 }
 
@@ -271,7 +333,7 @@ function select(index: number): void {
   selected = index;
   for (const block of track.querySelectorAll<HTMLElement>(".shot"))
     block.classList.toggle("selected", Number(block.dataset.shot) === index);
-  const spec = history?.present.shots[index];
+  const spec = history?.present.spec.shots[index];
   const shot = timeline?.shots[index];
   if (!spec || !shot || !timeline) return;
   const join = shot.transitionIn;
@@ -300,7 +362,7 @@ function select(index: number): void {
 function rebuild(): void {
   if (!history) return;
   // As it will render: with the shapes' lengths as measured, where they fit.
-  const made = renderCheck(history.present).timeline;
+  const made = renderCheck(history.present.spec).timeline;
   timeline = made;
   noticedOf = undefined;
   frame = Math.min(frame, made.frames - 1);
@@ -336,15 +398,19 @@ function rebuild(): void {
   const seek = input("seek");
   seek.max = String(made.frames - 1);
   seek.disabled = false;
-  for (const id of ["play", "save"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["play", "save", ...TRACK_BUTTONS])
+    $<HTMLButtonElement>(id).disabled = false;
   $<HTMLButtonElement>("undo").disabled = history.past.length === 0;
   $<HTMLButtonElement>("redo").disabled = history.future.length === 0;
   $<HTMLFieldSetElement>("inspector").disabled = false;
+  const edited = unsaved().map((part) => PART_NAMES[part]);
   $("title").textContent =
     `${made.name ?? fileName} · ${made.fps} fps · ${made.frames} frames (${made.seconds.toFixed(2)} s)` +
-    (history.present === saved ? "" : " · unsaved");
+    (edited.length ? ` · unsaved ${edited.join(", ")}` : "");
   document.body.dataset.frames = String(made.frames);
   select(selected);
+  lay();
+  sound();
   draw();
 }
 
@@ -355,12 +421,12 @@ function apply(
 ): void {
   if (!history || !timeline) return;
   try {
-    const before = history.present;
+    const before = history.present.spec;
     const next = edit(before, timeline);
     message = "";
     if (next !== before) {
       compileMovie(next);
-      history = commit(history, next);
+      history = commit(history, { ...history.present, spec: next });
       selected = then;
       // Kept, as the movie's own durations allow it; told, where the shapes
       // as they are do not.
@@ -374,11 +440,240 @@ function apply(
   rebuild();
 }
 
-function travel(step: (history: History) => History): void {
+function travel(step: (history: History<Doc>) => History<Doc>): void {
   if (!history) return;
   history = step(history);
   message = "";
   rebuild();
+}
+
+// ---- Tracks --------------------------------------------------------------
+
+const TRACK_BUTTONS = [
+  "add-subtitle",
+  "open-vtt",
+  "save-vtt",
+  "add-cue",
+  "open-cues",
+  "save-cues",
+  "sound",
+];
+const CUE_NUMBERS = [
+  "at",
+  "gain",
+  "trim",
+  "duration",
+  "fadeIn",
+  "fadeOut",
+] as const;
+
+/** Made at the first press of the sound button, and not before: a page that
+ *  was only opened makes no sound. */
+let audio: AudioContext | undefined;
+let soundOn = false;
+/** Each shape's sound by its path in the folder, or why it has none. */
+const sounds = new Map<string, AudioBuffer | string>();
+const voices: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
+
+/** The file in the folder each cue's `source` is, by the cue's place. */
+function cuePaths(): (string | undefined)[] {
+  const cues = history?.present.cues.cues ?? [];
+  const found = resolveSources(
+    cues.map((cue, index) => ({ name: String(index), source: cue.source })),
+    [...shapeFiles.keys()],
+  );
+  return cues.map((_, index) => found.get(String(index)));
+}
+
+/** Each cue's sound; why it has none; or nothing, where none was asked for. */
+const cueSounds = (): (AudioBuffer | string | undefined)[] =>
+  cuePaths().map((path) =>
+    path === undefined ? "it is not in the shapes folder" : sounds.get(path),
+  );
+
+/** The cues that cannot be heard, once the sound is on. */
+function silent(): string[] {
+  if (!soundOn || !history) return [];
+  const made = cueSounds();
+  const lines = history.present.cues.cues.flatMap((cue, index) =>
+    typeof made[index] === "string"
+      ? [`No sound for ${cue.source}: ${made[index]}`]
+      : [],
+  );
+  return [...new Set(lines)];
+}
+
+/** A shape's sound, as the viewers play it: its `jingle` and recorded lines. */
+async function soundOf(
+  file: File,
+  context: AudioContext,
+): Promise<AudioBuffer | string> {
+  try {
+    await ensureCsgEngine();
+    const model = astToThreeJS(parseShapeScript(await file.text()));
+    try {
+      const mixed = await renderModelAudio(
+        sceneInfoOf(model),
+        animationOf(model)?.duration ?? 0,
+      );
+      if (!mixed) return "it has no jingle and no recorded line";
+      const { audio: channels, sampleRate } = mixed;
+      const buffer = context.createBuffer(2, channels[0].length, sampleRate);
+      channels.forEach((channel, index) =>
+        buffer.copyToChannel(channel, index),
+      );
+      return buffer;
+    } finally {
+      disposeObject3D(model);
+    }
+  } catch (error) {
+    return errorText(error);
+  }
+}
+
+/** Renders the sounds the cues name and the page has not yet, with the sound
+ *  on: then the cues are as long on their lanes as they sound. */
+async function hear(): Promise<void> {
+  if (!audio || !soundOn) return;
+  let made = false;
+  for (const path of new Set(cuePaths())) {
+    const file = path === undefined ? undefined : shapeFiles.get(path);
+    if (path === undefined || !file || sounds.has(path)) continue;
+    const rendered = await soundOf(file, audio);
+    // (Another folder chosen meanwhile.)
+    if (shapeFiles.get(path) !== file) return;
+    sounds.set(path, rendered);
+    made = true;
+  }
+  if (made && history) rebuild();
+}
+
+/** What is heard from the playhead on: every cue still to sound, started at
+ *  its time with its gain and fades. Nothing unless the movie is playing with
+ *  the sound on; whatever sounded before is stopped. */
+function sound(): void {
+  for (const { source, gain } of voices.splice(0)) {
+    source.stop();
+    gain.disconnect();
+  }
+  const context = audio;
+  if (!context || !soundOn || !playing || !timeline || !history) return;
+  const now = context.currentTime + 0.02;
+  const time =
+    playing.from / timeline.fps + (performance.now() - playing.at) / 1000;
+  const made = cueSounds();
+  history.present.cues.cues.forEach((cue, index) => {
+    const buffer = made[index];
+    if (!(buffer instanceof AudioBuffer)) return;
+    const { from, until, fadeIn, fadeOut } = cueSpan(cue, buffer.duration);
+    const start = Math.max(time, from);
+    if (until - start < 0.005) return;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    const level = (at: number) => cueLevel(cue, at, buffer.duration);
+    gain.gain.setValueAtTime(level(start), now + start - time);
+    for (const knot of [from + fadeIn, until - fadeOut, until])
+      if (knot > start)
+        gain.gain.linearRampToValueAtTime(level(knot), now + knot - time);
+    source.connect(gain).connect(context.destination);
+    source.start(
+      now + start - time,
+      (cue.trim ?? 0) + start - from,
+      until - start,
+    );
+    voices.push({ source, gain });
+  });
+}
+
+/** The lower inspector, for the subtitle or cue selected. */
+function showItem(): void {
+  const doc = history?.present;
+  const at = item?.index ?? 0;
+  const subtitle = item?.kind === "subtitle" ? doc?.subtitles[at] : undefined;
+  const cue = item?.kind === "cue" ? doc?.cues.cues[at] : undefined;
+  $<HTMLFieldSetElement>("item").disabled = !subtitle && !cue;
+  $("subtitle-fields").hidden = !subtitle;
+  $("cue-fields").hidden = !cue;
+  $("item-name").textContent = subtitle
+    ? `Subtitle ${at + 1}`
+    : cue
+      ? `Cue ${at + 1} · ${cue.layer}`
+      : "No subtitle or cue selected";
+  if (subtitle) {
+    input("sub-start").value = String(+subtitle.start.toFixed(3));
+    input("sub-end").value = String(+subtitle.end.toFixed(3));
+    input("sub-text").value = subtitle.text;
+  }
+  if (cue) {
+    const shown = { gain: 1, trim: 0, fadeIn: 0, fadeOut: 0, ...cue };
+    input("cue-source").value = cue.source;
+    input("cue-layer").value = cue.layer;
+    for (const key of CUE_NUMBERS)
+      input(`cue-${key}`).value = String(shown[key] ?? "");
+  }
+}
+
+/** The lanes made again: the subtitles on the first, and the cues on their
+ *  layer's. A cue with no `duration` ends where its sound does, once that
+ *  was rendered, and is open to the movie's end until then. */
+function lay(): void {
+  for (const old of lanes.querySelectorAll(".item")) old.remove();
+  if (!history || !timeline) return;
+  const { cues, subtitles } = history.present;
+  const length = timeline.seconds;
+  const there = item?.kind === "cue" ? cues.cues : subtitles;
+  if (item && !there[item.index]) item = undefined;
+  const put = (
+    kind: "subtitle" | "cue",
+    index: number,
+    row: number,
+    from: number,
+    until: number,
+    label: string,
+  ): void => {
+    const block = document.createElement("div");
+    const picked = item?.kind === kind && item.index === index;
+    block.className = `item${picked ? " selected" : ""}${until === Infinity ? " open" : ""}`;
+    block.dataset.kind = kind;
+    block.dataset.index = String(index);
+    const width = Math.max(0, Math.min(until, length) - from) / length;
+    block.style.cssText = `left:${(from / length) * 100}%;width:${width * 100}%;top:${row * 22 + 1}px;--hue:${row * 70 + 30}`;
+    block.textContent = block.title = label;
+    lanes.append(block);
+  };
+  subtitles.forEach((one, index) =>
+    put("subtitle", index, 0, one.start, one.end, captionText(one.text)),
+  );
+  const made = cueSounds();
+  cues.cues.forEach((cue, index) => {
+    const heard = made[index];
+    const sourceSeconds =
+      heard instanceof AudioBuffer ? heard.duration : Infinity;
+    const { until } = cueSpan(cue, sourceSeconds);
+    const row = 1 + CUE_LAYERS.indexOf(cue.layer);
+    put("cue", index, row, cue.at, until, cue.source);
+  });
+  showItem();
+}
+
+/** An edit to a track, kept where the track allows it; `index` is the place
+ *  of the subtitle or cue then selected, where one is. */
+function change(
+  edit: (doc: Doc) => Partial<Doc> & { index?: number },
+  kind = item?.kind,
+): void {
+  if (!history) return;
+  try {
+    const { index, ...parts } = edit(history.present);
+    history = commit(history, { ...history.present, ...parts });
+    item = index === undefined || !kind ? undefined : { kind, index };
+    message = "";
+  } catch (error) {
+    message = errorText(error);
+  }
+  rebuild();
+  void hear();
 }
 
 // ---- Files ---------------------------------------------------------------
@@ -391,7 +686,7 @@ async function linkShapes(): Promise<boolean> {
   dropStages();
   scripts.clear();
   if (!history) return true;
-  const { scenes } = history.present;
+  const { scenes } = history.present.spec;
   const found = resolveSources(scenes, [...shapeFiles.keys()]);
   const read = new Map<string, string>();
   const unread = new Map<string, string>();
@@ -427,9 +722,13 @@ async function openMovie(file: File): Promise<void> {
     if (file.size > MOST_MOVIE_BYTES) throw new Error("The movie is too large");
     const spec = parseMovie(await file.text());
     setPlaying(false);
-    history = startHistory(spec);
-    saved = spec;
+    history = startHistory<Doc>({ spec, cues: NO_CUES, subtitles: [] });
+    saved = history.present;
     fileName = file.name;
+    const stem = file.name.replace(/(\.movie)?\.json$/i, "");
+    trackNames.cues = `${stem}.cues.json`;
+    trackNames.subtitles = `${stem}.vtt`;
+    item = undefined;
     frame = selected = 0;
     message = "";
   } catch (error) {
@@ -451,7 +750,12 @@ async function openShapes(files: readonly File[]): Promise<void> {
     if (!/\.shape$/i.test(file.name) || file.size > MOST_SHAPE_BYTES) continue;
     shapeFiles.set(file.webkitRelativePath || file.name, file);
   }
+  sounds.clear();
+  $("shape-names").replaceChildren(
+    ...[...shapeFiles.keys()].map((path) => new Option(path)),
+  );
   if (!(await linkShapes())) return;
+  void hear();
   message = shapeFiles.size ? "" : "No .shape files were found there.";
   if (history) rebuild();
   else notice();
@@ -465,39 +769,86 @@ interface SaveHandle {
   }>;
 }
 
-async function save(): Promise<void> {
-  if (!history) return;
-  const spec = history.present;
-  const text = serializeMovie(spec);
+/** Text written to a file of its user's choosing, through the browser's save
+ *  dialog (a download where the browser has none): the name it was given. */
+async function write(
+  text: string,
+  name: string,
+  type: string,
+  ending: string,
+): Promise<string> {
   const picker = (
     window as { showSaveFilePicker?: (options: object) => Promise<SaveHandle> }
   ).showSaveFilePicker;
+  if (picker) {
+    const handle = await picker({
+      suggestedName: name,
+      types: [{ accept: { [type]: [ending] } }],
+    });
+    const writable = await handle.createWritable();
+    await writable.write(text);
+    await writable.close();
+    return handle.name;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return name;
+}
+
+/** The movie, or one of its tracks, written to its own file. */
+async function save(part: Part = "spec"): Promise<void> {
+  if (!history || !saved) return;
+  const doc = history.present;
+  const json = ["application/json", ".json"] as const;
   try {
-    if (picker) {
-      const handle = await picker({
-        suggestedName: fileName,
-        types: [{ accept: { "application/json": [".json"] } }],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(text);
-      await writable.close();
-      fileName = handle.name;
-    } else {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(
-        new Blob([text], { type: "application/json" }),
+    if (part === "spec")
+      fileName = await write(serializeMovie(doc.spec), fileName, ...json);
+    else if (part === "cues")
+      trackNames.cues = await write(
+        serializeCues(doc.cues),
+        trackNames.cues,
+        ...json,
       );
-      link.download = fileName;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    }
-    saved = spec;
+    else
+      trackNames.subtitles = await write(
+        serializeVtt(doc.subtitles),
+        trackNames.subtitles,
+        "text/vtt",
+        ".vtt",
+      );
+    saved = { ...saved, [part]: doc[part] };
     message = "";
   } catch (error) {
     if ((error as Error).name === "AbortError") return;
     message = `Not saved. ${errorText(error)}`;
   }
   rebuild();
+}
+
+/** A track read from a file, in place of the one there was: an edit like any
+ *  other (undo brings the old one back), and as saved as its file. */
+async function openTrack(
+  part: "cues" | "subtitles",
+  file: File,
+): Promise<void> {
+  if (!history || !saved) return;
+  try {
+    if (file.size > MOST_TRACK_BYTES) throw new Error("The file is too large");
+    const text = await file.text();
+    const read = part === "cues" ? parseCues(text) : parseVtt(text);
+    history = commit(history, { ...history.present, [part]: read });
+    saved = { ...saved, [part]: read };
+    trackNames[part] = file.name;
+    item = undefined;
+    message = "";
+  } catch (error) {
+    message = `${file.name} was not opened. ${errorText(error)}`;
+  }
+  rebuild();
+  void hear();
 }
 
 // ---- Controls ------------------------------------------------------------
@@ -509,7 +860,7 @@ options("direction", MOVIE_WIPE_DIRECTIONS);
 options("ease", MOVIE_TRANSITION_EASES);
 
 $("open").onclick = () => {
-  if (history && history.present !== saved)
+  if (unsaved().length)
     if (!confirm("Open another movie and lose the unsaved edits?")) return;
   input("movie-file").click();
 };
@@ -588,6 +939,155 @@ input("name").maxLength = MOST_NAME_LENGTH;
 input("name").onchange = () =>
   apply((spec) => renameShot(spec, selected, input("name").value));
 
+// The tracks: a subtitle or a cue is added at the playhead, and changed in the
+// lower inspector.
+options("cue-layer", CUE_LAYERS);
+const playheadTime = (): number => (timeline ? frame / timeline.fps : 0);
+$("add-subtitle").onclick = () =>
+  change((doc) => {
+    const start = playheadTime();
+    return addSubtitle(doc.subtitles, {
+      start,
+      end: start + 2,
+      text: "Subtitle",
+    });
+  }, "subtitle");
+$("add-cue").onclick = () =>
+  change((doc) => {
+    const first = [...shapeFiles.keys()][0]?.split("/").pop();
+    const cues = addCue(doc.cues, {
+      source: first ?? "sound.shape",
+      at: playheadTime(),
+      layer: "effect",
+    });
+    return { cues, index: cues.cues.length - 1 };
+  }, "cue");
+
+function editSubtitle(edit: Partial<Subtitle>): void {
+  const at = item;
+  if (at?.kind !== "subtitle") return;
+  change((doc) => setSubtitle(doc.subtitles, at.index, edit));
+}
+for (const [id, key] of [
+  ["sub-start", "start"],
+  ["sub-end", "end"],
+] as const)
+  input(id).onchange = () => {
+    const value = number(id);
+    if (value === undefined) return showItem();
+    editSubtitle({ [key]: value });
+  };
+input("sub-text").onchange = () =>
+  editSubtitle({ text: input("sub-text").value });
+
+function editCue(edit: { [Key in keyof AudioCue]?: AudioCue[Key] | null }) {
+  const at = item;
+  if (at?.kind !== "cue") return;
+  change((doc) => ({
+    cues: setCue(doc.cues, at.index, edit),
+    index: at.index,
+  }));
+}
+// (A number taken out is the cue's default again.)
+for (const key of CUE_NUMBERS)
+  input(`cue-${key}`).onchange = () =>
+    editCue({ [key]: number(`cue-${key}`) ?? null });
+input("cue-source").onchange = () =>
+  editCue({ source: input("cue-source").value });
+input("cue-layer").onchange = () =>
+  editCue({ layer: input("cue-layer").value as CueLayer });
+$("item-remove").onclick = () => {
+  const at = item;
+  if (!at) return;
+  change((doc) =>
+    at.kind === "cue"
+      ? { cues: removeCue(doc.cues, at.index) }
+      : { subtitles: removeSubtitle(doc.subtitles, at.index) },
+  );
+};
+
+$("open-vtt").onclick = () => input("vtt-file").click();
+$("open-cues").onclick = () => input("cues-file").click();
+for (const [id, part] of [
+  ["vtt-file", "subtitles"],
+  ["cues-file", "cues"],
+] as const)
+  input(id).onchange = (event) => {
+    const picked = event.target as HTMLInputElement;
+    const file = picked.files?.[0];
+    picked.value = "";
+    if (file) void openTrack(part, file);
+  };
+$("save-vtt").onclick = () => void save("subtitles");
+$("save-cues").onclick = () => void save("cues");
+$("sound").onclick = () => {
+  soundOn = !soundOn;
+  if (soundOn) {
+    audio ??= new AudioContext();
+    void audio.resume();
+  }
+  $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`;
+  $("sound").setAttribute("aria-pressed", String(soundOn));
+  sound();
+  notice();
+  void hear();
+};
+
+// The lanes: a press on a subtitle or a cue selects it and a drag moves it in
+// time; anywhere else moves the playhead.
+let slide: { block: HTMLElement; x: number } | "scrub" | undefined;
+lanes.onpointerdown = (event) => {
+  if (!timeline || event.button !== 0) return;
+  const block = (event.target as HTMLElement).closest<HTMLElement>(".item");
+  lanes.setPointerCapture(event.pointerId);
+  if (!block) {
+    slide = "scrub";
+    seekTo(framesAcross(event.clientX - lanes.getBoundingClientRect().left));
+    return;
+  }
+  item = {
+    kind: block.dataset.kind as "subtitle" | "cue",
+    index: Number(block.dataset.index),
+  };
+  for (const one of lanes.querySelectorAll(".item"))
+    one.classList.toggle("selected", one === block);
+  showItem();
+  slide = { block, x: event.clientX };
+};
+lanes.onpointermove = (event) => {
+  if (slide === "scrub")
+    seekTo(framesAcross(event.clientX - lanes.getBoundingClientRect().left));
+  else if (slide) slide.block.style.translate = `${event.clientX - slide.x}px`;
+};
+lanes.onpointerup = lanes.onpointercancel = (event) => {
+  const done = slide;
+  const at = item;
+  slide = undefined;
+  if (!done || done === "scrub" || !at || !timeline) return;
+  const pixels = event.clientX - done.x;
+  if (event.type === "pointercancel" || Math.abs(pixels) < 4)
+    return void (done.block.style.translate = "");
+  // To the hundredth of a second, and no earlier than the movie's start.
+  const by = framesAcross(pixels) / timeline.fps;
+  const moved = (time: number) =>
+    Math.max(0, Math.round((time + by) * 100) / 100);
+  change((doc) => {
+    const cue = doc.cues.cues[at.index];
+    const one = doc.subtitles[at.index];
+    if (at.kind === "cue" && cue)
+      return {
+        cues: setCue(doc.cues, at.index, { at: moved(cue.at) }),
+        index: at.index,
+      };
+    if (at.kind !== "subtitle" || !one) return {};
+    const start = moved(one.start);
+    return setSubtitle(doc.subtitles, at.index, {
+      start,
+      end: start + one.end - one.start,
+    });
+  });
+};
+
 // The track: a press on a shot selects it, a drag of its body moves it among
 // the others and a drag of an end trims it; anywhere else moves the playhead.
 let drag:
@@ -660,7 +1160,9 @@ track.onpointerup = track.onpointercancel = (event) => {
 };
 
 window.addEventListener("keydown", (event) => {
-  const typing = (event.target as HTMLElement).matches("input, select");
+  const typing = (event.target as HTMLElement).matches(
+    "input, select, textarea",
+  );
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && (key === "z" || key === "y")) {
     event.preventDefault();
@@ -678,5 +1180,5 @@ window.addEventListener("keydown", (event) => {
   }
 });
 window.addEventListener("beforeunload", (event) => {
-  if (history && history.present !== saved) event.preventDefault();
+  if (unsaved().length) event.preventDefault();
 });

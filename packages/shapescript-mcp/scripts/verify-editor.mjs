@@ -68,6 +68,34 @@ writeFileSync(
   join(dir, "long.movie.json"),
   JSON.stringify({ ...ONE, shots: [{ scene: "red", frames: 30 }] }),
 );
+// The tracks: a shape with music (and motion, which a jingle plays with), the
+// cues that lay it on the movie, and subtitles.
+writeFileSync(
+  join(dir, "shapes/tune.shape"),
+  'jingle {\n tempo 120\n musicbox "C5 E5 G5 E5"\n}\nanimate {\n key 0 position 0 0 0\n key 2 position 1 0 0\n sphere\n}\n',
+);
+const CUES = {
+  cues: [
+    {
+      source: "tune.shape",
+      at: 1,
+      layer: "music",
+      gain: 0.5,
+      trim: 0.5,
+      duration: 1,
+      fadeIn: 0.2,
+    },
+  ],
+};
+writeFileSync(join(dir, "check.cues.json"), JSON.stringify(CUES));
+writeFileSync(
+  join(dir, "bad.cues.json"),
+  '{"cues":[{"source":"tune.wav","at":0}]}',
+);
+writeFileSync(
+  join(dir, "check.vtt"),
+  "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ann>Hello &amp; welcome\n",
+);
 
 const server = await createServer({
   configFile: new URL("../editor/vite.config.ts", import.meta.url).pathname,
@@ -84,6 +112,22 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("pageerror", (error) => console.error("page:", error.message));
+  // Counts the audio devices asked for and the sounds started.
+  await page.evaluateOnNewDocument(() => {
+    window.audioMade = 0;
+    window.started = [];
+    window.AudioContext = class extends window.AudioContext {
+      constructor(...given) {
+        super(...given);
+        window.audioMade++;
+      }
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when, offset, length) {
+      window.started.push([offset, length]);
+      return start.call(this, when, offset, length);
+    };
+  });
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForSelector("#open");
 
@@ -453,10 +497,139 @@ try {
   await flagged(1);
   assert.match(await text("#notice"), /Cannot render, shot "shot-1": /);
 
+  // ---- The tracks: subtitles (WebVTT) and sound cues (.cues.json) ----
+  const files = async (name) => {
+    await page.waitForFunction((name) => window.files?.[name], {}, name);
+    return page.evaluate((name) => window.files[name], name);
+  };
+  await page.evaluate(() => {
+    window.files = {};
+    window.showSaveFilePicker = async ({ suggestedName }) => ({
+      name: suggestedName,
+      createWritable: async () => ({
+        write: async (text) => void (window.files[suggestedName] = text),
+        close: async () => {},
+      }),
+    });
+  });
+  const items = (kind) =>
+    page.$$eval(`.item[data-kind="${kind}"]`, (all) => all.length);
+  const value = (selector) => page.$eval(selector, (field) => field.value);
+  await (await page.$("#movie-file")).uploadFile(join(dir, "check.movie.json"));
+  await frames(43);
+  assert.equal(await page.$eval("#add-cue", (b) => b.disabled), false);
+  assert.equal(await page.$eval("#item", (f) => f.disabled), true);
+
+  // Subtitles: imported, shown over the picture by time, without their tags.
+  await (await page.$("#vtt-file")).uploadFile(join(dir, "check.vtt"));
+  await page.waitForSelector('.item[data-kind="subtitle"]');
+  assert.doesNotMatch(await text("#title"), /unsaved/);
+  await seek(10);
+  assert.equal(await text("#caption"), "Hello & welcome");
+  await seek(20);
+  assert.equal(await text("#caption"), "");
+  // One more at the playhead (2 s), typed, and refused a span that is none.
+  await page.click("#add-subtitle");
+  assert.equal(await items("subtitle"), 2);
+  assert.equal(await text("#item-name"), "Subtitle 2");
+  assert.equal(await value("#sub-start"), "2");
+  await set("#sub-text", "Second");
+  await seek(25);
+  assert.equal(await text("#caption"), "Second");
+  assert.match(await text("#title"), /unsaved subtitles$/);
+  await set("#sub-end", "1");
+  assert.match(await text("#notice"), /ends after it starts/);
+  assert.equal(await value("#sub-end"), "4");
+  // Dragged a second later, and undone.
+  const lane = await box("#lanes");
+  const sub = await box(".item.selected");
+  await drag(
+    { x: sub.x + sub.width / 2, y: sub.y + 10 },
+    { x: sub.x + sub.width / 2 + (10 * lane.width) / 43, y: sub.y + 10 },
+  );
+  assert.equal(await value("#sub-start"), "3");
+  assert.equal(await value("#sub-end"), "5");
+  await page.click("#undo");
+  assert.equal(await value("#sub-start"), "2");
+  // Exported as WebVTT.
+  await page.click("#save-vtt");
+  assert.equal(
+    await files("check.vtt"),
+    "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\n<v Ann>Hello &amp; welcome\n\n" +
+      "2\n00:00:02.000 --> 00:00:04.000\nSecond\n",
+  );
+  await page.waitForFunction(
+    () => !document.getElementById("title").textContent.includes("unsaved"),
+  );
+
+  // Cues: a file that is none is refused; one that is lies on its layer.
+  await (await page.$("#cues-file")).uploadFile(join(dir, "bad.cues.json"));
+  await page.waitForFunction(() =>
+    document.getElementById("notice").textContent.includes("not opened"),
+  );
+  assert.match(await text("#notice"), /bad\.cues\.json .*cues\[0\]\.source/);
+  assert.equal(await items("cue"), 0);
+  await (await page.$("#cues-file")).uploadFile(join(dir, "check.cues.json"));
+  await page.waitForSelector('.item[data-kind="cue"]');
+  await page.click('.item[data-kind="cue"]');
+  assert.equal(await text("#item-name"), "Cue 1 · music");
+  assert.equal(await value("#cue-gain"), "0.5");
+  assert.equal(await value("#cue-fadeOut"), "0");
+  // Nothing has sounded, and no audio device was asked for, until now.
+  assert.equal(await page.evaluate(() => window.audioMade), 0);
+  await page.click("#play");
+  await page.waitForFunction(() => Number(document.body.dataset.frame) > 2);
+  await page.click("#play");
+  assert.deepEqual(
+    await page.evaluate(() => [window.audioMade, window.started]),
+    [0, []],
+  );
+  await page.click("#sound");
+  assert.equal((await text("#sound")).trim(), "Sound: on");
+  assert.equal(await page.evaluate(() => window.audioMade), 1);
+  // With no duration it sounds to its source's end, known once rendered.
+  await set("#cue-duration", "");
+  await page.waitForSelector('.item[data-kind="cue"]:not(.open)');
+  assert.match(await text("#title"), /unsaved cues$/);
+  await page.click("#undo");
+  assert.equal(await value("#cue-duration"), "1");
+  // Played from the start: the cue is started 0.5 s into its source, for 1 s.
+  await seek(0);
+  await page.click("#play");
+  await page.waitForFunction(() => window.started.length > 0);
+  await page.click("#play");
+  const [offset, length] = await page.evaluate(() => window.started[0]);
+  assert.ok(Math.abs(offset - 0.5) < 0.1 && Math.abs(length - 1) < 0.1);
+  // One more at the playhead: its source, layer and gain, and what is refused.
+  await page.click("#add-cue");
+  assert.equal(await items("cue"), 2);
+  assert.match(await value("#cue-source"), /\.shape$/);
+  await set("#cue-source", "missing.shape");
+  assert.match(
+    await text("#notice"),
+    /No sound for missing\.shape: it is not in the shapes folder/,
+  );
+  await set("#cue-layer", "dialogue");
+  assert.equal(await text("#item-name"), "Cue 2 · dialogue");
+  await set("#cue-gain", "9");
+  assert.match(await text("#notice"), /gain is at most 4/);
+  await page.click("#item-remove");
+  assert.equal(await items("cue"), 1);
+  // Saved to a file of their own; the movie's file has neither track in it.
+  await page.click("#save-cues");
+  assert.deepEqual(JSON.parse(await files("check.cues.json")), CUES);
+  await page.click("#save");
+  assert.deepEqual(JSON.parse(await files("check.movie.json")), MOVIE);
+  // Another movie opens with empty tracks.
+  await (await page.$("#movie-file")).uploadFile(join(dir, "fit.movie.json"));
+  await frames(20);
+  assert.equal((await items("cue")) + (await items("subtitle")), 0);
+
   assert.deepEqual(errors, []);
   console.log(
     "Movie editor OK: files, preview, transitions, play, edits, undo, save, " +
-      "malformed files, measured lengths, rename, duplicate, insert.",
+      "malformed files, measured lengths, rename, duplicate, insert, " +
+      "subtitles, cues, sound.",
   );
 } catch (error) {
   // What the page said, for whoever reads the failure.

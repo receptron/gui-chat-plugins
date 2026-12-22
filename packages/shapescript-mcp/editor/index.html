@@ -23,7 +23,8 @@
       }
       button,
       input,
-      select {
+      select,
+      textarea {
         font: inherit;
       }
       .bar {
@@ -126,7 +127,8 @@
         );
         pointer-events: none;
       }
-      #playhead {
+      #playhead,
+      #lanehead {
         position: absolute;
         top: 0;
         bottom: 0;
@@ -135,6 +137,75 @@
         background: #ff5b4f;
         pointer-events: none;
         z-index: 2;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #screen {
+        position: relative;
+        display: grid;
+      }
+      /* The subtitles showing, over the picture. */
+      #caption {
+        position: absolute;
+        left: 50%;
+        bottom: 6%;
+        translate: -50%;
+        max-width: 90%;
+        padding: 2px 8px;
+        background: #000c;
+        color: #fff;
+        font-size: 18px;
+        text-align: center;
+        white-space: pre-line;
+        pointer-events: none;
+      }
+      #caption:empty {
+        display: none;
+      }
+      /* Four rows: subtitles, and a layer of cues each. */
+      #lanes {
+        position: relative;
+        height: 88px;
+        background: repeating-linear-gradient(
+          #1c2027 0 21px,
+          #14171c 21px 22px
+        );
+        border-radius: 6px;
+        overflow: hidden;
+        touch-action: none;
+        user-select: none;
+        cursor: text;
+      }
+      #lanes > small {
+        position: absolute;
+        right: 6px;
+        line-height: 22px;
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      .item {
+        position: absolute;
+        height: 20px;
+        min-width: 6px;
+        box-sizing: border-box;
+        border: 1px solid #0008;
+        border-radius: 3px;
+        background: hsl(var(--hue) 40% 36%);
+        overflow: hidden;
+        white-space: nowrap;
+        padding: 0 5px;
+        line-height: 18px;
+        cursor: grab;
+      }
+      /* A cue that sounds to the end of a source not yet heard. */
+      .item.open {
+        border-right: 2px dashed #fff8;
+      }
+      .item.selected {
+        outline: 2px solid #fff;
+        outline-offset: -2px;
+        z-index: 1;
       }
       #notice {
         min-height: 1.3em;
@@ -165,7 +236,10 @@
       <input id="movie-file" type="file" accept=".json,application/json" />
       <input id="shape-files" type="file" webkitdirectory multiple />
     </div>
-    <canvas id="preview" width="960" height="540"></canvas>
+    <div id="screen">
+      <canvas id="preview" width="960" height="540"></canvas>
+      <div id="caption"></div>
+    </div>
     <div class="bar">
       <button id="play" disabled title="Space">Play</button>
       <input id="seek" type="range" min="0" max="0" value="0" disabled />
@@ -210,6 +284,96 @@
         <button id="insert" title="Add a shot of that scene after this one">
           Insert after
         </button>
+      </div>
+    </fieldset>
+    <div class="bar" id="tracks">
+      <button id="add-subtitle" disabled title="A subtitle at the playhead">
+        + Subtitle
+      </button>
+      <button id="open-vtt" disabled>Import subtitles…</button>
+      <button id="save-vtt" disabled>Export subtitles…</button>
+      <button id="add-cue" disabled title="A sound cue at the playhead">
+        + Cue
+      </button>
+      <button id="open-cues" disabled>Open cues…</button>
+      <button id="save-cues" disabled>Save cues…</button>
+      <button
+        id="sound"
+        disabled
+        aria-pressed="false"
+        title="Hear the cues while the movie plays"
+      >
+        Sound: off
+      </button>
+      <input id="vtt-file" type="file" accept=".vtt,text/vtt" />
+      <input id="cues-file" type="file" accept=".json,application/json" />
+    </div>
+    <div id="lanes">
+      <small style="top: 0">subtitles</small>
+      <small style="top: 22px">music</small>
+      <small style="top: 44px">effect</small>
+      <small style="top: 66px">dialogue</small>
+      <div id="lanehead"></div>
+    </div>
+    <fieldset id="item" disabled>
+      <legend id="item-name">No subtitle or cue selected</legend>
+      <div class="bar" id="subtitle-fields" hidden>
+        <label
+          >Start (s) <input id="sub-start" type="number" min="0" step="any"
+        /></label>
+        <label
+          >End (s) <input id="sub-end" type="number" min="0" step="any"
+        /></label>
+        <textarea
+          id="sub-text"
+          rows="2"
+          cols="48"
+          aria-label="Text"
+          title="The cue as WebVTT has it: a voice tag, italics, entities"
+        ></textarea>
+      </div>
+      <div class="bar" id="cue-fields" hidden>
+        <label
+          >Source
+          <input
+            id="cue-source"
+            type="text"
+            size="16"
+            list="shape-names"
+            autocomplete="off"
+        /></label>
+        <datalist id="shape-names"></datalist>
+        <label
+          >At (s) <input id="cue-at" type="number" min="0" step="any"
+        /></label>
+        <label
+          >Layer
+          <select id="cue-layer"></select
+        ></label>
+        <label
+          >Gain <input id="cue-gain" type="number" min="0" max="4" step="any"
+        /></label>
+        <label
+          >Trim (s) <input id="cue-trim" type="number" min="0" step="any"
+        /></label>
+        <label
+          >Duration (s)
+          <input
+            id="cue-duration"
+            type="number"
+            min="0"
+            step="any"
+            placeholder="to end"
+        /></label>
+        <label
+          >Fade in <input id="cue-fadeIn" type="number" min="0" step="any"
+        /></label>
+        <label
+          >out <input id="cue-fadeOut" type="number" min="0" step="any"
+        /></label>
+      </div>
+      <div class="bar">
+        <button id="item-remove">Delete</button>
       </div>
     </fieldset>
     <div id="notice" role="status"></div>

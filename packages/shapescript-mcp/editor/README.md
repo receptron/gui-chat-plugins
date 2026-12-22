@@ -1,9 +1,11 @@
 # Movie editor
 
 A page on this machine for cutting a [movie timeline](../../shapescript/docs/TIMELINE.md): it opens a
-`.movie.json`, draws its frames on the view's own ShapeScript stages, and edits its shots. It is not
-part of the published package and no host loads it. It fetches nothing but itself: the movie and its
-shapes are files you pick, read in the page and sent nowhere.
+`.movie.json`, draws its frames on the view's own ShapeScript stages, and edits its shots. Beside
+the shots it has two [tracks of their own](#tracks-subtitles-and-sound-cues): subtitles (a WebVTT
+file) and sound cues (a `.cues.json`). It is not part of the published package and no host loads
+it. It fetches nothing but itself: the movie, its shapes and its tracks are files you pick, read in
+the page and sent nowhere.
 
 ```sh
 yarn build                                  # at the repository root, once: the engine it imports
@@ -47,6 +49,75 @@ yarn workspace @gui-chat-plugin/shapescript-mcp verify-editor   # tries it in Ch
 The track shows the shots on two rows, so the frames two of them share are seen; the hatched start
 of a shot is its transition.
 
+## Tracks: subtitles and sound cues
+
+Under the shots are four lanes: the subtitles, and the cues of each layer (`music`, `effect`,
+`dialogue`). Both tracks are timed in seconds of the movie and are independent of its shots: an edit
+to the shots moves neither. Neither is in the `.movie.json`, and the timeline compiler knows of
+neither: each is a file of its own, opened and saved by its own buttons, and a movie opens with both
+empty. The title says which of the three files has unsaved edits.
+
+| To                    | Do                                                                              |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Add a subtitle, a cue | **+ Subtitle**, **+ Cue**: at the playhead (a subtitle for 2 s).                |
+| Select one            | Press it on its lane: the lower inspector shows it.                             |
+| Move one in time      | Drag it along its lane, or type **Start** / **End**, or **At**.                 |
+| Change a subtitle     | Type its text, as WebVTT has it (`<v Ann>Hello`, `<i>`, `&amp;`).               |
+| Change a cue          | **Source**, **Layer**, **Gain**, **Trim**, **Duration**, **Fade in** / **out**. |
+| Delete one            | **Delete**, in the lower inspector.                                             |
+| Read, write subtitles | **Import subtitles…**, **Export subtitles…**: a `.vtt`.                         |
+| Read, write cues      | **Open cues…**, **Save cues…**: a `.cues.json`.                                 |
+| Hear the cues         | **Sound: off** → **on**, then **Play**.                                         |
+| Undo, redo            | As for the shots: one history holds the movie and both tracks.                  |
+
+**Subtitles** are shown over the picture at the playhead's time, a seek included, without their
+tags. A WebVTT file is read cue by cue (its notes, styles, regions and cue names are passed over;
+a cue's settings, as `line:0`, are kept but not shown) and written numbered, in the order they
+start. The page lays the text out itself, at the foot of the picture: it is a canvas, not a video a
+browser would put a text track on.
+
+**A cue** lays the sound of a `.shape` (its `jingle` and the recorded lines of its `dialogue`, mixed
+as the viewers play them) on the movie:
+
+```json
+{
+  "cues": [
+    {
+      "source": "theme.shape",
+      "at": 0,
+      "layer": "music",
+      "gain": 0.6,
+      "trim": 1.5,
+      "duration": 8,
+      "fadeIn": 0.5,
+      "fadeOut": 2
+    },
+    { "source": "sounds/door.shape", "at": 3.2, "layer": "effect" }
+  ]
+}
+```
+
+| Key                 | Is                                                                               |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `source`            | The `.shape` whose sound it is, found in the shapes folder as a scene's is.      |
+| `at`                | When on the movie it starts, in seconds (0 or later).                            |
+| `layer`             | `music`, `effect` or `dialogue`: its lane. `effect` unless given.                |
+| `gain`              | How loud, 0 to 4: 1 unless given.                                                |
+| `trim`              | Where in the source it starts, in seconds: 0 unless given.                       |
+| `duration`          | How long it sounds, in seconds: to the source's end unless given.                |
+| `fadeIn`, `fadeOut` | Seconds it takes to come in and to go: 0 unless given, shortened to fit the cue. |
+
+A file that is not this is not opened, and the page says which key of which cue is at fault; an
+edit the same check refuses changes nothing. What else a file says, beside `cues` or in a cue, is
+written back as it was read. The functions are in [`tracks.ts`](./tracks.ts)
+(`test/test_editor_tracks.ts`).
+
+**Sound** is off when the page opens, and nothing sounds and no audio device is asked for until
+**Sound** is pressed; then the cues are heard while the movie plays, from the playhead. Each source
+is rendered once, when first needed with the sound on, which is also when a cue with no `duration`
+is known to end (until then its lane block runs on, with a dashed end). A source that is not in the
+folder, does not build, or has no sound is listed under the track.
+
 ## What an edit does
 
 The edits are functions from a spec to a spec in [`model.ts`](./model.ts)
@@ -82,8 +153,12 @@ in its shapes. A shape that stands still has no length and is never read past.
 
 ## Limits
 
-- The preview is silent, 960 × 540, and draws shapes alone: no pictures for `texture`, no fonts, no
-  avatars or motion files.
+- The preview is 960 × 540 and draws shapes alone: no pictures for `texture`, no fonts, no avatars
+  or motion files. A scene's own sound is not heard, only the cues.
+- The tracks are previewed here and nowhere else yet: the compiler and the renderers take the
+  `.movie.json` alone, so a rendered movie has neither. Layers are lanes: no ducking of music under
+  dialogue, no level of a layer's own. A line the device would say (`speech device`) is not in a
+  cue's sound. A cue or subtitle past the movie's end is kept, off the lanes' right edge.
 - Six scenes are kept built at once; another is built when the playhead reaches it, which a heavy
   shape makes a pause.
 - Every scene the folder has a shape for is built when the folder is chosen, to be measured: a
