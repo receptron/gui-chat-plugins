@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compile a movie of scenes and shots onto whole frames with compileMovie, and sample its frames and storyboard ([docs/TIMELINE.md](docs/TIMELINE.md)).
+
 - Load self-contained GLBs with loadGlb and place them with model "file.glb".
 
 - Add golf turf with mowing patterns, graded greens, bunkers and seekable putts.
