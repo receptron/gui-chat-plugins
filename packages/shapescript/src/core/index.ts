@@ -334,7 +334,12 @@ export type { ShapeReport } from "../shapescript/report";
 // What a viewer draws a model under and from where: the lights the View and
 // the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
 // compare them with. Display only; nothing here touches the DOM.
-export { createPostprocess, type Postprocess } from "../display/postprocess";
+export {
+  POSTPROCESS_LOOKS,
+  createPostprocess,
+  type Postprocess,
+  type PostprocessLook,
+} from "../display/postprocess";
 export {
   createViewerLighting,
   roomEnvironment,
