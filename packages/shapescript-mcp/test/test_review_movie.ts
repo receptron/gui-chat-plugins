@@ -1009,7 +1009,12 @@ describe("a review, with the tools stood in for", () => {
           1,
         );
         const written = JSON.parse(readFileSync(report, "utf8"));
-        assert.equal(written.contactSheet.path, sheet);
+        // The same file, whichever of its names each side has: Windows gives
+        // a temp directory as C:\Users\RUNNER~1 and as C:\Users\runneradmin.
+        assert.equal(
+          realpathSync.native(written.contactSheet.path),
+          realpathSync.native(sheet),
+        );
         const image = await decodePng(readFileSync(sheet), {
           maxSide: 8192,
           maxPixels: 1 << 24,
