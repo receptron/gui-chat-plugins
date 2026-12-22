@@ -2051,7 +2051,8 @@ export class Converter {
     );
   }
 
-  /** The pictures an `animeHead` was laid from, by name: told with the
+  /** The pictures an `animeHead` was laid from (and those an overlay's
+   *  `image` names, which a viewer draws), by name: told with the
    *  textures the script drew, so a host that moves the pictures to a viewer
    *  moves these too. */
   private readonly headTextures = new Set<string>();
@@ -2589,13 +2590,31 @@ export class Converter {
           else if (name === "color") color = this.glowColor(read);
           else raw[name] = read;
         }
+        // `image "name"`: a host's picture (or a video's frame), looked up
+        // as a `texture` is; the viewer draws it, so none is held here.
+        const picture =
+          typeof raw.image === "string"
+            ? findTextureAsset(
+                raw.image,
+                this.options.textures ?? textureAssets(),
+              )
+            : undefined;
+        const drawn = picture && textureAssetProblem(picture) === null;
         const made = makeOverlay(
           raw,
           color,
           raw.text !== undefined || raw.counter !== undefined
             ? this.textFace(font, weight)
             : undefined,
+          drawn ? picture.width / picture.height : undefined,
         );
+        if (made.overlay.image !== undefined) {
+          if (drawn) this.headTextures.add(made.overlay.image);
+          else
+            this.warn(
+              `overlay image "${made.overlay.image}" was not drawn: the host supplied no such picture`,
+            );
+        }
         this.chargeEstimate(made.points);
         if (made.missing.length)
           this.warn("Missing overlay glyphs: " + made.missing.join(""));

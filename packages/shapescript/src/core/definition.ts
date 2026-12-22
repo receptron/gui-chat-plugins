@@ -1005,6 +1005,8 @@ group scales it. Not supported: extrude twist, svgpath.
   height, max, gap, thickness); counter 1200 (from, decimals, duration, separator ",", text "{} km"). safe auto (or
   margins 0.05, or left top right bottom) measures x and y inside a safe area per aspect and keeps the overlay in it;
   portraitY, portraitSize, squareX, landscapeSafe … replace x, y, size or safe in a tall, square or wide frame.
+  anchor "part name" (with offset dx dy pixels, right and up) makes an overlay follow that named part on screen instead of x, y.
+  image "name" (width, height) draws a picture or video the host supplied, where it supplies any.
 - mesh { polygon { point x y z … } … }: a mesh from explicit faces; polygon { color red … point a … }
   (one point per line) takes 3D points (a tuple works: point v) and a colour per face. Faces may come from a function: mesh { for f in faces { face f } }.
 

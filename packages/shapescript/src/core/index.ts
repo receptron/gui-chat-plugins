@@ -269,12 +269,36 @@ export type {
 } from "../shapescript/toThreeJS";
 // A script's `overlay`s (`sceneInfoOf(model).overlays`): where a viewer draws
 // each one's sprites at a time, in a frame of a width.
-export { OVERLAY_HEIGHT, overlayFrame } from "../shapescript/overlay";
+// `overlayAnchorPoint` is where an anchored one's part is in the frame, and
+// `reviewOverlays` what a frame's text does wrong (MEDIA.md).
+export {
+  OVERLAY_HEIGHT,
+  overlayFrame,
+  overlayAnchorPoint,
+  overlayBounds,
+  reviewOverlays,
+} from "../shapescript/overlay";
 export type {
   Overlay,
   OverlayDraw,
+  OverlayKind,
+  OverlayPoint,
+  OverlayReview,
   OverlaySprite,
 } from "../shapescript/overlay";
+// Video frames a host decoded beforehand, drawn where a picture is
+// (`texture "name"`, an overlay's `image "name"`): MEDIA.md.
+export {
+  videoAssetProblem,
+  videoDuration,
+  videoFrameIndex,
+  videoFrameAt,
+  videoTextureAssets,
+  seekVideoTextures,
+  MAX_VIDEO_FRAMES,
+  MAX_VIDEO_BYTES,
+} from "../shapescript/media";
+export type { VideoAsset, VideoAssets, VideoFrame } from "../shapescript/media";
 export type { SceneNode } from "../shapescript/types";
 export { loadGlb, MAX_GLB_BYTES } from "../shapescript/glb";
 export type { ConversionOptions } from "../shapescript/toThreeJS";
@@ -285,6 +309,8 @@ export {
   textureAssets,
   testPatternTexture,
   textureAssetProblem,
+  textureFromAsset,
+  findTextureAsset,
   textureAssetToJson,
   textureAssetFromJson,
   textureAssetJsonBytes,

@@ -13,13 +13,18 @@ import {
   createPostprocess,
   createViewerLighting,
   disposeObject3D,
+  findTextureAsset,
   motionReach,
   OVERLAY_HEIGHT,
+  overlayAnchorPoint,
   overlayFrame,
   parseShapeScript,
   prefersReducedMotion,
   sceneInfoOf,
+  seekVideoTextures,
   shapeReportOf,
+  textureFromAsset,
+  videoTextureAssets,
   type JingleScore,
   type LightingMode,
   type ModelDisplay,
@@ -28,6 +33,7 @@ import {
   type ScriptLight,
   type ShapeReport,
   type TextureAssets,
+  type VideoAssets,
   type Viewpoint,
   type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
@@ -83,10 +89,13 @@ export interface Stage {
   fonts(faces: import("../fonts").Faces | undefined): void;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
-   *  generated `test-pattern` is there besides. */
+   *  generated `test-pattern` is there besides. `videos` are frames
+   *  decoded beforehand, each drawn where a picture of its name would be,
+   *  at the model's time (its first frame on a model that stands still). */
   supply(
     textures: TextureAssets | undefined,
     models?: ReadonlyMap<string, THREE.Group>,
+    videos?: VideoAssets,
   ): void;
   /** Looks at the model again from where it was first seen: the host's
    *  viewpoint, the script's camera, or the fitted view. */
@@ -158,6 +167,10 @@ export function makeStage(holder: HTMLElement): Stage {
   let detail: ReturnType<typeof surveyLOD> | undefined;
   const renderScene = () => {
     detail?.(camera.position);
+    if (videos && model) {
+      seekVideoTextures(model, videos, playback?.time ?? 0);
+      seekVideoTextures(titles, videos, playback?.time ?? 0);
+    }
     if (fx) fx.render(scene, camera, playback?.time);
     else renderer.render(scene, camera);
     if (labels.length) {
@@ -202,6 +215,7 @@ export function makeStage(holder: HTMLElement): Stage {
   };
   let models: ReadonlyMap<string, THREE.Group> | undefined;
   let assets: TextureAssets | undefined;
+  let videos: VideoAssets | undefined;
   let voiced: ReadonlyMap<string, Uint8Array> | undefined;
 
   // Drawn when something changed, while a turn is still settling and while a
@@ -258,9 +272,11 @@ export function makeStage(holder: HTMLElement): Stage {
     fonts(value) {
       fonts = value;
     },
-    supply(textures, library) {
+    supply(textures, library, clips) {
       models = library;
-      assets = textures;
+      videos = clips;
+      // A video is the picture of its first frame until it is sought.
+      assets = clips ? { ...textures, ...videoTextureAssets(clips) } : textures;
     },
     voice(audio) {
       voiced = audio;
@@ -291,10 +307,26 @@ export function makeStage(holder: HTMLElement): Stage {
         // supersampled, then mipmapped for smooth edges even if the WebGL
         // surface or movie target has no multisampling. Many share a budget.
         const budget = Math.min(1500000, 6000000 / c.sprites.length);
+        // `image "name"`: the host's picture on the sprite, or nothing.
+        const picture =
+          c.image === undefined
+            ? undefined
+            : findTextureAsset(c.image, assets ?? {});
+        if (c.image !== undefined && !picture) continue;
         const sprites = c.sprites.map((sprite) => {
           const [left, bottom, right, top] = sprite.box;
           const span = right - left;
           const height = top - bottom;
+          if (picture) {
+            const map: THREE.Texture = textureFromAsset(picture, c.image ?? "");
+            map.wrapS = THREE.ClampToEdgeWrapping;
+            const made = {
+              geometry: new THREE.PlaneGeometry(span, height),
+              map,
+            };
+            inks.push(made.geometry, made.map);
+            return made;
+          }
           const resolution = Math.min(
             c.size * 3,
             4092 / span,
@@ -330,7 +362,7 @@ export function makeStage(holder: HTMLElement): Stage {
               canvas.width / resolution,
               canvas.height / resolution,
             ),
-            map: new THREE.CanvasTexture(canvas),
+            map: new THREE.CanvasTexture(canvas) as THREE.Texture,
           };
           // (A counter's digits are not all on a mesh when it is taken down.)
           inks.push(made.geometry, made.map);
@@ -341,7 +373,15 @@ export function makeStage(holder: HTMLElement): Stage {
           THREE.MeshBasicMaterial
         >[] = [];
         labels.push((t, w) => {
-          const draws = overlayFrame(c, t, w);
+          const draws = overlayFrame(
+            c,
+            t,
+            w,
+            // Where its part is, from the camera this frame was drawn from.
+            c.anchor === undefined
+              ? undefined
+              : overlayAnchorPoint(group, c.anchor, camera, w),
+          );
           draws.forEach((d, i) => {
             const made = sprites[d.sprite];
             if (!made) return;

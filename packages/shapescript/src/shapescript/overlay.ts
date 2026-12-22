@@ -44,7 +44,23 @@ interface Counter {
   glyphs: Map<string, { sprite: number; advance: number; pad: number }>;
 }
 
+export type OverlayKind = "text" | "shape" | "chart" | "counter" | "image";
+
+/** A point of the frame, in its pixels (y up). */
+export interface OverlayPoint {
+  x: number;
+  y: number;
+}
+
 export interface Overlay {
+  kind: OverlayKind;
+  /** `image "name"`: the host's picture or video (a texture asset's name)
+   *  a viewer draws on its one sprite, in place of the sprite's shapes. */
+  image?: string;
+  /** `anchor "part"`: it stands at that part of the model, as the camera
+   *  sees it (`overlayAnchorPoint`), `offset` pixels right and up of it. */
+  anchor?: string;
+  offset: [number, number];
   /** Every sprite's shapes. */
   shapes: THREE.Shape[];
   color: THREE.Color;
@@ -182,13 +198,44 @@ export const overlayEnd = (c: Overlay): number =>
         c.counter?.duration ?? 0,
       );
 
-/** The sprites to draw at `t` seconds in a frame `width` wide. */
+/** Where the part of `root` named `name` is in a frame `width` wide, seen
+ *  from `camera` as it stands now: the centre of the part's box, in frame
+ *  pixels. Null where there is no such part, or it is behind the camera.
+ *  Reads the part's and the camera's transforms as they are (and brings
+ *  their world matrices up to date), so asked each frame it follows both. */
+export function overlayAnchorPoint(
+  root: THREE.Object3D,
+  name: string,
+  camera: THREE.Camera,
+  width: number,
+): OverlayPoint | null {
+  const part = root.getObjectByName(name);
+  if (!part) return null;
+  part.updateWorldMatrix(true, true);
+  camera.updateWorldMatrix(true, false);
+  const box = new THREE.Box3().setFromObject(part);
+  const at = box.isEmpty()
+    ? part.getWorldPosition(new THREE.Vector3())
+    : box.getCenter(new THREE.Vector3());
+  at.applyMatrix4(camera.matrixWorld.clone().invert());
+  // (A camera looks down its own -z.)
+  if (!(at.z < 0)) return null;
+  at.applyMatrix4(camera.projectionMatrix);
+  if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
+  return { x: ((at.x + 1) / 2) * width, y: ((at.y + 1) / 2) * OVERLAY_HEIGHT };
+}
+
+/** The sprites to draw at `t` seconds in a frame `width` wide. An overlay
+ *  with an `anchor` is drawn at `anchor` (`overlayAnchorPoint`), and not at
+ *  all without one; any other overlay does not read it. */
 export function overlayFrame(
   c: Overlay,
   t: number,
   width: number,
+  anchor?: OverlayPoint | null,
 ): OverlayDraw[] {
   if (!(t >= c.start && t < c.end) || !c.sprites.length) return [];
+  if (c.anchor !== undefined && !anchor) return [];
   const H = OVERLAY_HEIGHT;
   const p = overlayPlacement(c, width);
   const [l, top, r, b] = p.margins;
@@ -248,7 +295,10 @@ export function overlayFrame(
     ((safe ? 1 - l - r : 0.96) * width) / spanX,
     safe ? ((1 - top - b) * H) / spanY : Infinity,
   );
-  let [gx, gy] = at(p.x, p.y);
+  let [gx, gy] =
+    c.anchor !== undefined && anchor
+      ? [anchor.x + c.offset[0], anchor.y + c.offset[1]]
+      : at(p.x, p.y);
   gx +=
     ((c.align === "left" ? 1 : c.align === "right" ? -1 : 0) * spanX * scale) /
     2;
@@ -290,6 +340,100 @@ export function overlayFrame(
   });
 }
 
+/** A draw's box in the frame: min x, min y, max x, max y, turned as it is. */
+function drawBox(c: Overlay, d: OverlayDraw): Box {
+  const [x0, y0, x1, y1] = c.sprites[d.sprite]?.box ?? [0, 0, 0, 0];
+  const w = ((x1 - x0) * Math.abs(d.sx)) / 2;
+  const h = ((y1 - y0) * Math.abs(d.sy)) / 2;
+  const cos = Math.abs(Math.cos(d.rotation));
+  const sin = Math.abs(Math.sin(d.rotation));
+  const hx = w * cos + h * sin;
+  const hy = w * sin + h * cos;
+  return [d.x - hx, d.y - hy, d.x + hx, d.y + hy];
+}
+
+/** The box around everything `overlayFrame` draws of an overlay at `t`, in
+ *  frame pixels (y up), or null while it draws nothing. Mid-entrance it is
+ *  the box of what is on screen then, not of the overlay at rest. */
+export function overlayBounds(
+  c: Overlay,
+  t: number,
+  width: number,
+  anchor?: OverlayPoint | null,
+): Box | null {
+  const draws = overlayFrame(c, t, width, anchor);
+  if (!draws.length) return null;
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const d of draws) {
+    const one = drawBox(c, d);
+    box[0] = Math.min(box[0], one[0]);
+    box[1] = Math.min(box[1], one[1]);
+    box[2] = Math.max(box[2], one[2]);
+    box[3] = Math.max(box[3], one[3]);
+  }
+  return box;
+}
+
+/** What a frame's lettering does wrong, for a review: nothing is moved. */
+export interface OverlayReview {
+  /** Each overlay's box (`overlayBounds`), by its place in the script. */
+  bounds: (Box | null)[];
+  /** Text and counters partly or wholly outside the frame: how many pixels
+   *  past its left, bottom, right and top edges (0 for an edge kept). */
+  outOfFrame: { overlay: number; box: Box; past: Box }[];
+  /** Pairs of text or counters whose boxes overlap, and the overlap. */
+  collisions: { overlays: [number, number]; box: Box }[];
+}
+
+/** Reads one frame's overlays (`sceneInfoOf(model).overlays`) at `t` in a
+ *  frame `width` wide: where each is, which text leaves the frame and which
+ *  texts lie over each other. Boxes, not glyph outlines: two texts reported
+ *  as colliding have overlapping boxes, which a reviewer then looks at.
+ *  Shapes, charts and images are measured and not judged: a plate under a
+ *  title, or one that bleeds off the frame, is meant. `anchors` gives the
+ *  point of each anchored overlay, by its place (`overlayAnchorPoint`).
+ *  Pure: the same answer for the same arguments, and nothing is drawn. */
+export function reviewOverlays(
+  overlays: readonly Overlay[],
+  t: number,
+  width: number,
+  anchors: readonly (OverlayPoint | null | undefined)[] = [],
+): OverlayReview {
+  const bounds = overlays.map((c, i) => overlayBounds(c, t, width, anchors[i]));
+  const lettered = (i: number): Box | null =>
+    overlays[i]?.kind === "text" || overlays[i]?.kind === "counter"
+      ? (bounds[i] ?? null)
+      : null;
+  // (Half a pixel of rounding is not an overlap, nor out of the frame.)
+  const slack = 0.5;
+  const review: OverlayReview = { bounds, outOfFrame: [], collisions: [] };
+  overlays.forEach((_, i) => {
+    const a = lettered(i);
+    if (!a) return;
+    const past: Box = [
+      Math.max(0, -a[0]),
+      Math.max(0, -a[1]),
+      Math.max(0, a[2] - width),
+      Math.max(0, a[3] - OVERLAY_HEIGHT),
+    ];
+    if (past.some((n) => n > slack))
+      review.outOfFrame.push({ overlay: i, box: a, past });
+    for (let j = i + 1; j < overlays.length; j++) {
+      const b = lettered(j);
+      if (!b) continue;
+      const box: Box = [
+        Math.max(a[0], b[0]),
+        Math.max(a[1], b[1]),
+        Math.min(a[2], b[2]),
+        Math.min(a[3], b[3]),
+      ];
+      if (box[2] - box[0] > slack && box[3] - box[1] > slack)
+        review.collisions.push({ overlays: [i, j], box });
+    }
+  });
+  return review;
+}
+
 const polygon = (points: [number, number][]): THREE.Shape =>
   new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
 
@@ -323,7 +467,7 @@ const bar = (x0: number, y0: number, x1: number, y1: number): THREE.Shape =>
   ]);
 
 const FIELDS =
-  /^(text|font|weight|color|align|x|y|size|start|end|fadein|fadeout|by|stagger|order|rise|slide|pop|shape|width|height|radius|thickness|to|chart|values|max|gap|counter|from|decimals|duration|separator|safe)$/;
+  /^(text|font|weight|color|align|x|y|size|start|end|fadein|fadeout|by|stagger|order|rise|slide|pop|shape|width|height|radius|thickness|to|chart|values|max|gap|counter|from|decimals|duration|separator|safe|image|anchor|offset)$/;
 const ASPECT_FIELD = /^(portrait|square|landscape)(x|y|size|safe)$/;
 
 /** Builds an `overlay` from its fields' values (numbers, words and strings,
@@ -333,6 +477,8 @@ export function makeOverlay(
   raw: Readonly<Record<string, unknown>>,
   color: THREE.Color,
   face?: Record<string, Glyph>,
+  /** An `image`'s width over its height, where the host supplied it. */
+  imageAspect = 16 / 9,
 ): { overlay: Overlay; missing: string[]; points: number } {
   const bad = (name: string) => Error("Invalid overlay " + name);
   const num = (name: string, fallback: number, lo = 0, hi = Infinity) => {
@@ -373,15 +519,31 @@ export function makeOverlay(
     else if (field === "size") at.size = num(name, 1, 1e-3, 4096);
     else at[field as "x" | "y"] = num(name, 0, 0, 1);
   }
-  const kinds = ["text", "shape", "chart", "counter"].filter(
-    (name) => raw[name] !== undefined,
-  );
+  const kinds = (
+    ["text", "shape", "chart", "counter", "image"] as const
+  ).filter((name) => raw[name] !== undefined);
   const kind =
     kinds[0] === "text" && kinds[1] === "counter" ? "counter" : kinds[0];
   if (!kind || kinds.length > (kind === "counter" ? 2 : 1))
-    throw Error("Give an overlay one of text, shape, chart or counter");
+    throw Error(
+      "Give an overlay one of text, shape, chart or counter (or image)",
+    );
+  const named = (field: "image" | "anchor"): string | undefined => {
+    const v = raw[field];
+    if (v === undefined) return undefined;
+    if (typeof v !== "string" || !v || v.length > 256) throw bad(field);
+    return v;
+  };
+  const anchor = named("anchor");
+  const offset = list("offset");
+  if ((offset.length !== 2 || anchor === undefined) && raw.offset !== undefined)
+    throw Error("An overlay's offset is two numbers, with an anchor");
+  if (offset.some((n) => Math.abs(n) > 4096)) throw bad("offset");
   const lettering = kind === "text" || kind === "counter";
   const c: Overlay = {
+    kind,
+    ...(anchor === undefined ? {} : { anchor }),
+    offset: [offset[0] ?? 0, offset[1] ?? 0],
     shapes: [],
     color,
     size: num("size", lettering ? 64 : 1, lettering ? 1 : 1e-3, 4096),
@@ -468,6 +630,10 @@ export function makeOverlay(
       });
     }
     c.counter = k;
+  } else if (kind === "image") {
+    c.image = named("image") as string;
+    const w = num("width", 480, 1, 8192);
+    sprite([bar(0, 0, w, num("height", w / imageAspect, 1, 8192))]);
   } else if (kind === "shape") {
     const shape = word("shape", ["rect", "ellipse", "line"]);
     const w = num("width", 200, 1, 8192);
@@ -476,6 +642,7 @@ export function makeOverlay(
       const to = list("to");
       const half = num("thickness", 6, 0.5, 1080) / 2;
       if (to.length !== 2 || to.some((n) => n < 0 || n > 1)) throw bad("to");
+      if (anchor !== undefined) throw Error("A line overlay takes no anchor");
       c.to = [to[0] ?? 0, to[1] ?? 0];
       sprite([bar(0, -half, LINE_UNITS, half)]);
     } else
