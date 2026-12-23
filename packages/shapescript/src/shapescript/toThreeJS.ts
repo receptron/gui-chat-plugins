@@ -3964,6 +3964,7 @@ export class Converter {
         return found.length > 0 ? found : null;
       };
       const channels: Record<string, StageChannel> = {};
+      const opens: string[] = [];
       const named = new Set([
         ...statics.keys(),
         ...keys.flatMap(({ set }) => [...set.keys()]),
@@ -4006,7 +4007,7 @@ export class Converter {
           })),
         ];
         const made: StageChannel = { times: [], cuts: [], values: [] };
-        for (const { time, cut, value } of listed) {
+        for (const [index, { time, cut, value }] of listed.entries()) {
           const resolved = part(value, channel === "follow");
           // (An empty value is a `fov` of 0 or less: the viewer's own.)
           if (
@@ -4014,6 +4015,8 @@ export class Converter {
             (Array.isArray(resolved) && resolved.length === 0)
           )
             continue;
+          if (index === 0 && own !== undefined && first > 0)
+            opens.push(channel);
           made.times.push(time);
           made.cuts.push(cut);
           made.values.push(resolved);
@@ -4036,6 +4039,7 @@ export class Converter {
         ease,
         ...channels,
         follows,
+        opens,
         keys: keys.length,
         cutCount: keys.filter(({ cut }) => cut).length,
         end,

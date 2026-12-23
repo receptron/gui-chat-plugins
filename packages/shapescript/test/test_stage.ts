@@ -184,6 +184,11 @@ describe("key lines of a camera", () => {
     close(cameraAt(camera, 0).fov ?? 0, 54, "fov at 0");
     close(cameraAt(camera, 2).fov ?? 0, 36, "zooming");
     close(cameraAt(camera, 4).fov ?? 0, 18, "fov at 4");
+    assert.deepEqual(camera.stage?.opens, ["fov"]);
+    // (A key at 0 s is no opening, and an own line that names nothing gives
+    // none.)
+    const keyed = shot("fov 0.3", 'target "nobody"', "key 0 fov 0.2");
+    assert.deepEqual(cameraOf(keyed).stage?.opens, []);
     const info = infoOf(shot("fov 0.3", "key 0 fov 0.1", "key 4 fov 0.2"));
     assert.ok(
       info.warnings.some((warning) =>

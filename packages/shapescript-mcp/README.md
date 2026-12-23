@@ -22,7 +22,10 @@ load it.
 | `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).                                                                            | yes  |
 
 `get_motion_info` answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
-it has no view.
+it has no view. `list_shots`, `search_shots` and `get_shot` give named camera moves as `camera`
+blocks, `get_timeline` reads the key times, cuts and duration of one script's camera, and
+`get_exploded_view` writes named parts as `animate` blocks that fly apart and come back; they
+have no view either, and [CAMERA-MCP.md](./CAMERA-MCP.md) describes them.
 
 These tools only read: nothing is saved, nothing is published, nobody signs in. A deployment that
 keeps shared models (below) offers two more:

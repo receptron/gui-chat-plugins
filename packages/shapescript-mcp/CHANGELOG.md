@@ -6,6 +6,10 @@
 
 - The view draws kinetic overlay text, 2D shapes, charts, counters, fixed images and labels anchored to a named part. `render_frames` reports, for each time, overlay text that leaves the frame or overlaps other text (`structuredContent.frames[].overlays`); frames from an older renderer are answered as before.
 
+- Add list_shots, search_shots and get_shot for the camera shot library and get_timeline, which reads the key times, cuts and duration of one script's camera. See CAMERA-MCP.md.
+
+- Add get_exploded_view, which writes named parts as `animate` blocks that fly apart and come back. It only writes source: at most 64 parts and 200 000 bytes.
+
 - View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
 
 - View r37 adds optional part publication, versioned imports, search_parts and get_part. Apply migration 0006 before rollout.
