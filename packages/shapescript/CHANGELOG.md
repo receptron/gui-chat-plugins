@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add overlay kinetic text (`by`, `stagger`, `rise`, `slide`, `pop`), 2D shapes, charts, counters, safe areas per aspect, fixed images (`image "name"`) and labels that follow a named part (`anchor`, `offset`). Export `overlayFrame`, `overlayAnchorPoint`, `reviewOverlays` (text that collides or leaves the frame), `findTextureAsset` and `textureFromAsset` for viewers. See OVERLAYS.md.
+
+- Add explodedView and matchCut, which write plain `animate` and `camera` blocks for one script. See ASSEMBLY.md.
+
+- A built camera or light says which channels open with the block's own line (`stage.opens`).
+
 - Load self-contained GLBs with loadGlb and place them with model "file.glb".
 
 - Add golf turf with mowing patterns, graded greens, bunkers and seekable putts.

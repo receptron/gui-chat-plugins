@@ -22,7 +22,10 @@ load it.
 | `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).                                                                            | yes  |
 
 `get_motion_info` answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
-it has no view.
+it has no view. `list_shots`, `search_shots` and `get_shot` give named camera moves as `camera`
+blocks, `get_timeline` reads the key times, cuts and duration of one script's camera, and
+`get_exploded_view` writes named parts as `animate` blocks that fly apart and come back; they
+have no view either, and [CAMERA-MCP.md](./CAMERA-MCP.md) describes them.
 
 These tools only read: nothing is saved, nothing is published, nobody signs in. A deployment that
 keeps shared models (below) offers two more:
@@ -66,8 +69,9 @@ The answer of `present_shapescript` is in three parts, each for one reader:
 ## The view
 
 `dist/view.html` is one file with all its code in it (the engine, three, the VRM loader, the MCP
-Apps client, the synthesizer: about 2 MB; its script is built without whitespace and with only what
-it uses of the client's libraries, and a test holds the
+Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
+it uses of the client's libraries and with its longer strings deflated in one table that the page
+inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
 The first compatibility generation keeps the deployed r43 address (`VIEW_URI`).
@@ -612,6 +616,33 @@ camera, lights, textures and avatar loader.
   the end is the last pose), tiles of 64 to 512 pixels (512×384), one PNG in time order, each tile
   labelled. `draft` is a signed-in user's own draft; nothing is published. It also takes
   `textures`, `frontImage` and `sideImage`.
+  - **Automatic warnings** (`src/frameAdvice.ts`), from the frames already answered and nothing
+    more asked of the renderer. `structuredContent.warnings` is a list of
+    `{ kind, frames, times, message }` (`frames` counted from 1 as the tiles are labelled, `times`
+    the seconds drawn), beside the `duration` and `frames` it always had; the text gains one
+    `Automatic warnings (advisory…)` paragraph after what it said before, only when there is one.
+    - `dark` / `white`: at least 90% of a frame near black (luma ≤ 5) or near white (≥ 250), or
+      its mean luma under 12 or over 243.
+    - `clipped`: at least 25% near white (highlights) or 60% near black (shadows).
+    - `identical`: frames the same pixel for pixel at different drawn times. A time asked twice,
+      or two times past the end (both the last pose), is one time and does not count.
+    - The near-black and near-white shares are the renderer's own `metrics` where it gave them;
+      the mean and the comparison are read from the sheet's pixels. `warningsChecked` lists what
+      was looked for (`"exposure"`, `"identical"`): a sheet that cannot be read, or is not laid
+      out as `animation.html` lays it out, is not compared, and an empty `warnings` then says
+      nothing about it.
+    - All of it is advice to confirm in the picture. A night scene is dark on purpose, a plain
+      white backdrop reads as clipped, and identical frames show a hold, a motion that has not
+      begun or is over, or movement out of view: not that playback froze.
+  - **Overlay warnings.** Where the script has `overlay`s, each of `structuredContent.frames`
+    also has `overlays`, read at that frame's time, camera and shape (the engine's
+    `reviewOverlays`), in pixels of a frame 1080 high and with overlays numbered from 1 in the
+    script's order: `outOfFrame` (text or a counter past an edge, and by how much), `collisions`
+    (two texts whose boxes overlap) and `unanchored` (an `anchor` whose part is behind the camera
+    or missing). The words say the same as an `OVERLAY WARNING` beside the frame's time, or that
+    nothing was found. Boxes, not glyph outlines; shapes, charts and images are not judged; one
+    shape a call, so ask again at 512×288, 384×384 and 288×512 for a film cut three ways. A
+    renderer built before this answers frames without `overlays`, and nothing is said of them.
 - **`check_shapescript` `animationReview: {}`** (or `{ width, height }`): samples the motion 30
   times a second, at most 240 samples (a longer motion is sampled more coarsely, and warned of),
   and answers `structuredContent.animationReview`:
@@ -620,6 +651,17 @@ camera, lights, textures and avatar loader.
   - `feet.contacts`: shoe vertices more than 2 cm below y = 0 or inside a named `cube` (any
     rotation or size; also one passed through between two samples), with `minClearance` above each
     upright box. A named shape that is not a box is listed in `feet.notChecked`.
+
+**Motion blur.** A script whose `postprocess` block has `motionBlur` (0 to 1 of a 1/24 s frame,
+off by default) is drawn with it by the view and by `render_frames`, which share the stage: a
+frame at `t` is the mean of up to 8 draws of the scene (`MAX_MOTION_BLUR_SAMPLES`; `motionBlur
+0.5` draws 4) at times from the shutter's opening up to `t`. The times depend on `t` alone, so a
+tile of `render_frames`, a scrub and a frame played through are the same picture. The shutter
+does not open before the last `cut` key of the `camera` or a `light`, or before 0: the frame at a
+cut and the first frame are sharp. The samples are stood by the playback's `sample`, not by a seek:
+the time shown, the listeners and the sound's clock are untouched, and the model stands at `t`
+after the draw. `overlay` text is drawn after it, sharp. A script without the field is drawn once,
+as before. `scripts/verify-motion-blur.ts` draws these in a real browser (after `yarn build`).
 
 **What it does not do.** Sampled times only. Not the user's own turning of the camera, and not
 whether something hides the avatar. Only VRM avatars (not rigs), only their shoes (not legs or

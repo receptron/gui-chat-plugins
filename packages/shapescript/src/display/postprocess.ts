@@ -19,6 +19,121 @@ export interface Postprocess {
   radius: number;
   exposure: number;
   tone: "aces" | "reinhard" | "linear";
+  /** Darkening toward the corners, 0 to 1. Absent or 0 leaves the frame alone. */
+  vignette?: number;
+  /** Display contrast about middle grey, 0 to 2. Absent or 1 is unchanged. */
+  contrast?: number;
+  /** Colourfulness, 0 (monochrome) to 2. Absent or 1 is unchanged. */
+  saturation?: number;
+  /** Film grain strength, 0 to 1. Absent or 0 draws none. */
+  grain?: number;
+  /** Motion blur: how much of a 1/24 s frame the shutter stays open, 0 to 1
+   *  (0.5 is a 180 degree shutter). Absent or 0 draws each frame once. */
+  motionBlur?: number;
+}
+
+export type PostprocessLook = Partial<
+  Pick<
+    Postprocess,
+    | "exposure"
+    | "bloom"
+    | "threshold"
+    | "radius"
+    | "vignette"
+    | "contrast"
+    | "saturation"
+    | "grain"
+  >
+>;
+
+/** Named starting points for `look`. A field written in the block replaces
+ *  the look's value. `neutral` changes nothing. */
+export const POSTPROCESS_LOOKS: Readonly<Record<string, PostprocessLook>> = {
+  neutral: {},
+  cinematic: {
+    bloom: 0.25,
+    contrast: 1.12,
+    saturation: 0.9,
+    vignette: 0.35,
+    grain: 0.12,
+  },
+  noir: { contrast: 1.35, saturation: 0, vignette: 0.55, grain: 0.3 },
+  vintage: {
+    bloom: 0.2,
+    radius: 0.7,
+    contrast: 0.9,
+    saturation: 0.7,
+    vignette: 0.45,
+    grain: 0.4,
+  },
+  dream: {
+    bloom: 0.8,
+    threshold: 0.6,
+    radius: 0.8,
+    contrast: 0.9,
+    saturation: 1.1,
+    vignette: 0.2,
+  },
+  vivid: { contrast: 1.1, saturation: 1.35 },
+};
+
+/** Grain changes this many times per second of animation time. */
+export const GRAIN_FPS = 24;
+
+/** The grain pattern's index at an animation time. It depends on nothing
+ *  else, so a frame rendered twice gets the same grain. */
+export function grainFrameAt(time = 0): number {
+  return Number.isFinite(time) && time > 0
+    ? Math.floor(time * GRAIN_FPS + 1e-4)
+    : 0;
+}
+
+/** `motionBlur 1` keeps the shutter open for one frame of this rate. */
+export const MOTION_BLUR_FPS = 24;
+
+/** The most times a frame's scene is drawn for motion blur: what
+ *  `motionBlur 1` costs. A shorter shutter draws proportionally fewer. */
+export const MAX_MOTION_BLUR_SAMPLES = 8;
+
+/** The animation times a motion-blurred frame at `time` is the mean of:
+ *  evenly through the shutter, which opens `amount` of a 1/24 s frame
+ *  before `time` and closes at it. Earliest first, and the last is `time`
+ *  itself, so what was posed for the samples is left standing at the frame's
+ *  own time. The shutter never opens before `since` (the cut the shot began
+ *  at, or 0): nothing from before a cut or from the end of a loop is in the
+ *  frame, and a frame at `since` is drawn once, sharp. A function of its
+ *  arguments alone, as the pose at each time is: a frame sought twice is the
+ *  same frame. */
+export function motionBlurTimes(
+  time: number,
+  amount: number | undefined,
+  since = 0,
+): number[] {
+  if (!Number.isFinite(time) || !amount || !(amount > 0)) return [time];
+  const frame = 1 / MOTION_BLUR_FPS;
+  const opened = Math.max(
+    time - Math.min(amount, 1) * frame,
+    Number.isFinite(since) ? since : 0,
+    0,
+  );
+  const open = time - opened;
+  if (!(open > 1e-6)) return [time];
+  const count = Math.min(
+    MAX_MOTION_BLUR_SAMPLES,
+    Math.max(2, Math.ceil((MAX_MOTION_BLUR_SAMPLES * open) / frame - 1e-6)),
+  );
+  return Array.from({ length: count }, (_, index) =>
+    index === count - 1 ? time : opened + (open * (index + 1)) / count,
+  );
+}
+
+/** What moves the scene for the samples of a motion-blurred frame. */
+export interface MotionShutter {
+  /** Stands everything that is drawn (the model, a script camera, the
+   *  lights) as at `time`, telling no clock and no listener. */
+  pose(time: number): void;
+  /** The time of the last cut at or before the frame's (0 for none). */
+  since?: number;
 }
 
 const vertexShader = `
@@ -176,6 +291,24 @@ uniform vec2 rayOrigin;
 uniform sampler2D nearGlow,midGlow,farGlow,haze;
 uniform float strength,radius;
 #endif
+#ifdef VIGNETTE
+uniform float vignette;
+#endif
+#ifdef GRADE
+uniform float contrast,saturation;
+#endif
+#ifdef GRAIN
+uniform float grain,grainFrame;
+// Integer hash (PCG3D), exact on every GPU.
+float grainAt(uvec3 v){
+  v=v*1664525u+1013904223u;
+  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
+  v^=v>>16u;
+  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
+  // Two uniform samples make a triangular distribution centred on zero.
+  return (float(v.x>>8u)+float(v.y>>8u))/16777216.-1.;
+}
+#endif
 void main(){
   vec4 c=texture2D(src,coord);
   #ifdef SHAFTS
@@ -198,11 +331,52 @@ void main(){
       weights.z*texture2D(farGlow,coord).rgb+
       weights.w*texture2D(haze,coord).rgb);
   #endif
+  #ifdef VIGNETTE
+    // Lens falloff on scene light, so bright corners roll off through tone mapping.
+    c.rgb*=1.-vignette*smoothstep(.3,1.,length(coord-.5)*1.414214);
+  #endif
   gl_FragColor=vec4(clamp(c.rgb,0.,65504.),clamp(c.a,0.,1.));
   #include <tonemapping_fragment>
+  #ifdef GRADE
+    // The alpha the ungraded pixel gets: the grade never changes coverage.
+    vec3 shown=linearToOutputTexel(gl_FragColor).rgb;
+    float alpha=max(gl_FragColor.a,max(max(shown.r,shown.g),shown.b));
+    vec3 graded=clamp(gl_FragColor.rgb,0.,1.);
+    // The colour is premultiplied. Grade it under its coverage, so an edge
+    // keeps its weight and an empty pixel stays empty.
+    float cover=max(gl_FragColor.a,max(max(graded.r,graded.g),graded.b));
+    if(cover>0.){
+      graded/=cover;
+      graded=max(mix(vec3(dot(graded,vec3(.2126,.7152,.0722))),graded,saturation),0.);
+      // Pivot on linear middle grey. Black stays black, except at contrast 0:
+      // flat middle grey, written out because pow(0,0) is undefined.
+      graded=contrast>0.?min(.18*pow(graded/.18,vec3(contrast)),1.):vec3(.18);
+      gl_FragColor.rgb=graded*cover;
+    }
+  #endif
   #include <colorspace_fragment>
+  #ifdef GRAIN
+    // Scale by coverage so an empty transparent canvas stays empty.
+    float peak=max(max(gl_FragColor.r,gl_FragColor.g),gl_FragColor.b);
+    float luma=dot(clamp(gl_FragColor.rgb,0.,1.),vec3(.2126,.7152,.0722));
+    float noise=grainAt(uvec3(uvec2(gl_FragCoord.xy),uint(grainFrame)));
+    gl_FragColor.rgb=max(gl_FragColor.rgb+noise*grain*.16*(1.-.5*luma)*max(clamp(c.a,0.,1.),min(peak,1.)),0.);
+  #endif
   // Preserve additive light even over a transparent canvas.
-  gl_FragColor.a=max(gl_FragColor.a,max(max(gl_FragColor.r,gl_FragColor.g),gl_FragColor.b));
+  #ifdef GRADE
+    gl_FragColor.a=alpha;
+  #else
+    gl_FragColor.a=max(gl_FragColor.a,max(max(gl_FragColor.r,gl_FragColor.g),gl_FragColor.b));
+  #endif
+}`;
+
+// One sample of a motion-blurred frame, weighted into the mean.
+const sampleShader = `
+varying vec2 coord;
+uniform sampler2D src;
+uniform float weight;
+void main(){
+  gl_FragColor=texture2D(src,coord)*weight;
 }`;
 
 export function createPostprocess(
@@ -237,6 +411,29 @@ export function createPostprocess(
     horizontal: target(),
     vertical: target(),
   }));
+  // Motion blur: the mean of the scene at several times, in scene-linear
+  // light before anything else reads it. Nothing is made without the field.
+  const weight = { value: 1 };
+  const shutter = options.motionBlur
+    ? {
+        mean: target(),
+        shader: new THREE.ShaderMaterial({
+          vertexShader,
+          fragmentShader: sampleShader,
+          uniforms: { src: { value: hdr.texture }, weight },
+          blending: THREE.CustomBlending,
+          blendEquation: THREE.AddEquation,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneFactor,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      }
+    : undefined;
+  const base = { value: hdr.texture };
   const src = { value: hdr.texture };
   const stepUV = new THREE.Vector2();
   const extract = new THREE.ShaderMaterial({
@@ -320,18 +517,24 @@ export function createPostprocess(
           toneMapped: false,
           uniforms: {
             src,
-            base: { value: hdr.texture },
+            base,
             depthMap: { value: hdr.depthTexture },
             inverseProjection: { value: inverseProjection },
           },
         }),
       },
     );
+  const graded =
+    (options.contrast ?? 1) !== 1 || (options.saturation ?? 1) !== 1;
+  const grainFrame = { value: 0 };
   const output = new THREE.ShaderMaterial({
     defines: {
       ...(levels.length ? { BLOOM: 1 } : {}),
 
       ...(options.rays ? { SHAFTS: 1 } : {}),
+      ...(options.vignette ? { VIGNETTE: 1 } : {}),
+      ...(graded ? { GRADE: 1 } : {}),
+      ...(options.grain ? { GRAIN: 1 } : {}),
     },
     vertexShader,
     fragmentShader: outputShader,
@@ -350,6 +553,11 @@ export function createPostprocess(
       haze: { value: levels[3]?.vertical.texture },
       strength: { value: options.bloom },
       radius: { value: options.radius },
+      vignette: { value: options.vignette ?? 0 },
+      contrast: { value: options.contrast ?? 1 },
+      saturation: { value: options.saturation ?? 1 },
+      grain: { value: options.grain ?? 0 },
+      grainFrame,
     },
     depthTest: false,
     depthWrite: false,
@@ -359,7 +567,16 @@ export function createPostprocess(
   const lens = new THREE.OrthographicCamera();
   const size = new THREE.Vector2();
   return {
-    render(scene: THREE.Scene, camera: THREE.Camera, time = 0) {
+    /** Draws the frame at `time`. With `motionBlur` and a `moving` scene it
+     *  is the mean of the scene at `motionBlurTimes`, and the scene is left
+     *  standing at `time`. Without either the scene is drawn once, as it
+     *  stands. */
+    render(
+      scene: THREE.Scene,
+      camera: THREE.Camera,
+      time = 0,
+      moving?: MotionShutter,
+    ) {
       const previousFog = scene.fog;
       if (options.rackFocus) {
         const [from, to, end] = options.rackFocus;
@@ -369,18 +586,49 @@ export function createPostprocess(
           THREE.MathUtils.smoothstep(time, from, to),
         );
       }
+      grainFrame.value = grainFrameAt(time);
       const original = renderer.getRenderTarget();
       const tone = renderer.toneMapping,
         exposure = renderer.toneMappingExposure;
       renderer.getDrawingBufferSize(size);
       if (!size.x || !size.y) return;
+      const times =
+        shutter && moving
+          ? motionBlurTimes(time, options.motionBlur, moving.since)
+          : [time];
+      let standing = time;
       try {
-        inverseProjection.copy(camera.projectionMatrixInverse);
         hdr.setSize(size.x, size.y);
-        renderer.setRenderTarget(hdr);
         if (fog) scene.fog = fog;
-        renderer.render(scene, camera);
         let image = hdr;
+        for (const [index, at] of times.entries()) {
+          // (A frame drawn once is not posed: it stands at its time.)
+          if (times.length > 1) {
+            standing = at;
+            moving?.pose(at);
+          }
+          renderer.setRenderTarget(hdr);
+          renderer.render(scene, camera);
+          if (!shutter || times.length === 1) break;
+          // The first sample replaces what the mean held; the rest add.
+          shutter.mean.setSize(size.x, size.y);
+          shutter.shader.blending =
+            index === 0 ? THREE.NoBlending : THREE.CustomBlending;
+          weight.value = 1 / times.length;
+          quad.material = shutter.shader;
+          const clears = renderer.autoClear;
+          renderer.autoClear = false;
+          try {
+            renderer.setRenderTarget(shutter.mean);
+            renderer.render(quad, lens);
+          } finally {
+            renderer.autoClear = clears;
+          }
+          image = shutter.mean;
+        }
+        // The depth and the projection are the last sample's: the frame's own.
+        inverseProjection.copy(camera.projectionMatrixInverse);
+        base.value = image.texture;
         for (const { to, shader } of dof) {
           quad.material = shader;
           to.setSize(size.x, size.y);
@@ -426,6 +674,8 @@ export function createPostprocess(
         quad.material = output;
         renderer.render(quad, lens);
       } finally {
+        // Whatever stopped the samples, the scene stands at the frame's time.
+        if (standing !== time) moving?.pose(time);
         scene.fog = previousFog;
         renderer.setRenderTarget(original);
         renderer.toneMapping = tone;
@@ -434,6 +684,8 @@ export function createPostprocess(
     },
     dispose() {
       hdr.dispose();
+      shutter?.mean.dispose();
+      shutter?.shader.dispose();
       for (const { to, shader } of dof) {
         to.dispose();
         shader.dispose();

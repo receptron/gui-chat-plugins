@@ -18,6 +18,7 @@ import {
   MAX_TEXT_LENGTH,
   type TextLayout,
 } from "./text";
+import { makeOverlay, overlayEnd, type Overlay } from "./overlay";
 import {
   Brush,
   Evaluator as CSGEvaluator,
@@ -488,7 +489,11 @@ import { Survey, surveyMesh } from "./survey";
 import { terrainSurface } from "./terrain";
 import { turf } from "./turf";
 import { nature } from "./nature";
-import type { Postprocess } from "../display/postprocess";
+import {
+  POSTPROCESS_LOOKS,
+  type Postprocess,
+  type PostprocessLook,
+} from "../display/postprocess";
 import { MAX_GLOW, particleFormula } from "./glow";
 import {
   MAX_PARTICLES,
@@ -604,18 +609,7 @@ type VrmGazeDraft = Omit<VrmGazeAim, "look"> & {
 /** What a conversion reports besides geometry: read with `sceneInfoOf`. All
  *  but `camera`, `lights`, `jingle`, `physics` and `skeletons` is stored on
  *  the root group's `userData`. */
-interface Caption {
-  shapes: THREE.Shape[];
-  color: THREE.Color;
-  size: number;
-  align: string;
-  x: number;
-  y: number;
-  start: number;
-  end: number;
-  fadein: number;
-  fadeout: number;
-}
+type Caption = Overlay;
 const captions = new WeakMap<THREE.Object3D, Caption[]>();
 
 export interface ShapeScriptSceneInfo {
@@ -2003,6 +1997,11 @@ export class Converter {
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.atmosphere?.attach(group);
       if (this.overlays.length) captions.set(group, this.overlays);
+      for (const { anchor } of this.overlays)
+        if (anchor !== undefined && !group.getObjectByName(anchor))
+          this.warn(
+            `overlay anchor "${anchor}" was not drawn: no part of the model has that name`,
+          );
       this.finishAnimation(group);
       this.finishDialogue(group);
       this.finishJingle(group);
@@ -2057,7 +2056,8 @@ export class Converter {
     );
   }
 
-  /** The pictures an `animeHead` was laid from, by name: told with the
+  /** The pictures an `animeHead` was laid from (and those an overlay's
+   *  `image` names, which a viewer draws), by name: told with the
    *  textures the script drew, so a host that moves the pictures to a viewer
    *  moves these too. */
   private readonly headTextures = new Set<string>();
@@ -2579,80 +2579,51 @@ export class Converter {
       case "overlay": {
         if (this.nodeDepth > 1 || this.overlays.length >= 16)
           throw Error("Use up to 16 overlays at the root");
-        const c: Caption = {
-          shapes: [],
-          color: new THREE.Color(1, 1, 1),
-          size: 64,
-          align: "center",
-          x: 0.5,
-          y: 0.85,
-          start: 0,
-          end: Infinity,
-          fadein: 0,
-          fadeout: 0,
-        };
-        let text = "",
-          font = this.currentTransform().font,
-          weight = 400;
+        let font = this.currentTransform().font,
+          weight = 400,
+          color = new THREE.Color(1, 1, 1);
+        const raw: Record<string, unknown> = {};
         for (const { name, value } of node.fields) {
-          switch (name) {
-            case "text":
-              text = String(this.evaluator.evaluate(value));
-              break;
-            case "font":
-              font = String(this.evaluator.evaluate(value));
-              break;
-            case "weight":
-              weight = this.evaluateNumber(value);
-              break;
-            case "color":
-              c.color = this.glowColor(this.evaluator.evaluate(value));
-              break;
-            case "align":
-              c.align =
-                value.type === "identifier"
-                  ? value.name
-                  : String(this.evaluator.evaluate(value));
-              break;
-            case "x":
-            case "y":
-            case "size":
-            case "start":
-            case "end":
-            case "fadein":
-            case "fadeout":
-              c[name] = this.evaluateNumber(value);
-              if (!Number.isFinite(c[name]) || c[name] < 0)
-                throw Error("Invalid overlay " + name);
-              break;
-            default:
-              throw Error("Unknown overlay field " + name);
-          }
+          // (Words, not values: `align center`, `by word`, `safe auto`.)
+          const read =
+            value.type === "identifier" &&
+            /^(align|by|order|shape|chart|\w*safe)$/.test(name)
+              ? value.name
+              : this.evaluator.evaluate(value);
+          if (name === "font") font = String(read);
+          else if (name === "weight") weight = this.evaluateNumber(value);
+          else if (name === "color") color = this.glowColor(read);
+          else raw[name] = read;
         }
-        if (
-          !text.trim() ||
-          text.length > 256 ||
-          c.size < 1 ||
-          c.size > 4096 ||
-          c.start + c.fadein > 300 ||
-          (Number.isFinite(c.end) && c.end > 300) ||
-          c.end <= c.start ||
-          c.x > 1 ||
-          c.y > 1 ||
-          !["left", "center", "right"].includes(c.align) ||
-          (c.fadeout && !isFinite(c.end))
-        )
-          throw Error("Invalid overlay text, alignment or timing");
-        const layout = layoutText(text, {
-          face: this.textFace(font, weight),
-          lineSpacing: 0.18,
-          curveSegments: 8,
-        });
-        this.chargeEstimate(layout.rings.reduce((n, r) => n + r.length, 0));
-        if (layout.missing.length)
-          this.warn("Missing overlay glyphs: " + layout.missing.join(""));
-        c.shapes = layout.shapes;
-        this.overlays.push(c);
+        // `image "name"`: a host's picture, looked up as a `texture` is;
+        // the viewer draws it, so none is held here.
+        const picture =
+          typeof raw.image === "string"
+            ? findTextureAsset(
+                raw.image,
+                this.options.textures ?? textureAssets(),
+              )
+            : undefined;
+        const drawn = picture && textureAssetProblem(picture) === null;
+        const made = makeOverlay(
+          raw,
+          color,
+          raw.text !== undefined || raw.counter !== undefined
+            ? this.textFace(font, weight)
+            : undefined,
+          drawn ? picture.width / picture.height : undefined,
+        );
+        if (made.overlay.image !== undefined) {
+          if (drawn) this.headTextures.add(made.overlay.image);
+          else
+            this.warn(
+              `overlay image "${made.overlay.image}" was not drawn: the host supplied no such picture`,
+            );
+        }
+        this.chargeEstimate(made.points);
+        if (made.missing.length)
+          this.warn("Missing overlay glyphs: " + made.missing.join(""));
+        this.overlays.push(made.overlay);
         return null;
       }
       case "postprocess": {
@@ -2667,6 +2638,7 @@ export class Converter {
           radius: 0.5,
         };
         const seen = new Set<string>();
+        let preset: PostprocessLook = {};
         for (const { name, value } of node.fields) {
           if (seen.has(name)) throw Error(where + ": duplicate " + name);
           seen.add(name);
@@ -2680,6 +2652,39 @@ export class Converter {
             if (mode !== "aces" && mode !== "reinhard" && mode !== "linear")
               throw Error(where + ": tone needs aces, reinhard or linear");
             fx.tone = mode;
+          } else if (name === "look") {
+            const look =
+              value.type === "identifier"
+                ? value.name
+                : value.type === "string"
+                  ? value.value
+                  : "";
+            const found = Object.hasOwn(POSTPROCESS_LOOKS, look)
+              ? POSTPROCESS_LOOKS[look]
+              : undefined;
+            if (!found)
+              throw Error(
+                where +
+                  ": look needs " +
+                  Object.keys(POSTPROCESS_LOOKS).join(", "),
+              );
+            preset = found;
+          } else if (
+            name === "vignette" ||
+            name === "grain" ||
+            name === "contrast" ||
+            name === "saturation"
+          ) {
+            const [n] = this.fieldNumbers(name, value, 1);
+            const hi = name === "vignette" || name === "grain" ? 1 : 2;
+            if (n === undefined || !(n >= 0 && n <= hi))
+              throw Error(where + ": " + name + " needs 0 to " + hi);
+            fx[name] = n;
+          } else if (name === "motionblur") {
+            const [n] = this.fieldNumbers(name, value, 1);
+            if (n === undefined || !(n >= 0 && n <= 1))
+              throw Error(where + ": motionBlur needs 0 to 1");
+            fx.motionBlur = n;
           } else if (name === "rackfocus") {
             const v = this.fieldNumbers(name, value, 3);
             const [start = -1, end = -1, distance = 0] = v;
@@ -2745,6 +2750,11 @@ export class Converter {
               throw Error(where + ": " + name + " needs " + lo + " to " + hi);
             fx[name] = n;
           } else throw Error(where + ": unknown field " + name);
+        }
+        // A look fills in only what the block did not write, in any order.
+        for (const key of Object.keys(preset) as (keyof PostprocessLook)[]) {
+          const n = preset[key];
+          if (n !== undefined && !seen.has(key)) fx[key] = n;
         }
         if (fx.reach === 0) throw Error(where + " reach must be positive");
         if (fx.rackFocus && !fx.aperture)
@@ -3959,6 +3969,7 @@ export class Converter {
         return found.length > 0 ? found : null;
       };
       const channels: Record<string, StageChannel> = {};
+      const opens: string[] = [];
       const named = new Set([
         ...statics.keys(),
         ...keys.flatMap(({ set }) => [...set.keys()]),
@@ -4001,7 +4012,7 @@ export class Converter {
           })),
         ];
         const made: StageChannel = { times: [], cuts: [], values: [] };
-        for (const { time, cut, value } of listed) {
+        for (const [index, { time, cut, value }] of listed.entries()) {
           const resolved = part(value, channel === "follow");
           // (An empty value is a `fov` of 0 or less: the viewer's own.)
           if (
@@ -4009,6 +4020,8 @@ export class Converter {
             (Array.isArray(resolved) && resolved.length === 0)
           )
             continue;
+          if (index === 0 && own !== undefined && first > 0)
+            opens.push(channel);
           made.times.push(time);
           made.cuts.push(cut);
           made.values.push(resolved);
@@ -4031,6 +4044,7 @@ export class Converter {
         ease,
         ...channels,
         follows,
+        opens,
         keys: keys.length,
         cutCount: keys.filter(({ cut }) => cut).length,
         end,
@@ -11720,12 +11734,7 @@ export class Converter {
       ...this.naturalEffects,
     ];
     // A timed title may outlast all 3D motion. Hold the last pose until then.
-    const titlesEnd = Math.max(
-      0,
-      ...this.overlays.map((c) =>
-        Number.isFinite(c.end) ? c.end : c.start + c.fadein,
-      ),
-    );
+    const titlesEnd = Math.max(0, ...this.overlays.map(overlayEnd));
     if (kept.length > 0 || effects.length > 0 || titlesEnd > 0) {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
         secondaryTracks(model, kept, motion, weight),

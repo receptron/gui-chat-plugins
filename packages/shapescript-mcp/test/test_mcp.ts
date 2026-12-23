@@ -128,6 +128,11 @@ describe("the tools", () => {
         PRESENT_TOOL,
         "list_characters",
         MOTION_TOOL,
+        "list_shots",
+        "search_shots",
+        "get_shot",
+        "get_timeline",
+        "get_exploded_view",
       ],
     );
     for (const tool of tools)
@@ -252,6 +257,47 @@ describe("the tools", () => {
       assert.ok((await callTool("get_feature", { name })).isError);
     assert.ok(
       (await callTool("list_features", { category: "unknown" })).isError,
+    );
+  });
+
+  it("teaches postprocess looks, vignette, grain and motion blur in both languages", async () => {
+    for (const [query, syntax] of [
+      ["映画風にしたい", "look cinematic"],
+      ["ノワール", "look cinematic"],
+      ["cinematic look", "look cinematic"],
+      ["周辺減光", "vignette .4"],
+      ["ビネット", "vignette .4"],
+      ["フィルムグレイン", "grain .25"],
+      ["add film grain", "grain .25"],
+      ["モーションブラーをかけて", "motionBlur .5"],
+      ["被写体ぶれ", "motionBlur .5"],
+      ["motion blur", "motionBlur .5"],
+      ["Motion-Blur for the animation", "motionBlur .5"],
+    ] as const) {
+      const answer = wordsOf(await callTool("search_features", { query }));
+      const [example] = answer.split("\n\n");
+      assert.ok(example?.includes(syntax), query + "\n" + example);
+      // The reference's own lines on the film grade follow the example.
+      assert.match(answer, /In postprocess add focus[^\n]*motionBlur 0\.\.1/);
+      const built = await callTool(CHECK_TOOL, { script: example });
+      assert.ok(!built.isError, query + " " + wordsOf(built));
+    }
+    for (const name of ["look", "vignette", "grain", "motionBlur"]) {
+      const answer = wordsOf(await callTool("get_feature", { name }));
+      assert.match(answer, /^(postprocess|animate) \{/);
+      assert.match(answer, /Cinematography \/ /);
+      assert.match(answer, /look cinematic, noir, vintage, dream, vivid/);
+    }
+    assert.match(
+      wordsOf(await callTool("get_feature", { name: "postprocess" })),
+      /look, vignette, grain, motionBlur/,
+    );
+    // Wood keeps its own grain.
+    const wood = wordsOf(await callTool("search_features", { query: "木目" }));
+    assert.match(wood.split("\n\n")[0] ?? "", /material wood\ngrain y/);
+    assert.match(
+      wordsOf(await callTool("search_features", { query: "wood grain" })),
+      /^cube \{\nmaterial wood/,
     );
   });
 

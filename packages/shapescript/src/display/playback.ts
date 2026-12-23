@@ -54,6 +54,12 @@ export interface ModelPlayback {
   /** Stands the model as at `time` (seconds, kept within 0 and `duration`),
    *  playing or not: a playback goes on from there. */
   seek(time: number): void;
+  /** Stands the model as at `time` for a draw of it there and nothing more:
+   *  the playback's `time` is as it was, nobody is told, and the clock is
+   *  not asked or started. For the samples of one frame (motion blur), the
+   *  last of which is at `time` itself, so the model is left where the
+   *  playback has it. */
+  sample(time: number): void;
   /** While held, time does not pass, playing or not: for the length of a
    *  drag of the time control, so the model stays under the pointer. */
   hold(held: boolean): void;
@@ -303,6 +309,11 @@ export function createModelPlayback(
       if (!stand(next)) return;
       if (passing()) clock?.start(time, loop);
       tell();
+    },
+    sample(at) {
+      if (disposed) return;
+      seekPose(model, at);
+      display.sync();
     },
     hold(next) {
       const before = held;

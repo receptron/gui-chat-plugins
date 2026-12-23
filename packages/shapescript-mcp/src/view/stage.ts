@@ -13,15 +13,26 @@ import {
   createPostprocess,
   createViewerLighting,
   disposeObject3D,
+  findTextureAsset,
   motionReach,
+  OVERLAY_HEIGHT,
+  overlayAnchorPoint,
+  overlayFrame,
   parseShapeScript,
   prefersReducedMotion,
+  reviewOverlays,
   sceneInfoOf,
   shapeReportOf,
+  shotStartAt,
+  stageCutTimes,
+  textureFromAsset,
   type JingleScore,
   type LightingMode,
   type ModelDisplay,
   type ModelPlayback,
+  type Overlay,
+  type OverlayPoint,
+  type OverlayReview,
   type ScriptDialogue,
   type ScriptLight,
   type ShapeReport,
@@ -60,6 +71,18 @@ export interface Drawn {
   dialogue: ScriptDialogue | undefined;
 }
 
+/** What `Stage.overlays` reads of one frame. */
+export interface StageOverlays {
+  /** The script's overlays, in its order. */
+  overlays: readonly Overlay[];
+  /** The time read, and the frame's width where it is `OVERLAY_HEIGHT` high. */
+  time: number;
+  width: number;
+  /** Where each anchored overlay's part is on screen (null: nowhere). */
+  anchors: (OverlayPoint | null | undefined)[];
+  review: OverlayReview;
+}
+
 export interface Stage {
   /** Builds the script and puts it up in place of what was there, seen from
    *  `view` where a host named one (the same picture as another viewer's from
@@ -81,7 +104,8 @@ export interface Stage {
   fonts(faces: import("../fonts").Faces | undefined): void;
   /** The pictures the models drawn from now on may draw for
    *  `texture "name"`, as the server sent them, or none; the engine's
-   *  generated `test-pattern` is there besides. */
+   *  generated `test-pattern` is there besides. An overlay's `image "name"`
+   *  draws one of them too. */
   supply(
     textures: TextureAssets | undefined,
     models?: ReadonlyMap<string, THREE.Group>,
@@ -106,6 +130,11 @@ export interface Stage {
     model: THREE.Object3D;
     camera: THREE.PerspectiveCamera;
   };
+  /** The script's overlays as the stage stands now (its time, its camera,
+   *  its frame's shape): where each is, which text leaves the frame and which
+   *  texts lie over each other. Nothing is drawn or moved. Null for a model
+   *  with no overlay. Call it after `at`, for that time. */
+  overlays(): StageOverlays | null;
   /** Fixes the drawing buffer at `size` (as the browser really gives it: what
    *  it clamps is told back), against a solid `ground` where the script names
    *  no background, and takes the user's hands off the camera, for a
@@ -152,17 +181,41 @@ export function makeStage(holder: HTMLElement): Stage {
   const screen = new THREE.OrthographicCamera(0, 1, 1, 0, 0, 2);
   screen.position.z = 1;
   const labels: Array<(t: number, w: number) => void> = [];
+  const inks: { dispose(): void }[] = [];
+  /** The overlays of the model on the stage, for a review of them. */
+  let lettering: readonly Overlay[] = [];
+  /** The frame's width where it is `OVERLAY_HEIGHT` high. */
+  const overlayWidth = () => {
+    const canvas = renderer.domElement;
+    return (OVERLAY_HEIGHT * canvas.width) / canvas.height;
+  };
   let detail: ReturnType<typeof surveyLOD> | undefined;
+  /** For a model that moves under `postprocess { motionBlur }`: the way to
+   *  stand all that is drawn at a time, and the times its shots begin. */
+  let shutter: { pose(time: number): void; cuts: number[] } | undefined;
+  /** True while a frame's samples are drawn: the camera they move asks for
+   *  no frame of its own. */
+  let sampling = false;
   const renderScene = () => {
     detail?.(camera.position);
-    if (fx) fx.render(scene, camera, playback?.time);
+    if (fx && shutter && playback) {
+      const time = playback.time;
+      sampling = true;
+      try {
+        fx.render(scene, camera, time, {
+          pose: shutter.pose,
+          since: shotStartAt(shutter.cuts, time),
+        });
+      } finally {
+        sampling = false;
+      }
+    } else if (fx) fx.render(scene, camera, playback?.time);
     else renderer.render(scene, camera);
     if (labels.length) {
-      const canvas = renderer.domElement;
-      const width = (1080 * canvas.width) / canvas.height;
+      const width = overlayWidth();
       for (const label of labels) label(playback?.time ?? 0, width);
       screen.right = width;
-      screen.top = 1080;
+      screen.top = OVERLAY_HEIGHT;
       screen.updateProjectionMatrix();
       const auto = renderer.autoClear;
       renderer.autoClear = false;
@@ -183,8 +236,11 @@ export function makeStage(holder: HTMLElement): Stage {
     release(titles);
     titles.clear();
     labels.length = 0;
+    lettering = [];
+    for (const ink of inks.splice(0)) ink.dispose();
     fx?.dispose();
     fx = undefined;
+    shutter = undefined;
     playback?.dispose();
     playback = null;
     // (The lights hold the model, to fit the ground under it.)
@@ -206,7 +262,7 @@ export function makeStage(holder: HTMLElement): Stage {
   let firstDraw = false;
   let frame = 0;
   const redraw = (): void => {
-    if (frame !== 0) return;
+    if (frame !== 0 || sampling) return;
     frame = requestAnimationFrame((now) => {
       frame = 0;
       // (Its listener asks for the frame after, as does whatever pauses it,
@@ -282,80 +338,114 @@ export function makeStage(holder: HTMLElement): Stage {
       detail = surveyLOD(group);
       scene.add(display.object);
       const info = sceneInfoOf(group);
-      for (const c of info.overlays ?? []) {
-        if (!c.shapes.length) continue;
-        // Supersample once, then mipmap for smooth lettering even if the
-        // WebGL surface or movie target has no multisampling.
-        const paths = c.shapes.map((shape) => shape.extractPoints(1));
-        const box = new THREE.Box2();
-        for (const path of paths)
-          for (const point of path.shape) box.expandByPoint(point);
-        const { x: span, y: height } = box.getSize(new THREE.Vector2());
-        const resolution = Math.min(
-          c.size * 3,
-          4092 / span,
-          2044 / height,
-          Math.sqrt(1500000 / (span * height)),
-        );
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(span * resolution) + 4;
-        canvas.height = Math.ceil(height * resolution) + 4;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw Error("Canvas unavailable");
-        ctx.setTransform(
-          resolution,
-          0,
-          0,
-          -resolution,
-          2 - box.min.x * resolution,
-          2 + box.max.y * resolution,
-        );
-        ctx.fillStyle = "white";
-        for (const path of paths) {
-          ctx.beginPath();
-          for (const ring of [path.shape, ...path.holes]) {
-            ring.forEach((p, i) =>
-              i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
-            );
-            ctx.closePath();
+      lettering = info.overlays ?? [];
+      for (const c of lettering) {
+        // Each sprite (a title, a unit of one, a shape, a bar) once:
+        // supersampled, then mipmapped for smooth edges even if the WebGL
+        // surface or movie target has no multisampling. Many share a budget.
+        const budget = Math.min(1500000, 6000000 / c.sprites.length);
+        // `image "name"`: the host's picture on the sprite, or nothing.
+        const picture =
+          c.image === undefined
+            ? undefined
+            : findTextureAsset(c.image, assets ?? {});
+        if (c.image !== undefined && !picture) continue;
+        const sprites = c.sprites.map((sprite) => {
+          const [left, bottom, right, top] = sprite.box;
+          const span = right - left;
+          const height = top - bottom;
+          if (picture) {
+            const map: THREE.Texture = textureFromAsset(picture, c.image ?? "");
+            map.wrapS = THREE.ClampToEdgeWrapping;
+            const made = {
+              geometry: new THREE.PlaneGeometry(span, height),
+              map,
+            };
+            inks.push(made.geometry, made.map);
+            return made;
           }
-          ctx.fill("evenodd");
-        }
-        const geometry = new THREE.PlaneGeometry(
-          canvas.width / resolution,
-          canvas.height / resolution,
-        );
-        const ink = new THREE.MeshBasicMaterial({
-          color: c.color,
-          map: new THREE.CanvasTexture(canvas),
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-          toneMapped: false,
-        });
-        const mesh = new THREE.Mesh(geometry, ink);
-        titles.add(mesh);
-        labels.push((t, w) => {
-          const scale = Math.min(c.size, (w * 0.96) / span);
-          mesh.scale.setScalar(scale);
-          mesh.position.set(
-            c.x * w +
-              ((c.align === "left" ? 1 : c.align === "right" ? -1 : 0) *
-                span *
-                scale) /
-                2,
-            (1 - c.y) * 1080,
-            0,
+          const resolution = Math.min(
+            c.size * 3,
+            4092 / span,
+            2044 / height,
+            Math.sqrt(budget / (span * height)),
           );
-          mesh.visible = t >= c.start && t < c.end;
-          ink.opacity = Math.max(
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(span * resolution) + 4;
+          canvas.height = Math.ceil(height * resolution) + 4;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw Error("Canvas unavailable");
+          ctx.setTransform(
+            resolution,
             0,
-            Math.min(
-              1,
-              c.fadein ? (t - c.start) / c.fadein : 1,
-              c.fadeout ? (c.end - t) / c.fadeout : 1,
+            0,
+            -resolution,
+            2 - left * resolution,
+            2 + top * resolution,
+          );
+          ctx.fillStyle = "white";
+          for (const path of sprite.shapes.map((s) => s.extractPoints(1))) {
+            ctx.beginPath();
+            for (const ring of [path.shape, ...path.holes]) {
+              ring.forEach((p, i) =>
+                i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
+              );
+              ctx.closePath();
+            }
+            ctx.fill("evenodd");
+          }
+          const made = {
+            geometry: new THREE.PlaneGeometry(
+              canvas.width / resolution,
+              canvas.height / resolution,
             ),
+            map: new THREE.CanvasTexture(canvas) as THREE.Texture,
+          };
+          // (A counter's digits are not all on a mesh when it is taken down.)
+          inks.push(made.geometry, made.map);
+          return made;
+        });
+        const meshes: THREE.Mesh<
+          THREE.PlaneGeometry,
+          THREE.MeshBasicMaterial
+        >[] = [];
+        labels.push((t, w) => {
+          const draws = overlayFrame(
+            c,
+            t,
+            w,
+            // Where its part is, from the camera this frame was drawn from.
+            c.anchor === undefined
+              ? undefined
+              : overlayAnchorPoint(group, c.anchor, camera, w),
           );
+          draws.forEach((d, i) => {
+            const made = sprites[d.sprite];
+            if (!made) return;
+            let mesh = meshes[i];
+            if (!mesh) {
+              mesh = new THREE.Mesh(
+                made.geometry,
+                new THREE.MeshBasicMaterial({
+                  color: c.color,
+                  map: made.map,
+                  transparent: true,
+                  depthTest: false,
+                  depthWrite: false,
+                  toneMapped: false,
+                }),
+              );
+              meshes[i] = mesh;
+              titles.add(mesh);
+            }
+            mesh.geometry = made.geometry;
+            mesh.material.map = made.map;
+            mesh.material.opacity = d.opacity;
+            mesh.position.set(d.x, d.y, 0);
+            mesh.scale.set(d.sx, d.sy, 1);
+            mesh.rotation.z = d.rotation;
+          });
+          meshes.forEach((mesh, i) => (mesh.visible = i < draws.length));
         });
       }
       if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
@@ -382,6 +472,20 @@ export function makeStage(holder: HTMLElement): Stage {
       });
       lighting.setTime(played?.time ?? 0);
       view.setTime(played?.time ?? 0);
+      // Motion blur draws the scene at the times just before a frame's. The
+      // playback stands them without moving its own time: its listeners and
+      // the clock of its sound are as they were, and the last of them is the
+      // frame's own time.
+      if (played && info.postprocess?.motionBlur)
+        shutter = {
+          cuts: stageCutTimes(info),
+          pose(at) {
+            played.sample(at);
+            lighting.update();
+            lighting.setTime(at);
+            view.setTime(at);
+          },
+        };
       scene.background = info.background
         ? new THREE.Color(
             info.background[0],
@@ -426,6 +530,24 @@ export function makeStage(holder: HTMLElement): Stage {
         canvas: renderer.domElement,
         model,
         camera,
+      };
+    },
+    overlays() {
+      const built = model;
+      if (!built || !lettering.length) return null;
+      const width = overlayWidth();
+      const time = playback?.time ?? 0;
+      const anchors = lettering.map((c) =>
+        c.anchor === undefined
+          ? undefined
+          : overlayAnchorPoint(built, c.anchor, camera, width),
+      );
+      return {
+        overlays: lettering,
+        time,
+        width,
+        anchors,
+        review: reviewOverlays(lettering, time, width, anchors),
       };
     },
     hold(want, ground) {

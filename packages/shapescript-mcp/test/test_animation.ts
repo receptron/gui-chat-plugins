@@ -17,7 +17,20 @@ import {
   type McpEnv,
   type ToolResult,
 } from "../src/index";
-import { MOST_FRAME_TIME } from "../src/animation";
+import {
+  astToThreeJS,
+  overlayAnchorPoint,
+  parseShapeScript,
+  reviewOverlays,
+  sceneInfoOf,
+  seekPose,
+} from "@gui-chat-plugin/shapescript";
+import {
+  describeFrameOverlays,
+  frameOverlays,
+  MOST_FRAME_TIME,
+  type FrameOverlays,
+} from "../src/animation";
 import { createReviewer, entersBox, reviewTimes } from "../src/view/review";
 import { hashed, saveDraft, type Site } from "@gui-chat-plugin/mcp-site";
 import { database } from "../scripts/sqlite";
@@ -276,6 +289,211 @@ describe("render_frames", () => {
     assert.equal(owner.isError, undefined, said(owner));
     assert.equal(jobs[0]?.script, CUBE);
     assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM works").get()?.n, 0);
+  });
+});
+
+describe("render_frames and a script's overlays", () => {
+  const FACE = Object.fromEntries(
+    [..."ABCD"].map((char) => [
+      char,
+      { ha: 1000, o: "m 100 0 l 900 0 l 900 800 l 100 800" },
+    ]),
+  );
+  const TITLE = `overlay {\ntext "ABCD"\nfont "Noto Sans JP"\nweight 700\n`;
+  /** A cube that travels right, a title, a second title that lands on it at
+   *  2 s, one that hangs off the left edge, and a label on the cube. */
+  const SCRIPT =
+    `animate {\nkey 0 position 0 0 0\nkey 4 position 4 0 0\ncube {\nname "crate"\n}\n}\n` +
+    `${TITLE}y 0.5\n}\n` +
+    `${TITLE}y 0.51\nstart 2\n}\n` +
+    `${TITLE}x 0\nalign right\nsize 100\nend 1\n}\n` +
+    `${TITLE}anchor "crate"\noffset 0 300\n}\n` +
+    `overlay {\nshape rect\nwidth 4000\nheight 200\n}`;
+  /** What the page does at a time, without its WebGL: `Stage.overlays`. */
+  const read = (
+    time: number,
+    behind = false,
+    script = SCRIPT,
+  ): FrameOverlays => {
+    const model = astToThreeJS(parseShapeScript(script), {
+      fonts: { "Noto Sans JP 700": FACE },
+    });
+    const overlays = sceneInfoOf(model).overlays ?? [];
+    const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 100);
+    camera.position.set(2, 0, behind ? -10 : 10);
+    seekPose(model, time);
+    const anchors = overlays.map((one) =>
+      one.anchor === undefined
+        ? undefined
+        : overlayAnchorPoint(model, one.anchor, camera, 1920),
+    );
+    return frameOverlays({
+      overlays,
+      time,
+      width: 1920,
+      anchors,
+      review: reviewOverlays(overlays, time, 1920, anchors),
+    });
+  };
+
+  it("names the text that leaves the frame, by how much, at its time", () => {
+    const opening = read(0);
+    assert.deepEqual([opening.width, opening.height], [1920, 1080]);
+    // (The second title is not due yet.)
+    assert.equal(opening.shown, 4);
+    assert.deepEqual(opening.collisions, []);
+    assert.deepEqual(opening.unanchored, []);
+    assert.equal(opening.outOfFrame.length, 1);
+    const [off] = opening.outOfFrame;
+    assert.ok(off);
+    assert.deepEqual([off.overlay, off.text], [3, "ABCD"]);
+    assert.ok(off.past[0] > 50 && off.past[2] === 0);
+    assert.match(
+      describeFrameOverlays(opening),
+      /^overlay 3 "ABCD" is out of the frame \(\d+ px past the left\)$/,
+    );
+    // Gone at its `end`: nothing to say of it, nor of the plate off both sides.
+    assert.deepEqual(read(1.5).outOfFrame, []);
+    assert.equal(describeFrameOverlays(read(1.5)), "");
+  });
+
+  it("names texts that overlap once both are drawn", () => {
+    assert.deepEqual(read(1.5).collisions, []);
+    const { collisions } = read(2);
+    assert.deepEqual(
+      collisions.map((one) => one.overlays),
+      [[1, 2]],
+    );
+    assert.deepEqual(collisions[0]?.texts, ["ABCD", "ABCD"]);
+    assert.match(
+      describeFrameOverlays(read(2)),
+      /overlays 1 "ABCD" and 2 "ABCD" overlap by \d+×\d+ px/,
+    );
+  });
+
+  it("follows an anchored label, and says when its part is not seen", () => {
+    // A label on a crate that crosses the frame behind a title: clear of it
+    // at both ends, and over it while the crate passes the middle.
+    const crossing =
+      `animate {\nkey 0 position -2 0 0\nkey 4 position 6 0 0\ncube {\nname "crate"\n}\n}\n` +
+      `${TITLE}y 0.5\n}\n` +
+      `${TITLE}anchor "crate"\n}`;
+    const hits = (time: number) =>
+      read(time, false, crossing).collisions.map((one) => one.overlays);
+    assert.deepEqual([hits(0), hits(2), hits(4)], [[], [[1, 2]], []]);
+    assert.deepEqual(read(2, false, crossing).unanchored, []);
+    const lost = read(0, true);
+    assert.deepEqual(lost.unanchored, [{ overlay: 4, anchor: "crate" }]);
+    assert.equal(lost.shown, 3);
+    assert.match(
+      describeFrameOverlays(lost),
+      /overlay 4 is not drawn: its anchor "crate" is behind the camera/,
+    );
+  });
+
+  it("is said by the tool, and left out by a renderer from before it", async () => {
+    const seen = [read(0), read(1.5)];
+    const env = {
+      view,
+      animation: (async (job) => ({
+        kind: "frames",
+        png: new Uint8Array([137, 80, 78, 71]),
+        duration: 4,
+        frames: (job.kind === "frames" ? job.times : []).map(
+          (requested, index) => ({
+            requested,
+            time: requested,
+            ...(seen[index] ? { overlays: seen[index] } : {}),
+          }),
+        ),
+      })) as AnimationHost,
+    };
+    const result = await call(env, FRAMES_TOOL, {
+      script: CUBE,
+      times: [0, 1.5],
+    });
+    assert.match(
+      said(result),
+      /1\) t = 0\.00 s OVERLAY WARNING: overlay 3 "ABCD" is out of the frame/,
+    );
+    assert.doesNotMatch(said(result), /2\) t = 1\.50 s OVERLAY WARNING/);
+    assert.match(said(result), /read at each time in a 1920×1080 frame/);
+    const frames = result.structuredContent?.frames as {
+      overlays?: FrameOverlays;
+    }[];
+    assert.deepEqual(frames[0]?.overlays, seen[0]);
+    // All clear is said too; and nothing at all of a script with no overlay.
+    seen[0] = seen[1] as FrameOverlays;
+    const clear = await call(env, FRAMES_TOOL, { script: CUBE, times: [0] });
+    assert.match(said(clear), /no text leaves the frame or overlaps/);
+    assert.doesNotMatch(said(clear), /OVERLAY WARNING/);
+    const { host } = fake();
+    const old = await call({ view, animation: host }, FRAMES_TOOL, {
+      script: CUBE,
+      times: [0],
+    });
+    assert.doesNotMatch(said(old), /[Oo]verlay/);
+    // Its answer still says what was checked: the exposure, from its metrics
+    // (2.1% near black is no warning), and not the sheet, which is no PNG.
+    assert.doesNotMatch(said(old), /Automatic warnings/);
+    assert.deepEqual(old.structuredContent, {
+      duration: 2,
+      frames: [{ requested: 0, time: 0, metrics: "near-black 2.1%" }],
+      warnings: [],
+      warningsChecked: ["exposure"],
+    });
+  });
+
+  it("is said beside an exposure warning of the same frame", async () => {
+    const overlays = read(0);
+    const result = await call(
+      {
+        view,
+        animation: (async (job) => ({
+          kind: "frames",
+          png: new Uint8Array([137, 80, 78, 71]),
+          duration: 4,
+          frames: (job.kind === "frames" ? job.times : []).map(
+            (requested, index) => ({
+              requested,
+              time: requested,
+              metrics: index ? "near-black 2.1%" : "near-black 95.0%",
+              ...(index ? {} : { overlays }),
+            }),
+          ),
+        })) as AnimationHost,
+      },
+      FRAMES_TOOL,
+      { script: CUBE, times: [0, 1.5] },
+    );
+    // Each in its own place: the overlay's in the frame's line, the exposure's
+    // after them all.
+    assert.match(
+      said(result),
+      /1\) t = 0\.00 s \(near-black 95\.0%\) OVERLAY WARNING: overlay 3 "ABCD" is out of the frame/,
+    );
+    assert.doesNotMatch(said(result), /2\) t = 1\.50 s[^;]*WARNING/);
+    assert.match(
+      said(result),
+      /Automatic warnings \(advisory[^)]*\): t = 0\.00 s \(frame 1\) is almost all dark \(near-black 95\.0%\)/,
+    );
+    const answered = result.structuredContent as {
+      frames: { overlays?: FrameOverlays }[];
+      warnings: { kind: string; frames: number[]; times: number[] }[];
+      warningsChecked: string[];
+    };
+    assert.deepEqual(answered.frames[0]?.overlays, overlays);
+    assert.equal("overlays" in (answered.frames[1] ?? {}), false);
+    // The exposure warning is the only one there: an overlay's is its frame's.
+    assert.deepEqual(
+      answered.warnings.map(({ kind, frames, times }) => ({
+        kind,
+        frames,
+        times,
+      })),
+      [{ kind: "dark", frames: [1], times: [0] }],
+    );
+    assert.deepEqual(answered.warningsChecked, ["exposure"]);
   });
 });
 

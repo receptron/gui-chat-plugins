@@ -163,6 +163,8 @@ export {
   aimOf,
   channelAt,
   describeStage,
+  stageCutTimes,
+  shotStartAt,
   MAX_STAGE_KEYS,
   STAGE_EASES,
 } from "../shapescript/stage";
@@ -280,6 +282,9 @@ export {
   textureAssetToJson,
   textureAssetFromJson,
   textureAssetJsonBytes,
+  // For a viewer that draws an overlay's `image "name"` itself.
+  findTextureAsset,
+  textureFromAsset,
   TEST_PATTERN_TEXTURE,
   MAX_TEXTURE_SIZE,
   MAX_TEXTURE_BYTES,
@@ -289,6 +294,31 @@ export type {
   TextureAssets,
   TextureAssetJson,
 } from "../shapescript/textures";
+// Screen overlays (`sceneInfoOf(model).overlays`): where a viewer draws each
+// sprite of one at a time in a frame, where an anchored one's part is on
+// screen, and which text collides or leaves the frame. See OVERLAYS.md.
+export {
+  OVERLAY_HEIGHT,
+  counterText,
+  makeOverlay,
+  overlayAnchorPoint,
+  overlayAspect,
+  overlayBounds,
+  overlayEnd,
+  overlayFrame,
+  overlayPlacement,
+  reviewOverlays,
+  segmentText,
+} from "../shapescript/overlay";
+export type {
+  Overlay,
+  OverlayAspect,
+  OverlayDraw,
+  OverlayKind,
+  OverlayPoint,
+  OverlayReview,
+  OverlaySprite,
+} from "../shapescript/overlay";
 // The material presets (`material wood`) and wood grain (`grain y`).
 export { MATERIAL_PRESETS } from "../shapescript/evaluator";
 export { GRAIN_RING, grainOf, grainUniforms } from "../shapescript/grain";
@@ -334,7 +364,16 @@ export type { ShapeReport } from "../shapescript/report";
 // What a viewer draws a model under and from where: the lights the View and
 // the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
 // compare them with. Display only; nothing here touches the DOM.
-export { createPostprocess, type Postprocess } from "../display/postprocess";
+export {
+  MAX_MOTION_BLUR_SAMPLES,
+  MOTION_BLUR_FPS,
+  POSTPROCESS_LOOKS,
+  createPostprocess,
+  motionBlurTimes,
+  type MotionShutter,
+  type Postprocess,
+  type PostprocessLook,
+} from "../display/postprocess";
 export {
   createViewerLighting,
   roomEnvironment,
@@ -525,3 +564,43 @@ export type {
 } from "../display/instancing";
 
 export { Survey, surveyLOD } from "../shapescript/survey";
+
+// Named camera moves written out as the `key` lines of a `camera` block: an
+// orbit, a dolly, a crane, a truck, a dolly zoom, a smooth path, and
+// sequences of them (CAMERA-SHOTS.md).
+export {
+  cameraShot,
+  cameraSequence,
+  cameraShotKeyLine,
+  validateCameraShot,
+  validateCameraSequence,
+  listCameraShots,
+  searchCameraShots,
+  getCameraShot,
+  CameraShotError,
+  CAMERA_SHOT_NAMES,
+  MAX_CAMERA_SHOT_KEYS,
+  DEFAULT_CAMERA_SHOT_FOV,
+} from "../movie/cameraShots";
+export type {
+  CameraShotName,
+  CameraShotPreset,
+  CameraShotParam,
+  CameraShotParamKind,
+  CameraShotScript,
+  CameraShotKey,
+  CameraShotPoint,
+  CameraShotTarget,
+  CameraShotEase,
+  CameraShotUnit,
+  CameraShotCommonOptions,
+  CameraShotOptionsMap,
+  OrbitShotOptions,
+  DollyShotOptions,
+  CraneShotOptions,
+  TruckShotOptions,
+  DollyZoomShotOptions,
+  PathShotOptions,
+  CameraSequenceShot,
+  CameraSequenceOptions,
+} from "../movie/cameraShots";

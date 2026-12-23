@@ -35,14 +35,133 @@ export type FramesJob = Scene & { kind: "frames"; times: number[] };
 export type ReviewJob = Scene & { kind: "review" };
 export type AnimationJob = FramesJob | ReviewJob;
 
+/** Left, bottom, right and top, in pixels of a frame 1080 high (y up). */
+export type FrameBox = [number, number, number, number];
+
+/** What a frame's `overlay`s do at its time, read and not drawn: boxes, not
+ *  glyph outlines. Overlays are numbered from 1, in the script's order. */
+export interface FrameOverlays {
+  /** The frame measured in: `height` is 1080, `width` follows the tile's
+   *  shape. */
+  width: number;
+  height: number;
+  /** How many of the script's overlays draw something at this time. */
+  shown: number;
+  /** Text and counters partly or wholly outside the frame: how far past
+   *  each edge (left, bottom, right, top; 0 for an edge kept). */
+  outOfFrame: {
+    overlay: number;
+    text?: string;
+    box: FrameBox;
+    past: FrameBox;
+  }[];
+  /** Pairs of text or counters whose boxes overlap, and the overlap. */
+  collisions: {
+    overlays: [number, number];
+    texts: [string, string];
+    box: FrameBox;
+  }[];
+  /** Anchored overlays that are due at this time and draw nothing: their
+   *  part is behind the camera, or the script has no such part. */
+  unanchored: { overlay: number; anchor: string }[];
+}
+
 export interface FramesResult {
   kind: "frames";
   /** One picture: the frames in tiles, left to right and top to bottom. */
   png: Uint8Array;
   /** Of each tile: the time asked for and the time drawn (a time past the
-   *  end of the motion is its last pose). */
-  frames: { requested: number; time: number; metrics?: string }[];
+   *  end of the motion is its last pose). `overlays` is there where the
+   *  script has any overlay (a renderer from before it gives none). */
+  frames: {
+    requested: number;
+    time: number;
+    metrics?: string;
+    overlays?: FrameOverlays;
+  }[];
   duration: number;
+}
+
+/** The engine's review of a frame's overlays (`reviewOverlays`) and what it
+ *  read, as plain data: what `Stage.overlays` answers. */
+interface OverlaysRead {
+  overlays: readonly {
+    text?: string;
+    anchor?: string;
+    start: number;
+    end: number;
+  }[];
+  time: number;
+  width: number;
+  anchors: readonly (object | null | undefined)[];
+  review: {
+    bounds: readonly (FrameBox | null)[];
+    outOfFrame: readonly { overlay: number; box: FrameBox; past: FrameBox }[];
+    collisions: readonly { overlays: [number, number]; box: FrameBox }[];
+  };
+}
+
+const whole = (box: FrameBox): FrameBox =>
+  box.map((n) => Math.round(n)) as FrameBox;
+
+/** A frame's overlays as `render_frames` answers them. */
+export function frameOverlays(read: OverlaysRead): FrameOverlays {
+  const { overlays, review, time } = read;
+  const said = (index: number) => overlays[index]?.text ?? "";
+  return {
+    width: Math.round(read.width),
+    height: 1080,
+    shown: review.bounds.filter(Boolean).length,
+    outOfFrame: review.outOfFrame.map(({ overlay, box, past }) => ({
+      overlay: overlay + 1,
+      ...(said(overlay) ? { text: said(overlay) } : {}),
+      box: whole(box),
+      past: whole(past),
+    })),
+    collisions: review.collisions.map(({ overlays: [a, b], box }) => ({
+      overlays: [a + 1, b + 1],
+      texts: [said(a), said(b)],
+      box: whole(box),
+    })),
+    unanchored: overlays.flatMap((one, index) =>
+      one.anchor !== undefined &&
+      !read.anchors[index] &&
+      time >= one.start &&
+      time < one.end
+        ? [{ overlay: index + 1, anchor: one.anchor }]
+        : [],
+    ),
+  };
+}
+
+const quoted = (text: string | undefined): string => {
+  if (!text) return "";
+  const line = text.replace(/\s+/g, " ");
+  return ` "${line.length > 24 ? line.slice(0, 23) + "…" : line}"`;
+};
+
+/** What is wrong with a frame's overlays, in words for an assistant, or ""
+ *  where nothing is. */
+export function describeFrameOverlays(seen: FrameOverlays): string {
+  const edges = ["left", "bottom", "right", "top"];
+  return [
+    ...seen.outOfFrame.map(
+      ({ overlay, text, past }) =>
+        `overlay ${overlay}${quoted(text)} is out of the frame (${past
+          .flatMap((n, edge) =>
+            n > 0 ? [`${n} px past the ${edges[edge]}`] : [],
+          )
+          .join(", ")})`,
+    ),
+    ...seen.collisions.map(
+      ({ overlays: [a, b], texts: [first, second], box }) =>
+        `overlays ${a}${quoted(first)} and ${b}${quoted(second)} overlap by ${box[2] - box[0]}×${box[3] - box[1]} px`,
+    ),
+    ...seen.unanchored.map(
+      ({ overlay, anchor }) =>
+        `overlay ${overlay} is not drawn: its anchor "${anchor}" is behind the camera or names no part`,
+    ),
+  ].join("; ");
 }
 
 export type Edge = "left" | "right" | "top" | "bottom" | "near" | "far";

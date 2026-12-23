@@ -1,5 +1,18 @@
 export { FEATURE_TOOL, GET_FEATURE_TOOL, LIST_FEATURES_TOOL } from "./features";
 export {
+  LIST_SHOTS_TOOL,
+  SEARCH_SHOTS_TOOL,
+  GET_SHOT_TOOL,
+  TIMELINE_TOOL,
+  scriptTimeline,
+} from "./camera";
+export type { CameraTimelineKey, ScriptTimeline } from "./camera";
+export {
+  EXPLODED_VIEW_TOOL,
+  MOST_EXPLODED_PARTS,
+  MOST_EXPLODED_STEPS,
+} from "./assembly";
+export {
   serve,
   guide,
   SERVER_VERSION,
@@ -37,8 +50,15 @@ export type {
   AnimationJob,
   AnimationResult,
   AnimationReview,
+  FrameOverlays,
   WireResult,
 } from "./animation";
+export { frameAdvice, describeFrameAdvice } from "./frameAdvice";
+export type {
+  FrameAdvice,
+  FrameWarning,
+  FrameWarningKind,
+} from "./frameAdvice";
 export {
   renderSheet,
   renderCard,
