@@ -525,3 +525,5 @@ export type {
 } from "../display/instancing";
 
 export { Survey, surveyLOD } from "../shapescript/survey";
+// The height of a `snowfield`'s surface, for anything that stands on it.
+export { snowHeight } from "../shapescript/snowfield";

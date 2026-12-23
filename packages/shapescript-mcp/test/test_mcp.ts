@@ -268,6 +268,29 @@ describe("the tools", () => {
       });
       assert.ok(!built.isError, wordsOf(built));
     }
+    // The winter blocks, by a Japanese and an English word each: the first
+    // answer is a script that builds.
+    for (const [query, block] of [
+      ["雪原", "snowfield"],
+      ["snowy footprints", "snowfield"],
+      ["山小屋を建てる", "cottage"],
+      ["log cabin", "cottage"],
+      ["樹氷", "snowpine"],
+      ["firs", "snowpine"],
+      ["雪山の稜線", "ridge"],
+      ["alpine mountains", "ridge"],
+      ["ペンギン", "penguin"],
+      ["penguin with a lantern", "penguin"],
+    ] as const) {
+      const answer = wordsOf(await callTool("search_features", { query }));
+      assert.ok(answer.startsWith(block + " {\n"), query);
+      assert.match(answer, /- Winter root blocks/, query);
+      assert.ok(answer.length <= 8000, query);
+      const built = await callTool(CHECK_TOOL, {
+        script: answer.split("\n\n")[0],
+      });
+      assert.ok(!built.isError, query + " " + wordsOf(built));
+    }
     for (const [query, match] of [
       ["ocean", /water \{/],
       ["雲", /cirrus/],
