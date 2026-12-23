@@ -45,6 +45,13 @@ snowfield {
  wind .6 .2
  detail 2
 }
+// The snow goes on past the field's edges, flat and just under its surface,
+// to the feet of the ridges: no sky shows between them.
+cube {
+ position 10 -.3 -40
+ size 160 .5 100
+ material snow
+}
 cottage {
  position 0 0 -1
  width 5.4

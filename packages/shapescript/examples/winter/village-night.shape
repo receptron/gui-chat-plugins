@@ -5,9 +5,10 @@
 // and behind them, a shoulder of rock on either side and the far range
 // between. The moon is the key and the one light that casts shadows: cool,
 // from behind on the left. The warmth is the windows' own glow and the
-// penguin's lantern; one soft cone under each cottage's eaves lays amber on
-// the snow before its door and nowhere else. (A light with a position alone
-// has no falloff: it would light the whole valley.)
+// penguin's lantern; a soft cone under a cottage's eaves lays amber on the
+// snow before its door, and one more, from the camera's right, shows the
+// penguin's face. (A light with a position alone has no falloff: it would
+// light the whole valley.)
 sky {
  stars 1.2
  milkyway .35
@@ -29,9 +30,23 @@ light {
  color .45 .6 1 .7
  shadow true
 }
-// Fill: night blue, low.
-light { color .1 .16 .36 .5 }
-// What each cottage's door and windows throw on the snow before them.
+// Fill: night blue, enough that the timber in the moon's shadow keeps its
+// boards and its frames.
+light { color .14 .2 .4 .65 }
+// The hero's own fill: a narrow, soft, warm cone from above and before it, on
+// the camera's right, on its face, its scarf and down to its feet (the moon
+// is behind it). A cone, so it lights the penguin and the snow at its back
+// and nothing else.
+light {
+ position 2.1 3.1 9.4
+ target -.3 1 6.25
+ spread .2
+ penumbra 1
+ color 1 .8 .58 .45
+}
+// What each cottage's door and windows throw on the snow before them (the
+// farthest, behind the hall, has its windows' glow alone: a script has eight
+// lights).
 light {
  position 8.3 1.9 -4.3
  target 7.8 0 -2.9
@@ -66,13 +81,6 @@ light {
  spread .45
  penumbra 1
  color 1 .56 .22 .5
-}
-light {
- position 3.4 1.9 -30.5
- target 3.3 0 -29
- spread .45
- penumbra 1
- color 1 .6 .25 .5
 }
 // Only the windows, the lantern and the moon bloom; a navy haze stands each
 // ridge back from the one before it.

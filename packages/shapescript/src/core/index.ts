@@ -508,6 +508,8 @@ export type {
   DanceMoveName,
   RigDance,
 } from "../shapescript/dance";
+// The height of a `snowfield`'s surface, for anything that stands on it.
+export { snowHeight } from "../shapescript/snowfield";
 export type { RigClipName, RigKind } from "../shapescript/types";
 export { MAX_IK_SOLVES, MAX_IK_SPANS } from "../shapescript/ik";
 export type { Framed } from "../display/camera";
@@ -525,5 +527,3 @@ export type {
 } from "../display/instancing";
 
 export { Survey, surveyLOD } from "../shapescript/survey";
-// The height of a `snowfield`'s surface, for anything that stands on it.
-export { snowHeight } from "../shapescript/snowfield";

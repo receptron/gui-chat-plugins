@@ -27,8 +27,9 @@ light {
  color .45 .6 1 .7
  shadow true
 }
-// Fill: night blue, low, so the far sides keep their shape.
-light { color .1 .16 .36 .4 }
+// Fill: night blue, enough that the timber in the moon's shadow keeps its
+// boards, its frames and its porch.
+light { color .14 .2 .4 .6 }
 // What the door and the front windows throw on the snow before them.
 light {
  position 0 1.9 1.6
@@ -69,6 +70,13 @@ snowfield {
  tracks 1
  wind .6 .2
  detail 2
+}
+// The snow goes on past the field's edges, flat and just under its surface,
+// to the feet of the ridges: no sky shows between them.
+cube {
+ position 10 -.3 -40
+ size 160 .5 100
+ material snow
 }
 cottage {
  position 0 0 -1
