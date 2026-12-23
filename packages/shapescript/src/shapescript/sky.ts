@@ -16,6 +16,9 @@ export class Atmosphere {
   sun = new THREE.Vector3(-0.45, 0.35, -1).normalize();
   ibl = 0;
   aurora = new THREE.Vector2();
+  curtain = new THREE.Vector4();
+  shimmer = new THREE.Vector4();
+  folds = [0, 0, 0, 0, 0];
   night = new THREE.Vector4();
   starOffset = new THREE.Vector3();
   bow = new THREE.Vector2();
@@ -67,7 +70,21 @@ export class Atmosphere {
     }
     if (kind === "sky") {
       this.ibl = scalar("ibl", 0, 0, 8);
-      this.aurora.x = scalar("aurora", 0, 0, 3);
+      // The parser flattens aurora { … } into "aurora." names after a marker.
+      const block = take("aurora.");
+      if (block && values.has("aurora")) throw Error("sky duplicate aurora");
+      this.aurora.x = block
+        ? scalar("aurora.intensity", 1, 0, 3)
+        : scalar("aurora", 0, 0, 3);
+      const curtains = scalar("aurora.curtains", 3, 1, 5);
+      if (!Number.isInteger(curtains))
+        throw Error("sky aurora.curtains must be an integer");
+      this.curtain.set(
+        curtains,
+        scalar("aurora.altitude", 0.3, 0.05, 1),
+        scalar("aurora.spread", 1, 0.2, 3),
+        scalar("aurora.turbulence", 0.5, 0, 2),
+      );
       const dark =
         this.aurora.x > 0 || values.has("stars") || values.has("milkyway");
       const band = scalar("milkyway", values.has("stars") ? 0 : 1, 0, 4);
@@ -77,6 +94,16 @@ export class Atmosphere {
       if (!Number.isInteger(seed)) throw Error("sky seed must be an integer");
       const rng = scatterRandom(seed);
       this.starOffset.set(rng() * 48, rng() * 48, rng() * 48);
+      const fold = scalar("aurora.seed", seed, -10000, 10000);
+      if (!Number.isInteger(fold))
+        throw Error("sky aurora.seed must be an integer");
+      this.shimmer.set(
+        scalar("aurora.rays", 0.7, 0, 2),
+        scalar("aurora.speed", 1, 0, 4),
+        Math.PI * scalar("aurora.azimuth", 0, -2, 2),
+        scatterRandom(fold)() * 48,
+      );
+      this.folds = curtainFolds(this.shimmer.w);
       this.night.set(
         scalar("stars", 1, 0, 4),
         band,
@@ -151,6 +178,18 @@ export class Atmosphere {
 }
 
 // The atmosphere lives beside the display, outside the model's bounds and exports.
+// One number per curtain, from the phase the shader also derives. A GPU's sin
+// of a large argument differs between drivers and this hash magnifies that, so
+// it is made here, in the single precision the shader would have used.
+export function curtainFolds(phase: number) {
+  const f = Math.fround;
+  return Array.from({ length: 5 }, (_, k) => {
+    const id = f(f(phase) + f(k * 7.31));
+    const x = f(f(Math.sin(f(id * f(12.99)))) * f(43758.5));
+    return f(x - Math.floor(x));
+  });
+}
+
 export function skyOf(source: THREE.Object3D) {
   const air = skies.get(source);
   if (!air) return;
@@ -174,6 +213,9 @@ export function skyOf(source: THREE.Object3D) {
     uniforms: {
       sun: { value: air.sun },
       aurora: { value: air.aurora },
+      curtain: { value: air.curtain },
+      shimmer: { value: air.shimmer },
+      folds: { value: air.folds },
       night: { value: air.night },
       starOffset: { value: air.starOffset },
       bow: { value: air.bow },
@@ -241,19 +283,56 @@ float n(vec3 p){
 }
 
 uniform vec2 aurora;
-vec3 curtains(vec3 rd){
+uniform vec4 curtain,shimmer;
+uniform float folds[5];
+// Every sight line crosses each thin winding sheet once, at a distance known
+// in closed form, so a curtain costs five noise reads and no march.
+vec3 curtains(vec3 rd,float footprint){
   vec3 light=vec3(0.);
-  vec2 p=rd.xz/max(.06,rd.y);
-  float t=aurora.y*.11;
-  for(int i=0;i<36;i++){
-    float h=float(i)/35.;
-    vec2 q=p*(1.+h*.68);
-    float fold=n(vec3(q*.94,t))+ .28*n(vec3(q*3.,1.-t));
-    float x=q.y+2.45+1.45*(fold-.62)+.32*sin(q.x*2.+t);
-    float ray=n(vec3(q*vec2(21.,.8),t))+.28*n(vec3(q*60.,t));
-    light+=mix(vec3(.03,.95,.46),vec3(.53,.12,.86),h)*exp(-52.*x*x)*(1.-h)*ray*ray;
+  if(rd.y<.02)return light;
+  float t=aurora.y*shimmer.y,T=curtain.w;
+  for(int i=0;i<5;i++){
+    float k=float(i);
+    if(k>=curtain.x)break;
+    float id=shimmer.w+k*7.31;
+    float hash=folds[i];
+    float a=shimmer.z+curtain.z*.8*(hash-.5);
+    vec2 dir=vec2(sin(a),-cos(a));
+    float f=dot(rd.xz,dir);
+    if(f<.02)continue;
+    // u runs along the arc, z is the sheet's distance there.
+    float u=dot(rd.xz,vec2(-dir.y,dir.x))/f;
+    float act=n(vec3(u*1.6-t*.06+id,id+11.,t*.07));
+    float m=u+T*(act-.5);
+    vec3 wave=vec3(1.1,3.4,8.9)*(.8+.4*hash);
+    vec3 ph=wave*m+id*vec3(1.7,2.9,4.3)+t*vec3(.11,-.17,.29);
+    vec3 amp=T*vec3(.5,.24,.08);
+    float z=max(.35,1.+dot(amp,sin(ph)));
+    float dz=dot(amp*wave,cos(ph));
+    // A sheet seen along its own surface is brighter: the fold's edge.
+    float fold=min(3.5,length(vec2(z+u*dz,dz))*sqrt(1.+u*u)/z);
+    float h=curtain.y*pow(.7,k);
+    float x=rd.y/f*z/h-1.;
+    if(x<-.5)continue;
+    // Rays follow field lines that lean and fan a little with height.
+    float s=u+h*min(x,1.5)*(.2*sin(u*1.7+id*3.)+.4*T*(act-.5));
+    float grain=footprint*(1.+u*u);
+    float coarse=n(vec3(s*9.+id,id,t*.12));
+    float mid=mix(n(vec3(s*34.-t*.2,id+3.,t*.35)),.5,smoothstep(.2,.8,grain*34.));
+    float fine=mix(n(vec3(s*110.+t*.5,id+7.,t*1.3)),.5,smoothstep(.2,.8,grain*110.));
+    float ray=mid*(.45+.9*fine);
+    float len=(.25+1.1*coarse)*max(shimmer.x,.05);
+    float up=max(x,0.);
+    float e=exp(min(x,0.)*38.)*(exp(-up*(7.+10.*act))*(.55+.6*mid)+.42*exp(-up/len)*mix(1.,3.*ray*ray,min(shimmer.x,1.)));
+    vec3 green=vec3(.16,1.,.3);
+    vec3 c=mix(green,vec3(.5,.2,1.05),smoothstep(.15,1.1,x)*(.3+.7*coarse))*e;
+    float hem=(x+.04)*40.;
+    c+=vec3(1.3,.08,.75)*exp(-hem*hem)*smoothstep(.55,.85,act)*mid;
+    c+=green*.05*exp(min(x,0.)*12.-up*2.5);
+    light+=c*fold*(.3+1.1*act)*pow(.82,k)*exp(-u*u/(2.6*curtain.z*curtain.z))*smoothstep(.02,.2,f);
   }
-  return .17*light*smoothstep(.065,.28,rd.y);
+  light*=.5*smoothstep(.03,.16,rd.y);
+  return light/(1.+.35*max(light.r,max(light.g,light.b)));
 }
 uniform vec4 night;
 uniform vec3 starOffset;
@@ -375,7 +454,7 @@ void main(){
   float darkness=1.-smoothstep(-.28,-.035,sun.y);
   float footprint=max(length(dFdx(rd)),length(dFdy(rd)));
   if(darkness>0.)col=mix(col,nightSky(rd,footprint),darkness);
-  if(aurora.x*darkness>0.)col+=aurora.x*darkness*curtains(rd);
+  if(aurora.x*darkness>0.)col+=aurora.x*darkness*curtains(rd,footprint);
   // Degrees from the antisolar point. The outer bow reverses the spectrum.
   float angle=degrees(acos(-mu));
   vec3 primary=vec3(42.,41.19,40.3);
