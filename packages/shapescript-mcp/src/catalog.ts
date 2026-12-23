@@ -32,9 +32,9 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "aurora",
-      "Northern lights in sky",
-      "オーロラ northern",
-      "sky { aurora 1 }",
+      "Northern lights in sky: aurora 1, or a block shaping its curtains",
+      "オーロラ northern lights curtain",
+      "sky {\n  stars 2\n  aurora {\n    intensity .8\n    curtains 3\n    altitude .3\n    turbulence .6\n    rays .85\n    speed .4\n  }\n  duration 12\n  seed 43\n}",
     ],
     [
       "clouds",

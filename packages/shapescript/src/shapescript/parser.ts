@@ -2584,6 +2584,24 @@ export class Parser {
         this.skipNewlines();
         continue;
       }
+      if (
+        type === "sky" &&
+        token.value.toLowerCase() === "aurora" &&
+        this.peek().type === TokenType.LBRACE
+      ) {
+        // Flattened, so a sky stays a list of named numbers.
+        this.advance();
+        fields.push(
+          { name: "aurora.", value: { type: "number", value: 1 } },
+          ...this.parseSceneFields("aurora").map((field) => ({
+            ...field,
+            name: "aurora." + field.name,
+          })),
+        );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+        continue;
+      }
       const block = isSceneBlock(type) ? type : undefined;
       const keyed = block ? STAGE_KEY_WORDS[block] : undefined;
       if (

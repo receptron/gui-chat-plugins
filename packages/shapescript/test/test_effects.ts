@@ -1,4 +1,4 @@
-import { skyOf } from "../src/shapescript/sky";
+import { curtainFolds, skyOf } from "../src/shapescript/sky";
 import { noiseOf } from "../src/shapescript/noise";
 import { it } from "node:test";
 import assert from "node:assert/strict";
@@ -267,6 +267,111 @@ postprocess {
     "postprocess { samples 3 }",
   ])
     assert.throws(() => build(source + "\nsphere"));
+});
+it("reads an aurora block, keeps the scalar form and bounds every control", () => {
+  const read = (fields: string) => {
+    const scene = build("sky {\n" + fields + "\n}");
+    const sky = skyOf(scene);
+    assert.ok(sky);
+    const { aurora, curtain, shimmer, sun } = sky.object.material.uniforms;
+    sky.dispose();
+    return {
+      scene,
+      aurora: aurora?.value,
+      curtain: curtain?.value.toArray(),
+      shimmer: shimmer?.value.toArray(),
+      night: sun?.value.y < 0,
+    };
+  };
+  const plain = read(" aurora 1\n seed 43");
+  assert.equal(plain.aurora.x, 1);
+  assert.deepEqual(plain.curtain, [3, 0.3, 1, 0.5]);
+  assert.deepEqual(plain.shimmer.slice(0, 3), [0.7, 1, 0]);
+  assert.ok(plain.night);
+  const block = `aurora {
+ intensity .8
+ curtains 4
+ altitude .32
+ spread 1.4
+ turbulence .6
+ rays .85
+ speed .4
+ azimuth .5
+ seed 43
+}
+duration 6`;
+  const nested = read(block);
+  assert.ok(Math.abs(nested.aurora.x - 0.8) < 1e-6);
+  assert.deepEqual(nested.curtain, [4, 0.32, 1.4, 0.6]);
+  assert.deepEqual(nested.shimmer.slice(0, 3), [0.85, 0.4, Math.PI / 2]);
+  assert.ok(nested.night);
+  // The block's seed chooses the folds; without one the sky's seed does.
+  assert.equal(nested.shimmer[3], plain.shimmer[3]);
+  assert.deepEqual(read(block).shimmer, nested.shimmer);
+  assert.notEqual(read(" aurora {\n seed 44\n }").shimmer[3], plain.shimmer[3]);
+  assert.equal(read(" aurora {}").aurora.x, 1);
+  // Time is the only thing that moves it, forwards or back, to the duration.
+  for (const [t, at] of [
+    [4, 4],
+    [1, 1],
+    [9, 6],
+  ] as const) {
+    seekPose(nested.scene, t);
+    assert.equal(nested.aurora.y, at);
+  }
+  assert.deepEqual(nested.curtain, [4, 0.32, 1.4, 0.6]);
+  for (const field of [
+    "aurora 4",
+    "aurora 1\n aurora { }",
+    "aurora { intensity 4 }",
+    "aurora { curtains 6 }",
+    "aurora { curtains 2.5 }",
+    "aurora { altitude 0 }",
+    "aurora { spread 4 }",
+    "aurora { turbulence 3 }",
+    "aurora { rays -1 }",
+    "aurora { speed 5 }",
+    "aurora { azimuth 3 }",
+    "aurora { seed .5 }",
+    "aurora { colour 1 }",
+    "aurora { rays 1\n rays 1 }",
+  ])
+    assert.throws(() => read(field), /sky.*aurora/, field);
+});
+it("hashes the aurora's curtains off the GPU and squares without pow", () => {
+  const read = (seed: number) => {
+    const sky = skyOf(build(`sky {\n aurora 1\n seed ${seed}\n}`));
+    assert.ok(sky);
+    const { uniforms, fragmentShader } = sky.object.material;
+    sky.dispose();
+    const folds: number[] = uniforms.folds?.value;
+    return { folds, phase: uniforms.shimmer?.value.w, fragmentShader };
+  };
+  const { folds, phase, fragmentShader } = read(43);
+  // What a seed looks like must not depend on a driver's sin: these are the
+  // single-precision values, exact in a float uniform.
+  assert.deepEqual(
+    folds,
+    [0.43359375, 0.662109375, 0.4921875, 0.265625, 0.63671875],
+  );
+  assert.deepEqual(folds, curtainFolds(phase));
+  for (const fold of folds) {
+    assert.ok(fold >= 0 && fold < 1);
+    assert.equal(fold, Math.fround(fold));
+  }
+  assert.notDeepEqual(read(44).folds, folds);
+  assert.match(fragmentShader, /uniform float folds\[5\];/);
+  const start = fragmentShader.indexOf("vec3 curtains(");
+  const body = fragmentShader.slice(
+    start,
+    fragmentShader.indexOf("\n}", start),
+  );
+  assert.match(body, /float hash=folds\[i\];/);
+  assert.doesNotMatch(body, /fract\(sin\(/);
+  // pow of a negative base is undefined in GLSL; the only ones left are
+  // constant positive bases.
+  for (const [, base] of body.matchAll(/pow\(([^,]*),/g))
+    assert.match(base ?? "", /^\.\d+$/);
 });
 it("grows reproducible groves and grass, with reversible wind", () => {
   for (const spec of [
