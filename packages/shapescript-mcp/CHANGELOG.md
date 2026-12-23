@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The view draws kinetic overlay text, 2D shapes, charts, counters, fixed images and labels anchored to a named part. `render_frames` reports, for each time, overlay text that leaves the frame or overlaps other text (`structuredContent.frames[].overlays`); frames from an older renderer are answered as before.
+
 - View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
 
 - View r37 adds optional part publication, versioned imports, search_parts and get_part. Apply migration 0006 before rollout.

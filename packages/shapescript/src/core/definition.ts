@@ -999,6 +999,14 @@ group scales it. Not supported: extrude twist, svgpath.
 - overlay { text "Title" } draws camera-independent titles in the View and movie. Same font and weight options.
   One field per line. size in pixels at 1080 high, color, align left/center/right, x and y in 0..1 from top left
   (defaults 0.5, 0.85), start and end in seconds, fadeIn and fadeOut durations (fadeOut needs end).
+  Kinetic text: by grapheme/word/line (Japanese words are cut for you) with stagger seconds, order forward/reverse/center,
+  and rise, slide (pixels) or pop (starting scale); fadeIn is each unit's entrance. In place of text: shape rect/ellipse
+  (width, height, radius) or shape line (to x y, thickness, drawn on over fadeIn); chart bars/line (values 3 5 8, width,
+  height, max, gap, thickness); counter 1200 (from, decimals, duration, separator ",", text "{} km"). safe auto (or
+  margins 0.05, or left top right bottom) measures x and y inside a safe area per aspect and keeps the overlay in it;
+  portraitY, portraitSize, squareX, landscapeSafe … replace x, y, size or safe in a tall, square or wide frame.
+  anchor "part name" (with offset dx dy pixels, right and up) makes an overlay follow that named part on screen instead of x, y.
+  image "name" (width, height) draws a picture the host supplied, where it supplies any.
 - mesh { polygon { point x y z … } … }: a mesh from explicit faces; polygon { color red … point a … }
   (one point per line) takes 3D points (a tuple works: point v) and a colour per face. Faces may come from a function: mesh { for f in faces { face f } }.
 

@@ -37,6 +37,7 @@ export type {
   AnimationJob,
   AnimationResult,
   AnimationReview,
+  FrameOverlays,
   WireResult,
 } from "./animation";
 export {

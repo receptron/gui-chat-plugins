@@ -280,6 +280,9 @@ export {
   textureAssetToJson,
   textureAssetFromJson,
   textureAssetJsonBytes,
+  // For a viewer that draws an overlay's `image "name"` itself.
+  findTextureAsset,
+  textureFromAsset,
   TEST_PATTERN_TEXTURE,
   MAX_TEXTURE_SIZE,
   MAX_TEXTURE_BYTES,
@@ -289,6 +292,31 @@ export type {
   TextureAssets,
   TextureAssetJson,
 } from "../shapescript/textures";
+// Screen overlays (`sceneInfoOf(model).overlays`): where a viewer draws each
+// sprite of one at a time in a frame, where an anchored one's part is on
+// screen, and which text collides or leaves the frame. See OVERLAYS.md.
+export {
+  OVERLAY_HEIGHT,
+  counterText,
+  makeOverlay,
+  overlayAnchorPoint,
+  overlayAspect,
+  overlayBounds,
+  overlayEnd,
+  overlayFrame,
+  overlayPlacement,
+  reviewOverlays,
+  segmentText,
+} from "../shapescript/overlay";
+export type {
+  Overlay,
+  OverlayAspect,
+  OverlayDraw,
+  OverlayKind,
+  OverlayPoint,
+  OverlayReview,
+  OverlaySprite,
+} from "../shapescript/overlay";
 // The material presets (`material wood`) and wood grain (`grain y`).
 export { MATERIAL_PRESETS } from "../shapescript/evaluator";
 export { GRAIN_RING, grainOf, grainUniforms } from "../shapescript/grain";
