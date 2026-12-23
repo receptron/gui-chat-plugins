@@ -433,10 +433,67 @@ describe("render_frames and a script's overlays", () => {
       times: [0],
     });
     assert.doesNotMatch(said(old), /[Oo]verlay/);
-    assert.deepEqual(Object.keys(old.structuredContent ?? {}), [
-      "duration",
-      "frames",
-    ]);
+    // Its answer still says what was checked: the exposure, from its metrics
+    // (2.1% near black is no warning), and not the sheet, which is no PNG.
+    assert.doesNotMatch(said(old), /Automatic warnings/);
+    assert.deepEqual(old.structuredContent, {
+      duration: 2,
+      frames: [{ requested: 0, time: 0, metrics: "near-black 2.1%" }],
+      warnings: [],
+      warningsChecked: ["exposure"],
+    });
+  });
+
+  it("is said beside an exposure warning of the same frame", async () => {
+    const overlays = read(0);
+    const result = await call(
+      {
+        view,
+        animation: (async (job) => ({
+          kind: "frames",
+          png: new Uint8Array([137, 80, 78, 71]),
+          duration: 4,
+          frames: (job.kind === "frames" ? job.times : []).map(
+            (requested, index) => ({
+              requested,
+              time: requested,
+              metrics: index ? "near-black 2.1%" : "near-black 95.0%",
+              ...(index ? {} : { overlays }),
+            }),
+          ),
+        })) as AnimationHost,
+      },
+      FRAMES_TOOL,
+      { script: CUBE, times: [0, 1.5] },
+    );
+    // Each in its own place: the overlay's in the frame's line, the exposure's
+    // after them all.
+    assert.match(
+      said(result),
+      /1\) t = 0\.00 s \(near-black 95\.0%\) OVERLAY WARNING: overlay 3 "ABCD" is out of the frame/,
+    );
+    assert.doesNotMatch(said(result), /2\) t = 1\.50 s[^;]*WARNING/);
+    assert.match(
+      said(result),
+      /Automatic warnings \(advisory[^)]*\): t = 0\.00 s \(frame 1\) is almost all dark \(near-black 95\.0%\)/,
+    );
+    const answered = result.structuredContent as {
+      frames: { overlays?: FrameOverlays }[];
+      warnings: { kind: string; frames: number[]; times: number[] }[];
+      warningsChecked: string[];
+    };
+    assert.deepEqual(answered.frames[0]?.overlays, overlays);
+    assert.equal("overlays" in (answered.frames[1] ?? {}), false);
+    // The exposure warning is the only one there: an overlay's is its frame's.
+    assert.deepEqual(
+      answered.warnings.map(({ kind, frames, times }) => ({
+        kind,
+        frames,
+        times,
+      })),
+      [{ kind: "dark", frames: [1], times: [0] }],
+    );
+    assert.deepEqual(answered.warningsChecked, ["exposure"]);
   });
 });
 
