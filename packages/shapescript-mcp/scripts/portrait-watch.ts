@@ -17,9 +17,11 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import * as nodePath from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The film this is an edition of. */
@@ -206,9 +208,20 @@ const taken = (path: string): boolean => {
     throw cause;
   }
 };
-const inside = (parent: string, path: string): boolean => {
-  const rel = relative(parent, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`));
+/** Whether `path` is `parent` or under it, both absolute and as they really
+ *  are. On Windows a path on another volume has no relative spelling, and
+ *  `relative` gives it back whole (a `C:` path from a `D:` one): that is
+ *  outside, as `..` and what begins `../` are, and a name that only begins
+ *  with two dots is not. `paths` is the platform's rules, a parameter so that
+ *  Windows' can be tested anywhere. */
+export const inside = (
+  parent: string,
+  path: string,
+  paths: Pick<typeof nodePath, "relative" | "isAbsolute" | "sep"> = nodePath,
+): boolean => {
+  const rel = paths.relative(parent, path);
+  if (paths.isAbsolute(rel)) return false;
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${paths.sep}`));
 };
 
 /** Writes the edition of the film in `from` into `target`, a directory this
@@ -234,6 +247,10 @@ export function writeEdition(target: string, from = WATCH_DIR): string {
       cause,
     });
   }
+  // A file's name resolves too, and a `mkdir` under one is ENOTDIR on some
+  // systems and ENOENT on Windows: say which it is before making anything.
+  if (!statSync(parent).isDirectory())
+    throw new Error(`${parent} is not a directory to make it in`);
   const dir = join(parent, basename(asked));
   if (inside(realpathSync.native(from), dir))
     throw new Error(`${dir} is inside the wide film's own directory`);
@@ -243,7 +260,8 @@ export function writeEdition(target: string, from = WATCH_DIR): string {
   } catch (cause) {
     if (codeOf(cause) === "EEXIST")
       throw new Error(`${dir} is already there`, { cause });
-    if (codeOf(cause) === "ENOTDIR")
+    // The parent went, or became a file, since it was looked at.
+    if (codeOf(cause) === "ENOTDIR" || codeOf(cause) === "ENOENT")
       throw new Error(`${parent} is not a directory to make it in`, { cause });
     throw cause;
   }

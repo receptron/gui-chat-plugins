@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { describe, it } from "node:test";
 import * as THREE from "three";
 import {
@@ -37,6 +37,7 @@ import {
   PORTRAIT,
   SHOTS,
   WATCH_DIR,
+  inside,
   portraitFiles,
   portraitMovie,
   portraitScene,
@@ -328,6 +329,47 @@ describe("scripts/portrait-watch.ts", () => {
         assert.ok(!existsSync(join(root, "no")));
         assert.equal(readFileSync(join(root, "file"), "utf8"), "mine");
       }));
+
+    // Windows CI: the film on D:, the temporary directory on C:. `relative`
+    // has no way from one volume to another and gives the path back whole,
+    // which begins with no `..` and was taken for a place inside.
+    it("knows another volume is outside, and a boundary from a prefix", () => {
+      type Case = [parent: string, path: string, is: boolean];
+      const movie = String.raw`D:\a\repo\examples\movie`;
+      const film = String.raw`${movie}\watch`;
+      const temp = String.raw`C:\Users\runneradmin\AppData\Local\Temp\portrait-watch-NfEePI\tall`;
+      assert.equal(win32.relative(film, temp), temp);
+      const windows: Case[] = [
+        [film, temp, false],
+        [film, String.raw`C:\a\repo\examples\movie\watch\tall`, false],
+        [film, String.raw`\\server\share\watch\tall`, false],
+        [String.raw`\\server\share\watch`, String.raw`D:\tall`, false],
+        [film, film, true],
+        [film, String.raw`${film}\tall`, true],
+        [film, String.raw`${film}\a\b`, true],
+        [film, String.raw`${film}\..tall`, true],
+        // Names fold on Windows, and either slash separates.
+        [film, String.raw`d:\A\Repo\examples\movie\WATCH\tall`, true],
+        [film, "D:/a/repo/examples/movie/watch/tall", true],
+        [film, movie, false],
+        [film, String.raw`${movie}\tall`, false],
+        [film, String.raw`${movie}\watch-tall`, false],
+        [film, String.raw`${movie}\watch2\tall`, false],
+        [film, String.raw`D:\tall`, false],
+      ];
+      for (const [parent, path, is] of windows)
+        assert.equal(inside(parent, path, win32), is, `${parent} > ${path}`);
+      const elsewhere: Case[] = [
+        ["/film/watch", "/film/watch", true],
+        ["/film/watch", "/film/watch/tall", true],
+        ["/film/watch", "/film/watch/..tall", true],
+        ["/film/watch", "/film/watch-tall", false],
+        ["/film/watch", "/film", false],
+        ["/film/watch", "/tmp/tall", false],
+      ];
+      for (const [parent, path, is] of elsewhere)
+        assert.equal(inside(parent, path, posix), is, `${parent} > ${path}`);
+    });
 
     it("makes nothing for a film it does not fit", () =>
       within(({ root, film }) => {
