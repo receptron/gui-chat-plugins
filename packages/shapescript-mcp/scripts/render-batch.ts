@@ -90,11 +90,22 @@ function shotKey(shot: MovieShot, chunk: Chunk, bytes: string) {
   return { bytes, sourceIn, speed, local };
 }
 
-const transitionKey = ({ kind, frames, ease, direction }: MovieTransition) => ({
+// Everything of a transition that changes its pixels: a `luma` dissolve's
+// order and softness too, or a clip of the other order would be reused.
+const transitionKey = ({
+  kind,
+  frames,
+  ease,
+  direction,
+  order,
+  softness,
+}: MovieTransition) => ({
   kind,
   frames,
   ease,
   direction: direction ?? null,
+  order: order ?? null,
+  softness: softness ?? null,
 });
 
 export interface KeyParts {

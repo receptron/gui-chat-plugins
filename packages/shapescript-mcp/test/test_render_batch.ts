@@ -260,6 +260,31 @@ describe("renderBatch", () => {
     assert.deepEqual(spans(host.renders), [[36, 48]]);
   });
 
+  it("renders a luma transition again when its order or softness changes", async () => {
+    const luma = { kind: "luma", frames: 12 } as const;
+    const withJoin = (transition: object) =>
+      JSON.stringify({ ...SPEC, shots: [A, { ...B, transition }, C] });
+    const { options, movie } = project();
+    writeFileSync(movie, withJoin({ ...luma, order: "bright", softness: 0.2 }));
+    await renderBatch(options, fakeHost());
+    const same = fakeHost();
+    await renderBatch(options, same);
+    assert.equal(same.renders.length, 0);
+    writeFileSync(movie, withJoin({ ...luma, order: "dark", softness: 0.2 }));
+    const order = fakeHost();
+    await renderBatch(options, order);
+    assert.deepEqual(spans(order.renders), [[36, 48]]);
+    writeFileSync(movie, withJoin({ ...luma, order: "dark", softness: 0.6 }));
+    const softness = fakeHost();
+    await renderBatch(options, softness);
+    assert.deepEqual(spans(softness.renders), [[36, 48]]);
+    // Back to the first: its clip is still there.
+    writeFileSync(movie, withJoin({ ...luma, order: "bright", softness: 0.2 }));
+    const back = fakeHost();
+    await renderBatch(options, back);
+    assert.equal(back.renders.length, 0);
+  });
+
   it("renders a shot again when its timing changes", async () => {
     const { options, movie } = project();
     await renderBatch(options, fakeHost());

@@ -123,10 +123,13 @@ that the source exists there, so a later edit can lengthen the shot or a transit
 
 | Key         | Meaning                                                                         |
 | ----------- | ------------------------------------------------------------------------------- |
-| `kind`      | `cut`, `dissolve`, `wipe` or `fadeBlack`.                                       |
+| `kind`      | `cut`, `dissolve`, `wipe`, `fadeBlack` or `luma`.                               |
 | `frames`    | How many frames the two shots share. Required unless the kind is `cut`.         |
 | `direction` | `wipe` only: the way its edge travels. `right` (default), `left`, `down`, `up`. |
 | `ease`      | `linear` (default) or `smooth`, which eases both ends.                          |
+
+A `luma` is a dissolve in the order of the leaving picture's brightness, and takes two keys of its
+own, `order` (`bright` or `dark`) and `softness` (0 to 1): see [LUMA.md](./LUMA.md).
 
 A transition belongs to the shot that arrives. A cut overlaps nothing. The others **overlap**: the
 arriving shot starts `frames` frames before the leaving one ends, both play through the overlap,
@@ -227,6 +230,7 @@ and the frame after wholly the arriving one, so no frame of the overlap repeats 
 | `dissolve`  | 1 − progress           | progress               | 0             | Blends the two pictures by weight.                                                       |
 | `wipe`      | 1 − progress           | progress               | 0             | Shows the arriving shot over that fraction of the frame, its edge moving in `direction`. |
 | `fadeBlack` | max(0, 1 − 2 progress) | max(0, 2 progress − 1) | the remainder | Fades out to black, then in; the two never mix.                                          |
+| `luma`      | 1 − progress           | progress               | 0             | Gives `lumaDissolve` the two pictures and the arriving weight ([LUMA.md](./LUMA.md)).    |
 
 ### Storyboard
 

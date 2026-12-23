@@ -5,6 +5,8 @@
 // shots are two tracks of their own (tracks.ts): subtitles, shown over the
 // picture, and sound cues, heard once the sound is turned on.
 import {
+  DEFAULT_MOVIE_LUMA_SOFTNESS,
+  MOVIE_LUMA_ORDERS,
   MOVIE_TRANSITION_EASES,
   MOVIE_TRANSITIONS,
   MOVIE_WIPE_DIRECTIONS,
@@ -13,6 +15,7 @@ import {
   compileMovie,
   disposeObject3D,
   ensureCsgEngine,
+  lumaDissolve,
   parseShapeScript,
   sampleMovieFrame,
   sceneInfoOf,
@@ -270,6 +273,16 @@ function draw(): void {
     // its share of the frame.
     const alpha =
       !join || (index === 0 && join.kind !== "fadeBlack") ? 1 : layer.weight;
+    if (join?.kind === "luma" && index === 1) {
+      // The leaving shot as painted, the arriving one painted whole, and the
+      // two mixed pixel by pixel in the order of the first's brightness.
+      const mixed = ctx.getImageData(0, 0, WIDTH, HEIGHT);
+      paint(layer);
+      const into = ctx.getImageData(0, 0, WIDTH, HEIGHT);
+      lumaDissolve(mixed, mixed, into, layer.weight, join);
+      ctx.putImageData(mixed, 0, 0);
+      return;
+    }
     ctx.save();
     if (join?.kind === "wipe" && index === 1) {
       const direction = join.direction ?? "right";
@@ -399,6 +412,9 @@ function select(index: number): void {
   input("kind").disabled = index === 0;
   input("overlap").disabled = input("ease").disabled = !join;
   $("direction").hidden = join?.kind !== "wipe";
+  input("order").value = join?.order ?? "bright";
+  input("softness").value = String(join?.softness ?? "");
+  $("order").hidden = $("softness").hidden = join?.kind !== "luma";
   $<HTMLButtonElement>("earlier").disabled = index === 0;
   $<HTMLButtonElement>("later").disabled = index >= timeline.shots.length - 1;
   $<HTMLButtonElement>("remove").disabled = timeline.shots.length < 2;
@@ -994,6 +1010,7 @@ const options = (id: string, values: readonly string[]): void =>
   $(id).replaceChildren(...values.map((value) => new Option(value)));
 options("kind", MOVIE_TRANSITIONS);
 options("direction", MOVIE_WIPE_DIRECTIONS);
+options("order", MOVIE_LUMA_ORDERS);
 options("ease", MOVIE_TRANSITION_EASES);
 
 $("open").onclick = () => {
@@ -1073,16 +1090,28 @@ function changeTransition(): void {
   );
   const ease = input("ease").value as "linear" | "smooth";
   const direction = input("direction").value as "right";
+  const softness =
+    kind === "luma" && shot.transitionIn?.kind === "luma"
+      ? number("softness")
+      : undefined;
   apply((spec) =>
     setTransition(spec, selected, {
       kind,
       frames: (shot.transitionIn && number("overlap")) || Math.max(1, room),
       ...(kind === "wipe" && direction !== "right" ? { direction } : {}),
+      // (A luma's own two, kept only where they are not what it would be
+      // without them; a softness the compiler refuses is refused there.)
+      ...(kind === "luma" && input("order").value === "dark"
+        ? { order: "dark" as const }
+        : {}),
+      ...(softness !== undefined && softness !== DEFAULT_MOVIE_LUMA_SOFTNESS
+        ? { softness }
+        : {}),
       ...(ease === "smooth" ? { ease } : {}),
     }),
   );
 }
-for (const id of ["kind", "overlap", "direction", "ease"])
+for (const id of ["kind", "overlap", "direction", "order", "softness", "ease"])
   $(id).onchange = changeTransition;
 
 $("earlier").onclick = () =>

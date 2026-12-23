@@ -913,6 +913,9 @@ function specOf(timeline: Record<string, unknown>): unknown {
                 ...(arrives.direction === undefined
                   ? {}
                   : { direction: arrives.direction }),
+                ...(arrives.kind === "luma"
+                  ? { order: arrives.order, softness: arrives.softness }
+                  : {}),
               },
             }
           : {}),
@@ -1030,6 +1033,9 @@ export function movieShown(timeline: MovieTimeline, frame: number): MovieShown {
             black: transition.black,
             ...(transition.direction
               ? { direction: transition.direction }
+              : {}),
+            ...(transition.kind === "luma"
+              ? { order: transition.order, softness: transition.softness }
               : {}),
           },
         }

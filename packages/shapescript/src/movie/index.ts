@@ -13,10 +13,14 @@ export {
   sampleMovieFrame,
   sampleMovieStoryboard,
 } from "./sample";
+export { lumaDissolve, MAX_LUMA_PIXELS } from "./luma";
+export type { LumaDissolveOptions, LumaPicture } from "./luma";
 export {
+  DEFAULT_MOVIE_LUMA_SOFTNESS,
   MAX_MOVIE_FPS,
   MAX_MOVIE_SHOTS,
   MAX_MOVIE_SPEED,
+  MOVIE_LUMA_ORDERS,
   MOVIE_TRANSITIONS,
   MOVIE_TRANSITION_EASES,
   MOVIE_WIPE_DIRECTIONS,
@@ -28,6 +32,7 @@ export type {
   MovieFrameTransition,
   MovieHandlesSpec,
   MovieIssue,
+  MovieLumaOrder,
   MovieOverlapKind,
   MovieScene,
   MovieSceneSpec,

@@ -13,6 +13,7 @@ description: ShapeScript の短編動画や製品広告を、絵コンテから�
 2. 場面を `.shape` にし、編集を `.movie.json` にする。[編集形式](../../docs/TIMELINE.md)と[カメラの例](../../CAMERA-SHOTS.md)を参照する。MCP の `list_shots`、`search_shots`、`get_shot` でカメラの記述を作り、`get_timeline` で尺を確認できる。
 3. 総フレーム数は各ショットの長さの合計から重なりを引く。転換は後から入るショットに指定する。音楽に合わせる場合、1 拍は `fps × 60 ÷ tempo` フレーム。端数は曲の先頭からの累計で丸める。
 4. [文字と図解](../../OVERLAYS.md)は画面比ごとに確認する。音は曲の `.shape`、WAV、複数音源の `.cues.json` で指定できる。複数ショットの場面内の音が自動で混ざるとは限らない。
+5. 転換は `cut` / `dissolve` / `wipe` / `fadeBlack` / `luma`。`luma` は去るショットの明るさの順に進むディゾルブで、`order` (`bright` か `dark`) と `softness` (0〜1) を [LUMA](../../docs/LUMA.md) に従って指定する。作例は `luma.movie.json`。
 
 ## 作例で試写する
 
@@ -33,6 +34,14 @@ node --import tsx scripts/review-movie.ts draft.mp4
 | `hero`     | 全体像と製品名               | 132      | 588  |
 
 24 fps で 756 フレームから 3 回の転換を各 12 フレーム引くと、720 フレームで 30 秒。96 拍/分では 1 拍 15 フレーム。最後の転換が終わる 600 フレーム目で曲調が変わる。
+
+## エディタで直す
+
+[動画エディタ](../../../shapescript-mcp/editor/README.md) (`yarn editor`) でショットの並べ替え、長さ、転換 (`luma` の `order` と `softness` を含む) を画面で直せる。
+
+- カメラ: **Camera** で動きを検索して選び、**Try** でステージ上だけで試す (**Cancel** か他の編集で元に戻る)。良ければ **Apply** で反映する。Apply は取り消せる編集。
+- 音: 字幕 (`.vtt`) と音のきっかけ (`.cues.json`) のトラックがある。**Sound: off** を **on** にして **Play** すると、きっかけの音を再生位置から聞ける。場面自体の音は鳴らず、きっかけだけが鳴る。
+- オフライン: `yarn editor:build` の後に `yarn editor:export -o 新しい名前.html` で、サーバーもネットワークも要らない 1 ファイルのエディタを書き出せる ([手順](../../../shapescript-mcp/EDITOR-EXPORT.md))。`--watch` で NOVA / 01 の作例を同梱する。既存のファイルは `--force` なしでは置き換えない。
 
 ## 見て直す
 

@@ -76,7 +76,7 @@ export const cameraTools = [
   {
     name: TIMELINE_TOOL,
     title: "Compile a movie timeline",
-    description: `Compiles a movie given as JSON ({ fps, scenes: [{ name, source, duration? }], shots: [{ scene, in?, out?, frames?, speed?, handles?, transition? }] }) to whole frames, and returns JSON { timeline, storyboard }: every shot's first and one-past-last frame and source times, the transitions (dissolve, wipe, fadeBlack) that overlap them, and for each shot the frames that stand for it with the source time to draw each at. A movie with mistakes is not compiled: every one is returned with its path (\`shots[2].transition.frames\`). Scene sources are names only: nothing is opened, built or drawn. At most ${MOST_TIMELINE_SHOTS} shots.`,
+    description: `Compiles a movie given as JSON ({ fps, scenes: [{ name, source, duration? }], shots: [{ scene, in?, out?, frames?, speed?, handles?, transition? }] }) to whole frames, and returns JSON { timeline, storyboard }: every shot's first and one-past-last frame and source times, the transitions (dissolve, wipe, fadeBlack, luma) that overlap them, and for each shot the frames that stand for it with the source time to draw each at. A movie with mistakes is not compiled: every one is returned with its path (\`shots[2].transition.frames\`). Scene sources are names only: nothing is opened, built or drawn. At most ${MOST_TIMELINE_SHOTS} shots.`,
     inputSchema: {
       type: "object",
       properties: {

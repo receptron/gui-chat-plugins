@@ -5,9 +5,11 @@
 
 import { speedArea } from "./speed";
 import {
+  DEFAULT_MOVIE_LUMA_SOFTNESS,
   MAX_MOVIE_FPS,
   MAX_MOVIE_SHOTS,
   MAX_MOVIE_SPEED,
+  MOVIE_LUMA_ORDERS,
   MOVIE_TRANSITIONS,
   MOVIE_TRANSITION_EASES,
   MOVIE_WIPE_DIRECTIONS,
@@ -15,6 +17,7 @@ import {
 import type {
   MovieCompileOptions,
   MovieIssue,
+  MovieLumaOrder,
   MovieOverlapKind,
   MovieScene,
   MovieShot,
@@ -68,6 +71,8 @@ interface PlannedTransition {
   frames: number;
   ease: MovieTransitionEase;
   direction?: MovieWipeDirection;
+  order?: MovieLumaOrder;
+  softness?: number;
 }
 
 interface Plan {
@@ -262,8 +267,13 @@ function planTransition(
     fail(path, "A transition is an object with a kind.");
     return null;
   }
-  checkKeys(raw, ["kind", "frames", "direction", "ease"], path, fail);
-  const { kind, frames, direction, ease } = raw;
+  checkKeys(
+    raw,
+    ["kind", "frames", "direction", "order", "softness", "ease"],
+    path,
+    fail,
+  );
+  const { kind, frames, direction, order, softness, ease } = raw;
   if (!isOneOf<MovieTransitionKind>(MOVIE_TRANSITIONS, kind)) {
     fail(`${path}.kind`, `kind is one of ${MOVIE_TRANSITIONS.join(", ")}.`);
     return null;
@@ -288,6 +298,22 @@ function planTransition(
       return null;
     }
   }
+  if (kind !== "luma" && (order !== undefined || softness !== undefined)) {
+    const key = order === undefined ? "softness" : "order";
+    fail(`${path}.${key}`, `Only a luma dissolve has ${key}.`);
+    return null;
+  }
+  if (order !== undefined && !isOneOf(MOVIE_LUMA_ORDERS, order)) {
+    fail(`${path}.order`, `order is one of ${MOVIE_LUMA_ORDERS.join(", ")}.`);
+    return null;
+  }
+  if (
+    softness !== undefined &&
+    !(typeof softness === "number" && softness >= 0 && softness <= 1)
+  ) {
+    fail(`${path}.softness`, "softness is a number from 0 to 1.");
+    return null;
+  }
   if (kind === "cut") {
     if (frames !== undefined && frames !== 0) {
       fail(`${path}.frames`, "A cut shares no frames.");
@@ -306,6 +332,12 @@ function planTransition(
     frames,
     ease: ease ?? "linear",
     ...(kind === "wipe" ? { direction: direction ?? "right" } : {}),
+    ...(kind === "luma"
+      ? {
+          order: order ?? "bright",
+          softness: softness ?? DEFAULT_MOVIE_LUMA_SOFTNESS,
+        }
+      : {}),
   };
 }
 
@@ -534,7 +566,7 @@ function layOut(
     end = start + plan.frames;
     let transitionIn: MovieTransition | null = null;
     if (plan.transition !== null && previous !== undefined) {
-      const { direction } = plan.transition;
+      const { direction, order, softness } = plan.transition;
       transitionIn = {
         kind: plan.transition.kind,
         from: index - 1,
@@ -544,6 +576,7 @@ function layOut(
         frames: overlap,
         ease: plan.transition.ease,
         ...(direction === undefined ? {} : { direction }),
+        ...(order === undefined ? {} : { order, softness }),
       };
       previous.transitionOut = transitionIn;
       transitions.push(transitionIn);

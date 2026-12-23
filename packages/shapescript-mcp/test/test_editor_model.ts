@@ -154,6 +154,22 @@ test("a transition is set, changed and taken away", () => {
     assert.equal("transition" in (plain.shots[1] ?? {}), false);
     assert.equal(compileMovie(plain).frames, 296 + 12);
   }
+  // A luma dissolve is as long as the dissolve it replaces, and is written
+  // back with what was said of it and no more.
+  const luma = setTransition(spec, 1, { kind: "luma", frames: 12 });
+  assert.equal(compileMovie(luma).frames, 296);
+  assert.equal(compileMovie(luma).shots[1]?.transitionIn?.order, "bright");
+  assert.deepEqual(JSON.parse(serializeMovie(luma)).shots[1].transition, {
+    kind: "luma",
+    frames: 12,
+  });
+  assert.throws(
+    () =>
+      compileMovie(
+        setTransition(spec, 1, { kind: "luma", frames: 12, softness: 2 }),
+      ),
+    /softness is a number from 0 to 1/,
+  );
   // The compiler refuses what does not fit; the editor shows why.
   assert.throws(
     () =>

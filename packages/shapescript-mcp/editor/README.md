@@ -40,6 +40,7 @@ yarn workspace @gui-chat-plugin/shapescript-mcp verify-editor   # tries it in Ch
 | Trim                   | Drag a shot's left or right end, or type **In** (seconds) and **Frames**.     |
 | Change speed           | Type **Speed**: the shot plays the same span of its source in more or fewer.  |
 | Set a transition       | Choose its kind, frames, ease, and a wipe's direction, for the selected shot. |
+| Set a luma dissolve    | Kind `luma`, then what goes first (`bright`, `dark`) and its softness, 0–1.   |
 | Rename a shot          | Type **Name**. Emptied, the shot has the name of its place (`shot-3`).        |
 | Duplicate a shot       | **Duplicate**: the copy plays straight after it.                              |
 | Add a shot             | Choose a scene by **New shot of**, then **Insert after** (the selected shot). |
