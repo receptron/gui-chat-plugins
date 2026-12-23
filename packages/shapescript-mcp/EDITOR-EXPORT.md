@@ -16,7 +16,12 @@ node scripts/verify-editor-export.mjs /tmp/NOVA-Editor.html --screenshot /tmp/NO
 The workspace packages the editor imports must be built first (`yarn build` at the root), as for
 `yarn editor`. Export again after any change to the editor: the file is a copy, not a link.
 
-- `-o <file.html>`: where to write. The default is inside `editor/dist`, which git ignores.
+- `-o <file.html>`: where to write, which must be an `.html` file. The default is inside
+  `editor/dist`, which git ignores.
+- `--force`: replace the file if it is already there. Without it the export writes only a file
+  that does not exist yet, and stops (exit 1) at one that does, the default one included: so a
+  second `yarn editor:export` needs `--force`.
+- Anything else on the command line is refused with the usage.
 - `--watch`: also embeds the example film of this repository,
   `packages/shapescript/examples/movie/watch` (**NOVA / 01**): `watch.movie.json` and the four
   shapes its scenes name (`macro`, `assembly`, `orbit`, `hero`). The page then has one more button,

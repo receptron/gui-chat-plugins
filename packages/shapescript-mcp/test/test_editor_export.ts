@@ -5,14 +5,23 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   bundleScript,
   dataBlock,
   exportPage,
+  parseArgs,
   readExample,
+  writeExport,
 } from "../scripts/export-editor.mjs";
 import {
   EXAMPLE_ID,
@@ -107,6 +116,89 @@ describe("the script of the exported page", () => {
       assert.match(script, /the synth/);
       assert.match(script, /manifold is not in the exported editor/);
       exportPage({ page: PAGE, script });
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+});
+
+describe("the command line of the export", () => {
+  it("takes --watch, --force and -o <file.html>, in any order", () => {
+    const plain = parseArgs([]);
+    assert.equal(plain.watch, false);
+    assert.equal(plain.force, false);
+    assert.match(plain.out, /editor[\\/]dist[\\/]movie-editor\.html$/);
+    assert.deepEqual(parseArgs(["--force", "-o", "a/b.HTML", "--watch"]), {
+      watch: true,
+      force: true,
+      out: resolve("a/b.HTML"),
+    });
+  });
+
+  it("refuses what it does not know, the first argument too", () => {
+    for (const args of [
+      ["out.html"], // was taken for -o's value when there was no -o
+      ["--wath"],
+      ["--watch", "extra"],
+      ["-o", "a.html", "b.html"],
+      ["-o", "a.html", "-o", "b.html"],
+      ["--watch", "--watch"],
+      ["-o"],
+      ["-o", ""],
+    ])
+      assert.throws(() => parseArgs(args), /^Error: usage:/, args.join(" "));
+  });
+
+  it("refuses a destination that is not an .html file", () => {
+    for (const out of [
+      "movie.json",
+      "watch.movie.json",
+      "page.html.txt",
+      "html",
+      ".html",
+      "dir/.html",
+      "--watch",
+    ])
+      assert.throws(() => parseArgs(["-o", out]), /an \.html file/, out);
+  });
+});
+
+describe("the exported file", () => {
+  it("is not written over one that exists, unless forced", () => {
+    const dir = mkdtempSync(join(tmpdir(), "editor-export-"));
+    try {
+      const out = join(dir, "page.html");
+      writeExport(out, "first");
+      assert.equal(readFileSync(out, "utf8"), "first");
+      assert.throws(() => writeExport(out, "second"), /exists: --force/);
+      assert.equal(readFileSync(out, "utf8"), "first");
+      writeExport(out, "third", true);
+      assert.equal(readFileSync(out, "utf8"), "third");
+      // Another failure is not said to be a file that exists.
+      assert.throws(
+        () => writeExport(join(dir, "none", "page.html"), "x"),
+        /ENOENT/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("is exported by the script run through a link to it", () => {
+    // As on macOS, where /tmp is a link: Node names the module by its real
+    // path, and the script must still know it is the one being run. (The
+    // argument is refused before anything is read or written.)
+    const dir = mkdtempSync(join(tmpdir(), "editor-export-"));
+    try {
+      const link = join(dir, "scripts");
+      symlinkSync(join(import.meta.dirname, "../scripts"), link, "junction");
+      const run = spawnSync(
+        process.execPath,
+        [join(link, "export-editor.mjs"), "out.html"],
+        { encoding: "utf8" },
+      );
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stderr, /^usage:/);
     } finally {
       rmSync(dir, { recursive: true });
     }

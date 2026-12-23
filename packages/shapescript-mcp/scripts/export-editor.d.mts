@@ -12,3 +12,9 @@ export function exportPage(parts: {
   script: string;
   example?: unknown;
 }): string;
+export function parseArgs(args: string[]): {
+  watch: boolean;
+  force: boolean;
+  out: string;
+};
+export function writeExport(out: string, html: string, force?: boolean): void;

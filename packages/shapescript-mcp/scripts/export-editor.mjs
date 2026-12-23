@@ -4,9 +4,9 @@
 // content security policy that lets the page fetch nothing and run no script
 // but that one. `--watch` adds the NOVA / 01 example as data (EDITOR-EXPORT.md).
 //
-//   node scripts/export-editor.mjs [--watch] [-o <file.html>]
+//   node scripts/export-editor.mjs [--watch] [--force] [-o <file.html>]
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -132,19 +132,69 @@ export function exportPage({ page, script, example }) {
     .replace(external, () => `${data}<script type="module">${code}</script>`);
 }
 
+const USAGE =
+  "usage: node scripts/export-editor.mjs [--watch] [--force] [-o <file.html>]";
+
+/** What the command line asks for. Every argument must be one it knows (the
+ *  first one too, with or without `-o`), and the file must be an .html one.
+ *
+ * @param {string[]} args
+ * @returns {{ watch: boolean, force: boolean, out: string }}
+ */
+export function parseArgs(args) {
+  let watch = false;
+  let force = false;
+  let out;
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at];
+    if (arg === "--watch" && !watch) watch = true;
+    else if (arg === "--force" && !force) force = true;
+    else if (arg === "-o" && out === undefined && args[at + 1])
+      out = args[++at];
+    else throw new Error(USAGE);
+  }
+  if (out !== undefined && !/[^\\/]\.html$/i.test(out))
+    throw new Error(`${out}: the export is an .html file\n${USAGE}`);
+  return {
+    watch,
+    force,
+    out: resolve(out ?? join(here, "editor/dist/movie-editor.html")),
+  };
+}
+
+/** Writes the page. A file already there is left as it is (the file is made
+ *  only if no other is, in one step) unless `force` says to replace it.
+ *
+ * @param {string} out
+ * @param {string} html
+ * @param {boolean} [force]
+ */
+export function writeExport(out, html, force = false) {
+  try {
+    writeFileSync(out, html, { flag: force ? "w" : "wx" });
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+    throw new Error(`${out} exists: --force replaces it`, { cause: error });
+  }
+}
+
+/** Whether `script` is the file this module is, by whatever path it was run
+ *  (macOS's /tmp is a link to /private/tmp, and Node names the module by the
+ *  real one).
+ *
+ * @param {string | undefined} script process.argv[1]
+ */
+function isMain(script) {
+  if (!script) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(script)).href;
+  } catch {
+    return false;
+  }
+}
+
 async function main(args) {
-  const watch = args.includes("--watch");
-  const at = args.indexOf("-o");
-  const out = resolve(
-    at < 0 ? join(here, "editor/dist/movie-editor.html") : (args[at + 1] ?? ""),
-  );
-  const unknown = args.filter(
-    (arg, index) => arg !== "--watch" && arg !== "-o" && index !== at + 1,
-  );
-  if (unknown.length || (at >= 0 && !args[at + 1]))
-    throw new Error(
-      "usage: node scripts/export-editor.mjs [--watch] [-o <file.html>]",
-    );
+  const { watch, force, out } = parseArgs(args);
   const dist = join(here, "editor/dist");
   let page;
   try {
@@ -160,13 +210,13 @@ async function main(args) {
     script: await bundleScript(join(dist, src)),
     example: watch ? readExample(WATCH, "watch.movie.json") : undefined,
   });
-  writeFileSync(out, html);
+  writeExport(out, html, force);
   console.log(
     `${basename(out)}  ${(Buffer.byteLength(html) / 1024).toFixed(0)} kB${watch ? "  (with the NOVA / 01 example)" : ""}\n${out}`,
   );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
+if (isMain(process.argv[1]))
   main(process.argv.slice(2)).catch((error) => {
     console.error(error.message);
     process.exit(1);
