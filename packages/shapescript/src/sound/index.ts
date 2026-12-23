@@ -46,22 +46,9 @@ export {
   hasModelSound,
   mixModelAudio,
   renderModelAudio,
-  renderMusic,
   type MixInput,
   type MixedSound,
 } from "./mix";
-export {
-  MOVIE_AUDIO_FADE,
-  MOVIE_AUDIO_MAX_FPS,
-  MOVIE_AUDIO_MAX_SAMPLES,
-  MOVIE_AUDIO_MAX_SECONDS,
-  mixMovieAudio,
-  movieFrameCount,
-  renderMovieAudio,
-  type MovieAudio,
-  type MovieAudioOptions,
-  type MovieAudioScene,
-} from "./movie";
 export {
   createYomiVoices,
   YOMI_WORKER_URL,

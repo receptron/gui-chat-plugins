@@ -144,22 +144,6 @@ export function mixModelAudio({
   return { audio: [left, right], sampleRate };
 }
 
-/** A score as sound, where this runs (a page, or Node): by `render` where
- *  one is given, else by JingleScript's synthesizer, loaded on first use.
- *  The same score gives the same samples, to the last bit. */
-export async function renderMusic(
-  score: JingleScore,
-  render?: (score: JingleScore) => Promise<MixedSound>,
-): Promise<MixedSound> {
-  if (render) return render(score);
-  const { render: synth } = await import("./synth");
-  const { audio, sampleRate } = await synth(score);
-  return {
-    audio: audio as [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>],
-    sampleRate,
-  };
-}
-
 /** A model's sound, rendered where this runs (a page, or Node): its music
  *  by JingleScript's synthesizer (`render`, loaded on first use) and its
  *  recorded lines, mixed. Null for a model with neither. The device's own
@@ -173,9 +157,18 @@ export async function renderModelAudio(
     info.dialogue?.lines.some((line) => lineAudioOf(line) !== undefined) ??
     false;
   if (!info.jingle && !recorded) return null;
-  const music = info.jingle
-    ? await renderMusic(info.jingle, render)
-    : undefined;
+  let music: MixedSound | undefined;
+  if (info.jingle) {
+    if (render) music = await render(info.jingle);
+    else {
+      const { render: synth } = await import("./synth");
+      const { audio, sampleRate } = await synth(info.jingle);
+      music = {
+        audio: audio as [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>],
+        sampleRate,
+      };
+    }
+  }
   return mixModelAudio({
     duration,
     ...(music ? { music } : {}),
