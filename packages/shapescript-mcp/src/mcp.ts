@@ -13,6 +13,7 @@ import { overlapAdvice } from "./overlap";
 import { physicsRule, rampExample, physicsAdvice } from "./physicsAdvice";
 import type { Object3D } from "three";
 import {
+  animationOf,
   astToThreeJS,
   describeJingle,
   describeOmissions,
@@ -76,7 +77,17 @@ import {
   type AnimationHost,
 } from "./animation";
 import { MOTION_INPUT_SCHEMA, motionInfo } from "./motionInfo";
-import { cameraCall, cameraTools } from "./camera";
+import {
+  EXPLODED_VIEW_TOOL,
+  explodedViewCall,
+  explodedViewTool,
+} from "./assembly";
+import {
+  cameraCall,
+  cameraTools,
+  scriptTimeline,
+  TIMELINE_TOOL,
+} from "./camera";
 import {
   hasDialogue,
   inlineYomi,
@@ -799,8 +810,12 @@ const TOOLS = [
     inputSchema: MOTION_INPUT_SCHEMA,
     annotations: reads,
   },
-  // Camera shots and the movie timeline (./camera): computed, nothing built.
-  ...cameraTools.map((tool) => ({ ...tool, annotations: reads })),
+  // Camera shots and one script's camera timeline (./camera): nothing shown.
+  // An exploded view written from parts (./assembly): source, not built.
+  ...[...cameraTools, explodedViewTool].map((tool) => ({
+    ...tool,
+    annotations: reads,
+  })),
 ];
 
 /** Opening a shared model: offered where models are kept. */
@@ -1260,6 +1275,73 @@ function diagnosed(
   };
 }
 
+/** A tool's `script` as the source to parse, or why it is not read: it is no
+ *  source, or more than is built here. */
+function sourceOf(
+  script: unknown,
+): { ok: true; script: string } | { ok: false; error: ShapeScriptDiagnostic } {
+  if (typeof script !== "string" || script.trim() === "")
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_ARGUMENT",
+        message: "`script` is required: the ShapeScript source, as a string",
+      },
+    };
+  if (new TextEncoder().encode(script).length > MOST_SCRIPT_BYTES)
+    return {
+      ok: false,
+      error: {
+        code: "LIMIT_EXCEEDED",
+        message: `The script is longer than ${MOST_SCRIPT_BYTES} bytes. Use loops and \`define\` rather than writing each part out.`,
+      },
+    };
+  return { ok: true, script };
+}
+
+/**
+ * The camera timeline of ONE script (`get_timeline`): the script is parsed
+ * and built once, as `build` does it and within the same limits, and what
+ * its `camera` does when is read off the model (./camera). No picture is
+ * drawn and nothing is kept.
+ */
+async function timeline(
+  args: Record<string, unknown>,
+  env: McpEnv,
+): Promise<ToolResult> {
+  const read = sourceOf(args.script);
+  const unread = (error: ShapeScriptDiagnostic): ToolResult =>
+    text(
+      `No timeline was read: the script does not build${where(error)}: ${error.message}`,
+      { isError: true, structuredContent: { error } },
+    );
+  if (!read.ok) return unread(read.error);
+  let group: Object3D;
+  try {
+    group = astToThreeJS(parseShapeScript(read.script), {
+      fonts: await loadFonts(read.script, env.fontFetch),
+      textures: env.textures ?? {},
+      drawTextures: "mapped",
+      // (An avatar is stood in for, as everywhere here: its motions' lengths
+      // are the real ones.)
+      vrm: standIn().library,
+    });
+  } catch (cause) {
+    return unread(diagnosed(cause, "EVALUATION_ERROR"));
+  }
+  try {
+    const info = sceneInfoOf(group);
+    const value = scriptTimeline(
+      info.camera,
+      animationOf(group)?.duration ?? 0,
+      info.warnings,
+    );
+    return text(JSON.stringify(value), { structuredContent: value });
+  } finally {
+    release(group);
+  }
+}
+
 /**
  * Builds a script once, with the engine's own parser and converter, and reads
  * off it what the engine's tool would say (the report in sentences, the
@@ -1267,7 +1349,7 @@ function diagnosed(
  * there is no file layer here.
  */
 async function build(
-  script: unknown,
+  given: unknown,
   /** Which picture: the four views an assistant looks at, a card, or none. */
   picture: "sheet" | "card" | "none" = "sheet",
   /** The deployment's textures (`McpEnv.textures`). */
@@ -1289,22 +1371,9 @@ async function build(
   } catch (cause) {
     return { ok: false, error: diagnosed(cause, "INVALID_ARGUMENT") };
   }
-  if (typeof script !== "string" || script.trim() === "")
-    return {
-      ok: false,
-      error: {
-        code: "INVALID_ARGUMENT",
-        message: "`script` is required: the ShapeScript source, as a string",
-      },
-    };
-  if (new TextEncoder().encode(script).length > MOST_SCRIPT_BYTES)
-    return {
-      ok: false,
-      error: {
-        code: "LIMIT_EXCEEDED",
-        message: `The script is longer than ${MOST_SCRIPT_BYTES} bytes. Use loops and \`define\` rather than writing each part out.`,
-      },
-    };
+  const read = sourceOf(given);
+  if (!read.ok) return read;
+  const { script } = read;
   let nodes: ReturnType<typeof parseShapeScript>;
   let fonts: Faces;
   let group: Object3D;
@@ -2495,7 +2564,11 @@ async function dispatch(
         characters: castFor(Boolean(env.searchAvatars)),
       }),
     );
-  const camera = cameraCall(name, args);
+  if (name === TIMELINE_TOOL) return timeline(args, calling.env);
+  const camera =
+    name === EXPLODED_VIEW_TOOL
+      ? explodedViewCall(args, MOST_SCRIPT_BYTES)
+      : cameraCall(name, args);
   if (camera)
     return camera.ok
       ? text(JSON.stringify(camera.value), { structuredContent: camera.value })

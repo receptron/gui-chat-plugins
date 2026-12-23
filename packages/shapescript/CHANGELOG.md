@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explodedView and matchCut, which write plain `animate` and `camera` blocks for one script. See ASSEMBLY.md.
+
+- A built camera or light says which channels open with the block's own line (`stage.opens`).
+
 - Load self-contained GLBs with loadGlb and place them with model "file.glb".
 
 - Add golf turf with mowing patterns, graded greens, bunkers and seekable putts.

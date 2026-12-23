@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Add list_shots, search_shots and get_shot for the camera shot library and get_timeline, which compiles a JSON movie to whole frames with a storyboard. See CAMERA-MCP.md.
+- Add list_shots, search_shots and get_shot for the camera shot library and get_timeline, which reads the key times, cuts and duration of one script's camera. See CAMERA-MCP.md.
+
+- Add get_exploded_view, which writes named parts as `animate` blocks that fly apart and come back. It only writes source: at most 64 parts and 200 000 bytes.
 
 - View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
 

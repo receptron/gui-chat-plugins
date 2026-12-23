@@ -71,6 +71,9 @@ export interface StageCamera {
   fill?: StageChannel;
   /** The names its `target`s followed, as written, each once. */
   follows: string[];
+  /** The channels whose first time (0 s) is the block's own line, not a
+   *  `key` of it. */
+  opens?: string[];
   /** How many keys, cuts, and the time of its last key. */
   keys: number;
   cutCount: number;

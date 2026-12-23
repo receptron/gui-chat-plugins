@@ -1,27 +1,24 @@
-// Camera shots and the movie timeline over MCP: the library listed, searched
-// and written out as a `camera` block that builds, and a JSON movie compiled
-// to whole frames with its storyboard.
+// Camera shots and a script's camera timeline over MCP: the library listed,
+// searched and written out as a `camera` block that builds, and the key
+// times, cuts and duration of ONE script read off it as it is built.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CAMERA_SHOT_NAMES,
   cameraShot,
-  compileMovie,
   getCameraShot,
-  sampleMovieStoryboard,
-  type MovieSpec,
 } from "@gui-chat-plugin/shapescript";
 import {
   CHECK_TOOL,
   GET_SHOT_TOOL,
   LIST_SHOTS_TOOL,
-  MOST_PANELS_PER_SHOT,
-  MOST_TIMELINE_SHOTS,
+  MOST_SCRIPT_BYTES,
   SEARCH_SHOTS_TOOL,
   TIMELINE_TOOL,
   serve,
   type McpEnv,
+  type ScriptTimeline,
   type ToolResult,
 } from "../src/index";
 
@@ -82,32 +79,15 @@ type Shot = {
   issues?: string[];
 };
 
-const MOVIE: MovieSpec = {
-  name: "Reel",
-  fps: 24,
-  scenes: [
-    { name: "garden", source: "garden.shape" },
-    { name: "impacts", source: "impacts.shape", duration: 4 },
-  ],
-  shots: [
-    { name: "establish", scene: "garden", frames: 72 },
-    {
-      name: "swing",
-      scene: "impacts",
-      in: 0.5,
-      out: 3.5,
-      transition: { kind: "dissolve", frames: 12 },
-    },
-    {
-      name: "close",
-      scene: "garden",
-      in: 2,
-      frames: 48,
-      speed: 0.5,
-      transition: { kind: "fadeBlack", frames: 24, ease: "smooth" },
-    },
-  ],
-};
+/** A cube that slides for `seconds`, named "lead". */
+const lead = (seconds: number): string => `animate {
+    name "lead"
+    key 0 position 0 0 0
+    key ${seconds} position 2 0 0
+    cube {
+        size 1
+    }
+}`;
 
 describe("the camera tools", () => {
   it("are listed for every deployment, read-only and without a view", async () => {
@@ -239,111 +219,181 @@ describe("get_shot", () => {
 });
 
 describe("get_timeline", () => {
-  type Compiled = {
-    timeline: ReturnType<typeof compileMovie>;
-    storyboard: ReturnType<typeof sampleMovieStoryboard>;
-  };
+  const timelineOf = (script: string) =>
+    answered<ScriptTimeline>(TIMELINE_TOOL, { script });
 
-  it("compiles a movie to whole frames, with a panel for each shot", async () => {
-    const { timeline, storyboard } = await answered<Compiled>(TIMELINE_TOOL, {
-      movie: MOVIE,
-    });
-    const expected = compileMovie(MOVIE);
-    assert.deepEqual(timeline, JSON.parse(JSON.stringify(expected)));
-    assert.deepEqual(storyboard, sampleMovieStoryboard(expected));
-    // The numbers themselves: 72 frames, then 72 that share 12 with them,
-    // then 48 that share 24.
-    assert.equal(timeline.fps, 24);
-    assert.equal(timeline.frames, 72 + 72 - 12 + 48 - 24);
-    assert.deepEqual(
-      timeline.shots.map(({ name, start, end }) => [name, start, end]),
-      [
-        ["establish", 0, 72],
-        ["swing", 60, 132],
-        ["close", 108, 156],
-      ],
-    );
-    assert.deepEqual(
-      timeline.transitions.map(({ kind, start, end }) => [kind, start, end]),
-      [
-        ["dissolve", 60, 72],
-        ["fadeBlack", 108, 132],
-      ],
-    );
-    assert.deepEqual(
-      storyboard.map((panel) => panel.name),
-      ["establish", "swing", "close"],
-    );
-    for (const panel of storyboard) {
-      const shot = timeline.shots[panel.shot];
-      assert.ok(shot && panel.frame >= shot.start && panel.frame < shot.end);
-    }
-  });
-
-  it("gives as many panels per shot as asked for", async () => {
-    const { storyboard } = await answered<Compiled>(TIMELINE_TOOL, {
-      movie: MOVIE,
-      perShot: 3,
-    });
-    assert.equal(storyboard.length, MOVIE.shots.length * 3);
-    assert.deepEqual(
-      storyboard.map((panel) => panel.panel),
-      storyboard.map((_, index) => index),
-    );
-  });
-
-  it("checks shots against the durations a host measured", async () => {
-    const { words, data } = await refused(TIMELINE_TOOL, {
-      movie: MOVIE,
-      durations: { impacts: 2 },
-    });
-    assert.match(words, /No timeline was compiled/);
-    const issues = data?.issues as { path: string; message: string }[];
-    assert.ok(issues.some((issue) => issue.path.startsWith("shots[1]")));
-  });
-
-  it("returns every mistake with its path and compiles nothing", async () => {
-    const { words, data } = await refused(TIMELINE_TOOL, {
-      movie: {
-        ...MOVIE,
-        title: "Reel",
-        shots: [{ scene: "nowhere", frames: 10, frame: 1 }],
-      },
-    });
-    const paths = (data?.issues as { path: string }[]).map(({ path }) => path);
-    for (const path of ["title", "shots[0].frame", "shots[0].scene"]) {
-      assert.ok(paths.includes(path), words);
-      assert.ok(words.includes(`- ${path}: `), words);
-    }
-    assert.equal("timeline" in (data ?? {}), false);
-  });
-
-  it("refuses what is not a movie, and more than it compiles", async () => {
-    const shot = { scene: "garden", frames: 1 };
-    for (const args of [
-      {},
-      { movie: "{}" },
-      { movie: [MOVIE] },
-      { movie: MOVIE, durations: [4] },
-      { movie: MOVIE, perShot: 0 },
-      { movie: MOVIE, perShot: 1.5 },
-      { movie: MOVIE, perShot: MOST_PANELS_PER_SHOT + 1 },
-      {
-        movie: {
-          ...MOVIE,
-          shots: Array.from({ length: MOST_TIMELINE_SHOTS + 1 }, () => shot),
+  it("takes one script and nothing else", async () => {
+    const { tools } = await ask<{
+      tools: { name: string; inputSchema: Record<string, unknown> }[];
+    }>("tools/list");
+    const tool = tools.find((one) => one.name === TIMELINE_TOOL);
+    assert.deepEqual(tool?.inputSchema, {
+      type: "object",
+      properties: {
+        script: {
+          type: "string",
+          minLength: 1,
+          description: "The ShapeScript source: one script, whole.",
         },
       },
-    ]) {
-      const { words } = await refused(TIMELINE_TOOL, args);
-      assert.match(words, /^No timeline was compiled/, JSON.stringify(args));
-    }
-    const most = await answered<Compiled>(TIMELINE_TOOL, {
-      movie: {
-        ...MOVIE,
-        shots: Array.from({ length: MOST_TIMELINE_SHOTS }, () => shot),
-      },
+      required: ["script"],
+      additionalProperties: false,
     });
-    assert.equal(most.timeline.frames, MOST_TIMELINE_SHOTS);
+  });
+
+  it("reads the camera's key times and cuts, and the model's duration", async () => {
+    const read = await timelineOf(`${lead(6)}
+camera {
+    position 0 2 8
+    target "lead"
+    key 1 position 0 2 8
+    key 3 position 4 2 6 fov 0.2
+    key 3 cut position -4 2 6
+    key 5 position 0 3 9
+}`);
+    assert.deepEqual(read, {
+      duration: 6,
+      camera: {
+        ease: "linear",
+        // (The block's own `position` and `target` lines are where it opens,
+        // not keys.)
+        keys: [
+          { time: 1, cut: false, sets: ["position"] },
+          { time: 3, cut: false, sets: ["position", "fov"] },
+          { time: 3, cut: true, sets: ["position"] },
+          { time: 5, cut: false, sets: ["position"] },
+        ],
+        cuts: [3],
+        end: 5,
+        follows: ["lead"],
+      },
+      warnings: [],
+    });
+  });
+
+  it("tells the block's own lines from its keys, whatever a key gave", async () => {
+    const keysOf = async (...lines: string[]) =>
+      (
+        await timelineOf(
+          `${lead(4)}\ncamera {\n${lines.map((line) => `    ${line}`).join("\n")}\n}`,
+        )
+      ).camera?.keys;
+    // A key that named nothing in the model gave nothing: the opening is
+    // still no key.
+    assert.deepEqual(
+      await keysOf(
+        "position 0 2 8",
+        'key 1 target "nobody"',
+        "key 2 position 0 2 4",
+      ),
+      [{ time: 2, cut: false, sets: ["position"] }],
+    );
+    // A key at 0 s beside an own line of something else: the key gives what
+    // it wrote, and no more.
+    assert.deepEqual(
+      await keysOf("position 0 2 8", "key 0 fov 0.2", "key 2 position 0 2 4"),
+      [
+        { time: 0, cut: false, sets: ["fov"] },
+        { time: 2, cut: false, sets: ["position"] },
+      ],
+    );
+    // A key at 0 s of what the block's own line also gives is the key.
+    assert.deepEqual(
+      await keysOf("position 0 2 8", "key 0 position 0 2 6", "key 2 fov 0.2"),
+      [
+        { time: 0, cut: false, sets: ["position"] },
+        { time: 2, cut: false, sets: ["fov"] },
+      ],
+    );
+  });
+
+  it("reads the keys of a shot that get_shot wrote", async () => {
+    const { generated } = await answered<Shot>(GET_SHOT_TOOL, {
+      name: "dolly-in",
+      options: { start: 1, duration: 2 },
+    });
+    assert.ok(generated);
+    const { duration, camera } = await timelineOf(
+      `${lead(4)}\n${generated.script}`,
+    );
+    assert.equal(duration, 4);
+    assert.equal(camera?.keys[0]?.time, generated.start);
+    assert.equal(camera?.keys.at(-1)?.time, generated.end);
+    assert.equal(camera?.end, generated.end);
+    assert.equal(camera?.keys.length, generated.keys.length);
+  });
+
+  it("gives a key written in beats its seconds", async () => {
+    const { camera } = await timelineOf(`${lead(8)}
+jingle {
+    tempo 120
+    musicbox "C5 E5 G5:2"
+}
+camera {
+    key 0 position 0 2 8
+    key beat 4 position 0 2 4
+}`);
+    // (At 120 beats a minute a beat is half a second, from where the
+    // jingle starts.)
+    const [first, second] = camera?.keys ?? [];
+    assert.equal(first?.time, 0);
+    assert.ok(second && second.time >= 2 && second.time < 4);
+    assert.equal(camera?.end, second.time);
+  });
+
+  it("answers no camera for a script without one, or with a still one", async () => {
+    for (const camera of ["", "\ncamera {\n    position 0 2 8\n}"])
+      assert.deepEqual(await timelineOf(`${lead(2.5)}${camera}`), {
+        duration: 2.5,
+        camera: null,
+        warnings: [],
+      });
+    assert.equal((await timelineOf("cube {\n    size 1\n}")).duration, 0);
+  });
+
+  it("says what the engine says of the camera, and of nothing else", async () => {
+    const late = await timelineOf(`${lead(2)}
+camera {
+    key 0 position 0 2 8
+    key 3 position 0 2 4
+}`);
+    assert.equal(late.duration, 2);
+    assert.equal(late.camera?.end, 3);
+    assert.equal(late.warnings.length, 1);
+    assert.match(late.warnings[0] ?? "", /^`camera`.*after the motion ends/);
+
+    const lost = await timelineOf(`${lead(2)}
+camera {
+    key 0 position 0 2 8 target "nobody"
+    key 2 position 0 2 4
+}`);
+    assert.match(lost.warnings.join("\n"), /"nobody"` is not in the model/);
+    assert.deepEqual(lost.camera?.follows, []);
+  });
+
+  it("refuses a script that does not build, with where", async () => {
+    const { words, data } = await refused(TIMELINE_TOOL, {
+      script: "cube {\n    size 1\n",
+    });
+    assert.match(words, /^No timeline was read: the script does not build/);
+    const error = data?.error as { code: string; line?: number };
+    assert.equal(error.code, "PARSE_ERROR");
+    assert.equal(typeof error.line, "number");
+    assert.equal("camera" in (data ?? {}), false);
+  });
+
+  it("refuses what is not one script, within the limit of the others", async () => {
+    for (const [args, code] of [
+      [{}, "INVALID_ARGUMENT"],
+      [{ script: "  " }, "INVALID_ARGUMENT"],
+      [{ script: [lead(1)] }, "INVALID_ARGUMENT"],
+      // (What it took before it read a script: a movie of several.)
+      [{ movie: { fps: 24, scenes: [], shots: [] } }, "INVALID_ARGUMENT"],
+      [{ script: `//${" ".repeat(MOST_SCRIPT_BYTES)}` }, "LIMIT_EXCEEDED"],
+    ] as const) {
+      const { words, data } = await refused(TIMELINE_TOOL, args);
+      assert.match(words, /^No timeline was read/, JSON.stringify(args));
+      assert.equal((data?.error as { code: string }).code, code);
+    }
   });
 });

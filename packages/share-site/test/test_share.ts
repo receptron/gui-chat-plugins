@@ -255,6 +255,7 @@ describe("the site, after it was ShapeScript's alone", () => {
           "search_shots",
           "get_shot",
           "get_timeline",
+          "get_exploded_view",
           "show_shapescript",
           "search_parts",
           "get_part",

@@ -1,21 +1,19 @@
-// The camera shot library and the movie timeline as MCP tools: a named camera
-// move listed, searched and written out as a `camera` block, and a movie
-// (JSON `MovieSpec`) compiled to whole frames with a storyboard. Everything
-// is computed by @gui-chat-plugin/shapescript; nothing here builds a model,
+// The camera shot library and a script's camera timeline as MCP tools: a named
+// camera move listed, searched and written out as a `camera` block, and what
+// the `camera` of ONE script does when (its key times, its cuts and how long
+// the model plays). The shots are computed by @gui-chat-plugin/shapescript;
+// the timeline is read off the script as mcp.ts builds it. Nothing here
 // opens a file or draws a picture. See ../CAMERA-MCP.md.
 
 import {
   CameraShotError,
-  MovieTimelineError,
   cameraShot,
-  compileMovie,
   getCameraShot,
   listCameraShots,
-  sampleMovieStoryboard,
   searchCameraShots,
   validateCameraShot,
   type CameraShotPreset,
-  type MovieSpec,
+  type ScriptCamera,
 } from "@gui-chat-plugin/shapescript";
 
 export const LIST_SHOTS_TOOL = "list_shots";
@@ -25,11 +23,6 @@ export const TIMELINE_TOOL = "get_timeline";
 
 /** The longest name or query read. */
 const MOST_WORDS = 100;
-/** The most shots a movie is compiled with here: the answer carries each of
- *  them twice (as text and as structured content). */
-export const MOST_TIMELINE_SHOTS = 500;
-/** The most storyboard panels asked of each shot. */
-export const MOST_PANELS_PER_SHOT = 8;
 
 export const cameraTools = [
   {
@@ -75,31 +68,18 @@ export const cameraTools = [
   },
   {
     name: TIMELINE_TOOL,
-    title: "Compile a movie timeline",
-    description: `Compiles a movie given as JSON ({ fps, scenes: [{ name, source, duration? }], shots: [{ scene, in?, out?, frames?, speed?, handles?, transition? }] }) to whole frames, and returns JSON { timeline, storyboard }: every shot's first and one-past-last frame and source times, the transitions (dissolve, wipe, fadeBlack) that overlap them, and for each shot the frames that stand for it with the source time to draw each at. A movie with mistakes is not compiled: every one is returned with its path (\`shots[2].transition.frames\`). Scene sources are names only: nothing is opened, built or drawn. At most ${MOST_TIMELINE_SHOTS} shots.`,
+    title: "Read a script's camera timeline",
+    description: `Builds ONE ShapeScript \`script\` (the parser and limits of the other tools; nothing is shown, drawn or saved) and returns JSON { duration, camera, warnings }. \`duration\` is how long the model's own motion plays, in seconds (0 for a model that does not move). \`camera\` is what its \`camera\` block does when: \`keys\` [{ time, cut, sets }] in seconds, earliest first (\`sets\` names what the key gives: position, orientation, target, fov, follow, frame, from, fill), \`cuts\` (the times it cuts at), \`ease\`, \`end\` (its last key) and \`follows\` (the names its targets follow); null for a script with no camera, or a still one. \`warnings\` are what the engine says of the camera (a key after the motion ends, a target not in the model). A script that does not build is an error with its line.`,
     inputSchema: {
       type: "object",
       properties: {
-        movie: {
-          type: "object",
-          description:
-            "The movie: `fps` (whole frames per second), `scenes` and `shots`.",
-        },
-        durations: {
-          type: "object",
-          additionalProperties: { type: "number", exclusiveMinimum: 0 },
-          description:
-            "How long each scene's source plays, in seconds by scene name. One here replaces the scene's own `duration`; shots are checked against it.",
-        },
-        perShot: {
-          type: "integer",
-          minimum: 1,
-          maximum: MOST_PANELS_PER_SHOT,
-          default: 1,
-          description: "Storyboard panels per shot, spread evenly over it.",
+        script: {
+          type: "string",
+          minLength: 1,
+          description: "The ShapeScript source: one script, whole.",
         },
       },
-      required: ["movie"],
+      required: ["script"],
       additionalProperties: false,
     },
   },
@@ -167,54 +147,97 @@ function getShot(args: Record<string, unknown>): CameraAnswer {
   }
 }
 
-function getTimeline(args: Record<string, unknown>): CameraAnswer {
-  const { movie, durations, perShot = 1 } = args;
-  if (!isRecord(movie))
-    return refused(
-      "No timeline was compiled: `movie` is a JSON object { fps, scenes, shots }.",
-    );
-  if (Array.isArray(movie.shots) && movie.shots.length > MOST_TIMELINE_SHOTS)
-    return refused(
-      `No timeline was compiled: the movie has ${movie.shots.length} shots, and at most ${MOST_TIMELINE_SHOTS} are compiled here. Compile it in parts.`,
-    );
-  if (durations !== undefined && !isRecord(durations))
-    return refused(
-      "No timeline was compiled: `durations` is an object of seconds by scene name.",
-    );
-  if (
-    typeof perShot !== "number" ||
-    !Number.isInteger(perShot) ||
-    perShot < 1 ||
-    perShot > MOST_PANELS_PER_SHOT
-  )
-    return refused(
-      `No timeline was compiled: \`perShot\` is a whole number from 1 to ${MOST_PANELS_PER_SHOT}.`,
-    );
-  try {
-    // (The compiler checks the movie as it reads it: it is not trusted to be
-    // the type it is given as.)
-    const timeline = compileMovie(
-      movie as unknown as MovieSpec,
-      durations === undefined
-        ? {}
-        : { durations: durations as Record<string, number> },
-    );
-    return {
-      ok: true,
-      value: {
-        timeline,
-        storyboard: sampleMovieStoryboard(timeline, { perShot }),
-      },
-    };
-  } catch (error) {
-    if (!(error instanceof MovieTimelineError)) throw error;
-    return refused(`No timeline was compiled. ${error.message}`, {
-      issues: [...error.issues],
-    });
-  }
+/** One key of a script's camera, as it plays. */
+export interface CameraTimelineKey {
+  /** Seconds on the model's timeline. */
+  time: number;
+  /** Cut to: what was in force holds until `time`, then this at once. */
+  cut: boolean;
+  /** What it gives, by the words a script writes (`target`, `orientation`). */
+  sets: string[];
 }
 
-/** The answer of one of the tools above; undefined for any other name. */
+/** What one script's camera does when (`get_timeline`). */
+export interface ScriptTimeline extends Record<string, unknown> {
+  /** How long the model's motion plays, in seconds: 0 for one that is still. */
+  duration: number;
+  /** Null for a script with no `camera`, or one that neither moves nor
+   *  follows. */
+  camera: {
+    ease: string;
+    keys: CameraTimelineKey[];
+    cuts: number[];
+    end: number;
+    follows: string[];
+  } | null;
+  /** What the engine said of the camera as it built. */
+  warnings: string[];
+}
+
+/** The channels of a built camera, by the words a script writes them. */
+const CHANNELS = [
+  ["position", "position"],
+  ["direction", "orientation"],
+  ["look", "target"],
+  ["fov", "fov"],
+  ["follow", "follow"],
+  ["frame", "frame"],
+  ["from", "from"],
+  ["fill", "fill"],
+] as const;
+
+const seconds = (value: number): number => Number(value.toFixed(6)) || 0;
+
+/**
+ * The timeline of one built script: its camera's keys, gathered from the
+ * channels the engine made of them (so in seconds, whatever unit a key was
+ * written in), and the model's duration.
+ *
+ * A key is listed by what it gave: one whose every value named something not
+ * in the model gave nothing and is not listed (a warning says which). A
+ * block's own line (`position 0 2 8` beside its `key`s) is where the camera
+ * opens, not a key, and is not listed: the engine says which channels open
+ * with one (`stage.opens`), so a key that gave nothing is not mistaken for it.
+ */
+export function scriptTimeline(
+  camera: ScriptCamera | undefined,
+  duration: number,
+  warnings: readonly string[],
+): ScriptTimeline {
+  const stage = camera?.stage;
+  const said = warnings.filter((warning) => /^`?camera\b/.test(warning));
+  if (!stage)
+    return { duration: seconds(duration), camera: null, warnings: said };
+  const keys: CameraTimelineKey[] = [];
+  for (const [channel, word] of CHANNELS) {
+    const made = stage[channel];
+    if (!made) continue;
+    const opened = stage.opens?.includes(channel) ? 1 : 0;
+    made.times.forEach((at, index) => {
+      if (index < opened) return;
+      const [time, cut] = [seconds(at), made.cuts[index] === true];
+      const same = keys.find((key) => key.time === time && key.cut === cut);
+      if (same) same.sets.push(word);
+      else keys.push({ time, cut, sets: [word] });
+    });
+  }
+  // Earliest first; at one time, the key that is cut to is the later one.
+  keys.sort((a, b) => a.time - b.time || Number(a.cut) - Number(b.cut));
+  return {
+    duration: seconds(duration),
+    camera: {
+      ease: stage.ease,
+      keys,
+      cuts: keys.filter((key) => key.cut).map((key) => key.time),
+      end: seconds(stage.end),
+      follows: [...stage.follows],
+    },
+    warnings: said,
+  };
+}
+
+/** The answer of one of the shot tools; undefined for any other name
+ *  (`get_timeline` builds a script, which is mcp.ts's to do). */
 export function cameraCall(
   name: string,
   args: Record<string, unknown>,
@@ -233,8 +256,6 @@ export function cameraCall(
           );
     case GET_SHOT_TOOL:
       return getShot(args);
-    case TIMELINE_TOOL:
-      return getTimeline(args);
     default:
       return undefined;
   }

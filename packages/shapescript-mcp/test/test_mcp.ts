@@ -132,6 +132,7 @@ describe("the tools", () => {
         "search_shots",
         "get_shot",
         "get_timeline",
+        "get_exploded_view",
       ],
     );
     for (const tool of tools)

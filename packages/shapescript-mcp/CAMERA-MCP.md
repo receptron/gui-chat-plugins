@@ -1,25 +1,30 @@
-# Camera shots and the movie timeline over MCP
+# Camera shots, a script's camera timeline and exploded views over MCP
 
-Four tools of the ShapeScript MCP server, for an assistant that directs a movie rather than only
-builds a model. They answer from two libraries of `@gui-chat-plugin/shapescript`: the named camera
-moves ([CAMERA-SHOTS.md](../shapescript/CAMERA-SHOTS.md)) and the movie timeline
-([TIMELINE.md](../shapescript/docs/TIMELINE.md)). The code is `src/camera.ts`; the tests are
-`test/test_camera_mcp.ts`.
+Five tools of the ShapeScript MCP server, for an assistant that directs a script rather than only
+builds a model. Three answer from the named camera moves of `@gui-chat-plugin/shapescript`
+([CAMERA-SHOTS.md](../shapescript/CAMERA-SHOTS.md)); the fourth reads what the `camera` of one
+script does when; the fifth writes parts that fly apart and come back
+([ASSEMBLY.md](../shapescript/ASSEMBLY.md)). The code is `src/camera.ts` (and `timeline` in
+`src/mcp.ts`, which builds the script) and `src/assembly.ts`; the tests are
+`test/test_camera_mcp.ts` and `test/test_exploded_view_mcp.ts`.
 
-| Tool           | Takes                             | Answers                                                         |
-| -------------- | --------------------------------- | --------------------------------------------------------------- |
-| `list_shots`   | nothing                           | `{ shots }`: every camera move, without its options             |
-| `search_shots` | `query`                           | `{ shots }`: the moves every word of the query is found in      |
-| `get_shot`     | `name`, `options?`                | `{ shot, generated }`: its options, and the `camera` block      |
-| `get_timeline` | `movie`, `durations?`, `perShot?` | `{ timeline, storyboard }`: the movie in whole frames, per shot |
+| Tool                | Takes              | Answers                                                                  |
+| ------------------- | ------------------ | ------------------------------------------------------------------------ |
+| `list_shots`        | nothing            | `{ shots }`: every camera move, without its options                      |
+| `search_shots`      | `query`            | `{ shots }`: the moves every word of the query is found in               |
+| `get_shot`          | `name`, `options?` | `{ shot, generated }`: its options, and the `camera` block               |
+| `get_timeline`      | `script`           | `{ duration, camera, warnings }`: the camera's key times, cuts, and ends |
+| `get_exploded_view` | `parts`, options   | `{ script, parts, origin, apartAt, end }`: the parts as `animate` blocks |
 
-All four only compute. Nothing is built, drawn, opened, saved or published, nobody signs in, and
-no tool has a view. Every deployment offers them, whatever else its `McpEnv` gives. They are
-marked read-only and idempotent.
+The three shot tools and `get_exploded_view` only compute. `get_timeline` parses and builds the one script it is given, as
+`check_shapescript` does, and reads the answer off the model. Nothing is drawn, opened, saved or
+published, nobody signs in, and no tool has a view. Every deployment offers them, whatever else
+its `McpEnv` gives. They are marked read-only and idempotent.
 
 An answer is JSON twice: as the text of `content[0]` and as `structuredContent`, the same value.
 A call that is refused has `isError: true`, a sentence that begins `No …` and says what was wrong,
-and, where there is a list of what was wrong, `structuredContent.issues`.
+and, where there is a list of what was wrong, `structuredContent.issues` (`get_timeline`:
+`structuredContent.error`).
 
 ## `list_shots`
 
@@ -142,128 +147,175 @@ Only one shot is written per call. Shots cut one after another in one `camera` b
 
 ## `get_timeline`
 
-`movie` is a `MovieSpec` as a JSON object (not as text): `fps`, the `scenes` (each a name and the
-`.shape` source it stands for) and the `shots` that play spans of them, joined by cuts or by
-transitions that overlap. [TIMELINE.md](../shapescript/docs/TIMELINE.md) has every key.
+`script` is ONE ShapeScript source, whole, as the other tools take it (`check_shapescript`,
+`present_shapescript`). It is the only argument. The script is parsed and built once, and the
+answer is what its `camera` block does on the model's own timeline:
 
 ```json
 {
   "name": "get_timeline",
   "arguments": {
-    "movie": {
-      "fps": 24,
-      "scenes": [
-        { "name": "garden", "source": "garden.shape" },
-        { "name": "impacts", "source": "impacts.shape", "duration": 4 }
-      ],
-      "shots": [
-        { "name": "establish", "scene": "garden", "frames": 72 },
-        {
-          "name": "swing",
-          "scene": "impacts",
-          "in": 0.5,
-          "out": 3.5,
-          "transition": { "kind": "dissolve", "frames": 12 }
-        }
-      ]
-    }
+    "script": "animate {\n    name \"lead\"\n    key 0 position 0 0 0\n    key 6 position 2 0 0\n    cube {\n        size 1\n    }\n}\ncamera {\n    position 0 2 8\n    target \"lead\"\n    key 1 position 0 2 8\n    key 3 position 4 2 6 fov 0.2\n    key 3 cut position -4 2 6\n    key 5 position 0 3 9\n}"
   }
 }
 ```
 
 ```json
 {
-  "timeline": {
-    "fps": 24,
-    "frames": 132,
-    "seconds": 5.5,
-    "scenes": [
-      { "name": "garden", "source": "garden.shape", "duration": null },
-      "…"
+  "duration": 6,
+  "camera": {
+    "ease": "linear",
+    "keys": [
+      { "time": 1, "cut": false, "sets": ["position"] },
+      { "time": 3, "cut": false, "sets": ["position", "fov"] },
+      { "time": 3, "cut": true, "sets": ["position"] },
+      { "time": 5, "cut": false, "sets": ["position"] }
     ],
-    "shots": [
-      {
-        "index": 0,
-        "name": "establish",
-        "start": 0,
-        "end": 72,
-        "frames": 72,
-        "…": "…"
-      },
-      {
-        "index": 1,
-        "name": "swing",
-        "start": 60,
-        "end": 132,
-        "frames": 72,
-        "…": "…"
-      }
-    ],
-    "transitions": [
-      {
-        "kind": "dissolve",
-        "from": 0,
-        "to": 1,
-        "start": 60,
-        "end": 72,
-        "frames": 12,
-        "ease": "linear"
-      }
-    ]
+    "cuts": [3],
+    "end": 5,
+    "follows": ["lead"]
   },
-  "storyboard": [
-    {
-      "panel": 0,
-      "shot": 0,
-      "name": "establish",
-      "frame": 30,
-      "time": 1.25,
-      "…": "…"
-    },
-    {
-      "panel": 1,
-      "shot": 1,
-      "name": "swing",
-      "frame": 102,
-      "time": 4.25,
-      "…": "…"
-    }
-  ]
+  "warnings": []
 }
 ```
 
-- `timeline` is the `MovieTimeline` that `compileMovie` makes: each shot with its first frame
-  (`start`), one past its last (`end`), where in its source it begins and ends (`sourceIn`,
-  `sourceOut`, seconds), its speed keys, its handles and the transitions on either side of it.
-  Cuts are not in `transitions`.
-- `storyboard` is `sampleMovieStoryboard` of it: for each shot, `perShot` frames (1 unless given,
-  8 at most) spread over the part of the shot no transition covers, each with the `sourceTime` to
-  draw its scene at. To see a panel, draw that scene's script at that time (`render_frames`, where
-  a deployment has it).
-- `durations` gives how long each scene's source plays, in seconds by scene name, when the host
-  measured it. One there replaces the scene's own `duration`, and shots are checked against it.
-- Scene sources are names. This server opens none of them.
+- `duration` is how long the model's motion plays, in seconds: its `animate` blocks, a rig's
+  `clip` or `dance`, an avatar's motion. 0 is a model that does not move, on which a camera's keys
+  do not play.
+- `camera.keys` are the camera's `key` lines, earliest first, each with its `time` in seconds
+  (a `key beat 4` or `key bar 2` is given the seconds the script's `jingle` makes of it), whether
+  it is cut to (`cut`), and what it gives (`sets`: `position`, `orientation`, `target`, `fov`,
+  `follow`, `frame`, `from`, `fill`). Two keys at one time are a move's last key and the cut
+  after it.
+- `camera.cuts` are the times of the keys that are cut to, `camera.end` the time of the last key,
+  `camera.ease` the block's `ease`, and `camera.follows` the names its `target`s follow.
+- The block's own lines (`position 0 2 8` beside the keys) are where the camera opens. They are
+  not keys and are not listed, whatever the keys gave: a `key 0 fov 0.2` beside an own `position`
+  line is listed with `fov` alone.
+- `camera` is `null` for a script with no `camera`, with one that neither moves nor follows, or
+  with one the engine skipped.
+- `warnings` are what the engine said of the camera as it built: a key after the motion ends, a
+  `target` that names nothing in the model, a block that was skipped and why. A key whose every
+  value named something that is not in the model gave nothing, and is not in `keys`.
 
-A movie with mistakes is not compiled. Every mistake is returned, each with its path:
+Only the script's own camera is read: there is one script, one camera and one timeline, the
+model's. To see the picture at a key, draw the script at that time (`render_frames`, where a
+deployment has it).
+
+A script that does not build is refused, with the engine's own diagnostic as
+`structuredContent.error` (`code`, `message`, and `line` and `column` for a parse error):
 
 ```text
-No timeline was compiled. The movie has 2 problems:
-- shots[0].frame: Unknown key; expected name, scene, in, out, frames, speed, handles, transition.
-- shots[0].scene: No scene is named "nowhere".
+No timeline was read: the script does not build (line 3): …
 ```
 
-and `structuredContent.issues` is `[{ path, message }]`.
+The limits are those of every tool that takes a script: `script` is a string that is not empty,
+of at most 200 000 bytes (`MOST_SCRIPT_BYTES`), and the engine's own limits on what a script may
+build hold (`LIMIT_EXCEEDED`).
 
-A movie of more than 500 shots (`MOST_TIMELINE_SHOTS`) is refused here: the answer carries every
-shot twice. Compile a longer one in parts, or with `compileMovie` itself.
+## `get_exploded_view`
+
+`parts` are the named parts of one model; the rest are the options of `explodedView`
+([ASSEMBLY.md](../shapescript/ASSEMBLY.md)), all optional. The answer is plain ShapeScript: one
+`animate` block a part, with `position` keys that slide it away from `origin` and back.
+
+```json
+{
+  "name": "get_exploded_view",
+  "arguments": {
+    "parts": [
+      {
+        "name": "base",
+        "body": "cube {\n    size 2 0.4 2\n}",
+        "center": [0, 0, 0]
+      },
+      {
+        "name": "lid",
+        "body": "cone {\n    position 0 2 0\n}",
+        "center": [0, 2, 0]
+      }
+    ],
+    "origin": [0, 0, 0],
+    "axis": [0, 1, 0]
+  }
+}
+```
+
+```json
+{
+  "script": "animate {\n    name \"base\"\n    ease smooth\n    key 0 position 0 0 0\n    …\n}\nanimate {\n    name \"lid\"\n    …\n}",
+  "parts": [
+    {
+      "name": "base",
+      "offset": [0, 0, 0],
+      "explodeAt": 0,
+      "reassembleAt": 2.8
+    },
+    {
+      "name": "lid",
+      "offset": [0, 2, 0],
+      "explodeAt": 0.15,
+      "reassembleAt": 2.65
+    }
+  ],
+  "origin": [0, 0, 0],
+  "apartAt": 1.65,
+  "end": 4.3
+}
+```
+
+| Option     | Is                                                                 | Limits                              |
+| ---------- | ------------------------------------------------------------------ | ----------------------------------- |
+| `parts`    | `[{ name, body }]`, each with a `center`, `bounds` or an `offset`  | 1 to 64; a name up to 64 characters |
+| `prelude`  | lines written before the parts (their `define`s)                   | with the bodies, 200 000 characters |
+| `origin`   | the point they move away from (default: the mean of their middles) | three numbers                       |
+| `spread`   | how far, as a multiple of a part's distance from `origin` (1)      | a number                            |
+| `axis`     | move along this line only                                          | three numbers, not all 0            |
+| `mode`     | `"both"` (default), `"explode"` or `"reassemble"`                  |                                     |
+| `order`    | `"listed"` (default), `"near"` or `"far"`                          |                                     |
+| `start`    | when the first part moves (0)                                      | 0 to 600 s                          |
+| `duration` | how long a part's move takes (1.5)                                 | 0.01 to 60 s                        |
+| `stagger`  | between one part's start and the next's (0.15)                     | 0 to 60 s                           |
+| `hold`     | the time held apart, in `"both"` (1)                               | 0 to 600 s                          |
+| `ease`     | `"smooth"` (default), `"linear"`, `"in"`, `"out"` or `"back"`      |                                     |
+| `steps`    | the keys of one move of `"in"`, `"out"` or `"back"` (12)           | 2 to 24                             |
+
+- A part's `body` is its ShapeScript in the assembled model's coordinates, with no `name` line at
+  its top level. It is carried into the script as it is: nothing here parses, builds or runs it,
+  and it is checked only as far as its braces, strings and comments, which is what keeps it inside
+  its block. `check_shapescript` is what says whether the script builds.
+- A part's `bounds` are `{ min, max }`, whose middle is taken; coordinates are within a million.
+- `script` is the whole of it, to pass to `check_shapescript` or `present_shapescript` as it is or
+  with more after it: a `camera` whose `target` names a part, say. `end` is how long it plays,
+  which `get_timeline` answers as `duration`.
+- Nothing is named by a path or an address: no option opens a file or calls a service, and an
+  option the tool does not have is refused, not ignored.
+- The script written is at most 200 000 bytes (`MOST_SCRIPT_BYTES`), what the tools that build one
+  take; one that would be longer is refused.
+
+What is wrong is all named at once, and nothing is written:
+
+```text
+No exploded view was written: 2 problems.
+- ease is "linear", "smooth", "in", "out", "back", not "bounce"
+- steps is a whole number from 2 to 24
+```
+
+with `structuredContent` `{ issues }`, the same sentences as a list. The shape of the arguments
+and this tool's own limits are checked first; what the library says of the parts (a name with a
+quote, a body that leaves a block open, a part with no `center`, nothing that moves) comes when
+those pass.
 
 ## For a deployment
 
-Nothing to set. The tools read no key of `McpEnv`, call no service and keep no state, so they cost
-a request's CPU and nothing else. They need a `@gui-chat-plugin/shapescript` that has both
-libraries (`cameraShot` and `compileMovie` from its root entry).
+Nothing to set. The shot tools and `get_exploded_view` read no key of `McpEnv`, call no service
+and keep no state.
+`get_timeline` builds a script, so it costs what a `check_shapescript` without its picture does,
+and uses the deployment's `textures` and `fontFetch` as that does. They need a
+`@gui-chat-plugin/shapescript` that has the shot library (`cameraShot` from its root entry).
 
-The names and limits are exported for a host that lists or checks them:
+The names are exported for a host that lists or checks them, with the function that reads a
+built camera:
 
 ```ts
 import {
@@ -271,7 +323,7 @@ import {
   SEARCH_SHOTS_TOOL, // "search_shots"
   GET_SHOT_TOOL, // "get_shot"
   TIMELINE_TOOL, // "get_timeline"
-  MOST_TIMELINE_SHOTS, // 500
-  MOST_PANELS_PER_SHOT, // 8
+  EXPLODED_VIEW_TOOL, // "get_exploded_view"
+  scriptTimeline, // (sceneInfoOf(model).camera, duration, warnings) => ScriptTimeline
 } from "@gui-chat-plugin/shapescript-mcp";
 ```
