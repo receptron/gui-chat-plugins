@@ -3,7 +3,11 @@
 // avatar loader, told a job as data and answering with data. It speaks to no
 // host and fetches nothing but the files of the avatars and motions.
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
-import type { AnimationJob, WireResult } from "../animation";
+import {
+  frameOverlays,
+  type AnimationJob,
+  type WireResult,
+} from "../animation";
 import { loadModelAsset } from "../modelAsset";
 import { texturesIn } from "../textures";
 import { aniFilesOf, createAniLoader } from "./ani";
@@ -115,7 +119,14 @@ async function run(job: AnimationJob): Promise<WireResult> {
       draw.fillText(`${index + 1}: t = ${time.toFixed(2)} s`, x + 6, y + 10);
       draw.strokeStyle = "#1c2027";
       draw.strokeRect(x + 0.5, y + 0.5, job.width - 1, job.height + LABEL - 1);
-      return { requested, time, metrics };
+      // The overlays of the frame just drawn: its time, its camera, its shape.
+      const overlays = stage.overlays();
+      return {
+        requested,
+        time,
+        metrics,
+        ...(overlays ? { overlays: frameOverlays(overlays) } : {}),
+      };
     });
     return {
       kind: "frames",

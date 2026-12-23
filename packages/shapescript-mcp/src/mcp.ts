@@ -66,6 +66,7 @@ import {
   writesLibraryAni,
 } from "./libraryAni";
 import {
+  describeFrameOverlays,
   describeReview,
   frameSize,
   frameTimes,
@@ -942,7 +943,7 @@ const REVIEW_INPUT = {
 const framesTool = (drafts: boolean) => ({
   name: FRAMES_TOOL,
   title: "Look at a model at chosen times",
-  description: `Draws a model at up to ${MOST_FRAMES} times of its motion, as the user's view draws it (avatars, lights, textures and the opening camera), and returns ONE picture of them in tiles, in time order. Use it to see a movement: 0 is the pose it opens with. Its answer also warns, with the times, of frames that are almost all dark or white, clipped, or the same picture at different times (advice to confirm in the picture, not proof). Shows and publishes nothing.${drafts ? ` Pass \`script\`, or \`draft\` (the user's own, from ${PRESENT_TOOL}).` : ""}`,
+  description: `Draws a model at up to ${MOST_FRAMES} times of its motion, as the user's view draws it (avatars, lights, textures and the opening camera), and returns ONE picture of them in tiles, in time order. Use it to see a movement: 0 is the pose it opens with. Its answer also warns, with the times, of frames almost all dark or white, clipped, or identical at different times, and of \`overlay\` text that leaves the frame or overlaps other text (at the tile's shape: pass \`width\` and \`height\` of the aspect to check). Advice to confirm in the picture. Shows and publishes nothing.${drafts ? ` Pass \`script\`, or \`draft\` (the user's own, from ${PRESENT_TOOL}).` : ""}`,
   inputSchema: {
     type: "object",
     properties: {
@@ -2669,18 +2670,26 @@ async function frames(
       ...size.value,
     });
     if (drawn.kind !== "frames") throw new Error("no frames came back");
+    // Each frame's overlay findings in words, described once ("" where it has none).
+    const overlayWords = drawn.frames.map(({ overlays }) =>
+      overlays ? describeFrameOverlays(overlays) : "",
+    );
     const listed = drawn.frames
       .map(
         ({ requested, time, metrics }, index) =>
-          `${index + 1}) t = ${time.toFixed(2)} s${Math.abs(requested - time) > 1e-6 ? ` (asked ${requested} s: past the end, the last pose)` : ""}${metrics ? " (" + metrics + ")" : ""}`,
+          `${index + 1}) t = ${time.toFixed(2)} s${Math.abs(requested - time) > 1e-6 ? ` (asked ${requested} s: past the end, the last pose)` : ""}${metrics ? " (" + metrics + ")" : ""}${overlayWords[index] ? ` OVERLAY WARNING: ${overlayWords[index]}` : ""}`,
       )
       .join("; ");
     const advice = await frameAdvice(drawn, size.value);
+    const lettered = drawn.frames.find((frame) => frame.overlays)?.overlays;
+    const overlaysNote = lettered
+      ? ` Overlays were read at each time in a ${lettered.width}×${lettered.height} frame (the tile's shape; overlay lengths are pixels of a frame 1080 high, overlays numbered from 1 in the script's order): ${overlayWords.some(Boolean) ? "see each OVERLAY WARNING" : "no text leaves the frame or overlaps other text at these times"}. Boxes, not glyph outlines, and only at these times and this shape; shapes, charts and images are not judged.`
+      : "";
     return {
       content: [
         {
           type: "text",
-          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${receivedNote(sent)}${describeFrameAdvice(advice)}`,
+          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${overlaysNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
         },
         pictured(drawn.png),
       ],

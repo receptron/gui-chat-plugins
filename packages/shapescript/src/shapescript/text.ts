@@ -155,7 +155,7 @@ export function shapesFromRings(
 const glyphFor = (char: string): Glyph | undefined => glyphs[char];
 
 /** The advance of a string in world units. */
-function widthOf(text: string, face?: Record<string, Glyph>): number {
+export function widthOf(text: string, face?: Record<string, Glyph>): number {
   let width = 0;
   for (const char of text)
     width +=

@@ -631,6 +631,15 @@ camera, lights, textures and avatar loader.
     - All of it is advice to confirm in the picture. A night scene is dark on purpose, a plain
       white backdrop reads as clipped, and identical frames show a hold, a motion that has not
       begun or is over, or movement out of view: not that playback froze.
+  - **Overlay warnings.** Where the script has `overlay`s, each of `structuredContent.frames`
+    also has `overlays`, read at that frame's time, camera and shape (the engine's
+    `reviewOverlays`), in pixels of a frame 1080 high and with overlays numbered from 1 in the
+    script's order: `outOfFrame` (text or a counter past an edge, and by how much), `collisions`
+    (two texts whose boxes overlap) and `unanchored` (an `anchor` whose part is behind the camera
+    or missing). The words say the same as an `OVERLAY WARNING` beside the frame's time, or that
+    nothing was found. Boxes, not glyph outlines; shapes, charts and images are not judged; one
+    shape a call, so ask again at 512×288, 384×384 and 288×512 for a film cut three ways. A
+    renderer built before this answers frames without `overlays`, and nothing is said of them.
 - **`check_shapescript` `animationReview: {}`** (or `{ width, height }`): samples the motion 30
   times a second, at most 240 samples (a longer motion is sampled more coarsely, and warned of),
   and answers `structuredContent.animationReview`:
