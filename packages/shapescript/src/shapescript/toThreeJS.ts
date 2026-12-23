@@ -2713,6 +2713,11 @@ export class Converter {
             if (n === undefined || !(n >= 0 && n <= hi))
               throw Error(where + ": " + name + " needs 0 to " + hi);
             fx[name] = n;
+          } else if (name === "motionblur") {
+            const [n] = this.fieldNumbers(name, value, 1);
+            if (n === undefined || !(n >= 0 && n <= 1))
+              throw Error(where + ": motionBlur needs 0 to 1");
+            fx.motionBlur = n;
           } else if (name === "rackfocus") {
             const v = this.fieldNumbers(name, value, 3);
             const [start = -1, end = -1, distance = 0] = v;

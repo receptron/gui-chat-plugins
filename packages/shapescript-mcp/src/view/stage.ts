@@ -18,6 +18,8 @@ import {
   prefersReducedMotion,
   sceneInfoOf,
   shapeReportOf,
+  shotStartAt,
+  stageCutTimes,
   type JingleScore,
   type LightingMode,
   type ModelDisplay,
@@ -153,9 +155,26 @@ export function makeStage(holder: HTMLElement): Stage {
   screen.position.z = 1;
   const labels: Array<(t: number, w: number) => void> = [];
   let detail: ReturnType<typeof surveyLOD> | undefined;
+  /** For a model that moves under `postprocess { motionBlur }`: the way to
+   *  stand all that is drawn at a time, and the times its shots begin. */
+  let shutter: { pose(time: number): void; cuts: number[] } | undefined;
+  /** True while a frame's samples are drawn: the camera they move asks for
+   *  no frame of its own. */
+  let sampling = false;
   const renderScene = () => {
     detail?.(camera.position);
-    if (fx) fx.render(scene, camera, playback?.time);
+    if (fx && shutter && playback) {
+      const time = playback.time;
+      sampling = true;
+      try {
+        fx.render(scene, camera, time, {
+          pose: shutter.pose,
+          since: shotStartAt(shutter.cuts, time),
+        });
+      } finally {
+        sampling = false;
+      }
+    } else if (fx) fx.render(scene, camera, playback?.time);
     else renderer.render(scene, camera);
     if (labels.length) {
       const canvas = renderer.domElement;
@@ -185,6 +204,7 @@ export function makeStage(holder: HTMLElement): Stage {
     labels.length = 0;
     fx?.dispose();
     fx = undefined;
+    shutter = undefined;
     playback?.dispose();
     playback = null;
     // (The lights hold the model, to fit the ground under it.)
@@ -206,7 +226,7 @@ export function makeStage(holder: HTMLElement): Stage {
   let firstDraw = false;
   let frame = 0;
   const redraw = (): void => {
-    if (frame !== 0) return;
+    if (frame !== 0 || sampling) return;
     frame = requestAnimationFrame((now) => {
       frame = 0;
       // (Its listener asks for the frame after, as does whatever pauses it,
@@ -382,6 +402,20 @@ export function makeStage(holder: HTMLElement): Stage {
       });
       lighting.setTime(played?.time ?? 0);
       view.setTime(played?.time ?? 0);
+      // Motion blur draws the scene at the times just before a frame's. The
+      // playback stands them without moving its own time: its listeners and
+      // the clock of its sound are as they were, and the last of them is the
+      // frame's own time.
+      if (played && info.postprocess?.motionBlur)
+        shutter = {
+          cuts: stageCutTimes(info),
+          pose(at) {
+            played.sample(at);
+            lighting.update();
+            lighting.setTime(at);
+            view.setTime(at);
+          },
+        };
       scene.background = info.background
         ? new THREE.Color(
             info.background[0],

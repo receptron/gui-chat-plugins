@@ -622,6 +622,17 @@ camera, lights, textures and avatar loader.
     rotation or size; also one passed through between two samples), with `minClearance` above each
     upright box. A named shape that is not a box is listed in `feet.notChecked`.
 
+**Motion blur.** A script whose `postprocess` block has `motionBlur` (0 to 1 of a 1/24 s frame,
+off by default) is drawn with it by the view and by `render_frames`, which share the stage: a
+frame at `t` is the mean of up to 8 draws of the scene (`MAX_MOTION_BLUR_SAMPLES`; `motionBlur
+0.5` draws 4) at times from the shutter's opening up to `t`. The times depend on `t` alone, so a
+tile of `render_frames`, a scrub and a frame played through are the same picture. The shutter
+does not open before the last `cut` key of the `camera` or a `light`, or before 0: the frame at a
+cut and the first frame are sharp. The samples are stood by the playback's `sample`, not by a seek:
+the time shown, the listeners and the sound's clock are untouched, and the model stands at `t`
+after the draw. `overlay` text is drawn after it, sharp. A script without the field is drawn once,
+as before. `scripts/verify-motion-blur.ts` draws these in a real browser (after `yarn build`).
+
 **What it does not do.** Sampled times only. Not the user's own turning of the camera, and not
 whether something hides the avatar. Only VRM avatars (not rigs), only their shoes (not legs or
 body), only the floor plane y = 0 and named boxes, by vertices: a thin edge can slip between them.

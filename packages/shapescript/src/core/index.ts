@@ -163,6 +163,8 @@ export {
   aimOf,
   channelAt,
   describeStage,
+  stageCutTimes,
+  shotStartAt,
   MAX_STAGE_KEYS,
   STAGE_EASES,
 } from "../shapescript/stage";
@@ -335,8 +337,12 @@ export type { ShapeReport } from "../shapescript/report";
 // the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
 // compare them with. Display only; nothing here touches the DOM.
 export {
+  MAX_MOTION_BLUR_SAMPLES,
+  MOTION_BLUR_FPS,
   POSTPROCESS_LOOKS,
   createPostprocess,
+  motionBlurTimes,
+  type MotionShutter,
   type Postprocess,
   type PostprocessLook,
 } from "../display/postprocess";
