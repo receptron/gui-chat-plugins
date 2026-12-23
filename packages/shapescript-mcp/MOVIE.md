@@ -126,7 +126,9 @@ found from the JSON's own directory.
   with its stage's seek (speed ramps and `in` included), or two scenes in a transition, laid over
   each other in the page. A `dissolve` draws the arriving shot over the leaving one at its weight,
   a `wipe` shows it over the part its edge has passed (`right`, `left`, `down`, `up`), and a
-  `fadeBlack` draws one shot under its share of black.
+  `fadeBlack` draws one shot under its share of black. A `luma` mixes the two pixel by pixel in
+  the order of the leaving shot's brightness
+  ([`LUMA.md`](../shapescript/docs/LUMA.md): `order`, `softness`).
 - Each scene keeps a stage of its own, so going back to a scene does not build it again. Four are
   open at once; with more scenes the one used longest ago is closed and built again if needed.
 - The movie has its own `fps`: `--fps` is refused unless it is the same. `--from` and `--to` are

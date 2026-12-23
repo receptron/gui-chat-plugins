@@ -276,6 +276,31 @@ try {
   await page.click("#undo");
   await frames(47);
 
+  // The same join as a luma dissolve, half way (frame 12 of 10..14): the
+  // bright cube of d has gone to a, and d's dark blue ground has not.
+  const shown = () => page.$eval("#order", (field) => !field.hidden);
+  assert.equal(await shown(), false);
+  await seek(5);
+  const cube = await pixel(0.5, 0.5);
+  await seek(17);
+  const after = await pixel(0.5, 0.5);
+  await set("#kind", "luma");
+  await frames(47);
+  assert.equal(await shown(), true);
+  assert.equal(await page.$eval("#softness", (field) => field.value), "0.25");
+  await set("#softness", "0");
+  await seek(12);
+  near(await pixel(0.02, 0.02), [0, 0, 255], "the dark ground, bright first");
+  near(await pixel(0.5, 0.5), after, "the bright cube, bright first");
+  // Darkest first, it is the other way about.
+  await set("#order", "dark");
+  near(await pixel(0.02, 0.02), [255, 0, 0], "the dark ground, dark first");
+  near(await pixel(0.5, 0.5), cube, "the bright cube, dark first");
+  assert.match(await text("#notice"), /^$/);
+  for (let step = 0; step < 3; step++) await page.click("#undo");
+  assert.equal(await page.$eval("#kind", (field) => field.value), "wipe");
+  assert.equal(await shown(), false);
+
   // Delete, and save: the file is the movie as edited.
   await page.click('.shot[data-shot="3"]');
   await page.click("#remove");

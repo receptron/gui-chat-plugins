@@ -637,6 +637,37 @@ describe("a movie of shots", () => {
     assert.equal(movie.scenes.size, 2);
   });
 
+  it("keeps a luma dissolve's order and softness, read either way and drawn", () => {
+    const shots = spec.shots.map((shot, index) =>
+      index === 1
+        ? {
+            ...shot,
+            transition: {
+              kind: "luma" as const,
+              frames: 12,
+              order: "dark" as const,
+              softness: 0.1,
+            },
+          }
+        : shot,
+    );
+    const luma = compileMovie({ ...spec, shots });
+    const read = readMovie(edit("luma.movie.json", luma));
+    assert.deepEqual(compileMovie(read.spec), luma);
+    // The same frame of the same movie with a plain dissolve: the same two
+    // scenes at the same times and shares, and only the mix is another.
+    const plain = movieShown(timeline, 40);
+    const shown = movieShown(luma, 40);
+    assert.deepEqual(shown.layers, plain.layers);
+    assert.deepEqual(shown.mix, {
+      kind: "luma",
+      black: 0,
+      order: "dark",
+      softness: 0.1,
+    });
+    assert.deepEqual(movieShown(luma, 80).mix, movieShown(timeline, 80).mix);
+  });
+
   it("is refused for what is wrong with it, before a scene is read", () => {
     assert.throws(() => readMovie(edit("bad.json", "{")), /not JSON/);
     assert.throws(() => readMovie(edit("list.json", [])), /not a movie/);

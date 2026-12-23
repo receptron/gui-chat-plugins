@@ -1,0 +1,37 @@
+{
+  "name": "NOVA / 01, luma",
+  "fps": 24,
+  "scenes": [
+    { "name": "macro", "source": "macro.shape" },
+    { "name": "assembly", "source": "assembly.shape" },
+    { "name": "orbit", "source": "orbit.shape" },
+    { "name": "hero", "source": "hero.shape" }
+  ],
+  "shots": [
+    { "name": "macro", "scene": "macro", "frames": 144 },
+    {
+      "name": "assembly",
+      "scene": "assembly",
+      "frames": 240,
+      "transition": { "kind": "luma", "frames": 12 }
+    },
+    {
+      "name": "orbit",
+      "scene": "orbit",
+      "frames": 240,
+      "transition": {
+        "kind": "luma",
+        "frames": 12,
+        "order": "dark",
+        "softness": 0.05,
+        "ease": "smooth"
+      }
+    },
+    {
+      "name": "hero",
+      "scene": "hero",
+      "frames": 132,
+      "transition": { "kind": "dissolve", "frames": 12 }
+    }
+  ]
+}

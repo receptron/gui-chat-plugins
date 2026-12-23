@@ -25,7 +25,7 @@ description: ShapeScript の .shape と .movie.json から短編映像を監督�
 
 - `scenes`: `{ name, source }`。`source` は JSON からの相対パスの `.shape`。
 - `shots` は再生順。`{ name, scene, in, out, frames, speed, handles, transition }`。`in` / `out` は素材の秒、`frames` は映像のフレーム。
-- `transition` は入ってくる側のショットに書く: `cut` / `dissolve` / `wipe` / `fadeBlack` と `frames`。最初のショットには書けない。前後どちらのショットより長くできない。
+- `transition` は入ってくる側のショットに書く: `cut` / `dissolve` / `wipe` / `fadeBlack` / `luma`(明るさ順のディゾルブ。`order`, `softness` は docs/LUMA.md)と `frames`。最初のショットには書けない。前後どちらのショットより長くできない。
 - 総フレーム = ショットの `frames` の合計 − 転換の `frames` の合計。`fps` は整数。
 - 制約: 1 トラック。音、字幕、重ね合わせ、逆再生、冒頭と末尾の暗転はない。文字は `.shape` の `overlay`、冒頭と末尾の明暗は `light` の `key` で作る。
 

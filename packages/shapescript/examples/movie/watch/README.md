@@ -3,14 +3,15 @@
 An advertisement for a mechanical wristwatch that does not exist, written in ShapeScript alone:
 no texture, no font, no model and no sound file is loaded. Four scenes, one score and one edit.
 
-| File               | What it is                                                                      | Length |
-| ------------------ | ------------------------------------------------------------------------------- | ------ |
-| `macro.shape`      | The lens drifts from the crown, over the indices and the name, to the balance.  | 6 s    |
-| `assembly.shape`   | Movement, dial, hands, bezel and crown come home to the case, one after another | 10 s   |
-| `orbit.shape`      | A slow arc round the finished watch, from the nine o'clock side to the crown.   | 10 s   |
-| `hero.shape`       | The end card: the whole watch, `NOVA / 01` and the line, as the key comes up.   | 5.5 s  |
-| `music.shape`      | The score: a `jingle` of twelve bars at 96 beats a minute.                      | 30 s   |
-| `watch.movie.json` | The edit: which scene each shot plays, for how many frames, and the dissolves.  | 30 s   |
+| File               | What it is                                                                             | Length |
+| ------------------ | -------------------------------------------------------------------------------------- | ------ |
+| `macro.shape`      | The lens drifts from the crown, over the indices and the name, to the balance.         | 6 s    |
+| `assembly.shape`   | Movement, dial, hands, bezel and crown come home to the case, one after another        | 10 s   |
+| `orbit.shape`      | A slow arc round the finished watch, from the nine o'clock side to the crown.          | 10 s   |
+| `hero.shape`       | The end card: the whole watch, `NOVA / 01` and the line, as the key comes up.          | 5.5 s  |
+| `music.shape`      | The score: a `jingle` of twelve bars at 96 beats a minute.                             | 30 s   |
+| `watch.movie.json` | The edit: which scene each shot plays, for how many frames, and the dissolves.         | 30 s   |
+| `luma.movie.json`  | The same edit with two luma dissolves, to try them ([LUMA.md](../../../docs/LUMA.md)). | 30 s   |
 
 ## The watch
 

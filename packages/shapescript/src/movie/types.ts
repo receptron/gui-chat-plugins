@@ -10,6 +10,7 @@ export const MOVIE_TRANSITIONS = [
   "dissolve",
   "wipe",
   "fadeBlack",
+  "luma",
 ] as const;
 export type MovieTransitionKind = (typeof MOVIE_TRANSITIONS)[number];
 /** The transitions that overlap two shots. */
@@ -18,6 +19,13 @@ export type MovieOverlapKind = Exclude<MovieTransitionKind, "cut">;
 /** The way a wipe's edge travels across the picture. */
 export const MOVIE_WIPE_DIRECTIONS = ["right", "left", "down", "up"] as const;
 export type MovieWipeDirection = (typeof MOVIE_WIPE_DIRECTIONS)[number];
+
+/** Which parts of the leaving picture a `luma` dissolve gives up first. */
+export const MOVIE_LUMA_ORDERS = ["bright", "dark"] as const;
+export type MovieLumaOrder = (typeof MOVIE_LUMA_ORDERS)[number];
+/** How wide a band of brightness is part way through a `luma` dissolve at
+ *  once, 0 (a hard edge) to 1 (close to a plain dissolve), unless given. */
+export const DEFAULT_MOVIE_LUMA_SOFTNESS = 0.25;
 
 /** How a transition's progress runs: evenly, or eased at both ends. */
 export const MOVIE_TRANSITION_EASES = ["linear", "smooth"] as const;
@@ -62,6 +70,10 @@ export interface MovieTransitionSpec {
   frames?: number;
   /** `wipe` only; `right` unless given. */
   direction?: MovieWipeDirection;
+  /** `luma` only; `bright` unless given. */
+  order?: MovieLumaOrder;
+  /** `luma` only, 0..1; `DEFAULT_MOVIE_LUMA_SOFTNESS` unless given. */
+  softness?: number;
   ease?: MovieTransitionEase;
 }
 
@@ -129,6 +141,9 @@ export interface MovieTransition {
   ease: MovieTransitionEase;
   /** Present on a `wipe` only. */
   direction?: MovieWipeDirection;
+  /** Present on a `luma` only, both of them. */
+  order?: MovieLumaOrder;
+  softness?: number;
 }
 
 export interface MovieShot {
@@ -178,7 +193,8 @@ export interface MovieFrameLayer {
   /** Where in the source to draw it, in seconds. */
   sourceTime: number;
   /** Its share of the picture, 0..1: opacity in a dissolve or a fade, the
-   *  fraction of the frame it covers in a wipe. */
+   *  fraction of the frame it covers in a wipe, and in a `luma` dissolve the
+   *  arriving layer's is the progress `lumaDissolve` takes. */
   weight: number;
 }
 
@@ -191,6 +207,9 @@ export interface MovieFrameTransition {
   /** The share of the picture that is black (`fadeBlack`), else 0. */
   black: number;
   direction?: MovieWipeDirection;
+  /** On a `luma` only, both of them. */
+  order?: MovieLumaOrder;
+  softness?: number;
 }
 
 export interface MovieFrameSample {

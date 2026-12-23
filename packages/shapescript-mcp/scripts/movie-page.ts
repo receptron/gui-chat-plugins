@@ -4,6 +4,7 @@
 // transition is two scenes, each stood at its own time and laid over the
 // other here. It is told the scripts and their glyphs as data, fetches
 // nothing, and plays no sound.
+import { lumaDissolve } from "@gui-chat-plugin/shapescript";
 import type { Faces } from "../src/fonts";
 import { aniFilesOf } from "../src/view/ani";
 import { makeStage, type Stage } from "../src/view/stage";
@@ -44,10 +45,13 @@ export interface MovieLayer {
 export interface MovieShown {
   layers: MovieLayer[];
   mix?: {
-    kind: "dissolve" | "wipe" | "fadeBlack";
+    kind: "dissolve" | "wipe" | "fadeBlack" | "luma";
     /** The share of the picture that is black. */
     black: number;
     direction?: "right" | "left" | "down" | "up";
+    /** A `luma`'s own (`lumaDissolve`). */
+    order?: "bright" | "dark";
+    softness?: number;
   };
 }
 
@@ -125,6 +129,17 @@ function compose({ layers, mix }: MovieShown): HTMLCanvasElement {
       draw.clip();
       draw.drawImage(canvas, 0, 0, width, height);
       draw.restore();
+      return;
+    }
+    if (arriving && mix?.kind === "luma") {
+      // The leaving picture as drawn so far, the arriving one over the ground
+      // again, and the two mixed pixel by pixel in the order of brightness.
+      const mixed = draw.getImageData(0, 0, width, height);
+      draw.fillRect(0, 0, width, height);
+      draw.drawImage(canvas, 0, 0, width, height);
+      const into = draw.getImageData(0, 0, width, height);
+      lumaDissolve(mixed, mixed, into, layer.weight, mix);
+      draw.putImageData(mixed, 0, 0);
       return;
     }
     draw.globalAlpha =

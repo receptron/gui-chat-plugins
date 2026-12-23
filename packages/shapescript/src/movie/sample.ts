@@ -166,6 +166,9 @@ export function sampleMovieFrame(
       ...(transition.direction === undefined
         ? {}
         : { direction: transition.direction }),
+      ...(transition.kind === "luma"
+        ? { order: transition.order, softness: transition.softness }
+        : {}),
     },
   };
 }
