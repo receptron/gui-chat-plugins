@@ -206,6 +206,173 @@ describe("cottage", () => {
     assert.ok(bluest({ snow: 0.3 }) > bluest({ snow: 0 }) + 0.15);
   });
 
+  // The house is hollow and one-sided: without these a seam between two
+  // boards shows the sky beyond the far wall.
+  it("backs each wall with one dark sheet, open only at its openings", () => {
+    for (const given of [{}, { floors: 2, height: 5.4, width: 7, seed: 3 }]) {
+      const object = build({ snow: 0, ...given }),
+        half = (given.width ?? 5) / 2,
+        high = 0.4 + (given.height ?? 3),
+        p = attr(object, "wood"),
+        normal = attr(object, "wood", "normal"),
+        color = attr(object, "wood", "color"),
+        index = part(object, "wood").geometry.getIndex();
+      assert.ok(index);
+      // The back gable's sheet: 0.105 behind the face of the wall at z -2.
+      const plane = -2 + 0.105,
+        on = (i: number) => Math.abs(p.getZ(i) - plane) < 1e-5,
+        sheet: Triple[] = [],
+        joints = new Set<number>();
+      for (let t = 0; t < index.count; t += 3) {
+        const ids = [0, 1, 2].map((k) => index.getX(t + k)) as Triple;
+        if (!ids.every(on)) continue;
+        sheet.push(ids);
+        for (const i of ids) {
+          joints.add(i);
+          assert.equal(normal.getZ(i), -1);
+          assert.ok(color.getX(i) < 0.03, "dark");
+        }
+      }
+      assert.ok(sheet.length > 20, String(sheet.length));
+      // It lies in no other face's plane: nothing else that faces the same
+      // way is within 3 mm of it (but its own corners inside an opening).
+      const dark = color.getX(sheet[0]?.[0] ?? 0);
+      for (let i = 0; i < p.count; i++)
+        assert.ok(
+          joints.has(i) ||
+            (on(i) && color.getX(i) === dark) ||
+            normal.getZ(i) > -0.9 ||
+            Math.abs(p.getZ(i) - plane) > 0.003,
+        );
+      // Its triangles share corners, so they have no seams of their own.
+      const edges = new Map<string, number>();
+      for (const ids of sheet)
+        ids.forEach((i, k) => {
+          const j = ids[(k + 1) % 3] ?? 0,
+            key = Math.min(i, j) + " " + Math.max(i, j);
+          edges.set(key, (edges.get(key) ?? 0) + 1);
+        });
+      assert.ok([...edges.values()].every((n) => n < 3));
+      const covered = (x: number, y: number) =>
+        sheet.some((ids) => {
+          const [a, b, c] = ids.map((i) => [p.getX(i) - x, p.getY(i) - y]) as [
+            number[],
+            number[],
+            number[],
+          ];
+          const side = (u: number[], v: number[]) =>
+            (u[0] ?? 0) * (v[1] ?? 0) - (u[1] ?? 0) * (v[0] ?? 0);
+          const s = [side(a, b), side(b, c), side(c, a)];
+          return s.every((v) => v >= 0) || s.every((v) => v <= 0);
+        });
+      // Wherever it is open there is a room behind, and nowhere else: under
+      // the rake of the gable as well as on the wall below it.
+      const rooms = part(object, "glow"),
+        caster = new THREE.Raycaster(),
+        tan = Math.tan(radians(38));
+      let open = 0,
+        shut = 0;
+      for (let x = -half + 0.1; x < half - 0.1; x += 0.047)
+        for (let y = 0.05; y < high + (half - Math.abs(x)) * tan; y += 0.047) {
+          if (covered(x, y)) {
+            shut++;
+            continue;
+          }
+          open++;
+          caster.set(
+            new THREE.Vector3(x, y, -9),
+            new THREE.Vector3(0, 0, 1).normalize(),
+          );
+          assert.ok(caster.intersectObject(rooms).length, `${x} ${y}`);
+        }
+      assert.ok(open > 100 && shut > open * 3, `${open} ${shut}`);
+      // And it is in front of no window: every pale sash, 0.17 back in its
+      // recess, is seen through a hole in it.
+      let sashes = 0;
+      for (let i = 0; i < p.count; i++) {
+        if (Math.abs(p.getZ(i) + 1.83) > 0.03 || color.getX(i) < 0.44) continue;
+        sashes++;
+        assert.ok(!covered(p.getX(i), p.getY(i)), "a sash behind the sheet");
+      }
+      assert.ok(sashes > 100, String(sashes));
+    }
+  });
+
+  it("keeps frost and light out of the joints between its boards", () => {
+    // A plank's upper side on the +x wall: under snow it was frosted, and
+    // its rounded arris drew a pale line along every board.
+    for (const snow of [0, 0.3]) {
+      const object = build({ snow }),
+        p = attr(object, "wood"),
+        normal = attr(object, "wood", "normal"),
+        color = attr(object, "wood", "color");
+      let tops = 0,
+        faces = 0,
+        top = 0,
+        face = 0;
+      for (let i = 0; i < p.count; i++) {
+        // Between the boards' backs and their faces, then the faces alone:
+        // the liners, casings and shutters are all a little further out.
+        const x = p.getX(i),
+          inWall =
+            p.getY(i) > 0.8 && p.getY(i) < 3 && Math.abs(p.getZ(i)) < 1.7;
+        if (inWall && x > 2.41 && x < 2.504 && normal.getY(i) > 0.9) {
+          tops++;
+          top += color.getX(i);
+          assert.ok(color.getZ(i) < 0.05, "no frost in a joint");
+        }
+        if (inWall && x > 2.499 && x < 2.513 && normal.getX(i) > 0.9) {
+          faces++;
+          face += color.getX(i);
+        }
+      }
+      assert.ok(tops > 20 && faces > 20, `${tops} ${faces}`);
+      assert.ok(top / tops < (face / faces) * 0.5, "a joint is in shadow");
+    }
+  });
+
+  it("cores its chimney and beams its ridge", () => {
+    const object = build({ snow: 0 }),
+      stone = attr(object, "stone"),
+      ridge = 3.5 + 2.5 * Math.tan(radians(38));
+    // The cap slab is the highest stone, centred on the stack and 0.26 wider.
+    const cap = new THREE.Box3();
+    const point = new THREE.Vector3();
+    for (let i = 0; i < stone.count; i++)
+      if (stone.getY(i) > ridge + 1)
+        cap.expandByPoint(point.fromBufferAttribute(stone, i));
+    const centre = cap.getCenter(new THREE.Vector3()),
+      side = cap.max.x - cap.min.x - 0.26;
+    assert.ok(side > 0.5 && side < 0.95, String(side));
+    // The core's sides are 0.045 inside the stack's, clear of its stones'
+    // 0.03 arrises, and it runs from inside the roof to inside the crown.
+    const core = new THREE.Box3();
+    for (let i = 0; i < stone.count; i++) {
+      point.fromBufferAttribute(stone, i);
+      const out = Math.max(
+        Math.abs(point.x - centre.x),
+        Math.abs(point.z - centre.z),
+      );
+      if (Math.abs(out - (side / 2 - 0.045)) < 1e-4) core.expandByPoint(point);
+    }
+    assert.ok(core.min.y < ridge - 0.4 && core.max.y > ridge + 0.7);
+    assert.ok(core.max.y < ridge + 0.77, "its head is inside the crown");
+    // The ridge beam: wood on the centre line, from below the ridge into
+    // the decks, as long as the roof between its barge boards.
+    const wood = attr(object, "wood"),
+      normal = attr(object, "wood", "normal"),
+      beam = new THREE.Box3();
+    for (let i = 0; i < wood.count; i++)
+      if (
+        Math.abs(Math.abs(wood.getX(i)) - 0.05) < 1e-6 &&
+        Math.abs(normal.getX(i)) === 1 &&
+        Math.abs(wood.getY(i) - ridge) < 0.25
+      )
+        beam.expandByPoint(point.fromBufferAttribute(wood, i));
+    assert.ok(beam.min.y < ridge - 0.15 && beam.max.y > ridge);
+    assert.ok(beam.max.z > 2.3 && beam.min.z < -2.3);
+  });
+
   it("recesses its rooms behind the walls and lights them itself", () => {
     const lit = build({ lit: 1 });
     assert.ok(part(lit, "glow").material instanceof THREE.MeshBasicMaterial);

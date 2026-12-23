@@ -6,6 +6,13 @@
 // a small lamplit room behind, drawn unlit so it glows under any lights or
 // none; what the lamps throw on the snow outside is additive geometry, not a
 // light. Nothing here adds a light to the scene. See COTTAGE.md.
+//
+// The house is hollow and its faces are one-sided, so whatever gets between
+// two boards would show the sky beyond the far wall. Nothing may: behind the
+// planking of each wall is one dark sheet, whole but for the openings; the
+// chimney has a core and the ridge a beam. And a face that butts another is
+// dark and never frosted, so a joint reads as its shadow, not as a bright
+// line where the rounded arris turns to the sky.
 
 import * as THREE from "three";
 import { scatterRandom } from "./scatter";
@@ -61,7 +68,8 @@ const WOOD = rgb(0.17, 0.058, 0.017),
   ICE = rgb(0.75, 0.86, 1),
   AMBER = rgb(1, 0.5, 0.13),
   AMBER2 = rgb(1, 0.74, 0.36),
-  COLD = rgb(0.03, 0.045, 0.08);
+  COLD = rgb(0.03, 0.045, 0.08),
+  SHADOW = rgb(0.022, 0.01, 0.006);
 const PAINTS = [rgb(0.03, 0.1, 0.055), rgb(0.23, 0.02, 0.02), DARK];
 const tau = 2 * Math.PI;
 
@@ -175,6 +183,15 @@ export function cottage(
     tint = new THREE.Color(),
     hue = new THREE.Color();
   const frost = snow ? 0.55 : 0;
+  // The axes (bit 0 x, 1 y, 2 z) on which the boxes being built butt their
+  // neighbours: those faces are in the joint's shadow.
+  let shut = 0;
+  function butted(axes: number, build: () => void) {
+    const was = shut;
+    shut = axes;
+    build();
+    shut = was;
+  }
   const mix = (a: THREE.Color, b: THREE.Color) => hue.copy(a).lerp(b, rand());
   const paint = PAINTS[Math.floor(rand() * PAINTS.length)] ?? DARK;
 
@@ -208,7 +225,11 @@ export function cottage(
     const half = [sx / 2, sy / 2, sz / 2];
     const bevel = Math.min(r, sx * 0.45, sy * 0.45, sz * 0.45);
     const start = b.p.length / 3,
-      shade = b.solid ? 0.84 + rand() * 0.32 : 1;
+      shade = b.solid ? 0.84 + rand() * 0.32 : 1,
+      // A butted board is paler down one edge than the other, as sapwood is.
+      sweep = b.solid && shut ? (rand() - 0.5) * 0.36 : 0,
+      sizes = [sx, sy, sz],
+      across = sizes.indexOf([...sizes].sort((s, t) => s - t)[1] ?? sx);
     for (let i = 0; i < 24; i++) {
       const k = Math.floor(i / 3),
         a = i % 3;
@@ -226,8 +247,14 @@ export function cottage(
       tint.copy(color);
       if (b.solid) {
         const damp = 0.6 + 0.4 * Math.min(1, Math.max(0, p.y / 0.8));
-        tint.multiplyScalar(shade * (0.93 + rand() * 0.14) * damp);
-        if (q.y > 0.9) tint.lerp(SNOW, frost);
+        tint.multiplyScalar(
+          shade *
+            (0.93 + rand() * 0.14) *
+            damp *
+            (1 + ((k >> across) & 1 ? sweep : -sweep)),
+        );
+        if ((shut >> a) & 1) tint.multiplyScalar(0.3);
+        else if (q.y > 0.9) tint.lerp(SNOW, frost);
       }
       b.p.push(p.x, p.y, p.z);
       b.n.push(q.x, q.y, q.z);
@@ -355,19 +382,74 @@ export function cottage(
       course = y1 / rows;
     const unit = Math.max(0.5, (x1 - x0) / (detail ? 26 : 8));
     for (let r = 0; r < rows; r++)
-      runs(x0, x1, unit, (a, b) =>
-        box(
-          stone,
-          (a + b) / 2,
-          (r + 0.5) * course,
-          z - 0.2 + rand() * 0.03,
-          b - a,
-          course,
-          0.4,
-          mix(STONE, STONE2),
-          0.03,
+      butted(r < rows - 1 ? 3 : 1, () =>
+        runs(x0, x1, unit, (a, b) =>
+          box(
+            stone,
+            (a + b) / 2,
+            (r + 0.5) * course,
+            z - 0.2 + rand() * 0.03,
+            b - a,
+            course,
+            0.4,
+            mix(STONE, STONE2),
+            0.03,
+          ),
         ),
       );
+  }
+
+  /** A dark sheet facing +z at `z`, over the grid of `xs` and `ys` and up to
+   *  `head(x)`, but for the `holes`: what is behind boards that butt. It is
+   *  one sheet with shared corners, so it has no seams of its own, and it
+   *  lies in no other face's plane. */
+  function backing(
+    xs: number[],
+    ys: number[],
+    z: number,
+    head: (x: number) => number,
+    holes: Opening[],
+  ) {
+    const order = (list: number[]) =>
+      list
+        .sort((s, t) => s - t)
+        .filter((t, i, all) => !i || t - (all[i - 1] ?? 0) > 1e-4);
+    const cols = order(xs),
+      rows = [...order(ys), Infinity],
+      start = wood.p.length / 3,
+      high: number[] = [];
+    q.set(0, 0, 1).transformDirection(frame);
+    for (const x of cols)
+      for (const row of rows) {
+        const y = Math.min(row, head(x));
+        high.push(y);
+        p.set(x, y, z).applyMatrix4(frame);
+        wood.p.push(p.x, p.y, p.z);
+        wood.n.push(q.x, q.y, q.z);
+        wood.c.push(SHADOW.r, SHADOW.g, SHADOW.b);
+      }
+    const n = rows.length;
+    for (let i = 0; i + 1 < cols.length; i++)
+      for (let j = 0; j + 1 < n; j++) {
+        const x = ((cols[i] ?? 0) + (cols[i + 1] ?? 0)) / 2,
+          y = ((rows[j] ?? 0) + (rows[j + 1] ?? 0)) / 2;
+        if (
+          holes.some(
+            (o) =>
+              Math.abs(x - o.x) < o.w / 2 + 0.01 &&
+              y > o.y - 0.02 &&
+              y < o.y + o.h + 0.02,
+          )
+        )
+          continue;
+        // Under a rake a cell is cut to a triangle, or to nothing.
+        const a = i * n + j,
+          b = a + n;
+        if ((high[b + 1] ?? 0) > (high[b] ?? 0))
+          wood.i.push(start + a, start + b, start + b + 1);
+        if ((high[a + 1] ?? 0) > (high[a] ?? 0))
+          wood.i.push(start + a, start + b + 1, start + a + 1);
+      }
   }
 
   const base = 0.4,
@@ -379,6 +461,8 @@ export function cottage(
     slope = (width / 2 + 0.5) / cos,
     along = depth + 0.9,
     coarse = detail ? 1 : 2,
+    // Where a wall's backing is, behind the backs of its boards and beams.
+    BACK = -0.105,
     plank = Math.max(0.19, height / 34) * coarse;
 
   /** A lamplit room behind an opening: five walls, lit by where its lamp is,
@@ -486,17 +570,27 @@ export function cottage(
       box(wood, 0, 0.1, -0.13, inner, 0.2, 0.055, DOOR);
       for (const y of [lite - 0.06, h - 0.06])
         box(wood, 0, y, -0.13, inner, 0.12, 0.055, DOOR);
-      for (let i = 0; i < 4; i++)
-        box(
-          wood,
-          (i - 1.5) * (inner / 4),
-          (0.2 + lite - 0.12) / 2,
-          -0.145,
-          inner / 4,
-          lite - 0.32,
-          0.03,
-          mix(DOOR, WOOD),
-        );
+      butted(1, () => {
+        for (let i = 0; i < 4; i++)
+          box(
+            wood,
+            (i - 1.5) * (inner / 4),
+            (0.2 + lite - 0.12) / 2,
+            -0.145,
+            inner / 4,
+            lite - 0.32,
+            0.03,
+            mix(DOOR, WOOD),
+          );
+      });
+      // Behind the boarded half of the leaf; the room is behind its lights.
+      backing(
+        [-w / 2 - 0.1, w / 2 + 0.1],
+        [-0.05],
+        -0.165,
+        () => lite - 0.09,
+        [],
+      );
       box(
         wood,
         0,
@@ -569,18 +663,20 @@ export function cottage(
     if (detail && o.floor < floors)
       for (const s of [-1, 1]) {
         const x = s * (w * 0.75 + 0.145);
-        for (let i = -1; i < 2; i++)
-          box(
-            wood,
-            x + (i * w) / 6,
-            h / 2,
-            0.028,
-            w / 6,
-            h,
-            0.032,
-            paint,
-            0.006,
-          );
+        butted(1, () => {
+          for (let i = -1; i < 2; i++)
+            box(
+              wood,
+              x + (i * w) / 6,
+              h / 2,
+              0.028,
+              w / 6,
+              h,
+              0.032,
+              paint,
+              0.006,
+            );
+        });
         for (const y of [0.18, 0.82])
           box(wood, x, h * y, 0.052, w / 2 - 0.03, 0.07, 0.02, paint, 0.006);
       }
@@ -707,18 +803,38 @@ export function cottage(
       y1: number,
       warp?: (v: Vec) => void,
     ) =>
-      box(
-        wood,
-        (x0 + x1) / 2,
-        (y0 + y1) / 2,
-        -0.05 + rand() * 0.012,
-        x1 - x0,
-        y1 - y0,
-        0.1,
-        mix(WOOD, WOOD2),
-        0.012,
-        warp,
+      butted(3, () =>
+        box(
+          wood,
+          (x0 + x1) / 2,
+          (y0 + y1) / 2,
+          -0.05 + rand() * 0.012,
+          x1 - x0,
+          y1 - y0,
+          0.1,
+          mix(WOOD, WOOD2),
+          0.012,
+          warp,
+        ),
       );
+    // Behind the boards, from the ground into the roof deck, its edges
+    // inside the posts, the liners and the sills.
+    backing(
+      [
+        -W / 2 + 0.06,
+        W / 2 - 0.06,
+        ...(gable ? [0] : []),
+        ...openings.flatMap((o) => [
+          o.x - o.w / 2 - 0.01,
+          o.x + o.w / 2 + 0.01,
+        ]),
+      ],
+      [0, ...openings.flatMap((o) => [o.y - 0.02, o.y + o.h + 0.02])],
+      BACK,
+      (x) =>
+        gable ? ridge - Math.abs(x) * tan + 0.03 : top + 0.13 - BACK * tan,
+      openings,
+    );
     for (let floor = 0; floor < floors; floor++) {
       const y = base + floor * storey;
       if (floor) {
@@ -958,17 +1074,19 @@ export function cottage(
       within([move(s * (pw / 2 - 0.02), 0, 0), turnY((s * Math.PI) / 2)], () =>
         masonry(s > 0 ? -pd : 0, s > 0 ? 0 : pd, deck - 0.05, 0),
       );
-    runs(-pw / 2, pw / 2, 0.15 * coarse, (a, b) =>
-      box(
-        wood,
-        (a + b) / 2,
-        deck - 0.025,
-        pd / 2 + 0.03,
-        b - a,
-        0.05,
-        pd + 0.06,
-        mix(WOOD, WOOD2),
-        0.008,
+    butted(1, () =>
+      runs(-pw / 2, pw / 2, 0.15 * coarse, (a, b) =>
+        box(
+          wood,
+          (a + b) / 2,
+          deck - 0.025,
+          pd / 2 + 0.03,
+          b - a,
+          0.05,
+          pd + 0.06,
+          mix(WOOD, WOOD2),
+          0.008,
+        ),
       ),
     );
     for (const i of [0, 1])
@@ -1092,6 +1210,8 @@ export function cottage(
   }
   if (!snow)
     box(stone, 0, ridge + 0.13 / cos, 0, 0.3, 0.06, along, SLATE, 0.02);
+  // The ridge beam, its head in both decks: it shuts the line they meet on.
+  box(wood, 0, ridge - 0.09, 0, 0.1, 0.22, along - 0.06, DARK, 0.01);
 
   // The chimney: bonded courses, a corbelled crown, a slab on four piers.
   const cs = Math.min(0.9, Math.max(0.55, width * 0.13)),
@@ -1104,22 +1224,36 @@ export function cottage(
     for (let r = 0; r < rows; r++) {
       const cut = (rand() - 0.5) * cs * 0.4,
         y = foot + (r + 0.5) * course;
-      for (const s of [-1, 1]) {
-        const c = (cut + (s * cs) / 2) / 2,
-          len = cs / 2 - s * cut;
-        box(
-          stone,
-          r % 2 ? 0 : c,
-          y,
-          r % 2 ? c : 0,
-          r % 2 ? cs : len,
-          course,
-          r % 2 ? len : cs,
-          mix(STONE, STONE2),
-          0.03,
-        );
-      }
+      butted(2, () => {
+        for (const s of [-1, 1]) {
+          const c = (cut + (s * cs) / 2) / 2,
+            len = cs / 2 - s * cut;
+          box(
+            stone,
+            r % 2 ? 0 : c,
+            y,
+            r % 2 ? c : 0,
+            r % 2 ? cs : len,
+            course,
+            r % 2 ? len : cs,
+            mix(STONE, STONE2),
+            0.03,
+          );
+        }
+      });
     }
+    // A core within the stones, from inside the roof to inside the crown.
+    box(
+      stone,
+      0,
+      (foot + crown + 0.03) / 2,
+      0,
+      cs - 0.09,
+      crown + 0.03 - foot,
+      cs - 0.09,
+      IRON,
+      0.005,
+    );
     for (const i of [0, 1])
       box(
         stone,
