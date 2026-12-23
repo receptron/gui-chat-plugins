@@ -39,6 +39,12 @@ export type {
   AnimationReview,
   WireResult,
 } from "./animation";
+export { frameAdvice, describeFrameAdvice } from "./frameAdvice";
+export type {
+  FrameAdvice,
+  FrameWarning,
+  FrameWarningKind,
+} from "./frameAdvice";
 export {
   renderSheet,
   renderCard,

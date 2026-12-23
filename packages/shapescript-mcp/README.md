@@ -613,6 +613,24 @@ camera, lights, textures and avatar loader.
   the end is the last pose), tiles of 64 to 512 pixels (512×384), one PNG in time order, each tile
   labelled. `draft` is a signed-in user's own draft; nothing is published. It also takes
   `textures`, `frontImage` and `sideImage`.
+  - **Automatic warnings** (`src/frameAdvice.ts`), from the frames already answered and nothing
+    more asked of the renderer. `structuredContent.warnings` is a list of
+    `{ kind, frames, times, message }` (`frames` counted from 1 as the tiles are labelled, `times`
+    the seconds drawn), beside the `duration` and `frames` it always had; the text gains one
+    `Automatic warnings (advisory…)` paragraph after what it said before, only when there is one.
+    - `dark` / `white`: at least 90% of a frame near black (luma ≤ 5) or near white (≥ 250), or
+      its mean luma under 12 or over 243.
+    - `clipped`: at least 25% near white (highlights) or 60% near black (shadows).
+    - `identical`: frames the same pixel for pixel at different drawn times. A time asked twice,
+      or two times past the end (both the last pose), is one time and does not count.
+    - The near-black and near-white shares are the renderer's own `metrics` where it gave them;
+      the mean and the comparison are read from the sheet's pixels. `warningsChecked` lists what
+      was looked for (`"exposure"`, `"identical"`): a sheet that cannot be read, or is not laid
+      out as `animation.html` lays it out, is not compared, and an empty `warnings` then says
+      nothing about it.
+    - All of it is advice to confirm in the picture. A night scene is dark on purpose, a plain
+      white backdrop reads as clipped, and identical frames show a hold, a motion that has not
+      begun or is over, or movement out of view: not that playback froze.
 - **`check_shapescript` `animationReview: {}`** (or `{ width, height }`): samples the motion 30
   times a second, at most 240 samples (a longer motion is sampled more coarsely, and warned of),
   and answers `structuredContent.animationReview`:

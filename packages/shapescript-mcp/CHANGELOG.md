@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `render_frames` adds advisory warnings from the frames it already returns: frames that are almost all dark or white, clipped highlights or shadows, and identical pictures at different times (a repeated time does not count), each with its times. They follow the existing text and sit in `structuredContent.warnings` with `warningsChecked`; `duration` and `frames` are unchanged. No renderer or view change.
+
 - View r38 keeps the original MCP source for display and copying across drafts and publications. Apply migration 0007 before rollout.
 
 - View r37 adds optional part publication, versioned imports, search_parts and get_part. Apply migration 0006 before rollout.
