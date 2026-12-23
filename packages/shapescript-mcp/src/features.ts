@@ -89,7 +89,12 @@ const aliases = features.flatMap((f) =>
 );
 
 function terms(query: string) {
-  const q = normalize(query).replace(/\b3d[ -]+titles?\b/g, "3dtext");
+  const spaced = normalize(query).replace(/\b3d[ -]+titles?\b/g, "3dtext");
+  const q = spaced
+    .replace(/\bmotion[ -]+blur\b/g, "motionblur")
+    .replace(/\bfilm[ -]+grain\b/g, "filmgrain");
+  // A two-word name, asked for by name, leads whatever else the query matches.
+  const asked = q === spaced ? [] : ["motionblur", "grain"];
   const words = q
     .split(/[^a-z0-9_]+/)
     .filter(
@@ -121,6 +126,7 @@ function terms(query: string) {
     .map((m) => normalize(m.name));
   return [
     ...new Set([
+      ...asked.filter((name) => words.includes(name) || names.includes(name)),
       ...names,
       ...words.filter(
         (w) => byName.has(w) || !matches.some((m) => m.alias === w),
@@ -135,6 +141,10 @@ const preferredSections: Record<string, RegExp> = {
   model: /^- (For an attached GLB|When the host supplies a GLB)/,
   define: /^### Variables|^- Custom shapes with options/,
   postprocess: /^- Optional root postprocess/,
+  look: /^- In postprocess add focus/,
+  vignette: /^- In postprocess add focus/,
+  grain: /^- In postprocess add focus/,
+  motionblur: /^- In postprocess add focus/,
   polygon: /^Shapes:/,
   square: /^Shapes:/,
   water: /^- Root water/,
@@ -212,7 +222,8 @@ export function searchFeatures(query: string, reference: string): string {
       .sort((a, b) => a.index - b.index);
     for (const hit of ranked
       .filter((hit) => hit.index < 25 || hit === ranked[0])
-      .slice(0, key === "grass" ? 3 : 2)) {
+      // "look" is also a common verb in the reference.
+      .slice(0, key === "grass" ? 3 : key === "look" ? 1 : 2)) {
       if (!results.includes(hit.text) && hit.text.length <= 6500)
         results.push(hit.text);
     }

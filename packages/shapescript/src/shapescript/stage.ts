@@ -411,6 +411,39 @@ export function aimOf(
   return direction;
 }
 
+/** Every time after 0 a `camera` or a `light` of the script is cut to,
+ *  earliest first and each once: where one shot ends and the next begins. */
+export function stageCutTimes(info: {
+  camera?: ScriptCamera;
+  lights?: ScriptLight[];
+}): number[] {
+  const found = new Set<number>();
+  for (const stage of [info.camera, ...(info.lights ?? [])].map(
+    (one) => one?.stage,
+  ))
+    for (const channel of Object.values(stage ?? {})) {
+      // (Its channels are the fields that hold key times and cuts.)
+      const { times, cuts } = channel as Partial<StageChannel>;
+      if (!Array.isArray(times) || !Array.isArray(cuts)) continue;
+      cuts.forEach((cut, index) => {
+        const time = times[index];
+        if (cut && time !== undefined && time > 0) found.add(time);
+      });
+    }
+  return [...found].sort((one, other) => one - other);
+}
+
+/** The last of `cuts` (earliest first) at or before `time`: when the shot
+ *  seen at `time` began. 0 where none is. */
+export function shotStartAt(cuts: readonly number[], time: number): number {
+  let start = 0;
+  for (const cut of cuts) {
+    if (cut > time) break;
+    start = cut;
+  }
+  return start;
+}
+
 const said = (value: number): string => String(Number(value.toFixed(2)));
 
 /** One block's stage in a few words: its keys, its cuts, how long, and what

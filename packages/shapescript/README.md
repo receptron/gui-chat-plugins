@@ -4229,6 +4229,42 @@ A field left at its default (`grain 0`, `vignette 0`, `contrast 1`,
 `saturation 1`, `look neutral`) compiles nothing into the output pass: the block
 draws exactly as it does without the line.
 
+**Motion blur.** One more field in the same block, off unless it is written.
+
+```shapescript
+postprocess {
+ motionBlur 0.5
+}
+```
+
+- `motionBlur 0.5` (0 to 1, default 0) is how much of a 1/24 s frame the
+  shutter stays open: 0.5 is a 180 degree shutter, 1/48 s. No `look` sets it.
+- A frame at time `t` is the mean, in scene light before the focus, the bloom
+  and the tone map, of the scene drawn at evenly spaced times from the
+  shutter's opening up to `t` itself: the model's pose, a `camera` and
+  `light`s with keys, particles and whatever else follows the animation time.
+- The cost is explicit and capped: `motionBlur 1` draws the scene 8 times a
+  frame (`MAX_MOTION_BLUR_SAMPLES`), a shorter shutter proportionally fewer
+  (0.5 draws 4), never fewer than 2. Without the field, with `motionBlur 0`,
+  and for a model that does not move, the scene is drawn once and nothing is
+  allocated for it.
+- The sample times are a function of `t` alone (`motionBlurTimes`). No frame
+  before is kept, so a seek, a scrub, a pause and a loop give the frame that
+  playing through gives, and a frame rendered twice is the same frame.
+- The shutter never opens before the last `cut` key of the `camera` or of a
+  `light`, nor before time 0: the frame at a cut and the first frame are
+  drawn once and are sharp, and nothing of the shot before, or of the end of
+  a loop, shows through.
+- The samples are stood by `ModelPlayback.sample(time)`, which moves the model
+  and nothing else. The playback's time, its listeners and the clock of its
+  sound are untouched, and the model stands at `t` when the frame is drawn.
+- `overlay` text is drawn after the blur and stays sharp. A turn of the view
+  by hand is not blurred: only what the animation time moves is.
+
+A viewer passes `createPostprocess(…).render` the way to stand its scene at a
+time (`MotionShutter`) to get the blur. The MCP view (`shapescript-mcp`) and
+its `render_frames` do. Without it the block draws once, as before.
+
 **Sky and clouds.** A sky fills the WebGL background and appears in water reflections.
 It adds no export geometry. Set `sky { sun -.45 .35 -1 }` to point toward
 the sun. Its elevation controls the sky colour and cloud lighting. Use

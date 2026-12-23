@@ -27,6 +27,9 @@ export interface Postprocess {
   saturation?: number;
   /** Film grain strength, 0 to 1. Absent or 0 draws none. */
   grain?: number;
+  /** Motion blur: how much of a 1/24 s frame the shutter stays open, 0 to 1
+   *  (0.5 is a 180 degree shutter). Absent or 0 draws each frame once. */
+  motionBlur?: number;
 }
 
 export type PostprocessLook = Partial<
@@ -83,6 +86,54 @@ export function grainFrameAt(time = 0): number {
   return Number.isFinite(time) && time > 0
     ? Math.floor(time * GRAIN_FPS + 1e-4)
     : 0;
+}
+
+/** `motionBlur 1` keeps the shutter open for one frame of this rate. */
+export const MOTION_BLUR_FPS = 24;
+
+/** The most times a frame's scene is drawn for motion blur: what
+ *  `motionBlur 1` costs. A shorter shutter draws proportionally fewer. */
+export const MAX_MOTION_BLUR_SAMPLES = 8;
+
+/** The animation times a motion-blurred frame at `time` is the mean of:
+ *  evenly through the shutter, which opens `amount` of a 1/24 s frame
+ *  before `time` and closes at it. Earliest first, and the last is `time`
+ *  itself, so what was posed for the samples is left standing at the frame's
+ *  own time. The shutter never opens before `since` (the cut the shot began
+ *  at, or 0): nothing from before a cut or from the end of a loop is in the
+ *  frame, and a frame at `since` is drawn once, sharp. A function of its
+ *  arguments alone, as the pose at each time is: a frame sought twice is the
+ *  same frame. */
+export function motionBlurTimes(
+  time: number,
+  amount: number | undefined,
+  since = 0,
+): number[] {
+  if (!Number.isFinite(time) || !amount || !(amount > 0)) return [time];
+  const frame = 1 / MOTION_BLUR_FPS;
+  const opened = Math.max(
+    time - Math.min(amount, 1) * frame,
+    Number.isFinite(since) ? since : 0,
+    0,
+  );
+  const open = time - opened;
+  if (!(open > 1e-6)) return [time];
+  const count = Math.min(
+    MAX_MOTION_BLUR_SAMPLES,
+    Math.max(2, Math.ceil((MAX_MOTION_BLUR_SAMPLES * open) / frame - 1e-6)),
+  );
+  return Array.from({ length: count }, (_, index) =>
+    index === count - 1 ? time : opened + (open * (index + 1)) / count,
+  );
+}
+
+/** What moves the scene for the samples of a motion-blurred frame. */
+export interface MotionShutter {
+  /** Stands everything that is drawn (the model, a script camera, the
+   *  lights) as at `time`, telling no clock and no listener. */
+  pose(time: number): void;
+  /** The time of the last cut at or before the frame's (0 for none). */
+  since?: number;
 }
 
 const vertexShader = `
@@ -319,6 +370,15 @@ void main(){
   #endif
 }`;
 
+// One sample of a motion-blurred frame, weighted into the mean.
+const sampleShader = `
+varying vec2 coord;
+uniform sampler2D src;
+uniform float weight;
+void main(){
+  gl_FragColor=texture2D(src,coord)*weight;
+}`;
+
 export function createPostprocess(
   renderer: THREE.WebGLRenderer,
   options: Postprocess,
@@ -351,6 +411,29 @@ export function createPostprocess(
     horizontal: target(),
     vertical: target(),
   }));
+  // Motion blur: the mean of the scene at several times, in scene-linear
+  // light before anything else reads it. Nothing is made without the field.
+  const weight = { value: 1 };
+  const shutter = options.motionBlur
+    ? {
+        mean: target(),
+        shader: new THREE.ShaderMaterial({
+          vertexShader,
+          fragmentShader: sampleShader,
+          uniforms: { src: { value: hdr.texture }, weight },
+          blending: THREE.CustomBlending,
+          blendEquation: THREE.AddEquation,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneFactor,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      }
+    : undefined;
+  const base = { value: hdr.texture };
   const src = { value: hdr.texture };
   const stepUV = new THREE.Vector2();
   const extract = new THREE.ShaderMaterial({
@@ -434,7 +517,7 @@ export function createPostprocess(
           toneMapped: false,
           uniforms: {
             src,
-            base: { value: hdr.texture },
+            base,
             depthMap: { value: hdr.depthTexture },
             inverseProjection: { value: inverseProjection },
           },
@@ -484,7 +567,16 @@ export function createPostprocess(
   const lens = new THREE.OrthographicCamera();
   const size = new THREE.Vector2();
   return {
-    render(scene: THREE.Scene, camera: THREE.Camera, time = 0) {
+    /** Draws the frame at `time`. With `motionBlur` and a `moving` scene it
+     *  is the mean of the scene at `motionBlurTimes`, and the scene is left
+     *  standing at `time`. Without either the scene is drawn once, as it
+     *  stands. */
+    render(
+      scene: THREE.Scene,
+      camera: THREE.Camera,
+      time = 0,
+      moving?: MotionShutter,
+    ) {
       const previousFog = scene.fog;
       if (options.rackFocus) {
         const [from, to, end] = options.rackFocus;
@@ -500,13 +592,43 @@ export function createPostprocess(
         exposure = renderer.toneMappingExposure;
       renderer.getDrawingBufferSize(size);
       if (!size.x || !size.y) return;
+      const times =
+        shutter && moving
+          ? motionBlurTimes(time, options.motionBlur, moving.since)
+          : [time];
+      let standing = time;
       try {
-        inverseProjection.copy(camera.projectionMatrixInverse);
         hdr.setSize(size.x, size.y);
-        renderer.setRenderTarget(hdr);
         if (fog) scene.fog = fog;
-        renderer.render(scene, camera);
         let image = hdr;
+        for (const [index, at] of times.entries()) {
+          // (A frame drawn once is not posed: it stands at its time.)
+          if (times.length > 1) {
+            standing = at;
+            moving?.pose(at);
+          }
+          renderer.setRenderTarget(hdr);
+          renderer.render(scene, camera);
+          if (!shutter || times.length === 1) break;
+          // The first sample replaces what the mean held; the rest add.
+          shutter.mean.setSize(size.x, size.y);
+          shutter.shader.blending =
+            index === 0 ? THREE.NoBlending : THREE.CustomBlending;
+          weight.value = 1 / times.length;
+          quad.material = shutter.shader;
+          const clears = renderer.autoClear;
+          renderer.autoClear = false;
+          try {
+            renderer.setRenderTarget(shutter.mean);
+            renderer.render(quad, lens);
+          } finally {
+            renderer.autoClear = clears;
+          }
+          image = shutter.mean;
+        }
+        // The depth and the projection are the last sample's: the frame's own.
+        inverseProjection.copy(camera.projectionMatrixInverse);
+        base.value = image.texture;
         for (const { to, shader } of dof) {
           quad.material = shader;
           to.setSize(size.x, size.y);
@@ -552,6 +674,8 @@ export function createPostprocess(
         quad.material = output;
         renderer.render(quad, lens);
       } finally {
+        // Whatever stopped the samples, the scene stands at the frame's time.
+        if (standing !== time) moving?.pose(time);
         scene.fog = previousFog;
         renderer.setRenderTarget(original);
         renderer.toneMapping = tone;
@@ -560,6 +684,8 @@ export function createPostprocess(
     },
     dispose() {
       hdr.dispose();
+      shutter?.mean.dispose();
+      shutter?.shader.dispose();
       for (const { to, shader } of dof) {
         to.dispose();
         shader.dispose();

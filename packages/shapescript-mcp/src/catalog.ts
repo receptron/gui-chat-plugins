@@ -181,9 +181,33 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "postprocess",
-      "Exposure and tone mapping",
-      "露出 後処理 tone exposure",
-      "postprocess { tone aces }\nsphere",
+      "Exposure, tone mapping and film grade (look, vignette, grain, motionBlur)",
+      "露出 後処理 ポストプロセス ポストエフェクト tone exposure contrast saturation コントラスト 彩度",
+      "postprocess {\ntone aces\nexposure .9\ncontrast 1.1\nsaturation .9\n}\nsphere",
+    ],
+    [
+      "look",
+      "Named film look: cinematic, noir, vintage, dream, vivid or neutral. Fields in the block override it",
+      "ルック 映画風 映画調 シネマ風 シネマティック フィルムルック ノワール 白黒 モノクロ ヴィンテージ ビンテージ レトロ 夢 幻想的 鮮やか カラーグレーディング cinematic noir vintage dream vivid grade grading",
+      "postprocess {\nlook cinematic\ngrain .2\n}\nsphere",
+    ],
+    [
+      "vignette",
+      "Darker corners, 0 to 1",
+      "ビネット ヴィネット 周辺減光 周辺光量 四隅を暗く vignetting",
+      "postprocess { vignette .4 }\nsphere",
+    ],
+    [
+      "grain",
+      "Film grain, 0 to 1 (wood grain: see wood)",
+      "フィルムグレイン グレイン 粒状感 ざらつき フィルム粒子 filmgrain film",
+      "postprocess { grain .25 }\nsphere",
+    ],
+    [
+      "motionBlur",
+      "Blur what moves in an animation: shutter 0 to 1 of a 1/24 s frame, .5 is a film look",
+      "モーションブラー ブラー 被写体ぶれ 被写体ブレ 動きぼけ 動きボケ シャッター shutter",
+      "animate {\nkey 0 position -1 0 0\nkey 1 position 1 0 0\nsphere { size .4 }\n}\npostprocess { motionBlur .5 }",
     ],
     [
       "bloom",
