@@ -61,6 +61,36 @@ const groups: Record<string, Entry[]> = {
       "tree { type oak }",
     ],
     [
+      "snowfield",
+      "Drifted snow ground with a trodden path and footprints",
+      "雪原 雪 積雪 雪景色 雪道 足跡 雪面 snow snowy footprints winter 冬",
+      "snowfield {\n  position 0 0 0\n  size 40 30\n  seed 7\n  depth .4\n  path 1.2\n  tracks 1\n  wind .6 .2\n  detail 1\n}",
+    ],
+    [
+      "cottage",
+      "Snow-roofed timber cottage with lit windows",
+      "山小屋 コテージ 小屋 ロッジ 雪の家 丸太小屋 cabin chalet hut lodge house 家",
+      "cottage {\n  position 0 0 0\n  width 5\n  depth 4\n  height 3\n  pitch 40\n  floors 1\n  seed 3\n  snow .35\n  lit 1\n  yaw 0\n  detail 1\n}",
+    ],
+    [
+      "snowpine",
+      "Snow-laden firs, one or a stand",
+      "雪の木 樹氷 もみの木 モミ 針葉樹 雪化粧 fir firs spruce conifer evergreen",
+      "snowpine {\n  position 0 0 -6\n  size 16 8\n  count 9\n  height 5\n  seed 2\n  snow .8\n  detail 1\n}",
+    ],
+    [
+      "ridge",
+      "Distant snow-capped mountain ridge",
+      "山並み 稜線 雪山 山脈 アルプス 尾根 遠景 mountain mountains alpine alps",
+      "ridge {\n  position 0 0 -70\n  size 200 40\n  height 24\n  seed 4\n  snow .8\n  detail 1\n}",
+    ],
+    [
+      "penguin",
+      "Penguin character with an idle motion and a lantern",
+      "ペンギン ぺんぎん ランタン 提灯 penguins lantern",
+      "penguin {\n  position 0 0 0\n  height 2\n  seed 1\n  yaw 0\n  detail 1\n  lantern 1\n  duration 8\n}",
+    ],
+    [
       "terrain",
       "LiDAR terrain ZIP with independent height and surface maps",
       "標高 高さマップ 地表マスク バンカー bunkerDepth bunker lidar dem heightmap surfacemap 地形データ",

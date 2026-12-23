@@ -3,10 +3,24 @@ import { vegetation } from "./vegetation";
 import { sea } from "./sea";
 import * as THREE from "three";
 import type { PoseEffect } from "./pose";
+import { snowfield, snowCap } from "./snowfield";
+import { cottage } from "./cottage";
+import { snowpine, ridge } from "./winterNature";
+import { penguin } from "./penguin";
 import type { SceneField, Expression } from "./types";
 
+/** The winter blocks: each is built by a module of its own from its fields. */
+export type WinterKind =
+  "snowfield" | "cottage" | "snowpine" | "ridge" | "penguin";
 export type NatureKind =
-  import("./sky").SkyKind | "water" | "cloth" | "smoke" | "tree" | "grass";
+  | import("./sky").SkyKind
+  | "water"
+  | "cloth"
+  | "smoke"
+  | "tree"
+  | "grass"
+  | WinterKind;
+type Built = { object: THREE.Group; effect: PoseEffect | undefined };
 type Read = (name: string, value: Expression, most: number) => number[];
 type Triple = [number, number, number];
 
@@ -15,7 +29,12 @@ export function nature(
   kind: Exclude<NatureKind, import("./sky").SkyKind>,
   fields: SceneField[],
   read: Read,
-) {
+): { object: THREE.Object3D; effect: PoseEffect | undefined } {
+  if (kind === "snowfield") return snowfield(fields, read) satisfies Built;
+  if (kind === "cottage") return cottage(fields, read, snowCap) satisfies Built;
+  if (kind === "snowpine") return snowpine(fields, read) satisfies Built;
+  if (kind === "ridge") return ridge(fields, read) satisfies Built;
+  if (kind === "penguin") return penguin(fields, read) satisfies Built;
   if (kind === "grass" && fields.some((f) => f.name === "type"))
     return turf(fields, read);
   if (kind === "tree" || kind === "grass")
