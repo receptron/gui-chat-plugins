@@ -1,66 +1,97 @@
 // Snowbound: the village at night, and a penguin with a lantern on the path.
-// Frame at 16:9. Four cottages, each its own build, stand round the path under
-// an aurora; the moon is the key and the one light that casts shadows, and
-// each lit front spills warm light on the snow before it.
+// Frame at 16:9, from low on the path: the penguin stands full height in the
+// near left of the frame, and behind it the valley opens. Six cottages, each
+// its own build, stand in uneven groups from near to far, firs before, among
+// and behind them, a shoulder of rock on either side and the far range
+// between. The moon is the key and the one light that casts shadows: cool,
+// from behind on the left. The warmth is the windows' own glow and the
+// penguin's lantern; one soft cone under each cottage's eaves lays amber on
+// the snow before its door and nowhere else. (A light with a position alone
+// has no falloff: it would light the whole valley.)
 sky {
  stars 1.2
  milkyway .35
  tilt .2
  azimuth .1
- aurora .8
+ aurora .4
  duration 8
  seed 17
- ibl .25
+ ibl .2
 }
 camera {
- position 2.5 1.7 15
- target -.5 2.6 -4
- fov .22
+ position .55 .65 9.85
+ target .9 1.43 -.11
+ fov .2
 }
-// Key: cool moonlight from behind on the left.
+// Key: cool blue moonlight from behind on the left.
 light {
- orientation 0 .85 .14
- color .6 .73 1 1.05
+ orientation 0 .76 .138
+ color .45 .6 1 .7
  shadow true
 }
 // Fill: night blue, low.
-light { color .15 .22 .42 .6 }
-// One warm light before each cottage's windows, low over the snow.
+light { color .1 .16 .36 .5 }
+// What each cottage's door and windows throw on the snow before them.
 light {
- position -7.2 1.1 -.9
- color 1 .6 .26 4
+ position 8.3 1.9 -4.3
+ target 7.8 0 -2.9
+ spread .45
+ penumbra 1
+ color 1 .6 .26 .5
 }
 light {
- position 6.3 1.2 -4
- color 1 .64 .3 4.5
+ position -8.2 1.9 -7
+ target -7.7 0 -5.5
+ spread .45
+ penumbra 1
+ color 1 .64 .3 .5
 }
 light {
- position .5 1.2 -11.7
- color 1 .58 .24 5
+ position 3.7 1.9 -10.9
+ target 3.5 0 -9.4
+ spread .45
+ penumbra 1
+ color 1 .58 .24 .5
 }
 light {
- position -14.8 1 -10.4
- color 1 .55 .22 3
+ position 9.1 1.9 -17.4
+ target 8.5 0 -15.9
+ spread .45
+ penumbra 1
+ color 1 .62 .28 .5
 }
-// The penguin's lantern.
 light {
- position .8 .85 6.3
- color 1 .72 .38 1.6
+ position 1.6 1.9 -24.2
+ target 1.5 0 -22.7
+ spread .45
+ penumbra 1
+ color 1 .56 .22 .5
 }
+light {
+ position 3.4 1.9 -30.5
+ target 3.3 0 -29
+ spread .45
+ penumbra 1
+ color 1 .6 .25 .5
+}
+// Only the windows, the lantern and the moon bloom; a navy haze stands each
+// ridge back from the one before it.
 postprocess {
  tone aces
- exposure 1.2
- bloom .38
- threshold .9
- radius .6
+ exposure .95
+ bloom .3
+ threshold .85
+ radius .55
  ao .8
  reach .8
- bounce .8
+ bounce .6
  samples 4
+ fog .007
+ fogColor .06 .09 .18
 }
 snowfield {
- position 0 0 -2
- size 60 46
+ position 0 0 -10
+ size 70 64
  seed 31
  depth .5
  path 1.8
@@ -68,33 +99,33 @@ snowfield {
  wind .5 .3
  detail 2
 }
-// The hero, on the path, a little towards the camera's side.
+// The hero, on the path, on the left of the frame and close to the camera.
 penguin {
- position .2 0 6
+ position -.35 0 6
  height 1.5
  seed 3
- yaw .08
+ yaw .1
  detail 2
  lantern 1
  duration 8
 }
-// A broad, low cottage on the left.
+// A broad, low cottage on the right, the nearest.
 cottage {
- position -7 0 -4
- width 5.5
- depth 4.2
+ position 8.6 0 -7
+ width 5.6
+ depth 4.4
  height 3
- pitch 42
+ pitch 40
  floors 1
  seed 11
- snow .4
+ snow .45
  lit .9
- yaw .12
+ yaw -.14
  detail 2
 }
-// A tall, narrow one of two floors on the right.
+// A house of two floors on the left, behind the penguin's shoulder.
 cottage {
- position 6.5 0 -7
+ position -8.6 0 -9.5
  width 4.2
  depth 4
  height 5.2
@@ -102,83 +133,132 @@ cottage {
  floors 2
  seed 23
  snow .35
- lit .75
- yaw -.1
- detail 2
-}
-// The long hall where the path ends.
-cottage {
- position .5 0 -15
- width 7
- depth 4.5
- height 3.2
- pitch 35
- floors 1
- seed 37
- snow .5
- lit .6
- yaw 0
+ lit .8
+ yaw .16
  detail 1
 }
-// A small steep hut at the edge of the wood.
+// A small steep hut by the path.
 cottage {
- position -15 0 -13
+ position 3.8 0 -13
  width 3.6
  depth 3.4
  height 2.6
  pitch 55
  floors 1
  seed 5
- snow .45
+ snow .5
  lit 1
- yaw .2
+ yaw -.06
  detail 1
 }
-// Firs in the foreground, on either side of the frame.
-snowpine {
- position 8.6 0 4.5
- height 4.4
- seed 9
- snow .9
- detail 2
+// A house of two floors behind the hut, beside the near cottage.
+cottage {
+ position 9.4 0 -20
+ width 4.8
+ depth 4.2
+ height 5
+ pitch 46
+ floors 2
+ seed 41
+ snow .4
+ lit .85
+ yaw -.2
+ detail 1
 }
+// The long hall where the path ends.
+cottage {
+ position 1.6 0 -27
+ width 7.5
+ depth 4.6
+ height 3.3
+ pitch 34
+ floors 1
+ seed 37
+ snow .55
+ lit .7
+ yaw .03
+ detail 1
+}
+// A tall narrow one far back, its roof above the hall's and the hut's.
+cottage {
+ position 3.4 0 -33
+ width 4
+ depth 4
+ height 5.4
+ pitch 52
+ floors 2
+ seed 8
+ snow .6
+ lit .6
+ yaw -.1
+ detail 1
+}
+// Two small firs on the left bank, before the house there.
 snowpine {
- position -5.2 0 7.5
- height 2.2
+ position -5 0 -2.5
+ size 2.5 4
+ count 2
+ height 2.8
  seed 4
  snow .95
  detail 2
 }
+// A tall fir behind the near cottage, its top above the roof.
+snowpine {
+ position 12 0 -14
+ height 9.5
+ seed 9
+ snow .9
+ detail 2
+}
+// A stand between the hall and the houses on the right.
+snowpine {
+ position 7.6 0 -25.5
+ size 3.6 3
+ count 4
+ height 8
+ seed 15
+ snow .8
+ detail 1
+}
 // The wood behind the village.
 snowpine {
- position -2 0 -22
- size 52 8
+ position 2 0 -38
+ size 60 5
  count 16
- height 7.5
+ height 8.5
  seed 21
  snow .75
  detail 1
 }
-// Two ridges: a near shoulder and the far range.
+// The valley: a shoulder on either side, and the far range between them.
 ridge {
- position 34 0 -48
- size 90 22
- height 10
+ position -46 0 -58
+ size 80 26
+ height 12
  seed 8
  snow .6
  detail 1
 }
 ridge {
- position -6 0 -70
- size 220 32
- height 18
+ position 50 0 -62
+ size 90 28
+ height 15
+ seed 13
+ snow .7
+ detail 1
+}
+ridge {
+ position 0 0 -100
+ size 260 36
+ height 26
  seed 4
  snow .85
  detail 2
 }
-// The moon, beyond the range in the upper left of the frame.
+// The moon, beyond the range, above the penguin and to its right.
 sphere {
- position -30 40 -112
+ position -12.2 41.5 -107.5
  size 6.5
  color .9 .93 1
  glow .82 .88 1

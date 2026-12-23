@@ -19,6 +19,9 @@ const SCENES = [
 ] as const;
 /** The scenes the sun lights: no warm lights, the key from the front. */
 const DAY: readonly string[] = ["cottage-day", "cottage-window"];
+const NIGHT = ["cottage-night", "village-night"] as const;
+/** The frame every scene is composed for. */
+const ASPECT = 16 / 9;
 /** The most firs one `snowpine` plants, by its detail. */
 const MOST_FIRS = [120, 16, 4] as const;
 const example = (name: string): string =>
@@ -48,6 +51,72 @@ const numbersOf = (field: SceneField): number[] => {
 };
 const written = (fields: SceneField[]): Record<string, number[]> =>
   Object.fromEntries(fields.map((f) => [f.name, numbersOf(f)]));
+/** A scene's lights as written (a `shadow` is a word, not a number). */
+const lightsOf = (script: string): Record<string, number[]>[] =>
+  blocksOf(script, "light").map((l) =>
+    written(l.fields.filter((f) => f.name !== "shadow")),
+  );
+/** A scene's `postprocess` numbers (its `tone` is a word). */
+const postOf = (script: string): Record<string, number[]> =>
+  written(
+    (blocksOf(script, "postprocess")[0]?.fields ?? []).filter(
+      (f) => f.name !== "tone",
+    ),
+  );
+/** The first block of a kind, as written. */
+const blockOf = (script: string, kind: string): Record<string, number[]> =>
+  written(natureOf(script).find((b) => b.kind === kind)?.fields ?? []);
+/** A scene's camera as the renderer's, at the frame it is composed for. */
+async function cameraOf(script: string) {
+  const { PerspectiveCamera } = await import("three");
+  const { position, target, fov } = written(
+    blocksOf(script, "camera")[0]?.fields ?? [],
+  );
+  assert.ok(position && target && fov, "a camera with position, target, fov");
+  const camera = new PerspectiveCamera((fov[0] ?? 0) * 180, ASPECT, 0.1, 1000);
+  camera.position.fromArray(position);
+  camera.lookAt(target[0] ?? 0, target[1] ?? 0, target[2] ?? 0);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+/** How high a scene's snow lies at a point of the world, and the height of a
+ *  sight line above it at its lowest: negative where the snow hides its end. */
+async function snowOf(script: string) {
+  const { snowHeight } = await import("../src/shapescript/snowfield");
+  const field = blockOf(script, "snowfield");
+  const [fx = 0, fy = 0, fz = 0] = field.position ?? [];
+  const spec = {
+    size: field.size as [number, number],
+    seed: field.seed?.[0] ?? 0,
+    depth: field.depth?.[0] ?? 0,
+    path: field.path?.[0] ?? 0,
+    tracks: field.tracks?.[0] ?? 0,
+    wind: field.wind as [number, number],
+  };
+  const at = (x: number, z: number) => fy + snowHeight(x - fx, z - fz, spec);
+  /** Where the trodden path's middle is at `z`: the lowest snow near x = 0. */
+  const path = (z: number): number => {
+    let best = 0;
+    for (let x = -1.2; x <= 1.2; x += 0.05)
+      if (at(x, z) < at(best, z)) best = x;
+    return best;
+  };
+  const clearance = (
+    from: readonly [number, number, number],
+    to: readonly [number, number, number],
+  ): number => {
+    let least = Infinity;
+    // (Not the last steps: the line ends on the snow it is aimed at.)
+    for (let t = 0; t <= 0.9; t += 0.01) {
+      const [x, y, z] = [0, 1, 2].map(
+        (i) => (from[i] ?? 0) + t * ((to[i] ?? 0) - (from[i] ?? 0)),
+      ) as [number, number, number];
+      least = Math.min(least, y - at(x, z));
+    }
+    return least;
+  };
+  return { at, path, clearance };
+}
 
 describe("winter blocks in the parser", () => {
   it("reads each as a root nature block with its numeric fields", () => {
@@ -247,11 +316,7 @@ describe("the Snowbound scenes as written", () => {
             const { lit, ...rest } = written(b.fields);
             return { kind: b.kind, lit, rest };
           }),
-          warm: blocksOf(script, "light").filter(
-            (l) =>
-              l.fields.some((f) => f.name === "position") &&
-              !l.fields.some((f) => f.name === "orientation"),
-          ).length,
+          warm: lightsOf(script).filter((l) => l.position).length,
         };
       },
     );
@@ -265,7 +330,138 @@ describe("the Snowbound scenes as written", () => {
       of.blocks.find((b) => b.kind === "cottage")?.lit?.[0] ?? 0;
     assert.ok(lit(day) < 0.3 && lit(night) === 1);
     assert.equal(day.warm, 0);
-    assert.ok(night.warm >= 2, "warm lights by the windows");
+    assert.ok(night.warm >= 2, "warm light before the door and under the lamp");
+  });
+
+  for (const name of NIGHT)
+    it(`${name}: cool moonlight, amber glass, a navy haze and nothing lit past its own colour`, () => {
+      const script = example(name);
+      const lights = lightsOf(script);
+      const [key, ...keys] = lights.filter((l) => l.orientation && !l.position);
+      const [fill] = lights.filter((l) => !l.orientation && !l.position);
+      assert.ok(key && fill && keys.length === 0, "one moon, one fill");
+      // The moon and the fill are blue, the fill the dimmer and the bluer.
+      const [kr = 0, kg = 0, kb = 0, ka = 1] = key.color ?? [];
+      const [fr = 0, fg = 0, fb = 0, fa = 1] = fill.color ?? [];
+      assert.ok(kb > kg && kg > kr && kr < 0.6 * kb, "cool blue moonlight");
+      assert.ok(fb > fg && fg > fr && fr < 0.4 * fb, "night-blue fill");
+      assert.ok(fa * fb < 0.5 * ka * kb, "the fill is well under the moon");
+      // A light with a position and no aim is a point light, and the viewer
+      // gives those no falloff (display/lighting.ts): one by a window lit
+      // every snowfield and ridge as brightly as the snow below it, which is
+      // what burnt the first renders out. So every warm light is a cone, aimed
+      // down at the snow before it, soft-edged and dim.
+      const warm = lights.filter((l) => l.position);
+      assert.ok(warm.length > 0);
+      const { exposure = [9] } = postOf(script);
+      for (const { position, target, orientation, spread, penumbra, color } of [
+        ...warm,
+      ]) {
+        const where = "the light at " + position;
+        assert.ok(target && !orientation, where + " is aimed at a point");
+        const [x = 0, y = 0, z = 0] = position ?? [];
+        const [tx = 0, ty = 0, tz = 0] = target;
+        const reach = Math.hypot(tx - x, ty - y, tz - z);
+        assert.ok(y < 2.5 && y - ty > 0.7 * reach, where + " shines down");
+        assert.ok(reach < 4, where + " is aimed at the snow beside it");
+        assert.ok((spread?.[0] ?? 9) <= 0.6, where + " is a cone");
+        assert.equal(penumbra?.[0], 1, where + " has a soft edge");
+        const [r = 0, g = 0, b = 0, a = 1] = color ?? [];
+        assert.ok(r > g && g > 2 * b && r > 3 * b, where + " is amber");
+        assert.ok(a <= 0.6, where + " is dim");
+        // Where the moon, the fill and a cone all fall on one white surface
+        // that faces each, it is still no brighter than white (a light of 1
+        // shows a surface in its own colour).
+        const most = [kr * ka + fr * fa + r * a, kg * ka + fg * fa + g * a];
+        most.push(kb * ka + fb * fa + b * a);
+        assert.ok(
+          Math.max(...most) * (exposure[0] ?? 9) <= 1,
+          `${where} with the moon and the fill reaches ${most.join(" ")}`,
+        );
+      }
+      // The windows glow of themselves, and only glass and the moon bloom.
+      for (const block of natureOf(script).filter((b) => b.kind === "cottage"))
+        assert.ok((written(block.fields).lit?.[0] ?? 0) >= 0.5, "lit windows");
+      const { bloom = [9], threshold = [0], fog, fogcolor } = postOf(script);
+      assert.ok((exposure[0] ?? 9) <= 1, "exposed for the night");
+      assert.ok((bloom[0] ?? 9) <= 0.4 && (threshold[0] ?? 0) >= 0.8);
+      assert.ok((threshold[0] ?? 0) > ka * kb, "moonlit snow does not bloom");
+      // A navy haze that leaves the cottage clear and takes a share of a
+      // ridge (exponential squared, as the renderer's).
+      const [hr = 1, hg = 1, hb = 0] = fogcolor ?? [];
+      assert.ok(hb > hg && hg > hr && hb <= 0.25 && hr <= 0.1, "navy haze");
+      const hidden = (far: number) =>
+        1 - Math.exp(-Math.pow((fog?.[0] ?? 0) * far, 2));
+      const camera = written(blocksOf(script, "camera")[0]?.fields ?? []);
+      const [cx = 0, , cz = 0] = camera.position ?? [];
+      const ridges = natureOf(script)
+        .filter((b) => b.kind === "ridge")
+        .map((b) => written(b.fields).position ?? [])
+        .map(([x = 0, , z = 0]) => Math.hypot(x - cx, z - cz));
+      assert.ok(hidden(15) < 0.03, "the foreground is clear");
+      for (const far of ridges)
+        assert.ok(
+          hidden(far) > 0.12 && hidden(far) < 0.6,
+          `a ridge ${far} away is ${hidden(far)} haze`,
+        );
+      // A dark sky: stars, no sun, and an aurora that does not take it over.
+      const sky = blockOf(script, "sky");
+      assert.ok(!sky.sun && (sky.stars?.[0] ?? 0) > 0);
+      const aurora = sky.aurora?.[0] ?? 0;
+      assert.ok(aurora > 0 && aurora <= 0.5, `a subtle aurora, not ${aurora}`);
+      assert.ok((sky.ibl?.[0] ?? 9) <= 0.3, "little light from the sky");
+    });
+
+  it("hazes the day's ridges too, pale, and lights it by the sun alone", () => {
+    for (const name of DAY) {
+      const script = example(name);
+      assert.equal(lightsOf(script).filter((l) => l.position).length, 0, name);
+      const { fog, fogcolor } = postOf(script);
+      assert.ok((fog?.[0] ?? 0) > 0 && (fog?.[0] ?? 0) <= 0.01, name);
+      assert.ok(Math.min(...(fogcolor ?? [0])) > 0.6, name + ": a pale haze");
+    }
+  });
+
+  it("stands the lamp in the snow, its glass and its snow on the post", async () => {
+    const { astToThreeJS } = await converter();
+    const { Box3, Vector3 } = await import("three");
+    for (const name of ["cottage-day", "cottage-night", "cottage-window"]) {
+      const script = example(name);
+      // (After the fence: the night's lights have a comment of their own.)
+      const lamp = script.slice(
+        script.indexOf("// The lamp", script.indexOf("fence along the path")),
+      );
+      const parts = astToThreeJS(parseShapeScript(lamp)).children.map((part) =>
+        new Box3().setFromObject(part),
+      );
+      // Post, plate, glass, cap, snow: each rests on the one below it, with
+      // no gap for the night to show through, and none is wider than the cap.
+      assert.equal(parts.length, 5, name);
+      const [post, , glass, cap, mound] = parts;
+      assert.ok(post && glass && cap && mound);
+      const snow = await snowOf(script);
+      const { x, z } = post.getCenter(new Vector3());
+      assert.ok(post.min.y < snow.at(x, z) - 0.02, name + ": in the snow");
+      for (const [index, part] of parts.entries()) {
+        const below = parts[index - 1];
+        if (below)
+          assert.ok(
+            part.min.y <= below.max.y + 1e-6 && part.max.y > below.max.y,
+            `${name}: part ${index} rests on the one below`,
+          );
+        assert.ok(part.max.x - part.min.x <= cap.max.x - cap.min.x + 1e-6);
+      }
+      // The post is stout enough to see, and the snow a mound within the
+      // cap's eaves: not a white bar wider than everything under it.
+      assert.ok(post.max.x - post.min.x >= 0.1, name + ": a stout post");
+      const wide = mound.max.x - mound.min.x;
+      assert.ok(wide < 3 * (mound.max.y - mound.min.y), name + ": a mound");
+      assert.ok(wide < 0.8 * (cap.max.x - cap.min.x), name + ": on the cap");
+      // By night the glass glows amber; by day nothing does.
+      const glow = /^\s*glow\s+(\S+)\s+(\S+)\s+(\S+)/m.exec(lamp);
+      assert.equal(!!glow, name === "cottage-night", name);
+      if (glow) assert.ok(Number(glow[1]) > 2 * Number(glow[3]), "amber glass");
+    }
   });
 
   it("comes in close on cottage-day's front window, changing only the camera", () => {
@@ -328,23 +524,83 @@ describe("the Snowbound scenes as written", () => {
     }
   });
 
-  it("gives the village a penguin, three or more different cottages and a warm light each", () => {
+  it("gives the village a penguin, five or more different cottages and a warm light each", () => {
     const script = example("village-night");
     const blocks = natureOf(script);
     assert.equal(blocks.filter((b) => b.kind === "penguin").length, 1);
     const cottages = blocks
       .filter((b) => b.kind === "cottage")
       .map((b) => written(b.fields));
-    assert.ok(cottages.length >= 3);
+    assert.ok(cottages.length >= 5);
     for (const field of ["position", "seed", "width", "height", "pitch"])
       assert.equal(
         new Set(cottages.map((c) => String(c[field]))).size,
         cottages.length,
         field,
       );
-    const points = blocksOf(script, "light")
-      .map((l) => written(l.fields.filter((f) => f.name !== "shadow")))
-      .filter((l) => l.position && !l.orientation);
+    assert.ok(new Set(cottages.map((c) => c.floors?.[0])).size > 1, "floors");
+    assert.ok(new Set(cottages.map((c) => c.yaw?.[0])).size >= 4, "turned");
+    // An alpine valley, not a row: cottages on both sides of the path, from
+    // near to far of the camera in uneven steps, and no two an even pace
+    // apart; firs before, among and behind them; rock on either side and
+    // the far range between and beyond.
+    const camera = written(blocksOf(script, "camera")[0]?.fields ?? []);
+    const [cx = 0, , cz = 0] = camera.position ?? [];
+    const away = (block: Record<string, number[]>): number =>
+      Math.hypot(
+        (block.position?.[0] ?? 0) - cx,
+        (block.position?.[2] ?? 0) - cz,
+      );
+    const depths = cottages.map(away).sort((a, b) => a - b);
+    const steps = depths.slice(1).map((depth, i) => depth - (depths[i] ?? 0));
+    const nearest = depths[0] ?? 99;
+    const farthest = depths.at(-1) ?? 0;
+    assert.ok(nearest < 22 && farthest > 2 * nearest, "near to far: " + depths);
+    assert.ok(Math.max(...steps) > 3 * Math.min(...steps), "uneven: " + steps);
+    assert.ok(new Set(depths.map((d) => Math.round(d / 6))).size >= 3);
+    for (const side of [-1, 1])
+      assert.ok(
+        cottages.filter((c) => side * (c.position?.[0] ?? 0) > 2).length > 0,
+        "cottages on both sides of the path",
+      );
+    const firs = blocks
+      .filter((b) => b.kind === "snowpine")
+      .map((b) => written(b.fields));
+    assert.ok(firs.length >= 4 && firs.some((f) => (f.count?.[0] ?? 1) >= 12));
+    assert.ok(
+      firs.some((f) => away(f) < (depths[0] ?? 0)),
+      "firs before",
+    );
+    assert.ok(
+      firs.some((f) => away(f) > (depths.at(-1) ?? 99)),
+      "and behind",
+    );
+    assert.ok(
+      firs.some(
+        (f) => away(f) > (depths[1] ?? 99) && away(f) < (depths.at(-2) ?? 0),
+      ),
+      "and among the cottages",
+    );
+    const ridges = blocks
+      .filter((b) => b.kind === "ridge")
+      .map((b) => written(b.fields));
+    assert.ok(ridges.length >= 3);
+    for (const side of [-1, 1])
+      assert.ok(
+        ridges.some((r) => side * (r.position?.[0] ?? 0) > 30),
+        "a shoulder on either side",
+      );
+    const range = ridges.find((r) => Math.abs(r.position?.[0] ?? 99) < 15);
+    assert.ok(range, "the far range between them");
+    for (const ridge of ridges)
+      assert.ok(
+        ridge === range ||
+          (away(ridge) > (depths.at(-1) ?? 99) &&
+            away(ridge) < 0.9 * away(range) &&
+            (ridge.height?.[0] ?? 0) < (range.height?.[0] ?? 0)),
+        "the shoulders are nearer and lower than the range",
+      );
+    const points = lightsOf(script).filter((l) => l.position && l.target);
     // Before each front (+Z of its base), within reach of its snow, and warm.
     for (const cottage of cottages) {
       const [x = 0, , z = 0] = cottage.position ?? [];
@@ -364,6 +620,8 @@ describe("the Snowbound scenes as written", () => {
         "a warm light before the cottage at " + cottage.position,
       );
     }
+    // One each: no cottage is lit twice over.
+    assert.equal(points.length, cottages.length);
     const sky = written(blocks.find((b) => b.kind === "sky")?.fields ?? []);
     assert.ok((sky.stars?.[0] ?? 0) > 0 && (sky.aurora?.[0] ?? 0) > 0);
   });
@@ -463,6 +721,142 @@ describe("winter blocks in the converter", () => {
     }
   });
 
+  it("frames the whole cottage, chimney and all, with the path to its door", async () => {
+    const { astToThreeJS } = await converter();
+    const { Box3, Vector3 } = await import("three");
+    // (One camera by day and by night: the test above compares them.)
+    const script = example("cottage-night");
+    const camera = await cameraOf(script);
+    const house = astToThreeJS(
+      parseShapeScript(/^cottage \{[^}]*\}/m.exec(script)?.[0] ?? ""),
+    );
+    house.updateMatrixWorld(true);
+    // Its timber, stone and snow: walls, roof, chimney and the snow banked
+    // against them (not the light its windows lay on the snow around).
+    // Every point of it, where the camera sees it.
+    const box = new Box3();
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const point = new Vector3();
+    house.traverse((part) => {
+      const mesh = part as import("three").Mesh;
+      if (part.name !== "cottage-stone" && part.name !== "cottage-snow") return;
+      box.expandByObject(part);
+      const at = mesh.geometry.getAttribute("position");
+      for (let i = 0; i < at.count; i++) {
+        point.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
+        point.project(camera);
+        xs.push(point.x);
+        ys.push(point.y);
+      }
+    });
+    assert.ok(xs.length > 0);
+    const most = (of: number[]) => of.reduce((a, b) => Math.max(a, b), -9);
+    const least = (of: number[]) => of.reduce((a, b) => Math.min(a, b), 9);
+    // The highest of it is the chimney's crown, well above the walls' eaves.
+    const cottage = blockOf(script, "cottage");
+    assert.ok(box.max.y > 1.6 * (cottage.height?.[0] ?? 9), "a chimney");
+    // Whole, with air above the chimney and to either side, and not small.
+    assert.ok(most(ys) < 0.8, `the chimney top is at ${most(ys)}`);
+    assert.ok(
+      most(xs) < 0.8 && least(xs) > -0.8,
+      `the cottage spans ${least(xs)} to ${most(xs)}`,
+    );
+    const tall = (most(ys) - least(ys)) / 2;
+    assert.ok(tall > 0.45 && tall < 0.7, `the cottage is ${tall} of the frame`);
+    // The path, from before the door towards the camera: its middle is in
+    // the frame's lower half for five paces and more, and no drift between
+    // hides it.
+    const snow = await snowOf(script);
+    const front = (cottage.position?.[2] ?? 0) + (cottage.depth?.[0] ?? 4) / 2;
+    const eye = camera.position.toArray();
+    for (let z = front + 1.5; z <= front + 6.5; z += 1) {
+      const x = snow.path(z);
+      const y = snow.at(x, z);
+      assert.ok(y < 0.12, `the path is trodden at ${z} (${y})`);
+      const spot = new Vector3(x, y, z).project(camera);
+      assert.ok(
+        Math.abs(spot.x) < 0.9 && spot.y > -0.95 && spot.y < 0,
+        `the path at z ${z} is at ${spot.x} ${spot.y}`,
+      );
+      const clear = snow.clearance(eye, [x, y, z]);
+      assert.ok(clear > 0, `the path at z ${z} is behind a drift (${clear})`);
+    }
+    // And the camera looks down on it: above the banks, below the eaves.
+    assert.ok(eye[1] > 2 && eye[1] < (cottage.height?.[0] ?? 0) + 0.4);
+  });
+
+  it("stands the penguin on the path, six tenths of the frame tall, before a low camera", async () => {
+    const { astToThreeJS } = await converter();
+    const { Box3, Vector3 } = await import("three");
+    const script = example("village-night");
+    const camera = await cameraOf(script);
+    const bird = blockOf(script, "penguin");
+    const [x = 0, y = 0, z = 0] = bird.position ?? [];
+    const height = bird.height?.[0] ?? 0;
+    // Feet to crown (`height`), in the frame's height.
+    const feet = new Vector3(x, y, z).project(camera);
+    const crown = new Vector3(x, y + height, z).project(camera);
+    const share = (crown.y - feet.y) / 2;
+    assert.ok(share > 0.55 && share < 0.65, `the penguin is ${share} tall`);
+    assert.ok(feet.y > -0.95 && crown.y < 0.6, `${feet.y} to ${crown.y}`);
+    // All of it, lantern and pole too, inside the frame, to one side.
+    const built = astToThreeJS(
+      parseShapeScript(/^penguin \{[^}]*\}/m.exec(script)?.[0] ?? ""),
+    );
+    built.updateMatrixWorld(true);
+    const box = new Box3().setFromObject(built);
+    assert.ok(Math.abs(box.max.y - box.min.y - height) < 0.35 * height);
+    const point = new Vector3();
+    let reach = 0;
+    built.traverse((part) => {
+      const mesh = part as import("three").Mesh;
+      if (!mesh.isMesh) return;
+      const at = mesh.geometry.getAttribute("position");
+      for (let i = 0; i < at.count; i++) {
+        point.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
+        point.project(camera);
+        reach = Math.max(reach, Math.abs(point.x), Math.abs(point.y));
+      }
+    });
+    assert.ok(reach > 0.5 && reach < 0.97, `the penguin reaches ${reach}`);
+    assert.ok(Math.abs(feet.x) > 0.25, "off the middle of the frame");
+    // The camera is low: under the penguin's crown, and looking up a little.
+    const eye = camera.position.toArray();
+    const { target = [] } = written(
+      blocksOf(script, "camera")[0]?.fields ?? [],
+    );
+    assert.ok(eye[1] < 0.7 * height && (target[1] ?? 0) > eye[1]);
+    // Both stand on the trodden path, and no bank hides the penguin's feet.
+    const snow = await snowOf(script);
+    assert.ok(snow.at(x, z) < 0.1, `the penguin's snow is ${snow.at(x, z)}`);
+    assert.ok(Math.abs(y - snow.at(x, z)) < 0.1, "its feet are on the snow");
+    assert.ok(eye[1] - snow.at(eye[0], eye[2]) > 0.4, "the camera is clear");
+    const clear = snow.clearance(eye, [x, y, z]);
+    assert.ok(clear > 0.05, `the feet are behind the snow (${clear})`);
+    // Every cottage is behind the penguin, and its eaves at least in part in
+    // the frame, above its lower third (the camera looks up from the snow).
+    const near = camera.position.distanceTo(new Vector3(x, y, z));
+    for (const block of natureOf(script).filter((b) => b.kind === "cottage")) {
+      const cottage = written(block.fields);
+      const [hx = 0, , hz = 0] = cottage.position ?? [];
+      const walls = cottage.height?.[0] ?? 3;
+      const top = new Vector3(hx, walls, hz);
+      assert.ok(camera.position.distanceTo(top) > 3 * near, "behind the hero");
+      const at = top.clone().project(camera);
+      const half =
+        (cottage.width?.[0] ?? 5) /
+        2 /
+        (camera.position.distanceTo(top) *
+          Math.tan((camera.fov * Math.PI) / 360) *
+          ASPECT);
+      assert.ok(
+        Math.abs(at.x) - half < 0.9 && at.y > -0.3 && at.y < 0.9,
+        `the cottage at ${cottage.position} is at ${at.x} ${at.y}`,
+      );
+    }
+  });
+
   for (const name of SCENES)
     it(`builds ${name} with its lights, shadow and motion`, async () => {
       const { astToThreeJS, sceneInfoOf } = await converter();
@@ -481,16 +875,33 @@ describe("winter blocks in the converter", () => {
       assert.ok(DAY.includes(name) ? down.z < 0 : down.z > 0.5);
       assert.ok(down.x > 0, "from the left of the frame");
       const night = !DAY.includes(name);
-      const warm = lights.filter((l) => l.kind === "point");
+      // No point light: the viewer's have no falloff. The warm ones are
+      // spotlights, each shining down from under the eaves or the lamp.
+      assert.deepEqual(
+        lights.map((l) => l.kind).filter((kind) => kind !== "spot"),
+        ["directional", "ambient"],
+      );
+      const warm = lights.filter((l) => l.kind === "spot");
       assert.equal(warm.length > 0, night);
       for (const light of warm) {
         assert.ok(light.color[0] > 2 * light.color[2]);
         assert.ok((light.position?.y ?? 9) < 2.5);
+        assert.ok((light.direction?.y ?? 0) < -0.7, "it shines down");
+        assert.ok((light.spread ?? 180) <= 108 && light.penumbra === 1);
+        assert.ok(light.intensity <= 0.6 && !light.shadow);
+      }
+      if (night) {
+        const [r, g, b] = key[0]?.color ?? [1, 1, 1];
+        assert.ok(b > g && g > r, "the moon is blue");
       }
       const fx = info.postprocess;
       assert.ok(fx && fx.tone === "aces" && fx.samples === 4);
       assert.ok(fx.ao && fx.bounce && fx.bloom > 0 && fx.bloom <= 0.5);
-      assert.ok(fx.exposure >= 0.7 && fx.exposure <= 1.3);
+      assert.ok(fx.exposure >= 0.7 && fx.exposure <= (night ? 1 : 1.3));
+      assert.ok(
+        fx.fog && fx.fog > 0 && fx.fogColor,
+        "a haze of its own colour",
+      );
       assert.ok(info.camera);
       const moves = animationOf(root);
       if (name === "village-night") {
