@@ -10,9 +10,9 @@ account (X), one page for a maker (`/<handle>`) with everything they shared what
 an address for each thing (`/<handle>/<id>`). It is a Cloudflare Worker with a D1 database, and is
 not published to npm.
 
-| Kind     | MCP server                                    | From                                    |
-| -------- | --------------------------------------------- | --------------------------------------- |
-| 3D model | `https://share.mulmocast.com/mcp/shapescript` | [`shapescript-mcp`](../shapescript-mcp) |
+| Kind     | MCP server                                | From                                    |
+| -------- | ----------------------------------------- | --------------------------------------- |
+| 3D model | `https://share.mulmocast.com/mcp/mulmo3d` | [`shapescript-mcp`](../shapescript-mcp) |
 
 What signs people in, keeps what they share and shows it is
 [`@gui-chat-plugin/mcp-site`](../mcp-site). Here is what the site says of itself (`src/site.ts`:
@@ -30,7 +30,7 @@ VRM 1.0 avatars that people upload, keep and share. It is there only where the R
 
 | Domain                      | What answers                                                              |
 | --------------------------- | ------------------------------------------------------------------------- |
-| `share.mulmocast.com`       | Everything: the site, the library, the bundled files, `/mcp/shapescript`  |
+| `share.mulmocast.com`       | Everything: the site, the library, the bundled files, `/mcp/mulmo3d`      |
 | `shapescript.mulmocast.com` | The site's old address (below): `/mcp` and old links. No library or files |
 
 On `share.mulmocast.com`:
@@ -114,9 +114,26 @@ everybody out, or need the secrets and the data moved.
 
 The 3D server is now called **Mulmo3D** where people read its name, and its language
 **Mulmo3DScript**: the front page, the Avatar Library, and what a host is told the server is
-called (`resource_name`, at both addresses). Only the words changed. The addresses
-(`/mcp/shapescript`, `/mcp`), the tools' names (`present_shapescript`, …), the scopes and the
-`[ShapeScript texture]` log prefix are the ones hosts and log filters have, and stay.
+called (`resource_name`, at every address). The tools' names (`present_shapescript`, …), what the
+server says it is (`serverInfo.name`, `shapescript`), the view's address (`ui://shapescript/…`),
+the scopes and the `[ShapeScript texture]` log prefix are the ones hosts and log filters have, and
+stay.
+
+It has an address with that name too, and it is the one to give a new host:
+
+| Address                                       | For                                                  |
+| --------------------------------------------- | ---------------------------------------------------- |
+| `https://share.mulmocast.com/mcp/mulmo3d`     | A host connected from now on. On the front page      |
+| `https://share.mulmocast.com/mcp/shapescript` | The hosts that have it. Not on the front page        |
+| `https://share.mulmocast.com/mcp`             | The same, and what a host means that names no server |
+| `https://shapescript.mulmocast.com/mcp`       | The hosts from when the site was ShapeScript's alone |
+
+- The same server and the same view answer at each. None is sent on to another: a host posts to
+  the address it has, and a redirect would not carry that.
+- Each is a resource of its own (`/.well-known/oauth-protected-resource/<path>` names the address
+  asked), and a token is for the one it was got at. A host signed in at `/mcp/shapescript` or
+  `/mcp` stays signed in there; moved to `/mcp/mulmo3d`, it signs in once more.
+- A host that names no resource means `/mcp`, as before: `/mcp/mulmo3d` is never the unnamed one.
 
 ## Deploying
 

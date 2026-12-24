@@ -786,14 +786,14 @@ const SITE: Site = {
   // its name, its scope, its asking: see mcp-site
   servers: [
     {
-      path: "/mcp/shapescript",
+      path: "/mcp/mulmo3d",
       name: "Mulmo3D",
       about: "3D models, as text.",
     },
   ],
   kinds: [shapeKind(view)],
 };
-if (pathname === "/mcp/shapescript")
+if (pathname === "/mcp/mulmo3d")
   return serve(request, { ...env, view, site: SITE });
 return (
   (await site(request, env, SITE)) ?? new Response("not found", { status: 404 })
@@ -838,12 +838,13 @@ yarn dev     # http://localhost:8791
 
 ## Where it is live
 
-**`https://share.mulmocast.com/mcp/shapescript`**: add that address as a custom MCP server in
-ChatGPT (developer mode) or Claude, with OAuth as its authentication (sharing signs you in with X;
-making and showing a model needs no account). It is one of the servers of the site in
-[`packages/share-site`](../share-site), which is where the Cloudflare Worker, its database and how
-it is deployed are. `https://shapescript.mulmocast.com/mcp`, where the server began, still answers
-for the hosts that have that address.
+Add **`https://share.mulmocast.com/mcp/mulmo3d`** as a custom MCP server in ChatGPT
+(developer mode) or Claude and select OAuth. Sharing uses X sign-in. Creating and viewing
+models requires no account. See [the hosted site](../share-site) for deployment details.
+
+Existing connections to `https://share.mulmocast.com/mcp/shapescript` and
+`https://shapescript.mulmocast.com/mcp` continue to work. Each URL has its own OAuth
+resource identifier. If you switch URLs, authorize the new connection separately.
 
 ## Surface maps
 
