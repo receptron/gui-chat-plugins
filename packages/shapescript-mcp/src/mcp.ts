@@ -22,6 +22,7 @@ import {
   describeShapeReport,
   describeSkeletons,
   describeStage,
+  auroraAzimuthOf,
   parseShapeScript,
   poseModelAt,
   poseTimeOf,
@@ -123,6 +124,10 @@ import {
   searchParts,
   getPart,
   example,
+  swatch,
+  previewNote,
+  SWATCH,
+  type PreviewType,
   resolveParts,
   preparePart,
   reference,
@@ -1203,6 +1208,10 @@ type Built =
        *  so has no picture: the motions it asks for, and the shared avatars'
        *  refs, when it places any. */
       standIn?: { motions: string[]; avatars?: string[] };
+      /** Where the built scene's aurora stands, as the engine evaluated it
+       *  (radians from -Z toward +X): for aiming a shader's swatch. Internal,
+       *  and in no answer. */
+      auroraAzimuth?: number;
     };
 
 /** What goes to the view of a model that built: `_meta.shape`. A model that
@@ -1430,6 +1439,7 @@ async function build(
     const pose = poseModelAt(group, time);
     const info = sceneInfoOf(group);
     const report = shapeReportOf(group);
+    const auroraAzimuth = auroraAzimuthOf(group);
     const lines = [
       ...(pose ? [describePoseAt(pose)] : []),
       ...(standing
@@ -1546,6 +1556,7 @@ async function build(
       textures,
       ...(pose ? { pose } : {}),
       ...(standing ? { standIn: standing } : {}),
+      ...(auroraAzimuth !== undefined ? { auroraAzimuth } : {}),
     };
   } finally {
     release(group);
@@ -2316,9 +2327,54 @@ async function dispatch(
         { fontFetch: calling.env.fontFetch },
       );
       if (!preview.ok) return failed(preview.error.message);
-      return withPicture(JSON.stringify(info), preview, {
-        structuredContent: { ...info, size: preview.report.size },
-      });
+      if (!part.shader)
+        return withPicture(JSON.stringify(info), preview, {
+          structuredContent: { ...info, size: preview.report.size },
+        });
+      // A shader: one frame from a real renderer where there is one. Without
+      // it, or when it fails, the answer still comes and says what it lacks.
+      const { time, ...frame } = SWATCH[part.shader];
+      let png: Uint8Array | undefined;
+      let why = "this server has no browser to draw it with";
+      if (calling.env.animation)
+        try {
+          const drawn = await calling.env.animation({
+            kind: "frames",
+            script: swatch(part, part.shader, preview.auroraAzimuth),
+            textures: preview.textures,
+            times: [time],
+            ...frame,
+          });
+          if (drawn.kind !== "frames" || !drawn.png?.length)
+            throw new Error("no frame came back");
+          png = drawn.png;
+        } catch {
+          // What it failed with is the deployment's own (a path, an address,
+          // a key in a message) and goes in no answer.
+          why = "the renderer failed";
+        }
+      const previewType: PreviewType = png
+        ? "swatch"
+        : part.shader === "aurora"
+          ? "none"
+          : "approximate";
+      const answer = {
+        ...info,
+        previewType,
+        preview: previewNote(part.shader, previewType, why),
+      };
+      const more = {
+        structuredContent: { ...answer, size: preview.report.size },
+      };
+      if (previewType === "approximate")
+        return withPicture(JSON.stringify(answer), preview, more);
+      return {
+        content: [
+          { type: "text", text: JSON.stringify(answer) },
+          ...(png ? [pictured(png)] : []),
+        ],
+        ...more,
+      };
     }
     if (
       usesMap(name) &&

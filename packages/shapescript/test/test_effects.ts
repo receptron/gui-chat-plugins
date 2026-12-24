@@ -1,4 +1,5 @@
-import { curtainFolds, skyOf } from "../src/shapescript/sky";
+import * as THREE from "three";
+import { auroraAzimuthOf, curtainFolds, skyOf } from "../src/shapescript/sky";
 import { noiseOf } from "../src/shapescript/noise";
 import { it } from "node:test";
 import assert from "node:assert/strict";
@@ -208,6 +209,47 @@ it("validates atmosphere settings and respects an explicit sun", () => {
     assert.throws(() => build(s + "\ncube"), /sky|clouds|rainbow/);
 });
 
+it("reads an aurora's evaluated azimuth without making anything to draw", () => {
+  const near = (script: string, turns: number) => {
+    const at = auroraAzimuthOf(build(script));
+    assert.ok(at !== undefined, script);
+    assert.ok(Math.abs(at - turns * Math.PI) < 1e-9, script + ": " + at);
+  };
+  near("sky { aurora { azimuth 1 } }", 1);
+  near("define Borealis aurora { azimuth 1 }\nsky { aurora Borealis }", 1);
+  near(
+    "define B aurora {\n // azimuth 0\n azimuth (.25 * 2) // azimuth 1\n}\nsky {\n aurora B\n}",
+    0.5,
+  );
+  near("sky { aurora { azimuth -1 / 2 } }", -0.5);
+  near("sky { aurora 1 }", 0);
+  // The sky's own azimuth turns the stars, not the aurora.
+  near("sky {\n aurora { intensity 1 }\n azimuth .5\n}", 0);
+  assert.equal(auroraAzimuthOf(build("cube")), undefined);
+  assert.equal(auroraAzimuthOf(build("sky { stars 1 }")), undefined);
+  assert.equal(
+    auroraAzimuthOf(build("sky { aurora {\n intensity 0\n azimuth 1\n} }")),
+    undefined,
+  );
+  // Numbers only. three numbers what it makes, so a texture, a geometry or a
+  // material made in between would leave a gap.
+  const ids = () => [
+    new THREE.Texture().id,
+    new THREE.BufferGeometry().id,
+    new THREE.Material().id,
+  ];
+  const root = build("sky { aurora { azimuth .5 } }\ncube");
+  const before = ids();
+  assert.equal(auroraAzimuthOf(root), auroraAzimuthOf(root));
+  const after = ids();
+  assert.deepEqual(
+    after,
+    before.map((id) => id + 1),
+  );
+  // (A sky made to be drawn does leave one in each.)
+  skyOf(root)?.dispose();
+  ids().forEach((id, at) => assert.ok(id > (after[at] as number) + 1));
+});
 it("selects a repeatable night sky and lets an explicit sun override it", () => {
   const read = (fields: string) => {
     const sky = skyOf(build("sky { " + fields + " }"));

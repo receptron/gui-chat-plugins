@@ -269,6 +269,8 @@ export type {
   CsgEvaluator,
   CsgOperand,
 } from "../shapescript/toThreeJS";
+// Read-only: where an evaluated scene's aurora stands (for aiming a camera).
+export { auroraAzimuthOf } from "../shapescript/sky";
 export type { SceneNode } from "../shapescript/types";
 export { loadGlb, MAX_GLB_BYTES } from "../shapescript/glb";
 export type { ConversionOptions } from "../shapescript/toThreeJS";

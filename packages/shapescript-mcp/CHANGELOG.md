@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `get_part` answers a shader with one real frame where the deployment has a renderer (`McpEnv.animation`): a material on a lit sphere, an aurora over stars with the camera turned to its azimuth as the engine evaluated it (so a one-line block, an expression or a comment aims it the same). `previewType` (`swatch`, `approximate`, `none`) and `preview` say which picture came. Without a renderer, or when it fails, a material keeps the four views flagged as approximate and an aurora gets no ground-only picture; the note says only that the renderer failed, never what it failed with. `usage` and a shape's answer are unchanged.
+
 - `render_frames` adds advisory warnings from the frames it already returns: frames that are almost all dark or white, clipped highlights or shadows, and identical pictures at different times (a repeated time does not count), each with its times. They follow the existing text and sit in `structuredContent.warnings` with `warningsChecked`; `duration` and `frames` are unchanged. No renderer or view change.
 
 - The view draws kinetic overlay text, 2D shapes, charts, counters, fixed images and labels anchored to a named part. `render_frames` reports, for each time, overlay text that leaves the frame or overlaps other text (`structuredContent.frames[].overlays`); frames from an older renderer are answered as before.

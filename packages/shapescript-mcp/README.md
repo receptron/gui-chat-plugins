@@ -1125,10 +1125,21 @@ sky {
 `"shader"`) and, for a shader, `shader` (`"material"` or `"aurora"`).
 `search_parts` takes an optional `kind` to find only one of them. Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
-`usage` and a picture: the material on a sphere, the aurora over a small ground.
-That four-view picture is approximate (it draws no sky, so an aurora shows only
-its ground), and the answer's `preview` says to sample `usage` with
-`render_frames` for the real look.
+`usage`, and with `previewType` and a `preview` note that say what its picture
+is:
+
+| `previewType` | The picture                                                                                                                                                                                                                                                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `swatch`      | One small frame from the deployment's real renderer (`McpEnv.animation`): a material on a lit sphere over a floor (256×256, with its published PNG), an aurora at 3 s over a star field (384×256), the camera tipped up and turned to the `azimuth` the engine evaluated for the block. The job is the record's block and fixed lines. |
+| `approximate` | A material where there is no renderer, or it failed: the four views, without its full shading. The note begins `APPROXIMATE FALLBACK` and says why.                                                                                                                                                                                    |
+| `none`        | An aurora where there is no renderer, or it failed: no picture, since the four views draw no sky and would show only a ground. The note begins `NO PICTURE` and says how to draw it with `render_frames`.                                                                                                                              |
+
+A renderer that fails never fails `get_part`, and the note says only that it
+failed: nothing of its error is answered. A shape's answer is as before,
+with neither field. `scripts/verify-shader-parts.ts` shares both kinds in a
+local SQLite, saves each real swatch and a scene importing both, with
+`puppeteerAnimationHost` and no network:
+`yarn workspace @gui-chat-plugin/shapescript-mcp tsx scripts/verify-shader-parts.ts [out dir]`.
 
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart. As with

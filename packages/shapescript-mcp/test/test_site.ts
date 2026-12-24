@@ -10,9 +10,12 @@ import {
   SHOW_TOOL,
   serve,
   shapeKind,
+  type AnimationHost,
   type McpEnv,
   type ToolResult,
 } from "../src/index";
+import type { FramesJob } from "../src/animation";
+import { swatch } from "../src/parts";
 import {
   challengeOf,
   LICENSE,
@@ -1975,6 +1978,29 @@ const partsIn = async (env: McpEnv, args: Record<string, unknown> = {}) =>
     unknown
   >[];
 
+const imagesOf = (result: ToolResult): string[] =>
+  result.content.flatMap((one) => (one.type === "image" ? [one.data] : []));
+const SWATCH_PNG = btoa("swatch");
+/** What a renderer's own failure may hold, and no answer may. */
+const RENDERER_SECRET =
+  "connect ECONNREFUSED wss://chrome.internal:9222/?token=sk-live-123 at /srv/render/host.js:41";
+const LEAK = /ECONNREFUSED|chrome\.internal|sk-live|host\.js|token=/;
+/** A renderer that records its jobs and answers one frame, or fails. */
+const swatchHost = (fails = false) => {
+  const jobs: FramesJob[] = [];
+  const animation: AnimationHost = async (job) => {
+    if (job.kind === "frames") jobs.push(job);
+    if (fails) throw new Error(RENDERER_SECRET);
+    return {
+      kind: "frames",
+      png: new TextEncoder().encode("swatch"),
+      frames: [{ requested: 0, time: 0 }],
+      duration: 0,
+    };
+  };
+  return { jobs, animation };
+};
+
 it("publishes a material shader, finds it by kind and imports the pinned version on several shapes", async () => {
   const { env, token, db } = await member();
   const bob = await member(BOB, db);
@@ -2054,8 +2080,51 @@ Lamp {
   assert.equal(inspected.structuredContent?.usage, usage);
   assert.deepEqual(inspected.structuredContent?.options, []);
   assert.ok(inspected.structuredContent?.size);
-  assert.match(String(inspected.structuredContent?.preview), /render_frames/);
-  assert.ok(inspected.content.some((one) => one.type === "image"));
+  // (No renderer here: the four views, flagged as the approximation they are.)
+  assert.equal(inspected.structuredContent?.previewType, "approximate");
+  assert.match(
+    String(inspected.structuredContent?.preview),
+    /^APPROXIMATE FALLBACK: .*no browser.*render_frames/,
+  );
+  assert.equal(imagesOf(inspected).length, 1);
+  // With one, a single real frame of it on a lit sphere, and nothing else.
+  const host = swatchHost();
+  const drawn = await tool({ ...env, animation: host.animation }, "get_part", {
+    ref,
+  });
+  assert.equal(drawn.isError, undefined, wordsOf(drawn));
+  assert.deepEqual(imagesOf(drawn), [SWATCH_PNG]);
+  assert.doesNotMatch(wordsOf(drawn), /four views|APPROXIMATE/i);
+  assert.equal(drawn.structuredContent?.previewType, "swatch");
+  assert.match(String(drawn.structuredContent?.preview), /real WebGL frame/);
+  assert.equal(drawn.structuredContent?.usage, usage);
+  assert.deepEqual(
+    drawn.structuredContent?.size,
+    inspected.structuredContent?.size,
+  );
+  assert.equal(host.jobs.length, 1);
+  const job = host.jobs[0] as FramesJob;
+  assert.deepEqual([job.times, job.width, job.height], [[0], 256, 256]);
+  assert.ok(job.script.startsWith(`export define Frost ${frost}\nsphere {`));
+  assert.match(job.script, /\nlight \{[^]*\ncamera \{\n position /);
+  assert.doesNotMatch(job.script, /https?:|import /);
+  // A renderer that fails does not fail the answer: the flagged fallback.
+  const failing = await tool(
+    { ...env, animation: swatchHost(true).animation },
+    "get_part",
+    { ref },
+  );
+  assert.equal(failing.isError, undefined, wordsOf(failing));
+  assert.equal(failing.structuredContent?.previewType, "approximate");
+  assert.match(
+    String(failing.structuredContent?.preview),
+    /^APPROXIMATE FALLBACK: .*\(the renderer failed\)/,
+  );
+  // (What it failed with is the deployment's own: none of it is answered.)
+  assert.doesNotMatch(JSON.stringify(failing), LEAK);
+  assert.equal(failing.structuredContent?.usage, usage);
+  assert.equal(imagesOf(failing).length, 1);
+  assert.notDeepEqual(imagesOf(failing), [SWATCH_PNG]);
 
   // Somebody else pins it, on two shapes, under a name of their own.
   const consumer = `import "${ref}" as Ice
@@ -2189,6 +2258,7 @@ it("publishes an aurora and imports it into a sky", async () => {
   const aurora = `aurora {
  intensity .8
  curtains 3
+ azimuth .5
  seed 43
 }`;
   const ground = "cube {\n position 0 -.05 0\n size 4 .1 4\n}";
@@ -2231,12 +2301,57 @@ ${ground}`;
     inspected.structuredContent?.usage,
     `import "${ref}" as Borealis\nsky {\n aurora Borealis\n}`,
   );
-  // (The picture is of the small ground it stands over, and says so.)
+  // (No renderer here: no picture of a ground alone, and how to get one.)
   assert.ok(inspected.structuredContent?.size);
+  assert.equal(inspected.structuredContent?.previewType, "none");
   assert.match(
     String(inspected.structuredContent?.preview),
-    /ground.*render_frames/,
+    /^NO PICTURE: .*no browser.*render_frames/,
   );
+  assert.deepEqual(imagesOf(inspected), []);
+  assert.doesNotMatch(wordsOf(inspected), /four views of/i);
+  // With one: the sky itself, the camera tipped up and turned to its azimuth.
+  const host = swatchHost();
+  const drawn = await tool({ ...env, animation: host.animation }, "get_part", {
+    ref,
+  });
+  assert.equal(drawn.isError, undefined, wordsOf(drawn));
+  assert.deepEqual(imagesOf(drawn), [SWATCH_PNG]);
+  assert.equal(drawn.structuredContent?.previewType, "swatch");
+  assert.match(String(drawn.structuredContent?.preview), /real WebGL frame/);
+  assert.equal(
+    drawn.structuredContent?.usage,
+    inspected.structuredContent?.usage,
+  );
+  const job = host.jobs[0] as FramesJob;
+  assert.deepEqual([job.times, job.width, job.height], [[3], 384, 256]);
+  assert.ok(
+    job.script.startsWith(
+      `export define Borealis ${aurora}\nsky {\n aurora Borealis\n stars 1\n duration 12\n}`,
+    ),
+  );
+  assert.match(
+    job.script,
+    /camera \{\n position 0 1 0\n target 10 5\.5 0\n fov \.3\n\}$/,
+  );
+  const failing = await tool(
+    { ...env, animation: swatchHost(true).animation },
+    "get_part",
+    { ref },
+  );
+  assert.equal(failing.isError, undefined, wordsOf(failing));
+  assert.equal(failing.structuredContent?.previewType, "none");
+  assert.match(
+    String(failing.structuredContent?.preview),
+    /^NO PICTURE: .*\(the renderer failed\).*render_frames/,
+  );
+  assert.doesNotMatch(JSON.stringify(failing), LEAK);
+  // (Where the aurora stands is for the camera alone: in no answer.)
+  assert.doesNotMatch(
+    JSON.stringify([inspected, drawn, failing]),
+    /auroraAzimuth/,
+  );
+  assert.deepEqual(imagesOf(failing), []);
   assert.deepEqual(
     (await partsIn(env, { query: "aurora", kind: "shader" })).map(
       (one) => one.ref,
@@ -2287,6 +2402,108 @@ ${ground}`;
   });
   assert.equal(reopened.isError, undefined, wordsOf(reopened));
   assert.equal((reopened._meta?.shape as { script: string }).script, linked);
+});
+
+it("turns an aurora's swatch to the azimuth the engine evaluated, however the block writes it", async () => {
+  const { env, token } = await member();
+  const host = swatchHost();
+  /** Shares one aurora and asks for it: where its swatch's camera looks. */
+  const targetOf = async (name: string, block: string): Promise<string> => {
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      {
+        title: name,
+        script: `export define ${name} ${block}\nsky {\n aurora ${name}\n}\ncube`,
+      },
+      token,
+    );
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    const published = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        draft: shown.structuredContent?.draft,
+        part: { name },
+        acceptLicense: true,
+      },
+      token,
+    );
+    assert.equal(published.isError, undefined, wordsOf(published));
+    const before = host.jobs.length;
+    const drawn = await tool(
+      { ...env, animation: host.animation },
+      "get_part",
+      { ref: published.structuredContent?.partRef },
+    );
+    assert.equal(drawn.isError, undefined, wordsOf(drawn));
+    assert.equal(drawn.structuredContent?.previewType, "swatch");
+    assert.doesNotMatch(JSON.stringify(drawn), /auroraAzimuth/);
+    // (One job for one picture: nothing is drawn twice to find the angle.)
+    assert.equal(host.jobs.length, before + 1);
+    const { script } = host.jobs[before] as FramesJob;
+    assert.ok(script.startsWith(`export define ${name} ${block}\nsky {`));
+    const found =
+      /\ncamera \{\n position 0 1 0\n target ([^\n]+)\n fov \.3\n\}$/.exec(
+        script,
+      );
+    assert.ok(found, script);
+    return found[1] as string;
+  };
+  // The whole block on one line.
+  assert.equal(await targetOf("Inline", "aurora { azimuth 1 }"), "0 5.5 10");
+  // An expression, among comments that name other angles.
+  assert.equal(
+    await targetOf(
+      "Sum",
+      "aurora {\n // azimuth 0\n azimuth (.25 + .25) // azimuth 1\n}",
+    ),
+    "10 5.5 0",
+  );
+  assert.equal(
+    await targetOf("Minus", "aurora {\n intensity 1\n azimuth -1 / 2\n}"),
+    "-10 5.5 0",
+  );
+  // None written: the engine's own, toward -Z.
+  assert.equal(
+    await targetOf("Plain", "aurora {\n curtains 2\n}"),
+    "0 5.5 -10",
+  );
+});
+
+it("aims a swatch's camera at any evaluated azimuth", () => {
+  const part = {
+    path: "a/b",
+    version: 1,
+    name: "B",
+    category: "",
+    tags: [],
+    // (The block's text is not read: only the angle given.)
+    block: "aurora {\n azimuth 1.5\n}",
+    options: [],
+    shader: "aurora" as const,
+  };
+  const targetOf = (azimuth?: number) =>
+    /target ([^\n]+)\n/.exec(swatch(part, "aurora", azimuth))?.[1];
+  for (const [turns, target] of [
+    [0, "0 5.5 -10"],
+    [0.25, "7.071 5.5 -7.071"],
+    [0.5, "10 5.5 0"],
+    [1, "0 5.5 10"],
+    [1.5, "-10 5.5 0"],
+    [2, "0 5.5 -10"],
+    [-0.5, "-10 5.5 0"],
+    [-0.75, "-7.071 5.5 7.071"],
+    [-2, "0 5.5 -10"],
+  ] as const)
+    assert.equal(targetOf(turns * Math.PI), target, String(turns));
+  assert.equal(targetOf(), "0 5.5 -10");
+  assert.equal(targetOf(Number.NaN), "0 5.5 -10");
+  // A material's takes no angle and has its own camera.
+  assert.match(
+    swatch({ ...part, shader: "material" }, "material", 1),
+    /sphere \{\n material B\n\}[^]*target 0 -\.03 0/,
+  );
 });
 
 it("refuses a shader that is not a plain, top-level, opted-in definition", async () => {
