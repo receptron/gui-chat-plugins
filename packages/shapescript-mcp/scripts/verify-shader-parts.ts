@@ -34,13 +34,13 @@ const out = resolve(
 mkdirSync(out, { recursive: true });
 
 const ORIGIN = "https://shapes.example";
-const VIEW = "<!doctype html><title>ShapeScript</title>";
+const VIEW = "<!doctype html><title>Mulmo3D</title>";
 const SITE: Site = {
-  name: "ShapeScript",
+  name: "Mulmo3D",
   about: "3D models written as text with an assistant.",
   scope: "shapes:share",
   key: "ss",
-  servers: [{ path: "/mcp", name: "ShapeScript", about: "3D models." }],
+  servers: [{ path: "/mcp", name: "Mulmo3D", about: "3D models." }],
   kinds: [shapeKind(async () => VIEW)],
   consent: {
     en: {

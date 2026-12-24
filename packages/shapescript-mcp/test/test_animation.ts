@@ -40,11 +40,11 @@ const CUBE = 'cube {\n    name "hurdle"\n}';
 const view = async () => "<!doctype html>";
 
 const SITE: Site = {
-  name: "ShapeScript",
+  name: "Mulmo3D",
   about: "3D models.",
   scope: "shapes:share",
   key: "ss",
-  servers: [{ path: "/mcp", name: "ShapeScript", about: "3D models." }],
+  servers: [{ path: "/mcp", name: "Mulmo3D", about: "3D models." }],
   kinds: [shapeKind(view)],
   consent: {
     en: { ask: () => "", what: "", blocked: "" },

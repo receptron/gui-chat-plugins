@@ -57,7 +57,7 @@ const partProperties = {
     type: "string",
     minLength: 1,
     description:
-      "Its ShapeScript, in the assembled model's coordinates, with no `name` line at its top level.",
+      "Its Mulmo3DScript, in the assembled model's coordinates, with no `name` line at its top level.",
   },
   center: { ...point, description: "Where its middle is, assembled." },
   bounds: {
@@ -142,7 +142,7 @@ const properties = {
 export const explodedViewTool = {
   name: EXPLODED_VIEW_TOOL,
   title: "Write an exploded view",
-  description: `Writes named parts as ShapeScript that fly apart from a point and come back, one after another, and returns JSON { script, parts, origin, apartAt, end }. \`script\` is plain source, one \`animate { name "…" … }\` block a part with \`position\` keys round the part's own \`body\`, which is not changed: pass it whole to check_shapescript or present_shapescript, with a \`camera\` after it if you like (a \`target\` may name a part). \`parts\` are each part's \`offset\` and when it leaves and is back (\`explodeAt\`, \`reassembleAt\`), \`apartAt\` when every part is apart and \`end\` the last key, in seconds. Lengths are in the script's units. Nothing is parsed, built, drawn or saved here: a body is checked only as far as its braces, strings and comments. Options that are wrong are all named at once and nothing is written. At most ${MOST_EXPLODED_PARTS} parts.`,
+  description: `Writes named parts as Mulmo3DScript that fly apart from a point and come back, one after another, and returns JSON { script, parts, origin, apartAt, end }. \`script\` is plain source, one \`animate { name "…" … }\` block a part with \`position\` keys round the part's own \`body\`, which is not changed: pass it whole to check_shapescript or present_shapescript, with a \`camera\` after it if you like (a \`target\` may name a part). \`parts\` are each part's \`offset\` and when it leaves and is back (\`explodeAt\`, \`reassembleAt\`), \`apartAt\` when every part is apart and \`end\` the last key, in seconds. Lengths are in the script's units. Nothing is parsed, built, drawn or saved here: a body is checked only as far as its braces, strings and comments. Options that are wrong are all named at once and nothing is written. At most ${MOST_EXPLODED_PARTS} parts.`,
   inputSchema: {
     type: "object",
     properties,

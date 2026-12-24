@@ -51,7 +51,7 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   key: SHAPE,
   one: "3D model",
   many: "3D models",
-  madeWith: "ShapeScript",
+  madeWith: "Mulmo3D",
   describes: "A 3D model to turn, read and download",
   page: view,
   // The page is one file: its script and style are in it. It asks this site

@@ -271,7 +271,7 @@ export async function motionInfo(
       units:
         "seconds and metres, in the world of a script that places her with no position, orientation or size: y up, the ground at y 0, she starts facing +Z and her left is +X",
       sampleInterval: interval,
-      sampling: `One play at speed 1. Retargeted onto Ani as ShapeScript does it, stored at ${MOTION_DATA.rate} frames a second and linearly interpolated between them; the last sample is at the end, so the last interval may be shorter. Positions are of the bone joints, not of the surface.`,
+      sampling: `One play at speed 1. Retargeted onto Ani as Mulmo3D does it, stored at ${MOTION_DATA.rate} frames a second and linearly interpolated between them; the last sample is at the end, so the last interval may be shorter. Positions are of the bone joints, not of the surface.`,
       playing:
         "`speed` s divides every time by s. With `repeat` n, each play starts from the horizontal place the one before ended at (hipsDisplacement x and z add up; height does not). A time past the end is the last pose.",
       hipsDisplacement: { x: moved[0], y: moved[1], z: moved[2] },
