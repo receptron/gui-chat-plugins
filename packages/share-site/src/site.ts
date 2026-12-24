@@ -192,6 +192,10 @@ export async function answer(
       ...libraryCalls(env, origin ?? new URL(request.url).origin),
       view: shapescriptView,
       site,
+      // The hosted 3D server requires sign-in at all three paths. A request
+      // with no token gets 401 before its body is read, and every tool
+      // declares oauth2 only.
+      mustSignIn: true,
     });
   return (
     (await around(request, rest, site)) ??

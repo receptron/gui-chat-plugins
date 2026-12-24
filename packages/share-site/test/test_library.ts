@@ -44,19 +44,54 @@ const envOf = (more: Partial<ShareEnv> = {}): ShareEnv => ({
 const ask = (env: ShareEnv, address: string, method = "GET") =>
   answer(new Request(address, { method }), env);
 
-const toolsAt = async (env: ShareEnv, address: string): Promise<string[]> => {
+/** The tools a host signed in at `address` is offered: the 3D server
+ *  answers nobody else. */
+const toolsAt = async (given: ShareEnv, address: string): Promise<string[]> =>
+  (await listedAt(given, address)).map((tool) => tool.name);
+
+type Listed = {
+  name: string;
+  securitySchemes?: unknown;
+  _meta?: { securitySchemes?: unknown };
+};
+/** The same, with what each tool declares. */
+const listedAt = async (
+  given: ShareEnv,
+  address: string,
+): Promise<Listed[]> => {
+  // (Always a database of the test's own: `ShareEnv`'s has no `raw`.)
+  const db = database(...MIGRATIONS);
+  const env: ShareEnv = {
+    ...given,
+    db,
+    xClientId: "x-app",
+    xClientSecret: "x-secret",
+  };
+  const token = `sso_${"h".repeat(48)}`;
+  const hash = Buffer.from(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
+  ).toString("hex");
+  db.raw
+    .prepare(
+      "INSERT INTO users (id, handle, handle_lower, display_name, blocked, created_at, updated_at) VALUES ('h1', 'host', 'host', 'Host', 0, 'then', 'then')",
+    )
+    .run();
+  db.raw
+    .prepare(
+      "INSERT INTO oauth_tokens (token_hash, client_id, user_id, resource, expires_at, created_at) VALUES (?, 'c1', 'h1', ?, 4000000000, 'then')",
+    )
+    .run(hash, address);
   const got = await answer(
     new Request(address, {
       method: "POST",
+      headers: { authorization: `Bearer ${token}` },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     }),
     env,
   );
   assert.equal(got.status, 200);
-  const said = (await got.json()) as {
-    result: { tools: { name: string }[] };
-  };
-  return said.result.tools.map((tool) => tool.name);
+  const said = (await got.json()) as { result: { tools: Listed[] } };
+  return said.result.tools;
 };
 
 describe("the files the library began with", () => {
@@ -204,5 +239,37 @@ describe("what ShapeScript's server is told", () => {
     assert.ok((await toolsAt(filled(), at)).includes("search_avatars"));
     assert.ok(!(await toolsAt(envOf(), at)).includes("search_avatars"));
     assert.deepEqual(libraryCalls(envOf(), SHARE), {});
+  });
+
+  it("declares oauth2 only for every hosted tool, the model and library tools too", async () => {
+    const oauth = [{ type: "oauth2", scopes: ["works:share"] }];
+    // (Only its presence matters for `tools/list`: it turns the upload tools on.)
+    const textureStore = {} as NonNullable<ShareEnv["textureStore"]>;
+    for (const at of [
+      `${SHARE}/mcp/mulmo3d`,
+      `${SHARE}/mcp/shapescript`,
+      `${SHARE}/mcp`,
+    ]) {
+      const tools = await listedAt({ ...filled(), textureStore }, at);
+      const names = tools.map((tool) => tool.name);
+      for (const name of [
+        "present_shapescript",
+        "show_shapescript",
+        "share_shapescript",
+        "upload_texture",
+        "upload_model",
+        "search_avatars",
+        "list_avatar_versions",
+      ])
+        assert.ok(names.includes(name), `${name} at ${at}`);
+      for (const tool of tools) {
+        assert.deepEqual(tool.securitySchemes, oauth, `${tool.name} at ${at}`);
+        assert.deepEqual(
+          tool._meta?.securitySchemes,
+          oauth,
+          `${tool.name} at ${at}`,
+        );
+      }
+    }
   });
 });

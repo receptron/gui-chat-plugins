@@ -205,6 +205,10 @@ export type McpEnv = Env & {
   /** Says Japanese lines aloud (src/yomi.ts). With it `present_shapescript`
    *  takes `yomi`; without it, no speech is synthesized. */
   yomi?: YomiHost;
+  /** Require a signed-in user for every request (needs `site`). Passed to
+   *  `serveRpc` as `mustSignIn`, and every tool then declares oauth2 only.
+   *  Without it the server answers anybody. */
+  mustSignIn?: boolean;
 };
 
 // An address is a host cache key and can live in a conversation indefinitely.
@@ -1090,12 +1094,15 @@ function toolsOf(env: McpEnv): unknown[] {
   ]
     .map(described)
     .map((tool) => {
-      // Sharing needs somebody; showing takes them where there is one (a draft
-      // is kept for them), so a host that has a token sends it; the rest are
-      // for anybody.
+      // With `mustSignIn` every tool is oauth2 only: the server answers no
+      // request without a token, so no tool may claim `noauth`.
+      // Otherwise sharing needs somebody; showing takes them where there is
+      // one (a draft is kept for them), so a host that has a token sends it;
+      // the rest are for anybody.
       const securitySchemes = schemesOf(
         sharing.site,
-        tool.name === SHARE_TOOL ||
+        env.mustSignIn ||
+          tool.name === SHARE_TOOL ||
           tool.name === UPLOAD_TOOL ||
           tool.name === modelTool.name
           ? "somebody"
@@ -3396,6 +3403,7 @@ export const serve = (request: Request, env: McpEnv): Promise<Response> =>
     env,
     ...(env.site ? { site: env.site } : {}),
     ...(env.allowedOrigins ? { allowedOrigins: env.allowedOrigins } : {}),
+    ...(env.site && env.mustSignIn ? { mustSignIn: true } : {}),
     mostRequestBytes: MOST_REQUEST_BYTES,
     mostBatch: MOST_BATCH,
     // A batch is for the small questions of a handshake: at most one of the
