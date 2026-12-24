@@ -35,6 +35,8 @@ const isToken = (site: Site, sent: string): boolean =>
 /** Six: Gemini registers six callbacks at once (three hosts, two paths). */
 const MOST_REDIRECTS = 6;
 const MOST_ADDRESS = 512;
+/** Gemini on the web sends a state of over 1 KiB. */
+const MOST_STATE = 4096;
 const MOST_NAME = 80;
 /** So many hosts may register in a day: each is a row, and anybody may ask. */
 export const MOST_CLIENTS_A_DAY = 2000;
@@ -437,8 +439,11 @@ export async function oauth(
         !/^[A-Za-z0-9_-]{43}$/.test(asks)
       )
         return refuse("invalid_request", "PKCE with S256 is required");
-      if (state !== null && state.length > MOST_ADDRESS)
-        return refuse("invalid_request", "state is at most 512 characters");
+      if (state !== null && state.length > MOST_STATE)
+        return refuse(
+          "invalid_request",
+          `state is at most ${MOST_STATE} characters`,
+        );
       // (No scope asked is the one there is; another is not given as it.)
       const scopes = (q.get("scope") ?? "").split(/\s+/).filter(Boolean);
       if (
