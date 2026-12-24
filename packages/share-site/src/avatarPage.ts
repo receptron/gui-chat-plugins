@@ -58,7 +58,7 @@ const SCRIPT = String.raw`
   };
   var TEXT = {
     en: {
-      title: "Avatar Library", other: "日本語", about: "Keep VRM avatars, share the ones you may, and use a fixed version of one in ShapeScript.",
+      title: "Avatar Library", other: "日本語", about: "Keep VRM avatars, share the ones you may, and use a fixed version of one in Mulmo3D.",
       search: "Search", searchLabel: "Search avatars by name or maker", all: "All avatars", mine: "My avatars", back: "← All avatars",
       signIn: "Sign in with X", signOut: "Sign out", signedAs: "Signed in as @{0}", noSignIn: "Signing in is not available right now.",
       signInToUpload: "Sign in to upload avatars and manage your own.", signInForMine: "Sign in to see your avatars.",
@@ -70,7 +70,7 @@ const SCRIPT = String.raw`
       preview: "Preview", previewTitle: "Avatar preview", previewHint: "Press a Preview button to see an avatar here.",
       previewLoading: "Loading {0}…", previewSent: "Sent to the preview: {0}", previewFailed: "The preview did not start. Reload the page and try again.",
       copy: "Copy script", copied: "Copied the script line.", copyFailed: "Could not copy. Select the line and copy it yourself.",
-      snippet: "ShapeScript line, pinned to this exact file",
+      snippet: "Mulmo3DScript line, pinned to this exact file",
       withdraw: "Withdraw", withdrawing: "Withdrawing…", confirm: "Withdraw {0} {1}? Scripts that use this version will stop loading it (a cached copy may last a few minutes), and this version number cannot be used again. Copies already downloaded, and licenses already granted, are not taken back.",
       withdrawn: "Withdrew version {0}.",
       upload: "Upload a new avatar", addVersion: "Upload a new version", immutable: "An uploaded version cannot be changed. To change the file, upload a new version.",
@@ -83,7 +83,7 @@ const SCRIPT = String.raw`
       e401: "Sign in to do this.", e403: "You are not allowed to do this.", e404: "Not found.", e409: "That version number was already used, or your library is full. Give a new number, or withdraw a version.", e413: "The file is too large.", e429: "Too many requests. Try again later.", failed: "Something went wrong. Check your connection and try again."
     },
     ja: {
-      title: "アバターライブラリ", other: "English", about: "VRM アバターを保管し、権利のあるものは共有して、版を固定したまま ShapeScript で使えます。",
+      title: "アバターライブラリ", other: "English", about: "VRM アバターを保管し、権利のあるものは共有して、版を固定したまま Mulmo3D で使えます。",
       search: "検索", searchLabel: "名前や作者でアバターを検索", all: "すべてのアバター", mine: "自分のアバター", back: "← すべてのアバター",
       signIn: "X でログイン", signOut: "ログアウト", signedAs: "@{0} でログイン中", noSignIn: "現在ログインは利用できません。",
       signInToUpload: "ログインすると、アバターのアップロードと管理ができます。", signInForMine: "自分のアバターを見るにはログインしてください。",
@@ -95,7 +95,7 @@ const SCRIPT = String.raw`
       preview: "プレビュー", previewTitle: "アバターのプレビュー", previewHint: "「プレビュー」ボタンを押すとここに表示されます。",
       previewLoading: "{0} を読み込み中…", previewSent: "プレビューに送りました: {0}", previewFailed: "プレビューを開始できませんでした。ページを再読み込みしてください。",
       copy: "スクリプトをコピー", copied: "スクリプトの行をコピーしました。", copyFailed: "コピーできませんでした。行を選択してコピーしてください。",
-      snippet: "このファイルに固定した ShapeScript の行",
+      snippet: "このファイルに固定した Mulmo3DScript の行",
       withdraw: "取り下げる", withdrawing: "取り下げ中…", confirm: "{0} {1} を取り下げますか? このバージョンを使うスクリプトは読み込めなくなります(キャッシュが数分残る場合があります)。このバージョン番号は二度と使えません。ダウンロード済みのコピーや、許諾済みのライセンスは取り消せません。",
       withdrawn: "バージョン {0} を取り下げました。",
       upload: "新しいアバターをアップロード", addVersion: "新しいバージョンをアップロード", immutable: "アップロードしたバージョンは変更できません。ファイルを直すには新しいバージョンをアップロードしてください。",

@@ -112,6 +112,12 @@ The worker's name (`shapescript-mcp`), the letters in its cookies and tokens (`s
 database's name (`shapescript`) are from then too, and are kept: changing them would sign
 everybody out, or need the secrets and the data moved.
 
+The 3D server is now called **Mulmo3D** where people read its name, and its language
+**Mulmo3DScript**: the front page, the Avatar Library, and what a host is told the server is
+called (`resource_name`, at both addresses). Only the words changed. The addresses
+(`/mcp/shapescript`, `/mcp`), the tools' names (`present_shapescript`, …), the scopes and the
+`[ShapeScript texture]` log prefix are the ones hosts and log filters have, and stay.
+
 ## Deploying
 
 The maintainer deploys by hand, with `wrangler` installed and signed in (`wrangler login`;

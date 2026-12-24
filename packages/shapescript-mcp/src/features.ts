@@ -49,7 +49,7 @@ export const discovery =
   "\n" +
   index;
 
-export const overview = `# ShapeScript quick guide
+export const overview = `# Mulmo3DScript quick guide
 Use list_features() for descriptions, search_features({query}) for Japanese or English keywords and get_feature({name}) for syntax and an example. get_shapescript_guide({topic:"full"}) returns the complete long reference.
 
 ${letteringHint}

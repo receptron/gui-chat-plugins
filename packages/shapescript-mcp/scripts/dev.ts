@@ -37,11 +37,11 @@ const db = database();
 /** A site for this machine: the 3D model is its one kind, and this server
  *  its one. (The site models are shared at is packages/share-site.) */
 const SITE: Site = {
-  name: "ShapeScript (dev)",
+  name: "Mulmo3D (dev)",
   about: "3D models written as text with an assistant, on this machine.",
   scope: "shapes:share",
   key: "ss",
-  servers: [{ path: "/mcp", name: "ShapeScript", about: "3D models." }],
+  servers: [{ path: "/mcp", name: "Mulmo3D", about: "3D models." }],
   kinds: [shapeKind(view)],
   consent: {
     en: {
@@ -103,7 +103,7 @@ const inline = (value: unknown): string =>
 
 const HOST_PAGE = `<!doctype html>
 <meta charset="utf-8" />
-<title>ShapeScript MCP — stand-in host</title>
+<title>Mulmo3D MCP — stand-in host</title>
 <style>
   body { font: 14px system-ui, sans-serif; margin: 16px; max-width: 900px; }
   textarea { width: 100%; height: 180px; font: 12px ui-monospace, monospace; }
@@ -111,7 +111,7 @@ const HOST_PAGE = `<!doctype html>
   pre { background: #f3f3f3; padding: 8px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
   input { width: 300px; }
 </style>
-<h3>ShapeScript MCP — stand-in host</h3>
+<h3>Mulmo3D MCP — stand-in host</h3>
 <p><input id="title" value="Sample" /> <select id="theme"><option>light</option><option>dark</option></select>
 <button id="present">present_shapescript</button> <button id="check">check_shapescript</button>
 <button id="share">share_shapescript</button> <button id="compare" title="The scene lighting is compared with, from its fixed viewpoint">lighting comparison</button> <label><input type="checkbox" id="as" style="width:auto" /> as @dev_maker</label>

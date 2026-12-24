@@ -1736,7 +1736,7 @@ function foot(of: Page): void {
     " · ",
     link(of.license.name, of.license.url, true),
     " · ",
-    link("ShapeScript", "/"),
+    link("Mulmo3D", "/"),
   );
   const doing = el("span", "doing");
   const report = el("button", "report", "Report");
@@ -1826,7 +1826,7 @@ if (standalone) {
     .then((model) => {
       if (!model) {
         say("Sign in to open your private draft.");
-        tell("Use the same account you connected to ShapeScript.");
+        tell("Use the same account you connected to Mulmo3D.");
         const login = el("a", "", "Sign in with X");
         login.href =
           "/api/auth/x/start?next=" +
@@ -1836,7 +1836,7 @@ if (standalone) {
         document.getElementById("message")?.append(" ", login);
         return;
       }
-      document.title = model.title + " — ShapeScript";
+      document.title = model.title + " — Mulmo3D";
       if (!displayResult(model, "browser")) throw Error("Invalid model.");
     })
     .catch((error) => say(error.message));
