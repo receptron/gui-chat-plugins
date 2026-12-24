@@ -91,13 +91,37 @@ try {
                 },
               },
             });
+          window.parts = (title, shaderParts) =>
+            send({
+              method: "ui/notifications/tool-result",
+              params: {
+                content: [],
+                _meta: {
+                  shape: {
+                    title,
+                    script: "cube",
+                    publish: {
+                      parts: ["Lamp", "Frost", "Borealis"].slice(
+                        0,
+                        shaderParts ? 3 : 1,
+                      ),
+                      ...(shaderParts ? { shaderParts } : {}),
+                    },
+                  },
+                },
+              },
+            });
           window.present();
         }
         if (m.method === "tools/call") {
           window.calls.push(m.params);
           const result =
-            window.calls.length === 1
+            m.params.arguments.part || window.calls.length !== 1
               ? {
+                  content: [],
+                  structuredContent: { shared: true, url, title: "Vase" },
+                }
+              : {
                   isError: true,
                   content: [],
                   structuredContent: {
@@ -109,10 +133,6 @@ try {
                       },
                     ],
                   },
-                }
-              : {
-                  content: [],
-                  structuredContent: { shared: true, url, title: "Vase" },
                 };
           send({ id: m.id, result });
         }
@@ -192,8 +212,66 @@ try {
     acceptLicense: true,
     fresh: true,
   });
+  // Definitions: a shader is told from a model, and what is sent keeps its
+  // shape ({name, category, tags}) whichever is chosen.
+  const reuse = "#publication > label:has(+ fieldset) input";
+  const part = "#publication fieldset select";
+  const reuseLabel = () =>
+    frame.$eval(reuse, (el) => el.parentElement.textContent);
+  const kit = async (title, shaderParts) => {
+    await page.evaluate(
+      (title, names) => {
+        window.calls = [];
+        window.parts(title, names);
+      },
+      title,
+      shaderParts,
+    );
+    await frame.waitForFunction(
+      (title) => {
+        const shown = document.querySelector("#publication input")?.value;
+        if (shown === title) return true;
+        if (shown === undefined) document.getElementById("publish")?.click();
+        else document.querySelector(".publish-actions button").click();
+        return false;
+      },
+      { timeout: 8000, polling: 100 },
+      title,
+    );
+    return frame.$$eval(part + " option", (all) =>
+      all.map((o) => [o.value, o.text]),
+    );
+  };
+  await frame.click(".publish-actions button:last-child");
+  assert.deepEqual(await kit("Kit"), [["Lamp", "Lamp"]]);
+  assert.equal(await reuseLabel(), " Publish as a reusable part");
+  assert.deepEqual(await kit("Frosted", ["Frost", "Borealis"]), [
+    ["Lamp", "Lamp · model"],
+    ["Frost", "Frost · shader"],
+    ["Borealis", "Borealis · shader"],
+  ]);
+  assert.equal(await reuseLabel(), " Publish as a reusable part");
+  await frame.click(reuse);
+  await frame.select(part, "Frost");
+  assert.equal(await reuseLabel(), " Publish as a reusable shader");
+  await frame.select(part, "Lamp");
+  assert.equal(await reuseLabel(), " Publish as a reusable part");
+  await frame.select(part, "Borealis");
+  await frame.type("#publication fieldset input", "sky");
+  assert.ok(await frame.$eval(submit, (b) => b.disabled));
+  await frame.click("#publication fieldset + label input");
+  await frame.click(submit);
+  await frame.waitForSelector("#publication input[readonly]", {
+    timeout: 4000,
+  });
+  assert.deepEqual(await page.evaluate(() => window.calls[0].arguments), {
+    title: "Frosted",
+    script: "cube",
+    acceptLicense: true,
+    part: { name: "Borealis", category: "sky", tags: [] },
+  });
   console.log(
-    "Publish confirmation, cancellation, texture, conflict, update and public link OK",
+    "Publish confirmation, cancellation, texture, conflict, update, shader definitions and public link OK",
   );
 } finally {
   await browser.close();
