@@ -305,6 +305,67 @@ describe("a site's own name, scope and letters", () => {
       "invalid_scope",
     );
   });
+
+  it("registers Gemini's six callbacks, and no seventh or bad one", async () => {
+    const { env } = world();
+    const app = "synthetic-app-0123456789";
+    const six = ["", "-sandbox", "-test"].flatMap((host) =>
+      ["r", "a"].map(
+        (path) =>
+          `https://oauth-redirect${host}.googleusercontent.com/${path}/${app}`,
+      ),
+    );
+    const register = (redirect_uris: string[]) =>
+      at(env, "/oauth/register", {
+        method: "POST",
+        body: JSON.stringify({ redirect_uris, client_name: "Gemini" }),
+      });
+    const registered = await register(six);
+    assert.equal(registered.status, 201);
+    const client = (await registered.json()) as {
+      client_id: string;
+      redirect_uris: string[];
+    };
+    assert.deepEqual(client.redirect_uris, six);
+
+    const authorize = async (redirect_uri: string) =>
+      at(
+        env,
+        `/oauth/authorize?${new URLSearchParams({
+          response_type: "code",
+          client_id: client.client_id,
+          redirect_uri,
+          code_challenge: await challengeOf("v".repeat(64)),
+          code_challenge_method: "S256",
+          scope: JINGLES.scope,
+        })}`,
+      );
+    const begun = await authorize(six[5] ?? "");
+    assert.match(
+      begun.headers.get("location") ?? "",
+      /\/oauth\/authorize\?request=/,
+    );
+    // One that was not registered gets a page, and is never sent an answer.
+    const stray = await authorize(
+      `https://oauth-redirect.googleusercontent.com/r/another-app`,
+    );
+    assert.equal(stray.status, 400);
+    assert.equal(stray.headers.get("location"), null);
+
+    // The sixth is checked as the others are, and six is the most.
+    for (const refused of [
+      [...six.slice(0, 5), six[5]?.replace("https:", "http:") ?? ""],
+      [...six.slice(0, 5), `${six[5]}#fragment`],
+      [...six, "https://oauth-redirect.googleusercontent.com/r/seventh"],
+    ]) {
+      const answer = await register(refused);
+      assert.notEqual(answer.status, 201);
+      assert.equal(
+        ((await answer.json()) as { error: string }).error,
+        "invalid_redirect_uri",
+      );
+    }
+  });
 });
 
 describe("a site with no database or no X app", () => {
