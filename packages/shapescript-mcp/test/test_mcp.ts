@@ -137,10 +137,15 @@ describe("the handshake", () => {
     assert.equal(titled(GUIDE_TOOL), "Read how Mulmo3DScript is written");
     assert.equal(titled(CHECK_TOOL), "Check a Mulmo3DScript model");
     assert.equal(titled("list_characters"), "List Mulmo3D characters");
+    const presents =
+      tools.find((tool) => tool.name === PRESENT_TOOL)?.description ?? "";
     assert.match(
-      tools.find((tool) => tool.name === PRESENT_TOOL)?.description ?? "",
-      /^Builds a Mulmo3DScript model and shows it/,
+      presents,
+      /^Builds a Mulmo3DScript model and sends it to a view/,
     );
+    // Whether the host drew the view is not known: showing is not promised.
+    assert.match(presents, /do not say that it was/);
+    assert.doesNotMatch(presents, /and shows it|is shown to the user/);
   });
 
   it("names the language in the guides, but for the upstream it follows", async () => {
@@ -884,9 +889,24 @@ describe("present_shapescript", () => {
     // What the model reads has the report and not its own script again.
     assert.equal(JSON.stringify(structured).includes("difference {"), false);
     const words = wordsOf(result);
-    assert.match(words, /^"Cut" is shown to the user/);
     assert.match(words, /Size 2 x 2 x 2 units/);
     assert.equal(words.includes("size 2.5"), false);
+    // Whether a host drew the view is not known here, so it is not claimed.
+    assert.doesNotMatch(words, /is shown to the user/);
+    // The picture for the model is still sent with it.
+    assert.ok(result.content.some((part) => part.type === "image"));
+  });
+
+  it("gives no link to play where no draft is kept", async () => {
+    const result = await callTool(PRESENT_TOOL, { title: "Cut", script: CUT });
+    assert.notEqual(result.isError, true);
+    const structured = result.structuredContent as {
+      draft?: string;
+      playbackUrl?: string;
+    };
+    assert.equal(structured.draft, undefined);
+    assert.equal(structured.playbackUrl, undefined);
+    assert.doesNotMatch(JSON.stringify(result), /\/movie\/open/);
   });
 
   it("does not show a script that does not build", async () => {
