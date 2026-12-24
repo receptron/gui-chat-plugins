@@ -34,13 +34,16 @@ blocks, `get_timeline` reads the key times, cuts and duration of one script's ca
 `get_exploded_view` writes named parts as `animate` blocks that fly apart and come back; they
 have no view either, and [CAMERA-MCP.md](./CAMERA-MCP.md) describes them.
 
-These tools only read: nothing is saved, nothing is published, nobody signs in. A deployment that
+These tools only read: nothing is saved, nothing is published, and a server run standalone asks
+nobody to sign in. (The hosted server at `share.mulmocast.com` sets `McpEnv.mustSignIn`: a host
+signs somebody in when it connects, before any tool, and every tool there declares `oauth2` only
+in `securitySchemes` and `_meta.securitySchemes`.) A deployment that
 keeps shared models (below) offers two more:
 
 | Tool                | Does                                                                                                                | View |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------- | ---- |
 | `share_shapescript` | Publishes a model to a page of its own under the user's X handle. Needs them signed in, and their yes to CC BY 4.0. | yes  |
-| `show_shapescript`  | Opens a shared model by its address or id: shows it, and returns its source to build on. Needs nobody signed in.    | yes  |
+| `show_shapescript`  | Opens a shared model by its address or id: shows it, and returns its source to build on. No sign-in of its own.     | yes  |
 
 ## The picture
 
@@ -786,14 +789,14 @@ const SITE: Site = {
   // its name, its scope, its asking: see mcp-site
   servers: [
     {
-      path: "/mcp/shapescript",
+      path: "/mcp/mulmo3d",
       name: "Mulmo3D",
       about: "3D models, as text.",
     },
   ],
   kinds: [shapeKind(view)],
 };
-if (pathname === "/mcp/shapescript")
+if (pathname === "/mcp/mulmo3d")
   return serve(request, { ...env, view, site: SITE });
 return (
   (await site(request, env, SITE)) ?? new Response("not found", { status: 404 })
@@ -815,6 +818,11 @@ With `McpEnv.site`, a database (`McpEnv.db`) and an X app's id (`McpEnv.xClientI
   Report, and for its maker signed in, Take off my page and Delete.
 - **`show_shapescript`** opens a 3D model by its address or id. What is shared there of another
   kind is said to be that, and not opened.
+
+Each tool says who it is for in `securitySchemes` (and the same in `_meta`): `oauth2` for
+sharing and uploads, `noauth` and `oauth2` for showing, `noauth` for the rest. With
+`McpEnv.mustSignIn` the server answers no request without a token (401 before the body is
+read), and every tool declares `oauth2` only.
 
 Without `site` and `db` the server keeps nothing, as before; with them and no `xClientId`, what
 was shared is shown and nothing new is. The site these models are shared at is
@@ -838,12 +846,14 @@ yarn dev     # http://localhost:8791
 
 ## Where it is live
 
-**`https://share.mulmocast.com/mcp/shapescript`**: add that address as a custom MCP server in
-ChatGPT (developer mode) or Claude, with OAuth as its authentication (sharing signs you in with X;
-making and showing a model needs no account). It is one of the servers of the site in
-[`packages/share-site`](../share-site), which is where the Cloudflare Worker, its database and how
-it is deployed are. `https://shapescript.mulmocast.com/mcp`, where the server began, still answers
-for the hosts that have that address.
+Add **`https://share.mulmocast.com/mcp/mulmo3d`** as a custom MCP server in ChatGPT
+(developer mode) or Claude and select OAuth. The hosted server requires sign-in with X when
+you connect, before any tool is used: creating and viewing models needs it too, not only
+sharing. See [the hosted site](../share-site) for deployment details.
+
+Existing connections to `https://share.mulmocast.com/mcp/shapescript` and
+`https://shapescript.mulmocast.com/mcp` continue to work. Each URL has its own OAuth
+resource identifier. If you switch URLs, authorize the new connection separately.
 
 ## Surface maps
 

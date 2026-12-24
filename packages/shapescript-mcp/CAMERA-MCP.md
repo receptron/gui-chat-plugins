@@ -18,7 +18,8 @@ script does when; the fifth writes parts that fly apart and come back
 
 The three shot tools and `get_exploded_view` only compute. `get_timeline` parses and builds the one script it is given, as
 `check_shapescript` does, and reads the answer off the model. Nothing is drawn, opened, saved or
-published, nobody signs in, and no tool has a view. Every deployment offers them, whatever else
+published, and no tool has a view. They need no sign-in of their own; the hosted server requires
+it for every tool (`McpEnv.mustSignIn`). Every deployment offers them, whatever else
 its `McpEnv` gives. They are marked read-only and idempotent.
 
 An answer is JSON twice: as the text of `content[0]` and as `structuredContent`, the same value.

@@ -15,7 +15,8 @@ preview_urls = false
 # zone is in the account that deploys.
 #
 # share.mulmocast.com is where what is shared is shown, and where a new host
-# is connected (/mcp/shapescript). shapescript.mulmocast.com is where the
+# is connected (/mcp/mulmo3d; /mcp/shapescript still answers for the hosts
+# that have it: src/site.ts). shapescript.mulmocast.com is where the
 # site began: its MCP server still answers there (/mcp), for the hosts that
 # have that address, and a page asked there is sent on to the first.
 [[routes]]

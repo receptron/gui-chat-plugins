@@ -418,6 +418,21 @@ describe("the way in to an MCP server", () => {
       refused.headers.get("access-control-expose-headers") ?? "",
       /www-authenticate/,
     );
+    // The token is checked before the method and the body: a bad token is
+    // 401 even for a GET or a body that is not JSON.
+    const bad = { authorization: "Bearer not-ours" };
+    assert.equal((await post(env, "{", bad)).status, 401);
+    assert.equal(
+      (
+        await serveRpc(
+          new Request(`${ORIGIN}/mcp`, { headers: bad }),
+          options(env),
+        )
+      ).status,
+      401,
+    );
+    // No token is still allowed here: the method and the body are judged.
+    assert.equal((await post(env, "{")).status, 400);
   });
 
   it("reads a request to a limit, and a batch to its most", async () => {
@@ -463,6 +478,80 @@ describe("the way in to an MCP server", () => {
     assert.equal((await post(env, rpc("who"), {}, own)).status, 200);
     const get = await serveRpc(new Request(`${ORIGIN}/mcp`), options(env));
     assert.equal(get.status, 405);
+  });
+
+  it("answers nobody where a host must sign somebody in first, before reading what they ask", async () => {
+    const { env } = world();
+    const must = { mustSignIn: true };
+    const ASKING =
+      'Bearer resource_metadata="https://jingles.example/.well-known/oauth-protected-resource/mcp", scope="jingles:share"';
+    // No token: 401 with no `error`, whatever the body is.
+    for (const body of [rpc("who"), "{", "x".repeat(2000)]) {
+      const nobody = await post(env, body, {}, must);
+      assert.equal(nobody.status, 401);
+      assert.equal(nobody.headers.get("www-authenticate"), ASKING);
+      assert.equal(nobody.headers.get("access-control-allow-origin"), "*");
+      assert.match(
+        nobody.headers.get("access-control-expose-headers") ?? "",
+        /www-authenticate/,
+      );
+    }
+    const get = await serveRpc(
+      new Request(`${ORIGIN}/mcp`),
+      options(env, must),
+    );
+    assert.equal(get.status, 401);
+    // An unknown token: 401 with `invalid_token`.
+    const unknown = await post(
+      env,
+      "{",
+      { authorization: `Bearer jgo_${"x".repeat(48)}` },
+      must,
+    );
+    assert.equal(unknown.status, 401);
+    assert.equal(
+      unknown.headers.get("www-authenticate"),
+      `${ASKING}, error="invalid_token", error_description="The access token is not known here or has expired"`,
+    );
+    // OPTIONS and the origin check come before the token check.
+    const asking = await serveRpc(
+      new Request(`${ORIGIN}/mcp`, { method: "OPTIONS" }),
+      options(env, must),
+    );
+    assert.equal(asking.status, 204);
+    assert.equal(asking.headers.get("www-authenticate"), null);
+    assert.equal(
+      (
+        await post(
+          env,
+          rpc("who"),
+          { origin: "https://evil.example" },
+          { ...must, allowedOrigins: ["https://ours.example"] },
+        )
+      ).status,
+      403,
+    );
+    // A valid token is answered as that user.
+    const { token } = await connect(env, await signIn(env));
+    const signed = { authorization: `Bearer ${token}` };
+    const somebody = await post(env, rpc("who"), signed, must);
+    assert.equal(somebody.status, 200);
+    assert.notEqual(
+      ((await somebody.json()) as { result: { handle: string | null } }).result
+        .handle,
+      null,
+    );
+    assert.equal(
+      (
+        await serveRpc(
+          new Request(`${ORIGIN}/mcp`, { headers: signed }),
+          options(env, must),
+        )
+      ).status,
+      405,
+    );
+    // Without `mustSignIn`, no token is still allowed.
+    assert.equal((await post(env, rpc("who"))).status, 200);
   });
 
   it("says who a tool is for, and what to tell a host for nobody", () => {

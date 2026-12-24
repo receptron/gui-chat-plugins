@@ -635,7 +635,7 @@ export function home(request: Request, env: SiteEnv, site: Site): Response {
 ${servers}
 <p class="quiet">${
       signsIn(env)
-        ? `Making and showing needs no account. Sharing asks you to sign in with X, and publishes what you share under <a href="${LICENSE_URL}">${LICENSE}</a>.`
+        ? `Sign in with X when your assistant asks you to. What you share is published under <a href="${LICENSE_URL}">${LICENSE}</a>.`
         : "No account is needed."
     }${site.source ? ` This site is open source: <a href="${escaped(site.source)}">${escaped(site.source.replace(/^https:\/\/github\.com\//, "").split("/tree/")[0] ?? "")}</a>.` : ""}</p>`,
   );

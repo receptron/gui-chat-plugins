@@ -6,6 +6,10 @@
 // its MCP server at /mcp and a model at /shapes/<handle>/<id>. Both still
 // answer: the server where the hosts that have its address call it, and a
 // model's old address by sending whoever opens it on to the one it has now.
+//
+// The 3D server is one server at three paths: /mcp/mulmo3d (the one a new
+// host is given), /mcp/shapescript and /mcp. None is sent on to another: a
+// host is connected to the address it has, and a token is for that address.
 import { voice, type VoiceService } from "./yomiscript";
 import {
   site as around,
@@ -41,15 +45,28 @@ export type ShareEnv = Omit<
   yomiscript?: VoiceService;
 };
 
-/** Where ShapeScript's MCP server is; and where it was, when the site was
- *  its alone. */
 export const YOMISCRIPT = "/mcp/yomiscript";
+/** Where the 3D server is, for a host connected from now on: the path with
+ *  the name people read (`MULMO3D`). */
+export const MULMO3D_PATH = "/mcp/mulmo3d";
+/** Where it was before it was called Mulmo3D; and where it was when the site
+ *  was ShapeScript's alone. Both answer as they did, for the hosts that have
+ *  them. */
 export const SHAPESCRIPT = "/mcp/shapescript";
 export const SHAPESCRIPT_BEFORE = "/mcp";
+/** Every path the 3D server answers at: the same server and the same view
+ *  at each, and each a resource of its own (a token got at one is not taken
+ *  at another). */
+const MULMO3D_PATHS: readonly string[] = [
+  MULMO3D_PATH,
+  SHAPESCRIPT,
+  SHAPESCRIPT_BEFORE,
+];
 
 /** What the 3D server is called where people read its name (a host's
- *  connector list, the front page). Its addresses, tools and scopes keep the
- *  name it began with, ShapeScript: hosts have them. */
+ *  connector list, the front page). Its tools, its scopes, what it says it
+ *  is (`serverInfo.name`) and its two earlier addresses keep the name it
+ *  began with, ShapeScript: hosts have them. */
 export const MULMO3D = "Mulmo3D";
 
 /** The site, as the parts that sign people in and keep what they share are
@@ -73,11 +90,14 @@ export const siteOf = (
   ...(origin ? { origin } : {}),
   servers: [
     {
-      path: SHAPESCRIPT,
+      path: MULMO3D_PATH,
       name: MULMO3D,
       about:
         "3D models written as text, shown in the conversation to turn, read and download as USDZ, GLB or STL.",
     },
+    // Kept for the hosts that have it. With no `about` it is not on the front
+    // page, which gives the 3D server's address once.
+    { path: SHAPESCRIPT, name: MULMO3D },
     ...(withVoice
       ? [
           {
@@ -89,7 +109,8 @@ export const siteOf = (
         ]
       : []),
     // Kept for the hosts that have it: not offered to a new one.
-    // It is also what a host means that names no server, as it was then.
+    // It is also what a host means that names no server, as it was then:
+    // the only one that is (`unnamed`), whichever is offered first.
     { path: SHAPESCRIPT_BEFORE, name: MULMO3D, unnamed: true },
   ],
   kinds,
@@ -165,12 +186,16 @@ export async function answer(
     return yomiscript
       ? voice(request, yomiscript)
       : new Response("not found", { status: 404 });
-  if (path === SHAPESCRIPT || path === SHAPESCRIPT_BEFORE)
+  if (MULMO3D_PATHS.includes(path))
     return serve(request, {
       ...rest,
       ...libraryCalls(env, origin ?? new URL(request.url).origin),
       view: shapescriptView,
       site,
+      // The hosted 3D server requires sign-in at all three paths. A request
+      // with no token gets 401 before its body is read, and every tool
+      // declares oauth2 only.
+      mustSignIn: true,
     });
   return (
     (await around(request, rest, site)) ??
