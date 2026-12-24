@@ -1066,6 +1066,76 @@ revision gets a new number (1.0, 2.0, …). Search returns the current revision.
 Hidden, unlisted or deleted works cannot supply new imports. Saved scenes
 retain the resolved definitions and credits, including nested dependencies.
 
+### Reusable shaders
+
+A part can also be a shader: a material, or an aurora for a sky. It is written
+with ShapeScript's own properties alone (no GLSL, no JavaScript), exported at
+the top level, and used in the same script. `material` is a synonym for `shader`.
+
+```shapescript
+export define Frost shader {
+  color .8 .9 1
+  roughness .35
+  glow .05 .1 .2
+  noise color #ffffff bump .4 scale 2 seed 3
+}
+sphere {
+  material Frost
+}
+```
+
+```shapescript
+export define Borealis aurora {
+  intensity .8
+  curtains 3
+}
+sky {
+  aurora Borealis
+  duration 12
+}
+cube {
+  position 0 -.05 0
+  size 4 .1 4
+}
+```
+
+It is published the same way, opted in with the unchanged
+`part: {name:"Frost", category:"Ice", tags:["winter"]}`, and gets a pinned
+version like any part. An import keeps its syntax; the alias is then a material
+for any number of shapes, or a sky's aurora, each further sky field on a line of
+its own.
+
+```shapescript
+import "alice/frost@1.0" as Ice
+import "alice/borealis@1.0" as Lights
+sphere {
+  material Ice
+}
+cube {
+  position 2 0 0
+  material Ice
+}
+sky {
+  aurora Lights
+  duration 12
+}
+```
+
+`search_parts` and `get_part` answer each part with `kind` (`"shape"` or
+`"shader"`) and, for a shader, `shader` (`"material"` or `"aurora"`).
+`search_parts` takes an optional `kind` to find only one of them. Parts from
+before have no `shader` and are shapes. `get_part` answers a shader with its
+`usage` and a picture: the material on a sphere, the aurora over a small ground.
+That four-view picture is approximate (it draws no sky, so an aurora shows only
+its ground), and the answer's `preview` says to sample `usage` with
+`render_frames` for the real look.
+
+A shown model's `publish` lists every export in `parts`, and the shaders among
+them again in `shaderParts`, for the Publish dialog to tell them apart. As with
+any part, updating the work without `part` takes it out of the catalog: saved
+scenes keep the definition they were built with, and its name stays its first
+work's.
+
 ### Textured parts (View r40)
 
 Publish an exported definition that uses `texture "texture.png"` directly or

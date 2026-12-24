@@ -4,6 +4,7 @@ import type { FileBridge } from "./mapFile";
 
 export type Publication = {
   parts?: string[];
+  shaderParts?: string[];
   draft?: string;
   author?: string;
   textureId?: string;
@@ -99,14 +100,31 @@ export function publishDialog(
   const reuse = document.createElement("input");
   reuse.type = "checkbox";
   const opt = document.createElement("label");
-  opt.append(
-    reuse,
-    tr(" Publish as a reusable part", " 再利用できる部品としても公開"),
-  );
+  const shaders = info.shaderParts ?? [];
+  const kind = () =>
+    shaders.includes(part.value)
+      ? tr(
+          " Publish as a reusable shader",
+          " 再利用できるシェーダーとしても公開",
+        )
+      : tr(" Publish as a reusable part", " 再利用できる部品としても公開");
   const fields = document.createElement("fieldset");
   fields.hidden = true;
   const part = document.createElement("select");
-  for (const key of info.parts ?? []) part.add(new Option(key, key));
+  for (const key of info.parts ?? [])
+    part.add(
+      new Option(
+        shaders.length
+          ? key +
+              (shaders.includes(key)
+                ? tr(" · shader", " · シェーダー")
+                : tr(" · model", " · モデル"))
+          : key,
+        key,
+      ),
+    );
+  const what = new Text(kind());
+  opt.append(reuse, what);
   const category = document.createElement("input"),
     tags = document.createElement("input");
   category.maxLength = 60;
@@ -121,6 +139,7 @@ export function publishDialog(
   }
   fields.oninput = reuse.onchange = () => {
     fields.hidden = !reuse.checked;
+    what.data = kind();
     consent.checked = false;
     refresh();
   };

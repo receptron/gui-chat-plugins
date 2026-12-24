@@ -1802,7 +1802,9 @@ async function share(
       if (preview.textures["texture.png"]) partUsesMap = true;
       if (!preview.report.size || preview.skipped.length)
         return failed(
-          "Part must draw standalone geometry without missing resources.",
+          part.shader
+            ? "Shader must draw alone without missing resources."
+            : "Part must draw standalone geometry without missing resources.",
         );
     } catch (error) {
       return failed(String(error));
@@ -1907,7 +1909,9 @@ async function share(
   const title = titled(given.title);
   return text(
     [
-      ...(part ? ["Reusable part " + reference(part)] : []),
+      ...(part
+        ? [`Reusable ${part.shader ? "shader" : "part"} ${reference(part)}`]
+        : []),
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
         : `"${title}" is shared at ${address} — anybody with that address can turn it${built.standIn ? " and read its source" : ", read its source and download it"}.`,
@@ -3107,9 +3111,13 @@ async function present(
     !user?.blocked &&
     (!built.textures["texture.png"] || env.textureStore)
   ) {
-    const parts = partDirectives(String(script)).exports.map((e) => e.name);
+    const exported = partDirectives(String(script)).exports;
+    const parts = exported.map((e) => e.name);
+    // (Every name is in `parts`: the shaders among them are named again.)
+    const shaderParts = exported.filter((e) => e.shader).map((e) => e.name);
     meta.shape.publish = {
       ...(parts.length ? { parts } : {}),
+      ...(shaderParts.length ? { shaderParts } : {}),
       ...(draft ? { draft } : {}),
       ...(user?.handle ? { author: user.handle } : {}),
       ...(env.glb ? { modelId: args.model_id } : {}),

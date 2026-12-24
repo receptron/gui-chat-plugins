@@ -1818,6 +1818,28 @@ light { color 0.5 }`;
     category: "vehicles",
   });
   assert.match(wordsOf(list), /golf-cart@1.0/);
+  // A shape's record has no `shader`, as every record from before: a shape.
+  const [cart] = list.structuredContent?.parts as Record<string, unknown>[];
+  assert.equal(cart?.kind, "shape");
+  assert.ok(cart && !("shader" in cart));
+  assert.equal(
+    db.raw.prepare("SELECT json_extract(part,'$.shader') AS s FROM works").get()
+      ?.s,
+    null,
+  );
+  assert.deepEqual(
+    [
+      (await tool(env, "search_parts", { kind: "shape" })).structuredContent
+        ?.parts,
+      (await tool(env, "search_parts", { kind: "shader" })).structuredContent
+        ?.parts,
+    ],
+    [list.structuredContent?.parts, []],
+  );
+  assert.equal(
+    "shaderParts" in (shown._meta?.shape as { publish: object }).publish,
+    false,
+  );
   const inspected = await tool(env, "get_part", { ref });
   assert.match(wordsOf(inspected), /bodyColor/);
   const consumer =
@@ -1936,6 +1958,405 @@ it("part publication is opt-in and requires an independent, licensed definition"
     ).isError,
     true,
   );
+});
+
+/** What a shared work's page was given: the source written and the script built. */
+async function pageOf(env: McpEnv, shared: ToolResult) {
+  const html = await (
+    await at(env, new URL(String(shared.structuredContent?.url)).pathname)
+  ).text();
+  return JSON.parse(
+    html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+  ) as { source?: string; script: string };
+}
+const partsIn = async (env: McpEnv, args: Record<string, unknown> = {}) =>
+  (await tool(env, "search_parts", args)).structuredContent?.parts as Record<
+    string,
+    unknown
+  >[];
+
+it("publishes a material shader, finds it by kind and imports the pinned version on several shapes", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  const frost = `shader {
+ color .8 .9 1
+ roughness .35
+ glow .05 .1 .2
+ noise color #ffffff bump .4 scale 2 seed 3
+}`;
+  const scene = (block: string) => `export define Frost ${block}
+export define Lamp {
+ sphere {
+ size .5
+ }
+}
+sphere {
+ material Frost
+}
+cube {
+ position 2 0 0
+ material Frost
+}
+Lamp {
+ position -2 0 0
+}`;
+  const part = { name: "Frost", category: "Ice", tags: ["winter"] };
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "Frost", script: scene(frost) },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  // (Every export is in `parts`; the shaders among them are named again.)
+  const offered = (
+    shown._meta?.shape as {
+      publish: { parts: string[]; shaderParts?: string[] };
+    }
+  ).publish;
+  assert.deepEqual(offered.parts, ["Frost", "Lamp"]);
+  assert.deepEqual(offered.shaderParts, ["Frost"]);
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: shown.structuredContent?.draft, part, acceptLicense: true },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/frost@1.0",
+    id = published.structuredContent?.id;
+  assert.equal(published.structuredContent?.partRef, ref);
+  assert.match(wordsOf(published), /Reusable shader Alice_3D\/frost@1\.0/);
+  const usage = `import "${ref}" as Frost\nsphere {\n material Frost\n}`;
+  const found = await partsIn(env, { kind: "shader" });
+  assert.equal(found.length, 1);
+  assert.deepEqual(
+    {
+      ref: found[0]?.ref,
+      kind: found[0]?.kind,
+      shader: found[0]?.shader,
+      usage: found[0]?.usage,
+      category: found[0]?.category,
+    },
+    { ref, kind: "shader", shader: "material", usage, category: "Ice" },
+  );
+  assert.deepEqual(await partsIn(env, { kind: "shape" }), []);
+  assert.equal((await partsIn(env)).length, 1);
+  assert.equal((await partsIn(env, { query: "material" })).length, 1);
+  assert.equal(
+    (await tool(env, "search_parts", { kind: "aurora" })).isError,
+    true,
+  );
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "shader");
+  assert.equal(inspected.structuredContent?.shader, "material");
+  assert.equal(inspected.structuredContent?.usage, usage);
+  assert.deepEqual(inspected.structuredContent?.options, []);
+  assert.ok(inspected.structuredContent?.size);
+  assert.match(String(inspected.structuredContent?.preview), /render_frames/);
+  assert.ok(inspected.content.some((one) => one.type === "image"));
+
+  // Somebody else pins it, on two shapes, under a name of their own.
+  const consumer = `import "${ref}" as Ice
+sphere {
+ material Ice
+}
+cube {
+ position 2 0 0
+ material Ice
+}`;
+  const linked = (block: string, from = ref) =>
+    consumer
+      .replace(ref, from)
+      .replace(
+        `import "${from}" as Ice`,
+        `// @part ${from} (CC BY 4.0)\npart define Ice ${block}`,
+      );
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Icy", script: consumer },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    bob.env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    bob.token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  for (const response of [placed, saved]) {
+    const view = response._meta?.shape as { source: string; script: string };
+    assert.equal(view.source, consumer);
+    assert.equal(view.script, linked(frost));
+  }
+  const page = await pageOf(bob.env, saved);
+  assert.equal(page.source, consumer);
+  assert.equal(page.script, linked(frost));
+
+  // A new version, written with the synonym: 1.0 stays what it was.
+  const softer = frost
+    .replace("shader {", "material {")
+    .replace("roughness .35", "roughness .6");
+  const changed = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      update: id,
+      title: "Frost",
+      script: scene(softer),
+      part,
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(
+    changed.structuredContent?.partRef,
+    "Alice_3D/frost@2.0",
+    wordsOf(changed),
+  );
+  assert.deepEqual(
+    (await partsIn(env)).map((one) => [one.ref, one.shader]),
+    [["Alice_3D/frost@2.0", "material"]],
+  );
+  const again = async (script: string) => {
+    const result = await tool(
+      bob.env,
+      PRESENT_TOOL,
+      { title: "Icy again", script },
+      bob.token,
+    );
+    assert.equal(result.isError, undefined, wordsOf(result));
+    return (result._meta?.shape as { script: string }).script;
+  };
+  assert.equal(await again(consumer), linked(frost));
+  assert.equal(
+    await again(consumer.replace(ref, "Alice_3D/frost@2.0")),
+    linked(softer, "Alice_3D/frost@2.0"),
+  );
+
+  // Updated without `part`, it leaves the catalog: nothing new imports it,
+  // and what was saved with it still has it whole.
+  const withdrawn = await tool(
+    env,
+    SHARE_TOOL,
+    { update: id, title: "Frost", script: scene(softer), acceptLicense: true },
+    token,
+  );
+  assert.equal(withdrawn.isError, undefined, wordsOf(withdrawn));
+  assert.equal(withdrawn.structuredContent?.partRef, undefined);
+  assert.deepEqual(await partsIn(env), []);
+  assert.equal((await tool(env, "get_part", { ref })).isError, true);
+  assert.equal(
+    (
+      await tool(
+        bob.env,
+        PRESENT_TOOL,
+        { title: "Icy", script: consumer },
+        bob.token,
+      )
+    ).isError,
+    true,
+  );
+  const reopened = await tool(bob.env, SHOW_TOOL, {
+    shape: saved.structuredContent?.id,
+  });
+  assert.equal(reopened.isError, undefined, wordsOf(reopened));
+  assert.equal(
+    (reopened._meta?.shape as { script: string }).script,
+    linked(frost),
+  );
+  // Its name is still its first work's, whatever kind the next one is.
+  const taken = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "A shape called Frost",
+      script: "export define Frost {\n cube\n}\nFrost",
+      part: { name: "Frost" },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(taken.isError, true);
+  assert.match(wordsOf(taken), /Part name in use/);
+});
+
+it("publishes an aurora and imports it into a sky", async () => {
+  const { env, token, db } = await member();
+  const aurora = `aurora {
+ intensity .8
+ curtains 3
+ seed 43
+}`;
+  const ground = "cube {\n position 0 -.05 0\n size 4 .1 4\n}";
+  const script = `export define Borealis ${aurora}
+sky {
+ aurora Borealis
+ duration 12
+}
+${ground}`;
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "Night", script },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.deepEqual(
+    (shown._meta?.shape as { publish: Record<string, unknown> }).publish
+      .shaderParts,
+    ["Borealis"],
+  );
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      draft: shown.structuredContent?.draft,
+      part: { name: "Borealis", tags: ["night"] },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/borealis@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "shader");
+  assert.equal(inspected.structuredContent?.shader, "aurora");
+  assert.equal(
+    inspected.structuredContent?.usage,
+    `import "${ref}" as Borealis\nsky {\n aurora Borealis\n}`,
+  );
+  // (The picture is of the small ground it stands over, and says so.)
+  assert.ok(inspected.structuredContent?.size);
+  assert.match(
+    String(inspected.structuredContent?.preview),
+    /ground.*render_frames/,
+  );
+  assert.deepEqual(
+    (await partsIn(env, { query: "aurora", kind: "shader" })).map(
+      (one) => one.ref,
+    ),
+    [ref],
+  );
+  const consumer = `import "${ref}" as Lights
+sky {
+ aurora Lights
+ duration 12
+}
+${ground}`;
+  const placed = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "North", script: consumer },
+    token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  const linked = consumer.replace(
+    `import "${ref}" as Lights`,
+    `// @part ${ref} (CC BY 4.0)\npart define Lights ${aurora}`,
+  );
+  const page = await pageOf(env, saved);
+  assert.equal(page.source, consumer);
+  assert.equal(page.script, linked);
+  assert.equal((placed._meta?.shape as { script: string }).script, linked);
+  // Taken off its maker's page, or hidden, it supplies no new import.
+  const id = String(published.structuredContent?.id);
+  db.raw.prepare("UPDATE works SET listed=0 WHERE id=?").run(id);
+  assert.equal((await tool(env, "get_part", { ref })).isError, true);
+  assert.deepEqual(await partsIn(env), []);
+  db.raw.prepare("UPDATE works SET listed=1, hidden=1 WHERE id=?").run(id);
+  assert.equal(
+    (await tool(env, PRESENT_TOOL, { title: "North", script: consumer }, token))
+      .isError,
+    true,
+  );
+  const reopened = await tool(env, SHOW_TOOL, {
+    shape: saved.structuredContent?.id,
+  });
+  assert.equal(reopened.isError, undefined, wordsOf(reopened));
+  assert.equal((reopened._meta?.shape as { script: string }).script, linked);
+});
+
+it("refuses a shader that is not a plain, top-level, opted-in definition", async () => {
+  const { env, token } = await member();
+  const refused = async (script: string, name = "Bad") => {
+    const result = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "Bad", script, part: { name }, acceptLicense: true },
+      token,
+    );
+    assert.equal(result.isError, true, script);
+  };
+  const ball = "\nsphere {\n material Bad\n}";
+  // No code of the author's own in a shader.
+  await refused(
+    'export define Bad shader {\n fragment "void main(){}"\n}' + ball,
+  );
+  await refused(
+    'export define Bad aurora {\n script "alert(1)"\n}\nsky {\n aurora Bad\n}\ncube',
+  );
+  // No scene settings, and nothing but the one published file.
+  await refused(
+    "export define Bad shader {\n color 1 0 0\n light {\n color 1\n }\n}" +
+      ball,
+  );
+  await refused('export define Bad shader {\n texture "other.png"\n}' + ball);
+  // At the top level, and the name asked for.
+  await refused("cube {\n export define Bad shader {\n color 1 0 0\n }\n}");
+  await refused("export define Good shader {\n color 1 0 0\n}\ncube");
+  // A shader is published as a part only when asked.
+  const plain = "export define Good shader {\n color 1 0 0\n}";
+  const ordinary = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Red",
+      script: plain + "\nsphere {\n material Good\n}",
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(ordinary.isError, undefined, wordsOf(ordinary));
+  assert.deepEqual(await partsIn(env), []);
+  // One kind is not used as another, and an import names its version.
+  const good = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Red again",
+      script: plain + "\nsphere {\n material Good\n}",
+      part: { name: "Good" },
+      fresh: true,
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(good.isError, undefined, wordsOf(good));
+  const ref = good.structuredContent?.partRef;
+  for (const script of [
+    `import "${ref}" as Red\nsky {\n aurora Red\n}\ncube`,
+    'import "Alice_3D/good" as Red\nsphere {\n material Red\n}',
+    'import "Alice_3D/good@9.0" as Red\nsphere {\n material Red\n}',
+  ])
+    assert.equal(
+      (await tool(env, PRESENT_TOOL, { title: "Wrong", script }, token))
+        .isError,
+      true,
+      script,
+    );
 });
 
 it("pins a decal to a part version and copies its PNG into nested publications", async () => {
