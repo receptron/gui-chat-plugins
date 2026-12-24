@@ -27,6 +27,11 @@ export interface RpcOptions {
    *  calling from its own servers — is always taken. Left out, any page may
    *  call. */
   allowedOrigins?: readonly string[];
+  /** Require a signed-in user for every request. A request with no token
+   *  gets 401 with `www-authenticate` (RFC 9728 `resource_metadata`) before
+   *  its body is read. `OPTIONS` is still answered. Needs `site`. Without
+   *  this, a missing token is allowed and `answer` gets `user: null`. */
+  mustSignIn?: boolean;
   /** The most bytes in one request. */
   mostRequestBytes: number;
   /** The most messages in one batch. */
@@ -84,6 +89,41 @@ const sent = (body: unknown, status = 200): Response =>
       ...CORS,
     },
   });
+
+/** 401, and where a host signs somebody in for the server it called. */
+const unsigned = (
+  request: Request,
+  site: Site,
+  message: string,
+  error?: string,
+  description?: string,
+): Response =>
+  new Response(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32001, message },
+    }),
+    {
+      status: 401,
+      headers: {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "www-authenticate": challenge(
+          resourceOf(request),
+          site,
+          error,
+          description,
+        ),
+        ...CORS,
+      },
+    },
+  );
+const UNKNOWN_TOKEN = [
+  "that token is not known here, or is past its time: sign in again",
+  "invalid_token",
+  "The access token is not known here or has expired",
+] as const;
 
 async function one(
   message: Rpc,
@@ -184,6 +224,18 @@ export async function serveRpc(
       status: 403,
     });
   if (request.method === "OPTIONS") return sent(null, 204);
+  // Check the token once, before the method or the body is looked at.
+  // An unknown or expired token is always 401. A missing token is 401 only
+  // with `mustSignIn`; otherwise the request goes on with no user.
+  // (A 401 for a missing token carries no `error`: RFC 6750.)
+  let user: Member | null = null;
+  if (site) {
+    const who = await bearer(request, env, site);
+    if (who === "refused") return unsigned(request, site, ...UNKNOWN_TOKEN);
+    if (who === null && options.mustSignIn)
+      return unsigned(request, site, "sign in to connect to this server");
+    user = who;
+  }
   // There is no stream to open and no session to end: only questions and
   // answers.
   if (request.method !== "POST")
@@ -212,38 +264,6 @@ export async function serveRpc(
       400,
     );
   }
-  // Who is asking, by the token an assistant's host sends once somebody
-  // signed in through it. No token is nobody, and most of what is here is for
-  // nobody; a token that is not ours, or is past its time, is told so, so
-  // that the host gets another.
-  const who = site ? await bearer(request, env, site) : null;
-  if (site && who === "refused")
-    return new Response(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: null,
-        error: {
-          code: -32001,
-          message:
-            "that token is not known here, or is past its time: sign in again",
-        },
-      }),
-      {
-        status: 401,
-        headers: {
-          "content-type": "application/json",
-          "cache-control": "no-store",
-          "www-authenticate": challenge(
-            resourceOf(request),
-            site,
-            "invalid_token",
-            "The access token is not known here or has expired",
-          ),
-          ...CORS,
-        },
-      },
-    );
-  const user = who === "refused" ? null : who;
   const invalid = {
     jsonrpc: "2.0",
     id: null,

@@ -721,6 +721,59 @@ describe("sharing a model", () => {
     assert.match(present?.description ?? "", /private draft for two days/);
   });
 
+  it("declares oauth2 only for every tool where sign-in is required", async () => {
+    const { env, token } = await member();
+    env.textureStore = memoryStore();
+    env.searchAvatars = async () => ({ items: [] });
+    const list = async (given: McpEnv): Promise<Listed[]> =>
+      (
+        (await (
+          await mcp(
+            given,
+            { jsonrpc: "2.0", id: 1, method: "tools/list" },
+            token,
+          )
+        ).json()) as { result: { tools: Listed[] } }
+      ).result.tools;
+    const oauth = [{ type: "oauth2", scopes: [SITE.scope] }];
+    const tools = await list({ ...env, mustSignIn: true });
+    // The model and library tools are offered, and none is left out below.
+    for (const name of [
+      PRESENT_TOOL,
+      SHARE_TOOL,
+      SHOW_TOOL,
+      "upload_texture",
+      "upload_model",
+      "search_avatars",
+      "list_avatar_versions",
+      "search_parts",
+    ])
+      assert.ok(
+        tools.some((one) => one.name === name),
+        name,
+      );
+    for (const one of tools) {
+      assert.deepEqual(one.securitySchemes, oauth, one.name);
+      assert.deepEqual(one._meta?.securitySchemes, oauth, one.name);
+    }
+    // Without `mustSignIn` the same server still offers tools to anybody.
+    const open = await list(env);
+    assert.deepEqual(
+      open.map((one) => one.name),
+      tools.map((one) => one.name),
+    );
+    const typesOf = (name: string) =>
+      open
+        .find((one) => one.name === name)
+        ?.securitySchemes?.map((one) => one.type);
+    assert.deepEqual(typesOf("search_avatars"), ["noauth"]);
+    assert.deepEqual(typesOf(PRESENT_TOOL), ["noauth", "oauth2"]);
+    assert.deepEqual(typesOf("upload_model"), ["oauth2"]);
+    // With no site there is nothing to sign in to: no tool names a scheme.
+    for (const one of await toolsOf({ view: async () => VIEW_HTML }))
+      assert.equal(one.securitySchemes, undefined, one.name);
+  });
+
   it("asks nobody's host to sign them in", async () => {
     const { env, db } = world();
     const asked = await tool(env, SHARE_TOOL, {

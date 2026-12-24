@@ -134,6 +134,16 @@ It has an address with that name too, and it is the one to give a new host:
   asked), and a token is for the one it was got at. A host signed in at `/mcp/shapescript` or
   `/mcp` stays signed in there; moved to `/mcp/mulmo3d`, it signs in once more.
 - A host that names no resource means `/mcp`, as before: `/mcp/mulmo3d` is never the unnamed one.
+- A host signs somebody in when it connects, at every one of these addresses (`mustSignIn`): a
+  request with no token — `initialize` and `tools/list` too — is answered `401` with
+  `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/<path>",
+scope="works:share"` before its body is read, and one with a token that is not known or is past
+  its time the same with `error="invalid_token"`. `OPTIONS` (a browser's preflight), the
+  `/.well-known/…` and `/oauth/…` addresses a host is sent to, the site's pages, the Avatar
+  Library and `/mcp/yomiscript` are answered as before. A host connected earlier without signing
+  in is asked to on its next request.
+- Every tool of the 3D server, the upload and Avatar Library tools too, declares `oauth2` only
+  (scope `works:share`) in `securitySchemes` and `_meta.securitySchemes`: none says `noauth`.
 
 ## Deploying
 

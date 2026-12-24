@@ -79,17 +79,48 @@ async function before(): Promise<{ db: Db; token: string }> {
   return { db, token };
 }
 
+/** Every address the 3D server answers at. */
+const SERVED = [
+  `${SHARE}/mcp/mulmo3d`,
+  `${SHARE}/mcp/shapescript`,
+  `${SHARE}/mcp`,
+  `${BEGAN}/mcp/mulmo3d`,
+  `${BEGAN}/mcp/shapescript`,
+  `${BEGAN}/mcp`,
+];
+const sha = async (text: string): Promise<string> =>
+  Buffer.from(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+  ).toString("hex");
+/** The token of the host `connected` signs in at `address`: one for each
+ *  address, as a token is. */
+const hostAt = async (address: string): Promise<string> =>
+  `sso_${(await sha(`host ${address.replace(/\/+$/, "")}`)).slice(0, 48)}`;
+/** Signs a host in for Alice at each address the 3D server answers at: it
+ *  answers nobody else. */
+async function connected(db: Db): Promise<void> {
+  for (const address of SERVED)
+    db.raw
+      .prepare(
+        "INSERT INTO oauth_tokens (token_hash, client_id, user_id, resource, expires_at, created_at) VALUES (?, 'c1', 'u1', ?, 4000000000, 'then')",
+      )
+      .run(await sha(await hostAt(address)), address);
+}
+
+/** Asks the server at `address`, as the host `connected` signed in there;
+ *  with a `token`, as that one's; with null, as nobody. */
 const rpc = async (
   env: ShareEnv,
   address: string,
   method: string,
   params: Record<string, unknown> = {},
-  token?: string,
+  token?: string | null,
 ): Promise<{ status: number; result: Record<string, unknown> }> => {
+  const sent = token === undefined ? await hostAt(address) : token;
   const answered = await answer(
     new Request(address, {
       method: "POST",
-      headers: token ? { authorization: `Bearer ${token}` } : {},
+      headers: sent ? { authorization: `Bearer ${sent}` } : {},
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     }),
     env,
@@ -197,6 +228,7 @@ describe("the site, after it was ShapeScript's alone", () => {
   const moved = async (): Promise<{ env: ShareEnv; token: string }> => {
     const { db, token } = await before();
     for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    await connected(db);
     return { env: envOf(db), token };
   };
   const get = (env: ShareEnv, address: string): Promise<Response> =>
@@ -306,18 +338,19 @@ describe("the site, after it was ShapeScript's alone", () => {
       token,
     );
     assert.equal(elsewhere.status, 401);
-    // Somebody not signed in is asked to, for the server they called.
-    const nobody = await rpc(env, `${SHARE}/mcp/shapescript`, "tools/call", {
-      name: "share_shapescript",
-      arguments: { title: "A cube", script: "cube", acceptLicense: true },
-    });
-    assert.match(
-      String(
-        (nobody.result._meta as Record<string, string[]>)[
-          "mcp/www_authenticate"
-        ]?.[0],
-      ),
-      /resource_metadata="https:\/\/share\.mulmocast\.com\/\.well-known\/oauth-protected-resource\/mcp\/shapescript", scope="works:share"/,
+    // Somebody not signed in is asked to, for the server they called, before
+    // anything they ask is answered.
+    const nobody = await answer(
+      new Request(`${SHARE}/mcp/shapescript`, {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      env,
+    );
+    assert.equal(nobody.status, 401);
+    assert.equal(
+      nobody.headers.get("www-authenticate"),
+      `Bearer resource_metadata="${SHARE}/.well-known/oauth-protected-resource/mcp/shapescript", scope="works:share"`,
     );
   });
 
@@ -512,15 +545,20 @@ describe("the site, after it was ShapeScript's alone", () => {
     (await response.json()) as T;
   /** What the server at `address` tells a host that is not signed in. */
   const asked = async (env: ShareEnv, address: string): Promise<string> => {
-    const nobody = await rpc(env, address, "tools/call", {
-      name: "share_shapescript",
-      arguments: { title: "A cube", script: "cube", acceptLicense: true },
-    });
-    return String(
-      (nobody.result._meta as Record<string, string[]>)[
-        "mcp/www_authenticate"
-      ]?.[0],
+    const nobody = await answer(
+      new Request(address, {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {},
+        }),
+      }),
+      env,
     );
+    assert.equal(nobody.status, 401, address);
+    return String(nobody.headers.get("www-authenticate"));
   };
   /** The host connects to `address`, from the challenge to the code: where
    *  each next thing is, it is told. */
@@ -645,6 +683,7 @@ describe("the site, after it was ShapeScript's alone", () => {
     const direct = await answer(
       new Request(MULMO3D_AT, {
         method: "POST",
+        headers: { authorization: `Bearer ${await hostAt(MULMO3D_AT)}` },
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
@@ -707,12 +746,54 @@ describe("the site, after it was ShapeScript's alone", () => {
     const { env } = await moved();
     for (const address of ALL) {
       const { origin, pathname } = new URL(address);
+      // (No token is no error: only where to get one, and for what.)
       assert.equal(
         await asked(env, address),
-        `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${pathname}", scope="works:share", error="insufficient_scope", error_description="Sign in to Mulmo3D with X to share this model"`,
+        `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${pathname}", scope="works:share"`,
         address,
       );
+      // Whatever a host with no token sends is not read: not a request that
+      // is no JSON, and not one that is not a POST.
+      for (const init of [{ method: "POST", body: "{" }, { method: "GET" }]) {
+        const unread = await answer(new Request(address, init), env);
+        assert.equal(unread.status, 401, address);
+        assert.match(
+          unread.headers.get("www-authenticate") ?? "",
+          /^Bearer resource_metadata="/,
+        );
+        assert.equal(unread.headers.get("access-control-allow-origin"), "*");
+        assert.match(
+          unread.headers.get("access-control-expose-headers") ?? "",
+          /www-authenticate/,
+        );
+      }
+      // A host's browser asks first what it may send, and is told as ever.
+      const asking = await answer(
+        new Request(address, { method: "OPTIONS" }),
+        env,
+      );
+      assert.equal(asking.status, 204, address);
+      assert.equal(asking.headers.get("www-authenticate"), null);
+      assert.match(
+        asking.headers.get("access-control-allow-headers") ?? "",
+        /authorization/,
+      );
+      // And what it is sent to is there for anybody to read.
+      assert.equal(
+        (
+          await get(
+            env,
+            `${origin}/.well-known/oauth-protected-resource${pathname}`,
+          )
+        ).status,
+        200,
+        address,
+      );
+      // Signed in, it is answered.
+      assert.equal((await rpc(env, address, "tools/list")).status, 200);
     }
+    // The pages around the server are anybody's, as they were.
+    assert.equal((await get(env, `${SHARE}/`)).status, 200);
     // A token that is nobody's is refused, with the same asking.
     const refused = await answer(
       new Request(MULMO3D_AT, {
@@ -931,15 +1012,20 @@ describe("the site, after it was ShapeScript's alone", () => {
         },
       },
     };
-    const call = (address: string): Promise<Response> =>
+    await connected(db);
+    const call = (address: string, token?: string): Promise<Response> =>
       answer(
         new Request(address, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
         }),
         env,
       );
+    // (With no token: signing in before asking is the 3D server's alone.)
     const voiced = await call(`${SHARE}/mcp/yomiscript`);
     assert.deepEqual(
       [voiced.status, await voiced.json()],
@@ -952,7 +1038,7 @@ describe("the site, after it was ShapeScript's alone", () => {
     // The 3D server's addresses are the 3D server's, with it there or not.
     for (const address of ALL) {
       const listed = await json<{ result: { tools: { name: string }[] } }>(
-        await call(address),
+        await call(address, await hostAt(address)),
       );
       assert.equal(listed.result.tools.length, 17, address);
     }
@@ -1025,6 +1111,7 @@ describe("a character's pictures, through the deployed path", () => {
   it("offers the file inputs the host fills, and reads them from its own file service alone", async () => {
     const { db } = await before();
     for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    await connected(db);
     const asked: string[] = [];
     const env: ShareEnv = {
       ...envOf(db),
