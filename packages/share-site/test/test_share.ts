@@ -1308,4 +1308,97 @@ describe("browser movie recording", () => {
     db.raw.exec("UPDATE drafts SET user_id='u2', expires_at=4000000000");
     assert.equal((await read()).status, 404);
   });
+
+  it("gives the assistant the address a draft plays at, which opens for its owner alone", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    await connected(db);
+    const env = envOf(db);
+    const script = "cube {\n    size 1\n    color 1 0 0\n}";
+    type Told = {
+      isError?: boolean;
+      content: { type: string; text?: string }[];
+      structuredContent?: { draft?: string; playbackUrl?: string };
+      _meta?: { shape?: { title?: string; script?: string } };
+    };
+    const present = async (
+      address: string,
+      args: Record<string, unknown>,
+      token?: string | null,
+    ): Promise<Told> =>
+      (
+        await rpc(
+          env,
+          address,
+          "tools/call",
+          { name: "present_shapescript", arguments: args },
+          token,
+        )
+      ).result as Told;
+    const wordsOf = (told: Told): string =>
+      told.content.map((part) => part.text ?? "").join("\n");
+
+    const shown = await present(`${SHARE}/mcp/mulmo3d`, {
+      title: "A secret cube",
+      script,
+    });
+    assert.notEqual(shown.isError, true, wordsOf(shown));
+    const draft = String(shown.structuredContent?.draft);
+    assert.match(draft, /^[A-Za-z0-9]{12}$/);
+    const address = `${SHARE}/movie/open/${draft}`;
+    assert.equal(shown.structuredContent?.playbackUrl, address);
+    assert.ok(wordsOf(shown).includes(address), wordsOf(shown));
+    assert.doesNotMatch(wordsOf(shown), /is shown to the user/);
+    // The view is told the model as before.
+    assert.equal(shown._meta?.shape?.script, script);
+
+    // Reopened by its draft, and asked at the address the site began with:
+    // the same link, at the site's own origin.
+    for (const at of [`${SHARE}/mcp/mulmo3d`, `${BEGAN}/mcp`]) {
+      const again = await present(at, { draft });
+      assert.notEqual(again.isError, true, wordsOf(again));
+      assert.equal(again.structuredContent?.playbackUrl, address, at);
+      assert.ok(wordsOf(again).includes(address), at);
+    }
+
+    // The link is an address the site answers, with nothing of the model in
+    // the page; the model is read by its owner signed in, and nobody else.
+    const page = await answer(new Request(address), env);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /<body data-movie>/);
+    assert.doesNotMatch(html, /A secret cube|color 1 0 0/);
+    const session = async (user: string, token: string) => {
+      db.raw
+        .prepare("INSERT INTO sessions VALUES (?, ?, 4000000000, 'then')")
+        .run(await sha(token), user);
+      return "__Host-ss_session=" + token;
+    };
+    db.raw.exec(
+      "INSERT INTO users (id, handle, handle_lower, display_name, blocked, created_at, updated_at) VALUES ('u2','Bob','bob','Bob',0,'then','then')",
+    );
+    const read = (cookie?: string) =>
+      answer(
+        new Request(`${SHARE}/api/movie/${draft}`, {
+          headers: cookie ? { cookie } : {},
+        }),
+        env,
+      );
+    assert.equal((await read()).status, 401);
+    assert.equal((await read(await session("u2", "b".repeat(40)))).status, 404);
+    const owner = await read(await session("u1", "a".repeat(40)));
+    assert.equal(owner.status, 200);
+    const kept = (await owner.json()) as { title: string; script: string };
+    assert.deepEqual([kept.title, kept.script], ["A secret cube", script]);
+
+    // Nobody signed in is kept no draft, and given no link.
+    const nobody = await rpc(
+      env,
+      `${SHARE}/mcp/mulmo3d`,
+      "tools/call",
+      { name: "present_shapescript", arguments: { title: "A", script } },
+      null,
+    );
+    assert.doesNotMatch(JSON.stringify(nobody.result), /\/movie\/open/);
+  });
 });

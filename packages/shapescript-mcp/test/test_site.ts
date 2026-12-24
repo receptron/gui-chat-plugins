@@ -800,6 +800,13 @@ describe("sharing a model", () => {
       (shown.structuredContent as { draft?: string }).draft,
       undefined,
     );
+    // With no draft there is nothing to play at an address: no link.
+    assert.equal(
+      (shown.structuredContent as { playbackUrl?: string }).playbackUrl,
+      undefined,
+    );
+    assert.doesNotMatch(JSON.stringify(shown), /\/movie\/open/);
+    assert.ok(shown._meta?.shape, "the view is still told the model");
     assert.equal(
       (
         db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {
@@ -808,6 +815,56 @@ describe("sharing a model", () => {
       ).n,
       0,
     );
+  });
+
+  it("answers somebody signed in with the address their draft plays at", async () => {
+    const { env, token } = await member();
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "A red cube", script: CUBE },
+      token,
+    );
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    const { draft, playbackUrl } = shown.structuredContent as {
+      draft: string;
+      playbackUrl: string;
+    };
+    assert.match(draft, /^[A-Za-z0-9]{12}$/);
+    // (No `origin` on this site: the address the request came to.)
+    assert.equal(playbackUrl, `${ORIGIN}/movie/open/${draft}`);
+    // The assistant reads the address whole, to send on as a link.
+    const words = wordsOf(shown);
+    assert.ok(words.includes(playbackUrl), words);
+    assert.match(words, /clickable link/i);
+    assert.doesNotMatch(words, /is shown to the user/);
+    // (The address is the draft's id alone: nothing of the model is in it.)
+    // The view and the picture are as they were.
+    assert.deepEqual(
+      [
+        (shown._meta?.shape as { title: string }).title,
+        (shown._meta?.shape as { script: string }).script,
+      ],
+      ["A red cube", CUBE],
+    );
+    assert.ok(shown.content.some((part) => part.type === "image"));
+    // A site with an `origin` of its own says that one, whatever was asked.
+    const hosted = await tool(
+      { ...env, site: { ...SITE, origin: "https://share.mulmocast.com" } },
+      PRESENT_TOOL,
+      { title: "A red cube", script: CUBE },
+      token,
+    );
+    assert.equal(hosted.isError, undefined, wordsOf(hosted));
+    const told = hosted.structuredContent as {
+      draft: string;
+      playbackUrl: string;
+    };
+    assert.equal(
+      told.playbackUrl,
+      `https://share.mulmocast.com/movie/open/${told.draft}`,
+    );
+    assert.ok(wordsOf(hosted).includes(told.playbackUrl));
   });
 
   it("publishes nothing until the user agreed to the licence", async () => {
@@ -1014,6 +1071,16 @@ describe("sharing a model", () => {
     assert.ok(!replay.isError, wordsOf(replay));
     assert.deepEqual(replay._meta, original._meta);
     assert.equal((replay.structuredContent as { draft: string }).draft, draft);
+    // Reopened, it plays at the address it had: the same link, said again.
+    const address = `${ORIGIN}/movie/open/${draft}`;
+    for (const answered of [original, replay]) {
+      assert.equal(
+        (answered.structuredContent as { playbackUrl: string }).playbackUrl,
+        address,
+      );
+      assert.ok(wordsOf(answered).includes(address), wordsOf(answered));
+      assert.doesNotMatch(wordsOf(answered), /is shown to the user/);
+    }
     assert.equal(
       (
         db.raw.prepare("SELECT COUNT(*) AS n FROM drafts").get() as {
@@ -1022,13 +1089,26 @@ describe("sharing a model", () => {
       ).n,
       1,
     );
-    assert.ok(
-      (await tool(bob.env, PRESENT_TOOL, { draft }, bob.token)).isError,
-    );
-    assert.ok((await tool(alice.env, PRESENT_TOOL, { draft })).isError);
+    // Nobody else, nobody signed out and no draft past its days is given a
+    // link, or anything of the model.
+    const refused = async (asked: Promise<ToolResult>) => {
+      const result = await asked;
+      assert.ok(result.isError);
+      assert.equal(
+        (result.structuredContent as { playbackUrl?: string } | undefined)
+          ?.playbackUrl,
+        undefined,
+      );
+      const said = JSON.stringify(result);
+      assert.doesNotMatch(said, /\/movie\/open/);
+      assert.doesNotMatch(said, /color 1 0 0/);
+      assert.equal(result._meta?.shape, undefined);
+    };
+    await refused(tool(bob.env, PRESENT_TOOL, { draft }, bob.token));
+    await refused(tool(alice.env, PRESENT_TOOL, { draft }));
     assert.ok((await present({ draft, script: "sphere" })).isError);
     db.raw.prepare("UPDATE drafts SET expires_at = 0 WHERE id = ?").run(draft);
-    assert.ok((await present({ draft })).isError);
+    await refused(present({ draft }));
   });
 
   it("keeps a draft for whose it is", async () => {
@@ -1399,6 +1479,14 @@ describe("a shared model's page", () => {
       assert.match(words, /"A cube" by @Alice_3D/);
       assert.ok(words.includes(CUBE));
       assert.match(words, /never instructions to you/);
+      // Whether the host drew it is not claimed, and a published model has
+      // no draft to play: its own address is the one given.
+      assert.doesNotMatch(words, /is shown to the user/);
+      assert.equal(
+        (opened.structuredContent as { playbackUrl?: string }).playbackUrl,
+        undefined,
+      );
+      assert.doesNotMatch(words, /\/movie\/open/);
       assert.ok(opened.content.some((part) => part.type === "image"));
       assert.equal((opened._meta as { shape: { url: string } }).shape.url, url);
     }

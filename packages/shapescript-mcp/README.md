@@ -70,11 +70,30 @@ answer, and that ChatGPT passes it on has not been seen yet.
 
 The answer of `present_shapescript` is in three parts, each for one reader:
 
-- `content` — sentences for the model: that the model is shown, the report (`describeShapeReport`:
+- `content` — sentences for the model: that the model was built, the report (`describeShapeReport`:
   size, counts, what each CSG block did, warnings), and what to do next. Then the picture.
-- `structuredContent` — `{ title, report }`, the same as data.
+- `structuredContent` — `{ title, report }`, the same as data; for somebody signed in, also
+  `draft` and `playbackUrl` ([below](#the-link-to-play-a-draft)).
 - `_meta.shape` — `{ title, script }`, for the view alone. The model wrote the script and is not
   sent it again.
+
+### The link to play a draft
+
+Whether a host drew the view is not something the server learns, so neither `present_shapescript`
+nor `show_shapescript` says that the user already sees the model. Where a draft was kept — a user
+signed in on a deployment that shares, for a new model and for one reopened with
+`present_shapescript({draft})` alike — the answer carries the address the draft plays at:
+
+- `structuredContent.playbackUrl` — `<origin>/movie/open/<draft>`, where the origin is the site's
+  (`Site.origin`; `https://share.mulmocast.com` on the hosted server) or, with none set, the one
+  the request came to.
+- the same address written whole in `content`, with the instruction to send it to the user as a
+  link they can click.
+
+The address is the draft's id and nothing else. The page behind it has nothing of the model in
+it; the title and script are read by the draft's owner signed in, for the two days the draft is
+kept, and by nobody else. With no draft (nobody signed in, or a server that keeps nothing) there
+is no `playbackUrl` and no link in `content`. The view and the picture are sent as before.
 
 ## The view
 
