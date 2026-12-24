@@ -2133,7 +2133,7 @@ export class Converter {
   /** The refusal of a model that draws `drawn` vertices, past the ceiling. */
   private drawnRefusal(drawn: number): ShapeScriptLimitError {
     return new ShapeScriptLimitError(
-      `ShapeScript exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: its shapes draw ${drawn}, ${this.copyVertexCount} of them repeats of shapes built once — lower \`detail\` or use fewer shapes`,
+      `Mulmo3DScript exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: its shapes draw ${drawn}, ${this.copyVertexCount} of them repeats of shapes built once — lower \`detail\` or use fewer shapes`,
     );
   }
 
@@ -2176,7 +2176,7 @@ export class Converter {
   private chargeEstimate(vertices: number): void {
     if (this.vertexCount + vertices > this.maxVertices) {
       throw new ShapeScriptLimitError(
-        `ShapeScript exceeds ${this.maxVertices} vertices — lower \`detail\` or simplify the path`,
+        `Mulmo3DScript exceeds ${this.maxVertices} vertices — lower \`detail\` or simplify the path`,
       );
     }
     const drawn = this.vertexCount + this.copyVertexCount + vertices;
@@ -2219,7 +2219,7 @@ export class Converter {
         if (!this.shared.has(each)) each.dispose();
       if (this.vertexCount <= this.maxVertices) throw this.drawnRefusal(drawn);
       throw new ShapeScriptLimitError(
-        `ShapeScript exceeds ${this.maxVertices} vertices: its shapes take ${this.vertexCount} — lower \`detail\` or use fewer shapes${this.options.shareRepeats === false ? "" : ". A shape repeated with the same size, `detail` and colour, outside a boolean or a builder, is built once"}`,
+        `Mulmo3DScript exceeds ${this.maxVertices} vertices: its shapes take ${this.vertexCount} — lower \`detail\` or use fewer shapes${this.options.shareRepeats === false ? "" : ". A shape repeated with the same size, `detail` and colour, outside a boolean or a builder, is built once"}`,
       );
     }
     if (this.shared.has(geometry)) this.chargedShared.add(geometry);
@@ -2326,7 +2326,7 @@ export class Converter {
   private checkDuration(): void {
     if (Date.now() - this.startedAt > this.maxDurationMs) {
       throw new ShapeScriptLimitError(
-        `ShapeScript took longer than ${this.maxDurationMs}ms to build — simplify the model or use fewer boolean operations`,
+        `Mulmo3DScript took longer than ${this.maxDurationMs}ms to build — simplify the model or use fewer boolean operations`,
       );
     }
   }
@@ -2850,7 +2850,7 @@ export class Converter {
       );
     if (++this.vrmCount > MAX_VRM_INSTANCES)
       throw new ShapeScriptLimitError(
-        `ShapeScript places more than ${MAX_VRM_INSTANCES} VRM models`,
+        `Mulmo3DScript places more than ${MAX_VRM_INSTANCES} VRM models`,
       );
     const group = new THREE.Group();
     group.add(library.create(node.name));
@@ -5313,7 +5313,7 @@ export class Converter {
     this.nodeCount += 1;
     if (this.nodeCount > this.maxNodes) {
       throw new ShapeScriptLimitError(
-        `ShapeScript produced more than ${this.maxNodes} objects — reduce the loop counts or the nesting`,
+        `Mulmo3DScript produced more than ${this.maxNodes} objects — reduce the loop counts or the nesting`,
       );
     }
   }
@@ -5832,7 +5832,7 @@ export class Converter {
     const run = (command: PathCommand) => {
       if (++this.pathCommandCount > this.maxLoopIterations)
         throw new ShapeScriptLimitError(
-          `ShapeScript polygon exceeds ${this.maxLoopIterations} commands`,
+          `Mulmo3DScript polygon exceeds ${this.maxLoopIterations} commands`,
         );
       switch (command.type) {
         case "define":
@@ -6987,7 +6987,7 @@ export class Converter {
       this.maxLoopIterations,
       () =>
         new ShapeScriptLimitError(
-          `ShapeScript loop exceeds ${this.maxLoopIterations} iterations — narrow the range or increase the step`,
+          `Mulmo3DScript loop exceeds ${this.maxLoopIterations} iterations — narrow the range or increase the step`,
         ),
     );
   }
@@ -7714,7 +7714,7 @@ export class Converter {
     const processCommand = (command: PathCommand) => {
       if (++this.pathCommandCount > this.maxLoopIterations)
         throw new ShapeScriptLimitError(
-          `ShapeScript path exceeds ${this.maxLoopIterations} commands`,
+          `Mulmo3DScript path exceeds ${this.maxLoopIterations} commands`,
         );
       switch (command.type) {
         case "define":
@@ -12846,7 +12846,7 @@ export class Converter {
     const run = (command: TubeCommand): void => {
       if (++this.pathCommandCount > this.maxLoopIterations)
         throw new ShapeScriptLimitError(
-          `ShapeScript tube exceeds ${this.maxLoopIterations} commands`,
+          `Mulmo3DScript tube exceeds ${this.maxLoopIterations} commands`,
         );
       switch (command.type) {
         case "define":
@@ -13573,7 +13573,7 @@ export class Converter {
     const run = (command: SmoothUnionCommand): void => {
       if (++this.pathCommandCount > this.maxLoopIterations)
         throw new ShapeScriptLimitError(
-          `ShapeScript smoothUnion exceeds ${this.maxLoopIterations} commands`,
+          `Mulmo3DScript smoothUnion exceeds ${this.maxLoopIterations} commands`,
         );
       switch (command.type) {
         case "define":

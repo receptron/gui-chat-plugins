@@ -219,7 +219,9 @@ describe("the site, after it was ShapeScript's alone", () => {
     const page = await get(env, `${SHARE}/Alice_3D/aaaaaaaaaa`);
     assert.equal(page.status, 200);
     const html = await page.text();
-    assert.match(html, /<title>A cube — ShapeScript<\/title>/);
+    // (The kind's own name for what a model is made with: shapescript-mcp's.)
+    assert.match(html, /<title>A cube — Mulmo3D<\/title>/);
+    assert.doesNotMatch(html, /<title>[^<]*ShapeScript/);
     assert.match(
       html,
       /og:image" content="https:\/\/share\.mulmocast\.com\/Alice_3D\/aaaaaaaaaa\/card\.png\?v=\d+"/,
@@ -378,6 +380,78 @@ describe("the site, after it was ShapeScript's alone", () => {
     );
   });
 
+  it("is named Mulmo3D to a host, at the address it has and at its own", async () => {
+    const { env } = await moved();
+    const told = async (address: string): Promise<Record<string, unknown>> => {
+      const answered = await get(env, address);
+      assert.equal(answered.status, 200, address);
+      return (await answered.json()) as Record<string, unknown>;
+    };
+    const WELL_KNOWN = "/.well-known/oauth-protected-resource";
+    // What it is called changed; what a host checks and asks for did not.
+    for (const [asked, resource] of [
+      [`${SHARE}${WELL_KNOWN}/mcp/shapescript`, `${SHARE}/mcp/shapescript`],
+      [`${SHARE}${WELL_KNOWN}/mcp`, `${SHARE}/mcp`],
+      [`${SHARE}${WELL_KNOWN}`, `${SHARE}/mcp`],
+      [`${BEGAN}${WELL_KNOWN}/mcp`, `${BEGAN}/mcp`],
+      [`${BEGAN}${WELL_KNOWN}`, `${BEGAN}/mcp`],
+      [`${BEGAN}${WELL_KNOWN}/mcp/shapescript`, `${BEGAN}/mcp/shapescript`],
+    ] as const)
+      assert.deepEqual(
+        await told(asked),
+        {
+          resource,
+          authorization_servers: [new URL(asked).origin],
+          scopes_supported: ["works:share"],
+          bearer_methods_supported: ["header"],
+          resource_name: "Mulmo3D",
+        },
+        asked,
+      );
+    for (const origin of [SHARE, BEGAN]) {
+      const server = await told(
+        `${origin}/.well-known/oauth-authorization-server`,
+      );
+      assert.deepEqual(
+        [
+          server.issuer,
+          server.authorization_endpoint,
+          server.token_endpoint,
+          server.registration_endpoint,
+          server.scopes_supported,
+        ],
+        [
+          origin,
+          `${origin}/oauth/authorize`,
+          `${origin}/oauth/token`,
+          `${origin}/oauth/register`,
+          ["works:share"],
+        ],
+      );
+    }
+    assert.deepEqual(
+      siteOf([], SHARE, true).servers.map((server) => [
+        server.path,
+        server.name,
+      ]),
+      [
+        ["/mcp/shapescript", "Mulmo3D"],
+        ["/mcp/yomiscript", "YomiScript"],
+        ["/mcp", "Mulmo3D"],
+      ],
+    );
+    // The server still says the name hosts know it by: that is its own.
+    const begun = await rpc(env, `${SHARE}/mcp/shapescript`, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "host", version: "1" },
+    });
+    assert.equal(
+      (begun.result.serverInfo as { name: string }).name,
+      "shapescript",
+    );
+  });
+
   it("says on its front page where a new host is connected", async () => {
     const { env } = await moved();
     const html = await (await get(env, `${SHARE}/`)).text();
@@ -387,6 +461,8 @@ describe("the site, after it was ShapeScript's alone", () => {
       /<code>https:\/\/share\.mulmocast\.com\/mcp\/shapescript<\/code>/,
     );
     assert.doesNotMatch(html, /mulmocast\.com\/mcp<\/code>/);
+    assert.match(html, /<h2>Mulmo3D<\/h2>/);
+    assert.doesNotMatch(html, /ShapeScript/);
     const site = siteOf([]);
     assert.deepEqual(
       [site.scope, site.formerScopes, site.key],

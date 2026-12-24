@@ -395,7 +395,7 @@ describe("exportShapeScriptUsdz tool", () => {
       executeExportShapeScriptUsdz(context, {
         path: "artifacts/shapes/missing.shape",
       }),
-      /No ShapeScript exists/,
+      /No Mulmo3DScript exists/,
     );
     assert.equal(artifacts.store.size, 0);
   });

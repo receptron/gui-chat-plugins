@@ -1,8 +1,15 @@
 # @gui-chat-plugin/shapescript
 
-`presentShapeScript` — interactive 3D visualizations authored in the **ShapeScript** language.
-The plugin ships its own ShapeScript parser / evaluator and a Three.js renderer (CSG via
+`presentShapeScript` — interactive 3D visualizations authored in the **Mulmo3DScript** language.
+The plugin ships its own Mulmo3DScript parser / evaluator and a Three.js renderer (CSG via
 `three-bvh-csg`), so a model is described as text and rendered in the chat canvas.
+
+**Names.** The product is **Mulmo3D** and its language is **Mulmo3DScript**, in every language
+the View speaks. The language began as a subset of [ShapeScript](https://shapescript.info/mac/)
+and "upstream ShapeScript" below means that one. What a program reads keeps its name: this
+package (`@gui-chat-plugin/shapescript`), the tools (`presentShapeScript`, `renderShapeScript`,
+`exportShapeScriptUsdz`, `exportShapeScriptStl`, `manageShapeScript`), the exported functions and
+types, the `.shape` extension and `artifacts/shapes/`.
 
 Ported from [`@gui-chat-plugin/present3d`](https://github.com/receptron/GUIChatPluginPresent3D)
 (MIT, same authors). The tool is named `presentShapeScript` here — the upstream `present3D`
@@ -479,7 +486,7 @@ preview's CSG engine, whose output is not watertight:
   wherever they occur — placed, stored with `define`, or returned by a function. A block whose
   result is empty is left out and reported; a model with nothing left is refused.
 - **Print coordinates**: millimetres, Z up, resting on Z = 0. `unitScale` is millimetres per
-  ShapeScript unit (default 1, so `cube` is a 1 mm cube).
+  Mulmo3DScript unit (default 1, so `cube` is a 1 mm cube).
 - **Parts that are not closed solids** — a flat `circle`, a `fill`, an open path, text outlines —
   are skipped and listed, by `name` where they have one; a CSG block whose first operand is one
   of them is skipped too.
@@ -532,13 +539,13 @@ load manifold in the browser yet.
 `manageShapeScript` is the user's models in the public gallery on mulmoserver
 (server.mulmocast.com/shapes), one tool with an `action` — as `manageCollection` is:
 
-| `action`  | Does                                                                                                 | Needs                                                             |
-| --------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `publish` | Posts a new model and answers its URL.                                                               | `title`, `script` or `path`; `acceptLicense: true` unless a draft |
-| `update`  | Changes the user's own post in place, sending only the fields given.                                 | `id`                                                              |
-| `delete`  | Removes the user's own post and every object under it.                                               | `id`                                                              |
-| `get`     | One post's readable fields and its ShapeScript source — anyone's published one, or the user's draft. | `id`; `save: true` writes a .shape                                |
-| `getList` | The user's own posts, drafts included, newest first.                                                 | `limit` (default 20, at most 100)                                 |
+| `action`  | Does                                                                                                   | Needs                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `publish` | Posts a new model and answers its URL.                                                                 | `title`, `script` or `path`; `acceptLicense: true` unless a draft |
+| `update`  | Changes the user's own post in place, sending only the fields given.                                   | `id`                                                              |
+| `delete`  | Removes the user's own post and every object under it.                                                 | `id`                                                              |
+| `get`     | One post's readable fields and its Mulmo3DScript source — anyone's published one, or the user's draft. | `id`; `save: true` writes a .shape                                |
+| `getList` | The user's own posts, drafts included, newest first.                                                   | `limit` (default 20, at most 100)                                 |
 
 The tool's contract — schema, description, the document a post is (`SHAPE_POST_KEYS`, which
 mulmoserver's rules pin with `hasOnly`), the keyword normalisation — is the package's; Firebase is
@@ -622,7 +629,9 @@ need not be the session user: the Storage rule opens the objects to anyone. `rea
 id. `listPosts` is the gallery's own "My models" query — `uid == me`, `createdAt` descending — which
 the rules admit and the composite index serves.
 
-## ShapeScript language
+<a id="shapescript-language"></a>
+
+## Mulmo3DScript language
 
 [Polished metals](examples/effects/metal34.shape) use `material gold` or `material silver`.
 The renderer captures the surroundings at the initial pose for the two largest
@@ -722,7 +731,7 @@ was built, for the model to check against what it meant (`ShapeReport`, in `json
 as sentences in the message):
 
 ```
-Saved ShapeScript to artifacts/shapes/bracket-1796999808978-2b9275ec.shape
+Saved Mulmo3DScript to artifacts/shapes/bracket-1796999808978-2b9275ec.shape
 Warnings:
   line 14: `difference` removed nothing: no shape after the first reaches into it. Move them into the first shape, or take them out of the block.
 Size 4 x 3.5 x 1 units (x y z), 2 meshes, 739 triangles.
@@ -731,7 +740,7 @@ CSG:
   line 14: `difference` of 2 shapes removed nothing
 ```
 
-- **Size** is the box of every vertex drawn, in ShapeScript units; **meshes** counts a CSG block
+- **Size** is the box of every vertex drawn, in Mulmo3DScript units; **meshes** counts a CSG block
   as one; bare paths and text outlines are counted as paths.
 - **Each CSG block of the source is one line**, in the order the blocks were first evaluated (an
   inner block before the one around it). A block a loop or a function runs more than once is
@@ -5026,11 +5035,11 @@ are built each on their own, since what reads them may change or free their geom
 budgets:
 
 - **`maxVertices`** (`DEFAULT_MAX_VERTICES`, 5,000,000) counts what is **allocated**: a shared
-  geometry once. Past it: ``ShapeScript exceeds 5000000 vertices: its shapes take 5000574 —
+  geometry once. Past it: ``Mulmo3DScript exceeds 5000000 vertices: its shapes take 5000574 —
 lower `detail` or use fewer shapes. A shape repeated with the same size, `detail` and colour,
 outside a boolean or a builder, is built once``.
 - **`maxDrawnVertices`** (`DEFAULT_MAX_DRAWN_VERTICES`, 20,000,000) counts what is **drawn**,
-  every copy again, a `scatter`'s too: ``ShapeScript exceeds 20000000 drawn vertices: its shapes
+  every copy again, a `scatter`'s too: ``Mulmo3DScript exceeds 20000000 drawn vertices: its shapes
 draw 20000574, 19999485 of them repeats of shapes built once — lower `detail` or use fewer
 shapes``. A host that passes `maxVertices` and not `maxDrawnVertices` gets its `maxVertices`
   for both, so a ceiling it chose holds for every copy as before. An STL (`shapeScriptToStl`, the

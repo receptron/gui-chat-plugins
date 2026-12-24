@@ -51,7 +51,7 @@ export const cameraTools = [
   {
     name: GET_SHOT_TOOL,
     title: "Get a camera shot",
-    description: `Returns one camera move by name or alias as JSON { shot, generated }: \`shot.params\` are its options (kind, default, limits), and \`generated.script\` is the ShapeScript \`camera { … }\` block for the \`options\` given (the defaults without them), ready to paste at the root of a script, with its keys, \`ease\`, \`unit\`, \`start\` and \`end\`. Lengths are in the script's units, angles in half-turns, times in seconds unless \`unit\` says beats or bars. The keys play on the model's own timeline: the model needs something that moves (an \`animate\`, a motion) for as long as the shot. Options that are wrong are all named at once and nothing is generated.`,
+    description: `Returns one camera move by name or alias as JSON { shot, generated }: \`shot.params\` are its options (kind, default, limits), and \`generated.script\` is the Mulmo3DScript \`camera { … }\` block for the \`options\` given (the defaults without them), ready to paste at the root of a script, with its keys, \`ease\`, \`unit\`, \`start\` and \`end\`. Lengths are in the script's units, angles in half-turns, times in seconds unless \`unit\` says beats or bars. The keys play on the model's own timeline: the model needs something that moves (an \`animate\`, a motion) for as long as the shot. Options that are wrong are all named at once and nothing is generated.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -69,14 +69,14 @@ export const cameraTools = [
   {
     name: TIMELINE_TOOL,
     title: "Read a script's camera timeline",
-    description: `Builds ONE ShapeScript \`script\` (the parser and limits of the other tools; nothing is shown, drawn or saved) and returns JSON { duration, camera, warnings }. \`duration\` is how long the model's own motion plays, in seconds (0 for a model that does not move). \`camera\` is what its \`camera\` block does when: \`keys\` [{ time, cut, sets }] in seconds, earliest first (\`sets\` names what the key gives: position, orientation, target, fov, follow, frame, from, fill), \`cuts\` (the times it cuts at), \`ease\`, \`end\` (its last key) and \`follows\` (the names its targets follow); null for a script with no camera, or a still one. \`warnings\` are what the engine says of the camera (a key after the motion ends, a target not in the model). A script that does not build is an error with its line.`,
+    description: `Builds ONE Mulmo3DScript \`script\` (the parser and limits of the other tools; nothing is shown, drawn or saved) and returns JSON { duration, camera, warnings }. \`duration\` is how long the model's own motion plays, in seconds (0 for a model that does not move). \`camera\` is what its \`camera\` block does when: \`keys\` [{ time, cut, sets }] in seconds, earliest first (\`sets\` names what the key gives: position, orientation, target, fov, follow, frame, from, fill), \`cuts\` (the times it cuts at), \`ease\`, \`end\` (its last key) and \`follows\` (the names its targets follow); null for a script with no camera, or a still one. \`warnings\` are what the engine says of the camera (a key after the motion ends, a target not in the model). A script that does not build is an error with its line.`,
     inputSchema: {
       type: "object",
       properties: {
         script: {
           type: "string",
           minLength: 1,
-          description: "The ShapeScript source: one script, whole.",
+          description: "The Mulmo3DScript source: one script, whole.",
         },
       },
       required: ["script"],

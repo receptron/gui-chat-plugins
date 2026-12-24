@@ -198,6 +198,21 @@ describe("avatarPage", () => {
     assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//);
   });
 
+  it("names the product Mulmo3D and its language Mulmo3DScript, in both languages", async () => {
+    const response = avatarPage(new Request(`${SHARE}/avatars`));
+    assert.ok(response);
+    const html = await response.text();
+    assert.match(html, /<title>Avatar Library — Mulmocast<\/title>/);
+    for (const words of [
+      "use a fixed version of one in Mulmo3D.",
+      'snippet: "Mulmo3DScript line, pinned to this exact file"',
+      "版を固定したまま Mulmo3D で使えます。",
+      'snippet: "このファイルに固定した Mulmo3DScript の行"',
+    ])
+      assert.ok(html.includes(words), words);
+    assert.doesNotMatch(html, /ShapeScript/);
+  });
+
   it("shows what it is told as text, and drops what is not as agreed", async () => {
     const page = await open("/avatars", [
       avatar({ name: "<img src=x onerror=alert(1)>" }),

@@ -58,7 +58,7 @@ export async function browserModel() {
   if (extra && !hash)
     throw Error("Missing model data. Reopen this page from the View.");
   const data = hash ? await unpack(hash) : {};
-  if (!draft && !hash) throw Error("Open this page from the ShapeScript View.");
+  if (!draft && !hash) throw Error("Open this page from the Mulmo3D View.");
   const { textures, modelUrl, mapAsset, time, camera } = data;
   let model = data;
   if (draft) {
@@ -91,7 +91,7 @@ export async function browserModel() {
 
 async function unpack(hash: string) {
   if (hash.length > 2_000_000)
-    throw Error("Open this page from the ShapeScript View.");
+    throw Error("Open this page from the Mulmo3D View.");
   const raw = atob(hash.replaceAll("-", "+").replaceAll("_", "/"));
   const input = Uint8Array.from(raw, (c) => c.charCodeAt(0));
   const reader = new Blob([input])

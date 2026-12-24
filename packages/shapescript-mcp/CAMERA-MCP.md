@@ -1,6 +1,6 @@
 # Camera shots, a script's camera timeline and exploded views over MCP
 
-Five tools of the ShapeScript MCP server, for an assistant that directs a script rather than only
+Five tools of the Mulmo3D MCP server, for an assistant that directs a script rather than only
 builds a model. Three answer from the named camera moves of `@gui-chat-plugin/shapescript`
 ([CAMERA-SHOTS.md](../shapescript/CAMERA-SHOTS.md)); the fourth reads what the `camera` of one
 script does when; the fifth writes parts that fly apart and come back
@@ -108,7 +108,7 @@ of the options `shot.params` lists; left out, the shot is written from its defau
 }
 ```
 
-- `generated.script` is the source: a ShapeScript `camera { … }` block, complete, to put at the
+- `generated.script` is the source: a Mulmo3DScript `camera { … }` block, complete, to put at the
   root of a script after the model. It needs nothing of this server to play, and its keys can be
   edited by hand.
 - `generated.keys` are the same keys as data (`time`, `position`, `target`, and `fov` or `cut`
@@ -117,7 +117,7 @@ of the options `shot.params` lists; left out, the shot is written from its defau
   point or the name of a part of the model), `points` or `targets`. `above`, `min` and `max` are
   its limits, `default` what is used without it, and `required` is on the one a shot cannot do
   without.
-- Lengths are in the script's units and angles in half-turns, as everywhere in ShapeScript. Times
+- Lengths are in the script's units and angles in half-turns, as everywhere in Mulmo3DScript. Times
   are seconds, or the jingle's beats or bars where `unit` says so.
 - The keys play on the model's own timeline: a model with nothing that moves holds the camera at
   0 s.
@@ -147,7 +147,7 @@ Only one shot is written per call. Shots cut one after another in one `camera` b
 
 ## `get_timeline`
 
-`script` is ONE ShapeScript source, whole, as the other tools take it (`check_shapescript`,
+`script` is ONE Mulmo3DScript source, whole, as the other tools take it (`check_shapescript`,
 `present_shapescript`). It is the only argument. The script is parsed and built once, and the
 answer is what its `camera` block does on the model's own timeline:
 
@@ -216,7 +216,7 @@ build hold (`LIMIT_EXCEEDED`).
 ## `get_exploded_view`
 
 `parts` are the named parts of one model; the rest are the options of `explodedView`
-([ASSEMBLY.md](../shapescript/ASSEMBLY.md)), all optional. The answer is plain ShapeScript: one
+([ASSEMBLY.md](../shapescript/ASSEMBLY.md)), all optional. The answer is plain Mulmo3DScript: one
 `animate` block a part, with `position` keys that slide it away from `origin` and back.
 
 ```json
@@ -280,7 +280,7 @@ build hold (`LIMIT_EXCEEDED`).
 | `ease`     | `"smooth"` (default), `"linear"`, `"in"`, `"out"` or `"back"`      |                                     |
 | `steps`    | the keys of one move of `"in"`, `"out"` or `"back"` (12)           | 2 to 24                             |
 
-- A part's `body` is its ShapeScript in the assembled model's coordinates, with no `name` line at
+- A part's `body` is its Mulmo3DScript in the assembled model's coordinates, with no `name` line at
   its top level. It is carried into the script as it is: nothing here parses, builds or runs it,
   and it is checked only as far as its braces, strings and comments, which is what keeps it inside
   its block. `check_shapescript` is what says whether the script builds.

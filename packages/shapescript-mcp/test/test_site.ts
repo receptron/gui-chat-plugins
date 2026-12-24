@@ -57,16 +57,16 @@ const BOB = { id: "1002", username: "bob", name: "Bob" };
 
 /** A site whose one kind is the 3D model, with this server as its one. */
 const SITE: Site = {
-  name: "ShapeScript",
+  name: "Mulmo3D",
   about: "3D models written as text with an assistant.",
   scope: "shapes:share",
   key: "ss",
-  servers: [{ path: "/mcp", name: "ShapeScript", about: "3D models." }],
+  servers: [{ path: "/mcp", name: "Mulmo3D", about: "3D models." }],
   kinds: [shapeKind(async () => VIEW_HTML)],
   consent: {
     en: {
       ask: (client, handle) =>
-        `Let ${client} share 3D models on ShapeScript as ${handle}?`,
+        `Let ${client} share 3D models on Mulmo3D as ${handle}?`,
       what: "It will be able to publish the models you ask it to, and to replace a model you already shared here with a newer one (the older is not kept).",
       blocked: "This account cannot share models here.",
     },
@@ -733,7 +733,14 @@ describe("sharing a model", () => {
       "mcp/www_authenticate"
     ][0];
     assert.match(String(challenged), /insufficient_scope/);
-    assert.match(String(challenged), /error_description="/);
+    assert.match(
+      String(challenged),
+      /error_description="Sign in to Mulmo3D with X to share this model"/,
+    );
+    const said = (asked.content[0] as { text: string }).text;
+    assert.match(said, /sign in to Mulmo3D with X first/);
+    assert.match(said, /connect Mulmo3D \(the host shows the way\)/);
+    assert.doesNotMatch(said + String(challenged), /ShapeScript/);
     // And showing a model to nobody keeps nothing.
     const shown = await tool(env, PRESENT_TOOL, { title: "A", script: CUBE });
     assert.equal(
@@ -1240,8 +1247,11 @@ describe("a shared model's page", () => {
     const html = await page.text();
     assert.match(
       html,
-      /<title>A &#34;cube&#34; &#60;b&#62; — ShapeScript<\/title>/,
+      /<title>A &#34;cube&#34; &#60;b&#62; — Mulmo3D<\/title>/,
     );
+    // The kind's name for what made it, in the page's title and its card.
+    assert.match(html, /property="og:site_name" content="Mulmo3D"/);
+    assert.match(html, /made with Mulmo3D, shared under/);
     assert.match(
       html,
       /property="og:title" content="A &#34;cube&#34; &#60;b&#62; — by Alice \(@Alice_3D\)"/,

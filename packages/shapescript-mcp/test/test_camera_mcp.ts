@@ -233,7 +233,7 @@ describe("get_timeline", () => {
         script: {
           type: "string",
           minLength: 1,
-          description: "The ShapeScript source: one script, whole.",
+          description: "The Mulmo3DScript source: one script, whole.",
         },
       },
       required: ["script"],

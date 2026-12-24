@@ -20,7 +20,7 @@ export const SYSTEM_PROMPT = `Use the ${TOOL_NAME} tool to create interactive 3D
 - Game boards or 3D game states
 - Any spatial or geometric concepts
 
-## Supported ShapeScript Features:
+## Supported Mulmo3DScript Features:
 
 ### Variables & Expressions:
 - Define variables: define radius 2, define spacing 1.5

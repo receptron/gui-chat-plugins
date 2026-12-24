@@ -66,7 +66,7 @@ describe("presentShapeScript tool", () => {
       script: "   ",
     });
     assert.equal(result.data, undefined);
-    assert.match(result.message ?? "", /ShapeScript code is required/);
+    assert.match(result.message ?? "", /Mulmo3DScript code is required/);
   });
 });
 

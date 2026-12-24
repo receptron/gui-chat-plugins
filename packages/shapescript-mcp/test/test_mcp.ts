@@ -18,7 +18,11 @@ import {
   type ToolResult,
 } from "../src/index";
 import { features } from "../src/catalog";
-import { EARLIER_VIEW_URIS } from "../src/mcp";
+import { EARLIER_VIEW_URIS, LANGUAGE, PRODUCT } from "../src/mcp";
+
+/** The name before Mulmo3D, as it was written for a reader. Case matters:
+ *  `shapescript` in lower case is the identifiers', which stay. */
+const OLD_NAME = /ShapeScript/;
 
 const VIEW_HTML = "<!doctype html><title>view</title>";
 const env = {
@@ -83,13 +87,108 @@ describe("the handshake", () => {
   it("answers initialize with the version asked for, when it knows it", async () => {
     const result = await ask<{
       protocolVersion: string;
-      serverInfo: { name: string; version: string };
+      serverInfo: { name: string; title: string; version: string };
       instructions: string;
     }>("initialize", { protocolVersion: "2025-06-18" });
     assert.equal(result.protocolVersion, "2025-06-18");
     assert.equal(result.serverInfo.name, "shapescript");
     assert.equal(result.serverInfo.version, SERVER_VERSION);
     assert.match(result.instructions, new RegExp(GUIDE_TOOL));
+  });
+
+  it("is Mulmo3D to read, and still `shapescript` to a host", async () => {
+    const { serverInfo, instructions } = await ask<{
+      serverInfo: { name: string; title: string };
+      instructions: string;
+    }>("initialize", { protocolVersion: "2025-06-18" });
+    // The identifier a host keeps this server by does not change.
+    assert.equal(serverInfo.name, "shapescript");
+    assert.equal(serverInfo.title, "Mulmo3D");
+    assert.equal(PRODUCT, "Mulmo3D");
+    assert.equal(LANGUAGE, "Mulmo3DScript");
+    assert.match(instructions, /Mulmo3DScript is a small text language/);
+    assert.match(instructions, /This server, Mulmo3D, builds/);
+    // The names in Japanese are the same, and said so in Japanese.
+    assert.match(
+      instructions,
+      /日本語でも「Mulmo3D」「Mulmo3DScript」と表記する/,
+    );
+    assert.doesNotMatch(instructions, OLD_NAME);
+  });
+
+  it("keeps the tools' names and gives none an obsolete label", async () => {
+    const { tools } = await ask<{ tools: Tool[] }>("tools/list");
+    for (const name of [
+      "get_shapescript_guide",
+      "check_shapescript",
+      "present_shapescript",
+    ])
+      assert.ok(
+        tools.some((tool) => tool.name === name),
+        name,
+      );
+    assert.equal(GUIDE_TOOL, "get_shapescript_guide");
+    // Everything a host or a model reads: titles, descriptions, and the
+    // descriptions of every argument. The names are identifiers, in lower case.
+    assert.doesNotMatch(JSON.stringify(tools), OLD_NAME);
+    const titled = (name: string) =>
+      (tools.find((tool) => tool.name === name) as Tool & { title: string })
+        .title;
+    assert.equal(titled(GUIDE_TOOL), "Read how Mulmo3DScript is written");
+    assert.equal(titled(CHECK_TOOL), "Check a Mulmo3DScript model");
+    assert.equal(titled("list_characters"), "List Mulmo3D characters");
+    assert.match(
+      tools.find((tool) => tool.name === PRESENT_TOOL)?.description ?? "",
+      /^Builds a Mulmo3DScript model and shows it/,
+    );
+  });
+
+  it("names the language in the guides, but for the upstream it follows", async () => {
+    const short = wordsOf(await callTool(GUIDE_TOOL, {}));
+    assert.match(short, /^# Mulmo3DScript quick guide/);
+    assert.doesNotMatch(short, OLD_NAME);
+    const full = wordsOf(await callTool(GUIDE_TOOL, { topic: "full" }));
+    assert.match(full, /# Mulmo3DScript reference\n/);
+    assert.match(full, /\nMulmo3DScript code defining the 3D scene/);
+    // What is left speaks of the ShapeScript this language follows (its app,
+    // shapescript.info), or is an identifier of another host's.
+    const left = [...full.matchAll(/[^\n]*ShapeScript[^\n]*/g)].map(
+      ([line]) => line,
+    );
+    assert.ok(left.length > 0);
+    for (const line of left)
+      assert.match(line, /upstream ShapeScript|exportShapeScriptStl/, line);
+  });
+
+  it("names nothing obsolete in the catalog, the resources or the view's description", async () => {
+    assert.doesNotMatch(JSON.stringify(features), OLD_NAME);
+    assert.doesNotMatch(wordsOf(await callTool("list_features", {})), OLD_NAME);
+    assert.doesNotMatch(
+      wordsOf(await callTool("list_characters", {})),
+      OLD_NAME,
+    );
+    const listed = await ask<{ resources: { uri: string; title: string }[] }>(
+      "resources/list",
+    );
+    assert.doesNotMatch(JSON.stringify(listed), OLD_NAME);
+    // Its address is a machine's, and keeps the name it began with.
+    assert.equal(listed.resources[0]?.uri, VIEW_URI);
+    assert.match(VIEW_URI, /^ui:\/\/shapescript\/view-/);
+    const read = await ask<{
+      contents: { _meta: Record<string, unknown> }[];
+    }>("resources/read", { uri: VIEW_URI });
+    const meta = read.contents[0]?._meta ?? {};
+    assert.match(
+      String(meta["openai/widgetDescription"]),
+      /read its Mulmo3DScript source/,
+    );
+    assert.doesNotMatch(JSON.stringify(meta), OLD_NAME);
+  });
+
+  it("says Mulmo3DScript when a script is missing", async () => {
+    const result = await callTool(CHECK_TOOL, {});
+    assert.match(wordsOf(result), /the Mulmo3DScript source, as a string/);
+    assert.doesNotMatch(wordsOf(result), OLD_NAME);
   });
 
   it("answers a version it does not know with its newest", async () => {
@@ -401,7 +500,10 @@ describe("check_shapescript", () => {
     assert.match(words, /Size 2 x 2 x 2 units/);
     assert.match(words, /`difference` of 2 shapes removed/);
     // The engine's own first line (where it saved, or the title) is not passed on.
-    assert.doesNotMatch(words, /Created 3D visualization|Saved ShapeScript/);
+    assert.doesNotMatch(
+      words,
+      /Created 3D visualization|Saved (?:Mulmo3DScript|ShapeScript)/,
+    );
     assert.equal(result._meta, undefined);
     const structured = result.structuredContent as {
       ok: boolean;

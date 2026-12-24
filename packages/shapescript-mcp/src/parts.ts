@@ -30,7 +30,7 @@ export const partTools = [
   {
     name: "search_parts",
     description:
-      "Find listed ShapeScript parts (reusable shapes, and shaders: materials and auroras) by keyword, category or kind. Returns up to 20 current versions.",
+      "Find listed Mulmo3D parts (reusable shapes, and shaders: materials and auroras) by keyword, category or kind. Returns up to 20 current versions.",
     annotations,
     inputSchema: {
       type: "object",

@@ -1,9 +1,16 @@
 # @gui-chat-plugin/shapescript-mcp
 
-ShapeScript for an assistant that is not a GUI Chat Protocol host: an **MCP server** with one
-**MCP Apps view**, so ChatGPT or Claude can write a 3D model as ShapeScript, have it checked, and
-show it in the conversation. The engine is [`@gui-chat-plugin/shapescript`](../shapescript); this
-package is the way in, built the way MulmoGames' server is.
+**Mulmo3D**: Mulmo3DScript for an assistant that is not a GUI Chat Protocol host: an **MCP server**
+with one **MCP Apps view**, so ChatGPT or Claude can write a 3D model as Mulmo3DScript, have it
+checked, and show it in the conversation. The engine is
+[`@gui-chat-plugin/shapescript`](../shapescript); this package is the way in, built the way
+MulmoGames' server is.
+
+The product is **Mulmo3D** and its language **Mulmo3DScript**, written so in English and in
+Japanese alike. They were called ShapeScript, and what a machine holds keeps that name: this
+package's, the server's `serverInfo.name` (`shapescript`; its `title` is `Mulmo3D`), the tools
+(`check_shapescript` and the others), the view's address (`ui://shapescript/…`), the routes and
+domains, and the `.shape` file. A host or a conversation that knows them needs no change.
 
 View r35 adds [golf terrain and putting](../shapescript/README.md#golf-turf). View r34 supports [polished metals and seeded vegetation](../shapescript/README.md#shapescript-language) in both the widget and frame renderer.
 
@@ -780,7 +787,7 @@ const SITE: Site = {
   servers: [
     {
       path: "/mcp/shapescript",
-      name: "ShapeScript",
+      name: "Mulmo3D",
       about: "3D models, as text.",
     },
   ],
@@ -1069,7 +1076,7 @@ retain the resolved definitions and credits, including nested dependencies.
 ### Reusable shaders
 
 A part can also be a shader: a material, or an aurora for a sky. It is written
-with ShapeScript's own properties alone (no GLSL, no JavaScript), exported at
+with Mulmo3DScript's own properties alone (no GLSL, no JavaScript), exported at
 the top level, and used in the same script. `material` is a synonym for `shader`.
 
 ```shapescript

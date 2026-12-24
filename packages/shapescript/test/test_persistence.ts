@@ -235,7 +235,7 @@ describe("presentShapeScript persistence", () => {
       { title: "Lamp", path: "artifacts/shapes/gone.shape" },
     );
     assert.equal(result.data, undefined);
-    assert.match(result.error?.message ?? "", /No ShapeScript exists at/);
+    assert.match(result.error?.message ?? "", /No Mulmo3DScript exists at/);
   });
 
   // JSON Schema cannot say "exactly one of these", so the executor is the only
@@ -298,7 +298,7 @@ describe("shapescript dispatch", () => {
             script: CUBE,
           },
         ),
-      /No ShapeScript exists at/,
+      /No Mulmo3DScript exists at/,
     );
     assert.equal(artifacts.store.size, 0);
   });
