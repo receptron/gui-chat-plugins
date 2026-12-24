@@ -154,7 +154,6 @@ const preferredSections: Record<string, RegExp> = {
   cottage: /^- Winter root blocks/,
   snowpine: /^- Winter root blocks/,
   ridge: /^- Winter root blocks/,
-  penguin: /^- Winter root blocks/,
   stars: /^- Night backgrounds/,
   milkyway: /^- Night backgrounds/,
   "particles glow": /^- For luminous particles/,

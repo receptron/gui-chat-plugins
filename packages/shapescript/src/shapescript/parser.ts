@@ -2195,7 +2195,6 @@ export class Parser {
         "cottage",
         "snowpine",
         "ridge",
-        "penguin",
       ].some((k) => this.isOwnBlock(token, k)) ||
       this.isParticlesBlock(token) ||
       this.isDialogueBlock(token) ||
@@ -6723,7 +6722,6 @@ export class Parser {
             "cottage",
             "snowpine",
             "ridge",
-            "penguin",
           ] as const)
             if (this.isOwnBlock(token, kind)) {
               this.advance();
