@@ -627,14 +627,10 @@ const first = (library: boolean, yomi: boolean, uploads: boolean): string =>
     "",
   ].join("\n");
 
-// The engine's reference opens by naming the language; here it has this
-// product's name for it. Where it speaks of the upstream ShapeScript (the app
-// and shapescript.info this language follows), it is left as written.
-const REFERENCE =
-  TOOL_DEFINITION.parameters.properties.script.description.replace(
-    /^ShapeScript code\b/,
-    `${LANGUAGE} code`,
-  );
+// The engine's reference names the language as this product does. Where it
+// speaks of the upstream ShapeScript (the app and shapescript.info this
+// language follows), it is left as written.
+const REFERENCE = TOOL_DEFINITION.parameters.properties.script.description;
 
 /** The language reference: the one the engine's own tool carries, so the two
  *  cannot drift apart. */

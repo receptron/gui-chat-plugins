@@ -220,7 +220,8 @@ describe("the site, after it was ShapeScript's alone", () => {
     assert.equal(page.status, 200);
     const html = await page.text();
     // (The kind's own name for what a model is made with: shapescript-mcp's.)
-    assert.match(html, /<title>A cube — (?:Mulmo3D|ShapeScript)<\/title>/);
+    assert.match(html, /<title>A cube — Mulmo3D<\/title>/);
+    assert.doesNotMatch(html, /<title>[^<]*ShapeScript/);
     assert.match(
       html,
       /og:image" content="https:\/\/share\.mulmocast\.com\/Alice_3D\/aaaaaaaaaa\/card\.png\?v=\d+"/,

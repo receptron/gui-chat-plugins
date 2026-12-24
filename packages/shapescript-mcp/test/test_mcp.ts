@@ -500,7 +500,10 @@ describe("check_shapescript", () => {
     assert.match(words, /Size 2 x 2 x 2 units/);
     assert.match(words, /`difference` of 2 shapes removed/);
     // The engine's own first line (where it saved, or the title) is not passed on.
-    assert.doesNotMatch(words, /Created 3D visualization|Saved ShapeScript/);
+    assert.doesNotMatch(
+      words,
+      /Created 3D visualization|Saved (?:Mulmo3DScript|ShapeScript)/,
+    );
     assert.equal(result._meta, undefined);
     const structured = result.structuredContent as {
       ok: boolean;
