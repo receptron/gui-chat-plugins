@@ -314,7 +314,7 @@ describe("the vertex ceilings, with shapes that share", () => {
       (error: Error) =>
         error instanceof ShapeScriptLimitError &&
         error.message ===
-          `ShapeScript exceeds ${3 * SPHERE} drawn vertices: its shapes draw ${4 * SPHERE}, ${3 * SPHERE} of them repeats of shapes built once — lower \`detail\` or use fewer shapes`,
+          `Mulmo3DScript exceeds ${3 * SPHERE} drawn vertices: its shapes draw ${4 * SPHERE}, ${3 * SPHERE} of them repeats of shapes built once — lower \`detail\` or use fewer shapes`,
     );
   });
 
@@ -323,7 +323,7 @@ describe("the vertex ceilings, with shapes that share", () => {
     disposeObject3D(build(row(3, "sphere"), options));
     assert.throws(
       () => build(row(4, "sphere"), options),
-      /^ShapeScriptLimitError: ShapeScript exceeds 3267 vertices: its shapes draw 4356, 3267 of them repeats/,
+      /^ShapeScriptLimitError: Mulmo3DScript exceeds 3267 vertices: its shapes draw 4356, 3267 of them repeats/,
     );
     // Its own drawn ceiling, given as well, is its own.
     disposeObject3D(
@@ -339,7 +339,7 @@ describe("the vertex ceilings, with shapes that share", () => {
           ...options,
           maxDrawnVertices: 100 * SPHERE,
         }),
-      /^ShapeScriptLimitError: ShapeScript exceeds 3267 vertices: its shapes take 4356 — lower `detail` or use fewer shapes$/,
+      /^ShapeScriptLimitError: Mulmo3DScript exceeds 3267 vertices: its shapes take 4356 — lower `detail` or use fewer shapes$/,
     );
   });
 
@@ -350,7 +350,7 @@ describe("the vertex ceilings, with shapes that share", () => {
           maxVertices: 3 * SPHERE,
           maxDrawnVertices: 100 * SPHERE,
         }),
-      /^ShapeScriptLimitError: ShapeScript exceeds 3267 vertices: its shapes take 4356 — lower `detail` or use fewer shapes\. A shape repeated with the same size, `detail` and colour, outside a boolean or a builder, is built once$/,
+      /^ShapeScriptLimitError: Mulmo3DScript exceeds 3267 vertices: its shapes take 4356 — lower `detail` or use fewer shapes\. A shape repeated with the same size, `detail` and colour, outside a boolean or a builder, is built once$/,
     );
   });
 
@@ -446,11 +446,11 @@ describe("the vertex ceilings, with shapes that share", () => {
       for (const script of [`cube\ncube\n${path}`, `${path}\ncube\ncube`]) {
         assert.throws(
           () => build(script, { maxVertices: 49 }),
-          /^ShapeScriptLimitError: ShapeScript exceeds 49 vertices/,
+          /^ShapeScriptLimitError: Mulmo3DScript exceeds 49 vertices/,
         );
         assert.throws(
           () => build(script, { maxVertices: 1000, maxDrawnVertices: 49 }),
-          /^ShapeScriptLimitError: ShapeScript exceeds 49 drawn vertices/,
+          /^ShapeScriptLimitError: Mulmo3DScript exceeds 49 drawn vertices/,
         );
         disposeObject3D(build(script, { maxVertices: 50 }));
         // Allocated, they are 26: the allocation ceiling alone lets them be.

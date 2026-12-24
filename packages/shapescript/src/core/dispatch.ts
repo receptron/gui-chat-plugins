@@ -80,7 +80,7 @@ export async function executeShapeScriptDispatch(
       // would happily create it — and creating `.shape` files at caller-chosen
       // paths is a wider capability than editing one (CodeRabbit on #3056).
       if (!(await target.files.exists(target.rel))) {
-        throw new Error(`No ShapeScript exists at ${args.path}`);
+        throw new Error(`No Mulmo3DScript exists at ${args.path}`);
       }
       await target.files.write(target.rel, args.script);
       return { path: args.path };

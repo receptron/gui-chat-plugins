@@ -29,7 +29,7 @@ export const EXPORT_USDZ_TOOL_NAME = "exportShapeScriptUsdz";
 export const EXPORT_USDZ_TOOL_TIMEOUT_MS = DEFAULT_MAX_DURATION_MS + 30_000;
 
 export const EXPORT_USDZ_DESCRIPTION =
-  "Export a ShapeScript model to a USDZ file (Apple's AR / 3D format, openable with AR Quick Look on iPhone, iPad and Mac) and save it under artifacts/shapes/. Returns the saved path. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file. A model that moves is exported as one still pose: its first, or the one at `time` seconds; with `animation: true` the file also plays its whole motion. USDZ units are metres, so a `size 1` cube becomes a one-metre object in AR — scale the model in the script if that is not what the user wants.";
+  "Export a Mulmo3D model to a USDZ file (Apple's AR / 3D format, openable with AR Quick Look on iPhone, iPad and Mac) and save it under artifacts/shapes/. Returns the saved path. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file. A model that moves is exported as one still pose: its first, or the one at `time` seconds; with `animation: true` the file also plays its whole motion. USDZ units are metres, so a `size 1` cube becomes a one-metre object in AR — scale the model in the script if that is not what the user wants.";
 
 export const EXPORT_USDZ_PROMPT =
   "Use exportShapeScriptUsdz when the user wants to take a 3D model out of the chat — to view it in AR, open it in a 3D app, or share the file. It saves a .usdz next to the model's .shape file and returns the path; tell the user where it is. The user can also pick USDZ from the Download menu in the model's view themselves.";
@@ -42,7 +42,7 @@ export const EXPORT_USDZ_SCHEMA = {
     script: {
       type: "string",
       description:
-        "ShapeScript source to export. Provide either this or `path`, not both.",
+        "Mulmo3DScript source to export. Provide either this or `path`, not both.",
     },
     path: {
       type: "string",
@@ -116,7 +116,7 @@ export async function resolveShapeSource(
       "`path` must name a .shape file, without `.` / `..` segments",
     );
   if (!(await target.files.exists(target.rel)))
-    throw new Error(`No ShapeScript exists at ${filePath}`);
+    throw new Error(`No Mulmo3DScript exists at ${filePath}`);
   return {
     script: await target.files.read(target.rel),
     title: title ?? stemOf(filePath),

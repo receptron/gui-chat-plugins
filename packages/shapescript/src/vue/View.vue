@@ -1029,7 +1029,7 @@ function loadShapeScript() {
     parseError.value = null;
   } catch (error) {
     parseError.value = error instanceof Error ? error.message : "Unknown error";
-    console.error("ShapeScript parse error:", error);
+    console.error("Mulmo3DScript parse error:", error);
   }
   // The model as it now is, or none, and the `camera` its script has, or
   // none: a view nobody turned goes to that camera, or is fitted to the model
@@ -1214,7 +1214,7 @@ function toggleStudioLighting() {
     // The environment map could not be made (a lost context): the default
     // lights are still on, and the button says so.
     studioLighting.value = false;
-    console.error("ShapeScript studio lighting failed:", error);
+    console.error("Mulmo3D studio lighting failed:", error);
   }
 }
 
@@ -1269,7 +1269,7 @@ async function applyScript() {
     );
   } catch (error) {
     parseError.value =
-      error instanceof Error ? error.message : "Invalid ShapeScript";
+      error instanceof Error ? error.message : "Invalid Mulmo3DScript";
     console.error("Script validation failed:", error);
     return;
   }

@@ -80,7 +80,7 @@ export const MANAGE_TOOL_TIMEOUT_MS = RENDER_TOOL_TIMEOUT_MS + 60_000;
 export const RENDER_SHAPE_SCRIPT_TOOL_NAME = "renderShapeScript";
 
 export const RENDER_SHAPE_SCRIPT_DESCRIPTION =
-  "Render a ShapeScript model to a PNG image and save it, so you can LOOK at the model you wrote and check it before showing it to the user. Returns the image path — read that file to see the result. By default it renders four camera angles onto one sheet, because a single view cannot settle what is in front of what; the sheet is for shape and layout, and its message names what of the model it leaves out. `quality: 'viewer'` renders one still as the user's viewer draws it (the script's camera and lights, wood grain, noise) with the model's report, for judging materials, lighting and composition. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file.";
+  "Render a Mulmo3D model to a PNG image and save it, so you can LOOK at the model you wrote and check it before showing it to the user. Returns the image path — read that file to see the result. By default it renders four camera angles onto one sheet, because a single view cannot settle what is in front of what; the sheet is for shape and layout, and its message names what of the model it leaves out. `quality: 'viewer'` renders one still as the user's viewer draws it (the script's camera and lights, wood grain, noise) with the model's report, for judging materials, lighting and composition. Takes the same source as presentShapeScript: inline `script`, or `path` to a saved .shape file.";
 
 export const RENDER_SHAPE_SCRIPT_PROMPT =
   "Use renderShapeScript to CHECK a 3D model you wrote before presenting it — it saves a PNG and returns the path, which you then read to see what the model actually looks like. Fix what you see and re-render. Get the shape right on the default sheet first; then, where materials, lights or the camera matter, render with `quality: 'viewer'` and correct those from the still. Rendering needs a local headless browser; if it reports one is missing, say so and continue with presentShapeScript rather than retrying.";
@@ -93,7 +93,7 @@ export const RENDER_SHAPE_SCRIPT_SCHEMA = {
     script: {
       type: "string",
       description:
-        "ShapeScript source to render. Provide either this or `path`, not both.",
+        "Mulmo3DScript source to render. Provide either this or `path`, not both.",
     },
     path: {
       type: "string",

@@ -994,7 +994,7 @@ export class Parser {
   private at(index: number): Token {
     const token = this.tokens[index] ?? this.tokens[this.tokens.length - 1];
     if (token === undefined)
-      throw new Error("ShapeScript token stream is empty");
+      throw new Error("Mulmo3DScript token stream is empty");
     return token;
   }
 
@@ -1064,7 +1064,7 @@ export class Parser {
     )
       return;
     throw new ParseError(
-      `Unexpected \`${String(token.value)}\` after a statement — ShapeScript takes one statement per line; start a new line here`,
+      `Unexpected \`${String(token.value)}\` after a statement — Mulmo3DScript takes one statement per line; start a new line here`,
       token.line,
       token.column,
     );

@@ -115,7 +115,7 @@ async function readShapeSource(
   const files = context.files;
   if (!files)
     throw new Error(
-      "This host cannot open a ShapeScript by path — pass the source as `script` instead",
+      "This host cannot open a Mulmo3DScript by path — pass the source as `script` instead",
     );
   const target = locateShape({ files }, filePath);
   if (!target)
@@ -123,7 +123,7 @@ async function readShapeSource(
       "`path` must be a .shape file, without `.` / `..` segments",
     );
   if (!(await target.files.exists(target.rel)))
-    throw new Error(`No ShapeScript exists at ${filePath}`);
+    throw new Error(`No Mulmo3DScript exists at ${filePath}`);
   return target.files.read(target.rel);
 }
 
@@ -171,7 +171,7 @@ async function resolveSource(
     return { script, filePath: args.path };
   }
   if (!nonEmpty(args.script)) {
-    throw new Error("ShapeScript code is required but was not provided");
+    throw new Error("Mulmo3DScript code is required but was not provided");
   }
   return { script: args.script };
 }
@@ -206,7 +206,7 @@ export const presentShapeScript = async (
     return {
       message:
         (filePath
-          ? `Saved ShapeScript to ${filePath}`
+          ? `Saved Mulmo3DScript to ${filePath}`
           : `Created 3D visualization: ${args.title}`) +
         (pose
           ? `\n${describePoseAt(pose)}${pose.duration > 0 ? " The report is of that pose, and the view opens paused there." : ""}`
@@ -239,11 +239,11 @@ export const presentShapeScript = async (
         : {}),
     };
     return {
-      message: `ShapeScript error: ${error.message}`,
+      message: `Mulmo3DScript error: ${error.message}`,
       error,
       jsonData: { error },
       instructions:
-        "The visualization was not created. Correct the ShapeScript using the returned diagnostic and call presentShapeScript again.",
+        "The visualization was not created. Correct the Mulmo3DScript using the returned diagnostic and call presentShapeScript again.",
     };
   }
 };

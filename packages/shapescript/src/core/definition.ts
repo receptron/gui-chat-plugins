@@ -4,7 +4,7 @@ export const TOOL_DEFINITION = {
   type: "function" as const,
   name: TOOL_NAME,
   description:
-    "Display interactive 3D visualizations using ShapeScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists.",
+    "Display interactive 3D visualizations using Mulmo3DScript with expressions, variables, control flow, and functions. A new `script` is saved to `artifacts/shapes/` and the returned `filePath` names it; pass `path` instead to present a source that already exists.",
   parameters: {
     type: "object" as const,
     properties: {
@@ -14,7 +14,7 @@ export const TOOL_DEFINITION = {
       },
       script: {
         type: "string",
-        description: `ShapeScript code defining the 3D scene. Supported features and syntax are listed below. Syntax, evaluation, geometry and resource-limit errors are returned as diagnostics; correct the script and retry.
+        description: `Mulmo3DScript code defining the 3D scene. Supported features and syntax are listed below. Syntax, evaluation, geometry and resource-limit errors are returned as diagnostics; correct the script and retry.
 
 ## SYNTAX OVERVIEW:
 
@@ -1106,7 +1106,7 @@ for x in -5 to 5 {
       path: {
         type: "string",
         description:
-          "Path to an EXISTING ShapeScript source to present in place, instead of `script` — a `.shape` file this tool saved earlier (`artifacts/shapes/…`) or any other on disk. Provide either `script` or `path`, never both. Edits the user makes in the view write back to that same file.",
+          "Path to an EXISTING Mulmo3DScript source to present in place, instead of `script` — a `.shape` file this tool saved earlier (`artifacts/shapes/…`) or any other on disk. Provide either `script` or `path`, never both. Edits the user makes in the view write back to that same file.",
       },
       time: {
         type: "number",

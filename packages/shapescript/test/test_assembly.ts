@@ -250,7 +250,7 @@ describe("explodedView", () => {
         '"base": center is three numbers',
         "a part's name is text without quotes or line breaks",
         '"bare": give a center, bounds or an offset',
-        '"empty": body is ShapeScript',
+        '"empty": body is Mulmo3DScript',
         '"inside-out": bounds are a min and a max, min at most max',
       ],
     );

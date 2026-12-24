@@ -236,7 +236,7 @@ export function explodedView(options: ExplodedViewOptions): ExplodedView {
   );
 
   const outside = typeof prelude === "string" && sourceIssue(prelude, false);
-  check(typeof prelude === "string", "prelude is ShapeScript");
+  check(typeof prelude === "string", "prelude is Mulmo3DScript");
   if (outside) issues.push(`prelude ${outside}`);
   const names = new Set<string>();
   const middles = parts.map((part) => {
@@ -248,7 +248,7 @@ export function explodedView(options: ExplodedViewOptions): ExplodedView {
     check(!names.has(name), `"${name}": named twice`);
     names.add(name);
     if (typeof part.body !== "string" || part.body.trim() === "")
-      issues.push(`"${name}": body is ShapeScript`);
+      issues.push(`"${name}": body is Mulmo3DScript`);
     else {
       const issue = sourceIssue(part.body, true);
       if (issue) issues.push(`"${name}": body ${issue}`);

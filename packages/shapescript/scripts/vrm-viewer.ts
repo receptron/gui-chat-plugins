@@ -61,7 +61,7 @@ export async function viewerHtml(
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ShapeScript VRM viewer</title>
+<title>Mulmo3D VRM viewer</title>
 <style>
   html, body { margin: 0; overflow: hidden; }
   canvas { display: block; touch-action: none; }
