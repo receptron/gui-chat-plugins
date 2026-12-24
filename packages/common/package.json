@@ -30,7 +30,7 @@
     "gui-chat-protocol": "^2.3.0"
   },
   "devDependencies": {
-    "gui-chat-protocol": "^2.3.0"
+    "gui-chat-protocol": "^2.3.1"
   },
   "license": "MIT",
   "homepage": "https://github.com/receptron/gui-chat-plugins/tree/main/packages/common#readme",

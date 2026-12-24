@@ -76,10 +76,10 @@
     }
   },
   "devDependencies": {
-    "gui-chat-protocol": "^2.3.0",
+    "gui-chat-protocol": "^2.3.1",
     "puppeteer": "^25.19.0",
-    "vue": "^3.5.47",
-    "vue-tsc": "^3.3.14"
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.4"
   },
   "license": "MIT",
   "homepage": "https://github.com/receptron/gui-chat-plugins/tree/main/packages/shapescript#readme",
