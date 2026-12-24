@@ -930,6 +930,10 @@ function hexColorExpression(digits: string): Expression {
   };
 }
 
+/** What a `define … aurora { … }` may hold, each once. */
+const AURORA_FIELDS =
+  /^(intensity|curtains|altitude|spread|turbulence|rays|speed|azimuth|seed)$/;
+
 function materialSubset(properties: ShapeProperties): MaterialProperties {
   const material: MaterialProperties = {};
   for (const key of [
@@ -1982,9 +1986,23 @@ export class Parser {
         nameToken.column,
       );
     if (part) this.partNames.add(name);
+    // `shader {` and `aurora {`, unless the script gave the word a meaning;
+    // a part may say `material {`, which elsewhere stays the plain value.
+    const word = this.current();
+    const braced = this.peek().type === TokenType.LBRACE;
+    const shader =
+      braced &&
+      (this.isWord(word, "shader") ||
+        (part && word.type === TokenType.MATERIAL))
+        ? "material"
+        : braced && this.isWord(word, "aurora")
+          ? "aurora"
+          : undefined;
+    const kind =
+      shader && !this.isTaken(String(word.value)) ? shader : undefined;
     if (
       part &&
-      (this.current().type !== TokenType.LBRACE ||
+      ((!kind && word.type !== TokenType.LBRACE) ||
         this.isTaken(name) ||
         nameToken.type !== TokenType.IDENTIFIER)
     )
@@ -1993,6 +2011,42 @@ export class Parser {
         nameToken.line,
         nameToken.column,
       );
+    if (kind) {
+      this.advance();
+      const node: DefineNode = { type: "define", name, shader: kind };
+      if (part) node.part = part;
+      // Nothing outside the braces has a meaning inside them.
+      this.scoped(() => {
+        this.partNames = new Set();
+        this.blocks = new Set();
+        this.values = new Set();
+        this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
+        let bad: string | undefined;
+        if (kind === "aurora") {
+          node.fields = this.parseSceneFields(kind);
+          bad = node.fields.find(
+            (f, i, all) =>
+              !AURORA_FIELDS.test(f.name) ||
+              all.findIndex((g) => g.name === f.name) < i,
+          )?.name;
+        } else {
+          this.advance();
+          const properties = this.parseProperties();
+          this.expect(TokenType.RBRACE);
+          const material = materialSubset(properties);
+          bad = Object.keys(properties).find((key) => !(key in material));
+          node.value = { type: "material", properties: material };
+        }
+        if (bad !== undefined)
+          throw new ParseError(
+            `A ${kind} cannot take \`${bad}\``,
+            word.line,
+            word.column,
+          );
+      });
+      this.bindName(name);
+      return node;
+    }
     // `define name(a b) { … }` — a function with a return value
     if (
       this.current().type === TokenType.LPAREN &&
@@ -6906,7 +6960,11 @@ export function partDirectives(source: string) {
     );
   const imports: { ref: string; alias: string; start: number; end: number }[] =
     [];
-  const exports: { name: string; block: string }[] = [];
+  const exports: {
+    name: string;
+    block: string;
+    shader?: "material" | "aurora";
+  }[] = [];
   let depth = 0;
   for (const [i, t] of tokens.entries()) {
     if (t.type === TokenType.LBRACE) depth++;
@@ -6937,14 +6995,19 @@ export function partDirectives(source: string) {
       });
     }
     if (t.value === "export" && next?.type === TokenType.DEFINE) {
+      // `shader {`, `material {` or `aurora {`: the block has its keyword.
+      const word = /^(shader|material|aurora)$/.exec(String(alias?.value));
+      const skip =
+        word && tokens[i + 4]?.type === TokenType.LBRACE ? i + 5 : i + 4;
       if (
         depth !== 0 ||
         name?.type !== TokenType.IDENTIFIER ||
-        alias?.type !== TokenType.LBRACE
+        !alias ||
+        tokens[skip - 1]?.type !== TokenType.LBRACE
       )
         throw new ParseError("Export a top-level block", t.line, t.column);
       let level = 1;
-      for (let j = i + 4; j < tokens.length; j++) {
+      for (let j = skip; j < tokens.length; j++) {
         const end = tokens[j];
         if (!end) break;
         if (end.type === TokenType.LBRACE) level++;
@@ -6952,6 +7015,9 @@ export function partDirectives(source: string) {
           exports.push({
             name: String(name.value),
             block: source.slice(at(alias), at(end) + 1),
+            ...(skip === i + 5
+              ? { shader: word?.[0] === "aurora" ? "aurora" : "material" }
+              : {}),
           });
           break;
         }

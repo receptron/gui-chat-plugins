@@ -5246,3 +5246,58 @@ of the PNG. Leave transparent padding around each design. Up to eight
 layers per surface blend in order before lighting. Decals also work on
 primitives and parametric surfaces. The WebGL view renders them at runtime.
 Mesh downloads do not bake them into the exported material.
+
+### Shaders as parts: `shader`, `aurora`
+
+A part can be a material or an aurora instead of a shape. Write it as a
+top-level export with its keyword, then use the name as a value:
+
+```shapescript
+export define Frost shader {
+  color 0.8 0.9 1
+  roughness 0.35
+  glow 0 0.1 0.2
+  noise color 0.3 0.5 0.9 scale 2 seed 7 bump 0.4
+}
+export define Borealis aurora {
+  intensity .8
+  curtains 4
+  rays .85
+}
+sphere { material Frost }
+sky {
+  aurora Borealis
+  duration 6
+}
+```
+
+A `shader` holds what a `material { … }` value does (`color`, `opacity`,
+`metallicity`, `roughness`, `glow`, `texture`, `finish`, `grain`, `noise`,
+`refraction`, `toon`); an export may say `material` for `shader`. An `aurora`
+holds the fields of a sky's `aurora { … }` block, each once. Anything else
+(`position`, `size`, `detail`, a shape, another sky field) is an error, not
+ignored. In a `sky`, start a new line after `aurora Borealis`.
+
+A definition reads nothing outside its braces: the built-in names (`pi`,
+`red`, `min`, …) and no `define` of the script around it, so it means the same
+wherever it is imported. There is no GLSL or JavaScript in one. An importer
+names it as any part, and uses the alias as often as wanted:
+
+```shapescript
+import "alice/frost@1.0" as Ice
+import "alice/borealis@1.0" as Lights
+sphere { material Ice }
+cube { material Ice }
+sky { aurora Lights }
+```
+
+`define Frost shader { … }` and `define Borealis aurora { … }` without
+`export` make the same isolated values for one script. `shader` and `aurora`
+are not reserved: a script that defines either word keeps its own meaning, and
+a plain `define Wood material { … }` still reads the script's values.
+
+`partDirectives(source).exports` gives each export as
+`{ name, block, shader? }`. `shader` is `"material"` or `"aurora"`, and absent
+for a shape. A shader's `block` starts at its keyword (`shader { … }`,
+`material { … }`, `aurora { … }`), so `linkParts` writes
+`part define Alias shader { … }`.
