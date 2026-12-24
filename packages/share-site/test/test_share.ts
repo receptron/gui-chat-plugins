@@ -14,7 +14,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import zlib from "node:zlib";
-import { database } from "@gui-chat-plugin/mcp-site/testing";
+import { challengeOf } from "@gui-chat-plugin/mcp-site";
+import { database, fakeX } from "@gui-chat-plugin/mcp-site/testing";
 import { answer, siteOf, type ShareEnv } from "../src/site";
 
 const SHARE = "https://share.mulmocast.com";
@@ -240,7 +241,11 @@ describe("the site, after it was ShapeScript's alone", () => {
 
   it("answers ShapeScript's hosts where they have its address, and a new one at its own", async () => {
     const { env, token } = await moved();
-    for (const address of [`${BEGAN}/mcp`, `${SHARE}/mcp/shapescript`]) {
+    for (const address of [
+      `${BEGAN}/mcp`,
+      `${SHARE}/mcp/shapescript`,
+      `${SHARE}/mcp/mulmo3d`,
+    ]) {
       const listed = await rpc(env, address, "tools/list");
       assert.deepEqual(
         (listed.result.tools as { name: string }[]).map((tool) => tool.name),
@@ -390,6 +395,8 @@ describe("the site, after it was ShapeScript's alone", () => {
     const WELL_KNOWN = "/.well-known/oauth-protected-resource";
     // What it is called changed; what a host checks and asks for did not.
     for (const [asked, resource] of [
+      [`${SHARE}${WELL_KNOWN}/mcp/mulmo3d`, `${SHARE}/mcp/mulmo3d`],
+      [`${BEGAN}${WELL_KNOWN}/mcp/mulmo3d`, `${BEGAN}/mcp/mulmo3d`],
       [`${SHARE}${WELL_KNOWN}/mcp/shapescript`, `${SHARE}/mcp/shapescript`],
       [`${SHARE}${WELL_KNOWN}/mcp`, `${SHARE}/mcp`],
       [`${SHARE}${WELL_KNOWN}`, `${SHARE}/mcp`],
@@ -435,6 +442,7 @@ describe("the site, after it was ShapeScript's alone", () => {
         server.name,
       ]),
       [
+        ["/mcp/mulmo3d", "Mulmo3D"],
         ["/mcp/shapescript", "Mulmo3D"],
         ["/mcp/yomiscript", "YomiScript"],
         ["/mcp", "Mulmo3D"],
@@ -456,17 +464,528 @@ describe("the site, after it was ShapeScript's alone", () => {
     const { env } = await moved();
     const html = await (await get(env, `${SHARE}/`)).text();
     assert.match(html, /<h1>Mulmocast<\/h1>/);
-    assert.match(
-      html,
-      /<code>https:\/\/share\.mulmocast\.com\/mcp\/shapescript<\/code>/,
-    );
-    assert.doesNotMatch(html, /mulmocast\.com\/mcp<\/code>/);
+    // The address a new host is given, once; the ones kept for the hosts
+    // that have them are not offered.
+    assert.deepEqual(html.match(/<code>[^<]*<\/code>/g), [
+      "<code>https://share.mulmocast.com/mcp/mulmo3d</code>",
+    ]);
+    assert.equal(html.split("/mcp/mulmo3d").length - 1, 1);
+    assert.doesNotMatch(html, /\/mcp\/shapescript|mulmocast\.com\/mcp</);
     assert.match(html, /<h2>Mulmo3D<\/h2>/);
     assert.doesNotMatch(html, /ShapeScript/);
     const site = siteOf([]);
     assert.deepEqual(
       [site.scope, site.formerScopes, site.key],
       ["works:share", ["shapes:share"], "ss"],
+    );
+  });
+
+  // A host as one is: it knows the address it was given and nothing else,
+  // and finds the rest by asking. Somebody's browser is `cookie`.
+  const REDIRECT = "https://host.example/cb";
+  const VERIFIER = "v".repeat(64);
+  const signedIn = (db: Db): ShareEnv => ({
+    ...envOf(db),
+    outside: fakeX({ id: "2002", username: "Bob_3D", name: "Bob" }),
+  });
+  const cookiesOf = (response: Response): string =>
+    response.headers
+      .getSetCookie()
+      .map((one) => one.split(";")[0])
+      .filter((one) => !one?.endsWith("="))
+      .join("; ");
+  const signIn = async (env: ShareEnv, origin: string): Promise<string> => {
+    const started = await get(env, `${origin}/api/auth/x/start`);
+    const state = new URL(
+      started.headers.get("location") ?? "",
+    ).searchParams.get("state");
+    return cookiesOf(
+      await answer(
+        new Request(`${origin}/api/auth/x/callback?code=c&state=${state}`, {
+          headers: { cookie: cookiesOf(started) },
+        }),
+        env,
+      ),
+    );
+  };
+  const json = async <T>(response: Response): Promise<T> =>
+    (await response.json()) as T;
+  /** What the server at `address` tells a host that is not signed in. */
+  const asked = async (env: ShareEnv, address: string): Promise<string> => {
+    const nobody = await rpc(env, address, "tools/call", {
+      name: "share_shapescript",
+      arguments: { title: "A cube", script: "cube", acceptLicense: true },
+    });
+    return String(
+      (nobody.result._meta as Record<string, string[]>)[
+        "mcp/www_authenticate"
+      ]?.[0],
+    );
+  };
+  /** The host connects to `address`, from the challenge to the code: where
+   *  each next thing is, it is told. */
+  const allowed = async (
+    env: ShareEnv,
+    address: string,
+    cookie: string,
+  ): Promise<{
+    client: string;
+    code: string;
+    tokenEndpoint: string;
+    resource: string;
+    name: unknown;
+  }> => {
+    const found = /resource_metadata="([^"]+)"/.exec(
+      await asked(env, address),
+    )?.[1];
+    assert.ok(found, address);
+    const metadata = await json<{
+      resource: string;
+      authorization_servers: string[];
+      resource_name: string;
+    }>(await get(env, found));
+    const server = await json<Record<string, string>>(
+      await get(
+        env,
+        `${metadata.authorization_servers[0]}/.well-known/oauth-authorization-server`,
+      ),
+    );
+    const client = (
+      await json<{ client_id: string }>(
+        await answer(
+          new Request(String(server.registration_endpoint), {
+            method: "POST",
+            body: JSON.stringify({ redirect_uris: [REDIRECT] }),
+          }),
+          env,
+        ),
+      )
+    ).client_id;
+    const begun = await get(
+      env,
+      `${server.authorization_endpoint}?${new URLSearchParams({
+        response_type: "code",
+        client_id: client,
+        redirect_uri: REDIRECT,
+        code_challenge: await challengeOf(VERIFIER),
+        code_challenge_method: "S256",
+        scope: "works:share",
+        state: "s1",
+        resource: metadata.resource,
+      })}`,
+    );
+    const asking = begun.headers.get("location") ?? "";
+    const page = await (
+      await answer(new Request(asking, { headers: { cookie } }), env)
+    ).text();
+    const fields = Object.fromEntries(
+      [...page.matchAll(/name="(\w+)" value="([^"]*)"/g)].map((one) => [
+        one[1],
+        one[2],
+      ]),
+    );
+    const yes = await answer(
+      new Request(String(server.authorization_endpoint), {
+        method: "POST",
+        headers: { cookie, origin: new URL(asking).origin },
+        body: new URLSearchParams({ ...fields, answer: "yes" }).toString(),
+      }),
+      env,
+    );
+    const back = new URL(yes.headers.get("location") ?? "");
+    assert.equal(`${back.origin}${back.pathname}`, REDIRECT);
+    assert.equal(back.searchParams.get("state"), "s1");
+    return {
+      client,
+      code: back.searchParams.get("code") ?? "",
+      tokenEndpoint: String(server.token_endpoint),
+      resource: metadata.resource,
+      name: metadata.resource_name,
+    };
+  };
+  const traded = async (
+    env: ShareEnv,
+    given: { client: string; code: string; tokenEndpoint: string },
+    resource: string,
+  ): Promise<{ status: number; access_token?: string; error?: string }> => {
+    const answered = await answer(
+      new Request(given.tokenEndpoint, {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: given.code,
+          code_verifier: VERIFIER,
+          client_id: given.client,
+          redirect_uri: REDIRECT,
+          resource,
+        }).toString(),
+      }),
+      env,
+    );
+    return {
+      status: answered.status,
+      ...(await json<{ access_token?: string; error?: string }>(answered)),
+    };
+  };
+  const MULMO3D_AT = `${SHARE}/mcp/mulmo3d`;
+  const ALL = [
+    MULMO3D_AT,
+    `${SHARE}/mcp/shapescript`,
+    `${SHARE}/mcp`,
+    `${BEGAN}/mcp`,
+  ];
+
+  it("is the same server at /mcp/mulmo3d, answered there and not sent on", async () => {
+    const { env } = await moved();
+    const start = {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "host", version: "1" },
+    };
+    const direct = await answer(
+      new Request(MULMO3D_AT, {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: start,
+        }),
+      }),
+      env,
+    );
+    assert.equal(direct.status, 200);
+    assert.equal(direct.headers.get("location"), null);
+    const here = {
+      begun: await rpc(env, MULMO3D_AT, "initialize", start),
+      tools: await rpc(env, MULMO3D_AT, "tools/list"),
+      resources: await rpc(env, MULMO3D_AT, "resources/list"),
+    };
+    // What it says it is, is what hosts have: the identifier it began with.
+    const info = here.begun.result.serverInfo as Record<string, string>;
+    assert.deepEqual([info.name, info.title], ["shapescript", "Mulmo3D"]);
+    const names = (here.tools.result.tools as { name: string }[]).map(
+      (tool) => tool.name,
+    );
+    assert.equal(names.length, 17);
+    assert.ok(names.includes("present_shapescript"));
+    assert.ok(names.includes("share_shapescript"));
+    const views = here.resources.result.resources as { uri: string }[];
+    assert.ok(views.length > 0);
+    assert.ok(views.every((one) => one.uri.startsWith("ui://shapescript/")));
+    // The same server and the same view at each address, to the letter.
+    for (const address of ALL.slice(1)) {
+      assert.deepEqual(
+        await rpc(env, address, "initialize", start),
+        here.begun,
+        address,
+      );
+      assert.deepEqual(await rpc(env, address, "tools/list"), here.tools);
+      assert.deepEqual(
+        await rpc(env, address, "resources/list"),
+        here.resources,
+      );
+    }
+    const uri = views[0]?.uri;
+    const view = await rpc(env, MULMO3D_AT, "resources/read", { uri });
+    assert.match(JSON.stringify(view.result), /id=\\"stage\\"/);
+    assert.deepEqual(
+      await rpc(env, `${SHARE}/mcp/shapescript`, "resources/read", { uri }),
+      view,
+    );
+    // A slash after it is the same address; a longer one is not the server.
+    assert.equal((await rpc(env, `${MULMO3D_AT}/`, "tools/list")).status, 200);
+    for (const not of ["/mcp/mulmo3d/x", "/mcp/Mulmo3D", "/mcp/mulmo3dscript"])
+      assert.equal(
+        (await rpc(env, `${SHARE}${not}`, "tools/list")).status,
+        404,
+        not,
+      );
+  });
+
+  it("asks a host at each address to sign in for that address", async () => {
+    const { env } = await moved();
+    for (const address of ALL) {
+      const { origin, pathname } = new URL(address);
+      assert.equal(
+        await asked(env, address),
+        `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${pathname}", scope="works:share", error="insufficient_scope", error_description="Sign in to Mulmo3D with X to share this model"`,
+        address,
+      );
+    }
+    // A token that is nobody's is refused, with the same asking.
+    const refused = await answer(
+      new Request(MULMO3D_AT, {
+        method: "POST",
+        headers: { authorization: `Bearer sso_${"x".repeat(48)}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      env,
+    );
+    assert.equal(refused.status, 401);
+    assert.match(
+      refused.headers.get("www-authenticate") ?? "",
+      /resource_metadata="https:\/\/share\.mulmocast\.com\/\.well-known\/oauth-protected-resource\/mcp\/mulmo3d"/,
+    );
+  });
+
+  it("signs a host in at /mcp/mulmo3d, for that address alone", async () => {
+    const { db, token: old } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const env = signedIn(db);
+    const cookie = await signIn(env, SHARE);
+    assert.match(cookie, /^__Host-ss_session=/);
+
+    const given = await allowed(env, MULMO3D_AT, cookie);
+    assert.deepEqual([given.resource, given.name], [MULMO3D_AT, "Mulmo3D"]);
+    const got = await traded(env, given, MULMO3D_AT);
+    assert.equal(got.status, 200);
+    const token = String(got.access_token);
+    assert.match(token, /^sso_[A-Za-z0-9]{48}$/);
+    assert.deepEqual(
+      (
+        await db
+          .prepare(
+            "SELECT resource FROM oauth_tokens WHERE resource LIKE '%mulmo3d'",
+          )
+          .all<{ resource: string }>()
+      ).results.map((row) => row.resource),
+      [MULMO3D_AT],
+    );
+
+    // The host shares with it, as whoever said yes.
+    const shared = await rpc(
+      env,
+      MULMO3D_AT,
+      "tools/call",
+      {
+        name: "share_shapescript",
+        arguments: { title: "A ball", script: "sphere", acceptLicense: true },
+      },
+      token,
+    );
+    assert.equal(shared.status, 200);
+    assert.match(
+      String((shared.result.structuredContent as { url: string }).url),
+      /^https:\/\/share\.mulmocast\.com\/Bob_3D\/[A-Za-z0-9]+$/,
+    );
+
+    // It is for that address: nowhere else, not even the same server's
+    // other addresses, nor the same path at the other domain.
+    for (const elsewhere of [
+      ...ALL.slice(1),
+      `${BEGAN}/mcp/mulmo3d`,
+      `${BEGAN}/mcp/shapescript`,
+    ])
+      assert.equal(
+        (await rpc(env, elsewhere, "tools/list", {}, token)).status,
+        401,
+        elsewhere,
+      );
+    // And a token from before is for the address it was got at, still.
+    assert.equal(
+      (await rpc(env, `${BEGAN}/mcp`, "tools/list", {}, old)).status,
+      200,
+    );
+    assert.equal(
+      (await rpc(env, MULMO3D_AT, "tools/list", {}, old)).status,
+      401,
+    );
+
+    // The two addresses hosts had sign one in as they did, each for itself.
+    for (const address of [`${SHARE}/mcp/shapescript`, `${SHARE}/mcp`]) {
+      const again = await allowed(env, address, cookie);
+      assert.equal(again.resource, address);
+      const theirs = String((await traded(env, again, address)).access_token);
+      assert.equal(
+        (await rpc(env, address, "tools/list", {}, theirs)).status,
+        200,
+        address,
+      );
+      assert.equal(
+        (await rpc(env, MULMO3D_AT, "tools/list", {}, theirs)).status,
+        401,
+        address,
+      );
+    }
+  });
+
+  it("does not trade a code asked for one address as another's", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const env = signedIn(db);
+    const cookie = await signIn(env, SHARE);
+    for (const [from, as] of [
+      [MULMO3D_AT, `${SHARE}/mcp/shapescript`],
+      [MULMO3D_AT, `${SHARE}/mcp`],
+      // (The site itself means /mcp, which this code was not asked for.)
+      [MULMO3D_AT, SHARE],
+      [`${SHARE}/mcp/shapescript`, MULMO3D_AT],
+      [`${SHARE}/mcp`, MULMO3D_AT],
+    ] as const) {
+      const given = await allowed(env, from, cookie);
+      const got = await traded(env, given, as);
+      assert.deepEqual(
+        [got.status, got.error, got.access_token],
+        [400, "invalid_target", undefined],
+        `${from} as ${as}`,
+      );
+      // (And the code is spent.)
+      assert.equal((await traded(env, given, from)).error, "invalid_grant");
+    }
+    assert.deepEqual(
+      (
+        await db
+          .prepare("SELECT resource FROM oauth_tokens WHERE user_id != 'u1'")
+          .all()
+      ).results,
+      [],
+    );
+  });
+
+  it("means /mcp alone when a host names no server", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const env = signedIn(db);
+    assert.deepEqual(
+      siteOf([], SHARE, true)
+        .servers.filter((server) => server.unnamed)
+        .map((server) => server.path),
+      ["/mcp"],
+    );
+    const client = (
+      await json<{ client_id: string }>(
+        await answer(
+          new Request(`${SHARE}/oauth/register`, {
+            method: "POST",
+            body: JSON.stringify({ redirect_uris: [REDIRECT] }),
+          }),
+          env,
+        ),
+      )
+    ).client_id;
+    const begin = async (resource?: string): Promise<URL> =>
+      new URL(
+        (
+          await get(
+            env,
+            `${SHARE}/oauth/authorize?${new URLSearchParams({
+              response_type: "code",
+              client_id: client,
+              redirect_uri: REDIRECT,
+              code_challenge: await challengeOf(VERIFIER),
+              code_challenge_method: "S256",
+              ...(resource ? { resource } : {}),
+            })}`,
+          )
+        ).headers.get("location") ?? "",
+      );
+    const kept = async (to: URL): Promise<unknown> =>
+      (
+        await db
+          .prepare("SELECT resource FROM oauth_requests WHERE id = ?")
+          .bind(to.searchParams.get("request"))
+          .first<{ resource: string }>()
+      )?.resource;
+    assert.equal(await kept(await begin()), `${SHARE}/mcp`);
+    assert.equal(await kept(await begin(SHARE)), `${SHARE}/mcp`);
+    assert.equal(await kept(await begin(MULMO3D_AT)), MULMO3D_AT);
+    assert.equal(await kept(await begin(`${MULMO3D_AT}/`)), MULMO3D_AT);
+    // An address that is no server's is nobody's, whatever it begins with.
+    for (const not of [
+      `${SHARE}/mcp/mulmo3d/x`,
+      `${SHARE}/mcp/mulmo`,
+      `${SHARE}/mcp/Mulmo3D`,
+      "https://elsewhere.example/mcp/mulmo3d",
+    ]) {
+      const back = await begin(not);
+      assert.equal(back.searchParams.get("error"), "invalid_target", not);
+      assert.equal(
+        back.searchParams.get("error_description"),
+        `the resource here is ${MULMO3D_AT} or ${SHARE}/mcp/shapescript or ${SHARE}/mcp`,
+      );
+    }
+    assert.equal(
+      (
+        await get(
+          env,
+          `${SHARE}/.well-known/oauth-protected-resource/mcp/mulmo3d/x`,
+        )
+      ).status,
+      404,
+    );
+  });
+
+  it("leaves YomiScript where and as it was", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const sent: Request[] = [];
+    const env: ShareEnv = {
+      ...envOf(db),
+      yomiscript: {
+        origin: "https://voice.example.org",
+        key: "internal",
+        send: async (request) => {
+          sent.push(request);
+          return Response.json({ jsonrpc: "2.0", id: 1, result: { voice: 1 } });
+        },
+      },
+    };
+    const call = (address: string): Promise<Response> =>
+      answer(
+        new Request(address, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        env,
+      );
+    const voiced = await call(`${SHARE}/mcp/yomiscript`);
+    assert.deepEqual(
+      [voiced.status, await voiced.json()],
+      [200, { jsonrpc: "2.0", id: 1, result: { voice: 1 } }],
+    );
+    assert.deepEqual(
+      sent.map((request) => request.url),
+      ["https://voice.example.org/mcp"],
+    );
+    // The 3D server's addresses are the 3D server's, with it there or not.
+    for (const address of ALL) {
+      const listed = await json<{ result: { tools: { name: string }[] } }>(
+        await call(address),
+      );
+      assert.equal(listed.result.tools.length, 17, address);
+    }
+    assert.equal(sent.length, 1);
+    assert.deepEqual(
+      await json(
+        await get(
+          env,
+          `${SHARE}/.well-known/oauth-protected-resource/mcp/yomiscript`,
+        ),
+      ),
+      {
+        resource: `${SHARE}/mcp/yomiscript`,
+        authorization_servers: [SHARE],
+        scopes_supported: ["works:share"],
+        bearer_methods_supported: ["header"],
+        resource_name: "YomiScript",
+      },
+    );
+    const html = await (await get(env, `${SHARE}/`)).text();
+    assert.deepEqual(html.match(/<code>[^<]*<\/code>/g), [
+      "<code>https://share.mulmocast.com/mcp/mulmo3d</code>",
+      "<code>https://share.mulmocast.com/mcp/yomiscript</code>",
+    ]);
+    // Without its service it is not there, as before.
+    assert.equal(
+      (
+        await answer(
+          new Request(`${SHARE}/mcp/yomiscript`, { method: "POST" }),
+          envOf(db),
+        )
+      ).status,
+      404,
     );
   });
 });
