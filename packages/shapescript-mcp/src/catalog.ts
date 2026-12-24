@@ -85,12 +85,6 @@ const groups: Record<string, Entry[]> = {
       "ridge {\n  position 0 0 -70\n  size 200 40\n  height 24\n  seed 4\n  snow .8\n  detail 1\n}",
     ],
     [
-      "penguin",
-      "Penguin character with an idle motion and a lantern",
-      "ペンギン ぺんぎん ランタン 提灯 penguins lantern",
-      "penguin {\n  position 0 0 0\n  height 2\n  seed 1\n  yaw 0\n  detail 1\n  lantern 1\n  duration 8\n}",
-    ],
-    [
       "terrain",
       "LiDAR terrain ZIP with independent height and surface maps",
       "標高 高さマップ 地表マスク バンカー bunkerDepth bunker lidar dem heightmap surfacemap 地形データ",

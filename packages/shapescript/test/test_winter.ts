@@ -1,10 +1,11 @@
-// The winter root blocks (`snowfield`, `cottage`, `snowpine`, `ridge`,
-// `penguin`) as the parser reads them and the converter places them, and the
-// Snowbound scenes in examples/winter: that each builds whole and within the
-// budgets, that its lights are of the kinds the viewer draws well, and that
-// what stands in a scene stands on its snow and in its frame. What a scene
-// looks like beyond that (its colours, its cottages, its composition) is the
-// scene's own to change.
+// The winter root blocks (`snowfield`, `cottage`, `snowpine`, `ridge`) as the
+// parser reads them and the converter places them, and the Snowbound scenes
+// in examples/winter: that each builds whole and within the budgets, that its
+// lights are of the kinds the viewer draws well, and that what stands in a
+// scene stands on its snow and in its frame. What a scene looks like beyond
+// that (its colours, its cottages, its composition) is the scene's own to
+// change. A character is no winter block: the village's wanderer is modelled
+// in its script from ordinary shapes, in an `animate` named "wanderer".
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,7 +13,9 @@ import { join } from "node:path";
 import { parseShapeScript } from "../src/shapescript/parser";
 import type { SceneField, SceneNode } from "../src/shapescript/types";
 
-const KINDS = ["snowfield", "cottage", "snowpine", "ridge", "penguin"] as const;
+const KINDS = ["snowfield", "cottage", "snowpine", "ridge"] as const;
+/** What the village's script names the figure it models by hand. */
+const WANDERER = "wanderer";
 const SCENES = [
   "cottage-day",
   "cottage-night",
@@ -179,22 +182,13 @@ ridge {
  seed 4
  snow .8
  detail 1
-}
-penguin {
- position 0 0 4
- height 2
- seed 1
- yaw .5
- detail 2
- lantern 1
- duration 8
 }`;
     const blocks = natureOf(script);
     assert.deepEqual(
       blocks.map((b) => b.kind),
       KINDS,
     );
-    const [field, house, firs, , bird] = blocks.map((b) => written(b.fields));
+    const [field, house, firs, range] = blocks.map((b) => written(b.fields));
     assert.deepEqual(field, {
       position: [0, -0.1, 2],
       size: [40, 30],
@@ -208,20 +202,44 @@ penguin {
     assert.deepEqual(house?.yaw, [-0.25]);
     assert.deepEqual(house?.floors, [2]);
     assert.deepEqual(firs?.count, [9]);
-    assert.deepEqual(bird?.lantern, [1]);
+    assert.deepEqual(range?.size, [200, 40]);
     assert.deepEqual(blocks[0]?.line, 1);
   });
 
   it("takes expressions and an empty block", () => {
-    const [bird, house] = natureOf(
-      "define tall 1.5\npenguin {\n height (tall * 2)\n position 0 0 tall\n}\ncottage {}",
+    const [firs, house] = natureOf(
+      "define tall 1.5\nsnowpine {\n height (tall * 2)\n position 0 0 tall\n}\ncottage {}",
     );
-    assert.equal(bird?.kind, "penguin");
+    assert.equal(firs?.kind, "snowpine");
     assert.deepEqual(
-      bird?.fields.map((f) => f.name),
+      firs?.fields.map((f) => f.name),
       ["height", "position"],
     );
     assert.deepEqual(house?.fields, []);
+  });
+
+  it("has no built-in penguin: the word is the script's own to define", async () => {
+    const { astToThreeJS } = await converter();
+    const block = "penguin {\n position 0 0 4\n height 2\n}";
+    // Not a nature block for the parser, nor a shape the converter knows.
+    assert.throws(() => {
+      const nodes = parseShapeScript(block);
+      assert.ok(!nodes.some((n) => n.type === "nature"));
+      astToThreeJS(nodes);
+    }, /Unknown shape: penguin/);
+    assert.ok(!(KINDS as readonly string[]).includes("penguin"));
+    // A script's own penguin is a custom shape like any other, and builds.
+    const own = parseShapeScript(
+      `define penguin {\n option height 1\n sphere { size height }\n}\n${block}`,
+    );
+    assert.ok(!own.some((n) => n.type === "nature"));
+    assert.ok(own.some((n) => n.type === "customShape"));
+    const root = astToThreeJS(own);
+    let meshes = 0;
+    root.traverse((part) => {
+      if ((part as import("three").Mesh).isMesh) meshes++;
+    });
+    assert.equal(meshes, 1);
   });
 
   it("leaves a script's own shape of the same name to the script", () => {
@@ -332,6 +350,16 @@ describe("the Snowbound scenes", () => {
       const moves = animationOf(root);
       if (name === "village-night") {
         assert.equal(moves?.duration, 8);
+        // The wanderer's lantern swings on its arm, and is back where it
+        // began when the loop is: the scene's own motion, of ordinary keys.
+        const lamp = root.getObjectByName(WANDERER + " lantern");
+        assert.ok(lamp, "a lantern that moves");
+        assert.equal(seekPose(root, 0), 0);
+        const start = lamp.quaternion.clone();
+        assert.equal(seekPose(root, 2), 2);
+        assert.ok(lamp.quaternion.angleTo(start) > 0.05, "it swings");
+        assert.equal(seekPose(root, 8), 8);
+        assert.ok(lamp.quaternion.angleTo(start) < 1e-6, "and goes round");
         assert.equal(seekPose(root, 4), 4);
       }
     });
@@ -365,19 +393,23 @@ describe("the Snowbound scenes", () => {
       }
     });
 
-  it("lights the village penguin's face with a cone from above and before it", async () => {
+  it("lights the village wanderer's face with a cone from above and before it", async () => {
     const { sceneInfoOf } = await converter();
-    const { Vector3 } = await import("three");
+    const { Box3, Quaternion, Vector3 } = await import("three");
     const script = example("village-night");
-    const bird = blockOf(script, "penguin");
-    const tall = bird.height?.[0] ?? 0;
-    const [x = 0, y = 0, z = 0] = bird.position ?? [];
-    // It faces +Z, turned by its yaw (in half-turns); its face is about three
-    // quarters of the way up.
-    const turn = (bird.yaw?.[0] ?? 0) * Math.PI;
-    const faces = new Vector3(Math.sin(turn), 0, Math.cos(turn));
-    const face = new Vector3(x, y + 0.72 * tall, z);
-    const feet = new Vector3(x, y, z);
+    const root = await sceneOf("village-night");
+    const figure = root.getObjectByName(WANDERER);
+    const eye = root.getObjectByName(WANDERER + " eye");
+    assert.ok(figure && eye, "a figure with a face");
+    // It is modelled facing +Z about its feet, and turned as its block is;
+    // its face is where its eyes are.
+    const feet = figure.getWorldPosition(new Vector3());
+    const faces = new Vector3(0, 0, 1)
+      .applyQuaternion(figure.getWorldQuaternion(new Quaternion()))
+      .setY(0)
+      .normalize();
+    const face = new Box3().setFromObject(eye).getCenter(new Vector3());
+    assert.ok(face.y > feet.y + 0.8, "the face is well above the feet");
     const cones = (
       sceneInfoOf(await sceneOf("village-night")).lights ?? []
     ).filter((l) => {
@@ -389,7 +421,7 @@ describe("the Snowbound scenes", () => {
       // The face well inside the cone, the feet within it.
       return off(face) < 0.5 * half && off(feet) < half;
     });
-    assert.equal(cones.length, 1, "one cone on the penguin");
+    assert.equal(cones.length, 1, "one cone on the wanderer");
     const toLight = new Vector3().copy(cones[0]?.position ?? face).sub(face);
     assert.ok(toLight.y > 0, "from above");
     assert.ok(toLight.clone().normalize().dot(faces) > 0.3, "from before it");
@@ -434,7 +466,7 @@ describe("the Snowbound scenes", () => {
       root.traverse((part) => {
         if (!(part as import("three").Mesh).isMesh) return;
         for (let up = part.parent; up && up !== root; up = up.parent)
-          if (up.name) return; // (Inside a cottage, a fir or a penguin.)
+          if (up.name) return; // (Inside a cottage, a fir or a named figure.)
         const box = new Box3().setFromObject(part);
         const size = box.getSize(new Vector3());
         if (size.y > 3 * Math.max(size.x, size.z) && box.min.y < 1)
@@ -449,16 +481,27 @@ describe("the Snowbound scenes", () => {
         );
       }
       assert.equal(posts.length > 0, name !== "village-night", "posts");
-      // A penguin's feet are on the snow where it stands, and all of it
-      // (lantern and pole too) is in the frame.
-      for (const part of root.children.filter((p) => p.name === "penguin")) {
-        const ground = snow(part.position.x, part.position.z);
+      // The village's wanderer stands with its feet on the snow, and all of
+      // it (lantern and pole too) is in the frame.
+      const figure = root.getObjectByName(WANDERER);
+      assert.equal(!!figure, name === "village-night", "a wanderer");
+      if (figure) {
+        const at = figure.getWorldPosition(new Vector3());
+        const ground = snow(at.x, at.z);
         assert.ok(
-          Math.abs(part.position.y - ground) < 0.1,
-          `the penguin is at ${part.position.y}, the snow ${ground}`,
+          Math.abs(at.y - ground) < 0.1,
+          `the wanderer is at ${at.y}, the snow ${ground}`,
         );
-        const reach = await reachOf(part, camera);
-        assert.ok(reach < 1, `the penguin reaches ${reach} of the frame`);
+        const lowest = new Box3().setFromObject(figure).min.y;
+        assert.ok(
+          Math.abs(lowest - ground) < 0.15,
+          `its feet are at ${lowest}, the snow ${ground}`,
+        );
+        const reach = await reachOf(figure, camera);
+        assert.ok(
+          reach > 0.1 && reach < 1,
+          `the wanderer reaches ${reach} of the frame`,
+        );
       }
     });
 
@@ -487,7 +530,9 @@ describe("the Snowbound scenes", () => {
       // lays between them. (A fir or a cottage before a gap does not close
       // it: the next camera sees round it.)
       const ground = root.children.filter(
-        (part) => !["cottage", "snowpine", "penguin"].includes(part.name),
+        (part) =>
+          !["cottage", "snowpine"].includes(part.name) &&
+          !part.getObjectByName(WANDERER),
       );
       const ray = new Raycaster();
       let looked = 0;

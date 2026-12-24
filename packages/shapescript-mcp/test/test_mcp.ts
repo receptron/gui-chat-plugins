@@ -424,8 +424,6 @@ describe("the tools", () => {
       ["firs", "snowpine"],
       ["雪山の稜線", "ridge"],
       ["alpine mountains", "ridge"],
-      ["ペンギン", "penguin"],
-      ["penguin with a lantern", "penguin"],
     ] as const) {
       const answer = wordsOf(await callTool("search_features", { query }));
       assert.ok(answer.startsWith(block + " {\n"), query);
@@ -436,6 +434,29 @@ describe("the tools", () => {
       });
       assert.ok(!built.isError, query + " " + wordsOf(built));
     }
+    // A penguin is no built-in: the catalog has none, no query answers with
+    // one, and a script that writes the block is refused as an unknown shape.
+    assert.doesNotMatch(JSON.stringify(features), /penguin|ペンギン/i);
+    assert.doesNotMatch(
+      wordsOf(await callTool("list_features", {})),
+      /penguin|ペンギン/i,
+    );
+    assert.ok((await callTool("get_feature", { name: "penguin" })).isError);
+    for (const query of ["penguin", "ペンギン", "penguin with a lantern"])
+      assert.doesNotMatch(
+        wordsOf(await callTool("search_features", { query })),
+        /penguin \{/,
+        query,
+      );
+    assert.doesNotMatch(
+      wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
+      /\bpenguin \{/,
+    );
+    const refused = await callTool(CHECK_TOOL, {
+      script: "penguin {\n  height 2\n}",
+    });
+    assert.equal((refused.structuredContent as { ok: boolean }).ok, false);
+    assert.match(wordsOf(refused), /Unknown shape: penguin/);
     for (const [query, match] of [
       ["ocean", /water \{/],
       ["雲", /cirrus/],

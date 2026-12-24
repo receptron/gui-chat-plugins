@@ -6,12 +6,10 @@ import type { PoseEffect } from "./pose";
 import { snowfield, snowCap } from "./snowfield";
 import { cottage } from "./cottage";
 import { snowpine, ridge } from "./winterNature";
-import { penguin } from "./penguin";
 import type { SceneField, Expression } from "./types";
 
 /** The winter blocks: each is built by a module of its own from its fields. */
-export type WinterKind =
-  "snowfield" | "cottage" | "snowpine" | "ridge" | "penguin";
+export type WinterKind = "snowfield" | "cottage" | "snowpine" | "ridge";
 export type NatureKind =
   | import("./sky").SkyKind
   | "water"
@@ -34,7 +32,6 @@ export function nature(
   if (kind === "cottage") return cottage(fields, read, snowCap) satisfies Built;
   if (kind === "snowpine") return snowpine(fields, read) satisfies Built;
   if (kind === "ridge") return ridge(fields, read) satisfies Built;
-  if (kind === "penguin") return penguin(fields, read) satisfies Built;
   if (kind === "grass" && fields.some((f) => f.name === "type"))
     return turf(fields, read);
   if (kind === "tree" || kind === "grass")
