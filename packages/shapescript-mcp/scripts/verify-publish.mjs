@@ -115,6 +115,16 @@ try {
         }
         if (m.method === "tools/call") {
           window.calls.push(m.params);
+          // (A host whose user is not connected: what the server answers.)
+          if (window.signedOut)
+            return send({
+              id: m.id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: "Sign in." }],
+                _meta: { "mcp/www_authenticate": ['Bearer error="x"'] },
+              },
+            });
           const result =
             m.params.arguments.part || window.calls.length !== 1
               ? {
@@ -270,8 +280,25 @@ try {
     acceptLicense: true,
     part: { name: "Borealis", category: "sky", tags: [] },
   });
+  // Not connected: the dialog names the product as a host lists it.
+  await frame.click(".publish-actions button:last-child");
+  await kit("Unsigned");
+  await page.evaluate(() => (window.signedOut = true));
+  await frame.click("#publication fieldset + label input");
+  await frame.click(submit);
+  const status = "#publication [role=status]";
+  await frame.waitForFunction(
+    (status) => document.querySelector(status)?.textContent,
+    { timeout: 4000 },
+    status,
+  );
+  assert.equal(
+    await frame.$eval(status, (el) => el.textContent),
+    "Connect Mulmo3D with X in ChatGPT, then try again.",
+  );
+  assert.equal(await frame.title(), "A 3D model — Mulmo3D");
   console.log(
-    "Publish confirmation, cancellation, texture, conflict, update, shader definitions and public link OK",
+    "Publish confirmation, cancellation, texture, conflict, update, shader definitions, public link and sign-in prompt OK",
   );
 } finally {
   await browser.close();

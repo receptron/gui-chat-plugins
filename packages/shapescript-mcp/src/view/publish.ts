@@ -309,8 +309,8 @@ export function publishDialog(
         const message = result.content?.find((c) => c.type === "text")?.text;
         status.textContent = result._meta?.["mcp/www_authenticate"]
           ? tr(
-              "Connect ShapeScript with X in ChatGPT, then try again.",
-              "ChatGPT で ShapeScript に X でログインし、再度お試しください。",
+              "Connect Mulmo3D with X in ChatGPT, then try again.",
+              "ChatGPT で Mulmo3D に X でログインし、再度お試しください。",
             )
           : message ||
             tr("Publication was declined.", "公開が拒否されました。");

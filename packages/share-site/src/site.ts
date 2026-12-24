@@ -47,6 +47,11 @@ export const YOMISCRIPT = "/mcp/yomiscript";
 export const SHAPESCRIPT = "/mcp/shapescript";
 export const SHAPESCRIPT_BEFORE = "/mcp";
 
+/** What the 3D server is called where people read its name (a host's
+ *  connector list, the front page). Its addresses, tools and scopes keep the
+ *  name it began with, ShapeScript: hosts have them. */
+export const MULMO3D = "Mulmo3D";
+
 /** The site, as the parts that sign people in and keep what they share are
  *  told of it. */
 export const siteOf = (
@@ -69,7 +74,7 @@ export const siteOf = (
   servers: [
     {
       path: SHAPESCRIPT,
-      name: "ShapeScript",
+      name: MULMO3D,
       about:
         "3D models written as text, shown in the conversation to turn, read and download as USDZ, GLB or STL.",
     },
@@ -85,7 +90,7 @@ export const siteOf = (
       : []),
     // Kept for the hosts that have it: not offered to a new one.
     // It is also what a host means that names no server, as it was then.
-    { path: SHAPESCRIPT_BEFORE, name: "ShapeScript", unnamed: true },
+    { path: SHAPESCRIPT_BEFORE, name: MULMO3D, unnamed: true },
   ],
   kinds,
   consent: {
