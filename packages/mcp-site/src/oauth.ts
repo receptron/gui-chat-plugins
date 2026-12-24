@@ -32,7 +32,8 @@ const startOf = (site: Site): string => `${site.key}o_`;
 const isToken = (site: Site, sent: string): boolean =>
   sent.startsWith(startOf(site)) &&
   /^[A-Za-z0-9]{48}$/.test(sent.slice(startOf(site).length));
-const MOST_REDIRECTS = 5;
+/** Six: Gemini registers six callbacks at once (three hosts, two paths). */
+const MOST_REDIRECTS = 6;
 const MOST_ADDRESS = 512;
 const MOST_NAME = 80;
 /** So many hosts may register in a day: each is a row, and anybody may ask. */
