@@ -22,6 +22,7 @@ import {
   describeShapeReport,
   describeSkeletons,
   describeStage,
+  auroraAzimuthOf,
   parseShapeScript,
   poseModelAt,
   poseTimeOf,
@@ -123,6 +124,10 @@ import {
   searchParts,
   getPart,
   example,
+  swatch,
+  previewNote,
+  SWATCH,
+  type PreviewType,
   resolveParts,
   preparePart,
   reference,
@@ -1203,6 +1208,10 @@ type Built =
        *  so has no picture: the motions it asks for, and the shared avatars'
        *  refs, when it places any. */
       standIn?: { motions: string[]; avatars?: string[] };
+      /** Where the built scene's aurora stands, as the engine evaluated it
+       *  (radians from -Z toward +X): for aiming a shader's swatch. Internal,
+       *  and in no answer. */
+      auroraAzimuth?: number;
     };
 
 /** What goes to the view of a model that built: `_meta.shape`. A model that
@@ -1430,6 +1439,7 @@ async function build(
     const pose = poseModelAt(group, time);
     const info = sceneInfoOf(group);
     const report = shapeReportOf(group);
+    const auroraAzimuth = auroraAzimuthOf(group);
     const lines = [
       ...(pose ? [describePoseAt(pose)] : []),
       ...(standing
@@ -1546,6 +1556,7 @@ async function build(
       textures,
       ...(pose ? { pose } : {}),
       ...(standing ? { standIn: standing } : {}),
+      ...(auroraAzimuth !== undefined ? { auroraAzimuth } : {}),
     };
   } finally {
     release(group);
@@ -1802,7 +1813,9 @@ async function share(
       if (preview.textures["texture.png"]) partUsesMap = true;
       if (!preview.report.size || preview.skipped.length)
         return failed(
-          "Part must draw standalone geometry without missing resources.",
+          part.shader
+            ? "Shader must draw alone without missing resources."
+            : "Part must draw standalone geometry without missing resources.",
         );
     } catch (error) {
       return failed(String(error));
@@ -1907,7 +1920,9 @@ async function share(
   const title = titled(given.title);
   return text(
     [
-      ...(part ? ["Reusable part " + reference(part)] : []),
+      ...(part
+        ? [`Reusable ${part.shader ? "shader" : "part"} ${reference(part)}`]
+        : []),
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
         : `"${title}" is shared at ${address} — anybody with that address can turn it${built.standIn ? " and read its source" : ", read its source and download it"}.`,
@@ -2312,9 +2327,54 @@ async function dispatch(
         { fontFetch: calling.env.fontFetch },
       );
       if (!preview.ok) return failed(preview.error.message);
-      return withPicture(JSON.stringify(info), preview, {
-        structuredContent: { ...info, size: preview.report.size },
-      });
+      if (!part.shader)
+        return withPicture(JSON.stringify(info), preview, {
+          structuredContent: { ...info, size: preview.report.size },
+        });
+      // A shader: one frame from a real renderer where there is one. Without
+      // it, or when it fails, the answer still comes and says what it lacks.
+      const { time, ...frame } = SWATCH[part.shader];
+      let png: Uint8Array | undefined;
+      let why = "this server has no browser to draw it with";
+      if (calling.env.animation)
+        try {
+          const drawn = await calling.env.animation({
+            kind: "frames",
+            script: swatch(part, part.shader, preview.auroraAzimuth),
+            textures: preview.textures,
+            times: [time],
+            ...frame,
+          });
+          if (drawn.kind !== "frames" || !drawn.png?.length)
+            throw new Error("no frame came back");
+          png = drawn.png;
+        } catch {
+          // What it failed with is the deployment's own (a path, an address,
+          // a key in a message) and goes in no answer.
+          why = "the renderer failed";
+        }
+      const previewType: PreviewType = png
+        ? "swatch"
+        : part.shader === "aurora"
+          ? "none"
+          : "approximate";
+      const answer = {
+        ...info,
+        previewType,
+        preview: previewNote(part.shader, previewType, why),
+      };
+      const more = {
+        structuredContent: { ...answer, size: preview.report.size },
+      };
+      if (previewType === "approximate")
+        return withPicture(JSON.stringify(answer), preview, more);
+      return {
+        content: [
+          { type: "text", text: JSON.stringify(answer) },
+          ...(png ? [pictured(png)] : []),
+        ],
+        ...more,
+      };
     }
     if (
       usesMap(name) &&
@@ -3107,9 +3167,13 @@ async function present(
     !user?.blocked &&
     (!built.textures["texture.png"] || env.textureStore)
   ) {
-    const parts = partDirectives(String(script)).exports.map((e) => e.name);
+    const exported = partDirectives(String(script)).exports;
+    const parts = exported.map((e) => e.name);
+    // (Every name is in `parts`: the shaders among them are named again.)
+    const shaderParts = exported.filter((e) => e.shader).map((e) => e.name);
     meta.shape.publish = {
       ...(parts.length ? { parts } : {}),
+      ...(shaderParts.length ? { shaderParts } : {}),
       ...(draft ? { draft } : {}),
       ...(user?.handle ? { author: user.handle } : {}),
       ...(env.glb ? { modelId: args.model_id } : {}),

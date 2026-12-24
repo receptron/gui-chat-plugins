@@ -8,6 +8,7 @@ import {
   RefractionSpec,
   ToonSpec,
   MaterialExpr,
+  SceneField,
   SceneNode,
 } from "./types";
 import { GRAIN_RING, type Grain } from "./grain";
@@ -95,7 +96,14 @@ export interface MaterialValue {
 
 export type RGBA = [number, number, number, number];
 
+/** `define Borealis aurora { … }`: a sky's aurora fields, as numbers. */
+export interface AuroraValue {
+  kind: "aurora";
+  fields: SceneField[];
+}
+
 export type ObjectValue =
+  | AuroraValue
   | RangeValue
   | FunctionValue
   | MaterialValue

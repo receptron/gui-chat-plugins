@@ -1066,6 +1066,87 @@ revision gets a new number (1.0, 2.0, …). Search returns the current revision.
 Hidden, unlisted or deleted works cannot supply new imports. Saved scenes
 retain the resolved definitions and credits, including nested dependencies.
 
+### Reusable shaders
+
+A part can also be a shader: a material, or an aurora for a sky. It is written
+with ShapeScript's own properties alone (no GLSL, no JavaScript), exported at
+the top level, and used in the same script. `material` is a synonym for `shader`.
+
+```shapescript
+export define Frost shader {
+  color .8 .9 1
+  roughness .35
+  glow .05 .1 .2
+  noise color #ffffff bump .4 scale 2 seed 3
+}
+sphere {
+  material Frost
+}
+```
+
+```shapescript
+export define Borealis aurora {
+  intensity .8
+  curtains 3
+}
+sky {
+  aurora Borealis
+  duration 12
+}
+cube {
+  position 0 -.05 0
+  size 4 .1 4
+}
+```
+
+It is published the same way, opted in with the unchanged
+`part: {name:"Frost", category:"Ice", tags:["winter"]}`, and gets a pinned
+version like any part. An import keeps its syntax; the alias is then a material
+for any number of shapes, or a sky's aurora, each further sky field on a line of
+its own.
+
+```shapescript
+import "alice/frost@1.0" as Ice
+import "alice/borealis@1.0" as Lights
+sphere {
+  material Ice
+}
+cube {
+  position 2 0 0
+  material Ice
+}
+sky {
+  aurora Lights
+  duration 12
+}
+```
+
+`search_parts` and `get_part` answer each part with `kind` (`"shape"` or
+`"shader"`) and, for a shader, `shader` (`"material"` or `"aurora"`).
+`search_parts` takes an optional `kind` to find only one of them. Parts from
+before have no `shader` and are shapes. `get_part` answers a shader with its
+`usage`, and with `previewType` and a `preview` note that say what its picture
+is:
+
+| `previewType` | The picture                                                                                                                                                                                                                                                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `swatch`      | One small frame from the deployment's real renderer (`McpEnv.animation`): a material on a lit sphere over a floor (256×256, with its published PNG), an aurora at 3 s over a star field (384×256), the camera tipped up and turned to the `azimuth` the engine evaluated for the block. The job is the record's block and fixed lines. |
+| `approximate` | A material where there is no renderer, or it failed: the four views, without its full shading. The note begins `APPROXIMATE FALLBACK` and says why.                                                                                                                                                                                    |
+| `none`        | An aurora where there is no renderer, or it failed: no picture, since the four views draw no sky and would show only a ground. The note begins `NO PICTURE` and says how to draw it with `render_frames`.                                                                                                                              |
+
+A renderer that fails never fails `get_part`, and the note says only that it
+failed: nothing of its error is answered. A shape's answer is as before,
+with neither field. `scripts/verify-shader-parts.ts` shares both kinds in a
+local SQLite, saves each real swatch and a scene importing both, with
+`puppeteerAnimationHost` and no network:
+`yarn workspace @gui-chat-plugin/shapescript-mcp tsx scripts/verify-shader-parts.ts [out dir]`.
+
+A shown model's `publish` lists every export in `parts`, and the shaders among
+them again in `shaderParts`, for the Publish dialog to tell them apart. As with
+any part, updating the work without `part` takes it out of the catalog: saved
+scenes keep the definition they were built with, and its name stays its first
+work's.
+
 ### Textured parts (View r40)
 
 Publish an exported definition that uses `texture "texture.png"` directly or

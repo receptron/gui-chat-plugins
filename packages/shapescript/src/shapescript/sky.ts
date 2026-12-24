@@ -190,6 +190,14 @@ export function curtainFolds(phase: number) {
   });
 }
 
+/** Where a built scene's aurora stands, as its `azimuth` came to after the
+ *  script was evaluated: radians from -Z toward +X. Undefined without a sky
+ *  that draws one. Reads the numbers only: nothing is made for a GPU. */
+export function auroraAzimuthOf(source: THREE.Object3D): number | undefined {
+  const air = skies.get(source);
+  return air && air.aurora.x > 0 ? air.shimmer.z : undefined;
+}
+
 export function skyOf(source: THREE.Object3D) {
   const air = skies.get(source);
   if (!air) return;

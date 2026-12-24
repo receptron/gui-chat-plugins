@@ -10,9 +10,12 @@ import {
   SHOW_TOOL,
   serve,
   shapeKind,
+  type AnimationHost,
   type McpEnv,
   type ToolResult,
 } from "../src/index";
+import type { FramesJob } from "../src/animation";
+import { swatch } from "../src/parts";
 import {
   challengeOf,
   LICENSE,
@@ -1818,6 +1821,28 @@ light { color 0.5 }`;
     category: "vehicles",
   });
   assert.match(wordsOf(list), /golf-cart@1.0/);
+  // A shape's record has no `shader`, as every record from before: a shape.
+  const [cart] = list.structuredContent?.parts as Record<string, unknown>[];
+  assert.equal(cart?.kind, "shape");
+  assert.ok(cart && !("shader" in cart));
+  assert.equal(
+    db.raw.prepare("SELECT json_extract(part,'$.shader') AS s FROM works").get()
+      ?.s,
+    null,
+  );
+  assert.deepEqual(
+    [
+      (await tool(env, "search_parts", { kind: "shape" })).structuredContent
+        ?.parts,
+      (await tool(env, "search_parts", { kind: "shader" })).structuredContent
+        ?.parts,
+    ],
+    [list.structuredContent?.parts, []],
+  );
+  assert.equal(
+    "shaderParts" in (shown._meta?.shape as { publish: object }).publish,
+    false,
+  );
   const inspected = await tool(env, "get_part", { ref });
   assert.match(wordsOf(inspected), /bodyColor/);
   const consumer =
@@ -1936,6 +1961,619 @@ it("part publication is opt-in and requires an independent, licensed definition"
     ).isError,
     true,
   );
+});
+
+/** What a shared work's page was given: the source written and the script built. */
+async function pageOf(env: McpEnv, shared: ToolResult) {
+  const html = await (
+    await at(env, new URL(String(shared.structuredContent?.url)).pathname)
+  ).text();
+  return JSON.parse(
+    html.split('id="shared">')[1]?.split("</script>")[0] ?? "",
+  ) as { source?: string; script: string };
+}
+const partsIn = async (env: McpEnv, args: Record<string, unknown> = {}) =>
+  (await tool(env, "search_parts", args)).structuredContent?.parts as Record<
+    string,
+    unknown
+  >[];
+
+const imagesOf = (result: ToolResult): string[] =>
+  result.content.flatMap((one) => (one.type === "image" ? [one.data] : []));
+const SWATCH_PNG = btoa("swatch");
+/** What a renderer's own failure may hold, and no answer may. */
+const RENDERER_SECRET =
+  "connect ECONNREFUSED wss://chrome.internal:9222/?token=sk-live-123 at /srv/render/host.js:41";
+const LEAK = /ECONNREFUSED|chrome\.internal|sk-live|host\.js|token=/;
+/** A renderer that records its jobs and answers one frame, or fails. */
+const swatchHost = (fails = false) => {
+  const jobs: FramesJob[] = [];
+  const animation: AnimationHost = async (job) => {
+    if (job.kind === "frames") jobs.push(job);
+    if (fails) throw new Error(RENDERER_SECRET);
+    return {
+      kind: "frames",
+      png: new TextEncoder().encode("swatch"),
+      frames: [{ requested: 0, time: 0 }],
+      duration: 0,
+    };
+  };
+  return { jobs, animation };
+};
+
+it("publishes a material shader, finds it by kind and imports the pinned version on several shapes", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  const frost = `shader {
+ color .8 .9 1
+ roughness .35
+ glow .05 .1 .2
+ noise color #ffffff bump .4 scale 2 seed 3
+}`;
+  const scene = (block: string) => `export define Frost ${block}
+export define Lamp {
+ sphere {
+ size .5
+ }
+}
+sphere {
+ material Frost
+}
+cube {
+ position 2 0 0
+ material Frost
+}
+Lamp {
+ position -2 0 0
+}`;
+  const part = { name: "Frost", category: "Ice", tags: ["winter"] };
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "Frost", script: scene(frost) },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  // (Every export is in `parts`; the shaders among them are named again.)
+  const offered = (
+    shown._meta?.shape as {
+      publish: { parts: string[]; shaderParts?: string[] };
+    }
+  ).publish;
+  assert.deepEqual(offered.parts, ["Frost", "Lamp"]);
+  assert.deepEqual(offered.shaderParts, ["Frost"]);
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: shown.structuredContent?.draft, part, acceptLicense: true },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/frost@1.0",
+    id = published.structuredContent?.id;
+  assert.equal(published.structuredContent?.partRef, ref);
+  assert.match(wordsOf(published), /Reusable shader Alice_3D\/frost@1\.0/);
+  const usage = `import "${ref}" as Frost\nsphere {\n material Frost\n}`;
+  const found = await partsIn(env, { kind: "shader" });
+  assert.equal(found.length, 1);
+  assert.deepEqual(
+    {
+      ref: found[0]?.ref,
+      kind: found[0]?.kind,
+      shader: found[0]?.shader,
+      usage: found[0]?.usage,
+      category: found[0]?.category,
+    },
+    { ref, kind: "shader", shader: "material", usage, category: "Ice" },
+  );
+  assert.deepEqual(await partsIn(env, { kind: "shape" }), []);
+  assert.equal((await partsIn(env)).length, 1);
+  assert.equal((await partsIn(env, { query: "material" })).length, 1);
+  assert.equal(
+    (await tool(env, "search_parts", { kind: "aurora" })).isError,
+    true,
+  );
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "shader");
+  assert.equal(inspected.structuredContent?.shader, "material");
+  assert.equal(inspected.structuredContent?.usage, usage);
+  assert.deepEqual(inspected.structuredContent?.options, []);
+  assert.ok(inspected.structuredContent?.size);
+  // (No renderer here: the four views, flagged as the approximation they are.)
+  assert.equal(inspected.structuredContent?.previewType, "approximate");
+  assert.match(
+    String(inspected.structuredContent?.preview),
+    /^APPROXIMATE FALLBACK: .*no browser.*render_frames/,
+  );
+  assert.equal(imagesOf(inspected).length, 1);
+  // With one, a single real frame of it on a lit sphere, and nothing else.
+  const host = swatchHost();
+  const drawn = await tool({ ...env, animation: host.animation }, "get_part", {
+    ref,
+  });
+  assert.equal(drawn.isError, undefined, wordsOf(drawn));
+  assert.deepEqual(imagesOf(drawn), [SWATCH_PNG]);
+  assert.doesNotMatch(wordsOf(drawn), /four views|APPROXIMATE/i);
+  assert.equal(drawn.structuredContent?.previewType, "swatch");
+  assert.match(String(drawn.structuredContent?.preview), /real WebGL frame/);
+  assert.equal(drawn.structuredContent?.usage, usage);
+  assert.deepEqual(
+    drawn.structuredContent?.size,
+    inspected.structuredContent?.size,
+  );
+  assert.equal(host.jobs.length, 1);
+  const job = host.jobs[0] as FramesJob;
+  assert.deepEqual([job.times, job.width, job.height], [[0], 256, 256]);
+  assert.ok(job.script.startsWith(`export define Frost ${frost}\nsphere {`));
+  assert.match(job.script, /\nlight \{[^]*\ncamera \{\n position /);
+  assert.doesNotMatch(job.script, /https?:|import /);
+  // A renderer that fails does not fail the answer: the flagged fallback.
+  const failing = await tool(
+    { ...env, animation: swatchHost(true).animation },
+    "get_part",
+    { ref },
+  );
+  assert.equal(failing.isError, undefined, wordsOf(failing));
+  assert.equal(failing.structuredContent?.previewType, "approximate");
+  assert.match(
+    String(failing.structuredContent?.preview),
+    /^APPROXIMATE FALLBACK: .*\(the renderer failed\)/,
+  );
+  // (What it failed with is the deployment's own: none of it is answered.)
+  assert.doesNotMatch(JSON.stringify(failing), LEAK);
+  assert.equal(failing.structuredContent?.usage, usage);
+  assert.equal(imagesOf(failing).length, 1);
+  assert.notDeepEqual(imagesOf(failing), [SWATCH_PNG]);
+
+  // Somebody else pins it, on two shapes, under a name of their own.
+  const consumer = `import "${ref}" as Ice
+sphere {
+ material Ice
+}
+cube {
+ position 2 0 0
+ material Ice
+}`;
+  const linked = (block: string, from = ref) =>
+    consumer
+      .replace(ref, from)
+      .replace(
+        `import "${from}" as Ice`,
+        `// @part ${from} (CC BY 4.0)\npart define Ice ${block}`,
+      );
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Icy", script: consumer },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    bob.env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    bob.token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  for (const response of [placed, saved]) {
+    const view = response._meta?.shape as { source: string; script: string };
+    assert.equal(view.source, consumer);
+    assert.equal(view.script, linked(frost));
+  }
+  const page = await pageOf(bob.env, saved);
+  assert.equal(page.source, consumer);
+  assert.equal(page.script, linked(frost));
+
+  // A new version, written with the synonym: 1.0 stays what it was.
+  const softer = frost
+    .replace("shader {", "material {")
+    .replace("roughness .35", "roughness .6");
+  const changed = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      update: id,
+      title: "Frost",
+      script: scene(softer),
+      part,
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(
+    changed.structuredContent?.partRef,
+    "Alice_3D/frost@2.0",
+    wordsOf(changed),
+  );
+  assert.deepEqual(
+    (await partsIn(env)).map((one) => [one.ref, one.shader]),
+    [["Alice_3D/frost@2.0", "material"]],
+  );
+  const again = async (script: string) => {
+    const result = await tool(
+      bob.env,
+      PRESENT_TOOL,
+      { title: "Icy again", script },
+      bob.token,
+    );
+    assert.equal(result.isError, undefined, wordsOf(result));
+    return (result._meta?.shape as { script: string }).script;
+  };
+  assert.equal(await again(consumer), linked(frost));
+  assert.equal(
+    await again(consumer.replace(ref, "Alice_3D/frost@2.0")),
+    linked(softer, "Alice_3D/frost@2.0"),
+  );
+
+  // Updated without `part`, it leaves the catalog: nothing new imports it,
+  // and what was saved with it still has it whole.
+  const withdrawn = await tool(
+    env,
+    SHARE_TOOL,
+    { update: id, title: "Frost", script: scene(softer), acceptLicense: true },
+    token,
+  );
+  assert.equal(withdrawn.isError, undefined, wordsOf(withdrawn));
+  assert.equal(withdrawn.structuredContent?.partRef, undefined);
+  assert.deepEqual(await partsIn(env), []);
+  assert.equal((await tool(env, "get_part", { ref })).isError, true);
+  assert.equal(
+    (
+      await tool(
+        bob.env,
+        PRESENT_TOOL,
+        { title: "Icy", script: consumer },
+        bob.token,
+      )
+    ).isError,
+    true,
+  );
+  const reopened = await tool(bob.env, SHOW_TOOL, {
+    shape: saved.structuredContent?.id,
+  });
+  assert.equal(reopened.isError, undefined, wordsOf(reopened));
+  assert.equal(
+    (reopened._meta?.shape as { script: string }).script,
+    linked(frost),
+  );
+  // Its name is still its first work's, whatever kind the next one is.
+  const taken = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "A shape called Frost",
+      script: "export define Frost {\n cube\n}\nFrost",
+      part: { name: "Frost" },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(taken.isError, true);
+  assert.match(wordsOf(taken), /Part name in use/);
+});
+
+it("publishes an aurora and imports it into a sky", async () => {
+  const { env, token, db } = await member();
+  const aurora = `aurora {
+ intensity .8
+ curtains 3
+ azimuth .5
+ seed 43
+}`;
+  const ground = "cube {\n position 0 -.05 0\n size 4 .1 4\n}";
+  const script = `export define Borealis ${aurora}
+sky {
+ aurora Borealis
+ duration 12
+}
+${ground}`;
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "Night", script },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.deepEqual(
+    (shown._meta?.shape as { publish: Record<string, unknown> }).publish
+      .shaderParts,
+    ["Borealis"],
+  );
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      draft: shown.structuredContent?.draft,
+      part: { name: "Borealis", tags: ["night"] },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/borealis@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "shader");
+  assert.equal(inspected.structuredContent?.shader, "aurora");
+  assert.equal(
+    inspected.structuredContent?.usage,
+    `import "${ref}" as Borealis\nsky {\n aurora Borealis\n}`,
+  );
+  // (No renderer here: no picture of a ground alone, and how to get one.)
+  assert.ok(inspected.structuredContent?.size);
+  assert.equal(inspected.structuredContent?.previewType, "none");
+  assert.match(
+    String(inspected.structuredContent?.preview),
+    /^NO PICTURE: .*no browser.*render_frames/,
+  );
+  assert.deepEqual(imagesOf(inspected), []);
+  assert.doesNotMatch(wordsOf(inspected), /four views of/i);
+  // With one: the sky itself, the camera tipped up and turned to its azimuth.
+  const host = swatchHost();
+  const drawn = await tool({ ...env, animation: host.animation }, "get_part", {
+    ref,
+  });
+  assert.equal(drawn.isError, undefined, wordsOf(drawn));
+  assert.deepEqual(imagesOf(drawn), [SWATCH_PNG]);
+  assert.equal(drawn.structuredContent?.previewType, "swatch");
+  assert.match(String(drawn.structuredContent?.preview), /real WebGL frame/);
+  assert.equal(
+    drawn.structuredContent?.usage,
+    inspected.structuredContent?.usage,
+  );
+  const job = host.jobs[0] as FramesJob;
+  assert.deepEqual([job.times, job.width, job.height], [[3], 384, 256]);
+  assert.ok(
+    job.script.startsWith(
+      `export define Borealis ${aurora}\nsky {\n aurora Borealis\n stars 1\n duration 12\n}`,
+    ),
+  );
+  assert.match(
+    job.script,
+    /camera \{\n position 0 1 0\n target 10 5\.5 0\n fov \.3\n\}$/,
+  );
+  const failing = await tool(
+    { ...env, animation: swatchHost(true).animation },
+    "get_part",
+    { ref },
+  );
+  assert.equal(failing.isError, undefined, wordsOf(failing));
+  assert.equal(failing.structuredContent?.previewType, "none");
+  assert.match(
+    String(failing.structuredContent?.preview),
+    /^NO PICTURE: .*\(the renderer failed\).*render_frames/,
+  );
+  assert.doesNotMatch(JSON.stringify(failing), LEAK);
+  // (Where the aurora stands is for the camera alone: in no answer.)
+  assert.doesNotMatch(
+    JSON.stringify([inspected, drawn, failing]),
+    /auroraAzimuth/,
+  );
+  assert.deepEqual(imagesOf(failing), []);
+  assert.deepEqual(
+    (await partsIn(env, { query: "aurora", kind: "shader" })).map(
+      (one) => one.ref,
+    ),
+    [ref],
+  );
+  const consumer = `import "${ref}" as Lights
+sky {
+ aurora Lights
+ duration 12
+}
+${ground}`;
+  const placed = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "North", script: consumer },
+    token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  const linked = consumer.replace(
+    `import "${ref}" as Lights`,
+    `// @part ${ref} (CC BY 4.0)\npart define Lights ${aurora}`,
+  );
+  const page = await pageOf(env, saved);
+  assert.equal(page.source, consumer);
+  assert.equal(page.script, linked);
+  assert.equal((placed._meta?.shape as { script: string }).script, linked);
+  // Taken off its maker's page, or hidden, it supplies no new import.
+  const id = String(published.structuredContent?.id);
+  db.raw.prepare("UPDATE works SET listed=0 WHERE id=?").run(id);
+  assert.equal((await tool(env, "get_part", { ref })).isError, true);
+  assert.deepEqual(await partsIn(env), []);
+  db.raw.prepare("UPDATE works SET listed=1, hidden=1 WHERE id=?").run(id);
+  assert.equal(
+    (await tool(env, PRESENT_TOOL, { title: "North", script: consumer }, token))
+      .isError,
+    true,
+  );
+  const reopened = await tool(env, SHOW_TOOL, {
+    shape: saved.structuredContent?.id,
+  });
+  assert.equal(reopened.isError, undefined, wordsOf(reopened));
+  assert.equal((reopened._meta?.shape as { script: string }).script, linked);
+});
+
+it("turns an aurora's swatch to the azimuth the engine evaluated, however the block writes it", async () => {
+  const { env, token } = await member();
+  const host = swatchHost();
+  /** Shares one aurora and asks for it: where its swatch's camera looks. */
+  const targetOf = async (name: string, block: string): Promise<string> => {
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      {
+        title: name,
+        script: `export define ${name} ${block}\nsky {\n aurora ${name}\n}\ncube`,
+      },
+      token,
+    );
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    const published = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        draft: shown.structuredContent?.draft,
+        part: { name },
+        acceptLicense: true,
+      },
+      token,
+    );
+    assert.equal(published.isError, undefined, wordsOf(published));
+    const before = host.jobs.length;
+    const drawn = await tool(
+      { ...env, animation: host.animation },
+      "get_part",
+      { ref: published.structuredContent?.partRef },
+    );
+    assert.equal(drawn.isError, undefined, wordsOf(drawn));
+    assert.equal(drawn.structuredContent?.previewType, "swatch");
+    assert.doesNotMatch(JSON.stringify(drawn), /auroraAzimuth/);
+    // (One job for one picture: nothing is drawn twice to find the angle.)
+    assert.equal(host.jobs.length, before + 1);
+    const { script } = host.jobs[before] as FramesJob;
+    assert.ok(script.startsWith(`export define ${name} ${block}\nsky {`));
+    const found =
+      /\ncamera \{\n position 0 1 0\n target ([^\n]+)\n fov \.3\n\}$/.exec(
+        script,
+      );
+    assert.ok(found, script);
+    return found[1] as string;
+  };
+  // The whole block on one line.
+  assert.equal(await targetOf("Inline", "aurora { azimuth 1 }"), "0 5.5 10");
+  // An expression, among comments that name other angles.
+  assert.equal(
+    await targetOf(
+      "Sum",
+      "aurora {\n // azimuth 0\n azimuth (.25 + .25) // azimuth 1\n}",
+    ),
+    "10 5.5 0",
+  );
+  assert.equal(
+    await targetOf("Minus", "aurora {\n intensity 1\n azimuth -1 / 2\n}"),
+    "-10 5.5 0",
+  );
+  // None written: the engine's own, toward -Z.
+  assert.equal(
+    await targetOf("Plain", "aurora {\n curtains 2\n}"),
+    "0 5.5 -10",
+  );
+});
+
+it("aims a swatch's camera at any evaluated azimuth", () => {
+  const part = {
+    path: "a/b",
+    version: 1,
+    name: "B",
+    category: "",
+    tags: [],
+    // (The block's text is not read: only the angle given.)
+    block: "aurora {\n azimuth 1.5\n}",
+    options: [],
+    shader: "aurora" as const,
+  };
+  const targetOf = (azimuth?: number) =>
+    /target ([^\n]+)\n/.exec(swatch(part, "aurora", azimuth))?.[1];
+  for (const [turns, target] of [
+    [0, "0 5.5 -10"],
+    [0.25, "7.071 5.5 -7.071"],
+    [0.5, "10 5.5 0"],
+    [1, "0 5.5 10"],
+    [1.5, "-10 5.5 0"],
+    [2, "0 5.5 -10"],
+    [-0.5, "-10 5.5 0"],
+    [-0.75, "-7.071 5.5 7.071"],
+    [-2, "0 5.5 -10"],
+  ] as const)
+    assert.equal(targetOf(turns * Math.PI), target, String(turns));
+  assert.equal(targetOf(), "0 5.5 -10");
+  assert.equal(targetOf(Number.NaN), "0 5.5 -10");
+  // A material's takes no angle and has its own camera.
+  assert.match(
+    swatch({ ...part, shader: "material" }, "material", 1),
+    /sphere \{\n material B\n\}[^]*target 0 -\.03 0/,
+  );
+});
+
+it("refuses a shader that is not a plain, top-level, opted-in definition", async () => {
+  const { env, token } = await member();
+  const refused = async (script: string, name = "Bad") => {
+    const result = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "Bad", script, part: { name }, acceptLicense: true },
+      token,
+    );
+    assert.equal(result.isError, true, script);
+  };
+  const ball = "\nsphere {\n material Bad\n}";
+  // No code of the author's own in a shader.
+  await refused(
+    'export define Bad shader {\n fragment "void main(){}"\n}' + ball,
+  );
+  await refused(
+    'export define Bad aurora {\n script "alert(1)"\n}\nsky {\n aurora Bad\n}\ncube',
+  );
+  // No scene settings, and nothing but the one published file.
+  await refused(
+    "export define Bad shader {\n color 1 0 0\n light {\n color 1\n }\n}" +
+      ball,
+  );
+  await refused('export define Bad shader {\n texture "other.png"\n}' + ball);
+  // At the top level, and the name asked for.
+  await refused("cube {\n export define Bad shader {\n color 1 0 0\n }\n}");
+  await refused("export define Good shader {\n color 1 0 0\n}\ncube");
+  // A shader is published as a part only when asked.
+  const plain = "export define Good shader {\n color 1 0 0\n}";
+  const ordinary = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Red",
+      script: plain + "\nsphere {\n material Good\n}",
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(ordinary.isError, undefined, wordsOf(ordinary));
+  assert.deepEqual(await partsIn(env), []);
+  // One kind is not used as another, and an import names its version.
+  const good = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Red again",
+      script: plain + "\nsphere {\n material Good\n}",
+      part: { name: "Good" },
+      fresh: true,
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(good.isError, undefined, wordsOf(good));
+  const ref = good.structuredContent?.partRef;
+  for (const script of [
+    `import "${ref}" as Red\nsky {\n aurora Red\n}\ncube`,
+    'import "Alice_3D/good" as Red\nsphere {\n material Red\n}',
+    'import "Alice_3D/good@9.0" as Red\nsphere {\n material Red\n}',
+  ])
+    assert.equal(
+      (await tool(env, PRESENT_TOOL, { title: "Wrong", script }, token))
+        .isError,
+      true,
+      script,
+    );
 });
 
 it("pins a decal to a part version and copies its PNG into nested publications", async () => {

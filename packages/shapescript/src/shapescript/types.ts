@@ -490,6 +490,11 @@ export interface TransformNode {
 
 export interface DefineNode {
   part?: "export" | "import";
+  /** `define Frost shader { … }` (a part's may say `material`) or `define
+   *  Borealis aurora { … }`: a value that reads nothing outside its braces.
+   *  A material's is `value`; an aurora's is `fields`. */
+  shader?: "material" | "aurora";
+  fields?: SceneField[];
   type: "define";
   name: string;
   value?: Expression; // For variable definitions, or a function's result expression

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Export `auroraAzimuthOf(group)`: the azimuth of a built scene's aurora as evaluated, in radians from -Z toward +X, or undefined without one. It reads numbers only and creates nothing for a GPU.
+
 - Redraw the aurora as winding layered curtains with a narrow green lower edge, tall fading rays and pink and violet accents, computed in closed form. `sky { aurora 1 }` keeps working and looks different; `aurora { intensity, curtains, altitude, spread, turbulence, rays, speed, azimuth, seed }` shapes it.
 
 - Add overlay kinetic text (`by`, `stagger`, `rise`, `slide`, `pop`), 2D shapes, charts, counters, safe areas per aspect, fixed images (`image "name"`) and labels that follow a named part (`anchor`, `offset`). Export `overlayFrame`, `overlayAnchorPoint`, `reviewOverlays` (text that collides or leaves the frame), `findTextureAsset` and `textureFromAsset` for viewers. See OVERLAYS.md.

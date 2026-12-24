@@ -2535,7 +2535,17 @@ export class Converter {
           node.kind === "rainbow"
         ) {
           const air = (this.atmosphere ??= new Atmosphere());
-          const effect = air.add(node.kind, node.fields, (...args) =>
+          // `aurora Borealis`, a defined aurora: its fields, as a block's.
+          const fields = node.fields.flatMap((field) => {
+            const value =
+              field.name === "aurora" && field.value.type === "identifier"
+                ? this.symbols.get(field.value.name)
+                : undefined;
+            return isObjectValue(value) && value.kind === "aurora"
+              ? value.fields
+              : [field];
+          });
+          const effect = air.add(node.kind, fields, (...args) =>
             this.fieldNumbers(...args),
           );
           if (effect) this.naturalEffects.push(effect);
@@ -7018,6 +7028,14 @@ export class Converter {
   private handleDefine(node: DefineNode): void {
     // A value or a function is the evaluator's; a custom shape block is kept
     // here, since its body is scene nodes.
+    if (node.shader) {
+      // Evaluated where only the built-ins are, so it means the same anywhere.
+      this.symbols.set(
+        node.name,
+        this.symbols.isolated(() => this.shaderValue(node)),
+      );
+      return;
+    }
     if (this.evaluator.define(node)) return;
     if (node.body !== undefined || node.options !== undefined) {
       // Custom shape definition: define shape { ... }
@@ -7025,6 +7043,26 @@ export class Converter {
       // Note: We cast to Value since SymbolTable expects Value, but we know it's a DefineNode
       this.symbols.set(node.name, node as unknown as Value);
     }
+  }
+
+  /** A `define … shader { … }` as a material, or a `define … aurora { … }`
+   *  as the fields a `sky` reads, each a number a sky of its own accepts. */
+  private shaderValue(node: DefineNode): Value {
+    if (!node.fields) return this.evaluator.evaluate(node.value as Expression);
+    const read = (...args: [string, Expression, number]) =>
+      this.fieldNumbers(...args);
+    const fields: SceneField[] = [
+      { name: "aurora.", value: { type: "number", value: 1 } },
+      ...node.fields.map(({ name, value }) => ({
+        name: "aurora." + name,
+        value: {
+          type: "number" as const,
+          value: Number(read(name, value, 1)[0]),
+        },
+      })),
+    ];
+    new Atmosphere().add("sky", fields, read);
+    return { kind: "aurora", fields };
   }
 
   private convertCustomShape(node: CustomShapeNode): THREE.Object3D | null {
