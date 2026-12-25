@@ -1176,6 +1176,22 @@ Cart {
 }
 ```
 
+`get_part`'s `size` is the part alone as it was measured when it was shared:
+publishing builds the export by itself and keeps that build's size in the part
+version, for every part (a shape, a textured part, a terrain part, a material,
+an aurora, particles, water and clouds). `get_part` answers it from the version
+without building the part or reading its PNG or terrain ZIP, with the same
+fields and under the same visibility as before: a part of a hidden work, of one
+off its maker's page, of a blocked maker or of a deleted work is not answered.
+Only the server writes that size. `part` takes `name`, `category` and `tags`,
+and a `size` sent with it is not kept. A version published before this, or one
+whose kept size is not three finite numbers of zero or more, is measured as
+before, by reading and validating its file and building it. So `get_part` no
+longer says whether a new version's file is still readable: publishing, an
+`import` of the part and a request for the file itself (`asset=terrain`,
+`partTerrainZip`) read and validate it every time. No migration: the size is
+in the version's own record.
+
 The server resolves up to eight import declarations per script before building
 or saving. Keep the expanded script within 200,000 bytes. Reuse the alias for
 additional instances. Define helpers and import dependencies inside the

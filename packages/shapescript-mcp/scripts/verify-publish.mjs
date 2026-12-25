@@ -109,6 +109,15 @@ try {
                 },
               },
             });
+          // A model whose file is published with it, as the server says so.
+          window.filed = (title, publish) =>
+            send({
+              method: "ui/notifications/tool-result",
+              params: {
+                content: [],
+                _meta: { shape: { title, script: "cube", publish } },
+              },
+            });
           window.present();
         }
         if (m.method === "tools/call") {
@@ -124,7 +133,9 @@ try {
               },
             });
           const result =
-            m.params.arguments.part || window.calls.length !== 1
+            m.params.arguments.part ||
+            window.unshared ||
+            window.calls.length !== 1
               ? {
                   content: [],
                   structuredContent: { shared: true, url, title: "Vase" },
@@ -226,17 +237,9 @@ try {
   const part = "#publication fieldset select";
   const reuseLabel = () =>
     frame.$eval(reuse, (el) => el.parentElement.textContent);
-  const kit = async (title, shaderParts, shaderTypes) => {
-    await page.evaluate(
-      (title, names, types) => {
-        window.calls = [];
-        window.parts(title, names, types);
-      },
-      title,
-      shaderParts,
-      shaderTypes,
-    );
-    await frame.waitForFunction(
+  /** The dialog of the model now shown, once it is the one with this title. */
+  const opened = (title) =>
+    frame.waitForFunction(
       (title) => {
         const shown = document.querySelector("#publication input")?.value;
         if (shown === title) return true;
@@ -247,6 +250,17 @@ try {
       { timeout: 8000, polling: 100 },
       title,
     );
+  const kit = async (title, shaderParts, shaderTypes) => {
+    await page.evaluate(
+      (title, names, types) => {
+        window.calls = [];
+        window.parts(title, names, types);
+      },
+      title,
+      shaderParts,
+      shaderTypes,
+    );
+    await opened(title);
     return frame.$$eval(part + " option", (all) =>
       all.map((o) => [o.value, o.text]),
     );
@@ -310,6 +324,66 @@ try {
     acceptLicense: true,
     part: { name: "Borealis", category: "sky", tags: [] },
   });
+  // A file published with the model is said whole. An imported part's
+  // terrain is the server's to copy: no id is sent for it, whatever came.
+  const disclosure = "#publication > p";
+  const filed = async (title, publish) => {
+    await frame.click(".publish-actions button:last-child");
+    await page.evaluate(
+      (title, publish) => {
+        window.calls = [];
+        // (Nothing of this title is shared yet: no conflict is answered.)
+        window.unshared = true;
+        window.filed(title, publish);
+      },
+      title,
+      publish,
+    );
+    await opened(title);
+    const words = await frame.$eval(disclosure, (el) => el.textContent);
+    await frame.click(agree);
+    await frame.click(submit);
+    await frame.waitForSelector("#publication input[readonly]", {
+      timeout: 4000,
+    });
+    const sent = await page.evaluate(() => window.calls);
+    assert.equal(sent.length, 1);
+    return [words, sent[0].arguments];
+  };
+  const modelId = "c".repeat(32);
+  const round = { title: "Round", draft, acceptLicense: true };
+  assert.deepEqual(
+    await filed("Round", { author: "artist", draft, partTerrain: true }),
+    [
+      "@artist · Anyone can download the imported part's entire terrain ZIP, with routing metadata, and view the source.",
+      round,
+    ],
+  );
+  assert.deepEqual((await filed("Links", { partTerrain: true, modelId }))[1], {
+    title: "Links",
+    script: "cube",
+    acceptLicense: true,
+  });
+  assert.deepEqual(
+    await filed("Course", { author: "artist", partTerrain: false, modelId }),
+    [
+      "@artist · Anyone can download the entire terrain ZIP, with routing metadata, and view the source.",
+      {
+        title: "Course",
+        script: "cube",
+        acceptLicense: true,
+        model_id: modelId,
+      },
+    ],
+  );
+  assert.deepEqual(await filed("Chair", { author: "artist", modelId }), [
+    "@artist · Anyone can download the entire GLB or terrain ZIP and view the source.",
+    { title: "Chair", script: "cube", acceptLicense: true, model_id: modelId },
+  ]);
+  assert.deepEqual(await filed("Box", { author: "artist" }), [
+    "@artist · Anyone can view the model and its source.",
+    { title: "Box", script: "cube", acceptLicense: true },
+  ]);
   // Not connected: the dialog names the product as a host lists it.
   await frame.click(".publish-actions button:last-child");
   await kit("Unsigned");
@@ -337,19 +411,20 @@ try {
     native = "ok",
     locale = "en",
     fast = false,
+    publish = {},
   }) => {
     const page = await browser.newPage();
     await page.setViewport({ width: 400, height: 500 });
     await page.setRequestInterception(true);
     page.on("request", (request) => request.abort());
     await page.evaluate(
-      ({ view, url, serverTools, bridge, native, locale, fast }) => {
+      ({ view, url, serverTools, bridge, native, locale, fast, publish }) => {
         const frame = document.createElement("iframe");
         frame.style = "border:none;width:100%;height:480px";
         document.body.style.margin = "0";
         window.nativeCalls = [];
         window.bridgeCalls = [];
-        const shape = { title: "Cube", script: "cube", publish: {} };
+        const shape = { title: "Cube", script: "cube", publish };
         const shared = {
           title: "Cube",
           shared: true,
@@ -445,7 +520,7 @@ try {
         );
         document.body.append(frame);
       },
-      { view, url, serverTools, bridge, native, locale, fast },
+      { view, url, serverTools, bridge, native, locale, fast, publish },
     );
     const frame = page.frames()[1];
     await frame.waitForSelector("#publish", { timeout: 8000 });
@@ -561,8 +636,38 @@ try {
   assert.deepEqual(await host.counts(), [0, 0]);
   await host.page.close();
 
+  // The whole archive is said in the user's language too, and on the bridge
+  // no id goes for an imported part's terrain.
+  for (const [publish, words] of [
+    [
+      { partTerrain: true, modelId },
+      "公開にはXでログインしてください。部品の地形ZIP（ルーティング情報を含む）の全内容とソースコードが公開されます。",
+    ],
+    [
+      { partTerrain: false, modelId },
+      "公開にはXでログインしてください。地形ZIP（ルーティング情報を含む）の全内容とソースコードが公開されます。",
+    ],
+  ]) {
+    host = await chatgpt({ locale: "ja", publish });
+    await host.stopped();
+    assert.equal(
+      await host.frame.$eval(disclosure, (el) => el.textContent),
+      words,
+    );
+    await host.page.close();
+    host = await chatgpt({ bridge: "direct", locale: "ja", publish });
+    assert.equal(await host.link(), url);
+    assert.deepEqual(await host.page.evaluate(() => window.bridgeCalls), [
+      {
+        name: "share_shapescript",
+        arguments: publish.partTerrain ? cube : { ...cube, model_id: modelId },
+      },
+    ]);
+    await host.page.close();
+  }
+
   console.log(
-    "Publish confirmation, cancellation, texture, conflict, update, shader definitions, public link, sign-in prompt, ChatGPT bridge routing and single-call failures OK",
+    "Publish confirmation, cancellation, texture, conflict, update, shader definitions, terrain archive disclosure, public link, sign-in prompt, ChatGPT bridge routing and single-call failures OK",
   );
 } finally {
   await browser.close();

@@ -39,6 +39,7 @@ import {
   textureAssetToJson,
 } from "@gui-chat-plugin/shapescript";
 import { readMap, type TextureStore } from "../src/upload";
+import { partsCatalog, PARTS_API } from "../src/partsApi";
 
 function memoryStore(): TextureStore {
   const objects = new Map<string, Uint8Array>();
@@ -3969,9 +3970,17 @@ it("publishes a terrain part pinned to its archive, and gives it to whoever impo
   assert.equal(modelUrlOf(shown), pinnedUrl(one?.id, key));
   assert.match(wordsOf(shown), /part's published terrain/);
   assert.match(wordsOf(shown), /omit model_id/);
-  const dialog = (shown._meta?.shape as { publish?: { modelId?: string } })
-    .publish;
+  // The dialog is told the whole archive is published, with no id to send.
+  const publishOf = (result: ToolResult) =>
+    (
+      result._meta?.shape as {
+        publish?: { modelId?: string; partTerrain?: boolean };
+      }
+    ).publish;
+  const dialog = publishOf(shown);
   assert.equal(dialog?.modelId, undefined);
+  assert.equal(dialog?.partTerrain, true);
+  assert.ok(dialog && !("modelId" in dialog));
   const draft = shown.structuredContent?.draft;
   assert.ok(draft);
   assert.equal(
@@ -3999,10 +4008,29 @@ it("publishes a terrain part pinned to its archive, and gives it to whoever impo
     (await partTerrainZip(db, store, two?.partRef))?.bytes,
     second,
   );
-  assert.equal(
-    modelUrlOf(await them(PRESENT_TOOL, { draft })),
-    pinnedUrl(one?.id, key),
+  const reopened = await them(PRESENT_TOOL, { draft });
+  assert.equal(modelUrlOf(reopened), pinnedUrl(one?.id, key));
+  assert.deepEqual(
+    [publishOf(reopened)?.partTerrain, publishOf(reopened)?.modelId],
+    [true, undefined],
   );
+  // An archive of the user's own is theirs to send, and said to be a ZIP; an
+  // ordinary scene says nothing of either.
+  const own = await uploadZip(them, second);
+  const mine = publishOf(
+    fine(
+      await them(PRESENT_TOOL, {
+        title: "Mine",
+        script: `terrain {\n${TERRAIN_LINES}\n}`,
+        model_id: own,
+      }),
+    ),
+  );
+  assert.deepEqual([mine?.partTerrain, mine?.modelId], [false, own]);
+  const plain = publishOf(
+    fine(await them(PRESENT_TOOL, { title: "Box", script: "cube" })),
+  );
+  assert.ok(plain && !("partTerrain" in plain) && !("modelId" in plain));
   // Shared, the scene has the definition inline and a copy of the archive.
   const refused = await them(SHARE_TOOL, {
     draft,
@@ -4047,6 +4075,299 @@ it("publishes a terrain part pinned to its archive, and gives it to whoever impo
     modelUrlOf(await me(PRESENT_TOOL, { title: "Stay", script: again })),
     pinnedUrl(resort?.id, nested?.key ?? ""),
   );
+});
+
+/** A store that counts what is read of its public files. */
+function countingStore(inner: TextureStore) {
+  const counted = {
+    reads: 0,
+    store: {
+      ...inner,
+      shared: async (key: string) => {
+        counted.reads++;
+        return inner.shared(key);
+      },
+    } as TextureStore,
+  };
+  return counted;
+}
+
+it("answers get_part with the size kept in its version, reading no file", async () => {
+  const alice = await member();
+  const { db } = alice;
+  const bob = await member(BOB, db);
+  const counted = countingStore(privateStore());
+  const store = (alice.env.textureStore = bob.env.textureStore = counted.store);
+  const [me, them] = [callsAs(alice), callsAs(bob)];
+  const [first, second] = [
+    await surveyZip([0, 1, 2, 3]),
+    await surveyZip([0, 10, 20, 30]),
+  ];
+  const kept = (ref: unknown) => {
+    const [path, version] = String(ref).split("@");
+    const row = db.raw
+      .prepare("SELECT data FROM part_versions WHERE path=? AND version=?")
+      .get(String(path), parseInt(String(version)));
+    return JSON.parse(String(row?.data)) as Record<string, unknown>;
+  };
+  const keep = (ref: unknown, data: Record<string, unknown>) => {
+    const [path, version] = String(ref).split("@");
+    db.raw
+      .prepare("UPDATE part_versions SET data=? WHERE path=? AND version=?")
+      .run(JSON.stringify(data), String(path), parseInt(String(version)));
+  };
+  const without = (data: Record<string, unknown>) => {
+    const { size: _size, ...rest } = data;
+    return rest;
+  };
+  /** `get_part` as anybody asks it, and how many public files it read. */
+  const inspect = async (ref: unknown) => {
+    const before = counted.reads;
+    const result = await them("get_part", { ref });
+    return { result, reads: counted.reads - before };
+  };
+  const script = `export define Links {\n terrain {\n${TERRAIN_LINES}\n }\n}\nLinks`;
+  // A size the caller sends is not the part's: the schema has no such field,
+  // and what is kept is what this server measured.
+  const claimed = [9, 9, 9];
+  const links = {
+    title: "Links",
+    script,
+    part: { name: "Links", size: claimed },
+    acceptLicense: true,
+  };
+  const one = fine(
+    await me(SHARE_TOOL, { ...links, model_id: await uploadZip(me, first) }),
+  ).structuredContent;
+  const ref = String(one?.partRef);
+  const record = kept(ref);
+  assert.equal(record.terrain, true);
+  const size = record.size as number[];
+  assert.equal(size.length, 3);
+  assert.ok(size.every((n) => Number.isFinite(n) && n >= 0));
+  assert.notDeepEqual(size, claimed);
+  assert.deepEqual(
+    (
+      JSON.parse(
+        String(
+          db.raw
+            .prepare("SELECT part FROM works WHERE id=?")
+            .get(String(one?.id))?.part,
+        ),
+      ) as { size: unknown }
+    ).size,
+    size,
+  );
+
+  // New metadata: the answer, with no file read.
+  const fast = await inspect(ref);
+  assert.equal(fast.reads, 0);
+  const answer = fine(fast.result).structuredContent;
+  assert.deepEqual(answer?.size, size);
+  assert.equal(answer?.terrain, true);
+  assert.deepEqual(Object.keys(answer ?? {}), [
+    "ref",
+    "terrain",
+    "name",
+    "kind",
+    "category",
+    "tags",
+    "author",
+    "license",
+    "workId",
+    "usage",
+    "options",
+    "size",
+    "preview",
+  ]);
+  assert.match(String(answer?.preview), UNSEEN);
+  // No size where parts are found, nor a key anywhere.
+  const [listed] = await partsIn(bob.env, { query: "links" });
+  assert.ok(listed && !("size" in listed));
+  assert.doesNotMatch(wordsOf(fast.result), /permanent\//);
+
+  // A version from before has none: built with its archive as it was, and
+  // answered the same, field for field.
+  keep(ref, without(record));
+  const legacy = await inspect(ref);
+  assert.ok(legacy.reads > 0);
+  assert.deepEqual(fine(legacy.result).structuredContent, answer);
+  assert.equal(wordsOf(legacy.result), wordsOf(fast.result));
+  // So is one whose size is not a size.
+  for (const bad of [
+    "2 3 2",
+    null,
+    [1, 2],
+    [1, 2, 3, 4],
+    [1, -2, 3],
+    [1, null, 3],
+    [1, "2", 3],
+    { 0: 1, 1: 2, 2: 3, length: 3 },
+  ]) {
+    keep(ref, { ...record, size: bad });
+    const again = await inspect(ref);
+    assert.ok(again.reads > 0, JSON.stringify(bad));
+    assert.deepEqual(fine(again.result).structuredContent, answer);
+  }
+  keep(ref, record);
+
+  // Each version answers its own: an update measures another archive.
+  const two = fine(
+    await me(SHARE_TOOL, {
+      ...links,
+      update: one?.id,
+      model_id: await uploadZip(me, second),
+    }),
+  ).structuredContent;
+  assert.equal(two?.partRef, "Alice_3D/links@2.0");
+  const later = await inspect(two?.partRef);
+  assert.equal(later.reads, 0);
+  const taller = fine(later.result).structuredContent?.size as number[];
+  assert.notDeepEqual(taller, size);
+  assert.deepEqual(taller, kept(two?.partRef).size);
+  keep(two?.partRef, without(kept(two?.partRef)));
+  assert.deepEqual(
+    fine((await inspect(two?.partRef)).result).structuredContent?.size,
+    taller,
+  );
+  const pinned = await inspect(ref);
+  assert.equal(pinned.reads, 0);
+  assert.deepEqual(fine(pinned.result).structuredContent, answer);
+
+  // The archive itself is read and validated whenever it is asked for: a
+  // kept size is no word for its bytes.
+  const key = String(record.textureKey);
+  const placed = `import "${ref}" as Course\nCourse`;
+  fine(await them(CHECK_TOOL, { script: placed }));
+  assert.deepEqual((await partTerrainZip(db, store, ref))?.bytes, first);
+  await store.publish(key, first.slice(0, -1));
+  assert.deepEqual(
+    fine((await inspect(ref)).result).structuredContent?.size,
+    answer?.size,
+  );
+  await assert.rejects(
+    partTerrainZip(db, store, ref),
+    /Invalid published part terrain/,
+  );
+  const broken = await them(CHECK_TOOL, { script: placed });
+  assert.equal(broken.isError, true);
+  assert.match(wordsOf(broken), /Invalid published part terrain/);
+  const raw = await partsCatalog(
+    new Request(
+      `${ORIGIN}${PARTS_API}?ref=${encodeURIComponent(ref)}&asset=terrain`,
+    ),
+    { db, textureStore: store },
+  );
+  assert.equal(raw.status, 404);
+  await store.publish(key, first);
+
+  // Offered as the part is, with a size or without: not off its maker's
+  // page, hidden, its maker blocked or its work deleted. Nothing is read.
+  for (const [off, on] of [
+    ["works SET listed=0", "works SET listed=1"],
+    ["works SET hidden=1", "works SET hidden=0"],
+    ["users SET blocked=1", "users SET blocked=0"],
+  ]) {
+    db.raw.exec("UPDATE " + off);
+    const gone = await inspect(ref);
+    assert.equal(gone.result.isError, true, off);
+    assert.equal(gone.result.structuredContent, undefined);
+    assert.doesNotMatch(wordsOf(gone.result), /"size"/);
+    assert.equal(gone.reads, 0);
+    db.raw.exec("UPDATE " + on);
+    assert.equal((await inspect(ref)).reads, 0);
+  }
+  for (const none of [
+    "Alice_3D/links",
+    "Alice_3D/links@3.0",
+    "Alice_3D/nine@1.0",
+  ])
+    assert.equal((await inspect(none)).result.isError, true);
+  db.raw.prepare("DELETE FROM works WHERE id=?").run(String(one?.id));
+  const deleted = await inspect(ref);
+  assert.equal(deleted.result.isError, true);
+  assert.equal(deleted.reads, 0);
+});
+
+it("keeps a measured size for a shape, a textured part and every shader", async () => {
+  const alice = await member();
+  const { env, db } = alice;
+  const counted = countingStore(memoryStore());
+  env.textureStore = counted.store;
+  const me = callsAs(alice);
+  const share = sharingAs(me);
+  const textures = [
+    {
+      name: "texture.png",
+      data: Buffer.from(
+        await encodePng(new Uint8Array(32).fill(80), 4, 2, 4),
+      ).toString("base64"),
+    },
+  ];
+  const refs = [
+    fine(
+      await share(
+        "export define Crate { cube {\n size 2 1 3\n} }\nCrate",
+        "Crate",
+      ),
+    ),
+    fine(
+      await share(
+        'export define Flag { cube {\n size 2 1 3\n texture "texture.png"\n} }\nFlag',
+        "Flag",
+        { fresh: true, textures },
+      ),
+    ),
+    fine(
+      await share(
+        "export define Frost shader {\n color .8 .9 1\n}\nsphere {\n material Frost\n}",
+        "Frost",
+      ),
+    ),
+    fine(
+      await share(
+        `export define Borealis aurora {\n intensity .8\n}\nsky {\n aurora Borealis\n}\n${FLOOR}`,
+        "Borealis",
+      ),
+    ),
+    ...(await Promise.all(
+      EFFECTS.map(async ({ name, block, usage }) =>
+        fine(await share(effectScene(name, block, usage), name)),
+      ),
+    )),
+  ].map((result) => String(result.structuredContent?.partRef));
+  assert.equal(refs.length, 4 + EFFECTS.length);
+  const rows = db.raw.prepare("SELECT path,data FROM part_versions").all();
+  assert.equal(rows.length, refs.length);
+  const stored = new Map(
+    rows.map((row) => [
+      String(row.path) + "@1.0",
+      JSON.parse(String(row.data)) as { size?: number[]; textureKey?: string },
+    ]),
+  );
+  assert.deepEqual(stored.get(refs[0] ?? "")?.size, [2, 1, 3]);
+  assert.deepEqual(stored.get(refs[1] ?? "")?.size, [2, 1, 3]);
+  assert.match(String(stored.get(refs[1] ?? "")?.textureKey), /\.png$/);
+  for (const ref of refs) {
+    const record = stored.get(ref);
+    assert.equal(record?.size?.length, 3, ref);
+    const before = counted.reads;
+    const answer = fine(await me("get_part", { ref })).structuredContent;
+    assert.equal(counted.reads, before, ref);
+    assert.deepEqual(answer?.size, record?.size, ref);
+    // Measured again as a version from before is, it is the same answer.
+    db.raw
+      .prepare(
+        "UPDATE part_versions SET data=json_remove(data,'$.size') WHERE path||'@1.0'=?",
+      )
+      .run(ref);
+    const legacy = fine(await me("get_part", { ref }));
+    assert.deepEqual(legacy.structuredContent, answer, ref);
+    assert.equal(counted.reads > before, Boolean(record?.textureKey), ref);
+    db.raw
+      .prepare("UPDATE part_versions SET data=? WHERE path||'@1.0'=?")
+      .run(JSON.stringify(record), ref);
+  }
 });
 
 it("publishes grass over a mesh surface as a part", async () => {
