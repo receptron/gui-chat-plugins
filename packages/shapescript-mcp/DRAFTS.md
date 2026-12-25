@@ -14,8 +14,8 @@ unknown tool, as before. Each declares `oauth2` only.
   `drafts: [{ draft, title, expiresAt }]`, newest first, and `truncated`.
 - `get_draft_info({ draft })` — answers the title, `expiresAt`, `playbackUrl`, `of`, `lines`,
   `bytes`, `imports` and `needsTexture`.
-- `get_draft_source({ draft, from?, to?, search? })` — answers `lines: [{ line, text, cut? }]`,
-  `totalLines`, `truncated` and `next`.
+- `get_draft_source({ draft, from?, to?, at?, search? })` — answers
+  `lines: [{ line, text, at?, more? }]`, `totalLines`, `truncated`, `next` and `nextAt`.
 - `edit_draft({ draft, edits: [{ old, new }], title? })`, with the files `present_shapescript`
   takes — answers what `present_shapescript` answers, for a **new** draft, plus `editedFrom`.
 
@@ -32,8 +32,20 @@ work; `list_drafts` and `get_draft_info` return no script text at all.
 `get_draft_source` reads the authoring source (`of: "source"`), or the kept script where the two
 are the same (`of: "script"`). Lines are numbered from 1; `from` and `to` are both inclusive.
 `search` is exact, case-sensitive text of one line: only the lines that contain it come back, at
-most 50. One call answers at most 24,000 bytes of text (always at least one line); when
-`truncated`, call again with `from: next`. A line over 2,000 characters is cut and marked `cut`.
+most 50 lines.
+
+Nothing is dropped. A line of up to 2,000 characters is one record, `{ line, text }`. A longer
+one comes as several records with the same `line`, each at most 2,000 characters: `at` is where
+its text starts in the line and `more: true` says the line goes on. Their texts joined in order
+are the line exactly, and the lines joined with `\n` are the source exactly. `at` counts UTF-16
+units, as a JavaScript string is indexed; a piece never ends between the two halves of one
+character, so each is whole UTF-8.
+
+One call answers at most 500 records and 24,000 bytes of `lines` (as JSON in UTF-8, so empty
+lines and escaped characters count for what they take; always at least one record). When
+`truncated`, call again with `from: next` and the same `to` and `search`, and with `at: nextAt`
+when `nextAt` is given: the call stopped inside line `next`, which is then also `to`. `at` must
+be 0 or such a `nextAt`; anything past the line's end or inside a character is refused.
 
 "Newest first" is by when a draft is kept until: the table has no other date, and a draft shown
 again on its day is new again.

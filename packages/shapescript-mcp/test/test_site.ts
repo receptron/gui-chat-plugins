@@ -19,6 +19,11 @@ import {
   type ToolResult,
 } from "../src/index";
 import type { FramesJob } from "../src/animation";
+import {
+  MOST_LINE_CHARS,
+  MOST_SOURCE_BYTES,
+  MOST_SOURCE_LINES,
+} from "../src/drafts";
 import { swatch } from "../src/parts";
 import {
   challengeOf,
@@ -1318,6 +1323,126 @@ describe("sharing a model", () => {
     await refused(ask(EDIT_DRAFT_TOOL, { draft: kept, edits }));
     assert.ok((await ask(LIST_DRAFTS_TOOL, {})).isError);
     assert.equal(countOf(db, "works"), 0);
+  });
+
+  it("reads a draft back exactly: long lines in pieces, and no call past its bounds", async () => {
+    const { env, token, db } = await member();
+    const draft = await drafted(env, token, "Long");
+    // A character outside the basic plane lies across the first piece's end,
+    // and what follows takes more bytes as JSON than it has characters.
+    const wide = `// ${"x".repeat(MOST_LINE_CHARS - 4)}😀${'あ"\\\t'.repeat(3000)}end`;
+    const authored = [
+      "// first",
+      wide,
+      ...Array.from({ length: 3000 }, () => ""),
+      `// ${"y".repeat(MOST_LINE_CHARS + 500)}`,
+      CUBE,
+    ].join("\n");
+    db.raw
+      .prepare("UPDATE drafts SET script = ? WHERE id = ?")
+      .run(authored, draft);
+    type Piece = {
+      totalLines: number;
+      to: number;
+      lines: { line: number; text: string; at?: number; more?: true }[];
+      truncated: boolean;
+      next?: number;
+      nextAt?: number;
+    };
+    /** Every line read, by its number, following `next` and `nextAt`. */
+    const read = async (more: object = {}) => {
+      const found = new Map<number, string>();
+      const open = new Set<number>();
+      let from = 1;
+      let at: number | undefined;
+      let calls = 0;
+      for (;;) {
+        assert.ok(++calls < 100, "the reading does not end");
+        const answer = await tool(
+          env,
+          DRAFT_SOURCE_TOOL,
+          { draft, ...more, from, ...(at === undefined ? {} : { at }) },
+          token,
+        );
+        assert.equal(answer.isError, undefined, wordsOf(answer));
+        const piece = answer.structuredContent as Piece;
+        assert.ok(piece.lines.length >= 1);
+        assert.ok(piece.lines.length <= MOST_SOURCE_LINES);
+        assert.ok(
+          Buffer.byteLength(JSON.stringify(piece.lines)) <= MOST_SOURCE_BYTES,
+        );
+        for (const record of piece.lines) {
+          const before = found.get(record.line);
+          // Each piece starts where the one before it ended.
+          assert.equal(record.at ?? 0, before?.length ?? 0);
+          assert.equal(before === undefined || open.has(record.line), true);
+          assert.ok(record.text.length <= MOST_LINE_CHARS);
+          assert.equal(
+            Buffer.from(record.text, "utf8").toString("utf8"),
+            record.text,
+          );
+          found.set(record.line, (before ?? "") + record.text);
+          if (record.more) open.add(record.line);
+          else open.delete(record.line);
+        }
+        // (A search may pass lines it does not answer with.)
+        const lastRead = piece.lines.at(-1)?.line ?? 0;
+        if ("search" in more) assert.ok(lastRead <= piece.to);
+        else assert.equal(lastRead, piece.to);
+        if (!piece.truncated) {
+          assert.equal(piece.next, undefined);
+          assert.equal(piece.nextAt, undefined);
+          assert.equal(open.size, 0);
+          return { found, calls, total: piece.totalLines };
+        }
+        // On from a line's start, or from inside the line just read.
+        assert.equal(piece.next, piece.to + (piece.nextAt ? 0 : 1));
+        from = piece.next ?? 0;
+        at = piece.nextAt;
+      }
+    };
+    const all = await read();
+    assert.equal(all.total, authored.split("\n").length);
+    assert.equal(
+      Array.from({ length: all.total }, (_, i) => all.found.get(i + 1)).join(
+        "\n",
+      ),
+      authored,
+    );
+    assert.ok(all.calls > 3000 / MOST_SOURCE_LINES);
+    // A short line is as it always was; a long one says where each piece is.
+    const head = (await tool(env, DRAFT_SOURCE_TOOL, { draft, to: 2 }, token))
+      .structuredContent as Piece;
+    assert.deepEqual(head.lines[0], { line: 1, text: "// first" });
+    assert.deepEqual(
+      [
+        head.lines[1]?.line,
+        head.lines[1]?.at,
+        head.lines[1]?.more,
+        head.lines[1]?.text.length,
+      ],
+      [2, 0, true, MOST_LINE_CHARS - 1],
+    );
+    assert.equal(head.lines[2]?.text.startsWith("😀"), true);
+    assert.doesNotMatch(JSON.stringify(head), /"cut"/);
+    // A search finds a line by text past its first piece, and gives all of it.
+    const sought = await read({ search: "end" });
+    assert.deepEqual([...sought.found.keys()], [2]);
+    assert.equal(sought.found.get(2), wide);
+    // Only where a piece can start.
+    for (const bad of [
+      { from: 2, at: MOST_LINE_CHARS },
+      { from: 2, at: wide.length },
+      { from: 1, at: 99 },
+      { from: 3, at: 1 },
+      { from: 2, at: -1 },
+      { from: 2, at: 1.5 },
+      { from: 2, at: "0" },
+    ])
+      assert.ok(
+        (await tool(env, DRAFT_SOURCE_TOOL, { draft, ...bad }, token)).isError,
+        JSON.stringify(bad),
+      );
   });
 
   it("edits a draft into a new one, shown as presenting shows it, and leaves the first", async () => {
