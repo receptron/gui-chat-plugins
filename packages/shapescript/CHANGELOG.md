@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix four scripts read wrongly without an error: `font "Noto Serif JP" 700` (the weight after the name, or an error with the line), `glow` on a shape kept as a value or built by a function, a `motion` or `key` calling a function of its own `animate`, and shape calls on consecutive lines of a function. See LANGUAGE-FIXES.md.
+- Add a sky gradient: `sky { horizon R G B / zenith R G B }` with an optional `mid` colour at `midHeight`, drawn by the sky's own shader under the sun, stars, aurora, clouds and rainbow. A sky without them is unchanged. See SKY-GRADIENT.md.
 
 - Export `auroraAzimuthOf(group)`: the azimuth of a built scene's aurora as evaluated, in radians from -Z toward +X, or undefined without one. It reads numbers only and creates nothing for a GPU.
 

@@ -4331,6 +4331,22 @@ places the sun below the horizon unless you supply `sun` explicitly.
 With a sun alone the stars and band both fade in at dusk. Tilt and azimuth
 are in half turns (−2 to 2). At zero azimuth look toward −Z and slightly up.
 An integer seed from −10000 to 10000 selects a repeatable artistic sky.
+
+**Sky gradient.** `horizon R G B` and `zenith R G B` in a `sky` paint it in
+the script's own colours, with an optional `mid R G B` at `midHeight` (0 the
+horizon, 1 overhead, default .35). The sun, stars, aurora, clouds and rainbow
+draw over it. See [SKY-GRADIENT.md](SKY-GRADIENT.md) and
+[cherry trees at dusk](examples/sky/sakura-dusk.shape).
+
+```shapescript
+sky {
+ horizon 1 .78 .6
+ mid 1 .62 .74
+ midHeight .3
+ zenith .34 .36 .72
+}
+```
+
 The stars are procedural and do not represent catalogued constellations.
 Clouds can obscure them and water can reflect them.
 

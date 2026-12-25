@@ -1,0 +1,52 @@
+// Cherry trees at dusk under a sky of the script's own colours: peach at the
+// horizon, pink a third of the way up, violet overhead. Frame at 16:9.
+// The low sun still draws its disc and glow where `sun` points; the colours
+// around it are the three below, whatever its height.
+sky {
+ horizon 1 .78 .6
+ mid 1 .62 .74
+ midHeight .3
+ zenith .34 .36 .72
+ sun -.5 .12 -1
+}
+camera {
+ position 0 1.5 11
+ target 0 2.6 0
+ fov .3
+}
+// The sky lights nothing: a warm key from the sun's side and a violet fill.
+light {
+ orientation 0 .6 .2
+ color 1 .8 .7 1.1
+ shadow true
+}
+light { color .6 .5 .8 .7 }
+// The lawn.
+cube {
+ position 0 -.25 -10
+ size 120 .5 80
+ color .3 .42 .26
+}
+// Three trees: a dark trunk and a crown of blossom in two pinks.
+for i in 0 to 2 {
+ cylinder {
+  position ((i - 1) * 4.2) 1.1 (-1 - i * (2 - i) * 1.5)
+  size .34 2.2 .34
+  color .2 .13 .12
+ }
+ sphere {
+  position ((i - 1) * 4.2) 3 (-1 - i * (2 - i) * 1.5)
+  size 3.2 2.3 3
+  color 1 .74 .82
+ }
+ sphere {
+  position ((i - 1) * 4.2 + .9) 3.5 (-.6 - i * (2 - i) * 1.5)
+  size 1.9 1.5 1.9
+  color 1 .84 .89
+ }
+ sphere {
+  position ((i - 1) * 4.2 - 1) 2.7 (-.5 - i * (2 - i) * 1.5)
+  size 1.8 1.4 1.8
+  color .98 .66 .76
+ }
+}
