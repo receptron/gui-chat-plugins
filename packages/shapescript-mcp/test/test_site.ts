@@ -4077,6 +4077,100 @@ it("publishes a terrain part pinned to its archive, and gives it to whoever impo
   );
 });
 
+// (Needs an engine whose `partDirectives().sceneOnly` reads `surface 9 water`
+// in a terrain as the surface's style, not as the scene's `water { … }`.)
+it("publishes a terrain part that styles surface 9 as water, and still refuses a water scene in the export", async () => {
+  const alice = await member();
+  const { db } = alice;
+  const bob = await member(BOB, db);
+  const store =
+    (alice.env.textureStore =
+    bob.env.textureStore =
+      privateStore());
+  const [me, them] = [callsAs(alice), callsAs(bob)];
+  const { zipSync } = await import("three/examples/jsm/libs/fflate.module.js");
+  const grid = [2, 2, 0.5, 0.5, 0, 0.5, 0, 0.5];
+  // A valid archive whose surface map has water (9) among its cells.
+  const archive = zipSync({
+    "terrain.json": new TextEncoder().encode(
+      JSON.stringify({ size: [2, 2], height: grid, surface: grid, datum: 0 }),
+    ),
+    "height.f32": new Uint8Array(new Float32Array([0, 1, 2, 3]).buffer),
+    "surface.u8": new Uint8Array([3, 9, 9, 4]),
+  });
+  const terrain = ` terrain {\n${TERRAIN_LINES}\n  surface 9 water\n }`;
+  const shared = await me(SHARE_TOOL, {
+    title: "Pond",
+    script: `export define Pond {\n${terrain}\n}\nPond`,
+    part: { name: "Pond" },
+    acceptLicense: true,
+    model_id: await uploadZip(me, archive),
+  });
+  assert.doesNotMatch(wordsOf(shared), /self-contained geometry/);
+  const pond = fine(shared).structuredContent;
+  const ref = String(pond?.partRef);
+  assert.equal(ref, "Alice_3D/pond@1.0");
+  const key = String(
+    db.raw
+      .prepare("SELECT asset_key FROM works WHERE id=?")
+      .get(String(pond?.id))?.asset_key,
+  );
+  assert.match(key, /^permanent\/[a-f0-9]{32}\.zip$/);
+  assert.deepEqual((await partTerrainZip(db, store, ref))?.bytes, archive);
+  const inspected = fine(await them("get_part", { ref })).structuredContent;
+  assert.equal(inspected?.terrain, true);
+  // Imported by another member, the pinned archive comes with no model_id,
+  // and the draft reopened is given the same one.
+  const modelUrlOf = (result: ToolResult) =>
+    (fine(result)._meta?.shape as { modelUrl?: string }).modelUrl;
+  const placed = `import "${ref}" as Pond\nPond`;
+  assert.equal(
+    fine(await them(CHECK_TOOL, { script: placed })).isError,
+    undefined,
+  );
+  const shown = await them(PRESENT_TOOL, { title: "Lake", script: placed });
+  assert.equal(modelUrlOf(shown), pinnedUrl(pond?.id, key));
+  assert.match(builtOf(shown), /surface 9 water/);
+  const draft = shown.structuredContent?.draft;
+  assert.ok(draft);
+  assert.equal(
+    modelUrlOf(await them(PRESENT_TOOL, { draft })),
+    pinnedUrl(pond?.id, key),
+  );
+  // The scene's water is still no part of an export, with or without the
+  // terrain beside it: the build refuses it before the part is looked at.
+  const sea = async (inside: string) => {
+    const refused = await me(SHARE_TOOL, {
+      title: "Sea",
+      script: `export define Sea {\n${inside}\n}\nSea`,
+      part: { name: "Sea" },
+      acceptLicense: true,
+      ...(inside.includes("terrain")
+        ? { model_id: await uploadZip(me, archive) }
+        : {}),
+    });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent?.partRef, undefined);
+    return wordsOf(refused);
+  };
+  for (const inside of [
+    `${terrain}\n water {\n  size 4 4\n }`,
+    " cube\n water {\n  size 4 4\n }",
+  ])
+    assert.match(
+      await sea(inside),
+      /water \(line \d+\) use up to 16 natural effects at the root|Parts must be self-contained geometry\./,
+    );
+  // A scene setting that does build is refused as before, now saying what an
+  // export may hold and where the rest belongs.
+  const said = await sea(" cube\n camera {\n  position 0 1 5\n }");
+  assert.match(said, /Parts must be self-contained geometry\./);
+  assert.match(said, /one terrain \{ … \} whose ZIP is sent as model_id/);
+  assert.match(said, /a water \{ … \} block/);
+  assert.match(said, /outside the export/);
+  assert.equal((await partsIn(alice.env, { query: "sea" })).length, 0);
+});
+
 /** A store that counts what is read of its public files. */
 function countingStore(inner: TextureStore) {
   const counted = {

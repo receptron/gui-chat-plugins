@@ -360,7 +360,8 @@ export async function preparePart(
     throw Error(
       shader
         ? SELF_CONTAINED
-        : 'Parts must be self-contained geometry. Use only texture "texture.png" and keep scene settings and other files outside the export.',
+        : // (The first sentence is the one from before, for whoever reads it.)
+          'Parts must be self-contained geometry. Inside the export use only shapes, texture "texture.png" as its one picture, or one terrain { … } whose ZIP is sent as model_id (surface lines such as surface 9 water are part of the terrain). Keep scene settings (camera, light, sky, a water { … } block, overlay, postprocess, physics, particles, sound and dialogue), vrm and model files, and any other file outside the export, in the scene that places the part.',
     );
   const slug = name
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
