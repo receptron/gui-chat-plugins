@@ -5593,7 +5593,10 @@ Hole {
   the scene or of another definition. The scene cannot name a definition's model.
 - The limits are the scene's: one `terrain` in all, wherever it is written, and 16
   natural effects counted for each placement. `terrain` draws the `terrain.zip` the
-  host supplied for the scene. A part carries no terrain data.
+  host supplied for the scene. Publishing a terrain part stores the full ZIP with
+  that version. The CLI and MCP retrieve it automatically for a pinned import.
+  The definition itself contains only the script, so keep the ZIP with a local
+  copy of an unpublished definition.
 - The other root blocks (`tree`, `water`, `sky`, `overlay`, `particles`, a camera, a
   light) still go at the root of the script.
 
