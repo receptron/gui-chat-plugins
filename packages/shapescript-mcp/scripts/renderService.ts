@@ -12,8 +12,11 @@ import {
 } from "node:http";
 import { textureAssetFromJson } from "@gui-chat-plugin/shapescript";
 import {
+  busyOf,
   frameSize,
   frameTimes,
+  MOST_FRAME_SIDE,
+  mostFrameSide,
   toBase64,
   type AnimationHost,
   type AnimationJob,
@@ -93,7 +96,16 @@ export function jobIn(value: unknown): AnimationJob | undefined {
   )
     return undefined;
   if (typeof width !== "number" || typeof height !== "number") return undefined;
-  const size = frameSize(width, height);
+  if (kind !== "frames" && !(kind === "review" && times === undefined))
+    return undefined;
+  const asked = kind === "frames" ? frameTimes(times) : undefined;
+  if (asked && !asked.ok) return undefined;
+  // (A picture of one time alone may be larger: the same rule as the tool's.)
+  const size = frameSize(
+    width,
+    height,
+    asked ? mostFrameSide(asked.value.length) : MOST_FRAME_SIDE,
+  );
   if (!size.ok) return undefined;
   const pictures = sent === undefined ? undefined : textures(sent);
   if (sent !== undefined && !pictures) return undefined;
@@ -132,10 +144,9 @@ export function jobIn(value: unknown): AnimationJob | undefined {
     ...size.value,
     ...(pictures ? { textures: pictures } : {}),
   };
-  if (kind === "review" && times === undefined) return { kind, ...scene };
-  if (kind !== "frames") return undefined;
-  const asked = frameTimes(times);
-  return asked.ok ? { kind, ...scene, times: asked.value } : undefined;
+  return asked
+    ? { kind: "frames", ...scene, times: asked.value }
+    : { kind: "review", ...scene };
 }
 
 /** The lines `value` asks to have said, or nothing. */
@@ -289,13 +300,35 @@ export function renderService({
       job = undefined;
     }
     if (!job) return reply(outgoing, 400, { error: "not a valid job" });
+    // Whoever asked may go before the answer (a timeout of its own, a closed
+    // connection): the job then leaves the line, or its browser is closed.
+    const asker = new AbortController();
+    const left = (): void => {
+      if (!outgoing.writableEnded) asker.abort();
+    };
+    outgoing.on("close", left);
     try {
-      reply(outgoing, 200, toWire(await host(job)));
+      const drawn = await host(job, { signal: asker.signal });
+      if (!asker.signal.aborted) reply(outgoing, 200, toWire(drawn));
     } catch (cause) {
+      // (Nobody is there to be told, and it is no failure of the renderer.)
+      if (asker.signal.aborted) return;
+      const busy = busyOf(cause);
+      if (busy) {
+        // Not begun, and not this job's fault: when to ask again, both as
+        // the header a platform or a client reads and in the body.
+        log(`busy: asked to return in ${busy.retryAfter} s`);
+        return reply(
+          outgoing,
+          503,
+          { error: "busy", retryAfter: busy.retryAfter },
+          { "retry-after": String(busy.retryAfter) },
+        );
+      }
       log(cause);
-      if (cause instanceof Error && cause.message.includes("is busy"))
-        return reply(outgoing, 503, { error: "busy" });
       reply(outgoing, 500, { error: "render failed" });
+    } finally {
+      outgoing.off("close", left);
     }
   };
 

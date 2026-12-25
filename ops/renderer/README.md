@@ -66,6 +66,8 @@ gcloud run deploy shapescript-render \
 
 `--allow-unauthenticated` は意図どおりです。認証はアプリ側の Bearer トークンで行います。
 
+レンダラーは内部に順番待ちの列(描画中1件+待機3件、待機は20秒まで)を持ち、満杯のときは `Retry-After` 付きの 503 を返します。`--concurrency=1` のままではこの列は使われず、混雑時は Cloud Run 自身の 429(`Retry-After` なし)になります。列を有効にするには `--concurrency=4` にします(描画は各インスタンスで常に1件ずつ)。`--timeout=160` は Worker 側の待ち時間 150 秒以上を保ってください。単一フレームの 1280px 対応はレンダラー側の検証も変わるため、Worker より先にレンダラーを更新します。詳細は `packages/shapescript-mcp/RENDER-REVIEW.md`。
+
 ## 4. Worker のデプロイ
 
 設定は `packages/share-site/worker/wrangler.toml`(`03c7d6d` 版)を使います。更新時も次を**必ず残してください**。

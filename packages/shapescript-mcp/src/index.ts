@@ -48,8 +48,11 @@ export {
 } from "./ani";
 export {
   serviceAnimationHost,
+  busyOf,
+  RendererBusyError,
   MOST_FRAMES,
   MOST_FRAME_SIDE,
+  MOST_SINGLE_FRAME_SIDE,
 } from "./animation";
 export type {
   AnimationHost,

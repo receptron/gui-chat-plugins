@@ -69,6 +69,7 @@ import {
   writesLibraryAni,
 } from "./libraryAni";
 import {
+  busyOf,
   describeFrameOverlays,
   describeReview,
   frameSize,
@@ -77,6 +78,8 @@ import {
   MOST_FRAME_SIDE,
   MOST_FRAME_TIME,
   MOST_FRAMES,
+  MOST_SINGLE_FRAME_SIDE,
+  mostFrameSide,
   reviewSize,
   type AnimationHost,
 } from "./animation";
@@ -991,7 +994,7 @@ const REVIEW_INPUT = {
 const framesTool = (drafts: boolean) => ({
   name: FRAMES_TOOL,
   title: "Look at a model at chosen times",
-  description: `Draws a model at up to ${MOST_FRAMES} times of its motion, as the user's view draws it (avatars, lights, textures and the opening camera), and returns ONE picture of them in tiles, in time order. Use it to see a movement: 0 is the pose it opens with. Its answer also warns, with the times, of frames almost all dark or white, clipped, or identical at different times, and of \`overlay\` text that leaves the frame or overlaps other text (at the tile's shape: pass \`width\` and \`height\` of the aspect to check). Advice to confirm in the picture. Shows and publishes nothing.${drafts ? ` Pass \`script\`, or \`draft\` (the user's own, from ${PRESENT_TOOL}).` : ""}`,
+  description: `Draws a model at up to ${MOST_FRAMES} times of its motion, as the user's view draws it (avatars, lights, textures and the opening camera), and returns ONE picture of them in tiles, in time order. Use it to see a movement: 0 is the pose it opens with. Its answer also warns, with the times, of frames almost all dark or white, clipped, or identical at different times, and of \`overlay\` text that leaves the frame or overlaps other text (at the tile's shape: pass \`width\` and \`height\` of the aspect to check). Advice to confirm in the picture. Tiles are at most ${MOST_FRAME_SIDE} pixels a side; to look closely at one moment pass a single time, which may be up to ${MOST_SINGLE_FRAME_SIDE} a side (1280×720, say). If it answers that the renderer is busy, nothing is wrong with the script: make the same call again after the seconds it names, without changing anything. Shows and publishes nothing.${drafts ? ` Pass \`script\`, or \`draft\` (the user's own, from ${PRESENT_TOOL}).` : ""}`,
   inputSchema: {
     type: "object",
     properties: {
@@ -1015,14 +1018,14 @@ const framesTool = (drafts: boolean) => ({
       width: {
         type: "integer",
         minimum: LEAST_FRAME_SIDE,
-        maximum: MOST_FRAME_SIDE,
-        description: "Of each tile, in pixels (512).",
+        maximum: MOST_SINGLE_FRAME_SIDE,
+        description: `Of each tile, in pixels (512). At most ${MOST_FRAME_SIDE} with two or more times, ${MOST_SINGLE_FRAME_SIDE} with one.`,
       },
       height: {
         type: "integer",
         minimum: LEAST_FRAME_SIDE,
-        maximum: MOST_FRAME_SIDE,
-        description: "Of each tile, in pixels (384).",
+        maximum: MOST_SINGLE_FRAME_SIDE,
+        description: `Of each tile, in pixels (384). At most ${MOST_FRAME_SIDE} with two or more times, ${MOST_SINGLE_FRAME_SIDE} with one.`,
       },
       textures: TEXTURES_INPUT,
       ...FILE_INPUTS,
@@ -2390,10 +2393,13 @@ async function dispatch(
           if (drawn.kind !== "frames" || !drawn.png?.length)
             throw new Error("no frame came back");
           png = drawn.png;
-        } catch {
+        } catch (cause) {
           // What it failed with is the deployment's own (a path, an address,
-          // a key in a message) and goes in no answer.
-          why = "the renderer failed";
+          // a key in a message) and goes in no answer. That it was only busy
+          // is said: asking again shortly is then worth it.
+          why = busyOf(cause)
+            ? "the renderer is busy: ask again shortly for the real one"
+            : "the renderer failed";
         }
       const previewType: PreviewType = png
         ? "swatch"
@@ -2693,10 +2699,8 @@ async function dispatch(
   ) {
     // Times and sizes that are refused are refused before a picture is read.
     if (name === FRAMES_TOOL) {
-      const times = frameTimes(args.times);
-      if (!times.ok) return failed(`No frames were drawn: ${times.message}.`);
-      const size = frameSize(args.width, args.height);
-      if (!size.ok) return failed(`No frames were drawn: ${size.message}.`);
+      const asked = framesAsked(args);
+      if (!asked.ok) return failed(`No frames were drawn: ${asked.message}.`);
     }
     // (Whatever the tool, the pictures are read first: a call with a picture
     // that cannot be read is told so, and nothing is built from half of them.)
@@ -2781,6 +2785,43 @@ const receivedNote = (sent: Sent): string =>
 const whyNot = (cause: unknown): string =>
   (cause instanceof Error ? cause.message : String(cause)).slice(0, 200);
 
+/** The times and the tile size a call asks frames at, or why not: several
+ *  times are small tiles, and one time alone may be a larger picture. */
+function framesAsked(
+  args: Record<string, unknown>,
+):
+  | { ok: true; times: number[]; size: { width: number; height: number } }
+  | { ok: false; message: string } {
+  const times = frameTimes(args.times);
+  if (!times.ok) return times;
+  const size = frameSize(
+    args.width,
+    args.height,
+    mostFrameSide(times.value.length),
+  );
+  if (!size.ok)
+    return {
+      ok: false,
+      message:
+        times.value.length > 1
+          ? `${size.message} for ${times.value.length} times (up to ${MOST_SINGLE_FRAME_SIDE} for a single time)`
+          : size.message,
+    };
+  return { ok: true, times: times.value, size: size.value };
+}
+
+/** A busy renderer's refusal, in words that keep an assistant from "fixing"
+ *  a script that is not at fault, and as data a host can act on. */
+const busyWords = (seconds: number): string =>
+  `the renderer is busy with other pictures and did not begin this one. Nothing is wrong with the call: make the same call again in about ${seconds} s, unchanged`;
+const busyError = (seconds: number) => ({
+  error: {
+    code: "RENDERER_BUSY",
+    message: "The renderer is busy: the same call may be made again.",
+    retryAfterSeconds: seconds,
+  },
+});
+
 async function frames(
   args: Record<string, unknown>,
   { env, request, user }: Calling,
@@ -2789,10 +2830,10 @@ async function frames(
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
-  const times = frameTimes(args.times);
-  if (!times.ok) return refused(times.message);
-  const size = frameSize(args.width, args.height);
-  if (!size.ok) return refused(size.message);
+  const asked = framesAsked(args);
+  if (!asked.ok) return refused(asked.message);
+  const times = { value: asked.times };
+  const size = { value: asked.size };
   if (args.draft !== undefined && args.script !== undefined)
     return refused("pass `draft` or `script`, not both");
   let script = args.script;
@@ -2843,15 +2884,19 @@ async function frames(
       `the script does not build${where(built.error)}: ${built.error.message}`,
     );
   try {
-    const drawn = await (env.animation as AnimationHost)({
-      kind: "frames",
-      script: script as string,
-      textures: built.textures,
-      ...(Object.keys(built.fonts).length ? { fonts: built.fonts } : {}),
-      ...(env.glb ? { glb: encoded(env.glb.bytes) } : {}),
-      times: times.value,
-      ...size.value,
-    });
+    const drawn = await (env.animation as AnimationHost)(
+      {
+        kind: "frames",
+        script: script as string,
+        textures: built.textures,
+        ...(Object.keys(built.fonts).length ? { fonts: built.fonts } : {}),
+        ...(env.glb ? { glb: encoded(env.glb.bytes) } : {}),
+        times: times.value,
+        ...size.value,
+      },
+      // (Where the platform says the caller has gone, the job is given up.)
+      { signal: request.signal },
+    );
     if (drawn.kind !== "frames") throw new Error("no frames came back");
     // Each frame's overlay findings in words, described once ("" where it has none).
     const overlayWords = drawn.frames.map(({ overlays }) =>
@@ -2884,6 +2929,12 @@ async function frames(
       },
     };
   } catch (cause) {
+    const busy = busyOf(cause);
+    if (busy)
+      return text(`No frames were drawn: ${busyWords(busy.retryAfter)}.`, {
+        isError: true,
+        structuredContent: busyError(busy.retryAfter),
+      });
     return refused(`the renderer failed (${whyNot(cause)})`);
   }
 }
@@ -2908,6 +2959,12 @@ async function reviewed(
     if (done.kind !== "review") throw new Error("no review came back");
     return { words: describeReview(done.review), review: done.review };
   } catch (cause) {
+    const busy = busyOf(cause);
+    if (busy)
+      return {
+        words: `The animation was NOT reviewed: ${busyWords(busy.retryAfter)}. Nothing is known about its cropping or collisions; the rest of this check stands.`,
+        review: { status: "busy", retryAfterSeconds: busy.retryAfter },
+      };
     return {
       words: `The animation was NOT reviewed: the renderer failed (${whyNot(cause)}). Nothing is known about its cropping or collisions.`,
       review: { status: "failed" },

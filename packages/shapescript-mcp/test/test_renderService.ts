@@ -7,6 +7,8 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { renderService, strongToken } from "../scripts/renderService";
 import {
+  busyOf,
+  RendererBusyError,
   serviceAnimationHost,
   type AnimationHost,
   type AnimationJob,
@@ -24,8 +26,11 @@ const MOST = 2_000;
 
 const jobs: AnimationJob[] = [];
 let failure: Error | undefined;
-const host: AnimationHost = async (job) => {
+/** Where set, a job is held by it (and told of its asker's signal). */
+let hold: ((signal: AbortSignal | undefined) => Promise<void>) | undefined;
+const host: AnimationHost = async (job, options) => {
   if (failure) throw failure;
+  if (hold) await hold(options?.signal);
   jobs.push(job);
   return {
     kind: "frames",
@@ -145,11 +150,93 @@ describe("the private renderer", () => {
       const failed = await post(JSON.stringify(JOB));
       assert.equal(failed.status, 500);
       assert.deepEqual(await failed.json(), { error: "render failed" });
-      failure = new Error("the renderer is busy: try again");
-      assert.equal((await post(JSON.stringify(JOB))).status, 503);
     } finally {
       failure = undefined;
     }
+  });
+
+  it("says when to return where it had no room, header and body", async () => {
+    try {
+      failure = new RendererBusyError(7);
+      const busy = await post(JSON.stringify(JOB));
+      assert.equal(busy.status, 503);
+      assert.equal(busy.headers.get("retry-after"), "7");
+      assert.deepEqual(await busy.json(), { error: "busy", retryAfter: 7 });
+      // And through the client the site uses, the hint is still there.
+      const remote = serviceAnimationHost({
+        fetch: async (request) =>
+          fetch(base, {
+            method: request.method,
+            headers: {
+              authorization: `Bearer ${TOKEN}`,
+              "content-type": "application/json",
+            },
+            body: await request.text(),
+          }),
+      });
+      await assert.rejects(remote(JOB), (cause) => {
+        assert.equal(busyOf(cause)?.retryAfter, 7);
+        return true;
+      });
+    } finally {
+      failure = undefined;
+    }
+  });
+
+  it("takes one frame up to 1280 a side, and several only to 512", async () => {
+    const count = jobs.length;
+    const one = { ...JOB, width: 1280, height: 720 };
+    assert.equal((await post(JSON.stringify(one))).status, 200);
+    assert.deepEqual(jobs.at(-1), one);
+    for (const job of [
+      { ...one, width: 1281 },
+      { ...one, times: [0, 1] },
+      { ...one, times: [0, 0] },
+      { kind: "review", script: "cube", width: 1280, height: 720 },
+    ])
+      assert.equal(
+        (await post(JSON.stringify(job))).status,
+        400,
+        JSON.stringify(job),
+      );
+    assert.equal(jobs.length, count + 1);
+  });
+
+  it("gives a job up when whoever asked has gone", async () => {
+    let entered: () => void = () => {};
+    const began = new Promise<void>((done) => {
+      entered = done;
+    });
+    let release: () => void = () => {};
+    const count = jobs.length;
+    try {
+      const aborted = new Promise<void>((done) => {
+        hold = (signal) =>
+          new Promise<void>((free) => {
+            release = free;
+            signal?.addEventListener("abort", () => done(), { once: true });
+            entered();
+          });
+      });
+      const sent = httpRequest(base, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          "content-type": "application/json",
+        },
+      });
+      sent.on("error", () => {});
+      sent.end(JSON.stringify(JOB));
+      await began;
+      sent.destroy();
+      await aborted;
+    } finally {
+      hold = undefined;
+      release();
+    }
+    // It still answers the next one.
+    assert.equal((await post(JSON.stringify(JOB))).status, 200);
+    assert.ok(jobs.length > count);
   });
 
   it("does not start with a weak token", () => {

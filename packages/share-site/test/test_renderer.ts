@@ -58,6 +58,29 @@ describe("the site's renderer", () => {
     await assert.rejects(host(JOB), /redirect/);
   });
 
+  it("keeps a full renderer's Retry-After, and a platform's bare 429", async () => {
+    // As deployed: the worker, the HTTPS address, the renderer behind it.
+    const answers = [
+      new Response('{"error":"busy","retryAfter":8}', {
+        status: 503,
+        headers: { "retry-after": "8" },
+      }),
+      new Response("Rate exceeded.", { status: 429 }),
+    ];
+    const host = animationOf(PAIR, async () => answers.shift() as Response);
+    assert.ok(host);
+    const waits: unknown[] = [];
+    for (let asked = 0; asked < 2; asked++)
+      await assert.rejects(host(JOB), (cause) => {
+        assert.equal((cause as Error).name, "RendererBusyError");
+        waits.push((cause as { retryAfter?: number }).retryAfter);
+        return true;
+      });
+    assert.deepEqual(waits, [8, 15]);
+    // (Asked once each: a busy renderer is not asked again by the worker.)
+    assert.equal(answers.length, 0);
+  });
+
   it("is the service binding where there is one", async () => {
     let asked = 0;
     const ANIMATION = {

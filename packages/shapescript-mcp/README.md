@@ -646,8 +646,9 @@ camera, lights, textures and avatar loader.
 
 - **`render_frames`** `{ script | draft, times, width?, height? }`: 1 to 6 times (0 to 300 s; past
   the end is the last pose), tiles of 64 to 512 pixels (512×384), one PNG in time order, each tile
-  labelled. `draft` is a signed-in user's own draft; nothing is published. It also takes
-  `textures`, `frontImage` and `sideImage`.
+  labelled. A single time may be up to 1280 a side (1280×720, say), for a close look at one
+  moment; two or more times stay at 512, whatever the times are. `draft` is a signed-in user's
+  own draft; nothing is published. It also takes `textures`, `frontImage` and `sideImage`.
   - **Automatic warnings** (`src/frameAdvice.ts`), from the frames already answered and nothing
     more asked of the renderer. `structuredContent.warnings` is a list of
     `{ kind, frames, times, message }` (`frames` counted from 1 as the tiles are labelled, `times`
@@ -706,6 +707,12 @@ Library references, one job at a time in a browser of its own, ended after 120 s
 `serviceAnimationHost(service)` POSTs the job as JSON to a service the deployment trusts, which
 answers the same JSON a page does (`WireResult`); share-site uses one if an `ANIMATION` service
 binding is there, or else the `ANIMATION_URL` and `ANIMATION_TOKEN` secrets, and none is set up.
+It asks once, waits 150 s, and reads at most 16 MB. A 429 or 503 is a `RendererBusyError` with the
+answer's `Retry-After` (15 s where it names none), which an `AnimationHost` of your own may throw
+too: `render_frames` then says the renderer is busy and when to call again
+(`structuredContent.error`: `RENDERER_BUSY`, `retryAfterSeconds`), and `animationReview` answers
+`{ status: "busy", retryAfterSeconds }`. A host is also given `{ signal }`, aborted when the
+caller has gone ([RENDER-REVIEW.md](RENDER-REVIEW.md)).
 
 ```bash
 yarn build   # at the root
@@ -728,7 +735,11 @@ yarn workspace @gui-chat-plugin/shapescript-mcp render-server
 - It does not start without a token of 32 characters or more. `POST /` with
   `authorization: Bearer <token>` and an `application/json` job is all it answers, with a
   `WireResult`. Errors say only what kind they are; the cause is logged on the machine.
-- A job is at most about 6 MB. One is drawn at a time and at most four are held; past that, 503.
+- A job is at most about 6 MB. One is drawn at a time, for 120 s at most; up to three more wait
+  their turn in order, each for 20 s at most. One past either bound is not begun: 503
+  `{ "error": "busy", "retryAfter": n }` with `Retry-After: n` (seconds, from how long jobs have
+  lately taken). A job whose asker closed the connection leaves the line, or has its browser
+  closed. See [RENDER-REVIEW.md](RENDER-REVIEW.md) for the whole path and its numbers.
 - Run it as an ordinary user, so Chrome's sandbox works. No flag turns the sandbox off.
 
 **Speech.** Started with `RENDERER_YOMI=on`, the same server answers `POST /yomi`
