@@ -1298,11 +1298,15 @@ describe("colours and materials", () => {
       infoOf('for i in 1 to 500 {\n texture "t.png"\n}\ncube').warnings.length,
       1,
     );
-    assert.equal(
-      infoOf('for i in 1 to 500 {\n texture join("t" i ".png")\n}\ncube')
-        .warnings.length,
-      200,
+    // 500 distinct textures are one kind: 20 are kept (MAX_WARNINGS_PER_KIND)
+    // and the other 480 are counted, not dropped unseen (DIAGNOSTICS.md).
+    const distinct = infoOf(
+      'for i in 1 to 500 {\n texture join("t" i ".png")\n}\ncube',
     );
+    assert.equal(distinct.warnings.length, 20);
+    assert.deepEqual(distinct.omittedWarnings, [
+      { like: at(distinct.warnings, 0), count: 480 },
+    ]);
     // A camera is the viewers' to look from (test_script_camera.ts): only
     // what they cannot use of it is reported.
     assert.deepEqual(
