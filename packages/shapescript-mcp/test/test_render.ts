@@ -4,11 +4,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
+import * as THREE from "three";
 import { astToThreeJS, parseShapeScript } from "@gui-chat-plugin/shapescript";
 import {
+  APPROXIMATE_LABEL,
   CHECK_TOOL,
   LOOKS,
+  MOST_SAMPLED_SHEET_TRIANGLES,
+  MOST_SHEET_TRIANGLES,
   PRESENT_TOOL,
+  SHEET_CAPTION,
   encodePng,
   renderSheet,
   serve,
@@ -155,6 +160,132 @@ cube {
   });
 });
 
+describe("the picture of a heavy model (PREVIEWS.md)", () => {
+  /** Rows the label's band takes above the views, on a sheet this narrow. */
+  const BAND_ROWS = 13;
+  const isBand = ([r = 0, g = 0, b = 0]: number[]) =>
+    r > 200 && g > 130 && b < 80;
+  /** A triangle count with no vertices to speak of: every index is 0. */
+  const countOnly = (triangles: number) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array(9), 3),
+    );
+    const index = new Uint32Array(triangles * 3);
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+  };
+  /** A red ball of 430,560 triangles at -X and a blue box of 12 at +X. */
+  const heavyPair = () => {
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 720, 300),
+      new THREE.MeshStandardMaterial({ color: 0xff0000 }),
+    );
+    ball.position.x = -2;
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 2, 2),
+      new THREE.MeshStandardMaterial({ color: 0x0000ff }),
+    );
+    box.position.x = 2;
+    return new THREE.Group().add(ball, box);
+  };
+
+  it("leaves a model within the limits as it was: no band, no flag", () => {
+    const sheet = sheetOf(PAIR);
+    assert.equal(sheet.approximate, undefined);
+    assert.equal(sheet.height, 129);
+    assert.ok(!isBand(at(sheet, 0, 0, 0)));
+  });
+
+  it("draws one over the triangle limit from a sample, and labels it", () => {
+    const group = heavyPair();
+    const sheet = sheetPixels(group, TILE);
+    assert.ok(sheet, "drawn, where there was no picture");
+    assert.deepEqual(sheet.approximate, { stride: 2, divide: 1, samples: 1 });
+    assert.equal(sheet.width, 129);
+    assert.equal(sheet.height, 129 + BAND_ROWS);
+    assert.ok(isBand([...sheet.pixels.subarray(0, 3)]), "the band is amber");
+    // Its letters are written in it.
+    let inked = 0;
+    for (let k = 0; k < sheet.width * BAND_ROWS; k++)
+      if ((sheet.pixels[k * 3] ?? 255) < 80) inked++;
+    assert.ok(inked > 150, `the label is written (${inked} dots)`);
+    // The front view, below the band: the ball is where it stands and mostly
+    // closed (a sample has pinholes), and the box, kept whole, has none.
+    const front = (x: number, y: number) => at(sheet, 1, x, y + BAND_ROWS);
+    let red = 0;
+    let blue = 0;
+    for (let dy = -4; dy <= 4; dy++)
+      for (let dx = -4; dx <= 4; dx++) {
+        if (isRed(front(14 + dx, 32 + dy))) red++;
+        if (isBlue(front(50 + dx, 32 + dy))) blue++;
+      }
+    assert.ok(red >= 50, `the ball is red where it is (${red} of 81)`);
+    assert.equal(blue, 81, "the box is whole");
+    // The same model gives the same picture.
+    const again = sheetPixels(group, TILE);
+    assert.ok(again);
+    assert.equal(Buffer.compare(sheet.pixels, again.pixels), 0);
+  });
+
+  it("keeps the hard limit: past four times the triangles, no picture", async () => {
+    assert.equal(MOST_SAMPLED_SHEET_TRIANGLES, 4 * MOST_SHEET_TRIANGLES);
+    const past = countOnly(MOST_SAMPLED_SHEET_TRIANGLES + 1);
+    assert.equal(sheetPixels(past, TILE), null);
+    assert.equal(await renderSheet(past, TILE), null);
+  });
+
+  it("does not sample for the card: that picture is whole or not drawn", async () => {
+    const { renderCard } = await import("../src/render");
+    const options = { width: 120, height: 63, samples: 1 };
+    assert.equal(await renderCard(heavyPair(), options), null);
+  });
+
+  it("draws coarser, and says so, before it gives up for the pixels", () => {
+    const group = astToThreeJS(
+      parseShapeScript(
+        "for i in 1 to 200 {\n    cube {\n        size 4\n    }\n}",
+      ),
+    );
+    const options = { tileWidth: 64, tileHeight: 64, samples: 2 };
+    const whole = sheetPixels(group, options);
+    assert.ok(whole && !whole.approximate, "whole within the usual budget");
+    // The budget is halved until there is no picture: between the whole
+    // sheet and none come the coarser ones, in order, each labelled.
+    const seen: string[] = [];
+    let most = 150_000_000;
+    for (let k = 0; k < 40; k++) {
+      most = Math.floor(most / 2);
+      const sheet = sheetPixels(group, { ...options, mostPixelTests: most });
+      if (!sheet) {
+        seen.push("none");
+        break;
+      }
+      if (!sheet.approximate) {
+        assert.equal(sheet.height, 129);
+        assert.deepEqual(seen, [], "whole only before any coarser one");
+        continue;
+      }
+      assert.equal(sheet.approximate.stride, 1, "every triangle is drawn");
+      assert.equal(sheet.height, 129 + BAND_ROWS);
+      assert.ok(isBand([...sheet.pixels.subarray(0, 3)]));
+      // The cubes still fill the middle of the front view.
+      const middle = at(sheet, 1, 32, 32 + BAND_ROWS);
+      assert.notDeepEqual(middle, [150, 158, 170]);
+      const { divide, samples } = sheet.approximate;
+      const level = `${divide}/${samples}`;
+      if (seen.at(-1) !== level) seen.push(level);
+    }
+    assert.deepEqual(seen, ["1/1", "2/1", "none"]);
+  });
+
+  it("is said in the words beside every picture", () => {
+    assert.ok(SHEET_CAPTION.includes(APPROXIMATE_LABEL));
+    assert.equal(APPROXIMATE_LABEL, "APPROXIMATE PREVIEW");
+  });
+});
+
 describe("the picture in a tool's answer", () => {
   const call = async (name: string, args: unknown): Promise<ToolResult> => {
     const response = await serve(
@@ -233,7 +364,6 @@ describe("the picture in a tool's answer", () => {
 describe("a shared model's card", () => {
   it("fills a wide card with a long model, and has none for no surface", async () => {
     const { renderCard } = await import("../src/render");
-    const THREE = await import("three");
     const long = new THREE.Mesh(
       new THREE.BoxGeometry(10, 1, 1),
       new THREE.MeshStandardMaterial({ color: 0xff0000 }),

@@ -41,8 +41,12 @@ export const LOOKS: readonly Look[] = [
   },
 ];
 
+/** What is written along the top of a sheet that is not the whole model at
+ *  the usual resolution (PREVIEWS.md). */
+export const APPROXIMATE_LABEL = "APPROXIMATE PREVIEW";
+
 /** What the picture shows, for the sentence that goes with it. */
-export const SHEET_CAPTION = `The picture is the model as built, in four views, left to right and top to bottom: ${LOOKS.map((look, at) => `${at + 1}) ${look.name}`).join("; ")}. Every view is orthographic and scaled alike, flat-shaded, with transparency and bare paths left out.`;
+export const SHEET_CAPTION = `The picture is the model as built, in four views, left to right and top to bottom: ${LOOKS.map((look, at) => `${at + 1}) ${look.name}`).join("; ")}. Every view is orthographic and scaled alike, flat-shaded, with transparency and bare paths left out. If an amber band reading ${APPROXIMATE_LABEL} runs along its top, the model is more than is drawn whole here: the views are from an even sample of its triangles or at a coarser resolution, so read them for what is where and which way it faces, not for fine detail, pinholes or thin parts, and say so if you describe it. The report is of the whole model either way.`;
 
 /** What the sheet draws of what a model asks of a renderer: its triangles in
  *  their plain colours, and nothing else. The caption says so of every
@@ -77,6 +81,16 @@ export interface SheetOptions {
  *  for everything. */
 export const MOST_SHEET_TRIANGLES = 400_000;
 
+/** Up to this many triangles the four views are still drawn, from a sample
+ *  of at most `MOST_SHEET_TRIANGLES` of them (PREVIEWS.md). Past it, no
+ *  picture, as before: counting and stepping over the model is itself work. */
+export const MOST_SAMPLED_SHEET_TRIANGLES = 1_600_000;
+
+/** A mesh of no more triangles than this is kept whole in a sample (a floor,
+ *  a wall, a box: few faces and each of them large), while such meshes are
+ *  together no more than a quarter of what is drawn. */
+const WHOLE_MESH_TRIANGLES = 64;
+
 /** The work of a picture is not its triangles but the pixels each covers: a
  *  few thousand large faces one behind another are few triangles and billions
  *  of pixels. Past this many, no picture: about a second of a worker's time,
@@ -92,6 +106,9 @@ interface Triangles {
   positions: Float32Array;
   colours: Float32Array;
   count: number;
+  /** 1 for every triangle of the model; N where the heavy meshes are drawn
+   *  from one triangle in N. */
+  stride: number;
   /** Where a picture is laid by the shape's own coordinates (an
    *  `animeHead`'s): six numbers a triangle (u, v of each corner), the
    *  picture a triangle has (an index into `maps`, or -1 for none). Absent
@@ -145,9 +162,15 @@ function trianglesOf(
   root: THREE.Object3D,
   /** Only the meshes this accepts (the head, to frame it). */
   only?: (mesh: THREE.Mesh) => boolean,
+  /** Whether a model of more than `MOST_SHEET_TRIANGLES` (and no more than
+   *  `MOST_SAMPLED_SHEET_TRIANGLES`) is answered with a sample of its
+   *  triangles rather than null. The sheet alone asks for it. */
+  sample = false,
 ): Triangles | null {
   root.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
+  /** The whole triangles of each mesh, in the order of `meshes`. */
+  const counts: number[] = [];
   let total = 0;
   let pictured = false;
   root.traverseVisible((object) => {
@@ -158,20 +181,49 @@ function trianglesOf(
       for (const material of [mesh.material].flat())
         if (mapOf(material)) pictured = true;
     const geometry = mesh.geometry;
-    total +=
+    const own =
       (geometry.index?.count ?? geometry.getAttribute("position").count) / 3;
+    total += own;
     meshes.push(mesh);
+    counts.push(Math.floor(own));
   });
   total = Math.floor(total);
-  if (total === 0 || total > MOST_SHEET_TRIANGLES) return null;
-  const positions = new Float32Array(total * 9);
-  const colours = new Float32Array(total * 3);
-  const uvs = pictured ? new Float32Array(total * 6) : undefined;
-  const mapAt = pictured ? new Int16Array(total).fill(-1) : undefined;
+  if (total === 0) return null;
+  // A model past the most that is drawn whole: one triangle in `stride` of
+  // its heavy meshes, counted in the order the model is walked, so the same
+  // model gives the same sample. Nothing here reads a vertex yet.
+  let stride = 1;
+  let whole = 0;
+  let capacity = total;
+  if (total > MOST_SHEET_TRIANGLES) {
+    if (!sample || total > MOST_SAMPLED_SHEET_TRIANGLES) return null;
+    let light = 0;
+    let heavy = 0;
+    for (const count of counts)
+      if (count <= WHOLE_MESH_TRIANGLES) light += count;
+      else heavy += count;
+    if (light <= MOST_SHEET_TRIANGLES / 4) whole = WHOLE_MESH_TRIANGLES;
+    else {
+      // Too many small meshes to keep them all: they are sampled as the rest.
+      heavy += light;
+      light = 0;
+    }
+    stride = Math.max(2, Math.ceil(heavy / (MOST_SHEET_TRIANGLES - light)));
+    capacity = light + Math.ceil(heavy / stride) + 1;
+  }
+  // A kept triangle of a sampled mesh is grown about its middle to the area
+  // of the `stride` it stands for, so a surface stays mostly closed.
+  const grown = Math.sqrt(stride);
+  let ordinal = 0;
+  const positions = new Float32Array(capacity * 9);
+  const colours = new Float32Array(capacity * 3);
+  const uvs = pictured ? new Float32Array(capacity * 6) : undefined;
+  const mapAt = pictured ? new Int16Array(capacity).fill(-1) : undefined;
   const maps: MapPixels[] = [];
   const point = new THREE.Vector3();
   let at = 0;
-  for (const mesh of meshes) {
+  for (const [which, mesh] of meshes.entries()) {
+    const sampled = stride > 1 && (counts[which] as number) > whole;
     const geometry = mesh.geometry;
     const position = geometry.getAttribute("position");
     // A mesh that bends over bones (`skinned`), as they have it now: each
@@ -210,7 +262,8 @@ function trianglesOf(
           true;
       const end = Math.min(corners, group.start + group.count);
       for (let corner = group.start; corner + 2 < end; corner += 3) {
-        if (at >= total) break;
+        if (sampled && ordinal++ % stride !== 0) continue;
+        if (at >= capacity) break;
         let red = 0;
         let green = 0;
         let blue = 0;
@@ -232,6 +285,19 @@ function trianglesOf(
             blue += painted.getZ(vertex) * flat.b;
           }
         }
+        if (sampled)
+          for (let axis = 0; axis < 3; axis++) {
+            const first = at * 9 + axis;
+            const middle =
+              ((positions[first] as number) +
+                (positions[first + 3] as number) +
+                (positions[first + 6] as number)) /
+              3;
+            for (let k = 0; k < 3; k++) {
+              const was = positions[first + k * 3] as number;
+              positions[first + k * 3] = middle + (was - middle) * grown;
+            }
+          }
         colours[at * 3] = perVertex ? red / 3 : flat.r;
         colours[at * 3 + 1] = perVertex ? green / 3 : flat.g;
         colours[at * 3 + 2] = perVertex ? blue / 3 : flat.b;
@@ -244,8 +310,107 @@ function trianglesOf(
     positions,
     colours,
     count: at,
+    stride,
     ...(uvs && mapAt && maps.length ? { uvs, mapAt, maps } : {}),
   };
+}
+
+/**
+ * The pixels `drawLook` would try for one view at this size, counted as it
+ * counts them (each triangle's box on the screen) without trying one: a pass
+ * over the triangles alone. Stops counting once past `most`.
+ */
+function pixelTestsOf(
+  triangles: Triangles,
+  look: Look,
+  centre: THREE.Vector3,
+  radius: number,
+  width: number,
+  height: number,
+  most: number,
+): number {
+  const forward = new THREE.Vector3(...look.toward).normalize();
+  const right = new THREE.Vector3()
+    .crossVectors(forward, new THREE.Vector3(...look.up))
+    .normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward);
+  const scale = (Math.min(width, height) * 0.46) / radius;
+  const { positions, count } = triangles;
+  const sx = new Float64Array(3);
+  const sy = new Float64Array(3);
+  let tests = 0;
+  for (let t = 0; t < count; t++) {
+    for (let k = 0; k < 3; k++) {
+      const x = (positions[t * 9 + k * 3] as number) - centre.x;
+      const y = (positions[t * 9 + k * 3 + 1] as number) - centre.y;
+      const z = (positions[t * 9 + k * 3 + 2] as number) - centre.z;
+      sx[k] = width / 2 + (x * right.x + y * right.y + z * right.z) * scale;
+      sy[k] = height / 2 - (x * up.x + y * up.y + z * up.z) * scale;
+    }
+    const x0 = sx[0] as number;
+    const x1 = sx[1] as number;
+    const x2 = sx[2] as number;
+    const y0 = sy[0] as number;
+    const y1 = sy[1] as number;
+    const y2 = sy[2] as number;
+    if ((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0) === 0) continue;
+    const left = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
+    const top = Math.max(0, Math.floor(Math.min(y0, y1, y2)));
+    const far = Math.min(width - 1, Math.ceil(Math.max(x0, x1, x2)));
+    const bottom = Math.min(height - 1, Math.ceil(Math.max(y0, y1, y2)));
+    if (left > far || top > bottom) continue;
+    tests += (far - left + 1) * (bottom - top + 1);
+    if (tests > most) return tests;
+  }
+  return tests;
+}
+
+/** The letters of `APPROXIMATE_LABEL`, five dots wide and seven high, a row
+ *  to a number (the left dot is the high bit). */
+const GLYPHS: Record<string, readonly number[]> = {
+  A: [14, 17, 17, 31, 17, 17, 17],
+  P: [30, 17, 17, 30, 16, 16, 16],
+  R: [30, 17, 17, 30, 20, 18, 17],
+  O: [14, 17, 17, 17, 17, 17, 14],
+  X: [17, 17, 10, 4, 10, 17, 17],
+  I: [31, 4, 4, 4, 4, 4, 31],
+  M: [17, 27, 21, 21, 17, 17, 17],
+  T: [31, 4, 4, 4, 4, 4, 4],
+  E: [31, 16, 16, 30, 16, 16, 31],
+  V: [17, 17, 17, 17, 17, 10, 4],
+  W: [17, 17, 17, 21, 21, 27, 17],
+};
+const BAND: [number, number, number] = [236, 168, 32];
+const INK: [number, number, number] = [30, 24, 12];
+/** Dots of margin above and below the letters. */
+const BAND_MARGIN = 3;
+
+/** How large the label's dots are on a sheet this wide, in pixels. */
+const labelDot = (width: number): number =>
+  width >= APPROXIMATE_LABEL.length * 12 + 12 ? 2 : 1;
+/** How high the band is on a sheet this wide. */
+const bandHeight = (width: number): number =>
+  7 * labelDot(width) + BAND_MARGIN * 2;
+
+/** Paints the band and its label over the top rows of `pixels`. */
+function drawBand(pixels: Uint8Array, width: number): void {
+  const dot = labelDot(width);
+  const high = bandHeight(width);
+  for (let k = 0; k < width * high; k++) pixels.set(BAND, k * 3);
+  for (const [at, letter] of [...APPROXIMATE_LABEL].entries()) {
+    const rows = GLYPHS[letter];
+    if (!rows) continue;
+    for (const [row, bits] of rows.entries())
+      for (let column = 0; column < 5; column++) {
+        if (!(bits & (16 >> column))) continue;
+        for (let dy = 0; dy < dot; dy++)
+          for (let dx = 0; dx < dot; dx++) {
+            const x = (4 + at * 6 + column) * dot + dx;
+            const y = BAND_MARGIN + row * dot + dy;
+            if (x < width) pixels.set(INK, (y * width + x) * 3);
+          }
+      }
+  }
 }
 
 /** Draws one view into `pixels` (RGB, `width` × `height`, already cleared).
@@ -437,18 +602,36 @@ export async function encodePng(
   return out;
 }
 
+/** How a sheet differs from the whole model at the usual resolution. */
+export interface SheetApproximation {
+  /** The heavy meshes are drawn from one triangle in this many (1: all). */
+  stride: number;
+  /** Each view was drawn at one pixel in this many along each axis and
+   *  enlarged (1: the tile's own size). */
+  divide: number;
+  /** Samples per pixel along each axis that it was drawn with. */
+  samples: number;
+}
+
 /** The four views as RGB pixels, or null for a model with no picture: no mesh,
- *  more triangles than `MOST_SHEET_TRIANGLES`, or more work than
- *  `mostPixelTests`. */
+ *  more triangles than `MOST_SAMPLED_SHEET_TRIANGLES`, or more work than
+ *  `mostPixelTests` even at the coarsest resolution. A model between what is
+ *  drawn whole and those limits has `approximate`, and the label along the
+ *  top (`height` includes its band). See PREVIEWS.md. */
 export function sheetPixels(
   root: THREE.Object3D,
   options: SheetOptions = {},
-): { pixels: Uint8Array; width: number; height: number } | null {
-  const triangles = trianglesOf(root);
+): {
+  pixels: Uint8Array;
+  width: number;
+  height: number;
+  approximate?: SheetApproximation;
+} | null {
+  const triangles = trianglesOf(root, undefined, true);
   if (!triangles) return null;
   const tileWidth = options.tileWidth ?? 384;
   const tileHeight = options.tileHeight ?? 288;
-  const samples = options.samples ?? 2;
+  const asked = options.samples ?? 2;
   const box = new THREE.Box3();
   const point = new THREE.Vector3();
   for (let k = 0; k < triangles.count * 3; k++)
@@ -456,15 +639,46 @@ export function sheetPixels(
   const centre = box.getCenter(new THREE.Vector3());
   const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1e-9);
 
+  // The resolution is chosen before a pixel is tried, by counting what each
+  // would cost: the first that fits the one budget is drawn, once. The first
+  // is the sheet as it always was.
+  const most = options.mostPixelTests ?? MOST_SHEET_PIXEL_TESTS;
+  const levels = [
+    { divide: 1, samples: asked },
+    ...(asked > 1 ? [{ divide: 1, samples: 1 }] : []),
+    { divide: 2, samples: 1 },
+  ];
+  const level = levels.find((one) => {
+    let tests = 0;
+    for (const look of LOOKS) {
+      tests += pixelTestsOf(
+        triangles,
+        look,
+        centre,
+        radius,
+        Math.ceil(tileWidth / one.divide) * one.samples,
+        Math.ceil(tileHeight / one.divide) * one.samples,
+        most - tests,
+      );
+      if (tests > most) return false;
+    }
+    return true;
+  });
+  if (!level) return null;
+  const { divide, samples } = level;
+  const approximate = triangles.stride > 1 || level !== levels[0];
+
   const width = tileWidth * 2 + 1;
-  const height = tileHeight * 2 + 1;
+  const band = approximate ? bandHeight(width) : 0;
+  const height = tileHeight * 2 + 1 + band;
   const pixels = new Uint8Array(width * height * 3);
   for (let k = 0; k < width * height; k++) pixels.set(GAP, k * 3);
+  if (approximate) drawBand(pixels, width);
 
-  const bigWidth = tileWidth * samples;
-  const bigHeight = tileHeight * samples;
+  const bigWidth = Math.ceil(tileWidth / divide) * samples;
+  const bigHeight = Math.ceil(tileHeight / divide) * samples;
   const big = new Uint8Array(bigWidth * bigHeight * 3);
-  const budget = { left: options.mostPixelTests ?? MOST_SHEET_PIXEL_TESTS };
+  const budget = { left: most };
   for (const [at, look] of LOOKS.entries()) {
     for (let k = 0; k < bigWidth * bigHeight; k++) big.set(BACKGROUND, k * 3);
     if (
@@ -481,10 +695,18 @@ export function sheetPixels(
     )
       return null;
     const left = (at % 2) * (tileWidth + 1);
-    const top = Math.floor(at / 2) * (tileHeight + 1);
+    const top = band + Math.floor(at / 2) * (tileHeight + 1);
     for (let y = 0; y < tileHeight; y++)
       for (let x = 0; x < tileWidth; x++)
         for (let channel = 0; channel < 3; channel++) {
+          if (divide > 1) {
+            // Drawn smaller (one sample a pixel) and enlarged: the nearest.
+            pixels[((top + y) * width + left + x) * 3 + channel] = big[
+              (Math.floor(y / divide) * bigWidth + Math.floor(x / divide)) * 3 +
+                channel
+            ] as number;
+            continue;
+          }
           let sum = 0;
           for (let dy = 0; dy < samples; dy++)
             for (let dx = 0; dx < samples; dx++)
@@ -496,7 +718,14 @@ export function sheetPixels(
           );
         }
   }
-  return { pixels, width, height };
+  return {
+    pixels,
+    width,
+    height,
+    ...(approximate
+      ? { approximate: { stride: triangles.stride, divide, samples } }
+      : {}),
+  };
 }
 
 /** The four views as a PNG, or null where `sheetPixels` is. */

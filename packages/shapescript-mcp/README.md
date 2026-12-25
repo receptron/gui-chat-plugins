@@ -62,7 +62,7 @@ reflections. The sentences name which of these **this model** has (`Not in this 
 script has it and the viewer draws it: …`, by the plugin's `describeOmissions` with `SHEET_DRAWS`),
 so a plain brown table is not read as a script that forgot its grain; a model with none of them gets
 no such line. A viewer-quality still is the plugin's `renderShapeScript` with `quality: "viewer"`,
-which needs a browser and so is not this server's. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets the report without a picture, and is told so. The model is built
+which needs a browser and so is not this server's. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets an approximate picture, with a band along its top that says so: from an even sample of its triangles, or at a coarser resolution ([PREVIEWS.md](PREVIEWS.md)). Past 1,600,000 triangles, or past that work at the coarsest resolution, it gets the report without a picture, and is told so. The model is built
 once for both.
 
 Whether a host hands the picture to its model is the host's: MCP allows an image in a tool's
