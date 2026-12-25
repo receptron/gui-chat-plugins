@@ -14,7 +14,6 @@ import { parseShapeScript } from "../shapescript/parser";
 import {
   astToThreeJS,
   sceneInfoOf,
-  ShapeScriptLimitError,
   type ShapeScriptSceneInfo,
 } from "../shapescript/toThreeJS";
 import { disposeObject3D } from "../shapescript/dispose";
@@ -27,7 +26,12 @@ import {
   shapeReportOf,
   type ShapeReport,
 } from "../shapescript/report";
-import { ParseError } from "../shapescript/types";
+import { describeUsage, describeWarnings } from "../shapescript/diagnostics";
+import {
+  describeDiagnosticTail,
+  diagnosticOf,
+  furtherFailures,
+} from "./diagnose";
 import {
   describePoseAt,
   poseModelAt,
@@ -96,8 +100,16 @@ function validateGeometry(
  *  learns that a `texture` was not drawn without the user having to say so. */
 function describeSceneInfo(info: ShapeScriptSceneInfo): string {
   const parts: string[] = [];
+  // By kind, within a budget: two hundred blocks that say the same thing
+  // are one sentence with a count, and what else was said is still read.
   if (info.warnings.length)
-    parts.push(`Not rendered: ${info.warnings.join("; ")}`);
+    parts.push(
+      `Not rendered: ${describeWarnings(info.warnings, {
+        ...(info.omittedWarnings ? { omitted: info.omittedWarnings } : {}),
+      }).join("; ")}`,
+    );
+  const budgets = info.usage ? describeUsage(info.usage) : "";
+  if (budgets) parts.push(budgets);
   if (info.skeletons) parts.push(describeSkeletons(info.skeletons));
   if (info.physics) parts.push(describePhysics(info.physics));
   if (info.jingle) parts.push(describeJingle(info.jingle));
@@ -181,6 +193,8 @@ export const presentShapeScript = async (
   args: PresentShapeScriptArgs,
 ): Promise<PresentShapeScriptExecutionResult> => {
   let code: ShapeScriptDiagnostic["code"] = "INVALID_ARGUMENT";
+  /** The source, once there is one: a failure is placed in it. */
+  let script: string | undefined;
   try {
     if (!isRecord(args)) {
       throw new Error(
@@ -193,6 +207,7 @@ export const presentShapeScript = async (
     const time = poseTimeOf(args.time);
     const source = await resolveSource(context ?? {}, args);
     code = "EVALUATION_ERROR";
+    script = source.script;
     // Geometry construction is headless: validate the same evaluator/builders
     // the browser uses, then release the temporary scene before returning.
     const { info, report, pose } = validateGeometry(source.script, time);
@@ -217,29 +232,26 @@ export const presentShapeScript = async (
       data: filePath
         ? { script: source.script, filePath, ...shown }
         : { script: source.script, ...shown },
-      jsonData: pose ? { report, pose } : { report },
+      jsonData: {
+        report,
+        ...(pose ? { pose } : {}),
+        ...(info.usage ? { usage: info.usage } : {}),
+      },
       instructions: report.warnings.length
         ? WARNED_ACK + PRESENT_ACK
         : PRESENT_ACK,
     };
   } catch (cause) {
-    const error: ShapeScriptDiagnostic = {
-      code:
-        cause instanceof ParseError
-          ? "PARSE_ERROR"
-          : cause instanceof ShapeScriptLimitError
-            ? "LIMIT_EXCEEDED"
-            : code,
-      message: cause instanceof Error ? cause.message : String(cause),
-      ...(cause instanceof ParseError && cause.line !== undefined
-        ? { line: cause.line }
-        : {}),
-      ...(cause instanceof ParseError && cause.column !== undefined
-        ? { column: cause.column }
-        : {}),
-    };
+    const error = diagnosticOf(cause, code, script);
+    // The script's other statements that fail too, so that one answer is
+    // enough to correct them all (bounded, and none where it cannot be told).
+    const related =
+      script === undefined || error.code !== "EVALUATION_ERROR"
+        ? []
+        : furtherFailures(script, cause);
+    if (related.length) error.related = related;
     return {
-      message: `Mulmo3DScript error: ${error.message}`,
+      message: `Mulmo3DScript error: ${error.message}${describeDiagnosticTail(error)}`,
       error,
       jsonData: { error },
       instructions:

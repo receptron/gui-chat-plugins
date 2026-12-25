@@ -23,6 +23,9 @@ import {
   describeShapeReport,
   describeSkeletons,
   describeStage,
+  describeUsage,
+  describeWarnings,
+  diagnosticOf,
   auroraAzimuthOf,
   parseShapeScript,
   poseModelAt,
@@ -69,6 +72,7 @@ import {
   writesLibraryAni,
 } from "./libraryAni";
 import {
+  busyOf,
   describeFrameOverlays,
   describeReview,
   frameSize,
@@ -77,6 +81,8 @@ import {
   MOST_FRAME_SIDE,
   MOST_FRAME_TIME,
   MOST_FRAMES,
+  MOST_SINGLE_FRAME_SIDE,
+  mostFrameSide,
   reviewSize,
   type AnimationHost,
 } from "./animation";
@@ -176,6 +182,7 @@ import {
   type Site,
 } from "@gui-chat-plugin/mcp-site";
 import { sharingOf, type Env } from "./site/base";
+import { draftCall, draftTools, isDraftTool } from "./drafts";
 
 /** A model's title as it is kept. */
 const titled = (raw: unknown): string => titleOf(raw, "3D model");
@@ -990,7 +997,7 @@ const REVIEW_INPUT = {
 const framesTool = (drafts: boolean) => ({
   name: FRAMES_TOOL,
   title: "Look at a model at chosen times",
-  description: `Draws a model at up to ${MOST_FRAMES} times of its motion, as the user's view draws it (avatars, lights, textures and the opening camera), and returns ONE picture of them in tiles, in time order. Use it to see a movement: 0 is the pose it opens with. Its answer also warns, with the times, of frames almost all dark or white, clipped, or identical at different times, and of \`overlay\` text that leaves the frame or overlaps other text (at the tile's shape: pass \`width\` and \`height\` of the aspect to check). Advice to confirm in the picture. Shows and publishes nothing.${drafts ? ` Pass \`script\`, or \`draft\` (the user's own, from ${PRESENT_TOOL}).` : ""}`,
+  description: `Draws a model at up to ${MOST_FRAMES} times of its motion, as the user's view draws it (avatars, lights, textures and the opening camera), and returns ONE picture of them in tiles, in time order. Use it to see a movement: 0 is the pose it opens with. Its answer also warns, with the times, of frames almost all dark or white, clipped, or identical at different times, and of \`overlay\` text that leaves the frame or overlaps other text (at the tile's shape: pass \`width\` and \`height\` of the aspect to check). Advice to confirm in the picture. Tiles are at most ${MOST_FRAME_SIDE} pixels a side; to look closely at one moment pass a single time, which may be up to ${MOST_SINGLE_FRAME_SIDE} a side (1280×720, say). If it answers that the renderer is busy, nothing is wrong with the script: make the same call again after the seconds it names, without changing anything. Shows and publishes nothing.${drafts ? ` Pass \`script\`, or \`draft\` (the user's own, from ${PRESENT_TOOL}).` : ""}`,
   inputSchema: {
     type: "object",
     properties: {
@@ -1014,14 +1021,14 @@ const framesTool = (drafts: boolean) => ({
       width: {
         type: "integer",
         minimum: LEAST_FRAME_SIDE,
-        maximum: MOST_FRAME_SIDE,
-        description: "Of each tile, in pixels (512).",
+        maximum: MOST_SINGLE_FRAME_SIDE,
+        description: `Of each tile, in pixels (512). At most ${MOST_FRAME_SIDE} with two or more times, ${MOST_SINGLE_FRAME_SIDE} with one.`,
       },
       height: {
         type: "integer",
         minimum: LEAST_FRAME_SIDE,
-        maximum: MOST_FRAME_SIDE,
-        description: "Of each tile, in pixels (384).",
+        maximum: MOST_SINGLE_FRAME_SIDE,
+        description: `Of each tile, in pixels (384). At most ${MOST_FRAME_SIDE} with two or more times, ${MOST_SINGLE_FRAME_SIDE} with one.`,
       },
       textures: TEXTURES_INPUT,
       ...FILE_INPUTS,
@@ -1093,6 +1100,11 @@ function toolsOf(env: McpEnv): unknown[] {
   return [
     ...offered,
     SHARE,
+    // A user's own private drafts, read and edited (./drafts).
+    ...draftTools(
+      offered.find((tool) => tool.name === PRESENT_TOOL),
+      Boolean(env.textureStore),
+    ),
     ...(env.textureStore ? [uploadTool, modelTool] : []),
   ]
     .map(described)
@@ -1106,6 +1118,7 @@ function toolsOf(env: McpEnv): unknown[] {
         sharing.site,
         env.mustSignIn ||
           tool.name === SHARE_TOOL ||
+          isDraftTool(tool.name) ||
           tool.name === UPLOAD_TOOL ||
           tool.name === modelTool.name
           ? "somebody"
@@ -1287,31 +1300,14 @@ function pictured(bytes: Uint8Array): ToolContent {
  * What the engine threw, as the diagnostic its own tool would answer. Told by
  * the errors' names, which the engine sets itself: a script that fails is not
  * built a second time to ask, since failing may have taken all the time there
- * was.
+ * was. Given the `script`, a failure is placed in it where the engine can
+ * tell (its DIAGNOSTICS.md), and a limit's refusal carries the budgets used.
  */
-function diagnosed(
+const diagnosed = (
   cause: unknown,
   otherwise: ShapeScriptDiagnostic["code"],
-): ShapeScriptDiagnostic {
-  const thrown = (cause ?? {}) as {
-    name?: unknown;
-    line?: unknown;
-    column?: unknown;
-  };
-  const parse = thrown.name === "ParseError";
-  return {
-    code: parse
-      ? "PARSE_ERROR"
-      : thrown.name === "ShapeScriptLimitError"
-        ? "LIMIT_EXCEEDED"
-        : otherwise,
-    message: cause instanceof Error ? cause.message : String(cause),
-    ...(parse && typeof thrown.line === "number" ? { line: thrown.line } : {}),
-    ...(parse && typeof thrown.column === "number"
-      ? { column: thrown.column }
-      : {}),
-  };
-}
+  script?: string,
+): ShapeScriptDiagnostic => diagnosticOf(cause, otherwise, script);
 
 /** A tool's `script` as the source to parse, or why it is not read: it is no
  *  source, or more than is built here. */
@@ -1365,7 +1361,7 @@ async function timeline(
       vrm: standIn().library,
     });
   } catch (cause) {
-    return unread(diagnosed(cause, "EVALUATION_ERROR"));
+    return unread(diagnosed(cause, "EVALUATION_ERROR", read.script));
   }
   try {
     const info = sceneInfoOf(group);
@@ -1443,7 +1439,13 @@ async function build(
         'Unused model_id. Place terrain or model "model.glb" in the scene.',
       );
   } catch (cause) {
-    const error = diagnosed(cause, "EVALUATION_ERROR");
+    const located = diagnosed(cause, "EVALUATION_ERROR", script);
+    // (What a limit had used is said with its message: the answers below
+    // say only the message.)
+    const budgets = located.usage ? describeUsage(located.usage) : "";
+    const error = budgets
+      ? { ...located, message: `${located.message}\n${budgets}` }
+      : located;
     return {
       ok: false,
       // (The engine says what a host must load; an assistant can load nothing.)
@@ -1530,7 +1532,17 @@ async function build(
       )
     )
       textures[TEST_PATTERN_TEXTURE] = null;
-    if (skipped.length) lines.push(`Not rendered: ${skipped.join("; ")}`);
+    // By kind, within a budget (the engine's DIAGNOSTICS.md): a kind said
+    // many times is one sentence with a count and where, so that the others
+    // are still read. `skipped` itself stays word for word.
+    if (skipped.length)
+      lines.push(
+        `Not rendered: ${describeWarnings(skipped, {
+          ...(info.omittedWarnings ? { omitted: info.omittedWarnings } : {}),
+        }).join("; ")}`,
+      );
+    const budgets = info.usage ? describeUsage(info.usage) : "";
+    if (budgets) lines.push(budgets);
     if (drawn.length)
       lines.push(
         `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — ${drawn.includes("texture.png") ? "validated by the server for the view" : "drawn in the view the user sees"}. A picture that comes with this answer shows the plain colour in their place (a character's head, drawn from its pictures, is shown as it is).`,
@@ -2236,6 +2248,13 @@ async function call(
   args: Record<string, unknown>,
   calling: Calling,
 ): Promise<ToolResult> {
+  // A draft read or edited by its owner (./drafts): an edit comes back in
+  // here as a script to present, like one a host sent whole.
+  const drafted = await draftCall(name, args, calling, {
+    mostScriptBytes: MOST_SCRIPT_BYTES,
+    present: (edited) => tracedCall(PRESENT_TOOL, edited, calling),
+  });
+  if (drafted) return drafted;
   if (typeof args.script === "string")
     calling = { ...calling, source: args.script };
   const { searchAvatars } = calling.env;
@@ -2376,10 +2395,13 @@ async function dispatch(
           if (drawn.kind !== "frames" || !drawn.png?.length)
             throw new Error("no frame came back");
           png = drawn.png;
-        } catch {
+        } catch (cause) {
           // What it failed with is the deployment's own (a path, an address,
-          // a key in a message) and goes in no answer.
-          why = "the renderer failed";
+          // a key in a message) and goes in no answer. That it was only busy
+          // is said: asking again shortly is then worth it.
+          why = busyOf(cause)
+            ? "the renderer is busy: ask again shortly for the real one"
+            : "the renderer failed";
         }
       const previewType: PreviewType = png
         ? "swatch"
@@ -2679,10 +2701,8 @@ async function dispatch(
   ) {
     // Times and sizes that are refused are refused before a picture is read.
     if (name === FRAMES_TOOL) {
-      const times = frameTimes(args.times);
-      if (!times.ok) return failed(`No frames were drawn: ${times.message}.`);
-      const size = frameSize(args.width, args.height);
-      if (!size.ok) return failed(`No frames were drawn: ${size.message}.`);
+      const asked = framesAsked(args);
+      if (!asked.ok) return failed(`No frames were drawn: ${asked.message}.`);
     }
     // (Whatever the tool, the pictures are read first: a call with a picture
     // that cannot be read is told so, and nothing is built from half of them.)
@@ -2767,6 +2787,43 @@ const receivedNote = (sent: Sent): string =>
 const whyNot = (cause: unknown): string =>
   (cause instanceof Error ? cause.message : String(cause)).slice(0, 200);
 
+/** The times and the tile size a call asks frames at, or why not: several
+ *  times are small tiles, and one time alone may be a larger picture. */
+function framesAsked(
+  args: Record<string, unknown>,
+):
+  | { ok: true; times: number[]; size: { width: number; height: number } }
+  | { ok: false; message: string } {
+  const times = frameTimes(args.times);
+  if (!times.ok) return times;
+  const size = frameSize(
+    args.width,
+    args.height,
+    mostFrameSide(times.value.length),
+  );
+  if (!size.ok)
+    return {
+      ok: false,
+      message:
+        times.value.length > 1
+          ? `${size.message} for ${times.value.length} times (up to ${MOST_SINGLE_FRAME_SIDE} for a single time)`
+          : size.message,
+    };
+  return { ok: true, times: times.value, size: size.value };
+}
+
+/** A busy renderer's refusal, in words that keep an assistant from "fixing"
+ *  a script that is not at fault, and as data a host can act on. */
+const busyWords = (seconds: number): string =>
+  `the renderer is busy with other pictures and did not begin this one. Nothing is wrong with the call: make the same call again in about ${seconds} s, unchanged`;
+const busyError = (seconds: number) => ({
+  error: {
+    code: "RENDERER_BUSY",
+    message: "The renderer is busy: the same call may be made again.",
+    retryAfterSeconds: seconds,
+  },
+});
+
 async function frames(
   args: Record<string, unknown>,
   { env, request, user }: Calling,
@@ -2775,10 +2832,10 @@ async function frames(
   const refused = (why: string): ToolResult =>
     failed(`No frames were drawn: ${why}.`);
   // All that can be refused is, before anything is built or read.
-  const times = frameTimes(args.times);
-  if (!times.ok) return refused(times.message);
-  const size = frameSize(args.width, args.height);
-  if (!size.ok) return refused(size.message);
+  const asked = framesAsked(args);
+  if (!asked.ok) return refused(asked.message);
+  const times = { value: asked.times };
+  const size = { value: asked.size };
   if (args.draft !== undefined && args.script !== undefined)
     return refused("pass `draft` or `script`, not both");
   let script = args.script;
@@ -2829,15 +2886,19 @@ async function frames(
       `the script does not build${where(built.error)}: ${built.error.message}`,
     );
   try {
-    const drawn = await (env.animation as AnimationHost)({
-      kind: "frames",
-      script: script as string,
-      textures: built.textures,
-      ...(Object.keys(built.fonts).length ? { fonts: built.fonts } : {}),
-      ...(env.glb ? { glb: encoded(env.glb.bytes) } : {}),
-      times: times.value,
-      ...size.value,
-    });
+    const drawn = await (env.animation as AnimationHost)(
+      {
+        kind: "frames",
+        script: script as string,
+        textures: built.textures,
+        ...(Object.keys(built.fonts).length ? { fonts: built.fonts } : {}),
+        ...(env.glb ? { glb: encoded(env.glb.bytes) } : {}),
+        times: times.value,
+        ...size.value,
+      },
+      // (Where the platform says the caller has gone, the job is given up.)
+      { signal: request.signal },
+    );
     if (drawn.kind !== "frames") throw new Error("no frames came back");
     // Each frame's overlay findings in words, described once ("" where it has none).
     const overlayWords = drawn.frames.map(({ overlays }) =>
@@ -2870,6 +2931,12 @@ async function frames(
       },
     };
   } catch (cause) {
+    const busy = busyOf(cause);
+    if (busy)
+      return text(`No frames were drawn: ${busyWords(busy.retryAfter)}.`, {
+        isError: true,
+        structuredContent: busyError(busy.retryAfter),
+      });
     return refused(`the renderer failed (${whyNot(cause)})`);
   }
 }
@@ -2894,6 +2961,12 @@ async function reviewed(
     if (done.kind !== "review") throw new Error("no review came back");
     return { words: describeReview(done.review), review: done.review };
   } catch (cause) {
+    const busy = busyOf(cause);
+    if (busy)
+      return {
+        words: `The animation was NOT reviewed: ${busyWords(busy.retryAfter)}. Nothing is known about its cropping or collisions; the rest of this check stands.`,
+        review: { status: "busy", retryAfterSeconds: busy.retryAfter },
+      };
     return {
       words: `The animation was NOT reviewed: the renderer failed (${whyNot(cause)}). Nothing is known about its cropping or collisions.`,
       review: { status: "failed" },

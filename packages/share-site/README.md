@@ -185,7 +185,9 @@ turns on `render_frames` and `animationReview` (see shapescript-mcp's README). W
 the pair of secrets `ANIMATION_URL` (the HTTPS address of its
 [private renderer](../shapescript-mcp/README.md#a-private-renderer-over-http)) and
 `ANIMATION_TOKEN` (that renderer's `RENDERER_TOKEN`) does the same. A binding is preferred, and a
-redirect from the address is refused:
+redirect from the address is refused. A renderer with no room (its own 503 with `Retry-After`, or
+429 from what runs it) reaches the assistant as "busy, call again in n s", not as a failure
+(shapescript-mcp's [RENDER-REVIEW.md](../shapescript-mcp/RENDER-REVIEW.md)):
 
 ```bash
 wrangler secret put ANIMATION_URL --config worker/wrangler.toml

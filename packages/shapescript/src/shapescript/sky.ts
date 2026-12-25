@@ -22,6 +22,14 @@ export class Atmosphere {
   night = new THREE.Vector4();
   starOffset = new THREE.Vector3();
   bow = new THREE.Vector2();
+  /** `horizon` and `zenith`: the script's own colours for the sky. `mid` is
+   *  a third colour and how far up it stands (0 the horizon, 1 overhead);
+   *  without one it is the halfway colour at .5, which is a straight line. */
+  gradient?: {
+    horizon: THREE.Vector3;
+    zenith: THREE.Vector3;
+    mid: THREE.Vector4;
+  };
   layers: Layer[] = [];
   private seen = new Set<string>();
   attach(group: THREE.Object3D) {
@@ -68,7 +76,44 @@ export class Atmosphere {
       if (n < min || n > max) throw Error(kind + " invalid " + name);
       return n;
     }
+    function colour(name: string) {
+      const field = take(name);
+      if (!field) return;
+      const expected =
+        kind + " " + name + " takes three finite numbers R G B from 0 to 4";
+      let v: number[];
+      try {
+        v = read(name, field, 3);
+      } catch (error) {
+        throw Error(
+          expected + (error instanceof Error ? ": " + error.message : ""),
+          { cause: error },
+        );
+      }
+      if (
+        v.length !== 3 ||
+        v.some((n) => !Number.isFinite(n) || n < 0 || n > 4)
+      )
+        throw Error(expected);
+      return new THREE.Vector3().fromArray(v);
+    }
     if (kind === "sky") {
+      const horizon = colour("horizon");
+      const zenith = colour("zenith");
+      const mid = colour("mid");
+      if (horizon || zenith || mid || values.has("midheight")) {
+        if (!horizon || !zenith)
+          throw Error("sky gradient needs both horizon and zenith");
+        if (!mid && values.has("midheight"))
+          throw Error("sky midHeight needs a mid colour");
+        const at = mid ? scalar("midheight", 0.35, 0.02, 0.98) : 0.5;
+        const stop = mid ?? horizon.clone().lerp(zenith, 0.5);
+        this.gradient = {
+          horizon,
+          zenith,
+          mid: new THREE.Vector4(stop.x, stop.y, stop.z, at),
+        };
+      }
       this.ibl = scalar("ibl", 0, 0, 8);
       // The parser flattens aurora { … } into "aurora." names after a marker.
       const block = take("aurora.");
@@ -87,7 +132,15 @@ export class Atmosphere {
       );
       const dark =
         this.aurora.x > 0 || values.has("stars") || values.has("milkyway");
-      const band = scalar("milkyway", values.has("stars") ? 0 : 1, 0, 4);
+      // A sky of the script's own colours has no stars it did not ask for,
+      // wherever its sun is.
+      const plain = !!this.gradient && !dark;
+      const band = scalar(
+        "milkyway",
+        values.has("stars") || plain ? 0 : 1,
+        0,
+        4,
+      );
       if (values.has("sun") || dark) this.seen.add("sun");
       const sun = vector("sun", -0.45, dark ? -0.55 : 0.35, -1);
       const seed = scalar("seed", 42, -10000, 10000);
@@ -105,7 +158,7 @@ export class Atmosphere {
       );
       this.folds = curtainFolds(this.shimmer.w);
       this.night.set(
-        scalar("stars", 1, 0, 4),
+        scalar("stars", plain ? 0 : 1, 0, 4),
         band,
         Math.PI * scalar("tilt", 0.22, -2, 2),
         Math.PI * scalar("azimuth", 0, -2, 2),
@@ -217,8 +270,19 @@ export function skyOf(source: THREE.Object3D) {
     transparent: true,
     depthWrite: false,
     blending: THREE.NoBlending,
-    defines: { LAYERS: air.layers.length },
+    // (Without a gradient the shader and its uniforms are what they were.)
+    defines: {
+      LAYERS: air.layers.length,
+      ...(air.gradient ? { GRADIENT: 1 } : {}),
+    },
     uniforms: {
+      ...(air.gradient
+        ? {
+            gradHorizon: { value: air.gradient.horizon },
+            gradZenith: { value: air.gradient.zenith },
+            gradMid: { value: air.gradient.mid },
+          }
+        : {}),
       sun: { value: air.sun },
       aurora: { value: air.aurora },
       curtain: { value: air.curtain },
@@ -342,6 +406,17 @@ vec3 curtains(vec3 rd,float footprint){
   light*=.5*smoothstep(.03,.16,rd.y);
   return light/(1.+.35*max(light.r,max(light.g,light.b)));
 }
+#ifdef GRADIENT
+uniform vec3 gradHorizon,gradZenith;
+uniform vec4 gradMid;
+// Straight lines between the stops, over elevation as a fraction of the way
+// up. Below the horizon is the horizon's colour.
+vec3 skyGradient(float y){
+  float h=asin(clamp(y,0.,1.))*.63661977;
+  return h<gradMid.w?mix(gradHorizon,gradMid.rgb,h/gradMid.w)
+    :mix(gradMid.rgb,gradZenith,(h-gradMid.w)/(1.-gradMid.w));
+}
+#endif
 uniform vec4 night;
 uniform vec3 starOffset;
 // A 3D lattice sampled on the unit sphere avoids seams and pole pinching.
@@ -367,6 +442,9 @@ vec3 nightSky(vec3 rd,float footprint){
   float y=max(rd.y,0.);
   vec3 sky=vec3(.001,.002,.009)+vec3(.013,.035,.079)*exp(-4.*y)
     +vec3(.085,.031,.012)*exp(-18.*y);
+#ifdef GRADIENT
+  sky=skyGradient(rd.y);
+#endif
   float clearAir=smoothstep(.005,.19,y);
   vec3 d=vec3(cos(night.w)*rd.x+sin(night.w)*rd.z,rd.y,
               -sin(night.w)*rd.x+cos(night.w)*rd.z);
@@ -459,6 +537,10 @@ void main(){
   vec3 col=mix(zenith,horizon,exp(-5.*y));
   col+=tint*(.4*pow(max(mu,0.),8.)+.85*pow(max(mu,0.),128.)+8.*smoothstep(.99979,.99986,mu));
   col*=mix(.08,1.,smoothstep(-.23,.04,sun.y));
+#ifdef GRADIENT
+  // The script's colours stand as given: only the sun's own light dims.
+  col=skyGradient(rd.y)+tint*(.4*pow(max(mu,0.),8.)+.85*pow(max(mu,0.),128.)+8.*smoothstep(.99979,.99986,mu))*mix(.08,1.,smoothstep(-.23,.04,sun.y));
+#endif
   float darkness=1.-smoothstep(-.28,-.035,sun.y);
   float footprint=max(length(dFdx(rd)),length(dFdy(rd)));
   if(darkness>0.)col=mix(col,nightSky(rd,footprint),darkness);

@@ -28,6 +28,13 @@ export interface MeshValue {
    *  (a `path` block, a flat primitive, `text`), so a `define`d or returned
    *  profile is still a path where a builder such as `loft` demands one. */
   path?: true;
+  /** The `glow` the shape was built with, where every mesh it was built from
+   *  has the same one: a material's, which no vertex holds, so it is carried
+   *  beside the geometry and put back where the value is placed. */
+  glow?: Point3;
+  /** Set where its meshes glowed differently: one geometry has one material,
+   *  so none is carried, and placing it says so. */
+  mixedGlow?: true;
 }
 
 /** `shape.bounds` / `polygon.bounds`. */

@@ -27,6 +27,7 @@ import {
   ensureCsgEngine,
   type CsgEngine,
 } from "../shapescript/toThreeJS";
+import { checkedFontFaces, type FontFaces, type FontLoader } from "./fonts";
 import { scriptJson } from "./page";
 import {
   THREE_URL,
@@ -57,6 +58,12 @@ export interface RenderShapeScriptStillOptions {
   /** The engine the model is checked with here. The page draws with
    *  three-bvh-csg whichever this is: manifold's WebAssembly is not in it. */
   csgEngine?: CsgEngine;
+  /** Opt-in faces for `text { font "Noto Sans JP" … }`: asked once for the
+   *  faces this script needs, which are then built with here and handed to
+   *  the page as data. Absent (the default) nothing is loaded and a named
+   *  face is not drawn, as before. This module reads nothing itself:
+   *  `fontDirectoryLoader` (`./fonts`) is a loader over a local directory. */
+  loadFonts?: FontLoader;
   /** Handed the model as built here (without its pictures), before the page
    *  draws its own: for the report that goes with the still. It is disposed
    *  of when this returns. */
@@ -139,6 +146,49 @@ export function stillAssets(
   };
 }
 
+/** The faces a call draws with: none without a loader, or where the loader
+ *  found the script needs none. A loader that fails is the caller's fonts
+ *  missing, not a still that cannot be drawn: it throws a plain Error, and no
+ *  sheet stands in for it. */
+export async function stillFontsOf(
+  script: string,
+  loadFonts: FontLoader | undefined,
+): Promise<FontFaces | undefined> {
+  if (!loadFonts) return undefined;
+  let answer: unknown;
+  try {
+    answer = await loadFonts(script);
+  } catch (error) {
+    throw new Error(
+      `The still's fonts could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const faces = checkedFontFaces(answer);
+  return Object.keys(faces).length ? faces : undefined;
+}
+
+/** What the page is asked for one call: the options that are the page's,
+ *  and the faces only where there are some. */
+export function stillRequestOf(
+  options: RenderShapeScriptStillOptions,
+  fonts?: FontFaces,
+): StillRequest {
+  const { script, width, height, lighting, azimuth, elevation, zoom, time } =
+    options;
+  return {
+    script,
+    width,
+    height,
+    lighting,
+    zoom,
+    ...(azimuth === undefined ? {} : { azimuth }),
+    ...(elevation === undefined ? {} : { elevation }),
+    ...(time === undefined ? {} : { time }),
+    ...(fonts ? { fonts } : {}),
+  };
+}
+
 function drawnOf(value: unknown): StillDrawn | null {
   if (!isRecord(value)) return null;
   const { camera, fov, lighting, scriptLights, grain, noise } = value;
@@ -170,8 +220,12 @@ export async function renderShapeScriptStill(
   // Built here first, as the sheet is: a bad script costs a parse, not a
   // browser, and the report is the one every other tool gives.
   await ensureCsgEngine(options.csgEngine);
+  // The same faces here and in the page, so the report is of the lettering
+  // the picture has.
+  const fonts = await stillFontsOf(options.script, options.loadFonts);
   const model = astToThreeJS(parseShapeScript(options.script), {
     drawTextures: false,
+    ...(fonts ? { fonts } : {}),
     ...(options.csgEngine ? { csgEngine: options.csgEngine } : {}),
   });
   try {
@@ -183,23 +237,9 @@ export async function renderShapeScriptStill(
     disposeObject3D(model);
   }
 
-  const { script, width, height, lighting, azimuth, elevation, zoom, time } =
-    options;
   const answer = await runRenderPage({
     html: buildStillPage(THREE_URL),
-    beside: stillAssets(
-      {
-        script,
-        width,
-        height,
-        lighting,
-        zoom,
-        ...(azimuth === undefined ? {} : { azimuth }),
-        ...(elevation === undefined ? {} : { elevation }),
-        ...(time === undefined ? {} : { time }),
-      },
-      pageScript,
-    ),
+    beside: stillAssets(stillRequestOf(options, fonts), pageScript),
     result: "__shapeStill",
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),
   });

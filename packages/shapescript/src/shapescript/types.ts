@@ -589,7 +589,8 @@ export interface CameraNode {
 
 /** `light { color … position … orientation … spread … penumbra … }`: a light
  *  the viewers draw the model under. It makes no geometry. Read as a
- *  `camera` is, field by field. */
+ *  `camera` is, field by field. A `shadow { … }` block is flattened into
+ *  fields named `shadow.`, `shadow.center`, `shadow.radius`, `shadow.size`. */
 export interface LightNode {
   type: "light";
   line?: number;
@@ -705,7 +706,10 @@ export interface SceneKey {
 /** Compatibility command. A font can be resolved by the host. */
 export interface IgnoredNode {
   type: "ignored";
+  /** `font "Name"`, or `font "Name" 700`: the name, then its weight. */
   font?: Expression;
+  /** 1-based line of the command; absent in a tree not parsed from source. */
+  line?: number;
   command: string;
 }
 
@@ -1486,7 +1490,10 @@ export interface TextNode {
   weight?: Expression;
   depth?: Expression;
   bevel?: Expression;
+  /** `font "Name"`, or `font "Name" 700`: the name, then its weight. */
   font?: Expression;
+  /** 1-based line of the block's `font` line. */
+  fontLine?: number;
 }
 
 export interface GroupNode {

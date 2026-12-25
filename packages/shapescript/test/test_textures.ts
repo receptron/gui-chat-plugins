@@ -39,6 +39,7 @@ import { sceneToUsdz, shapeScriptToUsdz } from "../src/export/usdz";
 import { shapeScriptToStl } from "../src/export/stl";
 import { executePresentShapeScript, samples } from "../src/core/index";
 import { at } from "../src/shapescript/at";
+import { withoutElapsed } from "./sceneInfoParity";
 
 const EARTH = readFileSync(
   join(import.meta.dirname, "fixtures", "upstream-examples", "Earth.shape"),
@@ -731,7 +732,12 @@ describe("a model built without its pictures (`drawTextures: false`)", () => {
       'color 1 0 0\ntexture "t"\nsphere\ncube\ntexture "none"\nsphere';
     const drawn = model(script, { textures });
     const undrawn = model(script, { textures, drawTextures: false });
-    assert.deepEqual(sceneInfoOf(undrawn), sceneInfoOf(drawn));
+    // (All of it but the time each build took: ./sceneInfoParity.)
+    assert.deepEqual(
+      withoutElapsed(sceneInfoOf(undrawn)),
+      withoutElapsed(sceneInfoOf(drawn)),
+    );
+    assert.ok(sceneInfoOf(undrawn).usage);
     assert.deepEqual(sceneInfoOf(undrawn).textures, ["t"]);
     assert.equal(sceneInfoOf(undrawn).warnings.length, 1);
     assert.deepEqual(

@@ -33,6 +33,12 @@ export {
 } from "./mcp";
 export type { McpEnv, ToolContent, ToolResult } from "./mcp";
 export {
+  DRAFT_SOURCE_TOOL,
+  DRAFT_INFO_TOOL,
+  LIST_DRAFTS_TOOL,
+  EDIT_DRAFT_TOOL,
+} from "./drafts";
+export {
   HATENA_REF,
   HATENA_REF_010,
   ANI_BASE,
@@ -42,8 +48,11 @@ export {
 } from "./ani";
 export {
   serviceAnimationHost,
+  busyOf,
+  RendererBusyError,
   MOST_FRAMES,
   MOST_FRAME_SIDE,
+  MOST_SINGLE_FRAME_SIDE,
 } from "./animation";
 export type {
   AnimationHost,
@@ -70,9 +79,14 @@ export {
   SHEET_CAPTION,
   SHEET_DRAWS,
   MOST_SHEET_TRIANGLES,
+  MOST_SAMPLED_SHEET_TRIANGLES,
+  REDUCED_SHEET_TRIANGLES,
+  MOST_REDUCED_SHEET_TRIANGLES,
+  MOST_SAMPLE_GROWTH,
   MOST_SHEET_PIXEL_TESTS,
+  APPROXIMATE_LABEL,
 } from "./render";
-export type { SheetOptions } from "./render";
+export type { SheetApproximation, SheetOptions } from "./render";
 export { serviceYomiHost, readerLine } from "./yomi";
 export type { YomiHost, YomiLine, YomiSpoken, YomiWord } from "./yomi";
 // The 3D model as one of the kinds of a site that keeps what people share

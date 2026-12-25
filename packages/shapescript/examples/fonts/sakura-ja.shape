@@ -1,0 +1,13 @@
+// Solid Japanese lettering for a viewer still drawn offline with
+// renderShapeScriptStill's `loadFonts` (README, "Japanese lettering in the
+// still"). It needs six pages of Noto Sans JP:
+// notosansjp-{400,700}-{0,24,52}.bin
+background .98 .94 .95
+color #D9577A
+text {
+ font "Noto Sans JP"
+ weight 700
+ depth 0.12
+ bevel 0.003
+ "桜さくら"
+}

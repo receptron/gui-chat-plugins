@@ -264,6 +264,7 @@ export type {
   ShapeScriptSceneInfo,
   ScriptCamera,
   ScriptLight,
+  ScriptShadowMap,
   CsgBlockRecord,
   CsgEngine,
   CsgEvaluator,
@@ -363,6 +364,39 @@ export {
   summarizeShapeReport,
 } from "../shapescript/report";
 export type { ShapeReport } from "../shapescript/report";
+// Diagnostics for large scripts (DIAGNOSTICS.md): warnings grouped by kind
+// within a budget, the budgets a build used beside their limits, and a
+// failure's place in the source and the other statements that fail too.
+export {
+  describeWarnings,
+  groupWarnings,
+  warningKind,
+  describeUsage,
+  locateFailure,
+  failureOf,
+  MAX_WARNINGS_PER_KIND,
+  MAX_GROUP_PLACES,
+  WARNING_GROUP_FROM,
+  WARNING_BUDGET,
+  USAGE_SAID_FROM,
+} from "../shapescript/diagnostics";
+export type {
+  BudgetUse,
+  DescribeWarningsOptions,
+  FailureLocation,
+  FailureNote,
+  OmittedWarnings,
+  ShapeScriptUsage,
+  WarningGroup,
+} from "../shapescript/diagnostics";
+export {
+  diagnosticOf,
+  furtherFailures,
+  describeDiagnosticTail,
+  MAX_FURTHER_FAILURES,
+  FURTHER_FAILURES_MS,
+} from "./diagnose";
+export type { Rebuild } from "./diagnose";
 // What a viewer draws a model under and from where: the lights the View and
 // the MCP view share, the opt-in studio ones, and a scene and a viewpoint to
 // compare them with. Display only; nothing here touches the DOM.

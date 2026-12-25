@@ -36,7 +36,12 @@ async function draw(): Promise<StillAnswer> {
   if (!response.ok) throw new Error(`still.json: HTTP ${response.status}`);
   const request = (await response.json()) as StillRequest;
 
-  const model = astToThreeJS(parseShapeScript(request.script));
+  // The faces the driver was given, if any: data in the request, like the
+  // script. Nothing is fetched for them here.
+  const model = astToThreeJS(
+    parseShapeScript(request.script),
+    request.fonts ? { fonts: request.fonts } : {},
+  );
   const info = sceneInfoOf(model);
 
   const renderer = new THREE.WebGLRenderer({

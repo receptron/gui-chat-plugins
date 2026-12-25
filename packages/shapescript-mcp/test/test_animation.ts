@@ -26,9 +26,13 @@ import {
   seekPose,
 } from "@gui-chat-plugin/shapescript";
 import {
+  busyOf,
   describeFrameOverlays,
   frameOverlays,
   MOST_FRAME_TIME,
+  MOST_RESULT_BYTES,
+  RendererBusyError,
+  retryAfterOf,
   type FrameOverlays,
 } from "../src/animation";
 import { createReviewer, entersBox, reviewTimes } from "../src/view/review";
@@ -158,7 +162,8 @@ describe("render_frames", () => {
       { times: [-1] },
       { times: [MOST_FRAME_TIME + 1] },
       { times: ["1"] },
-      { times: [0], width: 513 },
+      { times: [0, 1], width: 513 },
+      { times: [0], width: 1281 },
       { times: [0], height: 63 },
       { times: [0], width: 100.5 },
       { times: [0], draft: "abcdefghijkl" },
@@ -233,6 +238,87 @@ describe("render_frames", () => {
     assert.match(said(checked), /NOT reviewed/);
     assert.deepEqual(checked.structuredContent?.animationReview, {
       status: "failed",
+    });
+  });
+
+  it("takes one time up to 1280 a side, and several only to 512", async () => {
+    const { host, jobs } = fake();
+    const env = { view, animation: host };
+    const large = await call(env, FRAMES_TOOL, {
+      script: CUBE,
+      times: [1],
+      width: 1280,
+      height: 720,
+    });
+    assert.notEqual(large.isError, true, said(large));
+    const [job] = jobs;
+    assert.deepEqual([job?.width, job?.height], [1280, 720]);
+    for (const args of [
+      { times: [1], width: 1281 },
+      { times: [1], height: 1281 },
+      { times: [0, 1], width: 513 },
+      { times: [0, 1], width: 1280, height: 720 },
+      // (The same time twice is still two tiles.)
+      { times: [1, 1], height: 720 },
+    ]) {
+      const refused = await call(env, FRAMES_TOOL, { script: CUBE, ...args });
+      assert.equal(refused.isError, true, JSON.stringify(args));
+    }
+    const two = await call(env, FRAMES_TOOL, {
+      script: CUBE,
+      times: [0, 1],
+      width: 1280,
+    });
+    assert.match(said(two), /from 64 to 512 for 2 times \(up to 1280 for a/);
+    assert.equal(jobs.length, 1);
+    // What a host is told the tool takes says the same.
+    const tool = (await listed(env)).find((one) => one.name === FRAMES_TOOL);
+    const width = tool?.inputSchema.properties.width as {
+      maximum: number;
+      description: string;
+    };
+    assert.equal(width.maximum, 1280);
+    assert.match(width.description, /512 with two or more times, 1280 with/);
+    // A review's view is not a single frame: it keeps its bound.
+    const review = await call(env, CHECK_TOOL, {
+      script: CUBE,
+      animationReview: { width: 1280, height: 720 },
+    });
+    assert.equal(review.isError, true);
+  });
+
+  it("says a busy renderer is busy, when to return, and blames no script", async () => {
+    let asked = 0;
+    const env = {
+      view,
+      animation: async () => {
+        asked++;
+        throw new RendererBusyError(12);
+      },
+    };
+    const frames = await call(env, FRAMES_TOOL, { script: CUBE, times: [0] });
+    assert.equal(frames.isError, true);
+    assert.match(said(frames), /renderer is busy/);
+    assert.match(said(frames), /same call again in about 12 s, unchanged/);
+    assert.doesNotMatch(said(frames), /renderer failed/);
+    assert.deepEqual(frames.structuredContent, {
+      error: {
+        code: "RENDERER_BUSY",
+        message: "The renderer is busy: the same call may be made again.",
+        retryAfterSeconds: 12,
+      },
+    });
+    // (It is asked once: a full renderer is not asked again in the same call.)
+    assert.equal(asked, 1);
+    const checked = await call(env, CHECK_TOOL, {
+      script: CUBE,
+      animationReview: {},
+    });
+    assert.notEqual(checked.isError, true);
+    assert.match(said(checked), /NOT reviewed: the renderer is busy/);
+    assert.deepEqual(checked.structuredContent?.animationReview, {
+      status: "busy",
+      retryAfterSeconds: 12,
     });
   });
 
@@ -520,6 +606,149 @@ describe("a renderer that is another service", () => {
     });
     assert.ok(result.kind === "frames");
     assert.deepEqual([...result.png], [97, 98, 99]);
+  });
+
+  const JOB: AnimationJob = {
+    kind: "frames",
+    script: CUBE,
+    times: [0],
+    width: 64,
+    height: 64,
+  };
+  const answering = (
+    answer: () => Response,
+    options: { mostBytes?: number } = {},
+  ) => serviceAnimationHost({ fetch: async () => answer() }, options);
+  const busyAfter = async (answer: () => Response): Promise<number> => {
+    let seconds = -1;
+    await assert.rejects(answering(answer)(JOB), (cause) => {
+      seconds = busyOf(cause)?.retryAfter ?? -1;
+      return true;
+    });
+    return seconds;
+  };
+
+  it("reads a full service as busy, with the wait it names or one of its own", async () => {
+    const named = () =>
+      new Response('{"error":"busy"}', {
+        status: 503,
+        headers: { "retry-after": "9" },
+      });
+    assert.equal(await busyAfter(named), 9);
+    // A platform in front of the renderer (no instance free) names none.
+    assert.equal(await busyAfter(() => new Response("", { status: 429 })), 15);
+    assert.equal(
+      await busyAfter(
+        () =>
+          new Response(null, {
+            status: 503,
+            headers: { "retry-after": "86400" },
+          }),
+      ),
+      120,
+    );
+    // Any other refusal is a failure, and is not asked again as if busy.
+    await assert.rejects(
+      answering(() => new Response("no", { status: 500 }))(JOB),
+      (cause) => {
+        assert.equal(busyOf(cause), undefined);
+        assert.match(String(cause), /answered 500/);
+        return true;
+      },
+    );
+  });
+
+  it("reads Retry-After as seconds or a date, within bounds", () => {
+    assert.equal(retryAfterOf("7"), 7);
+    assert.equal(retryAfterOf("0"), 1);
+    assert.equal(retryAfterOf("99999"), 120);
+    assert.equal(retryAfterOf(null), undefined);
+    assert.equal(retryAfterOf("soon"), undefined);
+    const now = Date.parse("2026-01-01T00:00:00Z");
+    assert.equal(retryAfterOf("Thu, 01 Jan 2026 00:00:30 GMT", now), 30);
+    assert.equal(new RendererBusyError(Number.NaN).retryAfter, 15);
+  });
+
+  it("reads no more of an answer than a sheet can be", async () => {
+    // (The largest sheets, a PNG that did not compress, in base64.)
+    assert.ok(MOST_RESULT_BYTES > (1280 * 1300 * 4 * 4) / 3);
+    assert.ok(MOST_RESULT_BYTES > (1536 * 1064 * 4 * 4) / 3);
+    const long = JSON.stringify({
+      kind: "frames",
+      png: btoa("a".repeat(300)),
+      frames: [],
+      duration: 0,
+    });
+    const options = { mostBytes: 200 };
+    // Said to be long, and long without saying so.
+    const declared = () =>
+      new Response(long, {
+        headers: { "content-length": String(long.length) },
+      });
+    const streamed = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(long));
+            controller.close();
+          },
+        }),
+      );
+    for (const answer of [declared, streamed])
+      await assert.rejects(
+        answering(answer, options)(JOB),
+        /more than is read/,
+      );
+    const whole = await answering(declared, { mostBytes: 2_000 })(JOB);
+    assert.equal(whole.kind, "frames");
+    await assert.rejects(
+      answering(() => new Response("<html>"))(JOB),
+      /something else/,
+    );
+  });
+
+  it("waits only so long, and gives up when its asker does", async () => {
+    // AbortSignal.timeout's timer is unref'd, so a service that only listens
+    // leaves nothing to keep Node alive: 22.19 then cancels the test and its
+    // suite instead of failing it. The guard is a referenced timer that holds
+    // the loop open, and says so in its own words if no abort ever comes.
+    const GUARD_MS = 5_000;
+    let asked = 0;
+    let guarded = 0;
+    const never = {
+      fetch: (request: Request) =>
+        new Promise<Response>((_, reject) => {
+          asked++;
+          const { signal } = request;
+          if (signal.aborted) return reject(signal.reason);
+          const left = () => {
+            clearTimeout(guard);
+            guarded--;
+            reject(signal.reason);
+          };
+          const guard = setTimeout(() => {
+            signal.removeEventListener("abort", left);
+            guarded--;
+            reject(
+              new Error(`the mock service was not aborted in ${GUARD_MS} ms`),
+            );
+          }, GUARD_MS);
+          guarded++;
+          signal.addEventListener("abort", left, { once: true });
+        }),
+    };
+    await assert.rejects(
+      serviceAnimationHost(never, { timeoutMs: 20 })(JOB),
+      /did not answer in/,
+    );
+    // (The abort cleared its guard: none is left to hold the run open.)
+    assert.equal(guarded, 0);
+    const asker = new AbortController();
+    const waiting = serviceAnimationHost(never)(JOB, { signal: asker.signal });
+    asker.abort(new Error("the caller left"));
+    await assert.rejects(waiting, /the caller left/);
+    assert.equal(guarded, 0);
+    assert.equal(asked, 2);
   });
 });
 

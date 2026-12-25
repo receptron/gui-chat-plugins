@@ -62,7 +62,7 @@ reflections. The sentences name which of these **this model** has (`Not in this 
 script has it and the viewer draws it: …`, by the plugin's `describeOmissions` with `SHEET_DRAWS`),
 so a plain brown table is not read as a script that forgot its grain; a model with none of them gets
 no such line. A viewer-quality still is the plugin's `renderShapeScript` with `quality: "viewer"`,
-which needs a browser and so is not this server's. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets the report without a picture, and is told so. The model is built
+which needs a browser and so is not this server's. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets an approximate picture, with a band along its top that says so: from an even sample of its triangles, or at a coarser resolution ([PREVIEWS.md](PREVIEWS.md)). Past 1,600,000 triangles the sample is a smaller one, without skinned meshes. Past 3,200,000 triangles, or past that work at the coarsest resolution, it gets the report without a picture, and is told so. The model is built
 once for both.
 
 Whether a host hands the picture to its model is the host's: MCP allows an image in a tool's
@@ -119,6 +119,9 @@ If an older conversation cannot load a widget, open a published work with
 `present_shapescript({draft})`, supplying the original private assets again when needed.
 This uses the saved script and draft ID without extending its expiry or publishing it.
 For expired drafts, present the original title and script again.
+
+A signed-in owner's assistant can also list, read and edit their drafts (`list_drafts`,
+`get_draft_info`, `get_draft_source`, `edit_draft`): see [DRAFTS.md](DRAFTS.md).
 
 The View builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
@@ -643,8 +646,9 @@ camera, lights, textures and avatar loader.
 
 - **`render_frames`** `{ script | draft, times, width?, height? }`: 1 to 6 times (0 to 300 s; past
   the end is the last pose), tiles of 64 to 512 pixels (512×384), one PNG in time order, each tile
-  labelled. `draft` is a signed-in user's own draft; nothing is published. It also takes
-  `textures`, `frontImage` and `sideImage`.
+  labelled. A single time may be up to 1280 a side (1280×720, say), for a close look at one
+  moment; two or more times stay at 512, whatever the times are. `draft` is a signed-in user's
+  own draft; nothing is published. It also takes `textures`, `frontImage` and `sideImage`.
   - **Automatic warnings** (`src/frameAdvice.ts`), from the frames already answered and nothing
     more asked of the renderer. `structuredContent.warnings` is a list of
     `{ kind, frames, times, message }` (`frames` counted from 1 as the tiles are labelled, `times`
@@ -703,6 +707,12 @@ Library references, one job at a time in a browser of its own, ended after 120 s
 `serviceAnimationHost(service)` POSTs the job as JSON to a service the deployment trusts, which
 answers the same JSON a page does (`WireResult`); share-site uses one if an `ANIMATION` service
 binding is there, or else the `ANIMATION_URL` and `ANIMATION_TOKEN` secrets, and none is set up.
+It asks once, waits 150 s, and reads at most 16 MB. A 429 or 503 is a `RendererBusyError` with the
+answer's `Retry-After` (15 s where it names none), which an `AnimationHost` of your own may throw
+too: `render_frames` then says the renderer is busy and when to call again
+(`structuredContent.error`: `RENDERER_BUSY`, `retryAfterSeconds`), and `animationReview` answers
+`{ status: "busy", retryAfterSeconds }`. A host is also given `{ signal }`, aborted when the
+caller has gone ([RENDER-REVIEW.md](RENDER-REVIEW.md)).
 
 ```bash
 yarn build   # at the root
@@ -725,7 +735,11 @@ yarn workspace @gui-chat-plugin/shapescript-mcp render-server
 - It does not start without a token of 32 characters or more. `POST /` with
   `authorization: Bearer <token>` and an `application/json` job is all it answers, with a
   `WireResult`. Errors say only what kind they are; the cause is logged on the machine.
-- A job is at most about 6 MB. One is drawn at a time and at most four are held; past that, 503.
+- A job is at most about 6 MB. One is drawn at a time, for 120 s at most; up to three more wait
+  their turn in order, each for 20 s at most. One past either bound is not begun: 503
+  `{ "error": "busy", "retryAfter": n }` with `Retry-After: n` (seconds, from how long jobs have
+  lately taken). A job whose asker closed the connection leaves the line, or has its browser
+  closed. See [RENDER-REVIEW.md](RENDER-REVIEW.md) for the whole path and its numbers.
 - Run it as an ordinary user, so Chrome's sandbox works. No flag turns the sandbox off.
 
 **Speech.** Started with `RENDERER_YOMI=on`, the same server answers `POST /yomi`
@@ -1254,6 +1268,14 @@ its OFL in that directory. Sources from Google Fonts include
 [Zen Maru Gothic](https://github.com/google/fonts/tree/main/ofl/zenmarugothic)
 and [Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes).
 See `scripts/font-outlines.py` for regeneration.
+
+To draw these faces in a local still without this server or the network, see
+[Japanese lettering in the still](../shapescript/README.md#japanese-lettering-in-the-still-loadfonts-opt-in)
+in `@gui-chat-plugin/shapescript`: `renderShapeScriptStill`'s opt-in `loadFonts`
+reads the same pages from a directory. Its page tables and its rule for bold
+are a copy of `src/fonts.ts`; change both together. Both load a Noto family's
+700 pages for a `weight` statement anywhere in the script, or for 700 right
+after the family on its line (`font "Noto Serif JP" 700`).
 
 ### Registered terrain
 

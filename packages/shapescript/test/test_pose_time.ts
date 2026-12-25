@@ -214,7 +214,7 @@ describe("presentShapeScript with a time", () => {
   it("is what it always was without one", async () => {
     const result = await present({});
     assert.deepEqual(result.data, { script: SLIDE });
-    assert.deepEqual(Object.keys(result.jsonData ?? {}), ["report"]);
+    assert.deepEqual(Object.keys(result.jsonData ?? {}), ["report", "usage"]);
     assert.doesNotMatch(result.message ?? "", /Posed|`time`/);
     const { report } = result.jsonData as { report: { size: number[] } };
     near(report.size[0] as number, 3);

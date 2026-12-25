@@ -1,0 +1,121 @@
+// A sundial in a wide slate court at dusk (SHADOWS.md).
+// The court is 60 across, so a shadow map fitted to the whole model would
+// spend most of its texels on empty paving. The sun's `shadow` block frames
+// the dial instead: 4 units about its middle, at 2048 texels. The bollards
+// out on the paving are outside the frame: lit, and casting nothing.
+//
+// The lights are kept low. A light of 1 shows a surface facing it in the
+// surface's own colour, so the sun and the fill together stay under 1 in
+// every channel, and nothing here is drawn brighter than its own colour.
+light {
+ orientation 0 .3 .2
+ color 1 .6 .36 .7
+ shadow {
+  center 0 0 0
+  radius 4
+  size 2048
+ }
+}
+// Fill: the blue of the sky, which is all that the shadows are lit by.
+light { color .34 .44 .72 .45 }
+// A lantern off the dial's rim. With `falloff 2 7` it is as bright as written
+// one unit away, a quarter of that at two, and gone by seven: it warms the
+// rim and leaves the court to the sun. Nearer than one unit it is brighter
+// than written (four times at a half), so it is written low, hangs 1.1 above
+// the paving, and has nothing facing it close by: its glass faces away from
+// it, and so does the cup under the glass.
+light {
+ position 2.6 1.1 1.4
+ color 1 .55 .25 .5
+ falloff 2 7
+}
+camera {
+ position 5.5 4.6 8
+ target 0 .5 0
+ fov .22
+}
+define slate material {
+ color .2 .22 .26
+ roughness .85
+}
+define brass material {
+ color .8 .58 .22
+ metallicity .5
+ roughness .38
+}
+// The court.
+cube {
+ position 0 -.1 0
+ size 60 .2 60
+ material slate
+}
+// The dial on its brass rim, and its gnomon.
+cylinder {
+ position 0 .05 0
+ size 5.16 .1 5.16
+ material brass
+}
+cylinder {
+ position 0 .06 0
+ size 5 .12 5
+ color .34 .36 .4
+ roughness .6
+}
+cube {
+ position 0 .9 0
+ orientation 0 .1 0
+ size .14 1.7 .9
+ material brass
+}
+// The hour marks.
+for i in 0 to 11 {
+ cube {
+  position (2.1 * cos(i * .5236)) .2 (2.1 * sin(i * .5236))
+  size .22 .18 .22
+  material brass
+ }
+}
+// The lantern: a foot, a post, a cup that narrows downward and the glass.
+cube {
+ position 2.6 .04 1.4
+ size .3 .08 .3
+ material slate
+}
+cylinder {
+ position 2.6 .45 1.4
+ size .05 .9 .05
+ material brass
+}
+cone {
+ position 2.6 .94 1.4
+ orientation 1 0 0
+ size .2 .2 .2
+ material brass
+}
+sphere {
+ position 2.6 1.1 1.4
+ size .26
+ color .15 .1 .06
+ glow .85 .5 .2
+}
+// Bollards out on the paving, outside the frame: low, each on a wide foot,
+// so that one with no shadow still stands on the court.
+for i in 0 to 3 {
+ cube {
+  position (14 * cos(i * 1.5708 + .7854)) .1 (14 * sin(i * 1.5708 + .7854))
+  size 1.1 .2 1.1
+  color .26 .28 .32
+  roughness .8
+ }
+ cylinder {
+  position (14 * cos(i * 1.5708 + .7854)) .7 (14 * sin(i * 1.5708 + .7854))
+  size .5 1 .5
+  color .26 .28 .32
+  roughness .8
+ }
+ cylinder {
+  position (14 * cos(i * 1.5708 + .7854)) 1.25 (14 * sin(i * 1.5708 + .7854))
+  size .6 .1 .6
+  material brass
+ }
+}

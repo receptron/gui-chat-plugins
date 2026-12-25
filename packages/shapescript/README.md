@@ -830,6 +830,87 @@ light grey (the viewers show their host's own ground there).
 grain's axis and a bowl that should be brass; a lamp that shines from behind) as stills and as
 sheets, with every message the tool answered.
 
+### Japanese lettering in the still: `loadFonts` (opt-in)
+
+`text { font "Noto Sans JP" … }` is drawn in its face only by a viewer that is handed the glyphs.
+`renderShapeScriptStill` loads none by default: it makes no request, and such a text is the
+built-in Latin outlines (`?` for Japanese) with a `font` warning, as before. Give it `loadFonts`
+and it asks that loader once for the faces the script needs, builds with them in Node (so the
+report is of the real lettering) and hands the same glyphs to the page as data. The page still
+fetches nothing.
+
+The families, weights and files are the MCP server's: `"Noto Sans JP"` and `"Noto Serif JP"` (400,
+700), `"Zen Maru Gothic"` and `"Great Vibes"` (400), in compressed pages named
+`<family>-<weight>-<page>.bin`. `fontDirectoryLoader(dir)` reads them from a directory on this
+machine, and opens nothing but files of that form directly in it.
+
+1. Install, with a browser for the still:
+
+   ```sh
+   npm install @gui-chat-plugin/shapescript puppeteer
+   ```
+
+2. Get the pages once. They are not in the npm package; they are in this repository at
+   `packages/share-site/worker/public/fonts/v1` (with each family's OFL as `.txt`; keep the
+   licence beside any copy you pass on):
+
+   ```sh
+   git clone --depth 1 --filter=blob:none --sparse https://github.com/receptron/gui-chat-plugins
+   git -C gui-chat-plugins sparse-checkout set packages/share-site/worker/public/fonts/v1
+   cp -R gui-chat-plugins/packages/share-site/worker/public/fonts/v1 fonts
+   ```
+
+   For only what one script needs, `fontFilesFor(script)` lists the file names (the example below
+   needs `notosansjp-{400,700}-{0,24,52}.bin`). The bold (700) pages of a Noto family are listed
+   when the script has a `weight` statement, or 700 right after the family on its line
+   (`font "Noto Serif JP" 700`).
+
+3. Render (`still.mjs`, then `node still.mjs`), with the network off if you like:
+
+   ```js
+   import { writeFile } from "node:fs/promises";
+   import {
+     fontDirectoryLoader,
+     renderShapeScriptStill,
+   } from "@gui-chat-plugin/shapescript/render";
+
+   // examples/fonts/sakura-ja.shape
+   const script = `background .98 .94 .95
+   color #D9577A
+   text {
+    font "Noto Sans JP"
+    weight 700
+    depth 0.12
+    bevel 0.003
+    "桜さくら"
+   }`;
+
+   const { png } = await renderShapeScriptStill({
+     script,
+     width: 960,
+     height: 540,
+     lighting: "default",
+     zoom: 1,
+     loadFonts: fontDirectoryLoader("./fonts"),
+   });
+   await writeFile("sakura.png", Buffer.from(png, "base64"));
+   ```
+
+A page that is missing fails the call before the browser starts, naming it:
+`The still's fonts could not be loaded: Cannot load font "Noto Sans JP" (notosansjp-700-52.bin): not found in /…/fonts`.
+That is a plain Error, not `StillUnavailableError`.
+
+A loader is any `(script) => Promise<FontFaces>`. To keep the pages somewhere else, give
+`loadFontFaces(script, read)` a `read(file)` of your own: it is passed a file name
+(`FONT_PAGE_FILE`), never a URL or a path from the script, and answers the stored bytes. What a
+loader answers is checked and copied before it is used (at most 8 faces, one character per glyph,
+outline commands only).
+
+Limits: the tool (`executeRenderShapeScript`) and the sheet do not take a loader yet, so there a
+`font` is still skipped with its warning. The still draws no `overlay`, so only `text` blocks in
+the scene gain a face. A script may span 48 font pages (`MAX_FONT_PAGES`). The page tables are
+copied from `shapescript-mcp/src/fonts.ts` and must change with it.
+
 ## Studio lighting (opt-in, for comparison)
 
 The View's **Studio Lighting** toggle swaps its default lights for a studio rig: an environment
@@ -4331,6 +4412,22 @@ places the sun below the horizon unless you supply `sun` explicitly.
 With a sun alone the stars and band both fade in at dusk. Tilt and azimuth
 are in half turns (−2 to 2). At zero azimuth look toward −Z and slightly up.
 An integer seed from −10000 to 10000 selects a repeatable artistic sky.
+
+**Sky gradient.** `horizon R G B` and `zenith R G B` in a `sky` paint it in
+the script's own colours, with an optional `mid R G B` at `midHeight` (0 the
+horizon, 1 overhead, default .35). The sun, stars, aurora, clouds and rainbow
+draw over it. See [SKY-GRADIENT.md](SKY-GRADIENT.md) and
+[cherry trees at dusk](examples/sky/sakura-dusk.shape).
+
+```shapescript
+sky {
+ horizon 1 .78 .6
+ mid 1 .62 .74
+ midHeight .3
+ zenith .34 .36 .72
+}
+```
+
 The stars are procedural and do not represent catalogued constellations.
 Clouds can obscure them and water can reflect them.
 
