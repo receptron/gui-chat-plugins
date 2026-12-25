@@ -38,7 +38,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "clouds",
-      "Wind-driven clouds",
+      "Wind-driven clouds. Reusable as a part: export define Mist clouds { ... }, then clouds Mist { }",
       "雲 入道雲 筋雲 ウロコ雲 うろこ雲 cloud cumulus cirrus cirrocumulus 巻雲 積雲",
       "clouds { type cumulus }",
     ],
@@ -50,7 +50,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "water",
-      "Reflective sea, pond and waves",
+      "Reflective sea, pond and waves. Reusable as a part: export define Surf water { ... }, then water Surf { }",
       "海面 水面 波紋 波浪 海洋 海 波 湖 池 川 水 ocean sea wave waves pond lake 海水 水平線 foam rain",
       "sky { sun -.4 .07 -1 }\ncamera {\n  position 0 1 5\n  target 0 0 0\n}\nwater {\n  size 40 40\n  amplitude .04\n  speed .6\n  seed 37\n  duration 12\n}",
     ],
@@ -124,7 +124,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "particles",
-      "Bursts and emitters",
+      "Bursts and emitters. Reusable as a part: export define Spray particles glow { ... }, then particles Spray { position 0 1 0 }",
       "粒子 火花 花火 パーティクル sparks fireworks 発光",
       "particles glow { count 80 }",
     ],

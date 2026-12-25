@@ -1239,16 +1239,68 @@ sky {
 }
 ```
 
+Particle systems, water and clouds can also be published as shaders.
+Use the matching keyword and an empty block to keep all defaults.
+Specify only the fields that should change in this scene. Each publication
+lists one export. The references below illustrate three separate publications.
+
+```shapescript
+export define Spray particles glow {
+  count 80
+}
+export define Surf water {
+  size 40 40
+  amplitude .04
+}
+export define Mist clouds {
+  type cumulus
+}
+particles Spray {
+  position 0 1 0
+}
+water Surf {
+}
+clouds Mist {
+}
+```
+
+```shapescript
+import "alice/spray@1.0" as Fountain
+import "alice/surf@1.0" as Sea
+import "alice/mist@1.0" as Overcast
+particles Fountain {
+  position 0 2 0
+  count 40
+}
+water Sea {
+  amplitude .02
+}
+clouds Overcast {
+}
+```
+
+The parser checks the contents of each exported effect. Keep scene settings,
+imports and other definitions outside its braces. The server checks the effect
+in isolation using its defaults and a small ground plane. A caller overriding
+an invalid field cannot conceal it during publication. No server rendering is
+needed. For an offline CLI check, copy the `definition` returned by `get_part`
+after `define Alias` and use that alias in the scene.
+
 `search_parts` and `get_part` answer each part with `kind` (`"shape"` or
-`"shader"`) and, for a shader, `shader` (`"material"` or `"aurora"`).
-`search_parts` takes an optional `kind` to find only one of them. Parts from
+`"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
+`"particles"`, `"water"` or `"clouds"`). `search_parts` takes an optional
+`kind` to find only one of them, and the subtype is among the words a `query`
+is matched against (`{query: "water", kind: "shader"}`). Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
 `usage`, in text like a shape's: no swatch is drawn and no four views, so how
 a material or an aurora looks is seen where a scene that uses it is drawn, in
 the view.
 
 A shown model's `publish` lists every export in `parts`, and the shaders among
-them again in `shaderParts`, for the Publish dialog to tell them apart. As with
+them again in `shaderParts`, for the Publish dialog to tell them apart, with
+what each is in `shaderTypes` (`{"Spray": "particles"}`): the dialog says
+particles, water and clouds by name, and "shader" of a material, an aurora or
+a name it has no type for (a server from before sends none). As with
 any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first
 work's.

@@ -79,6 +79,7 @@ import {
   JingleNode,
   FormationNode,
   ParticlesNode,
+  ParticlesLine,
   DialogueNode,
   AxisName,
   TextNode,
@@ -936,6 +937,54 @@ function hexColorExpression(digits: string): Expression {
 const AURORA_FIELDS =
   /^(intensity|curtains|altitude|spread|turbulence|rays|speed|azimuth|seed)$/;
 
+/** The effect blocks a `define` may hold for later: `define Spray particles
+ *  glow { … }`, `define Surf water { … }`, `define Mist clouds { … }`. */
+export type EffectKind = "particles" | "water" | "clouds";
+/** The most lines one effect definition holds, and the most that all the
+ *  uses of definitions in one script may come to. */
+export const MAX_EFFECT_LINES = 64;
+export const MAX_EFFECT_EXPANSION = 4096;
+/** What a `particles` line a caller writes takes the place of, besides the
+ *  definition's lines of its own name. */
+const EFFECT_REPLACES = new Map<string, string[]>([
+  ["rate", ["count", "burst"]],
+  ["count", ["rate"]],
+  ["burst", ["rate"]],
+  ["surface", ["follow", "emitter", "area", "radius"]],
+  ["follow", ["surface"]],
+  ["emitter", ["surface"]],
+  ["area", ["surface"]],
+]);
+
+/** A definition's lines under a caller's: every line the caller names (a
+ *  repeated `burst` or `color` as a set) replaces the definition's of that
+ *  name, and the rest of the definition comes first. */
+function overrideLines<T extends { name: string }>(
+  base: T[],
+  own: T[],
+  also: string[] = [],
+): T[] {
+  const gone = new Set(
+    // (A map, not an object: a line named `constructor` finds nothing.)
+    own.flatMap(({ name }) => [name, ...(EFFECT_REPLACES.get(name) ?? [])]),
+  );
+  for (const name of also) gone.add(name);
+  return [...base.filter(({ name }) => !gone.has(name)), ...own];
+}
+
+/** What a caller's `emitter` leaves no use for in the definition: its `area`
+ *  under a disk or a sphere, its `radius` under a box. Only the definition's
+ *  line goes: one the caller writes beside its emitter is still refused. */
+function emitterReplaces(own: ParticlesLine[]): string[] {
+  return own.flatMap(({ name, values }) => {
+    const shape = values[0];
+    if (name !== "emitter" || values.length !== 1) return [];
+    if (shape?.type !== "identifier") return [];
+    if (shape.name === "box") return ["radius"];
+    return shape.name === "disk" || shape.name === "sphere" ? ["area"] : [];
+  });
+}
+
 function materialSubset(properties: ShapeProperties): MaterialProperties {
   const material: MaterialProperties = {};
   for (const key of [
@@ -977,6 +1026,12 @@ export class Parser {
   /** Custom block names, so a user-defined `light` is still invoked rather
    *  than skipped as the upstream light source. */
   private partNames = new Set<string>();
+  /** `define Name particles glow { … }`, `… water { … }`, `… clouds { … }`
+   *  in scope, each expanded where `particles Name { … }` (or `water`,
+   *  `clouds`) uses it. */
+  private effects = new Map<string, DefineNode>();
+  /** Lines the uses of effect definitions have come to. */
+  private expanded = 0;
   private blocks = new Set<string>();
   /** Names a plain `define` gave a value, so a keyword reused as a symbol
    *  (`define hull (0.2 0.2 0.2)` then `color hull`) reads as that symbol
@@ -1694,12 +1749,15 @@ export class Parser {
     this.partNames = new Set(partNames);
     const blocks = this.blocks;
     const values = this.values;
+    const effects = this.effects;
     this.callable = new Set(callable);
     this.blocks = new Set(blocks);
     this.values = new Set(values);
+    this.effects = new Map(effects);
     try {
       return parse();
     } finally {
+      this.effects = effects;
       this.callable = callable;
       this.partNames = partNames;
       this.blocks = blocks;
@@ -2002,6 +2060,9 @@ export class Parser {
           : undefined;
     const kind =
       shader && !this.isTaken(String(word.value)) ? shader : undefined;
+    const effect = kind ? undefined : this.effectWord(word);
+    this.effects.delete(name);
+    if (effect) return this.parseEffectDefine(nameToken, effect, part);
     if (
       part &&
       ((!kind && word.type !== TokenType.LBRACE) ||
@@ -2070,6 +2131,7 @@ export class Parser {
       this.scoped(() => {
         if (part) {
           this.partNames = new Set();
+          this.effects = new Map();
           this.blocks = new Set();
           this.values = new Set();
           this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
@@ -2134,6 +2196,129 @@ export class Parser {
       type: "define",
       name,
       value,
+    };
+  }
+
+  /** `particles KIND {`, `water {` or `clouds {` after a `define`'s name,
+   *  unless the script gave the word a meaning. */
+  private effectWord(word: Token): EffectKind | undefined {
+    const next = this.peek();
+    for (const effect of ["particles", "water", "clouds"] as const)
+      if (this.isWord(word, effect) && !this.isTaken(effect)) {
+        const open = effect === "particles" ? this.peek(2) : next;
+        return open.type === TokenType.LBRACE &&
+          next.line === word.line &&
+          (effect !== "particles" || danceWord(next) !== undefined)
+          ? effect
+          : undefined;
+      }
+    return undefined;
+  }
+
+  /** `define Spray particles glow { … }`, `define Surf water { … }`, `define
+   *  Mist clouds { … }`: the lines of an effect block, kept for the blocks
+   *  that name it. It draws nothing, and nothing outside its braces has a
+   *  meaning inside them. */
+  private parseEffectDefine(
+    nameToken: Token,
+    effect: EffectKind,
+    part?: "export" | "import",
+  ): DefineNode {
+    const name = String(nameToken.value);
+    const refuse = (why: string, at: Token = nameToken): ParseError =>
+      new ParseError(why, at.line, at.column);
+    if (
+      nameToken.type !== TokenType.IDENTIFIER ||
+      this.isTaken(name) ||
+      name === effect
+    )
+      throw refuse(`A \`${effect}\` definition needs a unique name`);
+    this.advance(); // the effect's word
+    const node: DefineNode = { type: "define", name, shader: effect };
+    if (part) node.part = part;
+    const outer = this.effects;
+    this.scoped(() => {
+      this.partNames = new Set();
+      this.blocks = new Set();
+      this.values = new Set();
+      this.callable = new Set(BUILT_IN_FUNCTION_NAMES);
+      this.effects = new Map();
+      if (effect === "particles") {
+        const kind = this.advance();
+        // One definition is not made from another (or from itself).
+        if (kind.value === name || outer.has(String(kind.value)))
+          throw refuse(
+            `\`${name}\` needs a kind of \`particles\` (\`glow\`, \`confetti\`), not the definition \`${String(kind.value)}\``,
+            kind,
+          );
+        node.kind = String(kind.value);
+        node.lines = this.parseParticleLines();
+      } else node.fields = this.parseSceneFields(effect);
+    });
+    const lines = node.lines ?? node.fields ?? [];
+    if (lines.length > MAX_EFFECT_LINES)
+      throw refuse(
+        `\`${name}\` has ${lines.length} lines, and a definition holds up to ${MAX_EFFECT_LINES}`,
+      );
+    const twice = lines.find(
+      (each, i) =>
+        (effect !== "particles" || !/^(burst|color)$/.test(each.name)) &&
+        lines.findIndex((other) => other.name === each.name) < i,
+    );
+    if (twice || node.fields?.some((field) => field.key))
+      throw refuse(
+        twice
+          ? `\`${name}\` has \`${twice.name}\` twice: a definition takes it once`
+          : `\`${name}\` cannot take a \`key\``,
+      );
+    this.effects.set(name, node);
+    return node;
+  }
+
+  /** The definition `name` stands for where a `word` block names it: its
+   *  lines, counted against what a script's uses may expand to. */
+  private useEffect(word: EffectKind, name: Token): DefineNode {
+    const found = this.effects.get(String(name.value));
+    const refuse = (why: string): ParseError =>
+      new ParseError(why, name.line, name.column);
+    if (!found)
+      throw refuse(
+        `Unknown \`${word}\` definition \`${String(name.value)}\`: \`define ${String(name.value)} ${word} { … }\` comes before its use`,
+      );
+    if (found.shader !== word)
+      throw refuse(
+        `\`${found.name}\` is a \`${found.shader}\` definition: write \`${found.shader} ${found.name} { … }\`, not \`${word} ${found.name}\``,
+      );
+    this.expanded += (found.lines ?? found.fields ?? []).length + 1;
+    if (this.expanded > MAX_EFFECT_EXPANSION)
+      throw refuse(
+        `Effect definitions are used for more than ${MAX_EFFECT_EXPANSION} lines in all: use them less often`,
+      );
+    return found;
+  }
+
+  /** `water Surf { … }` or `clouds Mist { … }`: the definition's fields, and
+   *  the block's own over them. */
+  private parseEffectUse(token: Token): SceneNode | undefined {
+    const name = this.peek();
+    const word = (["water", "clouds"] as const).find((each) =>
+      this.isWord(token, each),
+    );
+    if (
+      !word ||
+      this.isTaken(word) ||
+      name.line !== token.line ||
+      name.type !== TokenType.IDENTIFIER ||
+      this.peek(2).type !== TokenType.LBRACE
+    )
+      return undefined;
+    this.advance();
+    const found = this.useEffect(word, this.advance());
+    return {
+      type: "nature",
+      kind: word,
+      line: token.line,
+      fields: overrideLines(found.fields ?? [], this.parseSceneFields(word)),
     };
   }
 
@@ -3184,8 +3369,27 @@ export class Parser {
    *  Which words mean something is the converter's to say. */
   private parseParticles(): ParticlesNode {
     const { line } = this.advance(); // consume 'particles'
-    const kind = String(this.advance().value);
-    const node: ParticlesNode = { type: "particles", line, kind, lines: [] };
+    const word = this.advance();
+    // A definition's name stands for its kind and its lines.
+    const found = this.effects.has(String(word.value))
+      ? this.useEffect("particles", word)
+      : undefined;
+    const own = this.parseParticleLines();
+    return {
+      type: "particles",
+      line,
+      kind: found?.kind ?? String(word.value),
+      // (No definition, nothing to override: the block's lines as written.)
+      lines: found
+        ? overrideLines(found.lines ?? [], own, emitterReplaces(own))
+        : own,
+    };
+  }
+
+  /** The lines of a `particles` block, from its opening brace to past its
+   *  closing one. */
+  private parseParticleLines(): ParticlesLine[] {
+    const lines: ParticlesLine[] = [];
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     while (
@@ -3217,11 +3421,21 @@ export class Parser {
           for (const variable of ["i", "time", "age"]) this.bindName(variable);
         }
         const parts: Expression[] = [];
+        // `emitter sphere`: `sphere` is a shape's keyword everywhere else,
+        // and here the word the converter reads, as `box` and `disk` are.
+        if (
+          name === "emitter" &&
+          this.current().line === token.line &&
+          this.current().type === TokenType.SPHERE
+        ) {
+          this.advance();
+          parts.push({ type: "identifier", name: "sphere" });
+        }
         while (this.current().line === token.line && this.startsValue())
           parts.push(this.parsePathValue());
         return parts;
       });
-      node.lines.push({
+      lines.push({
         line: token.line,
         name: name === "colour" ? "color" : name,
         ...(unit ? { unit } : {}),
@@ -3231,7 +3445,7 @@ export class Parser {
       this.skipNewlines();
     }
     this.expect(TokenType.RBRACE);
-    return node;
+    return lines;
   }
 
   /** Steps over a block that could not be read, to its closing brace. */
@@ -6785,6 +6999,15 @@ export class Parser {
         // Custom shape invocation (e.g., "cog { teeth 8 }")
         const name = token.value as string;
         if (!this.blocks.has(name)) {
+          const effect = this.effects.get(name)?.shader;
+          if (effect)
+            throw new ParseError(
+              `\`${name}\` is a \`${effect}\` definition: write \`${effect} ${name} { … }\``,
+              token.line,
+              token.column,
+            );
+          const used = this.parseEffectUse(token);
+          if (used) return used;
           if (this.isGrainLine(token))
             return {
               type: "material",
@@ -7066,14 +7289,10 @@ export function parseShapeScript(script: string): SceneNode[] {
   }
 }
 
-/** Locate actual declarations, ignoring braces and keywords in strings and comments. */
-export function partDirectives(source: string) {
-  const tokens = new Lexer(source).tokenize();
-  const offsets = [0];
-  for (let i = 0; i < source.length; i++)
-    if (source[i] === "\n") offsets.push(i + 1);
-  const at = (t: Token) => (offsets[t.line - 1] ?? 0) + t.column - 1;
-  const sceneOnly =
+/** Whether these tokens hold what belongs to a scene and not to a part: a
+ *  scene's own blocks, or a texture file other than texture.png. */
+function holdsSceneOnly(tokens: Token[]): boolean {
+  return (
     tokens.some(
       (t) =>
         t.type !== TokenType.STRING &&
@@ -7086,13 +7305,42 @@ export function partDirectives(source: string) {
         t.type === TokenType.TEXTURE &&
         (tokens[i + 1]?.type !== TokenType.STRING ||
           tokens[i + 1]?.value !== "texture.png"),
-    );
+    )
+  );
+}
+
+/** The same asked of what is inside an effect definition's braces, where no
+ *  import, export or definition is a line of the block either. */
+function holdsUnsafeEffectLines(inner: Token[]): boolean {
+  return (
+    holdsSceneOnly(inner) ||
+    inner.some(
+      (t) =>
+        t.type !== TokenType.STRING &&
+        /^(import|export|define|part)$/.test(String(t.value)),
+    )
+  );
+}
+
+/** Locate actual declarations, ignoring braces and keywords in strings and comments. */
+export function partDirectives(source: string) {
+  const tokens = new Lexer(source).tokenize();
+  const offsets = [0];
+  for (let i = 0; i < source.length; i++)
+    if (source[i] === "\n") offsets.push(i + 1);
+  const at = (t: Token) => (offsets[t.line - 1] ?? 0) + t.column - 1;
+  const sceneOnly = holdsSceneOnly(tokens);
   const imports: { ref: string; alias: string; start: number; end: number }[] =
     [];
   const exports: {
     name: string;
     block: string;
-    shader?: "material" | "aurora";
+    shader?: "material" | "aurora" | EffectKind;
+    /** On a `particles`, `water` or `clouds` export only, and only when what
+     *  is inside its braces is more than its own lines: something of a scene,
+     *  a file other than texture.png, or an `import`, `export`, `define` or
+     *  `part`. (The keyword that opens the block is not inside it.) */
+    unsafe?: true;
   }[] = [];
   let depth = 0;
   for (const [i, t] of tokens.entries()) {
@@ -7124,10 +7372,14 @@ export function partDirectives(source: string) {
       });
     }
     if (t.value === "export" && next?.type === TokenType.DEFINE) {
-      // `shader {`, `material {` or `aurora {`: the block has its keyword.
-      const word = /^(shader|material|aurora)$/.exec(String(alias?.value));
-      const skip =
-        word && tokens[i + 4]?.type === TokenType.LBRACE ? i + 5 : i + 4;
+      // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
+      // `particles KIND {`: the block has its keyword.
+      const word = /^(shader|material|aurora|particles|water|clouds)$/.exec(
+        String(alias?.value),
+      )?.[0];
+      const kept = word === "particles" ? 5 : 4;
+      const typed = word && tokens[i + kept]?.type === TokenType.LBRACE;
+      const skip = typed ? i + kept + 1 : i + 4;
       if (
         depth !== 0 ||
         name?.type !== TokenType.IDENTIFIER ||
@@ -7144,8 +7396,18 @@ export function partDirectives(source: string) {
           exports.push({
             name: String(name.value),
             block: source.slice(at(alias), at(end) + 1),
-            ...(skip === i + 5
-              ? { shader: word?.[0] === "aurora" ? "aurora" : "material" }
+            ...(typed
+              ? {
+                  shader:
+                    word === "shader" || word === "material"
+                      ? ("material" as const)
+                      : (word as "aurora" | EffectKind),
+                }
+              : {}),
+            ...(typed &&
+            /^(particles|water|clouds)$/.test(word) &&
+            holdsUnsafeEffectLines(tokens.slice(skip, j))
+              ? { unsafe: true as const }
               : {}),
           });
           break;

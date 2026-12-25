@@ -33,7 +33,10 @@ import {
 } from "@gui-chat-plugin/mcp-site";
 import { loadMapAsset, type MapAsset } from "../src/view/mapFile";
 import { encodePng } from "../src/render";
-import { textureAssetToJson } from "@gui-chat-plugin/shapescript";
+import {
+  parseShapeScript,
+  textureAssetToJson,
+} from "@gui-chat-plugin/shapescript";
 import { readMap, type TextureStore } from "../src/upload";
 
 function memoryStore(): TextureStore {
@@ -3308,6 +3311,219 @@ it("refuses a shader that is not a plain, top-level, opted-in definition", async
       true,
       script,
     );
+});
+
+// Particles, water and clouds as parts: `export define Spray particles glow
+// { … }` is published, found and inspected as a shader of its own subtype,
+// and drawn by `particles Alias { … }` from a pinned import, where a line of
+// the caller's takes the place of the definition's. Each here: its block, how
+// get_part uses it, a use with lines of its own, and that use written out.
+const FLOOR = "cube {\n position 0 -.05 0\n size 4 .1 4\n}";
+const MOVING = " life 2\n motion position sin(time + i) age 0\n";
+const EFFECTS = [
+  {
+    shader: "particles",
+    name: "Spray",
+    block: `particles glow {\n count 80\n${MOVING}}`,
+    usage: "{\n position 0 1 0\n}",
+    override: "{\n position 0 2 0\n count 40\n}",
+    written: `particles glow {\n${MOVING} position 0 2 0\n count 40\n}`,
+  },
+  {
+    shader: "water",
+    name: "Surf",
+    block: "water {\n size 40 40\n amplitude .04\n speed .6\n}",
+    usage: "{\n}",
+    override: "{\n position 0 .1 0\n amplitude .02\n}",
+    written:
+      "water {\n size 40 40\n speed .6\n position 0 .1 0\n amplitude .02\n}",
+  },
+  {
+    shader: "clouds",
+    name: "Mist",
+    block: "clouds {\n type cumulus\n size 30 2 20\n}",
+    usage: "{\n}",
+    override: "{\n position 0 9 0\n type cirrus\n}",
+    written: "clouds {\n size 30 2 20\n position 0 9 0\n type cirrus\n}",
+  },
+] as const;
+/** A definition and one use of it, over a floor. */
+const effectScene = (name: string, block: string, body: string) =>
+  `export define ${name} ${block}\n${block.split(" ")[0]} ${name} ${body}\n${FLOOR}`;
+/** What a script draws, without where each line was written. */
+const drawn = (script: string): unknown =>
+  JSON.parse(
+    JSON.stringify(
+      parseShapeScript(script).filter((node) => node.type !== "define"),
+      (key, value: unknown) => (key === "line" ? undefined : value),
+    ),
+  );
+const fine = (result: ToolResult): ToolResult => {
+  assert.equal(result.isError, undefined, wordsOf(result));
+  return result;
+};
+const builtOf = (result: ToolResult): string =>
+  (result._meta?.shape as { script: string }).script;
+/** A member's calls, and one that shares `script`, with `name` as its part. */
+const callsAs =
+  ({ env, token }: { env: McpEnv; token: string }) =>
+  (name: string, args: object) =>
+    tool(env, name, args, token);
+const sharingAs =
+  (call: ReturnType<typeof callsAs>) =>
+  (script: string, name?: string, more: object = { fresh: true }) => {
+    const part = name ? { part: { name } } : {};
+    const said = { title: name ?? "Plain", script, acceptLicense: true };
+    return call(SHARE_TOOL, { ...said, ...part, ...more });
+  };
+
+for (const { shader, name, block, usage, override, written } of EFFECTS)
+  it(`publishes ${shader}, finds it and keeps a pinned import under another name with lines of its own`, async () => {
+    const alice = await member();
+    const me = callsAs(alice),
+      bob = callsAs(await member(BOB, alice.db));
+    const script = effectScene(name, block, usage);
+    const shown = fine(await me(PRESENT_TOOL, { title: name, script }));
+    const offered = shown._meta?.shape as { publish: Record<string, unknown> };
+    assert.deepEqual(offered.publish.shaderTypes, { [name]: shader });
+    const first = { script: undefined, draft: shown.structuredContent?.draft };
+    const made = fine(await sharingAs(me)("", name, first));
+    const ref = `Alice_3D/${name.toLowerCase()}@1.0`,
+      second = ref.replace("@1.0", "@2.0");
+    assert.equal(made.structuredContent?.partRef, ref);
+    // Found as a shader and by its subtype, never as a shape; and inspected
+    // in words, with no picture.
+    const example = `import "${ref}" as ${name}\n${shader} ${name} ${usage}`;
+    for (const args of [{}, { query: shader, kind: "shader" }])
+      assert.deepEqual(
+        (await partsIn(alice.env, args)).map((one) => [one.ref, one.usage]),
+        [[ref, example]],
+      );
+    assert.deepEqual(await partsIn(alice.env, { kind: "shape" }), []);
+    const inspected = fine(await me("get_part", { ref }));
+    const told = inspected.structuredContent ?? {};
+    assert.deepEqual(
+      [told.kind, told.shader, told.usage, told.definition],
+      ["shader", shader, example, block],
+    );
+    assert.match(String(told.preview), UNSEEN);
+    assert.deepEqual(imagesOf(inspected), []);
+    // Somebody else pins it under a name of their own, and overrides lines.
+    const use = `${shader} Other ${override}\n${FLOOR}`;
+    const consumer = `import "${ref}" as Other\n${use}`;
+    const linked = (from: string, body: string) =>
+      `// @part ${from} (CC BY 4.0)\npart define Other ${body}\n${use}`;
+    const present = async (title: string, from: string) =>
+      fine(await bob(PRESENT_TOOL, { title, script: from }));
+    const placed = await present("Borrowed", consumer);
+    assert.equal(builtOf(placed), linked(ref, block));
+    assert.deepEqual(drawn(builtOf(placed)), drawn(`${written}\n${FLOOR}`));
+    const again = { script: undefined, draft: placed.structuredContent?.draft };
+    const saved = fine(await sharingAs(bob)("", undefined, again));
+    const page = await pageOf(alice.env, saved);
+    assert.deepEqual([page.source, page.script], [consumer, builtOf(placed)]);
+    // A version that is not there, and a name used as what it is not.
+    for (const wrong of [
+      consumer.replace("@1.0", "@9.0"),
+      consumer.replace(shader, shader === "water" ? "clouds" : "water"),
+      consumer.replace(`${shader} Other ${override}`, "Other"),
+    ]) {
+      const checked = await bob(CHECK_TOOL, { script: wrong });
+      assert.notEqual(checked.structuredContent?.ok, true, wrong);
+    }
+    // A new version: 1.0 stays what it was for whoever pinned it.
+    const next = block.replace(/\n\}$/, "\n seed 3\n}");
+    const update = made.structuredContent?.id;
+    const changed = await sharingAs(me)(effectScene(name, next, usage), name, {
+      update,
+    });
+    assert.equal(changed.structuredContent?.partRef, second, wordsOf(changed));
+    assert.equal(builtOf(await present("Again", consumer)), linked(ref, block));
+    const moved = await present("Moved", consumer.replace(ref, second));
+    assert.equal(builtOf(moved), linked(second, next));
+  });
+
+it("refuses particles, water or clouds that do not stand alone, whether a use hides it or not", async () => {
+  const alice = await member();
+  const sharing = sharingAs(callsAs(alice));
+  const refused = async (script: string, why = /./) => {
+    const result = await sharing(script, "Bad");
+    assert.equal(result.isError, true, script);
+    assert.match(wordsOf(result), why);
+  };
+  for (const { shader, name, block, usage, override } of EFFECTS) {
+    const bad = (line: string, outer = "") =>
+      outer + effectScene("Bad", block.replace(/\}$/, line + "\n}"), override);
+    // A position the definition cannot have, under a use that gives its own:
+    // the scene is drawn, and the part, which is used as published, is not.
+    const masked = bad(" position 0 up 0");
+    const checked = await tool(alice.env, CHECK_TOOL, { script: masked });
+    assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+    await refused(masked, /Part cannot build alone: .*variable: up/);
+    // The same of a scene's word there, which the server refuses by name.
+    const own = new RegExp(`A ${shader} definition must be self-contained`);
+    await refused(bad(" position light 0 0"), own);
+    // Nothing of a scene, of another file or of another definition inside,
+    // and no name from outside it: alone, the block has none.
+    const tint = "export define Tint shader {\n color 1 0 0\n}\n";
+    await refused(bad(" light {\n color 1\n }"));
+    await refused(bad(' texture "other.png"'));
+    await refused(bad(' import "Alice_3D/frost@1.0" as In'));
+    await refused(bad(" material Tint", tint));
+    await refused(bad(" seed n", "define n 8\n"), /variable: n/);
+    // (Under another name it is not the export asked for.)
+    await refused(effectScene("Other", block, usage), /exactly one export/);
+    fine(await sharing(effectScene(name, block, usage), name));
+  }
+  const kept = (await partsIn(alice.env)).map((one) => one.name).sort();
+  assert.deepEqual(kept, ["Mist", "Spray", "Surf"]);
+});
+
+it("keeps shapes, materials, auroras and unnamed effects what they were beside the named ones", async () => {
+  const alice = await member();
+  const me = sharingAs(callsAs(alice)),
+    bob = callsAs(await member(BOB, alice.db));
+  type Row = [name: string, shader: string | null, block: string, use: string];
+  const all: Row[] = [
+    ["Lamp", null, "{\n sphere {\n size .5\n }\n}", "@"],
+    ["Frost", "material", "shader {\n color 1\n}", "cube {\n material @\n}"],
+    ["Borealis", "aurora", "aurora {\n intensity .8\n}", "sky {\n aurora @\n}"],
+    ...EFFECTS.map((e): Row => [
+      e.name,
+      e.shader,
+      e.block,
+      e.shader + " @ {\n}",
+    ]),
+  ];
+  let scene = all
+      .map(([name, , , use]) => use.replace("@", "My" + name))
+      .join("\n"),
+    linked = (scene += "\n" + FLOOR);
+  for (const [name, , block, use] of all) {
+    const script = `export define ${name} ${block}\n${use.replace("@", name)}\n${FLOOR}`;
+    const ref = String(fine(await me(script, name)).structuredContent?.partRef);
+    scene = `import "${ref}" as My${name}\n` + scene;
+    linked = `// @part ${ref} (CC BY 4.0)\npart define My${name} ${block}\n${linked}`;
+  }
+  // One catalog: a shape has no subtype, as every record from before.
+  const listed = async (args = {}) =>
+    (await partsIn(alice.env, args)).map((one) => [
+      one.name,
+      one.shader ?? null,
+    ]);
+  const told = all.map(([name, shader]) => [name, shader]);
+  assert.deepEqual((await listed()).sort(), told.sort());
+  assert.deepEqual(await listed({ kind: "shape" }), [["Lamp", null]]);
+  // One scene: each import under another name, each used as what it is.
+  const placed = await bob(PRESENT_TOOL, { title: "All", script: scene });
+  assert.equal(builtOf(fine(placed)), linked);
+  // The blocks with no name are shared as ever, and are no part of a shape.
+  const plain = EFFECTS.map((one) => one.block).join("\n") + "\n" + FLOOR;
+  assert.equal(fine(await me(plain)).structuredContent?.partRef, undefined);
+  const fountain = `export define Fountain {\n cube\n ${EFFECTS[0].block}\n}\nFountain`;
+  const inside = await me(fountain, "Fountain");
+  assert.match(wordsOf(inside), /goes at the root of the script/);
+  assert.equal(inside.isError, true);
 });
 
 it("pins a decal to a part version and copies its PNG into nested publications", async () => {

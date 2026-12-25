@@ -5,6 +5,9 @@ import type { FileBridge } from "./mapFile";
 export type Publication = {
   parts?: string[];
   shaderParts?: string[];
+  /** What each of `shaderParts` is ("material", "aurora", "particles",
+   *  "water", "clouds"). Absent from a server from before. */
+  shaderTypes?: Record<string, string>;
   draft?: string;
   author?: string;
   textureId?: string;
@@ -251,13 +254,28 @@ export function publishDialog(
   reuse.type = "checkbox";
   const opt = document.createElement("label");
   const shaders = info.shaderParts ?? [];
-  const kind = () =>
-    shaders.includes(part.value)
-      ? tr(
-          " Publish as a reusable shader",
-          " 再利用できるシェーダーとしても公開",
-        )
-      : tr(" Publish as a reusable part", " 再利用できる部品としても公開");
+  // Particles, water and clouds are said by name; a material, an aurora and
+  // whatever a later server names are a shader, as before.
+  const effects = new Map([
+    ["particles", tr("particles", "パーティクル")],
+    ["water", tr("water", "水面")],
+    ["clouds", tr("clouds", "雲")],
+  ]);
+  const effect = (key: string) =>
+    effects.get(
+      String(new Map(Object.entries(info.shaderTypes ?? {})).get(key)),
+    );
+  const kind = () => {
+    const named = effect(part.value);
+    return named
+      ? tr(` Publish as reusable ${named}`, ` 再利用できる${named}としても公開`)
+      : shaders.includes(part.value)
+        ? tr(
+            " Publish as a reusable shader",
+            " 再利用できるシェーダーとしても公開",
+          )
+        : tr(" Publish as a reusable part", " 再利用できる部品としても公開");
+  };
   const fields = document.createElement("fieldset");
   fields.hidden = true;
   const part = document.createElement("select");
@@ -266,9 +284,11 @@ export function publishDialog(
       new Option(
         shaders.length
           ? key +
-              (shaders.includes(key)
-                ? tr(" · shader", " · シェーダー")
-                : tr(" · model", " · モデル"))
+              (effect(key)
+                ? " · " + effect(key)
+                : shaders.includes(key)
+                  ? tr(" · shader", " · シェーダー")
+                  : tr(" · model", " · モデル"))
           : key,
         key,
       ),

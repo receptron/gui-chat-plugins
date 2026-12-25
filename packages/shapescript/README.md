@@ -5570,7 +5570,92 @@ are not reserved: a script that defines either word keeps its own meaning, and
 a plain `define Wood material { … }` still reads the script's values.
 
 `partDirectives(source).exports` gives each export as
-`{ name, block, shader? }`. `shader` is `"material"` or `"aurora"`, and absent
-for a shape. A shader's `block` starts at its keyword (`shader { … }`,
-`material { … }`, `aurora { … }`), so `linkParts` writes
-`part define Alias shader { … }`.
+`{ name, block, shader? }`. `shader` is `"material"`, `"aurora"`, or an effect
+definition's `"particles"`, `"water"` or `"clouds"` (below), and absent for a
+shape. A shader's `block` starts at its keyword (`shader { … }`,
+`material { … }`, `aurora { … }`, `particles glow { … }`), so `linkParts`
+writes `part define Alias shader { … }`.
+
+### Effect definitions: `particles`, `water`, `clouds`
+
+An effect block's settings can be defined once and used by name. A definition
+says which block it is for, and draws nothing:
+
+```shapescript
+export define Spray particles glow {
+  count 300
+  life 2
+  color 1 0.8 0.3
+  color 1 0.4 0.1
+  motion position sin(time + i) age 0
+}
+export define Surf water {
+  size 8 8
+  foam 0.4
+}
+export define Mist clouds {
+  type cirrus
+  seed 7
+}
+
+particles Spray { position 0 1 0 }
+particles Spray {
+  position 2 1 0
+  color 0.3 0.6 1
+}
+water Surf { }
+clouds Mist { }
+clouds Mist {
+  seed 9
+  position 0 12 -20
+}
+```
+
+`particles` names its kind (`glow`, `trail`, `confetti`, `stars`) in the
+definition; a use names the definition in the kind's place. The braces of a use
+are required and may be empty. `define` without `export` makes the same
+definition for one script, and an import uses a published one under its alias:
+
+```shapescript
+import "alice/spray@1.0" as Sparks
+particles Sparks { position 0 1 0 }
+```
+
+The parser writes each use out as the plain block: the definition's lines, then
+the caller's. There is no new effect in the renderer, so a use takes the fields,
+ranges and limits of the block written in full (64 `particles` blocks, three
+`clouds` blocks, the particle counts), and an error names the line it is on, in
+the definition or in the use.
+
+- A line the caller writes replaces the definition's line of that name:
+  `position`, `life`, `seed`, and `motion position …` for `motion`.
+- `burst` and `color` (or `colour`) may repeat, and are replaced as a set: one
+  `color` in a use replaces every `color` of the definition.
+- In `particles`, a line also replaces what it cannot stand beside: `rate`
+  replaces `count` and `burst`, either of those replaces `rate`, `surface`
+  replaces `follow`, `emitter`, `area` and `radius`, and any of `follow`,
+  `emitter` and `area` replaces `surface`.
+- Changing the emitter to `sphere` or `disk` drops the inherited `area`. Changing
+  it to `box` drops the inherited `radius`. Explicit conflicting fields are errors.
+- Every other line of the definition is kept, before the caller's.
+
+What is refused, as a parse error at its line:
+
+- a use under another keyword (`water Spray { }`), a definition's name used as
+  a shape or a value (`Spray { }`), and a `water` or `clouds` use of a name
+  that is not defined above it;
+- a definition whose name is already defined, a line written twice in one
+  (other than `burst` and `color`), more than 64 lines, or a `key`;
+- a `particles` definition whose kind is itself or another definition: a
+  definition is not made from a definition, so none can contain itself;
+- uses that come to more than 4096 lines in one script.
+
+Nothing outside a definition's braces has a meaning inside them, and a shape
+part's body does not see the script's definitions. The values of a definition
+are read where it is used, so one that is published should keep to numbers and
+the built-in names. Whether its fields are its block's is checked at each use,
+not at the definition. `particles`, `water` and `clouds` are not reserved: a
+script that defines one of the words keeps its own meaning.
+
+`partDirectives` reports `sceneOnly` as before: `particles` and `water` are
+scene words, in a definition as anywhere.
