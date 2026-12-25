@@ -124,7 +124,7 @@ export function assetsCli(options: {
 export const cliTool = {
   name: CLI_TOOL,
   title: "Get the Mulmo3D CLI",
-  description: `For an agent with a shell and Node 22+, the first call when creating a scene or changing one many times: where to download the Mulmo3D CLI (mulmo3d.mjs, one file for Node 22+, no npm install) and its skill (SKILL.md), each with its length and SHA-256, and what the CLI's commands are (check, render, movie, audio on local .shape files). Check and render locally, then show the user the scene with present_shapescript: it is drawn in their browser View and no picture comes back, so never say you saw it. Without a shell or Node 22+ do not call this: use check_shapescript for diagnostics and present_shapescript for the user. Call with no arguments first. Only when the files cannot be downloaded over HTTP, read one through this tool: pass \`file\`, then follow \`next\` as \`offset\` until it is null, and check the digests.`,
+  description: `For an agent with a shell and Node 22+, the first call when creating a scene or changing one many times: where to download the Mulmo3D CLI (mulmo3d.mjs, one file for Node 22+, no npm install) and its skill (SKILL.md), each with its length and SHA-256, and what the CLI's commands are (check, render, audio and movie on local .shape files). Check and render locally, then show the user the scene with present_shapescript, which is also the answer to "make a video" or "make an animation" (動画を作って); run movie, encode an MP4 or set up FFmpeg only when the user explicitly asks for a downloadable video file, an export or an MP4. The scene shown by present_shapescript: it is drawn in their browser View and no picture comes back, so never say you saw it. Without a shell or Node 22+ do not call this: use check_shapescript for diagnostics and present_shapescript for the user. Call with no arguments first. Only when the files cannot be downloaded over HTTP, read one through this tool: pass \`file\`, then follow \`next\` as \`offset\` until it is null, and check the digests.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -196,8 +196,10 @@ const COMMANDS = `Commands (outputs are written only where -o says):
   node mulmo3d.mjs check scene.shape --json
   node mulmo3d.mjs render scene.shape --time 1 -o frame.png
   node mulmo3d.mjs render scene.shape --times 0,1,2 -o frames
-  node mulmo3d.mjs movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4
   node mulmo3d.mjs audio scene.shape -o audio.wav
+Only when the user explicitly asks for a downloadable video file, an export or an MP4:
+  node mulmo3d.mjs movie scene.shape --fps 24 -o movie.mp4
+"Make a video" or "make an animation" (動画を作って) alone means present_shapescript and the link it answers: no MP4, no preview encode, no FFmpeg setup.
 render and movie take --width, --height and --fonts <dir>.
 check and audio need nothing but Node 22+ and work offline. render and movie also need Puppeteer 25 with Chromium, installed by the user; movie needs FFmpeg too.`;
 

@@ -497,12 +497,17 @@ const SEARCHES = `Shared avatars are found with ${SEARCH_AVATARS_TOOL}, and one 
  *  it says holds for a client without a shell. */
 const LOCAL = `With a shell and Node 22+ (a coding agent), prefer the Mulmo3D CLI: call ${CLI_TOOL} once for it and its skill, keep the scene as a .shape file, and run the CLI's check on it (and its render, where Puppeteer is installed) instead of a call here for every change. Syntax still comes from ${GUIDE_TOOL} and search_features. Then call ${PRESENT_TOOL} as usual to show the user the scene in their browser View. With no shell or Node 22+, or when the CLI cannot be fetched, use ${CHECK_TOOL} for diagnostics and ${PRESENT_TOOL} for the user. The View is drawn in the user's browser: never say you saw it.`;
 
+/** Said beside it: a video file is made only when one is asked for. "Make a
+ *  video" is a request for the scene, and agents with the CLI were encoding
+ *  an MP4 (and installing FFmpeg for it) that nobody wanted. */
+const EXPORTS = `"Make a video", "make an animation" or a movie (動画を作って, アニメーションを作って) asks for the scene, not a file: present it with ${PRESENT_TOOL} and give the private link it answers. The CLI's check and render (PNG frames) are fine without asking. Run its movie command, encode an MP4 preview or set up FFmpeg only when the user explicitly asks for a downloadable video file, an export or an MP4 (動画ファイル, MP4, 書き出し, ダウンロード).`;
+
 /** What a host is told of the server, as this deployment is. */
 const instructionsOf = (env: McpEnv): string =>
   [
     discovery,
     // (Early: the agents it is for keep only the beginning.)
-    ...(env.cli ? [LOCAL] : []),
+    ...(env.cli ? [LOCAL, EXPORTS] : []),
     ...(env.textureStore && shares(env) ? [transfer, modelHelp] : []),
     // (First: a host may keep only the beginning.)
     ...(env.searchAvatars ? [PREFERS_ANI] : []),
@@ -817,7 +822,7 @@ const TOOLS = [
   {
     name: PRESENT_TOOL,
     title: "Show a 3D model here",
-    description: `Sends a Mulmo3DScript model to a view in the conversation, where the host has one: the view builds it. Whether the view was displayed is not known to you: do not say that it was. In the view the user can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a \`vrm\` has no 3D file download; an animated one can be saved with Open in Browser followed by Save Movie or as a short silent GIF). Here a script that names no file and asks for no speech (shapes, lettering, motion, physics, a \`rig\`, however heavy) is read for its syntax only and handed over as written: a syntax mistake is returned with its line and nothing is sent, but nothing is built, so the answer has no report, no warnings and no picture, and a mistake past syntax (an unknown name, a part out of place) appears only in the view. To have a script built and reported, call ${CHECK_TOOL} with it. Any other model is built here before it is sent, with no picture, and answers with its report or is refused with its line: one with a \`vrm\` (checked with a stand-in), a \`texture\` or \`decal\`, an \`animeHead\` picture, a \`model\` or \`terrain\`, a file sent with the call or imported, or speech asked of this server (refused before anything is sent to be said).`,
+    description: `Sends a Mulmo3DScript model to a view in the conversation, where the host has one: the view builds it. Whether the view was displayed is not known to you: do not say that it was. This is also the answer to "make a video" or "make an animation" (動画を作って): make no MP4 or other video file unless the user explicitly asks for a downloadable file or an export. In the view the user can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a \`vrm\` has no 3D file download; an animated one can be saved with Open in Browser followed by Save Movie or as a short silent GIF). Here a script that names no file and asks for no speech (shapes, lettering, motion, physics, a \`rig\`, however heavy) is read for its syntax only and handed over as written: a syntax mistake is returned with its line and nothing is sent, but nothing is built, so the answer has no report, no warnings and no picture, and a mistake past syntax (an unknown name, a part out of place) appears only in the view. To have a script built and reported, call ${CHECK_TOOL} with it. Any other model is built here before it is sent, with no picture, and answers with its report or is refused with its line: one with a \`vrm\` (checked with a stand-in), a \`texture\` or \`decal\`, an \`animeHead\` picture, a \`model\` or \`terrain\`, a file sent with the call or imported, or speech asked of this server (refused before anything is sent to be said).`,
     inputSchema: {
       type: "object",
       properties: {
