@@ -7289,12 +7289,69 @@ export function parseShapeScript(script: string): SceneNode[] {
   }
 }
 
+/** Where `water` is a terrain's surface style and not a scene's water: the
+ *  third word of a `surface ID water` line (ID a whole number below 256, as
+ *  survey.ts takes it), alone on its line and directly inside the braces of
+ *  a `terrain {` that starts a statement. A script that defines `terrain`
+ *  itself has none: its braces are not a terrain's. */
+function terrainWaterLabels(tokens: Token[]): Set<number> {
+  const labels = new Set<number>();
+  const starts = (i: number) => {
+    const before = tokens[i - 1];
+    return (
+      !before ||
+      before.type === TokenType.NEWLINE ||
+      before.type === TokenType.LBRACE
+    );
+  };
+  const word = (i: number, value: string) =>
+    tokens[i]?.type === TokenType.IDENTIFIER && tokens[i]?.value === value;
+  if (
+    tokens.some(
+      (t, i) =>
+        t.type !== TokenType.STRING &&
+        t.value === "define" &&
+        tokens[i + 1]?.value === "terrain",
+    )
+  )
+    return labels;
+  const terrains: boolean[] = [];
+  for (const [i, t] of tokens.entries()) {
+    if (t.type === TokenType.LBRACE)
+      terrains.push(word(i - 1, "terrain") && starts(i - 1));
+    else if (t.type === TokenType.RBRACE) terrains.pop();
+    if (!terrains[terrains.length - 1] || !word(i, "surface") || !starts(i))
+      continue;
+    const id = tokens[i + 1],
+      style = tokens[i + 2],
+      end = tokens[i + 3];
+    if (
+      id?.type === TokenType.NUMBER &&
+      Number.isInteger(id.value) &&
+      Number(id.value) >= 0 &&
+      Number(id.value) < 256 &&
+      style?.type !== TokenType.STRING &&
+      style?.value === "water" &&
+      id.line === t.line &&
+      style.line === t.line &&
+      (!end ||
+        end.type === TokenType.NEWLINE ||
+        end.type === TokenType.RBRACE ||
+        end.type === TokenType.EOF)
+    )
+      labels.add(i + 2);
+  }
+  return labels;
+}
+
 /** Whether these tokens hold what belongs to a scene and not to a part: a
  *  scene's own blocks, or a texture file other than texture.png. */
 function holdsSceneOnly(tokens: Token[]): boolean {
+  const labels = terrainWaterLabels(tokens);
   return (
     tokens.some(
-      (t) =>
+      (t, i) =>
+        !labels.has(i) &&
         t.type !== TokenType.STRING &&
         /^(camera|light|sky|water|background|overlay|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
           String(t.value),

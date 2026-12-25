@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.23.1
+
+- `partDirectives(source).sceneOnly` no longer takes a terrain's `surface 9 water` for a scene's `water`: a `surface ID water` line (ID a whole number below 256) directly inside a `terrain { … }` is the surface's style, so a terrain with water in an `export define` can be published. A `water` block, a water effect, a malformed line and the same words outside a terrain are reported as before.
+
 ## 8.23.0
 
 The `mulmo3d` command and terrain. See the README, "Parts from the command line".
