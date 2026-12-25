@@ -5229,23 +5229,40 @@ npx --no-install mulmo3d render scene.shape --time 1 -o frame.png
 npx --no-install mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
 npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4
 npx --no-install mulmo3d audio scene.shape -o audio.wav
+npx --no-install mulmo3d render scene.shape --time 1 --pass depth -o depth.png   # or normals, object-id, shadows, lighting
+npx --no-install mulmo3d inspect scene.shape --time 0 --json
+npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
+npx --no-install mulmo3d doctor --json --fonts fonts
+npx --no-install mulmo3d setup              # says what to install; changes nothing
+npx --no-install mulmo3d setup --install    # Puppeteer 25 and Chrome Headless Shell, in ~/.mulmo3d
+npx --no-install mulmo3d docs camera        # or: mulmo3d docs, for the topics
+npx --no-install mulmo3d examples camera
 ```
 
 Installed globally it is `mulmo3d`, as written below.
 
-| Command  | Needs                                             | Writes                         |
-| -------- | ------------------------------------------------- | ------------------------------ |
-| `check`  | Node                                              | nothing: the answer is printed |
-| `audio`  | Node                                              | the `.wav` given with `-o`     |
-| `render` | `puppeteer` 25 and its Chromium                   | the `.png`, or the directory   |
-| `movie`  | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`     |
+| Command            | Needs                                             | Writes                          |
+| ------------------ | ------------------------------------------------- | ------------------------------- |
+| `check`            | Node                                              | nothing: the answer is printed  |
+| `inspect`          | Node                                              | nothing: the answer is printed  |
+| `audio`            | Node                                              | the `.wav` given with `-o`      |
+| `render`           | `puppeteer` 25 and its Chromium                   | the `.png`, or the directory    |
+| `movie`            | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`      |
+| `benchmark`        | Node; `puppeteer` 25 and its Chromium for frames  | nothing: the answer is printed  |
+| `doctor`, `setup`  | Node                                              | nothing: the answer is printed  |
+| `setup --install`  | Node, npm and the network                         | `MULMO3D_HOME`, or `~/.mulmo3d` |
+| `docs`, `examples` | Node                                              | nothing: the answer is printed  |
 
 `check` and `audio` fetch nothing and need no package beside the file. `puppeteer` is imported
 when a frame is first asked for, from beside the file and then from the directory the command is
 run in. Without it `render` and `movie` say so. `ffmpeg` is started by name with its arguments as
 a list, never through a shell.
 
-Setting up the browser, and what to do when it does not start:
+Setting up the browser, and what to do when it does not start. `mulmo3d setup` alone changes
+nothing: it says what is missing and how to install it. `mulmo3d setup --install` installs
+Puppeteer 25 and Chrome Headless Shell into a directory of their own, the one `MULMO3D_HOME`
+names or `~/.mulmo3d`, apart from the workspace's and the global packages. It does not install
+FFmpeg: that is done by hand, below. By hand, the browser is:
 
 ```bash
 npm install puppeteer@25                 # in the workspace, not global
@@ -5258,8 +5275,8 @@ The page needs WebGL 2: the browser is started as it comes (its GPU), then with 
 renderer (`--use-angle=swiftshader`), and the command says so when neither gives one. It is never
 started with `--no-sandbox` or an unsafe GPU flag, and has no option for one: where Chromium
 cannot start in its sandbox (a container running as root), there is no frame: no server draws
-one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac` (`brew install ffmpeg`,
-`apt-get install -y ffmpeg`).
+one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac`, installed by hand
+(`brew install ffmpeg`, `apt-get install -y ffmpeg`): `setup --install` leaves it alone.
 
 - **`check`** builds the script once, as `presentShapeScript` validates it, and exits 0 for a
   script that builds, 1 for one that does not. With `--json` it prints one object. For a script
@@ -5279,6 +5296,11 @@ one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac` (`brew inst
   each of `--times` (64 at most) into a directory, made if it is not there, as `frame-0001.png`
   and on in the order given. The script is built in Node first, so a mistake is said with its
   line before a browser is started.
+  `--pass depth`, `normals`, `object-id`, `shadows` or `lighting` draws that one pass of the frame
+  in place of the finished picture: how far each pixel is, which way its surface faces, which
+  object it belongs to, where shadow falls, and the light alone.
+- **`inspect`** says what the scene is at `--time` (0 by default) as data, with `--json` as one
+  object: for reading a pose or a camera without drawing it.
 - **`movie`** draws a frame every `1 / fps` seconds from `--start` (0) to `--end` (the length of
   the motion; a model that does not move needs `--end`) and pipes them as PNGs to `ffmpeg`, each
   written once the one before was taken. The model's sound is cut to the same seconds and laid
@@ -5289,8 +5311,36 @@ one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac` (`brew inst
   `jingle`, and each `dialogue` line's recorded `audio`) as a 16-bit stereo WAV, one round of the
   motion long, or from `--start` to `--end`. The device's own voice is not in it: only a page has
   one. A model with no sound is an error.
+- **`benchmark`** says where a script's time goes, measured on the run, and writes nothing. It
+  builds the model once in Node as `check` does (`build.parseMs` to read the script, `buildMs` to
+  make the model, `reportMs` to measure it, and `totalMs`), then opens the page `render` draws in
+  and times three things apart: `render.startupMs`, from asking for a page to one that can draw
+  (the browser started, and the model built again in its page); `render.firstFrameMs`, the first
+  frame, with its shaders compiled and its buffers sent to the GPU; and `render.frames`, each of
+  `--times` drawn after that (`time`, `ms`), with their median `frameMs` and `slowestFrameMs`.
+  `closeMs` is the browser closed. The first time is so drawn twice. A frame's time is to its PNG
+  in Node's hands, as `render` and `movie` wait for it. Without `--times` the start, the middle
+  and the end of the motion are drawn, or the one frame of a still model. `counts`, `usage`,
+  `duration` and `memory` are `check`'s, with `memory.peakRssBytes`, the most this Node process
+  held at once; the browser's memory is not measured. `bottleneck` names the `phase` that costs
+  most (`build`, `startup`, `firstFrame` or `frames`), its `ms` and `share`, the `basis` (one
+  still, where a still model's picture is its first frame, or a movie of the whole motion at 24
+  fps) and `advice`: what to change. The times are this machine's on this run: compare two
+  scripts, or one before and after a change, on the same one. Where no frame can be drawn the
+  answer is a partial result: `ok` is `false`, the build, `counts` and `memory` are still
+  reported, `render` and `bottleneck` are `null` (the costliest phase is not known from the build
+  alone), `renderError` says why and the exit code is 1. `ok` is `true` only when every frame
+  asked for was timed. A script that does not build is answered as `check` answers it (`ok:
+false` with `error`). The default times are not rounded, so a motion of a few milliseconds
+  still has its middle and its end.
+- **`doctor`** says what this machine has of what the commands need (`--json` as one object;
+  `--fonts <dir>` checks a directory of font pages too), and **`setup`** how to install what is
+  missing, changing nothing; **`setup --install`** installs Puppeteer 25 and Chrome Headless
+  Shell into `MULMO3D_HOME`, or `~/.mulmo3d`, and never FFmpeg. **`docs`** shows the command's documentation, or one `topic` of it, and
+  **`examples`** example scripts, or those of one topic. Each is loaded when it is run.
 
-`--width` and `--height` set the frame (1280 × 720 by default, 16 to 4096). `--fonts <dir>` reads
+`--width` and `--height` set the frame of `render`, `movie` and `benchmark` (1280 × 720 by
+default, 16 to 4096). `--fonts <dir>` reads
 the faces a script's `text { font "…" }` names from font pages in a local directory
 (`fontDirectoryLoader`, see "Japanese lettering in the still"); without it such text is drawn in
 the built-in face and `check` says so. An existing file is never written over: the command stops

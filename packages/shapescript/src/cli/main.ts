@@ -1,7 +1,8 @@
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
 // engine alone, in Node, with nothing fetched; `render` and `movie` draw in a
 // headless Chromium (./frames, which needs puppeteer) and `movie` encodes
-// with ffmpeg. A file is written only where a command was asked to write it,
+// with ffmpeg; `benchmark` times both. `doctor`, `setup`, `docs` and
+// `examples` are not about one file: ./doctor and ./docs read their lines. A file is written only where a command was asked to write it,
 // and never over one that is there.
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
@@ -25,12 +26,15 @@ import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
 import { encodeWav, renderModelAudio } from "../sound/mix";
 import {
   CliError,
+  GROUPS,
   HELP,
   MOST_FRAMES,
   UsageError,
+  isGroupCommand,
   parseArgs,
   type CliOptions,
 } from "./args";
+import { benchmarkScript, describeBenchmark } from "./benchmark";
 import {
   ScriptError,
   checkScript,
@@ -52,6 +56,13 @@ export type WithFrames = (
   use: (draw: (time: number) => Promise<Uint8Array>) => Promise<void>,
 ) => Promise<void>;
 
+/** A group of commands that reads its own line, its command first, and
+ *  answers the exit code. */
+export type CommandGroup = (
+  argv: string[],
+  deps: Pick<CliDeps, "stdout" | "stderr" | "cwd">,
+) => Promise<number>;
+
 /** What a run touches besides the files it is asked for. */
 export interface CliDeps {
   stdout: (text: string) => void;
@@ -60,6 +71,10 @@ export interface CliDeps {
   cwd: string;
   frames: WithFrames;
   spawn: Spawn;
+  /** `doctor` and `setup`. */
+  doctor: CommandGroup;
+  /** `docs` and `examples`. */
+  docs: CommandGroup;
 }
 
 const BROWSER_HINT =
@@ -71,11 +86,23 @@ const browserFrames: WithFrames = async (options, use) => {
   return withFrames(options, use);
 };
 
+// Each loaded when one of its commands is run.
+const doctorGroup: CommandGroup = async (argv, deps) =>
+  (await import("./doctor")).runDoctor(argv, deps);
+const docsGroup: CommandGroup = async (argv, deps) =>
+  (await import("./docs")).runDocs(argv, deps);
+
 const codeOf = (error: unknown): unknown =>
   (error as { code?: unknown } | null | undefined)?.code;
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** A failure in words: what to install, where it is puppeteer missing. */
+const saidOf = (error: unknown): string =>
+  codeOf(error) === "ERR_MODULE_NOT_FOUND" && /puppeteer/.test(messageOf(error))
+    ? BROWSER_HINT
+    : messageOf(error);
 
 const exists = (file: string): Promise<boolean> =>
   lstat(file).then(
@@ -296,7 +323,36 @@ async function movie(
   return 0;
 }
 
-const RUN = { check, render, movie, audio };
+async function benchmark(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  let result;
+  try {
+    result = await benchmarkScript({
+      ...frameOptions(options, scene),
+      ...(options.times ? { times: options.times } : {}),
+      frames: deps.frames,
+      said: saidOf,
+    });
+  } catch (error) {
+    if (!(error instanceof ScriptError) || !options.json) throw error;
+    deps.stdout(
+      `${JSON.stringify({ file: options.file, ...error.failed }, null, 2)}\n`,
+    );
+    return 1;
+  }
+  deps.stdout(
+    options.json
+      ? `${JSON.stringify({ file: options.file, ...result }, null, 2)}\n`
+      : `${describeBenchmark(options.file, result)}\n`,
+  );
+  // The build was timed, but not what was asked for: the frames.
+  return result.render ? 0 : 1;
+}
+
+const RUN = { check, render, movie, audio, benchmark };
 
 /** Runs one command line (without `node` and the script's own name) and
  *  answers its exit code: 0, 1 for a script or a run that failed, 2 for a
@@ -311,10 +367,22 @@ export async function run(
     cwd: process.cwd(),
     frames: browserFrames,
     spawn: spawnProcess,
+    doctor: doctorGroup,
+    docs: docsGroup,
     ...given,
   };
   let options: CliOptions | undefined;
   try {
+    const [word] = argv;
+    // (Asked for help, a group's line is answered with this help too.)
+    if (
+      isGroupCommand(word) &&
+      !argv.includes("--help") &&
+      !argv.includes("-h")
+    ) {
+      const { stdout, stderr, cwd } = deps;
+      return await deps[GROUPS[word]]([...argv], { stdout, stderr, cwd });
+    }
     const parsed = parseArgs(argv);
     if (parsed === "help") {
       deps.stdout(HELP);
@@ -335,12 +403,7 @@ export async function run(
       deps.stderr(`${describeFailure(options?.file ?? "", error.failed)}\n`);
       return 1;
     }
-    const missingBrowser =
-      codeOf(error) === "ERR_MODULE_NOT_FOUND" &&
-      /puppeteer/.test(messageOf(error));
-    deps.stderr(
-      `mulmo3d: ${missingBrowser ? BROWSER_HINT : messageOf(error)}\n`,
-    );
+    deps.stderr(`mulmo3d: ${saidOf(error)}\n`);
     return 1;
   }
 }

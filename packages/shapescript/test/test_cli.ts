@@ -15,7 +15,17 @@ import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { samples } from "../src/core/samples";
 import { HELP, UsageError, parseArgs } from "../src/cli/args";
-import { run, type CliDeps, type WithFrames } from "../src/cli/main";
+import {
+  bottleneckOf,
+  defaultTimes,
+  type BenchmarkResult,
+} from "../src/cli/benchmark";
+import {
+  run,
+  type CliDeps,
+  type CommandGroup,
+  type WithFrames,
+} from "../src/cli/main";
 import {
   FFMPEG_HINT,
   clipSound,
@@ -65,6 +75,9 @@ const noFrames: WithFrames = async () => {
 const noSpawn: Spawn = () => {
   throw new Error("a process was started");
 };
+const noGroup: CommandGroup = async () => {
+  throw new Error("a command group was loaded");
+};
 
 async function cli(
   argv: string[],
@@ -78,6 +91,8 @@ async function cli(
     stderr: (text) => (err += text),
     frames: noFrames,
     spawn: noSpawn,
+    doctor: noGroup,
+    docs: noGroup,
     ...deps,
   });
   return { code, out, err };
@@ -148,13 +163,35 @@ function fakeFfmpeg(
 
 describe("mulmo3d: the command line", () => {
   it("shows its help, and says how to ask for it", async () => {
-    for (const argv of [["--help"], ["-h"], ["help"], ["check", "--help"]]) {
+    for (const argv of [
+      ["--help"],
+      ["-h"],
+      ["help"],
+      ["check", "--help"],
+      ["doctor", "--help"],
+      ["docs", "-h"],
+    ]) {
       const { code, out } = await cli(argv);
       assert.equal(code, 0);
       assert.equal(out, HELP);
     }
-    for (const command of ["check", "render", "movie", "audio"])
+    for (const command of ["check", "render", "movie", "audio", "benchmark"])
       assert.match(HELP, new RegExp(`mulmo3d ${command} scene\\.shape`));
+    for (const line of [
+      "doctor [--json] [--fonts dir]",
+      "setup [--install]",
+      "docs [topic]",
+      "examples [topic]",
+    ])
+      assert.ok(HELP.includes(`  mulmo3d ${line}\n`), line);
+    // Where an agent starts, and what installs the browser.
+    assert.match(
+      HELP,
+      /An agent starts with mulmo3d docs and mulmo3d examples/,
+    );
+    assert.match(HELP, /mulmo3d setup --install\n/);
+    assert.match(HELP, /MULMO3D_HOME, or ~\/\.mulmo3d/);
+    assert.match(HELP, /change nothing/);
     const none = await cli([]);
     assert.equal(none.code, 2);
     assert.match(none.err, /no command given\nRun mulmo3d --help/);
@@ -192,6 +229,49 @@ describe("mulmo3d: the command line", () => {
     assert.deepEqual([movie.fonts, movie.out], ["pages", "m.mp4"]);
   });
 
+  it("hands doctor, setup, docs and examples their own line", async () => {
+    const calls: string[] = [];
+    const group =
+      (name: string, code: number): CommandGroup =>
+      async (argv, deps) => {
+        calls.push(`${name}: ${argv.join(" ")}`);
+        assert.deepEqual(Object.keys(deps).sort(), ["cwd", "stderr", "stdout"]);
+        assert.equal(deps.cwd, dir);
+        deps.stdout(`${name} out\n`);
+        deps.stderr(`${name} err\n`);
+        return code;
+      };
+    const deps = { doctor: group("doctor", 0), docs: group("docs", 3) };
+    // Options and words that no command of a file takes are theirs to read.
+    const lines: [string, string, number][] = [
+      ["doctor --json --fonts pages", "doctor", 0],
+      ["setup", "doctor", 0],
+      ["docs camera", "docs", 3],
+      ["examples", "docs", 3],
+    ];
+    for (const [line, name, code] of lines) {
+      const ran = await cli(line.split(" "), deps);
+      assert.deepEqual(
+        [ran.code, ran.out, ran.err],
+        [code, `${name} out\n`, `${name} err\n`],
+        line,
+      );
+    }
+    assert.deepEqual(
+      calls,
+      lines.map(([line, name]) => `${name}: ${line}`),
+    );
+    // A command of a file loads neither.
+    assert.equal((await cli(["check", scene("cube")])).code, 0);
+    const failed = await cli(["doctor"], {
+      doctor: async () => {
+        throw new Error("no such check");
+      },
+    });
+    assert.equal(failed.code, 1);
+    assert.equal(failed.err, "mulmo3d: no such check\n");
+  });
+
   it("refuses a command line it cannot run, before reading a file", async () => {
     const refused: [string, RegExp][] = [
       ["draw a.shape", /unknown command "draw"/],
@@ -216,6 +296,11 @@ describe("mulmo3d: the command line", () => {
       ["movie a.shape -o m.mp4 --width 641", /even --width and --height/],
       ["movie a.shape -o m.mp4 --start 2 --end 1", /--end must be after/],
       ["audio a.shape -o a.mp3", /writes a \.wav file/],
+      ["benchmark", /benchmark needs a \.shape file/],
+      ["benchmark a.shape -o b.json", /benchmark takes no --output/],
+      ["benchmark a.shape --time 1", /benchmark takes no --time/],
+      ["benchmark a.shape --times 1,x", /--times takes a number/],
+      ["benchmark a.shape --width 8", /--width is a whole number/],
     ];
     for (const [line, said] of refused) {
       assert.throws(() => parseArgs(line.split(" ")), UsageError, line);
@@ -536,6 +621,218 @@ describe("mulmo3d render", () => {
     assert.equal(code, 1);
     assert.match(err, /need puppeteer 25 and its Chromium: npm install/);
     assert.deepEqual(readdirSync(dir), ["scene.shape"]);
+  });
+});
+
+describe("mulmo3d benchmark", () => {
+  /** A page that takes 500 ms to open, 80 ms for its first frame, 10 ms for
+   *  each after it and 30 ms to close, on a clock only it moves. */
+  const timedFrames = (drawn: number[] = []) => {
+    let clock = 0;
+    const frames: WithFrames = async (_options, use) => {
+      clock += 500;
+      await use(async (time) => {
+        clock += drawn.length ? 10 : 80;
+        drawn.push(time);
+        return new Uint8Array();
+      });
+      clock += 30;
+    };
+    return { frames, now: () => clock };
+  };
+
+  it("times the build, the startup, the first frame and each after it", async () => {
+    const { benchmarkScript } = await import("../src/cli/benchmark");
+    const drawn: number[] = [];
+    const result = await benchmarkScript({
+      script: OFF,
+      width: 640,
+      height: 360,
+      times: [0, 0.5, 1],
+      ...timedFrames(drawn),
+    });
+    // The first time is drawn twice: once to warm the page, once to time.
+    assert.deepEqual(drawn, [0, 0, 0.5, 1]);
+    assert.deepEqual(result.render, {
+      startupMs: 500,
+      firstFrameMs: 80,
+      frameMs: 10,
+      slowestFrameMs: 10,
+      frames: [
+        { time: 0, ms: 10 },
+        { time: 0.5, ms: 10 },
+        { time: 1, ms: 10 },
+      ],
+      closeMs: 30,
+    });
+    // (The stand-in's clock stands still while Node builds.)
+    assert.deepEqual(result.build, {
+      parseMs: 0,
+      buildMs: 0,
+      reportMs: 0,
+      totalMs: 0,
+    });
+    assert.equal(result.duration, 1);
+    assert.equal(result.counts.triangles, 12);
+    assert.ok(result.memory.estimatedBytes > 0);
+    assert.ok(result.memory.peakRssBytes > result.memory.estimatedBytes);
+    // 24 frames at 10 ms are less than the 500 ms of starting.
+    assert.equal(result.ok, true);
+    assert.equal(result.bottleneck?.phase, "startup");
+    assert.equal(result.bottleneck?.ms, 500);
+    assert.equal(result.bottleneck?.share, 0.61);
+  });
+
+  it("keeps the times of a motion shorter than a hundredth of a second", async () => {
+    assert.deepEqual(defaultTimes(0.004), [0, 0.002, 0.004]);
+    const { describeBenchmark } = await import("../src/cli/benchmark");
+    const short = await cli(["benchmark", scene(OFF), "--json"], {
+      frames: fakeFrames(),
+    });
+    const result = JSON.parse(short.out) as BenchmarkResult;
+    const lines = describeBenchmark("scene.shape", {
+      ...result,
+      duration: 0.0004,
+      render: result.render && {
+        ...result.render,
+        frames: [{ time: 0.0002, ms: 1 }],
+      },
+    });
+    assert.match(lines, /duration 0\.0004 s\n/);
+    assert.match(lines, /\n {2}0\.0002 s\t1 ms\n/);
+  });
+
+  it("prints it as JSON or as lines, with real times, and writes nothing", async () => {
+    const asked: Parameters<WithFrames>[0][] = [];
+    const args = ["--times", "0,1", "--width", "320", "--height", "180"];
+    const json = await cli(["benchmark", scene(OFF), "--json", ...args], {
+      frames: fakeFrames(asked),
+    });
+    assert.equal(json.code, 0);
+    assert.equal(json.err, "");
+    const result = JSON.parse(json.out) as BenchmarkResult & { file: string };
+    assert.equal(result.file, "scene.shape");
+    assert.deepEqual(
+      [asked[0]?.width, asked[0]?.height, result.width, result.height],
+      [320, 180, 320, 180],
+    );
+    const { build, render } = result;
+    assert.ok(build.buildMs > 0);
+    assert.ok(build.totalMs >= build.buildMs);
+    assert.deepEqual(
+      render?.frames.map((each) => each.time),
+      [0, 1],
+    );
+    for (const ms of [render?.startupMs, render?.firstFrameMs, render?.frameMs])
+      assert.ok(typeof ms === "number" && ms >= 0);
+    assert.equal(result.ok, true);
+    assert.ok((result.bottleneck?.advice.length ?? 0) > 0);
+    assert.equal(result.usage?.objects.used, result.counts.objects);
+
+    const lines = await cli(["benchmark", "scene.shape"], {
+      frames: fakeFrames(),
+    });
+    assert.equal(lines.code, 0);
+    assert.match(lines.out, /^scene\.shape: 1280 × 720, duration 1 s\n/);
+    assert.match(lines.out, /\nbuild \(Node\): [\d.]+ ms: read /);
+    assert.match(
+      lines.out,
+      /\nstartup .*: [\d.]+ ms\nfirst frame: [\d.]+ ms\n/,
+    );
+    // Without --times: the start, the middle and the end of the motion.
+    assert.match(lines.out, /\n {2}0 s\t.*\n {2}0\.5 s\t.*\n {2}1 s\t/);
+    assert.match(lines.out, /\nmemory: about .* of geometry/);
+    assert.match(lines.out, /\nbottleneck: \w+, [\d.]+ ms, \d+% of /);
+    assert.deepEqual(readdirSync(dir), ["scene.shape"]);
+    assert.deepEqual(defaultTimes(0), [0]);
+  });
+
+  it("reports the build and says why no frame was timed", async () => {
+    const missing: WithFrames = async () => {
+      throw Object.assign(new Error("Cannot find package 'puppeteer'"), {
+        code: "ERR_MODULE_NOT_FOUND",
+      });
+    };
+    const { code, out } = await cli(["benchmark", scene("cube"), "--json"], {
+      frames: missing,
+    });
+    assert.equal(code, 1);
+    const result = JSON.parse(out) as BenchmarkResult;
+    // A partial result: not ok, the build's times, and no phase named as
+    // the costliest when the frames were never timed.
+    assert.equal(result.ok, false);
+    assert.equal(result.render, null);
+    assert.match(result.renderError ?? "", /npm install puppeteer/);
+    assert.ok(result.build.totalMs > 0);
+    assert.equal(result.counts.triangles, 12);
+    assert.equal(result.bottleneck, null);
+    const lines = await cli(["benchmark", "scene.shape"], { frames: missing });
+    assert.equal(lines.code, 1);
+    assert.match(lines.out, /\nframes: not measured: .*npm install puppeteer/);
+    assert.match(lines.out, /\nbottleneck: not known: no frame was timed\n$/);
+    assert.doesNotMatch(lines.out, /Building the model takes/);
+  });
+
+  it("says where a script fails, and starts no browser", async () => {
+    const lines = await cli(["benchmark", scene("cube {\n  size\n")]);
+    assert.equal(lines.code, 1);
+    assert.match(lines.err, /^scene\.shape:\d+/);
+    const json = await cli(["benchmark", "scene.shape", "--json"]);
+    assert.equal(json.code, 1);
+    assert.equal(JSON.parse(json.out).ok, false);
+    assert.equal(typeof JSON.parse(json.out).error.line, "number");
+  });
+
+  it("names the phase that costs most, for a still and for a motion", () => {
+    const counts = { meshes: 1, paths: 0, triangles: 12 };
+    const build = { parseMs: 1, buildMs: 8, reportMs: 1, totalMs: 10 };
+    const render = {
+      startupMs: 400,
+      firstFrameMs: 900,
+      frameMs: 50,
+      slowestFrameMs: 60,
+      frames: [{ time: 0, ms: 50 }],
+      closeMs: 5,
+    };
+    const size = { width: 1920, height: 1080 };
+    // A still is its first frame: the frames after it are not counted.
+    const still = bottleneckOf({ ...size, counts, build, render, duration: 0 });
+    assert.deepEqual(
+      [still.phase, still.ms, still.basis],
+      ["firstFrame", 900, "one still"],
+    );
+    assert.match(still.advice, /900 ms against 50 ms/);
+    // Four seconds are 96 frames: 4.8 s of drawing.
+    const motion = bottleneckOf({
+      ...size,
+      counts,
+      build,
+      render,
+      duration: 4,
+    });
+    assert.deepEqual([motion.phase, motion.ms], ["frames", 4800]);
+    assert.match(motion.basis, /96 frames at 24 fps/);
+    assert.match(motion.advice, /1920 × 1080.*--width and --height/);
+    // A startup that is mostly the model's own build says so.
+    const heavy = bottleneckOf({
+      ...size,
+      counts,
+      build: { ...build, buildMs: 2998, totalMs: 3000 },
+      render: { ...render, startupMs: 4000 },
+      duration: 0,
+    });
+    assert.equal(heavy.phase, "startup");
+    assert.match(heavy.advice, /about 3000 ms of it is the model's own build/);
+    assert.match(
+      bottleneckOf({
+        ...size,
+        counts,
+        build,
+        render: { ...render, firstFrameMs: 5 },
+        duration: 0,
+      }).advice,
+      /little of it is the model/,
+    );
   });
 });
 
