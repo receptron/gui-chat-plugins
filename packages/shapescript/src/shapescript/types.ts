@@ -1322,6 +1322,9 @@ export interface RigNode {
   /** `face { … }`: an `anime` rig's blinks, expressions, mouth and hands
    *  over time (`anime.ts`). */
   face?: RigFaceNode;
+  /** `gaze camera duration 5`: an `anime` rig's head, neck and drawn irises
+   *  turned towards something, as a `vrm`'s are (`animeGaze.ts`). */
+  gaze?: VrmGazeNode;
   /** `animeHead { … }`: an `anime` rig's own head, features and pictures
    *  (`animeHead.ts`). */
   head?: RigHeadNode;

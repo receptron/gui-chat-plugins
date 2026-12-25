@@ -419,9 +419,11 @@ import {
   type AnimeGesture,
   type AnimeExpression,
   type AnimeFacePlan,
+  type AnimeGazeFace,
   type AnimeMouth,
 } from "./anime";
 import { animeSwings } from "./animeBones";
+import { animeGazeLook, animeGazeRig } from "./animeGaze";
 import {
   MOST_PICTURE_HEADS,
   resolveAnimeHead,
@@ -1872,6 +1874,9 @@ export class Converter {
   /** Each placed `vrm`'s `gaze`, its target found once the scene is built. */
   private readonly secondaryModels = new Map<THREE.Object3D, number>();
   private readonly vrmGazes: VrmGazeDraft[] = [];
+  /** The head bone of each `rig anime`: what another's `gaze` at its name
+   *  looks at, as at a VRM's. */
+  private readonly rigHeads = new WeakMap<THREE.Object3D, THREE.Object3D>();
   /** The hips of each dancing VRM: what a `target` of its name follows. */
   private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
@@ -3288,7 +3293,7 @@ export class Converter {
   }
 
   private cueTime(
-    node: VrmNode,
+    node: Pick<VrmNode, "properties">,
     anchor: NonNullable<VrmGazeNode["anchor"]>,
     refuse: (why: string) => Error,
   ): number {
@@ -3516,7 +3521,7 @@ export class Converter {
       "start" | "duration" | "blend" | "weight" | "anchor"
     >,
     refuse: (why: string) => Error,
-    node: VrmNode,
+    node: Pick<VrmNode, "properties">,
   ): VrmGazeAim["timing"] {
     const number = (value: Expression | undefined, otherwise: number) =>
       value ? this.evaluator.evaluateToNumber(value) : otherwise;
@@ -3565,10 +3570,12 @@ export class Converter {
     return point;
   }
 
-  /** A `vrm`'s `gaze`: its numbers, and the bones it turns. */
-  private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
-    const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
-    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+  /** A `gaze` line's numbers, a `vrm`'s or a `rig anime`'s. */
+  private gazeNumbers(
+    gaze: VrmGazeNode,
+    refuse: (why: string) => Error,
+    node: Pick<VrmNode, "properties">,
+  ): Pick<VrmGazeDraft, "timing" | "target"> {
     const timing = this.vrmAim("gaze", gaze, refuse, node);
     if (gaze.lag) {
       timing.lag = this.evaluator.evaluateToNumber(gaze.lag);
@@ -3578,6 +3585,42 @@ export class Converter {
     const target = Array.isArray(gaze.target)
       ? this.vrmAimPoint("gaze", gaze.target, refuse)
       : gaze.target;
+    return { timing, target };
+  }
+
+  /** A `rig anime`'s `gaze`: the bones it turns and the irises it moves, as a
+   *  `vrm`'s from here on (`animeGaze.ts`). */
+  private gazeRig(
+    group: THREE.Group,
+    { timing, target }: Pick<VrmGazeDraft, "timing" | "target">,
+    face: AnimeGazeFace,
+    what: string,
+  ): void {
+    const made = this.skeletons.at(-1);
+    const bone = (name: string): THREE.Object3D | undefined =>
+      made?.object === group
+        ? made.bones.find((each) => each.name === name)?.object
+        : undefined;
+    const head = bone("head");
+    if (!head) return;
+    const rig = animeGazeRig(
+      group,
+      bone,
+      // (`halfJoint`: beside its bone, by its name.)
+      (node) =>
+        node.parent?.children.find(
+          (each) => each.name === `${node.name} (half)`,
+        ),
+      animeGazeLook(head, face),
+    );
+    this.vrmGazes.push({ rig, timing, target, what });
+  }
+
+  /** A `vrm`'s `gaze`: its numbers, and the bones it turns. */
+  private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
+    const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const { timing, target } = this.gazeNumbers(gaze, refuse, node);
     const painted = vrmExpressionsOf(
       group.children[0] as THREE.Object3D,
     )?.lookAt;
@@ -3651,6 +3694,9 @@ export class Converter {
     const named = root.getObjectByName(target);
     if (command === "gaze" && named?.userData[VRM_KEY] !== undefined)
       part = vrmBones(named).get("head") ?? part;
+    // (And so is a `rig anime`, by another: a `vrm` looks at it as it did.)
+    else if (command === "gaze" && named && this.rigHeads.has(space))
+      part = this.rigHeads.get(named) ?? part;
     for (let at: THREE.Object3D | null = part; at; at = at.parent)
       if (at === space)
         return unused(
@@ -9850,6 +9896,10 @@ export class Converter {
       throw refuse(
         `has a \`face\` (line ${node.face.line}), which only a \`rig anime\` has`,
       );
+    if (node.gaze && !anime)
+      throw refuse(
+        `has a \`gaze\`${lineOf(node.gaze.line)}, which only a \`rig anime\` has (and a \`vrm\`)`,
+      );
     for (const name of Object.keys(options) as RigOptionName[])
       if (!takes.includes(name))
         throw refuse(
@@ -10034,11 +10084,20 @@ export class Converter {
       ? this.rigDance(node, layout, refuse, placing)
       : undefined;
     const moved = baked ?? danced;
+    // What it looks at, and when: a rig that stands still moves for as long.
+    const gazing = node.gaze
+      ? this.gazeNumbers(node.gaze, refuse, node)
+      : undefined;
     // An anime rig's face, and the hands its keys say, which turn its
     // fingers on top of what the rig's motion does.
     const facePlan =
       kind === "anime"
-        ? this.animeFace(node, moved?.times.at(-1) ?? 0, spoken)
+        ? this.animeFace(
+            node,
+            moved?.times.at(-1) ?? 0,
+            spoken,
+            gazing ? gazing.timing.start + gazing.timing.duration : 0,
+          )
         : undefined;
     // Its tails and skirt swing for a motion that ends where it began.
     const hipsMoved = moved?.motions.get("hips")?.position ?? [];
@@ -10062,13 +10121,24 @@ export class Converter {
         ? animeHands(layout, facePlan, moved)
         : moved;
 
+    // The bones a `gaze` turns are bones that move, so the skins bend at them
+    // (the neck's, and the chest's where the torso follows with a `lag`).
+    const posed = gazing
+      ? bonesAtRest(keyed, [
+          "neck",
+          "head",
+          ...(gazing.timing.lag ? ["chest"] : []),
+        ])
+      : keyed;
+    const gazeFace: AnimeGazeFace = { irises: [] };
+
     const before = this.tracks.length;
     const group = this.convertSkeleton(
       {
         type: "skeleton",
         ...(line === undefined ? {} : { line }),
         properties,
-        children: [...this.rigBones(layout, keyed, line), ...node.children],
+        children: [...this.rigBones(layout, posed, line), ...node.children],
       },
       {
         where,
@@ -10129,6 +10199,7 @@ export class Converter {
                 facePlan ?? this.animeFace(node, 0),
                 swing,
                 headSpec,
+                gazing ? gazeFace : undefined,
               ),
               line,
             );
@@ -10189,6 +10260,13 @@ export class Converter {
     if (kind === "anime" && !moved && node.children.length === 0)
       for (const track of this.tracks.slice(before))
         this.idleFaceTracks.add(track);
+    if (anime) {
+      const head = this.skeletons
+        .at(-1)
+        ?.bones.find((each) => each.name === "head")?.object;
+      if (head) this.rigHeads.set(group, head);
+    }
+    if (gazing) this.gazeRig(group, gazing, gazeFace, where);
     if (placing && danced && named !== undefined && this.formation) {
       const { marks: written } = placing;
       const travel = danced.travel ?? [];
@@ -10280,6 +10358,8 @@ export class Converter {
     node: RigNode,
     moving: number,
     spoken: readonly DialogueLine[] = [],
+    /** When its `gaze` ends: a rig that stands still moves until then. */
+    looking = 0,
   ): AnimeFacePlan {
     const face = node.face;
     const where = `\`face\`${lineOf(face?.line)}`;
@@ -10308,7 +10388,9 @@ export class Converter {
     // (A face that moves for its lines alone stays a moment after the last.)
     const said = Math.max(0, ...spoken.map((line) => line.end));
     const duration =
-      moving > 0 ? moving : Math.max(6, last + 2, spoken.length ? said + 1 : 0);
+      moving > 0
+        ? moving
+        : Math.max(6, last + 2, spoken.length ? said + 1 : 0, looking);
     if (moving > 0 && last > moving + 1e-6)
       this.warn(
         `${where} has a key at ${readable(last)} s, after the rig's motion ends at ${readable(moving)} s: it is not shown`,
@@ -14353,6 +14435,21 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
 /** " (line 12)" in an error, or nothing for a tree not parsed from source. */
 const lineOf = (line: number | undefined): string =>
   line === undefined ? "" : ` (line ${line})`;
+
+/** A rig's motion with the bones named moving too: each at rest at every time
+ *  of it, where the motion says nothing of it (and at time 0 alone for a rig
+ *  with no motion, which is no motion still). */
+function bonesAtRest(
+  moved: Pick<BakedClip, "times" | "motions"> | undefined,
+  names: readonly string[],
+): Pick<BakedClip, "times" | "motions"> {
+  const times = moved?.times ?? [0];
+  const motions = new Map(moved?.motions ?? []);
+  for (const name of names)
+    if (!motions.has(name))
+      motions.set(name, { turn: times.flatMap(() => [0, 0, 0, 1]) });
+  return { times, motions };
+}
 
 /** `nodes`, read from source the script did not write, as of one of the
  *  script's lines: what is said of them then names a line it has. */
