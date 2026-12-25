@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `sceneInfoOf(model).motionWarnings`: the `motion`s that are off their formulas between readings, as data, one for each `animate` line and property (`line`, `property`, `count`, `steps`, `maxError`, `span`, `severity`, `suggestion`, `message`), counted before warnings are deduplicated and capped and sorted most serious first, so a serious one after twenty of its kind is not lost. `warning` from 5% of the span, `info` under it. `warnings` is unchanged; `isMotionWarning` tells those sentences from the rest. Export `isMotionWarning`, `MotionWarning`, `MAX_MOTION_WARNINGS` and `MOTION_WARNING_FROM`. See DIAGNOSTICS.md.
+
 - Add camera, named target and point gaze for `rig anime`, and improve scalp coverage under bob and shoulder hair. See ANIME-GAZE.md.
 - Add trailing cloth: a `cloth { … }` inside an `attach` of a `rig` or a `skeleton` is a scarf, ribbon or pennant pinned to that bone that trails behind it (`lag`, `droop`, `taper`, `direction`, `segments`). A root `cloth` is unchanged. See TRAIL-CLOTH.md.
 - Add spatial sound for a `dialogue` line's own `audio`: `sound at "part" [near N] [far F]` has it heard from a named part by the script's camera, and `volume L` or `volume t L t L …` sets or keys its level. See SPATIAL-SOUND.md.

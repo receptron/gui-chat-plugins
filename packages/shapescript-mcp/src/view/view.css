@@ -137,6 +137,26 @@ button:disabled {
   background: var(--bad-bg);
   color: var(--bad-text);
 }
+#notice.note {
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--quiet);
+}
+#motion {
+  white-space: normal;
+  /* In a narrow frame a long name wraps: the notice scrolls down, not across. */
+  overflow-wrap: anywhere;
+}
+#motion summary {
+  cursor: pointer;
+}
+#motion ul {
+  margin: 4px 0 0;
+  padding-left: 1.4em;
+}
+#motion li + li {
+  margin-top: 3px;
+}
 #stage {
   flex: 1;
   min-height: 0;

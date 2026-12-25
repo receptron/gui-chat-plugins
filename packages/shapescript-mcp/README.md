@@ -74,6 +74,15 @@ The answer of `present_shapescript` is in three parts, each for one reader:
   size, counts, what each CSG block did, warnings), and what to do next. Then the picture.
 - `structuredContent` — `{ title, report }`, the same as data; for somebody signed in, also
   `draft` and `playbackUrl` ([below](#the-link-to-play-a-draft)).
+- **Motion feedback** (`check_shapescript` too). Where a `motion` formula was read at too few
+  `steps`, the engine's `motionWarnings` are `report.motionWarnings` (its objects: `line`,
+  `property`, `count`, `steps`, `maxError`, `span`, `severity`, `suggestion`, `message`), the
+  material ones first and at most `MOST_MOTION_WARNINGS` (8; `report.motionWarningsOmitted`
+  counts the rest). Their `message`s are in `report.warnings` as well, and on a `Motion feedback`
+  line of the text, beside an overlap warning where there is one. They are not on the
+  `Not rendered` line and do not count as skipped: nothing of such a motion is left undrawn. A
+  `warning` is to be corrected and checked again unless the effect is meant; `info` alone asks for
+  no fix and no second call. With an engine that gives no `motionWarnings`, the answer is as before.
 - `_meta.shape` — `{ title, script }`, for the view alone. The model wrote the script and is not
   sent it again.
 
@@ -996,6 +1005,7 @@ yarn dev        # the server and the stand-in host on this machine
 yarn typecheck
 yarn test       # the server, asked as a host asks it
 node scripts/verify-publish.mjs  # after build, using a local stand-in host
+node scripts/verify-motion-warnings.mjs  # after build: the view's closed list of motion precision
 ```
 
 ### Seated conversation and automatic framing
