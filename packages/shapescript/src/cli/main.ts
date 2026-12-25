@@ -1,9 +1,10 @@
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
-// engine alone, in Node, with nothing fetched; `render` and `movie` draw in a
-// headless Chromium (./frames, which needs puppeteer) and `movie` encodes
-// with ffmpeg; `benchmark` times both. `doctor`, `setup`, `docs` and
-// `examples` are not about one file: ./doctor and ./docs read their lines. A file is written only where a command was asked to write it,
-// and never over one that is there.
+// engine alone, in Node, with nothing fetched; `render`, `inspect` and `movie`
+// draw in a headless Chromium (./frames, which needs puppeteer) and `movie`
+// encodes with ffmpeg; `benchmark` times both. `doctor`, `setup`, `docs` and
+// `examples` are not about one file: ./doctor and ./docs read their lines. A
+// file is written only where a command was asked to write it, and never over
+// one that is there.
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
@@ -42,10 +43,13 @@ import {
   describeFailure,
   sceneOf,
 } from "./check";
+import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
+import type { Inspection } from "./passData";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
- *  `use` runs. */
+ *  `use` runs. `views` are a frame's passes and what is seen in it: a
+ *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
     script: string;
@@ -53,7 +57,10 @@ export type WithFrames = (
     height: number;
     fonts?: FontFaces;
   },
-  use: (draw: (time: number) => Promise<Uint8Array>) => Promise<void>,
+  use: (
+    draw: (time: number) => Promise<Uint8Array>,
+    views?: FrameViews,
+  ) => Promise<void>,
 ) => Promise<void>;
 
 /** A group of commands that reads its own line, its command first, and
@@ -78,7 +85,7 @@ export interface CliDeps {
 }
 
 const BROWSER_HINT =
-  "render and movie need puppeteer 25 and its Chromium: npm install puppeteer";
+  "render, movie and inspect need Puppeteer 25 and a browser: run mulmo3d setup --install";
 
 // Loaded when a frame is first asked for: `check` and `audio` never reach it.
 const browserFrames: WithFrames = async (options, use) => {
@@ -193,13 +200,28 @@ async function render(
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
   sceneOf(scene.script, scene.fonts);
+  const { pass, depthRange } = options;
+  /** The frame at `time`, as the pass asked for if one was, with what there
+   *  is to say of it beside its file. */
+  const drawn = async (
+    draw: (time: number) => Promise<Uint8Array>,
+    views: FrameViews | undefined,
+    time: number,
+  ): Promise<{ png: Uint8Array; note: string }> => {
+    if (pass === undefined) return { png: await draw(time), note: "" };
+    const { png, depth } = await viewsOf(views).pass(time, pass, depthRange);
+    return { png, note: depth ? `\tdepth ${depth[0]}..${depth[1]}` : "" };
+  };
   if (options.times === undefined) {
     const time = options.time ?? 0;
     await refuseExisting(out, shown);
-    await deps.frames(frameOptions(options, scene), async (draw) => {
-      await writeNew(out, shown, await draw(time));
+    let note = "";
+    await deps.frames(frameOptions(options, scene), async (draw, views) => {
+      const frame = await drawn(draw, views, time);
+      await writeNew(out, shown, frame.png);
+      ({ note } = frame);
     });
-    deps.stdout(`${shown}\n`);
+    deps.stdout(`${shown}${note}\n`);
     return 0;
   }
   const { times } = options;
@@ -210,14 +232,69 @@ async function render(
     throw new CliError(`${shown} is not a directory`);
   for (const file of files)
     await refuseExisting(path.join(out, file), path.join(shown, file));
-  await deps.frames(frameOptions(options, scene), async (draw) => {
+  await deps.frames(frameOptions(options, scene), async (draw, views) => {
     await mkdir(out, { recursive: true });
     for (const [index, file] of files.entries()) {
-      const png = await draw(times[index] as number);
+      const { png, note } = await drawn(draw, views, times[index] as number);
       await writeNew(path.join(out, file), path.join(shown, file), png);
-      deps.stdout(`${path.join(shown, file)}\t${times[index]}\n`);
+      deps.stdout(`${path.join(shown, file)}\t${times[index]}${note}\n`);
     }
   });
+  return 0;
+}
+
+function viewsOf(views: FrameViews | undefined): FrameViews {
+  if (!views) throw new CliError("this build draws pictures only: no passes");
+  return views;
+}
+
+/** An inspection as lines for a terminal: an object a line, by id. */
+function describeInspection(file: string, seen: Inspection): string {
+  const total = seen.width * seen.height;
+  const share = (pixels: number): string =>
+    `${((pixels / total) * 100).toFixed(2)}%`;
+  const lines = [
+    `${file} at ${seen.time} s, ${seen.width}x${seen.height}: ${
+      seen.objects.filter((object) => object.visible).length
+    } of ${seen.objects.length} objects seen, ${share(seen.background)} empty`,
+    "id\tcolor\tpixels\tshare\tbox (x y width height)\tname",
+  ];
+  for (const object of seen.objects) {
+    const box = object.bbox
+      ? `${object.bbox.x} ${object.bbox.y} ${object.bbox.width} ${object.bbox.height}`
+      : object.drawables
+        ? "hidden"
+        : "not drawn";
+    lines.push(
+      [
+        object.id,
+        object.color,
+        object.pixels,
+        share(object.pixels),
+        box,
+        object.name ?? "(no name)",
+      ].join("\t"),
+    );
+  }
+  return lines.join("\n");
+}
+
+async function inspect(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  sceneOf(scene.script, scene.fonts);
+  let seen: Inspection | undefined;
+  await deps.frames(frameOptions(options, scene), async (_draw, views) => {
+    seen = await viewsOf(views).inspect(options.time ?? 0);
+  });
+  if (!seen) throw new CliError("the browser inspected no frame");
+  deps.stdout(
+    options.json
+      ? `${JSON.stringify({ file: options.file, ...seen }, null, 2)}\n`
+      : `${describeInspection(options.file, seen)}\n`,
+  );
   return 0;
 }
 
@@ -352,7 +429,7 @@ async function benchmark(
   return result.render ? 0 : 1;
 }
 
-const RUN = { check, render, movie, audio, benchmark };
+const RUN = { check, render, movie, audio, inspect, benchmark };
 
 /** Runs one command line (without `node` and the script's own name) and
  *  answers its exit code: 0, 1 for a script or a run that failed, 2 for a

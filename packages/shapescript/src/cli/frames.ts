@@ -16,6 +16,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FontFaces } from "../render/fonts";
 import type { MulmoPage, PageJob, PageOpened } from "./page";
+import type { Inspection, Pass } from "./passData";
 
 /** The page's script: put here by the command's build (esbuild `define`). */
 declare const __MULMO_PAGE__: string;
@@ -32,6 +33,27 @@ export interface FramesOptions {
   /** Told what the engine skipped or could not draw (a `texture` with no
    *  picture, say). Without it they are written to stderr. */
   onWarning?: (message: string) => void;
+}
+
+/** A frame drawn as a pass (`./passes`). */
+export interface PassFrame {
+  png: Uint8Array;
+  /** For `depth`: the depths its brightest and its darkest grey are. */
+  depth?: [near: number, far: number];
+}
+
+/** What of a frame is not its picture. */
+export interface FrameViews {
+  /** The frame at `time` as a pass, the model as it stands then. `range` is
+   *  the depths a `depth` pass's greys are spread between, in place of the
+   *  frame's own nearest and farthest. */
+  pass(
+    time: number,
+    pass: Pass,
+    range?: readonly [number, number],
+  ): Promise<PassFrame>;
+  /** What is seen of each object of the model in the frame at `time`. */
+  inspect(time: number): Promise<Inspection>;
 }
 
 /** Thrown where this machine cannot draw at all: no Puppeteer, no Chromium,
@@ -337,7 +359,10 @@ function checkSize(width: number, height: number): void {
  */
 export async function withFrames(
   options: FramesOptions,
-  use: (draw: (time: number) => Promise<Uint8Array>) => Promise<void>,
+  use: (
+    draw: (time: number) => Promise<Uint8Array>,
+    views: FrameViews,
+  ) => Promise<void>,
 ): Promise<void> {
   const { script, width, height, fonts } = options;
   checkSize(width, height);
@@ -373,17 +398,52 @@ export async function withFrames(
     for (const warning of opened.warnings) warn(warning);
 
     const head = "data:image/png;base64,";
-    await use(async (time) => {
+    const timed = (time: number): number => {
       if (!Number.isFinite(time))
         throw new Error(`a frame's time must be a number, not ${time}`);
-      const url = await page.evaluate(
-        (at) => (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.frame(at),
-        time,
-      );
+      return time;
+    };
+    const pngOf = (url: unknown, time: number): Uint8Array => {
       if (typeof url !== "string" || !url.startsWith(head))
         throw new Error(`the browser drew no frame at ${time} s`);
       return new Uint8Array(Buffer.from(url.slice(head.length), "base64"));
-    });
+    };
+    await use(
+      async (time) =>
+        pngOf(
+          await page.evaluate(
+            (at) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.frame(at),
+            timed(time),
+          ),
+          time,
+        ),
+      {
+        async pass(time, pass, range) {
+          const made = await page.evaluate(
+            (at, as, between) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.pass(
+                at,
+                as,
+                between ?? undefined,
+              ),
+            timed(time),
+            pass,
+            (range ? [range[0], range[1]] : null) as [number, number] | null,
+          );
+          return {
+            png: pngOf(made?.url, time),
+            ...(made.depth ? { depth: made.depth } : {}),
+          };
+        },
+        inspect: (time) =>
+          page.evaluate(
+            (at) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.inspect(at),
+            timed(time),
+          ),
+      },
+    );
     return true;
   });
 }

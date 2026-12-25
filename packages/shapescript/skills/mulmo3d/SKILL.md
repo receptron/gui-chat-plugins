@@ -23,7 +23,7 @@ The examples below use the npm form. With the kit, write `node /path/to/mulmo3d.
 
 ## Browser
 
-`render` draws in headless Chromium through Puppeteer 25. It needs WebGL 2: the CLI tries the GPU, then software rendering by itself.
+`render` and `inspect` draw in headless Chromium through Puppeteer 25. It needs WebGL 2: the CLI tries the GPU, then software rendering by itself.
 
 ```sh
 npx --no-install mulmo3d setup --install
@@ -54,7 +54,7 @@ npx --no-install mulmo3d audio scene.shape -o mix.wav
 
 `check` exits 0 when the script builds, and an error names its line. Fix errors, then motion warnings. For a switch, use keys with `ease hold`. For repeating particles, keep each one hidden across the reset. For a smooth fast movement, increase only its sampling steps, within the scene budget. Informational notes alone require no retry.
 
-Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth`, `normals`, `object-id` (which object each pixel is), `shadows` or `lighting`. `inspect --time T --json` gives the scene at that time as data, without a browser.
+Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth` (16-bit grey, nearer the brighter; add `--depth-range near,far` so several frames share one scale), `normals`, `object-id` (each named object in its own colour), `shadows` (needs a `light` with `shadow true`) or `lighting`. `inspect --time T --json` draws that frame in the same browser and lists every object with its `name`, `pixels`, `coverage`, `visible` and `bbox`: use it to find a named part that is hidden, off-screen or too small. Name the parts you want to tell apart.
 
 When a scene is slow, run `benchmark` before simplifying. It times the build in Node, the browser's startup, the first frame and each frame after it apart, and `bottleneck` names the phase that costs most, with `advice`. Act on that phase: a costly `startup` or `firstFrame` is paid once a command, so ask for several frames in one command; costly `frames` want a smaller frame or less drawn. Compare runs on the same machine only. Without a browser the answer is partial: `ok` is `false`, the build is timed, `render` and `bottleneck` are `null`, `renderError` says why, and it exits 1. Do not read a bottleneck into that: install the browser and run it again.
 

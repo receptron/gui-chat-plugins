@@ -15,6 +15,14 @@ import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { samples } from "../src/core/samples";
 import { HELP, UsageError, parseArgs } from "../src/cli/args";
+import type { FrameViews } from "../src/cli/frames";
+import {
+  depthLevels,
+  idColor,
+  idOfColor,
+  idPicture,
+  inspectionOf,
+} from "../src/cli/passData";
 import {
   bottleneckOf,
   defaultTimes,
@@ -175,8 +183,20 @@ describe("mulmo3d: the command line", () => {
       assert.equal(code, 0);
       assert.equal(out, HELP);
     }
-    for (const command of ["check", "render", "movie", "audio", "benchmark"])
+    for (const command of [
+      "check",
+      "render",
+      "inspect",
+      "movie",
+      "audio",
+      "benchmark",
+    ])
       assert.match(HELP, new RegExp(`mulmo3d ${command} scene\\.shape`));
+    assert.match(HELP, /--pass <name>/);
+    assert.match(HELP, /--depth-range <near>,<far>/);
+    // A browser is set up by the command, and a video file is an export.
+    assert.doesNotMatch(HELP, /npm install puppeteer/);
+    assert.match(HELP, /run movie only when one is\s+explicitly asked for/);
     for (const line of [
       "doctor [--json] [--fonts dir]",
       "setup [--install]",
@@ -296,6 +316,16 @@ describe("mulmo3d: the command line", () => {
       ["movie a.shape -o m.mp4 --width 641", /even --width and --height/],
       ["movie a.shape -o m.mp4 --start 2 --end 1", /--end must be after/],
       ["audio a.shape -o a.mp3", /writes a \.wav file/],
+      ["render a.shape -o f.png --pass colour", /unknown --pass "colour"/],
+      ["render a.shape -o f.png --depth-range 1,2", /goes with --pass depth/],
+      [
+        "render a.shape -o f.png --pass depth --depth-range 5,2",
+        /two depths, the nearer first/,
+      ],
+      ["check a.shape --pass depth", /check takes no --pass/],
+      ["inspect a.shape -o seen.json", /inspect takes no --output/],
+      ["inspect a.shape --times 0,1", /inspect takes no --times/],
+      ["benchmark a.shape --time 1", /benchmark takes no --time/],
       ["benchmark", /benchmark needs a \.shape file/],
       ["benchmark a.shape -o b.json", /benchmark takes no --output/],
       ["benchmark a.shape --time 1", /benchmark takes no --time/],
@@ -619,8 +649,184 @@ describe("mulmo3d render", () => {
       },
     });
     assert.equal(code, 1);
-    assert.match(err, /need puppeteer 25 and its Chromium: npm install/);
+    assert.match(
+      err,
+      /need Puppeteer 25 and a browser: run mulmo3d setup --install/,
+    );
     assert.deepEqual(readdirSync(dir), ["scene.shape"]);
+  });
+});
+
+/** Frames with their passes: each says which it is, and is drawn once. */
+function fakeViews(drawn: string[]): WithFrames {
+  const views: FrameViews = {
+    pass: async (time, pass, range) => {
+      drawn.push(`${pass} ${time}`);
+      return {
+        png: new TextEncoder().encode(`${pass} ${time}`),
+        ...(pass === "depth" ? { depth: range ? [...range] : [2, 9] } : {}),
+      } as Awaited<ReturnType<FrameViews["pass"]>>;
+    },
+    inspect: async (time) => {
+      drawn.push(`inspect ${time}`);
+      const entries = [
+        { id: 1, name: "box", parent: null, drawables: 1 },
+        { id: 2, name: null, parent: null, drawables: 0 },
+      ];
+      return inspectionOf(entries, [0, 1, 1, 0, 1, 1, 0, 0], 4, 2, time);
+    },
+  };
+  return async (_options, use) => {
+    await use(async (time) => {
+      drawn.push(`frame ${time}`);
+      return new TextEncoder().encode(`png ${time}`);
+    }, views);
+  };
+}
+
+describe("mulmo3d render --pass and inspect", () => {
+  it("reads --pass, --depth-range and inspect's options", () => {
+    const pass = parseArgs(
+      "render a.shape --pass depth --depth-range 2,10 -o d.png".split(" "),
+    );
+    assert.ok(pass !== "help");
+    assert.deepEqual([pass.pass, pass.depthRange], ["depth", [2, 10]]);
+    const seen = parseArgs(
+      "inspect a.shape --time 1.5 --width 64 --height 32 --json".split(" "),
+    );
+    assert.ok(seen !== "help");
+    assert.deepEqual(
+      [seen.command, seen.time, seen.width, seen.height, seen.json, seen.out],
+      ["inspect", 1.5, 64, 32, true, undefined],
+    );
+    const still = parseArgs(["inspect", "a.shape"]);
+    assert.ok(still !== "help");
+    assert.equal(still.time, 0);
+  });
+
+  it("draws each frame once, as the pass, with its depths beside it", async () => {
+    const file = scene("cube");
+    const drawn: string[] = [];
+    const frames = fakeViews(drawn);
+    const one = await cli(
+      ["render", file, "--pass", "depth", "--time", "1", "-o", "depth.png"],
+      { frames },
+    );
+    assert.deepEqual([one.code, one.err], [0, ""]);
+    assert.equal(one.out, "depth.png\tdepth 2..9\n");
+    assert.equal(readFileSync(path.join(dir, "depth.png"), "utf8"), "depth 1");
+    const several = await cli(
+      "render scene.shape --pass depth --depth-range 1,4 --times 0,1 -o d".split(
+        " ",
+      ),
+      { frames },
+    );
+    assert.equal(several.code, 0);
+    assert.equal(
+      several.out,
+      `${path.join("d", "frame-0001.png")}\t0\tdepth 1..4\n` +
+        `${path.join("d", "frame-0002.png")}\t1\tdepth 1..4\n`,
+    );
+    const ids = await cli(
+      "render scene.shape --pass object-id -o ids.png".split(" "),
+      { frames },
+    );
+    assert.equal(ids.out, "ids.png\n");
+    // The picture is not drawn beside its pass.
+    assert.deepEqual(drawn, ["depth 1", "depth 0", "depth 1", "object-id 0"]);
+    // Without a pass the picture is drawn, as before.
+    const plain = await cli("render scene.shape -o plain.png".split(" "), {
+      frames,
+    });
+    assert.equal(plain.out, "plain.png\n");
+    assert.equal(drawn.at(-1), "frame 0");
+  });
+
+  it("says so where the frames have no passes, and writes nothing", async () => {
+    const file = scene("cube");
+    for (const argv of [
+      ["render", file, "--pass", "normals", "-o", "n.png"],
+      ["inspect", file],
+    ]) {
+      const { code, err } = await cli(argv, { frames: fakeFrames() });
+      assert.equal(code, 1);
+      assert.match(err, /draws pictures only: no passes/);
+    }
+    assert.ok(!existsSync(path.join(dir, "n.png")));
+  });
+
+  it("inspects a frame as lines or as JSON, and writes nothing", async () => {
+    const file = scene("cube");
+    const drawn: string[] = [];
+    const lines = await cli(["inspect", file, "--time", "1"], {
+      frames: fakeViews(drawn),
+    });
+    assert.deepEqual([lines.code, lines.err], [0, ""]);
+    const [head, , box, rest] = lines.out.split("\n") as string[];
+    assert.equal(
+      head,
+      "scene.shape at 1 s, 4x2: 1 of 2 objects seen, 50.00% empty",
+    );
+    assert.equal(
+      box,
+      [
+        "1",
+        "#" + idColor(1).toString(16).padStart(6, "0"),
+        "4",
+        "50.00%",
+        "0 0 3 2",
+        "box",
+      ].join("\t"),
+    );
+    assert.match(rest ?? "", /\tnot drawn\t\(no name\)$/);
+    const json = await cli(["inspect", file, "--json"], {
+      frames: fakeViews(drawn),
+    });
+    const seen = JSON.parse(json.out);
+    assert.deepEqual(
+      [seen.file, seen.time, seen.background, seen.objects.length],
+      ["scene.shape", 0, 4, 2],
+    );
+    assert.deepEqual(seen.objects[0].bbox, { x: 0, y: 0, width: 3, height: 2 });
+    assert.deepEqual(
+      [seen.objects[1].visible, seen.objects[1].bbox],
+      [false, null],
+    );
+    assert.deepEqual(drawn, ["inspect 1", "inspect 0"]);
+    assert.deepEqual(readdirSync(dir), ["scene.shape"]);
+    // A script that does not build says where, and starts no browser.
+    const broken = await cli(["inspect", scene("cube {", "bad.shape")]);
+    assert.equal(broken.code, 1);
+    assert.match(broken.err, /^bad\.shape:1:/);
+  });
+
+  it("gives each id a colour of its own, and reads it back", () => {
+    const colors = new Set<number>();
+    for (let id = 0; id < 5000; id++) {
+      assert.equal(idOfColor(idColor(id)), id);
+      colors.add(idColor(id));
+    }
+    assert.equal(colors.size, 5000);
+    assert.equal(idColor(0), 0);
+    const color = idColor(7);
+    assert.deepEqual(
+      [...idPicture([0, 7])],
+      [0, 0, 0, 255, color >> 16, (color >> 8) & 0xff, color & 0xff, 255],
+    );
+  });
+
+  it("spreads depths as 16-bit grey, nearer the brighter", () => {
+    const own = depthLevels([0, 2, 6, 4]);
+    assert.deepEqual([own.near, own.far], [2, 6]);
+    assert.deepEqual([...own.levels], [0, 65535, 1, 32768]);
+    // A range shared by several frames: depths outside it are its ends.
+    const shared = depthLevels([1, 12, 6], [2, 10]);
+    assert.deepEqual([shared.near, shared.far], [2, 10]);
+    assert.deepEqual([...shared.levels], [65535, 1, 32768]);
+    const empty = depthLevels([0, 0]);
+    assert.deepEqual([empty.near, empty.far, ...empty.levels], [0, 0, 0, 0]);
+    const flat = depthLevels([3, 3]);
+    assert.deepEqual([...flat.levels], [65535, 65535]);
   });
 });
 
@@ -762,13 +968,16 @@ describe("mulmo3d benchmark", () => {
     // the costliest when the frames were never timed.
     assert.equal(result.ok, false);
     assert.equal(result.render, null);
-    assert.match(result.renderError ?? "", /npm install puppeteer/);
+    assert.match(result.renderError ?? "", /mulmo3d setup --install/);
     assert.ok(result.build.totalMs > 0);
     assert.equal(result.counts.triangles, 12);
     assert.equal(result.bottleneck, null);
     const lines = await cli(["benchmark", "scene.shape"], { frames: missing });
     assert.equal(lines.code, 1);
-    assert.match(lines.out, /\nframes: not measured: .*npm install puppeteer/);
+    assert.match(
+      lines.out,
+      /\nframes: not measured: .*mulmo3d setup --install/,
+    );
     assert.match(lines.out, /\nbottleneck: not known: no frame was timed\n$/);
     assert.doesNotMatch(lines.out, /Building the model takes/);
   });

@@ -5227,10 +5227,10 @@ npx --no-install mulmo3d --help
 npx --no-install mulmo3d check scene.shape --json
 npx --no-install mulmo3d render scene.shape --time 1 -o frame.png
 npx --no-install mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
-npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4
-npx --no-install mulmo3d audio scene.shape -o audio.wav
 npx --no-install mulmo3d render scene.shape --time 1 --pass depth -o depth.png   # or normals, object-id, shadows, lighting
 npx --no-install mulmo3d inspect scene.shape --time 0 --json
+npx --no-install mulmo3d audio scene.shape -o audio.wav
+npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4   # an export: only when a video file is asked for
 npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
 npx --no-install mulmo3d doctor --json --fonts fonts
 npx --no-install mulmo3d setup              # says what to install; changes nothing
@@ -5244,9 +5244,9 @@ Installed globally it is `mulmo3d`, as written below.
 | Command            | Needs                                             | Writes                          |
 | ------------------ | ------------------------------------------------- | ------------------------------- |
 | `check`            | Node                                              | nothing: the answer is printed  |
-| `inspect`          | Node                                              | nothing: the answer is printed  |
 | `audio`            | Node                                              | the `.wav` given with `-o`      |
 | `render`           | `puppeteer` 25 and its Chromium                   | the `.png`, or the directory    |
+| `inspect`          | `puppeteer` 25 and its Chromium                   | nothing: the answer is printed  |
 | `movie`            | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`      |
 | `benchmark`        | Node; `puppeteer` 25 and its Chromium for frames  | nothing: the answer is printed  |
 | `doctor`, `setup`  | Node                                              | nothing: the answer is printed  |
@@ -5255,7 +5255,8 @@ Installed globally it is `mulmo3d`, as written below.
 
 `check` and `audio` fetch nothing and need no package beside the file. `puppeteer` is imported
 when a frame is first asked for, from beside the file and then from the directory the command is
-run in. Without it `render` and `movie` say so. `ffmpeg` is started by name with its arguments as
+run in, then from `setup --install`'s directory. Without it `render`, `inspect` and `movie` say
+so, and name `mulmo3d setup --install`. `ffmpeg` is started by name with its arguments as
 a list, never through a shell.
 
 Setting up the browser, and what to do when it does not start. `mulmo3d setup` alone changes
@@ -5296,11 +5297,22 @@ one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac`, installed 
   each of `--times` (64 at most) into a directory, made if it is not there, as `frame-0001.png`
   and on in the order given. The script is built in Node first, so a mistake is said with its
   line before a browser is started.
-  `--pass depth`, `normals`, `object-id`, `shadows` or `lighting` draws that one pass of the frame
-  in place of the finished picture: how far each pixel is, which way its surface faces, which
-  object it belongs to, where shadow falls, and the light alone.
-- **`inspect`** says what the scene is at `--time` (0 by default) as data, with `--json` as one
-  object: for reading a pose or a camera without drawing it.
+  `--pass` draws each frame as one pass in place of the picture, the model as it stands at that
+  time, with no titles and no post-processing: `depth` (16-bit grey, nearer the brighter, 0 for
+  nothing; the depths of its brightest and darkest grey are printed beside the file as
+  `depth near..far`, the frame's own nearest and farthest unless `--depth-range near,far` gives
+  them, so the frames of `--times` share one scale), `normals` (camera-space, as `n / 2 + 0.5`,
+  alpha 0 for nothing), `object-id` (each named object in one colour of its own, everything
+  unnamed in another, nothing black), `shadows` (white in the light, black in shadow: the default
+  lights shadow only the ground, so give a `light` `shadow true` for shadows between shapes) and
+  `lighting` (the frame with every lit surface white).
+- **`inspect`** draws the frame at `--time` (0 by default) at `--width` by `--height` and says
+  what is seen of each object, by `id` (from 1, in the model's order): its `name` (`null` for
+  everything unnamed), `parent`, `drawables`, its `color` in `--pass object-id`, the `pixels` it
+  is the nearest surface in, their `coverage` (0 to 1), `visible`, and `bbox` (`x`, `y`, `width`,
+  `height` from the top left, `null` where none). Objects not seen are listed too, with
+  `background`, the pixels nothing is drawn in. `--json` prints one object; without it, a line an
+  object. It writes nothing.
 - **`movie`** draws a frame every `1 / fps` seconds from `--start` (0) to `--end` (the length of
   the motion; a model that does not move needs `--end`) and pipes them as PNGs to `ffmpeg`, each
   written once the one before was taken. The model's sound is cut to the same seconds and laid
@@ -5339,7 +5351,7 @@ false` with `error`). The default times are not rounded, so a motion of a few mi
   Shell into `MULMO3D_HOME`, or `~/.mulmo3d`, and never FFmpeg. **`docs`** shows the command's documentation, or one `topic` of it, and
   **`examples`** example scripts, or those of one topic. Each is loaded when it is run.
 
-`--width` and `--height` set the frame of `render`, `movie` and `benchmark` (1280 × 720 by
+`--width` and `--height` set the frame of `render`, `inspect`, `movie` and `benchmark` (1280 × 720 by
 default, 16 to 4096). `--fonts <dir>` reads
 the faces a script's `text { font "…" }` names from font pages in a local directory
 (`fontDirectoryLoader`, see "Japanese lettering in the still"); without it such text is drawn in

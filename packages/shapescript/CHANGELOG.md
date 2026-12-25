@@ -2,8 +2,14 @@
 
 ## 8.20.0
 
-- Add `mulmo3d benchmark scene.shape [--times 0,1,2] [--width --height] [--json]`: where a script's time goes, measured on the run. The build in Node (`build.parseMs`, `buildMs`, `reportMs`, `totalMs`), then, in the page `render` draws in, the startup (the browser started and the model built in its page), the first frame and each frame after it apart (`render.startupMs`, `firstFrameMs`, `frameMs`, `slowestFrameMs`, `frames`, `closeMs`), with `check`'s counts and memory, the Node process's peak (`memory.peakRssBytes`) and a `bottleneck`: the phase that costs most for one still, or for every frame of the motion at 24 fps, and what to change. Without `--times` it draws the start, the middle and the end of the motion. It writes nothing. Where no frame can be drawn the answer is partial: `ok: false`, the build still reported, `render` and `bottleneck` `null` (no phase is named the costliest when the frames were never timed), `renderError` saying why, and exit 1. The default times are not rounded, so a motion shorter than a hundredth of a second keeps its middle and end.
-- Add `mulmo3d doctor [--json] [--fonts dir]` and `setup` (what this machine has of what the commands need, and how to install the rest; `setup` alone changes nothing, and `setup --install` installs Puppeteer 25 and Chrome Headless Shell into a directory of their own, `MULMO3D_HOME` or `~/.mulmo3d`; FFmpeg is installed by hand), `docs [topic]` and `examples [topic]`, each loaded when it is run; `mulmo3d inspect scene.shape --time 0 --json`; and `render --pass depth|normals|object-id|shadows|lighting`. See the README, "Command line: `mulmo3d`".
+The `mulmo3d` command. See the README, "Command line: `mulmo3d`".
+
+- Add `mulmo3d render --pass depth|normals|object-id|shadows|lighting`: each frame as one pass in place of the picture. `depth` is 16-bit grey with its nearest and farthest printed beside the file; `--depth-range near,far` gives the frames of `--times` one scale.
+- Add `mulmo3d inspect scene.shape [--time 1] [--json]`: what is seen of each named object in that frame (its id, its colour in the object-id pass, pixels, coverage, box), with the objects not seen listed too. It draws in the browser `render` uses and writes nothing.
+- Add `mulmo3d benchmark scene.shape [--times 0,1,2] [--json]`: the build in Node, the browser's startup, the first frame and each frame after it timed apart, with counts, memory and a `bottleneck` with advice. It writes nothing; where no frame can be drawn the answer is partial (`ok: false`, `renderError`, exit 1).
+- Add `mulmo3d doctor [--json] [--fonts dir]` (what this machine has of what the commands need) and `mulmo3d setup` (how to install the rest, changing nothing). `setup --install` puts Puppeteer 25 and Chrome Headless Shell in a directory of their own, `MULMO3D_HOME` or `~/.mulmo3d`, which `render`, `inspect`, `movie` and `benchmark` then find. FFmpeg is installed by hand.
+- Add `mulmo3d docs [topic]` and `mulmo3d examples [topic]`: the documentation and example scripts, offline.
+- The help and the skill name `mulmo3d setup --install` for a missing browser, and keep `movie` for when a video file is explicitly asked for.
 
 ## 8.19.0
 
