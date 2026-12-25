@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 8.19.0
 
 - Add the `mulmo3d` command (`bin`, `dist/mulmo3d.mjs`: one ES module for Node 22 or later, with the engine inside). `mulmo3d check scene.shape --json` builds a script and prints its errors with their line, its counts, a memory estimate, its duration and its motion warnings, the material ones first; `mulmo3d audio scene.shape -o audio.wav` renders its sound. Both run offline with nothing else installed. `mulmo3d render` (`--time 1 -o frame.png`, or `--times 0,1,2 -o frames`) and `mulmo3d movie` (`--fps`, `--start`, `--end`, `-o movie.mp4`, with the sound cut to the frames) draw in a headless Chromium through the optional `puppeteer` 25; `movie` also needs `ffmpeg`. `--width`, `--height`, and `--fonts <dir>` for local font pages. An existing file is never overwritten. See the README, "Command line: `mulmo3d`".
 
