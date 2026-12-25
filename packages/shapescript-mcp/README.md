@@ -25,8 +25,8 @@ load it.
 | `list_features`         | Lists the built-in catalog with short descriptions. Pass `{category: "Environment"}` to narrow it down.                                                                | no   |
 | `get_feature`           | Returns a copyable example, keywords and reference notes for a listed name such as `{name: "water"}`.                                                                  | no   |
 | `search_features`       | Looks up one built-in by English keyword or Japanese alias, e.g. `{query: "海面"}` or `{query: "虹"}`. Returns matching documentation locally, up to 8,000 characters. | no   |
-| `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built. Shows nothing.                                                                 | no   |
-| `present_shapescript`   | Builds a script and shows the model. A script that does not build is not shown (`isError`).                                                                            | yes  |
+| `check_shapescript`     | Builds a script and returns the mistake with its line, or the report of what was built, in words. No picture, and nothing shown.                                       | no   |
+| `present_shapescript`   | Parses a script and sends it to the view, which builds and draws it in the user's browser. A script that does not parse is not sent (`isError`).                       | yes  |
 
 `get_motion_info` answers how [the bundled avatar](#how-she-moves-get_motion_info) moves;
 it has no view. `list_shots`, `search_shots` and `get_shot` give named camera moves as `camera`
@@ -47,44 +47,37 @@ keeps shared models (below) offers two more:
 | `share_shapescript` | Publishes a model to a page of its own under the user's X handle. Needs them signed in, and their yes to CC BY 4.0. | yes  |
 | `show_shapescript`  | Opens a shared model by its address or id: shows it, and returns its source to build on. No sign-in of its own.     | yes  |
 
-## The picture
+## What the server answers
 
-An assistant cannot see the view. With a report alone it shows a train whose body lies at an angle
-to its doors and says the model is done. So `check_shapescript` and `present_shapescript` answer a
-model that builds with a **picture of it** as well (an `image` part, PNG, about 770 x 580): four
-orthographic views — three-quarter, front, right side, top — which the sentences beside it name,
-with their axes. The instructions and the guide tell the assistant to look at it and to correct what
-is turned, floating or out of place before it answers.
+The server draws nothing: no four-view sheet, no character views, no card and no swatch. Every tool
+answers in text and data. The view is drawn in the user's browser, which an assistant cannot see:
+the instructions tell it to go by the report, and never to say it saw the model or the view. An
+agent that needs frames draws them itself, with [the CLI](#the-cli-get_mulmo3d_cli).
 
-It is drawn by `src/render.ts` without a browser: a z-buffer rasteriser over the model's triangles
-and a PNG written by hand (the platform's `CompressionStream`), so it runs in a worker. Flat
-shading, each triangle its material's or its vertices' colour; transparency and bare paths are left
-out, as are the script's `camera`, its `light`s, its `background`, wood grain, noise, textures and
-reflections. The sentences name which of these **this model** has (`Not in this picture, though the
-script has it and the viewer draws it: …`, by the plugin's `describeOmissions` with `SHEET_DRAWS`),
-so a plain brown table is not read as a script that forgot its grain; a model with none of them gets
-no such line. A viewer-quality still is the plugin's `renderShapeScript` with `quality: "viewer"`,
-which needs a browser and so is not this server's. A model of over 400,000 triangles, or one whose faces cover more pixels than about a second's work (`MOST_SHEET_PIXEL_TESTS`), gets an approximate picture, with a band along its top that says so: from an even sample of its triangles, or at a coarser resolution ([PREVIEWS.md](PREVIEWS.md)). Past 1,600,000 triangles the sample is a smaller one, without skinned meshes. Past 3,200,000 triangles, or past that work at the coarsest resolution, it gets the report without a picture, and is told so. The model is built
-once for both.
+**`check_shapescript`** builds the script and answers the mistake with its line, or the report in
+words (`describeShapeReport`: size, counts, what each CSG block did, warnings) and as data
+(`structuredContent.report`).
 
-Whether a host hands the picture to its model is the host's: MCP allows an image in a tool's
-answer, and that ChatGPT passes it on has not been seen yet.
+- **Motion feedback.** Where a `motion` formula was read at too few `steps`, the engine's
+  `motionWarnings` are `report.motionWarnings` (its objects: `line`, `property`, `count`, `steps`,
+  `maxError`, `span`, `severity`, `suggestion`, `message`), the material ones first and at most
+  `MOST_MOTION_WARNINGS` (8; `report.motionWarningsOmitted` counts the rest). Their `message`s are
+  in `report.warnings` as well, and on a `Motion feedback` line of the text, beside an overlap
+  warning where there is one. They are not on the `Not rendered` line and do not count as skipped:
+  nothing of such a motion is left undrawn. A `warning` is to be corrected and checked again
+  unless the effect is meant; `info` alone asks for no fix and no second call.
 
-The answer of `present_shapescript` is in three parts, each for one reader:
+**`present_shapescript`** does not build a script that stands alone (one without asset or speech dependencies). It parses it, answers one that does not parse with the mistake and its line,
+and forwards any other to the view, which builds it. Nothing is evaluated on the server, so the
+answer has no report and does not say that the script builds: `check_shapescript` or the CLI's
+`check` says that. What a call carries beside its script is still validated as its kind requires
+(an uploaded texture, a GLB or a terrain ZIP, a character's pictures), and a call whose asset
+fails is refused. The answer is in three parts, each for one reader:
 
-- `content` — sentences for the model: that the model was built, the report (`describeShapeReport`:
-  size, counts, what each CSG block did, warnings), and what to do next. Then the picture.
-- `structuredContent` — `{ title, report }`, the same as data; for somebody signed in, also
-  `draft` and `playbackUrl` ([below](#the-link-to-play-a-draft)).
-- **Motion feedback** (`check_shapescript` too). Where a `motion` formula was read at too few
-  `steps`, the engine's `motionWarnings` are `report.motionWarnings` (its objects: `line`,
-  `property`, `count`, `steps`, `maxError`, `span`, `severity`, `suggestion`, `message`), the
-  material ones first and at most `MOST_MOTION_WARNINGS` (8; `report.motionWarningsOmitted`
-  counts the rest). Their `message`s are in `report.warnings` as well, and on a `Motion feedback`
-  line of the text, beside an overlap warning where there is one. They are not on the
-  `Not rendered` line and do not count as skipped: nothing of such a motion is left undrawn. A
-  `warning` is to be corrected and checked again unless the effect is meant; `info` alone asks for
-  no fix and no second call. With an engine that gives no `motionWarnings`, the answer is as before.
+- `content` — sentences for the model: that the script was sent to the view, that its display is
+  not confirmed, and what the user can do there. No picture.
+- `structuredContent` — the title and `built: false` for standalone scenes. Signed-in users also receive `draft` and
+  `playbackUrl` ([below](#the-link-to-play-a-draft)).
 - `_meta.shape` — `{ title, script }`, for the view alone. The model wrote the script and is not
   sent it again.
 
@@ -104,7 +97,7 @@ signed in on a deployment that shares, for a new model and for one reopened with
 The address is the draft's id and nothing else. The page behind it has nothing of the model in
 it; the title and script are read by the draft's owner signed in, for the two days the draft is
 kept, and by nobody else. With no draft (nobody signed in, or a server that keeps nothing) there
-is no `playbackUrl` and no link in `content`. The view and the picture are sent as before.
+is no `playbackUrl` and no link in `content`. The view is sent as before.
 
 ## The view
 
@@ -134,7 +127,7 @@ For expired drafts, present the original title and script again.
 A signed-in owner's assistant can also list, read and edit their drafts (`list_drafts`,
 `get_draft_info`, `get_draft_source`, `edit_draft`): see [DRAFTS.md](DRAFTS.md).
 
-The View builds the script again with the same engine that checked it on the server and draws it with the
+The View builds the script with the engine `check_shapescript` and the CLI use, and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
 and skipped commands as a notice, the source with a copy button, **Download** (none for a model with a `vrm`; USDZ, GLB, STL —
 made in the page, handed over through the host's `downloadFile` where it offers that; and, for a
@@ -224,26 +217,25 @@ page draws over it. GIF and 3D exports remain available in chat.
 Run `node scripts/verify-movie-download.mjs` after building to test the chat
 button, browser handoff and local recording in Chromium.
 
-`check_shapescript` and `present_shapescript` take an optional `time`, in seconds: the report and
-the four-view sheet are then of the model's pose at that time (by the plugin's one evaluator,
-`poseModelAt`; the answer says `Posed at 1 s of 4 s.`), and `present_shapescript` sends it as
-`_meta.shape.time`, where the view opens standing, paused, in place of playing. Without `time`
-both are what they were: the first pose, and a view that plays as it opens. A time past the end
-is the last pose; one that is no time is refused (`INVALID_ARGUMENT`); a model that does not
-move is as without one. **Download** gives the model as it stood when the format was picked,
+`check_shapescript` and `present_shapescript` take an optional `time`, in seconds:
+`check_shapescript`'s report is then of the model's pose at that time (by the plugin's one
+evaluator, `poseModelAt`; the answer says `Posed at 1 s of 4 s.`), and `present_shapescript`
+sends it as `_meta.shape.time`, where the view opens standing, paused, in place of playing.
+Without `time` both are what they were: the first pose, and a view that plays as it opens. A time
+past the end is the last pose; one that is no time is refused (`INVALID_ARGUMENT`); a model that
+does not move is as without one. **Download** gives the model as it stood when the format was picked,
 playing or not: the time is read at the click, and the file is made from a model of its own, so
 the one on screen plays on. For a model that moves the menu also has **USDZ (animated)** and
 **GLB (animated)**: the same file, which plays the whole motion as well (the plugin's README,
-"The whole motion in a GLB or a USDZ"). `share_shapescript` and `show_shapescript` take no time: a shared
-model's card and its sheet are the first pose. (The plugin's README, "At a time".)
+"The whole motion in a GLB or a USDZ"). `share_shapescript` and `show_shapescript` take no time.
+(The plugin's README, "At a time".)
 
 A script's own `light` blocks light the model here as in the plugin's View (a subset of
 upstream's, in the plugin's README under "The script's own lights": `color` with its alpha as
 the brightness, `position`, `orientation`, `spread`, `penumbra`; ambient, directional, point and
 spot). Add `shadow true` inside a non-ambient light to cast shadows between opaque meshes during playback. Ambient lights are added to the default lights and any other kind takes their place, up
 to 8 of them. **Studio light** overrides them, and pressing it again gives them back as they
-were. What is not used of a light is in the notice. The report, the four-view sheet (`viewShape`)
-and the downloads do not change.
+were. What is not used of a light is in the notice. The report and the downloads do not change.
 
 Where the camera stands is by the module the plugin's View uses too (`createViewerCamera`; the
 plugin's README, "Where the camera stands", has the rules in full). First to last: the user's own
@@ -257,7 +249,7 @@ script has none. A model put up in place of another starts from there too. When 
 changes shape (full screen, a narrow column) a fitted view is fitted again and any other steps
 back along its own line, so what was in sight stays in sight.
 
-A script is drawn only once the tool has answered that it builds. On ChatGPT the view also reads
+A script is drawn only once the tool has answered that it was sent. On ChatGPT the view also reads
 `window.openai.toolResponseMetadata`, which may fill after the standard messages or in place of
 them.
 
@@ -279,9 +271,10 @@ The motions are `Salsa`, `Walk`, `Run`, `Jump`, `Leap`, `Talk`, `Explain` and `C
 (`.vrma`), or a `dance` in place of one. No URL and no local file of the user's is taken, a
 script places at most 4 avatars. A [`dialogue`](#speaking-dialogue) moves her mouth. She faces +Z.
 
-- **The server** has no copy and decodes nothing. It builds the script with a stand-in figure
-  (`src/standin.ts`) and motions of the same length, so names, syntax and timing are checked; it
-  answers with no picture and no card, says so, and sets `structuredContent.standIn`.
+- **The server** has no copy and decodes nothing. `check_shapescript` builds the script with a
+  stand-in figure (`src/standin.ts`) and motions of the same length, so names, syntax and timing
+  are checked; the report's sizes and counts are the stand-in's, which it says, and it sets
+  `structuredContent.standIn`.
 - **The view** (in a conversation and on a shared page) fetches what the script asks for from
   `https://share.mulmocast.com/assets/<ANI_COMMIT>/vrm/`
   (`src/ani.ts`), each file once, and loads it with the
@@ -458,7 +451,7 @@ of the face's `mouth` keys.
   an existing recording with its kana `reading` or explain the limitation. Ask before switching
   to a device voice.
 - **What shows** depends on the vowel binds of the avatar's file. The server's stand-in has no
-  expressions and gives no picture, so a successful check does not show a mouth moving.
+  expressions, so a successful check does not show a mouth moving.
 
 #### Japanese speech (`yomi`, opt-in)
 
@@ -531,13 +524,13 @@ vrm "Ani.vrm" {
 ```
 
 A camera skipped for its `fov` (half-turns, above 0 and under 1), or a `gaze camera` with no
-positioned camera, is refused by `check_shapescript` and `present_shapescript`.
+positioned camera, is refused by `check_shapescript`.
 
 `gaze` turns the head, neck and eyes, within their limits, toward a named object of the script
 (here `"orb"`), followed as it moves, or a point (`gaze target 1 1.5 2 duration 5`), in world
 space. `duration` is required; `start` is 0, `blend` the smaller of 0.25 and a quarter of the
-duration, and `weight` 1 by default. A `vrm` takes one. The server's stand-in check answers with
-no picture, so it does not show where the character looks.
+duration, and `weight` 1 by default. A `vrm` takes one. A check with the server's stand-in does
+not show where the character looks.
 Use `gaze camera duration 5` to follow the position keys of a scripted camera.
 Moving the viewer camera by hand has no effect on the gaze.
 Eye tracking needs eye bones. If an avatar uses only expressions to move its eyes,
@@ -565,8 +558,8 @@ vrm "Ani.vrm" {
 coordinates, by turning the upper and lower arm. `left` and `right` are the character's own sides,
 and each arm takes one. `duration` is required; `start`, `blend` and `weight` default as for
 `gaze`. A target out of the arm's reach is clamped. Nothing is grasped, and collisions are not
-avoided. `reach` does not turn the head: a `gaze` at the same target does. The server's stand-in
-check answers with no picture, so it does not show where a hand goes.
+avoided. `reach` does not turn the head: a `gaze` at the same target does. A check with the
+server's stand-in does not show where a hand goes.
 
 ### Avatar Library references
 
@@ -581,7 +574,7 @@ vrm "avatars/<id>/<version>/<sha256>.vrm" {
 
 `<id>` is 16 lowercase hex digits, `<version>` is `x.y.z` in numbers (no leading zero, no
 pre-release) and `<sha256>` is the file's, 64 lowercase hex digits (`isAvatarRef`). There is no
-alias such as `latest`, and no URL is accepted. The view and the animation renderer fetch
+alias such as `latest`, and no URL is accepted. The view (and a host's own animation renderer) fetch
 `https://share.mulmocast.com/<reference>` and load the file only where its SHA-256, by WebCrypto,
 is the one in its name; the view follows no redirect for it. That origin must answer any origin
 (CORS). The server fetches nothing: its stand-in checks the form of the reference, not that the
@@ -649,6 +642,11 @@ lapses when those change. Data generated again from the same files (after a chan
 retargeting) has the same ones: verify again then.
 
 ## Looking at motion: `render_frames` and `animationReview`
+
+**Not deployed.** share.mulmocast.com gives no `McpEnv.animation` and runs no render service, so
+neither tool is offered there: an agent draws its frames with
+[the CLI](#the-cli-get_mulmo3d_cli). This section, and the private renderer under it, are for a
+host of its own that supplies a renderer, and for `yarn dev` on this machine.
 
 Offered only where the deployment gives `McpEnv.animation`, a function that does a job in a real
 browser. The server has no WebGL and no VRM loader; it sends the job as data (the script, its
@@ -720,8 +718,7 @@ A jump of more than 0.5 m between samples (a repeat starting over) is not read a
 uses it): the page's requests are answered by Node, only for the files at `ANI_COMMIT` and Avatar
 Library references, one job at a time in a browser of its own, ended after 120 s. It is not part of the published package.
 `serviceAnimationHost(service)` POSTs the job as JSON to a service the deployment trusts, which
-answers the same JSON a page does (`WireResult`); share-site uses one if an `ANIMATION` service
-binding is there, or else the `ANIMATION_URL` and `ANIMATION_TOKEN` secrets, and none is set up.
+answers the same JSON a page does (`WireResult`); share.mulmocast.com has no such service.
 It asks once, waits 150 s, and reads at most 16 MB. A 429 or 503 is a `RendererBusyError` with the
 answer's `Retry-After` (15 s where it names none), which an `AnimationHost` of your own may throw
 too: `render_frames` then says the renderer is busy and when to call again
@@ -736,8 +733,9 @@ yarn workspace @gui-chat-plugin/shapescript-mcp verify-animation <out dir> [mulm
 
 ### A private renderer over HTTP
 
-`scripts/renderServer.ts` serves that renderer to a deployment that has no browser. It runs from a
-checkout of this repository (with its dev dependencies, puppeteer among them):
+`scripts/renderServer.ts` serves that renderer to a deployment that has no browser. None runs for
+share.mulmocast.com; it is kept for a host of its own. It runs from a checkout of this repository
+(with its dev dependencies, puppeteer among them):
 
 ```bash
 yarn build   # at the root
@@ -803,8 +801,7 @@ large, or that the engine cannot draw, is in the colour in the view, not in the 
 The view reads what it is sent as a stranger's: a picture's stated size is checked, and counted
 against the same budgets, before any of
 it is decoded. A model told again is built again when its pictures' pixels or its camera differ,
-not only its script. The four-view sheet and the card show the plain colour, which
-the answer says, and so do the downloads (no export carries a picture). A shared model's page is
+not only its script. The downloads show the plain colour (no export carries a picture). A shared model's page is
 given no pictures: there only `test-pattern` is drawn, and any other texture is reported.
 
 The view is declared both ways: the MCP Apps fields (`_meta.ui.resourceUri`, `_meta.ui.csp`) and
@@ -819,6 +816,21 @@ The engine has a command line (`mulmo3d`, its `dist/mulmo3d.mjs`: one ESM file f
 skill that tells an agent how to use it (`skills/mulmo3d/SKILL.md`). An assistant with a terminal
 gets both through this server, without npm. The tool is offered where a deployment gives
 `McpEnv.cli`; it needs no site, no database and no sign-in of its own.
+
+With `McpEnv.cli` the server's `instructions` gain one line, near their beginning, and the tool's
+description says the same: an agent with a shell and Node 22+ prefers the CLI. It keeps the scene
+as a local `.shape` file and checks it with the CLI (and renders it, where Puppeteer is
+installed) rather than calling the server for every change, then calls `present_shapescript` as
+usual. That parses the script and hands it to the View, which draws it in the user's browser. An
+uploaded asset may still have to pass validation. No picture goes back to the assistant, which is
+told never to say it saw the user's View. Syntax still comes from the guide and
+`search_features`. With no shell or Node 22+, or when the CLI cannot be fetched, the assistant
+uses `check_shapescript` for diagnostics and `present_shapescript` for the user. Without
+`McpEnv.cli` neither the line nor the tool is there: the instructions are what they were.
+
+The CLI is where an agent's frames come from. share.mulmocast.com has no render service and
+draws no thumbnails or shader swatches on a server. A standalone host of this library may still
+supply an animation renderer of its own (`McpEnv.animation`).
 
 ```ts
 import { assetsCli, serve } from "@gui-chat-plugin/shapescript-mcp";
@@ -898,8 +910,8 @@ With `McpEnv.site`, a database (`McpEnv.db`) and an X app's id (`McpEnv.xClientI
   after asking), and — when they already shared a model of the same title — whether this is a
   newer one (`update`: the same address) or another (`fresh`). `present_shapescript` answers
   somebody signed in with a `draft` id, so a long model is shared without being sent twice. A
-  script is built again when it is shared, and its card (the picture its address shows where it is
-  posted, `renderCard`) is drawn then.
+  script is built again when it is shared. No card is drawn for it: where its address is posted,
+  it shows words alone.
 - **A shared model's page**, `/<the maker's X handle>/<id>`, is the view's own page with the model
   written into it, so it looks as it does in a conversation. Under it: whose it is, the licence,
   Report, and for its maker signed in, Take off my page and Delete.
@@ -1015,8 +1027,9 @@ rig anime {
 ```
 
 The side picture is a profile with the face turned to the **right**, which is `facing`'s default;
-for one turned left write `facing left`. Then `check_shapescript` with `inspect: "character"`
-returns front, 45°, side, back and face close-up pictures to compare with the references.
+for one turned left write `facing left`. `check_shapescript` answers the report alone: there is
+no `inspect: "character"` to ask for and no character views come back, so how the character
+compares with the references is seen in the view, by the user.
 A GLB download is made in the view with the model's own pictures passed to that one conversion,
 so it never carries another model's pictures; a USDZ and an STL carry no pictures.
 
@@ -1069,7 +1082,7 @@ camera {
 
 ### Reviewing rendered frames
 
-Each new browser-rendered frame includes approximate percentages of near-black and near-white pixels, mean local luminance change and the fraction of strong edges within four pixels of the frame boundary. Measurements exclude time labels. Compare them across frames and inspect the sheet before concluding that focus, exposure or framing needs adjustment. A night sky may legitimately be mostly dark. Earlier rendering services may omit measurements.
+For `render_frames`, where a host of its own offers it (not deployed, [above](#looking-at-motion-render_frames-and-animationreview)). Each new browser-rendered frame includes approximate percentages of near-black and near-white pixels, mean local luminance change and the fraction of strong edges within four pixels of the frame boundary. Measurements exclude time labels. Compare them across frames and inspect the sheet before concluding that focus, exposure or framing needs adjustment. A night sky may legitimately be mostly dark. Earlier rendering services may omit measurements.
 
 For a packed material map, use the existing texture upload and reference the same `"texture.png"` in the desired `finish` fields. See the [channel layout and examples](../shapescript/README.md#lighting-and-natural-surfaces).
 
@@ -1091,7 +1104,7 @@ animate {
 }
 ```
 
-The CPU preview uses base colours. View and render_frames load embedded images.
+The server validates the file and draws no preview of it. The View loads embedded images.
 Upload links expire after 24 hours. Publishing copies the entire original file,
 including metadata and unused content, into permanent storage accessible to
 anyone with the public link. Obtain permission first. A separate texture.png
@@ -1148,8 +1161,8 @@ only when requested and with the user's license agreement. Omitting `part`
 publishes a regular work and removes an updated work from the part catalog.
 
 Use `search_parts` with `query` or `category`, then `get_part` with the exact
-`ref` to see the preview, options, dimensions and usage. Replace the example
-reference with one returned by the server.
+`ref` to read its options, dimensions and usage, in text: no picture comes with
+it. Replace the example reference with one returned by the server.
 
 ```shapescript
 import "alice/golf-cart@1.0" as Cart
@@ -1230,21 +1243,9 @@ sky {
 `"shader"`) and, for a shader, `shader` (`"material"` or `"aurora"`).
 `search_parts` takes an optional `kind` to find only one of them. Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
-`usage`, and with `previewType` and a `preview` note that say what its picture
-is:
-
-| `previewType` | The picture                                                                                                                                                                                                                                                                                                                            |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `swatch`      | One small frame from the deployment's real renderer (`McpEnv.animation`): a material on a lit sphere over a floor (256×256, with its published PNG), an aurora at 3 s over a star field (384×256), the camera tipped up and turned to the `azimuth` the engine evaluated for the block. The job is the record's block and fixed lines. |
-| `approximate` | A material where there is no renderer, or it failed: the four views, without its full shading. The note begins `APPROXIMATE FALLBACK` and says why.                                                                                                                                                                                    |
-| `none`        | An aurora where there is no renderer, or it failed: no picture, since the four views draw no sky and would show only a ground. The note begins `NO PICTURE` and says how to draw it with `render_frames`.                                                                                                                              |
-
-A renderer that fails never fails `get_part`, and the note says only that it
-failed: nothing of its error is answered. A shape's answer is as before,
-with neither field. `scripts/verify-shader-parts.ts` shares both kinds in a
-local SQLite, saves each real swatch and a scene importing both, with
-`puppeteerAnimationHost` and no network:
-`yarn workspace @gui-chat-plugin/shapescript-mcp tsx scripts/verify-shader-parts.ts [out dir]`.
+`usage`, in text like a shape's: no swatch is drawn and no four views, so how
+a material or an aurora looks is seen where a scene that uses it is drawn, in
+the view.
 
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart. As with
@@ -1314,9 +1315,9 @@ Size is relative to a 1080-pixel frame height. Times are seconds. Titles
 are composited after postprocessing and excluded from geometry exports.
 
 The Worker and browser load compressed outline pages from
-`share-site/worker/public/fonts/v1`. The animation job carries its glyphs
-so the isolated renderer can stay offline. Deploy the renderer with the
-updated job schema before enabling the Worker. Each family has a copy of
+`share-site/worker/public/fonts/v1`. Where a host of its own runs a renderer
+(none is deployed), the animation job carries its glyphs so that renderer can
+stay offline. Each family has a copy of
 its OFL in that directory. Sources from Google Fonts include
 [Noto Sans JP](https://github.com/google/fonts/tree/main/ofl/notosansjp),
 [Noto Serif JP](https://github.com/google/fonts/tree/main/ofl/notoserifjp),

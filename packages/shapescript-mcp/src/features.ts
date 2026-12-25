@@ -38,7 +38,7 @@ const fontGuide =
 const letteringNotes = {
   text: 'For solid 3D letters put font, weight, depth and optional bevel on separate lines inside text. Keep bevel below half the depth. Bare text "..." uses the default outlines unless a font is in scope. A text value in define or extrude supplies paths only. For depth and bevel draw the text block directly inside a group or animate.',
   overlay:
-    'For words that stay fixed on screen, put overlay at the scene root. Set start and end in seconds and allow time for fades. Use text for letters that move with the scene, or anchor "part name" in an overlay for a screen label that follows a named part. Where render_frames is offered, it names overlay text that leaves the frame or overlaps other text at each time asked.',
+    'For words that stay fixed on screen, put overlay at the scene root. Set start and end in seconds and allow time for fades. Use text for letters that move with the scene, or anchor "part name" in an overlay for a screen label that follows a named part. To see whether overlay text stays in the frame and clear of other text, draw its times with the local Mulmo3D CLI (mulmo3d render, where Puppeteer is installed) or ask the user how it looks in the View.',
 };
 
 export const discovery =

@@ -191,28 +191,16 @@ Also made once, each written out in `worker/wrangler.toml`:
 - `ADMIN_TOKEN`, a secret of 24 characters or more, for whoever runs the site;
 - the two custom domains (`routes`): the `mulmocast.com` zone is in the account that deploys.
 
-Optional, and not set up: a service binding `ANIMATION` to a service of your own with a browser
-turns on `render_frames` and `animationReview` (see shapescript-mcp's README). Without a binding,
-the pair of secrets `ANIMATION_URL` (the HTTPS address of its
-[private renderer](../shapescript-mcp/README.md#a-private-renderer-over-http)) and
-`ANIMATION_TOKEN` (that renderer's `RENDERER_TOKEN`) does the same. A binding is preferred, and a
-redirect from the address is refused. A renderer with no room (its own 503 with `Retry-After`, or
-429 from what runs it) reaches the assistant as "busy, call again in n s", not as a failure
-(shapescript-mcp's [RENDER-REVIEW.md](../shapescript-mcp/RENDER-REVIEW.md)):
+### Rendering in the browser and CLI
 
-```bash
-wrangler secret put ANIMATION_URL --config worker/wrangler.toml
-wrangler secret put ANIMATION_TOKEN --config worker/wrangler.toml
-```
+The site hands a scene to the browser View. Agents with a shell can inspect frames
+with the [Mulmo3D CLI](#the-mulmo3d-cli-mulmo3d). The site does not expose
+`render_frames`, `animationReview`, or server-generated preview images. It ignores
+any animation host supplied by a caller. See `test/test_share.ts`.
 
-Japanese speech (`present_shapescript`'s `yomi`) is off unless it is asked for on both sides: the
-renderer is started with `RENDERER_YOMI=on`, and the worker has the secret `YOMI` set to `on`
-beside the two above (a service binding does not offer it). The words of each line are sent to the
-YomiScript service (see shapescript-mcp's README, "Japanese speech").
-
-```bash
-wrangler secret put YOMI --config worker/wrangler.toml   # on
-```
+The deployed configuration uses `YOMI=view`. A legacy installation that explicitly
+sets `YOMI=on` still needs `ANIMATION_URL` and `ANIMATION_TOKEN` for speech at
+`/yomi`. Neither speech mode sends 3D jobs to a server.
 
 ### Speech made in the view (`YOMI=view`)
 

@@ -49,7 +49,7 @@ export const partTools = [
   {
     name: "get_part",
     description:
-      "Inspect a pinned part or shader (author/slug@1.0), its preview, options and import example.",
+      "Inspect a pinned part or shader (author/slug@1.0): its options and import example, and a shader's definition as text. No picture is drawn.",
     annotations,
     inputSchema: {
       type: "object",
@@ -82,7 +82,7 @@ const use = (p: Part) =>
     : p.shader
       ? "sphere {\n material " + p.name + "\n}"
       : p.name;
-/** The part alone, as it is checked and previewed. An aurora draws no
+/** The part alone, as it is checked. An aurora draws no
  *  geometry of its own, so it stands over a small ground. */
 export const example = (p: Part) =>
   "export define " +
@@ -92,78 +92,8 @@ export const example = (p: Part) =>
   "\n" +
   use(p) +
   (p.shader === "aurora" ? GROUND : "");
-/** A shader's swatch: its size, within what a frame may be, and its time. */
-export const SWATCH = {
-  material: { width: 256, height: 256, time: 0 },
-  aurora: { width: 384, height: 256, time: 3 },
-};
 const GROUND =
   "\ncube {\n position 0 -.05 0\n size 4 .1 4\n color .1 .12 .16\n}";
-/** A shader as a real renderer should draw it for one small picture: a
- *  material on a lit sphere over a floor, an aurora in a starry sky with the
- *  camera tipped up and turned to `azimuth`: where the engine put the aurora
- *  when it evaluated the block (radians from -Z toward +X), never read from
- *  the text. Nothing but the record's own block and these lines, so no file
- *  but its "texture.png". */
-export function swatch(
-  p: Part,
-  shader: "material" | "aurora",
-  azimuth = 0,
-): string {
-  const define = "export define " + p.name + " " + p.block + "\n";
-  if (shader === "material")
-    return (
-      define +
-      use(p) +
-      "\ncube {\n position 0 -.55 0\n size 3 .1 3\n color .45 .47 .5\n}\nlight {\n color .35\n}\nlight {\n orientation 0 -.15 .2\n color 1 1 1 1\n}\ncamera {\n position 1.05 .6 1.5\n target 0 -.03 0\n fov .24\n}"
-    );
-  const angle = Number.isFinite(azimuth) ? azimuth : 0;
-  return (
-    define +
-    "sky {\n aurora " +
-    p.name +
-    "\n stars 1\n duration 12\n}" +
-    GROUND +
-    "\ncamera {\n position 0 1 0\n target " +
-    [10 * Math.sin(angle), 5.5, -10 * Math.cos(angle)]
-      // (`|| 0`: a rounded -0 is written as 0.)
-      .map((n) => Number(n.toFixed(3)) || 0)
-      .join(" ") +
-    "\n fov .3\n}"
-  );
-}
-/** How a shader's picture was made, as `get_part` answers it (`previewType`):
- *  drawn by a real renderer, the approximate four views, or none. */
-export type PreviewType = "swatch" | "approximate" | "none";
-const SAMPLE = {
-  material: " sample usage with render_frames or present it.",
-  aurora:
-    " sample usage with render_frames, with stars 1 and duration 12 each on its own line in sky and a camera aimed slightly up toward the aurora's azimuth (half-turns from -Z toward +X).",
-};
-/** What `get_part` says of a shader's picture (`preview`), and no more than
- *  is so. `why` is what kept a real one from being drawn. */
-export function previewNote(
-  shader: "material" | "aurora",
-  type: PreviewType,
-  why = "",
-): string {
-  if (type === "swatch")
-    return shader === "aurora"
-      ? "The picture is one real WebGL frame of this aurora at 3 s over a star field, the camera tipped up and turned to its azimuth. It moves: for other times or your own scene" +
-          SAMPLE.aurora
-      : "The picture is one real WebGL frame of this material on a lit sphere over a plain floor. For other shapes or lights" +
-          SAMPLE.material;
-  const because = "no real swatch was drawn (" + why + ")";
-  return type === "approximate"
-    ? "APPROXIMATE FALLBACK: " +
-        because +
-        ". The four-view picture shows the material on a sphere without its full shading. For the real look" +
-        SAMPLE.material
-    : "NO PICTURE: " +
-        because +
-        ", and the four views draw no sky, so they would show only a ground. Do not describe the look from this answer. To see it" +
-        SAMPLE.aurora;
-}
 function describe(p: Part, id: string) {
   const ref = reference(p);
   return {

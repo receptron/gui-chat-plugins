@@ -631,7 +631,9 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   { … } gives a bone more shapes from outside its block: a hat, a tool, a costume. Put a limb in a define with
   options and use it for both sides. For a figure facing +x a leg swings by roll: a NEGATIVE roll swings a hanging
   leg's foot forward (+x), and a knee bends by a positive one. Overlap round parts at the joints (a ball at a knee)
-  so that no gap opens: parts are rigid. The result lists the bones; look at the model at a few times):
+  so that no gap opens: parts are rigid. The result lists the bones. To see the motion, draw it at a few times
+  locally (mulmo3d render scene.shape --times 0,0.5,1 -o frames, where Puppeteer is installed) or ask the user what
+  the View shows):
   define run 2
   define swing(t) { 0.12 * sin(2 * pi * t / run) }
   define bend(t side) { 0.1 - side * 0.1 * cos(2 * pi * t / run) }
@@ -821,7 +823,9 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   blocks, but not in an animate, scaled, or in a boolean or a builder; moving bodies must start clear of everything (a
   ball on a floor is its radius above the floor's top). Give balls a floor or a tray with walls to end in: one
   that falls away makes the view zoom out. 32 balls and 64 boxes at most. The result lists the impacts: when,
-  what struck what and how fast; check them against what you meant, and look at the model at a time):
+  what struck what and how fast; check them against what you meant. To see a moment, draw it locally
+  (mulmo3d render scene.shape --time 1 -o frame.png, where Puppeteer is installed) or ask the user what the View
+  shows):
   physics {
       duration 4
       restitution 0.7

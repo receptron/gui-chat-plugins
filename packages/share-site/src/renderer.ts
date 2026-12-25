@@ -1,15 +1,12 @@
-// The browser that draws a model in motion, where the deployment has one: a
-// service binding (`ANIMATION`), or else a renderer of its own at an HTTPS
-// address (shapescript-mcp's scripts/renderServer.ts), named by the secrets
-// `ANIMATION_URL` and `ANIMATION_TOKEN`. With neither there is none.
-// Speech (`yomi`) is the same HTTPS renderer's `/yomi` where `YOMI` is "on".
-// Where it is "view" the view makes the sound itself, from plans asked of the
-// speech server (yomiPlans.ts) at `YOMI_ORIGIN` with `YOMI_SERVICE_KEY`, and no
-// renderer is needed. Without both, safely set, there is no speech.
+// The site's speech (`yomi`), by the `YOMI` secret, and nothing drawn: the site
+// has no renderer. Where it is "view" the view makes the sound itself, from
+// plans asked of the speech server (yomiPlans.ts) at `YOMI_ORIGIN` with
+// `YOMI_SERVICE_KEY`. Where it is "on" a speech endpoint makes it: `/yomi`
+// under the HTTPS address `ANIMATION_URL`, asked with `ANIMATION_TOKEN`. Those
+// two names are from when that server also drew; only its `/yomi` is asked.
+// Without its own pair, safely set, a mode gives no speech.
 import {
-  serviceAnimationHost,
   serviceYomiHost,
-  type AnimationHost,
   type YomiHost,
 } from "@gui-chat-plugin/shapescript-mcp";
 import {
@@ -19,17 +16,18 @@ import {
   type Send,
 } from "./yomiPlans";
 
-export interface RendererBindings {
-  ANIMATION?: { fetch: (request: Request) => Promise<Response> };
-  ANIMATION_URL?: string;
-  ANIMATION_TOKEN?: string;
-  /** "on" to have `ANIMATION_URL`'s renderer synthesize speech, "view" to
+export interface YomiBindings {
+  /** "on" to have the endpoint at `ANIMATION_URL` synthesize speech, "view" to
    *  have the view do it. */
   YOMI?: string;
   /** For "view": the bare HTTPS origin whose `/mcp` answers speech plans, and
    *  the key it is asked with. */
   YOMI_ORIGIN?: string;
   YOMI_SERVICE_KEY?: string;
+  /** For "on" (legacy names): the HTTPS address whose `/yomi` synthesizes
+   *  speech, and the token it is asked with. */
+  ANIMATION_URL?: string;
+  ANIMATION_TOKEN?: string;
 }
 
 const httpsAddress = (text: string): string | undefined => {
@@ -45,24 +43,23 @@ const httpsAddress = (text: string): string | undefined => {
 
 const plainly: Send = (address, init) => fetch(address, init);
 
-/** The HTTPS renderer at `path` under its address, where both secrets are
- *  there and safe. */
+/** `/yomi` under the HTTPS address, and no other path there, where both
+ *  secrets are there and safe. */
 function privately(
-  { ANIMATION_URL, ANIMATION_TOKEN }: RendererBindings,
+  { ANIMATION_URL, ANIMATION_TOKEN }: YomiBindings,
   send: Send,
-  path = "",
 ): { fetch: (request: Request) => Promise<Response> } | undefined {
   const base = ANIMATION_URL ? httpsAddress(ANIMATION_URL) : undefined;
-  // (The renderer refuses a shorter one.)
+  // (The endpoint refuses a shorter one.)
   if (!base || !ANIMATION_TOKEN || ANIMATION_TOKEN.length < 32)
     return undefined;
   const url = new URL(base);
-  if (path) url.pathname = `${url.pathname.replace(/\/+$/, "")}/${path}`;
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/yomi`;
   return {
     fetch: async (request) => {
       const headers = new Headers(request.headers);
       headers.set("authorization", `Bearer ${ANIMATION_TOKEN}`);
-      // A redirect is an error, so the token and the job go nowhere else.
+      // A redirect is an error, so the token and the lines go nowhere else.
       // (Workers has no `redirect: "error"`: it is not followed, and refused.)
       const answered = await send(url.href, {
         method: request.method,
@@ -72,23 +69,14 @@ function privately(
         redirect: "manual",
       });
       if (redirected(answered))
-        throw new Error("the renderer answered with a redirect");
+        throw new Error("the speech endpoint answered with a redirect");
       return answered;
     },
   };
 }
 
-export function animationOf(
-  bindings: RendererBindings,
-  send: Send = plainly,
-): AnimationHost | undefined {
-  if (bindings.ANIMATION) return serviceAnimationHost(bindings.ANIMATION);
-  const service = privately(bindings, send);
-  return service && serviceAnimationHost(service);
-}
-
 export function yomiOf(
-  bindings: RendererBindings,
+  bindings: YomiBindings,
   send: Send = plainly,
 ): YomiHost | undefined {
   if (bindings.YOMI === "view") {
@@ -99,6 +87,6 @@ export function yomiOf(
     return server && viewYomiHost(server, send);
   }
   if (bindings.YOMI !== "on") return undefined;
-  const service = privately(bindings, send, "yomi");
+  const service = privately(bindings, send);
   return service && serviceYomiHost(service);
 }

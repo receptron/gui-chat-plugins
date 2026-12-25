@@ -27,10 +27,11 @@ import type { AvatarBucket } from "./avatars";
 import { library, libraryCalls } from "./library";
 
 /** What a deployment gives: a database, an X app, whoever runs the site
- *  (`SiteEnv`), and each kind's own. */
+ *  (`SiteEnv`), and each kind's own. Not a renderer (`McpEnv.animation`): the
+ *  site draws nothing on a server, and `answer` drops one it is handed. */
 export type ShareEnv = Omit<
   McpEnv,
-  "site" | "view" | "searchAvatars" | "checkAvatar"
+  "site" | "view" | "searchAvatars" | "checkAvatar" | "animation"
 > & {
   /** ShapeScript's view (`@gui-chat-plugin/shapescript-mcp/view.html`). */
   shapescriptView: () => Promise<string>;
@@ -145,8 +146,11 @@ export async function answer(
     avatars: _bucket,
     avatarPreview: _preview,
     yomiscript,
+    // Never the 3D server's, whoever hands one in: with none it offers
+    // neither `render_frames` nor `animationReview`, and asks no browser.
+    animation: _renderer,
     ...rest
-  } = env;
+  } = env as ShareEnv & { animation?: unknown };
   const kind = shapeKind(shapescriptView);
   const site = siteOf([kind], origin, !!yomiscript);
   const path = new URL(request.url).pathname.replace(/\/+$/, "");

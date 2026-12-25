@@ -5,6 +5,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CHECK_TOOL,
   DRAFT_INFO_TOOL,
   DRAFT_SOURCE_TOOL,
   EDIT_DRAFT_TOOL,
@@ -18,13 +19,11 @@ import {
   type McpEnv,
   type ToolResult,
 } from "../src/index";
-import type { FramesJob } from "../src/animation";
 import {
   MOST_LINE_CHARS,
   MOST_SOURCE_BYTES,
   MOST_SOURCE_LINES,
 } from "../src/drafts";
-import { swatch } from "../src/parts";
 import {
   challengeOf,
   LICENSE,
@@ -279,6 +278,10 @@ const wordsOf = (result: ToolResult): string =>
   result.content
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n");
+const imagesOf = (result: ToolResult): string[] =>
+  result.content.flatMap((one) => (one.type === "image" ? [one.data] : []));
+/** How `get_part`'s `preview` begins: no part is drawn. */
+const UNSEEN = /^NO PICTURE: this server draws none\./;
 
 type Listed = {
   name: string;
@@ -865,7 +868,7 @@ describe("sharing a model", () => {
     assert.match(words, /clickable link/i);
     assert.doesNotMatch(words, /is shown to the user/);
     // (The address is the draft's id alone: nothing of the model is in it.)
-    // The view and the picture are as they were.
+    // The view is as it was, and no picture is drawn of the model.
     assert.deepEqual(
       [
         (shown._meta?.shape as { title: string }).title,
@@ -873,7 +876,7 @@ describe("sharing a model", () => {
       ],
       ["A red cube", CUBE],
     );
-    assert.ok(shown.content.some((part) => part.type === "image"));
+    assert.deepEqual(imagesOf(shown), []);
     // A site with an `origin` of its own says that one, whatever was asked.
     const hosted = await tool(
       { ...env, site: { ...SITE, origin: "https://share.mulmocast.com" } },
@@ -1076,7 +1079,9 @@ describe("sharing a model", () => {
     };
     assert.equal(told.url, `${ORIGIN}/Alice_3D/${told.id}`);
     assert.equal(told.license, LICENSE);
-    assert.match(wordsOf(shared), /shows a picture of it/);
+    // (No picture of it is made: said, so that none is promised.)
+    assert.match(wordsOf(shared), /posted on X shows words alone/);
+    assert.deepEqual(imagesOf(shared), []);
     // The view is told the model and its page.
     assert.deepEqual((shared._meta as { shape: unknown }).shape, {
       title: "A red cube",
@@ -1471,7 +1476,7 @@ describe("sharing a model", () => {
       [told.editedFrom, told.title, told.playbackUrl],
       [draft, "A red cube", `${ORIGIN}/movie/open/${told.draft}`],
     );
-    // The same answer as presenting the edited script: the view, the
+    // The same answer as presenting the edited script: the view, no
     // picture, the link, and nothing published.
     const script = CUBE.replace("color 1 0 0", "color 0 1 0");
     assert.deepEqual(
@@ -1481,7 +1486,7 @@ describe("sharing a model", () => {
       ],
       ["A red cube", script],
     );
-    assert.ok(edited.content.some((part) => part.type === "image"));
+    assert.deepEqual(imagesOf(edited), []);
     assert.ok(wordsOf(edited).includes(told.playbackUrl));
     assert.match(wordsOf(edited), /Nothing was published/);
     const again = await tool(
@@ -2044,7 +2049,7 @@ describe("sharing a model", () => {
 });
 
 describe("a shared model's page", () => {
-  it("is the view's page with the model, its maker and its card in it", async () => {
+  it("is the view's page with the model and its maker in it, and words for its card", async () => {
     const { env, token } = await member();
     const nasty = `// </script><script>alert(1)</script>\n${CUBE}`;
     const shared = await tool(
@@ -2072,13 +2077,9 @@ describe("a shared model's page", () => {
       html,
       /property="og:title" content="A &#34;cube&#34; &#60;b&#62; — by Alice \(@Alice_3D\)"/,
     );
-    assert.match(html, /name="twitter:card" content="summary_large_image"/);
-    assert.match(
-      html,
-      new RegExp(
-        `og:image" content="${ORIGIN}/Alice_3D/${id}/card\\.png\\?v=\\d+"`,
-      ),
-    );
+    // (No picture is drawn of a shared model: its card is words alone.)
+    assert.match(html, /name="twitter:card" content="summary"/);
+    assert.doesNotMatch(html, /og:image|twitter:image/);
     // What the maker wrote never closes the page's script.
     assert.equal(html.match(/<\/script>/g)?.length, 1);
     assert.ok(!html.includes("<script>alert"));
@@ -2092,22 +2093,31 @@ describe("a shared model's page", () => {
     assert.equal(kept.author.handle, "Alice_3D");
   });
 
-  it("has a card: a picture of the model, 1200 by 630", async () => {
-    const { env, token } = await member();
+  it("draws no card, serves one kept from before, and drops it when the model changes", async () => {
+    const { env, token, db } = await member();
     const { id } = await shareCube(env, token);
-    const card = await at(env, `/Alice_3D/${id}/card.png`);
+    const path = `/Alice_3D/${id}/card.png`;
+    assert.equal((await at(env, path)).status, 404);
+    // A model shared when cards were drawn keeps its picture.
+    const png = await encodePng(new Uint8Array(24).fill(55), 4, 2);
+    db.raw.prepare("UPDATE works SET card = ? WHERE id = ?").run(png, id);
+    const card = await at(env, path);
     assert.equal(card.status, 200);
     assert.equal(card.headers.get("content-type"), "image/png");
-    const bytes = new Uint8Array(await card.arrayBuffer());
-    assert.deepEqual([...bytes.subarray(0, 4)], [137, 80, 78, 71]);
-    const header = new DataView(bytes.buffer, 16, 8);
-    assert.deepEqual([header.getUint32(0), header.getUint32(4)], [1200, 630]);
+    assert.deepEqual([...new Uint8Array(await card.arrayBuffer())], [...png]);
     // Asked about every time, and not sent again while it is the same.
     assert.equal(card.headers.get("cache-control"), "public, no-cache");
-    const same = await at(env, `/Alice_3D/${id}/card.png`, {
+    const same = await at(env, path, {
       headers: { "if-none-match": card.headers.get("etag") ?? "" },
     });
     assert.equal(same.status, 304);
+    assert.match(
+      await (await at(env, `/Alice_3D/${id}`)).text(),
+      /name="twitter:card" content="summary_large_image"/,
+    );
+    // Shared again, it is another model: the old picture is not left on it.
+    await shareCube(env, token, "A cube", { update: id });
+    assert.equal((await at(env, path)).status, 404);
   });
 
   it("has one address: under the maker's handle as it is now", async () => {
@@ -2170,7 +2180,10 @@ describe("a shared model's page", () => {
         undefined,
       );
       assert.doesNotMatch(words, /\/movie\/open/);
-      assert.ok(opened.content.some((part) => part.type === "image"));
+      // The report, and no picture: it is told not to say it looked.
+      assert.deepEqual(imagesOf(opened), []);
+      assert.ok((opened.structuredContent as { report?: unknown }).report);
+      assert.match(words, /No picture came with this answer/);
       assert.equal((opened._meta as { shape: { url: string } }).shape.url, url);
     }
     const none = await tool(env, SHOW_TOOL, { shape: "abcdefghij" });
@@ -2679,6 +2692,11 @@ light { color 0.5 }`;
   );
   const inspected = await tool(env, "get_part", { ref });
   assert.match(wordsOf(inspected), /bodyColor/);
+  // A shape: its size and options in words, no picture, and no source.
+  assert.deepEqual(imagesOf(inspected), []);
+  assert.ok(wordsOf(inspected).includes('"size":'));
+  assert.match(String(inspected.structuredContent?.preview), UNSEEN);
+  assert.equal("definition" in (inspected.structuredContent ?? {}), false);
   const consumer =
     'import "' +
     ref +
@@ -2812,19 +2830,11 @@ const partsIn = async (env: McpEnv, args: Record<string, unknown> = {}) =>
     unknown
   >[];
 
-const imagesOf = (result: ToolResult): string[] =>
-  result.content.flatMap((one) => (one.type === "image" ? [one.data] : []));
-const SWATCH_PNG = btoa("swatch");
-/** What a renderer's own failure may hold, and no answer may. */
-const RENDERER_SECRET =
-  "connect ECONNREFUSED wss://chrome.internal:9222/?token=sk-live-123 at /srv/render/host.js:41";
-const LEAK = /ECONNREFUSED|chrome\.internal|sk-live|host\.js|token=/;
-/** A renderer that records its jobs and answers one frame, or fails. */
-const swatchHost = (fails = false) => {
-  const jobs: FramesJob[] = [];
+/** A renderer that records what it is asked, and answers one frame. */
+const swatchHost = () => {
+  const jobs: unknown[] = [];
   const animation: AnimationHost = async (job) => {
-    if (job.kind === "frames") jobs.push(job);
-    if (fails) throw new Error(RENDERER_SECRET);
+    jobs.push(job);
     return {
       kind: "frames",
       png: new TextEncoder().encode("swatch"),
@@ -2834,7 +2844,6 @@ const swatchHost = (fails = false) => {
   };
   return { jobs, animation };
 };
-
 it("publishes a material shader, finds it by kind and imports the pinned version on several shapes", async () => {
   const { env, token, db } = await member();
   const bob = await member(BOB, db);
@@ -2914,51 +2923,23 @@ Lamp {
   assert.equal(inspected.structuredContent?.usage, usage);
   assert.deepEqual(inspected.structuredContent?.options, []);
   assert.ok(inspected.structuredContent?.size);
-  // (No renderer here: the four views, flagged as the approximation they are.)
-  assert.equal(inspected.structuredContent?.previewType, "approximate");
-  assert.match(
-    String(inspected.structuredContent?.preview),
-    /^APPROXIMATE FALLBACK: .*no browser.*render_frames/,
+  // No picture: the shader in its maker's words, and that it was not seen.
+  assert.equal(inspected.structuredContent?.definition, frost);
+  assert.match(String(inspected.structuredContent?.preview), UNSEEN);
+  assert.equal("previewType" in (inspected.structuredContent ?? {}), false);
+  assert.deepEqual(imagesOf(inspected), []);
+  assert.deepEqual(
+    JSON.parse(wordsOf(inspected)),
+    inspected.structuredContent,
+    "the words are the same answer",
   );
-  assert.equal(imagesOf(inspected).length, 1);
-  // With one, a single real frame of it on a lit sphere, and nothing else.
+  // A deployment with a renderer answers the same, and asks it for nothing.
   const host = swatchHost();
   const drawn = await tool({ ...env, animation: host.animation }, "get_part", {
     ref,
   });
-  assert.equal(drawn.isError, undefined, wordsOf(drawn));
-  assert.deepEqual(imagesOf(drawn), [SWATCH_PNG]);
-  assert.doesNotMatch(wordsOf(drawn), /four views|APPROXIMATE/i);
-  assert.equal(drawn.structuredContent?.previewType, "swatch");
-  assert.match(String(drawn.structuredContent?.preview), /real WebGL frame/);
-  assert.equal(drawn.structuredContent?.usage, usage);
-  assert.deepEqual(
-    drawn.structuredContent?.size,
-    inspected.structuredContent?.size,
-  );
-  assert.equal(host.jobs.length, 1);
-  const job = host.jobs[0] as FramesJob;
-  assert.deepEqual([job.times, job.width, job.height], [[0], 256, 256]);
-  assert.ok(job.script.startsWith(`export define Frost ${frost}\nsphere {`));
-  assert.match(job.script, /\nlight \{[^]*\ncamera \{\n position /);
-  assert.doesNotMatch(job.script, /https?:|import /);
-  // A renderer that fails does not fail the answer: the flagged fallback.
-  const failing = await tool(
-    { ...env, animation: swatchHost(true).animation },
-    "get_part",
-    { ref },
-  );
-  assert.equal(failing.isError, undefined, wordsOf(failing));
-  assert.equal(failing.structuredContent?.previewType, "approximate");
-  assert.match(
-    String(failing.structuredContent?.preview),
-    /^APPROXIMATE FALLBACK: .*\(the renderer failed\)/,
-  );
-  // (What it failed with is the deployment's own: none of it is answered.)
-  assert.doesNotMatch(JSON.stringify(failing), LEAK);
-  assert.equal(failing.structuredContent?.usage, usage);
-  assert.equal(imagesOf(failing).length, 1);
-  assert.notDeepEqual(imagesOf(failing), [SWATCH_PNG]);
+  assert.deepEqual(drawn, inspected);
+  assert.deepEqual(host.jobs, []);
 
   // Somebody else pins it, on two shapes, under a name of their own.
   const consumer = `import "${ref}" as Ice
@@ -3135,57 +3116,19 @@ ${ground}`;
     inspected.structuredContent?.usage,
     `import "${ref}" as Borealis\nsky {\n aurora Borealis\n}`,
   );
-  // (No renderer here: no picture of a ground alone, and how to get one.)
+  // No picture, of the sky or of a ground alone: the aurora in its maker's
+  // words (its azimuth among them), with or without a renderer.
   assert.ok(inspected.structuredContent?.size);
-  assert.equal(inspected.structuredContent?.previewType, "none");
-  assert.match(
-    String(inspected.structuredContent?.preview),
-    /^NO PICTURE: .*no browser.*render_frames/,
-  );
+  assert.equal(inspected.structuredContent?.definition, aurora);
+  assert.match(String(inspected.structuredContent?.preview), UNSEEN);
   assert.deepEqual(imagesOf(inspected), []);
-  assert.doesNotMatch(wordsOf(inspected), /four views of/i);
-  // With one: the sky itself, the camera tipped up and turned to its azimuth.
+  assert.doesNotMatch(wordsOf(inspected), /four views|swatch/i);
   const host = swatchHost();
   const drawn = await tool({ ...env, animation: host.animation }, "get_part", {
     ref,
   });
-  assert.equal(drawn.isError, undefined, wordsOf(drawn));
-  assert.deepEqual(imagesOf(drawn), [SWATCH_PNG]);
-  assert.equal(drawn.structuredContent?.previewType, "swatch");
-  assert.match(String(drawn.structuredContent?.preview), /real WebGL frame/);
-  assert.equal(
-    drawn.structuredContent?.usage,
-    inspected.structuredContent?.usage,
-  );
-  const job = host.jobs[0] as FramesJob;
-  assert.deepEqual([job.times, job.width, job.height], [[3], 384, 256]);
-  assert.ok(
-    job.script.startsWith(
-      `export define Borealis ${aurora}\nsky {\n aurora Borealis\n stars 1\n duration 12\n}`,
-    ),
-  );
-  assert.match(
-    job.script,
-    /camera \{\n position 0 1 0\n target 10 5\.5 0\n fov \.3\n\}$/,
-  );
-  const failing = await tool(
-    { ...env, animation: swatchHost(true).animation },
-    "get_part",
-    { ref },
-  );
-  assert.equal(failing.isError, undefined, wordsOf(failing));
-  assert.equal(failing.structuredContent?.previewType, "none");
-  assert.match(
-    String(failing.structuredContent?.preview),
-    /^NO PICTURE: .*\(the renderer failed\).*render_frames/,
-  );
-  assert.doesNotMatch(JSON.stringify(failing), LEAK);
-  // (Where the aurora stands is for the camera alone: in no answer.)
-  assert.doesNotMatch(
-    JSON.stringify([inspected, drawn, failing]),
-    /auroraAzimuth/,
-  );
-  assert.deepEqual(imagesOf(failing), []);
+  assert.deepEqual(drawn, inspected);
+  assert.deepEqual(host.jobs, []);
   assert.deepEqual(
     (await partsIn(env, { query: "aurora", kind: "shader" })).map(
       (one) => one.ref,
@@ -3238,11 +3181,11 @@ ${ground}`;
   assert.equal((reopened._meta?.shape as { script: string }).script, linked);
 });
 
-it("turns an aurora's swatch to the azimuth the engine evaluated, however the block writes it", async () => {
+it("answers an aurora's own lines, however the block writes them, and draws no swatch", async () => {
   const { env, token } = await member();
   const host = swatchHost();
-  /** Shares one aurora and asks for it: where its swatch's camera looks. */
-  const targetOf = async (name: string, block: string): Promise<string> => {
+  /** Shares one aurora and asks for it: what is answered of its block. */
+  const definitionOf = async (name: string, block: string): Promise<void> => {
     const shown = await tool(
       env,
       PRESENT_TOOL,
@@ -3264,80 +3207,30 @@ it("turns an aurora's swatch to the azimuth the engine evaluated, however the bl
       token,
     );
     assert.equal(published.isError, undefined, wordsOf(published));
-    const before = host.jobs.length;
-    const drawn = await tool(
+    const answered = await tool(
       { ...env, animation: host.animation },
       "get_part",
       { ref: published.structuredContent?.partRef },
     );
-    assert.equal(drawn.isError, undefined, wordsOf(drawn));
-    assert.equal(drawn.structuredContent?.previewType, "swatch");
-    assert.doesNotMatch(JSON.stringify(drawn), /auroraAzimuth/);
-    // (One job for one picture: nothing is drawn twice to find the angle.)
-    assert.equal(host.jobs.length, before + 1);
-    const { script } = host.jobs[before] as FramesJob;
-    assert.ok(script.startsWith(`export define ${name} ${block}\nsky {`));
-    const found =
-      /\ncamera \{\n position 0 1 0\n target ([^\n]+)\n fov \.3\n\}$/.exec(
-        script,
-      );
-    assert.ok(found, script);
-    return found[1] as string;
+    assert.equal(answered.isError, undefined, wordsOf(answered));
+    assert.equal(answered.structuredContent?.definition, block);
+    assert.match(String(answered.structuredContent?.preview), UNSEEN);
+    assert.deepEqual(imagesOf(answered), []);
+    // (Where the engine put it was for a swatch's camera: in no answer.)
+    assert.doesNotMatch(JSON.stringify(answered), /auroraAzimuth/);
   };
   // The whole block on one line.
-  assert.equal(await targetOf("Inline", "aurora { azimuth 1 }"), "0 5.5 10");
+  await definitionOf("Inline", "aurora { azimuth 1 }");
   // An expression, among comments that name other angles.
-  assert.equal(
-    await targetOf(
-      "Sum",
-      "aurora {\n // azimuth 0\n azimuth (.25 + .25) // azimuth 1\n}",
-    ),
-    "10 5.5 0",
+  await definitionOf(
+    "Sum",
+    "aurora {\n // azimuth 0\n azimuth (.25 + .25) // azimuth 1\n}",
   );
-  assert.equal(
-    await targetOf("Minus", "aurora {\n intensity 1\n azimuth -1 / 2\n}"),
-    "-10 5.5 0",
-  );
-  // None written: the engine's own, toward -Z.
-  assert.equal(
-    await targetOf("Plain", "aurora {\n curtains 2\n}"),
-    "0 5.5 -10",
-  );
-});
-
-it("aims a swatch's camera at any evaluated azimuth", () => {
-  const part = {
-    path: "a/b",
-    version: 1,
-    name: "B",
-    category: "",
-    tags: [],
-    // (The block's text is not read: only the angle given.)
-    block: "aurora {\n azimuth 1.5\n}",
-    options: [],
-    shader: "aurora" as const,
-  };
-  const targetOf = (azimuth?: number) =>
-    /target ([^\n]+)\n/.exec(swatch(part, "aurora", azimuth))?.[1];
-  for (const [turns, target] of [
-    [0, "0 5.5 -10"],
-    [0.25, "7.071 5.5 -7.071"],
-    [0.5, "10 5.5 0"],
-    [1, "0 5.5 10"],
-    [1.5, "-10 5.5 0"],
-    [2, "0 5.5 -10"],
-    [-0.5, "-10 5.5 0"],
-    [-0.75, "-7.071 5.5 7.071"],
-    [-2, "0 5.5 -10"],
-  ] as const)
-    assert.equal(targetOf(turns * Math.PI), target, String(turns));
-  assert.equal(targetOf(), "0 5.5 -10");
-  assert.equal(targetOf(Number.NaN), "0 5.5 -10");
-  // A material's takes no angle and has its own camera.
-  assert.match(
-    swatch({ ...part, shader: "material" }, "material", 1),
-    /sphere \{\n material B\n\}[^]*target 0 -\.03 0/,
-  );
+  await definitionOf("Minus", "aurora {\n intensity 1\n azimuth -1 / 2\n}");
+  // None written.
+  await definitionOf("Plain", "aurora {\n curtains 2\n}");
+  // The renderer was asked for none of them.
+  assert.deepEqual(host.jobs, []);
 });
 
 it("refuses a shader that is not a plain, top-level, opted-in definition", async () => {
@@ -3397,8 +3290,15 @@ it("refuses a shader that is not a plain, top-level, opted-in definition", async
   );
   assert.equal(good.isError, undefined, wordsOf(good));
   const ref = good.structuredContent?.partRef;
+  // (What a name is used as is read where the model is built: by the check.)
+  const wrong = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${ref}" as Red\nsky {\n aurora Red\n}\ncube` },
+    token,
+  );
+  assert.equal(wrong.structuredContent?.ok, false, wordsOf(wrong));
   for (const script of [
-    `import "${ref}" as Red\nsky {\n aurora Red\n}\ncube`,
     'import "Alice_3D/good" as Red\nsphere {\n material Red\n}',
     'import "Alice_3D/good@9.0" as Red\nsphere {\n material Red\n}',
   ])

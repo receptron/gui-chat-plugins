@@ -1,15 +1,16 @@
 // Shader parts from end to end on this machine alone: a site in an in-memory
-// SQLite, a stand-in for X, and a real headless Chrome for the pictures.
-// Nothing is published anywhere and no network is reached.
+// SQLite and a stand-in for X. Nothing is published anywhere and no network
+// is reached.
 //
 //   yarn build   (at the root)
 //   yarn workspace @gui-chat-plugin/shapescript-mcp tsx scripts/verify-shader-parts.ts [out dir]
 //
-// Shares a material and an aurora as parts, asks get_part for each (its real
-// swatch goes to <out dir>/material-swatch.png and aurora-swatch.png), then
-// draws a scene of somebody else's that imports both pinned versions
-// (<out dir>/consumer.png). Without an out dir, a new one under the system's
-// temporary folder, which is printed.
+// Shares a material and an aurora as parts, asks get_part for each (what it
+// is in words, its own lines, and no picture), then presents a scene that
+// imports both pinned versions. The server draws nothing: every answer is
+// text, and its renderer is never asked. What the view is handed is drawn
+// here, in a real headless Chrome (<out dir>/consumer.png). Without an out
+// dir, a new one under the system's temporary folder, which is printed.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -17,7 +18,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { challengeOf, site, type Site } from "@gui-chat-plugin/mcp-site";
 import {
-  FRAMES_TOOL,
   PRESENT_TOOL,
   SHARE_TOOL,
   serve,
@@ -51,6 +51,8 @@ const SITE: Site = {
   },
 };
 const db = database();
+/** How often the server asked its renderer: once is a mistake. */
+let rendered = 0;
 const env: McpEnv = {
   view: async () => VIEW,
   site: SITE,
@@ -59,14 +61,10 @@ const env: McpEnv = {
   xClientSecret: "x-secret",
   adminToken: "an-admin-token-long-enough-000",
   outside: fakeX({ id: "1001", username: "Alice_3D", name: "Alice" }),
-  animation: puppeteerAnimationHost({
-    page: () =>
-      readFile(join(import.meta.dirname, "../dist/animation.html"), "utf8"),
-    // (No avatar is drawn here: a file asked for would be a mistake.)
-    file: async (name) => {
-      throw new Error(`unexpected file ${name}`);
-    },
-  }),
+  animation: async () => {
+    rendered++;
+    throw new Error("the server draws nothing");
+  },
 };
 
 const at = async (
@@ -179,23 +177,16 @@ const call = async (
     result && !result.isError,
     `${name}: ${JSON.stringify(result?.content)}`,
   );
+  assert.ok(
+    result.content.every((part) => part.type === "text"),
+    `${name} answers in words alone`,
+  );
   return result;
 };
-
-/** The one picture of an answer, written to `file`: its path. */
-const saved = (result: ToolResult, file: string): string => {
-  const pictures = result.content.flatMap((part) =>
-    part.type === "image" ? [part.data] : [],
-  );
-  assert.equal(pictures.length, 1, `${file}: one picture`);
-  const bytes = Buffer.from(pictures[0] as string, "base64");
-  assert.equal(bytes.subarray(1, 4).toString(), "PNG", `${file} is a PNG`);
-  // (A frame of one flat colour is small: a drawn one is not.)
-  assert.ok(bytes.length > 2_000, `${file} has something in it`);
-  const path = join(out, file);
-  writeFileSync(path, bytes);
-  return path;
-};
+const wordsOf = (result: ToolResult): string =>
+  result.content
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n");
 
 /** Presents a script and shares one export of it as a part: its ref. */
 async function shared(
@@ -245,20 +236,28 @@ cube {
   "Borealis",
 );
 
-const paths: string[] = [];
-for (const [ref, file] of [
-  [frost, "material-swatch.png"],
-  [borealis, "aurora-swatch.png"],
+for (const [ref, shader, line] of [
+  [frost, "material", "glow .03 .06 .12"],
+  [borealis, "aurora", "curtains 3"],
 ] as const) {
   const part = await call("get_part", { ref });
-  assert.equal(part.structuredContent?.previewType, "swatch", ref);
-  console.log(`${ref}: ${part.structuredContent?.preview}`);
-  paths.push(saved(part, file));
+  const told = part.structuredContent ?? {};
+  assert.deepEqual(
+    [told.ref, told.kind, told.shader, told.author, told.license],
+    [ref, "shader", shader, ref.split("/")[0], "CC BY 4.0"],
+  );
+  assert.ok(String(told.usage).startsWith(`import "${ref}" as `), ref);
+  assert.ok(String(told.definition).includes(line), `${ref}: its own lines`);
+  assert.ok(told.size, `${ref}: a size`);
+  assert.match(String(told.preview), /^NO PICTURE: this server draws none\./);
+  assert.equal(told.previewType, undefined, ref);
+  assert.deepEqual(JSON.parse(wordsOf(part)), told);
+  console.log(`${ref}: ${told.preview}`);
 }
 
-// Somebody's scene with both, from the pinned versions.
-const consumer = await call(FRAMES_TOOL, {
-  script: `import "${frost}" as Ice
+// A scene with both, from the pinned versions: linked by the server and
+// handed to the view as source.
+const written = `import "${frost}" as Ice
 import "${borealis}" as Lights
 sky {
  aurora Lights
@@ -288,11 +287,37 @@ camera {
  position 0 .7 4
  target 2.5 2.2 -2.5
  fov .3
-}`,
+}`;
+const shown = await call(PRESENT_TOOL, { title: "Borrowed", script: written });
+const shape = shown._meta?.shape as { script: string; source?: string };
+assert.equal(shape.source, written);
+assert.doesNotMatch(shape.script, /^import /m);
+for (const line of ["glow .03 .06 .12", "curtains 3"])
+  assert.ok(shape.script.includes(line), `linked: ${line}`);
+assert.equal(rendered, 0, "the server asked its renderer");
+
+// Drawn here, as the view would: the server has no part in it.
+const draw = puppeteerAnimationHost({
+  page: () =>
+    readFile(join(import.meta.dirname, "../dist/animation.html"), "utf8"),
+  // (No avatar is drawn here: a file asked for would be a mistake.)
+  file: async (name) => {
+    throw new Error(`unexpected file ${name}`);
+  },
+});
+const drawn = await draw({
+  kind: "frames",
+  script: shape.script,
   times: [3],
   width: 512,
   height: 384,
 });
-paths.push(saved(consumer, "consumer.png"));
+if (drawn.kind !== "frames") throw new Error("no frames came back");
+const bytes = Buffer.from(drawn.png);
+assert.equal(bytes.subarray(1, 4).toString(), "PNG", "consumer.png is a PNG");
+// (A frame of one flat colour is small: a drawn one is not.)
+assert.ok(bytes.length > 2_000, "consumer.png has something in it");
+const path = join(out, "consumer.png");
+writeFileSync(path, bytes);
 
-console.log(`\nShader parts drawn locally. Pictures:\n${paths.join("\n")}`);
+console.log(`\nShader parts in words; their consumer drawn locally: ${path}`);
