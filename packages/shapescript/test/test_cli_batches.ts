@@ -142,15 +142,20 @@ describe("the page's draw stats", () => {
 burst 2
 }
 `;
-    const names = (script: string, over?: string): (string | null)[] => {
+    const names = (
+      script: string,
+      named: (model: THREE.Object3D) => THREE.Object3D | undefined = () =>
+        undefined,
+    ): (string | null)[] => {
       const model = astToThreeJS(parseShapeScript(script));
+      const part = named(model);
+      if (part) part.name = "part";
       const display = createModelDisplay(model);
       assert.equal(display.object.name, STAGE_NAME);
       // Where the page has the stage: in a scene with a name of its own.
       const scene = new THREE.Group();
       scene.name = "scene";
       scene.add(display.object);
-      if (over !== undefined) model.name = over;
       try {
         const stats = drawStatsOf(display);
         return [
@@ -172,10 +177,21 @@ cube { position i * 2 0 0 }
     assert.deepEqual(names(`${particles}${row}sphere`), [null, null]);
     // A name in the model is still found, the model's own too.
     assert.deepEqual(
-      names(`${particles}${row}group {\nname "hill"\nsphere\n}`),
-      [null, "hill"],
+      names(`${particles}${row}sphere`, (model) => {
+        let ball: THREE.Object3D | undefined;
+        model.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.isMesh && mesh.geometry.type !== "BoxGeometry")
+            ball = object;
+        });
+        return ball;
+      }),
+      [null, "part"],
     );
-    assert.deepEqual(names(`${particles}cube`, "whole"), ["whole"]);
+    assert.deepEqual(
+      names(`${particles}cube`, (model) => model),
+      ["part"],
+    );
   });
 
   it("counts a model with no run as it is, and what moves as moving", () => {

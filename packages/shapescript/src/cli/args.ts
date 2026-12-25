@@ -244,7 +244,7 @@ const MOST_COLUMNS = 12;
  *  test/test_cli_times.ts holds the two together. */
 export const MOST_SHEET_PIXELS = 16_000_000;
 const SHEET_MARGIN = 16;
-const SHEET_GUTTER = 10;
+const SHEET_GUTTER = 12;
 const SHEET_PAIR_GAP = 4;
 const sheetRail = (width: number): number => (width >= 160 ? 24 : 13);
 
