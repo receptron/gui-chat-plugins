@@ -959,12 +959,30 @@ const EFFECT_REPLACES = new Map<string, string[]>([
 /** A definition's lines under a caller's: every line the caller names (a
  *  repeated `burst` or `color` as a set) replaces the definition's of that
  *  name, and the rest of the definition comes first. */
-function overrideLines<T extends { name: string }>(base: T[], own: T[]): T[] {
+function overrideLines<T extends { name: string }>(
+  base: T[],
+  own: T[],
+  also: string[] = [],
+): T[] {
   const gone = new Set(
     // (A map, not an object: a line named `constructor` finds nothing.)
     own.flatMap(({ name }) => [name, ...(EFFECT_REPLACES.get(name) ?? [])]),
   );
+  for (const name of also) gone.add(name);
   return [...base.filter(({ name }) => !gone.has(name)), ...own];
+}
+
+/** What a caller's `emitter` leaves no use for in the definition: its `area`
+ *  under a disk or a sphere, its `radius` under a box. Only the definition's
+ *  line goes: one the caller writes beside its emitter is still refused. */
+function emitterReplaces(own: ParticlesLine[]): string[] {
+  return own.flatMap(({ name, values }) => {
+    const shape = values[0];
+    if (name !== "emitter" || values.length !== 1) return [];
+    if (shape?.type !== "identifier") return [];
+    if (shape.name === "box") return ["radius"];
+    return shape.name === "disk" || shape.name === "sphere" ? ["area"] : [];
+  });
 }
 
 function materialSubset(properties: ShapeProperties): MaterialProperties {
@@ -3356,14 +3374,15 @@ export class Parser {
     const found = this.effects.has(String(word.value))
       ? this.useEffect("particles", word)
       : undefined;
+    const own = this.parseParticleLines();
     return {
       type: "particles",
       line,
       kind: found?.kind ?? String(word.value),
       // (No definition, nothing to override: the block's lines as written.)
       lines: found
-        ? overrideLines(found.lines ?? [], this.parseParticleLines())
-        : this.parseParticleLines(),
+        ? overrideLines(found.lines ?? [], own, emitterReplaces(own))
+        : own,
     };
   }
 
@@ -3402,6 +3421,16 @@ export class Parser {
           for (const variable of ["i", "time", "age"]) this.bindName(variable);
         }
         const parts: Expression[] = [];
+        // `emitter sphere`: `sphere` is a shape's keyword everywhere else,
+        // and here the word the converter reads, as `box` and `disk` are.
+        if (
+          name === "emitter" &&
+          this.current().line === token.line &&
+          this.current().type === TokenType.SPHERE
+        ) {
+          this.advance();
+          parts.push({ type: "identifier", name: "sphere" });
+        }
         while (this.current().line === token.line && this.startsValue())
           parts.push(this.parsePathValue());
         return parts;

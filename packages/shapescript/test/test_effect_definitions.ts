@@ -133,6 +133,86 @@ describe("effect definitions", () => {
     assert.deepEqual(fields.fields[2]?.value, { type: "number", value: 0.9 });
   });
 
+  it("reads emitter sphere, written out and in a definition", () => {
+    const ball = "rate 10\n emitter sphere\n radius 2";
+    const inline = `particles glow {\n ${ball}\n}`;
+    const emitter = particles(inline).lines[1];
+    assert.equal(emitter?.name, "emitter");
+    assert.deepEqual(bare(emitter?.values), [
+      { type: "identifier", name: "sphere" },
+    ]);
+    assert.deepEqual(
+      bare(
+        used(`define Ball particles glow {\n ${ball}\n}\nparticles Ball {}`),
+      ),
+      bare(parseShapeScript(inline)),
+    );
+    for (const script of [
+      inline,
+      `define Ball particles glow {\n ${ball}\n}\nparticles Ball {}`,
+      `${source}particles Spray {\n emitter sphere\n radius 1\n}`,
+    ])
+      assert.doesNotThrow(() => astToThreeJS(parseShapeScript(script)));
+    // Still one word, and still one of the three.
+    for (const [line, why] of [
+      ["emitter sphere 2", /needs box, disk or sphere/],
+      ["emitter sphere sphere", /Unexpected `sphere`/],
+      ["emitter cube", /Unexpected `cube`/],
+      ["emitter ring", /needs box, disk or sphere/],
+    ] as const)
+      assert.throws(
+        () =>
+          astToThreeJS(
+            parseShapeScript(`particles glow {\n rate 10\n ${line}\n}`),
+          ),
+        why,
+        line,
+      );
+  });
+
+  it("drops what a caller's emitter leaves no use for", () => {
+    const boxed = "define Boxed particles glow {\n rate 10\n area 1 2 3\n}\n";
+    const round =
+      "define Round particles glow {\n rate 10\n emitter disk\n radius 2\n}\n";
+    const shape = (script: string) =>
+      words(script).filter((line) => /^(emitter|area|radius)/.test(line));
+    const builds = (script: string) => astToThreeJS(parseShapeScript(script));
+    for (const emitter of ["disk", "sphere"]) {
+      const script = `${boxed}particles Boxed {\n emitter ${emitter}\n radius 2\n}`;
+      assert.deepEqual(shape(script), ["emitter …", "radius 2"], emitter);
+      assert.doesNotThrow(() => builds(script), emitter);
+    }
+    const box = `${round}particles Round {\n emitter box\n area 1 2 3\n}`;
+    assert.deepEqual(shape(box), ["emitter …", "area 1 2 3"]);
+    assert.doesNotThrow(() => builds(box));
+    assert.doesNotThrow(() =>
+      builds(`${round}particles Round {\n emitter box\n}`),
+    );
+    // A round emitter over a round one keeps the definition's radius.
+    assert.deepEqual(shape(`${round}particles Round {\n emitter sphere\n}`), [
+      "radius 2",
+      "emitter …",
+    ]);
+    // What the caller writes beside its emitter stays, and is refused.
+    for (const [script, why] of [
+      [
+        `${boxed}particles Boxed {\n emitter sphere\n area 1 1 1\n}`,
+        /area needs a box emitter/,
+      ],
+      [
+        `${round}particles Round {\n emitter box\n radius 1\n}`,
+        /radius needs emitter disk or sphere/,
+      ],
+      // No emitter of the caller's: the definition's lines all stand.
+      [`${round}particles Round {\n area 1 1 1\n}`, /area needs a box emitter/],
+      [
+        `${boxed}particles Boxed {\n radius 1\n}`,
+        /radius needs emitter disk or sphere/,
+      ],
+    ] as const)
+      assert.throws(() => builds(script), why, script);
+  });
+
   it("keeps the line of the use and of each line", () => {
     const node = particles(source + "\nparticles Spray {\n life 5\n}");
     assert.equal(node.line, 21);

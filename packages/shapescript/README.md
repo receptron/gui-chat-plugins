@@ -5635,6 +5635,8 @@ the definition or in the use.
   replaces `count` and `burst`, either of those replaces `rate`, `surface`
   replaces `follow`, `emitter`, `area` and `radius`, and any of `follow`,
   `emitter` and `area` replaces `surface`.
+- Changing the emitter to `sphere` or `disk` drops the inherited `area`. Changing
+  it to `box` drops the inherited `radius`. Explicit conflicting fields are errors.
 - Every other line of the definition is kept, before the caller's.
 
 What is refused, as a parse error at its line:
