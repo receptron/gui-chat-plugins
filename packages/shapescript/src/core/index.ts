@@ -144,7 +144,10 @@ export {
   partDirectives,
   linkParts,
   parseShapeScript,
+  MAX_EFFECT_LINES,
+  MAX_EFFECT_EXPANSION,
 } from "../shapescript/parser";
+export type { EffectKind } from "../shapescript/parser";
 export {
   astToThreeJS,
   sceneInfoOf,

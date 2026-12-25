@@ -1,0 +1,321 @@
+// Harbor lights: lanterns on dark water under an arched bridge in the blue
+// hour, with hills and two layers of cloud behind. Frame at 16:9.
+// Three effects are named once and used by name: sparks (four times, each
+// with fields of its own), the water and the haze. Each reads nothing
+// outside its braces.
+export define Embers particles glow {
+ position 0 3.9 .52
+ rate 20
+ life 7
+ area .7 .4 .5
+ wind .05 .2 0
+ velocity 0 .1 0
+ speed .04
+ noise .18 1.4 .25
+ motion position sin(time * .9 + i * 2.4) * (.08 + age * .05) abs(sin(i * 12.99)) * age * .05 cos(time * .7 + i * 1.7) * (.08 + age * .05)
+ scale .05 .13
+ brightness .8 1.6
+ fade .7
+ blend normal
+ seed 11
+ color 1 .45 .1
+ color 1 .62 .22
+ color 1 .28 .06
+}
+export define HarborWater water {
+ size 90 70
+ position 0 0 -12
+ color .006 .02 .05
+ amplitude .035
+ speed .6
+ duration 12
+}
+export define Haze clouds {
+ type cirrus
+ position 0 11 -34
+ size 80 3 24
+ coverage .42
+ density .7
+ wind .3 0 .05
+ seed 21
+ duration 12
+}
+
+sky {
+ horizon .95 .55 .38
+ mid .1 .19 .46
+ midHeight .1
+ zenith .01 .02 .09
+ stars .55
+ seed 9
+}
+camera {
+ position 0 1.7 16
+ target 0 2.1 0
+ fov .26
+}
+postprocess {
+ tone aces
+ exposure 1
+ bloom 1.3
+ threshold .8
+ radius .6
+ samples 4
+}
+light { color .3 .4 .7 .55 }
+light {
+ orientation 0 .1 .12
+ color .45 .55 1 .5
+}
+
+clouds Haze {}
+clouds Haze {
+ position 0 5.5 -40
+ size 90 2 20
+ coverage .5
+ density .5
+ seed 4
+}
+
+water HarborWater {}
+
+// Distant hills, paler with distance.
+define hill {
+ option w 30
+ option h 5
+ option c .06 .09 .19
+ sphere {
+  size w h 8
+  color c
+ }
+}
+hill {
+ position -24 -.3 -44
+ w 46
+ h 15
+ c .1 .14 .27
+}
+hill {
+ position 18 -.3 -46
+ w 54
+ h 12
+ c .1 .14 .27
+}
+hill {
+ position -6 -.3 -36
+ h 8
+}
+hill {
+ position 30 -.3 -34
+ w 34
+ h 10
+}
+hill {
+ position -34 -.3 -30
+ h 11
+ c .035 .055 .12
+}
+
+// The bridge: a humped deck cut from a great circle, three arches under it.
+define stone .03 .033 .055
+define deck(x) { sqrt(400 - x * x) - 17.4 }
+define lamp 1 .5 .13
+difference {
+ intersection {
+  cube {
+   position 0 1.2 0
+   size 19 3.4 1.2
+   color stone
+  }
+  cylinder {
+   position 0 -17.4 0
+   orientation 0 0 .5
+   size 40 2 40
+   color stone
+  }
+ }
+ cylinder {
+  position 0 0 0
+  orientation 0 0 .5
+  size 4.1 3 4.1
+  color stone
+ }
+ for s in (-1 1) {
+  cylinder {
+   position (s * 4.35) 0 0
+   orientation 0 0 .5
+   size 3 3 3
+   color stone
+  }
+ }
+}
+// Balusters and a rail along the hump, and seven lanterns on posts.
+for k in -20 to 20 {
+ cube {
+  position (k * .4) (deck(k * .4) + .14) .52
+  size .05 .3 .05
+  color stone
+ }
+ cube {
+  position (k * .4) (deck(k * .4) + .3) .52
+  size .44 .05 .08
+  color stone
+ }
+}
+for k in -3 to 3 {
+ group {
+  position (k * 2.2) deck(k * 2.2) .52
+  cylinder {
+   position 0 .5 0
+   size .05 1 .05
+   color stone
+  }
+  cube {
+   position 0 1.1 0
+   size .17 .24 .17
+   color .25 .1 .02
+   glow lamp * 1.5
+  }
+  cone {
+   position 0 1.3 0
+   size .34 .16 .34
+   color stone
+  }
+ }
+}
+// Paper lanterns set adrift.
+for k in 0 to 10 {
+ cube {
+  position (sin(k * 2.4) * 5.2) .09 (4.2 + cos(k * 1.7) * 3.2)
+  orientation 0 (k * .13) 0
+  size .2 .22 .2
+  color .25 .1 .02
+  glow lamp * (1.1 + (k % 3) * .2)
+ }
+}
+// The near shore: gabled houses, a bell tower, lit windows.
+sphere {
+ position -12.5 -.5 1
+ size 13 2.4 9
+ color .02 .024 .04
+}
+sphere {
+ position 12.5 -.5 0
+ size 12 2.2 9
+ color .02 .024 .04
+}
+define house {
+ option w 1.4
+ option h 1.6
+ cube {
+  position 0 (h / 2) 0
+  size w h 1
+  color .028 .03 .05
+ }
+ cube {
+  position 0 h 0
+  orientation .25 0 0
+  size (w * .707) (w * .707) 1
+  color .02 .022 .038
+ }
+ cube {
+  position 0 (h * .62) .51
+  size .16 .22 .02
+  color .25 .1 .02
+  glow 1 .7 .3
+ }
+}
+house { position -10.6 .5 0 }
+house {
+ position -9.1 .5 0
+ w 1.2
+ h 2.1
+}
+house {
+ position -12.2 .5 0
+ h 1.9
+}
+group {
+ position -7.9 .4 -.4
+ cube {
+  position 0 1.6 0
+  size .7 3.2 .7
+  color .028 .03 .05
+ }
+ cube {
+  position 0 2.7 .36
+  size .14 .3 .02
+  color .25 .1 .02
+  glow 1 .7 .3
+ }
+ cone {
+  position 0 3.9 0
+  size .95 1.5 .95
+  color .02 .022 .038
+ }
+}
+// The far shore: pines and a moored boat with a masthead light.
+for k in 0 to 5 {
+ for j in 0 to 2 {
+  cone {
+   position (9.2 + k * .95) (.9 + j * .55 + (k % 2) * .3) (-.6 + (k % 3) * .4)
+   size (1.1 - j * .28) 1 (1.1 - j * .28)
+   color .012 .03 .035
+  }
+ }
+}
+group {
+ position 3.8 0 8
+ orientation 0 .12 0
+ sphere {
+  size 2.8 .7 .9
+  color .04 .043 .065
+ }
+ cube {
+  position -.5 .45 0
+  size .8 .4 .5
+  color .04 .043 .065
+ }
+ cube {
+  position -.5 .5 .26
+  size .3 .14 .02
+  color .25 .1 .02
+  glow 1 .7 .3
+ }
+ cylinder {
+  position 0 1.3 0
+  size .05 2.6 .05
+  color .03 .03 .045
+ }
+ cube {
+  position .55 .55 0
+  size 1.2 .07 .07
+  color .03 .03 .045
+ }
+ sphere {
+  position 0 2.65 0
+  size .13
+  color .25 .1 .02
+  glow lamp * 3
+ }
+}
+
+// Sparks over three lanterns of the bridge, and finer ones over the water.
+particles Embers {}
+particles Embers {
+ position -4.4 3.4 .52
+ seed 23
+}
+particles Embers {
+ position 4.4 3.4 .52
+ rate 14
+ seed 37
+}
+particles Embers {
+ position 0 .5 4.4
+ rate 40
+ life 9
+ area 11 .2 6.5
+ scale .03 .09
+ seed 5
+}

@@ -3484,9 +3484,14 @@ async function present(
     const parts = exported.map((e) => e.name);
     // (Every name is in `parts`: the shaders among them are named again.)
     const shaderParts = exported.filter((e) => e.shader).map((e) => e.name);
+    // (And what each of those is, for the dialog to say more than "shader"
+    // of particles, water and clouds. A view from before reads the names.)
+    const shaderTypes = Object.fromEntries(
+      exported.filter((e) => e.shader).map((e) => [e.name, e.shader]),
+    );
     meta.shape.publish = {
       ...(parts.length ? { parts } : {}),
-      ...(shaderParts.length ? { shaderParts } : {}),
+      ...(shaderParts.length ? { shaderParts, shaderTypes } : {}),
       ...(draft ? { draft } : {}),
       ...(user?.handle ? { author: user.handle } : {}),
       ...(env.glb ? { modelId: args.model_id } : {}),

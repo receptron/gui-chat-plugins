@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.21.0
+
+- Define reusable particle systems, water and clouds. Each instance can override selected fields. Use a pinned import in MCP or an inline definition in the CLI. See `examples/effects/harbor-lights.shape`.
+
 ## 8.20.0
 
 The `mulmo3d` command. See the README, "Command line: `mulmo3d`".

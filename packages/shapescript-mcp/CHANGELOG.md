@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Publish particle systems, water and clouds as versioned shaders. The Publish dialog identifies each effect, and `search_parts` and `get_part` return its type and usage. Each definition is checked with its defaults before publication. Requires ShapeScript 8.21.0.
 - The hosted MCP sends standalone scripts to the browser View after parsing. A successful handoff has `structuredContent.built: false` and no server report. Use the CLI or `check_shapescript` for evaluation diagnostics. Asset validation and publication checks still run.
 - Retire server-generated sheets, character views, shader swatches and social preview images. The hosted endpoints no longer offer `render_frames` or `animationReview`. Existing cards remain readable until a work changes.
 

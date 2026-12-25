@@ -7537,6 +7537,8 @@ export class Converter {
   private handleDefine(node: DefineNode): void {
     // A value or a function is the evaluator's; a custom shape block is kept
     // here, since its body is scene nodes.
+    // An effect definition is already in the blocks that named it (the parser).
+    if (node.shader && !/^(material|aurora)$/.test(node.shader)) return;
     if (node.shader) {
       // Evaluated where only the built-ins are, so it means the same anywhere.
       this.symbols.set(

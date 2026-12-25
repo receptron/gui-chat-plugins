@@ -91,7 +91,7 @@ try {
                 },
               },
             });
-          window.parts = (title, shaderParts) =>
+          window.parts = (title, shaderParts, shaderTypes) =>
             send({
               method: "ui/notifications/tool-result",
               params: {
@@ -101,11 +101,9 @@ try {
                     title,
                     script: "cube",
                     publish: {
-                      parts: ["Lamp", "Frost", "Borealis"].slice(
-                        0,
-                        shaderParts ? 3 : 1,
-                      ),
+                      parts: ["Lamp", ...(shaderParts ?? [])],
                       ...(shaderParts ? { shaderParts } : {}),
+                      ...(shaderTypes ? { shaderTypes } : {}),
                     },
                   },
                 },
@@ -228,14 +226,15 @@ try {
   const part = "#publication fieldset select";
   const reuseLabel = () =>
     frame.$eval(reuse, (el) => el.parentElement.textContent);
-  const kit = async (title, shaderParts) => {
+  const kit = async (title, shaderParts, shaderTypes) => {
     await page.evaluate(
-      (title, names) => {
+      (title, names, types) => {
         window.calls = [];
-        window.parts(title, names);
+        window.parts(title, names, types);
       },
       title,
       shaderParts,
+      shaderTypes,
     );
     await frame.waitForFunction(
       (title) => {
@@ -255,6 +254,37 @@ try {
   await frame.click(".publish-actions button:last-child");
   assert.deepEqual(await kit("Kit"), [["Lamp", "Lamp"]]);
   assert.equal(await reuseLabel(), " Publish as a reusable part");
+  // Particles, water and clouds are said by name where the server says what
+  // each shader is; a material, and a type nobody knows, stay a shader.
+  assert.deepEqual(
+    await kit("Effects", ["Frost", "Spray", "Surf", "Mist", "toString"], {
+      Frost: "material",
+      Spray: "particles",
+      Surf: "water",
+      Mist: "clouds",
+      toString: "constructor",
+    }),
+    [
+      ["Lamp", "Lamp · model"],
+      ["Frost", "Frost · shader"],
+      ["Spray", "Spray · particles"],
+      ["Surf", "Surf · water"],
+      ["Mist", "Mist · clouds"],
+      ["toString", "toString · shader"],
+    ],
+  );
+  await frame.click(reuse);
+  for (const [name, label] of [
+    ["Spray", " Publish as reusable particles"],
+    ["Surf", " Publish as reusable water"],
+    ["Mist", " Publish as reusable clouds"],
+    ["Frost", " Publish as a reusable shader"],
+    ["toString", " Publish as a reusable shader"],
+    ["Lamp", " Publish as a reusable part"],
+  ]) {
+    await frame.select(part, name);
+    assert.equal(await reuseLabel(), label);
+  }
   assert.deepEqual(await kit("Frosted", ["Frost", "Borealis"]), [
     ["Lamp", "Lamp · model"],
     ["Frost", "Frost · shader"],

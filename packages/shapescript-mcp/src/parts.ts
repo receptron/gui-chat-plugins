@@ -6,12 +6,12 @@ import {
 } from "@gui-chat-plugin/shapescript";
 
 export const partHelp =
-  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. A textured import supplies the one surface map automatically, including in drafts. Do not upload another map. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. No GLSL or JavaScript. Import either the same way and write material Alias on any number of shapes or aurora Alias in sky. To print a logo on a part, add decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n crop 0 0 1 0.5\n} inside the caller block. Use a transparent PNG. Repeat up to eight decals per surface. Position is the outward direction from local origin, size is local width and height, optional crop is left top width height in fractions of the image.';
+  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. A textured import supplies the one surface map automatically, including in drafts. Do not upload another map. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. No GLSL or JavaScript. Import either the same way and write material Alias on any number of shapes or aurora Alias in sky. Particles, water and clouds are published the same way, each as a typed block of its own holding only the lines of that block: export define Spray particles glow {\n count 80\n} then particles Spray {\n position 0 1 0\n}, export define Surf water {\n amplitude .04\n} then water Surf {\n}, export define Mist clouds {\n type cumulus\n} then clouds Mist {\n}. Import one and write particles Alias { ... }, water Alias { ... } or clouds Alias { ... }: a line inside overrides the same line of the definition, and an empty block takes it as published. To print a logo on a part, add decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n crop 0 0 1 0.5\n} inside the caller block. Use a transparent PNG. Repeat up to eight decals per surface. Position is the outward direction from local origin, size is local width and height, optional crop is left top width height in fractions of the image.';
 const string = { type: "string", minLength: 1, maxLength: 60 };
 export const partInput = {
   type: "object",
   description:
-    "Opt in to listing one export (a shape, or a shader or aurora definition) as a reusable CC BY 4.0 part. Name must match export define.",
+    "Opt in to listing one export (a shape, or a shader, aurora, particles, water or clouds definition) as a reusable CC BY 4.0 part. Name must match export define.",
   properties: {
     name: string,
     category: { type: "string", maxLength: 60 },
@@ -30,7 +30,7 @@ export const partTools = [
   {
     name: "search_parts",
     description:
-      "Find listed Mulmo3D parts (reusable shapes, and shaders: materials and auroras) by keyword, category or kind. Returns up to 20 current versions.",
+      'Find listed Mulmo3D parts (reusable shapes, and shaders: materials, auroras, particles, water and clouds) by keyword, category or kind. Returns up to 20 current versions. A shader\'s subtype is a keyword: query "water" with kind "shader".',
     annotations,
     inputSchema: {
       type: "object",
@@ -69,29 +69,43 @@ type Part = {
   options: unknown[];
   textureKey?: string;
   /** A shader's subtype. Absent on a shape, and on every record from before. */
-  shader?: "material" | "aurora";
+  shader?: Shader;
 };
+/** The subtypes whose definition is a block of its own keyword, used by that
+ *  keyword again: `particles Spray { … }`, `water Surf { … }`. */
+const EFFECTS = ["particles", "water", "clouds"] as const;
+type Effect = (typeof EFFECTS)[number];
+export type Shader = "material" | "aurora" | Effect;
+const isEffect = (shader: unknown): shader is Effect =>
+  EFFECTS.includes(shader as Effect);
 const visible = ` FROM part_versions p JOIN works w ON w.id=p.work_id JOIN users u ON u.id=w.user_id
 WHERE w.kind='shape' AND w.hidden=0 AND w.listed=1 AND u.blocked=0 AND w.part IS NOT NULL
 AND p.path=json_extract(w.part,'$.path')`;
 export const reference = (p: Part) => p.path + "@" + p.version + ".0";
 /** How an alias of the part is written: a shape alone, a shader where it is used. */
-const use = (p: Part) =>
+const use = (p: Part, placed = true) =>
   p.shader === "aurora"
     ? "sky {\n aurora " + p.name + "\n}"
-    : p.shader
-      ? "sphere {\n material " + p.name + "\n}"
-      : p.name;
-/** The part alone, as it is checked. An aurora draws no
- *  geometry of its own, so it stands over a small ground. */
+    : p.shader === "particles" && placed
+      ? "particles " + p.name + " {\n position 0 1 0\n}"
+      : isEffect(p.shader)
+        ? p.shader + " " + p.name + " {\n}"
+        : p.shader
+          ? "sphere {\n material " + p.name + "\n}"
+          : p.name;
+/** The part alone, as it is checked. An aurora draws no geometry of its
+ *  own, and particles, water and clouds none that is measured, so each
+ *  stands over a small ground. An effect is used with an empty block, as
+ *  published: a line here would take the place of the definition's own, and
+ *  a wrong `position` in it would go unchecked. */
 export const example = (p: Part) =>
   "export define " +
   p.name +
   " " +
   p.block +
   "\n" +
-  use(p) +
-  (p.shader === "aurora" ? GROUND : "");
+  use(p, false) +
+  (p.shader === "aurora" || isEffect(p.shader) ? GROUND : "");
 const GROUND =
   "\ncube {\n position 0 -.05 0\n size 4 .1 4\n color .1 .12 .16\n}";
 function describe(p: Part, id: string) {
@@ -180,6 +194,8 @@ export async function resolveParts(
   }
   return { script: linkParts(source, parts), image };
 }
+const SELF_CONTAINED =
+  'A shader must be self-contained: only its own properties, texture "texture.png" as its one file, and no scene settings.';
 export async function preparePart(
   db: Database,
   author: string,
@@ -203,19 +219,37 @@ export async function preparePart(
     (e) => e.name === name,
   );
   const block = selected[0]?.block,
-    shader = selected[0]?.shader;
+    // (As the engine names it: one that knows more subtypes than this
+    // server says so here, and is not published as something else.)
+    shader: string | undefined = selected[0]?.shader;
   if (!block || selected.length !== 1)
     throw Error("Provide exactly one export define " + name + " block");
+  if (
+    shader &&
+    shader !== "material" &&
+    shader !== "aurora" &&
+    !isEffect(shader)
+  )
+    throw Error("This server does not publish a " + shader + " definition.");
+  const effect = isEffect(shader);
+  // (The engine's own reading of what is inside the block's braces: the
+  // keyword that opens it is not a scene setting there.)
+  if (effect && selected[0]?.unsafe)
+    throw Error(
+      "A " +
+        shader +
+        ' definition must be self-contained: only the lines of its own block, texture "texture.png" as its one file, and no scene settings, imports or other definitions.',
+    );
   const nodes = parseShapeScript("export define " + name + " " + block);
   const node = nodes[0];
   if (
     nodes.length !== 1 ||
     node?.type !== "define" ||
-    partDirectives(block).sceneOnly
+    (!effect && partDirectives(block).sceneOnly)
   )
     throw Error(
       shader
-        ? 'A shader must be self-contained: only its own properties, texture "texture.png" as its one file, and no scene settings.'
+        ? SELF_CONTAINED
         : 'Parts must be self-contained geometry. Use only texture "texture.png" and keep scene settings and other files outside the export.',
     );
   const slug = name
@@ -242,7 +276,7 @@ export async function preparePart(
     category: category.trim(),
     tags: tags.map((t) => t.trim()),
     block,
-    ...(shader ? { shader } : {}),
+    ...(shader ? { shader: shader as Shader } : {}),
     options: (node.options ?? []).map(({ name, defaultValue }) => ({
       name,
       defaultValue,

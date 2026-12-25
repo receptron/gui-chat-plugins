@@ -493,8 +493,14 @@ export interface DefineNode {
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.
    *  A material's is `value`; an aurora's is `fields`. */
-  shader?: "material" | "aurora";
+  shader?: "material" | "aurora" | "particles" | "water" | "clouds";
   fields?: SceneField[];
+  /** `define Spray particles glow { … }`, `define Surf water { … }`, `define
+   *  Mist clouds { … }`: an effect block's lines (a `particles`' `kind` and
+   *  `lines`, the others' `fields`), which the parser puts under those of
+   *  each `particles Spray { … }` that names it. It draws nothing itself. */
+  kind?: string;
+  lines?: ParticlesLine[];
   type: "define";
   name: string;
   value?: Expression; // For variable definitions, or a function's result expression
