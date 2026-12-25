@@ -235,6 +235,33 @@ export {
   VTT_EXTENSION,
   VTT_MIME_TYPE,
 } from "../shapescript/dialogue";
+// Where a recorded line is heard from (`sound at "name"`) and how loud over
+// its time (`volume`), as numbers: the gains `./sound` mixes it with.
+export {
+  distanceGain,
+  listenerOf,
+  listenerRight,
+  panOf,
+  placeAt,
+  placedGains,
+  sampleLinePlace,
+  stereoGains,
+  volumeAt,
+  volumeKeys,
+  DEFAULT_SOUND_NEAR,
+  LINE_PLACE_RATE,
+  MAX_SOUND_DISTANCE,
+  MAX_VOLUME_KEYS,
+  MAX_VOLUME_LEVEL,
+  MIN_SOUND_NEAR,
+} from "../shapescript/spatial";
+export type {
+  LinePlace,
+  LineSoundInfo,
+  LineVolume,
+  SoundListener,
+} from "../shapescript/spatial";
+export { linePlaceOf } from "../shapescript/dialogue";
 // A line's compact speech plan (`yomi`, plus `ids` and `steps` for v1), which `./sound` voices.
 export {
   JAPANESE_VOICES,

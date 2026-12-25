@@ -8,13 +8,20 @@
 // What it cannot hold is the device's own voice (a `speech device` line with
 // no `audio`): a browser speaks that by itself, as the model plays
 // (./speech). Such a line still lowers the music here.
+//
+// A recorded line with `sound at "name"` is laid in from where that part of
+// the model is, as the script's camera hears it, and one with `volume` at
+// its level over its time (`../shapescript/spatial`): both are gains on the
+// line's own samples, so they are the same here, in a page and in a file.
 import {
   LINE_AUDIO_RATE,
   MU_LAW_TABLE,
   duckSpans,
   lineAudioOf,
+  linePlaceOf,
   type ScriptDialogue,
 } from "../shapescript/dialogue";
+import { placeAt, volumeAt } from "../shapescript/spatial";
 import type { JingleScore } from "../shapescript/jingle";
 
 /** Sound as channels of samples (-1 to 1): left and right. */
@@ -113,6 +120,11 @@ export function mixModelAudio({
       Math.round(Math.min(line.end, duration) * sampleRate),
     );
     const step = LINE_AUDIO_RATE / sampleRate;
+    // Where it is heard from (`sound at`: the gains of each side, read over
+    // its time) and how loud (`volume`): a line with neither is laid in the
+    // middle at its own level, as every line was.
+    const place = linePlaceOf(line);
+    const { volume } = line;
     for (let i = Math.max(0, first); i < last; i++) {
       const at = (i - first) * step;
       const k = Math.floor(at);
@@ -122,7 +134,15 @@ export function mixModelAudio({
         k + 1 < bytes.length
           ? (MU_LAW_TABLE[bytes[k + 1] as number] as number)
           : 0;
-      const sample = (a + (b - a) * (at - k)) * VOICE_GAIN;
+      let sample = (a + (b - a) * (at - k)) * VOICE_GAIN;
+      const into = (i - first) / sampleRate;
+      if (volume) sample *= volumeAt(volume, into);
+      if (place) {
+        const [l, r] = placeAt(place, into);
+        left[i] = (left[i] as number) + sample * l;
+        right[i] = (right[i] as number) + sample * r;
+        continue;
+      }
       left[i] = (left[i] as number) + sample;
       right[i] = (right[i] as number) + sample;
     }
