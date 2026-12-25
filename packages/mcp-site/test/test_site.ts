@@ -104,7 +104,13 @@ async function connect(
   env: SiteEnv,
   cookie: string,
   language?: string,
-): Promise<{ token: string; asking: string; scope: string }> {
+  state?: string,
+): Promise<{
+  token: string;
+  asking: string;
+  scope: string;
+  state: string | null;
+}> {
   const redirect = "https://host.example/cb";
   const client = (
     (await (
@@ -127,6 +133,7 @@ async function connect(
       code_challenge: await challengeOf(verifier),
       code_challenge_method: "S256",
       scope: JINGLES.scope,
+      ...(state === undefined ? {} : { state }),
     })}`,
   );
   const waiting = new URL(begun.headers.get("location") ?? "");
@@ -161,7 +168,12 @@ async function connect(
       }).toString(),
     })
   ).json()) as { access_token: string; scope: string };
-  return { token: traded.access_token, asking, scope: traded.scope };
+  return {
+    token: traded.access_token,
+    asking,
+    scope: traded.scope,
+    state: new URL(yes.headers.get("location") ?? "").searchParams.get("state"),
+  };
 }
 
 describe("a site's own name, scope and letters", () => {
@@ -304,6 +316,105 @@ describe("a site's own name, scope and letters", () => {
       new URL(begun.headers.get("location") ?? "").searchParams.get("error"),
       "invalid_scope",
     );
+  });
+
+  it("gives a long state back as it was sent, and refuses one too long", async () => {
+    const { env } = world();
+    const cookie = await signIn(env);
+    // As long as is taken (4096), opaque, and with what a URL must escape.
+    const special = `a&b=c+d%20e#f?g/h\\i "j'k<l>m;n,o~p{q}|r^s\`t 日本語 é`;
+    const long = special + "s".repeat(4096 - special.length);
+    assert.equal(long.length, 4096);
+    const { token, state } = await connect(env, cookie, undefined, long);
+    assert.equal(state, long);
+    assert.match(token, /^jgo_[A-Za-z0-9]{48}$/);
+
+    const redirect = "https://host.example/cb";
+    const client = (
+      (await (
+        await at(env, "/oauth/register", {
+          method: "POST",
+          body: JSON.stringify({ redirect_uris: [redirect] }),
+        })
+      ).json()) as { client_id: string }
+    ).client_id;
+    const begun = await at(
+      env,
+      `/oauth/authorize?${new URLSearchParams({
+        response_type: "code",
+        client_id: client,
+        redirect_uri: redirect,
+        code_challenge: await challengeOf("v".repeat(64)),
+        code_challenge_method: "S256",
+        scope: JINGLES.scope,
+        state: `${long}s`,
+      })}`,
+    );
+    const refused = new URL(begun.headers.get("location") ?? "");
+    assert.equal(refused.origin + refused.pathname, redirect);
+    assert.equal(refused.searchParams.get("error"), "invalid_request");
+    assert.equal(refused.searchParams.get("code"), null);
+  });
+
+  it("registers Gemini's six callbacks, and no seventh or bad one", async () => {
+    const { env } = world();
+    const app = "synthetic-app-0123456789";
+    const six = ["", "-sandbox", "-test"].flatMap((host) =>
+      ["r", "a"].map(
+        (path) =>
+          `https://oauth-redirect${host}.googleusercontent.com/${path}/${app}`,
+      ),
+    );
+    const register = (redirect_uris: string[]) =>
+      at(env, "/oauth/register", {
+        method: "POST",
+        body: JSON.stringify({ redirect_uris, client_name: "Gemini" }),
+      });
+    const registered = await register(six);
+    assert.equal(registered.status, 201);
+    const client = (await registered.json()) as {
+      client_id: string;
+      redirect_uris: string[];
+    };
+    assert.deepEqual(client.redirect_uris, six);
+
+    const authorize = async (redirect_uri: string) =>
+      at(
+        env,
+        `/oauth/authorize?${new URLSearchParams({
+          response_type: "code",
+          client_id: client.client_id,
+          redirect_uri,
+          code_challenge: await challengeOf("v".repeat(64)),
+          code_challenge_method: "S256",
+          scope: JINGLES.scope,
+        })}`,
+      );
+    const begun = await authorize(six[5] ?? "");
+    assert.match(
+      begun.headers.get("location") ?? "",
+      /\/oauth\/authorize\?request=/,
+    );
+    // One that was not registered gets a page, and is never sent an answer.
+    const stray = await authorize(
+      `https://oauth-redirect.googleusercontent.com/r/another-app`,
+    );
+    assert.equal(stray.status, 400);
+    assert.equal(stray.headers.get("location"), null);
+
+    // The sixth is checked as the others are, and six is the most.
+    for (const refused of [
+      [...six.slice(0, 5), six[5]?.replace("https:", "http:") ?? ""],
+      [...six.slice(0, 5), `${six[5]}#fragment`],
+      [...six, "https://oauth-redirect.googleusercontent.com/r/seventh"],
+    ]) {
+      const answer = await register(refused);
+      assert.notEqual(answer.status, 201);
+      assert.equal(
+        ((await answer.json()) as { error: string }).error,
+        "invalid_redirect_uri",
+      );
+    }
   });
 });
 

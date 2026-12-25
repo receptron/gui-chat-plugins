@@ -1,13 +1,15 @@
-// Snowbound: the village at night, and a penguin with a lantern on the path.
-// Frame at 16:9, from low on the path: the penguin stands full height in the
+// Snowbound: the village at night, and a wanderer with a lantern on the path.
+// The wanderer is modelled here by hand, from the language's own shapes: a
+// small penguin of one smoothUnion, a scarf, a pole and a paper lantern.
+// Frame at 16:9, from low on the path: the wanderer stands full height in the
 // near left of the frame, and behind it the valley opens. Six cottages, each
 // its own build, stand in uneven groups from near to far, firs before, among
 // and behind them, a shoulder of rock on either side and the far range
 // between. The moon is the key and the one light that casts shadows: cool,
 // from behind on the left. The warmth is the windows' own glow and the
-// penguin's lantern; a soft cone under a cottage's eaves lays amber on the
+// wanderer's lantern; a soft cone under a cottage's eaves lays amber on the
 // snow before its door, and one more, from the camera's right, shows the
-// penguin's face. (A light with a position alone has no falloff: it would
+// wanderer's face. (A light with a position alone has no falloff: it would
 // light the whole valley.)
 sky {
  stars 1.2
@@ -35,7 +37,7 @@ light {
 light { color .14 .2 .4 .65 }
 // The hero's own fill: a narrow, soft, warm cone from above and before it, on
 // the camera's right, on its face, its scarf and down to its feet (the moon
-// is behind it). A cone, so it lights the penguin and the snow at its back
+// is behind it). A cone, so it lights the wanderer and the snow at its back
 // and nothing else.
 light {
  position 2.1 3.1 9.4
@@ -108,14 +110,109 @@ snowfield {
  detail 2
 }
 // The hero, on the path, on the left of the frame and close to the camera.
-penguin {
+// It stands 1.5 tall on its feet at the block's origin, faces +Z turned a
+// little to the camera, and holds the lantern on its +X side. The lantern
+// glows of itself (the cone above is its light), and in a loop of 8 seconds
+// the wanderer breathes twice and the lantern swings on the pole's arm.
+animate {
+ name "wanderer"
  position -.35 0 6
- height 1.5
- seed 3
- yaw .1
- detail 2
- lantern 1
- duration 8
+ orientation 0 -.1 0
+ ease smooth
+ key 0 size 1
+ key 2 size 1.012
+ key 4 size 1
+ key 6 size 1.012
+ key 8 size 1
+ // One closed body: blue black, with a cream belly and face, and a horn
+ // beak and feet.
+ smoothUnion {
+  color .07 .08 .12
+  roughness .6
+  blend .09
+  resolution 96
+  capsule 0 .47 0 0 .78 0 radius .39
+  ball 0 1.21 .01 radius .29
+  capsule 0 .45 .1 0 .75 .09 radius .335 color .95 .92 .84
+  ball 0 1.18 .12 radius .205 color .95 .92 .84
+  capsule 0 1.15 .31 0 1.13 .45 radius .05 color .95 .55 .14
+  // A flipper at rest, and one raised to the pole.
+  capsule -.4 .87 0 -.52 .43 .03 radius .075
+  capsule .4 .87 0 .56 .95 .12 radius .075
+  for side in (-1 1) {
+   capsule side * .16 .06 .09 side * .22 .05 .37 radius .08 color .95 .55 .14
+  }
+ }
+ for side in (-1 1) {
+  sphere {
+   name "wanderer eye"
+   position side * .105 1.26 .28
+   size .056
+   color .02 .02 .02
+   roughness .2
+  }
+ }
+ // A red scarf: a ring about the neck and an end down the chest.
+ torus {
+  position 0 .98 .02
+  size .74 .12 .74
+  color .6 .05 .05
+  roughness .9
+ }
+ cube {
+  position .1 .82 .45
+  size .11 .3 .04
+  color .6 .05 .05
+  roughness .9
+ }
+ // The pole in the raised flipper, and the arm at its top.
+ cylinder {
+  position .58 1.05 .14
+  size .035 1.1 .035
+  color .3 .17 .08
+  roughness .8
+ }
+ cylinder {
+  position .72 1.57 .14
+  orientation .5
+  size .03 .32 .03
+  color .3 .17 .08
+  roughness .8
+ }
+ // The lantern hangs from the arm's end and swings about it.
+ animate {
+  name "wanderer lantern"
+  position .84 1.56 .14
+  ease smooth
+  key 0 orientation -.02
+  key 2 orientation .02
+  key 4 orientation -.02
+  key 6 orientation .02
+  key 8 orientation -.02
+  cylinder {
+   position 0 -.05 0
+   size .012 .1 .012
+   color .05 .045 .04
+  }
+  cylinder {
+   position 0 -.11 0
+   size .13 .025 .13
+   color .3 .17 .08
+   roughness .8
+  }
+  sphere {
+   position 0 -.22 0
+   size .2 .21 .2
+   color 1 .8 .5
+   glow 1 .62 .3
+  }
+  cylinder {
+   position 0 -.33 0
+   size .11 .025 .11
+   color .3 .17 .08
+   roughness .8
+  }
+ }
 }
 // A broad, low cottage on the right, the nearest.
 cottage {
@@ -131,7 +228,7 @@ cottage {
  yaw -.14
  detail 2
 }
-// A house of two floors on the left, behind the penguin's shoulder.
+// A house of two floors on the left, behind the wanderer's shoulder.
 cottage {
  position -8.6 0 -9.5
  width 4.2
@@ -264,7 +361,7 @@ ridge {
  snow .85
  detail 2
 }
-// The moon, beyond the range, above the penguin and to its right.
+// The moon, beyond the range, above the wanderer and to its right.
 sphere {
  position -12.2 41.5 -107.5
  size 6.5
