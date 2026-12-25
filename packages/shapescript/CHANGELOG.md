@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.25.0
+
+Surface noise. See the README, "Surface noise: `noise`".
+
+- Add `noise pattern cells`: the edges between seeded 3D cells (Voronoi) in place of patches, for ice cracks, stone joints and veins, beside the same `color`, `scale`, `seed` and `bump`. `color` is the edges' colour and `bump` cuts them into the surface. It is written wherever a `noise` line is, a reusable `export define Name shader { … }` included, and an imported one draws the same.
+- `noiseValueAt`, `noiseBlendAt`, `noiseColorAt`, `noiseHeightAt` and `noiseUniforms` take a noise's `pattern`: the TypeScript numbers and the shader are the same function, as before. Export `NOISE_CELL_EDGE`. `Noise["pattern"]` is `"vein" | "cells"`.
+- A noise without `pattern` is drawn as it was, and `material marble` and `material lava` keep their veins. Any other word after `pattern` is refused, and so is a second `pattern` on a line.
+
 ## 8.24.0
 
 The `mulmo3d` command looks a motion over without a video. See the README, "A motion looked over".

@@ -161,6 +161,8 @@ export interface NoiseSpec {
   seed?: Expression;
   /** How deep the dents seem: 0 (none) when absent. */
   bump?: Expression;
+  /** `pattern cells`: the edges between seeded cells in place of patches. */
+  pattern?: "cells";
 }
 
 /** `grain x`, `grain y scale 0.5 seed 3` or `grain none`: wood grain drawn

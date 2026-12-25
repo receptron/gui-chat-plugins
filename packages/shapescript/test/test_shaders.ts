@@ -17,7 +17,7 @@ import {
   partDirectives,
 } from "../src/shapescript/parser";
 import { astToThreeJS } from "../src/shapescript/toThreeJS";
-import { noiseOf, noiseUniforms } from "../src/shapescript/noise";
+import { noiseOf, noiseUniforms, type Noise } from "../src/shapescript/noise";
 import { grainOf } from "../src/shapescript/grain";
 import { skyOf } from "../src/shapescript/sky";
 
@@ -201,6 +201,101 @@ Orb`,
       parts,
     );
     assertFrost(materials(nested)[0]);
+  });
+
+  it("carries a noise's pattern through an export, an import and a local define", () => {
+    const cracked = `shader {
+  color 0.62 0.84 0.96
+  roughness 0.12
+  noise pattern cells color 0.95 0.98 1 scale 4 seed 5 bump 0.3
+}`;
+    const cells = {
+      pattern: "cells",
+      color: [0.95, 0.98, 1],
+      scale: 4,
+      seed: 5,
+      bump: 0.3,
+    };
+    const assertCracked = (
+      material: THREE.MeshStandardMaterial | undefined,
+    ) => {
+      assert.ok(material);
+      assert.equal(material.roughness, 0.12);
+      assert.deepEqual(noiseOf(material), cells);
+      assert.ok("NOISE_CELLS" in (material.defines ?? {}));
+      assert.ok("NOISE_BUMP" in (material.defines ?? {}));
+      // The edges are cut in: the bump's height is below the surface.
+      assert.ok(noiseUniforms(cells as Noise).shape.y < 0);
+    };
+    const exporting = `export define CrackedIce ${cracked}
+export define Frost ${frost}
+sphere { material CrackedIce }
+cube { material CrackedIce }
+cube { material Frost }`;
+    const { exports } = partDirectives(exporting);
+    assert.deepEqual(
+      exports.map(({ name, shader }) => [name, shader]),
+      [
+        ["CrackedIce", "material"],
+        ["Frost", "material"],
+      ],
+    );
+    assert.equal(exports[0]?.block, cracked);
+    const [sphere, cube, plain] = materials(exporting);
+    assertCracked(sphere);
+    assertCracked(cube);
+    // The plain noise beside it is as it was.
+    assertFrost(plain);
+    assert.ok(!("NOISE_CELLS" in (plain?.defines ?? {})));
+    const linked = linkParts(
+      `import "alice/crackedice@1.0" as Ice
+import "alice/frost@1.0" as Frost
+sphere { material Ice }
+group {
+  material Ice
+  cube
+}
+cube { material Frost }`,
+      published(exporting),
+    );
+    assert.match(linked, /part define Ice shader \{[^}]*noise pattern cells /);
+    const [first, second, third] = materials(linked);
+    assertCracked(first);
+    assertCracked(second);
+    assertFrost(third);
+    // Defined locally and used on two shapes alike, it is one material.
+    const [one, other] = materials(
+      `define Ice ${cracked}\ncube { material Ice }\ncube { material Ice }`,
+    );
+    assertCracked(one);
+    assert.equal(one, other);
+    // An importer's own `pattern` and `cells` are not the definition's.
+    assertCracked(
+      materials(
+        linkParts(
+          `import "alice/crackedice@1.0" as Ice
+define pattern 2
+define cells 3
+cube {
+  size pattern cells 1
+  material Ice
+}`,
+          published(exporting),
+        ),
+      )[0],
+    );
+    // A definition's pattern is checked as any noise's is.
+    assert.throws(
+      () => build("export define F shader { noise pattern vein }"),
+      /`noise pattern` needs `cells`/,
+    );
+    assert.throws(
+      () =>
+        build(
+          "define cells 1\nexport define F shader { noise pattern cells scale cells }",
+        ),
+      /Undefined|Unknown/,
+    );
   });
 
   it("defines one locally, without reserving the words", () => {

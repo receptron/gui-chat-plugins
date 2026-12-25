@@ -1,6 +1,6 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, craft recipes (materials, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
@@ -156,6 +156,22 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 **Particles.** `particles glow { … }` at the root, against a dark background: `rate` (or `count` with `burst`), `life`, `scale .01 .04`, `brightness .2 1`, `color`, `gravity`, `wind`, `drag`, `seed`. Start sparse and dim, and add `bloom .4` in `postprocess` only after that. `particles trail { follow "comet" }` follows a named `animate` block. `check` warns when a repeating piece shows its reset.
 
 **Shaders.** A shader is a named material: `define Frost shader { … }` holds material lines such as `color`, `roughness`, `metallicity`, `glow` and `noise`, and is used as `material Frost`. `export define` makes it a part. `search --kind shader` finds published ones. There is no custom shader code.
+
+**Cell patterns.** With CLI 8.25.0 or later, `noise pattern cells` draws the edges between seeded 3D cells in place of patches: ice cracks, stone joints, veins, scales. `color` is the edges' colour, `bump` cuts them into the surface, and a cell is about 0.1 wide at `scale 1`. Make it as an exported shader so it can be reused:
+
+```
+export define CrackedIce shader {
+  color .62 .84 .96
+  roughness .12
+  noise pattern cells color .95 .98 1 scale 4 seed 5 bump .3
+}
+sphere {
+  name "ice"
+  material CrackedIce
+}
+```
+
+Test it: `check` first (an error on the `pattern` line means an older CLI: update it, or drop `pattern cells` for plain patches), then a small `render` close enough to count a few cells across the object. To tune, copy the file, change only `scale`, `seed` or `bump`, and `compare` the two. The pattern is solid, so edges meet around corners and move with the shape; exports and thumbnails show the plain colour. Reuse it: `material CrackedIce` on every shape of the set in this file, and once published on explicit request, `import "author/slug@1.0" as CrackedIce` in any scene, found with `search "cracked ice" --kind shader`. An imported one draws the same.
 
 **Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 

@@ -259,8 +259,11 @@ const GRAIN_SCENES: Scene[] = [
 // features, and `noise none` leaves the colour alone. A bump alone leaves the
 // colour and shades the face by the slope of the height: darker where the
 // surface rises towards +X and +Y, which face away from the key light
-// (6, 10, 8). Glass with a noise is still seen through.
-const SPECKLE = { scale: 2, seed: 1 };
+// (6, 10, 8). Glass with a noise is still seen through. `pattern cells` is
+// held against its numbers the same way, colour and bump.
+type Pattern = { scale: number; seed: number; pattern?: "cells" };
+const SPECKLE: Pattern = { scale: 2, seed: 1 };
+const CELLS: Pattern = { scale: 6, seed: 1, pattern: "cells" };
 /** How well two lists follow each other: Pearson's r. */
 const correlation = (a: number[], b: number[]) => {
   const mean = (list: number[]) =>
@@ -277,10 +280,8 @@ const correlation = (a: number[], b: number[]) => {
 };
 /** How light the numbers say a white shape blended towards black is at each
  *  point read, for the point of the shape's own frame `place` gives. */
-const blended = (
-  noise: { scale: number; seed: number },
-  place: (at: Xyz) => Xyz = (at) => at,
-) => FRONT_LINES.map((at) => 1 - noiseBlendAt(noise, place(at)));
+const blended = (noise: Pattern, place: (at: Xyz) => Xyz = (at) => at) =>
+  FRONT_LINES.map((at) => 1 - noiseBlendAt(noise, place(at)));
 /** A white cube of side 2 blended towards black by `SPECKLE` (or `noise`),
  *  seen from +Z: its front follows the numbers. */
 const speckled = (
@@ -366,14 +367,26 @@ const NOISE_SCENES: Scene[] = [
     ([x, y, z]) => [-y, x, z],
   ),
   grained("noise-none", `${INK}noise none\ncube { size 2 }`, "nowhere"),
-  {
-    name: "noise-bump",
-    script: "color 0.8\nnoise bump 1 scale 2 seed 1\ncube { size 2 }",
+  speckled(
+    "noise-cells",
+    "color 1\nnoise pattern cells color 0 scale 6 seed 1\ncube { size 2 }",
+    (colours) => {
+      const plain = correlation(
+        colours.map(light),
+        blended({ scale: 6, seed: 1 }),
+      );
+      return says("the cells are not the plain noise", plain < 0.6, plain);
+    },
+    CELLS,
+  ),
+  ...[SPECKLE, CELLS].map((pattern): Scene => ({
+    name: pattern.pattern ? "noise-cells-bump" : "noise-bump",
+    script: `color 0.8\nnoise ${pattern.pattern ? "pattern cells " : ""}bump 1 scale ${pattern.scale} seed 1\ncube { size 2 }`,
     from: [0, 0, 3],
     read: FRONT_LINES,
     judge: (colours) => {
       // Brightness = c + cx × (slope along x) + cy × (slope along y), fitted.
-      const noise = { ...SPECKLE, color: null, bump: 1 };
+      const noise = { ...pattern, color: null, bump: 1 };
       const e = 0.004;
       const slopes = FRONT_LINES.map(([x, y, z]): [number, number] => [
         (noiseHeightAt(noise, [x + e, y, z]) -
@@ -426,7 +439,7 @@ const NOISE_SCENES: Scene[] = [
         ),
       ];
     },
-  },
+  })),
   {
     name: "noise-glass",
     script:

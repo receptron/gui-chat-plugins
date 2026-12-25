@@ -21,7 +21,10 @@ import * as THREE from "three";
 
 /** A noise as evaluated. */
 export interface Noise {
-  pattern?: "vein";
+  /** What is drawn of it: the noise itself when absent, a built-in finish's
+   *  veins, or `pattern cells`, the edges between seeded cells (cracks,
+   *  stones, veins). */
+  pattern?: "vein" | "cells";
   /** The colour the shape's own is blended towards where the noise is high
    *  (red, green, blue, as a script writes them); null for a noise that
    *  leaves the colour alone (`noise bump 0.5`). */
@@ -56,16 +59,47 @@ export function noiseSeed(seed: number): number {
   return ((words[0] ?? 0) ^ Math.imul(words[1] ?? 0, 0x9e3779b1)) >>> 0;
 }
 
-/** The number at a lattice point: 24 bits of an integer hash, as 0 to 1. */
-function lattice(x: number, y: number, z: number, seed: number): number {
+/** How sharply `pattern cells` falls from 1 on an edge between two cells to
+ *  0 inside them: `exp` of minus this times how much nearer the nearest
+ *  cell's point is than the next one's, in cells. */
+export const NOISE_CELL_EDGE = 12;
+
+/** The 32 bits at a lattice point: an integer hash. */
+function hash(x: number, y: number, z: number, seed: number): number {
   let h = Math.imul(x, MIX_X) ^ Math.imul(y, MIX_Y) ^ Math.imul(z, MIX_Z);
   h ^= seed;
   h ^= h >>> 16;
   h = Math.imul(h, FINAL_1);
   h ^= h >>> 15;
   h = Math.imul(h, FINAL_2);
-  h ^= h >>> 16;
-  return (h >>> 8) / 16777216;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** The number at a lattice point: 24 bits of its hash, as 0 to 1. */
+function lattice(x: number, y: number, z: number, seed: number): number {
+  return (hash(x, y, z, seed) >>> 8) / 16777216;
+}
+
+/** `pattern cells` at a point of the lattice: each of its cells holds one
+ *  point, placed by three bytes of the cell's hash, and the value is 1 where
+ *  the two nearest of them are as near as each other (an edge between two
+ *  cells), falling to 0 inside a cell. The 27 cells around are read. */
+function cellEdges(x: number, y: number, z: number, seed: number): number {
+  const [cx, cy, cz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  let [near, next] = [9, 9];
+  for (let k = cz - 1; k < cz + 2; k++)
+    for (let j = cy - 1; j < cy + 2; j++)
+      for (let i = cx - 1; i < cx + 2; i++) {
+        const h = hash(i | 0, j | 0, k | 0, seed);
+        const d = Math.hypot(
+          i + ((h >>> 8) & 255) / 256 - x,
+          j + ((h >>> 16) & 255) / 256 - y,
+          k + (h >>> 24) / 256 - z,
+        );
+        if (d < near) [near, next] = [d, near];
+        else if (d < next) next = d;
+      }
+  return Math.exp(-NOISE_CELL_EDGE * (next - near));
 }
 
 /** One lattice read at a point of it: its eight corners, eased. */
@@ -93,14 +127,16 @@ function octave(x: number, y: number, z: number, seed: number): number {
  *  the frame's axes (`noiseFrameScale`). */
 export type NoisePoint = readonly [number, number, number];
 
-/** The noise at a point: 0 to 1, about 0.5 on average. The same noise and the
- *  same point give the same bits on every machine. */
+/** The noise at a point: 0 to 1, about 0.5 on average (`pattern cells`: 1 on
+ *  an edge between cells, near 0 inside one). The same noise and the same
+ *  point give the same bits on every machine. */
 export function noiseValueAt(
   noise: Pick<Noise, "scale" | "seed" | "pattern">,
   [x, y, z]: NoisePoint,
 ): number {
   const seed = noiseSeed(noise.seed);
   const k = 1 / (noise.scale * NOISE_CELL);
+  if (noise.pattern === "cells") return cellEdges(x * k, y * k, z * k, seed);
   let [sum, weight, total, size] = [0, 1, 0, k];
   for (let o = 0; o < NOISE_OCTAVES; o++) {
     const of = (seed + Math.imul(o, OCTAVE)) | 0;
@@ -119,7 +155,7 @@ export function noiseValueAt(
 
 /** How much of the second colour is drawn at a point: 0 to 1. */
 export function noiseBlendAt(
-  noise: Pick<Noise, "scale" | "seed">,
+  noise: Pick<Noise, "scale" | "seed" | "pattern">,
   point: NoisePoint,
 ): number {
   const [low, high] = NOISE_BLEND;
@@ -148,11 +184,18 @@ export function noiseColorAt(
   ];
 }
 
+/** The most the bump raises the surface, in the model's units: `bump` ×
+ *  `scale` × `NOISE_CELL`, and minus that for `pattern cells`, whose edges
+ *  are cut into the surface (cracks, joints) and not raised from it. */
+const noiseDepth = (noise: Noise): number =>
+  (noise.pattern === "cells" ? -1 : 1) * noise.bump * noise.scale * NOISE_CELL;
+
 /** How far out of the surface a point is taken to be for the bump, in the
- *  model's units: 0 to `bump` × `scale` × `NOISE_CELL`. The shader shades by
- *  this height's slope and moves nothing. */
+ *  model's units: 0 to `bump` × `scale` × `NOISE_CELL` (`pattern cells`: 0
+ *  down to minus that, on an edge). The shader shades by this height's slope
+ *  and moves nothing. */
 export function noiseHeightAt(noise: Noise, point: NoisePoint): number {
-  return noise.bump * noise.scale * NOISE_CELL * noiseValueAt(noise, point);
+  return noiseDepth(noise) * noiseValueAt(noise, point);
 }
 
 /** The lengths a mesh's world matrix gives its axes: what its geometry's
@@ -179,7 +222,7 @@ export function noiseUniforms(noise: Noise): {
   const cell = noise.scale * NOISE_CELL;
   return {
     colour: new THREE.Vector4(r, g, b, noise.color ? 1 : 0),
-    shape: new THREE.Vector2(1 / cell, noise.bump * cell),
+    shape: new THREE.Vector2(1 / cell, noiseDepth(noise)),
     seed: noiseSeed(noise.seed),
   };
 }
@@ -199,12 +242,13 @@ vNoisePosition = position * max(
   vec3(1e-6)
 );
 `;
-// `lattice`, `octave` and `noiseValueAt` above, line for line.
+// `hash`, `lattice`, `cellEdges`, `octave` and `noiseValueAt` above, line for
+// line. A program draws one pattern, chosen by a define.
 const NOISE_FUNCTIONS = `
 uniform vec4 noiseColour;
 uniform vec2 noiseShape;
 uniform highp uint noiseSeed;
-float noiseLattice(highp ivec3 at, highp uint seed) {
+highp uint noiseHash(highp ivec3 at, highp uint seed) {
   highp uvec3 u = uvec3(at);
   highp uint h = (u.x * ${MIX_X}u) ^ (u.y * ${MIX_Y}u) ^ (u.z * ${MIX_Z}u);
   h ^= seed;
@@ -212,8 +256,23 @@ float noiseLattice(highp ivec3 at, highp uint seed) {
   h *= ${FINAL_1}u;
   h ^= h >> 15;
   h *= ${FINAL_2}u;
-  h ^= h >> 16;
-  return float(h >> 8) / 16777216.0;
+  return h ^ (h >> 16);
+}
+#ifdef NOISE_CELLS
+float noiseValue(highp vec3 at) {
+highp vec3 c = floor(at), o;
+vec2 f = vec2(9);
+for (int i = 0; i < 27; i++) {
+o = c + vec3(i % 3, i / 3 % 3, i / 9) - 1.;
+highp uint h = noiseHash(ivec3(o), noiseSeed);
+float d = distance(at, o + vec3(uvec3(h) >> uvec3(8, 16, 24) & 255u) / 256.);
+f = d < f.x ? vec2(d, f.x) : vec2(f.x, min(f.y, d));
+}
+return exp(-${NOISE_CELL_EDGE}. * (f.y - f.x));
+}
+#else
+float noiseLattice(highp ivec3 at, highp uint seed) {
+  return float(noiseHash(at, seed) >> 8) / 16777216.0;
 }
 float noiseOctave(highp vec3 at, highp uint seed) {
   highp vec3 cell = floor(at);
@@ -251,6 +310,7 @@ float noiseValue(highp vec3 at) {
     return sum / total;
   #endif
 }
+#endif
 // The normal of a surface raised by a height that changes by dH from this
 // pixel to the next one across and the next one down (Mikkelsen's bump
 // mapping of an unparametrised surface): heights and positions are both in
@@ -309,8 +369,9 @@ export function noiseDrawnOn(material: THREE.Material): boolean {
 }
 
 /** Give `material` a noise, and with `draw` the shader that draws it. Every
- *  noisy material shares one program (two: one with a bump, one without); the
- *  noise is in its uniforms. The shape needs positions and nothing else, and
+ *  noisy material of a pattern shares one program (two: one with a bump, one
+ *  without; the defines are part of a program's key); the noise is in its
+ *  uniforms. The shape needs positions and nothing else, and
  *  the material no texture. */
 export function applyNoise(
   material: THREE.MeshStandardMaterial,
@@ -321,8 +382,11 @@ export function applyNoise(
   if (!draw) return;
   drawn.add(material);
   const { colour, shape, seed } = noiseUniforms(noise);
-  if (noise.pattern === "vein")
-    material.defines = { ...material.defines, NOISE_VEIN: "" };
+  if (noise.pattern)
+    material.defines = {
+      ...material.defines,
+      [noise.pattern === "vein" ? "NOISE_VEIN" : "NOISE_CELLS"]: "",
+    };
   if (noise.bump > 0)
     material.defines = { ...material.defines, NOISE_BUMP: "" };
   material.onBeforeCompile = (shader) => {
