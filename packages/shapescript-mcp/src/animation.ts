@@ -11,7 +11,13 @@ import type { TexturesJson } from "./textures";
 
 export const MOST_FRAMES = 6;
 export const MOST_FRAME_SIDE = 512;
+/** The longest side of a picture of one time alone: one frame of it is about
+ *  the pixels of six tiles, so about their work. */
+export const MOST_SINGLE_FRAME_SIDE = 1280;
 export const LEAST_FRAME_SIDE = 64;
+/** The longest side a tile may have where `frames` of them are drawn. */
+export const mostFrameSide = (frames: number): number =>
+  frames === 1 ? MOST_SINGLE_FRAME_SIDE : MOST_FRAME_SIDE;
 export const DEFAULT_FRAME_WIDTH = 512;
 export const DEFAULT_FRAME_HEIGHT = 384;
 /** The longest motion the engine plays, so the latest time worth asking. */
@@ -228,8 +234,61 @@ export interface ReviewResult {
 
 export type AnimationResult = FramesResult | ReviewResult;
 
-/** Does a job in a real browser. Throws when it could not. */
-export type AnimationHost = (job: AnimationJob) => Promise<AnimationResult>;
+/** Does a job in a real browser. Throws when it could not: a
+ *  `RendererBusyError` where it had no room for the job and did not begin it.
+ *  `signal` says the asker has gone, and the job may be given up. */
+export type AnimationHost = (
+  job: AnimationJob,
+  options?: { signal?: AbortSignal },
+) => Promise<AnimationResult>;
+
+/** Seconds to wait before asking a busy renderer again: what is said where
+ *  the renderer said nothing, and the least and most ever said. */
+export const DEFAULT_RETRY_SECONDS = 15;
+export const LEAST_RETRY_SECONDS = 1;
+export const MOST_RETRY_SECONDS = 120;
+
+/** A number of seconds as a hint that can be said: whole and within bounds. */
+export const retrySeconds = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.min(
+        MOST_RETRY_SECONDS,
+        Math.max(LEAST_RETRY_SECONDS, Math.ceil(value)),
+      )
+    : DEFAULT_RETRY_SECONDS;
+
+/** The renderer had no room: the job was not begun, nothing is wrong with it,
+ *  and the same job may be asked again after `retryAfter` seconds. */
+export class RendererBusyError extends Error {
+  readonly retryAfter: number;
+  constructor(retryAfter?: number) {
+    const seconds = retrySeconds(retryAfter);
+    super(`the renderer is busy: try again in about ${seconds} s`);
+    this.name = "RendererBusyError";
+    this.retryAfter = seconds;
+  }
+}
+
+/** `cause` as a busy renderer's refusal, where it is one. Told by its name,
+ *  so one thrown by another copy of this module is known too. */
+export const busyOf = (cause: unknown): RendererBusyError | undefined =>
+  cause instanceof Error &&
+  cause.name === "RendererBusyError" &&
+  typeof (cause as RendererBusyError).retryAfter === "number"
+    ? (cause as RendererBusyError)
+    : undefined;
+
+/** A `Retry-After` header in seconds: a count, or a date. */
+export function retryAfterOf(
+  header: string | null,
+  now = Date.now(),
+): number | undefined {
+  const text = header?.trim();
+  if (!text) return undefined;
+  if (/^\d{1,9}$/.test(text)) return retrySeconds(Number(text));
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? undefined : retrySeconds((at - now) / 1000);
+}
 
 type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 
@@ -237,27 +296,31 @@ const side = (
   value: unknown,
   name: string,
   otherwise: number,
+  most: number,
 ): Checked<number> => {
   if (value === undefined || value === null)
     return { ok: true, value: otherwise };
   return typeof value === "number" &&
     Number.isInteger(value) &&
     value >= LEAST_FRAME_SIDE &&
-    value <= MOST_FRAME_SIDE
+    value <= most
     ? { ok: true, value }
     : {
         ok: false,
-        message: `\`${name}\` is a whole number from ${LEAST_FRAME_SIDE} to ${MOST_FRAME_SIDE}`,
+        message: `\`${name}\` is a whole number from ${LEAST_FRAME_SIDE} to ${most}`,
       };
 };
 
+/** A tile's size. `most` is its longest side: `mostFrameSide(times.length)`
+ *  for frames, and `MOST_FRAME_SIDE` for all else. */
 export function frameSize(
   width: unknown,
   height: unknown,
+  most: number = MOST_FRAME_SIDE,
 ): Checked<{ width: number; height: number }> {
-  const w = side(width, "width", DEFAULT_FRAME_WIDTH);
+  const w = side(width, "width", DEFAULT_FRAME_WIDTH, most);
   if (!w.ok) return w;
-  const h = side(height, "height", DEFAULT_FRAME_HEIGHT);
+  const h = side(height, "height", DEFAULT_FRAME_HEIGHT, most);
   if (!h.ok) return h;
   return { ok: true, value: { width: w.value, height: h.value } };
 }
@@ -306,35 +369,124 @@ export const fromBase64 = (text: string): Uint8Array =>
 export type WireResult =
   (Omit<FramesResult, "png"> & { png: string }) | ReviewResult;
 
+const NOT_A_RESULT = "the animation renderer answered with something else";
+
 export const fromWire = (wire: WireResult): AnimationResult => {
   if (wire?.kind === "review" && wire.review) return wire;
   if (wire?.kind === "frames" && typeof wire.png === "string")
     return { ...wire, png: fromBase64(wire.png) };
-  throw new Error("the animation renderer answered with something else");
+  throw new Error(NOT_A_RESULT);
 };
 
-/** How long another service is waited for, in milliseconds. */
-const SERVICE_TIMEOUT_MS = 150_000;
+/** How long another service is waited for, in milliseconds: past the longest
+ *  a renderer waits for a turn and then draws (scripts/animationHost.ts). */
+export const SERVICE_TIMEOUT_MS = 150_000;
+
+/** The most bytes of an answer that is read: the largest sheet (a single
+ *  frame at its largest, or six tiles) as a PNG that did not compress, in
+ *  base64, and room for what is said of its frames. */
+export const MOST_RESULT_BYTES = 16 * 1024 * 1024;
+
+/** Statuses that say "not now" and not "not this": a renderer's own full
+ *  queue (503, scripts/renderService.ts), and a platform in front of it with
+ *  no instance free (Cloud Run answers 429, and at times 503). */
+const BUSY_STATUSES = new Set([429, 503]);
+
+/** An answer that is not going to be read: let go, so nothing is held. */
+const dropped = async (answered: Response): Promise<void> => {
+  try {
+    await answered.body?.cancel();
+  } catch {
+    // (Already read or closed: there is nothing to let go.)
+  }
+};
+
+/** An answer's text, or an error once it is past `most` bytes (whether or
+ *  not it said how long it is). */
+async function textWithin(answered: Response, most: number): Promise<string> {
+  const tooMuch = () =>
+    new Error("the animation service answered more than is read");
+  if (Number(answered.headers.get("content-length") ?? 0) > most) {
+    await dropped(answered);
+    throw tooMuch();
+  }
+  const reader = answered.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  let read = await reader.read();
+  while (!read.done) {
+    bytes += read.value.length;
+    if (bytes > most) {
+      await reader.cancel().catch(() => {});
+      throw tooMuch();
+    }
+    chunks.push(read.value);
+    read = await reader.read();
+  }
+  const whole = new Uint8Array(bytes);
+  let at = 0;
+  for (const chunk of chunks) {
+    whole.set(chunk, at);
+    at += chunk.length;
+  }
+  return new TextDecoder().decode(whole);
+}
 
 /** A host that is another service of the deployment's own (a Cloudflare
  *  service binding, say): the job is POSTed as JSON and a `WireResult` comes
- *  back. Only for a service the deployment trusts. */
+ *  back. Only for a service the deployment trusts. It asks once: a service
+ *  with no room (429 or 503) is a `RendererBusyError` with the service's
+ *  `Retry-After`, for whoever called to ask again. */
 export const serviceAnimationHost =
-  (service: {
-    fetch: (request: Request) => Promise<Response>;
-  }): AnimationHost =>
-  async (job) => {
-    const answered = await service.fetch(
-      new Request("https://animation.internal/", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(job),
-        signal: AbortSignal.timeout(SERVICE_TIMEOUT_MS),
-      }),
-    );
-    if (!answered.ok)
-      throw new Error(`the animation service answered ${answered.status}`);
-    return fromWire((await answered.json()) as WireResult);
+  (
+    service: {
+      fetch: (request: Request) => Promise<Response>;
+    },
+    {
+      timeoutMs = SERVICE_TIMEOUT_MS,
+      mostBytes = MOST_RESULT_BYTES,
+    }: { timeoutMs?: number; mostBytes?: number } = {},
+  ): AnimationHost =>
+  async (job, options) => {
+    const late = AbortSignal.timeout(timeoutMs);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, late])
+      : late;
+    try {
+      const answered = await service.fetch(
+        new Request("https://animation.internal/", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(job),
+          signal,
+        }),
+      );
+      if (BUSY_STATUSES.has(answered.status)) {
+        const wait = retryAfterOf(answered.headers.get("retry-after"));
+        await dropped(answered);
+        throw new RendererBusyError(wait);
+      }
+      if (!answered.ok) {
+        await dropped(answered);
+        throw new Error(`the animation service answered ${answered.status}`);
+      }
+      let wire: WireResult;
+      try {
+        wire = JSON.parse(await textWithin(answered, mostBytes)) as WireResult;
+      } catch (cause) {
+        if (cause instanceof SyntaxError) throw new Error(NOT_A_RESULT);
+        throw cause;
+      }
+      return fromWire(wire);
+    } catch (cause) {
+      // (Its own words: a timeout's are the platform's, and say little.)
+      if (late.aborted && !busyOf(cause))
+        throw new Error(
+          `the animation service did not answer in ${Math.round(timeoutMs / 1000)} s`,
+        );
+      throw cause;
+    }
   };
 
 /** A review in sentences, for an assistant to read. */

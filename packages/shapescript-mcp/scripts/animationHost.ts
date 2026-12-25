@@ -6,14 +6,19 @@
 // The page reaches no network. Its requests are answered here, and only two
 // kinds are: the page itself, and the avatars' files (the bundled ones at the
 // pinned commit, and Avatar Library references). A job runs in a browser of its own, one at a time, for so long at
-// most, and the browser is closed whatever comes of it.
+// most, and the browser is closed whatever comes of it. Others wait their turn
+// in a bounded line (renderQueue.ts), and one past its bounds is refused as
+// busy without having begun.
 import puppeteer, { type Browser, type HTTPRequest } from "puppeteer";
 import {
   fromWire,
   type AnimationHost,
+  type AnimationJob,
+  type AnimationResult,
   type WireResult,
 } from "../src/animation";
 import { ANI_BASE, ANI_FILES, ANI_ORIGIN, isAvatarRef } from "../src/ani";
+import { GivenUpError, renderQueue } from "./renderQueue";
 
 const PAGE = "https://renderer.invalid/";
 const MOST_FILE_BYTES = 64 * 1024 * 1024;
@@ -43,19 +48,25 @@ export function puppeteerAnimationHost({
   page: html,
   file = fetchPinned,
   timeoutMs = 120_000,
-  mostWaiting = 4,
+  mostWaiting = 3,
+  mostWaitMs = 20_000,
 }: {
   /** dist/animation.html. */
   page: () => Promise<string>;
   /** A bundled file by name, or an Avatar Library file by its reference
    *  (the page checks its SHA-256). */
   file?: (name: string) => Promise<Uint8Array>;
+  /** The longest one job is drawn for. With `mostWaitMs` and the few seconds
+   *  a browser takes to close, under what an asker waits
+   *  (`SERVICE_TIMEOUT_MS`) and what a platform in front allows a request. */
   timeoutMs?: number;
+  /** Jobs that may wait behind the one being drawn, and how long each may
+   *  wait for its turn (renderQueue.ts). */
   mostWaiting?: number;
+  mostWaitMs?: number;
 }): AnimationHost {
   const kept = new Map<string, Uint8Array>();
-  let waiting = 0;
-  let turn: Promise<unknown> = Promise.resolve();
+  const queue = renderQueue({ mostWaiting, mostWaitMs });
 
   const answer = async (request: HTTPRequest, body: string): Promise<void> => {
     const address = request.url();
@@ -77,21 +88,39 @@ export function puppeteerAnimationHost({
     });
   };
 
-  const run: AnimationHost = async (job) => {
+  /** Closes a browser, and ends its process where it will not close: a page
+   *  busy in a loop may not let go. Never waits past the kill. */
+  const shut = async (open: Browser): Promise<void> => {
+    let kill: NodeJS.Timeout | undefined;
+    const killed = new Promise<void>((done) => {
+      kill = setTimeout(() => {
+        open.process()?.kill("SIGKILL");
+        done();
+      }, 5_000);
+    });
+    await Promise.race([open.close().catch(() => {}), killed]);
+    clearTimeout(kill);
+  };
+
+  const run = async (
+    job: AnimationJob,
+    signal: AbortSignal | undefined,
+  ): Promise<AnimationResult> => {
     const body = await html();
     let browser: Browser | undefined;
-    let timer: NodeJS.Timeout | undefined;
     let late = false;
     const work = async (): Promise<WireResult> => {
-      browser = await puppeteer.launch({
+      const launched = await puppeteer.launch({
         headless: true,
         args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
       });
+      // (Launched after the job was over: nobody else will close it.)
       if (late) {
-        await browser.close();
+        await shut(launched);
         throw new Error("timed out");
       }
-      const page = await browser.newPage();
+      browser = launched;
+      const page = await launched.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       await page.setViewport({
@@ -118,40 +147,31 @@ export function puppeteerAnimationHost({
         job,
       )) as WireResult;
     };
+    let stop: (cause: Error) => void = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+      stop = (cause) => {
+        late = true;
+        reject(cause);
+      };
+    });
+    const timer = setTimeout(
+      () => stop(new Error(`took more than ${timeoutMs / 1000} s`)),
+      timeoutMs,
+    );
+    // Whoever asked has gone: the browser is not kept for nobody.
+    const giveUp = (): void => stop(new GivenUpError());
+    signal?.addEventListener("abort", giveUp, { once: true });
     try {
-      return fromWire(
-        await Promise.race([
-          work(),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              late = true;
-              reject(new Error(`took more than ${timeoutMs / 1000} s`));
-            }, timeoutMs);
-          }),
-        ]),
-      );
+      return fromWire(await Promise.race([work(), stopped]));
     } finally {
+      late = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", giveUp);
       const open = browser as Browser | undefined;
-      if (open) {
-        // (A page busy in a loop may not let go: the process is ended.)
-        const kill = setTimeout(() => open.process()?.kill("SIGKILL"), 5_000);
-        await open.close().catch(() => {});
-        clearTimeout(kill);
-      }
+      if (open) await shut(open);
     }
   };
 
-  return async (job) => {
-    if (waiting >= mostWaiting)
-      throw new Error("the renderer is busy: try again");
-    waiting++;
-    const mine = turn.then(() => run(job));
-    turn = mine.catch(() => undefined);
-    try {
-      return await mine;
-    } finally {
-      waiting--;
-    }
-  };
+  return (job, options) =>
+    queue.run(() => run(job, options?.signal), options?.signal);
 }
