@@ -2241,9 +2241,22 @@ export class Parser {
           const node = this.parseStatementLine();
           if (node) statements.push(node);
         } else {
-          result = this.parseVectorOrExpression();
+          const written = this.parseVectorOrExpression();
+          const ended = this.current().type === TokenType.NEWLINE;
           this.skipNewlines();
-          if (this.current().type !== TokenType.RBRACE) {
+          if (this.current().type === TokenType.RBRACE) result = written;
+          // A call or a name on a line that is not the last is a statement,
+          // as it is in a block: what it builds is collected with the rest
+          // (`leaf(1)` then `leaf(2)`), and is not taken for the result.
+          else if (ended && written.type === "call")
+            statements.push({ type: "expression", value: written });
+          else if (ended && written.type === "identifier")
+            statements.push({
+              type: "customShape",
+              name: written.name,
+              properties: {},
+            });
+          else {
             throw new ParseError(
               `Function \`${name}\`: the expression it returns must be its last line`,
               this.current().line,
@@ -3144,11 +3157,12 @@ export class Parser {
   }
 
   private parseFont(): SceneNode {
-    this.advance();
+    const { line } = this.advance();
     return {
       type: "ignored",
       command: "font",
       font: this.parseVectorOrExpression(),
+      line,
     };
   }
 
@@ -3722,7 +3736,7 @@ export class Parser {
     const token = this.current();
     const option = this.textOption(token);
     if (option === "font") {
-      this.advance();
+      node.fontLine = this.advance().line;
       node.font = this.parseVectorOrExpression();
       return;
     }

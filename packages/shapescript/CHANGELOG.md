@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix four scripts read wrongly without an error: `font "Noto Serif JP" 700` (the weight after the name, or an error with the line), `glow` on a shape kept as a value or built by a function, a `motion` or `key` calling a function of its own `animate`, and shape calls on consecutive lines of a function. See LANGUAGE-FIXES.md.
+
 - Export `auroraAzimuthOf(group)`: the azimuth of a built scene's aurora as evaluated, in radians from -Z toward +X, or undefined without one. It reads numbers only and creates nothing for a GPU.
 
 - Redraw the aurora as winding layered curtains with a narrow green lower edge, tall fading rays and pink and violet accents, computed in closed form. `sky { aurora 1 }` keeps working and looks different; `aurora { intensity, curtains, altitude, spread, turbulence, rays, speed, azimuth, seed }` shapes it.

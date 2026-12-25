@@ -1535,6 +1535,8 @@ interface IkDraft {
 
 type TransformState = {
   font?: string | undefined;
+  /** The weight `font "Name" 700` gave with the name: 400 where none. */
+  fontWeight?: number | undefined;
   matrix: THREE.Matrix4;
   /** The frame this scope began in: what `orientation` as a command turns
    *  within. The enclosing block's turn is in it, and is kept. */
@@ -2589,8 +2591,13 @@ export class Converter {
       case "overlay": {
         if (this.nodeDepth > 1 || this.overlays.length >= 16)
           throw Error("Use up to 16 overlays at the root");
-        let font = this.currentTransform().font,
-          weight = 400,
+        const scope = this.currentTransform();
+        let font = scope.font,
+          // Its own `weight` line, then its `font` line's (`font "Name"
+          // 700`), then the scope's where the scope's font is the one used.
+          weight: number | undefined,
+          faceWeight = scope.fontWeight,
+          pinned = false,
           color = new THREE.Color(1, 1, 1);
         const raw: Record<string, unknown> = {};
         for (const { name, value } of node.fields) {
@@ -2600,8 +2607,12 @@ export class Converter {
             /^(align|by|order|shape|chart|\w*safe)$/.test(name)
               ? value.name
               : this.evaluator.evaluate(value);
-          if (name === "font") font = String(read);
-          else if (name === "weight") weight = this.evaluateNumber(value);
+          if (name === "font") {
+            const written = this.fontOf(read, node.line);
+            font = written.name;
+            faceWeight = written.weight;
+            pinned = written.weight !== undefined;
+          } else if (name === "weight") weight = this.evaluateNumber(value);
           else if (name === "color") color = this.glowColor(read);
           else raw[name] = read;
         }
@@ -2619,7 +2630,12 @@ export class Converter {
           raw,
           color,
           raw.text !== undefined || raw.counter !== undefined
-            ? this.textFace(font, weight)
+            ? this.textFace(
+                font,
+                weight ?? faceWeight ?? 400,
+                pinned && weight === undefined,
+                node.line,
+              )
             : undefined,
           drawn ? picture.width / picture.height : undefined,
         );
@@ -2787,11 +2803,18 @@ export class Converter {
         return null;
       case "ignored":
         if (node.font) {
-          const name = String(this.evaluator.evaluate(node.font));
-          if (this.options.fonts && Object.hasOwn(this.options.fonts, name)) {
+          const { name, weight } = this.fontOf(
+            this.evaluator.evaluate(node.font),
+            node.line,
+          );
+          const { fonts } = this.options;
+          if (fonts && Object.hasOwn(fonts, faceKey(name, weight ?? 400))) {
             this.currentTransform().font = name;
+            this.currentTransform().fontWeight = weight;
             return null;
           }
+          if (fonts && weight !== undefined)
+            throw this.noFace(name, weight, node.line);
         }
         this.warn(
           `\`${node.command}\` is not rendered by this viewer and was skipped`,
@@ -5463,7 +5486,10 @@ export class Converter {
   private convertShape(node: ShapeNode): THREE.Mesh | null {
     // Charged already, as a `shape` node in `convertNode`.
     if (node.points !== undefined)
-      return this.placeValue(this.polygonValue(node), { charged: true });
+      // (One polygon is placed as one mesh, or collected and not placed.)
+      return this.placeValue(this.polygonValue(node), {
+        charged: true,
+      }) as THREE.Mesh | null;
     return this.withShapeOptions(node.properties, () => {
       // Shared, where shapes share: a sphere's own, as a picture is laid on
       // a material by the shapes it is on (`finishTextures`).
@@ -5517,7 +5543,7 @@ export class Converter {
   private placeValue(
     value: Value,
     { charged = false } = {},
-  ): THREE.Mesh | null {
+  ): THREE.Object3D | null {
     if (this.valueSink) {
       // Captured in the current frame, as a placed shape would be: a
       // `translate` before a polygon inside `mesh { }` moves that polygon.
@@ -5547,31 +5573,67 @@ export class Converter {
         (item): item is PolygonValue =>
           isObjectValue(item) && item.kind === "polygon",
       );
-      const faces = polygons.length
-        ? geometryFromPolygons(
-            polygons,
-            polygons.some((p) => p.colors),
-          )
-        : undefined;
-      const geometry = mergeMeshGeometries([
-        ...meshes.map((mesh) => mesh.geometry),
-        ...(faces ? [faces] : []),
-      ]);
-      faces?.dispose();
-      // `placeMesh` clones, so the merged geometry is an intermediate too. A
-      // tuple of paths alone is still a path (a builder then judges its outline).
-      const path = polygons.length === 0 && meshes.every((mesh) => mesh.path);
-      const placed = this.placeMesh({
-        kind: "mesh",
-        geometry,
-        ...(path ? { path } : {}),
-      });
-      geometry.dispose();
-      return placed;
+      // One mesh, as ever, where the meshes glow alike (or not at all). A
+      // `glow` is a material's, so those that differ are a mesh for each
+      // glow, the polygons with the ones that have none: a function that
+      // builds a post and its lit lamp keeps the lamp lit.
+      const lit = new Map<string, MeshValue[]>();
+      for (const mesh of meshes) {
+        const key = glowKey(mesh.glow);
+        lit.set(key, [...(lit.get(key) ?? []), mesh]);
+      }
+      if (lit.size <= 1) return this.placeMerged(meshes, polygons);
+      if (polygons.length > 0 && !lit.has("")) lit.set("", []);
+      const group = new THREE.Group();
+      try {
+        for (const [key, part] of lit) {
+          // (The first was charged above, as the one mesh was.)
+          if (group.children.length > 0) this.chargeNode();
+          group.add(this.placeMerged(part, key === "" ? polygons : []));
+        }
+      } catch (error) {
+        disposeObject3D(group);
+        throw error;
+      }
+      return group;
     }
     throw new Error(
       "Unused value — a statement that is not a shape does nothing here; use `define` or `print`",
     );
+  }
+
+  /** Mesh values and polygons merged and placed as one mesh, in the glow the
+   *  meshes share. */
+  private placeMerged(
+    meshes: readonly MeshValue[],
+    polygons: readonly PolygonValue[],
+  ): THREE.Mesh {
+    const faces = polygons.length
+      ? geometryFromPolygons(
+          polygons,
+          polygons.some((p) => p.colors),
+        )
+      : undefined;
+    const geometry = mergeMeshGeometries([
+      ...meshes.map((mesh) => mesh.geometry),
+      ...(faces ? [faces] : []),
+    ]);
+    faces?.dispose();
+    // `placeMesh` clones, so the merged geometry is an intermediate too. A
+    // tuple of paths alone is still a path (a builder then judges its outline).
+    const path = polygons.length === 0 && meshes.every((mesh) => mesh.path);
+    const glow = meshes[0]?.glow;
+    const placed = this.placeMesh({
+      kind: "mesh",
+      geometry,
+      ...(path ? { path } : {}),
+      ...(glow === undefined ? {} : { glow }),
+      ...(meshes.some((mesh) => mesh.mixedGlow)
+        ? { mixedGlow: true as const }
+        : {}),
+    });
+    geometry.dispose();
+    return placed;
   }
 
   private transformedForCapture(value: Value): Value {
@@ -5615,7 +5677,7 @@ export class Converter {
 
   private convertExpressionStatement(
     node: ExpressionStatementNode,
-  ): THREE.Mesh | null {
+  ): THREE.Object3D | null {
     return this.placeValue(this.evaluator.evaluate(node.value));
   }
 
@@ -5623,11 +5685,22 @@ export class Converter {
    *  Its own vertex colours win over the material colour, as upstream. */
   private placeMesh(value: MeshValue): THREE.Mesh {
     const geometry = value.geometry.clone();
+    if (value.mixedGlow)
+      this.warn(
+        "A shape kept as a value has one `glow`, and this one's shapes glow differently, so it is placed with none — give them the same `glow`, or build them in a `define name { … }` block or a function, which keep each shape's own",
+      );
+    // Its own glow wins over the one in force, as its own colour does.
+    const lit = value.glow
+      ? {
+          ...cloneMaterialState(this.currentTransform().material),
+          glow: new THREE.Color(...value.glow),
+        }
+      : undefined;
     const mesh = this.makeMesh(
       geometry,
       this.createMaterial(
         { properties: {} },
-        undefined,
+        lit,
         geometry.hasAttribute("color"),
       ),
     );
@@ -5668,6 +5741,8 @@ export class Converter {
   ): {
     captured: Value[];
     geometries: THREE.BufferGeometry[];
+    /** Each geometry's `glow`, in their order: none where it has none. */
+    glows: (Point3 | undefined)[];
     name: string | undefined;
     polygons: PolygonValue[] | undefined;
     path: boolean;
@@ -5708,6 +5783,7 @@ export class Converter {
       return {
         captured,
         geometries,
+        glows: meshes.map(glowOf),
         name: single?.name || undefined,
         polygons,
         path,
@@ -5913,9 +5989,8 @@ export class Converter {
    *  merged into one geometry the script can read members of and place. A
    *  polygon block or a function that returned one is that value itself. */
   private shapeValue(node: SceneNode): Value {
-    const { captured, geometries, name, polygons, path } = this.buildScratch([
-      node,
-    ]);
+    const { captured, geometries, glows, name, polygons, path } =
+      this.buildScratch([node]);
     if (geometries.length === 0) {
       if (captured.length === 1) return at(captured, 0);
       if (captured.length > 1) return captured;
@@ -5924,12 +5999,17 @@ export class Converter {
     const geometry = mergeMeshGeometries(geometries);
     geometries.forEach((part) => part.dispose());
     this.chargeRetained(geometry);
+    // One geometry, so one material: the glow all its meshes share.
+    const glow = glows[0];
+    const mixed = glows.some((each) => glowKey(each) !== glowKey(glow));
     return {
       kind: "mesh",
       geometry,
       ...(name === undefined ? {} : { name }),
       ...(polygons === undefined ? {} : { polygons }),
       ...(path ? { path } : {}),
+      ...(glow === undefined || mixed ? {} : { glow }),
+      ...(mixed ? { mixedGlow: true as const } : {}),
     };
   }
 
@@ -5938,7 +6018,7 @@ export class Converter {
   private callShapeFunction(fn: FunctionValue, args: Value[]): Value {
     const { params = [], body = [], value, name } = fn.definition;
     return this.evaluator.withArguments(params, args, () => {
-      const { captured, geometries, path } = this.buildScratch(
+      const { captured, geometries, glows, path } = this.buildScratch(
         body,
         (values) => {
           // A shape the body ends with is placed where the body's transforms
@@ -5949,10 +6029,16 @@ export class Converter {
             );
         },
       );
-      for (const geometry of geometries) {
+      geometries.forEach((geometry, index) => {
         this.chargeRetained(geometry);
-        captured.push({ kind: "mesh", geometry, ...(path ? { path } : {}) });
-      }
+        const glow = glows[index];
+        captured.push({
+          kind: "mesh",
+          geometry,
+          ...(path ? { path } : {}),
+          ...(glow === undefined ? {} : { glow }),
+        });
+      });
       if (captured.length === 0)
         throw new Error(`Function \`${name}\` produced no value`);
       return captured.length === 1 ? at(captured, 0) : captured;
@@ -7200,6 +7286,7 @@ export class Converter {
     const current = this.currentTransform();
     this.transformStack.push({
       font: current.font,
+      fontWeight: current.fontWeight,
       matrix: current.matrix.clone(),
       base: current.matrix.clone(),
       material: cloneMaterialState(current.material),
@@ -8106,17 +8193,54 @@ export class Converter {
     );
   }
 
-  private textFace(name: string | undefined, weight: number) {
+  /** `strict`: the face was asked for by name and weight together (`font
+   *  "Noto Serif JP" 700`), so a viewer with fonts and not that one says so
+   *  with the line, and does not draw the text in the built-in font's "?". */
+  private textFace(
+    name: string | undefined,
+    weight: number,
+    strict = false,
+    line?: number,
+  ) {
     if (weight !== 400 && weight !== 700) throw Error("Use weight 400 or 700");
     if (!name) return undefined;
-    const key = name + (weight === 700 ? " 700" : "");
+    const key = faceKey(name, weight);
     const face =
       this.options.fonts && Object.hasOwn(this.options.fonts, key)
         ? this.options.fonts[key]
         : undefined;
+    if (!face && strict && this.options.fonts)
+      throw this.noFace(name, weight, line);
     if (!face)
       this.warn("`font` is not rendered by this viewer and was skipped");
     return face;
+  }
+
+  /** A `font`'s value: a name, or a name and its weight (`font "Noto Serif
+   *  JP" 700`). The two were once joined into the name of no font
+   *  ("Noto Serif JP,700"), and the text drawn in the built-in one. */
+  private fontOf(
+    value: Value,
+    line: number | undefined,
+  ): { name: string; weight?: number } {
+    if (!Array.isArray(value)) return { name: String(value) };
+    const [name, weight] = value;
+    if (value.length !== 2 || typeof name !== "string")
+      throw Error(
+        `\`font\`${lineOf(line)} takes a name in quotes and, after it, a weight of 400 or 700 — \`font "Noto Serif JP" 700\``,
+      );
+    if (typeof weight !== "number" || (weight !== 400 && weight !== 700))
+      throw Error(
+        `\`font "${name}"\`${lineOf(line)} takes a weight of 400 or 700, not ${printable(weight as Value)}`,
+      );
+    return { name, weight };
+  }
+
+  private noFace(name: string, weight: number, line: number | undefined) {
+    const known = Object.keys(this.options.fonts ?? {});
+    return Error(
+      `\`font "${name}" ${weight}\`${lineOf(line)}: this viewer has no such face, and its text would be drawn as "?" — ${known.length ? `it has ${known.map((each) => `"${each}"`).join(", ")} (a name ending in 700 is that font's bold)` : "it has no fonts"}`,
+    );
   }
 
   /** `text`: laid out from the origin (see `layoutText`). Inside a builder or
@@ -8125,11 +8249,19 @@ export class Converter {
    *  draws paths. `size` scales it — upstream's line height is one unit. */
   private convertText(node: TextNode): THREE.Object3D | null {
     return this.withShapeOptions(node.properties, () => {
+      // The block's own `font` line, with the weight written after the name
+      // (`font "Noto Serif JP" 700`); else the scope's, as its command gave
+      // it. A `weight` line of the block's own is over either.
+      const scope = this.currentTransform();
+      const written = node.font
+        ? this.fontOf(this.evaluator.evaluate(node.font), node.fontLine)
+        : undefined;
+      const faceWeight = written ? written.weight : scope.fontWeight;
       const face = this.textFace(
-        node.font
-          ? String(this.evaluator.evaluate(node.font))
-          : this.currentTransform().font,
-        node.weight ? this.evaluateNumber(node.weight) : 400,
+        written ? written.name : scope.font,
+        node.weight ? this.evaluateNumber(node.weight) : (faceWeight ?? 400),
+        written?.weight !== undefined && !node.weight,
+        node.fontLine,
       );
       const layout = layoutText(this.textOf(node), {
         face,
@@ -10232,7 +10364,8 @@ export class Converter {
               ...(motion ? { motion } : {}),
               keys,
               properties: {},
-              children: [],
+              // (Its own functions, which its formulas may call.)
+              children: children.filter(isFunctionDefine),
             },
             refuse,
           )
@@ -11474,6 +11607,26 @@ export class Converter {
    *  `size` and above 0. A channel the block also places with a line of its
    *  own is refused: one of the two says where it is. */
   private animateChannels(
+    node: AnimateLines,
+    refuse: (why: string) => Error,
+  ): Partial<Record<PoseChannelName, PoseChannel>> {
+    // The lines are read before the block's statements run, so the functions
+    // the block itself defines (`define sway(t) { … }` beside its `motion`)
+    // are declared for the reading, in a scope that ends with it. Functions
+    // only: declaring one runs nothing, where a value's `define` may draw a
+    // `rnd` or build a shape, and is the statements' to run, once.
+    const own = node.children.filter(isFunctionDefine);
+    if (own.length === 0) return this.readAnimateChannels(node, refuse);
+    this.symbols.pushScope();
+    try {
+      for (const define of own) this.evaluator.define(define);
+      return this.readAnimateChannels(node, refuse);
+    } finally {
+      this.symbols.popScope();
+    }
+  }
+
+  private readAnimateChannels(
     node: AnimateLines,
     refuse: (why: string) => Error,
   ): Partial<Record<PoseChannelName, PoseChannel>> {
@@ -13921,6 +14074,35 @@ function isShapeValue(value: Value): value is MeshValue | PolygonValue {
  *  (a lathe, a polygon list, a CSG result) combine. The inputs are not
  *  touched (each is cloned first), so the caller disposes the ones it owns;
  *  the result is always a new geometry. */
+/** A host's face of a font: its name, and ` 700` after it for the bold. */
+function faceKey(name: string, weight: number): string {
+  return name + (weight === 700 ? " 700" : "");
+}
+
+/** `define name(a b) { … }`, among a block's statements. */
+function isFunctionDefine(node: SceneNode): node is DefineNode {
+  return node.type === "define" && node.params !== undefined;
+}
+
+/** The `glow` a mesh is drawn with, for a shape kept as a value: none where
+ *  it has none (black is none) or where its materials differ. */
+function glowOf(mesh: THREE.Mesh): Point3 | undefined {
+  const glows = materialsOf(mesh).map(
+    (material) => (material as Partial<THREE.MeshStandardMaterial>).emissive,
+  );
+  const first = glows[0];
+  if (!first?.isColor || (first.r === 0 && first.g === 0 && first.b === 0))
+    return undefined;
+  return glows.every((each) => each?.isColor === true && each.equals(first))
+    ? [first.r, first.g, first.b]
+    : undefined;
+}
+
+/** Tells one `glow` from another, and from none. */
+function glowKey(glow: Point3 | undefined): string {
+  return glow?.join(" ") ?? "";
+}
+
 /** A mesh's geometry with the colour its material was given baked in as
  *  vertex colours, so the shape keeps it once it is only a value. A mesh
  *  drawn in the default colour stays uncoloured and takes the colour in force
