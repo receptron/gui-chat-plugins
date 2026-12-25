@@ -496,6 +496,12 @@ import { terrainSurface } from "./terrain";
 import { turf } from "./turf";
 import { nature } from "./nature";
 import {
+  MAX_TRAIL_CLOTHS,
+  trailCloth,
+  trailEffect,
+  type TrailCloth,
+} from "./trailCloth";
+import {
   POSTPROCESS_LOOKS,
   type Postprocess,
   type PostprocessLook,
@@ -1852,6 +1858,8 @@ export class Converter {
   private natureCount = 0;
   private individualKiawe = 0;
   private readonly naturalEffects: PoseEffect[] = [];
+  /** Each `cloth` in an `attach` (`trailCloth.ts`), and its line. */
+  private readonly trails: { cloth: TrailCloth; line?: number }[] = [];
   private overlays: Caption[] = [];
   private postprocess?: Postprocess;
   private background: RGBA | undefined;
@@ -2617,6 +2625,25 @@ export class Converter {
         this.handleDialogue(node);
         return null;
       case "nature": {
+        // In an `attach`, a `cloth` is a strip its bone trails behind it.
+        if (node.kind === "cloth" && this.attaching) {
+          if (this.trails.length >= MAX_TRAIL_CLOTHS)
+            throw Error(
+              `cloth${lineOf(node.line)} use up to ${MAX_TRAIL_CLOTHS} in the \`attach\` blocks of a model`,
+            );
+          const cloth = trailCloth(node.fields, (...args) =>
+            this.fieldNumbers(...args),
+          );
+          this.chargeAllocated(
+            cloth.object.geometry.getAttribute("position").count,
+          );
+          this.applyCurrentTransform(cloth.object);
+          this.trails.push({
+            cloth,
+            ...(node.line === undefined ? {} : { line: node.line }),
+          });
+          return cloth.object;
+        }
         // A single compact kiawe has 1452 triangles. Allow individually
         // positioned trees without relaxing the limit for forests or effects.
         const compact =
@@ -12111,12 +12138,15 @@ export class Converter {
             channel.times[channel.times.length - 1] ?? 0,
           );
     motion = this.holdForVrmLines(root, kept, motion);
+    // (Filled below, once every track is known; read at each seek.)
+    const trailTracks = new Map<THREE.Object3D, PoseTrack>();
     const effects = [
       // (First: what follows the bones reads them where these have them.)
       ...this.finishAims(root, motion, kept),
       ...this.finishParticles(root, motion, kept),
       ...this.finishFaces(root, motion),
       ...this.naturalEffects,
+      ...this.finishTrails(root, trailTracks),
     ];
     // A timed title may outlast all 3D motion. Hold the last pose until then.
     const titlesEnd = Math.max(0, ...this.overlays.map(overlayEnd));
@@ -12124,6 +12154,8 @@ export class Converter {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
         secondaryTracks(model, kept, motion, weight),
       );
+      for (const track of [...kept, ...secondary])
+        trailTracks.set(track.target, track);
       setAnimation(root, [...kept, ...secondary], effects, titlesEnd);
     }
     this.finishFormation(root);
@@ -12139,6 +12171,24 @@ export class Converter {
       kept.some((track) => track.turn && !this.boneTracks.has(track))
     )
       scriptPhysics.set(root, this.physics.result);
+  }
+
+  /** The `cloth`s of `attach` blocks whose strips are in the model: each an
+   *  effect that stands it behind its bone. One that is not stays as it
+   *  rests, and is said. */
+  private finishTrails(
+    root: THREE.Group,
+    tracks: ReadonlyMap<THREE.Object3D, PoseTrack>,
+  ): PoseEffect[] {
+    return this.trails.flatMap(({ cloth, line }) => {
+      let top: THREE.Object3D = cloth.object;
+      while (top.parent) top = top.parent;
+      if (top === root) return [trailEffect(cloth, root, tracks)];
+      this.warn(
+        `\`cloth\`${lineOf(line)} does not trail: it is inside a block that makes one shape of what it holds, or copies it, and stays as it rests`,
+      );
+      return [];
+    });
   }
 
   /** What the `formation` came to: the names it placed no rig of, how near
