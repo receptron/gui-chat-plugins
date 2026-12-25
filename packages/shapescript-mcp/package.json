@@ -35,8 +35,8 @@
   },
   "dependencies": {
     "@gui-chat-plugin/mcp-site": "^0.1.0",
-    "@gui-chat-plugin/shapescript": "^8.17.0",
-    "gui-chat-protocol": "^2.3.0",
+    "@gui-chat-plugin/shapescript": "^8.18.0",
+    "gui-chat-protocol": "^2.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
@@ -44,7 +44,7 @@
     "@modelcontextprotocol/core": "2.0.0",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@types/three": "^0.187.0",
-    "esbuild": "~0.28.0",
+    "esbuild": "~0.28.2",
     "puppeteer": "^25.19.0"
   },
   "license": "MIT",

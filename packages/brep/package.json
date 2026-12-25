@@ -37,7 +37,7 @@
   "dependencies": {
     "@gui-chat-plugin/common": "^0.1.0",
     "@types/three": "^0.187.0",
-    "replicad": "^1.2.1",
+    "replicad": "^1.2.2",
     "replicad-opencascadejs": "^1.2.1",
     "three": "^0.187.0"
   },
@@ -46,9 +46,9 @@
     "vue": "^3.5.0"
   },
   "devDependencies": {
-    "gui-chat-protocol": "^2.3.0",
-    "vue": "^3.5.47",
-    "vue-tsc": "^3.3.14"
+    "gui-chat-protocol": "^2.3.1",
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.4"
   },
   "license": "MIT",
   "homepage": "https://github.com/receptron/gui-chat-plugins/tree/main/packages/brep#readme",
