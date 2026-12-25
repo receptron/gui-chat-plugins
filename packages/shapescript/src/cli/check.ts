@@ -18,6 +18,7 @@ import { disposeObject3D } from "../shapescript/dispose";
 import { parseShapeScript } from "../shapescript/parser";
 import { animationOf } from "../shapescript/pose";
 import { shapeReportOf } from "../shapescript/report";
+import type { TextureAssets } from "../shapescript/textures";
 import {
   astToThreeJS,
   sceneInfoOf,
@@ -113,11 +114,14 @@ function failureOf(script: string, cause: unknown): CheckFailed {
 }
 
 /** The model of a script, without its pictures. Throws a `ScriptError`.
- *  `parsed` is told when the script is read and the model not yet made. */
+ *  `parsed` is told when the script is read and the model not yet made.
+ *  `textures` are the pictures this one build may name, in place of the
+ *  package-wide set (`setTextureAssets`), which no build here changes. */
 export function buildScene(
   script: string,
   fonts?: FontFaces,
   parsed?: () => void,
+  textures?: TextureAssets,
 ): THREE.Group {
   try {
     const ast = parseShapeScript(script);
@@ -125,6 +129,7 @@ export function buildScene(
     return astToThreeJS(ast, {
       drawTextures: false,
       ...(fonts ? { fonts } : {}),
+      ...(textures ? { textures } : {}),
     });
   } catch (cause) {
     throw new ScriptError(failureOf(script, cause));
@@ -135,8 +140,9 @@ export function buildScene(
 export function sceneOf(
   script: string,
   fonts?: FontFaces,
+  textures?: TextureAssets,
 ): { info: ShapeScriptSceneInfo; duration: number } {
-  const model = buildScene(script, fonts);
+  const model = buildScene(script, fonts, undefined, textures);
   try {
     return {
       info: sceneInfoOf(model),
@@ -174,11 +180,15 @@ export function heldBytes(): number {
   return heapUsed + arrayBuffers;
 }
 
-export function checkScript(script: string, fonts?: FontFaces): CheckResult {
+export function checkScript(
+  script: string,
+  fonts?: FontFaces,
+  textures?: TextureAssets,
+): CheckResult {
   const before = heldBytes();
   let model: THREE.Group;
   try {
-    model = buildScene(script, fonts);
+    model = buildScene(script, fonts, undefined, textures);
   } catch (error) {
     if (error instanceof ScriptError) return error.failed;
     throw error;

@@ -49,6 +49,22 @@ On `share.mulmocast.com`:
 `POST` also takes `id` (a new version of an avatar of yours), `visibility`, `license` and
 `rights=1`.
 
+### The part catalog: `/api/mulmo3d/parts`
+
+`GET /api/mulmo3d/parts` is the reusable parts (shapes and shaders) for a reader that is not an MCP
+host, the Mulmo3D CLI for one: no sign-in, read only, JSON.
+
+| Address                                                 | What                                                       |
+| ------------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /api/mulmo3d/parts?query=…&kind=shader&category=…` | `{ parts }`: what `search_parts` answers (each optional)   |
+| `GET /api/mulmo3d/parts?ref=author%2Fslug%401.0`        | That exact version, flat, with `block` and maybe `texture` |
+
+`texture` is there for a textured part only, as `data:image/png;base64,…`. A mistake is
+`{ "error": "…" }` (400 for what was asked, 404 for a part that is not available). It is
+[`shapescript-mcp`'s `partsCatalog`](../shapescript-mcp#the-catalog-over-http-partscatalog), which
+reads as `search_parts` and `get_part` do: a hidden work's part, one off its maker's page and a
+blocked maker's are not there, and no draft or storage key is told. Answers are `no-store`.
+
 ### The Mulmo3D CLI: `/mulmo3d/…`
 
 `/mulmo3d/mulmo3d.mjs`, `/mulmo3d/SKILL.md` and `/mulmo3d/manifest.json` are static files

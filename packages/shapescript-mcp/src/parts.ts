@@ -26,6 +26,17 @@ const annotations = {
   openWorldHint: false,
 };
 const KINDS = ["shape", "shader"];
+/** A mistake in what was asked of the catalog (400), or a part that is not
+ *  there for whoever asks (404): what the catalog over HTTP (./partsApi)
+ *  answers it with. */
+export class PartError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404,
+  ) {
+    super(message);
+  }
+}
 export const partTools = [
   {
     name: "search_parts",
@@ -129,7 +140,7 @@ export async function searchParts(db: Database, args: Record<string, unknown>) {
     category = String(args.category ?? "").trim(),
     kind = String(args.kind ?? "");
   if (kind && !KINDS.includes(kind))
-    throw Error('kind is "shape" or "shader". Omit it for both.');
+    throw new PartError('kind is "shape" or "shader". Omit it for both.', 400);
   const rows = await db
     .prepare(
       `SELECT w.id,json_remove(w.part,'$.block','$.options') AS data` +
@@ -150,12 +161,15 @@ export async function getPart(db: Database, ref: unknown) {
     typeof ref === "string" &&
     /^([a-z0-9_]{1,15}\/[a-z0-9-]{1,60})@([1-9]\d{0,4})\.0$/i.exec(ref);
   if (!match)
-    throw Error("Use an exact part version, e.g. author/golf-cart@1.0");
+    throw new PartError(
+      "Use an exact part version, e.g. author/golf-cart@1.0",
+      400,
+    );
   const row = await db
     .prepare("SELECT w.id,p.data" + visible + " AND p.path=? AND p.version=?")
     .bind(match[1], Number(match[2]))
     .first<{ id: string; data: string }>();
-  if (!row) throw Error("No available part " + ref);
+  if (!row) throw new PartError("No available part " + ref, 404);
   const part: Part = JSON.parse(row.data);
   return {
     part,

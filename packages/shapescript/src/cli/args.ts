@@ -42,6 +42,8 @@ export interface CliOptions {
   /** The `.shape` file, as written. */
   file: string;
   json: boolean;
+  /** Ask nothing of the network: an imported part comes from the cache. */
+  offline: boolean;
   out?: string;
   time?: number;
   times?: number[];
@@ -69,6 +71,8 @@ Usage:
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
+  mulmo3d search "ocean waves" [--kind shape|shader] [--category nature] [--json]
+  mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
   mulmo3d setup [--install]
   mulmo3d docs [topic]
@@ -90,6 +94,10 @@ Commands:
           Time the script: its build in Node, the browser's startup, the first
           frame and each frame after it (at --times), with memory, counts and
           what takes longest. Writes nothing.
+  search  List published parts (shapes and shaders) that match a query, each
+          with its exact version, from share.mulmocast.com.
+  fetch   Get one part by its exact version and keep it in the local cache:
+          its licence, its options and the import line that uses it.
   doctor  Say what this machine has of what the commands need: Node,
           puppeteer and its Chromium, WebGL 2, ffmpeg, and the font pages of
           --fonts.
@@ -117,8 +125,16 @@ Options:
   --depth-range <near>,<far>
                        render --pass depth: the depths the greys are spread
                        between, so the frames of --times share one scale.
-  --json               check, inspect, benchmark, doctor: answer as JSON.
+  --json               check, inspect, benchmark, doctor, search, fetch:
+                       answer as JSON.
+  --offline            Ask nothing of the network: an imported part must be
+                       in the cache already (mulmo3d fetch), and search fails.
   -h, --help           Show this help.
+
+A script's import "author/slug@1.0" as Alias lines are resolved before any
+command reads it: each part is fetched once from share.mulmocast.com and kept
+in MULMO3D_CACHE_DIR, or this user's cache directory. A script with no import
+asks nothing of the network, and --offline never does.
 
 check and audio need nothing but Node 22 or later. render, inspect, movie and
 benchmark's frames need Puppeteer 25 and a browser: mulmo3d setup --install
@@ -147,6 +163,7 @@ const VALUED: Record<string, readonly Command[]> = {
 };
 const FLAGS: Record<string, readonly Command[]> = {
   json: ["check", "inspect", "benchmark"],
+  offline: COMMANDS,
 };
 
 /** The longest motion the engine plays, in seconds. */
@@ -238,6 +255,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     command,
     file,
     json: flags.has("json"),
+    offline: flags.has("offline"),
     fps: 24,
     start: 0,
     width: 1280,

@@ -21,6 +21,8 @@ import {
 import {
   serve,
   shapeKind,
+  partsCatalog,
+  PARTS_API,
   type McpEnv,
 } from "@gui-chat-plugin/shapescript-mcp";
 import type { AvatarBucket } from "./avatars";
@@ -186,6 +188,14 @@ export async function answer(
       return new Response(null, { status: 404, headers });
     return Response.json(draft, { headers });
   }
+  // The part catalog, for a reader that is no MCP host (the Mulmo3D CLI):
+  // what `search_parts` and `get_part` answer anybody, asked of nobody in
+  // particular. No sign-in, and nothing a signed-in reader would get more of.
+  if (path === PARTS_API)
+    return partsCatalog(request, {
+      ...(rest.db ? { db: rest.db } : {}),
+      ...(rest.textureStore ? { textureStore: rest.textureStore } : {}),
+    });
   if (path === YOMISCRIPT)
     return yomiscript
       ? voice(request, yomiscript)

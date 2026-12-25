@@ -1,4 +1,4 @@
-import { sharedViewMap } from "@gui-chat-plugin/shapescript-mcp";
+import { sharedViewMap, encodePng } from "@gui-chat-plugin/shapescript-mcp";
 import {
   textureResponse,
   sweepTextures,
@@ -1449,5 +1449,326 @@ describe("the site, handed a renderer", () => {
       assert.match(JSON.stringify(reviewed.result), /no browser/, address);
     }
     assert.equal(asked, 0);
+  });
+});
+
+describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
+  const API = `${SHARE}/api/mulmo3d/parts`;
+  /** A site with somewhere to keep a part's picture, and Alice's host. */
+  async function catalog() {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    await connected(db);
+    const kept = new Map<string, Uint8Array>();
+    const env: ShareEnv = {
+      ...envOf(db),
+      textureStore: {
+        origin: SHARE,
+        allow: async () => true,
+        convert: async () => {
+          throw Error("unexpected conversion");
+        },
+        save: async () => {
+          throw Error("unexpected draft");
+        },
+        read: async () => null,
+        publish: async (key, bytes) => {
+          kept.set(key, bytes);
+        },
+        shared: async (key) => kept.get(key) ?? null,
+      },
+    };
+    const share = async (args: Record<string, unknown>) => {
+      const { result } = await rpc(env, `${SHARE}/mcp/mulmo3d`, "tools/call", {
+        name: "share_shapescript",
+        arguments: { ...args, acceptLicense: true },
+      });
+      assert.notEqual(result.isError, true, JSON.stringify(result.content));
+      return result.structuredContent as { id: string; partRef: string };
+    };
+    /** Asked as anybody: no token and no cookie. */
+    const read = async (query: string, init?: RequestInit) => {
+      const answered = await answer(new Request(API + query, init), env);
+      const text = await answered.text();
+      return {
+        status: answered.status,
+        headers: answered.headers,
+        text,
+        body: JSON.parse(text) as Record<string, unknown>,
+      };
+    };
+    return { db, env, kept, share, read };
+  }
+  const BALL =
+    'export define Ball {\n option tint #ffffff\n sphere {\n  color tint\n  texture "texture.png"\n }\n}\nBall';
+  const FROST =
+    "export define Frost shader {\n color .8 .9 1\n roughness .2\n}\nsphere {\n material Frost\n}";
+  const pngOf = async (fill: number) =>
+    encodePng(new Uint8Array(32).fill(fill), 4, 2, 4);
+  const withMap = (png: Uint8Array) => ({
+    textures: [
+      { name: "texture.png", data: Buffer.from(png).toString("base64") },
+    ],
+  });
+  const refsOf = (body: Record<string, unknown>) =>
+    (body.parts as { ref: string }[]).map((part) => part.ref);
+
+  it("searches what search_parts finds, for anybody, and tells no key", async () => {
+    const { env, share, read } = await catalog();
+    const png = await pngOf(80);
+    const ball = await share({
+      title: "A ball",
+      script: BALL,
+      part: { name: "Ball", category: "Toys", tags: ["round"] },
+      ...withMap(png),
+    });
+    const frost = await share({
+      title: "Frost",
+      script: FROST,
+      part: { name: "Frost", category: "Ice" },
+    });
+    assert.equal(ball.partRef, "Alice_3D/ball@1.0");
+    assert.equal(frost.partRef, "Alice_3D/frost@1.0");
+
+    const all = await read("");
+    assert.equal(all.status, 200);
+    assert.match(all.headers.get("content-type") ?? "", /application\/json/);
+    assert.equal(all.headers.get("cache-control"), "no-store");
+    assert.deepEqual(refsOf(all.body).sort(), [ball.partRef, frost.partRef]);
+    // The same answer as the tool's, word for word.
+    const told = await rpc(env, `${SHARE}/mcp/mulmo3d`, "tools/call", {
+      name: "search_parts",
+      arguments: {},
+    });
+    assert.deepEqual(
+      all.body.parts,
+      (told.result.structuredContent as { parts: unknown }).parts,
+    );
+    assert.deepEqual(refsOf((await read("?kind=shader")).body), [
+      frost.partRef,
+    ]);
+    assert.deepEqual(refsOf((await read("?query=round&kind=shape")).body), [
+      ball.partRef,
+    ]);
+    assert.deepEqual(refsOf((await read("?category=ice")).body), [
+      frost.partRef,
+    ]);
+    assert.deepEqual(refsOf((await read("?query=frost&kind=shape")).body), []);
+    // Listed, never written out: no lines of a part, no key of its picture.
+    assert.doesNotMatch(all.text, /permanent\/|textureKey|"block"|roughness/);
+    const [found] = (await read("?query=ball")).body.parts as Record<
+      string,
+      unknown
+    >[];
+    assert.deepEqual(found, {
+      ref: ball.partRef,
+      textured: true,
+      name: "Ball",
+      kind: "shape",
+      category: "Toys",
+      tags: ["round"],
+      author: "Alice_3D",
+      license: "CC BY 4.0",
+      workId: ball.id,
+      usage: `import "${ball.partRef}" as Ball\nBall`,
+    });
+
+    const wrong = await read("?kind=aurora");
+    assert.equal(wrong.status, 400);
+    assert.match(String(wrong.body.error), /kind is "shape" or "shader"/);
+    assert.equal((await read("?query=" + "a".repeat(201))).status, 400);
+    const posted = await read("", { method: "POST", body: "{}" });
+    assert.equal(posted.status, 405);
+    assert.equal(typeof posted.body.error, "string");
+  });
+
+  it("answers an exact version flat, with its lines and its picture", async () => {
+    const { env, share, read, kept } = await catalog();
+    const png = await pngOf(80);
+    const ball = await share({
+      title: "A ball",
+      script: BALL,
+      part: { name: "Ball", category: "Toys" },
+      ...withMap(png),
+    });
+    const frost = await share({
+      title: "Frost",
+      script: FROST,
+      part: { name: "Frost" },
+    });
+    const one = await read("?ref=" + encodeURIComponent(ball.partRef));
+    assert.equal(one.status, 200);
+    assert.deepEqual(
+      Object.keys(one.body).sort(),
+      [
+        "author",
+        "block",
+        "category",
+        "kind",
+        "license",
+        "name",
+        "options",
+        "ref",
+        "tags",
+        "texture",
+        "textured",
+        "usage",
+        "workId",
+      ].sort(),
+    );
+    assert.equal(one.body.ref, ball.partRef);
+    assert.match(String(one.body.block), /^\{[\s\S]*texture "texture\.png"/);
+    // As `get_part` describes it, field for field.
+    const told = (
+      await rpc(env, `${SHARE}/mcp/mulmo3d`, "tools/call", {
+        name: "get_part",
+        arguments: { ref: ball.partRef },
+      })
+    ).result.structuredContent as Record<string, unknown>;
+    assert.deepEqual(
+      (one.body.options as { name: string }[]).map((option) => option.name),
+      ["tint"],
+    );
+    for (const name of Object.keys(one.body))
+      if (name !== "block" && name !== "texture")
+        assert.deepEqual(one.body[name], told[name], name);
+    const texture = String(one.body.texture);
+    assert.ok(texture.startsWith("data:image/png;base64,"));
+    assert.deepEqual(
+      new Uint8Array(Buffer.from(texture.split(",")[1] ?? "", "base64")),
+      png,
+    );
+    assert.doesNotMatch(one.text, /permanent\/|textureKey/);
+
+    // A part with no picture has no `texture`, and a shader its own lines.
+    const plain = await read("?ref=" + encodeURIComponent(frost.partRef));
+    assert.equal(plain.status, 200);
+    assert.equal("texture" in plain.body, false);
+    assert.equal("textured" in plain.body, false);
+    assert.equal(plain.body.shader, "material");
+    assert.match(String(plain.body.block), /roughness \.2/);
+
+    // A newer version: the search lists it alone, and the pinned one stays.
+    const again = await share({
+      title: "A ball",
+      script: BALL.replace("#ffffff", "#ff0000"),
+      part: { name: "Ball", category: "Toys" },
+      update: ball.id,
+      ...withMap(await pngOf(160)),
+    });
+    assert.equal(again.partRef, "Alice_3D/ball@2.0");
+    assert.deepEqual(refsOf((await read("?query=ball")).body), [
+      "Alice_3D/ball@2.0",
+    ]);
+    const pinned = await read("?ref=Alice_3D%2Fball%401.0");
+    assert.equal(pinned.body.texture, texture);
+    assert.match(String(pinned.body.block), /#ffffff/);
+    const newer = await read("?ref=Alice_3D%2Fball%402.0");
+    assert.notEqual(newer.body.texture, texture);
+    assert.match(String(newer.body.block), /#ff0000/);
+
+    // Exact versions only.
+    for (const ref of [
+      "Alice_3D/ball",
+      "Alice_3D/ball@1",
+      "Alice_3D/ball@latest",
+      "Alice_3D/ball@1.1",
+      "",
+    ]) {
+      const refused = await read("?ref=" + encodeURIComponent(ref));
+      assert.equal(refused.status, 400, ref);
+      assert.match(String(refused.body.error), /exact part version/);
+    }
+    const none = await read("?ref=Alice_3D%2Fball%403.0");
+    assert.equal(none.status, 404);
+    assert.deepEqual(none.body, {
+      error: "No available part Alice_3D/ball@3.0",
+    });
+
+    // A picture that is gone: no part without it, and nothing of where it was.
+    kept.clear();
+    const bare = await read("?ref=Alice_3D%2Fball%402.0");
+    assert.equal(bare.status, 404);
+    assert.deepEqual(Object.keys(bare.body), ["error"]);
+    assert.doesNotMatch(bare.text, /permanent\//);
+    assert.equal((await read("?ref=Alice_3D%2Ffrost%401.0")).status, 200);
+  });
+
+  it("has nothing hidden, off its maker's page, blocked, deleted or drafted", async () => {
+    const { db, share, read } = await catalog();
+    const ball = await share({
+      title: "A ball",
+      script: BALL,
+      part: { name: "Ball" },
+      ...withMap(await pngOf(80)),
+    });
+    const ref = "?ref=" + encodeURIComponent(ball.partRef);
+    const seen = async () => [
+      (await read(ref)).status,
+      refsOf((await read("")).body).length,
+    ];
+    assert.deepEqual(await seen(), [200, 1]);
+    // What was shared with no part, off the page, and a draft: never here.
+    const everything = (await read("")).text + (await read(ref)).text;
+    assert.doesNotMatch(
+      everything,
+      /bbbbbbbbbb|aaaaaaaaaa|dddddddddddd|draft/i,
+    );
+
+    const set = (sql: string) => db.raw.prepare(sql).run();
+    // Hidden by moderation, and back.
+    set("UPDATE works SET hidden=1");
+    assert.deepEqual(await seen(), [404, 0]);
+    assert.deepEqual((await read(ref)).body, {
+      error: "No available part " + ball.partRef,
+    });
+    set("UPDATE works SET hidden=0");
+    assert.deepEqual(await seen(), [200, 1]);
+    // Taken off its maker's page.
+    set("UPDATE works SET listed=0");
+    assert.deepEqual(await seen(), [404, 0]);
+    set("UPDATE works SET listed=1");
+    // Its maker blocked.
+    set("UPDATE users SET blocked=1");
+    assert.deepEqual(await seen(), [404, 0]);
+    set("UPDATE users SET blocked=0");
+    assert.deepEqual(await seen(), [200, 1]);
+    // Shared again as an ordinary work: no longer a part, at any version.
+    await share({
+      title: "A ball",
+      script: BALL,
+      update: ball.id,
+      ...withMap(await pngOf(80)),
+    });
+    assert.deepEqual(await seen(), [404, 0]);
+  });
+
+  it("is told to an assistant where the CLI is handed out, and only there", async () => {
+    const { env } = await catalog();
+    const told = async (given: ShareEnv) =>
+      String(
+        (await rpc(given, `${SHARE}/mcp/mulmo3d`, "initialize")).result
+          .instructions,
+      );
+    const lines = (await told({ ...env, cli: { manifest: async () => null } }))
+      .split("\n")
+      .filter((line) => line.includes("/api/mulmo3d/parts"));
+    assert.equal(lines.length, 1);
+    const [line] = lines as [string];
+    assert.match(line, /resolves a pinned import/);
+    assert.match(line, /local cache and builds offline/);
+    assert.match(line, /search the catalog and fetch a part/);
+    assert.match(line, /Keep the import line/);
+    assert.match(line, /CLI from before/);
+    assert.doesNotMatch(await told(env), /api\/mulmo3d\/parts/);
+  });
+
+  it("is not there on a site with no database", async () => {
+    const answered = await answer(new Request(API), {
+      shapescriptView: async () => VIEW,
+      origin: SHARE,
+    });
+    assert.equal(answered.status, 404);
+    assert.equal(typeof (await answered.json()).error, "string");
   });
 });

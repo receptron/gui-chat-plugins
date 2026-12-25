@@ -9,6 +9,7 @@
 import type { FontFaces } from "../render/fonts";
 import { disposeObject3D } from "../shapescript/dispose";
 import type { ShapeScriptUsage } from "../shapescript/diagnostics";
+import type { TextureAssets } from "../shapescript/textures";
 import {
   buildScene,
   heldBytes,
@@ -195,6 +196,11 @@ async function timeFrames(
 export interface BenchmarkOptions {
   script: string;
   fonts?: FontFaces;
+  /** `texture.png`, as a PNG data URL: an imported part's picture. */
+  texture?: string;
+  /** The pictures the build in Node may name (it draws none): this build's
+   *  alone, in place of the package-wide set. */
+  textures?: TextureAssets;
   width: number;
   height: number;
   /** The times to draw: `defaultTimes` of the motion without them. */
@@ -212,14 +218,19 @@ export interface BenchmarkOptions {
 export async function benchmarkScript(
   options: BenchmarkOptions,
 ): Promise<BenchmarkResult> {
-  const { script, fonts, width, height } = options;
+  const { script, fonts, texture, width, height } = options;
   const now = options.now ?? (() => performance.now());
   const before = heldBytes();
   const started = now();
   let parsedAt = started;
-  const model = buildScene(script, fonts, () => {
-    parsedAt = now();
-  });
+  const model = buildScene(
+    script,
+    fonts,
+    () => {
+      parsedAt = now();
+    },
+    options.textures,
+  );
   let report: CheckPassed;
   let build: BuildTimings;
   try {
@@ -241,7 +252,13 @@ export async function benchmarkScript(
   try {
     render = await timeFrames(
       options.frames,
-      { script, width, height, ...(fonts ? { fonts } : {}) },
+      {
+        script,
+        width,
+        height,
+        ...(fonts ? { fonts } : {}),
+        ...(texture ? { texture } : {}),
+      },
       options.times ?? defaultTimes(report.duration),
       now,
     );
