@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `compareWithReference(rendered, reference, options?)`, an opt-in helper exported by `./render` and by the main entry: a render beside a reference PNG the caller supplies, as one PNG with a `REFERENCE` and a `RENDER` label, both at the render's height and each in its own shape. PNGs come as bytes, base64 or pixels; no URL or path is read. Sizes are checked before a byte is inflated, the inflated size is capped, and the comparison is at most 2048 pixels wide and `maxOutputBytes` (4 MB). Also `readComparisonPicture`, `ComparisonError` and `isComparisonError`. No tool, schema or existing picture changes. See COMPARE.md.
+
 - Fix four scripts read wrongly without an error: `font "Noto Serif JP" 700` (the weight after the name, or an error with the line), `glow` on a shape kept as a value or built by a function, a `motion` or `key` calling a function of its own `animate`, and shape calls on consecutive lines of a function. See LANGUAGE-FIXES.md.
 - Add a sky gradient: `sky { horizon R G B / zenith R G B }` with an optional `mid` colour at `midHeight`, drawn by the sky's own shader under the sun, stars, aurora, clouds and rainbow. A sky without them is unchanged. See SKY-GRADIENT.md.
 - A directional light's `shadow { center x y z radius r size 2048 }` frames its shadow map on a part of a large scene; `shadow true` and `shadow false` are as they were. A point light or a spotlight takes `falloff exponent [range]`; without it they are the same at any distance. `ScriptLight` gains `shadowMap`, `falloff` and `range`. See SHADOWS.md.
