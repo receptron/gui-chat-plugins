@@ -295,6 +295,7 @@ import {
   seekPose,
   setAnimation,
   standAtStart,
+  standingTime,
   type PoseEffect,
   type PoseChannel,
   type PoseChannelName,
@@ -471,6 +472,7 @@ import {
   cueSeconds,
   decodeLineAudio,
   keepLineAudio,
+  keepLinePlace,
   keepLineYomi,
   lipCues,
   mouthsWithLines,
@@ -482,6 +484,17 @@ import {
   type MouthKey,
   type ScriptDialogue,
 } from "./dialogue";
+import {
+  DEFAULT_SOUND_NEAR,
+  MAX_SOUND_DISTANCE,
+  MIN_SOUND_NEAR,
+  listenerOf,
+  sampleLinePlace,
+  volumeKeys,
+  type LinePlace,
+  type LineSoundInfo,
+  type LineVolume,
+} from "./spatial";
 import {
   isJapaneseVoice,
   validateYomiPlan,
@@ -536,6 +549,10 @@ interface DialogueDraft {
   /** Its recording, or the sound made of its `yomi` where it was handed in. */
   audio?: Uint8Array;
   yomi?: YomiPlan;
+  /** Its `sound at "name"`, with its `near` and `far`. */
+  sound?: LineSoundInfo;
+  /** Its `volume` keys. */
+  volume?: LineVolume;
 }
 
 /** A `dialogue`'s `line` in seconds, with its mouth keys. */
@@ -825,6 +842,46 @@ const scriptFormations = new WeakMap<THREE.Object3D, ScriptFormation>();
 /** What each converted root's `dialogue` says: kept out of `userData` too
  *  (a line's recorded sound is beside it, `lineAudioOf`). */
 const scriptDialogues = new WeakMap<THREE.Object3D, ScriptDialogue>();
+/** The width over the height of the picture a placed line's camera is read
+ *  for: it matters to a camera that frames something (`frame`) alone. */
+const LINE_PLACE_ASPECT = 16 / 9;
+
+/** The way the gains of a line with `sound at` are read, the first time they
+ *  are asked for (a mix, in a page or in Node): the model is stood at each
+ *  step of the line's time, where `part` and the script's camera then are is
+ *  read, and the model is stood back where it was. Undefined for a script
+ *  with no camera that stands somewhere. */
+function linePlaceReader(
+  root: THREE.Object3D,
+  part: THREE.Object3D,
+  line: DialogueLineInfo,
+): () => LinePlace | undefined {
+  let read = false;
+  let made: LinePlace | undefined;
+  const at = new THREE.Vector3();
+  return () => {
+    if (read) return made;
+    read = true;
+    const camera = scriptCameras.get(root);
+    const hears = (time: number) =>
+      listenerOf(camera && cameraAt(camera, time, LINE_PLACE_ASPECT));
+    const { sound } = line;
+    if (!sound) return undefined;
+    const stood = standingTime(root);
+    try {
+      if (!hears(line.start)) return undefined;
+      made = sampleLinePlace(line, sound, (time) => {
+        seekPose(root, time);
+        part.updateWorldMatrix(true, false);
+        at.setFromMatrixPosition(part.matrixWorld);
+        return { source: [at.x, at.y, at.z], listener: hears(time) };
+      });
+    } finally {
+      seekPose(root, stood);
+    }
+    return made;
+  };
+}
 /** The geometries `sphere` statements built: the one shape whose own texture
  *  coordinates are checked, so the one a texture is laid on by them. A shape
  *  made from a sphere (a boolean's result, a stored value, a mirrored or
@@ -2083,6 +2140,15 @@ export class Converter {
         };
       }
       this.finishCameraGazes(group);
+      // A placed line is heard from the script's camera: with none, or one
+      // that stands nowhere, there is nowhere to hear it from.
+      if (
+        scriptDialogues.get(group)?.lines.some((line) => line.sound) &&
+        !listenerOf(this.camera && cameraAt(this.camera, 0, LINE_PLACE_ASPECT))
+      )
+        this.warn(
+          "`dialogue`: a `line` has `sound at`, and the script has no `camera` with a `position` to hear it from — it is heard in the middle, at its own level",
+        );
       const omitted = this.warningLog.omitted();
       const info: ShapeScriptSceneInfo = {
         warnings: this.warningLog.messages,
@@ -4913,6 +4979,67 @@ export class Converter {
               `has \`for ${readable(length)}\`: a line lasts from 0.2 to ${MAX_LINE_SECONDS} seconds`,
             );
         }
+        // Where its recording is heard from, and how loud over its time:
+        // of a line's own `audio` only, which is the one sound placed here.
+        let sound: LineSoundInfo | undefined;
+        let volume: LineVolume | undefined;
+        if (
+          entry.sound !== undefined ||
+          entry.near !== undefined ||
+          entry.far !== undefined ||
+          entry.volume !== undefined
+        ) {
+          if (entry.audio === undefined)
+            throw said(
+              "has `sound at`, `near`, `far` or `volume` and no `audio`: they place and level a line's own recording",
+            );
+          if (entry.sound === undefined) {
+            if (entry.near !== undefined || entry.far !== undefined)
+              throw said(
+                'has `near` or `far` and no `sound at "name"`: they are the distances of a placed line',
+              );
+          } else {
+            const at = this.evaluator.evaluate(entry.sound);
+            if (typeof at !== "string" || at.trim() === "")
+              throw said(
+                'needs the name of a part of the model after `sound at`, in quotes: `sound at "lead/head"`',
+              );
+            const near =
+              entry.near === undefined
+                ? DEFAULT_SOUND_NEAR
+                : this.evaluator.evaluateToNumber(entry.near);
+            if (!(near >= MIN_SOUND_NEAR && near <= MAX_SOUND_DISTANCE))
+              throw said(
+                `has \`near ${readable(near)}\`: the distance it is at its own level within is from ${MIN_SOUND_NEAR} to ${MAX_SOUND_DISTANCE}`,
+              );
+            const far =
+              entry.far === undefined
+                ? undefined
+                : this.evaluator.evaluateToNumber(entry.far);
+            if (far !== undefined && !(far > near && far <= MAX_SOUND_DISTANCE))
+              throw said(
+                `has \`far ${readable(far)}\`: the distance it gets no quieter past is more than its \`near\` (${readable(near)}), up to ${MAX_SOUND_DISTANCE}`,
+              );
+            sound = {
+              at: at.trim(),
+              near,
+              ...(far === undefined ? {} : { far }),
+            };
+          }
+          if (entry.volume !== undefined) {
+            try {
+              volume = volumeKeys(
+                entry.volume.map((each) =>
+                  this.evaluator.evaluateToNumber(each),
+                ),
+              );
+            } catch (error) {
+              throw said(
+                error instanceof Error ? error.message : String(error),
+              );
+            }
+          }
+        }
         drafts.push({
           line: entry.line,
           speaker,
@@ -4931,6 +5058,8 @@ export class Converter {
           unread: reading === undefined && vowels === undefined ? unread : 0,
           ...(audio ? { audio } : {}),
           ...(yomi ? { yomi } : {}),
+          ...(sound ? { sound } : {}),
+          ...(volume ? { volume } : {}),
         });
       }
     } finally {
@@ -5065,6 +5194,19 @@ export class Converter {
       };
       if (line.audio) keepLineAudio(info, line.audio);
       if (line.yomi) keepLineYomi(info, line.yomi);
+      if (line.volume) info.volume = line.volume;
+      if (line.sound) {
+        // The part it is heard from, found by name as a camera's `target`
+        // is, and followed as the model moves.
+        const part = this.stagePart(root, line.sound.at);
+        if (part) {
+          info.sound = line.sound;
+          keepLinePlace(info, linePlaceReader(root, part, info));
+        } else
+          this.warn(
+            `${where}: the \`line\` on line ${line.line} has \`sound at "${line.sound.at}"\`, which is not in the model — it is heard in the middle (name a shape, an \`animate\`, a \`rig\` or a bone with \`name\`, and a bone in it as "lead/head")`,
+          );
+      }
       kept.push(info);
     }
     if (kept.length === 0) return;

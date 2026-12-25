@@ -660,6 +660,13 @@ export interface DialogueLineNode {
   voice?: Expression;
   ids?: Expression;
   steps?: Expression;
+  /** `sound at "name"`: the part of the model its `audio` is heard from. */
+  sound?: Expression;
+  /** `near 1`, `far 20`: the distances its level falls between. */
+  near?: Expression;
+  far?: Expression;
+  /** `volume 0.5`, or `volume 0 1 2 0.2`: times from its start and levels. */
+  volume?: Expression[];
 }
 
 /** `particles confetti { … }` or `particles stars { … }`: bursts on the
