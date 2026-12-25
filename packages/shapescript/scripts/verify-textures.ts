@@ -379,14 +379,19 @@ const NOISE_SCENES: Scene[] = [
     },
     CELLS,
   ),
-  ...[SPECKLE, CELLS].map((pattern): Scene => ({
+  // (An edge is far steeper than a patch: a shallow bump keeps its shading in
+  // the range where brightness follows the slope.)
+  ...[
+    { ...SPECKLE, bump: 1 },
+    { ...CELLS, bump: 0.1 },
+  ].map((pattern): Scene => ({
     name: pattern.pattern ? "noise-cells-bump" : "noise-bump",
-    script: `color 0.8\nnoise ${pattern.pattern ? "pattern cells " : ""}bump 1 scale ${pattern.scale} seed 1\ncube { size 2 }`,
+    script: `color 0.8\nnoise ${pattern.pattern ? "pattern cells " : ""}bump ${pattern.bump} scale ${pattern.scale} seed 1\ncube { size 2 }`,
     from: [0, 0, 3],
     read: FRONT_LINES,
     judge: (colours) => {
       // Brightness = c + cx × (slope along x) + cy × (slope along y), fitted.
-      const noise = { ...pattern, color: null, bump: 1 };
+      const noise = { ...pattern, color: null };
       const e = 0.004;
       const slopes = FRONT_LINES.map(([x, y, z]): [number, number] => [
         (noiseHeightAt(noise, [x + e, y, z]) -
