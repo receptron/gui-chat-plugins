@@ -861,7 +861,9 @@ machine, and opens nothing but files of that form directly in it.
    ```
 
    For only what one script needs, `fontFilesFor(script)` lists the file names (the example below
-   needs `notosansjp-{400,700}-{0,24,52}.bin`).
+   needs `notosansjp-{400,700}-{0,24,52}.bin`). The bold (700) pages of a Noto family are listed
+   when the script has a `weight` statement, or 700 right after the family on its line
+   (`font "Noto Serif JP" 700`).
 
 3. Render (`still.mjs`, then `node still.mjs`), with the network off if you like:
 

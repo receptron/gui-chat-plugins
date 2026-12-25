@@ -72,6 +72,17 @@ interface PageJob {
   file: string;
 }
 
+/** Whether a script may draw `name` in bold: a `weight` statement anywhere
+ *  (`weight 700` on its own line, for any family), or 700 right after the
+ *  family on its line (`font "Noto Serif JP" 700`, for that family). The rule
+ *  is the one in `shapescript-mcp/src/fonts.ts`: change them together. */
+function asksBold(script: string, name: string): boolean {
+  if (/\bweight\b/.test(script)) return true;
+  for (const match of script.matchAll(/"([^"\n]*)"[ \t]+700(?![\w.])/g))
+    if (match[1] === name) return true;
+  return false;
+}
+
 function pageJobs(script: string): PageJob[] {
   if (!/\bfont\b/.test(script)) return [];
   const pages = new Set([0]);
@@ -82,9 +93,7 @@ function pageJobs(script: string): PageJob[] {
     if (!script.includes(`"${name}"`)) continue;
     const family = name.toLowerCase().replaceAll(" ", "");
     const weights =
-      family.startsWith("noto") && /\bweight\b/.test(script)
-        ? [400, 700]
-        : [400];
+      family.startsWith("noto") && asksBold(script, name) ? [400, 700] : [400];
     for (const weight of weights)
       for (const page of pages)
         if (hasPage(family, page))

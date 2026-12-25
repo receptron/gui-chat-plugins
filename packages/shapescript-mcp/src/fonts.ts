@@ -26,9 +26,16 @@ export async function loadFonts(
   ]) {
     if (!script.includes('"' + name + '"')) continue;
     const family = name.toLowerCase().replaceAll(" ", "");
-    for (const weight of family.startsWith("noto") && /\bweight\b/.test(script)
-      ? [400, 700]
-      : [400]) {
+    // Bold for a `weight` statement anywhere (any Noto family), or for 700
+    // right after this family on its line (`font "Noto Serif JP" 700`). The
+    // same rule as shapescript's src/render/fonts.ts: change both together.
+    const bold =
+      family.startsWith("noto") &&
+      (/\bweight\b/.test(script) ||
+        [...script.matchAll(/"([^"\n]*)"[ \t]+700(?![\w.])/g)].some(
+          (match) => match[1] === name,
+        ));
+    for (const weight of bold ? [400, 700] : [400]) {
       const face: Faces[string] = Object.create(null);
       faces[name + (weight === 700 ? " 700" : "")] = face;
       for (const page of pages) {
