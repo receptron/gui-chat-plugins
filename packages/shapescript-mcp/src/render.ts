@@ -82,9 +82,23 @@ export interface SheetOptions {
 export const MOST_SHEET_TRIANGLES = 400_000;
 
 /** Up to this many triangles the four views are still drawn, from a sample
- *  of at most `MOST_SHEET_TRIANGLES` of them (PREVIEWS.md). Past it, no
- *  picture, as before: counting and stepping over the model is itself work. */
-export const MOST_SAMPLED_SHEET_TRIANGLES = 1_600_000;
+ *  of at most `MOST_SHEET_TRIANGLES` of them, or of fewer past
+ *  `REDUCED_SHEET_TRIANGLES` (PREVIEWS.md). Past it, no picture, as before:
+ *  counting and stepping over the model is itself work. */
+export const MOST_SAMPLED_SHEET_TRIANGLES = 3_200_000;
+
+/** Past this many triangles the sample is the reduced one (PREVIEWS.md):
+ *  stepping over the model is by then most of the work, so less is drawn, at
+ *  one sample a pixel, and no skinned mesh is posed. */
+export const REDUCED_SHEET_TRIANGLES = 1_600_000;
+
+/** The most triangles the reduced sample draws. */
+export const MOST_REDUCED_SHEET_TRIANGLES = 100_000;
+
+/** A kept triangle is grown by no more than this along each side, however
+ *  many it stands for: one large face grown by √32 is a sheet across the
+ *  picture. Past 16 triangles to one the sample has gaps instead. */
+export const MOST_SAMPLE_GROWTH = 4;
 
 /** A mesh of no more triangles than this is kept whole in a sample (a floor,
  *  a wall, a box: few faces and each of them large), while such meshes are
@@ -109,6 +123,9 @@ interface Triangles {
   /** 1 for every triangle of the model; N where the heavy meshes are drawn
    *  from one triangle in N. */
   stride: number;
+  /** True for the reduced sample of a model past `REDUCED_SHEET_TRIANGLES`:
+   *  it is drawn at one sample a pixel. */
+  reduced?: boolean;
   /** Where a picture is laid by the shape's own coordinates (an
    *  `animeHead`'s): six numbers a triangle (u, v of each corner), the
    *  picture a triangle has (an index into `maps`, or -1 for none). Absent
@@ -195,25 +212,34 @@ function trianglesOf(
   let stride = 1;
   let whole = 0;
   let capacity = total;
+  // The reduced sample of a model past `REDUCED_SHEET_TRIANGLES`: a quarter
+  // of the triangles, and no skinned mesh, whose every vertex would be posed.
+  const reduced = total > REDUCED_SHEET_TRIANGLES;
+  const skinned = (mesh: THREE.Mesh): boolean =>
+    (mesh as Partial<THREE.SkinnedMesh>).isSkinnedMesh === true;
   if (total > MOST_SHEET_TRIANGLES) {
     if (!sample || total > MOST_SAMPLED_SHEET_TRIANGLES) return null;
+    const most = reduced ? MOST_REDUCED_SHEET_TRIANGLES : MOST_SHEET_TRIANGLES;
     let light = 0;
     let heavy = 0;
-    for (const count of counts)
+    for (const [which, count] of counts.entries()) {
+      if (reduced && skinned(meshes[which] as THREE.Mesh)) continue;
       if (count <= WHOLE_MESH_TRIANGLES) light += count;
       else heavy += count;
-    if (light <= MOST_SHEET_TRIANGLES / 4) whole = WHOLE_MESH_TRIANGLES;
+    }
+    if (light <= most / 4) whole = WHOLE_MESH_TRIANGLES;
     else {
       // Too many small meshes to keep them all: they are sampled as the rest.
       heavy += light;
       light = 0;
     }
-    stride = Math.max(2, Math.ceil(heavy / (MOST_SHEET_TRIANGLES - light)));
+    stride = Math.max(2, Math.ceil(heavy / (most - light)));
     capacity = light + Math.ceil(heavy / stride) + 1;
   }
   // A kept triangle of a sampled mesh is grown about its middle to the area
-  // of the `stride` it stands for, so a surface stays mostly closed.
-  const grown = Math.sqrt(stride);
+  // of the `stride` it stands for, so a surface stays mostly closed: but by
+  // no more than `MOST_SAMPLE_GROWTH`, which only the reduced sample reaches.
+  const grown = Math.min(Math.sqrt(stride), MOST_SAMPLE_GROWTH);
   let ordinal = 0;
   const positions = new Float32Array(capacity * 9);
   const colours = new Float32Array(capacity * 3);
@@ -223,6 +249,7 @@ function trianglesOf(
   const point = new THREE.Vector3();
   let at = 0;
   for (const [which, mesh] of meshes.entries()) {
+    if (reduced && skinned(mesh)) continue;
     const sampled = stride > 1 && (counts[which] as number) > whole;
     const geometry = mesh.geometry;
     const position = geometry.getAttribute("position");
@@ -306,11 +333,14 @@ function trianglesOf(
       }
     }
   }
+  // Every mesh of the reduced sample was skinned: nothing to draw.
+  if (reduced && at === 0) return null;
   return {
     positions,
     colours,
     count: at,
     stride,
+    ...(reduced ? { reduced } : {}),
     ...(uvs && mapAt && maps.length ? { uvs, mapAt, maps } : {}),
   };
 }
@@ -614,7 +644,8 @@ export interface SheetApproximation {
 }
 
 /** The four views as RGB pixels, or null for a model with no picture: no mesh,
- *  more triangles than `MOST_SAMPLED_SHEET_TRIANGLES`, or more work than
+ *  more triangles than `MOST_SAMPLED_SHEET_TRIANGLES`, only skinned meshes
+ *  past `REDUCED_SHEET_TRIANGLES`, or more work than
  *  `mostPixelTests` even at the coarsest resolution. A model between what is
  *  drawn whole and those limits has `approximate`, and the label along the
  *  top (`height` includes its band). See PREVIEWS.md. */
@@ -631,7 +662,8 @@ export function sheetPixels(
   if (!triangles) return null;
   const tileWidth = options.tileWidth ?? 384;
   const tileHeight = options.tileHeight ?? 288;
-  const asked = options.samples ?? 2;
+  // The reduced sample is drawn at one sample a pixel, whatever was asked.
+  const asked = triangles.reduced ? 1 : (options.samples ?? 2);
   const box = new THREE.Box3();
   const point = new THREE.Vector3();
   for (let k = 0; k < triangles.count * 3; k++)

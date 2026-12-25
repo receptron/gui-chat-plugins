@@ -14,9 +14,10 @@ were: the last two are still whole or not drawn. The report is of the whole mode
 | Model                                                                     | Picture                                   |
 | ------------------------------------------------------------------------- | ----------------------------------------- |
 | Up to 400,000 triangles (`MOST_SHEET_TRIANGLES`), within the pixel budget | The sheet as it always was, byte for byte |
-| Up to 1,600,000 triangles (`MOST_SAMPLED_SHEET_TRIANGLES`)                | From a sample of its triangles, labelled  |
+| Up to 1,600,000 triangles (`REDUCED_SHEET_TRIANGLES`)                     | From a sample of its triangles, labelled  |
+| Up to 3,200,000 triangles (`MOST_SAMPLED_SHEET_TRIANGLES`)                | From the reduced sample, labelled         |
 | More pixel tests than `MOST_SHEET_PIXEL_TESTS` at the usual resolution    | At a coarser resolution, labelled         |
-| Past 1,600,000 triangles, or past the budget at the coarsest resolution   | None (`No picture came with this answer`) |
+| Past 3,200,000 triangles, or past the budget at the coarsest resolution   | None (`No picture came with this answer`) |
 | No mesh (lines alone), or a model checked with a stand-in avatar          | None, as before                           |
 
 Both reductions can apply to one model.
@@ -32,6 +33,24 @@ Both reductions can apply to one model.
   triangles it stands for. A surface stays mostly closed, but not wholly: expect pinholes, and
   edges up to a triangle's width fatter than they are.
 - The memory is that of 400,000 triangles, as before. The dropped ones are stepped over, not read.
+
+## The reduced sample
+
+Past 1,600,000 triangles, stepping over the model is most of the work, so less is spent on the
+rest. Measured against a scene of 36,000 meshes and 3,168,000 triangles, which is drawn from 99,000.
+
+- At most 100,000 triangles are drawn (`MOST_REDUCED_SHEET_TRIANGLES`), so `stride` is 17 or more
+  (32 at the limit, more where small meshes are kept whole).
+- Meshes of 64 triangles or fewer are kept whole while they are together no more than 25,000.
+- One sample a pixel, whatever was asked (the second and third resolutions below).
+- A skinned mesh is left out, not posed: posing reads every vertex. A model of nothing else has no
+  picture.
+- A kept triangle is grown by 4 at most along each side (`MOST_SAMPLE_GROWTH`), not √`stride`: one
+  large face grown by √32 would lie across the picture. Past a `stride` of 16 a surface is
+  therefore open, down to about half covered at 32: read such a picture for where things are.
+
+The cap on growth is not reached by the sample up to 1,600,000 triangles (√5 at most), which is
+drawn as it was.
 
 ## The coarser resolution
 
@@ -60,5 +79,6 @@ wants to say more.
 - A sample is poor for thin parts, wire-like meshes and small holes, and for a mesh whose triangles
   differ much in size: a large triangle dropped leaves a gap its grown neighbour does not fill.
 - A picture laid by texture coordinates (an `animeHead`) is stretched over a grown triangle.
-- A skinned mesh still has every vertex posed before it is sampled.
+- Up to 1,600,000 triangles a skinned mesh still has every vertex posed before it is sampled. Past
+  that it is missing from the picture, and neither the band nor the caption says which meshes are.
 - The limits are constants, not measured against a worker's clock.
