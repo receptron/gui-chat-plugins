@@ -264,6 +264,7 @@ export type {
   ShapeScriptSceneInfo,
   ScriptCamera,
   ScriptLight,
+  ScriptShadowMap,
   CsgBlockRecord,
   CsgEngine,
   CsgEvaluator,

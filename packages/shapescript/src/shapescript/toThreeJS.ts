@@ -688,6 +688,31 @@ export interface ScriptCamera {
  *  limit. The ones after are reported and skipped. */
 export const MAX_SCRIPT_LIGHTS = 8;
 
+/** The furthest a shadow's `center` is from the origin on an axis, and the
+ *  most its `radius` and a light's `range` are, in the script's units. */
+export const MAX_SHADOW_EXTENT = 1e6;
+/** The least a shadow's `radius` is. */
+export const MIN_SHADOW_RADIUS = 1e-3;
+/** The sides a shadow map may have, in texels: a `size` is brought to the
+ *  nearest power of two between them. */
+export const MIN_SHADOW_SIZE = 256;
+export const MAX_SHADOW_SIZE = 4096;
+/** The most a light's `falloff` exponent is (2 is the inverse square). */
+export const MAX_LIGHT_FALLOFF = 4;
+
+/** What a light's `shadow { … }` block says of its shadow map. */
+export interface ScriptShadowMap {
+  /** A directional light's: the middle of what the map covers. The model's
+   *  middle (over its whole motion) without one. */
+  center?: { x: number; y: number; z: number };
+  /** A directional light's: how far from the middle the map reaches. The
+   *  model's own reach without one. */
+  radius?: number;
+  /** The side of the map in texels, a power of two from MIN_SHADOW_SIZE to
+   *  MAX_SHADOW_SIZE. The viewer's own without one. */
+  size?: number;
+}
+
 /** One `light` block, as a viewer is to draw it, in the model's own
  *  coordinates. What the block says decides the kind, as upstream:
  *
@@ -720,6 +745,17 @@ export interface ScriptLight {
   penumbra?: number;
   /** Enable shadow mapping for this non-ambient light. */
   shadow?: boolean;
+  /** `shadow { center … radius … size … }`: what the shadow map covers, in
+   *  place of the viewer's fit to the model. Only beside `shadow: true`, and
+   *  only what was written (SHADOWS.md). */
+  shadowMap?: ScriptShadowMap;
+  /** `falloff exponent [range]`, a point light's or a spotlight's: its light
+   *  is as written at 1 unit and divided by distance^exponent (0 to
+   *  MAX_LIGHT_FALLOFF). Absent without one: the same at any distance. */
+  falloff?: number;
+  /** The distance at which a light with a `falloff` has faded to nothing.
+   *  Absent without one: no limit. */
+  range?: number;
   /** Where what a spotlight's `target` names is at a time: what it aims at,
    *  in place of its `direction` (`aimOf`). Only in `lightAt`'s answer. */
   look?: { x: number; y: number; z: number };
@@ -4159,7 +4195,9 @@ export class Converter {
    *  And this package's own (`stage.ts`): `intensity` (the brightness, in
    *  place of the colour's alpha), `target` (a point, or the name of a part
    *  of the model to follow: a spotlight aimed at it), `key` lines of any of
-   *  these at a time, and `ease`.
+   *  these at a time, and `ease`. Also `shadow true`, or a block of what the
+   *  shadow map covers (`shadow { center … radius … size … }`, SHADOWS.md),
+   *  and `falloff exponent [range]` of a point light or a spotlight.
    *
    *  Which of `position` and `orientation` (or `target`) it has says what
    *  kind it is (`ScriptLight`). Anything else is named in a
@@ -4184,6 +4222,10 @@ export class Converter {
 
     let area: [number, number] | undefined;
     let shadow = false;
+    // (Set in `word`, which the compiler does not follow: hence the casts.)
+    let frame = undefined as ScriptShadowMap | undefined;
+    let resized = undefined as [number, number] | undefined;
+    let falloff = undefined as { exponent: number; range?: number } | undefined;
     const unused: string[] = [];
     /** A light's word as the channels it sets. */
     const word = (
@@ -4205,6 +4247,62 @@ export class Converter {
         (value.name === "true" || value.name === "false")
       ) {
         shadow = value.name === "true";
+        return [];
+      }
+      if (name.startsWith("shadow.") && !keyed) {
+        // (`shadow.` alone opens a block: the last one written is the one.)
+        if (name === "shadow.") {
+          shadow = true;
+          frame = {};
+          resized = undefined;
+          return [];
+        }
+        frame ??= {};
+        if (name === "shadow.center") {
+          const center = tripleOf(this.fieldNumbers("center", value, 3));
+          if (
+            Object.values(center).some(
+              (each) => Math.abs(each) > MAX_SHADOW_EXTENT,
+            )
+          )
+            throw new Error(
+              `a shadow's \`center\` is within ${MAX_SHADOW_EXTENT} of the origin`,
+            );
+          frame.center = center;
+        } else if (name === "shadow.radius") {
+          const [radius = 0] = this.fieldNumbers("radius", value, 1);
+          if (radius < MIN_SHADOW_RADIUS || radius > MAX_SHADOW_EXTENT)
+            throw new Error(
+              `a shadow's \`radius\` is from ${MIN_SHADOW_RADIUS} to ${MAX_SHADOW_EXTENT}`,
+            );
+          frame.radius = radius;
+        } else if (name === "shadow.size") {
+          const [asked = 0] = this.fieldNumbers("size", value, 1);
+          if (asked < 1)
+            throw new Error("a shadow's `size` is its map's side in texels");
+          const size = Math.min(
+            Math.max(2 ** Math.round(Math.log2(asked)), MIN_SHADOW_SIZE),
+            MAX_SHADOW_SIZE,
+          );
+          if (size !== asked) resized = [asked, size];
+          frame.size = size;
+        } else return undefined;
+        return [];
+      }
+      if (name === "falloff" && !keyed) {
+        const [exponent = 0, reach] = this.fieldNumbers(name, value, 2);
+        if (exponent < 0 || exponent > MAX_LIGHT_FALLOFF)
+          throw new Error(
+            `\`falloff\` is an exponent from 0 to ${MAX_LIGHT_FALLOFF} (2 is the inverse square)`,
+          );
+        if (reach !== undefined && (reach <= 0 || reach > MAX_SHADOW_EXTENT))
+          throw new Error(
+            `a \`falloff\`'s range is above 0, up to ${MAX_SHADOW_EXTENT}`,
+          );
+        falloff = {
+          exponent,
+          ...(reach === undefined ? {} : { range: reach }),
+        };
         return [];
       }
       if (name === "color" || name === "colour") {
@@ -4301,6 +4399,27 @@ export class Converter {
       notes.push("an ambient light has no direction and cannot cast a shadow");
       shadow = false;
     }
+    if (!shadow) frame = undefined;
+    if (frame && kind !== "directional") {
+      const framed = (["center", "radius"] as const).filter(
+        (one) => frame?.[one] !== undefined,
+      );
+      if (framed.length > 0)
+        notes.push(
+          `its shadow's ${framed.map((one) => `\`${one}\``).join(" and ")} ${framed.length > 1 ? "are" : "is"} a directional light's (an \`orientation\` and no \`position\`) and ${framed.length > 1 ? "are" : "is"} not used`,
+        );
+      frame = frame.size === undefined ? {} : { size: frame.size };
+    }
+    if (frame?.size !== undefined && resized)
+      notes.push(
+        `its shadow's \`size\` ${resized[0]} was brought to ${resized[1]} (a power of two from ${MIN_SHADOW_SIZE} to ${MAX_SHADOW_SIZE})`,
+      );
+    if (falloff && kind !== "point" && kind !== "spot") {
+      notes.push(
+        "`falloff` is a point light's or a spotlight's (a light with a `position`) and is not used",
+      );
+      falloff = undefined;
+    }
     const cone = (["spread", "penumbra"] as const).filter((one) =>
       read.has(one),
     );
@@ -4323,6 +4442,9 @@ export class Converter {
       color: [1, 1, 1],
       intensity: 1,
       ...(shadow ? { shadow } : {}),
+      ...(frame && Object.keys(frame).length > 0 ? { shadowMap: frame } : {}),
+      ...(falloff ? { falloff: falloff.exponent } : {}),
+      ...(falloff?.range !== undefined ? { range: falloff.range } : {}),
     };
     if (read.staged) {
       this.lights.push(plain);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A directional light's `shadow { center x y z radius r size 2048 }` frames its shadow map on a part of a large scene; `shadow true` and `shadow false` are as they were. A point light or a spotlight takes `falloff exponent [range]`; without it they are the same at any distance. `ScriptLight` gains `shadowMap`, `falloff` and `range`. See SHADOWS.md.
+
 - Export `auroraAzimuthOf(group)`: the azimuth of a built scene's aurora as evaluated, in radians from -Z toward +X, or undefined without one. It reads numbers only and creates nothing for a GPU.
 
 - Redraw the aurora as winding layered curtains with a narrow green lower edge, tall fading rays and pink and violet accents, computed in closed form. `sky { aurora 1 }` keeps working and looks different; `aurora { intensity, curtains, altitude, spread, turbulence, rays, speed, azimuth, seed }` shapes it.

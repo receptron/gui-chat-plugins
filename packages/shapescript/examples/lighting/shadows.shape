@@ -1,0 +1,74 @@
+// A sundial in a wide paved court, late in the day (SHADOWS.md).
+// The court is 60 across, so a shadow map fitted to the whole model would
+// spend most of its texels on empty paving. The sun's `shadow` block frames
+// the dial instead: 4 units about its middle, at 2048 texels. The posts at
+// the court's edge are outside the frame: lit, and casting nothing.
+light {
+ orientation 0 .3 .2
+ color 1 .93 .8 2
+ shadow {
+  center 0 0 0
+  radius 4
+  size 2048
+ }
+}
+// Fill: the blue of the sky in the shade.
+light { color .5 .6 .82 .4 }
+// A lantern on the dial's rim. With `falloff 2 7` it is as bright as written
+// one unit away, a quarter of that at two, and gone by seven: it warms the
+// rim and leaves the court to the sun.
+light {
+ position 2.6 .9 1.4
+ color 1 .55 .25 4
+ falloff 2 7
+}
+camera {
+ position 5.5 4.6 8
+ target 0 .5 0
+ fov .22
+}
+// The court.
+cube {
+ position 0 -.1 0
+ size 60 .2 60
+ color .78 .76 .7
+}
+// The dial and its gnomon.
+cylinder {
+ position 0 .06 0
+ size 5 .12 5
+ color .86 .84 .8
+}
+cube {
+ position 0 .9 0
+ orientation 0 .1 0
+ size .14 1.7 .9
+ color .3 .26 .22
+}
+// The hour stones.
+for i in 0 to 11 {
+ cube {
+  position (2.1 * cos(i * .5236)) .2 (2.1 * sin(i * .5236))
+  size .22 .18 .22
+  color .5 .47 .42
+ }
+}
+// The lantern's post and its glass.
+cylinder {
+ position 2.6 .4 1.4
+ size .08 .8 .08
+ color .16 .15 .14
+}
+sphere {
+ position 2.6 .9 1.4
+ size .2
+ color 1 .7 .4
+}
+// Posts at the court's corners, outside the frame.
+for i in 0 to 3 {
+ cylinder {
+  position (26 * cos(i * 1.5708 + .7854)) 1.5 (26 * sin(i * 1.5708 + .7854))
+  size .5 3 .5
+  color .6 .58 .54
+ }
+}
