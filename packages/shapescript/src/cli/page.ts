@@ -21,9 +21,20 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
-import { createModelDisplay } from "../display/instancing";
+import {
+  DISPLAY_NAME,
+  INSTANCES_NAME,
+  STAGE_NAME,
+  createModelDisplay,
+  type ModelDisplay,
+  type ModelDisplayStats,
+} from "../display/instancing";
 import { VIEWER_FOV, createViewerLighting } from "../display/lighting";
-import { createModelPlayback, motionReach } from "../display/playback";
+import {
+  createModelPlayback,
+  motionReach,
+  movedRoots,
+} from "../display/playback";
 import { createPostprocess } from "../display/postprocess";
 import { encodeGray16Png, encodeRgbaPng } from "../export/png";
 import { describeWarnings, isMotionWarning } from "../shapescript/diagnostics";
@@ -92,6 +103,182 @@ export interface PageFrame {
   depth?: [near: number, far: number];
 }
 
+/** A run of repeats drawn as one: one draw call for all its instances. */
+export interface DrawnBatch {
+  /** The nearest `name` over its first instance, or null under none. */
+  name: string | null;
+  instances: number;
+  /** The triangles of one instance. */
+  triangles: number;
+}
+
+/** The objects of the model drawn one by one, each a draw call of its own
+ *  (and one more for each further material), by why. Each is counted once,
+ *  under the first that is true of it, in this order. */
+export interface DrawnAlone {
+  total: number;
+  /** Lines, points and sprites: never instanced. */
+  notMeshes: number;
+  /** Under an `animate` block: placed again every frame. */
+  moving: number;
+  /** Not opaque: sorted and drawn back to front, object by object. */
+  notOpaque: number;
+  /** A mesh as large as no other left alone: a shape of its own. */
+  uniqueShapes: number;
+  /** A mesh as large (vertices and indices) as another left alone, and yet
+   *  not one of a run: likely the same shape with another material, a
+   *  shader of its own (a texture, wood, noise), or mirrored or skewed. */
+  sameSizeAsAnother: number;
+  /** Where most of them are: the nearest `name` over each, the most first.
+   *  Null is what stands under no name. */
+  byName: { name: string | null; objects: number }[];
+}
+
+/** What a frame cost the GPU: everything the renderer drew for it, the
+ *  model again for each shadow map, each `postprocess` pass and the
+ *  overlays among it. */
+export interface FrameDraws {
+  time: number;
+  drawCalls: number;
+  triangles: number;
+}
+
+/** How the model is drawn: what `createModelDisplay` made of it. */
+export interface PageDrawStats {
+  /** The model's drawn objects, as the script made them: what it would
+   *  cost in draw calls with nothing instanced. */
+  drawables: number;
+  /** What is handed to the renderer in their place: the runs, and the rest
+   *  one by one. Particles, the sky and ink outlines are beside these. */
+  drawn: number;
+  /** The runs, and the objects drawn in them. */
+  batches: number;
+  instances: number;
+  /** The largest runs, the most instances first. */
+  largestBatches: DrawnBatch[];
+  alone: DrawnAlone;
+  /** The last frame drawn. Absent before any. */
+  frame?: FrameDraws;
+}
+
+/** How many runs, and how many names, are listed. */
+export const DRAW_STATS_LISTED = 5;
+
+/** The nearest `name` from `object` up, within the model (`source`): not a
+ *  name over the model, and not the display's own groups', which the model
+ *  stands under when it is drawn as it is (the stage of its particles, sky
+ *  or ink lines) and a stand-in always does. */
+function nameOver(
+  object: THREE.Object3D | null,
+  source: THREE.Object3D,
+): string | null {
+  for (let at = object; at; at = at.parent) {
+    if (at.name === STAGE_NAME || at.name === DISPLAY_NAME) return null;
+    if (at.name !== "") return at.name;
+    if (at === source) return null;
+  }
+  return null;
+}
+
+/** Where the model's objects went when it was made ready to draw: the runs
+ *  of repeats, and what is left one by one and why. Reads `display` and
+ *  changes nothing. */
+export function drawStatsOf(
+  display: Pick<ModelDisplay, "source" | "object" | "sourceOf"> & {
+    stats: ModelDisplayStats;
+  },
+): PageDrawStats {
+  const { source, stats } = display;
+  const runs: DrawnBatch[] = [];
+  /** Each object drawn alone, as the model has it. */
+  const singles: THREE.Object3D[] = [];
+  if (stats.batches === 0)
+    // The model itself is drawn.
+    source.traverseVisible((object) => {
+      const one = object as Partial<THREE.Mesh & THREE.Line & THREE.Points> & {
+        isSprite?: boolean;
+      };
+      if (one.isMesh || one.isLine || one.isPoints || one.isSprite)
+        singles.push(object);
+    });
+  else {
+    // The tree beside it: alone, or first in the stage's group.
+    const made = (object: THREE.Object3D | undefined): boolean =>
+      object !== undefined && display.sourceOf(object, 0) !== null;
+    const tree = made(display.object.children[0])
+      ? display.object
+      : (display.object.children.find((child) => made(child.children[0])) ??
+        display.object);
+    for (const child of tree.children) {
+      const run = child as Partial<THREE.InstancedMesh>;
+      if (run.isInstancedMesh === true && child.name === INSTANCES_NAME) {
+        const geometry = run.geometry as THREE.BufferGeometry;
+        const corners =
+          geometry.index?.count ?? geometry.getAttribute("position").count;
+        runs.push({
+          name: nameOver(display.sourceOf(child, 0), source),
+          instances: run.count ?? 0,
+          triangles: Math.floor(corners / 3),
+        });
+      } else singles.push(display.sourceOf(child) ?? child);
+    }
+  }
+
+  const moving = new Set<THREE.Object3D>();
+  for (const moved of movedRoots(source))
+    moved.traverse((object) => moving.add(object));
+  const sizeOf = (mesh: THREE.Mesh): string => {
+    const geometry = mesh.geometry as THREE.BufferGeometry | undefined;
+    return `${geometry?.getAttribute("position")?.count ?? -1}/${geometry?.index?.count ?? -1}`;
+  };
+  const alone: DrawnAlone = {
+    total: singles.length,
+    notMeshes: 0,
+    moving: 0,
+    notOpaque: 0,
+    uniqueShapes: 0,
+    sameSizeAsAnother: 0,
+    byName: [],
+  };
+  const still: THREE.Mesh[] = [];
+  const names = new Map<string | null, number>();
+  for (const object of singles) {
+    const name = nameOver(object, source);
+    names.set(name, (names.get(name) ?? 0) + 1);
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh !== true) alone.notMeshes++;
+    else if (moving.has(object)) alone.moving++;
+    else if (
+      [mesh.material]
+        .flat()
+        .some((material) => material?.transparent || material?.opacity < 1)
+    )
+      alone.notOpaque++;
+    else still.push(mesh);
+  }
+  const sizes = new Map<string, number>();
+  for (const mesh of still)
+    sizes.set(sizeOf(mesh), (sizes.get(sizeOf(mesh)) ?? 0) + 1);
+  for (const mesh of still)
+    if ((sizes.get(sizeOf(mesh)) ?? 1) > 1) alone.sameSizeAsAnother++;
+    else alone.uniqueShapes++;
+  alone.byName = [...names]
+    .map(([name, objects]) => ({ name, objects }))
+    .sort((a, b) => b.objects - a.objects)
+    .slice(0, DRAW_STATS_LISTED);
+
+  return {
+    drawables: stats.drawables,
+    drawn: stats.drawn,
+    batches: stats.batches,
+    instances: stats.instances,
+    largestBatches: runs
+      .sort((a, b) => b.instances - a.instances)
+      .slice(0, DRAW_STATS_LISTED),
+    alone,
+  };
+}
+
 /** What `./frames` calls. */
 export interface MulmoPage {
   /** Keeps a piece of a survey's bytes, as base64, for the next `open`. */
@@ -109,6 +296,9 @@ export interface MulmoPage {
   ): Promise<PageFrame>;
   /** What is seen of each object in that frame. */
   inspect(time: number): Inspection;
+  /** How the model is drawn, and what the last frame drawn cost. Draws
+   *  nothing. */
+  draws(): PageDrawStats;
   close(): void;
 }
 
@@ -138,7 +328,7 @@ function stageWarnings(info: ShapeScriptSceneInfo): string[] {
   return lines;
 }
 
-type Stage = Pick<MulmoPage, "frame" | "pass" | "inspect"> & {
+type Stage = Pick<MulmoPage, "frame" | "pass" | "inspect" | "draws"> & {
   dispose(): void;
 };
 
@@ -213,6 +403,11 @@ function makeStage(
   const motion = motionReach(model);
   const reach = motion?.room ?? null;
   const display = createModelDisplay(model);
+  const drawStats = drawStatsOf(display);
+  // A frame is several renders (shadow maps, a `postprocess`'s passes, the
+  // overlays): counted together, from one `paint` to the next.
+  renderer.info.autoReset = false;
+  let lastFrame: FrameDraws | undefined;
   const detail = surveyLOD(model);
   scene.add(display.object);
   const fx = info.postprocess
@@ -367,6 +562,7 @@ function makeStage(
   /** Draws the scene as it stands, with its overlays or without, and
    *  answers the frame as it is read: the picture over the paper. */
   const paint = (time: number, titled: boolean): string => {
+    renderer.info.reset();
     if (fx && shutter)
       fx.render(scene, camera, time, {
         pose: shutter.pose,
@@ -384,6 +580,11 @@ function makeStage(
         renderer.autoClear = auto;
       }
     }
+    lastFrame = {
+      time,
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+    };
     // (Read in the task it was drawn in.)
     paper.fillStyle = PAPER;
     paper.fillRect(0, 0, flat.width, flat.height);
@@ -423,6 +624,7 @@ function makeStage(
       const { entries, ids } = passes.ids();
       return inspectionOf(entries, ids, width, height, time);
     },
+    draws: () => ({ ...drawStats, ...(lastFrame ? { frame: lastFrame } : {}) }),
     dispose() {
       passes.dispose();
       for (const ink of inks) ink.dispose();
@@ -522,9 +724,15 @@ const page: MulmoPage = {
     if (!stage) throw new Error("there is no model on the stage");
     return stage.inspect(time);
   },
+  draws() {
+    if (!stage) throw new Error("there is no model on the stage");
+    return stage.draws();
+  },
   close() {
     stage?.dispose();
     stage = undefined;
   },
 };
-(window as unknown as { mulmo3d: MulmoPage }).mulmo3d = page;
+// (A test reads `drawStatsOf` in Node, where there is no window.)
+if (typeof window !== "undefined")
+  (window as unknown as { mulmo3d: MulmoPage }).mulmo3d = page;

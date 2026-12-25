@@ -1,6 +1,6 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, craft recipes (materials, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
@@ -78,6 +78,86 @@ npx --no-install mulmo3d audio scene.shape -o mix.wav
 Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth` (16-bit grey, nearer the brighter; add `--depth-range near,far` so several frames share one scale), `normals`, `object-id` (each named object in its own colour), `shadows` (needs a `light` with `shadow true`) or `lighting`. `inspect --time T --json` draws that frame in the same browser and lists every object with its `name`, `pixels`, `coverage`, `visible` and `bbox`: use it to find a named part that is hidden, off-screen or too small. Name the parts you want to tell apart.
 
 When a scene is slow, run `benchmark` before simplifying. It times the build in Node, the browser's startup, the first frame and each frame after it apart, and `bottleneck` names the phase that costs most, with `advice`. Act on that phase: a costly `startup` or `firstFrame` is paid once a command, so ask for several frames in one command; costly `frames` want a smaller frame or less drawn. Compare runs on the same machine only. Without a browser the answer is partial: `ok` is `false`, the build is timed, `render` and `bottleneck` are `null`, `renderError` says why, and it exits 1. Do not read a bottleneck into that: install the browser and run it again.
+
+## Review in pictures
+
+With CLI 8.24.0 or later (`mulmo3d --help` lists them), three commands look at a whole scene in one call. Use them at each milestone: after blocking, after lighting and materials, after motion, and before delivery.
+
+```sh
+npx --no-install mulmo3d storyboard scene.shape -o sheet.png
+npx --no-install mulmo3d compare before.shape after.shape -o pair.png --json
+npx --no-install mulmo3d analyze-motion scene.shape --subject hero --json
+```
+
+- `storyboard` draws sampled frames as one contact-sheet PNG: read composition, lighting continuity and cuts from a single image.
+- `compare` draws both scenes at the same timestamps, side by side. `--json` gives, for each time, `changedFraction` and `meanAbsoluteError` (RGB), both 0 to 1: near 0 means the edit did not show, and a large value on a small edit means something else moved. Each scene is drawn with its own camera: to compare like with like, keep the `camera` block and every `seed` identical in both files yourself. Nothing locks them for you.
+- `analyze-motion` samples the scene and reports, as JSON, what is seen of its objects over time and around cuts. `--subject NAME` selects the object with that `name`: give each lead one. Read the report before trusting motion you only saw in stills.
+
+All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or `--times 0,1.5,3` (1 to 32 times, in place of `--frames`), `--width` and `--height` of one tile (default 384 by 216), `--terrain`, `--offline`, `--fonts` and `--json`. The two sheets take `--columns N` (default 3 for `storyboard`, 1 for `compare`). They need the same browser as `render`. They write PNG or JSON only: no video, and nothing is published.
+
+Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved. Optional blind A/B, where a second reviewer (the user, or a fresh agent) is at hand: copy the two sheets to `a.png` and `b.png` in an order you do not reveal, ask which serves the brief better and why, then unblind. Report the answer as theirs, not as proof.
+
+## Craft recipes
+
+Each line below is supported syntax, one field per line in a block. Confirm details with `get_feature`. Change one recipe at a time and `compare`.
+
+**Materials.** Scale to the object: `noise … scale 1` draws patches about 0.1 wide and `grain AXIS scale 1` a ring about 0.05 wide, so lower the scale for large walls and raise it for small props. Edges: nothing real is razor sharp, so wrap a hero cube in `bevel` to catch a highlight. Wear: blend a darker second colour and raise roughness.
+
+```
+define Worn shader {
+  color .55 .5 .45
+  roughness .8
+  noise color .3 .27 .24 scale 3 bump .4 seed 7
+}
+bevel {
+  radius .03
+  segments 3
+  cube {
+    name "crate"
+    material Worn
+  }
+}
+```
+
+`material wood` with `grain y scale .4` runs along a board's length. `finish { clearcoat .8 }` is lacquer or car paint. `material gold` or `silver` needs a floor and side light to reflect. One `define Name shader { … }` reused by many shapes keeps a set consistent.
+
+**Camera.** Write an explicit `camera` with `position`, `target` and `fov` (half-turns: .2 to .3 is a normal lens, under .15 a long lens for portraits and products). Put the subject off centre with foreground, subject and background at three depths. For a move, use `key T position … target …` lines with `ease smooth`, and `key T cut …` for a cut. Render both sides of each cut. Depth of field: `postprocess` with `focus` at the camera-to-subject distance and `aperture 2` to `5`; `rackFocus 1 3 9` shifts it.
+
+**Lighting.** Three roles: key, fill, separation.
+
+```
+sky { ibl .6 }
+light { color .25 }
+light {
+  orientation 0 .2 .2
+  color 1 .95 .85 2
+  shadow true
+}
+light {
+  area 2 1
+  position -2 3 2
+  target 0 1 0
+  color .7 .8 1 6
+}
+postprocess {
+  look cinematic
+  ao 1
+}
+```
+
+Any light that is not ambient replaces the defaults, so keep the ambient line. Warm key against cool fill reads as depth. Check `render --pass shadows` and `--pass lighting` when a frame is flat. In a large scene frame the shadow: `shadow { center 0 0 0 / radius 4 }` (slashes are newlines).
+
+**Architecture.** Work in metres: a door is about 0.9 by 2.1, a storey about 3. Give walls thickness and cut openings with `difference`. Repeat a `define`d bay with `for`. Bevel what the camera is close to, add `noise` at a low scale for plaster or stone, and put a ground under it. `cottage` is a built-in to study.
+
+**Nature.** Start from built-ins: `sky`, `clouds`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
+
+**Characters.** `rig humanoid { name "hero" / height 1.7 }` (the slash is a newline), `rig anime { animeHead { } }` or a `vrm`. Name each one, stand its feet on the ground, light the face with the key and keep the eyes in the upper third. A `vrm` is not drawn by the CLI: review framing with a rig stand-in and say that the avatar itself was not seen. Run `analyze-motion --subject hero` to confirm the lead stays in frame.
+
+**Particles.** `particles glow { … }` at the root, against a dark background: `rate` (or `count` with `burst`), `life`, `scale .01 .04`, `brightness .2 1`, `color`, `gravity`, `wind`, `drag`, `seed`. Start sparse and dim, and add `bloom .4` in `postprocess` only after that. `particles trail { follow "comet" }` follows a named `animate` block. `check` warns when a repeating piece shows its reset.
+
+**Shaders.** A shader is a named material: `define Frost shader { … }` holds material lines such as `color`, `roughness`, `metallicity`, `glow` and `noise`, and is used as `material Frost`. `export define` makes it a part. `search --kind shader` finds published ones. There is no custom shader code.
+
+**Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 
 For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.
 

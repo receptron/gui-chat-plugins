@@ -418,5 +418,12 @@ describe(CLI_TOOL, () => {
     const result = await call({ file: "SKILL.md" }, links);
     assert.equal(result.isError, true);
     assert.ok(said(result).includes(`${ORIGIN}/mulmo3d/SKILL.md`));
+    // The review commands, by the version that has them, and no video.
+    assert.match(
+      said(summary),
+      /With CLI 8\.24\.0 or later, review a whole scene in one picture \(PNG and JSON only/,
+    );
+    for (const command of ["storyboard", "compare", "analyze-motion"])
+      assert.ok(said(summary).includes(`node mulmo3d.mjs ${command} `));
   });
 });

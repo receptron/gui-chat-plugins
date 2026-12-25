@@ -16,7 +16,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FontFaces } from "../render/fonts";
 import type { Survey } from "../shapescript/survey";
-import type { MulmoPage, PageJob, PageOpened } from "./page";
+import type { MulmoPage, PageDrawStats, PageJob, PageOpened } from "./page";
 import type { Inspection, Pass } from "./passData";
 
 /** The page's script: put here by the command's build (esbuild `define`). */
@@ -59,6 +59,10 @@ export interface FrameViews {
   ): Promise<PassFrame>;
   /** What is seen of each object of the model in the frame at `time`. */
   inspect(time: number): Promise<Inspection>;
+  /** How the model is drawn (its runs of instances, and what is left one
+   *  by one), and what the last frame drawn cost in draw calls. Nothing is
+   *  drawn or built for it. A stand-in may hand none. */
+  draws?(): Promise<PageDrawStats>;
 }
 
 /** Thrown where this machine cannot draw at all: no Puppeteer, no Chromium,
@@ -478,6 +482,10 @@ export async function withFrames(
             (at) =>
               (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.inspect(at),
             timed(time),
+          ),
+        draws: () =>
+          page.evaluate(() =>
+            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.draws(),
           ),
       },
     );

@@ -197,6 +197,10 @@ const COMMANDS = `Commands (outputs are written only where -o says):
   node mulmo3d.mjs render scene.shape --time 1 -o frame.png
   node mulmo3d.mjs render scene.shape --times 0,1,2 -o frames
   node mulmo3d.mjs audio scene.shape -o audio.wav
+With CLI 8.24.0 or later, review a whole scene in one picture (PNG and JSON only; SKILL.md says how, with recipes for materials, camera and lighting):
+  node mulmo3d.mjs storyboard scene.shape -o sheet.png
+  node mulmo3d.mjs compare before.shape after.shape -o pair.png
+  node mulmo3d.mjs analyze-motion scene.shape --subject NAME --json
 Only when the user explicitly asks for a downloadable video file, an export or an MP4:
   node mulmo3d.mjs movie scene.shape --fps 24 -o movie.mp4
 "Make a video" or "make an animation" (動画を作って) alone means present_shapescript and the link it answers: no MP4, no preview encode, no FFmpeg setup.

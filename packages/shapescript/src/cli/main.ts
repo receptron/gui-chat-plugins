@@ -1,7 +1,9 @@
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
 // engine alone, in Node; `render`, `inspect` and `movie` draw in a headless
 // Chromium (./frames, which needs puppeteer) and `movie` encodes with ffmpeg;
-// `benchmark` times both. Nothing is fetched but the parts a script imports
+// `benchmark` times both; `storyboard`, `compare` and `analyze-motion` draw a
+// few small frames of a motion to look it over (./sheet, ./motionReview, at
+// the times of ./reviewTimes). Nothing is fetched but the parts a script imports
 // by exact version (./parts), once each, and never with `--offline`; `search`
 // and `fetch` ask that catalog by themselves. `doctor`, `setup`, `docs` and
 // `examples` are not about one file: ./doctor and ./docs read their lines. A
@@ -26,6 +28,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
+import { stageCutTimes } from "../shapescript/stage";
 import type { Survey } from "../shapescript/survey";
 import type { TextureAssets } from "../shapescript/textures";
 import { encodeWav, renderModelAudio } from "../sound/mix";
@@ -35,6 +38,7 @@ import {
   HELP,
   MOST_FRAMES,
   UsageError,
+  checkReviewSize,
   isGroupCommand,
   parseArgs,
   type CliOptions,
@@ -49,6 +53,7 @@ import {
 } from "./check";
 import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
+import { reviewMotion } from "./motionReview";
 import type { Inspection } from "./passData";
 import {
   MOST_TERRAIN_BYTES,
@@ -60,6 +65,8 @@ import {
   type Linked,
   type TerrainLoader,
 } from "./parts";
+import { reviewTimes } from "./reviewTimes";
+import { makeSheet } from "./sheet";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
  *  `use` runs. `views` are a frame's passes and what is seen in it: a
@@ -109,7 +116,7 @@ export interface CliDeps {
 }
 
 const BROWSER_HINT =
-  "render, movie and inspect need Puppeteer 25 and a browser: run mulmo3d setup --install";
+  "render, movie, inspect, storyboard, compare and analyze-motion need Puppeteer 25 and a browser: run mulmo3d setup --install";
 
 // Loaded when a frame is first asked for: `check` and `audio` never reach it.
 const browserFrames: WithFrames = async (options, use) => {
@@ -551,7 +558,232 @@ async function benchmark(
   return result.render ? 0 : 1;
 }
 
-const RUN = { check, render, movie, audio, inspect, benchmark };
+/** How long a scene's motion is and when its camera cuts, as the built
+ *  scene has them: a cut a key's expression or the jingle's tempo places is
+ *  where it is drawn. A script that does not build says where, before a
+ *  browser is started. */
+function motionOf(scene: Scene): { cuts: number[]; duration: number } {
+  const { info, duration } = sceneOf(
+    scene.script,
+    scene.fonts,
+    scene.textures,
+    scene.terrain,
+  );
+  return {
+    cuts: stageCutTimes(info.camera ? { camera: info.camera } : {}),
+    duration,
+  };
+}
+
+/** The times a review draws and the cuts among them (./reviewTimes), for
+ *  one scene or for the two of `compare` together: one plan, over the cuts
+ *  of every scene and the longest of their motions. Times that are given
+ *  are drawn as given, and the cuts are the scenes' own all the same. */
+function reviewPlan(
+  options: CliOptions,
+  motions: readonly { cuts: number[]; duration: number }[],
+): { times: number[]; cuts: number[]; duration: number } {
+  const duration = Math.max(0, ...motions.map((motion) => motion.duration));
+  const count = options.times?.length ?? options.frames ?? 8;
+  const { times, cuts } = reviewTimes(
+    motions.flatMap((motion) => motion.cuts),
+    duration,
+    count,
+  );
+  return { times: options.times ?? times, cuts, duration };
+}
+
+/** One page for the scene, and its frames one after another. */
+async function drawAll<T>(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+  times: readonly number[],
+  one: (
+    time: number,
+    draw: (time: number) => Promise<Uint8Array>,
+    views: FrameViews | undefined,
+  ) => Promise<T>,
+): Promise<T[]> {
+  const made: T[] = [];
+  await deps.frames(frameOptions(options, scene), async (draw, views) => {
+    for (const time of times) made.push(await one(time, draw, views));
+  });
+  if (made.length !== times.length)
+    throw new CliError(
+      `the browser drew ${made.length} of ${times.length} frames`,
+    );
+  return made;
+}
+
+const seconds = (times: readonly number[]): string =>
+  times.length
+    ? times.map((time) => Number(time.toFixed(3))).join(", ")
+    : "none";
+
+async function storyboard(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const shown = options.out as string;
+  const out = path.resolve(deps.cwd, shown);
+  await refuseExisting(out, shown);
+  const { width, height } = options;
+  const columns = options.columns ?? 3;
+  const { times, cuts, duration } = reviewPlan(options, [motionOf(scene)]);
+  checkReviewSize(times.length, 1, width, height, columns);
+  const before = await drawAll(options, scene, deps, times, (time, draw) =>
+    draw(time),
+  );
+  const { png } = await makeSheet({ times, width, height, columns, before });
+  await writeNew(out, shown, png);
+  const said = { file: options.file, out: shown, duration, times, cuts };
+  deps.stdout(
+    options.json
+      ? `${JSON.stringify({ ...said, width, height, columns }, null, 2)}\n`
+      : `${shown}\t${times.length} frames of ${width}x${height}\ntimes: ${seconds(times)}\ncuts: ${seconds(cuts)}\n`,
+  );
+  return 0;
+}
+
+async function compare(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const shown = options.out as string;
+  const out = path.resolve(deps.cwd, shown);
+  await refuseExisting(out, shown);
+  const { width, height } = options;
+  const columns = options.columns ?? 1;
+  const after = options.after as string;
+  const later = await readScene({ ...options, file: after }, deps);
+  const first = motionOf(scene);
+  let second: ReturnType<typeof motionOf>;
+  try {
+    second = motionOf(later);
+  } catch (error) {
+    // (`run` names the first file for a script that does not build.)
+    if (!(error instanceof ScriptError)) throw error;
+    deps.stderr(`${describeFailure(after, error.failed)}\n`);
+    return 1;
+  }
+  // Both scripts are drawn at the same times, or there is nothing to set
+  // side by side: one plan, over the cuts of both and the longer motion.
+  const { times, cuts } = reviewPlan(options, [first, second]);
+  const notes =
+    first.duration === second.duration
+      ? []
+      : [
+          `${options.file} is ${first.duration} s long and ${after} ${second.duration} s: the times are over the longer`,
+        ];
+  checkReviewSize(times.length, 2, width, height, columns);
+  const before = await drawAll(options, scene, deps, times, (time, draw) =>
+    draw(time),
+  );
+  const drawnAfter = await drawAll(options, later, deps, times, (time, draw) =>
+    draw(time),
+  );
+  const { png, changes = [] } = await makeSheet({
+    times,
+    width,
+    height,
+    columns,
+    before,
+    after: drawnAfter,
+  });
+  await writeNew(out, shown, png);
+  if (options.json)
+    deps.stdout(
+      `${JSON.stringify(
+        {
+          before: options.file,
+          after,
+          out: shown,
+          width,
+          height,
+          columns,
+          times,
+          cuts,
+          changes,
+          notes,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  else {
+    const percent = (share: number): string => `${(share * 100).toFixed(2)}%`;
+    deps.stdout(
+      `${[
+        `${shown}\t${times.length} pairs of ${width}x${height}`,
+        `cuts: ${seconds(cuts)}`,
+        "time\tchanged\tmean error",
+        ...changes.map(
+          (change) =>
+            `${Number(change.time.toFixed(3))}\t${percent(change.changedFraction)}\t${percent(change.meanAbsoluteError)}`,
+        ),
+      ].join("\n")}\n`,
+    );
+    for (const note of notes) deps.stderr(`note: ${note}\n`);
+  }
+  return 0;
+}
+
+async function analyzeMotion(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const { width, height, subject } = options;
+  const { times, cuts, duration } = reviewPlan(options, [motionOf(scene)]);
+  checkReviewSize(times.length, 1, width, height);
+  const frames = await drawAll(
+    options,
+    scene,
+    deps,
+    times,
+    async (time, _draw, views) => ({
+      time,
+      inspection: await viewsOf(views).inspect(time),
+    }),
+  );
+  const names = new Set(
+    frames.flatMap(({ inspection }) =>
+      inspection.objects.map((object) => object.name),
+    ),
+  );
+  if (subject !== undefined && !names.has(subject)) {
+    const named = [...names].filter((name) => name !== null).slice(0, 12);
+    throw new CliError(
+      `${options.file} has no object named "${subject}"${
+        named.length ? ` (it names ${named.join(", ")})` : ": it names none"
+      }`,
+    );
+  }
+  const report = reviewMotion(frames, cuts, subject);
+  const said = { file: options.file, duration, width, height, times, cuts };
+  // The report is JSON either way: with --json it is one object, alone.
+  deps.stdout(
+    options.json
+      ? `${JSON.stringify({ ...said, ...(subject === undefined ? {} : { subject }), report }, null, 2)}\n`
+      : `${options.file}\t${times.length} frames of ${width}x${height}\ntimes: ${seconds(times)}\ncuts: ${seconds(cuts)}\n${JSON.stringify(report, null, 2)}\n`,
+  );
+  return 0;
+}
+
+const RUN = {
+  check,
+  render,
+  movie,
+  audio,
+  inspect,
+  benchmark,
+  storyboard,
+  compare,
+  "analyze-motion": analyzeMotion,
+};
 
 /** Runs one command line (without `node` and the script's own name) and
  *  answers its exit code: 0, 1 for a script or a run that failed, 2 for a
