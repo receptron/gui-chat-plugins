@@ -693,10 +693,13 @@ describe("what is refused", () => {
 
   it("more than a model's limbs are solved, before any is", () => {
     const from = performance.now();
+    // (Hips that move: a leg that stands still is solved once, and forty of
+    // them are within it — `test_ik_still.ts`.)
+    const hips = "key 0 position 0 1.8 0\nkey 100 position 0.4 1.8 0";
     assert.throws(
       () =>
         build(
-          `for i in 1 to 40 {\n${LEG("pole 1 0 0\nlock 0 100 position 0 0.2 0")}\n}`,
+          `for i in 1 to 40 {\n${LEG("pole 1 0 0\nlock 0 100 position 0 0.2 0", { hips })}\n}`,
           () => undefined,
         ),
       (error: unknown) =>
