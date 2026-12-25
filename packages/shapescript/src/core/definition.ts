@@ -476,7 +476,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   most), stride S (step length against its own, 0 steps on the spot, up to 1.4), around R (round a circle of
   radius R whose centre is the rig's position, on its left; with no repeat, as many cycles as close it). Feet are
   held still on the ground by ik while down, at any proportions; write no keys. attach "bone" { … } adds your own
-  shapes to a bone (a hat on "head", a tool on "hand right", a collar on "neck"); ik and skinned work as in a
+  shapes to a bone (a hat on "head", a tool on "hand right", a collar on "neck"), and a cloth { … } in it is a
+  scarf or ribbon that trails behind the bone (cloth inside attach, below); ik and skinned work as in a
   skeleton. Bones: hips, spine, chest, neck, head, then "upper arm left", "forearm left", "hand left", "thigh
   left", "shin left", "foot left" and the right ones; a quadruped's legs are "thigh front left" … "foot back
   right" and its tail "tail 1" to "tail 4"; a bird has no spine and has "wing left", "forewing left", "wingtip
@@ -591,14 +592,23 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   turns it off inside a block that has it)
 - dialogue (not upstream's: characters that speak, with captions and moving mouths; with or without a jingle). One
   dialogue { … } at the root, ABOVE the rigs that speak, of lines: line "name" at [bar|beat] T [for S] "words"
-  [reading "かな"] [vowels "a i u - o n"] [lang ja|en] [audio "BASE64"]. "name" is a rig's name; a rig anime's mouth
+  [reading "かな"] [vowels "a i u - o n"] [lang ja|en] [audio "BASE64" [sound at "part" [near N] [far F]]
+  [volume L | volume T L T L …]]. "name" is a rig's name; a rig anime's mouth
   moves with the words by itself (kana a mora each; English by simple rules; kanji need a reading in kana, or it is
   guessed and warned of; vowels gives the shapes outright, n shut, - a pause), its own face keys kept outside the
   lines. Without for, a line lasts as long as its words take at an easy pace. A rig anime with no dance moves for
   its lines (until 1 s after the last). Captions show in both viewers (and download as WebVTT). Sound is off until
   the user presses the sound button: speech device makes the lines with no audio be said by the device's own voice
   (on-device voices only; captions where there is none); audio "…" is the line's own recording, 16 kHz mono 8-bit
-  mu-law in base64 (at most 12 s a line, 40 s in all), which also times its mouth (shut where it is silent);
+  mu-law in base64 (at most 12 s a line, 40 s in all), which also times its mouth (shut where it is silent).
+  Spatial sound, on a line with audio only, after its words, in any order: sound at "part" has the recording heard
+  from that named part as it moves (a name a camera's target takes: a shape, an animate, a rig, "lead/head" for a
+  bone), by the script's camera, which needs a position: panned left or right and quieter with distance, at its own
+  level within near N (1) and no quieter past far F (none; more than near), in the script's units. volume L (0 to 2)
+  is the line's level; volume T L T L … keys it at seconds from the line's start, for a fade (up to 32 keys, even
+  between them); it works with or without sound at, and the two multiply. E.g. line "bird" at 1 "chirp" audio "…"
+  sound at "bird" near 2 far 30 volume 0 1 1.5 0.2. Level and pan only; the listener is the script's camera, not a
+  view the user turned;
   yomi "ja /<a:…>…/" (legacy plans also have ids and steps, incompatible with audio, for or speech device) is a speech plan
   a server wrote, made into sound when the sound button is pressed: keep it as it is, never write one yourself. duck D
   (0 to 1, 0.35) is the music's level while a line is said. Example:
@@ -682,7 +692,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   Move the figure by its hips bone (motion position … in the skeleton, not an animate around it), hips a little
   lower than the leg is long so knees stay bent, over the standing foot. The position is the ankle's, above the
   sole. Out of reach, the limb is held straight and a warning says when and by how much: fix it. The result says
-  how still each lock held):
+  how still each lock held. A locked limb whose bones stand still is solved once however long it stands, so only
+  limbs that move count toward a model's 16384 ik solutions):
   define foothold(n) { 0.3 * n 0.1 + 0.2 * n }
   define climbed(t) { max(0 min(4.5 2 * t - 1.4)) }
   define leg {
@@ -872,7 +883,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   small bounces, and two impacts on one body within 0.05 s, are one note or none. Balls that bounce little
   (restitution 0.2 to 0.4) play clean notes. A jingle beside it is optional: its lines play with the impacts, and
   one with only a reverb sets the room. Both together have 6 lines (one for each instrument), 3200 notes and a
-  motion of 300 s at most; past that the fastest impacts are kept and the result says how many are not):
+  motion of 300 s at most; past that the fastest impacts are kept and the result says how many are not. A recorded
+  voice heard from a part of the model is another thing: sound at "part" and volume, under dialogue):
   define notes "C5" "E5" "G5"
   jingle {
       reverb "hall"
@@ -919,6 +931,28 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           sidestep beats 4 left with wave right
           sidestep beats 4 right
           spin bars 1 left
+      }
+  }
+- cloth inside attach (not upstream's: a scarf, ribbon, cape or pennant pinned to a bone by one end, trailing behind
+  as the bone moves. Write cloth { … } in the attach "bone" { … } of a rig or a skeleton, and no keys. One field a
+  line, all optional: size WIDTH LENGTH (0.12 0.8), position X Y Z (the pinned end, about the bone's joint),
+  direction X Y Z (0 -1 0: the way it runs at rest, in the bone's axes), segments 2 to 48 (16), lag 0 to 2 (0.3:
+  seconds the tip is behind the bone), droop 0 to 1 (0.5; 1 hangs straight down), taper 0 to 1 (1 ends in a point),
+  amplitude (0.03) and speed (1) of its flutter, color R G B (its own: the scope's is not read) and opacity. It
+  follows a clip, a dance, keys, ik and sway, is the same at any seek and loops where the motion does. It collides
+  with nothing: keep lag and the length modest, or pin it clear of the body. 16 in a model at most; a downloaded
+  file has it as it hangs at the time exported. A cloth at the root is still the waving flag, and takes none of
+  direction, segments, lag, droop or taper):
+  rig humanoid {
+      clip walk around 1.6
+      attach "neck" {
+          cloth {
+              position 0 0.02 0.08
+              size 0.13 0.75
+              lag 0.45
+              droop 0.7
+              color 0.86 0.16 0.2
+          }
       }
   }
 - sway (not upstream's: in a skeleton or a rig, hair, a skirt, a ribbon, ears or a tail that swing as the figure

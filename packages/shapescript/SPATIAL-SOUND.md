@@ -76,8 +76,6 @@ numbers that are not one level or pairs.
 - A camera that frames something (`frame`) is read for a 16:9 picture.
 - Motion faster than 50 readings a second, and `volume` keys closer than a sample, are smoothed.
 - The mix is still turned down as a whole where it would clip (a `volume` above 1).
-- The tool's guide (`src/core/definition.ts`), the README and the CHANGELOG do not say any of this
-  yet, so a model does not know the words until they do.
 
 ## Tests
 

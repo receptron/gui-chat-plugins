@@ -142,9 +142,9 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "cloth",
-      "Waving fabric",
-      "旗 布 flag fabric 布地",
-      "cloth { amplitude .2 }",
+      "Waving flag at the root; inside a rig's or skeleton's attach, a scarf or ribbon that trails its bone",
+      "旗 布 flag fabric 布地 スカーフ マフラー リボン マント たなびく 吹き流し scarf ribbon cape pennant trailing",
+      'cloth { amplitude .2 }\nrig humanoid {\nclip walk around 1.6\nattach "neck" {\ncloth {\nposition 0 .02 .08\nsize .13 .75\nlag .45\ndroop .7\ncolor .86 .16 .2\n}\n}\n}',
     ],
     ["smoke", "Rising plume", "煙 噴煙 煙突", "smoke { duration 5 }"],
     [
@@ -173,7 +173,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "sound",
-      "Collision notes",
+      "Collision notes in physics (a recorded voice placed in the scene: dialogue)",
       "効果音 音 打音",
       'physics {\nduration 3\nball { position 0 2 0 }\nbox {\nsize 4 .1 4\nsound marimba "C5" .6\n}\n}',
     ],
@@ -444,8 +444,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "gaze",
-      "Look direction",
-      "視線",
+      "Look direction: gaze camera on a vrm, and on a rig anime in the same words",
+      "視線 カメラ目線 目線 eyes eyeline",
       'vrm "Ani.vrm" { gaze camera duration 3 }',
     ],
     [
@@ -456,8 +456,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "dialogue",
-      "Speech and captions",
-      "台詞 セリフ 会話 音声 字幕",
+      'Speech and captions; a recorded line takes sound at "part" near N far F (heard from there by the camera) and volume keys',
+      "台詞 セリフ 会話 音声 字幕 立体音響 空間音響 空間オーディオ 音の定位 音量 ボリューム 距離減衰 spatial stereo panning volume loudness",
       'vrm "Ani.vrm" { name "ani" }\ndialogue {\nspeech device\nline "ani" at 1 "Hello"\n}',
     ],
     [
@@ -486,8 +486,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "ik",
-      "Inverse kinematics",
-      "逆運動学",
+      "Inverse kinematics: planted feet and hands that hold; a limb that stands still is solved once",
+      "逆運動学 インバースキネマティクス 接地 足の固定 足滑り planted foothold",
       'skeleton {\nbone "leg" {\nbone "shin" {\nposition 0 -1 0\nbone "foot" {\nposition 0 -1 0\nsphere { size .2 }\n}\n}\n}\nik "foot" {\npole 1 0 0\nlock 0 2 position 0 -1.8 0\n}\n}',
     ],
   ],
