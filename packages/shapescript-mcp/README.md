@@ -1258,8 +1258,10 @@ See `scripts/font-outlines.py` for regeneration.
 To draw these faces in a local still without this server or the network, see
 [Japanese lettering in the still](../shapescript/README.md#japanese-lettering-in-the-still-loadfonts-opt-in)
 in `@gui-chat-plugin/shapescript`: `renderShapeScriptStill`'s opt-in `loadFonts`
-reads the same pages from a directory. Its page tables are a copy of
-`src/fonts.ts`; change both together.
+reads the same pages from a directory. Its page tables and its rule for bold
+are a copy of `src/fonts.ts`; change both together. Both load a Noto family's
+700 pages for a `weight` statement anywhere in the script, or for 700 right
+after the family on its line (`font "Noto Serif JP" 700`).
 
 ### Registered terrain
 

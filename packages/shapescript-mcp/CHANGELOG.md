@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fonts: a Noto family's bold pages are loaded when 700 follows it on its line (`font "Noto Serif JP" 700`), as well as for a `weight` statement. Before, such a text had no bold face to draw with.
+
 - `get_part` answers a shader with one real frame where the deployment has a renderer (`McpEnv.animation`): a material on a lit sphere, an aurora over stars with the camera turned to its azimuth as the engine evaluated it (so a one-line block, an expression or a comment aims it the same). `previewType` (`swatch`, `approximate`, `none`) and `preview` say which picture came. Without a renderer, or when it fails, a material keeps the four views flagged as approximate and an aurora gets no ground-only picture; the note says only that the renderer failed, never what it failed with. `usage` and a shape's answer are unchanged.
 
 - `render_frames` adds advisory warnings from the frames it already returns: frames that are almost all dark or white, clipped highlights or shadows, and identical pictures at different times (a repeated time does not count), each with its times. They follow the existing text and sit in `structuredContent.warnings` with `warningsChecked`; `duration` and `frames` are unchanged. No renderer or view change.

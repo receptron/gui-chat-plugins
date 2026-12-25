@@ -98,6 +98,53 @@ describe("fontFilesFor", () => {
     ]);
   });
 
+  // Found at integration: the parser takes `font "Noto Serif JP" 700` with no
+  // `weight` statement, and the bold pages were not asked for.
+  it("names the bold pages for 700 right after a Noto family", () => {
+    for (const [name, family] of [
+      ["Noto Sans JP", "notosansjp"],
+      ["Noto Serif JP", "notoserifjp"],
+    ]) {
+      const both = [
+        `${family}-400-0.bin`,
+        `${family}-400-24.bin`,
+        `${family}-700-0.bin`,
+        `${family}-700-24.bin`,
+      ];
+      const inline = `text {\n font "${name}" 700\n depth 0.1\n "あ"\n}`;
+      assert.deepEqual(fontFilesFor(inline).sort(), both, name);
+      // The separate statement is still read.
+      const separate = `text {\n font "${name}"\n weight 700\n "あ"\n}`;
+      assert.deepEqual(fontFilesFor(separate).sort(), both, name);
+      // Regular, inline or unsaid, is the regular face alone.
+      for (const regular of [
+        `text {\n font "${name}" 400\n "あ"\n}`,
+        `text {\n font "${name}"\n "あ"\n}`,
+        `text {\n font "${name}"\n "あ" 700\n}`,
+        `text {\n font "${name}" 7000\n "あ"\n}`,
+      ])
+        assert.deepEqual(
+          fontFilesFor(regular).sort(),
+          both.slice(0, 2),
+          regular,
+        );
+    }
+  });
+
+  it("names them for the family 700 follows, not for another", () => {
+    assert.deepEqual(
+      fontFilesFor(
+        'text {\n font "Noto Serif JP" 700\n "a"\n}\ntext {\n font "Noto Sans JP"\n "b"\n}\ntext {\n font "Great Vibes" 700\n "c"\n}',
+      ).sort(),
+      [
+        "greatvibes-400-0.bin",
+        "notosansjp-400-0.bin",
+        "notoserifjp-400-0.bin",
+        "notoserifjp-700-0.bin",
+      ],
+    );
+  });
+
   it("asks a Latin face for no Japanese page, and only for names of one form", () => {
     const files = fontFilesFor(
       'text {\n font "Great Vibes"\n "Happy 桜"\n}\n// "../../etc/passwd" "https://example.com/x.bin"',
@@ -144,6 +191,16 @@ describe("loadFontFaces", () => {
       "A",
       "あ",
     ]);
+  });
+
+  it("loads the bold face for an inline 700, with the pages the site ships", async () => {
+    for (const name of ["Noto Sans JP", "Noto Serif JP"]) {
+      const faces = await fontDirectoryLoader(PAGES_DIR)(
+        `text {\n font "${name}" 700\n depth 0.1\n "桜"\n}`,
+      );
+      assert.deepEqual(Object.keys(faces).sort(), [name, `${name} 700`]);
+      assert.ok(faces[`${name} 700`]?.["桜"]?.o, `a bold outline in ${name}`);
+    }
   });
 
   it("says which family and file could not be read", async () => {
