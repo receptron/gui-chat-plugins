@@ -48,25 +48,26 @@ export function renderQueue({
 
   const turn = (signal: AbortSignal | undefined): Promise<void> =>
     new Promise((resolve, reject) => {
-      let timer: NodeJS.Timeout | undefined;
-      const settle = (): void => {
+      // (Declared as functions, which are hoisted: each names the others,
+      // and the timer that all of them stop is set once, below.)
+      function settle(): void {
         clearTimeout(timer);
         signal?.removeEventListener("abort", gone);
-      };
-      const go = (): void => {
+      }
+      function go(): void {
         settle();
         resolve();
-      };
-      const leave = (cause: Error): void => {
+      }
+      function leave(cause: Error): void {
         settle();
         const at = line.indexOf(go);
         if (at >= 0) line.splice(at, 1);
         reject(cause);
-      };
+      }
       function gone(): void {
         leave(new GivenUpError());
       }
-      timer = setTimeout(
+      const timer = setTimeout(
         () => leave(new RendererBusyError(wait(line.indexOf(go) + 1))),
         mostWaitMs,
       );

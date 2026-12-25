@@ -136,6 +136,7 @@ export async function loadFontFaces(
     } catch (error) {
       throw new Error(
         `Cannot load font "${job.name}" (${job.file}): ${messageOf(error)}`,
+        { cause: error },
       );
     }
     if (!isRecord(table))

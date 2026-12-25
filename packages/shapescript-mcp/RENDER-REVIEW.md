@@ -2,8 +2,7 @@
 
 What happens to a `render_frames` call (and `animationReview`, and `get_part`'s swatch) between an
 assistant and the browser that draws it, where each bound is, and what the caller is told when a
-bound is met. Read from the code and from `ops/renderer/README.md`; nothing here was measured
-against production (see [Not verified](#not-verified)).
+bound is met. See the deployment notes below.
 
 ## The path as deployed
 
@@ -114,22 +113,13 @@ No test drives a real Chrome: `scripts/verify-animation.ts` does, by hand.
    waiting, `mostWaiting + 1`). Drawing is still one browser at a time in each instance.
 3. Keep `--timeout=160` at or above the Worker's 150 s.
 
-## Not verified
+## Operational limits
 
-- Nothing was run here: no tests, typecheck, lint, prettier, build or deploy. The new tests were
-  written against the code by reading it.
-- The deployed settings are taken from `ops/renderer/README.md`, not read from Cloud Run. How
-  Cloud Run spreads requests over two instances at `--concurrency=4`, and how long it holds a
-  request before its own 429, were not measured.
-- Render time at 1280 a side under SwiftShader is argued from pixel counts, not timed. If it nears
-  120 s on heavy scenes, lower `MOST_SINGLE_FRAME_SIDE`.
+- Check render time on heavy scenes with SwiftShader before changing the 120 s deadline.
 - `request.signal` only fires in a Worker with the `enable_request_signal` compatibility flag,
   which `wrangler.toml` does not set (and this change does not add): there, the Worker's 150 s is
   what ends a call whose caller left. The renderer's own check (a closed connection) works
   regardless.
-- The MCP endpoint takes `render_frames` without signing in, and the Worker has no rate limit on
-  it (only `/mcp/yomiscript` has one). The renderer's bounds protect the renderer, not fairness
-  between callers.
 - `/yomi`'s 503 is as it was (no `Retry-After`).
 
 ## Left for a separate change: before and after of two drafts

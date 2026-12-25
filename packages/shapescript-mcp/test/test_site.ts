@@ -1543,6 +1543,153 @@ describe("sharing a model", () => {
     assert.equal(countOf(db, "drafts"), count);
   });
 
+  it("edits a long source in Japanese to the byte, sending a fraction of it", async () => {
+    const { env, token, db } = await member();
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: "Crate",
+        script: "export define Crate { cube }\nCrate\nlight { color 0.5 }",
+        part: { name: "Crate", category: "Props", tags: ["box"] },
+        acceptLicense: true,
+      },
+      token,
+    );
+    assert.equal(shared.isError, undefined, wordsOf(shared));
+    const ref = String(shared.structuredContent?.partRef);
+    const bytes = (words: string): number =>
+      new TextEncoder().encode(words).length;
+    // What an author writes: an import (so that the source is kept apart
+    // from the script), and some 44 KB of numbered notes in Japanese.
+    const note = (n: number): string =>
+      `// 場面 ${String(n).padStart(4, "0")}：桜の花びらが舞う春の庭を、カメラはゆっくり右へ回る。`;
+    const head = `import "${ref}" as Crate\n// 題名：桜の庭（下書き）`;
+    const tail = "Crate {\n position 2 0 0\n}";
+    const notes: string[] = [];
+    while (bytes([head, ...notes, tail].join("\n")) < 44_000)
+      notes.push(note(notes.length + 1));
+    const written = [head, ...notes, tail].join("\n");
+    const raw = bytes(written);
+    assert.ok(raw >= 44_000 && raw < 44_200, String(raw));
+    // (Three bytes to a character: not the same count as its length.)
+    assert.ok(written.length < raw / 2);
+    const draft = await drafted(env, token, "桜の庭", written);
+    const row = (id: unknown) =>
+      db.raw
+        .prepare("SELECT title, script, source FROM drafts WHERE id = ?")
+        .get(String(id)) as {
+        title: string;
+        script: string;
+        source: string | null;
+      };
+    const before = row(draft);
+    assert.equal(before.source, written);
+
+    const middle = Math.floor(notes.length / 2);
+    const edits = [
+      // Japanese for Japanese, of another length.
+      {
+        old: "// 題名：桜の庭（下書き）",
+        new: "// 題名：夜桜の庭（決定稿）🌸",
+      },
+      // Across a line end, in the middle of the notes: two lines into one.
+      {
+        old: `${note(middle)}\n${note(middle + 1)}`,
+        new: `// 場面 ${middle}〜${middle + 1}：月が昇る。`,
+      },
+      // The last note is deleted, with its line end.
+      { old: `${note(notes.length)}\n`, new: "" },
+      { old: "position 2 0 0", new: "position -2 0 0" },
+    ];
+    const args = { draft, edits };
+    const sent = bytes(JSON.stringify(args));
+    const edited = await tool(env, EDIT_DRAFT_TOOL, args, token);
+    assert.equal(edited.isError, undefined, wordsOf(edited));
+    assert.equal(edited.structuredContent?.edits, edits.length);
+    assert.equal(edited.structuredContent?.title, "桜の庭");
+
+    // The whole call is a fraction of the source it changed.
+    const editBytes = edits.reduce(
+      (sum, one) => sum + bytes(one.old) + bytes(one.new),
+      0,
+    );
+    assert.ok(editBytes < 600, String(editBytes));
+    assert.ok(sent < 1_000, String(sent));
+    assert.ok(sent * 40 < raw, `${sent} of ${raw}`);
+
+    // What is kept is the source with those four places changed and no
+    // other: put together here from its lines, not by replacing.
+    const expected = [
+      `import "${ref}" as Crate`,
+      "// 題名：夜桜の庭（決定稿）🌸",
+      ...notes.slice(0, middle - 1),
+      `// 場面 ${middle}〜${middle + 1}：月が昇る。`,
+      ...notes.slice(middle + 1, -1),
+      "Crate {",
+      " position -2 0 0",
+      "}",
+    ].join("\n");
+    const next = row(edited.structuredContent?.draft);
+    assert.equal(next.source, expected);
+    assert.deepEqual(
+      new TextEncoder().encode(next.source ?? ""),
+      new TextEncoder().encode(expected),
+    );
+    assert.equal(
+      bytes(next.source ?? ""),
+      raw +
+        edits.reduce((sum, one) => sum + bytes(one.new) - bytes(one.old), 0),
+    );
+    assert.equal((edited._meta?.shape as { source?: string }).source, expected);
+    assert.match(next.script, /-2 0 0/);
+    // The first draft is as it was, to the byte.
+    assert.deepEqual(row(draft), before);
+
+    // Read back a piece at a time, it is the same text.
+    const read: string[] = [];
+    let from: number | undefined = 1;
+    let calls = 0;
+    while (from !== undefined) {
+      const answer = await tool(
+        env,
+        DRAFT_SOURCE_TOOL,
+        { draft: edited.structuredContent?.draft, from },
+        token,
+      );
+      assert.equal(answer.isError, undefined, wordsOf(answer));
+      const piece = answer.structuredContent as {
+        of: string;
+        lines: { text: string; cut?: true }[];
+        next?: number;
+      };
+      assert.equal(piece.of, "source");
+      assert.ok(piece.lines.every((one) => !one.cut));
+      read.push(...piece.lines.map((one) => one.text));
+      from = piece.next;
+      calls++;
+      assert.ok(calls <= 3);
+    }
+    assert.equal(calls, 2);
+    assert.equal(read.join("\n"), expected);
+
+    // An `old` with a look-alike of a character (a half-width colon), or a
+    // space the source does not have, is not found: nothing matches loosely.
+    const kept = countOf(db, "drafts");
+    for (const old of ["// 題名:桜の庭", "// 題名：桜の庭 （下書き）"]) {
+      const loose = await tool(
+        env,
+        EDIT_DRAFT_TOOL,
+        { draft, edits: [{ old, new: "// 題名" }] },
+        token,
+      );
+      assert.ok(loose.isError);
+      assert.match(wordsOf(loose), /edit 1: `old` was not found/);
+    }
+    assert.deepEqual(row(draft), before);
+    assert.equal(countOf(db, "drafts"), kept);
+  });
+
   it("does not share a script that does not build", async () => {
     const { env, token } = await member();
     const refused = await tool(

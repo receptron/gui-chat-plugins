@@ -87,6 +87,7 @@ export class Atmosphere {
       } catch (error) {
         throw Error(
           expected + (error instanceof Error ? ": " + error.message : ""),
+          { cause: error },
         );
       }
       if (

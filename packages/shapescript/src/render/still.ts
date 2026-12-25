@@ -161,6 +161,7 @@ export async function stillFontsOf(
   } catch (error) {
     throw new Error(
       `The still's fonts could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   const faces = checkedFontFaces(answer);

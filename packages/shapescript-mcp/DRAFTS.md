@@ -48,6 +48,11 @@ one before left. The whole call is refused, and nothing is kept, when
 - the edits together change nothing, leave nothing, or make a script over `MOST_SCRIPT_BYTES`;
 - `script` is sent (that is `present_shapescript`'s).
 
+Matching is exact, by code unit: nothing is normalized, so a full-width `：` is not a `:`, and
+line ends and spaces count. The limits are in UTF-8 bytes, not characters (Japanese is three bytes
+a character). A call carries only its edits: `test/test_site.ts` changes four places of a 44 KB
+source in Japanese with under 1 KB sent, and checks the kept source byte for byte.
+
 The edited text then goes in exactly where a script sent to `present_shapescript` goes: imports
 are linked, `vrm "Ani"` is pinned, files are read and checked, the model is built, drawn and kept.
 So the answer has the new `draft` id, its `playbackUrl`, the picture and the View, and whatever

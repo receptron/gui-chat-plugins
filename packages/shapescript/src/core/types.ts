@@ -41,12 +41,16 @@ export type PresentShapeScriptResult = ToolResult<PresentShapeScriptData>;
  *  when the handler set `data`. A result without it is a narrate-only call, so
  *  the LLM would report success while the user saw no 3D view at all. Typing it
  *  as required means dropping it cannot compile.
+ *
+ *  `error` is never set on it, and is declared so: a caller holding either
+ *  result reads `result.error` to tell which it has.
  */
 export type PresentShapeScriptRenderedResult = ToolResult<
   PresentShapeScriptData,
   PresentShapeScriptJsonData
 > & {
   data: PresentShapeScriptData;
+  error?: never;
 };
 
 /** What a successful call hands the calling agent beside the message: the

@@ -475,7 +475,8 @@ export const serviceAnimationHost =
       try {
         wire = JSON.parse(await textWithin(answered, mostBytes)) as WireResult;
       } catch (cause) {
-        if (cause instanceof SyntaxError) throw new Error(NOT_A_RESULT);
+        if (cause instanceof SyntaxError)
+          throw new Error(NOT_A_RESULT, { cause });
         throw cause;
       }
       return fromWire(wire);
@@ -484,6 +485,7 @@ export const serviceAnimationHost =
       if (late.aborted && !busyOf(cause))
         throw new Error(
           `the animation service did not answer in ${Math.round(timeoutMs / 1000)} s`,
+          { cause },
         );
       throw cause;
     }
