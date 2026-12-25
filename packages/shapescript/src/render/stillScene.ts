@@ -12,6 +12,7 @@ import {
   type Framing,
 } from "../display/camera";
 import { VIEWER_FOV, type LightingMode } from "../display/lighting";
+import type { Glyph } from "../shapescript/text";
 import type { ScriptCamera } from "../shapescript/toThreeJS";
 
 /** What the page fetches (`./still.json`): the script as data, never markup. */
@@ -35,6 +36,11 @@ export interface StillRequest {
    *  at different times are seen from one place. Absent, the model is drawn
    *  as built and fitted to its own box, as before there was a time. */
   time?: number;
+  /** Faces for `text { font "…" }`, when the caller's loader gave some
+   *  (`renderShapeScriptStill`'s `loadFonts`): glyph outlines as data, which
+   *  the page hands to the engine. Absent, a named face is not drawn, as
+   *  before. The page fetches none itself. */
+  fonts?: Record<string, Record<string, Glyph>>;
 }
 
 /** What the page says it drew: read off the scene it made, not assumed. */
