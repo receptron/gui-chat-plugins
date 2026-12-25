@@ -589,7 +589,8 @@ export interface CameraNode {
 
 /** `light { color … position … orientation … spread … penumbra … }`: a light
  *  the viewers draw the model under. It makes no geometry. Read as a
- *  `camera` is, field by field. */
+ *  `camera` is, field by field. A `shadow { … }` block is flattened into
+ *  fields named `shadow.`, `shadow.center`, `shadow.radius`, `shadow.size`. */
 export interface LightNode {
   type: "light";
   line?: number;

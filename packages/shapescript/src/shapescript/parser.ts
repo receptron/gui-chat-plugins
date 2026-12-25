@@ -189,6 +189,8 @@ const STAGE_KEY_WORDS: Record<SceneBlock, readonly string[]> = {
     "penumbra",
   ],
 };
+/** What a `light`'s `shadow { … }` takes, each once. */
+const LIGHT_SHADOW_WORDS = ["center", "radius", "size"] as const;
 const isSceneBlock = (name: string): name is SceneBlock =>
   name === "camera" || name === "light";
 
@@ -2668,6 +2670,19 @@ export class Parser {
         this.skipNewlines();
         continue;
       }
+      if (
+        type === "light" &&
+        token.type !== TokenType.STRING &&
+        token.value.toLowerCase() === "shadow" &&
+        this.peek().type === TokenType.LBRACE
+      ) {
+        // Flattened, as a sky's aurora: a light stays a list of named values.
+        this.advance();
+        fields.push(...this.parseLightShadow());
+        this.expectEndOfStatement();
+        this.skipNewlines();
+        continue;
+      }
       const block = isSceneBlock(type) ? type : undefined;
       const keyed = block ? STAGE_KEY_WORDS[block] : undefined;
       if (
@@ -2753,6 +2768,66 @@ export class Parser {
         });
       }
       this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    return fields;
+  }
+
+  /** `shadow { center x y z radius r size n }` in a `light`: each word once
+   *  with its values, on one line or one a line, as `shadow.center` and so
+   *  on after a `shadow.` that says the block was written (SHADOWS.md). */
+  private parseLightShadow(): SceneField[] {
+    this.expect(TokenType.LBRACE);
+    const fields: SceneField[] = [
+      { name: "shadow.", value: { type: "number", value: 1 } },
+    ];
+    const wordOf = (): string | undefined => {
+      const { type, value } = this.current();
+      if (type === TokenType.STRING || typeof value !== "string")
+        return undefined;
+      const word = value.toLowerCase() === "centre" ? "center" : value;
+      return LIGHT_SHADOW_WORDS.find((one) => one === word.toLowerCase());
+    };
+    this.skipNewlines();
+    while (this.current().type !== TokenType.RBRACE) {
+      const token = this.current();
+      const word = wordOf();
+      const wrong = (why: string): ParseError =>
+        new ParseError(
+          `${why} — \`shadow { center x y z radius r size 2048 }\``,
+          token.line,
+          token.column,
+        );
+      if (token.type === TokenType.EOF)
+        throw new ParseError(
+          "Unterminated `light` block",
+          token.line,
+          token.column,
+        );
+      if (!word)
+        throw wrong(
+          `A \`light\`'s \`shadow\` takes ${LIGHT_SHADOW_WORDS.join(", ")}, not \`${String(token.value)}\``,
+        );
+      if (fields.some((field) => field.name === `shadow.${word}`))
+        throw wrong(`A \`light\`'s \`shadow\` takes one \`${word}\``);
+      this.advance();
+      const values: Expression[] = [];
+      while (
+        this.current().line === token.line &&
+        this.startsValue() &&
+        !wordOf()
+      )
+        values.push(this.parsePathValue());
+      const [first] = values;
+      if (!first)
+        throw wrong(
+          `A \`light\`'s \`shadow\` needs the values of its \`${word}\``,
+        );
+      fields.push({
+        name: `shadow.${word}`,
+        value: values.length > 1 ? { type: "tuple", elements: values } : first,
+      });
       this.skipNewlines();
     }
     this.advance();

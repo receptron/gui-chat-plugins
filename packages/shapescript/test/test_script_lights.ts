@@ -22,6 +22,7 @@ import {
   SCRIPT_LIGHT_PENUMBRA,
   SCRIPT_LIGHT_SPREAD,
   createViewerLighting,
+  shadowSizeWithin,
 } from "../src/display/lighting";
 import { shapeReportOf } from "../src/shapescript/report";
 import { shapeScriptToStl } from "../src/export/stl";
@@ -842,6 +843,410 @@ describe("script shadows", () => {
         !mesh.castShadow && mesh.receiveShadow && !renderer.shadowMap.enabled,
       );
     }
+  });
+});
+
+describe("a shadow block", () => {
+  // Straight down, so heights along the light are Y.
+  const DOWN = "orientation 0 0 0.5";
+  const framed = (...inside: string[]): string =>
+    lit(DOWN, "shadow {", ...inside.map((line) => ` ${line}`), "}");
+
+  it("reads its fields on one line or one a line, in any order", () => {
+    const expected = {
+      center: { x: 1, y: 2, z: 3 },
+      radius: 4,
+      size: 2048,
+    };
+    for (const script of [
+      lit(DOWN, "shadow { center 1 2 3 radius 4 size 2048 }"),
+      lit(DOWN, "shadow { size 2048 radius 4 centre 1 2 3 }"),
+      framed("center 1 2 3", "radius 4", "size 2048"),
+      framed("center 1 2 3 radius 4", "", "size 2048"),
+      `define r 4\n${framed("center 1 (1 + 1) 3", "radius r", "size 2048")}`,
+    ]) {
+      const info = infoOf(script);
+      assert.deepEqual(info.warnings, [], script);
+      const sun = at(info.lights ?? [], 0);
+      assert.equal(sun.kind, "directional", script);
+      assert.equal(sun.shadow, true, script);
+      assert.deepEqual(sun.shadowMap, expected, script);
+    }
+    // One value of a `center` is X alone, as every `position`.
+    assert.deepEqual(light(framed("center 5")).shadowMap, {
+      center: { x: 5, y: 0, z: 0 },
+    });
+  });
+
+  it("leaves `shadow true` and `shadow false` what they were", () => {
+    const plain = light(lit(DOWN, "shadow true"));
+    assert.equal(plain.shadow, true);
+    assert.equal("shadowMap" in plain, false);
+    // An empty block is `shadow true`, and the last `shadow` written decides.
+    assert.deepEqual(light(lit(DOWN, "shadow {}")), plain);
+    assert.deepEqual(light(lit(DOWN, "shadow false", "shadow {}")), plain);
+    assert.deepEqual(
+      light(lit(DOWN, "shadow { radius 4 }", "shadow false")),
+      light(lit(DOWN)),
+    );
+    assert.deepEqual(
+      light(lit(DOWN, "shadow { radius 4 }", "shadow { size 512 }")).shadowMap,
+      { size: 512 },
+    );
+    // A value that is neither is still named and not used.
+    assert.deepEqual(infoOf(lit(DOWN, "shadow 0.5")).warnings, [
+      "`light` (line 1): `shadow` is not used by this viewer",
+    ]);
+  });
+
+  it("brings a size to a power of two the viewers can make, and says so", () => {
+    const sized = (size: string) => infoOf(framed(`size ${size}`));
+    for (const [asked, made] of [
+      ["256", 256],
+      ["1024", 1024],
+      ["4096", 4096],
+    ] as const) {
+      assert.equal(at(sized(asked).lights ?? [], 0).shadowMap?.size, made);
+      assert.deepEqual(sized(asked).warnings, [], asked);
+    }
+    for (const [asked, made] of [
+      ["3000", 4096],
+      ["1300", 1024],
+      ["100000", 4096],
+      ["10", 256],
+      ["700.5", 512],
+    ] as const) {
+      const info = sized(asked);
+      assert.equal(at(info.lights ?? [], 0).shadowMap?.size, made, asked);
+      assert.equal(info.warnings.length, 1, asked);
+      assert.ok(
+        at(info.warnings, 0).includes(
+          `\`size\` ${asked} was brought to ${made} `,
+        ),
+        at(info.warnings, 0),
+      );
+    }
+  });
+
+  it("skips the light, and never the script, for a value out of bounds or a block it cannot read", () => {
+    const skipped: Array<[string[], RegExp]> = [
+      [["radius 0"], /`radius` is from 0\.001 to 1000000/],
+      [["radius -2"], /`radius` is from/],
+      [["radius 2000000"], /`radius` is from/],
+      [["radius 1 2"], /`radius` takes one number/],
+      [["center 2000000 0 0"], /`center` is within 1000000 of the origin/],
+      [["center 0 0 0 0"], /`center` takes up to 3 numbers/],
+      [['center "here"'], /`center` takes up to 3 numbers/],
+      [["size 0"], /`size` is its map's side in texels/],
+      [["size -512"], /`size` is its map's side in texels/],
+      [["size 512 512"], /`size` takes one number/],
+      [["bias 0.1"], /takes center, radius, size, not `bias`/],
+      [["radius 1", "radius 2"], /takes one `radius`/],
+      [["radius"], /needs the values of its `radius`/],
+    ];
+    for (const [inside, why] of skipped) {
+      const script = `cube\n${framed(...inside)}`;
+      const info = infoOf(script);
+      assert.equal(info.lights, undefined, inside.join());
+      assert.equal(info.warnings.length, 1, inside.join());
+      assert.match(at(info.warnings, 0), /^`light` \(line 2\) was skipped: /);
+      assert.match(at(info.warnings, 0), why, inside.join());
+      assert.equal(model(script).children.length, 2, inside.join());
+    }
+    // Only a block that never closes is the script's error.
+    assert.throws(
+      () => parseShapeScript(`light {\n ${DOWN}\n shadow {\n  radius 2\n`),
+      /Unterminated `light` block/,
+    );
+  });
+
+  it("keeps what a light that is not directional can use, with the warnings there were", () => {
+    const lamp = lit(
+      "position 0 3 0",
+      "shadow { center 0 0 0 radius 2 size 2048 }",
+    );
+    assert.deepEqual(light(lamp).shadowMap, { size: 2048 });
+    assert.deepEqual(infoOf(lamp).warnings, [
+      "`light` (line 1): its shadow's `center` and `radius` are a directional light's (an `orientation` and no `position`) and are not used",
+    ]);
+    const spot = lit("position 0 3 0", DOWN, "shadow { radius 2 }");
+    assert.equal(light(spot).shadow, true);
+    assert.equal("shadowMap" in light(spot), false);
+    assert.match(at(infoOf(spot).warnings, 0), /`radius` is a directional/);
+    const ambient = lit("shadow { radius 2 }");
+    assert.match(at(infoOf(ambient).warnings, 0), /ambient/);
+    assert.equal(infoOf(ambient).warnings.length, 1);
+    assert.deepEqual(light(ambient), light(lit()));
+    const panel = light(
+      lit("area 2 1", "position 0 4 0", DOWN, "shadow { size 512 }"),
+    );
+    assert.equal(panel.shadow, undefined);
+    assert.equal(panel.shadowMap, undefined);
+  });
+
+  /** True where the shadow camera's clipping range holds the whole ball. */
+  const holds = (
+    sun: THREE.DirectionalLight,
+    centre: THREE.Vector3,
+    radius: number,
+  ): boolean => {
+    const toLight = sun.position.clone().sub(sun.target.position).normalize();
+    const depth = sun.position.clone().sub(centre).dot(toLight);
+    const lens = sun.shadow.camera;
+    return (
+      lens.near > 0 && lens.near <= depth - radius && lens.far >= depth + radius
+    );
+  };
+  const shines = (sun: THREE.DirectionalLight): THREE.Vector3 =>
+    sun.target.position.clone().sub(sun.position).normalize();
+
+  it("projects the map about its center, as wide as its radius, wherever the model is", () => {
+    const { lighting, scripted } = setup();
+    const group = model(framed("center 10 0 0", "radius 2", "size 2048"));
+    lighting.setScript(sceneInfoOf(group).lights ?? null);
+    lighting.setSubject(group);
+    const sun = at(scripted(), 0) as THREE.DirectionalLight;
+    assert.ok(sun.castShadow);
+    assert.equal(sun.shadow.mapSize.x, 2048);
+    assert.equal(sun.shadow.mapSize.y, 2048);
+    assert.deepEqual(sun.target.position.toArray(), [10, 0, 0]);
+    const lens = sun.shadow.camera;
+    assert.deepEqual(
+      [lens.left, lens.right, lens.bottom, lens.top],
+      [-2, 2, -2, 2],
+    );
+    // It shines the way it did: only the map's camera moved.
+    sameTriple(shines(sun), { x: 0, y: -1, z: 0 }, "the way it shines");
+    near(sun.position.x, 10, "above its center");
+    // The frame itself, and the cube at the origin beside it.
+    assert.ok(holds(sun, new THREE.Vector3(10, 0, 0), 2), "the frame");
+    assert.ok(holds(sun, new THREE.Vector3(), Math.sqrt(3) / 2), "the model");
+    near(sun.shadow.normalBias, 2 / 2048, "half a texel");
+    lighting.dispose();
+  });
+
+  it("clips along the light for everywhere the model goes, not for the frame alone", () => {
+    const { lighting, scripted } = setup();
+    const group = model(framed("center 0 0 0", "radius 2"));
+    // A motion that takes the model 40 units up, toward the light.
+    const reach = new THREE.Box3(
+      new THREE.Vector3(-1, -1, -1),
+      new THREE.Vector3(1, 40, 1),
+    );
+    const ball = reach.getBoundingSphere(new THREE.Sphere());
+    lighting.setScript(sceneInfoOf(group).lights ?? null);
+    lighting.setSubject(group, group, reach);
+    const sun = at(scripted(), 0) as THREE.DirectionalLight;
+    assert.deepEqual(sun.target.position.toArray(), [0, 0, 0]);
+    assert.equal(sun.shadow.camera.right, 2);
+    assert.ok(holds(sun, ball.center, ball.radius), "the whole motion");
+    assert.ok(holds(sun, new THREE.Vector3(), 2), "the frame");
+    assert.ok(sun.position.y > 40, "the light's camera is above the motion");
+    // A model under the frame is held as well.
+    const low = new THREE.Box3(
+      new THREE.Vector3(-1, -30, -1),
+      new THREE.Vector3(1, 0, 1),
+    );
+    lighting.setSubject(group, group, low);
+    const under = low.getBoundingSphere(new THREE.Sphere());
+    assert.ok(holds(sun, under.center, under.radius), "below the frame");
+    assert.ok(Number.isFinite(sun.shadow.camera.far));
+    lighting.dispose();
+  });
+
+  it("keeps the frame as a light that turns is turned", () => {
+    const { lighting, scripted } = setup();
+    const group = model(
+      lit(
+        "shadow { center 3 0 0 radius 2 }",
+        "key 0 orientation 0 0 0",
+        "key 2 orientation 0 0.5 0",
+      ),
+    );
+    const reach = new THREE.Box3(
+      new THREE.Vector3(-6, -1, -6),
+      new THREE.Vector3(6, 1, 6),
+    );
+    const ball = reach.getBoundingSphere(new THREE.Sphere());
+    lighting.setScript(sceneInfoOf(group).lights ?? null);
+    lighting.setSubject(group, group, reach);
+    const sun = at(scripted(), 0) as THREE.DirectionalLight;
+    for (const [time, way] of [
+      [0, { x: 0, y: 0, z: -1 }],
+      [2, { x: 1, y: 0, z: 0 }],
+    ] as const) {
+      lighting.setTime(time);
+      sameTriple(shines(sun), way, `the way it shines at ${time} s`);
+      assert.deepEqual(sun.target.position.toArray(), [3, 0, 0]);
+      assert.equal(sun.shadow.camera.right, 2);
+      assert.ok(holds(sun, ball.center, ball.radius), `at ${time} s`);
+      assert.ok(holds(sun, new THREE.Vector3(3, 0, 0), 2), `at ${time} s`);
+    }
+    lighting.dispose();
+  });
+
+  it("fits the model as before with a size alone, or either of the two", () => {
+    const fitted = (...inside: string[]) => {
+      const { lighting, scripted } = setup();
+      const group = model(
+        inside.length > 0 ? framed(...inside) : lit(DOWN, "shadow true"),
+      );
+      lighting.setScript(sceneInfoOf(group).lights ?? null);
+      lighting.setSubject(group);
+      return at(scripted(), 0) as THREE.DirectionalLight;
+    };
+    const radius = Math.sqrt(3) / 2;
+    const plain = fitted();
+    assert.equal(plain.shadow.mapSize.x, 1024);
+    near(plain.shadow.normalBias, radius * 0.001, "the bias there was");
+    const sized = fitted("size 512");
+    assert.equal(sized.shadow.mapSize.x, 512);
+    assert.deepEqual(sized.position.toArray(), plain.position.toArray());
+    assert.equal(sized.shadow.camera.right, plain.shadow.camera.right);
+    assert.equal(sized.shadow.camera.far, plain.shadow.camera.far);
+    // A radius alone is about the model's middle; a center alone is as wide
+    // as the model was fitted.
+    const wide = fitted("radius 9");
+    sameTriple(wide.target.position, { x: 0, y: 0, z: 0 }, "its middle");
+    assert.equal(wide.shadow.camera.right, 9);
+    assert.ok(holds(wide, new THREE.Vector3(), 9));
+    const moved = fitted("center 0 0 5");
+    assert.deepEqual(moved.target.position.toArray(), [0, 0, 5]);
+    assert.equal(moved.shadow.camera.right, plain.shadow.camera.right);
+    assert.ok(holds(moved, new THREE.Vector3(), radius));
+  });
+
+  it("makes no map larger than the graphics card's largest texture", () => {
+    assert.equal(shadowSizeWithin(4096, Infinity), 4096);
+    assert.equal(shadowSizeWithin(4096, 16384), 4096);
+    assert.equal(shadowSizeWithin(4096, 3000), 2048);
+    assert.equal(shadowSizeWithin(512, 1024), 512);
+    assert.equal(shadowSizeWithin(512, Number.NaN), 512);
+    const scene = new THREE.Scene();
+    const lighting = createViewerLighting(
+      scene,
+      {
+        ...fakeRenderer(),
+        capabilities: { maxTextureSize: 1024 },
+      } as unknown as THREE.WebGLRenderer,
+      {
+        makeEnvironment: () => ({
+          texture: new THREE.Texture(),
+          dispose: () => {},
+        }),
+      },
+    );
+    const sizeOf = (script: string): number => {
+      lighting.setScript(lightsOf(script));
+      const made = scene.children.find(
+        (one) => one.name === SCRIPT_LIGHT_NAME,
+      ) as THREE.DirectionalLight;
+      return made.shadow.mapSize.x;
+    };
+    assert.equal(sizeOf(framed("size 4096")), 1024);
+    assert.equal(sizeOf(framed("size 512")), 512);
+    // A point light's six faces are four across one texture.
+    assert.equal(sizeOf(lit("position 0 3 0", "shadow { size 2048 }")), 256);
+    lighting.dispose();
+  });
+});
+
+describe("a light's falloff", () => {
+  it("is an exponent and a range of a point light or a spotlight", () => {
+    for (const fields of [
+      ["position 1 2 3"],
+      ["position 1 2 3", "orientation 0"],
+    ]) {
+      const { lighting, scripted } = setup();
+      const script = lit(...fields, "falloff 2 8");
+      assert.deepEqual(infoOf(script).warnings, []);
+      assert.equal(light(script).falloff, 2);
+      assert.equal(light(script).range, 8);
+      lighting.setScript(lightsOf(script));
+      const lamp = at(scripted(), 0) as THREE.PointLight | THREE.SpotLight;
+      assert.equal(lamp.decay, 2);
+      assert.equal(lamp.distance, 8);
+      // Its brightness is the one written, at one unit from it.
+      assert.equal(lamp.intensity, Math.PI);
+      // An exponent alone has no limit.
+      const open = lit(...fields, "falloff 1.5");
+      assert.equal(light(open).falloff, 1.5);
+      assert.equal("range" in light(open), false);
+      lighting.setScript(lightsOf(open));
+      const far = at(scripted(), 0) as THREE.PointLight | THREE.SpotLight;
+      assert.equal(far.decay, 1.5);
+      assert.equal(far.distance, 0);
+      // 0 with a range is an even light that ends there.
+      lighting.setScript(lightsOf(lit(...fields, "falloff 0 5")));
+      const even = at(scripted(), 0) as THREE.PointLight | THREE.SpotLight;
+      assert.equal(even.decay, 0);
+      assert.equal(even.distance, 5);
+      lighting.dispose();
+    }
+  });
+
+  it("leaves a light without one the same at any distance, as it was", () => {
+    assert.deepEqual(light(lit("position 1 2 3")), {
+      kind: "point",
+      color: [1, 1, 1],
+      intensity: 1,
+      position: { x: 1, y: 2, z: 3 },
+    });
+    const { lighting, scripted } = setup();
+    lighting.setScript(lightsOf(`${LAMP}${SPOT}cube`));
+    for (const one of scripted() as THREE.PointLight[]) {
+      assert.equal(one.decay, 0);
+      assert.equal(one.distance, 0);
+    }
+  });
+
+  it("is no part of another kind of light, which says so and is still used", () => {
+    const sun = lit("orientation 0", "falloff 2 8");
+    assert.deepEqual(light(sun), light(lit("orientation 0")));
+    assert.deepEqual(infoOf(sun).warnings, [
+      "`light` (line 1): `falloff` is a point light's or a spotlight's (a light with a `position`) and is not used",
+    ]);
+    assert.match(at(infoOf(lit("falloff 2")).warnings, 0), /`falloff`/);
+  });
+
+  it("skips a light whose falloff is not one", () => {
+    const skipped: Array<[string, RegExp]> = [
+      ["falloff 5", /`falloff` is an exponent from 0 to 4/],
+      ["falloff -1", /`falloff` is an exponent from 0 to 4/],
+      ["falloff 2 0", /range is above 0/],
+      ["falloff 2 -3", /range is above 0/],
+      ["falloff 2 2000000", /range is above 0, up to 1000000/],
+      ["falloff 1 2 3", /`falloff` takes up to 2 numbers/],
+      ['falloff "fast"', /`falloff` takes up to 2 numbers/],
+    ];
+    for (const [field, why] of skipped) {
+      const info = infoOf(lit("position 1 2 3", field));
+      assert.equal(info.lights, undefined, field);
+      assert.match(at(info.warnings, 0), /^`light` \(line 1\) was skipped: /);
+      assert.match(at(info.warnings, 0), why, field);
+    }
+  });
+});
+
+describe("examples/lighting/shadows.shape", () => {
+  it("builds with no warning: a framed sun, a fill and a lantern that falls off", () => {
+    const script = readFileSync(
+      join(import.meta.dirname, "../examples/lighting/shadows.shape"),
+      "utf8",
+    );
+    const info = infoOf(script);
+    assert.deepEqual(info.warnings, []);
+    const [sun, fill, lantern] = info.lights ?? [];
+    assert.equal(sun?.kind, "directional");
+    assert.deepEqual(sun?.shadowMap, {
+      center: { x: 0, y: 0, z: 0 },
+      radius: 4,
+      size: 2048,
+    });
+    assert.equal(fill?.kind, "ambient");
+    assert.equal(lantern?.kind, "point");
+    assert.equal(lantern?.falloff, 2);
+    assert.equal(lantern?.range, 7);
   });
 });
 

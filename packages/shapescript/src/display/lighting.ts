@@ -31,7 +31,7 @@ import { refractionOf } from "../shapescript/refraction";
 import { localReflections } from "./localReflections";
 import { captureSky } from "../shapescript/sky";
 import { aimOf, lightAt } from "../shapescript/stage";
-import type { ScriptLight } from "../shapescript/toThreeJS";
+import type { ScriptLight, ScriptShadowMap } from "../shapescript/toThreeJS";
 import { poseBoxReader } from "./playback";
 
 export type LightingMode = "default" | "studio";
@@ -56,10 +56,10 @@ export const SCRIPT_LIGHT_NAME = "script-light";
 
 /** A script's light as the Three.js light that draws it. Where a light is
  *  and which way it shines are the script's, in the model's coordinates. Its
- *  point and spot lights have constant attenuation. Rectangular lights
- *  follow their apparent solid angle. */
+ *  point and spot lights have constant attenuation unless they name a
+ *  `falloff`. Rectangular lights follow their apparent solid angle. */
 let areaReady = false;
-function lightOf(light: ScriptLight): THREE.Light {
+function lightOf(light: ScriptLight, limit = Infinity): THREE.Light {
   const { position } = light;
   const direction = aimOf(light);
   if (light.area && !areaReady) {
@@ -83,10 +83,27 @@ function lightOf(light: ScriptLight): THREE.Light {
       made instanceof THREE.PointLight)
   ) {
     made.castShadow = true;
-    const size = light.kind === "point" ? 512 : 1024;
+    const point = light.kind === "point";
+    // (A point light's map is six faces in one texture, four across.)
+    const size = shadowSizeWithin(
+      light.shadowMap?.size ?? (point ? 512 : 1024),
+      point ? limit / 4 : limit,
+    );
     made.shadow.mapSize.set(size, size);
   }
+  if (made instanceof THREE.PointLight || made instanceof THREE.SpotLight) {
+    // `falloff exponent [range]`: without one, the same at any distance.
+    made.decay = light.falloff ?? 0;
+    made.distance = light.range ?? 0;
+  }
   return shine(made, light);
+}
+
+/** A shadow map's side no larger than the graphics card's largest texture:
+ *  `asked`, or the largest power of two within `limit`. */
+export function shadowSizeWithin(asked: number, limit: number): number {
+  if (!(limit >= 1) || !Number.isFinite(limit) || asked <= limit) return asked;
+  return 2 ** Math.floor(Math.log2(limit));
 }
 
 /** Puts a script's light as it is (for one that changes, as it is at a
@@ -130,9 +147,48 @@ function shine(made: THREE.Light, light: ScriptLight): THREE.Light {
 // Fit the entire motion once. A moving light only changes the projection,
 // never the mesh flags or the bounds. Moving both ends of a directional
 // light together keeps its illumination independent of the model's centre.
-function fitShadow(light: THREE.Light, bounds: THREE.Sphere): void {
+//
+// A directional light's `shadow { center … radius … }` (`frame`) says what
+// the map covers across the light, in place of the model's bounds: a square
+// of that half-side about that point. Along the light the clipping range is
+// still the bounds' (the model over its whole motion) and the frame's
+// together, so whatever stands between the light and the frame casts into it
+// and nothing in the frame is cut off.
+function fitShadow(
+  light: THREE.Light,
+  bounds: THREE.Sphere,
+  frame?: ScriptShadowMap,
+): void {
   const { center, radius } = bounds;
-  if (light instanceof THREE.DirectionalLight) {
+  // (A block of a `size` alone leaves the fit as it is.)
+  const framed = frame?.center !== undefined || frame?.radius !== undefined;
+  if (light instanceof THREE.DirectionalLight && frame && framed) {
+    const toLight = light.position
+      .clone()
+      .sub(light.target.position)
+      .normalize();
+    const middle = frame.center
+      ? new THREE.Vector3(frame.center.x, frame.center.y, frame.center.z)
+      : center.clone();
+    const half = frame.radius ?? radius * SHADOW_MARGIN;
+    // Heights toward the light, from the middle of the frame.
+    const offset = center.clone().sub(middle).dot(toLight);
+    const high = Math.max(offset + radius, half);
+    const low = Math.min(offset - radius, -half);
+    const depth = high - low;
+    const pad = depth * 0.05;
+    light.position.copy(middle).addScaledVector(toLight, high + pad);
+    light.target.position.copy(middle);
+    light.target.updateMatrixWorld();
+    const lens = light.shadow.camera;
+    lens.left = lens.bottom = -half;
+    lens.right = lens.top = half;
+    lens.near = pad * 0.5;
+    lens.far = depth + pad * 1.5;
+    lens.updateProjectionMatrix();
+    // Half a texel of the map, whatever its size.
+    light.shadow.normalBias = half / light.shadow.mapSize.x;
+  } else if (light instanceof THREE.DirectionalLight) {
     light.position
       .sub(light.target.position)
       .normalize()
@@ -147,7 +203,8 @@ function fitShadow(light: THREE.Light, bounds: THREE.Sphere): void {
     lens.near = radius * 0.9;
     lens.far = radius * 3.1;
     lens.updateProjectionMatrix();
-    light.shadow.normalBias = radius * 0.001;
+    // (As it was at the 1024 texels of a light that names no `size`.)
+    light.shadow.normalBias = radius * 0.001 * (1024 / light.shadow.mapSize.x);
   } else if (
     light instanceof THREE.PointLight ||
     light instanceof THREE.SpotLight
@@ -377,6 +434,11 @@ export function createViewerLighting(
   let scripted: THREE.Light[] = [];
   /** Those that change or follow something, with what each is made of. */
   let staged: { made: THREE.Light; light: ScriptLight }[] = [];
+  /** What each of them with a `shadow { … }` block says its map covers. */
+  const frames = new Map<THREE.Light, ScriptShadowMap>();
+  /** The largest texture the graphics card takes, where it says. */
+  const { capabilities } = renderer as Partial<THREE.WebGLRenderer>;
+  const largest = capabilities?.maxTextureSize ?? Infinity;
   let skyMap: ReturnType<typeof captureSky>;
 
   let bounds: THREE.Sphere | undefined;
@@ -405,7 +467,7 @@ export function createViewerLighting(
     bounds.radius = Math.max(bounds.radius, 1e-6);
     renderer.shadowMap.enabled = true;
     for (const light of scripted)
-      if (light.castShadow) fitShadow(light, bounds);
+      if (light.castShadow) fitShadow(light, bounds, frames.get(light));
     casting.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -508,6 +570,7 @@ export function createViewerLighting(
     }
     scripted = [];
     staged = [];
+    frames.clear();
   };
 
   const uncast = (): void => {
@@ -735,15 +798,16 @@ export function createViewerLighting(
     setTime(time) {
       for (const { made, light } of staged) {
         shine(made, lightAt(light, time));
-        if (bounds && made.castShadow) fitShadow(made, bounds);
+        if (bounds && made.castShadow) fitShadow(made, bounds, light.shadowMap);
       }
     },
     setScript(lights) {
       clearShadows();
       unscript();
       for (const light of lights ?? []) {
-        const made = lightOf(light);
+        const made = lightOf(light, largest);
         scripted.push(made);
+        if (light.shadowMap) frames.set(made, light.shadowMap);
         if (light.stage) staged.push({ made, light });
       }
       if (scripted.length > 0) scene.add(...scripted);
