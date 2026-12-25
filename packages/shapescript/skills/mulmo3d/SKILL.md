@@ -40,6 +40,12 @@ npx --no-install mulmo3d render scene.shape --time 0 --width 320 --height 180 -o
 
 Always try that tiny frame before a larger one or a sequence. If it fails, read the message once and fix what it names: no Puppeteer (install it), the browser did not start (install it, or set the path), no WebGL 2 (point the path at another Chrome). Never disable the sandbox (`--no-sandbox`) or add unsafe GPU flags. If the browser still cannot start, as in a container running as root, stop retrying: there is no picture from anywhere else. Go on with `check` and say that you saw no frame.
 
+## Reuse published effects
+
+Use `search_parts` with `kind: "shader"`, then call `get_part` with an exact returned version. Keep the pinned `import` from `usage` in the source for MCP. The offline CLI cannot fetch imports. In a local preview copy, replace the import line with `define Alias` followed by a space and the returned `definition`. Keep the same alias and the CC BY 4.0 attribution. Use CLI 8.21.0 or later for particles, water and clouds.
+
+For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and cloud effects use `water Alias {}` and `clouds Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
+
 ## Iterate
 
 ```sh
