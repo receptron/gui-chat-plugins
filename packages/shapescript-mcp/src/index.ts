@@ -70,9 +70,11 @@ export {
   SHEET_CAPTION,
   SHEET_DRAWS,
   MOST_SHEET_TRIANGLES,
+  MOST_SAMPLED_SHEET_TRIANGLES,
   MOST_SHEET_PIXEL_TESTS,
+  APPROXIMATE_LABEL,
 } from "./render";
-export type { SheetOptions } from "./render";
+export type { SheetApproximation, SheetOptions } from "./render";
 export { serviceYomiHost, readerLine } from "./yomi";
 export type { YomiHost, YomiLine, YomiSpoken, YomiWord } from "./yomi";
 // The 3D model as one of the kinds of a site that keeps what people share
