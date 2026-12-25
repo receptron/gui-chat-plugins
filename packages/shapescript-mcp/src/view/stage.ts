@@ -88,6 +88,12 @@ export interface StageOverlays {
   review: OverlayReview;
 }
 
+const refusals = new WeakSet<object>();
+/** Whether `cause` is what the engine threw at a script in `Stage.draw`
+ *  (reading or building it), and not a failure of the stage's own. */
+export const refusedByEngine = (cause: unknown): boolean =>
+  typeof cause === "object" && cause !== null && refusals.has(cause);
+
 export interface Stage {
   /** Builds the script and puts it up in place of what was there, seen from
    *  `view` where a host named one (the same picture as another viewer's from
@@ -323,14 +329,21 @@ export function makeStage(holder: HTMLElement): Stage {
       voiced = audio;
     },
     draw(script, home, time, vrm, again) {
-      const group = astToThreeJS(parseShapeScript(script), {
-        fonts,
-        ...(models ? { models } : {}),
-        ...(assets ? { textures: assets } : {}),
-        ...(vrm ? { vrm } : {}),
-        voiceForSpeaker: castVoice,
-        ...(voiced ? { yomiAudio: voiced } : {}),
-      });
+      let group: ReturnType<typeof astToThreeJS>;
+      try {
+        group = astToThreeJS(parseShapeScript(script), {
+          fonts,
+          ...(models ? { models } : {}),
+          ...(assets ? { textures: assets } : {}),
+          ...(vrm ? { vrm } : {}),
+          voiceForSpeaker: castVoice,
+          ...(voiced ? { yomiAudio: voiced } : {}),
+        });
+      } catch (cause) {
+        // (Thrown on as it is: only noted as the engine's, `refusedByEngine`.)
+        if (typeof cause === "object" && cause !== null) refusals.add(cause);
+        throw cause;
+      }
       clear();
       model = group;
       // The model stands at time 0 here, as its report is read. A model that

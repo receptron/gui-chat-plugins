@@ -5210,10 +5210,72 @@ boolean subtractions take 5.3 s. Remember the script is built TWICE, once on the
 validate it and once in the browser to draw it, and that the browser's copy is what the user's
 tab has to keep rendering.
 
+## Command line: `mulmo3d`
+
+The package installs a command, `mulmo3d`, for working on a `.shape` file from a terminal: one
+file, `dist/mulmo3d.mjs`, an ES module for Node 22 or later with the engine, three and the
+synthesizer inside it. It can be copied and run by itself (`node mulmo3d.mjs check scene.shape`).
+
+```bash
+mulmo3d check scene.shape --json
+mulmo3d render scene.shape --time 1 -o frame.png
+mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
+mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4
+mulmo3d audio scene.shape -o audio.wav
+```
+
+| Command  | Needs                                             | Writes                         |
+| -------- | ------------------------------------------------- | ------------------------------ |
+| `check`  | Node                                              | nothing: the answer is printed |
+| `audio`  | Node                                              | the `.wav` given with `-o`     |
+| `render` | `puppeteer` 25 and its Chromium                   | the `.png`, or the directory   |
+| `movie`  | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`     |
+
+`check` and `audio` fetch nothing and need no package beside the file. `puppeteer` is imported
+when a frame is first asked for, from wherever it is installed (`npm install puppeteer`); without
+it `render` and `movie` say so. `ffmpeg` is started by name with its arguments as a list, never
+through a shell.
+
+- **`check`** builds the script once, as `presentShapeScript` validates it, and exits 0 for a
+  script that builds, 1 for one that does not. With `--json` it prints one object. For a script
+  that builds: `ok: true`, `duration` (seconds of motion, 0 for a still model), `size`, `counts`
+  (`meshes`, `paths`, `triangles`, and the `objects`, `vertices` and `drawnVertices` the budgets
+  count), `memory.estimatedBytes` (the model's vertex and index buffers, a shared one counted
+  once: a viewer holds about as much again on the GPU) and `memory.measuredBuildBytes` (what this
+  process's heap and array buffers grew by in building it: measured on the run, so it varies, and
+  is not a peak), `sound` (whether `audio` has anything to
+  render), `warnings` (the report's: what to correct), `notRendered` (commands taken and not
+  drawn, by kind), `motionWarnings` (the engine's objects, `warning` before `info`, most serious
+  first, at most 8, with `motionWarningsOmitted` counting the rest), `usage` and `logs`. For one
+  that does not: `ok: false`, `error` (`code`, `message`, `line`, `column` and `source`, the
+  line as written) and `related`, the other statements that fail too. Without `--json` the same
+  is said in lines, a failure as `file:line:column: CODE: message`.
+- **`render`** draws the model as the viewers do, at `--time` (0 by default) into a `.png`, or at
+  each of `--times` (64 at most) into a directory, made if it is not there, as `frame-0001.png`
+  and on in the order given. The script is built in Node first, so a mistake is said with its
+  line before a browser is started.
+- **`movie`** draws a frame every `1 / fps` seconds from `--start` (0) to `--end` (the length of
+  the motion; a model that does not move needs `--end`) and pipes them as PNGs to `ffmpeg`, each
+  written once the one before was taken. The model's sound is cut to the same seconds and laid
+  under them (H.264 and AAC). `ffmpeg` works in a temporary directory of its own, removed
+  whatever happens; the movie is copied to `-o` only when it is whole. `--width` and `--height`
+  must be even.
+- **`audio`** renders the model's sound exactly as the viewers play it (`renderModelAudio`: its
+  `jingle`, and each `dialogue` line's recorded `audio`) as a 16-bit stereo WAV, one round of the
+  motion long, or from `--start` to `--end`. The device's own voice is not in it: only a page has
+  one. A model with no sound is an error.
+
+`--width` and `--height` set the frame (1280 × 720 by default, 16 to 4096). `--fonts <dir>` reads
+the faces a script's `text { font "…" }` names from font pages in a local directory
+(`fontDirectoryLoader`, see "Japanese lettering in the still"); without it such text is drawn in
+the built-in face and `check` says so. An existing file is never written over: the command stops
+and says which. Exit codes: 0, 1 for a script or a run that failed, 2 for a command line that
+cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file.
+
 ## Scripts
 
 ```bash
-yarn build      # vite build + d.ts emit
+yarn build      # vite build + d.ts emit, then scripts/build-cli.mjs (esbuild) writes dist/mulmo3d.mjs
 yarn typecheck  # vue-tsc --noEmit
 yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion

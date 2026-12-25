@@ -8,7 +8,10 @@ import { after, before, describe, it } from "node:test";
 import { renderService, strongToken } from "../scripts/renderService";
 import {
   busyOf,
+  MOST_REJECTION_MESSAGE,
+  rejectedOf,
   RendererBusyError,
+  ScriptRejectedError,
   serviceAnimationHost,
   type AnimationHost,
   type AnimationJob,
@@ -150,6 +153,75 @@ describe("the private renderer", () => {
       const failed = await post(JSON.stringify(JOB));
       assert.equal(failed.status, 500);
       assert.deepEqual(await failed.json(), { error: "render failed" });
+    } finally {
+      failure = undefined;
+    }
+  });
+
+  it("says what the engine refused of a script (422), and only that", async () => {
+    try {
+      failure = Object.assign(
+        new ScriptRejectedError({
+          code: "EVALUATION_ERROR",
+          message: "Undefined variable: missing",
+          line: 2,
+          column: 13,
+        }),
+        { stack: "at /private/path" },
+      );
+      Object.assign((failure as ScriptRejectedError).diagnostic, {
+        usage: { triangles: 1 },
+        textures: "AAAA",
+      });
+      const refused = await post(JSON.stringify(JOB));
+      assert.equal(refused.status, 422);
+      assert.deepEqual(await refused.json(), {
+        error: "script",
+        diagnostic: {
+          code: "EVALUATION_ERROR",
+          message: "Undefined variable: missing",
+          line: 2,
+          column: 13,
+        },
+      });
+      // And through the client the site uses, the diagnostic is still there.
+      const remote = serviceAnimationHost({
+        fetch: async (request) =>
+          fetch(base, {
+            method: request.method,
+            headers: {
+              authorization: `Bearer ${TOKEN}`,
+              "content-type": "application/json",
+            },
+            body: await request.text(),
+          }),
+      });
+      await assert.rejects(remote(JOB), (cause) => {
+        assert.deepEqual(rejectedOf(cause), {
+          code: "EVALUATION_ERROR",
+          message: "Undefined variable: missing",
+          line: 2,
+          column: 13,
+        });
+        assert.equal(busyOf(cause), undefined);
+        return true;
+      });
+      // A long message is cut, and what is no diagnostic stays a 500.
+      failure = new ScriptRejectedError({
+        code: "PARSE_ERROR",
+        message: "x".repeat(MOST_REJECTION_MESSAGE * 3),
+      });
+      const long = (await (await post(JSON.stringify(JOB))).json()) as {
+        diagnostic: { message: string };
+      };
+      assert.equal(long.diagnostic.message.length, MOST_REJECTION_MESSAGE);
+      failure = Object.assign(new Error("/private/path: secret"), {
+        name: "ScriptRejectedError",
+        diagnostic: { code: "INTERNAL", message: "/private/path: secret" },
+      });
+      const other = await post(JSON.stringify(JOB));
+      assert.equal(other.status, 500);
+      assert.deepEqual(await other.json(), { error: "render failed" });
     } finally {
       failure = undefined;
     }

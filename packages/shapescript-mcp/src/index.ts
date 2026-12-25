@@ -96,3 +96,14 @@ export type { TextureStore } from "./upload";
 export { UPLOAD_TOOL } from "./upload";
 export { textureTag } from "./upload";
 export { sharedViewMap, sharedViewId } from "./sharedMap";
+// The Mulmo3D CLI and its skill, handed out as files a deployment keeps
+// (`McpEnv.cli`).
+export {
+  CLI_TOOL,
+  CLI_FILES,
+  CLI_CHUNK,
+  MOST_CLI_CHUNK,
+  assetsCli,
+  manifestOf,
+} from "./cli";
+export type { CliFile, CliFileName, CliKit, CliManifest } from "./cli";

@@ -2,9 +2,11 @@
 // (`dist/animation.html`): the view's own stage, camera, lights, textures and
 // avatar loader, told a job as data and answering with data. It speaks to no
 // host and fetches nothing but the files of the avatars and motions.
+import { diagnosticOf } from "@gui-chat-plugin/shapescript";
 import { loadVrmLibrary } from "@gui-chat-plugin/shapescript/vrm";
 import {
   frameOverlays,
+  rejectionIn,
   type AnimationJob,
   type WireResult,
 } from "../animation";
@@ -12,7 +14,7 @@ import { loadModelAsset } from "../modelAsset";
 import { texturesIn } from "../textures";
 import { aniFilesOf, createAniLoader } from "./ani";
 import { createReviewer, reviewTimes } from "./review";
-import { makeStage } from "./stage";
+import { makeStage, refusedByEngine } from "./stage";
 
 const LABEL = 20;
 
@@ -76,7 +78,18 @@ async function run(job: AnimationJob): Promise<WireResult> {
         : undefined,
     );
     stage.fonts(job.fonts);
-    const drawn = stage.draw(job.script, undefined, 0, library);
+    let drawn: ReturnType<typeof stage.draw>;
+    try {
+      drawn = stage.draw(job.script, undefined, 0, library);
+    } catch (cause) {
+      // A script the engine refuses is answered as data, with where and why:
+      // it is the asker's own script. Any other failure is thrown as before.
+      const diagnostic = refusedByEngine(cause)
+        ? rejectionIn(diagnosticOf(cause, "EVALUATION_ERROR", job.script))
+        : undefined;
+      if (!diagnostic) throw cause;
+      return { kind: "rejected", diagnostic };
+    }
     const duration = drawn.playback?.duration ?? 0;
     if (job.kind === "review") {
       const { model, camera } = stage.at(0, false);
