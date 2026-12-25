@@ -88,7 +88,7 @@ function catalog(
 }
 
 /** The catalog of `parts`, by ref: anything else is 404. */
-const serving = (...parts: { ref: string }[]) =>
+const serving = (...parts: { ref: string; texture?: string }[]) =>
   catalog((url) => {
     const found = parts.find((one) => one.ref === url.searchParams.get("ref"));
     return found
@@ -341,14 +341,15 @@ describe("mulmo3d fetch", () => {
 
   it("reads no more of an answer than a part can be", async () => {
     let pulled = 0;
-    const endless = new ReadableStream<Uint8Array>({
+    const long = new ReadableStream<Uint8Array>({
       pull(controller) {
-        pulled++;
-        controller.enqueue(new Uint8Array(1_000_000).fill(32));
+        // (Long enough to be over; not endless, so a test that reads it all ends.)
+        if (++pulled > 30) controller.close();
+        else controller.enqueue(new Uint8Array(1_000_000).fill(32));
       },
     });
     const { code, err } = await cli(["fetch", WAVE], {
-      fetch: async () => new Response(endless),
+      fetch: async () => new Response(long),
     });
     assert.equal(code, 1);
     assert.match(err, /an answer of over 8000000 bytes/);
