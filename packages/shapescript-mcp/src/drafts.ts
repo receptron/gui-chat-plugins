@@ -29,9 +29,13 @@ export const isDraftTool = (name: string): boolean => NAMES.includes(name);
 /** The most drafts one `list_drafts` answers with, and how many unasked. */
 export const MOST_DRAFTS_LISTED = 50;
 const DRAFTS_LISTED = 20;
-/** The most source text one `get_draft_source` answers with. */
+/** The most one `get_draft_source` answers with: its `lines`, as JSON in
+ *  UTF-8 (so empty lines and escaped characters count for what they take). */
 export const MOST_SOURCE_BYTES = 24_000;
-/** A longer line is cut where it is read (and said to be). */
+/** The most records in those `lines`, however short each is. */
+export const MOST_SOURCE_LINES = 500;
+/** A longer line comes in pieces of this many UTF-16 units at most, each
+ *  saying where in the line it starts (`at`) and whether more follows. */
 export const MOST_LINE_CHARS = 2_000;
 /** The most lines a search answers with, and its longest query. */
 export const MOST_MATCHES = 50;
@@ -106,7 +110,7 @@ export const draftTools = (
     {
       name: DRAFT_SOURCE_TOOL,
       title: "Read a private draft's source",
-      description: `Reads the text of one of the user's own drafts as it was written (the original authoring source, with its imports; the kept script where no separate source exists). Lines are numbered from 1 and \`from\`/\`to\` are inclusive. With \`search\` only the lines containing that exact text are returned. At most ${MOST_SOURCE_BYTES} bytes per call: when \`truncated\`, call again from \`next\`. Read before ${EDIT_DRAFT_TOOL}, which replaces exact text of this source.`,
+      description: `Reads the text of one of the user's own drafts as it was written (the original authoring source, with its imports; the kept script where no separate source exists). Lines are numbered from 1 and \`from\`/\`to\` are inclusive. With \`search\` only the lines containing that exact text are returned. Nothing is dropped: a line over ${MOST_LINE_CHARS} characters comes as several records of the same \`line\`, each with \`at\` (where its text starts in the line) and \`more: true\` while the line goes on; joined in order they are the line exactly. At most ${MOST_SOURCE_LINES} records and ${MOST_SOURCE_BYTES} bytes per call: when \`truncated\`, call again with \`from: next\` and, when \`nextAt\` is given, \`at: nextAt\`. Read before ${EDIT_DRAFT_TOOL}, which replaces exact text of this source.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -120,6 +124,12 @@ export const draftTools = (
             type: "integer",
             minimum: 1,
             description: "Last line, inclusive (default the last).",
+          },
+          at: {
+            type: "integer",
+            minimum: 0,
+            description:
+              "Where in line `from` to start (default 0): the `nextAt` of the answer before, to go on with a long line.",
           },
           search: {
             type: "string",
@@ -249,42 +259,91 @@ function source(
     return failed(
       `\`search\` is non-empty text of one line, at most ${MOST_SEARCH_CHARS} characters.`,
     );
+  const first = lines[from - 1] ?? "";
+  const start = args.at === undefined ? 0 : args.at;
+  if (
+    typeof start !== "number" ||
+    !Number.isInteger(start) ||
+    start < 0 ||
+    (start > 0 && (start >= first.length || splitsPair(first, start)))
+  )
+    return failed(
+      `\`at\` is where a piece of line \`from\` starts: 0, or the \`nextAt\` of the answer before (line ${from} has ${first.length} characters).`,
+    );
   const last = Math.min(to, total);
-  const out: { line: number; text: string; cut?: true }[] = [];
-  let bytes = 0;
-  let next: number | undefined;
+  const out: SourceRecord[] = [];
+  // (The two brackets; each record is counted with its comma.)
+  let bytes = 2;
+  let next: { line: number; at: number } | undefined;
   let matches = 0;
-  for (let line = from; line <= last; line++) {
+  for (let line = from; line <= last && next === undefined; line++) {
     const whole = lines[line - 1] ?? "";
-    if (search !== undefined && !whole.includes(search)) continue;
-    const cut = whole.length > MOST_LINE_CHARS;
-    const shown = cut ? whole.slice(0, MOST_LINE_CHARS) : whole;
-    const size = bytesOf(shown) + 1;
-    // (Always one line at least, so that a call from `next` goes on.)
-    if (
-      out.length > 0 &&
-      (bytes + size > MOST_SOURCE_BYTES ||
-        (search !== undefined && matches >= MOST_MATCHES))
-    ) {
-      next = line;
-      break;
+    if (search !== undefined) {
+      if (!whole.includes(search)) continue;
+      if (matches >= MOST_MATCHES) {
+        next = { line, at: 0 };
+        break;
+      }
+      matches++;
     }
-    bytes += size;
-    matches++;
-    out.push({ line, text: shown, ...(cut ? { cut: true as const } : {}) });
+    let at = line === from ? start : 0;
+    do {
+      const end = pieceEnd(whole, at);
+      const more = end < whole.length;
+      const record: SourceRecord = {
+        line,
+        text: whole.slice(at, end),
+        ...(at > 0 || more ? { at } : {}),
+        ...(more ? { more: true as const } : {}),
+      };
+      const size = bytesOf(JSON.stringify(record)) + 1;
+      // (Always one record at least, so that a call from `next` goes on.)
+      if (
+        out.length > 0 &&
+        (out.length >= MOST_SOURCE_LINES || bytes + size > MOST_SOURCE_BYTES)
+      ) {
+        next = { line, at };
+        break;
+      }
+      bytes += size;
+      out.push(record);
+      at = end;
+    } while (at < whole.length);
   }
+  // (Stopped inside a line: that line is the last read and the next to read.)
+  const inside = next !== undefined && next.at > 0;
   return answered({
     draft: id,
     title,
     of,
     totalLines: total,
     from,
-    to: next === undefined ? last : next - 1,
+    ...(start > 0 ? { at: start } : {}),
+    to: next === undefined ? last : inside ? next.line : next.line - 1,
     ...(search !== undefined ? { search } : {}),
     lines: out,
     truncated: next !== undefined,
-    ...(next !== undefined ? { next } : {}),
+    ...(next !== undefined ? { next: next.line } : {}),
+    ...(next !== undefined && inside ? { nextAt: next.at } : {}),
   });
+}
+
+/** One line, or one piece of a line too long for one record: `at` is where
+ *  the piece starts in its line (UTF-16 units, as a string is indexed), and
+ *  `more` says the line goes on after it. */
+type SourceRecord = { line: number; text: string; at?: number; more?: true };
+
+/** Whether a piece starting at `at` would begin with the second half of a
+ *  character outside the basic plane. */
+const splitsPair = (whole: string, at: number): boolean =>
+  (whole.charCodeAt(at) & 0xfc00) === 0xdc00 &&
+  (whole.charCodeAt(at - 1) & 0xfc00) === 0xd800;
+
+/** Where the piece of `whole` from `at` ends: never between the two halves
+ *  of one character, so that every piece is whole UTF-8 by itself. */
+function pieceEnd(whole: string, at: number): number {
+  const end = Math.min(at + MOST_LINE_CHARS, whole.length);
+  return end < whole.length && splitsPair(whole, end) ? end - 1 : end;
 }
 
 /** How often `part` is in `whole`, counting ones that overlap: 0, 1 or 2. */
