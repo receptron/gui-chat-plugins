@@ -1,6 +1,7 @@
 import type { ToolResult } from "gui-chat-protocol";
 import type { ShapeReport } from "../shapescript/report";
 import type { PoseAt } from "../shapescript/pose";
+import type { ShapeScriptUsage } from "../shapescript/diagnostics";
 
 export interface PresentShapeScriptData {
   script: string;
@@ -55,14 +56,28 @@ export interface PresentShapeScriptJsonData {
   report: ShapeReport;
   /** Where the model was stood for that report, when the call gave a `time`. */
   pose?: PoseAt;
+  /** How much of each budget the build used, beside its limit. */
+  usage?: ShapeScriptUsage;
 }
 
 export interface ShapeScriptDiagnostic {
   code:
     "INVALID_ARGUMENT" | "PARSE_ERROR" | "EVALUATION_ERROR" | "LIMIT_EXCEEDED";
   message: string;
+  /** Where it is in the source, 1-based, when that can be told
+   *  (`locateFailure`): a parse error's own place, the line the message
+   *  names or the statement that failed is on, or the first use of a name
+   *  that is not known. */
   line?: number;
+  /** A parse error's own column, or that of the name; for a line told
+   *  another way, the column its statement begins at. */
   column?: number;
+  /** For `LIMIT_EXCEEDED`: the model's budgets as they stood when one of
+   *  them refused it. */
+  usage?: ShapeScriptUsage;
+  /** Other statements that fail too, found by building without the ones
+   *  that failed before (`furtherFailures`). Absent when none was found. */
+  related?: ShapeScriptDiagnostic[];
 }
 
 /** Errors carry no renderable data; jsonData is returned to the calling agent. */

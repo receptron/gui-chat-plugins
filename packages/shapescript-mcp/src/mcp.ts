@@ -23,6 +23,9 @@ import {
   describeShapeReport,
   describeSkeletons,
   describeStage,
+  describeUsage,
+  describeWarnings,
+  diagnosticOf,
   auroraAzimuthOf,
   parseShapeScript,
   poseModelAt,
@@ -1287,31 +1290,14 @@ function pictured(bytes: Uint8Array): ToolContent {
  * What the engine threw, as the diagnostic its own tool would answer. Told by
  * the errors' names, which the engine sets itself: a script that fails is not
  * built a second time to ask, since failing may have taken all the time there
- * was.
+ * was. Given the `script`, a failure is placed in it where the engine can
+ * tell (its DIAGNOSTICS.md), and a limit's refusal carries the budgets used.
  */
-function diagnosed(
+const diagnosed = (
   cause: unknown,
   otherwise: ShapeScriptDiagnostic["code"],
-): ShapeScriptDiagnostic {
-  const thrown = (cause ?? {}) as {
-    name?: unknown;
-    line?: unknown;
-    column?: unknown;
-  };
-  const parse = thrown.name === "ParseError";
-  return {
-    code: parse
-      ? "PARSE_ERROR"
-      : thrown.name === "ShapeScriptLimitError"
-        ? "LIMIT_EXCEEDED"
-        : otherwise,
-    message: cause instanceof Error ? cause.message : String(cause),
-    ...(parse && typeof thrown.line === "number" ? { line: thrown.line } : {}),
-    ...(parse && typeof thrown.column === "number"
-      ? { column: thrown.column }
-      : {}),
-  };
-}
+  script?: string,
+): ShapeScriptDiagnostic => diagnosticOf(cause, otherwise, script);
 
 /** A tool's `script` as the source to parse, or why it is not read: it is no
  *  source, or more than is built here. */
@@ -1365,7 +1351,7 @@ async function timeline(
       vrm: standIn().library,
     });
   } catch (cause) {
-    return unread(diagnosed(cause, "EVALUATION_ERROR"));
+    return unread(diagnosed(cause, "EVALUATION_ERROR", read.script));
   }
   try {
     const info = sceneInfoOf(group);
@@ -1443,7 +1429,13 @@ async function build(
         'Unused model_id. Place terrain or model "model.glb" in the scene.',
       );
   } catch (cause) {
-    const error = diagnosed(cause, "EVALUATION_ERROR");
+    const located = diagnosed(cause, "EVALUATION_ERROR", script);
+    // (What a limit had used is said with its message: the answers below
+    // say only the message.)
+    const budgets = located.usage ? describeUsage(located.usage) : "";
+    const error = budgets
+      ? { ...located, message: `${located.message}\n${budgets}` }
+      : located;
     return {
       ok: false,
       // (The engine says what a host must load; an assistant can load nothing.)
@@ -1530,7 +1522,17 @@ async function build(
       )
     )
       textures[TEST_PATTERN_TEXTURE] = null;
-    if (skipped.length) lines.push(`Not rendered: ${skipped.join("; ")}`);
+    // By kind, within a budget (the engine's DIAGNOSTICS.md): a kind said
+    // many times is one sentence with a count and where, so that the others
+    // are still read. `skipped` itself stays word for word.
+    if (skipped.length)
+      lines.push(
+        `Not rendered: ${describeWarnings(skipped, {
+          ...(info.omittedWarnings ? { omitted: info.omittedWarnings } : {}),
+        }).join("; ")}`,
+      );
+    const budgets = info.usage ? describeUsage(info.usage) : "";
+    if (budgets) lines.push(budgets);
     if (drawn.length)
       lines.push(
         `Textures: ${drawn.map((name) => `"${name}"`).join(", ")} — ${drawn.includes("texture.png") ? "validated by the server for the view" : "drawn in the view the user sees"}. A picture that comes with this answer shows the plain colour in their place (a character's head, drawn from its pictures, is shown as it is).`,

@@ -26,6 +26,7 @@ import {
 } from "../display/effects";
 import type { LightingMode } from "../display/lighting";
 import { describeShapeReport, shapeReportOf } from "../shapescript/report";
+import { describeWarnings } from "../shapescript/diagnostics";
 import { TEST_PATTERN_TEXTURE } from "../shapescript/textures";
 import { sceneInfoOf } from "../shapescript/toThreeJS";
 import { describePoseAt, poseModelAt, poseTimeOf } from "../shapescript/pose";
@@ -342,7 +343,11 @@ function diagnose(model: Object3D, time: number | undefined): Diagnosis {
   const info = sceneInfoOf(model);
   const lines = [describeShapeReport(shapeReportOf(model))];
   if (info.warnings.length)
-    lines.push(`Not rendered: ${info.warnings.join("; ")}`);
+    lines.push(
+      `Not rendered: ${describeWarnings(info.warnings, {
+        ...(info.omittedWarnings ? { omitted: info.omittedWarnings } : {}),
+      }).join("; ")}`,
+    );
   if (info.logs.length) lines.push(`Output:\n${info.logs.join("\n")}`);
   return {
     effects: sceneEffectsOf(model),

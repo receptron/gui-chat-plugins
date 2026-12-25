@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Diagnostics for large scripts. Warnings of one kind (the same sentence but for its numbers, names and line) are kept 20 times and counted after (`sceneInfoOf(model).omittedWarnings`), so one kind no longer uses up the list; a tool's `Not rendered:` line says a kind of three or more once with its count and lines, within 4000 characters. `sceneInfoOf(model).usage` and `jsonData.usage` give each budget's use beside its limit (objects, vertices, `motion` formula reads, `ik` solutions, `sway` and `skinned` work), said in the message from half used, and carried by a `LIMIT_EXCEEDED` diagnostic. Evaluation and limit diagnostics get a `line` and `column` where they can be told, and `presentShapeScript` lists up to three other statements that fail too (`error.related`). Export `describeWarnings`, `groupWarnings`, `describeUsage`, `diagnosticOf`, `locateFailure` and `furtherFailures`. See DIAGNOSTICS.md.
+
 - Export `auroraAzimuthOf(group)`: the azimuth of a built scene's aurora as evaluated, in radians from -Z toward +X, or undefined without one. It reads numbers only and creates nothing for a GPU.
 
 - Redraw the aurora as winding layered curtains with a narrow green lower edge, tall fading rays and pink and violet accents, computed in closed form. `sky { aurora 1 }` keeps working and looks different; `aurora { intensity, curtains, altitude, spread, turbulence, rays, speed, azimuth, seed }` shapes it.

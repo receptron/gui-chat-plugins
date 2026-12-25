@@ -339,7 +339,10 @@ describe("presentShapeScript's report", () => {
       result.message,
       "Created 3D visualization: Cube\nSize 2 x 2 x 2 units (x y z), 1 mesh, 12 triangles.",
     );
-    assert.deepEqual(result.jsonData, {
+    // (Beside it, the budgets the build used: test_diagnostics.ts.)
+    const { usage, ...json } = result.jsonData as Record<string, unknown>;
+    assert.ok(usage);
+    assert.deepEqual(json, {
       report: {
         size: [2, 2, 2],
         meshes: 1,

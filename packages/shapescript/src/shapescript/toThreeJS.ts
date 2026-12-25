@@ -278,6 +278,12 @@ import {
 } from "./jingle";
 import { withImpacts, type BodySound, type Strike } from "./impactMusic";
 import {
+  WarningLog,
+  noteFailure,
+  type OmittedWarnings,
+  type ShapeScriptUsage,
+} from "./diagnostics";
+import {
   MAX_POSE_FORMULA_READS,
   animationOf,
   MAX_POSE_KEYS,
@@ -654,6 +660,12 @@ export interface ShapeScriptSceneInfo {
    *  host supplied no asset for, …), and what of a `camera` or a `light` was
    *  not used. */
   warnings: string[];
+  /** Warnings counted and not kept: past the most of one kind, or of all
+   *  (./diagnostics, `groupWarnings`). Absent when every one was kept. */
+  omittedWarnings?: OmittedWarnings[];
+  /** How much of each budget the build used, beside its limit. Absent for a
+   *  root this module did not convert. */
+  usage?: ShapeScriptUsage;
   /** Every `print`, one line each. */
   logs: string[];
   /** What each CSG block did, in the order the blocks were first evaluated. */
@@ -766,6 +778,9 @@ const scriptPhysics = new WeakMap<THREE.Object3D, ScriptPhysics>();
 /** What each converted root's `skeleton`s built: kept out of `userData` too,
  *  since it holds the groups themselves. */
 const scriptSkeletons = new WeakMap<THREE.Object3D, ScriptSkeleton[]>();
+/** How much of its budgets each converted root's build used: kept out of
+ *  `userData` too. */
+const scriptUsages = new WeakMap<THREE.Object3D, ShapeScriptUsage>();
 /** The texture names of each converted root: kept out of `userData` too. */
 const scriptTextures = new WeakMap<THREE.Object3D, string[]>();
 /** What each converted root's `formation` placed: kept out of `userData`
@@ -800,6 +815,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const formation = scriptFormations.get(group);
   const dialogue = scriptDialogues.get(group);
   const particles = particlesOf(group)?.info;
+  const usage = scriptUsages.get(group);
   return {
     ...(formation ? { formation } : {}),
     ...(dialogue ? { dialogue } : {}),
@@ -814,6 +830,10 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(camera ? { camera } : {}),
     ...(lights ? { lights } : {}),
     warnings: info.warnings ?? [],
+    ...(info.omittedWarnings?.length
+      ? { omittedWarnings: info.omittedWarnings }
+      : {}),
+    ...(usage ? { usage } : {}),
     logs: info.logs ?? [],
     csg: info.csg ?? [],
   };
@@ -1781,8 +1801,11 @@ export class Converter {
   /** > 0 while building a builder's operands, where a bare `path` must be a
    *  flat mesh for `profileOf`; at the scene level it draws as a line. */
   private operandDepth = 0;
-  private readonly warnings: string[] = [];
-  private readonly warningSet = new Set<string>();
+  private readonly warningLog = new WarningLog(MAX_WARNINGS);
+  /** The line of the innermost statement being converted that has one, and
+   *  the script's own statement it is in: said of a failure. */
+  private currentLine: number | undefined;
+  private topNode: SceneNode | undefined;
   private readonly logs: string[] = [];
   /** One record per CSG block of the script, keyed by its node: a block in a
    *  loop is one node evaluated many times. */
@@ -1974,6 +1997,8 @@ export class Converter {
 
     try {
       this.addChildren(group, nodes);
+      // What fails from here on is of the whole model, not of one statement.
+      this.topNode = undefined;
       const textures = [
         ...new Set([...this.finishTextures(group), ...this.headTextures]),
       ];
@@ -2020,17 +2045,27 @@ export class Converter {
         };
       }
       this.finishCameraGazes(group);
+      const omitted = this.warningLog.omitted();
       const info: ShapeScriptSceneInfo = {
-        warnings: this.warnings,
+        warnings: this.warningLog.messages,
+        ...(omitted.length ? { omittedWarnings: omitted } : {}),
         logs: this.logs,
         csg: [...this.csgRecords.values()],
         ...(this.postprocess ? { postprocess: this.postprocess } : {}),
         ...(this.background ? { background: this.background } : {}),
       };
       group.userData = info;
+      scriptUsages.set(group, this.usage());
       if (this.camera) scriptCameras.set(group, this.camera);
       if (this.lights.length > 0) scriptLights.set(group, this.lights);
     } catch (error) {
+      // Where it failed and what was used by then, for the diagnostic
+      // (./diagnostics, `locateFailure`): the message is as it was.
+      const statement = this.topNode ? nodes.indexOf(this.topNode) : -1;
+      noteFailure(error, {
+        ...(statement >= 0 ? { statement } : {}),
+        usage: this.usage(),
+      });
       // The ROOT is abandoned the same way a nested group is: the callers
       // assign it only once this returns, and both Vue surfaces catch the error
       // to show it — so 19,999 meshes built before the 20,000th tripped the
@@ -2066,6 +2101,33 @@ export class Converter {
   private readonly pictureTextures = new Map<TextureAsset, THREE.DataTexture>();
   /** How many heads with pictures this model has had (`MOST_PICTURE_HEADS`). */
   private pictureHeads = 0;
+
+  /** How much of each budget has been used so far, beside its limit. */
+  private usage(): ShapeScriptUsage {
+    return {
+      objects: { used: this.nodeCount, limit: this.maxNodes },
+      vertices: { used: this.vertexCount, limit: this.maxVertices },
+      drawnVertices: {
+        used: this.vertexCount + this.copyVertexCount,
+        limit: this.maxDrawnVertices,
+      },
+      poseFormulaReads: {
+        used: this.formulaReads,
+        limit: MAX_POSE_FORMULA_READS,
+      },
+      ikSolves: { used: this.ikSolves, limit: MAX_IK_SOLVES },
+      swayWork: { used: this.swayWork, limit: MAX_SWAY_WORK },
+      skinWork: { used: this.skinWork, limit: MAX_SKIN_WORK },
+      durationMs: {
+        used: Date.now() - this.startedAt,
+        limit: this.maxDurationMs,
+      },
+      warnings: {
+        used: this.warningLog.messages.length,
+        limit: MAX_WARNINGS,
+      },
+    };
+  }
 
   private get maxNodes(): number {
     return this.options.maxNodes ?? DEFAULT_MAX_NODES;
@@ -2346,9 +2408,19 @@ export class Converter {
     )
       throw Error("grass surface needs static meshes");
     this.nodeDepth++;
+    const outer = this.currentLine;
+    const { line } = node as { line?: unknown };
+    if (typeof line === "number") this.currentLine = line;
+    if (this.nodeDepth === 1) this.topNode = node;
     try {
       return this.convertNodeAtDepth(node);
+    } catch (error) {
+      // The innermost statement with a line notes it first, and is kept.
+      if (this.currentLine !== undefined)
+        noteFailure(error, { line: this.currentLine });
+      throw error;
     } finally {
+      this.currentLine = outer;
       this.nodeDepth--;
     }
   }
@@ -3637,10 +3709,10 @@ export class Converter {
   /** Deduplicated and capped: a `texture` inside a 100k-iteration loop must
    *  not turn the warning list into a transcript, nor the check into a scan. */
   private warn(message: string): void {
-    if (this.warningSet.has(message) || this.warnings.length >= MAX_WARNINGS)
-      return;
-    this.warningSet.add(message);
-    this.warnings.push(message);
+    // Each kind a few times and counted after (./diagnostics): two hundred
+    // `animate` blocks a little off their formulas must not use up the list
+    // before a texture that was not drawn is said.
+    this.warningLog.add(message);
   }
 
   /** `camera { … }`: kept for the viewers (`ShapeScriptSceneInfo.camera`),
