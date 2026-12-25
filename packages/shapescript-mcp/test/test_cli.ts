@@ -218,12 +218,23 @@ describe(CLI_TOOL, () => {
       `${ORIGIN}/mulmo3d/mulmo3d.mjs`,
       "check scene.shape --json",
       "render scene.shape --times 0,1,2 -o frames",
-      "movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4",
+      "movie scene.shape --fps 24 -o movie.mp4",
       "audio scene.shape -o audio.wav",
       "Puppeteer 25",
       "FFmpeg",
     ])
       assert.ok(words.includes(part), part);
+    // A video file is not part of the default: it is listed apart, for when
+    // the user explicitly asks for one.
+    const asked = words.indexOf(
+      "Only when the user explicitly asks for a downloadable video file, an export or an MP4:",
+    );
+    assert.ok(asked > words.indexOf("audio scene.shape -o audio.wav"));
+    assert.ok(asked < words.indexOf("movie scene.shape --fps 24"));
+    assert.ok(
+      words.includes("no MP4, no preview encode, no FFmpeg setup"),
+      words,
+    );
     // Short: an answer to read, not the files.
     assert.ok(words.length < 2000, String(words.length));
     assert.ok(JSON.stringify(result).length < 4000);

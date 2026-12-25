@@ -4,6 +4,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   CHECK_TOOL,
   CLI_TOOL,
@@ -38,6 +39,9 @@ const instructionsOf = async (cli?: CliKit) =>
   (await rpc<{ instructions: string }>("initialize", cli)).instructions;
 const lineOf = (instructions: string) =>
   instructions.split("\n").filter((line) => line.includes(CLI_TOOL));
+
+/** The line that keeps a video file for when one is asked for. */
+const EXPORT_ONLY = /only when the user explicitly asks for a downloadable/;
 
 describe("CLI-first guidance (McpEnv.cli)", () => {
   it("says it in one short line, early in the instructions", async () => {
@@ -117,12 +121,77 @@ describe("CLI-first guidance (McpEnv.cli)", () => {
     assert.equal(
       withKit
         .split("\n")
-        .filter((line) => !line.includes(CLI_TOOL))
+        .filter((line) => !line.includes(CLI_TOOL) && !EXPORT_ONLY.test(line))
         .join("\n"),
       without,
     );
     // And what the server's own tools are for is still said beside it.
     assert.ok(withKit.includes(`call ${PRESENT_TOOL} to present it`));
     assert.ok(withKit.includes(`${CHECK_TOOL} builds a script`));
+  });
+
+  // Agents with the CLI answered "make a video" with an MP4 nobody asked
+  // for, installing FFmpeg on the way.
+  it("makes a video file only when the user explicitly asks for one", async () => {
+    const instructions = await instructionsOf(kit);
+    const lines = instructions
+      .split("\n")
+      .filter((line) => EXPORT_ONLY.test(line));
+    assert.equal(lines.length, 1);
+    const [line] = lines as [string];
+    assert.ok(line.length < 700, String(line.length));
+    // Early, right after the CLI's line.
+    assert.ok(
+      instructions.indexOf(line) <
+        instructions.indexOf("For ordinary or calm talk"),
+    );
+    assert.ok(instructions.indexOf(line) > instructions.indexOf(CLI_TOOL));
+    // The default, in both languages: the View and its link.
+    assert.match(line, /"Make a video", "make an animation"/);
+    assert.match(line, /動画を作って/);
+    assert.ok(line.includes(`present it with ${PRESENT_TOOL}`));
+    assert.match(line, /private link/);
+    // Frames to look at need no asking.
+    assert.match(line, /check and render \(PNG frames\) are fine/);
+    // The file, the preview and the setup do.
+    assert.match(
+      line,
+      /Run its movie command, encode an MP4 preview or set up FFmpeg only when the user explicitly asks for a downloadable video file, an export or an MP4/,
+    );
+    assert.match(line, /動画ファイル/);
+
+    const { tools } = await rpc<{
+      tools: { name: string; description: string }[];
+    }>("tools/list", kit);
+    const describes = (name: string) =>
+      tools.find((tool) => tool.name === name)?.description ?? "";
+    assert.match(
+      describes(CLI_TOOL),
+      /run movie, encode an MP4 or set up FFmpeg only when the user explicitly asks for a downloadable video file, an export or an MP4/,
+    );
+    assert.match(
+      describes(PRESENT_TOOL),
+      /make no MP4 or other video file unless the user explicitly asks for a downloadable file or an export/,
+    );
+    assert.match(describes(PRESENT_TOOL), /動画を作って/);
+  });
+
+  it("keeps movie out of the skill's default workflow", () => {
+    const skill = readFileSync(
+      new URL("../../shapescript/skills/mulmo3d/SKILL.md", import.meta.url),
+      "utf8",
+    );
+    const [before, after] = skill.split("## Video file, only on request");
+    assert.ok(before && after);
+    // No movie command and no FFmpeg install before that section.
+    assert.doesNotMatch(before, /mulmo3d movie|install(?: -y)? ffmpeg/);
+    assert.match(
+      before,
+      /Do not run `movie`, encode a preview MP4 or set up FFmpeg unless the user explicitly asks for a downloadable video file, an export or an MP4/,
+    );
+    assert.match(before, /動画を作って/);
+    assert.match(before, /`present_shapescript` and its private link/);
+    assert.match(after, /mulmo3d movie scene\.shape/);
+    assert.match(after, /ask before installing it/);
   });
 });

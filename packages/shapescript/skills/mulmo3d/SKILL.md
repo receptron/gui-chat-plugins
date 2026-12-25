@@ -1,11 +1,13 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews and render passes, WAV audio or MP4 exports, timing a slow scene, Chromium and FFmpeg setup, and handoff to the Mulmo3D MCP View.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
 
 Keep one editable .shape file in the workspace. Prefer the `mulmo3d` CLI wherever it runs: it is the only way you see a frame. The MCP server draws no pictures. For a large scene, change the relevant lines and recheck. Preserve the user's source and existing exports: the CLI never overwrites a file, so give each output a new name.
+
+"Make a video", "make an animation" or a movie (動画を作って, アニメーションを作って) asks for the scene, not a file: check it, look at PNG frames, and deliver it with `present_shapescript` and its private link. Do not run `movie`, encode a preview MP4 or set up FFmpeg unless the user explicitly asks for a downloadable video file, an export or an MP4 (動画ファイル, MP4, 書き出し, ダウンロード).
 
 ## Get the CLI
 
@@ -19,9 +21,9 @@ Then `npx --no-install mulmo3d doctor --json` says what this machine has of what
 
 The examples below use the npm form. With the kit, write `node /path/to/mulmo3d.mjs` for `npx --no-install mulmo3d`. `check` and `audio` need nothing else. A connected server alone is not local execution.
 
-## Browser and FFmpeg
+## Browser
 
-`render` and `movie` draw in headless Chromium through Puppeteer 25. It needs WebGL 2: the CLI tries the GPU, then software rendering by itself.
+`render` draws in headless Chromium through Puppeteer 25. It needs WebGL 2: the CLI tries the GPU, then software rendering by itself.
 
 ```sh
 npx --no-install mulmo3d setup --install
@@ -38,8 +40,6 @@ npx --no-install mulmo3d render scene.shape --time 0 --width 320 --height 180 -o
 
 Always try that tiny frame before a larger one or a sequence. If it fails, read the message once and fix what it names: no Puppeteer (install it), the browser did not start (install it, or set the path), no WebGL 2 (point the path at another Chrome). Never disable the sandbox (`--no-sandbox`) or add unsafe GPU flags. If the browser still cannot start, as in a container running as root, stop retrying: there is no picture from anywhere else. Go on with `check` and say that you saw no frame.
 
-`movie` also needs `ffmpeg` on the PATH with H.264 and AAC (`ffmpeg -version`). Install it with the system's package manager (`brew install ffmpeg`, `apt-get install -y ffmpeg`). Without it, deliver frames and `audio` separately and say so.
-
 ## Iterate
 
 ```sh
@@ -50,7 +50,6 @@ npx --no-install mulmo3d render scene.shape --time 0 --pass depth -o depth.png
 npx --no-install mulmo3d inspect scene.shape --time 0 --json
 npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
 npx --no-install mulmo3d audio scene.shape -o mix.wav
-npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o preview.mp4
 ```
 
 `check` exits 0 when the script builds, and an error names its line. Fix errors, then motion warnings. For a switch, use keys with `ease hold`. For repeating particles, keep each one hidden across the reset. For a smooth fast movement, increase only its sampling steps, within the scene budget. Informational notes alone require no retry.
@@ -72,3 +71,13 @@ Call `present_shapescript` with the same source and its required assets. The ser
 Without the CLI, use `check_shapescript` for diagnostics and `present_shapescript` for the user, and say that no frame was rendered.
 
 Give the user the exact private playback link when the tool returns one. Use `edit_draft` for small changes to a saved draft. Only publish when the user asks. Return requested files with a brief account of what you verified, and by which path. Still frames alone cannot establish audio quality or smooth playback.
+
+## Video file, only on request
+
+Only when the user explicitly asked for a downloadable video file, an export or an MP4. Never as a preview, a check or an extra.
+
+```sh
+npx --no-install mulmo3d movie scene.shape --fps 24 -o scene.mp4
+```
+
+`movie` draws in the same browser as `render` and takes `--start`, `--end`, `--width` and `--height`. It also needs `ffmpeg` on the PATH with H.264 and AAC (`ffmpeg -version`). If it is missing, ask before installing it (`brew install ffmpeg`, `apt-get install -y ffmpeg`), or deliver frames and `audio` separately and say so.
