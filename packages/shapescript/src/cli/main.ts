@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
+import type { Survey } from "../shapescript/survey";
 import type { TextureAssets } from "../shapescript/textures";
 import { encodeWav, renderModelAudio } from "../sound/mix";
 import {
@@ -50,11 +51,14 @@ import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
 import type { Inspection } from "./passData";
 import {
+  MOST_TERRAIN_BYTES,
   isPartsCommand,
   linkImports,
+  loadTerrain,
   runParts,
   type Fetch,
   type Linked,
+  type TerrainLoader,
 } from "./parts";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
@@ -68,6 +72,8 @@ export type WithFrames = (
     fonts?: FontFaces;
     /** `texture.png`, as a PNG data URL: an imported part's picture. */
     texture?: string;
+    /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
+    terrain?: Survey;
   },
   use: (
     draw: (time: number) => Promise<Uint8Array>,
@@ -98,6 +104,8 @@ export interface CliDeps {
   fetch: Fetch;
   /** MULMO3D_CACHE_DIR, and where a user's cache directory is. */
   env: NodeJS.ProcessEnv;
+  /** Reads a terrain ZIP, in place of the engine's `loadTerrainZip`. */
+  terrain?: TerrainLoader;
 }
 
 const BROWSER_HINT =
@@ -166,6 +174,31 @@ interface Scene {
   /** What the builds in Node are told of that picture, and of no other:
    *  this scene's own, handed to each build, never set package-wide. */
   textures?: TextureAssets;
+  /** The survey its `terrain` block draws: an imported part's, or the ZIP
+   *  of `--terrain`. */
+  terrain?: Survey;
+}
+
+/** The survey in the ZIP `--terrain` names. Nothing of it is printed. */
+async function readTerrain(shown: string, deps: CliDeps): Promise<Survey> {
+  const file = path.resolve(deps.cwd, shown);
+  let bytes: Uint8Array;
+  try {
+    const found = await stat(file);
+    if (!found.isFile()) throw new Error("it is not a file");
+    if (found.size > MOST_TERRAIN_BYTES)
+      throw new Error(`it is over ${MOST_TERRAIN_BYTES} bytes`);
+    bytes = await readFile(file);
+  } catch (error) {
+    throw new CliError(`cannot read --terrain ${shown}: ${messageOf(error)}`);
+  }
+  try {
+    return await loadTerrain(bytes, deps);
+  } catch (error) {
+    throw new CliError(
+      `--terrain ${shown} is not a terrain ZIP: ${messageOf(error)}`,
+    );
+  }
 }
 
 async function readScene(options: CliOptions, deps: CliDeps): Promise<Scene> {
@@ -195,6 +228,13 @@ async function readScene(options: CliOptions, deps: CliDeps): Promise<Scene> {
       },
     };
   }
+  if (linked?.terrain && options.terrain !== undefined)
+    throw new CliError(
+      `--terrain ${options.terrain} and the terrain of the imported ${linked.terrain.ref}: a scene draws one terrain. Leave out --terrain, or the import`,
+    );
+  if (linked?.terrain) scene.terrain = linked.terrain.survey;
+  else if (options.terrain !== undefined)
+    scene.terrain = await readTerrain(options.terrain, deps);
   if (options.fonts === undefined) return scene;
   const directory = path.resolve(cwd, options.fonts);
   const isDirectory = await stat(directory).then(
@@ -222,6 +262,7 @@ const frameOptions = (
   height: options.height,
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
+  ...(scene.terrain ? { terrain: scene.terrain } : {}),
 });
 
 /** Who made the parts a script imports, and under what licence. */
@@ -235,7 +276,12 @@ async function check(
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
-  const result = checkScript(scene.script, scene.fonts, scene.textures);
+  const result = checkScript(
+    scene.script,
+    scene.fonts,
+    scene.textures,
+    scene.terrain,
+  );
   if (options.json)
     deps.stdout(
       `${JSON.stringify(
@@ -264,7 +310,7 @@ async function render(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
-  sceneOf(scene.script, scene.fonts, scene.textures);
+  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain);
   const { pass, depthRange } = options;
   /** The frame at `time`, as the pass asked for if one was, with what there
    *  is to say of it beside its file. */
@@ -349,7 +395,7 @@ async function inspect(
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
-  sceneOf(scene.script, scene.fonts, scene.textures);
+  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain);
   let seen: Inspection | undefined;
   await deps.frames(frameOptions(options, scene), async (_draw, views) => {
     seen = await viewsOf(views).inspect(options.time ?? 0);
@@ -371,7 +417,12 @@ async function audio(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   await refuseExisting(out, shown);
-  const { info, duration } = sceneOf(scene.script, scene.fonts, scene.textures);
+  const { info, duration } = sceneOf(
+    scene.script,
+    scene.fonts,
+    scene.textures,
+    scene.terrain,
+  );
   const sound = await renderModelAudio(
     info,
     Math.max(duration, options.end ?? 0),
@@ -401,7 +452,12 @@ async function movie(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   await refuseExisting(out, shown);
-  const { info, duration } = sceneOf(scene.script, scene.fonts, scene.textures);
+  const { info, duration } = sceneOf(
+    scene.script,
+    scene.fonts,
+    scene.textures,
+    scene.terrain,
+  );
   const { start, fps } = options;
   const until = options.end ?? duration;
   if (until <= start)

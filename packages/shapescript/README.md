@@ -5514,6 +5514,85 @@ grass {
   A slow putt passing inside `cup x z` drops in. This is an approximate rolling
   model for animation. It does not interact with separate physics bodies.
 
+### Turf and terrain in a definition
+
+`grass` and `terrain` may also stand directly in the body of a definition that is
+placed at the root: a local `define`, an `export define`, or an imported part
+(`part define`, as `linkParts` pins it). A hole or a course can then be published
+and reused.
+
+```shapescript
+export define Hole {
+ option tufts 400
+ grass {
+  type fairway
+  count tufts
+  mowing stripes
+  surface {
+   mesh {
+    polygon {
+     point 0 0 0
+     point 0 0 4
+     point 4 1 4
+     point 4 1 0
+    }
+   }
+  }
+  boundary {
+   point 0 0
+   point 4 0
+   point 4 2
+   point 0 4
+  }
+ }
+}
+Hole {
+ position 40 0 0
+ orientation 0 .5 0
+ size 2
+}
+```
+
+- `surface` and `boundary` stay in the definition's own coordinates, and so do the
+  mowing lines. The call's `position`, `orientation` and `size` place what was drawn,
+  exactly as `translate`, `rotate` and `scale` before the same block at the root.
+- The turf and the survey keep their own colours and shaders: a call's `color`,
+  `opacity` or material does not tint them, and a `decal` on such a call is refused.
+- They go in the definition's own lines, and the definition is placed at the root (or
+  directly in another definition that is). In a `group`, a loop, a condition, CSG, an
+  `animate`, a shape kept as a value or a function they are refused as before.
+- `target` inside a definition names a `model` of that same definition, never one of
+  the scene or of another definition. The scene cannot name a definition's model.
+- The limits are the scene's: one `terrain` in all, wherever it is written, and 16
+  natural effects counted for each placement. `terrain` draws the `terrain.zip` the
+  host supplied for the scene. A part carries no terrain data.
+- The other root blocks (`tree`, `water`, `sky`, `overlay`, `particles`, a camera, a
+  light) still go at the root of the script.
+
+`loadTerrainZip(bytes)` reads a terrain ZIP into the `Survey` that `terrain` draws. It
+is synchronous and runs in a page or in Node. The archive holds `height.f32`
+(little-endian Float32 metres), `surface.u8` (class codes) and `terrain.json` (the
+grids' registration) at its root, and optionally `routing.jsonl`. The original Kukio
+archive, registered by its `README.txt`, is read too. Anything else throws: another
+file, a duplicate, an encrypted or oversized entry, a failed checksum, or more than
+12 MB.
+
+```ts
+import {
+  loadTerrainZip,
+  parseShapeScript,
+  astToThreeJS,
+} from "@gui-chat-plugin/shapescript";
+
+const models = new Map([["terrain.zip", loadTerrainZip(bytes)]]);
+const scene = astToThreeJS(
+  parseShapeScript(
+    'define Course {\n terrain {\n heightMap "height.f32"\n surfaceMap "surface.u8"\n }\n}\nCourse',
+  ),
+  { models },
+);
+```
+
 ### Place a binary glTF model
 
 Supply the bytes directly in the host. Each key is a local filename.

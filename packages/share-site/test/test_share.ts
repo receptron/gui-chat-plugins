@@ -1273,6 +1273,112 @@ it("serves only the current visible version and retries failed R2 cleanup", asyn
   assert.deepEqual(deleted, [key]);
 });
 
+it("keeps a terrain part's archive at its address for as long as the version is offered", async () => {
+  const { db } = await before();
+  for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+  const archive = (n: string) => "permanent/" + n.repeat(32) + ".zip";
+  const [first, second, stray] = [archive("c"), archive("d"), archive("e")];
+  const kept = new Map([
+    [first, new Uint8Array([80, 75, 1])],
+    [second, new Uint8Array([80, 75, 2])],
+    [stray, new Uint8Array([80, 75, 3])],
+  ]);
+  const bucket: TextureBindings["TEXTURES"] = {
+    async put() {},
+    async head() {
+      return null;
+    },
+    async get(path) {
+      const bytes = kept.get(path);
+      return bytes
+        ? {
+            uploaded: new Date(0),
+            size: bytes.length,
+            body: new Blob([bytes]).stream(),
+            arrayBuffer: async () => bytes.buffer,
+          }
+        : null;
+    },
+    async delete(keys) {
+      for (const key of keys) kept.delete(key);
+    },
+  };
+  const bindings = {
+    DB: db,
+    TEXTURES: bucket,
+    SHARE_ORIGIN: SHARE,
+    IMAGES: {
+      info: async () => ({ format: "png" }),
+      input: () => {
+        throw Error();
+      },
+    },
+    TEXTURE_LIMIT: { limit: async () => ({ success: true }) },
+  };
+  const get = (key: string, work = "aaaaaaaaaa") =>
+    textureResponse(
+      new Request(`${SHARE}/api/textures/${work}/${key}`),
+      bindings,
+    );
+  const publish = db.raw.prepare(
+    "UPDATE works SET part=?,asset_key=? WHERE id='aaaaaaaaaa'",
+  );
+  const links = (version: number, more: object) =>
+    JSON.stringify({ path: "alice/links", version, ...more });
+  publish.run(links(1, { textureKey: first, terrain: true }), first);
+  assert.equal((await get(first)).status, 200);
+  // Updated with another archive, each version's is where it was published.
+  publish.run(links(2, { textureKey: second, terrain: true }), second);
+  for (const [key, last] of [
+    [first, 1],
+    [second, 2],
+  ] as const) {
+    const res = await get(key);
+    assert.equal(res.headers.get("content-type"), "application/zip");
+    assert.equal(new Uint8Array(await res.arrayBuffer())[2], last);
+  }
+  // The superseded archive is queued and kept: a version is pinned to it.
+  assert.deepEqual(
+    db.raw
+      .prepare("SELECT asset_key FROM texture_gc")
+      .all()
+      .map((row) => row.asset_key),
+    [first],
+  );
+  await sweepTextures(db, bucket);
+  assert.equal((await get(first)).status, 200);
+  // Nothing else is given at a work's address: an archive no version of it
+  // names, one a version names without being a terrain part, another work's.
+  assert.equal((await get(stray)).status, 404);
+  publish.run(links(3, { textureKey: stray }), second);
+  assert.equal((await get(stray)).status, 404);
+  db.raw
+    .prepare(
+      "INSERT INTO works (id, user_id, kind, title, title_key, script, created_at, updated_at) SELECT 'zzzzzzzzzz', user_id, kind, 'Other', 'other', script, created_at, updated_at FROM works WHERE id='aaaaaaaaaa'",
+    )
+    .run();
+  assert.equal((await get(first, "zzzzzzzzzz")).status, 404);
+  // Offered as the part is: not off its maker's page, hidden, or once the
+  // work is another part's or no part at all.
+  for (const [off, on] of [
+    ["listed=0", "listed=1"],
+    ["hidden=1", "hidden=0"],
+  ]) {
+    db.raw.exec(`UPDATE works SET ${off} WHERE id='aaaaaaaaaa'`);
+    assert.equal((await get(first)).status, 404);
+    db.raw.exec(`UPDATE works SET ${on} WHERE id='aaaaaaaaaa'`);
+    assert.equal((await get(first)).status, 200);
+  }
+  db.raw.exec("UPDATE works SET part=NULL WHERE id='aaaaaaaaaa'");
+  assert.equal((await get(first)).status, 404);
+  assert.equal((await get(second)).status, 200);
+  // Deleted, its versions go with it, and then their archives.
+  db.raw.exec("DELETE FROM works WHERE id='aaaaaaaaaa'");
+  assert.equal((await get(first)).status, 404);
+  await sweepTextures(db, bucket);
+  assert.deepEqual([...kept.keys()], [stray]);
+});
+
 describe("browser movie recording", () => {
   it("serves a model-free shell and restricts the draft to its signed-in owner", async () => {
     const { db } = await before();
@@ -1692,6 +1798,161 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
     assert.deepEqual(Object.keys(bare.body), ["error"]);
     assert.doesNotMatch(bare.text, /permanent\//);
     assert.equal((await read("?ref=Alice_3D%2Ffrost%401.0")).status, 200);
+  });
+
+  /** A ZIP of stored entries, as any archiver writes one. */
+  function zipOf(files: Record<string, Uint8Array>): Uint8Array {
+    const local: Buffer[] = [];
+    const central: Buffer[] = [];
+    let at = 0;
+    for (const [name, data] of Object.entries(files)) {
+      const head = Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50, 0);
+      head.writeUInt16LE(20, 4);
+      head.writeUInt32LE(zlib.crc32(data), 14);
+      head.writeUInt32LE(data.length, 18);
+      head.writeUInt32LE(data.length, 22);
+      head.writeUInt16LE(name.length, 26);
+      const entry = Buffer.alloc(46);
+      entry.writeUInt32LE(0x02014b50, 0);
+      entry.writeUInt16LE(20, 4);
+      head.copy(entry, 6, 4, 30);
+      entry.writeUInt32LE(at, 42);
+      local.push(head, Buffer.from(name), Buffer.from(data));
+      central.push(entry, Buffer.from(name));
+      at += 30 + name.length + data.length;
+    }
+    const directory = Buffer.concat(central);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(central.length / 2, 8);
+    end.writeUInt16LE(central.length / 2, 10);
+    end.writeUInt32LE(directory.length, 12);
+    end.writeUInt32LE(at, 16);
+    return new Uint8Array(Buffer.concat([...local, directory, end]));
+  }
+
+  it("gives a terrain part's ZIP raw (asset=terrain), and its part without it", async () => {
+    const { db, share, read, env, kept } = await catalog();
+    const grid = [2, 2, 0.5, 0.5, 0, 0.5, 0, 0.5];
+    const zip = zipOf({
+      "terrain.json": new TextEncoder().encode(
+        JSON.stringify({ size: [2, 2], height: grid, surface: grid, datum: 0 }),
+      ),
+      "height.f32": new Uint8Array(new Float32Array([0, 1, 2, 3]).buffer),
+      "surface.u8": new Uint8Array([3, 4, 5, 6]),
+    });
+    const hill = await share({
+      title: "A hill",
+      script: "export define Hill {\n cube {\n }\n}\nHill",
+      part: { name: "Hill", category: "Land" },
+    });
+    const frost = await share({
+      title: "Frost",
+      script: FROST,
+      part: { name: "Frost" },
+    });
+    // As a terrain part is kept: its version pinned to its published archive.
+    // (Written into both records at once: the version is not a new one.)
+    db.raw.exec("DROP TRIGGER part_updated");
+    const key = "permanent/" + "ab".repeat(16) + ".zip";
+    kept.set(key, zip);
+    for (const [table, column] of [
+      ["works", "part"],
+      ["part_versions", "data"],
+    ])
+      db.raw
+        .prepare(
+          `UPDATE ${table} SET ${column}=json_set(${column},'$.textureKey',?,'$.terrain',json('true')) WHERE json_extract(${column},'$.name')='Hill'`,
+        )
+        .run(key);
+    const ref = "?ref=" + encodeURIComponent(hill.partRef);
+    const raw = async (query: string) => {
+      const answered = await answer(new Request(API + query), env);
+      return {
+        status: answered.status,
+        headers: answered.headers,
+        bytes: new Uint8Array(await answered.arrayBuffer()),
+      };
+    };
+
+    const got = await raw(ref + "&asset=terrain");
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get("content-type"), "application/zip");
+    assert.equal(got.headers.get("cache-control"), "no-store");
+    assert.equal(got.headers.get("content-length"), String(zip.length));
+    assert.deepEqual(got.bytes, zip);
+    assert.doesNotMatch(
+      JSON.stringify([...got.headers]),
+      /permanent|abababab|etag/i,
+    );
+
+    // The part itself: flat, saying it has a terrain, with no file in it.
+    const one = await read(ref);
+    assert.equal(one.status, 200);
+    assert.equal(one.body.terrain, true);
+    assert.match(String(one.body.block), /cube/);
+    assert.equal("texture" in one.body, false);
+    assert.equal("textured" in one.body, false);
+    const [found] = (await read("?query=hill")).body.parts as Record<
+      string,
+      unknown
+    >[];
+    assert.equal(found?.terrain, true);
+    assert.equal("textured" in (found ?? {}), false);
+    assert.doesNotMatch(
+      one.text + (await read("")).text,
+      /permanent\/|textureKey/,
+    );
+
+    // What cannot be asked: 400, in words.
+    for (const query of [
+      "?asset=terrain",
+      ref + "&asset=texture",
+      ref + "&asset=",
+      ref + "&asset=terrain&asset=terrain",
+      ref + "&asset=terrain&ref=Alice_3D%2Ffrost%401.0",
+      "?ref=Alice_3D%2Fhill&asset=terrain",
+      "?ref=Alice_3D%2Fhill%40latest&asset=terrain",
+      "?ref=&asset=terrain",
+    ]) {
+      const refused = await read(query);
+      assert.equal(refused.status, 400, query);
+      assert.equal(typeof refused.body.error, "string", query);
+    }
+    // No such version, and a part with no terrain: 404.
+    assert.equal(
+      (await read("?ref=Alice_3D%2Fhill%402.0&asset=terrain")).status,
+      404,
+    );
+    const plain = await read(
+      "?ref=" + encodeURIComponent(frost.partRef) + "&asset=terrain",
+    );
+    assert.equal(plain.status, 404);
+    assert.match(String(plain.body.error), /not a terrain part/);
+    assert.equal(
+      (await read(ref + "&asset=terrain", { method: "POST" })).status,
+      405,
+    );
+
+    // Under the catalog's own visibility.
+    db.raw.prepare("UPDATE works SET listed=0").run();
+    const unlisted = await read(ref + "&asset=terrain");
+    assert.equal(unlisted.status, 404);
+    assert.deepEqual(unlisted.body, {
+      error: "No available part " + hill.partRef,
+    });
+    db.raw.prepare("UPDATE works SET listed=1").run();
+
+    // An archive that is damaged or gone is never sent, nor where it was.
+    kept.set(key, zip.slice(0, -1));
+    const damaged = await read(ref + "&asset=terrain");
+    assert.equal(damaged.status, 404);
+    assert.doesNotMatch(damaged.text, /permanent\//);
+    kept.delete(key);
+    assert.equal((await read(ref + "&asset=terrain")).status, 404);
+    // (The part's lines are still its own.)
+    assert.equal((await read(ref)).status, 200);
   });
 
   it("has nothing hidden, off its maker's page, blocked, deleted or drafted", async () => {

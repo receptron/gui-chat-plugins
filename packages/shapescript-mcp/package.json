@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@gui-chat-plugin/mcp-site": "^0.1.0",
-    "@gui-chat-plugin/shapescript": "^8.21.0",
+    "@gui-chat-plugin/shapescript": "^8.23.0",
     "gui-chat-protocol": "^2.3.1",
     "three": "^0.187.0"
   },

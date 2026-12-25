@@ -9,6 +9,7 @@
 import type { FontFaces } from "../render/fonts";
 import { disposeObject3D } from "../shapescript/dispose";
 import type { ShapeScriptUsage } from "../shapescript/diagnostics";
+import type { Survey } from "../shapescript/survey";
 import type { TextureAssets } from "../shapescript/textures";
 import {
   buildScene,
@@ -201,6 +202,8 @@ export interface BenchmarkOptions {
   /** The pictures the build in Node may name (it draws none): this build's
    *  alone, in place of the package-wide set. */
   textures?: TextureAssets;
+  /** The survey a `terrain` block draws. */
+  terrain?: Survey;
   width: number;
   height: number;
   /** The times to draw: `defaultTimes` of the motion without them. */
@@ -218,7 +221,7 @@ export interface BenchmarkOptions {
 export async function benchmarkScript(
   options: BenchmarkOptions,
 ): Promise<BenchmarkResult> {
-  const { script, fonts, texture, width, height } = options;
+  const { script, fonts, texture, terrain, width, height } = options;
   const now = options.now ?? (() => performance.now());
   const before = heldBytes();
   const started = now();
@@ -230,6 +233,7 @@ export async function benchmarkScript(
       parsedAt = now();
     },
     options.textures,
+    terrain,
   );
   let report: CheckPassed;
   let build: BuildTimings;
@@ -258,6 +262,7 @@ export async function benchmarkScript(
         height,
         ...(fonts ? { fonts } : {}),
         ...(texture ? { texture } : {}),
+        ...(terrain ? { terrain } : {}),
       },
       options.times ?? defaultTimes(report.duration),
       now,

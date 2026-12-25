@@ -54,6 +54,8 @@ export interface CliOptions {
   height: number;
   /** A directory of font pages (`fontDirectoryLoader`). */
   fonts?: string;
+  /** A local terrain ZIP, for a script's own `terrain` block. */
+  terrain?: string;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
   /** render --pass depth: the depths its greys are spread between. */
@@ -114,6 +116,10 @@ Options:
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
+  --terrain <file.zip> A local terrain ZIP (height.f32, surface.u8 and
+                       terrain.json), for the script's own terrain { … }: at
+                       most 12 MB. Not with an imported terrain part, which
+                       brings its own.
   --pass <name>        render: draw each frame as one of
                          depth      16-bit grey, nearer the brighter, spread
                                     between the frame's nearest and farthest
@@ -133,8 +139,9 @@ Options:
 
 A script's import "author/slug@1.0" as Alias lines are resolved before any
 command reads it: each part is fetched once from share.mulmocast.com and kept
-in MULMO3D_CACHE_DIR, or this user's cache directory. A script with no import
-asks nothing of the network, and --offline never does.
+in MULMO3D_CACHE_DIR, or this user's cache directory. A terrain part's survey
+(a ZIP) is fetched and kept with it. A script with no import asks nothing of
+the network, and --offline never does.
 
 check and audio need nothing but Node 22 or later. render, inspect, movie and
 benchmark's frames need Puppeteer 25 and a browser: mulmo3d setup --install
@@ -158,6 +165,7 @@ const VALUED: Record<string, readonly Command[]> = {
   width: ["render", "movie", "inspect", "benchmark"],
   height: ["render", "movie", "inspect", "benchmark"],
   fonts: COMMANDS,
+  terrain: COMMANDS,
   pass: ["render"],
   "depth-range": ["render"],
 };
@@ -264,6 +272,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   };
   const fonts = text("fonts");
   if (fonts !== undefined) options.fonts = fonts;
+  const terrain = text("terrain");
+  if (terrain !== undefined) options.terrain = terrain;
   const width = text("width");
   if (width !== undefined) options.width = sideOf("width", width);
   const height = text("height");

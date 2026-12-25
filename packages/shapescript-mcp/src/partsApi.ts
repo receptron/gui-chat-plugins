@@ -1,10 +1,17 @@
 // The part catalog over plain HTTP, for a reader that is not an MCP host (the
 // Mulmo3D CLI): what `search_parts` and `get_part` answer to anybody, read
 // with the same queries, and a part's own lines and surface picture so that a
-// pinned import can be built away from this server. Read only, and nothing
-// that is not already public: no draft, no storage key, no unlisted work.
+// pinned import can be built away from this server, and a terrain part's
+// survey, the ZIP itself. Read only, and nothing that is not already public:
+// no draft, no storage key, no unlisted work.
 import type { Database } from "@gui-chat-plugin/mcp-site";
-import { getPart, searchParts, PartError } from "./parts";
+import {
+  getPart,
+  holdsTerrain,
+  partTerrainZip,
+  searchParts,
+  PartError,
+} from "./parts";
 import { crc32 } from "./png";
 import { sharedViewMap } from "./sharedMap";
 import { readMap, type TextureStore } from "./upload";
@@ -42,28 +49,57 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+// (A part taken down or hidden is gone from the next answer.)
+const HEADERS = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
 const answer = (body: unknown, status = 200, more?: Record<string, string>) =>
-  Response.json(body, {
-    status,
-    headers: {
-      // (A part taken down or hidden is gone from the next answer.)
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      ...more,
-    },
-  });
+  Response.json(body, { status, headers: { ...HEADERS, ...more } });
 const refused = (
   error: string,
   status: number,
   more?: Record<string, string>,
 ) => answer({ error }, status, more);
 
+/** What `asset` may ask for. */
+const TERRAIN = "terrain";
+
+/** A terrain part's archive, raw: the bytes it was published with, read and
+ *  validated again (`partTerrainZip`), under the visibility of `get_part`.
+ *  Nothing says where they are kept. */
+async function terrainZip(
+  env: { db: Database; textureStore?: TextureStore },
+  ref: string,
+): Promise<Response> {
+  const found = await partTerrainZip(env.db, env.textureStore, ref).catch(
+    () => undefined,
+  );
+  if (found === undefined)
+    return refused("The terrain of " + ref + " is not available.", 404);
+  if (found === null) {
+    // Why not, as `ref` alone is answered: 400 for what is no exact version,
+    // 404 for a part that is not there for whoever asks.
+    await getPart(env.db, ref);
+    return refused(ref + " is not a terrain part.", 404);
+  }
+  return new Response(new Uint8Array(found.bytes), {
+    headers: {
+      ...HEADERS,
+      "content-type": "application/zip",
+      "content-length": String(found.bytes.length),
+    },
+  });
+}
+
 /** Answers `GET PARTS_API`: with `ref` (an exact version, `author/slug@1.0`)
  *  that part flat, as `get_part` describes it, with its `block` and, for a
- *  textured one, `texture` (a PNG data URL); otherwise `{ parts }`, the
- *  listed parts matching `query`, `kind` and `category` as `search_parts`
- *  finds them. A mistake is `{ error }`: 400 for what was asked, 404 for a
- *  part (or a catalog) that is not available. */
+ *  textured one, `texture` (a PNG data URL); with `asset=terrain` beside it,
+ *  a terrain part's ZIP itself (`application/zip`), which the flat answer
+ *  only announces (`terrain: true`); otherwise `{ parts }`, the listed parts
+ *  matching `query`, `kind` and `category` as `search_parts` finds them. A
+ *  mistake is `{ error }`: 400 for what was asked, 404 for a part (or a
+ *  catalog) that is not available. */
 export async function partsCatalog(
   request: Request,
   env: { db?: Database; textureStore?: TextureStore },
@@ -72,8 +108,18 @@ export async function partsCatalog(
     return refused("The part catalog is read with GET.", 405, { allow: "GET" });
   if (!env.db) return refused("The part catalog is not available.", 404);
   const asked = new URL(request.url).searchParams;
+  for (const name of ["ref", "asset"])
+    if (asked.getAll(name).length > 1)
+      return refused(`${name} is given once.`, 400);
   const ref = asked.get("ref");
+  const asset = asked.get("asset");
+  if (asset !== null && asset !== TERRAIN)
+    return refused('asset is "terrain". Omit it for the part itself.', 400);
+  if (asset !== null && ref === null)
+    return refused("asset needs ref: an exact part version.", 400);
   try {
+    if (asset !== null && ref !== null)
+      return await terrainZip({ ...env, db: env.db }, ref);
     if (ref === null) {
       const args: Record<string, string> = {};
       for (const name of ["query", "kind", "category"]) {
@@ -86,7 +132,9 @@ export async function partsCatalog(
       return answer({ parts: await searchParts(env.db, args) });
     }
     const { part, info } = await getPart(env.db, ref);
-    if (!part.textureKey) return answer({ ...info, block: part.block });
+    // (A terrain part's file is its ZIP, asked for apart: `info` says so.)
+    if (!part.textureKey || holdsTerrain(part))
+      return answer({ ...info, block: part.block });
     const png = await publishedTexture(env.textureStore, {
       id: info.workId,
       key: part.textureKey,

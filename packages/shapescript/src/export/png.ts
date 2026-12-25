@@ -10,7 +10,7 @@ const CRC = new Uint32Array(256).map((_, n) => {
   return value >>> 0;
 });
 
-function crc32(bytes: Uint8Array): number {
+export function crc32(bytes: Uint8Array): number {
   let value = 0xffffffff;
   for (const byte of bytes)
     value = (CRC[(value ^ byte) & 0xff] as number) ^ (value >>> 8);
