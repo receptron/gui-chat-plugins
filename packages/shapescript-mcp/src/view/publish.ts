@@ -15,12 +15,120 @@ export type Publication = {
 };
 
 type Choice = { id: string; title: string; updated: string };
+// ChatGPT's bridge (window.openai). What its callTool answers is read as
+// unknown: the documented { structuredContent, content, isError, result,
+// _meta }, or the tool's structured output alone.
 type Host = FileBridge & {
-  callTool?: (
-    name: string,
-    args: Record<string, unknown>,
-  ) => ReturnType<App["callServerTool"]>;
+  locale?: unknown;
+  callTool?: (name: string, args: Record<string, unknown>) => unknown;
 };
+
+/** How long an answer is waited for, on either route. */
+const TIMEOUT = 120000;
+
+/** Where a publication stopped: on the dialog's status (`data-stage`) and in
+ *  the console, with nothing of what the host or the server said. */
+type Stage =
+  | "unavailable"
+  | "texture"
+  | "conflict"
+  | "auth"
+  | "declined"
+  | "cancelled"
+  | "timeout"
+  | "rejected"
+  | "unconfirmed";
+
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+const SIGN_IN = "mcp/www_authenticate";
+
+/** A tool's answer from either route, with nothing in it trusted. */
+function answerOf(raw: unknown) {
+  const whole = record(raw);
+  if (!whole) return null;
+  const direct = whole.shared === true || Array.isArray(whole.conflicts);
+  const output =
+    record(whole.structuredContent) ?? (direct ? whole : undefined);
+  const said = (Array.isArray(whole.content) ? whole.content : [])
+    .map((each) => record(each))
+    .find((each) => each?.type === "text" && typeof each.text === "string");
+  const words = said?.text ?? whole.result;
+  return {
+    output,
+    isError: whole.isError === true,
+    auth: Boolean(record(whole._meta)?.[SIGN_IN]),
+    message: typeof words === "string" ? words.trim().slice(0, 300) : "",
+  };
+}
+
+/** The address of what was published: https, with nobody's name in it. */
+function linkIn(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 2000) return undefined;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function conflictsIn(value: unknown): Choice[] {
+  const short = (text: unknown): text is string =>
+    typeof text === "string" && text.length > 0 && text.length <= 200;
+  return (Array.isArray(value) ? value : [])
+    .map((each) => record(each))
+    .filter(
+      (each): each is Choice =>
+        !!each && short(each.id) && short(each.title) && short(each.updated),
+    )
+    .slice(0, 20);
+}
+
+/** Why a call gave no answer, as far as it can be told. Only a call the user
+ *  is said to have refused is not ambiguous: an abort with nobody named may
+ *  have published. */
+function stageOf(error: unknown, late: boolean): Stage {
+  if (late) return "timeout";
+  const thrown = record(error);
+  const words = (
+    typeof thrown?.message === "string"
+      ? thrown.message
+      : typeof error === "string"
+        ? error
+        : ""
+  ).slice(0, 500);
+  // (Not by -32001 alone: the SDK's timeout has it, with "Request timed out"
+  // and `data.timeout`, but some ChatGPT hosts answer an unknown tool with it.)
+  if (
+    thrown?.name === "TimeoutError" ||
+    /tim(?:e|ed)[ -]?out/i.test(words) ||
+    (thrown?.code === -32001 &&
+      typeof record(thrown.data)?.timeout === "number")
+  )
+    return "timeout";
+  if (
+    record(thrown?._meta)?.[SIGN_IN] ||
+    record(thrown?.data)?.[SIGN_IN] ||
+    /www_authenticate|unauthori[sz]ed|not authenticated|oauth|sign(?:ed)?[ -]?in\b/i.test(
+      words,
+    )
+  )
+    return "auth";
+  if (thrown?.name === "AbortError") return "rejected";
+  if (
+    /\buser\b.{0,40}(?:cancel|declin|denied|dismiss|reject)|(?:cancel|declin|denied|dismiss|reject)\w*\s+by\s+(?:the\s+)?user\b|not approved/i.test(
+      words,
+    )
+  )
+    return "cancelled";
+  return "rejected";
+}
 
 export function dismissPublish() {
   document.getElementById("publication")?.remove();
@@ -34,10 +142,52 @@ export function publishDialog(
   published: (url: string, title: string) => void,
 ) {
   if (document.getElementById("publication")) return;
-  const ja = (app.getHostContext()?.locale ?? navigator.language).startsWith(
-    "ja",
-  );
+  const bridged = typeof host?.locale === "string" ? host.locale : undefined;
+  const ja = (
+    app.getHostContext()?.locale ??
+    bridged ??
+    navigator.language
+  ).startsWith("ja");
   const tr = (en: string, jp: string) => (ja ? jp : en);
+  // Who can publish in the view's place: named where the bridge says so.
+  const helper = host ? "ChatGPT" : tr("the assistant", "アシスタント");
+  const check = tr(
+    ` Check your shared works first; if it is not there, ask ${helper} to publish it.`,
+    `まず公開済みの作品を確認し、無ければ ${helper} に公開を依頼してください。`,
+  );
+  const reasons: Record<Exclude<Stage, "conflict" | "declined">, string> = {
+    unavailable: tr(
+      `This view cannot publish here. Nothing was sent: ask ${helper} to publish this model.`,
+      `このビューからは公開できません。何も送信していません。${helper} に公開を依頼してください。`,
+    ),
+    texture: tr(
+      `The original texture could not be read, so nothing was sent. Show the model again, or ask ${helper} to publish it.`,
+      `元の画像を取得できず、何も送信していません。作品を再表示するか、${helper} に公開を依頼してください。`,
+    ),
+    auth: tr(
+      "Connect Mulmo3D with X in ChatGPT, then try again.",
+      "ChatGPT で Mulmo3D に X でログインし、再度お試しください。",
+    ),
+    cancelled: tr(
+      `Publishing was cancelled or not approved. Approve the request when asked, or ask ${helper} to publish this model.`,
+      `公開はキャンセルされたか、承認されませんでした。確認画面で許可するか、${helper} に公開を依頼してください。`,
+    ),
+    timeout:
+      tr(
+        "No answer came in time, so it may or may not be published.",
+        "時間内に応答がなく、公開されたか確認できません。",
+      ) + check,
+    rejected:
+      tr(
+        "The request failed before an answer came back.",
+        "応答を受け取る前にリクエストが失敗しました。",
+      ) + check,
+    unconfirmed:
+      tr(
+        "The answer could not be read, so publication is unconfirmed.",
+        "応答を読み取れず、公開を確認できません。",
+      ) + check,
+  };
   const dialog = document.createElement("dialog");
   dialog.id = "publication";
   dialog.setAttribute("aria-labelledby", "publish-heading");
@@ -182,10 +332,22 @@ export function publishDialog(
         ? tr("Replace model", "上書き公開")
         : tr("Publish", "公開する");
   };
+  let route = "none";
+  /** Says where it stopped. After a failure that may have published, the
+   *  agreement is taken back: trying again is the user's own decision. */
+  const stop = (stage: Stage, words?: string) => {
+    status.dataset.stage = stage;
+    status.textContent =
+      words ?? reasons[stage as Exclude<Stage, "conflict" | "declined">];
+    if (stage === "timeout" || stage === "rejected" || stage === "unconfirmed")
+      consent.checked = false;
+    console.info("[ShapeScript publish]", { stage, route });
+  };
   title.oninput = () => {
     choices.hidden = true;
     choices.replaceChildren();
     status.textContent = "";
+    delete status.dataset.stage;
     consent.checked = false;
     refresh();
   };
@@ -220,6 +382,7 @@ export function publishDialog(
     busy = true;
     refresh();
     status.textContent = "";
+    delete status.dataset.stage;
     const name = "share_shapescript";
     const args: Record<string, unknown> = {
       title: title.value.trim(),
@@ -246,46 +409,71 @@ export function publishDialog(
           : {}),
     };
     try {
+      // The host's own proxy where it says it has one (MCP Apps). ChatGPT can
+      // answer the handshake without one: then its bridge calls the tool.
+      const native = Boolean(app.getHostCapabilities()?.serverTools);
+      const bridge = typeof host?.callTool === "function" ? host : undefined;
+      route = native ? "serverTools" : bridge ? "bridge" : "none";
+      if (!native && !bridge) return stop("unavailable");
       if (info.modelId) args.model_id = info.modelId;
       if (map && !info.partTexture) {
         if (info.textureId) args.texture_id = info.textureId;
         else if (info.base64)
           args.textures = [{ name: "texture.png", data: info.base64 }];
         else if (info.fileId && host?.getFileDownloadUrl) {
-          const file = await host.getFileDownloadUrl({ fileId: info.fileId });
-          args.textureImage = {
-            file_id: info.fileId,
-            download_url: file.downloadUrl,
-          };
-        } else {
-          status.textContent = tr(
-            "Show the model again with its original texture before publishing.",
-            "元の画像付きで作品を再表示してから公開してください。",
+          const fileId = info.fileId;
+          const from = await host
+            .getFileDownloadUrl({ fileId })
+            .then((file) => record(file)?.downloadUrl)
+            .catch(() => undefined);
+          if (!dialog.isConnected) return;
+          if (typeof from !== "string" || !from) return stop("texture");
+          args.textureImage = { file_id: fileId, download_url: from };
+        } else
+          return stop(
+            "texture",
+            tr(
+              "Show the model again with its original texture before publishing.",
+              "元の画像付きで作品を再表示してから公開してください。",
+            ),
           );
-          return;
-        }
       }
       if (!dialog.isConnected) return;
-      const result =
-        host?.callTool && !app.getHostContext()
-          ? await host.callTool(name, args)
-          : await app.callServerTool(
-              { name, arguments: args },
-              { timeout: 120000 },
-            );
+      // Asked once. However it ends, it is never asked again from here: a
+      // call that gave no answer may still have published.
+      let raw: unknown;
+      let late = false;
+      let timer: number | undefined;
+      try {
+        raw = await (native
+          ? app.callServerTool({ name, arguments: args }, { timeout: TIMEOUT })
+          : Promise.race([
+              Promise.resolve(bridge?.callTool?.(name, args)),
+              new Promise<never>((_, reject) => {
+                timer = window.setTimeout(() => {
+                  late = true;
+                  reject(Error("timeout"));
+                }, TIMEOUT);
+              }),
+            ]));
+      } catch (error) {
+        if (dialog.isConnected) stop(stageOf(error, late));
+        return;
+      } finally {
+        window.clearTimeout(timer);
+      }
       if (!dialog.isConnected) return;
-      const output = result.structuredContent as
-        Record<string, unknown> | undefined;
-      if (
-        result.isError &&
-        Array.isArray(output?.conflicts) &&
-        output.conflicts.length
-      ) {
+      const answer = answerOf(raw);
+      if (!answer) return stop("unconfirmed");
+      const { output, message } = answer;
+      const conflicts = conflictsIn(output?.conflicts);
+      if (output?.shared !== true && conflicts.length) {
+        status.dataset.stage = "conflict";
         choices.replaceChildren(
           new Option(tr("Choose how to publish…", "公開方法を選択…"), ""),
           new Option(tr("Publish a new copy", "新規公開"), "new"),
         );
-        for (const item of output.conflicts as Choice[])
+        for (const item of conflicts)
           choices.add(
             new Option(
               tr("Replace ", "上書き ") +
@@ -305,25 +493,24 @@ export function publishDialog(
         );
         return;
       }
-      if (result.isError) {
-        const message = result.content?.find((c) => c.type === "text")?.text;
-        status.textContent = result._meta?.["mcp/www_authenticate"]
-          ? tr(
-              "Connect Mulmo3D with X in ChatGPT, then try again.",
-              "ChatGPT で Mulmo3D に X でログインし、再度お試しください。",
-            )
-          : message ||
-            tr("Publication was declined.", "公開が拒否されました。");
-        return;
-      }
-      const url = output?.url;
+      // (The server's own words for nobody signed in, where a host drops
+      // `_meta`; every refusal of its begins "Not shared".)
       if (
-        !output?.shared ||
-        typeof url !== "string" ||
-        !/^https:\/\//.test(url)
+        answer.auth ||
+        /^Not shared yet: the user needs to sign in\b/.test(message)
       )
-        throw Error();
-      published(url, String(output.title ?? args.title));
+        return stop("auth");
+      if (answer.isError || /^Not shared\b/.test(message))
+        return stop(
+          "declined",
+          message || tr("Publication was declined.", "公開が拒否されました。"),
+        );
+      const url = linkIn(output?.url);
+      if (output?.shared !== true || !url) return stop("unconfirmed");
+      published(
+        url,
+        typeof output.title === "string" ? output.title : String(args.title),
+      );
       heading.textContent = tr("Published", "公開しました");
       const link = document.createElement("input");
       link.readOnly = true;
@@ -352,13 +539,11 @@ export function publishDialog(
         button(tr("Done", "閉じる"), () => dialog.close()),
       );
       dialog.replaceChildren(heading, link, status, actions);
-      if (output.partRef) status.textContent = String(output.partRef);
+      if (typeof output.partRef === "string")
+        status.textContent = output.partRef.slice(0, 200);
       link.focus();
     } catch {
-      status.textContent = tr(
-        "Could not confirm publication. Check your shared works before trying again.",
-        "公開を確認できませんでした。再試行の前に公開済みの作品をご確認ください。",
-      );
+      if (dialog.isConnected) stop("unconfirmed");
     } finally {
       busy = false;
       refresh();

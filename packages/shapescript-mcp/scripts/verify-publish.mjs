@@ -297,8 +297,242 @@ try {
     "Connect Mulmo3D with X in ChatGPT, then try again.",
   );
   assert.equal(await frame.title(), "A 3D model — Mulmo3D");
+
+  // A stand-in for ChatGPT: it answers the MCP Apps handshake with a host
+  // context, says whether it proxies tools (`serverTools`), and may have its
+  // own bridge (`window.openai.callTool`). Every call either way is counted.
+  const chatgpt = async ({
+    serverTools = false,
+    bridge = "",
+    native = "ok",
+    locale = "en",
+    fast = false,
+  }) => {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 400, height: 500 });
+    await page.setRequestInterception(true);
+    page.on("request", (request) => request.abort());
+    await page.evaluate(
+      ({ view, url, serverTools, bridge, native, locale, fast }) => {
+        const frame = document.createElement("iframe");
+        frame.style = "border:none;width:100%;height:480px";
+        document.body.style.margin = "0";
+        window.nativeCalls = [];
+        window.bridgeCalls = [];
+        const shape = { title: "Cube", script: "cube", publish: {} };
+        const shared = {
+          title: "Cube",
+          shared: true,
+          updated: false,
+          id: "1234567890",
+          url,
+          license: "CC BY 4.0",
+        };
+        const words = '"Cube" is shared at ' + url;
+        // window.openai.callTool, as the view's frame reaches it.
+        window.bridgeCall = (name, args) => {
+          window.bridgeCalls.push({ name, arguments: args });
+          if (bridge === "hang") return new Promise(() => {});
+          if (bridge === "reject")
+            return Promise.reject(Error("upstream 502 secret-token-abc"));
+          // The structured output alone, published; and one whose link is
+          // not an https address.
+          if (bridge === "direct") return Promise.resolve(shared);
+          if (bridge === "badlink")
+            return Promise.resolve({
+              ...shared,
+              url: "http://share.example/x",
+            });
+          // First the tool's structured output alone, then the whole answer
+          // as ChatGPT documents it.
+          return Promise.resolve(
+            window.bridgeCalls.length === 1
+              ? {
+                  conflicts: [
+                    {
+                      title: "Cube",
+                      updated: "2026-12-01T00:00:00.000Z",
+                      id: "1234567890",
+                    },
+                  ],
+                }
+              : {
+                  structuredContent: shared,
+                  content: [{ type: "text", text: words }],
+                  result: words,
+                  isError: false,
+                  _meta: {},
+                },
+          );
+        };
+        window.addEventListener("message", ({ data: m, source }) => {
+          if (source !== frame.contentWindow || m?.jsonrpc !== "2.0") return;
+          const send = (body) =>
+            source.postMessage({ jsonrpc: "2.0", ...body }, "*");
+          if (m.method === "ui/initialize")
+            send({
+              id: m.id,
+              result: {
+                protocolVersion: m.params.protocolVersion,
+                hostInfo: { name: "chatgpt", version: "1" },
+                hostCapabilities: serverTools ? { serverTools: {} } : {},
+                hostContext: { theme: "light", locale, displayMode: "inline" },
+              },
+            });
+          if (m.method === "ui/notifications/initialized")
+            send({
+              method: "ui/notifications/tool-result",
+              params: { content: [], _meta: { shape } },
+            });
+          if (m.method === "tools/call") {
+            window.nativeCalls.push(m.params);
+            if (native === "ok")
+              send({
+                id: m.id,
+                result: {
+                  content: [{ type: "text", text: words }],
+                  structuredContent: shared,
+                },
+              });
+          }
+        });
+        // (`fast`: the two-minute wait for an answer passes in 400 ms.)
+        frame.srcdoc = view.replace(
+          "<head>",
+          "<head><script>" +
+            (fast
+              ? "{const wait=window.setTimeout;window.setTimeout=(run,ms,...rest)=>wait(run,ms>=100000?400:ms,...rest)}"
+              : "") +
+            "window.openai={locale:" +
+            JSON.stringify(locale) +
+            ",toolResponseMetadata:{shape:" +
+            JSON.stringify(shape) +
+            "}" +
+            (bridge
+              ? ",callTool:(name,args)=>parent.bridgeCall(name,args)"
+              : "") +
+            "}</script>",
+        );
+        document.body.append(frame);
+      },
+      { view, url, serverTools, bridge, native, locale, fast },
+    );
+    const frame = page.frames()[1];
+    await frame.waitForSelector("#publish", { timeout: 8000 });
+    await frame.click("#publish");
+    await frame.click(agree);
+    await frame.click(submit);
+    const counts = () =>
+      page.evaluate(() => [
+        window.bridgeCalls.length,
+        window.nativeCalls.length,
+      ]);
+    /** Where it stopped and what it said, once nothing more can be sent. */
+    const stopped = async () => {
+      await frame.waitForSelector(status + "[data-stage]", { timeout: 4000 });
+      await new Promise((done) => setTimeout(done, 1000));
+      return frame.$eval(status, (el) => [el.dataset.stage, el.textContent]);
+    };
+    const link = async () => {
+      await frame.waitForSelector("#publication input[readonly]", {
+        timeout: 4000,
+      });
+      return frame.$eval("#publication input[readonly]", (el) => el.value);
+    };
+    return { page, frame, counts, stopped, link };
+  };
+  const cube = { title: "Cube", script: "cube", acceptLicense: true };
+
+  // Hybrid: a host context, no `serverTools`, and the bridge. The bridge is
+  // called, and both shapes of its answer are read.
+  let host = await chatgpt({ bridge: "ok" });
+  await host.frame.waitForSelector("#publication select:not([hidden])", {
+    timeout: 4000,
+  });
+  assert.equal(
+    await host.frame.$eval(status, (el) => el.dataset.stage),
+    "conflict",
+  );
+  await host.frame.select("#publication select", "new");
+  await host.frame.click(agree);
+  await host.frame.click(submit);
+  assert.equal(await host.link(), url);
+  assert.deepEqual(await host.counts(), [2, 0]);
+  assert.deepEqual(await host.page.evaluate(() => window.bridgeCalls), [
+    { name: "share_shapescript", arguments: cube },
+    { name: "share_shapescript", arguments: { ...cube, fresh: true } },
+  ]);
+  await host.page.close();
+
+  // The bridge answers with the structured output alone, already published.
+  host = await chatgpt({ bridge: "direct" });
+  assert.equal(await host.link(), url);
+  assert.deepEqual(await host.counts(), [1, 0]);
+  await host.page.close();
+
+  // Published, it says, but at no link to trust: unconfirmed, not sent again,
+  // and the agreement is taken back.
+  host = await chatgpt({ bridge: "badlink" });
+  let [stage, said] = await host.stopped();
+  assert.equal(stage, "unconfirmed");
+  assert.match(said, /^The answer could not be read.*Check your shared works/);
+  assert.deepEqual(await host.counts(), [1, 0]);
+  assert.equal(await host.frame.$("#publication input[readonly]"), null);
+  assert.ok(await host.frame.$eval(submit, (b) => b.disabled));
+  assert.equal(await host.frame.$eval(agree, (el) => el.checked), false);
+  await host.page.close();
+
+  // Standard: `serverTools` and a bridge both there. The standard path is used.
+  host = await chatgpt({ serverTools: true, bridge: "ok" });
+  assert.equal(await host.link(), url);
+  assert.deepEqual(await host.counts(), [0, 1]);
+  await host.page.close();
+
+  // No answer from the bridge: said once, with what to do, and not sent again.
+  host = await chatgpt({ bridge: "hang", fast: true });
+  [stage, said] = await host.stopped();
+  assert.equal(stage, "timeout");
+  assert.equal(
+    said,
+    "No answer came in time, so it may or may not be published. Check your shared works first; if it is not there, ask ChatGPT to publish it.",
+  );
+  assert.deepEqual(await host.counts(), [1, 0]);
+  // (Agreement is taken back: another try is a new decision.)
+  assert.ok(await host.frame.$eval(submit, (b) => b.disabled));
+  assert.equal(await host.frame.$eval(agree, (el) => el.checked), false);
+  await host.page.close();
+
+  // The bridge rejects: once, in the user's language, with nothing of what
+  // the host said.
+  host = await chatgpt({ bridge: "reject", locale: "ja" });
+  [stage, said] = await host.stopped();
+  assert.equal(stage, "rejected");
+  assert.equal(
+    said,
+    "応答を受け取る前にリクエストが失敗しました。まず公開済みの作品を確認し、無ければ ChatGPT に公開を依頼してください。",
+  );
+  assert.doesNotMatch(said, /secret|502/);
+  assert.deepEqual(await host.counts(), [1, 0]);
+  await host.page.close();
+
+  // No answer on the standard path: the same, and one `tools/call`.
+  host = await chatgpt({ serverTools: true, native: "hang", fast: true });
+  [stage, said] = await host.stopped();
+  assert.equal(stage, "timeout");
+  assert.match(said, /ask ChatGPT to publish it\.$/);
+  assert.deepEqual(await host.counts(), [0, 1]);
+  await host.page.close();
+
+  // Neither way to call: nothing is sent, and it says who can publish.
+  host = await chatgpt({});
+  [stage, said] = await host.stopped();
+  assert.equal(stage, "unavailable");
+  assert.match(said, /Nothing was sent: ask ChatGPT to publish this model\.$/);
+  assert.deepEqual(await host.counts(), [0, 0]);
+  await host.page.close();
+
   console.log(
-    "Publish confirmation, cancellation, texture, conflict, update, shader definitions, public link and sign-in prompt OK",
+    "Publish confirmation, cancellation, texture, conflict, update, shader definitions, public link, sign-in prompt, ChatGPT bridge routing and single-call failures OK",
   );
 } finally {
   await browser.close();
