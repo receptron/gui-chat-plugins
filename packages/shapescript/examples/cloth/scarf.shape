@@ -1,0 +1,70 @@
+// A walker with a scarf: a `cloth` in an `attach` is a strip pinned at its
+// bone that trails behind how the bone moves. Two tails hang from the neck and
+// a ribbon from the right hand; the walk goes round a circle, so the motion
+// closes and the cloth loops with it. See ../../TRAIL-CLOTH.md.
+background 0.05 0.07 0.13
+camera {
+ position 0 1.9 6.2
+ target 0 0.9 0
+ fov .2
+}
+light { color .45 }
+light {
+ orientation 0 -.16 .2
+ color 1 .94 .84 1.1
+ shadow true
+}
+cylinder {
+ position 0 -.02 0
+ size 5.4 .04 5.4
+ color .3 .34 .4
+}
+rig humanoid {
+ height 1.7
+ color .2 .24 .34
+ accent .13 .15 .2
+ clip walk around 1.6 speed 1.2
+ attach "neck" {
+  // The wrap round the neck, carried as any shape is.
+  sphere {
+   position 0 .03 0
+   size .22 .1 .22
+   color .86 .16 .2
+  }
+  // The scarf's two tails.
+  cloth {
+   position -.05 .02 .08
+   size .13 .75
+   segments 20
+   lag .45
+   droop .7
+   taper .25
+   amplitude .035
+   color .86 .16 .2
+  }
+  cloth {
+   position .06 .02 .07
+   size .11 .55
+   segments 16
+   lag .35
+   droop .7
+   taper .3
+   amplitude .03
+   speed 1.3
+   color .74 .12 .17
+  }
+ }
+ attach "hand right" {
+  // A ribbon held in the hand: long, light and slow to follow.
+  cloth {
+   size .05 1.1
+   segments 32
+   lag .7
+   droop .35
+   taper .6
+   amplitude .06
+   speed 1.6
+   color 1 .82 .3
+  }
+ }
+}
