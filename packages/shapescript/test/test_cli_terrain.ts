@@ -569,6 +569,62 @@ describe("mulmo3d: a script that imports a terrain part", () => {
   });
 });
 
+describe("mulmo3d: one part file a scene, as the servers have it", () => {
+  /** A 1 × 1 PNG. */
+  const PNG =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const textured = part(OTHER, {
+    name: "Links",
+    block: '{\n cube {\n texture "texture.png"\n }\n}',
+    terrain: undefined,
+    textured: true,
+    texture: PNG,
+  });
+
+  it("refuses a terrain part beside a textured part, in either order", async () => {
+    const { fetch } = catalog({
+      parts: { [REF]: part(REF), [OTHER]: textured },
+    });
+    const lines = [`import "${REF}" as Course`, `import "${OTHER}" as Links`];
+    for (const [name, order] of [
+      ["terrain-first.shape", lines],
+      ["texture-first.shape", [...lines].reverse()],
+    ] as const) {
+      const shape = file(name, `${order.join("\n")}\nCourse\nLinks\n`);
+      const { code, out, err } = await cli(["check", shape], { fetch });
+      assert.equal(code, 1, name);
+      assert.match(
+        err,
+        /A scene uses one part file: a terrain part or a textured part, not both\./,
+        name,
+      );
+      assertNoZip(out, err);
+    }
+    // Each alone is a scene still.
+    const alone = file("alone.shape", `import "${OTHER}" as Links\nLinks\n`);
+    const one = await cli(["check", alone], { fetch });
+    assert.equal(one.code, 0, one.err);
+  });
+
+  it("refuses one part marked both, and keeps nothing of it", async () => {
+    for (const more of [{ texture: PNG }, { textured: true }]) {
+      const { fetch, asked } = catalog({ parts: { [REF]: part(REF, more) } });
+      const shape = file("scene.shape", `import "${REF}" as Course\nCourse\n`);
+      for (const argv of [
+        ["check", shape],
+        ["fetch", REF],
+      ]) {
+        const { code, err } = await cli(argv, { fetch });
+        assert.equal(code, 1);
+        assert.match(err, /marked both a terrain part and a textured part/);
+      }
+      // Refused before its ZIP is asked for.
+      assert.ok(asked.every(({ url }) => !url.includes("asset=terrain")));
+      assert.deepEqual(cachedNames(), []);
+    }
+  });
+});
+
 describe("mulmo3d --terrain", () => {
   it("is read for every command about a file, once, and for no other", () => {
     for (const line of [

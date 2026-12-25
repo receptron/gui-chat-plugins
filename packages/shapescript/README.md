@@ -5363,7 +5363,8 @@ the faces a script's `text { font "…" }` names from font pages in a local dire
 the built-in face and `check` says so. An existing file is never written over: the command stops
 and says which. Exit codes: 0, 1 for a script or a run that failed, 2 for a command line that
 cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file, but for the
-one `texture.png` an imported part brings.
+one file an imported part brings: its `texture.png`, or a terrain part's survey. A script's own
+`terrain` block takes a local ZIP with `--terrain` (see "A terrain from the command line").
 
 ### Parts from the command line
 
@@ -5413,8 +5414,35 @@ What is asked and what is trusted:
   PNG data (`data:image/png;base64,…`) of at most 4,000,000 bytes, 2048 pixels a side and
   3,000,000 pixels. A cached file that fails is fetched again, or refused with `--offline`.
 - The servers' limits hold: at most eight imports, 200,000 bytes of linked script, and one
-  distinct part picture a scene. It is handed to the page as `texture.png` and drawn by
-  `render`, `inspect`, `movie` and `benchmark`; `check` builds as with it supplied.
+  part file a scene: one distinct part picture, or one terrain part, not both. A picture is
+  handed to the page as `texture.png` and drawn by `render`, `inspect`, `movie` and
+  `benchmark`; `check` builds as with it supplied.
+
+#### A terrain from the command line
+
+A `terrain { heightMap "height.f32" surfaceMap "surface.u8" }` block draws a survey, which the
+command gets in one of two ways. A scene has one terrain.
+
+```bash
+npx --no-install mulmo3d check course.shape                       # imports "author/course@1.0": nothing more to give
+npx --no-install mulmo3d render own.shape --terrain survey.zip -o frame.png   # the script's own terrain block
+npx --no-install mulmo3d fetch "author/course@1.0" && npx --no-install mulmo3d check course.shape --offline
+```
+
+- **A pinned import of a terrain part** (`terrain` in `search`) brings its survey: no model id
+  and no `--terrain`. Its ZIP is fetched once from the same address (`asset=terrain`, at most
+  12 MB), read by `loadTerrainZip` and cached beside the part as
+  `…@<n>.0.terrain.zip`, sealed in the part's file by its length and SHA-256; one without the
+  other is not used. `fetch` says it as `terrain.zip <bytes> bytes` (`terrain: { bytes, file }`
+  in `--json`), never its bytes.
+- **`--terrain <file.zip>`** gives a script's own `terrain` a local ZIP (`height.f32`,
+  `surface.u8` and `terrain.json`, at most 12 MB), on `check`, `render`, `inspect`, `movie`,
+  `audio` and `benchmark`. Nothing of it is sent, cached or printed.
+- **One file a scene**, as on the servers. Refused with exit code 1: `--terrain` beside an
+  imported terrain part, two different terrain parts, a terrain part beside a textured part
+  (in either order), and a part marked both.
+- **`--offline`** uses a cached terrain part as it is; one whose ZIP is not cached is an error
+  naming the `fetch` to run. `--terrain` never asks the network.
 
 ## Scripts
 

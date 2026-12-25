@@ -230,6 +230,11 @@ function partOf(value: unknown, ref: string): Part {
   }
   if (!whole) throw new Invalid("its block is not one definition");
   const texture = given.texture;
+  // (As the servers publish a part: with one file.)
+  if (info.terrain && (texture !== undefined || info.textured))
+    throw new Invalid(
+      "it is marked both a terrain part and a textured part: a part publishes one file",
+    );
   if (texture !== undefined) {
     if (typeof texture !== "string")
       throw new Invalid("its texture is not a PNG as base64");
@@ -677,6 +682,11 @@ export async function linkImports(
           );
         ({ texture } = part);
       }
+      // (As the servers' resolveParts: one file is published with a work.)
+      if (terrain && texture !== undefined)
+        throw new CliError(
+          "A scene uses one part file: a terrain part or a textured part, not both.",
+        );
       blocks.set(ref, part.block);
       parts.push({ ref, author: part.author, license: part.license });
     }

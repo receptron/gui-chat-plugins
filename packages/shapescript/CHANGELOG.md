@@ -7,6 +7,8 @@ The `mulmo3d` command and terrain. See the README, "Parts from the command line"
 - An imported terrain part brings its survey with it: `check`, `render`, `inspect`, `movie`, `audio` and `benchmark` fetch the part's terrain ZIP once from `https://share.mulmocast.com/api/mulmo3d/parts` (`asset=terrain`), read it with the engine's own loader and keep it in the cache beside the part, sealed by its length and SHA-256. `fetch` caches it too. A scene draws one terrain: a second terrain part is refused.
 - Add `--terrain <file.zip>`: a local terrain ZIP (`height.f32`, `surface.u8` and `terrain.json`, at most 12 MB) for the script's own `terrain { … }`. Nothing of it is sent anywhere or printed. It is refused beside an imported terrain part, which brings its own.
 - `--offline` covers the terrain as well: a terrain part whose ZIP is not cached is an error naming the `fetch` to run, and `--terrain` never asks the network.
+- A scene uses one part file, as on the servers: a terrain part beside a textured part, or a part marked both, is refused.
+- `grass` (its `mesh` surface too) and `terrain` may stand directly in an `export define` or an imported part placed at the root, so a hole or a course can be published and reused. See the README, "Turf and terrain in a definition".
 - Export `loadTerrainZip(bytes)`: a terrain ZIP read into the `Survey` a `terrain` block draws, with its entries, sizes, checksums and grids checked.
 - The builds in Node are given a part's picture and a survey for that one build: nothing is set package-wide (`setTextureAssets` is left as it was).
 - The skill (`skills/mulmo3d/SKILL.md`) says how terrain parts are imported, and when to give `--terrain` and `--offline`.
