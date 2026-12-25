@@ -67,7 +67,7 @@ describe("a deployment's textures", () => {
     assert.notEqual(result.isError, true);
     const words = wordsOf(result);
     assert.doesNotMatch(words, /Not rendered/);
-    // The picture an assistant looks at shows the colour: said.
+    // Said by name, with where they are drawn: the view.
     assert.match(words, /Textures: "Earth.png" — drawn in the view/);
     assert.deepEqual(Object.keys(sent(result) ?? {}), ["Earth.png"]);
     assert.deepEqual(textureAssetFromJson(sent(result)?.["Earth.png"]), earth);

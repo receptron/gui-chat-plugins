@@ -70,6 +70,10 @@ describe("the server, with the avatar", () => {
       assert.ok(!result.isError, words);
       assert.equal(pictures, 0);
       assert.match(words, /stand-in/);
+      assert.match(
+        words,
+        /No picture came with this answer: .*Ani\.vrm is loaded only in the user's view.*how it looks was not/,
+      );
       assert.match(words, /no 3D file download/);
       assert.match(words, /Save Movie/);
       assert.match(words, /device TTS excluded/);
@@ -85,7 +89,7 @@ describe("the server, with the avatar", () => {
     const { result, words } = await call(
       CHECK_TOOL,
       ani('motion "Salsa.vrma" repeat 2'),
-      { time: 20, inspect: "character" },
+      { time: 20 },
     );
     assert.ok(!result.isError, words);
     assert.match(words, /Posed at 20 s of 30 s/);
@@ -256,9 +260,11 @@ describe("the server, with the avatar", () => {
     assert.match(five.words, /more than 4 times/);
   });
 
-  it("leaves a model without her as it was: a picture, and no stand-in", async () => {
+  it("leaves a model without her as it was: its downloads, and no stand-in", async () => {
     const { result, words, pictures } = await call(PRESENT_TOOL, "cube");
-    assert.equal(pictures, 1);
+    // (No picture of any model: of this one it is not for want of an avatar.)
+    assert.equal(pictures, 0);
+    assert.doesNotMatch(words, /stand-in|loaded only in the user's view/);
     assert.match(words, /download it as/);
     assert.equal(result.structuredContent?.standIn, undefined);
   });

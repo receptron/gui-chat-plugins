@@ -66,11 +66,16 @@ describe("a time on the tools", () => {
   });
 
   it("leaves a call without one as it was", async () => {
+    // A script that stands alone is sent as written: the view builds it, and
+    // there is no report of it here.
     const result = await callTool(PRESENT_TOOL, { title: "T", script: SLIDE });
-    assert.match(wordsOf(result), /Size 3 x 1 x 1 units/);
-    assert.doesNotMatch(wordsOf(result), /Posed|paused/);
+    assert.doesNotMatch(wordsOf(result), /Size|Posed|paused/);
     assert.deepEqual(result._meta, { shape: { title: "T", script: SLIDE } });
-    assert.equal("pose" in (result.structuredContent ?? {}), false);
+    assert.deepEqual(result.structuredContent, { title: "T", built: false });
+    // The report is the check's, of the model as built.
+    const checked = await callTool(CHECK_TOOL, { script: SLIDE });
+    assert.match(wordsOf(checked), /Size 3 x 1 x 1 units/);
+    assert.doesNotMatch(wordsOf(checked), /Posed|paused/);
   });
 
   it("reports and draws the pose asked for", async () => {
@@ -82,34 +87,73 @@ describe("a time on the tools", () => {
       time: 1,
       duration: 2,
     });
-    // The picture is of that pose: another one than the first.
-    assert.ok(pictureOf(plain));
-    assert.notEqual(pictureOf(posed), pictureOf(plain));
+    // The report is of that pose, another one than the first, and it is all
+    // there is: no picture of either.
+    const sizeOf = (result: ToolResult) =>
+      (result.structuredContent as { report: { size: number[] } }).report.size;
+    assert.deepEqual(
+      [sizeOf(plain), sizeOf(posed)],
+      [
+        [3, 1, 1],
+        [5, 1, 1],
+      ],
+    );
+    assert.equal("pose" in (plain.structuredContent ?? {}), false);
+    assert.deepEqual(
+      [pictureOf(plain), pictureOf(posed)],
+      [undefined, undefined],
+    );
     // And time 0 is the model as built.
-    assert.equal(
-      pictureOf(await callTool(CHECK_TOOL, { script: SLIDE, time: 0 })),
-      pictureOf(plain),
+    assert.deepEqual(
+      sizeOf(await callTool(CHECK_TOOL, { script: SLIDE, time: 0 })),
+      sizeOf(plain),
     );
   });
 
-  it("opens the view at the time, where the model has one to stand at", async () => {
+  it("hands the view the time as asked, and keeps it within the motion only where the model is built", async () => {
+    // Nothing is built for a script that stands alone, so its length is not
+    // known here: the time goes as it came, past the end too, and the view
+    // keeps it within the motion.
     const result = await callTool(PRESENT_TOOL, {
       title: "T",
       script: SLIDE,
       time: 30,
     });
     assert.match(wordsOf(result), /opens paused at the time asked for/);
-    assert.match(wordsOf(result), /past the end/);
+    assert.doesNotMatch(wordsOf(result), /Posed|past the end/);
     assert.deepEqual(result._meta, {
-      shape: { title: "T", script: SLIDE, time: 2 },
+      shape: { title: "T", script: SLIDE, time: 30 },
     });
+    assert.deepEqual(result.structuredContent, { title: "T", built: false });
+    // Nor whether it moves at all.
     const still = await callTool(PRESENT_TOOL, {
       title: "T",
       script: "cube",
       time: 1,
     });
-    assert.match(wordsOf(still), /does not move/);
-    assert.deepEqual(still._meta, { shape: { title: "T", script: "cube" } });
+    assert.match(wordsOf(still), /If it moves, the view opens paused/);
+    assert.doesNotMatch(wordsOf(still), /does not move/);
+    assert.deepEqual(still._meta, {
+      shape: { title: "T", script: "cube", time: 1 },
+    });
+    // The check builds the model, and says where it stood it.
+    const past = await callTool(CHECK_TOOL, { script: SLIDE, time: 30 });
+    assert.match(
+      wordsOf(past),
+      /Posed at 2 s of 2 s \(`time` 30 is past the end, so this is the last pose\)\.\nSize 7 x 1 x 1 units/,
+    );
+    assert.deepEqual((past.structuredContent as { pose?: unknown }).pose, {
+      asked: 30,
+      time: 2,
+      duration: 2,
+    });
+    const stands = await callTool(CHECK_TOOL, { script: "cube", time: 1 });
+    assert.match(wordsOf(stands), /does not move/);
+    assert.deepEqual((stands.structuredContent as { pose?: unknown }).pose, {
+      asked: 1,
+      time: 0,
+      duration: 0,
+    });
   });
 
   it("refuses what is not a time, and shows nothing", async () => {

@@ -20,11 +20,11 @@ import avatarPreview from "../../shapescript-mcp/dist/avatar-preview.html";
 import shapescriptView from "../../shapescript-mcp/dist/view.html";
 import type { AvatarBucket } from "../src/avatars";
 import { answer, YOMISCRIPT, type ShareEnv } from "../src/site";
-import { animationOf, yomiOf, type RendererBindings } from "../src/renderer";
+import { yomiOf, type YomiBindings } from "../src/renderer";
 
 import { yomiAsset } from "../src/yomiAssets";
 
-interface Bindings extends RendererBindings, TextureBindings {
+interface Bindings extends YomiBindings, TextureBindings {
   ASSETS: { fetch(url: string): Promise<Response> };
   DB?: Database;
   /** Optional: without it the site has no Avatar Library. */
@@ -58,8 +58,6 @@ export default {
       bindings.SHARE_ORIGIN,
     );
     if (speech) return speech;
-    // Optional (src/renderer.ts): wrangler.toml names none.
-    const animation = animationOf(bindings);
     if (
       bindings.YOMI_LIMIT &&
       new URL(request.url).pathname.replace(/\/+$/, "") === YOMISCRIPT
@@ -72,7 +70,7 @@ export default {
           headers: { "Retry-After": "60" },
         });
     }
-    // Off unless the `YOMI` secret is "on" or "view".
+    // Speech only. See the two YOMI modes in src/renderer.ts.
     const yomi = yomiOf(bindings);
     const env: ShareEnv = {
       fontFetch: (url) => bindings.ASSETS.fetch(url),
@@ -102,7 +100,6 @@ export default {
         ? { xClientSecret: bindings.X_CLIENT_SECRET }
         : {}),
       ...(bindings.ADMIN_TOKEN ? { adminToken: bindings.ADMIN_TOKEN } : {}),
-      ...(animation ? { animation } : {}),
       ...(yomi ? { yomi } : {}),
     };
     return answer(request, env);

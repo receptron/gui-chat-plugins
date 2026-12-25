@@ -23,7 +23,7 @@ export interface TextureStore {
 
 export const UPLOAD_TOOL = "upload_texture";
 export const transfer =
-  'For texture.png first call upload_texture once with the original ChatGPT image file. Use the returned texture_id on check_shapescript, render_frames, present_shapescript and, only with permission to publish the image, share_shapescript (including drafts). Keep texture "texture.png" in the script. Never paste image bytes when a file is available, resize the image or invent file references.';
+  'For texture.png first call upload_texture once with the original ChatGPT image file. Use the returned texture_id on check_shapescript, present_shapescript and, only with permission to publish the image, share_shapescript (including drafts). Keep texture "texture.png" in the script. The texture is drawn in the View; the local Mulmo3D CLI draws the shape in its plain colour. Never paste image bytes when a file is available, resize the image or invent file references.';
 export const uploadTool = {
   name: UPLOAD_TOOL,
   title: "Upload a surface texture",

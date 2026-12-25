@@ -1,12 +1,16 @@
 // What a check and a presentation say of how a `motion` formula was read at
 // its steps (the engine's `motionWarnings`): on a line of its own and in the
 // report, never among the commands that were not drawn, within a bound, and
-// without demanding a fix of what is only information.
+// without demanding a fix of what is only information. A check builds every
+// script; a presentation builds one that comes with a file (here a
+// deployment's texture), and of one that stands alone reads the syntax only,
+// so it has no feedback to give. No answer carries a picture.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   isMotionWarning,
+  testPatternTexture,
   type MotionWarning,
 } from "@gui-chat-plugin/shapescript";
 import {
@@ -19,10 +23,19 @@ import {
 import { MOST_MOTION_WARNINGS, motionFeedback } from "../src/mcp";
 
 const env: McpEnv = { view: async () => "<!doctype html><title>view</title>" };
+/** A deployment with a texture, and a shape that draws it, away from the
+ *  others and after them (their lines stay): a script with it is built by a
+ *  presentation too. */
+const withTexture: McpEnv = {
+  ...env,
+  textures: { "Earth.png": testPatternTexture(64) },
+};
+const TEXTURED = `texture "Earth.png"\nsphere {\nposition 0 0 20\n}`;
 
 async function call(
   name: string,
   args: Record<string, unknown>,
+  given: McpEnv = env,
 ): Promise<ToolResult> {
   const response = await serve(
     new Request("https://shapes.example/mcp", {
@@ -35,14 +48,39 @@ async function call(
         params: { name, arguments: args },
       }),
     }),
-    env,
+    given,
   );
   return ((await response.json()) as { result: ToolResult }).result;
 }
-const wordsOf = (result: ToolResult): string =>
-  result.content
+/** Each tool where it builds the script: a check as it is, a presentation
+ *  with the textured shape after it. */
+const built = (
+  tool: string,
+  args: Record<string, unknown> & { script: string },
+): Promise<ToolResult> =>
+  tool === PRESENT_TOOL
+    ? call(
+        tool,
+        { ...args, script: `${args.script}\n${TEXTURED}` },
+        withTexture,
+      )
+    : call(tool, args);
+/** An answer's words: all there is of it, and none of a picture that was
+ *  drawn or is to be looked at. */
+const wordsOf = (result: ToolResult): string => {
+  assert.deepEqual(
+    result.content.map((part) => part.type),
+    ["text"],
+  );
+  const words = result.content
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n");
+  assert.doesNotMatch(
+    words,
+    /four views|Look at the picture|Not in this picture|picture that comes|picture shows|APPROXIMATE PREVIEW/i,
+  );
+  return words;
+};
 type Report = {
   warnings: string[];
   motionWarnings?: MotionWarning[];
@@ -86,7 +124,7 @@ const isRaw = (message: string): boolean => message.startsWith("RAW");
 describe("motion feedback", () => {
   for (const tool of [CHECK_TOOL, PRESENT_TOOL])
     it(`${tool} says it apart from what was not drawn`, async () => {
-      const result = await call(tool, { title: "Arc", script: OFF });
+      const result = await built(tool, { title: "Arc", script: OFF });
       const words = wordsOf(result);
       const report = reportOf(result);
       assert.ok(report.motionWarnings?.length, "the engine's objects");
@@ -116,7 +154,7 @@ describe("motion feedback", () => {
 
   for (const tool of [CHECK_TOOL, PRESENT_TOOL])
     it(`${tool} asks nothing of what is only information`, async () => {
-      const result = await call(tool, { title: "Mild", script: MILD });
+      const result = await built(tool, { title: "Mild", script: MILD });
       const words = wordsOf(result);
       const motion = reportOf(result).motionWarnings ?? [];
       assert.ok(motion.length, "the engine's objects");
@@ -138,7 +176,7 @@ describe("motion feedback", () => {
     // (Kept apart from each other, so that no overlap is advised of.)
     const script = `${MILD.replace("cube", "cube { position 0 0 9 }")}\n${OFF}\ndifference {\ncube { position 0 9 0 }\nsphere { position 5 0 0 }\n}`;
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
-      const words = wordsOf(await call(tool, { title: "Mixed", script }));
+      const words = wordsOf(await built(tool, { title: "Mixed", script }));
       const line =
         words.split("\n").find((each) => /^Motion feedback: \[/.test(each)) ??
         "";
@@ -201,11 +239,31 @@ describe("motion feedback", () => {
     const script = [tile(-1, 29), tile(-0.852, 29.25), OFF].join("\n");
     for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
       const words = wordsOf(
-        await call(tool, { title: "Tiles", script, time: 30 }),
+        await built(tool, { title: "Tiles", script, time: 30 }),
       );
       assert.match(words, /Overlap warning: cube .*rigid-body physics/, tool);
       assert.match(words, /^Motion feedback: /m, tool);
       assert.match(words, /An intentional effect can stay|\[info\] only/, tool);
+    }
+  });
+
+  it(`${PRESENT_TOOL} has none for a script that stands alone: it is not built`, async () => {
+    for (const script of [OFF, MILD]) {
+      const result = await call(PRESENT_TOOL, { title: "Arc", script });
+      assert.equal(result.isError, undefined, script);
+      // The view is handed the source as written, and builds it.
+      assert.deepEqual(result._meta, { shape: { title: "Arc", script } });
+      assert.deepEqual(result.structuredContent, {
+        title: "Arc",
+        built: false,
+      });
+      const words = wordsOf(result);
+      assert.match(words, /Only its syntax was read here\. It was not built/);
+      assert.ok(words.includes(CHECK_TOOL), "where it is built and reported");
+      assert.doesNotMatch(
+        words,
+        /Motion feedback|\[warning\]|\[info\]|Settle the motion|An intentional effect|built with warnings|No picture came/,
+      );
     }
   });
 

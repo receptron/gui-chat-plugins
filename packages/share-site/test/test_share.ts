@@ -1406,3 +1406,48 @@ describe("browser movie recording", () => {
     assert.doesNotMatch(JSON.stringify(nobody.result), /\/movie\/open/);
   });
 });
+
+describe("the site, handed a renderer", () => {
+  // The site draws nothing on a server: `answer` drops a browser handed to it
+  // (src/site.ts), so the 3D server is as it is without one, at every address.
+  it("offers neither render_frames nor animationReview, and never asks it", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    await connected(db);
+    let asked = 0;
+    const env = {
+      ...envOf(db),
+      animation: async () => {
+        asked++;
+        throw new Error("the renderer was asked");
+      },
+    } as ShareEnv;
+    for (const address of SERVED) {
+      const listed = await rpc(env, address, "tools/list");
+      const tools = listed.result.tools as {
+        name: string;
+        inputSchema: { properties: Record<string, unknown> };
+      }[];
+      const check = tools.find((tool) => tool.name === "check_shapescript");
+      assert.ok(check, address);
+      assert.ok(!("animationReview" in check.inputSchema.properties), address);
+      assert.ok(!tools.some((tool) => tool.name === "render_frames"), address);
+
+      // Called all the same, by a host that kept them from before.
+      const call = (name: string, args: Record<string, unknown>) =>
+        rpc(env, address, "tools/call", { name, arguments: args });
+      const frames = await call("render_frames", {
+        script: "cube",
+        times: [0],
+      });
+      assert.doesNotMatch(JSON.stringify(frames.result), /"image"/, address);
+      const reviewed = await call("check_shapescript", {
+        script: "cube",
+        animationReview: {},
+      });
+      assert.equal(reviewed.result.isError, true, address);
+      assert.match(JSON.stringify(reviewed.result), /no browser/, address);
+    }
+    assert.equal(asked, 0);
+  });
+});

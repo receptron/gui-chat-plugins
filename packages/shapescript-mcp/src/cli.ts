@@ -124,7 +124,7 @@ export function assetsCli(options: {
 export const cliTool = {
   name: CLI_TOOL,
   title: "Get the Mulmo3D CLI",
-  description: `For an agent with a terminal: where to download the Mulmo3D CLI (mulmo3d.mjs, one file for Node 22+, no npm install) and its skill (SKILL.md), each with its length and SHA-256, and what the CLI's commands are (check, render, movie, audio on local .shape files). Call with no arguments first. Only when the files cannot be downloaded over HTTP, read one through this tool: pass \`file\`, then follow \`next\` as \`offset\` until it is null, and check the digests.`,
+  description: `For an agent with a shell and Node 22+, the first call when creating a scene or changing one many times: where to download the Mulmo3D CLI (mulmo3d.mjs, one file for Node 22+, no npm install) and its skill (SKILL.md), each with its length and SHA-256, and what the CLI's commands are (check, render, movie, audio on local .shape files). Check and render locally, then show the user the scene with present_shapescript: it is drawn in their browser View and no picture comes back, so never say you saw it. Without a shell or Node 22+ do not call this: use check_shapescript for diagnostics and present_shapescript for the user. Call with no arguments first. Only when the files cannot be downloaded over HTTP, read one through this tool: pass \`file\`, then follow \`next\` as \`offset\` until it is null, and check the digests.`,
   inputSchema: {
     type: "object",
     properties: {

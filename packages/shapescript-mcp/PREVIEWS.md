@@ -1,3 +1,6 @@
+> Historical notes on the CPU preview utility. The hosted MCP no longer draws these images.
+> Use `mulmo3d render` to inspect a frame locally.
+
 # The four-view picture of a heavy model
 
 `check_shapescript` and `present_shapescript` answer a model that builds with four views of it

@@ -139,10 +139,13 @@ describe("the handshake", () => {
     assert.equal(titled("list_characters"), "List Mulmo3D characters");
     const presents =
       tools.find((tool) => tool.name === PRESENT_TOOL)?.description ?? "";
-    assert.match(
-      presents,
-      /^Builds a Mulmo3DScript model and sends it to a view/,
-    );
+    assert.match(presents, /^Sends a Mulmo3DScript model to a view/);
+    // It is the view that builds it: no report or picture is promised here,
+    // and the check is named for one.
+    assert.match(presents, /read for its syntax only/);
+    assert.match(presents, /no report, no warnings and no picture/);
+    assert.match(presents, new RegExp(`call ${CHECK_TOOL} with it`));
+    assert.doesNotMatch(presents, /picture of it in four views/);
     // Whether the host drew the view is not known: showing is not promised.
     assert.match(presents, /do not say that it was/);
     assert.doesNotMatch(presents, /and shows it|is shown to the user/);
@@ -585,7 +588,7 @@ describe("check_shapescript", () => {
 
   it("builds thousands of one part, which the engine builds once", async () => {
     // 6,000 spheres are 6.5M vertices drawn: refused before repeats shared
-    // a geometry. Too many triangles for the picture; the report stands.
+    // a geometry. Nothing is drawn of it; the report stands.
     const script = "for i in 1 to 6000 {\n    translate 1.5 0 0\n    sphere\n}";
     const result = await callTool(CHECK_TOOL, { script });
     const structured = result.structuredContent as {
@@ -593,6 +596,11 @@ describe("check_shapescript", () => {
       error?: { message: string };
     };
     assert.equal(structured.ok, true, structured.error?.message);
+    assert.deepEqual(
+      result.content.map((part) => part.type),
+      ["text"],
+    );
+    assert.match(wordsOf(result), /No picture came with this answer/);
     // Past what is drawn, it is refused with the ceiling and what to do.
     const limit = (
       (
@@ -645,7 +653,7 @@ describe("a model that impacts play", () => {
       wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- sound \(not upstream's: .*\n[\s\S]*sound marimba "C5" 0\.8/,
     );
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const said = wordsOf(
         await callTool(tool, { title: "Bar", script: DROP }),
       );
@@ -658,8 +666,7 @@ describe("a model that impacts play", () => {
   });
 
   it("is refused with the line of a sound that cannot be played", async () => {
-    const refused = await callTool(PRESENT_TOOL, {
-      title: "Bar",
+    const refused = await callTool(CHECK_TOOL, {
       script: DROP.replace("C5", "C9"),
     });
     assert.equal(refused._meta?.shape, undefined);
@@ -683,7 +690,7 @@ describe("a model with a skeleton", () => {
       wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- skeleton [\s\S]*bone "hips" \{[\s\S]*attach /,
     );
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL])
+    for (const tool of [CHECK_TOOL])
       assert.match(
         wordsOf(await callTool(tool, { title: "Arm", script: ARM })),
         /Skeleton \(line 1\): 2 bones, 1 with motion: arm \(hand\)\./,
@@ -691,8 +698,7 @@ describe("a model with a skeleton", () => {
   });
 
   it("is refused with the line of an attach to no bone", async () => {
-    const refused = await callTool(PRESENT_TOOL, {
-      title: "Arm",
+    const refused = await callTool(CHECK_TOOL, {
       script: ARM.replace('attach "hand"', 'attach "foot"'),
     });
     assert.equal(refused._meta?.shape, undefined);
@@ -719,7 +725,7 @@ describe("a model with a skeleton", () => {
         lock 0 1 position 0 ${-reach} 0
     }
 }`;
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (reach: number) =>
         wordsOf(await callTool(tool, { title: "Leg", script: leg(reach) }));
       assert.match(
@@ -751,7 +757,7 @@ describe("a model with a skeleton", () => {
         }
     }
 }`;
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (lines: string, time?: number) =>
         callTool(tool, {
           title: "Arm",
@@ -775,7 +781,7 @@ describe("a model with a skeleton", () => {
       wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- rig \(not upstream's[\s\S]*rig quadruped \{[\s\S]*clip walk repeat 4/,
     );
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (lines: string) =>
         wordsOf(
           await callTool(tool, {
@@ -799,7 +805,7 @@ describe("a model with a skeleton", () => {
       wordsOf(await callTool(GUIDE_TOOL, { topic: "full" })),
       /- dance \(not upstream's[\s\S]*jingle \{[\s\S]*rig robot \{[\s\S]*sidestep beats 4 left with wave right/,
     );
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (lines: string) =>
         wordsOf(
           await callTool(tool, {
@@ -824,7 +830,7 @@ describe("a model with a skeleton", () => {
       /- sway \(not upstream's[\s\S]*sway "pigtail " side \{[\s\S]*collide "head"/,
     );
     const STRAND = `skeleton {\nduration 2\nbone "hand" {\nposition 0 2 0\nmotion position 0.6 * sin(pi * time) 0 0\ncube { size 0.1 }\nbone "s 1" {\nposition 0 -0.3 0\nbone "s 2" {\nposition 0 -0.3 0\nbone "s 3" {\nposition 0 -0.3 0\n}\n}\n}\n}\nSWAY\n}`;
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (sway: string) =>
         wordsOf(
           await callTool(tool, {
@@ -849,7 +855,7 @@ describe("a model with a skeleton", () => {
       /- Directed camera and stage lights \(not upstream's\)[\s\S]*key bar 4 cut position[\s\S]*target "lead\/head"/,
     );
     const SHOT = `animate {\nname "box"\nkey 0 position 0\nkey 4 position 2\ncube\n}\ncamera {\nKEYS\n}\nlight {\nposition 0 4 0\ntarget "box"\nkey 0 color red\nkey 2 color blue\n}`;
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (keys: string) =>
         wordsOf(
           await callTool(tool, {
@@ -876,7 +882,7 @@ describe("a model with a skeleton", () => {
       /- dialogue \(not upstream's[\s\S]*speech device[\s\S]*16 kHz mono 8-bit[\s\S]*line "idol" at bar 1 "こんにちは!"/,
     );
     const SAID = `dialogue {\nLINES\n}\nrig anime {\nname "host"\n}`;
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const answer = async (lines: string) =>
         wordsOf(
           await callTool(tool, {
@@ -897,25 +903,25 @@ describe("a model with a skeleton", () => {
 });
 
 describe("present_shapescript", () => {
-  it("shows a model: the script for the view alone, the report for the model", async () => {
+  it("shows a model: the script for the view alone, and no report of a build", async () => {
     const result = await callTool(PRESENT_TOOL, { title: "Cut", script: CUT });
     assert.notEqual(result.isError, true);
     assert.deepEqual(result._meta, { shape: { title: "Cut", script: CUT } });
-    const structured = result.structuredContent as {
-      title: string;
-      report: { size: number[] };
-    };
-    assert.equal(structured.title, "Cut");
-    assert.deepEqual(structured.report.size, [2, 2, 2]);
-    // What the model reads has the report and not its own script again.
-    assert.equal(JSON.stringify(structured).includes("difference {"), false);
+    // What the model reads has neither a report (nothing was built here) nor
+    // its own script again.
+    assert.deepEqual(result.structuredContent, { title: "Cut", built: false });
     const words = wordsOf(result);
-    assert.match(words, /Size 2 x 2 x 2 units/);
+    assert.doesNotMatch(words, /Size 2 x 2 x 2 units/);
     assert.equal(words.includes("size 2.5"), false);
+    assert.match(words, /It was not built/);
     // Whether a host drew the view is not known here, so it is not claimed.
     assert.doesNotMatch(words, /is shown to the user/);
-    // The picture for the model is still sent with it.
-    assert.ok(result.content.some((part) => part.type === "image"));
+    // No picture comes with it: the check's report is where a build is read.
+    assert.ok(result.content.every((part) => part.type === "text"));
+    assert.match(
+      wordsOf(await callTool(CHECK_TOOL, { script: CUT })),
+      /Size 2 x 2 x 2 units/,
+    );
   });
 
   it("gives no link to play where no draft is kept", async () => {
@@ -930,35 +936,43 @@ describe("present_shapescript", () => {
     assert.doesNotMatch(JSON.stringify(result), /\/movie\/open/);
   });
 
-  it("does not show a script that does not build", async () => {
+  it("does not show a script that does not parse; what does not build is the check's to say", async () => {
     const result = await callTool(PRESENT_TOOL, {
       title: "Broken",
-      script: "cube { size missing }",
+      script: 'cube { color "red }',
     });
     assert.equal(result.isError, true);
     assert.equal(result._meta, undefined);
     assert.match(wordsOf(result), /was not shown/);
-    assert.match(wordsOf(result), /Undefined variable: missing/);
+    assert.match(wordsOf(result), /Unterminated string literal/);
+    const script = "cube { size missing }";
+    assert.ok((await callTool(PRESENT_TOOL, { title: "B", script }))._meta);
+    assert.match(
+      wordsOf(await callTool(CHECK_TOOL, { script })),
+      /Undefined variable: missing/,
+    );
   });
 
-  it("shows a model built with warnings, and says to correct them", async () => {
-    const result = await callTool(PRESENT_TOOL, {
-      title: "Miss",
-      script: `difference {
+  it("shows a model without its warnings, which the check says to correct", async () => {
+    const script = `difference {
     cube
     sphere {
         position 5 0 0
     }
-}`,
-    });
+}`;
+    const result = await callTool(PRESENT_TOOL, { title: "Miss", script });
     assert.notEqual(result.isError, true);
     assert.ok(result._meta);
-    assert.match(wordsOf(result), /built with warnings/);
+    assert.doesNotMatch(wordsOf(result), /built with warnings|Correct each/);
+    assert.match(
+      wordsOf(await callTool(CHECK_TOOL, { script })),
+      /Correct each warning/,
+    );
   });
 
   it("says to tell the user of commands that were not drawn", async () => {
     const script = 'texture "wood.png"\ncube';
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const words = wordsOf(await callTool(tool, { title: "T", script }));
       assert.match(words, /Not rendered: /, tool);
       assert.match(words, /tell the user what is missing/, tool);
@@ -1421,7 +1435,7 @@ describe("physics evidence for a chain reaction", () => {
       key 2 orientation 0.4
       cube
     }`;
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const said = wordsOf(
         await callTool(tool, {
           title: "Chain",
@@ -1468,7 +1482,7 @@ describe("sampled overlap advice", () => {
  }`;
   it("reports the intersection during the fall even when the final pose clears", async () => {
     const script = [tile(-1, 29), tile(-0.852, 29.25)].join("\n");
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+    for (const tool of [CHECK_TOOL]) {
       const said = wordsOf(
         await callTool(tool, { title: "Tiles", script, time: 30 }),
       );
@@ -1529,12 +1543,11 @@ it("checks dominoes in separate groups in the apparatus frame", async () => {
  ${tile(x, 30.25)}
  }
 }`;
-  for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
+  for (const tool of [CHECK_TOOL]) {
     const said = wordsOf(
       await callTool(tool, { title: "Tiles", script: scene(0.274) }),
     );
     assert.match(said, /Overlap warning: cube .* and cube .* at 30\./);
-    if (tool === PRESENT_TOOL) assert.match(said, /If unresolved/);
   }
   assert.doesNotMatch(
     wordsOf(await callTool(CHECK_TOOL, { script: scene(0.8) })),

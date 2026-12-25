@@ -1,11 +1,16 @@
 // The picture of a model, drawn without a browser: that it shows what is
-// where, which is all it is for.
+// where, which is all it is for. The drawing is kept as a utility: no tool's
+// answer carries a picture, and the tests of the answers say so.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import * as THREE from "three";
-import { astToThreeJS, parseShapeScript } from "@gui-chat-plugin/shapescript";
+import {
+  astToThreeJS,
+  parseShapeScript,
+  testPatternTexture,
+} from "@gui-chat-plugin/shapescript";
 import {
   APPROXIMATE_LABEL,
   CHECK_TOOL,
@@ -21,6 +26,7 @@ import {
   renderSheet,
   serve,
   sheetPixels,
+  type McpEnv,
   type ToolResult,
 } from "../src/index";
 
@@ -438,8 +444,13 @@ describe("the picture of a heavy model (PREVIEWS.md)", () => {
   });
 });
 
-describe("the picture in a tool's answer", () => {
-  const call = async (name: string, args: unknown): Promise<ToolResult> => {
+describe("a tool's answer", () => {
+  const view = async () => "";
+  const call = async (
+    name: string,
+    args: unknown,
+    env: McpEnv = { view },
+  ): Promise<ToolResult> => {
     const response = await serve(
       new Request("https://shapes.example/mcp", {
         method: "POST",
@@ -450,66 +461,100 @@ describe("the picture in a tool's answer", () => {
           params: { name, arguments: args },
         }),
       }),
-      { view: async () => "" },
+      env,
     );
     return ((await response.json()) as { result: ToolResult }).result;
   };
-
-  for (const tool of [CHECK_TOOL, PRESENT_TOOL])
-    it(`comes with ${tool}, after the words that say what it shows`, async () => {
-      const result = await call(tool, { title: "Pair", script: PAIR });
-      assert.deepEqual(
-        result.content.map((part) => part.type),
-        ["text", "image"],
-      );
-      const [words, picture] = result.content;
-      assert.ok(words?.type === "text" && /four views/.test(words.text));
-      assert.ok(picture?.type === "image");
-      assert.equal(picture.mimeType, "image/png");
-      assert.equal(atob(picture.data).slice(1, 4), "PNG");
-    });
-
-  it("says what it left out of this model, and nothing of a model it shows whole", async () => {
-    const plain = (await call(CHECK_TOOL, { script: PAIR })).content[0];
-    assert.ok(plain?.type === "text");
-    assert.doesNotMatch(plain.text, /Not in this picture/);
-    const staged = `camera {\n    position 3 2 4\n}\nlight {\n    orientation 0 0.2 0.1\n}\nmaterial wood\ncube\nmaterial glass\nsphere { position 2 0 0 }`;
-    const words = (await call(CHECK_TOOL, { script: staged })).content[0];
-    assert.ok(words?.type === "text");
-    const line = words.text
-      .split("\n")
-      .find((one) => one.startsWith("Not in this picture"));
-    for (const said of [
-      "the script's `camera`",
-      "the script's `light`",
-      "wood grain on 1 material",
-      "`opacity` below 1 on 1 material",
-    ])
-      assert.ok(line?.includes(said), `${said} in: ${line}`);
-    assert.ok(!line?.includes("noise"), line);
-  });
-
-  it("is not asked to be looked at where there is none", async () => {
-    const lines = "path {\n    point 0 0\n    point 1 0\n}";
-    for (const tool of [CHECK_TOOL, PRESENT_TOOL]) {
-      const result = await call(tool, { title: "Line", script: lines });
-      assert.deepEqual(
-        result.content.map((part) => part.type),
-        ["text"],
-      );
-      const words = result.content[0];
-      assert.ok(words?.type === "text");
-      assert.match(words.text, /No picture came with this answer/);
-      assert.doesNotMatch(words.text, /Look at the picture/);
-    }
-  });
-
-  it("does not come with a script that does not build", async () => {
-    const result = await call(PRESENT_TOOL, { title: "x", script: "cube {" });
+  /** The words of an answer that is words alone, none of them of a picture
+   *  that was drawn, is to be looked at or left something out. */
+  const wordsAlone = (result: ToolResult, of: string): string => {
     assert.deepEqual(
       result.content.map((part) => part.type),
       ["text"],
+      of,
     );
+    const [words] = result.content;
+    assert.ok(words?.type === "text");
+    assert.ok(!words.text.includes(SHEET_CAPTION), of);
+    assert.doesNotMatch(
+      words.text,
+      /four views|Look at the picture|Not in this picture|picture that comes|picture shows/i,
+      of,
+    );
+    assert.ok(!words.text.includes(APPROXIMATE_LABEL), of);
+    return words.text;
+  };
+
+  // A model with surfaces, one staged with what the sheet used to leave out,
+  // and one of lines alone, which never had a picture.
+  const STAGED = `camera {\n    position 3 2 4\n}\nlight {\n    orientation 0 0.2 0.1\n}\nmaterial wood\ncube\nmaterial glass\nsphere { position 2 0 0 }`;
+  const LINES = "path {\n    point 0 0\n    point 1 0\n}";
+  const SCRIPTS = [PAIR, STAGED, LINES];
+
+  it(`has no picture from ${CHECK_TOOL}: the report, and that none was drawn`, async () => {
+    for (const script of SCRIPTS) {
+      const result = await call(CHECK_TOOL, { script });
+      const words = wordsAlone(result, script);
+      assert.match(words, /^The script builds\./, script);
+      assert.match(
+        words,
+        /No picture came with this answer: this server draws none\. Go by the report, and do not say you looked at it\./,
+        script,
+      );
+      assert.equal(result.structuredContent?.ok, true, script);
+      assert.ok(result.structuredContent?.report, script);
+      assert.equal(result._meta, undefined, script);
+    }
+  });
+
+  it(`hands a script that stands alone to the view from ${PRESENT_TOOL}, read for its syntax only`, async () => {
+    for (const script of SCRIPTS) {
+      const result = await call(PRESENT_TOOL, { title: "Pair", script });
+      assert.equal(result.isError, undefined, script);
+      // The view is given the source as written, and nothing else.
+      assert.deepEqual(result._meta, { shape: { title: "Pair", script } });
+      assert.deepEqual(result.structuredContent, {
+        title: "Pair",
+        built: false,
+      });
+      const words = wordsAlone(result, script);
+      assert.match(words, /^"Pair" was sent to the view as written\./, script);
+      assert.match(words, /Only its syntax was read here\. It was not built/);
+      assert.match(words, /Do not say it was built, checked or displayed/);
+      assert.ok(words.includes(CHECK_TOOL), script);
+      assert.doesNotMatch(words, /No picture came|triangles/, script);
+    }
+  });
+
+  it(`builds a model with a file for ${PRESENT_TOOL}, and still draws no picture of it`, async () => {
+    const script = 'texture "Earth.png"\nsphere';
+    const result = await call(
+      PRESENT_TOOL,
+      { title: "Earth", script },
+      { view, textures: { "Earth.png": testPatternTexture(64) } },
+    );
+    assert.equal(result.isError, undefined);
+    const words = wordsAlone(result, script);
+    assert.match(words, /^"Earth" was sent to the view\./);
+    assert.match(words, /Textures: "Earth\.png" — drawn in the view/);
+    assert.doesNotMatch(words, /Only its syntax was read/);
+    // It was built here: the report, and the texture for the view.
+    assert.ok(result.structuredContent?.report);
+    assert.equal(result.structuredContent?.built, undefined);
+    const shape = result._meta?.shape as {
+      title?: string;
+      script?: string;
+      textures?: Record<string, unknown>;
+    };
+    assert.deepEqual([shape.title, shape.script], ["Earth", script]);
+    assert.deepEqual(Object.keys(shape.textures ?? {}), ["Earth.png"]);
+  });
+
+  it("is words alone for a script that does not parse, and shows nothing", async () => {
+    const result = await call(PRESENT_TOOL, { title: "x", script: "cube {" });
+    assert.equal(result.isError, true);
+    assert.equal(result._meta, undefined);
+    assert.match(wordsAlone(result, "cube {"), /^The model was not shown/);
   });
 });
 

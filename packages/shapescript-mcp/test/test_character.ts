@@ -1,13 +1,20 @@
 // Pictures a host sends with a call, and the five views of a character: the
 // PNG reader (every way a PNG can be wrong), the bounded `textures` input
 // (inline only, never an address), what reaches the view, what is never kept
-// or shared, and the head drawn from the pictures it was given.
+// or shared, and the head drawn from the pictures it was given (by the
+// renderer itself: no tool answers a picture).
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import { CHECK_TOOL, PRESENT_TOOL, serve, type ToolResult } from "../src/index";
-import { shapeScriptToGlb } from "@gui-chat-plugin/shapescript";
+import {
+  astToThreeJS,
+  parseShapeScript,
+  poseModelAt,
+  shapeScriptToGlb,
+} from "@gui-chat-plugin/shapescript";
+import { renderInspection } from "../src/render";
 import { crc32, decodePng, fitPixels, PngError } from "../src/png";
 import { texturesIn } from "../src/textures";
 import {
@@ -467,26 +474,43 @@ interface Rendered {
   data: Uint8Array | Uint8ClampedArray;
 }
 
+/** The five views of a script with the pictures sent for it, as the renderer
+ *  draws them (front, 45°, side, back, face) and which way it took it to
+ *  face. Built as a tool builds it; no tool draws it. */
+async function inspect(
+  script: string,
+  textures: { name: string; data: string }[] = [],
+  time?: number,
+) {
+  const sent = await picturesIn(textures);
+  assert.ok(sent.ok);
+  const group = astToThreeJS(parseShapeScript(script), {
+    textures: sent.assets,
+    drawTextures: "mapped",
+  });
+  poseModelAt(group, time);
+  const drawn = await renderInspection(group);
+  assert.ok(drawn, "the five views");
+  return drawn;
+}
+
+/** A view's PNG as pixels. */
+const pixelsOf = (view?: { png: Uint8Array }): Promise<Rendered> => {
+  assert.ok(view);
+  return decodePng(view.png, { maxSide: 2048, maxPixels: 4_000_000 });
+};
+
 /** The face close-up of the portrait at a time, as pixels. */
 async function faceAt(time: number, script = PORTRAIT): Promise<Rendered> {
-  const result = await post(CHECK_TOOL, {
+  const { views } = await inspect(
     script,
-    time,
-    inspect: "character",
-    textures: [
+    [
       { name: "front.png", data: base64(SHADED) },
       { name: "side.png", data: base64(SIDE) },
     ],
-  });
-  const picture = images(result)[5];
-  assert.ok(picture, "a face close-up");
-  return decodePng(
-    Uint8Array.from(atob(picture.data), (c) => c.charCodeAt(0)),
-    {
-      maxSide: 2048,
-      maxPixels: 4_000_000,
-    },
+    time,
   );
+  return pixelsOf(views[4]);
 }
 
 const count = (
@@ -719,82 +743,63 @@ describe("a character with pictures, through check and present", () => {
     assert.match(words(missing), /front\.png/);
   });
 
-  it("returns five separate pictures with inspect, in the order said, and a sheet", async () => {
-    const result = await post(CHECK_TOOL, {
-      script: CHARACTER,
-      textures: both,
-      inspect: "character",
-    });
-    const pictures = images(result);
-    assert.equal(pictures.length, 1 + 5, "the sheet and the five");
-    for (const picture of pictures) assert.equal(picture.mimeType, "image/png");
-    assert.match(
-      words(result),
-      /1\) front: .*2\) 45°: .*3\) side: .*4\) back: .*5\) face:/s,
+  it("answers no picture of a character, and says so, whatever is asked", async () => {
+    // (`inspect` once asked for five views: a host that still sends it gets
+    // the same answer as one that does not.)
+    for (const asked of [undefined, "character", "everything"]) {
+      const result = await post(CHECK_TOOL, {
+        script: CHARACTER,
+        textures: both,
+        ...(asked ? { inspect: asked } : {}),
+      });
+      assert.notEqual(result.isError, true, words(result));
+      assert.equal(images(result).length, 0);
+      assert.match(words(result), /The script builds/);
+      assert.match(words(result), /No picture came with this answer/);
+      assert.doesNotMatch(
+        words(result),
+        /Look at the picture|four views|pictures follow/,
+      );
+    }
+    // And no tool offers it.
+    const listed = await serve(
+      new Request("https://shapes.example/mcp", {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      env,
     );
-    assert.match(words(result), /Compare each with the reference pictures/);
+    assert.doesNotMatch(
+      await listed.text(),
+      /"inspect"|five (separate )?pictures/,
+    );
+  });
+
+  it("draws five separate views, in the order said", async () => {
+    const { views, facing } = await inspect(CHARACTER, both);
+    assert.equal(facing, "head");
+    assert.deepEqual(
+      views.map((view) => view.name),
+      ["front", "45", "side", "back", "face"],
+    );
     // Each is a PNG of its own and the five differ.
-    const kinds = new Set(pictures.slice(1).map((p) => p.data));
-    assert.equal(kinds.size, 5);
+    for (const view of views)
+      assert.deepEqual([...view.png.subarray(1, 4)], [80, 78, 71]);
+    assert.equal(new Set(views.map((view) => String(view.png))).size, 5);
   });
 
   it("draws the face from the pictures: the front's red eye marks are in the close-up", async () => {
-    const result = await post(CHECK_TOOL, {
-      script: CHARACTER,
-      textures: both,
-      inspect: "character",
-    });
-    const face = images(result)[5];
-    assert.ok(face);
-    const bytes = Uint8Array.from(atob(face.data), (c) => c.charCodeAt(0));
-    const read = await decodePng(bytes, {
-      maxSide: 2048,
-      maxPixels: 4_000_000,
-    });
-    let red = 0;
-    let blue = 0;
-    for (let k = 0; k < read.data.length; k += 4) {
-      const [r, g, b] = [
-        read.data[k] as number,
-        read.data[k + 1] as number,
-        read.data[k + 2] as number,
-      ];
-      if (r > 130 && g < 70 && b < 70) red++;
-      if (b > 130 && r < 70 && g < 70) blue++;
-    }
-    assert.ok(red > 30, `red eye marks drawn (${red})`);
-    assert.ok(blue > 15, `blue mouth mark drawn (${blue})`);
+    const face = await pixelsOf((await inspect(CHARACTER, both)).views[4]);
+    assert.ok(count(face, isRed) > 30, "red eye marks drawn");
+    assert.ok(count(face, isBlue) > 15, "blue mouth mark drawn");
   });
 
-  it("draws no mark when the picture is not sent: the same call without pictures differs", async () => {
-    const without = await post(CHECK_TOOL, {
-      script: CHARACTER,
-      inspect: "character",
-    });
-    const face = images(without)[5];
-    assert.ok(face);
-    const read = await decodePng(
-      Uint8Array.from(atob(face.data), (c) => c.charCodeAt(0)),
-      { maxSide: 2048, maxPixels: 4_000_000 },
-    );
-    let marks = 0;
-    for (let k = 0; k < read.data.length; k += 4)
-      if (
-        (read.data[k] as number) > 130 &&
-        (read.data[k + 1] as number) < 70 &&
-        (read.data[k + 2] as number) < 70
-      )
-        marks++;
-    assert.equal(marks, 0);
+  it("draws no mark when the picture is not sent: the same model without pictures differs", async () => {
+    const face = await pixelsOf((await inspect(CHARACTER)).views[4]);
+    assert.equal(count(face, isRed), 0);
   });
 
-  it("refuses an inspect it does not know, and a bad picture, without building", async () => {
-    const odd = await post(CHECK_TOOL, {
-      script: CHARACTER,
-      inspect: "everything",
-    });
-    assert.equal(odd.isError, true);
-    assert.match(words(odd), /`inspect` is "character"/);
+  it("refuses a bad picture, without building", async () => {
     const bad = await post(CHECK_TOOL, {
       script: CHARACTER,
       textures: [{ name: "front.png", url: "https://example.com/front.png" }],
@@ -806,12 +811,9 @@ describe("a character with pictures, through check and present", () => {
   });
 
   it("takes a model with no animeHead and inspects it, facing +Z", async () => {
-    const result = await post(CHECK_TOOL, {
-      script: "cube {\n  size 1\n}",
-      inspect: "character",
-    });
-    assert.equal(images(result).length, 6);
-    assert.match(words(result), /no `animeHead`/);
+    const { views, facing } = await inspect("cube {\n  size 1\n}");
+    assert.equal(views.length, 5);
+    assert.equal(facing, "+Z");
   });
 
   it("sends the pictures to the view with the model, by name, and to nobody else", async () => {
@@ -899,7 +901,7 @@ describe("a character with pictures, through check and present", () => {
     assert.doesNotMatch(words(result), /Pictures received/);
     const meta = result._meta as { shape: { textures?: unknown } };
     assert.equal(meta.shape.textures, undefined);
-    assert.equal(images(result).length, 1);
+    assert.equal(images(result).length, 0);
   });
 
   it("accepts a request as large as four pictures at their most, and no larger", () => {

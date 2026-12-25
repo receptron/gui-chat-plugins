@@ -5215,14 +5215,23 @@ tab has to keep rendering.
 The package installs a command, `mulmo3d`, for working on a `.shape` file from a terminal: one
 file, `dist/mulmo3d.mjs`, an ES module for Node 22 or later with the engine, three and the
 synthesizer inside it. It can be copied and run by itself (`node mulmo3d.mjs check scene.shape`).
+`skills/mulmo3d/SKILL.md`, published with it, tells an agent how to work with it: the command
+wherever it runs, since it is the agent's only way to see a frame, then `present_shapescript`,
+which shows the model in the user's browser View and sends no picture back. Without the command
+the agent uses `check_shapescript` for diagnostics and `present_shapescript` for the user, and
+never says it saw the View.
 
 ```bash
-mulmo3d check scene.shape --json
-mulmo3d render scene.shape --time 1 -o frame.png
-mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
-mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4
-mulmo3d audio scene.shape -o audio.wav
+npm install @gui-chat-plugin/shapescript@latest   # in the workspace
+npx --no-install mulmo3d --help
+npx --no-install mulmo3d check scene.shape --json
+npx --no-install mulmo3d render scene.shape --time 1 -o frame.png
+npx --no-install mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
+npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4
+npx --no-install mulmo3d audio scene.shape -o audio.wav
 ```
+
+Installed globally it is `mulmo3d`, as written below.
 
 | Command  | Needs                                             | Writes                         |
 | -------- | ------------------------------------------------- | ------------------------------ |
@@ -5232,9 +5241,25 @@ mulmo3d audio scene.shape -o audio.wav
 | `movie`  | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`     |
 
 `check` and `audio` fetch nothing and need no package beside the file. `puppeteer` is imported
-when a frame is first asked for, from wherever it is installed (`npm install puppeteer`); without
-it `render` and `movie` say so. `ffmpeg` is started by name with its arguments as a list, never
-through a shell.
+when a frame is first asked for, from beside the file and then from the directory the command is
+run in. Without it `render` and `movie` say so. `ffmpeg` is started by name with its arguments as
+a list, never through a shell.
+
+Setting up the browser, and what to do when it does not start:
+
+```bash
+npm install puppeteer@25                 # in the workspace, not global
+npx puppeteer browsers install           # when the browser is missing: package managers often block install scripts
+# To use a Chrome or Chromium already on the machine, set PUPPETEER_EXECUTABLE_PATH to its real path.
+npx --no-install mulmo3d render scene.shape --time 0 --width 320 --height 180 -o probe.png   # a small frame first
+```
+
+The page needs WebGL 2: the browser is started as it comes (its GPU), then with its software
+renderer (`--use-angle=swiftshader`), and the command says so when neither gives one. It is never
+started with `--no-sandbox` or an unsafe GPU flag, and has no option for one: where Chromium
+cannot start in its sandbox (a container running as root), there is no frame: no server draws
+one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac` (`brew install ffmpeg`,
+`apt-get install -y ffmpeg`).
 
 - **`check`** builds the script once, as `presentShapeScript` validates it, and exits 0 for a
   script that builds, 1 for one that does not. With `--json` it prints one object. For a script
