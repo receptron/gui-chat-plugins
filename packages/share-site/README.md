@@ -344,6 +344,11 @@ the current work, its visibility and its author before serving R2 bytes.
 The daily job deletes up to 80 queued objects, including superseded and deleted
 versions and uploads unclaimed after 24 hours. The original draft stays private
 until expiry. Legacy work_assets rows remain readable until replacement.
+A terrain part's ZIP is the exception to "the current work": a version pinned
+to it keeps `/api/textures/<work>/permanent/<key>.zip` after its work is
+updated, while the work is listed, visible and still that part. The cleanup
+never deletes an object a part version names, a PNG or a ZIP, until the work
+and its versions are deleted. No migration is needed for it.
 
 Filter Worker application logs by `[ShapeScript texture]`. The per-call
 `trace` groups upload stages and matches presentation events to browser

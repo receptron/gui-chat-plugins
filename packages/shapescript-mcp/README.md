@@ -1368,6 +1368,45 @@ of one PNG. Mixing different part image keys or overriding an imported map
 is rejected. Drafts require the original part version to remain available.
 Publication copies its pixels to an independent permanent object.
 
+### Terrain parts
+
+An exported definition can hold one `terrain` block (and `grass`, over a
+`surface` of its own). Share it with the `model_id` of its terrain ZIP and
+`part`: the version is pinned to that publication of **the entire ZIP**,
+routing included, so share it only with permission to publish the archive.
+
+```shapescript
+export define Links {
+  terrain {
+    heightMap "height.f32"
+    surfaceMap "surface.u8"
+  }
+}
+Links
+```
+
+`search_parts` and `get_part` report `terrain: true` (never with
+`textured: true`: a part has one file, so a terrain part cannot also use
+`texture.png`). A scene that writes `import "alice/links@1.0" as Links` is
+given that exact archive when it is checked, presented, reopened from a
+draft, rendered and shared: nothing is uploaded, and `model_id` is refused
+beside it, as a scene has one model file. One terrain part a scene, and no
+textured part with it. Sharing such a scene copies the archive to a
+permanent object of its own, with the definition inline, so the shared model
+stands without the part. A draft needs the part version to remain available.
+
+Updating the part's work with another ZIP makes the next version; earlier
+versions keep the archive they were published with, at the address they had,
+for as long as the part is offered (its work is not deleted or hidden, is on
+its maker's page and is still that part). A GLB is never a part's file.
+
+A deployment that serves the archive by reference calls the package's
+`partTerrainZip(db, store, ref)`: `null` where there is no available terrain
+part of that exact version, or `{ bytes, key, workId }` with the validated
+ZIP as it was published (`key` names those bytes only, so it can be a cache
+key). It throws if the stored archive is missing or fails validation. This
+package adds no HTTP route for it.
+
 ### Type in the View and in movies
 
 Use the exact family names in quotes. The two Noto faces support weight 400

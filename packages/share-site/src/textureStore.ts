@@ -155,6 +155,22 @@ export async function textureResponse(
         .first<{ key: string }>();
       assetKey = row?.key;
     }
+    // A terrain part's archive is pinned to its version: it stays at this
+    // address after its work is updated, for as long as the part is offered
+    // (as `get_part` offers it: listed, and of the work's own part).
+    if (shared && shared[2]?.endsWith(".zip") && assetKey !== shared[2]) {
+      const row = await DB.prepare(
+        `SELECT json_extract(p.data,'$.textureKey') AS key
+        FROM part_versions p JOIN works w ON w.id=p.work_id
+        WHERE p.work_id=? AND w.listed=1 AND w.part IS NOT NULL
+        AND p.path=json_extract(w.part,'$.path')
+        AND json_extract(p.data,'$.terrain')=1
+        AND json_extract(p.data,'$.textureKey')=?`,
+      )
+        .bind(workId, shared[2])
+        .first<{ key: string }>();
+      if (row) assetKey = row.key;
+    }
     if (!assetKey?.startsWith("permanent/"))
       return new Response(null, { status: 404, headers });
     if (

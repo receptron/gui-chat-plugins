@@ -637,6 +637,7 @@ export type {
 } from "../display/instancing";
 
 export { Survey, surveyLOD } from "../shapescript/survey";
+export { loadTerrainZip } from "../shapescript/terrainZip";
 
 // Opt-in: a rendered PNG beside a reference PNG the caller supplies, as one
 // labelled picture (COMPARE.md). Pure (no DOM, no Node), so it is here for a

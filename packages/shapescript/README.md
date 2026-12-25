@@ -5363,7 +5363,8 @@ the faces a script's `text { font "…" }` names from font pages in a local dire
 the built-in face and `check` says so. An existing file is never written over: the command stops
 and says which. Exit codes: 0, 1 for a script or a run that failed, 2 for a command line that
 cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file, but for the
-one `texture.png` an imported part brings.
+one file an imported part brings: its `texture.png`, or a terrain part's survey. A script's own
+`terrain` block takes a local ZIP with `--terrain` (see "A terrain from the command line").
 
 ### Parts from the command line
 
@@ -5413,8 +5414,35 @@ What is asked and what is trusted:
   PNG data (`data:image/png;base64,…`) of at most 4,000,000 bytes, 2048 pixels a side and
   3,000,000 pixels. A cached file that fails is fetched again, or refused with `--offline`.
 - The servers' limits hold: at most eight imports, 200,000 bytes of linked script, and one
-  distinct part picture a scene. It is handed to the page as `texture.png` and drawn by
-  `render`, `inspect`, `movie` and `benchmark`; `check` builds as with it supplied.
+  part file a scene: one distinct part picture, or one terrain part, not both. A picture is
+  handed to the page as `texture.png` and drawn by `render`, `inspect`, `movie` and
+  `benchmark`; `check` builds as with it supplied.
+
+#### A terrain from the command line
+
+A `terrain { heightMap "height.f32" surfaceMap "surface.u8" }` block draws a survey, which the
+command gets in one of two ways. A scene has one terrain.
+
+```bash
+npx --no-install mulmo3d check course.shape                       # imports "author/course@1.0": nothing more to give
+npx --no-install mulmo3d render own.shape --terrain survey.zip -o frame.png   # the script's own terrain block
+npx --no-install mulmo3d fetch "author/course@1.0" && npx --no-install mulmo3d check course.shape --offline
+```
+
+- **A pinned import of a terrain part** (`terrain` in `search`) brings its survey: no model id
+  and no `--terrain`. Its ZIP is fetched once from the same address (`asset=terrain`, at most
+  12 MB), read by `loadTerrainZip` and cached beside the part as
+  `…@<n>.0.terrain.zip`, sealed in the part's file by its length and SHA-256; one without the
+  other is not used. `fetch` says it as `terrain.zip <bytes> bytes` (`terrain: { bytes, file }`
+  in `--json`), never its bytes.
+- **`--terrain <file.zip>`** gives a script's own `terrain` a local ZIP (`height.f32`,
+  `surface.u8` and `terrain.json`, at most 12 MB), on `check`, `render`, `inspect`, `movie`,
+  `audio` and `benchmark`. Nothing of it is sent, cached or printed.
+- **One file a scene**, as on the servers. Refused with exit code 1: `--terrain` beside an
+  imported terrain part, two different terrain parts, a terrain part beside a textured part
+  (in either order), and a part marked both.
+- **`--offline`** uses a cached terrain part as it is; one whose ZIP is not cached is an error
+  naming the `fetch` to run. `--terrain` never asks the network.
 
 ## Scripts
 
@@ -5513,6 +5541,88 @@ grass {
   The ball follows the triangle surface and stops at the patch boundary.
   A slow putt passing inside `cup x z` drops in. This is an approximate rolling
   model for animation. It does not interact with separate physics bodies.
+
+### Turf and terrain in a definition
+
+`grass` and `terrain` may also stand directly in the body of a definition that is
+placed at the root: a local `define`, an `export define`, or an imported part
+(`part define`, as `linkParts` pins it). A hole or a course can then be published
+and reused.
+
+```shapescript
+export define Hole {
+ option tufts 400
+ grass {
+  type fairway
+  count tufts
+  mowing stripes
+  surface {
+   mesh {
+    polygon {
+     point 0 0 0
+     point 0 0 4
+     point 4 1 4
+     point 4 1 0
+    }
+   }
+  }
+  boundary {
+   point 0 0
+   point 4 0
+   point 4 2
+   point 0 4
+  }
+ }
+}
+Hole {
+ position 40 0 0
+ orientation 0 .5 0
+ size 2
+}
+```
+
+- `surface` and `boundary` stay in the definition's own coordinates, and so do the
+  mowing lines. The call's `position`, `orientation` and `size` place what was drawn,
+  exactly as `translate`, `rotate` and `scale` before the same block at the root.
+- The turf and the survey keep their own colours and shaders: a call's `color`,
+  `opacity` or material does not tint them, and a `decal` on such a call is refused.
+- They go in the definition's own lines, and the definition is placed at the root (or
+  directly in another definition that is). In a `group`, a loop, a condition, CSG, an
+  `animate`, a shape kept as a value or a function they are refused as before.
+- `target` inside a definition names a `model` of that same definition, never one of
+  the scene or of another definition. The scene cannot name a definition's model.
+- The limits are the scene's: one `terrain` in all, wherever it is written, and 16
+  natural effects counted for each placement. `terrain` draws the `terrain.zip` the
+  host supplied for the scene. Publishing a terrain part stores the full ZIP with
+  that version. The CLI and MCP retrieve it automatically for a pinned import.
+  The definition itself contains only the script, so keep the ZIP with a local
+  copy of an unpublished definition.
+- The other root blocks (`tree`, `water`, `sky`, `overlay`, `particles`, a camera, a
+  light) still go at the root of the script.
+
+`loadTerrainZip(bytes)` reads a terrain ZIP into the `Survey` that `terrain` draws. It
+is synchronous and runs in a page or in Node. The archive holds `height.f32`
+(little-endian Float32 metres), `surface.u8` (class codes) and `terrain.json` (the
+grids' registration) at its root, and optionally `routing.jsonl`. The original Kukio
+archive, registered by its `README.txt`, is read too. Anything else throws: another
+file, a duplicate, an encrypted or oversized entry, a failed checksum, or more than
+12 MB.
+
+```ts
+import {
+  loadTerrainZip,
+  parseShapeScript,
+  astToThreeJS,
+} from "@gui-chat-plugin/shapescript";
+
+const models = new Map([["terrain.zip", loadTerrainZip(bytes)]]);
+const scene = astToThreeJS(
+  parseShapeScript(
+    'define Course {\n terrain {\n heightMap "height.f32"\n surfaceMap "surface.u8"\n }\n}\nCourse',
+  ),
+  { models },
+);
+```
 
 ### Place a binary glTF model
 

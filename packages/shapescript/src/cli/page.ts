@@ -13,8 +13,9 @@
 // (`frame`), so the frames of a movie are frames of one playback.
 //
 // What it is not given, it cannot draw: a `vrm`, a `model` (GLB) and a
-// `texture` picture are files, and the command hands it the script, the fonts
-// and the one picture an imported part brings (`texture.png`). The engine
+// `texture` picture are files, and the command hands it the script, the fonts,
+// the one picture an imported part brings (`texture.png`) and the survey a
+// `terrain` draws, already read from its ZIP: its numbers. The engine
 // refuses the first two and draws a shape with any other texture in its
 // colour; the messages say so.
 import * as THREE from "three";
@@ -35,7 +36,7 @@ import {
 } from "../shapescript/overlay";
 import { parseShapeScript } from "../shapescript/parser";
 import { shotStartAt, stageCutTimes } from "../shapescript/stage";
-import { surveyLOD } from "../shapescript/survey";
+import { Survey, surveyLOD, type Registration } from "../shapescript/survey";
 import type { Glyph } from "../shapescript/text";
 import { MAX_TEXTURE_SIZE, type TextureAsset } from "../shapescript/textures";
 import {
@@ -68,6 +69,10 @@ export interface PageJob {
   fonts?: Record<string, Record<string, Glyph>>;
   /** `texture.png`, as a PNG data URL: an imported part's picture. */
   texture?: string;
+  /** The survey a `terrain` draws: how its grids lie, and how many of the
+   *  bytes held (`hold`) are its heights, as little-endian Float32. The rest
+   *  are its classes. */
+  terrain?: { grid: Registration; heights: number };
 }
 
 /** What it says of the model it put up. */
@@ -89,6 +94,8 @@ export interface PageFrame {
 
 /** What `./frames` calls. */
 export interface MulmoPage {
+  /** Keeps a piece of a survey's bytes, as base64, for the next `open`. */
+  hold(piece: string): void;
   open(job: PageJob): Promise<PageOpened>;
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
@@ -148,10 +155,12 @@ function pngUrl(bytes: Uint8Array): string {
 function makeStage(
   job: PageJob,
   picture: TextureAsset | undefined,
+  survey: Survey | undefined,
 ): PageOpened & Stage {
   const model = astToThreeJS(parseShapeScript(job.script), {
     ...(job.fonts ? { fonts: job.fonts } : {}),
     ...(picture ? { textures: { "texture.png": picture } } : {}),
+    ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
   });
   const info = sceneInfoOf(model);
   const overlays: readonly Overlay[] = info.overlays ?? [];
@@ -461,13 +470,42 @@ async function pictureOf(url: string): Promise<TextureAsset> {
   };
 }
 
+/** The survey of a job, from the bytes held for it. */
+function surveyOf(
+  { grid, heights }: NonNullable<PageJob["terrain"]>,
+  pieces: readonly Uint8Array[],
+): Survey {
+  const all = new Uint8Array(
+    pieces.reduce((size, piece) => size + piece.length, 0),
+  );
+  let at = 0;
+  for (const piece of pieces) {
+    all.set(piece, at);
+    at += piece.length;
+  }
+  if (!Number.isInteger(heights) || heights % 4 !== 0 || heights > all.length)
+    throw new Error("the terrain's heights are not all here");
+  return new Survey(
+    new Float32Array(all.buffer, 0, heights / 4),
+    all.subarray(heights),
+    grid,
+  );
+}
+
 let stage: Stage | undefined;
+let held: Uint8Array[] = [];
 const page: MulmoPage = {
+  hold(piece) {
+    held.push(Uint8Array.from(atob(piece), (letter) => letter.charCodeAt(0)));
+  },
   async open(job) {
     page.close();
+    const pieces = held;
+    held = [];
     const made = makeStage(
       job,
       job.texture === undefined ? undefined : await pictureOf(job.texture),
+      job.terrain ? surveyOf(job.terrain, pieces) : undefined,
     );
     stage = made;
     return { duration: made.duration, warnings: made.warnings };

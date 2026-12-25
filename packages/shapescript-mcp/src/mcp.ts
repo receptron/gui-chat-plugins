@@ -144,6 +144,9 @@ import {
   example,
   resolveParts,
   preparePart,
+  holdsTerrain,
+  readPartTerrain,
+  terrainUrl,
   reference,
 } from "./parts";
 import { modelTool, modelHelp, uploadModel } from "./model";
@@ -1228,6 +1231,9 @@ type Calling = {
   request: Request;
   user: Member | null;
   uploaded?: { asset: TextureAssets[string]; url: string };
+  /** `env.glb` is a terrain part's published archive, which an import of the
+   *  script gave: nothing of the caller's own, and already public. */
+  partTerrain?: true;
 };
 
 export type ToolContent =
@@ -1785,8 +1791,10 @@ function withSource(meta: { shape: Record<string, unknown> }, source?: string) {
 
 async function share(
   args: Record<string, unknown>,
-  { env, request, user, uploaded, source }: Calling,
+  calling: Calling,
 ): Promise<ToolResult> {
+  const { request, user } = calling;
+  let { env, uploaded, source } = calling;
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env))
     return failed(
@@ -1811,10 +1819,16 @@ async function share(
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
     // (As it will be kept: what is compared with the titles already shared.)
     source = loaded.source;
-    if (source && loaded.script.includes("texture.png")) {
+    if (source && importsFile(loaded.script)) {
       try {
-        const { image } = await resolveParts(db, source, MOST_SCRIPT_BYTES);
+        const { image, terrain } = await resolveParts(
+          db,
+          source,
+          MOST_SCRIPT_BYTES,
+        );
         if (image) uploaded = await importedImage(env, image, args);
+        if (terrain)
+          env = { ...env, glb: await importedTerrain(env, terrain, args) };
       } catch (error) {
         return failed(String(error));
       }
@@ -1900,6 +1914,7 @@ async function share(
       `Not shared: the script does not build${where(built.error)}: ${built.error.message}\nCorrect it, show it with ${PRESENT_TOOL}, and share that.`,
     );
   let partUsesMap = false;
+  let partUsesTerrain = false;
   let part: Awaited<ReturnType<typeof preparePart>> | undefined;
   if (args.part !== undefined) {
     try {
@@ -1910,12 +1925,25 @@ async function share(
         given.script,
         args.part,
       );
+      // Alone, a part is given the call's terrain ZIP only where it draws a
+      // terrain of its own: a part beside a model is built without the model,
+      // and no GLB is ever a part's file.
+      partUsesTerrain = drawsTerrain(parseShapeScript(example(part)));
+      if (partUsesTerrain && !(env.glb && isZip(env.glb.bytes)))
+        return failed(
+          "Part cannot build alone: its terrain needs the terrain ZIP. Pass the model_id from upload_model, with permission to publish the entire archive.",
+        );
       const preview = await build(example(part), maps.assets, undefined, {
         fontFetch: env.fontFetch,
+        ...(partUsesTerrain ? { glb: env.glb } : {}),
       });
       if (!preview.ok)
         return failed("Part cannot build alone: " + preview.error.message);
       if (preview.textures["texture.png"]) partUsesMap = true;
+      if (partUsesTerrain && partUsesMap)
+        return failed(
+          "A part publishes one file: a terrain part cannot also use texture.png.",
+        );
       if (!preview.report.size || preview.skipped.length)
         return failed(
           part.shader
@@ -1954,7 +1982,9 @@ async function share(
   let assetKey: string | undefined;
   if (env.glb && pixels)
     return failed(
-      "Embed the texture in the GLB before sharing. Only one public file is supported.",
+      isZip(env.glb.bytes)
+        ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
+        : "Embed the texture in the GLB before sharing. Only one public file is supported.",
     );
   if (env.glb || pixels) {
     if (!store)
@@ -1990,6 +2020,14 @@ async function share(
     if (!assetKey?.endsWith(".png"))
       return failed("Part needs a published texture.png.");
     part.textureKey = assetKey;
+  }
+  // The version is pinned to this publication of the archive: an import of
+  // it is given these bytes, whatever its work is updated to.
+  if (part && partUsesTerrain) {
+    if (!assetKey?.endsWith(".zip"))
+      return failed("Part needs a published terrain ZIP.");
+    part.textureKey = assetKey;
+    part.terrain = true;
   }
   const kept = await keep(db, user, kind, {
     title: given.title,
@@ -2067,8 +2105,7 @@ async function share(
               title,
               script: given.script,
               url: address,
-              modelUrl:
-                store.origin + "/api/textures/" + kept.id + "/" + assetKey,
+              modelUrl: terrainUrl(store.origin, kept.id, assetKey),
             })
           : assetKey && store
             ? await presentedView(
@@ -2362,6 +2399,37 @@ async function importedImage(
   return { asset, url };
 }
 
+/** Whether a script that was linked may draw a file a part of it gives. */
+const importsFile = (script: string) =>
+  script.includes("texture.png") || script.includes("terrain");
+
+/** Whether what was parsed draws a `terrain`, wherever it is nested. */
+function drawsTerrain(parsed: unknown): boolean {
+  if (Array.isArray(parsed)) return parsed.some(drawsTerrain);
+  if (typeof parsed !== "object" || parsed === null) return false;
+  const node = parsed as Record<string, unknown>;
+  return node.type === "terrain" || Object.values(node).some(drawsTerrain);
+}
+
+/** A terrain part's archive as a call's model: public bytes at a public
+ *  address. The one model of a scene, so nothing private is taken beside it. */
+async function importedTerrain(
+  env: McpEnv,
+  terrain: { id: string; key: string },
+  args: Record<string, unknown>,
+): Promise<NonNullable<McpEnv["glb"]>> {
+  if (args.model_id != null)
+    throw Error(
+      "This import already provides the terrain ZIP. Omit model_id: a scene has one model file.",
+    );
+  const store = env.textureStore;
+  const bytes = await readPartTerrain(store, terrain.key);
+  return {
+    bytes,
+    url: terrainUrl(store?.origin ?? "", terrain.id, terrain.key),
+  };
+}
+
 async function dispatch(
   name: string,
   args: Record<string, unknown>,
@@ -2389,8 +2457,8 @@ async function dispatch(
       if (typeof loaded === "string") return failed(loaded);
       // Replay the saved expansion, including pinned avatars and speech.
       // Only consult the original imports for a published texture reference.
-      if (loaded.source && loaded.script.includes("texture.png")) {
-        const { image } = await resolveParts(
+      if (loaded.source && importsFile(loaded.script)) {
+        const { image, terrain } = await resolveParts(
           site.db,
           loaded.source,
           MOST_SCRIPT_BYTES,
@@ -2399,6 +2467,12 @@ async function dispatch(
           calling = {
             ...calling,
             uploaded: await importedImage(env, image, args),
+          };
+        if (terrain)
+          calling = {
+            ...calling,
+            env: { ...env, glb: await importedTerrain(env, terrain, args) },
+            partTerrain: true,
           };
       }
       if (loaded.source) calling = { ...calling, source: loaded.source };
@@ -2410,18 +2484,29 @@ async function dispatch(
     }
     if (site && name === "get_part") {
       const { part, info } = await getPart(site.db, args.ref);
-      const image = part.textureKey
-        ? await importedImage(
+      const terrain = holdsTerrain(part)
+        ? await importedTerrain(
             calling.env,
             { id: info.workId, key: part.textureKey },
-            args,
+            {},
           )
         : undefined;
+      const image =
+        part.textureKey && !terrain
+          ? await importedImage(
+              calling.env,
+              { id: info.workId, key: part.textureKey },
+              args,
+            )
+          : undefined;
       const preview = await build(
         example(part),
         image ? { "texture.png": image.asset } : {},
         undefined,
-        { fontFetch: calling.env.fontFetch },
+        {
+          fontFetch: calling.env.fontFetch,
+          ...(terrain ? { glb: terrain } : {}),
+        },
       );
       if (!preview.ok) return failed(preview.error.message);
       // No picture of a part, whatever renderer the deployment has: what it
@@ -2445,7 +2530,7 @@ async function dispatch(
       args.script.length <= MOST_SCRIPT_BYTES &&
       site
     ) {
-      const { script, image } = await resolveParts(
+      const { script, image, terrain } = await resolveParts(
         site.db,
         args.script,
         MOST_SCRIPT_BYTES,
@@ -2455,6 +2540,15 @@ async function dispatch(
         calling = {
           ...calling,
           uploaded: await importedImage(calling.env, image, args),
+        };
+      if (terrain)
+        calling = {
+          ...calling,
+          env: {
+            ...calling.env,
+            glb: await importedTerrain(calling.env, terrain, args),
+          },
+          partTerrain: true,
         };
     }
   } catch (error) {
@@ -3393,7 +3487,7 @@ async function present(
   calling: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
-  const { env, request, user, uploaded, source } = calling;
+  const { env, request, user, uploaded, source, partTerrain } = calling;
   const title =
     typeof args.title === "string" && args.title.trim()
       ? args.title.trim()
@@ -3490,7 +3584,7 @@ async function present(
       ...(shaderParts.length ? { shaderParts, shaderTypes } : {}),
       ...(draft ? { draft } : {}),
       ...(user?.handle ? { author: user.handle } : {}),
-      ...(env.glb ? { modelId: args.model_id } : {}),
+      ...(env.glb && !partTerrain ? { modelId: args.model_id } : {}),
       ...(uploaded
         ? args.texture_id
           ? { textureId: args.texture_id }
@@ -3499,12 +3593,12 @@ async function present(
     };
   }
   const how = draft
-    ? ` with { "draft": "${draft}" }${env.glb ? " and the same model_id with permission to publish the entire GLB or terrain ZIP" : ""}`
+    ? ` with { "draft": "${draft}" }${env.glb && !partTerrain ? " and the same model_id with permission to publish the entire GLB or terrain ZIP" : ""}`
     : voiced
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
   const sharing = shares(env)
-    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
     : "";
   const sound = voiced
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
@@ -3540,7 +3634,7 @@ async function present(
     );
   const warned = reportWarned(built);
   return reported(
-    `${link}"${title}" ${env.glb ? "was sent to the View with the uploaded model. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "was sent to the view. Display is not confirmed"}: there they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still use Open in Browser followed by Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
+    `${link}"${title}" ${partTerrain ? "was sent to the View with the part's published terrain. Display is not confirmed" : env.glb ? "was sent to the View with the uploaded model. Display is not confirmed" : uploaded ? `was sent to the view with the validated ${uploaded.asset.width}×${uploaded.asset.height} texture. Display is not confirmed` : args.textureImage ? "was sent to the ChatGPT view. The view must load the PNG via the host file API. Display is not confirmed" : sent.assets["texture.png"] ? "was sent to the view with the original Base64 input. Display is not confirmed" : "was sent to the view. Display is not confirmed"}: there they can turn it, zoom${built.standIn ? " and read its source. It has no 3D file download (no USDZ, GLB or STL); if it is animated they can still use Open in Browser followed by Save Movie (MP4 or WebM, music and Yomi audio mixed in, device TTS excluded, captions not burned in) or a short silent GIF of the first 10 s, in compatible views." : ", read its source and download it as USDZ, GLB or STL from the view."}${built.pose && built.pose.duration > 0 ? " The view opens paused at the time asked for; they can play it from there." : ""}\n${built.described}${receivedNote(sent)}\n${
       built.hasOverlap
         ? `For unintended intersections, fix the motion and recheck before calling ${PRESENT_TOOL} again. If unresolved, tell the user which parts overlap and when. Intentional overlaps can stay.`
         : warned

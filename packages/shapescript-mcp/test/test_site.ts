@@ -15,6 +15,7 @@ import {
   SHOW_TOOL,
   serve,
   shapeKind,
+  partTerrainZip,
   type AnimationHost,
   type McpEnv,
   type ToolResult,
@@ -3720,5 +3721,361 @@ it("uses a private survey ZIP and retains the complete archive for a shared scen
   assert.deepEqual(
     await env.textureStore.shared(link.slice(link.indexOf("permanent/"))),
     bytes,
+  );
+});
+
+/** A terrain ZIP of four heights: another archive for other heights. */
+async function surveyZip(heights: number[]): Promise<Uint8Array> {
+  const { zipSync } = await import("three/examples/jsm/libs/fflate.module.js");
+  const grid = [2, 2, 0.5, 0.5, 0, 0.5, 0, 0.5];
+  return zipSync({
+    "terrain.json": new TextEncoder().encode(
+      JSON.stringify({ size: [2, 2], height: grid, surface: grid, datum: 0 }),
+    ),
+    "height.f32": new Uint8Array(new Float32Array(heights).buffer),
+    "surface.u8": new Uint8Array([3, 4, 5, 6]),
+  });
+}
+/** A store that also keeps each member's private uploads, to them alone. */
+function privateStore(): TextureStore {
+  const kept = new Map<string, { owner: string; bytes: Uint8Array }>();
+  return {
+    ...memoryStore(),
+    async save(owner, bytes) {
+      const id = String(kept.size + 1).padStart(32, "0");
+      kept.set(id, { owner, bytes });
+      return id;
+    },
+    async read(owner, id) {
+      const file = kept.get(id);
+      return file?.owner === owner
+        ? {
+            png: file.bytes,
+            url: `${ORIGIN}/api/textures/${id}?token=${"3".repeat(32)}`,
+          }
+        : null;
+    },
+  };
+}
+const uploadZip = async (
+  call: ReturnType<typeof callsAs>,
+  bytes: Uint8Array,
+): Promise<string> =>
+  String(
+    fine(
+      await call("upload_model", {
+        base64: Buffer.from(bytes).toString("base64"),
+      }),
+    ).structuredContent?.model_id,
+  );
+const TERRAIN_LINES = ' heightMap "height.f32"\n surfaceMap "surface.u8"';
+const terrainKey = (n: string) => `permanent/${n.repeat(32)}.zip`;
+const pinnedUrl = (work: unknown, key: string) =>
+  `${ORIGIN}/api/textures/${String(work)}/${key}`;
+
+// (What needs nothing of the engine but what it draws today: the records, the
+// archive by ref, and what is refused before anything is built.)
+it("gives a terrain part's exact archive by ref, and refuses what conflicts with it", async () => {
+  const alice = await member();
+  const { env, db, token } = alice;
+  const store = (env.textureStore = privateStore());
+  const me = callsAs(alice);
+  const [first, second] = [
+    await surveyZip([0, 1, 2, 3]),
+    await surveyZip([4, 5, 6, 7]),
+  ];
+  const work = await shareCube(env, token, "Links");
+  const pin = db.raw.prepare("UPDATE works SET part=?,asset_key=? WHERE id=?");
+  const record = (version: number, more: object, name = "Links") =>
+    JSON.stringify({
+      path: "Alice_3D/" + name.toLowerCase(),
+      version,
+      name,
+      category: "Golf",
+      tags: [],
+      block: "{ cube }",
+      options: [],
+      ...more,
+    });
+  const [one, two] = [terrainKey("a"), terrainKey("b")];
+  await store.publish(one, first);
+  await store.publish(two, second);
+  pin.run(record(1, { textureKey: one, terrain: true }), one, work.id);
+  const ref = "Alice_3D/links@1.0";
+  const found = (await partsIn(env, { query: "links" }))[0] as
+    Record<string, unknown> | undefined;
+  assert.equal(found?.ref, ref);
+  assert.equal(found?.terrain, true);
+  assert.equal(found?.textured, undefined);
+  assert.deepEqual(await partTerrainZip(db, store, ref), {
+    bytes: first,
+    key: one,
+    workId: work.id,
+  });
+  // Updated, the work has another archive: each version keeps its own, and
+  // the superseded one is in the queue only as long as no version names it.
+  pin.run(record(2, { textureKey: two, terrain: true }), two, work.id);
+  assert.deepEqual((await partTerrainZip(db, store, ref))?.bytes, first);
+  assert.deepEqual(
+    (await partTerrainZip(db, store, "Alice_3D/links@2.0"))?.bytes,
+    second,
+  );
+  assert.deepEqual(
+    db.raw
+      .prepare(
+        "SELECT g.asset_key FROM texture_gc g WHERE EXISTS (SELECT 1 FROM part_versions WHERE json_extract(data,'$.textureKey')=g.asset_key)",
+      )
+      .all()
+      .map((row) => row.asset_key),
+    [one],
+  );
+  // Nothing to give: no exact version, no such part, no terrain in it.
+  for (const none of [
+    undefined,
+    "Alice_3D/links",
+    "Alice_3D/links@3.0",
+    ref + "/x",
+  ])
+    assert.equal(await partTerrainZip(db, store, none), null);
+  const other = await shareCube(env, token, "Others");
+  const png = "permanent/" + "c".repeat(32) + "-4-2-1.png";
+  // (A flag beside a picture's key, and an archive's key with no flag.)
+  pin.run(record(1, { textureKey: png, terrain: true }, "Flag"), png, other.id);
+  assert.equal(await partTerrainZip(db, store, "Alice_3D/flag@1.0"), null);
+  assert.equal((await partsIn(env, { query: "flag" }))[0]?.textured, true);
+  const bare = terrainKey("d");
+  pin.run(record(2, { textureKey: bare }, "Flag"), bare, other.id);
+  assert.equal(await partTerrainZip(db, store, "Alice_3D/flag@2.0"), null);
+  // An archive the store cannot give whole is an error, never other bytes.
+  await assert.rejects(partTerrainZip(db, undefined, ref), /unavailable/);
+  const lost = terrainKey("e");
+  pin.run(record(3, { textureKey: lost, terrain: true }), lost, work.id);
+  await assert.rejects(
+    partTerrainZip(db, store, "Alice_3D/links@3.0"),
+    /Missing published part terrain/,
+  );
+  await store.publish(lost, first.slice(0, -1));
+  await assert.rejects(
+    partTerrainZip(db, store, "Alice_3D/links@3.0"),
+    /Invalid published part terrain/,
+  );
+  await store.publish(lost, new Uint8Array([137, 80, 78, 71]));
+  await assert.rejects(
+    partTerrainZip(db, store, "Alice_3D/links@3.0"),
+    /Invalid published part terrain/,
+  );
+  // One model file a scene: no private upload beside the part's archive.
+  const placed = `import "${ref}" as Links\nLinks`;
+  const mixed = await me(PRESENT_TOOL, {
+    title: "Mixed",
+    script: placed,
+    model_id: await uploadZip(me, second),
+  });
+  assert.equal(mixed.isError, true);
+  assert.match(
+    wordsOf(mixed),
+    /already provides the terrain ZIP\. Omit model_id/,
+  );
+  // One part file a scene: not two archives, and not an archive and a map.
+  const twice = await me(PRESENT_TOOL, {
+    title: "Two",
+    script: `import "${ref}" as A\nimport "Alice_3D/links@2.0" as B\nA\nB`,
+  });
+  assert.match(wordsOf(twice), /Only one terrain part/);
+  assert.equal(twice.isError, true);
+  const both = await me(CHECK_TOOL, {
+    script: `import "${ref}" as A\nimport "Alice_3D/flag@1.0" as B\nA\nB`,
+  });
+  assert.match(wordsOf(both), /a terrain part or a textured part, not both/);
+  assert.equal(both.isError, true);
+  // Offered as the part is: not off its maker's page, hidden or deleted.
+  for (const [off, on] of [
+    ["listed=0", "listed=1"],
+    ["hidden=1", "hidden=0"],
+  ]) {
+    db.raw.exec("UPDATE works SET " + off);
+    assert.equal(await partTerrainZip(db, store, ref), null);
+    db.raw.exec("UPDATE works SET " + on);
+    assert.ok(await partTerrainZip(db, store, ref));
+  }
+  db.raw.prepare("DELETE FROM works WHERE id=?").run(work.id);
+  assert.equal(await partTerrainZip(db, store, ref), null);
+  // A part beside a private terrain is no terrain part: the archive is the
+  // scene's alone, and no version is pinned to it.
+  const beside = fine(
+    await me(SHARE_TOOL, {
+      title: "Pin",
+      script: `export define Pin { cube }\nPin\nterrain {\n${TERRAIN_LINES}\n}`,
+      model_id: await uploadZip(me, first),
+      part: { name: "Pin" },
+      acceptLicense: true,
+    }),
+  );
+  const pinned = (await partsIn(env, { query: "pin" }))[0] as
+    Record<string, unknown> | undefined;
+  assert.equal(pinned?.ref, beside.structuredContent?.partRef);
+  assert.equal(pinned?.terrain, undefined);
+  assert.equal(
+    await partTerrainZip(db, store, beside.structuredContent?.partRef),
+    null,
+  );
+});
+
+// (From here on the engine must draw `terrain` and `grass` inside a
+// definition, as it does at the root.)
+it("publishes a terrain part pinned to its archive, and gives it to whoever imports it", async () => {
+  const alice = await member();
+  const { db } = alice;
+  const bob = await member(BOB, db);
+  const store =
+    (alice.env.textureStore =
+    bob.env.textureStore =
+      privateStore());
+  const [me, them] = [callsAs(alice), callsAs(bob)];
+  const [first, second] = [
+    await surveyZip([0, 1, 2, 3]),
+    await surveyZip([4, 5, 6, 7]),
+  ];
+  const script = `export define Links {\n terrain {\n${TERRAIN_LINES}\n }\n}\nLinks`;
+  const links = {
+    title: "Links",
+    script,
+    part: { name: "Links" },
+    acceptLicense: true,
+  };
+  const keyOf = (id: unknown) =>
+    String(
+      db.raw.prepare("SELECT asset_key FROM works WHERE id=?").get(String(id))
+        ?.asset_key,
+    );
+  const modelUrlOf = (result: ToolResult) =>
+    (fine(result)._meta?.shape as { modelUrl?: string }).modelUrl;
+  const one = fine(
+    await me(SHARE_TOOL, { ...links, model_id: await uploadZip(me, first) }),
+  ).structuredContent;
+  const ref = String(one?.partRef);
+  assert.equal(ref, "Alice_3D/links@1.0");
+  const key = keyOf(one?.id);
+  assert.match(key, /^permanent\/[a-f0-9]{32}\.zip$/);
+  // Said where parts are found and inspected, with what was measured of it.
+  assert.equal((await partsIn(bob.env, { query: "links" }))[0]?.terrain, true);
+  const inspected = fine(await them("get_part", { ref })).structuredContent;
+  assert.equal(inspected?.terrain, true);
+  assert.equal(inspected?.textured, undefined);
+  assert.ok(inspected?.size);
+  // An import is given the archive: nothing is uploaded, and none is taken.
+  const placed = `import "${ref}" as Course\nCourse`;
+  const shown = await them(PRESENT_TOOL, { title: "Round", script: placed });
+  assert.equal(modelUrlOf(shown), pinnedUrl(one?.id, key));
+  assert.match(wordsOf(shown), /part's published terrain/);
+  assert.match(wordsOf(shown), /omit model_id/);
+  const dialog = (shown._meta?.shape as { publish?: { modelId?: string } })
+    .publish;
+  assert.equal(dialog?.modelId, undefined);
+  const draft = shown.structuredContent?.draft;
+  assert.ok(draft);
+  assert.equal(
+    fine(await them(CHECK_TOOL, { script: placed })).isError,
+    undefined,
+  );
+  const mixed = await them(PRESENT_TOOL, {
+    draft,
+    model_id: await uploadZip(them, second),
+  });
+  assert.equal(mixed.isError, true);
+  assert.match(wordsOf(mixed), /Omit model_id/);
+  // Updated with another archive, the first version is what it was.
+  const two = fine(
+    await me(SHARE_TOOL, {
+      ...links,
+      update: one?.id,
+      model_id: await uploadZip(me, second),
+    }),
+  ).structuredContent;
+  assert.equal(two?.partRef, "Alice_3D/links@2.0");
+  assert.notEqual(keyOf(one?.id), key);
+  assert.deepEqual((await partTerrainZip(db, store, ref))?.bytes, first);
+  assert.deepEqual(
+    (await partTerrainZip(db, store, two?.partRef))?.bytes,
+    second,
+  );
+  assert.equal(
+    modelUrlOf(await them(PRESENT_TOOL, { draft })),
+    pinnedUrl(one?.id, key),
+  );
+  // Shared, the scene has the definition inline and a copy of the archive.
+  const refused = await them(SHARE_TOOL, {
+    draft,
+    acceptLicense: true,
+    textures: [
+      {
+        name: "texture.png",
+        data: Buffer.from(
+          await encodePng(new Uint8Array(32).fill(9), 4, 2, 4),
+        ).toString("base64"),
+      },
+    ],
+  });
+  assert.equal(refused.isError, true);
+  const round = fine(
+    await them(SHARE_TOOL, { draft, acceptLicense: true }),
+  ).structuredContent;
+  const copy = keyOf(round?.id);
+  assert.notEqual(copy, key);
+  assert.deepEqual(await store.shared(copy), first);
+  // A part made of the part is pinned to an archive of its own.
+  const resort = fine(
+    await them(SHARE_TOOL, {
+      title: "Resort",
+      script: `export define Resort {\n import "${ref}" as Links\n Links\n}\nResort`,
+      part: { name: "Resort" },
+      acceptLicense: true,
+    }),
+  ).structuredContent;
+  const nested = await partTerrainZip(db, store, resort?.partRef);
+  assert.deepEqual(nested?.bytes, first);
+  assert.equal(nested?.key, keyOf(resort?.id));
+  // Its maker's work deleted, what was shared from it stands by itself.
+  db.raw.prepare("DELETE FROM works WHERE id=?").run(String(one?.id));
+  assert.equal(await partTerrainZip(db, store, ref), null);
+  assert.equal((await them(PRESENT_TOOL, { draft })).isError, true);
+  const opened = await tool(bob.env, SHOW_TOOL, { shape: round?.id });
+  assert.equal(modelUrlOf(opened), pinnedUrl(round?.id, copy));
+  assert.match(builtOf(opened), /part define Course/);
+  const again = `import "${String(resort?.partRef)}" as Resort\nResort`;
+  assert.equal(
+    modelUrlOf(await me(PRESENT_TOOL, { title: "Stay", script: again })),
+    pinnedUrl(resort?.id, nested?.key ?? ""),
+  );
+});
+
+it("publishes grass over a mesh surface as a part", async () => {
+  const alice = await member();
+  const bob = await member(BOB, alice.db);
+  const turf =
+    "grass {\n  type rough\n  count 1\n  surface {\n   mesh { polygon {\n    point 0 0 0\n    point 4 1 0\n    point 0 0 4\n   } }\n  }\n }";
+  const shared = fine(
+    await callsAs(alice)(SHARE_TOOL, {
+      title: "Rough",
+      script: `export define Rough {\n ${turf}\n}\nRough`,
+      part: { name: "Rough" },
+      acceptLicense: true,
+    }),
+  ).structuredContent;
+  const ref = String(shared?.partRef);
+  assert.equal(ref, "Alice_3D/rough@1.0");
+  const part = fine(await callsAs(bob)("get_part", { ref })).structuredContent;
+  assert.equal(part?.kind, "shape");
+  assert.equal(part?.terrain, undefined);
+  assert.equal(part?.textured, undefined);
+  assert.ok(part?.size);
+  const placed = await callsAs(bob)(PRESENT_TOOL, {
+    title: "Hole",
+    script: `import "${ref}" as Rough\nRough`,
+  });
+  assert.match(builtOf(fine(placed)), /part define Rough \{\n grass \{/);
+  assert.equal(
+    (placed._meta?.shape as { modelUrl?: string }).modelUrl,
+    undefined,
   );
 });

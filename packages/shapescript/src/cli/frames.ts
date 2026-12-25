@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FontFaces } from "../render/fonts";
+import type { Survey } from "../shapescript/survey";
 import type { MulmoPage, PageJob, PageOpened } from "./page";
 import type { Inspection, Pass } from "./passData";
 
@@ -32,6 +33,8 @@ export interface FramesOptions {
   fonts?: FontFaces;
   /** `texture.png`, as a PNG data URL: an imported part's picture. */
   texture?: string;
+  /** The survey a `terrain` block draws. */
+  terrain?: Survey;
   /** Told what the engine skipped or could not draw (a `texture` with no
    *  picture, say). Without it they are written to stderr. */
   onWarning?: (message: string) => void;
@@ -337,6 +340,10 @@ function explained(error: unknown): Error {
   );
 }
 
+/** The bytes of a survey handed to the page at once: a multiple of 3, so
+ *  that each piece is base64 by itself. */
+const HELD_PIECE = 3 * 1024 * 1024;
+
 function checkSize(width: number, height: number): void {
   for (const [name, value] of [
     ["width", width],
@@ -366,7 +373,7 @@ export async function withFrames(
     views: FrameViews,
   ) => Promise<void>,
 ): Promise<void> {
-  const { script, width, height, fonts, texture } = options;
+  const { script, width, height, fonts, texture, terrain } = options;
   checkSize(width, height);
   const warn =
     options.onWarning ??
@@ -387,9 +394,36 @@ export async function withFrames(
       height,
       ...(fonts ? { fonts } : {}),
       ...(texture ? { texture } : {}),
+      ...(terrain
+        ? {
+            terrain: {
+              grid: terrain.grid,
+              heights: terrain.heights.byteLength,
+            },
+          }
+        : {}),
     };
     let opened: PageOpened;
     try {
+      // The survey's numbers go ahead of the job, a piece at a time: its
+      // heights, then its classes.
+      if (terrain)
+        for (const { buffer, byteOffset, byteLength } of [
+          terrain.heights,
+          terrain.mask,
+        ])
+          for (let at = 0; at < byteLength; at += HELD_PIECE)
+            await page.evaluate(
+              (piece) =>
+                (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.hold(
+                  piece,
+                ),
+              Buffer.from(
+                buffer,
+                byteOffset + at,
+                Math.min(HELD_PIECE, byteLength - at),
+              ).toString("base64"),
+            );
       opened = await page.evaluate(
         (asked) =>
           (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.open(asked),

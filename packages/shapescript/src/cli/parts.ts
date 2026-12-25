@@ -8,8 +8,14 @@
 // and asked for once. What comes back, from the network or from the cache, is
 // read as data and checked before it is used: a cache is a file somebody else
 // may have written. `--offline` asks nothing of the network at all.
+//
+// A part the catalog marks `terrain` brings a survey with it: a ZIP, asked of
+// the same address (`asset=terrain`), read by the engine's own loader and
+// kept beside the part's file. The two are one entry of the cache: the part's
+// file names the ZIP's length and SHA-256, and neither is used without the
+// other. The ZIP's bytes are never printed, and are in nothing that is.
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   lstat,
   mkdir,
@@ -20,7 +26,9 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { MAX_GLB_BYTES } from "../shapescript/glb";
 import { linkParts, partDirectives } from "../shapescript/parser";
+import type { Survey } from "../shapescript/survey";
 import { CliError, UsageError } from "./args";
 
 export const PARTS_URL = "https://share.mulmocast.com/api/mulmo3d/parts";
@@ -42,6 +50,8 @@ const MOST_TEXTURE_PIXELS = 3_000_000;
  *  picture as base64. */
 const MOST_SEARCH_BYTES = 1_000_000;
 const MOST_PART_BYTES = 8_000_000;
+/** The most a part's terrain ZIP is: what the servers take of one. */
+export const MOST_TERRAIN_BYTES = MAX_GLB_BYTES;
 const MOST_FOUND = 50;
 const TIMEOUT_MS = 20_000;
 const TEXTURE_HEAD = "data:image/png;base64,";
@@ -52,10 +62,33 @@ export type Fetch = (
   init: RequestInit,
 ) => Promise<Pick<Response, "status" | "headers" | "body">>;
 
+/** A terrain ZIP's bytes as the survey the engine draws: throws for bytes
+ *  that are not one. */
+export type TerrainLoader = (bytes: Uint8Array) => Survey | Promise<Survey>;
+
 export interface PartsDeps {
   fetch: Fetch;
   env: NodeJS.ProcessEnv;
   cwd: string;
+  /** In place of the engine's `loadTerrainZip`, which is loaded when a
+   *  terrain is first read. */
+  terrain?: TerrainLoader;
+}
+
+/** The survey in a terrain ZIP, by the engine's loader (or `deps.terrain`).
+ *  Throws what the loader throws. */
+export async function loadTerrain(
+  bytes: Uint8Array,
+  deps: Pick<PartsDeps, "terrain">,
+): Promise<Survey> {
+  if (bytes.length > MOST_TERRAIN_BYTES)
+    throw new Error(`it is over ${MOST_TERRAIN_BYTES} bytes`);
+  // (A ZIP's first two bytes.)
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b)
+    throw new Error("it is not a ZIP");
+  const load =
+    deps.terrain ?? (await import("../shapescript/terrainZip")).loadTerrainZip;
+  return load(bytes);
 }
 
 /** What a search lists of a part. */
@@ -71,6 +104,8 @@ export interface PartInfo {
   workId: string;
   usage: string;
   textured?: true;
+  /** It draws a `terrain`, and its survey (a ZIP) comes with it. */
+  terrain?: true;
 }
 
 /** A part as fetched and as cached. */
@@ -126,6 +161,7 @@ function infoOf(value: unknown): PartInfo {
     workId: textOf(given.workId ?? "", "workId", 64),
     usage: textOf(given.usage ?? "", "usage", 4000),
     ...(given.textured === true ? { textured: true as const } : {}),
+    ...(given.terrain === true ? { terrain: true as const } : {}),
   };
 }
 
@@ -194,6 +230,11 @@ function partOf(value: unknown, ref: string): Part {
   }
   if (!whole) throw new Invalid("its block is not one definition");
   const texture = given.texture;
+  // (As the servers publish a part: with one file.)
+  if (info.terrain && (texture !== undefined || info.textured))
+    throw new Invalid(
+      "it is marked both a terrain part and a textured part: a part publishes one file",
+    );
   if (texture !== undefined) {
     if (typeof texture !== "string")
       throw new Invalid("its texture is not a PNG as base64");
@@ -214,26 +255,26 @@ function partOf(value: unknown, ref: string): Part {
 // ---------------------------------------------------------------------------
 // The network.
 
-/** The catalog's answer to `query` as JSON, or a `CliError` saying why not. */
-async function ask(
+/** The catalog's answer to `query`: its status and at most `most` bytes, or a
+ *  `CliError` saying why not. */
+async function get(
   deps: PartsDeps,
   query: Record<string, string>,
   most: number,
   what: string,
-): Promise<unknown> {
+  accept: string,
+): Promise<{ status: number; bytes: Buffer }> {
   const url = `${PARTS_URL}?${new URLSearchParams(query)}`;
-  let status: number;
-  let text: string;
   try {
     const response = await deps.fetch(url, {
       method: "GET",
       redirect: "error",
       credentials: "omit",
       referrerPolicy: "no-referrer",
-      headers: { accept: "application/json" },
+      headers: { accept },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    ({ status } = response);
+    const { status } = response;
     const length = Number(response.headers.get("content-length") ?? 0);
     if (length > most) throw new Error(`an answer of over ${most} bytes`);
     const chunks: Uint8Array[] = [];
@@ -249,27 +290,70 @@ async function ask(
       }
       chunks.push(read.value);
     }
-    text = Buffer.concat(chunks).toString("utf8");
+    return { status, bytes: Buffer.concat(chunks) };
   } catch (error) {
     throw new CliError(
       `cannot reach the parts catalog for ${what}: ${plain(messageOf(error))}`,
     );
   }
-  let answer: unknown;
+}
+
+/** An answer as JSON: undefined for one that is not. */
+function jsonOf(bytes: Buffer): unknown {
   try {
-    answer = JSON.parse(text);
+    return JSON.parse(bytes.toString("utf8"));
   } catch {
-    answer = undefined;
+    return undefined;
   }
-  if (status !== 200) {
-    const said = (answer as { error?: unknown } | null | undefined)?.error;
-    throw new CliError(
-      `the parts catalog has no ${what} (${status})${
-        typeof said === "string" ? `: ${plain(said).slice(0, 300)}` : ""
-      }`,
-    );
-  }
+}
+
+/** Refuses an answer that is not a 200, with what the catalog said. */
+function refuse(status: number, answer: unknown, what: string): void {
+  if (status === 200) return;
+  const said = (answer as { error?: unknown } | null | undefined)?.error;
+  throw new CliError(
+    `the parts catalog has no ${what} (${status})${
+      typeof said === "string" ? `: ${plain(said).slice(0, 300)}` : ""
+    }`,
+  );
+}
+
+/** The catalog's answer to `query` as JSON, or a `CliError` saying why not. */
+async function ask(
+  deps: PartsDeps,
+  query: Record<string, string>,
+  most: number,
+  what: string,
+): Promise<unknown> {
+  const { status, bytes } = await get(
+    deps,
+    query,
+    most,
+    what,
+    "application/json",
+  );
+  const answer = jsonOf(bytes);
+  refuse(status, answer, what);
   return answer;
+}
+
+/** A terrain part's ZIP, as the catalog gives it. */
+async function askTerrain(deps: PartsDeps, ref: string): Promise<Buffer> {
+  const what = `terrain of ${ref}`;
+  const { status, bytes } = await get(
+    deps,
+    { ref, asset: "terrain" },
+    MOST_TERRAIN_BYTES,
+    what,
+    "application/zip",
+  );
+  // (What it says in refusing is short, and JSON.)
+  refuse(
+    status,
+    status === 200 ? undefined : jsonOf(bytes.subarray(0, 4000)),
+    what,
+  );
+  return bytes;
 }
 
 // ---------------------------------------------------------------------------
@@ -313,12 +397,93 @@ export function cacheFile(directory: string, ref: string): string {
   );
 }
 
-/** The cached part, undefined where there is none, or a `CliError`'s reason
- *  (as `problem`) where the file is not one. */
+/** The file a terrain part's ZIP is cached in: beside the part's. */
+export const terrainFile = (file: string): string =>
+  file.replace(/\.json$/, ".terrain.zip");
+
+/** What a cached part's file says of the ZIP beside it. */
+interface Seal {
+  bytes: number;
+  sha256: string;
+}
+
+const sealOf = (bytes: Uint8Array): Seal => ({
+  bytes: bytes.length,
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+});
+
+/** A part's survey, with how long its ZIP is and where that is kept. */
+export interface PartTerrain {
+  survey: Survey;
+  bytes: number;
+  file?: string;
+}
+
+interface Kept {
+  part?: Part;
+  terrain?: PartTerrain;
+  problem?: string;
+}
+
+/** The ZIP beside a cached terrain part, where it is the one the part's file
+ *  was written with. */
+async function readCachedTerrain(
+  file: string,
+  seal: unknown,
+  deps: PartsDeps,
+): Promise<{ terrain?: PartTerrain; problem?: string }> {
+  const { bytes: length, sha256 } = (seal ?? {}) as Partial<Seal>;
+  if (
+    typeof length !== "number" ||
+    !Number.isInteger(length) ||
+    length < 1 ||
+    length > MOST_TERRAIN_BYTES ||
+    typeof sha256 !== "string" ||
+    !/^[0-9a-f]{64}$/.test(sha256)
+  )
+    return { problem: "it does not say which terrain ZIP is its own" };
+  const zip = terrainFile(file);
+  let bytes: Buffer;
+  try {
+    const found = await lstat(zip);
+    if (!found.isFile()) return { problem: "its terrain ZIP is not a file" };
+    if (found.size !== length)
+      return { problem: "its terrain ZIP is not the one it was cached with" };
+    bytes = await readFile(zip);
+  } catch (error) {
+    return {
+      problem:
+        (error as { code?: unknown }).code === "ENOENT"
+          ? "its terrain ZIP is not cached"
+          : messageOf(error),
+    };
+  }
+  const read = sealOf(bytes);
+  if (read.bytes !== length || read.sha256 !== sha256)
+    return { problem: "its terrain ZIP is not the one it was cached with" };
+  try {
+    return {
+      terrain: {
+        survey: await loadTerrain(bytes, deps),
+        bytes: length,
+        file: zip,
+      },
+    };
+  } catch (error) {
+    return {
+      problem: `its terrain ZIP cannot be read: ${plain(messageOf(error))}`,
+    };
+  }
+}
+
+/** The cached part (with its terrain, for a part that has one), nothing
+ *  where there is none, or the reason (as `problem`) where what is there
+ *  cannot be used. */
 async function readCached(
   file: string,
   ref: string,
-): Promise<{ part?: Part; problem?: string }> {
+  deps: PartsDeps,
+): Promise<Kept> {
   let text: string;
   try {
     const found = await lstat(file);
@@ -330,30 +495,61 @@ async function readCached(
       ? {}
       : { problem: messageOf(error) };
   }
+  let given: unknown;
+  let part: Part;
   try {
-    return { part: partOf(JSON.parse(text), ref) };
+    given = JSON.parse(text);
+    part = partOf(given, ref);
   } catch (error) {
     return {
       problem: error instanceof Invalid ? error.message : "it is not JSON",
     };
   }
+  if (!part.terrain) return { part };
+  // A terrain part is its file and its ZIP, or it is not cached.
+  const { terrain, problem } = await readCachedTerrain(
+    file,
+    (given as { terrainZip?: unknown }).terrainZip,
+    deps,
+  );
+  return terrain ? { part, terrain } : { problem: problem ?? "" };
 }
 
-/** Writes the file whole or not at all: beside it first, then renamed. */
-async function writeCached(file: string, part: Part): Promise<void> {
+/** Writes a part whole or not at all: each file beside its place first, then
+ *  renamed, a terrain's ZIP before the part's file that names it. A part's
+ *  file left from before with another ZIP's seal is not read as cached. */
+async function writeCached(
+  file: string,
+  part: Part,
+  zip?: Uint8Array,
+): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
-  const partial = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  const tail = `${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  const partial = `${file}.${tail}`;
+  const zipFile = terrainFile(file);
+  const partialZip = `${zipFile}.${tail}`;
   try {
-    await writeFile(partial, `${JSON.stringify(part)}\n`, { flag: "wx" });
+    await writeFile(
+      partial,
+      `${JSON.stringify(zip ? { ...part, terrainZip: sealOf(zip) } : part)}\n`,
+      { flag: "wx" },
+    );
+    if (zip) {
+      await writeFile(partialZip, zip, { flag: "wx" });
+      await rename(partialZip, zipFile);
+    }
     await rename(partial, file);
   } catch (error) {
     await rm(partial, { force: true });
+    await rm(partialZip, { force: true });
     throw error;
   }
 }
 
 export interface Fetched {
   part: Part;
+  /** A terrain part's survey: never part of what is printed. */
+  terrain?: PartTerrain;
   /** Where it is cached, or undefined where the cache could not be written
    *  (`problem` says why). */
   file?: string;
@@ -362,7 +558,8 @@ export interface Fetched {
 }
 
 /** One part by its exact version: from the cache, or else, unless `offline`,
- *  from the catalog and into the cache. */
+ *  from the catalog and into the cache. A terrain part comes with its
+ *  survey, from the same place. */
 export async function fetchPart(
   ref: string,
   deps: PartsDeps,
@@ -373,11 +570,17 @@ export async function fetchPart(
       `"${plain(ref)}" is not an exact part version: write author/slug@1.0`,
     );
   const file = cacheFile(cacheDirectory(deps.env, deps.cwd), ref);
-  const kept = await readCached(file, ref);
-  if (kept.part) return { part: kept.part, file, cached: true };
+  const kept = await readCached(file, ref, deps);
+  if (kept.part)
+    return {
+      part: kept.part,
+      ...(kept.terrain ? { terrain: kept.terrain } : {}),
+      file,
+      cached: true,
+    };
   if (offline)
     throw new CliError(
-      kept.problem
+      kept.problem !== undefined
         ? `--offline: the cached ${ref} cannot be used (${kept.problem}): ${file}`
         : `--offline: ${ref} is not cached. Run mulmo3d fetch "${ref}" with a network first`,
     );
@@ -390,12 +593,34 @@ export async function fetchPart(
       `the parts catalog's answer for ${ref} cannot be used: ${error.message}`,
     );
   }
-  try {
-    await writeCached(file, part);
-  } catch (error) {
-    return { part, cached: false, problem: messageOf(error) };
+  let zip: Buffer | undefined;
+  let survey: Survey | undefined;
+  if (part.terrain) {
+    zip = await askTerrain(deps, ref);
+    try {
+      survey = await loadTerrain(zip, deps);
+    } catch (error) {
+      throw new CliError(
+        `the parts catalog's terrain for ${ref} cannot be used: ${plain(messageOf(error))}`,
+      );
+    }
   }
-  return { part, file, cached: false };
+  const terrain = (where?: string): { terrain?: PartTerrain } =>
+    zip && survey
+      ? {
+          terrain: {
+            survey,
+            bytes: zip.length,
+            ...(where === undefined ? {} : { file: terrainFile(where) }),
+          },
+        }
+      : {};
+  try {
+    await writeCached(file, part, zip);
+  } catch (error) {
+    return { part, ...terrain(), cached: false, problem: messageOf(error) };
+  }
+  return { part, ...terrain(file), file, cached: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +633,8 @@ export interface Linked {
   parts: { ref: string; author: string; license: string }[];
   /** The one picture its parts draw as `texture "texture.png"`. */
   texture?: { url: string; width: number; height: number };
+  /** The one survey its parts draw as `terrain`, and the part it is of. */
+  terrain?: { ref: string; survey: Survey };
 }
 
 /** The script with its imports resolved, or undefined for one that has
@@ -434,11 +661,20 @@ export async function linkImports(
   const blocks = new Map<string, string>();
   const parts: Linked["parts"] = [];
   let texture: string | undefined;
+  let terrain: Linked["terrain"];
   let bytes = Buffer.byteLength(script);
   for (const { ref } of imports) {
     if (!blocks.has(ref)) {
-      const { part, problem } = await fetchPart(ref, deps, offline);
+      const fetched = await fetchPart(ref, deps, offline);
+      const { part, problem } = fetched;
       if (problem) warn(`${ref} is not cached: ${problem}`);
+      if (fetched.terrain) {
+        if (terrain)
+          throw new CliError(
+            `Only one terrain part is supported per scene: ${terrain.ref} and ${ref} each bring one.`,
+          );
+        terrain = { ref, survey: fetched.terrain.survey };
+      }
       if (part.texture !== undefined) {
         if (texture !== undefined && texture !== part.texture)
           throw new CliError(
@@ -446,6 +682,11 @@ export async function linkImports(
           );
         ({ texture } = part);
       }
+      // (As the servers' resolveParts: one file is published with a work.)
+      if (terrain && texture !== undefined)
+        throw new CliError(
+          "A scene uses one part file: a terrain part or a textured part, not both.",
+        );
       blocks.set(ref, part.block);
       parts.push({ ref, author: part.author, license: part.license });
     }
@@ -460,6 +701,7 @@ export async function linkImports(
     const { width, height } = pngOf(texture);
     linked.texture = { url: texture, width, height };
   }
+  if (terrain) linked.terrain = terrain;
   return linked;
 }
 
@@ -566,7 +808,7 @@ async function search(
             part.shader ? `${part.kind} (${part.shader})` : part.kind,
             part.category,
             part.tags.join(", "),
-            `${part.license}${part.textured ? ", textured" : ""}`,
+            `${part.license}${part.textured ? ", textured" : ""}${part.terrain ? ", terrain" : ""}`,
           ]
             .map(plain)
             .join("\t"),
@@ -593,13 +835,13 @@ async function fetchOne(
     throw new UsageError(
       `"${plain(ref)}" is not an exact part version: write author/slug@1.0`,
     );
-  const { part, file, cached, problem } = await fetchPart(
+  const { part, terrain, file, cached, problem } = await fetchPart(
     ref,
     deps,
     line.offline,
   );
   if (problem) stderr(`warning: ${ref} is not cached: ${problem}\n`);
-  // The picture is kept in the cache, not printed.
+  // The picture and the terrain are kept in the cache, not printed.
   const { texture, ...said } = part;
   const picture = texture === undefined ? undefined : pngOf(texture);
   if (line.json)
@@ -613,6 +855,14 @@ async function fetchOne(
                   width: picture.width,
                   height: picture.height,
                   bytes: picture.bytes.length,
+                },
+              }
+            : {}),
+          ...(terrain
+            ? {
+                terrain: {
+                  bytes: terrain.bytes,
+                  ...(terrain.file === undefined ? {} : { file: terrain.file }),
                 },
               }
             : {}),
@@ -631,6 +881,11 @@ async function fetchOne(
         ...(picture
           ? [
               `texture.png ${picture.width} x ${picture.height}: drawn by render, inspect, movie and benchmark`,
+            ]
+          : []),
+        ...(terrain
+          ? [
+              `terrain.zip ${terrain.bytes} bytes: drawn by check, render, inspect, movie and benchmark`,
             ]
           : []),
         ...(file === undefined

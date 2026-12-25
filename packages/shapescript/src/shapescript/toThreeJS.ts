@@ -1859,6 +1859,8 @@ function icosphereSubdivisions(detail: number): number {
   return Math.max(0, Math.round(Math.log2(Math.max(4, detail))) - 2);
 }
 
+const IN_DEFINITION = ", or directly in a definition placed there";
+
 export class Converter {
   private options: ConversionOptions;
   private evaluator: Evaluator;
@@ -1870,7 +1872,16 @@ export class Converter {
   private modelCount = 0;
   private hasSurvey = false;
   private inTerrain = false;
+  /** The named models a `grass` block's `target` may name: the script's root
+   *  ones, or inside a definition's body only that body's own. */
   private terrainModels = new Map<string, THREE.Group | null>();
+  /** The depth at which `grass` and `terrain` may stand: the script's root,
+   *  or directly in the body of a definition placed there (an imported or
+   *  exported part is one). Deeper — a group, a loop, a condition, CSG, an
+   *  `animate` — they are refused as before. */
+  private groundDepth = 1;
+  /** The `grass` and `terrain` blocks drawn so far. */
+  private groundCount = 0;
   private vrmCount = 0;
   /** Each placed `vrm`'s `face`, made with the model's animation. */
   private readonly vrmFaces: {
@@ -2653,7 +2664,7 @@ export class Converter {
         this.options.onModelUsed?.(node.name);
         this.applyExplicitTransforms(group, node.properties, true);
         this.applyCurrentTransform(group);
-        if (this.nodeDepth === 1 && group.name)
+        if (this.nodeDepth === this.groundDepth && group.name)
           this.terrainModels.set(
             group.name,
             this.terrainModels.has(group.name) ? null : group,
@@ -2740,8 +2751,13 @@ export class Converter {
               ((value.type === "identifier" && value.name === "kiawe") ||
                 (value.type === "string" && value.value === "kiawe")),
           );
+        // Only grass follows a definition placed at the root into its body.
+        const rooted =
+          node.kind === "grass"
+            ? this.nodeDepth === this.groundDepth
+            : this.nodeDepth === 1;
         if (
-          this.nodeDepth > 1 ||
+          !rooted ||
           (compact ? ++this.individualKiawe > 320 : ++this.natureCount > 16)
         )
           throw Error(
@@ -2749,8 +2765,10 @@ export class Converter {
               lineOf(node.line) +
               (compact
                 ? " use up to 320 individual kiawe trees at the root"
-                : " use up to 16 natural effects at the root"),
+                : " use up to 16 natural effects at the root" +
+                  (node.kind === "grass" ? IN_DEFINITION : "")),
           );
+        if (node.kind === "grass") this.groundCount++;
         if (
           node.kind === "sky" ||
           node.kind === "clouds" ||
@@ -2793,8 +2811,9 @@ export class Converter {
         return object;
       }
       case "terrain": {
-        if (this.nodeDepth !== 1 || this.hasSurvey)
-          throw Error("Use one terrain at the root");
+        if (this.nodeDepth !== this.groundDepth || this.hasSurvey)
+          throw Error("Use one terrain at the root" + IN_DEFINITION);
+        this.groundCount++;
         const data = this.options.models?.get("terrain.zip");
         if (!(data instanceof Survey))
           throw Error("Supply the terrain ZIP with upload_model and model_id");
@@ -5634,7 +5653,11 @@ export class Converter {
       const model = this.terrainModels.get(target);
       if (!model)
         throw Error(
-          "grass target needs a unique earlier root model named " + target,
+          "grass target needs a unique earlier root model named " +
+            target +
+            (this.groundDepth > 1
+              ? ": inside a definition, a model of that definition's own body"
+              : ""),
         );
       source = model;
     } else {
@@ -7630,6 +7653,12 @@ export class Converter {
     // recursive `branch { depth depth - 1 }` read the body's default `depth`,
     // never counted down, and overflowed the stack.
     const overrides = this.evaluateOptionOverrides(rest);
+    // A definition placed where grass and terrain may stand passes that on to
+    // its body's own lines, with models of its own for a `target` to name:
+    // a part does not reach the scene's.
+    // (Its body's lines only: not what an option's default builds.)
+    const { groundDepth, terrainModels, groundCount } = this;
+    const grounded = this.nodeDepth === groundDepth;
     this.customShapeDepth++;
     try {
       return this.inScope(group, () => {
@@ -7659,9 +7688,18 @@ export class Converter {
           }
           for (const [key, value] of overrides) this.symbols.set(key, value);
           // Convert the body, under the call's own `detail` / `smoothing`.
-          this.withShapeOptions(rest as ShapeProperties, () =>
-            this.addChildren(group, body),
-          );
+          this.withShapeOptions(rest as ShapeProperties, () => {
+            if (grounded) {
+              this.groundDepth = this.nodeDepth + 1;
+              this.terrainModels = new Map();
+            }
+            try {
+              this.addChildren(group, body);
+            } finally {
+              this.groundDepth = groundDepth;
+              this.terrainModels = terrainModels;
+            }
+          });
         };
         if (defineNode.part) {
           for (const [key] of overrides)
@@ -7669,6 +7707,12 @@ export class Converter {
               throw Error("Unknown part option " + key);
           this.symbols.isolated(drawBody);
         } else drawBody();
+        // (A decal redraws each surface with a material of its own: not the
+        // turf's or the survey's.)
+        if (decal && this.groundCount > groundCount)
+          throw Error(
+            `\`${node.name}\` draws grass or terrain, which take no decal`,
+          );
         if (decal) this.stamp(group, this.currentTransform().base, decal);
       });
     } finally {

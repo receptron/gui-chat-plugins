@@ -96,6 +96,9 @@ export type { TextureStore } from "./upload";
 export { UPLOAD_TOOL } from "./upload";
 export { textureTag } from "./upload";
 export { sharedViewMap, sharedViewId } from "./sharedMap";
+// A pinned terrain part's archive by its ref, validated, for a deployment
+// that serves it raw (`application/zip`).
+export { partTerrainZip } from "./parts";
 // The Mulmo3D CLI and its skill, handed out as files a deployment keeps
 // (`McpEnv.cli`).
 export {
