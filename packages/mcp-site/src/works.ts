@@ -454,6 +454,59 @@ export async function loadDraft(
   };
 }
 
+/** A draft as it is listed: never its script or source. */
+export type DraftListed = {
+  id: string;
+  title: string;
+  /** When it is taken away, in seconds since 1970. */
+  expires: number;
+  /** Whether what was written differs from what is run (`source`). */
+  sourced: boolean;
+};
+
+/**
+ * Somebody's own drafts of a kind that are still kept, the newest first (a
+ * draft's time is the one it is kept until: shown again, it is new again),
+ * at most `most` of them; with `id`, that one alone. Nothing for an account
+ * set aside, and nothing of anybody else's.
+ */
+export async function listDrafts(
+  db: Database,
+  user: Member,
+  kind: Kind,
+  most: number,
+  id?: string,
+): Promise<DraftListed[]> {
+  if (user.blocked || (id !== undefined && !DRAFT_ID.test(id))) return [];
+  const limit = Math.max(1, Math.min(100, Math.floor(most) || 1));
+  const found = await db
+    .prepare(
+      `SELECT id, title, expires_at, source IS NOT NULL AS sourced FROM drafts
+       WHERE user_id = ? AND kind = ? AND expires_at > ? AND (? = '' OR id = ?)
+       ORDER BY expires_at DESC, id LIMIT ?`,
+    )
+    .bind(
+      user.id,
+      kind.key,
+      Math.floor(Date.now() / 1000),
+      id ?? "",
+      id ?? "",
+      limit,
+    )
+    .all<{
+      id: string;
+      title: string;
+      expires_at: number;
+      sourced: number | null;
+    }>();
+  return found.results.map((row) => ({
+    id: row.id,
+    title: row.title,
+    expires: row.expires_at,
+    sourced: Boolean(row.sourced),
+  }));
+}
+
 /** Everything under /api/works/ and /api/admin/. `parts` is the path after
  *  /api/. */
 export async function api(

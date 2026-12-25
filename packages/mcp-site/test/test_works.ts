@@ -10,6 +10,7 @@ import {
   alike,
   idIn,
   keep,
+  listDrafts,
   loadDraft,
   makerAddressOf,
   pathOf,
@@ -243,6 +244,66 @@ describe("a kind", () => {
     assert.equal(wrong.ok, false);
     assert.equal((await workOf(db, model))?.script, "source of Bell");
     assert.equal((await workOf(db, model))?.kind, "shape");
+  });
+
+  it("lists somebody's own unexpired drafts of a kind, the newest first and no more than asked", async () => {
+    const { db } = world();
+    const alice = member(db, "Alice");
+    const bob = member(db, "Bob");
+    const first = await saveDraft(db, alice, SHAPE, "First", "cube");
+    const second = await saveDraft(db, alice, SHAPE, "Second", "sphere", "src");
+    const third = await saveDraft(db, alice, SHAPE, "Third", "cone");
+    const tune = await saveDraft(db, alice, JINGLE, "Tune", "notes");
+    const his = await saveDraft(db, bob, SHAPE, "His", "cube");
+    assert.ok(first && second && third && tune && his);
+    const until = (id: string, by: number) =>
+      db.raw
+        .prepare("UPDATE drafts SET expires_at = expires_at + ? WHERE id = ?")
+        .run(by, id);
+    until(second, 20);
+    until(third, 10);
+    const listed = await listDrafts(db, alice, SHAPE, 10);
+    assert.deepEqual(
+      listed.map((one) => [one.id, one.title, one.sourced]),
+      [
+        [second, "Second", true],
+        [third, "Third", false],
+        [first, "First", false],
+      ],
+    );
+    // Never the text: a list is of what there is, not of what is in it.
+    assert.deepEqual(Object.keys(listed[0] ?? {}).sort(), [
+      "expires",
+      "id",
+      "sourced",
+      "title",
+    ]);
+    assert.deepEqual(
+      (await listDrafts(db, alice, SHAPE, 2)).map((one) => one.id),
+      [second, third],
+    );
+    // One by its id is its owner's alone, and of its kind.
+    assert.deepEqual(
+      (await listDrafts(db, alice, SHAPE, 5, third)).map((one) => one.id),
+      [third],
+    );
+    assert.deepEqual(await listDrafts(db, bob, SHAPE, 5, third), []);
+    assert.deepEqual(await listDrafts(db, alice, JINGLE, 5, third), []);
+    assert.deepEqual(await listDrafts(db, alice, SHAPE, 5, "x' OR 1=1"), []);
+    assert.deepEqual(
+      (await listDrafts(db, bob, SHAPE, 10)).map((one) => one.id),
+      [his],
+    );
+    // Past its time it is not listed, and an account set aside lists none.
+    db.raw.prepare("UPDATE drafts SET expires_at = 1 WHERE id = ?").run(second);
+    assert.deepEqual(
+      (await listDrafts(db, alice, SHAPE, 10)).map((one) => one.id),
+      [third, first],
+    );
+    assert.deepEqual(
+      await listDrafts(db, { ...alice, blocked: true }, SHAPE, 10),
+      [],
+    );
   });
 
   it("reads its own drafts alone, and names one untitled after itself", async () => {

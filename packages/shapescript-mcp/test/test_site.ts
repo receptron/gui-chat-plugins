@@ -5,6 +5,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DRAFT_INFO_TOOL,
+  DRAFT_SOURCE_TOOL,
+  EDIT_DRAFT_TOOL,
+  LIST_DRAFTS_TOOL,
   PRESENT_TOOL,
   SHARE_TOOL,
   SHOW_TOOL,
@@ -700,7 +704,24 @@ describe("sharing a model", () => {
         "app",
       ),
     );
-    for (const one of tools.filter((each) => each.name !== SHARE_TOOL))
+    // A draft is its owner's alone: its tools need somebody too.
+    const DRAFTS = [
+      LIST_DRAFTS_TOOL,
+      DRAFT_INFO_TOOL,
+      DRAFT_SOURCE_TOOL,
+      EDIT_DRAFT_TOOL,
+    ];
+    for (const name of DRAFTS)
+      assert.deepEqual(
+        tools
+          .find((one) => one.name === name)
+          ?.securitySchemes?.map((one) => one.type),
+        ["oauth2"],
+        name,
+      );
+    for (const one of tools.filter(
+      (each) => each.name !== SHARE_TOOL && !DRAFTS.includes(each.name),
+    ))
       assert.equal(one.securitySchemes?.[0]?.type, "noauth", one.name);
     // Showing takes somebody signed in where there is one: a host with a
     // token sends it, and a draft is kept.
@@ -1130,6 +1151,396 @@ describe("sharing a model", () => {
     );
     assert.equal(taken.isError, true);
     assert.match(wordsOf(taken), /another account/);
+  });
+
+  const countOf = (db: World["db"], table: "drafts" | "works"): number =>
+    (
+      db.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as {
+        n: number;
+      }
+    ).n;
+  /** Shows a model as whoever holds `token`, and says its draft. */
+  const drafted = async (
+    env: McpEnv,
+    token: string,
+    title: string,
+    script = CUBE,
+  ): Promise<string> => {
+    const shown = await tool(env, PRESENT_TOOL, { title, script }, token);
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    return (shown.structuredContent as { draft: string }).draft;
+  };
+
+  it("lists and reads a draft for its owner alone, in bounded pieces", async () => {
+    const db = database();
+    const alice = await member(ALICE, db);
+    const bob = await member(BOB, db);
+    const ask = (name: string, args: object, who = alice) =>
+      tool(who.env, name, args, who.token);
+    const older = await drafted(alice.env, alice.token, "Older");
+    const newer = await drafted(
+      alice.env,
+      alice.token,
+      "Newer",
+      CUBE.replace("size 1", "size 2"),
+    );
+    db.raw
+      .prepare("UPDATE drafts SET expires_at = expires_at - 60 WHERE id = ?")
+      .run(older);
+    // Newest first, with no script in the list; and no more than asked for.
+    const listed = await ask(LIST_DRAFTS_TOOL, {});
+    assert.equal(listed.isError, undefined, wordsOf(listed));
+    const { drafts } = listed.structuredContent as {
+      drafts: { draft: string; title: string; expiresAt: string }[];
+    };
+    assert.deepEqual(
+      drafts.map((one) => [one.draft, one.title]),
+      [
+        [newer, "Newer"],
+        [older, "Older"],
+      ],
+    );
+    assert.doesNotMatch(JSON.stringify(listed), /color 1 0 0/);
+    const one = await ask(LIST_DRAFTS_TOOL, { limit: 1 });
+    assert.deepEqual(
+      [
+        (one.structuredContent as { drafts: { draft: string }[] }).drafts.map(
+          (each) => each.draft,
+        ),
+        one.structuredContent?.truncated,
+      ],
+      [[newer], true],
+    );
+    assert.ok((await ask(LIST_DRAFTS_TOOL, { limit: 51 })).isError);
+    // Lines are counted from 1, and both ends are in.
+    const lines = await ask(DRAFT_SOURCE_TOOL, {
+      draft: older,
+      from: 2,
+      to: 3,
+    });
+    assert.equal(lines.isError, undefined, wordsOf(lines));
+    assert.deepEqual(
+      [
+        lines.structuredContent?.of,
+        lines.structuredContent?.totalLines,
+        lines.structuredContent?.lines,
+        lines.structuredContent?.truncated,
+      ],
+      [
+        "script",
+        4,
+        [
+          { line: 2, text: "    size 1" },
+          { line: 3, text: "    color 1 0 0" },
+        ],
+        false,
+      ],
+    );
+    assert.deepEqual(
+      (await ask(DRAFT_SOURCE_TOOL, { draft: older, search: "color" }))
+        .structuredContent?.lines,
+      [{ line: 3, text: "    color 1 0 0" }],
+    );
+    for (const bad of [{ from: 0 }, { from: 3, to: 2 }, { from: 9 }])
+      assert.ok(
+        (await ask(DRAFT_SOURCE_TOOL, { draft: older, ...bad })).isError,
+        JSON.stringify(bad),
+      );
+    // A long draft comes a piece at a time, each from where the last ended.
+    const long = Array.from({ length: 3000 }, (_, i) => `// line ${i + 1}`);
+    db.raw
+      .prepare("UPDATE drafts SET script = ? WHERE id = ?")
+      .run(`${long.join("\n")}\n${CUBE}`, older);
+    const first = await ask(DRAFT_SOURCE_TOOL, { draft: older });
+    const piece = first.structuredContent as {
+      lines: { line: number; text: string }[];
+      truncated: boolean;
+      next: number;
+      to: number;
+    };
+    assert.equal(piece.truncated, true);
+    assert.ok(JSON.stringify(first).length < 200_000);
+    assert.equal(piece.next, piece.to + 1);
+    assert.equal(piece.lines.at(-1)?.line, piece.to);
+    const second = await ask(DRAFT_SOURCE_TOOL, {
+      draft: older,
+      from: piece.next,
+    });
+    assert.equal(
+      (second.structuredContent as typeof piece).lines[0]?.text,
+      `// line ${piece.next}`,
+    );
+    // What it is, without its text.
+    const info = await ask(DRAFT_INFO_TOOL, { draft: newer });
+    assert.equal(info.isError, undefined, wordsOf(info));
+    assert.deepEqual(
+      [
+        info.structuredContent?.title,
+        info.structuredContent?.playbackUrl,
+        info.structuredContent?.lines,
+        info.structuredContent?.needsTexture,
+      ],
+      ["Newer", `${ORIGIN}/movie/open/${newer}`, 4, false],
+    );
+    assert.doesNotMatch(JSON.stringify(info), /size 2/);
+    // Nobody else's, nobody signed out, nothing past its days, and no
+    // account set aside: nothing of the draft is said, nor whose it is.
+    assert.deepEqual(
+      (await ask(LIST_DRAFTS_TOOL, {}, bob)).structuredContent?.drafts,
+      [],
+    );
+    const refused = async (asked: Promise<ToolResult>) => {
+      const result = await asked;
+      assert.ok(result.isError);
+      const said = JSON.stringify(result);
+      assert.doesNotMatch(said, /size 2|color 1 0 0|Newer|another account/);
+      assert.doesNotMatch(said, /\/movie\/open/);
+      assert.equal(result._meta?.shape, undefined);
+    };
+    const edits = [{ old: "size 2", new: "size 3" }];
+    for (const [name, args] of [
+      [DRAFT_SOURCE_TOOL, { draft: newer }],
+      [DRAFT_INFO_TOOL, { draft: newer }],
+      [EDIT_DRAFT_TOOL, { draft: newer, edits }],
+    ] as const) {
+      await refused(ask(name, args, bob));
+      await refused(tool(alice.env, name, args));
+    }
+    const unsigned = await tool(alice.env, LIST_DRAFTS_TOOL, {});
+    assert.ok(unsigned.isError);
+    assert.ok(unsigned._meta?.["mcp/www_authenticate"]);
+    db.raw.prepare("UPDATE drafts SET expires_at = 1 WHERE id = ?").run(newer);
+    await refused(ask(DRAFT_SOURCE_TOOL, { draft: newer }));
+    await refused(ask(EDIT_DRAFT_TOOL, { draft: newer, edits }));
+    const kept = await drafted(alice.env, alice.token, "Newer");
+    db.raw.prepare("UPDATE users SET blocked = 1").run();
+    await refused(ask(DRAFT_SOURCE_TOOL, { draft: kept }));
+    await refused(ask(EDIT_DRAFT_TOOL, { draft: kept, edits }));
+    assert.ok((await ask(LIST_DRAFTS_TOOL, {})).isError);
+    assert.equal(countOf(db, "works"), 0);
+  });
+
+  it("edits a draft into a new one, shown as presenting shows it, and leaves the first", async () => {
+    const { env, token, db } = await member();
+    const draft = await drafted(env, token, "A red cube");
+    const before = db.raw
+      .prepare("SELECT * FROM drafts WHERE id = ?")
+      .get(draft);
+    const edit = (edits: unknown, more: object = {}, given = env) =>
+      tool(given, EDIT_DRAFT_TOOL, { draft, edits, ...more }, token);
+    const edited = await edit([
+      { old: "color 1 0 0", new: "color 0 0 1" },
+      // (Each is applied to what the one before left.)
+      { old: "color 0 0 1\n", new: "color 0 1 0\n" },
+    ]);
+    assert.equal(edited.isError, undefined, wordsOf(edited));
+    const told = edited.structuredContent as {
+      draft: string;
+      playbackUrl: string;
+      editedFrom: string;
+      title: string;
+    };
+    assert.match(told.draft, /^[A-Za-z0-9]{12}$/);
+    assert.notEqual(told.draft, draft);
+    assert.deepEqual(
+      [told.editedFrom, told.title, told.playbackUrl],
+      [draft, "A red cube", `${ORIGIN}/movie/open/${told.draft}`],
+    );
+    // The same answer as presenting the edited script: the view, the
+    // picture, the link, and nothing published.
+    const script = CUBE.replace("color 1 0 0", "color 0 1 0");
+    assert.deepEqual(
+      [
+        (edited._meta?.shape as { title: string }).title,
+        (edited._meta?.shape as { script: string }).script,
+      ],
+      ["A red cube", script],
+    );
+    assert.ok(edited.content.some((part) => part.type === "image"));
+    assert.ok(wordsOf(edited).includes(told.playbackUrl));
+    assert.match(wordsOf(edited), /Nothing was published/);
+    const again = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: "A red cube", script },
+      token,
+    );
+    assert.equal(again.structuredContent?.draft, told.draft);
+    assert.deepEqual(again._meta, edited._meta);
+    // The first is as it was, to the row; the new one is read and reopened.
+    assert.deepEqual(
+      db.raw.prepare("SELECT * FROM drafts WHERE id = ?").get(draft),
+      before,
+    );
+    assert.deepEqual([countOf(db, "drafts"), countOf(db, "works")], [2, 0]);
+    assert.match(
+      JSON.stringify(
+        (await tool(env, DRAFT_SOURCE_TOOL, { draft: told.draft }, token))
+          .structuredContent?.lines,
+      ),
+      /color 0 1 0/,
+    );
+    const titled = await edit([{ old: "size 1", new: "size 2" }], {
+      title: "A bigger cube",
+    });
+    assert.equal(titled.structuredContent?.title, "A bigger cube");
+    assert.equal(countOf(db, "drafts"), 3);
+
+    // Refused whole, with nothing kept: an edit that is empty, missing,
+    // ambiguous, unchanged or too many; a script in place of edits; and an
+    // edited script that does not pass what presenting asks of it.
+    const refused = async (asked: Promise<ToolResult>, why: RegExp) => {
+      const result = await asked;
+      assert.ok(result.isError, wordsOf(result));
+      assert.match(wordsOf(result), why);
+      assert.equal(result.structuredContent?.draft, undefined);
+      assert.equal(result.structuredContent?.playbackUrl, undefined);
+      assert.equal(result._meta?.shape, undefined);
+      assert.deepEqual([countOf(db, "drafts"), countOf(db, "works")], [3, 0]);
+      assert.deepEqual(
+        db.raw.prepare("SELECT * FROM drafts WHERE id = ?").get(draft),
+        before,
+      );
+    };
+    const good = { old: "size 1", new: "size 3" };
+    await refused(edit([]), /non-empty array/);
+    await refused(edit("size 3"), /non-empty array/);
+    await refused(edit([{ old: "", new: "x" }]), /edit 1: `old` is empty/);
+    await refused(edit([{ old: "size 1" }]), /are strings/);
+    await refused(
+      edit([good, { old: "size 9", new: "size 4" }]),
+      /edit 2: `old` was not found/,
+    );
+    // (The first edit of a refused call is not kept either: all or none.)
+    await refused(edit([good, good]), /edit 2: `old` was not found/);
+    await refused(edit([{ old: "1", new: "2" }]), /more than once/);
+    await refused(edit([{ old: "size 1", new: "size 1" }]), /are the same/);
+    await refused(
+      edit([good, { old: "size 3", new: "size 1" }]),
+      /change nothing/,
+    );
+    await refused(
+      edit(Array.from({ length: 21 }, () => good)),
+      /at most 20 edits/,
+    );
+    await refused(
+      edit([{ old: "size 1", new: "x".repeat(100_001) }]),
+      /100000 bytes/,
+    );
+    await refused(edit([good], { script: "sphere" }), /not `script`/);
+    await refused(
+      edit([{ old: "cube {", new: "cube {{{" }]),
+      /does not build|was refused/,
+    );
+    // What cannot be saved is not an edit: no view of it, and no link.
+    const full = {
+      ...env,
+      db: {
+        ...db,
+        prepare: (sql: string) => {
+          if (/INSERT INTO drafts/.test(sql)) throw new Error("disk full");
+          return db.prepare(sql);
+        },
+      },
+    };
+    await refused(edit([good], {}, full), /could not be saved/);
+    // And a server that keeps nothing has no such tool, as before.
+    const none = await mcp(
+      { view: async () => VIEW_HTML },
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: EDIT_DRAFT_TOOL, arguments: { draft, edits: [good] } },
+      },
+    );
+    assert.ok(((await none.json()) as { error?: unknown }).error);
+    assert.ok(
+      !(await toolsOf({ view: async () => VIEW_HTML })).some((one) =>
+        /draft/.test(one.name),
+      ),
+    );
+  });
+
+  it("edits what was written, imports and all, and asks again for files a draft does not keep", async () => {
+    const { env, token, db } = await member();
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: "Crate",
+        script: "export define Crate { cube }\nCrate\nlight { color 0.5 }",
+        part: { name: "Crate", category: "Props", tags: ["box"] },
+        acceptLicense: true,
+      },
+      token,
+    );
+    assert.equal(shared.isError, undefined, wordsOf(shared));
+    const ref = String(shared.structuredContent?.partRef);
+    const written = `import "${ref}" as Crate\nCrate {\n position 2 0 0\n}`;
+    const draft = await drafted(env, token, "Crates", written);
+    // The source is what was written, not what the import became.
+    const read = await tool(env, DRAFT_SOURCE_TOOL, { draft }, token);
+    assert.equal(read.structuredContent?.of, "source");
+    assert.deepEqual(
+      (read.structuredContent?.lines as { text: string }[]).map(
+        (one) => one.text,
+      ),
+      written.split("\n"),
+    );
+    const edited = await tool(
+      env,
+      EDIT_DRAFT_TOOL,
+      { draft, edits: [{ old: "position 2 0 0", new: "position -2 0 0" }] },
+      token,
+    );
+    assert.equal(edited.isError, undefined, wordsOf(edited));
+    const row = (id: unknown) =>
+      db.raw
+        .prepare("SELECT script, source FROM drafts WHERE id = ?")
+        .get(String(id)) as { script: string; source: string | null };
+    const next = row(edited.structuredContent?.draft);
+    // Kept as presenting keeps it: the source written, and the script the
+    // import was linked into.
+    assert.equal(next.source, written.replace("2 0 0", "-2 0 0"));
+    assert.notEqual(next.script, next.source);
+    assert.match(next.script, /-2 0 0/);
+    assert.equal(row(draft).source, written);
+    assert.equal(
+      (edited._meta?.shape as { source?: string }).source,
+      next.source,
+    );
+    // An import that no longer resolves is refused where presenting refuses.
+    const lost = await tool(
+      env,
+      EDIT_DRAFT_TOOL,
+      { draft, edits: [{ old: ref, new: "Alice_3D/no-such-part@1.0" }] },
+      token,
+    );
+    assert.ok(lost.isError);
+    assert.match(wordsOf(lost), new RegExp(`Draft ${draft} is as it was`));
+
+    // A draft whose model draws a file: the file is not in the draft, and an
+    // edit without it is refused as presenting it without it is.
+    const mapped = await drafted(env, token, "Mapped");
+    db.raw
+      .prepare("UPDATE drafts SET script = ? WHERE id = ?")
+      .run('sphere {\n texture "texture.png"\n size 1\n}', mapped);
+    assert.equal(
+      (await tool(env, DRAFT_INFO_TOOL, { draft: mapped }, token))
+        .structuredContent?.needsTexture,
+      true,
+    );
+    const count = countOf(db, "drafts");
+    const bare = await tool(
+      env,
+      EDIT_DRAFT_TOOL,
+      { draft: mapped, edits: [{ old: "size 1", new: "size 2" }] },
+      token,
+    );
+    assert.ok(bare.isError);
+    assert.match(wordsOf(bare), /texture\.png/);
+    assert.equal(countOf(db, "drafts"), count);
   });
 
   it("does not share a script that does not build", async () => {
