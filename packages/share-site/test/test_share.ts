@@ -299,6 +299,10 @@ describe("the site, after it was ShapeScript's alone", () => {
           "search_parts",
           "get_part",
           "share_shapescript",
+          "list_drafts",
+          "get_draft_info",
+          "get_draft_source",
+          "edit_draft",
         ],
         address,
       );
@@ -706,7 +710,7 @@ describe("the site, after it was ShapeScript's alone", () => {
     const names = (here.tools.result.tools as { name: string }[]).map(
       (tool) => tool.name,
     );
-    assert.equal(names.length, 17);
+    assert.equal(names.length, 21);
     assert.ok(names.includes("present_shapescript"));
     assert.ok(names.includes("share_shapescript"));
     const views = here.resources.result.resources as { uri: string }[];
@@ -1040,7 +1044,7 @@ describe("the site, after it was ShapeScript's alone", () => {
       const listed = await json<{ result: { tools: { name: string }[] } }>(
         await call(address, await hostAt(address)),
       );
-      assert.equal(listed.result.tools.length, 17, address);
+      assert.equal(listed.result.tools.length, 21, address);
     }
     assert.equal(sent.length, 1);
     assert.deepEqual(

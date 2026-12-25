@@ -120,6 +120,9 @@ If an older conversation cannot load a widget, open a published work with
 This uses the saved script and draft ID without extending its expiry or publishing it.
 For expired drafts, present the original title and script again.
 
+A signed-in owner's assistant can also list, read and edit their drafts (`list_drafts`,
+`get_draft_info`, `get_draft_source`, `edit_draft`): see [DRAFTS.md](DRAFTS.md).
+
 The View builds the script again with the same engine that checked it on the server and draws it with the
 plugin View's lights. It has the model to orbit and zoom, the report's one-line summary, warnings
 and skipped commands as a notice, the source with a copy button, **Download** (none for a model with a `vrm`; USDZ, GLB, STL —

@@ -176,6 +176,7 @@ import {
   type Site,
 } from "@gui-chat-plugin/mcp-site";
 import { sharingOf, type Env } from "./site/base";
+import { draftCall, draftTools, isDraftTool } from "./drafts";
 
 /** A model's title as it is kept. */
 const titled = (raw: unknown): string => titleOf(raw, "3D model");
@@ -1093,6 +1094,11 @@ function toolsOf(env: McpEnv): unknown[] {
   return [
     ...offered,
     SHARE,
+    // A user's own private drafts, read and edited (./drafts).
+    ...draftTools(
+      offered.find((tool) => tool.name === PRESENT_TOOL),
+      Boolean(env.textureStore),
+    ),
     ...(env.textureStore ? [uploadTool, modelTool] : []),
   ]
     .map(described)
@@ -1106,6 +1112,7 @@ function toolsOf(env: McpEnv): unknown[] {
         sharing.site,
         env.mustSignIn ||
           tool.name === SHARE_TOOL ||
+          isDraftTool(tool.name) ||
           tool.name === UPLOAD_TOOL ||
           tool.name === modelTool.name
           ? "somebody"
@@ -2236,6 +2243,13 @@ async function call(
   args: Record<string, unknown>,
   calling: Calling,
 ): Promise<ToolResult> {
+  // A draft read or edited by its owner (./drafts): an edit comes back in
+  // here as a script to present, like one a host sent whole.
+  const drafted = await draftCall(name, args, calling, {
+    mostScriptBytes: MOST_SCRIPT_BYTES,
+    present: (edited) => tracedCall(PRESENT_TOOL, edited, calling),
+  });
+  if (drafted) return drafted;
   if (typeof args.script === "string")
     calling = { ...calling, source: args.script };
   const { searchAvatars } = calling.env;
