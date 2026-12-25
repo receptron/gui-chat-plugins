@@ -1229,11 +1229,48 @@ describe("a light's falloff", () => {
 });
 
 describe("examples/lighting/shadows.shape", () => {
-  it("builds with no warning: a framed sun, a fill and a lantern that falls off", () => {
-    const script = readFileSync(
-      join(import.meta.dirname, "../examples/lighting/shadows.shape"),
-      "utf8",
+  const script = readFileSync(
+    join(import.meta.dirname, "../examples/lighting/shadows.shape"),
+    "utf8",
+  );
+
+  // The example once clipped to white in WebGL: a sun of 2 and a fill on
+  // pale paving, and a lantern of 4 a tenth of a unit from its own glass.
+  it("keeps its lights low: warm sun and lantern, blue fill, none over white", () => {
+    const [sun, fill, lantern] = lightsOf(script);
+    assert.ok(sun && fill && lantern, "the example has its three lights");
+    // A light of 1 shows a facing surface in its own colour, so the two
+    // lights that reach everything stay under 1 together, in every channel.
+    for (const channel of [0, 1, 2] as const)
+      assert.ok(
+        at(sun.color, channel) * sun.intensity +
+          at(fill.color, channel) * fill.intensity <=
+          1,
+        `channel ${channel} of the sun and the fill is over 1`,
+      );
+    assert.ok(at(sun.color, 0) > at(sun.color, 2), "the sun is warm");
+    assert.ok(at(fill.color, 2) > at(fill.color, 0), "the fill is blue");
+    assert.ok(
+      at(lantern.color, 0) > at(lantern.color, 2),
+      "the lantern is warm",
     );
+    // An inverse-square light is brighter than written under 1 unit away:
+    // the lantern is written under 1 and hangs 1 or more above the paving.
+    assert.ok(lantern.intensity <= 1, "the lantern is written under 1");
+    assert.ok((lantern.position?.y ?? 0) >= 1, "the lantern is off the paving");
+  });
+
+  it("is still a model much wider than its shadow's frame, resting on the court", () => {
+    const bounds = new THREE.Box3().setFromObject(model(script));
+    const [sun] = lightsOf(script);
+    const radius = sun?.shadowMap?.radius ?? Infinity;
+    const size = bounds.getSize(new THREE.Vector3());
+    assert.ok(size.x >= 10 * radius && size.z >= 10 * radius);
+    // (The court's slab is the lowest thing: 0.2 thick, its top at 0.)
+    assert.ok(Math.abs(bounds.min.y + 0.2) < 1e-6, `${bounds.min.y}`);
+  });
+
+  it("builds with no warning: a framed sun, a fill and a lantern that falls off", () => {
     const info = infoOf(script);
     assert.deepEqual(info.warnings, []);
     const [sun, fill, lantern] = info.lights ?? [];
