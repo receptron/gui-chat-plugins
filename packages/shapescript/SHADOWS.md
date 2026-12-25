@@ -60,8 +60,8 @@ What is reported, and never stops the script:
 
 ```shapescript
 light {
-  position 2.6 0.9 1.4
-  color 1 0.55 0.25 4
+  position 2.6 1.1 1.4
+  color 1 0.55 0.25 0.5
   falloff 2 7
 }
 ```
@@ -77,6 +77,16 @@ distance, as it always was.
 Distances are the script's units, so a lamp in a scene modelled in millimetres needs a much higher
 `color` alpha or `intensity` than one modelled in metres. On any other kind of light `falloff` is
 named in a warning and not used.
+
+Nearer than 1 unit the light is brighter than written: 4 times at a half with `falloff 2`, and far
+more against the lamp, where a pale surface is drawn white. So write the lamp low, keep it a unit
+or so from what it lights, and give it nothing close by that faces it: in the example the lantern
+is 0.5, hangs 1.1 above the paving, and its glass and the cup under it face away from it. The
+glass is bright by its `glow`, not by the light inside it.
+
+The same holds for the lights that reach everything: a light of 1 shows a surface facing it in
+the surface's own colour, so the example's sun (0.7, warm) and fill (0.45, blue) stay under 1
+together in every channel.
 
 ## Limits
 
