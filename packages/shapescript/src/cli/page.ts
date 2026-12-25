@@ -13,9 +13,10 @@
 // (`frame`), so the frames of a movie are frames of one playback.
 //
 // What it is not given, it cannot draw: a `vrm`, a `model` (GLB) and a
-// `texture` picture are files, and the command hands it the script and the
-// fonts only. The engine refuses the first two and draws a textured shape in
-// its colour; the messages say so.
+// `texture` picture are files, and the command hands it the script, the fonts
+// and the one picture an imported part brings (`texture.png`). The engine
+// refuses the first two and draws a shape with any other texture in its
+// colour; the messages say so.
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
@@ -36,6 +37,7 @@ import { parseShapeScript } from "../shapescript/parser";
 import { shotStartAt, stageCutTimes } from "../shapescript/stage";
 import { surveyLOD } from "../shapescript/survey";
 import type { Glyph } from "../shapescript/text";
+import { MAX_TEXTURE_SIZE, type TextureAsset } from "../shapescript/textures";
 import {
   astToThreeJS,
   sceneInfoOf,
@@ -64,6 +66,8 @@ export interface PageJob {
   height: number;
   /** Faces for `text { font "…" }`, as `astToThreeJS` takes them. */
   fonts?: Record<string, Record<string, Glyph>>;
+  /** `texture.png`, as a PNG data URL: an imported part's picture. */
+  texture?: string;
 }
 
 /** What it says of the model it put up. */
@@ -85,7 +89,7 @@ export interface PageFrame {
 
 /** What `./frames` calls. */
 export interface MulmoPage {
-  open(job: PageJob): PageOpened;
+  open(job: PageJob): Promise<PageOpened>;
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
   frame(time: number): string;
@@ -141,11 +145,14 @@ function pngUrl(bytes: Uint8Array): string {
 
 /** The viewers' stage (`shapescript-mcp`'s `view/stage.ts`) with nobody at
  *  it: a fixed frame, no clock, and a frame drawn when it is asked for. */
-function makeStage(job: PageJob): PageOpened & Stage {
-  const model = astToThreeJS(
-    parseShapeScript(job.script),
-    job.fonts ? { fonts: job.fonts } : {},
-  );
+function makeStage(
+  job: PageJob,
+  picture: TextureAsset | undefined,
+): PageOpened & Stage {
+  const model = astToThreeJS(parseShapeScript(job.script), {
+    ...(job.fonts ? { fonts: job.fonts } : {}),
+    ...(picture ? { textures: { "texture.png": picture } } : {}),
+  });
   const info = sceneInfoOf(model);
   const overlays: readonly Overlay[] = info.overlays ?? [];
   const warnings = stageWarnings(info);
@@ -426,11 +433,42 @@ function makeStage(job: PageJob): PageOpened & Stage {
   };
 }
 
+/** A PNG's pixels. Only a `data:` address is read: nothing is fetched. */
+async function pictureOf(url: string): Promise<TextureAsset> {
+  if (!url.startsWith("data:image/png;base64,"))
+    throw new Error("texture.png is not PNG data");
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (
+    width < 1 ||
+    height < 1 ||
+    width > MAX_TEXTURE_SIZE ||
+    height > MAX_TEXTURE_SIZE
+  )
+    throw new Error(`texture.png is ${width} x ${height} pixels`);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("this browser has no 2D canvas");
+  context.drawImage(image, 0, 0);
+  return {
+    width,
+    height,
+    data: context.getImageData(0, 0, width, height).data,
+  };
+}
+
 let stage: Stage | undefined;
 const page: MulmoPage = {
-  open(job) {
+  async open(job) {
     page.close();
-    const made = makeStage(job);
+    const made = makeStage(
+      job,
+      job.texture === undefined ? undefined : await pictureOf(job.texture),
+    );
     stage = made;
     return { duration: made.duration, warnings: made.warnings };
   },

@@ -1,7 +1,9 @@
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
-// engine alone, in Node, with nothing fetched; `render`, `inspect` and `movie`
-// draw in a headless Chromium (./frames, which needs puppeteer) and `movie`
-// encodes with ffmpeg; `benchmark` times both. `doctor`, `setup`, `docs` and
+// engine alone, in Node; `render`, `inspect` and `movie` draw in a headless
+// Chromium (./frames, which needs puppeteer) and `movie` encodes with ffmpeg;
+// `benchmark` times both. Nothing is fetched but the parts a script imports
+// by exact version (./parts), once each, and never with `--offline`; `search`
+// and `fetch` ask that catalog by themselves. `doctor`, `setup`, `docs` and
 // `examples` are not about one file: ./doctor and ./docs read their lines. A
 // file is written only where a command was asked to write it, and never over
 // one that is there.
@@ -24,6 +26,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
+import type { TextureAssets } from "../shapescript/textures";
 import { encodeWav, renderModelAudio } from "../sound/mix";
 import {
   CliError,
@@ -46,6 +49,13 @@ import {
 import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
 import type { Inspection } from "./passData";
+import {
+  isPartsCommand,
+  linkImports,
+  runParts,
+  type Fetch,
+  type Linked,
+} from "./parts";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
  *  `use` runs. `views` are a frame's passes and what is seen in it: a
@@ -56,6 +66,8 @@ export type WithFrames = (
     width: number;
     height: number;
     fonts?: FontFaces;
+    /** `texture.png`, as a PNG data URL: an imported part's picture. */
+    texture?: string;
   },
   use: (
     draw: (time: number) => Promise<Uint8Array>,
@@ -82,6 +94,10 @@ export interface CliDeps {
   doctor: CommandGroup;
   /** `docs` and `examples`. */
   docs: CommandGroup;
+  /** What asks the parts catalog (./parts): nothing else is fetched. */
+  fetch: Fetch;
+  /** MULMO3D_CACHE_DIR, and where a user's cache directory is. */
+  env: NodeJS.ProcessEnv;
 }
 
 const BROWSER_HINT =
@@ -140,18 +156,46 @@ async function writeNew(
 }
 
 interface Scene {
+  /** The script, with each import as its part's block. */
   script: string;
   fonts?: FontFaces;
+  /** The parts it imports, for their credit. */
+  parts?: Linked["parts"];
+  /** `texture.png`, as a PNG data URL: an imported part's picture. */
+  texture?: string;
+  /** What the builds in Node are told of that picture, and of no other:
+   *  this scene's own, handed to each build, never set package-wide. */
+  textures?: TextureAssets;
 }
 
-async function readScene(options: CliOptions, cwd: string): Promise<Scene> {
+async function readScene(options: CliOptions, deps: CliDeps): Promise<Scene> {
+  const { cwd } = deps;
   let script: string;
   try {
     script = await readFile(path.resolve(cwd, options.file), "utf8");
   } catch (error) {
     throw new CliError(`cannot read ${options.file}: ${messageOf(error)}`);
   }
-  if (options.fonts === undefined) return { script };
+  const linked = await linkImports(script, deps, options.offline, (message) =>
+    deps.stderr(`warning: ${message}\n`),
+  );
+  const scene: Scene = linked
+    ? { script: linked.script, parts: linked.parts }
+    : { script };
+  if (linked?.texture) {
+    scene.texture = linked.texture.url;
+    // The builds in Node draw no picture: they are told there is one, of its
+    // size, so that they report the script as the page will draw it.
+    const { width, height } = linked.texture;
+    scene.textures = {
+      "texture.png": {
+        width,
+        height,
+        data: new Uint8Array(width * height * 4),
+      },
+    };
+  }
+  if (options.fonts === undefined) return scene;
   const directory = path.resolve(cwd, options.fonts);
   const isDirectory = await stat(directory).then(
     (found) => found.isDirectory(),
@@ -160,7 +204,10 @@ async function readScene(options: CliOptions, cwd: string): Promise<Scene> {
   if (!isDirectory)
     throw new CliError(`--fonts ${options.fonts} is not a directory`);
   try {
-    return { script, fonts: await fontDirectoryLoader(directory)(script) };
+    return {
+      ...scene,
+      fonts: await fontDirectoryLoader(directory)(scene.script),
+    };
   } catch (error) {
     throw new CliError(`--fonts ${options.fonts}: ${messageOf(error)}`);
   }
@@ -174,19 +221,37 @@ const frameOptions = (
   width: options.width,
   height: options.height,
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
+  ...(scene.texture ? { texture: scene.texture } : {}),
 });
+
+/** Who made the parts a script imports, and under what licence. */
+const credits = (scene: Scene): string[] =>
+  (scene.parts ?? []).map(
+    (part) => `part: ${part.ref} by ${part.author} (${part.license})`,
+  );
 
 async function check(
   options: CliOptions,
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
-  const result = checkScript(scene.script, scene.fonts);
+  const result = checkScript(scene.script, scene.fonts, scene.textures);
   if (options.json)
     deps.stdout(
-      `${JSON.stringify({ file: options.file, ...result }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          file: options.file,
+          ...result,
+          ...(scene.parts ? { parts: scene.parts } : {}),
+        },
+        null,
+        2,
+      )}\n`,
     );
-  else if (result.ok) deps.stdout(`${describeCheck(options.file, result)}\n`);
+  else if (result.ok)
+    deps.stdout(
+      `${[describeCheck(options.file, result), ...credits(scene)].join("\n")}\n`,
+    );
   else deps.stderr(`${describeFailure(options.file, result)}\n`);
   return result.ok ? 0 : 1;
 }
@@ -199,7 +264,7 @@ async function render(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
-  sceneOf(scene.script, scene.fonts);
+  sceneOf(scene.script, scene.fonts, scene.textures);
   const { pass, depthRange } = options;
   /** The frame at `time`, as the pass asked for if one was, with what there
    *  is to say of it beside its file. */
@@ -284,7 +349,7 @@ async function inspect(
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
-  sceneOf(scene.script, scene.fonts);
+  sceneOf(scene.script, scene.fonts, scene.textures);
   let seen: Inspection | undefined;
   await deps.frames(frameOptions(options, scene), async (_draw, views) => {
     seen = await viewsOf(views).inspect(options.time ?? 0);
@@ -306,7 +371,7 @@ async function audio(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   await refuseExisting(out, shown);
-  const { info, duration } = sceneOf(scene.script, scene.fonts);
+  const { info, duration } = sceneOf(scene.script, scene.fonts, scene.textures);
   const sound = await renderModelAudio(
     info,
     Math.max(duration, options.end ?? 0),
@@ -336,7 +401,7 @@ async function movie(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   await refuseExisting(out, shown);
-  const { info, duration } = sceneOf(scene.script, scene.fonts);
+  const { info, duration } = sceneOf(scene.script, scene.fonts, scene.textures);
   const { start, fps } = options;
   const until = options.end ?? duration;
   if (until <= start)
@@ -409,6 +474,7 @@ async function benchmark(
   try {
     result = await benchmarkScript({
       ...frameOptions(options, scene),
+      ...(scene.textures ? { textures: scene.textures } : {}),
       ...(options.times ? { times: options.times } : {}),
       frames: deps.frames,
       said: saidOf,
@@ -446,6 +512,9 @@ export async function run(
     spawn: spawnProcess,
     doctor: doctorGroup,
     docs: docsGroup,
+    // (Looked up when it is called: nothing is, for a script with no import.)
+    fetch: (url, init) => globalThis.fetch(url, init),
+    env: process.env,
     ...given,
   };
   let options: CliOptions | undefined;
@@ -460,6 +529,12 @@ export async function run(
       const { stdout, stderr, cwd } = deps;
       return await deps[GROUPS[word]]([...argv], { stdout, stderr, cwd });
     }
+    if (
+      isPartsCommand(word) &&
+      !argv.includes("--help") &&
+      !argv.includes("-h")
+    )
+      return await runParts(argv, deps);
     const parsed = parseArgs(argv);
     if (parsed === "help") {
       deps.stdout(HELP);
@@ -468,7 +543,7 @@ export async function run(
     options = parsed;
     return await RUN[parsed.command](
       parsed,
-      await readScene(parsed, deps.cwd),
+      await readScene(parsed, deps),
       deps,
     );
   } catch (error) {

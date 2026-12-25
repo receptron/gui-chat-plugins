@@ -30,6 +30,8 @@ export interface FramesOptions {
   width: number;
   height: number;
   fonts?: FontFaces;
+  /** `texture.png`, as a PNG data URL: an imported part's picture. */
+  texture?: string;
   /** Told what the engine skipped or could not draw (a `texture` with no
    *  picture, say). Without it they are written to stderr. */
   onWarning?: (message: string) => void;
@@ -364,7 +366,7 @@ export async function withFrames(
     views: FrameViews,
   ) => Promise<void>,
 ): Promise<void> {
-  const { script, width, height, fonts } = options;
+  const { script, width, height, fonts, texture } = options;
   checkSize(width, height);
   const warn =
     options.onWarning ??
@@ -384,6 +386,7 @@ export async function withFrames(
       width,
       height,
       ...(fonts ? { fonts } : {}),
+      ...(texture ? { texture } : {}),
     };
     let opened: PageOpened;
     try {

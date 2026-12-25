@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.22.0
+
+The `mulmo3d` command and published parts. See the README, "Parts from the command line".
+
+- Add `mulmo3d search "ocean waves" [--kind shape|shader] [--category …] [--json]`: the published parts that match, from share.mulmocast.com, each with its exact version.
+- Add `mulmo3d fetch "author/slug@1.0" [--json]`: one part by its exact version (its `usage`, `options`, author and licence), kept in a local cache: `MULMO3D_CACHE_DIR`, or the user's cache directory.
+- `check`, `render`, `inspect`, `movie`, `audio` and `benchmark` resolve a script's `import "author/slug@1.0" as Alias` lines before reading it, from the cache or by fetching each part once. `check` credits the parts (`parts` in `--json`, a `part:` line each). At most eight imports and 200,000 bytes linked, as on the servers. A script with no import asks nothing of the network.
+- Add `--offline` to all of them: nothing is asked of the network, and a part that is not cached is an error naming the `fetch` to run.
+- A textured part's `texture.png` is drawn by `render`, `inspect`, `movie` and `benchmark`: one distinct picture a scene.
+- Only `https://share.mulmocast.com/api/mulmo3d/parts` is asked, without credentials or redirects, within 20 seconds and a size; refs are exact versions only; an answer and a cached file are checked before use; a cache file is written whole or not at all.
+- The skill (`skills/mulmo3d/SKILL.md`) uses `search`, `fetch` and a kept `import` line in place of copying a definition by hand.
+
 ## 8.21.0
 
 - Define reusable particle systems, water and clouds. Each instance can override selected fields. Use a pinned import in MCP or an inline definition in the CLI. See `examples/effects/harbor-lights.shape`.

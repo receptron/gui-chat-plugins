@@ -222,6 +222,7 @@ describe("mulmo3d: the command line", () => {
       command: "check",
       file: "a.shape",
       json: true,
+      offline: false,
       fps: 24,
       start: 0,
       width: 1280,

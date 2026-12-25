@@ -40,9 +40,20 @@ npx --no-install mulmo3d render scene.shape --time 0 --width 320 --height 180 -o
 
 Always try that tiny frame before a larger one or a sequence. If it fails, read the message once and fix what it names: no Puppeteer (install it), the browser did not start (install it, or set the path), no WebGL 2 (point the path at another Chrome). Never disable the sandbox (`--no-sandbox`) or add unsafe GPU flags. If the browser still cannot start, as in a container running as root, stop retrying: there is no picture from anywhere else. Go on with `check` and say that you saw no frame.
 
-## Reuse published effects
+## Reuse published parts
 
-Use `search_parts` with `kind: "shader"`, then call `get_part` with an exact returned version. Keep the pinned `import` from `usage` in the source for MCP. The offline CLI cannot fetch imports. In a local preview copy, replace the import line with `define Alias` followed by a space and the returned `definition`. Keep the same alias and the CC BY 4.0 attribution. Use CLI 8.21.0 or later for particles, water and clouds.
+Published shapes and effects are parts, each pinned to an exact version (`author/slug@1.0`). With CLI 8.22.0 or later, find and read one from the terminal:
+
+```sh
+npx --no-install mulmo3d search "ocean waves" --kind shader --json   # or --kind shape, --category nature
+npx --no-install mulmo3d fetch "author/slug@1.0" --json
+```
+
+`fetch` prints the part's `usage` (its `import "author/slug@1.0" as Alias` line and a call), its `options`, author and licence, and keeps it in a local cache. Write that `import` line in the `.shape` file and leave it there: the same source works in the CLI and in MCP. `check`, `render`, `inspect`, `audio`, `benchmark` and `movie` resolve a script's imports themselves, fetching each part once from share.mulmocast.com and then reading the cache (`MULMO3D_CACHE_DIR`, or the user's cache directory). A script with no import asks nothing of the network. `--offline` never does: a part that is not cached fails with the `fetch` to run. A textured part brings its one `texture.png`, which `render` draws; a scene takes one such picture.
+
+With imports, the line numbers in errors and warnings count the linked script, where each import line is its part's block: find the place by the `source` text beside the line. `check --json` lists the imported parts as `parts`. Keep the CC BY 4.0 attribution when you deliver. Only exact versions are imported: never `@latest` or a URL.
+
+Without that CLI, use `search_parts` and `get_part`, keep the pinned `import` for MCP, and in a local preview copy replace the import line with `define Alias` followed by a space and the returned `definition`. Use CLI 8.21.0 or later for particles, water and clouds.
 
 For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and cloud effects use `water Alias {}` and `clouds Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
@@ -66,7 +77,7 @@ When a scene is slow, run `benchmark` before simplifying. It times the build in 
 
 For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.
 
-The CLI draws from the script alone: it does not load a `vrm`, a `model` or a `texture` file. Those appear only in the user's View, so say that you have not seen them.
+The CLI draws from the script alone: it does not load a `vrm`, a `model` or a `texture` file (but an imported part's own `texture.png`). Those appear only in the user's View, so say that you have not seen them.
 
 For unfamiliar syntax use `get_shapescript_guide`, `search_features` and `get_feature`. For an existing private draft use `get_draft_source` with the draft ID, follow `next` and `nextAt`, and join split lines in order.
 

@@ -1283,8 +1283,44 @@ The parser checks the contents of each exported effect. Keep scene settings,
 imports and other definitions outside its braces. The server checks the effect
 in isolation using its defaults and a small ground plane. A caller overriding
 an invalid field cannot conceal it during publication. No server rendering is
-needed. For an offline CLI check, copy the `definition` returned by `get_part`
-after `define Alias` and use that alias in the scene.
+needed. A CLI that reads the part catalog (below) resolves the import itself.
+With a CLI from before, copy the `definition` returned by `get_part` after
+`define Alias` and use that alias in the scene.
+
+#### The catalog over HTTP (`partsCatalog`)
+
+A reader that is not an MCP host, the Mulmo3D CLI for one, reads the same
+catalog with a plain `GET`. A site answers `PARTS_API` (`/api/mulmo3d/parts`)
+with `partsCatalog(request, { db, textureStore })`, which needs no sign-in:
+
+- `?query=…&kind=shape|shader&category=…` (each optional, at most 200
+  characters) answers `{ "parts": [...] }`: the entries `search_parts`
+  answers, up to 20 current versions.
+- `?ref=author%2Fslug%401.0` answers one part flat: the fields `get_part`
+  describes it with (`ref`, `name`, `kind`, `shader`, `category`, `tags`,
+  `author`, `license`, `workId`, `usage`, `options`, `textured`), `block` (its
+  definition from `{` to `}`, to follow `define Alias`), and for a textured
+  part `texture`, its PNG as `data:image/png;base64,…`. Only an exact version
+  is read: no range and no `latest`.
+
+A mistake is `{ "error": "…" }`: 400 for what was asked (a `kind` that is
+neither, a `ref` that is not an exact version), 404 for a part that is not
+available, 405 for anything but `GET`. A textured part whose picture cannot be
+read is a 404 too, never the part without it. Answers are `no-store`: a part
+hidden or taken down is gone from the next one.
+
+It reads through `searchParts` and `getPart`, so it has what the tools have and
+no more: a part of a hidden work, of one taken off its maker's page, or of a
+blocked maker is not there, a version stays readable while its work is listed
+as a part, and no draft, upload or storage key is in any answer. `get_part`'s
+`size` and `preview` are not there either: nothing is built to answer.
+
+Where a deployment gives both `McpEnv.site` and `McpEnv.cli`, the
+`instructions` gain one line after the parts' own: a CLI that reads the catalog
+resolves a pinned import itself, keeps it in a local cache and builds offline
+afterwards, so the import line stays in the `.shape` file; the CLI's skill and
+help name its commands to search and fetch. Such a deployment should answer
+`PARTS_API`.
 
 `search_parts` and `get_part` answer each part with `kind` (`"shape"` or
 `"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,

@@ -107,3 +107,6 @@ export {
   manifestOf,
 } from "./cli";
 export type { CliFile, CliFileName, CliKit, CliManifest } from "./cli";
+// The part catalog over plain HTTP, for a reader that is no MCP host (the
+// Mulmo3D CLI): a site answers `PARTS_API` with `partsCatalog`.
+export { PARTS_API, partsCatalog } from "./partsApi";

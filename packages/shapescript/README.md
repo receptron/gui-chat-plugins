@@ -5232,6 +5232,8 @@ npx --no-install mulmo3d inspect scene.shape --time 0 --json
 npx --no-install mulmo3d audio scene.shape -o audio.wav
 npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4   # an export: only when a video file is asked for
 npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
+npx --no-install mulmo3d search "ocean waves" --kind shader --json     # published parts, from share.mulmocast.com
+npx --no-install mulmo3d fetch "author/slug@1.0" --json                # one part, into the local cache
 npx --no-install mulmo3d doctor --json --fonts fonts
 npx --no-install mulmo3d setup              # says what to install; changes nothing
 npx --no-install mulmo3d setup --install    # Puppeteer 25 and Chrome Headless Shell, in ~/.mulmo3d
@@ -5249,11 +5251,14 @@ Installed globally it is `mulmo3d`, as written below.
 | `inspect`          | `puppeteer` 25 and its Chromium                   | nothing: the answer is printed  |
 | `movie`            | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`      |
 | `benchmark`        | Node; `puppeteer` 25 and its Chromium for frames  | nothing: the answer is printed  |
+| `search`           | Node and the network                              | nothing: the answer is printed  |
+| `fetch`            | Node, and the network for a part not cached       | the part, in the cache          |
 | `doctor`, `setup`  | Node                                              | nothing: the answer is printed  |
 | `setup --install`  | Node, npm and the network                         | `MULMO3D_HOME`, or `~/.mulmo3d` |
 | `docs`, `examples` | Node                                              | nothing: the answer is printed  |
 
-`check` and `audio` fetch nothing and need no package beside the file. `puppeteer` is imported
+`check` and `audio` need no package beside the file, and fetch nothing for a script with no
+`import` (see "Parts from the command line" below). `puppeteer` is imported
 when a frame is first asked for, from beside the file and then from the directory the command is
 run in, then from `setup --install`'s directory. Without it `render`, `inspect` and `movie` say
 so, and name `mulmo3d setup --install`. `ffmpeg` is started by name with its arguments as
@@ -5357,7 +5362,59 @@ the faces a script's `text { font "…" }` names from font pages in a local dire
 (`fontDirectoryLoader`, see "Japanese lettering in the still"); without it such text is drawn in
 the built-in face and `check` says so. An existing file is never written over: the command stops
 and says which. Exit codes: 0, 1 for a script or a run that failed, 2 for a command line that
-cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file.
+cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file, but for the
+one `texture.png` an imported part brings.
+
+### Parts from the command line
+
+Published parts (shapes, and `shader`, `aurora`, `particles`, `water` and `clouds` definitions)
+are found and used from the terminal. A script pins each by its exact version:
+
+```
+import "alice/ocean-wave@2.0" as OceanWave
+OceanWave { position 0 0 2 }
+```
+
+- **`search "ocean waves" [--kind shape|shader] [--category nature] [--json]`** lists the parts
+  that match: `ref`, `name`, `kind`, `shader`, `category`, `tags`, `author`, `license`, `workId`,
+  `usage` and `textured`. An empty query lists the newest.
+- **`fetch "author/slug@1.0" [--json] [--offline]`** gets one part and keeps it in the cache: the
+  same fields with `options`, `block`, `cached` (whether it came from the cache) and `file`. A
+  textured part's picture is kept in the cache and said by its size (`texture.width`, `height`,
+  `bytes`), not printed.
+- **`check`, `render`, `inspect`, `movie`, `audio` and `benchmark`** resolve the imports of the
+  script they are given before reading it (`partDirectives`, then `linkParts`): each part comes
+  from the cache, or is fetched once and cached. The file on disk is not changed. `check --json`
+  lists them as `parts` (`ref`, `author`, `license`), and `check` prints a `part:` line for each:
+  the credit a CC BY 4.0 part asks for. Line numbers in errors and warnings are those of the
+  linked script, where an import line is a `// @part` comment and its part's block; the `source`
+  text beside a line is the line meant.
+- **`--offline`**, on any of them, asks nothing of the network: a part that is not in the cache
+  is an error that names the `fetch` to run, and `search` fails. A script with no import never
+  asks anything, with or without it.
+
+The cache is `MULMO3D_CACHE_DIR`, or this user's cache directory: `~/Library/Caches/mulmo3d`
+on macOS, `%LOCALAPPDATA%\mulmo3d\Cache` on Windows, `$XDG_CACHE_HOME/mulmo3d` or
+`~/.cache/mulmo3d` elsewhere. A part is one file, `parts/<author>/<slug>@<n>.0.json`, written
+beside itself and renamed, so it is whole or absent. An exact version never changes, so it is
+never fetched again; delete the file to fetch it anew.
+
+What is asked and what is trusted:
+
+- One address only, `https://share.mulmocast.com/api/mulmo3d/parts`, with `query`, `kind` and
+  `category`, or `ref`. No option, variable or script names another. No credentials are sent,
+  a redirect is an error, a request ends after 20 seconds, and at most 1 MB of a search and 8 MB
+  of a part are read.
+- A ref is `author/slug@N.0` exactly (`[a-z0-9_]{1,15}/[a-z0-9-]{1,60}@N.0`), on the command
+  line and in a script: no range, no `latest`, no path, no URL. The cache file's name is made of
+  those checked pieces.
+- An answer and a cached file are checked alike before use: the `ref` is the one asked for, the
+  `block` is one definition with nothing after it and no import of its own, and a `texture` is
+  PNG data (`data:image/png;base64,…`) of at most 4,000,000 bytes, 2048 pixels a side and
+  3,000,000 pixels. A cached file that fails is fetched again, or refused with `--offline`.
+- The servers' limits hold: at most eight imports, 200,000 bytes of linked script, and one
+  distinct part picture a scene. It is handed to the page as `texture.png` and drawn by
+  `render`, `inspect`, `movie` and `benchmark`; `check` builds as with it supplied.
 
 ## Scripts
 

@@ -191,6 +191,7 @@ import {
 import { sharingOf, type Env } from "./site/base";
 import { draftCall, draftTools, isDraftTool } from "./drafts";
 import { CLI_TOOL, cliCall, cliTool, type CliKit } from "./cli";
+import { PARTS_API, publishedTexture } from "./partsApi";
 
 /** A model's title as it is kept. */
 const titled = (raw: unknown): string => titleOf(raw, "3D model");
@@ -502,6 +503,11 @@ const LOCAL = `With a shell and Node 22+ (a coding agent), prefer the Mulmo3D CL
  *  an MP4 (and installing FFmpeg for it) that nobody wanted. */
 const EXPORTS = `"Make a video", "make an animation" or a movie (動画を作って, アニメーションを作って) asks for the scene, not a file: present it with ${PRESENT_TOOL} and give the private link it answers. The CLI's check and render (PNG frames) are fine without asking. Run its movie command, encode an MP4 preview or set up FFmpeg only when the user explicitly asks for a downloadable video file, an export or an MP4 (動画ファイル, MP4, 書き出し, ダウンロード).`;
 
+/** Said after the parts' own line where the CLI is handed out too: an
+ *  import is the CLI's to resolve, from the catalog a site answers over HTTP
+ *  (./partsApi). It names no command of the CLI: its skill and help do. */
+const PARTS_LOCAL = `Parts with the Mulmo3D CLI: a CLI that reads the part catalog resolves a pinned import "author/slug@1.0" itself on check and render. It fetches that exact version, with its texture, from this site's public catalog (GET ${PARTS_API}) once, keeps it in a local cache and builds offline from then on. Keep the import line in the .shape file as written and do not paste the definition in its place. Its skill and help name the commands that search the catalog and fetch a part ahead of working offline. Only listed, visible parts are there, the same ones search_parts and get_part answer. With a CLI from before, which says it cannot fetch imports, replace the import in a local preview copy with define Alias and the definition get_part returns.`;
+
 /** What a host is told of the server, as this deployment is. */
 const instructionsOf = (env: McpEnv): string =>
   [
@@ -520,6 +526,7 @@ const instructionsOf = (env: McpEnv): string =>
     shares(env) ? SHARES : KEEPS_NOTHING,
     ...(shares(env) ? [LINKS] : []),
     ...(keeps(env) ? [OPENS, partHelp] : []),
+    ...(keeps(env) && env.cli ? [PARTS_LOCAL] : []),
   ].join("\n");
 
 const yomiExample = (library: boolean): string[] => [
@@ -2351,19 +2358,8 @@ async function importedImage(
     throw Error(
       "This import already provides texture.png. Omit the separate surface map.",
     );
-  const store = env.textureStore;
-  if (!store) throw Error("Part texture storage unavailable.");
-  const map = sharedViewMap(store.origin, image.id, image.key);
-  const png = await store.shared(image.key);
-  if (!png) throw Error("Missing published part texture.");
-  const asset = await readMap(png);
-  if (
-    asset.width !== map.width ||
-    asset.height !== map.height ||
-    crc32(asset.data) !== map.checksum
-  )
-    throw Error("Invalid published part texture.");
-  return { asset, url: map.url };
+  const { asset, url } = await publishedTexture(env.textureStore, image);
+  return { asset, url };
 }
 
 async function dispatch(
