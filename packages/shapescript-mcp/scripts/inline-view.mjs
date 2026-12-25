@@ -15,9 +15,11 @@ const style = transformSync(
 const built = join(here, "dist/view-script.js");
 // The final inline module has no further tree-shaking stage. Its longer
 // strings are then kept deflated (pack-strings.mjs): the page is answered as
-// text, by the byte, and a host has a most it will take.
+// text, by the byte, and a host has a most it will take. Strings from 32
+// characters are packed here, not the default 40: more margin under 2.3 MB.
 const script = packStrings(
   readFileSync(built, "utf8").replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""),
+  { least: 32 },
 );
 
 // Inside a <script> element the HTML parser reads two things in the text:

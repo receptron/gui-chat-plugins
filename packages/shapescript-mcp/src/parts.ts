@@ -88,7 +88,21 @@ type Part = {
   terrain?: true;
   /** A shader's subtype. Absent on a shape, and on every record from before. */
   shader?: Shader;
+  /** The part alone, as it was measured when it was published (the report's
+   *  `size` of `example`): what `get_part` answers without building it again
+   *  or reading its file. Written by the server alone, never from what a
+   *  caller sends, and absent on every record from before. */
+  size?: PartSize;
 };
+export type PartSize = [number, number, number];
+/** A size as a build reports one, or nothing: what is kept in a version, and
+ *  what is believed of one read back. Anything else is measured again. */
+export const partSize = (value: unknown): PartSize | undefined =>
+  Array.isArray(value) &&
+  value.length === 3 &&
+  value.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)
+    ? [value[0], value[1], value[2]]
+    : undefined;
 /** The subtypes whose definition is a block of its own keyword, used by that
  *  keyword again: `particles Spray { … }`, `water Surf { … }`. */
 const EFFECTS = ["particles", "water", "clouds"] as const;

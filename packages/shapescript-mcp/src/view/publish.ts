@@ -13,6 +13,11 @@ export type Publication = {
   textureId?: string;
   partTexture?: boolean;
   modelId?: string;
+  /** The model's file is a terrain ZIP, published whole: true for the archive
+   *  of an imported public part (copied by the server: no `modelId` is sent),
+   *  false for one the user uploaded (`modelId`). Absent for a GLB, and from
+   *  a server from before. */
+  partTerrain?: boolean;
   fileId?: string;
   base64?: string;
 };
@@ -221,6 +226,7 @@ export function publishDialog(
   label.append(tr("Title", "タイトル"), title);
   const description = document.createElement("p");
   const map = shape.textures?.["texture.png"];
+  const zip = info.partTerrain;
   description.textContent =
     (info.author
       ? "@" + info.author + " · "
@@ -228,10 +234,12 @@ export function publishDialog(
           "Sign in with X to publish. ",
           "公開にはXでログインしてください。",
         )) +
-    (info.modelId
+    // (One sentence for a GLB and for either archive: the page is close to
+    // its size limit. A server from before says `modelId` alone.)
+    (info.modelId || zip
       ? tr(
-          "Anyone can download the entire GLB or terrain ZIP and view the source.",
-          "GLBまたは地形ZIPの全内容とソースコードが公開されます。",
+          `Anyone can download the ${zip ? "imported part's " : ""}entire ${zip == null ? "GLB or terrain ZIP" : "terrain ZIP, with routing metadata,"} and view the source.`,
+          `${zip ? "部品の" : ""}${zip == null ? "GLBまたは地形ZIP" : "地形ZIP（ルーティング情報を含む）"}の全内容とソースコードが公開されます。`,
         )
       : map
         ? tr(
@@ -435,7 +443,8 @@ export function publishDialog(
       const bridge = typeof host?.callTool === "function" ? host : undefined;
       route = native ? "serverTools" : bridge ? "bridge" : "none";
       if (!native && !bridge) return stop("unavailable");
-      if (info.modelId) args.model_id = info.modelId;
+      // (An imported part's terrain is the server's to copy: never an id.)
+      if (info.modelId && !zip) args.model_id = info.modelId;
       if (map && !info.partTexture) {
         if (info.textureId) args.texture_id = info.textureId;
         else if (info.base64)
