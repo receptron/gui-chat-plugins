@@ -1255,6 +1255,12 @@ its OFL in that directory. Sources from Google Fonts include
 and [Great Vibes](https://github.com/google/fonts/tree/main/ofl/greatvibes).
 See `scripts/font-outlines.py` for regeneration.
 
+To draw these faces in a local still without this server or the network, see
+[Japanese lettering in the still](../shapescript/README.md#japanese-lettering-in-the-still-loadfonts-opt-in)
+in `@gui-chat-plugin/shapescript`: `renderShapeScriptStill`'s opt-in `loadFonts`
+reads the same pages from a directory. Its page tables are a copy of
+`src/fonts.ts`; change both together.
+
 ### Registered terrain
 
 Call `upload_model` once with a terrain ZIP (up to 12 MB) and pass its

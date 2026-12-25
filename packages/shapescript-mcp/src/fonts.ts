@@ -5,6 +5,8 @@ export type FontFetch = (url: string) => Promise<Response>;
 
 // Only these versioned assets, never a user-supplied URL. The Worker reads
 // through its binding and the embedded and standalone players use HTTPS.
+// The page tables below are copied in shapescript's src/render/fonts.ts
+// (the offline still): change both together.
 export async function loadFonts(
   script: string,
   read: FontFetch = (url) => fetch(url),

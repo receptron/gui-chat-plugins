@@ -52,4 +52,15 @@ export {
 } from "./still";
 export type { RenderShapeScriptStillOptions } from "./still";
 export type { StillDrawn, StillRequest } from "./stillScene";
+// Opt-in faces for the still's `text { font "…" }`: `loadFonts` of
+// `renderShapeScriptStill`. Nothing is read unless a caller gives a loader.
+export {
+  fontDirectoryLoader,
+  fontDirectoryReader,
+  fontFilesFor,
+  loadFontFaces,
+  FONT_PAGE_FILE,
+  MAX_FONT_PAGES,
+} from "./fonts";
+export type { FontFaces, FontLoader, FontPageReader } from "./fonts";
 export { renderShapeThumbnail } from "./thumbnail";
