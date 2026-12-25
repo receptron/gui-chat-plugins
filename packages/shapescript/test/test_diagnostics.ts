@@ -34,6 +34,7 @@ import {
   warningKind,
   type ShapeScriptUsage,
 } from "../src/shapescript/diagnostics";
+import { withoutElapsed } from "./sceneInfoParity";
 
 const context = {} as Parameters<typeof executePresentShapeScript>[0];
 
@@ -243,6 +244,59 @@ describe("the budgets a build used", () => {
     assert.ok(usage.drawnVertices.used >= usage.vertices.used);
     assert.ok(usage.vertices.used <= usage.vertices.limit);
     assert.equal(usage.warnings.used, 0);
+  });
+
+  it("are the same of two builds of a script, but for the time each took", () => {
+    const script = `${EVEN}\ncube\ncube { position 2 }`;
+    const first = infoOf(script);
+    const second = infoOf(script);
+    assert.ok(first.usage && second.usage);
+    // The clock's, whatever it said: 0 ms of one build and 1 ms of the other
+    // failed a comparison of the whole of both (Node 22).
+    const slower = {
+      ...second,
+      usage: {
+        ...second.usage,
+        durationMs: {
+          ...second.usage.durationMs,
+          used: first.usage.durationMs.used + 1,
+        },
+      },
+    };
+    assert.notDeepEqual(slower, first);
+    assert.deepEqual(withoutElapsed(slower), withoutElapsed(first));
+    // Only the time is left out: its limit is compared, and every other
+    // budget's use and limit.
+    const { durationMs, ...budgets } = first.usage;
+    const { durationMs: compared, ...others } =
+      withoutElapsed(first).usage ?? first.usage;
+    assert.deepEqual(compared, { limit: durationMs.limit });
+    assert.deepEqual(others, budgets);
+    assert.notDeepEqual(
+      withoutElapsed({
+        ...first,
+        usage: {
+          ...first.usage,
+          durationMs: { ...durationMs, limit: durationMs.limit + 1 },
+        },
+      }),
+      withoutElapsed(first),
+    );
+    assert.notDeepEqual(
+      withoutElapsed({
+        ...first,
+        usage: {
+          ...first.usage,
+          objects: {
+            ...first.usage.objects,
+            used: first.usage.objects.used + 1,
+          },
+        },
+      }),
+      withoutElapsed(first),
+    );
+    // And the info given is as it was.
+    assert.equal(typeof first.usage.durationMs.used, "number");
   });
 
   it("are said from half of one, and not of a model well within them", async () => {

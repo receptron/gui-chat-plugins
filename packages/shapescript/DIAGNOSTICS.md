@@ -59,6 +59,9 @@ code that reads it (a viewer, a filter on a camera's warnings) needs no change.
   half (`USAGE_SAID_FROM`) or more, as in "Budgets used: 36846 of 65536 `motion` formula reads
   (56%)." A model well within every limit is told nothing. Build time is left out unless asked for
   (`{ duration: true }`): it differs from run to run.
+- `durationMs.used` is the only value here that two builds of one script differ in. A test that
+  compares the whole info of two builds leaves it out, and nothing else, with `withoutElapsed`
+  (`test/sceneInfoParity.ts`).
 - A build refused by a limit (`LIMIT_EXCEEDED`) carries the budgets as they stood in
   `error.usage`, and the sentence follows its message.
 
