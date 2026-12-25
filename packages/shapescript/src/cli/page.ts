@@ -23,6 +23,7 @@ import { createModelDisplay } from "../display/instancing";
 import { VIEWER_FOV, createViewerLighting } from "../display/lighting";
 import { createModelPlayback, motionReach } from "../display/playback";
 import { createPostprocess } from "../display/postprocess";
+import { encodeGray16Png, encodeRgbaPng } from "../export/png";
 import { describeWarnings, isMotionWarning } from "../shapescript/diagnostics";
 import { disposeObject3D } from "../shapescript/dispose";
 import {
@@ -40,6 +41,14 @@ import {
   sceneInfoOf,
   type ShapeScriptSceneInfo,
 } from "../shapescript/toThreeJS";
+import {
+  depthLevels,
+  idPicture,
+  inspectionOf,
+  type Inspection,
+  type Pass,
+} from "./passData";
+import { createPasses } from "./passes";
 
 /** What is behind a model whose script names no `background`, as in a still
  *  (`../render/stillPage`): opaque, so a frame is a frame of a movie too. It
@@ -65,12 +74,30 @@ export interface PageOpened {
   warnings: string[];
 }
 
+/** A frame drawn as a pass. */
+export interface PageFrame {
+  /** A PNG data URL. */
+  url: string;
+  /** For `depth`: the depths its brightest and its darkest grey are (see
+   *  `depthLevels`). */
+  depth?: [near: number, far: number];
+}
+
 /** What `./frames` calls. */
 export interface MulmoPage {
   open(job: PageJob): PageOpened;
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
   frame(time: number): string;
+  /** That frame as a pass (`./passes`). `range` is the depths a `depth`
+   *  pass's greys are spread between, in place of the frame's own. */
+  pass(
+    time: number,
+    pass: Pass,
+    range?: readonly [number, number],
+  ): Promise<PageFrame>;
+  /** What is seen of each object in that frame. */
+  inspect(time: number): Inspection;
   close(): void;
 }
 
@@ -100,9 +127,16 @@ function stageWarnings(info: ShapeScriptSceneInfo): string[] {
   return lines;
 }
 
-interface Stage {
-  frame(time: number): string;
+type Stage = Pick<MulmoPage, "frame" | "pass" | "inspect"> & {
   dispose(): void;
+};
+
+/** PNG bytes as a data URL. */
+function pngUrl(bytes: Uint8Array): string {
+  let text = "";
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return `data:image/png;base64,${btoa(text)}`;
 }
 
 /** The viewers' stage (`shapescript-mcp`'s `view/stage.ts`) with nobody at
@@ -305,39 +339,76 @@ function makeStage(job: PageJob): PageOpened & Stage {
   const paper = flat.getContext("2d");
   if (!paper) throw new Error("this browser gives no 2D canvas");
 
+  /** Stands everything as at `asked`, and answers the time that is. */
+  const pose = (asked: number): number => {
+    // A model that stands has no time but 0, as in the viewers.
+    playback?.seek(asked);
+    const time = playback?.time ?? 0;
+    follow(time);
+    detail(camera.position);
+    return time;
+  };
+  /** Draws the scene as it stands, with its overlays or without, and
+   *  answers the frame as it is read: the picture over the paper. */
+  const paint = (time: number, titled: boolean): string => {
+    if (fx && shutter)
+      fx.render(scene, camera, time, {
+        pose: shutter.pose,
+        since: shotStartAt(shutter.cuts, time),
+      });
+    else if (fx) fx.render(scene, camera, time);
+    else renderer.render(scene, camera);
+    if (titled && labels.length) {
+      for (const label of labels) label(time);
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      try {
+        renderer.render(titles, screen);
+      } finally {
+        renderer.autoClear = auto;
+      }
+    }
+    // (Read in the task it was drawn in.)
+    paper.fillStyle = PAPER;
+    paper.fillRect(0, 0, flat.width, flat.height);
+    paper.drawImage(renderer.domElement, 0, 0);
+    return flat.toDataURL("image/png");
+  };
+  const passes = createPasses({ renderer, scene, camera, source: model });
+  const { width, height } = job;
+
   return {
     duration: playback?.duration ?? 0,
     warnings,
-    frame(asked) {
-      // A model that stands has no time but 0, as in the viewers.
-      playback?.seek(asked);
-      const time = playback?.time ?? 0;
-      follow(time);
-      detail(camera.position);
-      if (fx && shutter)
-        fx.render(scene, camera, time, {
-          pose: shutter.pose,
-          since: shotStartAt(shutter.cuts, time),
-        });
-      else if (fx) fx.render(scene, camera, time);
-      else renderer.render(scene, camera);
-      if (labels.length) {
-        for (const label of labels) label(time);
-        const auto = renderer.autoClear;
-        renderer.autoClear = false;
-        try {
-          renderer.render(titles, screen);
-        } finally {
-          renderer.autoClear = auto;
-        }
+    frame: (asked) => paint(pose(asked), true),
+    async pass(asked, pass, range) {
+      const time = pose(asked);
+      if (pass === "lighting") {
+        let url = "";
+        passes.lighting(() => (url = paint(time, false)));
+        return { url };
       }
-      // (Read in the task it was drawn in.)
-      paper.fillStyle = PAPER;
-      paper.fillRect(0, 0, flat.width, flat.height);
-      paper.drawImage(renderer.domElement, 0, 0);
-      return flat.toDataURL("image/png");
+      if (pass === "object-id") {
+        const picture = idPicture(passes.ids().ids);
+        return { url: pngUrl(await encodeRgbaPng(picture, width, height)) };
+      }
+      const bytes = passes.data(pass);
+      if (pass !== "depth")
+        return { url: pngUrl(await encodeRgbaPng(bytes, width, height)) };
+      const depths = new Float32Array(bytes.buffer, 0, width * height);
+      const { levels, near, far } = depthLevels(depths, range);
+      return {
+        url: pngUrl(await encodeGray16Png(levels, width, height)),
+        depth: [near, far],
+      };
+    },
+    inspect(asked) {
+      const time = pose(asked);
+      const { entries, ids } = passes.ids();
+      return inspectionOf(entries, ids, width, height, time);
     },
     dispose() {
+      passes.dispose();
       for (const ink of inks) ink.dispose();
       fx?.dispose();
       playback?.dispose();
@@ -366,6 +437,14 @@ const page: MulmoPage = {
   frame(time) {
     if (!stage) throw new Error("there is no model on the stage");
     return stage.frame(time);
+  },
+  pass(time, pass, range) {
+    if (!stage) throw new Error("there is no model on the stage");
+    return stage.pass(time, pass, range);
+  },
+  inspect(time) {
+    if (!stage) throw new Error("there is no model on the stage");
+    return stage.inspect(time);
   },
   close() {
     stage?.dispose();

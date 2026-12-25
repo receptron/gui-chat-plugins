@@ -17,11 +17,19 @@ Needs Node.js 22 or later (`node --version`). Take the first that works:
 2. npm, in the workspace (not global): `npm install @gui-chat-plugin/shapescript@latest`, then the same.
 3. The kit, without npm: `get_mulmo3d_cli` lists `mulmo3d.mjs` and `SKILL.md` with a URL, byte count and SHA-256 each. Save the file from its URL, or in chunks with `file` and `offset` (follow `next`). Verify the byte count and SHA-256 before running it. Never paste the bundle into the conversation.
 
+Then `npx --no-install mulmo3d doctor --json` says what this machine has of what the commands need (add `--fonts <dir>` to check font pages), and `mulmo3d setup` how to install what is missing, changing nothing. `mulmo3d setup --install` installs the browser (below). `mulmo3d docs [topic]` and `mulmo3d examples [topic]` show the command's own documentation and example scripts, offline.
+
 The examples below use the npm form. With the kit, write `node /path/to/mulmo3d.mjs` for `npx --no-install mulmo3d`. `check` and `audio` need nothing else. A connected server alone is not local execution.
 
 ## Browser
 
-`render` draws in headless Chromium through Puppeteer 25, found beside the CLI or in the directory you run it from. It needs WebGL 2: the CLI tries the GPU, then software rendering by itself.
+`render` and `inspect` draw in headless Chromium through Puppeteer 25. It needs WebGL 2: the CLI tries the GPU, then software rendering by itself.
+
+```sh
+npx --no-install mulmo3d setup --install
+```
+
+That installs Puppeteer 25 and Chrome Headless Shell into a directory of their own (`MULMO3D_HOME`, or `~/.mulmo3d`), not into the workspace or globally. It does not install FFmpeg. `setup` without `--install` only says what is missing. By hand, a Puppeteer beside the CLI or in the directory you run it from is found too:
 
 ```sh
 npm install puppeteer@25                 # in the workspace
@@ -38,12 +46,19 @@ Always try that tiny frame before a larger one or a sequence. If it fails, read 
 npx --no-install mulmo3d check scene.shape --json
 npx --no-install mulmo3d render scene.shape --time 0 --width 640 --height 360 -o opening.png
 npx --no-install mulmo3d render scene.shape --times 3.99,4,4.01 -o cut-frames
+npx --no-install mulmo3d render scene.shape --time 0 --pass depth -o depth.png
+npx --no-install mulmo3d inspect scene.shape --time 0 --json
+npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
 npx --no-install mulmo3d audio scene.shape -o mix.wav
 ```
 
 `check` exits 0 when the script builds, and an error names its line. Fix errors, then motion warnings. For a switch, use keys with `ease hold`. For repeating particles, keep each one hidden across the reset. For a smooth fast movement, increase only its sampling steps, within the scene budget. Informational notes alone require no retry.
 
-Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.
+Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth` (16-bit grey, nearer the brighter; add `--depth-range near,far` so several frames share one scale), `normals`, `object-id` (each named object in its own colour), `shadows` (needs a `light` with `shadow true`) or `lighting`. `inspect --time T --json` draws that frame in the same browser and lists every object with its `name`, `pixels`, `coverage`, `visible` and `bbox`: use it to find a named part that is hidden, off-screen or too small. Name the parts you want to tell apart.
+
+When a scene is slow, run `benchmark` before simplifying. It times the build in Node, the browser's startup, the first frame and each frame after it apart, and `bottleneck` names the phase that costs most, with `advice`. Act on that phase: a costly `startup` or `firstFrame` is paid once a command, so ask for several frames in one command; costly `frames` want a smaller frame or less drawn. Compare runs on the same machine only. Without a browser the answer is partial: `ok` is `false`, the build is timed, `render` and `bottleneck` are `null`, `renderError` says why, and it exits 1. Do not read a bottleneck into that: install the browser and run it again.
+
+For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.
 
 The CLI draws from the script alone: it does not load a `vrm`, a `model` or a `texture` file. Those appear only in the user's View, so say that you have not seen them.
 

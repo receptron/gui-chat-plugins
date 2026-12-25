@@ -27,21 +27,20 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/** `width` × `height` RGBA pixels (a byte each, row by row, the first row
- *  first in the file) as a PNG. */
-export async function encodeRgbaPng(
-  pixels: Uint8Array | Uint8ClampedArray,
+/** Rows of `stride` bytes as a PNG of `depth` bits a sample and the colour
+ *  type `kind` (0 grey, 6 RGBA). */
+async function encodePng(
+  rows: Uint8Array | Uint8ClampedArray,
+  stride: number,
   width: number,
   height: number,
+  depth: number,
+  kind: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const stride = width * 4;
   // Each row begins with the byte that says it is not filtered.
   const raw = new Uint8Array((stride + 1) * height);
   for (let y = 0; y < height; y++)
-    raw.set(
-      pixels.subarray(y * stride, (y + 1) * stride),
-      y * (stride + 1) + 1,
-    );
+    raw.set(rows.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
   const packed = new Uint8Array(
     await new Response(
       new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate")),
@@ -51,7 +50,7 @@ export async function encodeRgbaPng(
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  header.set([8, 6, 0, 0, 0], 8); // 8 bits, RGBA, no interlace
+  header.set([depth, kind, 0, 0, 0], 8); // no interlace
   const parts = [
     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk("IHDR", header),
@@ -65,4 +64,31 @@ export async function encodeRgbaPng(
     at += part.length;
   }
   return out;
+}
+
+/** `width` × `height` RGBA pixels (a byte each, row by row, the first row
+ *  first in the file) as a PNG. */
+export function encodeRgbaPng(
+  pixels: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return encodePng(pixels, width * 4, width, height, 8, 6);
+}
+
+/** `width` × `height` grey values of 16 bits each (row by row, the first row
+ *  first in the file) as a PNG: what 8 bits are too few for (a depth). */
+export function encodeGray16Png(
+  values: Uint16Array,
+  width: number,
+  height: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  // (A PNG's samples are the high byte first.)
+  const bytes = new Uint8Array(values.length * 2);
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i] as number;
+    bytes[i * 2] = value >> 8;
+    bytes[i * 2 + 1] = value & 0xff;
+  }
+  return encodePng(bytes, width * 2, width, height, 16, 0);
 }

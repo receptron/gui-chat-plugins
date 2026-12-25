@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.20.0
+
+The `mulmo3d` command. See the README, "Command line: `mulmo3d`".
+
+- Add `mulmo3d render --pass depth|normals|object-id|shadows|lighting`: each frame as one pass in place of the picture. `depth` is 16-bit grey with its nearest and farthest printed beside the file; `--depth-range near,far` gives the frames of `--times` one scale.
+- Add `mulmo3d inspect scene.shape [--time 1] [--json]`: what is seen of each named object in that frame (its id, its colour in the object-id pass, pixels, coverage, box), with the objects not seen listed too. It draws in the browser `render` uses and writes nothing.
+- Add `mulmo3d benchmark scene.shape [--times 0,1,2] [--json]`: the build in Node, the browser's startup, the first frame and each frame after it timed apart, with counts, memory and a `bottleneck` with advice. It writes nothing; where no frame can be drawn the answer is partial (`ok: false`, `renderError`, exit 1).
+- Add `mulmo3d doctor [--json] [--fonts dir]` (what this machine has of what the commands need) and `mulmo3d setup` (how to install the rest, changing nothing). `setup --install` puts Puppeteer 25 and Chrome Headless Shell in a directory of their own, `MULMO3D_HOME` or `~/.mulmo3d`, which `render`, `inspect`, `movie` and `benchmark` then find. FFmpeg is installed by hand.
+- Add `mulmo3d docs [topic]` and `mulmo3d examples [topic]`: the documentation and example scripts, offline.
+- The help and the skill name `mulmo3d setup --install` for a missing browser, and keep `movie` for when a video file is explicitly asked for.
+
 ## 8.19.0
 
 - Add the `mulmo3d` command (`bin`, `dist/mulmo3d.mjs`: one ES module for Node 22 or later, with the engine inside). `mulmo3d check scene.shape --json` builds a script and prints its errors with their line, its counts, a memory estimate, its duration and its motion warnings, the material ones first; `mulmo3d audio scene.shape -o audio.wav` renders its sound. Both run offline with nothing else installed. `mulmo3d render` (`--time 1 -o frame.png`, or `--times 0,1,2 -o frames`) and `mulmo3d movie` (`--fps`, `--start`, `--end`, `-o movie.mp4`, with the sound cut to the frames) draw in a headless Chromium through the optional `puppeteer` 25; `movie` also needs `ffmpeg`. `--width`, `--height`, and `--fonts <dir>` for local font pages. An existing file is never overwritten. See the README, "Command line: `mulmo3d`".

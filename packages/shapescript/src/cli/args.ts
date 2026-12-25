@@ -1,6 +1,8 @@
 // The `mulmo3d` command line, read: which command, which file, and its
 // options, each checked before anything is built or written.
 
+import { PASSES, type Pass } from "./passData";
+
 /** A command line that cannot be run as written: exit code 2. */
 export class UsageError extends Error {
   override name = "UsageError";
@@ -11,8 +13,29 @@ export class CliError extends Error {
   override name = "CliError";
 }
 
-export const COMMANDS = ["check", "render", "movie", "audio"] as const;
+export const COMMANDS = [
+  "check",
+  "render",
+  "movie",
+  "audio",
+  "inspect",
+  "benchmark",
+] as const;
 export type Command = (typeof COMMANDS)[number];
+
+/** Commands that are not about one `.shape` file: each word, and the module
+ *  (./doctor, ./docs) that reads the rest of its line itself. */
+export const GROUPS = {
+  doctor: "doctor",
+  setup: "doctor",
+  docs: "docs",
+  examples: "docs",
+} as const;
+export type GroupCommand = keyof typeof GROUPS;
+
+export const isGroupCommand = (
+  word: string | undefined,
+): word is GroupCommand => word !== undefined && Object.hasOwn(GROUPS, word);
 
 export interface CliOptions {
   command: Command;
@@ -29,6 +52,10 @@ export interface CliOptions {
   height: number;
   /** A directory of font pages (`fontDirectoryLoader`). */
   fonts?: string;
+  /** render: what to draw each frame as, in place of the picture. */
+  pass?: Pass;
+  /** render --pass depth: the depths its greys are spread between. */
+  depthRange?: [near: number, far: number];
 }
 
 export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) file
@@ -37,8 +64,15 @@ Usage:
   mulmo3d check scene.shape [--json]
   mulmo3d render scene.shape --time 1 -o frame.png
   mulmo3d render scene.shape --times 0,1,2 -o frames
+  mulmo3d render scene.shape --pass depth --time 1 -o depth.png
+  mulmo3d inspect scene.shape [--time 1] [--json]
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
+  mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
+  mulmo3d doctor [--json] [--fonts dir]
+  mulmo3d setup [--install]
+  mulmo3d docs [topic]
+  mulmo3d examples [topic]
 
 Commands:
   check   Build the script and report it: errors with their line, counts,
@@ -46,35 +80,74 @@ Commands:
   render  Draw one frame as a PNG (--time), or several into a directory
           (--times, as frame-0001.png …).
   movie   Draw every frame from --start to --end (the motion's length by
-          default) and encode an MP4, with the model's sound.
+          default) and encode an MP4, with the model's sound. An export:
+          only when a video file is explicitly asked for.
   audio   Render the model's sound (its jingle and recorded lines) as a WAV.
+  inspect Say what is seen of each named object in the frame at --time: its
+          id, the pixels it is the nearest surface in, their box, and its
+          colour in the object-id pass. Objects not seen are listed too.
+  benchmark
+          Time the script: its build in Node, the browser's startup, the first
+          frame and each frame after it (at --times), with memory, counts and
+          what takes longest. Writes nothing.
+  doctor  Say what this machine has of what the commands need: Node,
+          puppeteer and its Chromium, WebGL 2, ffmpeg, and the font pages of
+          --fonts.
+  setup   Say how to install what is missing, and change nothing. With
+          --install, put Puppeteer 25 and Chrome Headless Shell in a directory
+          of their own: MULMO3D_HOME, or ~/.mulmo3d. FFmpeg is not installed:
+          that is done by hand.
+  docs    Show the documentation, or one topic of it.
+  examples
+          Show example scripts, or those of one topic.
 
 Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
-  --json               check: answer as JSON.
+  --pass <name>        render: draw each frame as one of
+                         depth      16-bit grey, nearer the brighter, spread
+                                    between the frame's nearest and farthest
+                                    (printed beside the file); 0 is nothing
+                         normals    camera-space normals, as n / 2 + 0.5
+                         object-id  each named object in its own colour
+                         shadows    white in the light, black in shadow
+                         lighting   the frame with every lit surface white
+  --depth-range <near>,<far>
+                       render --pass depth: the depths the greys are spread
+                       between, so the frames of --times share one scale.
+  --json               check, inspect, benchmark, doctor: answer as JSON.
   -h, --help           Show this help.
 
-check and audio need nothing but Node 22 or later. render and movie need
-puppeteer 25 and its Chromium (npm install puppeteer); movie also needs ffmpeg
-on the PATH.
+check and audio need nothing but Node 22 or later. render, inspect, movie and
+benchmark's frames need Puppeteer 25 and a browser: mulmo3d setup --install
+installs both (see setup above). movie also needs ffmpeg on the PATH,
+installed by hand. A video file is an export: run movie only when one is
+explicitly asked for, and look at a scene with render.
+
+An agent starts with mulmo3d docs and mulmo3d examples, for the language and
+the commands, and with mulmo3d doctor, then setup --install where a browser
+is missing.
 `;
 
 /** Which options take a value, and which commands take each. */
 const VALUED: Record<string, readonly Command[]> = {
   output: ["render", "movie", "audio"],
-  time: ["render"],
-  times: ["render"],
+  time: ["render", "inspect"],
+  times: ["render", "benchmark"],
   fps: ["movie"],
   start: ["movie", "audio"],
   end: ["movie", "audio"],
-  width: ["render", "movie"],
-  height: ["render", "movie"],
+  width: ["render", "movie", "inspect", "benchmark"],
+  height: ["render", "movie", "inspect", "benchmark"],
   fonts: COMMANDS,
+  pass: ["render"],
+  "depth-range": ["render"],
 };
-const FLAGS: Record<string, readonly Command[]> = { json: ["check"] };
+const FLAGS: Record<string, readonly Command[]> = {
+  json: ["check", "inspect", "benchmark"],
+};
 
 /** The longest motion the engine plays, in seconds. */
 const MOST_SECONDS = 300;
@@ -158,7 +231,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
 
   const text = (name: string): string | undefined => values.get(name);
   const out = text("output");
-  if (command !== "check" && out === undefined)
+  if (VALUED.output?.includes(command) && out === undefined)
     throw new UsageError(`${command} needs -o <path>`);
 
   const options: CliOptions = {
@@ -192,6 +265,16 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError("--fps is from 1 to 60");
   }
 
+  const timesOf = (given: string): number[] => {
+    const times = given.split(",").map((one) => secondsOf("times", one));
+    if (times.length > MOST_TIMES)
+      throw new UsageError(`--times takes at most ${MOST_TIMES} times`);
+    return times;
+  };
+  if (command === "benchmark") {
+    const times = text("times");
+    if (times !== undefined) options.times = timesOf(times);
+  }
   if (command === "render") {
     const time = text("time");
     const times = text("times");
@@ -202,10 +285,41 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       if (!/\.png$/i.test(out ?? ""))
         throw new UsageError("render --time writes a .png file: -o frame.png");
     } else {
-      options.times = times.split(",").map((one) => secondsOf("times", one));
-      if (options.times.length > MOST_TIMES)
-        throw new UsageError(`--times takes at most ${MOST_TIMES} times`);
+      options.times = timesOf(times);
     }
+  }
+  if (command === "render") {
+    const pass = text("pass");
+    if (pass !== undefined) {
+      if (!(PASSES as readonly string[]).includes(pass))
+        throw new UsageError(
+          `unknown --pass "${pass}" (one of ${PASSES.join(", ")})`,
+        );
+      options.pass = pass as Pass;
+    }
+    const range = text("depth-range");
+    if (range !== undefined) {
+      if (options.pass !== "depth")
+        throw new UsageError("--depth-range goes with --pass depth");
+      const [near, far, extra] = range
+        .split(",")
+        .map((one) => numberOf("depth-range", one));
+      if (
+        near === undefined ||
+        far === undefined ||
+        extra !== undefined ||
+        near < 0 ||
+        far <= near
+      )
+        throw new UsageError(
+          "--depth-range is two depths, the nearer first: --depth-range 2,10",
+        );
+      options.depthRange = [near, far];
+    }
+  }
+  if (command === "inspect") {
+    const time = text("time");
+    options.time = time === undefined ? 0 : secondsOf("time", time);
   }
   if (command === "movie") {
     if (!/\.mp4$/i.test(out ?? ""))

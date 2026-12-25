@@ -112,10 +112,17 @@ function failureOf(script: string, cause: unknown): CheckFailed {
   };
 }
 
-/** The model of a script, without its pictures. Throws a `ScriptError`. */
-export function buildScene(script: string, fonts?: FontFaces): THREE.Group {
+/** The model of a script, without its pictures. Throws a `ScriptError`.
+ *  `parsed` is told when the script is read and the model not yet made. */
+export function buildScene(
+  script: string,
+  fonts?: FontFaces,
+  parsed?: () => void,
+): THREE.Group {
   try {
-    return astToThreeJS(parseShapeScript(script), {
+    const ast = parseShapeScript(script);
+    parsed?.();
+    return astToThreeJS(ast, {
       drawTextures: false,
       ...(fonts ? { fonts } : {}),
     });
@@ -162,7 +169,7 @@ function geometryBytes(model: THREE.Object3D): number {
 }
 
 /** The JavaScript heap and the array buffers of this process, in bytes. */
-function heldBytes(): number {
+export function heldBytes(): number {
   const { heapUsed, arrayBuffers } = process.memoryUsage();
   return heapUsed + arrayBuffers;
 }
@@ -177,55 +184,61 @@ export function checkScript(script: string, fonts?: FontFaces): CheckResult {
     throw error;
   }
   try {
-    const info = sceneInfoOf(model);
-    const report = shapeReportOf(model);
-    const motion = info.motionWarnings ?? [];
-    const kept = [
-      ...motion.filter((each) => each.severity === "warning"),
-      ...motion.filter((each) => each.severity !== "warning"),
-    ].slice(0, MOST_MOTION_WARNINGS);
-    // A motion warning is said once, as data: not among the sentences too.
-    const rest = motion.length
-      ? info.warnings.filter((each) => !isMotionWarning(each))
-      : info.warnings;
-    const omitted = (info.omittedWarnings ?? []).filter(
-      (each) => !motion.length || !isMotionWarning(each.like),
-    );
-    const { usage } = info;
-    const duration = animationOf(model)?.duration ?? 0;
-    const estimatedBytes = geometryBytes(model);
-    const measuredBuildBytes = Math.max(0, heldBytes() - before);
-    return {
-      ok: true,
-      duration,
-      size: report.size,
-      counts: {
-        meshes: report.meshes,
-        paths: report.paths,
-        triangles: report.triangles,
-        ...(usage
-          ? {
-              objects: usage.objects.used,
-              vertices: usage.vertices.used,
-              drawnVertices: usage.drawnVertices.used,
-            }
-          : {}),
-      },
-      memory: { estimatedBytes, measuredBuildBytes },
-      sound:
-        info.jingle !== undefined ||
-        (info.dialogue?.lines.some((line) => lineAudioOf(line) !== undefined) ??
-          false),
-      warnings: report.warnings,
-      notRendered: rest.length ? describeWarnings(rest, { omitted }) : [],
-      motionWarnings: kept,
-      motionWarningsOmitted: motion.length - kept.length,
-      ...(usage ? { usage } : {}),
-      logs: info.logs,
-    };
+    return reportScene(model, before);
   } finally {
     disposeObject3D(model);
   }
+}
+
+/** What a built model comes to. `before` is `heldBytes()` from before it
+ *  was built. The model is the caller's to release. */
+export function reportScene(model: THREE.Group, before: number): CheckPassed {
+  const info = sceneInfoOf(model);
+  const report = shapeReportOf(model);
+  const motion = info.motionWarnings ?? [];
+  const kept = [
+    ...motion.filter((each) => each.severity === "warning"),
+    ...motion.filter((each) => each.severity !== "warning"),
+  ].slice(0, MOST_MOTION_WARNINGS);
+  // A motion warning is said once, as data: not among the sentences too.
+  const rest = motion.length
+    ? info.warnings.filter((each) => !isMotionWarning(each))
+    : info.warnings;
+  const omitted = (info.omittedWarnings ?? []).filter(
+    (each) => !motion.length || !isMotionWarning(each.like),
+  );
+  const { usage } = info;
+  const duration = animationOf(model)?.duration ?? 0;
+  const estimatedBytes = geometryBytes(model);
+  const measuredBuildBytes = Math.max(0, heldBytes() - before);
+  return {
+    ok: true,
+    duration,
+    size: report.size,
+    counts: {
+      meshes: report.meshes,
+      paths: report.paths,
+      triangles: report.triangles,
+      ...(usage
+        ? {
+            objects: usage.objects.used,
+            vertices: usage.vertices.used,
+            drawnVertices: usage.drawnVertices.used,
+          }
+        : {}),
+    },
+    memory: { estimatedBytes, measuredBuildBytes },
+    sound:
+      info.jingle !== undefined ||
+      (info.dialogue?.lines.some((line) => lineAudioOf(line) !== undefined) ??
+        false),
+    warnings: report.warnings,
+    notRendered: rest.length ? describeWarnings(rest, { omitted }) : [],
+    motionWarnings: kept,
+    motionWarningsOmitted: motion.length - kept.length,
+    ...(usage ? { usage } : {}),
+    logs: info.logs,
+  };
 }
 
 /** A failure as lines a person or an editor reads: `file:line:column`. */
@@ -240,7 +253,7 @@ export function describeFailure(file: string, failed: CheckFailed): string {
   return [failed.error, ...failed.related].map(one).join("\n");
 }
 
-const megabytes = (bytes: number): string =>
+export const megabytes = (bytes: number): string =>
   bytes < 1024 * 1024
     ? `${Math.max(1, Math.round(bytes / 1024))} KB`
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

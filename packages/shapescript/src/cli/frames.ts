@@ -9,11 +9,14 @@
 // browser is started with its sandbox and no flag that weakens it.
 //
 // NODE-ONLY.
+import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FontFaces } from "../render/fonts";
 import type { MulmoPage, PageJob, PageOpened } from "./page";
+import type { Inspection, Pass } from "./passData";
 
 /** The page's script: put here by the command's build (esbuild `define`). */
 declare const __MULMO_PAGE__: string;
@@ -32,14 +35,36 @@ export interface FramesOptions {
   onWarning?: (message: string) => void;
 }
 
+/** A frame drawn as a pass (`./passes`). */
+export interface PassFrame {
+  png: Uint8Array;
+  /** For `depth`: the depths its brightest and its darkest grey are. */
+  depth?: [near: number, far: number];
+}
+
+/** What of a frame is not its picture. */
+export interface FrameViews {
+  /** The frame at `time` as a pass, the model as it stands then. `range` is
+   *  the depths a `depth` pass's greys are spread between, in place of the
+   *  frame's own nearest and farthest. */
+  pass(
+    time: number,
+    pass: Pass,
+    range?: readonly [number, number],
+  ): Promise<PassFrame>;
+  /** What is seen of each object of the model in the frame at `time`. */
+  inspect(time: number): Promise<Inspection>;
+}
+
 /** Thrown where this machine cannot draw at all: no Puppeteer, no Chromium,
  *  or a Chromium with no WebGL. Not a fault of the script. */
 export class FramesUnavailableError extends Error {}
 
 const INSTALL_HINT =
-  "render and movie need Puppeteer 25 and a Chromium: run `npm install puppeteer` " +
-  "where you run mulmo3d (it downloads a browser), or set PUPPETEER_EXECUTABLE_PATH " +
-  "to a Chrome or Chromium already on this machine";
+  "render and movie need Puppeteer 25 and a Chromium: run `mulmo3d setup --install` " +
+  "(its own copy of both, outside your project), or `npm install puppeteer` where you " +
+  "run mulmo3d, or set PUPPETEER_EXECUTABLE_PATH to a Chrome or Chromium already on " +
+  "this machine (`mulmo3d doctor` says what is found)";
 
 // `.invalid` is reserved (RFC 2606): it can never become a real host.
 const ORIGIN = "https://mulmo3d.invalid";
@@ -77,47 +102,183 @@ function launcherOf(loaded: unknown): Puppeteer | null {
   return has(inner) ? inner : null;
 }
 
-/** Puppeteer from where this file is, then from where the command is run:
- *  the one file may be anywhere, and the user installs beside their work. */
-async function loadPuppeteer(): Promise<Puppeteer> {
+/** Where to look, instead of this process's own. */
+export interface RuntimeWhere {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** The directory `mulmo3d setup --install` keeps its own Puppeteer and
+ *  browser in: the user's, and no project's. */
+export function runtimeDirectory(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(
+    env.MULMO3D_HOME || path.join(homedir(), ".mulmo3d"),
+    "runtime",
+  );
+}
+
+/** What `setup` writes there once its browser is in: `{ executablePath }`. */
+export const RUNTIME_RECORD = "runtime.json";
+
+/** The browser `setup` installed, where it is still there. */
+function setupBrowser(env: NodeJS.ProcessEnv): string | null {
   try {
-    const found = launcherOf(await import("puppeteer"));
-    if (found) return found;
-  } catch {
-    // Not beside this file.
-  }
-  try {
-    const here = createRequire(
-      pathToFileURL(path.join(process.cwd(), "mulmo3d.js")),
+    const record: unknown = JSON.parse(
+      readFileSync(path.join(runtimeDirectory(env), RUNTIME_RECORD), "utf8"),
     );
-    const entry = pathToFileURL(here.resolve("puppeteer")).href;
-    const found = launcherOf(await import(entry));
-    if (found) return found;
+    const file = (record as { executablePath?: unknown } | null)
+      ?.executablePath;
+    return typeof file === "string" && isFile(file) ? file : null;
   } catch {
-    // Not there either.
+    return null;
+  }
+}
+
+const isFile = (file: string): boolean => {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** A browser to try, and who named it. Without a path it is the one
+ *  Puppeteer finds by itself (its own download). */
+export interface BrowserChoice {
+  from: "PUPPETEER_EXECUTABLE_PATH" | "puppeteer" | "setup";
+  executablePath?: string;
+}
+
+export interface Runtime {
+  puppeteer: Puppeteer;
+  /** Where Puppeteer was found: beside this file, where the command is run,
+   *  or in `setup`'s directory. */
+  from: "package" | "project" | "setup";
+  /** The file it was loaded from. */
+  entry: string;
+  /** The browsers to try, in order. */
+  browsers: BrowserChoice[];
+  /** A PUPPETEER_EXECUTABLE_PATH that names no file: not used. */
+  brokenPath?: string;
+}
+
+/**
+ * The Puppeteer and the browsers `render` and `movie` draw with. Puppeteer
+ * is looked for beside this file, then where the command is run (the one
+ * file may be anywhere, and the user installs beside their work), then in
+ * `setup`'s directory. The browser is PUPPETEER_EXECUTABLE_PATH where that
+ * names a file; otherwise Puppeteer's own, then `setup`'s. A path that names
+ * no file is not handed to Puppeteer, which would only fail on it: `setup`'s
+ * browser is drawn with instead, where there is one.
+ *
+ * Throws `FramesUnavailableError` where there is no Puppeteer.
+ */
+export async function resolveRuntime(
+  where: RuntimeWhere = {},
+): Promise<Runtime> {
+  const env = where.env ?? process.env;
+  const places: [Runtime["from"], string][] = [
+    ["package", import.meta.url],
+    [
+      "project",
+      pathToFileURL(path.join(where.cwd ?? process.cwd(), "mulmo3d.js")).href,
+    ],
+    [
+      "setup",
+      pathToFileURL(path.join(runtimeDirectory(env), "mulmo3d.js")).href,
+    ],
+  ];
+  for (const [from, place] of places) {
+    try {
+      const entry = createRequire(place).resolve("puppeteer");
+      const puppeteer = launcherOf(await import(pathToFileURL(entry).href));
+      if (!puppeteer) continue;
+      const browsers: BrowserChoice[] = [];
+      const asked = env.PUPPETEER_EXECUTABLE_PATH;
+      const broken = asked !== undefined && asked !== "" && !isFile(asked);
+      if (asked && !broken)
+        browsers.push({
+          from: "PUPPETEER_EXECUTABLE_PATH",
+          executablePath: asked,
+        });
+      // (Puppeteer reads the variable too: left to itself it would start
+      // the broken path.)
+      else if (!broken) browsers.push({ from: "puppeteer" });
+      const installed = setupBrowser(env);
+      if (installed && installed !== asked)
+        browsers.push({ from: "setup", executablePath: installed });
+      return {
+        puppeteer,
+        from,
+        entry,
+        browsers,
+        ...(broken ? { brokenPath: asked } : {}),
+      };
+    } catch {
+      // Not there.
+    }
   }
   throw new FramesUnavailableError(INSTALL_HINT);
 }
 
-async function launch(
-  puppeteer: Puppeteer,
-  args: readonly string[],
-): Promise<Browser> {
-  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  try {
-    return await puppeteer.launch({
-      headless: true,
-      timeout: LAUNCH_TIMEOUT_MS,
-      protocolTimeout: PROTOCOL_TIMEOUT_MS,
-      args: [...args],
-      ...(executablePath ? { executablePath } : {}),
-    });
-  } catch (error) {
-    throw new FramesUnavailableError(
-      `${INSTALL_HINT} (the browser did not start: ${messageOf(error)})`,
-      { cause: error },
-    );
+/** A browser that started, and how it was asked for its graphics. */
+export interface Started extends BrowserChoice {
+  args: readonly string[];
+}
+
+/**
+ * Starts the runtime's browsers in turn, each as it comes and then with its
+ * software renderer, until `attempt` answers something other than null (a
+ * null is "no WebGL here"), and closes each. What `attempt` throws is
+ * thrown: only a browser that does not start is passed over.
+ *
+ * Throws `FramesUnavailableError` where none started or none had WebGL.
+ */
+export async function withBrowser<T>(
+  runtime: Runtime,
+  attempt: (browser: Browser, started: Started) => Promise<T | null>,
+): Promise<T> {
+  const broken = runtime.brokenPath
+    ? `PUPPETEER_EXECUTABLE_PATH names ${runtime.brokenPath}, which is not a file: unset it or correct it. `
+    : "";
+  let failed: unknown;
+  let started = false;
+  for (const choice of runtime.browsers) {
+    for (const args of GRAPHICS) {
+      let browser: Browser;
+      try {
+        browser = await runtime.puppeteer.launch({
+          headless: choice.from === "setup" ? "shell" : true,
+          timeout: LAUNCH_TIMEOUT_MS,
+          protocolTimeout: PROTOCOL_TIMEOUT_MS,
+          args: [...args],
+          ...(choice.executablePath
+            ? { executablePath: choice.executablePath }
+            : {}),
+        });
+      } catch (error) {
+        failed = error;
+        break;
+      }
+      started = true;
+      try {
+        const got = await attempt(browser, { ...choice, args });
+        if (got !== null) return got;
+      } finally {
+        // A browser that will not close must not replace what happened.
+        await browser.close().catch(() => undefined);
+      }
+    }
   }
+  if (started)
+    throw new FramesUnavailableError(
+      `${broken}this machine's Chromium gives no WebGL 2, with its GPU or its software renderer: ` +
+        "render and movie need one that does (set PUPPETEER_EXECUTABLE_PATH to another Chrome)",
+    );
+  throw new FramesUnavailableError(
+    `${broken}${INSTALL_HINT}${failed === undefined ? "" : ` (the browser did not start: ${messageOf(failed)})`}`,
+    failed === undefined ? undefined : { cause: failed },
+  );
 }
 
 /** The page with its script run, or null where this browser gives no WebGL
@@ -198,60 +359,91 @@ function checkSize(width: number, height: number): void {
  */
 export async function withFrames(
   options: FramesOptions,
-  use: (draw: (time: number) => Promise<Uint8Array>) => Promise<void>,
+  use: (
+    draw: (time: number) => Promise<Uint8Array>,
+    views: FrameViews,
+  ) => Promise<void>,
 ): Promise<void> {
   const { script, width, height, fonts } = options;
   checkSize(width, height);
   const warn =
     options.onWarning ??
     ((message: string) => void process.stderr.write(`warning: ${message}\n`));
-  const puppeteer = await loadPuppeteer();
+  const runtime = await resolveRuntime();
+  if (runtime.brokenPath && runtime.browsers.length)
+    warn(
+      `PUPPETEER_EXECUTABLE_PATH names ${runtime.brokenPath}, which is not a file: drawing with the browser of mulmo3d setup instead`,
+    );
 
-  for (const args of GRAPHICS) {
-    const browser = await launch(puppeteer, args);
+  await withBrowser(runtime, async (browser) => {
+    const page = await openPage(browser);
+    if (!page) return null;
+    await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    const job: PageJob = {
+      script,
+      width,
+      height,
+      ...(fonts ? { fonts } : {}),
+    };
+    let opened: PageOpened;
     try {
-      const page = await openPage(browser);
-      if (!page) continue;
-      await page.setViewport({ width, height, deviceScaleFactor: 1 });
-      const job: PageJob = {
-        script,
-        width,
-        height,
-        ...(fonts ? { fonts } : {}),
-      };
-      let opened: PageOpened;
-      try {
-        opened = await page.evaluate(
-          (asked) =>
-            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.open(asked),
-          job,
-        );
-      } catch (error) {
-        throw explained(error);
-      }
-      for (const warning of opened.warnings) warn(warning);
-
-      const head = "data:image/png;base64,";
-      await use(async (time) => {
-        if (!Number.isFinite(time))
-          throw new Error(`a frame's time must be a number, not ${time}`);
-        const url = await page.evaluate(
-          (at) =>
-            (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.frame(at),
-          time,
-        );
-        if (typeof url !== "string" || !url.startsWith(head))
-          throw new Error(`the browser drew no frame at ${time} s`);
-        return new Uint8Array(Buffer.from(url.slice(head.length), "base64"));
-      });
-      return;
-    } finally {
-      // A browser that will not close must not replace what happened.
-      await browser.close().catch(() => undefined);
+      opened = await page.evaluate(
+        (asked) =>
+          (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.open(asked),
+        job,
+      );
+    } catch (error) {
+      throw explained(error);
     }
-  }
-  throw new FramesUnavailableError(
-    "this machine's Chromium gives no WebGL 2, with its GPU or its software renderer: " +
-      "render and movie need one that does (set PUPPETEER_EXECUTABLE_PATH to another Chrome)",
-  );
+    for (const warning of opened.warnings) warn(warning);
+
+    const head = "data:image/png;base64,";
+    const timed = (time: number): number => {
+      if (!Number.isFinite(time))
+        throw new Error(`a frame's time must be a number, not ${time}`);
+      return time;
+    };
+    const pngOf = (url: unknown, time: number): Uint8Array => {
+      if (typeof url !== "string" || !url.startsWith(head))
+        throw new Error(`the browser drew no frame at ${time} s`);
+      return new Uint8Array(Buffer.from(url.slice(head.length), "base64"));
+    };
+    await use(
+      async (time) =>
+        pngOf(
+          await page.evaluate(
+            (at) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.frame(at),
+            timed(time),
+          ),
+          time,
+        ),
+      {
+        async pass(time, pass, range) {
+          const made = await page.evaluate(
+            (at, as, between) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.pass(
+                at,
+                as,
+                between ?? undefined,
+              ),
+            timed(time),
+            pass,
+            (range ? [range[0], range[1]] : null) as [number, number] | null,
+          );
+          return {
+            png: pngOf(made?.url, time),
+            ...(made.depth ? { depth: made.depth } : {}),
+          };
+        },
+        inspect: (time) =>
+          page.evaluate(
+            (at) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.inspect(at),
+            timed(time),
+          ),
+      },
+    );
+    return true;
+  });
 }
