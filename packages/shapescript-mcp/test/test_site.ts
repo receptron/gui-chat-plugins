@@ -1785,17 +1785,17 @@ describe("sharing a model", () => {
       assert.equal(answer.isError, undefined, wordsOf(answer));
       const piece = answer.structuredContent as {
         of: string;
-        lines: { text: string; cut?: true }[];
+        lines: { text: string; more?: true }[];
         next?: number;
       };
       assert.equal(piece.of, "source");
-      assert.ok(piece.lines.every((one) => !one.cut));
+      assert.ok(piece.lines.every((one) => !one.more));
       read.push(...piece.lines.map((one) => one.text));
       from = piece.next;
       calls++;
       assert.ok(calls <= 3);
     }
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
     assert.equal(read.join("\n"), expected);
 
     // An `old` with a look-alike of a character (a half-width colon), or a
