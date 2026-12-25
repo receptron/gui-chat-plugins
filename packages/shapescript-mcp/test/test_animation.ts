@@ -708,24 +708,46 @@ describe("a renderer that is another service", () => {
   });
 
   it("waits only so long, and gives up when its asker does", async () => {
+    // AbortSignal.timeout's timer is unref'd, so a service that only listens
+    // leaves nothing to keep Node alive: 22.19 then cancels the test and its
+    // suite instead of failing it. The guard is a referenced timer that holds
+    // the loop open, and says so in its own words if no abort ever comes.
+    const GUARD_MS = 5_000;
     let asked = 0;
+    let guarded = 0;
     const never = {
       fetch: (request: Request) =>
         new Promise<Response>((_, reject) => {
           asked++;
-          request.signal.addEventListener("abort", () =>
-            reject(request.signal.reason),
-          );
+          const { signal } = request;
+          if (signal.aborted) return reject(signal.reason);
+          const left = () => {
+            clearTimeout(guard);
+            guarded--;
+            reject(signal.reason);
+          };
+          const guard = setTimeout(() => {
+            signal.removeEventListener("abort", left);
+            guarded--;
+            reject(
+              new Error(`the mock service was not aborted in ${GUARD_MS} ms`),
+            );
+          }, GUARD_MS);
+          guarded++;
+          signal.addEventListener("abort", left, { once: true });
         }),
     };
     await assert.rejects(
       serviceAnimationHost(never, { timeoutMs: 20 })(JOB),
       /did not answer in/,
     );
+    // (The abort cleared its guard: none is left to hold the run open.)
+    assert.equal(guarded, 0);
     const asker = new AbortController();
     const waiting = serviceAnimationHost(never)(JOB, { signal: asker.signal });
     asker.abort(new Error("the caller left"));
     await assert.rejects(waiting, /the caller left/);
+    assert.equal(guarded, 0);
     assert.equal(asked, 2);
   });
 });
