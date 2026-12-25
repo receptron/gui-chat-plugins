@@ -23,18 +23,26 @@
 //     reached for with a straight limb, one nearer than the limb folds with a
 //     folded one, and a limb along its own pole keeps the side it bent to.
 //     Each is found out and told (`IkResult`).
+//   - A figure that stands still is solved once for as long as it stands: a
+//     time that asks, number for number, what the time before it asked has
+//     that time's answer, and is not counted as solved (`IkResult.solves`,
+//     `IkResult.reused`). No number is compared within a tolerance. The keys
+//     made are the same ones, at the same times.
 
 import * as THREE from "three";
 import {
   MAX_POSE_KEYS,
   POSE_FORMULA_RATE,
   poseMatrixAt,
+  type PoseChannel,
   type PoseTrack,
 } from "./pose";
 
 /** The most times the limbs of one model are solved, over all its `ik`s: at
- *  each key made, and once between two while a lock holds. Three bones' keys
- *  of them all fit in one clip (`MAX_CLIP_SAMPLES`). */
+ *  each key made, and once between two while a lock holds, but for a time
+ *  that asks exactly what the one before it did. Three bones' keys of them
+ *  all fit in one clip (`MAX_CLIP_SAMPLES`). It is also the most times one
+ *  `ik` is looked at, solved or not. */
 export const MAX_IK_SOLVES = 16_384;
 
 /** The most spans (`lock`, `key` and `fk` lines, as loops repeat them) one
@@ -140,6 +148,9 @@ export interface IkResult {
   along?: IkTrouble;
   /** How many times it was solved. */
   solves: number;
+  /** How many times it was looked at and asked exactly what it had just been
+   *  solved for, and so was not solved again. */
+  reused: number;
 }
 
 /** The bones above `bone`, and itself: what it is carried by. */
@@ -274,6 +285,23 @@ export interface LimbTurns {
   beyond: number;
 }
 
+/** How far `place` is from a limb's first joint and which way, and the
+ *  pole's part across that way: undefined where the pole says nothing of
+ *  the bend, and the answer keeps the side it bent to before. */
+function aimOf(
+  limb: Limb,
+  place: THREE.Vector3,
+): { distance: number; toward: THREE.Vector3; asked?: THREE.Vector3 } {
+  const length = limb.lengths[0] + limb.lengths[1];
+  const distance = place.length();
+  const toward =
+    distance > length * 1e-9
+      ? place.clone().divideScalar(distance)
+      : limb.first.clone().normalize();
+  const asked = across(limb.pole, toward, POLE_SINE);
+  return { distance, toward, ...(asked ? { asked } : {}) };
+}
+
 /** Turn `limb` so that its end is at `place`, or as near as it reaches. Its
  *  middle joint is on the pole's side of the line from its first joint to
  *  its end. */
@@ -284,15 +312,10 @@ export function solveLimb(
 ): LimbTurns {
   const [first, second] = limb.lengths;
   const length = first + second;
-  const distance = place.length();
+  const { distance, toward, asked } = aimOf(limb, place);
   // (Never quite folded onto its first joint, which is in no direction.)
   const least = Math.max(Math.abs(first - second), length * 1e-9);
   const reach = Math.min(length, Math.max(least, distance));
-  const toward =
-    distance > length * 1e-9
-      ? place.clone().divideScalar(distance)
-      : limb.first.clone().normalize();
-  const asked = across(limb.pole, toward, POLE_SINE);
   const side =
     asked ??
     (before && across(before, toward, POLE_SINE)) ??
@@ -347,11 +370,95 @@ interface Solved {
   side: THREE.Vector3;
 }
 
+/** All that the three bones' turns at a time are worked out from, but for the
+ *  side the limb bent to the time before. */
+interface Asked {
+  /** Where the end is to be; also where it is not followed (`fk`). */
+  place?: Place;
+  /** The space the limb rests in. Absent where nothing is followed, and the
+   *  turns are the bones' own. */
+  root?: THREE.Matrix4;
+  share: number;
+  /** The bones' own turns, where they are part of the answer. */
+  own?: Solved["turns"];
+  /** Every number of these that the answer reads, in one order: two times
+   *  with the same numbers have the same answer. */
+  numbers: number[];
+}
+
+/** An answer, kept for the time after it. */
+interface Kept {
+  numbers: number[];
+  turns: Solved["turns"];
+  /** The way it bent; absent where nothing was followed, and the side is
+   *  the one handed in. */
+  side?: THREE.Vector3;
+  /** Whether the pole said nothing, and the answer is also of `before`. */
+  along: boolean;
+  before?: THREE.Vector3;
+  /** What there was to say of it, said again of each time it answers. */
+  told: ["far" | "near" | "along", number][];
+}
+
+/** The same numbers, each bit for bit (0 and -0 are two). */
+const sameNumbers = (one: readonly number[], other: readonly number[]) =>
+  one.length === other.length &&
+  one.every((value, index) => Object.is(value, other[index]));
+
+const sameSide = (one?: THREE.Vector3, other?: THREE.Vector3): boolean =>
+  one === other ||
+  (one !== undefined &&
+    other !== undefined &&
+    sameNumbers(one.toArray(), other.toArray()));
+
+/** The time to read a track at for `time`. Where every channel's key before
+ *  `time` and its key after are the same numbers, the track is still from
+ *  the latest of those keys on, and is read there: every time of the stretch
+ *  then reads the very same numbers, where reading each at its own time adds
+ *  the rounding of a turn between two equal keys. Anywhere else, `time`. */
+function settledAt(track: PoseTrack, time: number): number {
+  const channels: [PoseChannel | undefined, number][] = [
+    [track.position, 3],
+    [track.orientation, 3],
+    [track.size, 3],
+    [track.turn, 4],
+  ];
+  let settled = -Infinity;
+  for (const [channel, width] of channels) {
+    if (!channel) continue;
+    const { times, values } = channel;
+    // (The key `pose.ts` reads at: the last that is not later.)
+    let low = 0;
+    let high = times.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if ((times[middle] as number) <= time) low = middle;
+      else high = middle - 1;
+    }
+    const start = times[low];
+    // (Before its first key a channel is that key's.)
+    if (start === undefined || !(start <= time)) continue;
+    if (low < times.length - 1)
+      for (let axis = 0; axis < width; axis++)
+        if (
+          !Object.is(
+            values[low * width + axis],
+            values[(low + 1) * width + axis],
+          )
+        )
+          return time;
+    settled = Math.max(settled, start);
+  }
+  return settled > -Infinity ? settled : time;
+}
+
 const smooth = (share: number): number => share * share * (3 - 2 * share);
 
 /** Solve one task: `bones` with the motion of everything it reads, and with
  *  its own three bones' `track`s as their own lines have them. Throws what
- *  `tooMany` makes when it would solve more than `left` times. */
+ *  `tooMany` makes when it would solve more than `left` times, before it
+ *  solves at all. A time that asks exactly what the time before it asked is
+ *  not solved again, and is not one of those times. */
 export function solveIk(
   bones: readonly IkBone[],
   task: IkTask,
@@ -366,7 +473,7 @@ export function solveIk(
   const local = (index: number, time: number): THREE.Matrix4 => {
     const { lead, rest, track } = bone(index);
     const placed = track
-      ? poseMatrixAt(track, time)
+      ? poseMatrixAt(track, settledAt(track, time))
       : new THREE.Matrix4().copy(rest);
     return placed.premultiply(lead);
   };
@@ -491,7 +598,12 @@ export function solveIk(
   const ownTurn = (index: number, time: number): THREE.Quaternion => {
     const { track, rest: at } = bone(index);
     if (!track) return new THREE.Quaternion();
-    return turnIn(at.clone().invert().multiply(poseMatrixAt(track, time)));
+    return turnIn(
+      at
+        .clone()
+        .invert()
+        .multiply(poseMatrixAt(track, settledAt(track, time))),
+    );
   };
   const troubles: Partial<Record<"far" | "near" | "along", IkTrouble>> = {};
   const tell = (
@@ -508,28 +620,109 @@ export function solveIk(
     told.to = Math.max(told.to, time);
     if (worst > told.worst) Object.assign(told, { worst, at: time });
   };
-  let solves = 0;
-  const solve = (time: number, before?: THREE.Vector3): Solved => {
+  // What a time asks, read once: every bone it reads, where it then is.
+  const reads = new Map<number, Asked>();
+  const read = (time: number): Asked => {
+    const known = reads.get(time);
+    if (known) return known;
     checkBudget();
-    solves += 1;
     const { place, share } = askedAt(time);
-    const own = (): Solved["turns"] => [
-      ownTurn(upper, time),
-      ownTurn(lower, time),
-      ownTurn(end, time),
-    ];
-    if (!place || share === 0)
-      return { time, turns: own(), side: before ?? limb.pole };
-    const root = worldAt(parent, time).multiply(stand);
-    const turns = solveLimb(
-      limb,
-      place.position.clone().applyMatrix4(root.clone().invert()),
-      before,
-    );
+    const root =
+      place && share !== 0 ? worldAt(parent, time).multiply(stand) : undefined;
+    const own: Solved["turns"] | undefined =
+      !root || share < 1
+        ? [ownTurn(upper, time), ownTurn(lower, time), ownTurn(end, time)]
+        : undefined;
+    const numbers = [root ? 1 : 0];
+    if (place && root)
+      numbers.push(
+        share,
+        ...place.position.toArray(),
+        ...place.turn.toArray(),
+        ...root.elements,
+      );
+    for (const turn of own ?? []) numbers.push(...turn.toArray());
+    const asked: Asked = {
+      ...(place ? { place } : {}),
+      ...(root ? { root } : {}),
+      share,
+      ...(own ? { own } : {}),
+      numbers,
+    };
+    reads.set(time, asked);
+    return asked;
+  };
+  /** Where the end is asked to be, in the limb's own space. */
+  const reach = (place: Place, root: THREE.Matrix4): THREE.Vector3 =>
+    place.position.clone().applyMatrix4(root.clone().invert());
+  const copies = (turns: Solved["turns"]): Solved["turns"] =>
+    turns.map((turn) => turn.clone()) as Solved["turns"];
+
+  let solves = 0;
+  let reused = 0;
+  /** The most times this task is solved with no step halved: known before
+   *  the first (below). */
+  let most = 0;
+  /** The last answer of the times set out beforehand, and the last of all:
+   *  another once a step has been halved. */
+  const kept: { planned?: Kept; last?: Kept } = {};
+  /** `was` for another time, where that time asks the same of it. */
+  const again = (
+    was: Kept | undefined,
+    asked: Asked,
+    time: number,
+    before?: THREE.Vector3,
+  ): Solved | undefined => {
+    if (!was || !sameNumbers(was.numbers, asked.numbers)) return undefined;
+    // (Where the pole said nothing, the answer is of the side before too.)
+    if (was.along && !sameSide(was.before, before)) return undefined;
+    for (const [kind, worst] of was.told) tell(kind, time, worst);
+    return {
+      time,
+      turns: copies(was.turns),
+      side: was.side ?? before ?? limb.pole,
+    };
+  };
+  const solve = (
+    time: number,
+    before: THREE.Vector3 | undefined,
+    planned: boolean,
+  ): Solved => {
+    const asked = read(time);
+    for (const was of new Set([kept.planned, kept.last])) {
+      const same = again(was, asked, time, before);
+      if (!was || !same) continue;
+      reused += 1;
+      kept.last = was;
+      if (planned) kept.planned = was;
+      return same;
+    }
+    // (Never reached: what is set out fits, and a step is halved only where
+    // that fits too. The limit holds whatever is wrong with that.)
+    if (solves >= left) throw tooMany(Math.max(most, solves + 1));
+    solves += 1;
+    const keep = (answer: Kept): void => {
+      kept.last = answer;
+      if (planned) kept.planned = answer;
+    };
+    const { place, root, share, numbers } = asked;
+    // (Read wherever nothing is followed, and wherever `share` is under 1.)
+    const own = (): Solved["turns"] => copies(asked.own as Solved["turns"]);
+    if (!place || !root) {
+      const turns = own();
+      keep({ numbers, turns: copies(turns), along: false, told: [] });
+      return { time, turns, side: before ?? limb.pole };
+    }
+    const told: Kept["told"] = [];
+    const say = (kind: "far" | "near" | "along", worst: number): void => {
+      told.push([kind, worst]);
+      tell(kind, time, worst);
+    };
+    const turns = solveLimb(limb, reach(place, root), before);
     const slack = length * IK_ACCURACY;
-    if (turns.beyond > slack) tell("far", time, turns.beyond);
-    if (turns.beyond < -slack) tell("near", time, -turns.beyond);
-    if (turns.along) tell("along", time, 0);
+    if (turns.beyond > slack) say("far", turns.beyond);
+    if (turns.beyond < -slack) say("near", -turns.beyond);
+    if (turns.along) say("along", 0);
     const second = turns.second.clone().multiply(lowerTurn);
     const solved: Solved["turns"] = [
       turns.first,
@@ -545,6 +738,14 @@ export function solveIk(
         const to = solved[index as 0 | 1 | 2];
         to.copy(turn.slerp(to, share));
       });
+    keep({
+      numbers,
+      turns: copies(solved),
+      side: turns.side,
+      along: turns.along,
+      ...(before ? { before } : {}),
+      told,
+    });
     return { time, turns: solved, side: turns.side };
   };
   /** Where the limb's end is with the three turned so. */
@@ -601,25 +802,55 @@ export function solveIk(
         from >= span.from - step * 1e-6 &&
         to <= span.to + step * 1e-6,
     );
-  const needed = times.reduce(
-    (sum, time, index) =>
-      sum + (index > 0 && lockedOver(times[index - 1] as number, time) ? 2 : 1),
-    0,
-  );
-  if (needed > left) throw tooMany(needed);
+  // ── What is set out: every time, and while a lock holds the middle of
+  // every step, in the order they are solved. Each is read before any is
+  // solved, and costs a solution unless it asks exactly what the one before
+  // it asks: so what would not fit is refused before anything is solved. ──
+  const plan = [0];
+  times.forEach((time, index) => {
+    if (index === 0) return;
+    const from = times[index - 1] as number;
+    plan.push(time);
+    if (lockedOver(from, time)) plan.push((from + time) / 2);
+  });
+  // (As many as are looked at, solved or not: what is read is bounded too.)
+  if (plan.length > MAX_IK_SOLVES) throw tooMany(plan.length);
+  let poleless: boolean | undefined;
+  const costs = plan.map((time, index): number => {
+    const asked = read(time);
+    if (
+      index === 0 ||
+      !sameNumbers(asked.numbers, read(plan[index - 1] as number).numbers)
+    ) {
+      poleless = undefined;
+      return 1;
+    }
+    // Where the pole says nothing, an answer is also of the side before it,
+    // which is known only as it is solved: counted as solved every time.
+    poleless ??=
+      asked.place !== undefined &&
+      asked.root !== undefined &&
+      aimOf(limb, reach(asked.place, asked.root)).asked === undefined;
+    return poleless ? 1 : 0;
+  });
+  most = costs.reduce((sum, cost) => sum + cost, 0);
+  if (most > left) throw tooMany(most);
 
   // ── Every time, and while a lock holds the middle of every step ──
   let slip = 0;
   const strays = (time: number, turns: Solved["turns"]): void => {
-    const { place } = askedAt(time);
+    const { place } = read(time);
     if (place)
       slip = Math.max(
         slip,
         placeIn(endAt(time, turns)).distanceTo(place.position),
       );
   };
-  const made: Solved[] = [solve(0)];
-  let owed = needed - 1;
+  /** What the next of the times set out costs. */
+  let next = 0;
+  const due = (): number => costs[next++] as number;
+  const made: Solved[] = [solve(0, undefined, true)];
+  let owed = most - due();
   const onward = (to: Solved, halvings: number): void => {
     const from = made[made.length - 1] as Solved;
     // (What a `hold` above it jumps in one such moment, it does too.)
@@ -629,8 +860,8 @@ export function solveIk(
       const turns = from.turns.map((turn, index) =>
         turn.clone().slerp(to.turns[index as 0 | 1 | 2], 0.5),
       ) as Solved["turns"];
-      const exact = solve(middle, from.side);
-      owed -= 1;
+      const exact = solve(middle, from.side, halvings === 0);
+      owed -= halvings === 0 ? due() : 1;
       const drawn = endAt(middle, turns);
       const meant = endAt(middle, exact.turns);
       const off =
@@ -653,8 +884,8 @@ export function solveIk(
     made.push(to);
   };
   for (const time of times.slice(1)) {
-    const to = solve(time, (made[made.length - 1] as Solved).side);
-    owed -= 1;
+    const to = solve(time, (made[made.length - 1] as Solved).side, true);
+    owed -= due();
     onward(to, 0);
   }
   // The end of one cycle is the beginning of the next, and is written once.
@@ -686,6 +917,7 @@ export function solveIk(
     length,
     slip,
     solves,
+    reused,
     ...troubles,
   };
 }
