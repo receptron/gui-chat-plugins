@@ -62,6 +62,9 @@ export interface VrmGazeRig {
   /** The bones turned, with their own local turns. */
   own: Map<THREE.Object3D, THREE.Quaternion>;
   missing: string[];
+  /** A `rig`'s alone (`animeGaze.ts`): for a turned bone a skin bends at, the
+   *  joint beside it that goes half its way, and is turned half as far. */
+  halves?: ReadonlyMap<THREE.Object3D, THREE.Object3D>;
 }
 
 /** `node`'s turn in the space of `space`, which is above it. */
@@ -330,6 +333,10 @@ export function vrmGazeEffect(
         const weight = timing.weight * weightAt(timing, time - timing.start);
         if (!(weight > 0) || !look(time, at)) continue;
         const target = rig.space.worldToLocal(at.clone());
+        // (Its tracks have just written these: nothing of a seek before.)
+        const before = [...(rig.halves ?? [])].map(
+          ([node, half]) => [node, half, node.quaternion.clone()] as const,
+        );
         // Evaluate directly from scene time so a seek gives the same pose as playback.
         const lag = timing.lag ?? 0;
         const progress = lag
@@ -381,6 +388,12 @@ export function vrmGazeEffect(
         }
         lookWithEyes(rig, target, weight);
         lookWithPaint(rig, target, weight);
+        for (const [node, half, was] of before) {
+          const turned = node.quaternion.clone().multiply(was.invert());
+          half.quaternion
+            .premultiply(new THREE.Quaternion().slerp(turned, 0.5))
+            .normalize();
+        }
         rig.space.updateMatrixWorld(true);
       }
     },

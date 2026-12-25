@@ -52,7 +52,16 @@ export interface HairPlan {
   /** How far each eye is from the middle (head units, before width). */
   eyeX?: number;
   ears?: { y: number; size: number; point: number };
+  /** Hair hangs from the head over its sides (a bob, a shoulder cut): the
+   *  cap goes on down under it behind the ears (`HANGING_CAP`), ears or not. */
+  hanging?: boolean;
 }
+
+/** Where a cap comes down to under hair that hangs from the head, off it: to
+ *  `low` (chin 0, crown 1) from the angle `to` round from the face's middle
+ *  to the back, easing down from `from`. Without it the head's own skin
+ *  shows behind the ear, in the gap between the hair and the head. */
+export const HANGING_CAP = { from: 1.45, to: 1.85, low: 0.2 } as const;
 
 /** How the cap sits: its lift off the scalp at the crown and at its edge, and
  *  where its edge is (heights, chin 0 to crown 1) at the middle of the fringe
@@ -125,6 +134,13 @@ export function capEdge(angle: number, plan: HairPlan): number {
   // (Not between the eyes, where the fringe is free to be as it is.)
   const over = ramp(a, 0.08, 0.2) * (1 - ramp(a, reach - 0.15, reach + 0.1));
   edge = Math.max(edge, mix(-1, eyeTop, over));
+  // Under hair that hangs over the sides it goes on down, over the ear too:
+  // never higher than it is without.
+  if (plan.hanging)
+    return Math.min(
+      edge,
+      mix(edge, HANGING_CAP.low, ramp(a, HANGING_CAP.from, HANGING_CAP.to)),
+    );
   // Nor the ear, where there is one: the edge goes over its top.
   if (plan.ears) {
     const top =

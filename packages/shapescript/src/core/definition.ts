@@ -514,7 +514,10 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
   blink none; key [bar|beat] T then any of expression calm|smile|happy|grin|surprised|sad|angry, mouth
   rest|n|a|i|u|e|o (vowels, ready for speech), wink left|right, blink, hands relaxed|open|fist|peace|point
   [left|right|both]. Each holds until the next key that says it. A rig with a face and no dance moves for its face
-  (6 s, or 2 s past its last key). Light a toon softly: script lights add up, and about 1 in all shows its colours):
+  (6 s, or 2 s past its last key). gaze camera duration D (anime only, one line; or gaze target "name" | target x y z;
+  then [start S] [blend B] [weight W] [lag L], as a vrm's gaze) turns its head, neck and drawn irises toward the
+  script's camera position (through its keys and cuts) or the target. Light a toon softly: script lights add up, and
+  about 1 in all shows its colours):
   rig anime {
       orientation 0 0.5 0
       hair 1 0.72 0.3

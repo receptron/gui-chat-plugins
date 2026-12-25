@@ -59,6 +59,7 @@ import {
   type Paintable,
 } from "./animeHead";
 import {
+  HANGING_CAP,
   baseRows,
   illustratedCap,
   illustratedHead,
@@ -829,6 +830,31 @@ function within(outline: V2[], bound: V2[], middle: V2): V2[] {
 const mirror = (outline: readonly V2[], z: number): V2[] =>
   (z > 0 ? outline : [...outline].reverse()).map(([x, y]): V2 => [x * z, y]);
 
+/** The middle of the right eye's iris, as its outline is written. */
+const IRIS_AT: V2 = [0.158, 0.43];
+/** Which of an open eye's parts a `gaze` moves, from and to (as `slice`
+ *  takes them): its iris, its pupil and its two glints. */
+const IRIS_PARTS = [1, 5] as const;
+
+/** One iris of a drawn face, for a `gaze` to move (`animeGaze.ts`). */
+export interface AnimeGazeIris {
+  /** The name of the group its iris, pupil and glints are in. */
+  name: string;
+  /** Its middle on the face, in the head bone's space. */
+  centre: V3;
+  /** The face's surface `across` (toward the figure's right) and `up` from
+   *  its middle, in head units: the place and the outward normal, in the
+   *  group's own space. */
+  surface: (across: number, up: number) => { at: V3; normal: V3 };
+}
+
+/** What `animeShapes` tells of the face it drew, where it is asked to draw
+ *  one a `gaze` can move: an iris for each eye it drew (none for eyes that
+ *  are a picture's). */
+export interface AnimeGazeFace {
+  irises: AnimeGazeIris[];
+}
+
 /** An open eye: its white, its iris and pupil, its glints, its lashes. */
 function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
   const opening = eyeOpening();
@@ -836,7 +862,7 @@ function openEye(z: number, eyes: RGB, lashes: RGB): BuiltNode[] {
   const white = (_x: number, y: number): RGB =>
     lerp3(WHITE, [0.78, 0.8, 0.9], ramp(y, top - 0.06, top - 0.01));
   // The iris: a little taller than the opening, so the upper lid cuts it.
-  const [cx, cy] = [0.158, 0.43];
+  const [cx, cy] = IRIS_AT;
   const [rx, ry] = [0.051, 0.066];
   const irisOutline = within(ellipse(cx, cy, rx, ry, 48), opening, [cx, cy]);
   const deep = times(eyes, 0.3);
@@ -1396,8 +1422,14 @@ function face(
   /** For a head drawn from a picture: how its painted features come back as
    *  patches of the head's own surface (see `featurePatch`). */
   overlay?: { toon: Toon; full: () => TextureAsset },
+  /** For a rig with a `gaze`: each drawn eye's iris, pupil and glints are in
+   *  a group of their own, told of here. Without it the face is as it always
+   *  was. */
+  gaze?: AnimeGazeFace,
 ): SceneNode[] {
   const { duration } = plan;
+  // (The head in force now: what a `gaze` reads the face's surface of later.)
+  const model = activeHead;
   /** The picture's own eye or mouth, as a patch on the head's surface that
    *  shows the picture and is hidden when the face moves. */
   const patchOf = (region: FeatureRegion): BuiltNode[] =>
@@ -1538,14 +1570,58 @@ function face(
           { position: middle, name: `painted eye ${side}` },
         ),
       );
-    else if (!painted("eyes"))
-      nodes.push(
-        animated(
-          about(openEye(z, palette.eyes, lashes), middle, eyeWarp),
-          keysOf(openSize, windows, duration),
-          { position: middle, name: `open eye ${side}` },
-        ),
+    else if (!painted("eyes")) {
+      const drawn: SceneNode[] = about(
+        openEye(z, palette.eyes, lashes),
+        middle,
+        eyeWarp,
       );
+      if (gaze) {
+        // What a `gaze` moves, in a group it finds by its name: it stays where
+        // it is drawn until one moves it.
+        const name = `anime iris ${side}`;
+        const [from, to] = IRIS_PARTS;
+        drawn.splice(
+          from,
+          to - from,
+          animated(
+            drawn.slice(from, to),
+            [
+              [0, 1],
+              [duration, 1],
+            ],
+            { name },
+          ),
+        );
+        const [across, up] = grow(IRIS_AT);
+        gaze.irises.push({
+          name,
+          centre: placeWith(eyeWarp, z * across, up),
+          surface: (dz, dy) =>
+            withHead(model, () =>
+              warped(eyeWarp, (): { at: V3; normal: V3 } => {
+                const on = toBone(onFace(z * across + dz, up + dy, 0));
+                const off = toBone(onFace(z * across + dz, up + dy, 0.01));
+                const normal = new THREE.Vector3(
+                  off[0] - on[0],
+                  off[1] - on[1],
+                  off[2] - on[2],
+                ).normalize();
+                return {
+                  at: [on[0] - middle[0], on[1] - middle[1], on[2] - middle[2]],
+                  normal: [normal.x, normal.y, normal.z],
+                };
+              }),
+            ),
+        });
+      }
+      nodes.push(
+        animated(drawn, keysOf(openSize, windows, duration), {
+          position: middle,
+          name: `open eye ${side}`,
+        }),
+      );
+    }
     // Shut for a blink; glad (closed upward) for a wink and for `happy`.
     const blinkShown = (t: number): number => {
       const s = shutAt(t, winks);
@@ -1890,12 +1966,20 @@ function scalp(y: number, angle: number, lift: number): V3 {
 
 /** How low the hair comes round the head: under the bangs in front, over
  *  the temples, down the nape. */
-const hairline = (angle: number): number => {
+const hairline = (angle: number, hanging = false): number => {
   const c = Math.cos(angle);
-  return c > 0 ? mix(0.5, 0.72, c ** 1.4) : mix(0.5, 0.1, (-c) ** 1.1);
+  const own = c > 0 ? mix(0.5, 0.72, c ** 1.4) : mix(0.5, 0.1, (-c) ** 1.1);
+  if (!hanging) return own;
+  // Under hair that hangs from the head, it comes down behind the ears too
+  // (`HANGING_CAP`): never higher than it is without.
+  const round = Math.acos(clamp(c, -1, 1));
+  return Math.min(
+    own,
+    mix(own, HANGING_CAP.low, ramp(round, HANGING_CAP.from, HANGING_CAP.to)),
+  );
 };
 
-function hairCap(): THREE.BufferGeometry {
+function hairCap(hanging = false): THREE.BufferGeometry {
   const rows = 40;
   const cols = 80;
   const lift = 0.05;
@@ -1904,7 +1988,7 @@ function hairCap(): THREE.BufferGeometry {
     cols,
     (r, c) => {
       const angle = (c / cols) * TAU;
-      const low = hairline(angle);
+      const low = hairline(angle, hanging);
       if (r <= rows) {
         const s = Math.max(0.015, r / rows);
         const y = mix(1, low, s ** 1.15);
@@ -2290,9 +2374,11 @@ export function animeShapes(
   swing = true,
   /** The head its `animeHead` says: none for the figure's own. */
   head?: AnimeHeadSpec,
+  /** For a rig with a `gaze`: filled with what of its face a gaze moves. */
+  gaze?: AnimeGazeFace,
 ): SceneNode[] {
   return withHead(head ? headModel(head) : undefined, () =>
-    animeNodes(layout, palette, bare, plan, swing, head),
+    animeNodes(layout, palette, bare, plan, swing, head, gaze),
   );
 }
 
@@ -2303,6 +2389,7 @@ function animeNodes(
   plan: AnimeFacePlan,
   swing: boolean,
   headSpec: AnimeHeadSpec | undefined,
+  gaze: AnimeGazeFace | undefined,
 ): SceneNode[] {
   built = 0;
   const joints = new Map(layout.bones.map(({ name, at }) => [name, at]));
@@ -3138,6 +3225,9 @@ function animeNodes(
     );
 
   const style = headSpec?.hair ?? "twintails";
+  // A bob and a shoulder cut hang from the head, off it: the cap goes on down
+  // under them behind the ears, so what shows in the gap is hair, not scalp.
+  const hanging = style === "bob" || style === "shoulder";
   const illustrated = isIllustrated(headSpec);
   // An illustrated head's hair is the picture's: its tie dark, flat as it is.
   // `hairBase` is the picture's own (sRGB: what its atlas is filled with);
@@ -3170,6 +3260,7 @@ function animeNodes(
       // (Across the face, the eyes' reach is a share of its half width.)
       eyeX: headSpec?.eyes.x ?? DEFAULT_EYES.x,
       ...(headSpec?.ears ? { ears: headSpec.ears } : {}),
+      ...(hanging ? { hanging } : {}),
     };
     let hairPicture: TextureAsset | undefined;
     const hairAtlas = (): TextureAsset =>
@@ -3227,7 +3318,7 @@ function animeNodes(
           ),
         ]
       : [
-          part(() => headSpace(hairCap()), palette.hair, hairToon),
+          part(() => headSpace(hairCap(hanging)), palette.hair, hairToon),
           part(() => headSpace(merged(bangs())), palette.hair, hairToon),
           part(
             () => headSpace(merged(sideLocks(sideAngles))),
@@ -3301,6 +3392,7 @@ function animeNodes(
         headSpec?.front
           ? { toon: { ...pictureToon, outline: 0 }, full: () => baked().full }
           : undefined,
+        gaze,
       ),
     ];
     // Near black, with a trace of the hair's hue.

@@ -5075,6 +5075,15 @@ export class Parser {
             );
           node.head = this.parseRigHead();
           this.skipNewlines();
+        } else if (
+          this.isWord(token, "gaze") &&
+          this.peek().line === token.line &&
+          !this.isTaken("gaze")
+        ) {
+          if (node.gaze)
+            throw wrong("A `rig` has one `gaze`, and this is another", token);
+          // (A `vrm`'s line, word for word; it ends its own statement.)
+          node.gaze = this.parseVrmGaze();
         } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
           if (node.bare) throw wrong("`rig` takes one `bare`", token);
           this.advance();
