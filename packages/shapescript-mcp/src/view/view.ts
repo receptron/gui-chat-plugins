@@ -34,6 +34,7 @@ import {
   VTT_MIME_TYPE,
   type JingleScore,
   type ModelPlayback,
+  type MotionWarning,
   type ScriptDialogue,
   type VrmLibrary,
 } from "@gui-chat-plugin/shapescript";
@@ -161,8 +162,59 @@ function say(words: string): void {
 
 function tell(words: string, bad = false): void {
   notice.hidden = words === "";
+  // (And what was listed under the last words goes with them.)
   notice.textContent = words;
   notice.classList.toggle("bad", bad);
+  notice.classList.remove("note");
+}
+
+/** The most `motion` formulas listed: the count says the rest. */
+const MOTION_LISTED = 12;
+
+const counted = (count: number, one: string): string =>
+  `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** How far a formula is from what is drawn, of how far it goes. */
+const motionError = ({ maxError, span }: MotionWarning): number =>
+  span > 0 ? maxError / span : maxError;
+
+/** Under what `tell` said: how far the model's `motion` formulas are from
+ *  what is drawn, closed until somebody opens it, the furthest first. Gone
+ *  at the next `tell`. */
+function tellMotion(motion: readonly MotionWarning[]): void {
+  if (!motion.length) return;
+  const serious = motion.filter(({ severity }) => severity === "warning");
+  const sorted = [...motion].sort(
+    (a, b) =>
+      Number(b.severity === "warning") - Number(a.severity === "warning") ||
+      motionError(b) - motionError(a) ||
+      a.line - b.line,
+  );
+  const notes = motion.length - serious.length;
+  const details = el("details", "motion");
+  details.append(
+    el(
+      "summary",
+      "",
+      `Motion precision: ${[
+        ...(serious.length ? [counted(serious.length, "warning")] : []),
+        ...(notes ? [counted(notes, "note")] : []),
+      ].join(", ")}`,
+    ),
+  );
+  const list = el("ul");
+  for (const each of sorted.slice(0, MOTION_LISTED)) {
+    const item = el("li", "", each.message);
+    item.dataset.severity = each.severity;
+    list.append(item);
+  }
+  if (sorted.length > MOTION_LISTED)
+    list.append(el("li", "", `and ${sorted.length - MOTION_LISTED} more`));
+  details.append(list);
+  // Notes alone are no warning: said quietly.
+  if (notice.hidden && !serious.length) notice.classList.add("note");
+  notice.hidden = false;
+  notice.append(details);
 }
 
 /** How tall the view is: what the host gives it, or a height of its own where
@@ -1281,6 +1333,7 @@ function put(
         ...(skipped.length ? [`Warnings: ${skipped.join("; ")}`] : []),
       ].join("\n"),
     );
+    tellMotion(drawn.motion);
     document.body.dataset.shown = shape.title;
   } catch (error) {
     // No WebGL here, or a script the server took and this engine does not.

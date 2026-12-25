@@ -24,9 +24,14 @@ import {
   describeWarnings,
   failureOf,
   groupWarnings,
+  isMotionWarning,
   locateFailure,
   noteFailure,
   MAX_GROUP_PLACES,
+  MAX_MOTION_WARNINGS,
+  MAX_MOTION_WARNING_PLACES,
+  MOTION_WARNING_FROM,
+  MotionWarningLog,
   MAX_WARNINGS_PER_KIND,
   MIN_WARNING_CHARS,
   WARNING_BUDGET,
@@ -129,6 +134,120 @@ describe("the warnings of a conversion", () => {
     const info = infoOf(`${OFF}\n${OFF}\n${MISSING_TEXTURE}`);
     assert.equal(info.warnings.length, 3);
     assert.equal(info.omittedWarnings, undefined);
+  });
+});
+
+describe("motions off their formulas, as data", () => {
+  /** A six-line block, so the nth (from 0) begins on line 6n + 1. */
+  const moving = (steps: number, motion: string): string =>
+    `animate {\nduration 1\nsteps ${steps}\nmotion ${motion}\ncube\n}`;
+  /** A turn that speeds up, in four steps: a little off (1.6% of its span).
+   *  An `orientation` as the wing's is, so that the two are one kind. */
+  const MILD = moving(4, "orientation 0 0 0.25 * time * time");
+  /** A wing that beats once and is read where it is level each time. */
+  const WING = moving(2, "orientation 0 0 0.3 * sin(2 * pi * time)");
+  /** A part that is at 0 and then, at once, at 1. */
+  const SWITCH = moving(2, "position floor(time * 1.6) 0 0");
+
+  it("are absent for a script with none, and beside the sentences otherwise", () => {
+    assert.equal(infoOf(EVEN).motionWarnings, undefined);
+    const info = infoOf(OFF);
+    // The sentence is where it was, word for word.
+    assert.equal(info.warnings.length, 1);
+    assert.ok(isMotionWarning(info.warnings[0] ?? ""));
+    assert.ok(!isMotionWarning('texture "nowhere.png" was not supplied'));
+    assert.equal(info.motionWarnings?.length, 1);
+    const [motion] = info.motionWarnings ?? [];
+    assert.equal(motion?.line, 1);
+    assert.equal(motion?.property, "position");
+    assert.equal(motion?.count, 1);
+    assert.equal(motion?.steps, 2);
+    assert.equal(motion?.span, 1);
+    // (About 7% of the span: past `MOTION_WARNING_FROM`.)
+    assert.ok((motion?.maxError ?? 0) >= MOTION_WARNING_FROM);
+    assert.equal(motion?.severity, "warning");
+    assert.match(motion?.suggestion ?? "", /^Use more steps \(2 now/);
+    assert.match(
+      motion?.message ?? "",
+      /^line 1 · position — midpoint error 0\.0\d+ \(7(\.\d)?%\)\. Use more steps \(2 now, up to \d+\) for a smoother move\.$/,
+    );
+    assert.ok((motion?.message.length ?? 0) <= 150);
+    assert.doesNotMatch(motion?.message ?? "", /[`;]/);
+  });
+
+  it("keep a serious one that comes after twenty of its kind, and say it first", () => {
+    const MILD_BLOCKS = 30;
+    const info = infoOf(
+      `${Array.from({ length: MILD_BLOCKS }, () => MILD).join("\n")}\n${WING}`,
+    );
+    const wingLine = 6 * MILD_BLOCKS + 1;
+    // The sentences are capped as they were: the wing's is counted, not kept.
+    assert.equal(info.warnings.length, MAX_WARNINGS_PER_KIND);
+    assert.ok(
+      !info.warnings.some((warning) => warning.includes(`line ${wingLine})`)),
+    );
+    assert.equal(info.motionWarnings?.length, MILD_BLOCKS + 1);
+    const [first, second] = info.motionWarnings ?? [];
+    assert.equal(first?.line, wingLine);
+    assert.equal(first?.property, "orientation");
+    assert.equal(first?.severity, "warning");
+    assert.equal(first?.maxError, 0.3);
+    assert.equal(first?.span, 0.6);
+    assert.match(first?.suggestion ?? "", /^Use more steps.*smoother turn\.$/);
+    assert.equal(second?.severity, "info");
+    assert.equal(second?.line, 1);
+  });
+
+  it("count a line built many times once, with every time it was said", () => {
+    const info = infoOf(`for i in 1 to 40 {\n${WING}\n}`);
+    assert.equal(info.motionWarnings?.length, 1);
+    assert.equal(info.motionWarnings?.[0]?.count, 40);
+    assert.equal(info.motionWarnings?.[0]?.line, 2);
+    const [motion] = info.motionWarnings ?? [];
+    assert.match(
+      motion?.message ?? "",
+      /^line 2 · orientation ×40 — midpoint error 0\.3 \(50%\)\./,
+    );
+  });
+
+  it("suggest held keys where it may be a switch, and do not say it is one", () => {
+    const [motion] = infoOf(SWITCH).motionWarnings ?? [];
+    assert.equal(motion?.severity, "warning");
+    assert.equal(motion?.maxError, 0.5);
+    assert.match(
+      motion?.suggestion ?? "",
+      /^For a reset, hide the object across the step\. For a switch, use ease hold keys\.$/,
+    );
+    assert.equal(
+      motion?.message,
+      "line 1 · position — midpoint error 0.5 (50%). For a reset, hide the object across the step. For a switch, use ease hold keys.",
+    );
+    assert.doesNotMatch(motion?.message ?? "", /jump/);
+  });
+
+  it("hold a bounded number, the most serious of them", () => {
+    const log = new MotionWarningLog();
+    const reading = (line: number, error: number) => ({
+      line,
+      property: "position",
+      steps: 4,
+      mostSteps: 1023,
+      error,
+      span: 1,
+      abrupt: false,
+    });
+    for (let line = 1; line <= 2 * MAX_MOTION_WARNING_PLACES; line++)
+      log.add(reading(line, 0.01));
+    // Late, and serious: it takes the place of one that is not.
+    log.add(reading(9999, 0.4));
+    log.add(reading(9999, 0.2));
+    const said = log.warnings();
+    assert.equal(said.length, MAX_MOTION_WARNINGS);
+    assert.equal(said[0]?.line, 9999);
+    assert.equal(said[0]?.count, 2);
+    assert.equal(said[0]?.maxError, 0.4);
+    assert.equal(said[0]?.severity, "warning");
+    assert.ok(said.slice(1).every((each) => each.severity === "info"));
   });
 });
 

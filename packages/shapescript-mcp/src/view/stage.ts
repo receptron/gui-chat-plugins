@@ -14,6 +14,7 @@ import {
   createViewerLighting,
   disposeObject3D,
   findTextureAsset,
+  isMotionWarning,
   motionReach,
   OVERLAY_HEIGHT,
   overlayAnchorPoint,
@@ -30,6 +31,7 @@ import {
   type LightingMode,
   type ModelDisplay,
   type ModelPlayback,
+  type MotionWarning,
   type Overlay,
   type OverlayPoint,
   type OverlayReview,
@@ -59,6 +61,9 @@ const TOON_LIGHTS: readonly ScriptLight[] = [
 export interface Drawn {
   report: ShapeReport;
   skipped: string[];
+  /** How far `motion` formulas are from what is drawn, a formula each: said
+   *  apart from `skipped`, which then has none of their sentences. */
+  motion: MotionWarning[];
   /** The playback of a model that moves (`animate` blocks with keys after
    *  time 0), which the stage draws each frame of: playing from the start,
    *  or standing there for somebody who asked for less motion. Null for a
@@ -504,7 +509,10 @@ export function makeStage(holder: HTMLElement): Stage {
       redraw();
       return {
         report,
-        skipped: info.warnings,
+        skipped: info.motionWarnings
+          ? info.warnings.filter((warning) => !isMotionWarning(warning))
+          : info.warnings,
+        motion: info.motionWarnings ?? [],
         playback,
         jingle: info.jingle,
         dialogue: playback ? info.dialogue : undefined,

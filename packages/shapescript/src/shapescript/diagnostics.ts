@@ -10,6 +10,9 @@
 // - what is said to the model groups a kind into one sentence with a count
 //   and where it happened (`groupWarnings`, `describeWarnings`), within a
 //   budget of characters, and a kind seen once is said as it always was;
+// - a `motion` off its formula is also counted as data, by `animate` line
+//   and property, before any of that (`MotionWarningLog`, `MotionWarning`):
+//   the most serious first, however late in the script it is;
 // - how much of each budget a model used is told beside its limit
 //   (`ShapeScriptUsage`, `describeUsage`);
 // - a failure is given the line it happened on, and the column, where the
@@ -183,6 +186,156 @@ export function groupWarnings(
       morePlaces: kept.length - said.length,
     };
   });
+}
+
+/** What a `motion` that is off its formula between readings is called. */
+export type MotionWarningSeverity = "warning" | "info";
+
+/** The `motion`s of one `animate` line and one property that go, between two
+ *  readings, somewhere their formula does not: every time the line was built
+ *  (a loop, a block used again) counted once, with the numbers of the worst.
+ *  `sceneInfoOf(model).motionWarnings`. */
+export interface MotionWarning {
+  /** The line of the `animate` (0 in a tree not parsed from source). */
+  line: number;
+  /** `position`, `orientation` or `size`. */
+  property: string;
+  /** How many times it was said of this line and property. */
+  count: number;
+  /** The steps the worst of them was read in. */
+  steps: number;
+  /** How far the worst is, halfway between two readings, from its formula. */
+  maxError: number;
+  /** How far that formula takes the block in all. */
+  span: number;
+  /** `warning` from `MOTION_WARNING_FROM` of the span, `info` under it. */
+  severity: MotionWarningSeverity;
+  /** What to change, without the place or the numbers. */
+  suggestion: string;
+  /** The line, the property, the count, the worst error (and its share of
+   *  the span) and the suggestion: plain words, 150 characters at most. */
+  message: string;
+}
+
+/** The share of its span a `motion` is off by, halfway between two readings,
+ *  from which it is a `warning`: under it the eye seldom tells. */
+export const MOTION_WARNING_FROM = 0.05;
+/** How many `MotionWarning`s a build gives at most, the most serious. */
+export const MAX_MOTION_WARNINGS = 32;
+/** How many are held while a script is converted: past it the least serious
+ *  gives its place to one more serious. */
+export const MAX_MOTION_WARNING_PLACES = 256;
+
+/** Whether a warning (`ShapeScriptSceneInfo.warnings`) is the sentence a
+ *  `MotionWarning` is made from: what a reader who shows `motionWarnings`
+ *  leaves out of the rest, so that it is not said twice. */
+export function isMotionWarning(message: string): boolean {
+  return /goes evenly between the \d+ times its `motion` of `/.test(message);
+}
+
+/** One `motion` found off its formula. */
+export interface MotionReading {
+  line: number;
+  property: string;
+  steps: number;
+  /** The most `steps` a block may have. */
+  mostSteps: number;
+  error: number;
+  span: number;
+  /** Whether, where it is furthest off, nearly all of the step's change is
+   *  in one half of the step: what a switch or a reset looks like. */
+  abrupt: boolean;
+}
+
+interface MotionPlace extends MotionReading {
+  count: number;
+}
+
+const sixDigits = (value: number): number =>
+  Number.isFinite(value) ? Number(value.toPrecision(6)) : value;
+
+const shareOf = ({ error, span }: { error: number; span: number }): number =>
+  span > 0 ? error / span : Infinity;
+
+/** Most serious first: a `warning` before an `info`, then by the share of
+ *  the span, then the count, then where. */
+function moreSerious(a: MotionPlace, b: MotionPlace): number {
+  const [shareA, shareB] = [shareOf(a), shareOf(b)];
+  if (shareA !== shareB) return shareB > shareA ? 1 : -1;
+  return (
+    b.count - a.count ||
+    a.line - b.line ||
+    (a.property < b.property ? -1 : a.property > b.property ? 1 : 0)
+  );
+}
+
+function motionSuggestion(place: MotionPlace): string {
+  if (place.abrupt)
+    return "For a reset, hide the object across the step. For a switch, use ease hold keys.";
+  const smoother = place.property === "orientation" ? "turn" : "move";
+  return place.steps < place.mostSteps
+    ? `Use more steps (${place.steps} now, up to ${place.mostSteps}) for a smoother ${smoother}.`
+    : `Use a shorter duration or split the block for a smoother ${smoother}.`;
+}
+
+function motionWarningOf(place: MotionPlace): MotionWarning {
+  const share = shareOf(place);
+  const suggestion = motionSuggestion(place);
+  const maxError = sixDigits(place.error);
+  const span = sixDigits(place.span);
+  const percent = Number.isFinite(share)
+    ? ` (${Number((100 * share).toPrecision(2))}%)`
+    : "";
+  const where = `${place.line > 0 ? `line ${place.line} · ` : ""}${place.property}${place.count > 1 ? ` ×${place.count}` : ""}`;
+  return {
+    line: place.line,
+    property: place.property,
+    count: place.count,
+    steps: place.steps,
+    maxError,
+    span,
+    severity: share >= MOTION_WARNING_FROM ? "warning" : "info",
+    suggestion,
+    message: `${where} — midpoint error ${maxError}${percent}. ${suggestion}`,
+  };
+}
+
+/** The `motion`s of one conversion that are off their formulas, by `animate`
+ *  line and property. Counted from the numbers themselves, before a warning
+ *  is a sentence: so the twenty-first of a kind (`MAX_WARNINGS_PER_KIND`) is
+ *  here as the first is, and a serious one late in a script is not lost. */
+export class MotionWarningLog {
+  private readonly places = new Map<string, MotionPlace>();
+
+  add(reading: MotionReading): void {
+    const key = `${reading.line}:${reading.property}`;
+    const place = this.places.get(key);
+    if (place) {
+      place.count++;
+      // The worst is kept whole: its steps and its span are its own.
+      if (shareOf(reading) > shareOf(place)) Object.assign(place, reading);
+      return;
+    }
+    const added: MotionPlace = { ...reading, count: 1 };
+    if (this.places.size >= MAX_MOTION_WARNING_PLACES) {
+      // Full: the least serious held gives way to one more serious. (Its
+      // count begins again if its line says so once more.)
+      let least: [string, MotionPlace] | undefined;
+      for (const entry of this.places)
+        if (!least || moreSerious(entry[1], least[1]) > 0) least = entry;
+      if (!least || moreSerious(added, least[1]) >= 0) return;
+      this.places.delete(least[0]);
+    }
+    this.places.set(key, added);
+  }
+
+  /** The most serious `MAX_MOTION_WARNINGS`, the most serious first. */
+  warnings(): MotionWarning[] {
+    return [...this.places.values()]
+      .sort(moreSerious)
+      .slice(0, MAX_MOTION_WARNINGS)
+      .map(motionWarningOf);
+  }
 }
 
 /** A grouped kind's tail: "[×12 like this, at lines 3, 9 and 14 …]". */

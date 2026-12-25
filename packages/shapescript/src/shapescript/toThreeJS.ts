@@ -278,8 +278,10 @@ import {
 } from "./jingle";
 import { withImpacts, type BodySound, type Strike } from "./impactMusic";
 import {
+  MotionWarningLog,
   WarningLog,
   noteFailure,
+  type MotionWarning,
   type OmittedWarnings,
   type ShapeScriptUsage,
 } from "./diagnostics";
@@ -688,6 +690,12 @@ export interface ShapeScriptSceneInfo {
   /** Warnings counted and not kept: past the most of one kind, or of all
    *  (./diagnostics, `groupWarnings`). Absent when every one was kept. */
   omittedWarnings?: OmittedWarnings[];
+  /** The `motion`s that go, between two readings, somewhere their formula
+   *  does not: one for each `animate` line and property, counted before
+   *  `warnings` is capped, the most serious first (./diagnostics). Their
+   *  sentences are in `warnings` too, as they were (`isMotionWarning`).
+   *  Absent for a script with none. */
+  motionWarnings?: MotionWarning[];
   /** How much of each budget the build used, beside its limit. Absent for a
    *  root this module did not convert. */
   usage?: ShapeScriptUsage;
@@ -933,6 +941,9 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     warnings: info.warnings ?? [],
     ...(info.omittedWarnings?.length
       ? { omittedWarnings: info.omittedWarnings }
+      : {}),
+    ...(info.motionWarnings?.length
+      ? { motionWarnings: info.motionWarnings }
       : {}),
     ...(usage ? { usage } : {}),
     logs: info.logs ?? [],
@@ -1908,6 +1919,7 @@ export class Converter {
    *  flat mesh for `profileOf`; at the scene level it draws as a line. */
   private operandDepth = 0;
   private readonly warningLog = new WarningLog(MAX_WARNINGS);
+  private readonly motionWarningLog = new MotionWarningLog();
   /** The line of the innermost statement being converted that has one, and
    *  the script's own statement it is in: said of a failure. */
   private currentLine: number | undefined;
@@ -2163,9 +2175,11 @@ export class Converter {
           "`dialogue`: a `line` has `sound at`, and the script has no `camera` with a `position` to hear it from — it is heard in the middle, at its own level",
         );
       const omitted = this.warningLog.omitted();
+      const motionWarnings = this.motionWarningLog.warnings();
       const info: ShapeScriptSceneInfo = {
         warnings: this.warningLog.messages,
         ...(omitted.length ? { omittedWarnings: omitted } : {}),
+        ...(motionWarnings.length ? { motionWarnings } : {}),
         logs: this.logs,
         csg: [...this.csgRecords.values()],
         ...(this.postprocess ? { postprocess: this.postprocess } : {}),
@@ -12271,6 +12285,9 @@ export class Converter {
       let before = reach(read(0));
       values.push(...before);
       let off = 0;
+      // Where it is furthest off: whether one half of the step has nearly
+      // all of its change, as a switch or a reset does.
+      let abrupt = false;
       for (let step = 1; step <= steps; step++) {
         const middle = reach(read((duration * (step - 0.5)) / steps));
         const here = reach(read(at(times, step)));
@@ -12283,16 +12300,33 @@ export class Converter {
           // cannot mask real motion on a different axis.
           const roundoff =
             8 * Number.EPSILON * Math.max(1, Math.abs(start), Math.abs(end));
-          if (error > roundoff) off = Math.max(off, error);
+          if (error > roundoff && error > off) {
+            off = error;
+            const first = Math.abs(each - start);
+            const second = Math.abs(end - each);
+            abrupt = Math.min(first, second) < 0.25 * Math.max(first, second);
+          }
         });
         values.push(...here);
         before = here;
       }
       const span = Math.max(...high.map((each, axis) => each - at(low, axis)));
-      if (off > span * POSE_FORMULA_ACCURACY)
+      if (off > span * POSE_FORMULA_ACCURACY) {
+        // By its numbers, before the sentence is one of a kind kept twenty
+        // times (./diagnostics, `MotionWarningLog`).
+        this.motionWarningLog.add({
+          line: node.line ?? 0,
+          property: name,
+          steps,
+          mostSteps: most,
+          error: off,
+          span,
+          abrupt,
+        });
         this.warn(
           `${refuse("goes evenly between").message} the ${steps + 1} times its \`motion\` of \`${name}\` was read at, and halfway between two of them that is ${readable(off)} from its formula, which takes it ${readable(span)} in all — ${steps < most ? `more \`steps\` (${steps} now, ${most} at most) bring it nearer` : "a shorter `duration` brings it nearer"}; a jump in a formula is drawn as a move over one step`,
         );
+      }
       built[name] = { times, values };
     }
     return built;

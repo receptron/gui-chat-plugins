@@ -38,6 +38,43 @@ code that reads it (a viewer, a filter on a camera's warnings) needs no change.
 `groupWarnings(warnings, omitted)` gives the same groups as data: `message`, `messages`, `count`,
 `lines`, `names`, `morePlaces`.
 
+## Motions off their formulas, as data
+
+An `animate` with `motion` formulas goes evenly between the times its formulas are read at. Where
+that is more than 0.5% of the formula's span from the formula, halfway between two readings, it
+says so in `warnings`, as before. Twenty of those sentences are kept, so the one that matters (a
+wing read only where it is level, after twenty turns that are a hair off) could be the twenty-first.
+
+`sceneInfoOf(model).motionWarnings` is the same finding as data, taken from the numbers before a
+sentence is made, deduplicated or capped. Absent for a script with none. One `MotionWarning` for
+each `animate` line and property:
+
+| Field        | What it is                                                                       |
+| ------------ | -------------------------------------------------------------------------------- |
+| `line`       | The line of the `animate` (0 in a tree not parsed from source)                   |
+| `property`   | `position`, `orientation` or `size`                                              |
+| `count`      | How many times it was found there (a loop, a block used again)                   |
+| `steps`      | The steps the worst of them was read in                                          |
+| `maxError`   | How far the worst is from its formula, halfway between two readings              |
+| `span`       | How far that formula takes the block in all                                      |
+| `severity`   | `warning` from 5% of the span (`MOTION_WARNING_FROM`), `info` under it           |
+| `suggestion` | What to change                                                                   |
+| `message`    | One sentence: the line, the property, the count, the worst error, the suggestion |
+
+- The worst is the one furthest off as a share of its span; its `steps`, `maxError` and `span` are
+  kept together.
+- They are sorted most serious first (share of the span, then count, then line), and
+  `MAX_MOTION_WARNINGS` (32) are given. While a script is converted
+  `MAX_MOTION_WARNING_PLACES` (256) are held: past that, the least serious gives its place to one
+  more serious, so a serious one late in a script is not lost.
+- The suggestion is more `steps` for a move or a turn meant to be smooth. Where nearly all of the
+  worst step's change is in one half of it, the formula may switch or reset there (a flip, a wrap,
+  a move while hidden), and `key` lines with `ease hold` are suggested first. It is a guess from
+  three readings and is worded as one: nothing says the formula jumps.
+- `warnings` and `omittedWarnings` are unchanged, so the sentences are still there.
+  `isMotionWarning(message)` tells them from the rest: code that shows `motionWarnings` filters
+  `warnings` with it, and only when `motionWarnings` is present.
+
 ## Budgets: usage beside limits
 
 `sceneInfoOf(model).usage` (`ShapeScriptUsage`) is `{ used, limit }` for each budget of a build:
@@ -113,4 +150,8 @@ not tried when the first failure took longer than that.
 - A kind is told from a sentence's text. Two warnings that differ in a word (`at 1 s` and
   `between 1 s and 2 s`) are two kinds, and warnings counted but not kept have no line to list.
 - `vertices` is what is held when the build ends, not its peak.
+- A `MotionWarning` that lost its place to a more serious one counts from 1 if its line is found
+  again, and how many places were dropped is not told.
+- `motionWarnings` is not said by `presentShapeScript` or `renderShapeScript` here: their
+  `Not rendered:` line is as it was.
 - The View still lists `sceneInfoOf(model).warnings` as they are (20 of a kind at most).

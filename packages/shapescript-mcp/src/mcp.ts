@@ -27,6 +27,7 @@ import {
   describeWarnings,
   diagnosticOf,
   auroraAzimuthOf,
+  isMotionWarning,
   parseShapeScript,
   poseModelAt,
   poseTimeOf,
@@ -36,6 +37,7 @@ import {
   TEST_PATTERN_TEXTURE,
   textureAssetToJson,
   TOOL_DEFINITION,
+  type MotionWarning,
   type PoseAt,
   type ShapeReport,
   type ShapeScriptDiagnostic,
@@ -1239,7 +1241,11 @@ type Built =
       fonts: Faces;
       described: string;
       hasOverlap: boolean;
-      report: ShapeReport;
+      /** The engine's report, with what `motionFeedback` adds to it. */
+      report: ShapeReport & {
+        motionWarnings?: MotionWarning[];
+        motionWarningsOmitted?: number;
+      };
       sheet: Uint8Array | null;
       /** The five views of a character, when asked for (`inspect`): null
        *  when they could not be drawn. */
@@ -1390,6 +1396,84 @@ async function timeline(
   }
 }
 
+/** The most of a build's motion warnings an answer carries. */
+export const MOST_MOTION_WARNINGS = 8;
+/** The most characters of one of them that are said. */
+const MOST_MOTION_MESSAGE = 400;
+
+/**
+ * What the engine found on reading a `motion` formula at its steps
+ * (`SceneInfo.motionWarnings`), apart from what it did not draw: nothing of
+ * such a motion is skipped, so its raw sentences leave `warnings` and what was
+ * `omitted` of them, and the engine's grouped ones are said instead. The
+ * material ones come first, and no more than `MOST_MOTION_WARNINGS` are kept.
+ * An engine that gives no `motionWarnings` is answered as before.
+ */
+export function motionFeedback(
+  warnings: readonly string[],
+  omitted: readonly { like: string; count: number }[] | undefined,
+  motion: readonly MotionWarning[] | undefined,
+  isMotion: (message: string) => boolean = isMotionWarning,
+): {
+  warnings: string[];
+  omitted: { like: string; count: number }[];
+  kept: MotionWarning[];
+  messages: string[];
+  more: number;
+} {
+  if (!motion)
+    return {
+      warnings: [...warnings],
+      omitted: [...(omitted ?? [])],
+      kept: [],
+      messages: [],
+      more: 0,
+    };
+  const kept = [
+    ...motion.filter((each) => each.severity === "warning"),
+    ...motion.filter((each) => each.severity !== "warning"),
+  ].slice(0, MOST_MOTION_WARNINGS);
+  return {
+    warnings: warnings.filter((each) => !isMotion(each)),
+    omitted: (omitted ?? []).filter((each) => !isMotion(each.like)),
+    kept,
+    messages: kept.map(({ message }) =>
+      message.length > MOST_MOTION_MESSAGE
+        ? `${message.slice(0, MOST_MOTION_MESSAGE - 1)}…`
+        : message,
+    ),
+    more: motion.length - kept.length,
+  };
+}
+
+/** Whether the report warns of anything besides how a motion was read. */
+const reportWarned = (built: Extract<Built, { ok: true }>): boolean =>
+  built.report.warnings.length > (built.report.motionWarnings?.length ?? 0);
+
+/** Whether a motion on the `Motion feedback` line is material (`[warning]`). */
+const motionMaterial = (built: Extract<Built, { ok: true }>): boolean =>
+  Boolean(
+    built.report.motionWarnings?.some((each) => each.severity === "warning"),
+  );
+
+/** "Correct each warning", of the report's own only when motion feedback is
+ *  listed too: that line is answered by `motionNote`. */
+const correctWarnings = (built: Extract<Built, { ok: true }>): string =>
+  built.report.motionWarnings?.length
+    ? "Correct each warning in the report (the `Motion feedback` line is separate: see below)"
+    : "Correct each warning";
+
+/** What to do about the `Motion feedback` line: a `[warning]` is corrected
+ *  and checked again unless it is meant; an `[info]` asks nothing. */
+const motionNote = (built: Extract<Built, { ok: true }>): string => {
+  const motion = built.report.motionWarnings;
+  if (!motion?.length) return "";
+  if (!motionMaterial(built))
+    return "\nMotion feedback is [info] only: no fix or recheck is needed for it.";
+  const mixed = motion.some((each) => each.severity !== "warning");
+  return `\nMotion feedback: for each [warning], if it is not the effect you meant, correct the script as suggested and check it again with ${CHECK_TOOL}. An intentional effect can stay.${mixed ? " [info] items need no fix." : ""}`;
+};
+
 /**
  * Builds a script once, with the engine's own parser and converter, and reads
  * off it what the engine's tool would say (the report in sentences, the
@@ -1481,7 +1565,24 @@ async function build(
     // model where it stands. With no `time`, nothing is touched.
     const pose = poseModelAt(group, time);
     const info = sceneInfoOf(group);
-    const report = shapeReportOf(group);
+    const motion = motionFeedback(
+      info.warnings,
+      info.omittedWarnings,
+      info.motionWarnings,
+    );
+    // The grouped sentences are in the report's warnings too, for a host
+    // that reads only those; the engine's objects are beside them. (The
+    // report is put into words before they are added: they are said once,
+    // on the `Motion feedback` line.)
+    const report: Extract<Built, { ok: true }>["report"] = {
+      ...shapeReportOf(group),
+    };
+    const reported = describeShapeReport(report);
+    if (motion.kept.length) {
+      report.warnings = [...report.warnings, ...motion.messages];
+      report.motionWarnings = motion.kept;
+      if (motion.more) report.motionWarningsOmitted = motion.more;
+    }
     const auroraAzimuth = auroraAzimuthOf(group);
     const lines = [
       ...(pose ? [describePoseAt(pose)] : []),
@@ -1494,7 +1595,7 @@ async function build(
                 : `${ANI_AVATAR} is not loaded here: the script was checked with a stand-in figure, so the size and counts below are not hers.`,
           ]
         : []),
-      describeShapeReport(report),
+      reported,
     ];
     // The deployment's textures the model draws go to the view, while they
     // fit; one that does not goes as null, so the view draws nothing else
@@ -1507,7 +1608,7 @@ async function build(
       /has no VRM expressions, so its (`face` is not shown|`dialogue` moves no mouth)/.test(
         warning,
       );
-    const skipped = info.warnings.filter((warning) => !faceless(warning));
+    const skipped = motion.warnings.filter((warning) => !faceless(warning));
     if (info.warnings.some(faceless))
       lines.push(
         "Faces and mouths are not evaluated here: the stand-in has no expressions, and this check cannot tell which the avatar's file has.",
@@ -1552,8 +1653,19 @@ async function build(
     if (skipped.length)
       lines.push(
         `Not rendered: ${describeWarnings(skipped, {
-          ...(info.omittedWarnings ? { omitted: info.omittedWarnings } : {}),
+          ...(motion.omitted.length ? { omitted: motion.omitted } : {}),
         }).join("; ")}`,
+      );
+    if (motion.kept.length)
+      lines.push(
+        `Motion feedback: ${motion.messages
+          .map(
+            (message, at) =>
+              `[${motion.kept[at]?.severity === "warning" ? "warning" : "info"}] ${message}`,
+          )
+          .join(
+            "; ",
+          )}${motion.more ? `; and ${motion.more} more not listed` : ""}`,
       );
     const budgets = info.usage ? describeUsage(info.usage) : "";
     if (budgets) lines.push(budgets);
@@ -3145,13 +3257,15 @@ async function check(
         built.fonts,
       )
     : undefined;
-  const warned = Boolean(built.report.warnings.length);
+  const warned = reportWarned(built);
   const next =
     advice.length || built.hasOverlap
-      ? `${warned ? "Correct each warning. " : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
-      : `${warned ? "Correct each warning, then show" : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
+      ? `${warned ? `${correctWarnings(built)}. ` : ""}Review the advice above: where it applies to what you meant, correct the script and check it again before showing it with ${PRESENT_TOOL}.`
+      : motionMaterial(built)
+        ? `${warned ? `${correctWarnings(built)}. ` : ""}Settle the motion [warning] items (below) before showing it with ${PRESENT_TOOL}.`
+        : `${warned ? `${correctWarnings(built)}, then show` : built.sheet ? "Look at the picture: if it is the model you meant, show" : "Show"} it with ${PRESENT_TOOL}.`;
   const answered = withPicture(
-    `The script builds.\n${built.described}${receivedNote(sent)}\n${advised}${next}${pending}${skippedNote(built)}`,
+    `The script builds.\n${built.described}${receivedNote(sent)}\n${advised}${next}${pending}${skippedNote(built)}${motionNote(built)}`,
     built,
     {
       structuredContent: {
@@ -3332,7 +3446,7 @@ async function present(
     return failed(
       `The model was not shown: ${refusal}\nCorrect it and call ${PRESENT_TOOL} again.`,
     );
-  const warned = Boolean(built.report.warnings.length);
+  const warned = reportWarned(built);
   // Kept for somebody signed in, so that sharing it does not send it again.
   // (Nobody else writes anything here; and only the script: never a picture.)
   const kept = sharingOf(env);
@@ -3414,13 +3528,15 @@ async function present(
       built.hasOverlap
         ? `For unintended intersections, fix the motion and recheck before calling ${PRESENT_TOOL} again. If unresolved, tell the user which parts overlap and when. Intentional overlaps can stay.`
         : warned
-          ? `It was built with warnings, listed above. Correct each one and call ${PRESENT_TOOL} again, or tell the user about it.`
-          : sent.assets["texture.png"]
-            ? "Report the validated dimensions. Do not claim the view loaded the texture."
-            : built.sheet
-              ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise answer in a line; do not say it is displayed, and do not repeat the script.`
-              : "Answer in a line; do not say it is displayed, and do not repeat the script."
-    }${sound}${skippedNote(built)}${sharing}`,
+          ? `It was built with warnings, listed above. ${correctWarnings(built)} and call ${PRESENT_TOOL} again, or tell the user about them.`
+          : motionMaterial(built)
+            ? "Settle the motion [warning] items (below) before you answer; do not say it is displayed, and do not repeat the script."
+            : sent.assets["texture.png"]
+              ? "Report the validated dimensions. Do not claim the view loaded the texture."
+              : built.sheet
+                ? `Look at the picture before you answer: if a part is turned, tilted, floating or out of place, correct the script and call ${PRESENT_TOOL} again without waiting to be told. Otherwise answer in a line; do not say it is displayed, and do not repeat the script.`
+                : "Answer in a line; do not say it is displayed, and do not repeat the script."
+    }${sound}${skippedNote(built)}${motionNote(built)}${sharing}`,
     built,
     {
       structuredContent: {

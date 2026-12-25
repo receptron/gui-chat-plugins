@@ -50,13 +50,12 @@ describe("a check of a large script", () => {
       wordsOf(result)
         .split("\n")
         .find((each) => each.startsWith("Not rendered: ")) ?? "";
-    assert.equal(line.match(/goes evenly between/g)?.length, 1);
-    assert.match(
-      line,
-      new RegExp(`\\[×${MANY} like this, at lines 1, 7, 13, 19, 25 and `),
-    );
+    // How a motion was read is not something left undrawn: it is said on its
+    // own line, and neither kept nor counted among the skipped.
+    assert.doesNotMatch(line, /goes evenly between|like this/);
     assert.match(line, /texture "nowhere\.png" was not supplied by the host/);
     assert.match(wordsOf(result), /tell the user what is missing/);
+    assert.match(wordsOf(result), /^Motion feedback: /m);
   });
 
   it("places a mistake that names no line", async () => {
