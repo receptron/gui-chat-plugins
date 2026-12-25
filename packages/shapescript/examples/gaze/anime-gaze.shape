@@ -1,0 +1,35 @@
+// A `rig anime` that keeps looking at the camera through three shots and two
+// cuts: her head and neck turn most of the way and her drawn irises the rest.
+// She stands still, so she moves for as long as she looks (8 s). The gaze is
+// worked out from the time alone: scrub it, and a frame is the same however
+// it is reached. Moving the viewer's own camera by hand changes nothing.
+// See ANIME-GAZE.md.
+background .97 .91 .93
+camera {
+ ease smooth
+ // From the front, drifting to her left.
+ key 0 position 0 1.45 2.6 target 0 1.4 0 fov .2
+ key 2.5 position 1.2 1.45 2.3 target 0 1.4 0 fov .2
+ // Cut: close, from her right.
+ key 2.5 cut position -1.6 1.5 1.5 target 0 1.42 0 fov .16
+ key 5.5 position -1.9 1.5 .9 target 0 1.42 0 fov .16
+ // Cut: low, from her left, coming back round to the front.
+ key 5.5 cut position 1.7 1.2 1.4 target 0 1.42 0 fov .16
+ key 8 position .4 1.35 2.2 target 0 1.42 0 fov .18
+}
+rig anime {
+ // A rig faces +X: turned to face the camera's side, +Z.
+ orientation 0 .5 0
+ hair .2 .14 .2
+ eyes .5 .25 .3
+ outfit "casual"
+ color .95 .7 .78
+ animeHead {
+  hair bob
+ }
+ face {
+  key 0 expression smile
+  key 5.5 expression grin
+ }
+ gaze camera duration 8 blend .4
+}

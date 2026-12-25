@@ -12,6 +12,7 @@
 // touches the DOM or makes a sound.
 
 import { captionAtTime } from "./speechTiming";
+import type { LinePlace, LineSoundInfo, LineVolume } from "./spatial";
 import type { YomiPlan } from "./yomiPlan";
 
 /** The mouth shapes a line moves through: `anime.ts`'s vowels, and `n`
@@ -69,6 +70,12 @@ export interface DialogueLineInfo {
   lips: "audio" | "reading" | "vowels" | "text" | "none";
   /** How many mouth keys it made on its speaker's face. */
   mouths: number;
+  /** Its `sound at "name"`: the part of the model its recording is heard
+   *  from, by the script's camera (`./spatial`). Absent for a line heard in
+   *  the middle, as every line was before there was one. */
+  sound?: LineSoundInfo;
+  /** Its `volume` keys, in seconds from its start. Absent for none. */
+  volume?: LineVolume;
 }
 
 /** What a script's `dialogue` came to: `sceneInfoOf(model).dialogue`. */
@@ -107,6 +114,25 @@ export function lineYomiOf(line: DialogueLineInfo): YomiPlan | undefined {
 /** Keeps `plan` as `line`'s speech plan. */
 export function keepLineYomi(line: DialogueLineInfo, plan: YomiPlan): void {
   LINE_YOMI.set(line, plan);
+}
+
+/** How a placed line's gains are read: kept out of the info, as its sound
+ *  is (it reads the model). */
+const LINE_PLACE = new WeakMap<DialogueLineInfo, () => LinePlace | undefined>();
+
+/** The left and right gains of a line with `sound at`, over its time, read
+ *  from the model the first time they are asked for; none for a line that is
+ *  not placed, or whose script has no camera to hear it from. */
+export function linePlaceOf(line: DialogueLineInfo): LinePlace | undefined {
+  return LINE_PLACE.get(line)?.();
+}
+
+/** Keeps `read` as the way `line`'s gains are read. */
+export function keepLinePlace(
+  line: DialogueLineInfo,
+  read: () => LinePlace | undefined,
+): void {
+  LINE_PLACE.set(line, read);
 }
 
 // ── µ-law and base64 ───────────────────────────────────────────────────────
@@ -687,5 +713,13 @@ export function describeDialogue(dialogue: ScriptDialogue): string {
       : "",
     count("captions") ? `${count("captions")} captions only` : "",
   ].filter(Boolean);
-  return `Dialogue: ${lines.length} line${lines.length === 1 ? "" : "s"} by ${speakers.map((name) => `"${name}"`).join(", ")} (${parts.join(", ")}), ${said.toFixed(1)} s said, ${mouths} mouth key${mouths === 1 ? "" : "s"}; captions in the viewers and as WebVTT.`;
+  const placed = lines.filter((line) => line.sound).length;
+  const levelled = lines.filter((line) => line.volume).length;
+  const heard = [
+    placed
+      ? ` ${placed} heard from a part of the model by the script's camera.`
+      : "",
+    levelled ? ` ${levelled} with \`volume\` keys.` : "",
+  ].join("");
+  return `Dialogue: ${lines.length} line${lines.length === 1 ? "" : "s"} by ${speakers.map((name) => `"${name}"`).join(", ")} (${parts.join(", ")}), ${said.toFixed(1)} s said, ${mouths} mouth key${mouths === 1 ? "" : "s"}; captions in the viewers and as WebVTT.${heard}`;
 }

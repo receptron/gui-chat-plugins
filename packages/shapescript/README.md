@@ -820,6 +820,10 @@ answers as before, without a picture (`rendered: false`). A script that does not
 that timed out, throw as before: the sheet is not tried after a timeout, since the host's transport
 is sized for one render (`RENDER_TOOL_TIMEOUT_MS`).
 
+To set a render beside a reference picture, `./render` has an opt-in helper,
+`compareWithReference(rendered, reference)`: one labelled PNG of the two, from PNGs the caller
+supplies. Nothing uses it by default. See [COMPARE.md](./COMPARE.md).
+
 Limits: the still is rasterised, not path traced (PLAN.md, phase 7, has that comparison), in
 Chromium's software GL as the sheet is. The model is built twice, once in Node for the report and
 once in the page, and the page's CSG is three-bvh-csg's whichever engine the host enabled. A
@@ -3327,8 +3331,10 @@ skeleton {
   them. A bone is turned by one `ik`. An `ik` may place a bone on one that another `ik` turns, and
   is solved after it; two that wait for each other are refused.
 - **Costs and limits.** An `ik` makes no object. A model's limbs are solved 16,384 times in all
-  (`MAX_IK_SOLVES`), counted before any is: 60 a second, twice that while a lock holds. One `ik`
-  has 1024 lines at most. `ik` is not a keyword; a script that defines the name means its own.
+  (`MAX_IK_SOLVES`), counted before any is: 60 a second, twice that while a lock holds. A time
+  that asks exactly what the time before it asked takes that answer and is not counted, so a
+  locked limb whose bones stand still is solved once however long it stands
+  ([IK-STILL.md](IK-STILL.md)). One `ik` has 1024 lines at most. `ik` is not a keyword; a script that defines the name means its own.
 
 The tools say how still each lock is:
 `Skeleton (line 25): 5 bones, 5 with motion: hips (thigh (shin (foot))), lift. IK: foot by thigh and shin, 2 locks (on lift and the ground) held within 0.0001.`
@@ -4439,6 +4445,12 @@ Use `position x y z`, `size width height` (depth for water), `color r g b`,
 These are procedural viewer effects. They do not collide with bodies or
 export as animated vertex caches.
 
+**Trailing cloth.** A `cloth { … }` inside an `attach "bone" { … }` of a `rig` or a `skeleton`
+is another thing: a strip pinned at that bone by one end (a scarf, a ribbon, a pennant) that
+trails behind how the bone moves, with `size width length`, `direction`, `segments`, `lag`,
+`droop`, `taper`, `amplitude`, `speed`, `color` and `opacity`. It is the same at any seek, collides
+with nothing, and there are 16 in a model at most. See [TRAIL-CLOTH.md](TRAIL-CLOTH.md).
+
 In WebGL each visible water surface renders a planar reflection of the scene
 above it, excluding other water surfaces. Long Gerstner waves deform the mesh.
 Inside water, use an integer `seed` from −10000 to 10000 (default 37) to vary the directions, lengths, weights and phases without changing them on replay. Smaller ripples change the reflected image and lighting, with stronger
@@ -4690,6 +4702,12 @@ rig anime {
   of its loudest moment) and is shut in its silences, the shapes of its words spread over the
   voiced time. `encodeLineAudio(samples)` on `.` writes one from 16 kHz samples;
   `scripts/make-line-audio.ts` synthesises a voice-like one from vowels.
+- **`sound at "part" [near N] [far F]`** and **`volume`**, on a line with `audio`, after its words:
+  the recording is heard from that named part of the model as it moves, by the script's `camera`
+  (panned, and quieter with distance between `near` and `far`), and `volume L` (0 to 2) or
+  `volume t L t L …` (up to 32 keys from the line's start) sets or fades its level. Level and pan
+  only, and the listener is the script's camera, not a view the user turned. See
+  [SPATIAL-SOUND.md](SPATIAL-SOUND.md).
 - **`yomi "ja /<a:2H>…/"`** carries accented Japanese speech. The view estimates timing from
   the reading until synthesis, then uses the actual audio for duration and lip sync. Older plans
   with both `ids` and `steps` retain their original timing. Omit `audio`, `for` and `speech device`.

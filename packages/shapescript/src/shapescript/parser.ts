@@ -3058,6 +3058,10 @@ export class Parser {
       "voice",
       "ids",
       "steps",
+      "sound",
+      "near",
+      "far",
+      "volume",
     ] as const;
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
@@ -3118,6 +3122,35 @@ export class Parser {
               if (lang === undefined) throw wrong("`lang` is `ja` or `en`", at);
               this.advance();
               entry.lang = lang;
+            } else if (name === "volume") {
+              // One level, or times and levels: every number up to the next
+              // word of the line.
+              const values: Expression[] = [];
+              while (
+                onLine() &&
+                this.startsValue() &&
+                !OPTIONS.some((each) => each === this.lineWord(this.current()))
+              )
+                values.push(this.parsePathValue());
+              if (values.length === 0)
+                throw wrong(
+                  "`volume` needs a level, or times and levels in pairs",
+                  at,
+                );
+              entry.volume = values;
+            } else if (name === "sound") {
+              if (!onLine() || this.lineWord(this.current()) !== "at")
+                throw wrong(
+                  '`sound` is `sound at "name"`: the part of the model the line is heard from',
+                  at,
+                );
+              this.advance();
+              if (!onLine() || !this.startsValue())
+                throw wrong(
+                  "`sound at` needs the name of a part of the model, in quotes",
+                  at,
+                );
+              entry.sound = this.parsePathValue();
             } else {
               if (!onLine() || !this.startsValue())
                 throw wrong(`\`${option}\` needs its value`, at);
@@ -3127,7 +3160,7 @@ export class Parser {
             entry.text = this.parsePathValue();
           else
             throw wrong(
-              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\`, \`audio\`, or \`yomi\` with optional \`voice\`, optionally with \`ids\` and \`steps\` — not \`${String(this.current().value)}\``,
+              `A \`line\` has what is said in quotes, once, then \`for\`, \`reading\`, \`vowels\`, \`lang\`, \`audio\` (with \`sound at\`, \`near\`, \`far\` and \`volume\`), or \`yomi\` with optional \`voice\`, optionally with \`ids\` and \`steps\` — not \`${String(this.current().value)}\``,
               this.current(),
             );
         }
@@ -5075,6 +5108,15 @@ export class Parser {
             );
           node.head = this.parseRigHead();
           this.skipNewlines();
+        } else if (
+          this.isWord(token, "gaze") &&
+          this.peek().line === token.line &&
+          !this.isTaken("gaze")
+        ) {
+          if (node.gaze)
+            throw wrong("A `rig` has one `gaze`, and this is another", token);
+          // (A `vrm`'s line, word for word; it ends its own statement.)
+          node.gaze = this.parseVrmGaze();
         } else if (this.isWord(token, "bare") && !this.isTaken("bare")) {
           if (node.bare) throw wrong("`rig` takes one `bare`", token);
           this.advance();

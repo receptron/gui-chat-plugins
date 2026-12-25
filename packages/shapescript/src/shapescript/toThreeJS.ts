@@ -295,6 +295,7 @@ import {
   seekPose,
   setAnimation,
   standAtStart,
+  standingTime,
   type PoseEffect,
   type PoseChannel,
   type PoseChannelName,
@@ -418,9 +419,11 @@ import {
   type AnimeGesture,
   type AnimeExpression,
   type AnimeFacePlan,
+  type AnimeGazeFace,
   type AnimeMouth,
 } from "./anime";
 import { animeSwings } from "./animeBones";
+import { animeGazeLook, animeGazeRig } from "./animeGaze";
 import {
   MOST_PICTURE_HEADS,
   resolveAnimeHead,
@@ -471,6 +474,7 @@ import {
   cueSeconds,
   decodeLineAudio,
   keepLineAudio,
+  keepLinePlace,
   keepLineYomi,
   lipCues,
   mouthsWithLines,
@@ -482,6 +486,17 @@ import {
   type MouthKey,
   type ScriptDialogue,
 } from "./dialogue";
+import {
+  DEFAULT_SOUND_NEAR,
+  MAX_SOUND_DISTANCE,
+  MIN_SOUND_NEAR,
+  listenerOf,
+  sampleLinePlace,
+  volumeKeys,
+  type LinePlace,
+  type LineSoundInfo,
+  type LineVolume,
+} from "./spatial";
 import {
   isJapaneseVoice,
   validateYomiPlan,
@@ -495,6 +510,12 @@ import { Survey, surveyMesh } from "./survey";
 import { terrainSurface } from "./terrain";
 import { turf } from "./turf";
 import { nature } from "./nature";
+import {
+  MAX_TRAIL_CLOTHS,
+  trailCloth,
+  trailEffect,
+  type TrailCloth,
+} from "./trailCloth";
 import {
   POSTPROCESS_LOOKS,
   type Postprocess,
@@ -536,6 +557,10 @@ interface DialogueDraft {
   /** Its recording, or the sound made of its `yomi` where it was handed in. */
   audio?: Uint8Array;
   yomi?: YomiPlan;
+  /** Its `sound at "name"`, with its `near` and `far`. */
+  sound?: LineSoundInfo;
+  /** Its `volume` keys. */
+  volume?: LineVolume;
 }
 
 /** A `dialogue`'s `line` in seconds, with its mouth keys. */
@@ -825,6 +850,46 @@ const scriptFormations = new WeakMap<THREE.Object3D, ScriptFormation>();
 /** What each converted root's `dialogue` says: kept out of `userData` too
  *  (a line's recorded sound is beside it, `lineAudioOf`). */
 const scriptDialogues = new WeakMap<THREE.Object3D, ScriptDialogue>();
+/** The width over the height of the picture a placed line's camera is read
+ *  for: it matters to a camera that frames something (`frame`) alone. */
+const LINE_PLACE_ASPECT = 16 / 9;
+
+/** The way the gains of a line with `sound at` are read, the first time they
+ *  are asked for (a mix, in a page or in Node): the model is stood at each
+ *  step of the line's time, where `part` and the script's camera then are is
+ *  read, and the model is stood back where it was. Undefined for a script
+ *  with no camera that stands somewhere. */
+function linePlaceReader(
+  root: THREE.Object3D,
+  part: THREE.Object3D,
+  line: DialogueLineInfo,
+): () => LinePlace | undefined {
+  let read = false;
+  let made: LinePlace | undefined;
+  const at = new THREE.Vector3();
+  return () => {
+    if (read) return made;
+    read = true;
+    const camera = scriptCameras.get(root);
+    const hears = (time: number) =>
+      listenerOf(camera && cameraAt(camera, time, LINE_PLACE_ASPECT));
+    const { sound } = line;
+    if (!sound) return undefined;
+    const stood = standingTime(root);
+    try {
+      if (!hears(line.start)) return undefined;
+      made = sampleLinePlace(line, sound, (time) => {
+        seekPose(root, time);
+        part.updateWorldMatrix(true, false);
+        at.setFromMatrixPosition(part.matrixWorld);
+        return { source: [at.x, at.y, at.z], listener: hears(time) };
+      });
+    } finally {
+      seekPose(root, stood);
+    }
+    return made;
+  };
+}
 /** The geometries `sphere` statements built: the one shape whose own texture
  *  coordinates are checked, so the one a texture is laid on by them. A shape
  *  made from a sphere (a boolean's result, a stored value, a mirrored or
@@ -1809,6 +1874,9 @@ export class Converter {
   /** Each placed `vrm`'s `gaze`, its target found once the scene is built. */
   private readonly secondaryModels = new Map<THREE.Object3D, number>();
   private readonly vrmGazes: VrmGazeDraft[] = [];
+  /** The head bone of each `rig anime`: what another's `gaze` at its name
+   *  looks at, as at a VRM's. */
+  private readonly rigHeads = new WeakMap<THREE.Object3D, THREE.Object3D>();
   /** The hips of each dancing VRM: what a `target` of its name follows. */
   private readonly vrmHips = new Map<THREE.Object3D, THREE.Object3D>();
   /** Vertices allocated so far, checked against `maxVertices` on every mesh. */
@@ -1852,6 +1920,8 @@ export class Converter {
   private natureCount = 0;
   private individualKiawe = 0;
   private readonly naturalEffects: PoseEffect[] = [];
+  /** Each `cloth` in an `attach` (`trailCloth.ts`), and its line. */
+  private readonly trails: { cloth: TrailCloth; line?: number }[] = [];
   private overlays: Caption[] = [];
   private postprocess?: Postprocess;
   private background: RGBA | undefined;
@@ -2083,6 +2153,15 @@ export class Converter {
         };
       }
       this.finishCameraGazes(group);
+      // A placed line is heard from the script's camera: with none, or one
+      // that stands nowhere, there is nowhere to hear it from.
+      if (
+        scriptDialogues.get(group)?.lines.some((line) => line.sound) &&
+        !listenerOf(this.camera && cameraAt(this.camera, 0, LINE_PLACE_ASPECT))
+      )
+        this.warn(
+          "`dialogue`: a `line` has `sound at`, and the script has no `camera` with a `position` to hear it from — it is heard in the middle, at its own level",
+        );
       const omitted = this.warningLog.omitted();
       const info: ShapeScriptSceneInfo = {
         warnings: this.warningLog.messages,
@@ -2617,6 +2696,25 @@ export class Converter {
         this.handleDialogue(node);
         return null;
       case "nature": {
+        // In an `attach`, a `cloth` is a strip its bone trails behind it.
+        if (node.kind === "cloth" && this.attaching) {
+          if (this.trails.length >= MAX_TRAIL_CLOTHS)
+            throw Error(
+              `cloth${lineOf(node.line)} use up to ${MAX_TRAIL_CLOTHS} in the \`attach\` blocks of a model`,
+            );
+          const cloth = trailCloth(node.fields, (...args) =>
+            this.fieldNumbers(...args),
+          );
+          this.chargeAllocated(
+            cloth.object.geometry.getAttribute("position").count,
+          );
+          this.applyCurrentTransform(cloth.object);
+          this.trails.push({
+            cloth,
+            ...(node.line === undefined ? {} : { line: node.line }),
+          });
+          return cloth.object;
+        }
         // A single compact kiawe has 1452 triangles. Allow individually
         // positioned trees without relaxing the limit for forests or effects.
         const compact =
@@ -3195,7 +3293,7 @@ export class Converter {
   }
 
   private cueTime(
-    node: VrmNode,
+    node: Pick<VrmNode, "properties">,
     anchor: NonNullable<VrmGazeNode["anchor"]>,
     refuse: (why: string) => Error,
   ): number {
@@ -3423,7 +3521,7 @@ export class Converter {
       "start" | "duration" | "blend" | "weight" | "anchor"
     >,
     refuse: (why: string) => Error,
-    node: VrmNode,
+    node: Pick<VrmNode, "properties">,
   ): VrmGazeAim["timing"] {
     const number = (value: Expression | undefined, otherwise: number) =>
       value ? this.evaluator.evaluateToNumber(value) : otherwise;
@@ -3472,10 +3570,12 @@ export class Converter {
     return point;
   }
 
-  /** A `vrm`'s `gaze`: its numbers, and the bones it turns. */
-  private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
-    const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
-    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+  /** A `gaze` line's numbers, a `vrm`'s or a `rig anime`'s. */
+  private gazeNumbers(
+    gaze: VrmGazeNode,
+    refuse: (why: string) => Error,
+    node: Pick<VrmNode, "properties">,
+  ): Pick<VrmGazeDraft, "timing" | "target"> {
     const timing = this.vrmAim("gaze", gaze, refuse, node);
     if (gaze.lag) {
       timing.lag = this.evaluator.evaluateToNumber(gaze.lag);
@@ -3485,6 +3585,42 @@ export class Converter {
     const target = Array.isArray(gaze.target)
       ? this.vrmAimPoint("gaze", gaze.target, refuse)
       : gaze.target;
+    return { timing, target };
+  }
+
+  /** A `rig anime`'s `gaze`: the bones it turns and the irises it moves, as a
+   *  `vrm`'s from here on (`animeGaze.ts`). */
+  private gazeRig(
+    group: THREE.Group,
+    { timing, target }: Pick<VrmGazeDraft, "timing" | "target">,
+    face: AnimeGazeFace,
+    what: string,
+  ): void {
+    const made = this.skeletons.at(-1);
+    const bone = (name: string): THREE.Object3D | undefined =>
+      made?.object === group
+        ? made.bones.find((each) => each.name === name)?.object
+        : undefined;
+    const head = bone("head");
+    if (!head) return;
+    const rig = animeGazeRig(
+      group,
+      bone,
+      // (`halfJoint`: beside its bone, by its name.)
+      (node) =>
+        node.parent?.children.find(
+          (each) => each.name === `${node.name} (half)`,
+        ),
+      animeGazeLook(head, face),
+    );
+    this.vrmGazes.push({ rig, timing, target, what });
+  }
+
+  /** A `vrm`'s `gaze`: its numbers, and the bones it turns. */
+  private gazeVrm(node: VrmNode, group: THREE.Group, what: string): void {
+    const gaze = node.gaze as NonNullable<VrmNode["gaze"]>;
+    const refuse = (why: string): Error => new Error(`${what} ${why}`);
+    const { timing, target } = this.gazeNumbers(gaze, refuse, node);
     const painted = vrmExpressionsOf(
       group.children[0] as THREE.Object3D,
     )?.lookAt;
@@ -3558,6 +3694,9 @@ export class Converter {
     const named = root.getObjectByName(target);
     if (command === "gaze" && named?.userData[VRM_KEY] !== undefined)
       part = vrmBones(named).get("head") ?? part;
+    // (And so is a `rig anime`, by another: a `vrm` looks at it as it did.)
+    else if (command === "gaze" && named && this.rigHeads.has(space))
+      part = this.rigHeads.get(named) ?? part;
     for (let at: THREE.Object3D | null = part; at; at = at.parent)
       if (at === space)
         return unused(
@@ -4913,6 +5052,67 @@ export class Converter {
               `has \`for ${readable(length)}\`: a line lasts from 0.2 to ${MAX_LINE_SECONDS} seconds`,
             );
         }
+        // Where its recording is heard from, and how loud over its time:
+        // of a line's own `audio` only, which is the one sound placed here.
+        let sound: LineSoundInfo | undefined;
+        let volume: LineVolume | undefined;
+        if (
+          entry.sound !== undefined ||
+          entry.near !== undefined ||
+          entry.far !== undefined ||
+          entry.volume !== undefined
+        ) {
+          if (entry.audio === undefined)
+            throw said(
+              "has `sound at`, `near`, `far` or `volume` and no `audio`: they place and level a line's own recording",
+            );
+          if (entry.sound === undefined) {
+            if (entry.near !== undefined || entry.far !== undefined)
+              throw said(
+                'has `near` or `far` and no `sound at "name"`: they are the distances of a placed line',
+              );
+          } else {
+            const at = this.evaluator.evaluate(entry.sound);
+            if (typeof at !== "string" || at.trim() === "")
+              throw said(
+                'needs the name of a part of the model after `sound at`, in quotes: `sound at "lead/head"`',
+              );
+            const near =
+              entry.near === undefined
+                ? DEFAULT_SOUND_NEAR
+                : this.evaluator.evaluateToNumber(entry.near);
+            if (!(near >= MIN_SOUND_NEAR && near <= MAX_SOUND_DISTANCE))
+              throw said(
+                `has \`near ${readable(near)}\`: the distance it is at its own level within is from ${MIN_SOUND_NEAR} to ${MAX_SOUND_DISTANCE}`,
+              );
+            const far =
+              entry.far === undefined
+                ? undefined
+                : this.evaluator.evaluateToNumber(entry.far);
+            if (far !== undefined && !(far > near && far <= MAX_SOUND_DISTANCE))
+              throw said(
+                `has \`far ${readable(far)}\`: the distance it gets no quieter past is more than its \`near\` (${readable(near)}), up to ${MAX_SOUND_DISTANCE}`,
+              );
+            sound = {
+              at: at.trim(),
+              near,
+              ...(far === undefined ? {} : { far }),
+            };
+          }
+          if (entry.volume !== undefined) {
+            try {
+              volume = volumeKeys(
+                entry.volume.map((each) =>
+                  this.evaluator.evaluateToNumber(each),
+                ),
+              );
+            } catch (error) {
+              throw said(
+                error instanceof Error ? error.message : String(error),
+              );
+            }
+          }
+        }
         drafts.push({
           line: entry.line,
           speaker,
@@ -4931,6 +5131,8 @@ export class Converter {
           unread: reading === undefined && vowels === undefined ? unread : 0,
           ...(audio ? { audio } : {}),
           ...(yomi ? { yomi } : {}),
+          ...(sound ? { sound } : {}),
+          ...(volume ? { volume } : {}),
         });
       }
     } finally {
@@ -5065,6 +5267,19 @@ export class Converter {
       };
       if (line.audio) keepLineAudio(info, line.audio);
       if (line.yomi) keepLineYomi(info, line.yomi);
+      if (line.volume) info.volume = line.volume;
+      if (line.sound) {
+        // The part it is heard from, found by name as a camera's `target`
+        // is, and followed as the model moves.
+        const part = this.stagePart(root, line.sound.at);
+        if (part) {
+          info.sound = line.sound;
+          keepLinePlace(info, linePlaceReader(root, part, info));
+        } else
+          this.warn(
+            `${where}: the \`line\` on line ${line.line} has \`sound at "${line.sound.at}"\`, which is not in the model — it is heard in the middle (name a shape, an \`animate\`, a \`rig\` or a bone with \`name\`, and a bone in it as "lead/head")`,
+          );
+      }
       kept.push(info);
     }
     if (kept.length === 0) return;
@@ -9681,6 +9896,10 @@ export class Converter {
       throw refuse(
         `has a \`face\` (line ${node.face.line}), which only a \`rig anime\` has`,
       );
+    if (node.gaze && !anime)
+      throw refuse(
+        `has a \`gaze\`${lineOf(node.gaze.line)}, which only a \`rig anime\` has (and a \`vrm\`)`,
+      );
     for (const name of Object.keys(options) as RigOptionName[])
       if (!takes.includes(name))
         throw refuse(
@@ -9865,11 +10084,20 @@ export class Converter {
       ? this.rigDance(node, layout, refuse, placing)
       : undefined;
     const moved = baked ?? danced;
+    // What it looks at, and when: a rig that stands still moves for as long.
+    const gazing = node.gaze
+      ? this.gazeNumbers(node.gaze, refuse, node)
+      : undefined;
     // An anime rig's face, and the hands its keys say, which turn its
     // fingers on top of what the rig's motion does.
     const facePlan =
       kind === "anime"
-        ? this.animeFace(node, moved?.times.at(-1) ?? 0, spoken)
+        ? this.animeFace(
+            node,
+            moved?.times.at(-1) ?? 0,
+            spoken,
+            gazing ? gazing.timing.start + gazing.timing.duration : 0,
+          )
         : undefined;
     // Its tails and skirt swing for a motion that ends where it began.
     const hipsMoved = moved?.motions.get("hips")?.position ?? [];
@@ -9893,13 +10121,24 @@ export class Converter {
         ? animeHands(layout, facePlan, moved)
         : moved;
 
+    // The bones a `gaze` turns are bones that move, so the skins bend at them
+    // (the neck's, and the chest's where the torso follows with a `lag`).
+    const posed = gazing
+      ? bonesAtRest(keyed, [
+          "neck",
+          "head",
+          ...(gazing.timing.lag ? ["chest"] : []),
+        ])
+      : keyed;
+    const gazeFace: AnimeGazeFace = { irises: [] };
+
     const before = this.tracks.length;
     const group = this.convertSkeleton(
       {
         type: "skeleton",
         ...(line === undefined ? {} : { line }),
         properties,
-        children: [...this.rigBones(layout, keyed, line), ...node.children],
+        children: [...this.rigBones(layout, posed, line), ...node.children],
       },
       {
         where,
@@ -9960,6 +10199,7 @@ export class Converter {
                 facePlan ?? this.animeFace(node, 0),
                 swing,
                 headSpec,
+                gazing ? gazeFace : undefined,
               ),
               line,
             );
@@ -10020,6 +10260,13 @@ export class Converter {
     if (kind === "anime" && !moved && node.children.length === 0)
       for (const track of this.tracks.slice(before))
         this.idleFaceTracks.add(track);
+    if (anime) {
+      const head = this.skeletons
+        .at(-1)
+        ?.bones.find((each) => each.name === "head")?.object;
+      if (head) this.rigHeads.set(group, head);
+    }
+    if (gazing) this.gazeRig(group, gazing, gazeFace, where);
     if (placing && danced && named !== undefined && this.formation) {
       const { marks: written } = placing;
       const travel = danced.travel ?? [];
@@ -10111,6 +10358,8 @@ export class Converter {
     node: RigNode,
     moving: number,
     spoken: readonly DialogueLine[] = [],
+    /** When its `gaze` ends: a rig that stands still moves until then. */
+    looking = 0,
   ): AnimeFacePlan {
     const face = node.face;
     const where = `\`face\`${lineOf(face?.line)}`;
@@ -10139,7 +10388,9 @@ export class Converter {
     // (A face that moves for its lines alone stays a moment after the last.)
     const said = Math.max(0, ...spoken.map((line) => line.end));
     const duration =
-      moving > 0 ? moving : Math.max(6, last + 2, spoken.length ? said + 1 : 0);
+      moving > 0
+        ? moving
+        : Math.max(6, last + 2, spoken.length ? said + 1 : 0, looking);
     if (moving > 0 && last > moving + 1e-6)
       this.warn(
         `${where} has a key at ${readable(last)} s, after the rig's motion ends at ${readable(moving)} s: it is not shown`,
@@ -12111,12 +12362,15 @@ export class Converter {
             channel.times[channel.times.length - 1] ?? 0,
           );
     motion = this.holdForVrmLines(root, kept, motion);
+    // (Filled below, once every track is known; read at each seek.)
+    const trailTracks = new Map<THREE.Object3D, PoseTrack>();
     const effects = [
       // (First: what follows the bones reads them where these have them.)
       ...this.finishAims(root, motion, kept),
       ...this.finishParticles(root, motion, kept),
       ...this.finishFaces(root, motion),
       ...this.naturalEffects,
+      ...this.finishTrails(root, trailTracks),
     ];
     // A timed title may outlast all 3D motion. Hold the last pose until then.
     const titlesEnd = Math.max(0, ...this.overlays.map(overlayEnd));
@@ -12124,6 +12378,8 @@ export class Converter {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
         secondaryTracks(model, kept, motion, weight),
       );
+      for (const track of [...kept, ...secondary])
+        trailTracks.set(track.target, track);
       setAnimation(root, [...kept, ...secondary], effects, titlesEnd);
     }
     this.finishFormation(root);
@@ -12139,6 +12395,24 @@ export class Converter {
       kept.some((track) => track.turn && !this.boneTracks.has(track))
     )
       scriptPhysics.set(root, this.physics.result);
+  }
+
+  /** The `cloth`s of `attach` blocks whose strips are in the model: each an
+   *  effect that stands it behind its bone. One that is not stays as it
+   *  rests, and is said. */
+  private finishTrails(
+    root: THREE.Group,
+    tracks: ReadonlyMap<THREE.Object3D, PoseTrack>,
+  ): PoseEffect[] {
+    return this.trails.flatMap(({ cloth, line }) => {
+      let top: THREE.Object3D = cloth.object;
+      while (top.parent) top = top.parent;
+      if (top === root) return [trailEffect(cloth, root, tracks)];
+      this.warn(
+        `\`cloth\`${lineOf(line)} does not trail: it is inside a block that makes one shape of what it holds, or copies it, and stays as it rests`,
+      );
+      return [];
+    });
   }
 
   /** What the `formation` came to: the names it placed no rig of, how near
@@ -14161,6 +14435,21 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
 /** " (line 12)" in an error, or nothing for a tree not parsed from source. */
 const lineOf = (line: number | undefined): string =>
   line === undefined ? "" : ` (line ${line})`;
+
+/** A rig's motion with the bones named moving too: each at rest at every time
+ *  of it, where the motion says nothing of it (and at time 0 alone for a rig
+ *  with no motion, which is no motion still). */
+function bonesAtRest(
+  moved: Pick<BakedClip, "times" | "motions"> | undefined,
+  names: readonly string[],
+): Pick<BakedClip, "times" | "motions"> {
+  const times = moved?.times ?? [0];
+  const motions = new Map(moved?.motions ?? []);
+  for (const name of names)
+    if (!motions.has(name))
+      motions.set(name, { turn: times.flatMap(() => [0, 0, 0, 1]) });
+  return { times, motions };
+}
 
 /** `nodes`, read from source the script did not write, as of one of the
  *  script's lines: what is said of them then names a line it has. */

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add camera, named target and point gaze for `rig anime`, and improve scalp coverage under bob and shoulder hair. See ANIME-GAZE.md.
+- Add trailing cloth: a `cloth { … }` inside an `attach` of a `rig` or a `skeleton` is a scarf, ribbon or pennant pinned to that bone that trails behind it (`lag`, `droop`, `taper`, `direction`, `segments`). A root `cloth` is unchanged. See TRAIL-CLOTH.md.
+- Add spatial sound for a `dialogue` line's own `audio`: `sound at "part" [near N] [far F]` has it heard from a named part by the script's camera, and `volume L` or `volume t L t L …` sets or keys its level. See SPATIAL-SOUND.md.
+- An `ik` limb that stands still under a lock is solved once and not counted again toward `MAX_IK_SOLVES` (`IkResult.reused`). See IK-STILL.md.
+- The tool's guide (`TOOL_DEFINITION`) describes the three: `cloth` inside `attach`, `sound at` and `volume` under `dialogue`, and what a still `ik` limb costs.
+
+- Add `compareWithReference(rendered, reference, options?)`, an opt-in helper exported by `./render` and by the main entry: a render beside a reference PNG the caller supplies, as one PNG with a `REFERENCE` and a `RENDER` label, both at the render's height and each in its own shape. PNGs come as bytes, base64 or pixels; no URL or path is read. Sizes are checked before a byte is inflated, the inflated size is capped, and the comparison is at most 2048 pixels wide and `maxOutputBytes` (4 MB). Also `readComparisonPicture`, `ComparisonError` and `isComparisonError`. No tool, schema or existing picture changes. See COMPARE.md.
+
 - Fix four scripts read wrongly without an error: `font "Noto Serif JP" 700` (the weight after the name, or an error with the line), `glow` on a shape kept as a value or built by a function, a `motion` or `key` calling a function of its own `animate`, and shape calls on consecutive lines of a function. See LANGUAGE-FIXES.md.
 - Add a sky gradient: `sky { horizon R G B / zenith R G B }` with an optional `mid` colour at `midHeight`, drawn by the sky's own shader under the sun, stars, aurora, clouds and rainbow. A sky without them is unchanged. See SKY-GRADIENT.md.
 - A directional light's `shadow { center x y z radius r size 2048 }` frames its shadow map on a part of a large scene; `shadow true` and `shadow false` are as they were. A point light or a spotlight takes `falloff exponent [range]`; without it they are the same at any distance. `ScriptLight` gains `shadowMap`, `falloff` and `range`. See SHADOWS.md.

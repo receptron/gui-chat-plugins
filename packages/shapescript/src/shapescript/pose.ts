@@ -371,6 +371,11 @@ class Pose implements ModelAnimation {
     }
   }
 
+  /** The time it stands at: 0 before its first seek. */
+  get standing(): number {
+    return this.applied ?? 0;
+  }
+
   /** Seek to where it stands as if it had not. */
   refresh(): void {
     const stood = this.applied ?? 0;
@@ -441,6 +446,13 @@ export function animationOf(model: THREE.Object3D): ModelAnimation | undefined {
  *  `animate` block is left as it is, at time 0. */
 export function seekPose(model: THREE.Object3D, time: number): number {
   return POSES.get(model)?.seek(time) ?? 0;
+}
+
+/** The time `model` stands at (where its last `seekPose` left it): for what
+ *  reads it at other times and stands it back. 0 for a model that does not
+ *  move. */
+export function standingTime(model: THREE.Object3D): number {
+  return POSES.get(model)?.standing ?? 0;
 }
 
 /** `seekPose`, and the model's world matrices brought up to date: for what
