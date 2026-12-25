@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add camera, named target and point gaze for `rig anime`, and improve scalp coverage under bob and shoulder hair. See ANIME-GAZE.md.
 - Add trailing cloth: a `cloth { … }` inside an `attach` of a `rig` or a `skeleton` is a scarf, ribbon or pennant pinned to that bone that trails behind it (`lag`, `droop`, `taper`, `direction`, `segments`). A root `cloth` is unchanged. See TRAIL-CLOTH.md.
 - Add spatial sound for a `dialogue` line's own `audio`: `sound at "part" [near N] [far F]` has it heard from a named part by the script's camera, and `volume L` or `volume t L t L …` sets or keys its level. See SPATIAL-SOUND.md.
 - An `ik` limb that stands still under a lock is solved once and not counted again toward `MAX_IK_SOLVES` (`IkResult.reused`). See IK-STILL.md.
