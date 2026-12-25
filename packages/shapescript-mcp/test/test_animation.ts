@@ -29,11 +29,15 @@ import {
   busyOf,
   describeFrameOverlays,
   frameOverlays,
+  fromWire,
   MOST_FRAME_TIME,
   MOST_RESULT_BYTES,
+  rejectedOf,
+  rejectionIn,
   RendererBusyError,
   retryAfterOf,
   type FrameOverlays,
+  type WireResult,
 } from "../src/animation";
 import { createReviewer, entersBox, reviewTimes } from "../src/view/review";
 import { hashed, saveDraft, type Site } from "@gui-chat-plugin/mcp-site";
@@ -655,6 +659,71 @@ describe("a renderer that is another service", () => {
         assert.match(String(cause), /answered 500/);
         return true;
       },
+    );
+  });
+
+  it("reads a 422 as the script's rejection, and only a diagnostic as one", async () => {
+    const diagnostic = {
+      code: "PARSE_ERROR",
+      message: "Unexpected token",
+      line: 3,
+      column: 1,
+    };
+    const answered = (body: unknown, status = 422) =>
+      answering(() => Response.json(body, { status }))(JOB);
+    await assert.rejects(
+      answered({
+        error: "script",
+        diagnostic: { ...diagnostic, usage: { a: 1 }, related: [diagnostic] },
+        png: "AAAA",
+      }),
+      (cause) => {
+        assert.deepEqual(rejectedOf(cause), diagnostic);
+        assert.equal(busyOf(cause), undefined);
+        return true;
+      },
+    );
+    // Anything else at 422, and a diagnostic at another status, is a failure
+    // that says its status alone.
+    for (const [body, status] of [
+      [{ error: "script" }, 422],
+      [
+        { error: "script", diagnostic: { code: "INTERNAL", message: "x" } },
+        422,
+      ],
+      [
+        { error: "script", diagnostic: { code: "PARSE_ERROR", message: 1 } },
+        422,
+      ],
+      [{ error: "other", diagnostic }, 422],
+      ["no", 422],
+      [{ error: "script", diagnostic }, 500],
+    ] as const)
+      await assert.rejects(answered(body, status), (cause) => {
+        assert.equal(rejectedOf(cause), undefined);
+        assert.equal(
+          String(cause),
+          `Error: the animation service answered ${status}`,
+        );
+        return true;
+      });
+    // A place that is no place is left out; the message is kept.
+    assert.deepEqual(rejectionIn({ ...diagnostic, line: -1, column: 4 }), {
+      code: "PARSE_ERROR",
+      message: "Unexpected token",
+    });
+    // A page's answer (`fromWire`) is read the same way.
+    assert.throws(
+      () => fromWire({ kind: "rejected", diagnostic } as unknown as WireResult),
+      (cause) => {
+        assert.deepEqual(rejectedOf(cause), diagnostic);
+        return true;
+      },
+    );
+    assert.throws(
+      () =>
+        fromWire({ kind: "rejected", diagnostic: {} } as unknown as WireResult),
+      /answered with something else/,
     );
   });
 

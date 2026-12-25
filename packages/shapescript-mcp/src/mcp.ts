@@ -1,4 +1,12 @@
 import { loadFonts, type Faces, type FontFetch } from "./fonts";
+import {
+  failedUnexplained,
+  jobRefusal,
+  mostJobBytes,
+  readAlone,
+  readForRenderer,
+  rendererFailure,
+} from "./framesPreflight";
 import { sharedViewMap } from "./sharedMap";
 // Mulmo3D: Mulmo3DScript spoken as MCP, for an assistant (ChatGPT, Claude) to
 // make a 3D model with somebody: it reads how Mulmo3DScript is written, writes
@@ -85,8 +93,10 @@ import {
   MOST_FRAMES,
   MOST_SINGLE_FRAME_SIDE,
   mostFrameSide,
+  rejectedOf,
   reviewSize,
   type AnimationHost,
+  type FramesJob,
 } from "./animation";
 import { MOTION_INPUT_SCHEMA, motionInfo } from "./motionInfo";
 import {
@@ -194,6 +204,7 @@ import {
 } from "@gui-chat-plugin/mcp-site";
 import { sharingOf, type Env } from "./site/base";
 import { draftCall, draftTools, isDraftTool } from "./drafts";
+import { CLI_TOOL, cliCall, cliTool, type CliKit } from "./cli";
 
 /** A model's title as it is kept. */
 const titled = (raw: unknown): string => titleOf(raw, "3D model");
@@ -227,6 +238,9 @@ export type McpEnv = Env & {
    *  `serveRpc` as `mustSignIn`, and every tool then declares oauth2 only.
    *  Without it the server answers anybody. */
   mustSignIn?: boolean;
+  /** The Mulmo3D CLI and its skill, kept as files outside this script
+   *  (src/cli.ts). With it `get_mulmo3d_cli` is offered. */
+  cli?: CliKit;
 };
 
 // An address is a host cache key and can live in a conversation indefinitely.
@@ -1110,6 +1124,7 @@ function toolsOf(env: McpEnv): unknown[] {
     ...(env.animation ? [framesTool(shares(env))] : []),
     ...(keeps(env) ? [SHOW, ...partTools] : []),
     ...(env.searchAvatars ? AVATARS : []),
+    ...(env.cli ? [cliTool] : []),
   ];
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env)) return offered.map(described);
@@ -1219,7 +1234,14 @@ type Calling = {
 
 export type ToolContent =
   | { type: "text"; text: string }
-  | { type: "image"; data: string; mimeType: string };
+  | { type: "image"; data: string; mimeType: string }
+  | {
+      type: "resource_link";
+      uri: string;
+      name: string;
+      mimeType?: string;
+      size?: number;
+    };
 export type ToolResult = {
   content: ToolContent[];
   structuredContent?: Record<string, unknown>;
@@ -2793,6 +2815,8 @@ async function dispatch(
       );
     return text(JSON.stringify(await env.searchAvatars("", id)));
   }
+  if (name === CLI_TOOL && env.cli)
+    return cliCall(env.cli, args, calling.request);
   if (name === "list_characters")
     return text(
       JSON.stringify({
@@ -3059,28 +3083,46 @@ async function frames(
       }
     }
   }
-  const built = await build(
-    script,
-    "none",
-    withPictures(env, sent),
-    undefined,
-    { fontFetch: env.fontFetch, glb: env.glb },
-  );
-  if (!built.ok)
-    return refused(
-      `the script does not build${where(built.error)}: ${built.error.message}`,
-    );
+  const doesNotBuild = (error: ShapeScriptDiagnostic): ToolResult =>
+    refused(`the script does not build${where(error)}: ${error.message}`);
+  const assets = withPictures(env, sent);
+  /** The scene as it is built here: for a call with pictures or a model,
+   *  once, before a renderer is asked. Never after one has failed. */
+  const buildHere = () =>
+    build(script, "none", assets, undefined, {
+      fontFetch: env.fontFetch,
+      glb: env.glb,
+    });
+  // A script with no pictures and no model is read and not built: the
+  // renderer builds it, once (./framesPreflight, RENDER-PREFLIGHT.md).
+  const alone = readAlone(assets, env.glb);
+  let scene: { fonts: Faces; textures: TexturesJson };
+  if (alone) {
+    const source = sourceOf(script);
+    if (!source.ok) return doesNotBuild(source.error);
+    const read = await readForRenderer(source.script, env.fontFetch);
+    if (!read.ok) return doesNotBuild(read.error);
+    scene = { fonts: read.fonts, textures: named<TextureAssetJson | null>() };
+  } else {
+    const built = await buildHere();
+    if (!built.ok) return doesNotBuild(built.error);
+    scene = built;
+  }
+  const job: FramesJob = {
+    kind: "frames",
+    script: script as string,
+    textures: scene.textures,
+    ...(Object.keys(scene.fonts).length ? { fonts: scene.fonts } : {}),
+    ...(env.glb ? { glb: encoded(env.glb.bytes) } : {}),
+    times: times.value,
+    ...size.value,
+  };
+  // (What the renderer would turn away unread is said here, in words.)
+  const unfit = jobRefusal(job, mostJobBytes(MOST_SCRIPT_BYTES));
+  if (unfit) return refused(unfit);
   try {
     const drawn = await (env.animation as AnimationHost)(
-      {
-        kind: "frames",
-        script: script as string,
-        textures: built.textures,
-        ...(Object.keys(built.fonts).length ? { fonts: built.fonts } : {}),
-        ...(env.glb ? { glb: encoded(env.glb.bytes) } : {}),
-        times: times.value,
-        ...size.value,
-      },
+      job,
       // (Where the platform says the caller has gone, the job is given up.)
       { signal: request.signal },
     );
@@ -3148,7 +3190,18 @@ async function frames(
         isError: true,
         structuredContent: busyError(busy.retryAfter),
       });
-    return refused(`the renderer failed (${whyNot(cause)})`);
+    // The renderer's engine refused the script, and said where and why: the
+    // words a build here would have answered, without one.
+    const rejected = rejectedOf(cause);
+    if (rejected) return doesNotBuild(rejected);
+    if (request.signal.aborted)
+      return refused("the call was given up before the frames came");
+    const failure = rendererFailure(cause);
+    if (failure.kind !== "failed") return refused(failure.words);
+    // The renderer began and failed, and says no more (an older one, from
+    // before its 422, says so of a script too). Nothing is built here to ask:
+    // a scene its browser could not draw is not one to make in this server.
+    return refused(failedUnexplained(failure, CHECK_TOOL, script as string));
   }
 }
 

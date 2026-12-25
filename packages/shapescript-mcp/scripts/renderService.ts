@@ -17,6 +17,8 @@ import {
   frameTimes,
   MOST_FRAME_SIDE,
   mostFrameSide,
+  rejectedOf,
+  REJECTED_STATUS,
   toBase64,
   type AnimationHost,
   type AnimationJob,
@@ -168,7 +170,8 @@ const toWire = (result: AnimationResult): WireResult =>
 const digest = (text: string): Buffer =>
   createHash("sha256").update(text).digest();
 
-/** Every answer is JSON, and an error says no more than its own few words. */
+/** Every answer is JSON, and an error says no more than its own few words
+ *  (but for a script the engine refused: 422, with the engine's diagnostic). */
 const reply = (
   outgoing: ServerResponse,
   status: number,
@@ -325,6 +328,14 @@ export function renderService({
           { "retry-after": String(busy.retryAfter) },
         );
       }
+      // The engine refused the script: its diagnostic, read field by field
+      // (`rejectedOf`), is the asker's own to have. All else stays here.
+      const diagnostic = rejectedOf(cause);
+      if (diagnostic)
+        return reply(outgoing, REJECTED_STATUS, {
+          error: "script",
+          diagnostic,
+        });
       log(cause);
       reply(outgoing, 500, { error: "render failed" });
     } finally {

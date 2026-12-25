@@ -15,6 +15,7 @@ import {
 // answers at more than one (wrangler.toml).
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import { tidy } from "@gui-chat-plugin/mcp-site";
+import { assetsCli } from "@gui-chat-plugin/shapescript-mcp";
 import avatarPreview from "../../shapescript-mcp/dist/avatar-preview.html";
 import shapescriptView from "../../shapescript-mcp/dist/view.html";
 import type { AvatarBucket } from "../src/avatars";
@@ -76,6 +77,13 @@ export default {
     const env: ShareEnv = {
       fontFetch: (url) => bindings.ASSETS.fetch(url),
       textureStore: textureStore(bindings),
+      // The Mulmo3D CLI and its skill are static files (public/mulmo3d,
+      // written by `yarn kit`), read here only when a host asks for a chunk:
+      // they are never part of this script.
+      cli: assetsCli({
+        fetch: (path) => bindings.ASSETS.fetch(`https://assets.local${path}`),
+        origin: bindings.SHARE_ORIGIN ?? new URL(request.url).origin,
+      }),
       ...(bindings.YOMI_ORIGIN && bindings.YOMI_SERVICE_KEY
         ? {
             yomiscript: {

@@ -278,6 +278,61 @@ export const busyOf = (cause: unknown): RendererBusyError | undefined =>
     ? (cause as RendererBusyError)
     : undefined;
 
+/** A script the engine would not build, as a renderer says it: the engine's
+ *  own diagnostic and no more of it than this. */
+export interface ScriptRejection {
+  code: "PARSE_ERROR" | "EVALUATION_ERROR" | "LIMIT_EXCEEDED";
+  message: string;
+  line?: number;
+  column?: number;
+}
+
+/** The longest message a rejection carries across a boundary. */
+export const MOST_REJECTION_MESSAGE = 1000;
+const REJECTION_CODES: readonly unknown[] = [
+  "PARSE_ERROR",
+  "EVALUATION_ERROR",
+  "LIMIT_EXCEEDED",
+];
+
+/** `value` as a rejection, where it is one: only these four fields are read,
+ *  whatever else a page or a service sent with them. */
+export function rejectionIn(value: unknown): ScriptRejection | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { code, message, line, column } = value as Record<string, unknown>;
+  if (!REJECTION_CODES.includes(code)) return undefined;
+  if (typeof message !== "string" || !message.trim()) return undefined;
+  const place = (at: unknown): at is number =>
+    typeof at === "number" && Number.isInteger(at) && at > 0 && at < 1e7;
+  return {
+    code: code as ScriptRejection["code"],
+    message:
+      message.length > MOST_REJECTION_MESSAGE
+        ? `${message.slice(0, MOST_REJECTION_MESSAGE - 1)}…`
+        : message,
+    ...(place(line) ? { line } : {}),
+    ...(place(line) && place(column) ? { column } : {}),
+  };
+}
+
+/** The renderer's engine refused the script: nothing is wrong with the
+ *  renderer, and the same script will be refused again. */
+export class ScriptRejectedError extends Error {
+  readonly diagnostic: ScriptRejection;
+  constructor(diagnostic: ScriptRejection) {
+    super(`the script does not build: ${diagnostic.message}`);
+    this.name = "ScriptRejectedError";
+    this.diagnostic = diagnostic;
+  }
+}
+
+/** `cause` as a script's rejection, where it is one (told by its name, as
+ *  `busyOf`), read again field by field. */
+export const rejectedOf = (cause: unknown): ScriptRejection | undefined =>
+  cause instanceof Error && cause.name === "ScriptRejectedError"
+    ? rejectionIn((cause as ScriptRejectedError).diagnostic)
+    : undefined;
+
 /** A `Retry-After` header in seconds: a count, or a date. */
 export function retryAfterOf(
   header: string | null,
@@ -367,11 +422,19 @@ export const fromBase64 = (text: string): Uint8Array =>
 
 /** A result as it crosses to or from a page or another service. */
 export type WireResult =
-  (Omit<FramesResult, "png"> & { png: string }) | ReviewResult;
+  | (Omit<FramesResult, "png"> & { png: string })
+  | ReviewResult
+  // (No result: the engine refused the script, and this is what it said.)
+  | { kind: "rejected"; diagnostic: ScriptRejection };
 
 const NOT_A_RESULT = "the animation renderer answered with something else";
 
 export const fromWire = (wire: WireResult): AnimationResult => {
+  if (wire?.kind === "rejected") {
+    const diagnostic = rejectionIn(wire.diagnostic);
+    if (diagnostic) throw new ScriptRejectedError(diagnostic);
+    throw new Error(NOT_A_RESULT);
+  }
   if (wire?.kind === "review" && wire.review) return wire;
   if (wire?.kind === "frames" && typeof wire.png === "string")
     return { ...wire, png: fromBase64(wire.png) };
@@ -386,6 +449,11 @@ export const SERVICE_TIMEOUT_MS = 150_000;
  *  frame at its largest, or six tiles) as a PNG that did not compress, in
  *  base64, and room for what is said of its frames. */
 export const MOST_RESULT_BYTES = 16 * 1024 * 1024;
+
+/** The status a renderer answers a script its engine refused with, as
+ *  `{ error: "script", diagnostic }`, and the most of that answer read. */
+export const REJECTED_STATUS = 422;
+const MOST_REJECTION_BYTES = 16 * 1024;
 
 /** Statuses that say "not now" and not "not this": a renderer's own full
  *  queue (503, scripts/renderService.ts), and a platform in front of it with
@@ -433,11 +501,26 @@ async function textWithin(answered: Response, most: number): Promise<string> {
   return new TextDecoder().decode(whole);
 }
 
+/** What a 422 says of the script, or nothing where it says something else. */
+async function rejectionOf(
+  answered: Response,
+): Promise<ScriptRejection | undefined> {
+  try {
+    const body = JSON.parse(
+      await textWithin(answered, MOST_REJECTION_BYTES),
+    ) as { error?: unknown; diagnostic?: unknown } | null;
+    return body?.error === "script" ? rejectionIn(body.diagnostic) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A host that is another service of the deployment's own (a Cloudflare
  *  service binding, say): the job is POSTed as JSON and a `WireResult` comes
  *  back. Only for a service the deployment trusts. It asks once: a service
  *  with no room (429 or 503) is a `RendererBusyError` with the service's
- *  `Retry-After`, for whoever called to ask again. */
+ *  `Retry-After`, for whoever called to ask again, and a script its engine
+ *  refused (422) is a `ScriptRejectedError` with the diagnostic. */
 export const serviceAnimationHost =
   (
     service: {
@@ -466,6 +549,11 @@ export const serviceAnimationHost =
         const wait = retryAfterOf(answered.headers.get("retry-after"));
         await dropped(answered);
         throw new RendererBusyError(wait);
+      }
+      if (answered.status === REJECTED_STATUS) {
+        const diagnostic = await rejectionOf(answered);
+        if (diagnostic) throw new ScriptRejectedError(diagnostic);
+        throw new Error(`the animation service answered ${answered.status}`);
       }
       if (!answered.ok) {
         await dropped(answered);

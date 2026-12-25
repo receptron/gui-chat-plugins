@@ -1,3 +1,8 @@
 /fonts/*
   Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=86400
+
+/mulmo3d/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300
+  X-Content-Type-Options: nosniff

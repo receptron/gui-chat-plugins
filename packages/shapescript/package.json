@@ -40,15 +40,19 @@
     "./style.css": "./dist/style.css",
     "./package.json": "./package.json"
   },
+  "bin": {
+    "mulmo3d": "./dist/mulmo3d.mjs"
+  },
   "files": [
     "dist",
+    "skills/mulmo3d/SKILL.md",
     "CHANGELOG.md"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "vite build && vite build --config vite.still.config.ts && vue-tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "build": "vite build && vite build --config vite.still.config.ts && vue-tsc -p tsconfig.build.json --emitDeclarationOnly && node scripts/build-cli.mjs",
     "typecheck": "vue-tsc --noEmit",
     "test": "tsx --test test/test_*.ts",
     "vrm-viewer": "tsx scripts/vrm-viewer.ts",
@@ -76,6 +80,7 @@
     }
   },
   "devDependencies": {
+    "esbuild": "~0.28.2",
     "gui-chat-protocol": "^2.3.1",
     "puppeteer": "^25.19.0",
     "vue": "^3.5.48",

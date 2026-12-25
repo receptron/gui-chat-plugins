@@ -49,6 +49,17 @@ On `share.mulmocast.com`:
 `POST` also takes `id` (a new version of an avatar of yours), `visibility`, `license` and
 `rights=1`.
 
+### The Mulmo3D CLI: `/mulmo3d/…`
+
+`/mulmo3d/mulmo3d.mjs`, `/mulmo3d/SKILL.md` and `/mulmo3d/manifest.json` are static files
+(`worker/public/mulmo3d`, not committed): `yarn kit` copies the engine's built CLI and its skill
+there and writes their lengths and SHA-256, and `yarn deploy` runs it after the builds, failing
+when either file is missing. Cloudflare serves them without running the worker, and the worker's
+script holds none of them: `get_mulmo3d_cli` reads the manifest through the `ASSETS` binding, and
+a file only when a host asks for a chunk of it
+([`shapescript-mcp`](../shapescript-mcp#the-cli-get_mulmo3d_cli)). Deployed without the kit, the
+tool answers that the CLI is not available.
+
 ### Bundled files: the pinned commit, and no fallback
 
 `Ani.vrm`, the eight motions and `credits.txt` are those of

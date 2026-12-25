@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the `mulmo3d` command (`bin`, `dist/mulmo3d.mjs`: one ES module for Node 22 or later, with the engine inside). `mulmo3d check scene.shape --json` builds a script and prints its errors with their line, its counts, a memory estimate, its duration and its motion warnings, the material ones first; `mulmo3d audio scene.shape -o audio.wav` renders its sound. Both run offline with nothing else installed. `mulmo3d render` (`--time 1 -o frame.png`, or `--times 0,1,2 -o frames`) and `mulmo3d movie` (`--fps`, `--start`, `--end`, `-o movie.mp4`, with the sound cut to the frames) draw in a headless Chromium through the optional `puppeteer` 25; `movie` also needs `ffmpeg`. `--width`, `--height`, and `--fonts <dir>` for local font pages. An existing file is never overwritten. See the README, "Command line: `mulmo3d`".
+
 - Add `sceneInfoOf(model).motionWarnings`: the `motion`s that are off their formulas between readings, as data, one for each `animate` line and property (`line`, `property`, `count`, `steps`, `maxError`, `span`, `severity`, `suggestion`, `message`), counted before warnings are deduplicated and capped and sorted most serious first, so a serious one after twenty of its kind is not lost. `warning` from 5% of the span, `info` under it. `warnings` is unchanged; `isMotionWarning` tells those sentences from the rest. Export `isMotionWarning`, `MotionWarning`, `MAX_MOTION_WARNINGS` and `MOTION_WARNING_FROM`. See DIAGNOSTICS.md.
 
 - Add camera, named target and point gaze for `rig anime`, and improve scalp coverage under bob and shoulder hair. See ANIME-GAZE.md.

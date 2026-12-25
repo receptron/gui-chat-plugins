@@ -32,7 +32,9 @@ load it.
 it has no view. `list_shots`, `search_shots` and `get_shot` give named camera moves as `camera`
 blocks, `get_timeline` reads the key times, cuts and duration of one script's camera, and
 `get_exploded_view` writes named parts as `animate` blocks that fly apart and come back; they
-have no view either, and [CAMERA-MCP.md](./CAMERA-MCP.md) describes them.
+have no view either, and [CAMERA-MCP.md](./CAMERA-MCP.md) describes them. Where a deployment has
+the files, [`get_mulmo3d_cli`](#the-cli-get_mulmo3d_cli) hands an agent with a terminal the
+engine's command line and its skill.
 
 These tools only read: nothing is saved, nothing is published, and a server run standalone asks
 nobody to sign in. (The hosted server at `share.mulmocast.com` sets `McpEnv.mustSignIn`: a host
@@ -810,6 +812,45 @@ ChatGPT's own keys (`openai/outputTemplate`, `openai/widgetCSP`, `openai/widgetD
 `openai/toolInvocation/*`). The view's address carries the package version
 (`ui://shapescript/view-<version>.html`), so a host that keeps a view by its address fetches a
 new release.
+
+## The CLI: `get_mulmo3d_cli`
+
+The engine has a command line (`mulmo3d`, its `dist/mulmo3d.mjs`: one ESM file for Node 22+) and a
+skill that tells an agent how to use it (`skills/mulmo3d/SKILL.md`). An assistant with a terminal
+gets both through this server, without npm. The tool is offered where a deployment gives
+`McpEnv.cli`; it needs no site, no database and no sign-in of its own.
+
+```ts
+import { assetsCli, serve } from "@gui-chat-plugin/shapescript-mcp";
+
+// `node scripts/cli-kit.mjs <dir>/mulmo3d` wrote the directory (after the engine's build):
+// mulmo3d.mjs, SKILL.md and manifest.json. `fetch` reads this server's own static files by
+// path; `origin` is where the same paths are public (left out: no address, chunks only).
+serve(request, {
+  view,
+  cli: assetsCli({
+    fetch: (path) => readStatic(path),
+    origin: "https://example.com",
+  }),
+});
+```
+
+- **With no arguments** it answers a short text and `structuredContent`: the engine's `version`,
+  and for each file its `name`, `bytes`, `sha256` (hex), `integrity` (`sha256-…`), `mimeType` and
+  `url`, then the commands (`check`, `render`, `movie`, `audio`) and what each needs. A host that
+  says MCP 2025-06-18 or later (`MCP-Protocol-Version`) also gets a `resource_link` for each
+  file. Only the manifest is read for it.
+- **With `file`** (`mulmo3d.mjs` or `SKILL.md`, no other name and no path) it answers one chunk,
+  for a client whose MCP connection is its only way out: `offset` (0), `length` (65,536; at most
+  262,144 bytes), `encoding` (`base64`, or `utf8` for text, which ends a chunk on a character)
+  and optionally the file's `sha256`, refused once the file has changed. The answer is two
+  texts, the chunk's facts as JSON (`file`, `offset`, `length`, `total`, `next` or null,
+  `encoding`, `chunkSha256`, `sha256`; also `structuredContent`) and the data. The whole file
+  is checked against the manifest before any of it is answered.
+
+The files are never in the server's script: `scripts/cli-kit.mjs` copies them to a directory a
+deployment serves as static files, and the server reads them only through `fetch`. A `CliKit`
+of a deployment's own is `{ manifest, read? }`; without `read` the files are only downloaded.
 
 ## Sharing
 
