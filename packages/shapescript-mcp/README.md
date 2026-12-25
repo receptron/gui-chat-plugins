@@ -649,6 +649,10 @@ camera, lights, textures and avatar loader.
   labelled. A single time may be up to 1280 a side (1280×720, say), for a close look at one
   moment; two or more times stay at 512, whatever the times are. `draft` is a signed-in user's
   own draft; nothing is published. It also takes `textures`, `frontImage` and `sideImage`.
+  - **`compareWith`** (optional, off unless given): a reference PNG as base64 text. A second
+    picture then follows the frames, the reference beside them under `REFERENCE` and `RENDER`
+    labels. No address is fetched, and nothing is kept. See the engine's
+    [COMPARE.md](../shapescript/COMPARE.md).
   - **Automatic warnings** (`src/frameAdvice.ts`), from the frames already answered and nothing
     more asked of the renderer. `structuredContent.warnings` is a list of
     `{ kind, frames, times, message }` (`frames` counted from 1 as the tiles are labelled, `times`

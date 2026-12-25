@@ -820,6 +820,10 @@ answers as before, without a picture (`rendered: false`). A script that does not
 that timed out, throw as before: the sheet is not tried after a timeout, since the host's transport
 is sized for one render (`RENDER_TOOL_TIMEOUT_MS`).
 
+To set a render beside a reference picture, `./render` has an opt-in helper,
+`compareWithReference(rendered, reference)`: one labelled PNG of the two, from PNGs the caller
+supplies. Nothing uses it by default. See [COMPARE.md](./COMPARE.md).
+
 Limits: the still is rasterised, not path traced (PLAN.md, phase 7, has that comparison), in
 Chromium's software GL as the sheet is. The model is built twice, once in Node for the report and
 once in the page, and the page's CSG is three-bvh-csg's whichever engine the host enabled. A

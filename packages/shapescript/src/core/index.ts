@@ -603,6 +603,27 @@ export type {
 
 export { Survey, surveyLOD } from "../shapescript/survey";
 
+// Opt-in: a rendered PNG beside a reference PNG the caller supplies, as one
+// labelled picture (COMPARE.md). Pure (no DOM, no Node), so it is here for a
+// caller that cannot load `./render`, which exports it too.
+export {
+  compareWithReference,
+  readComparisonPicture,
+  isComparisonError,
+  ComparisonError,
+  COMPARISON_LIMITS,
+  MOST_COMPARISON_BYTES,
+} from "../export/compare";
+export type {
+  CompareOptions,
+  Comparison,
+  ComparisonInput,
+  ComparisonLimits,
+  ComparisonOrder,
+  ComparisonPanel,
+  ComparisonPicture,
+} from "../export/compare";
+
 // Named camera moves written out as the `key` lines of a `camera` block: an
 // orbit, a dolly, a crane, a truck, a dolly zoom, a smooth path, and
 // sequences of them (CAMERA-SHOTS.md).

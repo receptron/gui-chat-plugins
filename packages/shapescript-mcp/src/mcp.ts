@@ -117,6 +117,8 @@ import {
 } from "./files";
 import {
   MOST_PICTURE_BYTES,
+  MOST_PICTURE_PIXELS,
+  MOST_PICTURE_SIDE,
   MOST_PICTURE_TEXT,
   MOST_MAP_TEXT,
   MOST_PICTURES,
@@ -124,6 +126,13 @@ import {
 } from "./pictures";
 import { loadModelAsset, isZip } from "./modelAsset";
 import { partDirectives } from "@gui-chat-plugin/shapescript";
+import {
+  compareWithReference,
+  isComparisonError,
+  readComparisonPicture,
+  type Comparison,
+  type ComparisonPicture,
+} from "@gui-chat-plugin/shapescript";
 import {
   partHelp,
   partTools,
@@ -1029,6 +1038,11 @@ const framesTool = (drafts: boolean) => ({
         minimum: LEAST_FRAME_SIDE,
         maximum: MOST_SINGLE_FRAME_SIDE,
         description: `Of each tile, in pixels (384). At most ${MOST_FRAME_SIDE} with two or more times, ${MOST_SINGLE_FRAME_SIDE} with one.`,
+      },
+      compareWith: {
+        type: "string",
+        maxLength: MOST_PICTURE_TEXT,
+        description: `Optional, off unless given: a reference PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and ${MOST_PICTURE_SIDE} pixels a side. A second picture then follows the frames: the reference on the left (labelled REFERENCE) and the frames on the right (labelled RENDER), at one height, neither stretched nor cropped. Clearest with a single time. Send the PNG itself: no URL, file id or path is fetched. Used for this call only, never saved.`,
       },
       textures: TEXTURES_INPUT,
       ...FILE_INPUTS,
@@ -2824,6 +2838,62 @@ const busyError = (seconds: number) => ({
   },
 });
 
+/** What `compareWith` may be: a character picture's limits, since it comes
+ *  the same way (inline, from anybody). */
+const REFERENCE_LIMITS = {
+  maxBytes: MOST_PICTURE_BYTES,
+  maxSide: MOST_PICTURE_SIDE,
+  maxPixels: MOST_PICTURE_PIXELS,
+};
+/** The most bytes of the comparison's PNG: it is answered beside the frames,
+ *  so it is kept well under what they may be. */
+export const MOST_COMPARISON_PNG_BYTES = 3_000_000;
+
+type ReferenceRead =
+  { ok: true; picture?: ComparisonPicture } | { ok: false; message: string };
+
+/** A call's `compareWith` read (no picture for a call without one), or why
+ *  it is refused. */
+async function referenceIn(value: unknown): Promise<ReferenceRead> {
+  if (value === undefined || value === null) return { ok: true };
+  if (typeof value !== "string" || value === "")
+    return {
+      ok: false,
+      message:
+        "`compareWith` is the reference PNG itself, as base64 text: no address, file id or path is fetched",
+    };
+  try {
+    return {
+      ok: true,
+      picture: await readComparisonPicture(
+        value,
+        "`compareWith`",
+        REFERENCE_LIMITS,
+      ),
+    };
+  } catch (cause) {
+    if (!isComparisonError(cause)) throw cause;
+    return { ok: false, message: cause.message };
+  }
+}
+
+/** The frames beside a call's reference, or why there is no such picture:
+ *  the frames are answered either way. */
+async function besideReference(
+  png: Uint8Array,
+  picture: ComparisonPicture,
+): Promise<Comparison | string> {
+  try {
+    return await compareWithReference(png, picture, {
+      maxOutputBytes: MOST_COMPARISON_PNG_BYTES,
+    });
+  } catch (cause) {
+    return isComparisonError(cause)
+      ? cause.message
+      : "the two pictures could not be drawn together";
+  }
+}
+
 async function frames(
   args: Record<string, unknown>,
   { env, request, user }: Calling,
@@ -2836,6 +2906,9 @@ async function frames(
   if (!asked.ok) return refused(asked.message);
   const times = { value: asked.times };
   const size = { value: asked.size };
+  // (The reference too: a picture that cannot be read costs no render.)
+  const beside = await referenceIn(args.compareWith);
+  if (!beside.ok) return refused(beside.message);
   if (args.draft !== undefined && args.script !== undefined)
     return refused("pass `draft` or `script`, not both");
   let script = args.script;
@@ -2915,19 +2988,45 @@ async function frames(
     const overlaysNote = lettered
       ? ` Overlays were read at each time in a ${lettered.width}×${lettered.height} frame (the tile's shape; overlay lengths are pixels of a frame 1080 high, overlays numbered from 1 in the script's order): ${overlayWords.some(Boolean) ? "see each OVERLAY WARNING" : "no text leaves the frame or overlaps other text at these times"}. Boxes, not glyph outlines, and only at these times and this shape; shapes, charts and images are not judged.`
       : "";
+    // Only for a call that gave `compareWith`: without one the answer is as
+    // it was, to the byte.
+    const compared = beside.picture
+      ? await besideReference(drawn.png, beside.picture)
+      : undefined;
+    const comparedNote =
+      compared === undefined
+        ? ""
+        : typeof compared === "string"
+          ? ` The comparison with \`compareWith\` was NOT made (${compared}): only the frames follow.`
+          : ` A second picture follows, ${compared.width}×${compared.height}: the reference on the left (labelled REFERENCE) beside the picture of the frames on the right (labelled RENDER), at one height, neither stretched nor cropped. It shows the two side by side and measures nothing: the differences are yours to see. The reference was used for this call only and is not saved.`;
     return {
       content: [
         {
           type: "text",
-          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${overlaysNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
+          text: `One picture follows with ${drawn.frames.length} frame(s), left to right and then top to bottom, each labelled: ${listed}. ${drawn.frames.some((f) => f.metrics) ? "Inspect the pictures for clipping, focus changes and cropping. The pixel statistics are cues only. " : ""}The motion lasts ${drawn.duration.toFixed(2)} s${drawn.duration > 0 ? "" : " (the model does not move)"}. Drawn through the opening camera; dialogue captions and sound are not in it.${overlaysNote}${comparedNote}${receivedNote(sent)}${describeFrameAdvice(advice)}`,
         },
         pictured(drawn.png),
+        ...(typeof compared === "object" ? [pictured(compared.png)] : []),
       ],
       structuredContent: {
         duration: drawn.duration,
         frames: drawn.frames,
         warnings: advice.warnings,
         warningsChecked: advice.checked,
+        ...(compared === undefined
+          ? {}
+          : {
+              comparison:
+                typeof compared === "string"
+                  ? { made: false, reason: compared }
+                  : {
+                      made: true,
+                      width: compared.width,
+                      height: compared.height,
+                      order: compared.order,
+                      panels: compared.panels,
+                    },
+            }),
       },
     };
   } catch (cause) {

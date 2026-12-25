@@ -64,3 +64,29 @@ export {
 } from "./fonts";
 export type { FontFaces, FontLoader, FontPageReader } from "./fonts";
 export { renderShapeThumbnail } from "./thumbnail";
+// Opt-in: a render beside a reference PNG the caller supplies, as one
+// labelled picture (COMPARE.md). Nothing here calls it; the module itself is
+// pure, and the main entry exports it too for a caller with no Node.
+export {
+  compareWithReference,
+  readComparisonPicture,
+  isComparisonError,
+  ComparisonError,
+  COMPARISON_LIMITS,
+  LEAST_COMPARISON_SIDE,
+  MOST_COMPARISON_ASPECT,
+  MOST_COMPARISON_WIDTH,
+  MOST_PANEL_HEIGHT,
+  MOST_COMPARISON_BYTES,
+  LEAST_PANEL_HEIGHT,
+} from "../export/compare";
+export type {
+  CompareOptions,
+  Comparison,
+  ComparisonInput,
+  ComparisonLabel,
+  ComparisonLimits,
+  ComparisonOrder,
+  ComparisonPanel,
+  ComparisonPicture,
+} from "../export/compare";
