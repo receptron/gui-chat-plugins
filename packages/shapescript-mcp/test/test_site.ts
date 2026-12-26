@@ -5569,6 +5569,21 @@ it("publishes an imported shader's named variant with pinned credit and standalo
   const mist = surface
     .replace("shader {", "shader {\n coverageMode blend")
     .replace(".8, 1.0)", ".8, .5 + .5 * sin(p.x))");
+  const holes = mist.replace("coverageMode blend", "coverageMode cutout");
+  const screen = await share(
+    alice,
+    "Screen",
+    `export define Screen ${holes}\ncube { material Screen }`,
+  );
+  const panel = await tool(env, "get_part", { ref: screen });
+  assert.match(String(panel.structuredContent?.requires), /8\.36\.0/);
+  const linked = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${screen}" as ScreenMat\ncube { material ScreenMat }` },
+    token,
+  );
+  assert.equal(linked.structuredContent?.ok, true, wordsOf(linked));
   const mistRef = await share(
     alice,
     "Mist",

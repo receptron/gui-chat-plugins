@@ -20,6 +20,7 @@ import {
 } from "../src/shapescript/glslMaterial";
 import { glslInfo, glslMode, validateGlsl } from "../src/shapescript/glsl";
 import { failureOf } from "../src/shapescript/diagnostics";
+import { disposeObject3D } from "../src/shapescript/dispose";
 import { seekPose } from "../src/shapescript/pose";
 
 const HEAD = "shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)";
@@ -58,8 +59,10 @@ function materials(model: THREE.Object3D): THREE.MeshStandardMaterial[] {
   return found;
 }
 /** The shader a renderer would be given for `material`. */
-function compiled(material: THREE.Material): Shader {
-  const lib = THREE.ShaderLib.standard;
+function compiled(
+  material: THREE.Material,
+  lib = THREE.ShaderLib.standard,
+): Shader {
   const shader = {
     uniforms: THREE.UniformsUtils.clone(lib.uniforms),
     vertexShader: lib.vertexShader,
@@ -605,10 +608,10 @@ describe("Surface coverage", () => {
     coverageMode blend
     params .5 0 0 0
   }`;
-  it("requires an explicit mode on the shader and rejects unsupported cutout", () => {
+  it("requires an explicit mode on the shader and rejects unknown modes", () => {
     assert.equal(lineOf(source.replace("coverageMode blend", "")), 2);
     assert.equal(lineOf(source.replace("blend", "opaque")), 2);
-    assert.equal(lineOf(source.replace("blend", "cutout")), 3);
+    assert.equal(lineOf(source.replace("blend", "unknown")), 3);
     assert.equal(
       lineOf(source.replace("blend", "blend\n coverageMode blend")),
       4,
@@ -662,6 +665,113 @@ describe("Surface coverage", () => {
     assert.match(
       compiled(material).fragmentShader,
       /surfaceUnit\(under.coverage, 0.0\) \* surfaceUnit\(over.coverage, 0.0\)/,
+    );
+  });
+});
+
+describe("Surface cutout", () => {
+  const def = `export define Screen shader {
+   coverageMode cutout
+   params 1 2 3 4
+   glsl "Surface ${HEAD} { return Surface(base,p.x,vec3(0.0),.35,0.0,step(0.0,n.x+sin(time*params.y))); }"
+ }
+ define Grid shader {
+   material Screen
+   params 4 3 2 1
+ }`;
+  for (const flat of [true, false]) {
+    it(
+      "uses matching colour, depth and distance tests with " +
+        (flat ? "flat" : "smooth") +
+        " shading",
+      () => {
+        const model = build(`${def}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ sphere {
+  smoothing ${flat ? 0 : 0.9}
+  material Grid
+  opacity .5
+ }
+}`);
+        const mesh = model.getObjectByProperty("isMesh", true) as THREE.Mesh;
+        const {
+          material,
+          customDepthMaterial: depth,
+          customDistanceMaterial: distance,
+        } = mesh;
+        assert.ok(material instanceof THREE.MeshStandardMaterial);
+        assert.ok(depth instanceof THREE.MeshDepthMaterial);
+        assert.ok(distance instanceof THREE.MeshDistanceMaterial);
+        assert.equal(material.transparent, false);
+        assert.equal(material.depthWrite, true);
+        const main = compiled(material);
+        assert.match(main.fragmentShader, /diffuseColor\.a < 0\.5\) discard/);
+        assert.ok(
+          main.fragmentShader.indexOf("glslBumped") <
+            main.fragmentShader.indexOf("discard"),
+        );
+        assert.equal(main.uniforms.glslParams?.value.x, 4);
+        const passes = [
+          compiled(depth, THREE.ShaderLib.depth),
+          compiled(distance, THREE.ShaderLib.distance),
+        ];
+        for (const shadow of passes) {
+          assert.equal(shadow.uniforms.glslParams, main.uniforms.glslParams);
+          assert.equal(shadow.uniforms.glslTime, main.uniforms.glslTime);
+          assert.equal(shadow.uniforms.cutoutOpacity?.value, 0.5);
+          assert.equal(shadow.uniforms.cutoutBase?.value, material.color);
+          assert.equal(
+            shadow.fragmentShader.includes("#define FLAT_SHADED"),
+            flat,
+          );
+          assert.match(
+            shadow.fragmentShader,
+            /cutoutOpacity \* surfaceUnit\(mask, 0.0\) < 0.5\) discard/,
+          );
+          assert.match(
+            shadow.vertexShader,
+            /vGlslPosition = position \* glslFrame/,
+          );
+        }
+        seekPose(model, 3);
+        assert.equal(passes[0]?.uniforms.glslTime?.value, 3);
+        seekPose(model, 1);
+        assert.equal(passes[1]?.uniforms.glslTime?.value, 1);
+        let disposed = 0;
+        for (const shadow of [depth, distance])
+          shadow.addEventListener("dispose", () => disposed++);
+        disposeObject3D(model);
+        assert.equal(disposed, 2);
+      },
+    );
+  }
+  it("separates modes without leaking the pass or its program key", () => {
+    const model = build(`${def}
+${def.split("define Grid")[0]?.replace("Screen", "Blend").replace("cutout", "blend")}
+cube { material Screen }
+cube { material Blend }
+cube {
+ material Screen
+ glsl none
+}`);
+    const [screen, blend, plain] = materials(model);
+    assert.ok(screen && blend && plain);
+    assert.notEqual(
+      screen.customProgramCacheKey(),
+      blend.customProgramCacheKey(),
+    );
+    assert.equal(blend.depthWrite, false);
+    assert.equal(plain.depthWrite, true);
+    assert.equal(plain.transparent, false);
+    assert.throws(() => build(`${def}\ncube { overlay Screen }`), /cutout/);
+    assert.throws(
+      () =>
+        build(
+          `${def}\ndefine Paint shader { glsl "${PULSE}" }\ncube {\n material Screen\n overlay Paint\n}`,
+        ),
+      /cutout/,
     );
   });
 });

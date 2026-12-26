@@ -202,6 +202,7 @@ With CLI 8.24.0 or later, review a whole scene in one picture (PNG and JSON only
   node mulmo3d.mjs compare before.shape after.shape -o pair.png
   node mulmo3d.mjs analyze-motion scene.shape --subject NAME --json
 With CLI 8.35.0+, compare 2–6 equal-duration alternatives locally with audition and record an independent choice with verdict (see SKILL.md).
+With CLI 8.36.0+, add --crop x,y,width,height to review or audition for matched detail sheets in full-frame pixels.
 Only when the user explicitly asks for a downloadable video file, an export or an MP4:
   node mulmo3d.mjs movie scene.shape --fps 24 -o movie.mp4
 "Make a video" or "make an animation" (動画を作って) alone means present_shapescript and the link it answers: no MP4, no preview encode, no FFmpeg setup.

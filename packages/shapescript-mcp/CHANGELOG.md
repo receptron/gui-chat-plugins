@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.0
+
+Teach cutout shaders and full-resolution detail review. Report the reader requirement for published cutouts.
+
 ## 0.21.0
 
 Teach material coverage and local shot auditions. Identify the minimum reader for blended shader parts.

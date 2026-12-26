@@ -129,7 +129,7 @@ export interface MaterialProperties {
    *  nothing is moved). Null for `glsl none`, which ends one in force. Not
    *  upstream's: an extension of this package. */
   glsl?: string | null;
-  coverageMode?: "blend" | "opaque";
+  coverageMode?: "blend" | "opaque" | "cutout";
   /** `params a b c d`: the four numbers a five-argument `shade` is given. */
   params?: GlslParamsSpec;
 }

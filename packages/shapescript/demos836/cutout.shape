@@ -1,0 +1,44 @@
+// A brass screen with cutouts. The moving slots and the shadows share one clock.
+background .04 .05 .085
+camera {
+ position 2.75 2.3 5.8
+ target .2 .69 -.35
+ fov .19
+}
+light { color .28 .35 .58 .32 }
+light {
+ position -1.5 3.5 2
+ target .5 .2 -.8
+ spread .38
+ color 1 .78 .52 3
+ shadow {
+  size 2048
+ }
+}
+export define Perforated shader {
+ coverageMode cutout
+ color .72 .34 .07
+ metallicity .45
+ roughness .3
+ params 4 .31 .1 4
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec2 q = p.xy * params.x;
+  float r = params.y + params.z*sin(floor(q.x)*1.2 + floor(q.y)*.6 + time*6.2831853/params.w);
+  float mask = step(r, length(fract(q)-.5));
+  return Surface(base,0.0,vec3(0.0),.32,.45,mask);
+ }"
+}
+cube {
+ position 0 -.05 0
+ size 12 .1 12
+ color .57 .5 .38
+}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ cube {
+  position 0 .75 0
+  size 2.5 1.5 .01
+  material Perforated
+ }
+}

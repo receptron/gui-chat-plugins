@@ -880,7 +880,12 @@ async function review(
   await refuseOccupied(out, shown, names);
   await refuseExisting(keyFile, shownKey);
 
-  const { width, height } = options;
+  const { crop, width: frameWidth, height: frameHeight } = options;
+  const { width, height } = crop ?? options;
+  const provenance = crop ? { crop, frameWidth, frameHeight } : {};
+  const source = crop
+    ? { x: crop.x, y: crop.y, frameWidth, frameHeight }
+    : undefined;
   const columns = options.columns ?? 3;
   const scenes = [scene];
   const motions = [motionOf(scene)];
@@ -904,17 +909,26 @@ async function review(
         `audition sample time exceeds the duration of ${duration} s`,
       );
   }
-  checkReviewSize(times.length, files.length, width, height);
+  checkReviewSize(times.length, files.length, frameWidth, frameHeight);
   checkReviewSize(times.length, 1, width, height, columns);
   const sheetOf = async (one: Scene): Promise<Uint8Array> => {
     const before = await drawAll(options, one, deps, times, (time, draw) =>
       draw(time),
     );
-    return (await makeSheet({ times, width, height, columns, before })).png;
+    return (
+      await makeSheet({
+        times,
+        width,
+        height,
+        columns,
+        before,
+        ...(source ? { source } : {}),
+      })
+    ).png;
   };
   const seed = options.seed ?? newSeed();
   const brief = options.brief as string;
-  const common = { brief, width, height, columns, times };
+  const common = { brief, width, height, columns, times, ...provenance };
   const rendered: Uint8Array[] = [];
   for (const candidate of scenes) rendered.push(await sheetOf(candidate));
   const makePacket = () => {
@@ -1007,6 +1021,7 @@ async function review(
             out: shown,
             files: names,
             key: shownKey,
+            ...provenance,
             width,
             height,
             columns,

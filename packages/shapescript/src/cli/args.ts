@@ -77,6 +77,8 @@ export interface CliOptions {
   /** verdict: the sheet the reviewer chose. */
   pick?: "A" | "B" | "C" | "D" | "E" | "F";
   candidates?: string[];
+  /** The same pixel rectangle of every rendered frame, from the top left. */
+  crop?: { x: number; y: number; width: number; height: number };
   /** verdict: why, in the reviewer's words. */
   reason?: string;
   /** storyboard, compare, analyze-motion: how many frames, without --times. */
@@ -202,6 +204,9 @@ Options:
                        than the one before, in place of --frames.
   --columns <count>    storyboard, compare, review: the frames (compare: the
                        pairs) in a row of the sheet (default 3, compare 1).
+  --crop <x,y,w,h>     review, audition: show the same rectangle at 1:1 on
+                       each sheet. Give whole pixels from the top left of the
+                       full frame, at least 128 x 72. Full render limits apply.
   --brief <text>       review, audition: what the scene is for, as the reviewer reads
                        it. Leave the change, and both file names, out of it.
   --seed <number>      review, audition: a whole number from 0 to 4294967295 that
@@ -262,6 +267,7 @@ const VALUED: Record<string, readonly Command[]> = {
   frames: REVIEWS,
   columns: [...SHEETS, "review", "audition"],
   subject: ["analyze-motion"],
+  crop: ["review", "audition"],
   brief: ["review", "audition"],
   seed: ["review", "audition"],
   key: ["review", "audition", "verdict"],
@@ -622,14 +628,38 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     const subject = text("subject");
     if (subject !== undefined) options.subject = subject;
     const count = options.times?.length ?? (options.frames as number);
-    // review draws the frames of two scripts, and each on a sheet of its own.
+    const crop = text("crop");
+    if (crop !== undefined) {
+      const fields = crop.split(",").map((f) => f.trim());
+      if (fields.length !== 4 || !fields.every((f) => /^\d+$/.test(f)))
+        throw new UsageError(
+          "--crop needs x,y,width,height in whole pixels from the top left",
+        );
+      const [x, y, width, height] = fields.map(Number) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      if (width < LEAST_TILE[0] || height < LEAST_TILE[1])
+        throw new UsageError(
+          `--crop needs at least ${LEAST_TILE[0]}x${LEAST_TILE[1]} pixels`,
+        );
+      if (x + width > options.width || y + height > options.height)
+        throw new UsageError(
+          `--crop must fit inside the ${options.width}x${options.height} frame`,
+        );
+      options.crop = { x, y, width, height };
+    }
+    // Every candidate costs a full render even for a close look. Only the
+    // output sheet's layout and memory limits use the cropped dimensions.
     if (blind)
       checkReviewSize(count, files.length, options.width, options.height);
     checkReviewSize(
       count,
       pair && !blind ? 2 : 1,
-      options.width,
-      options.height,
+      options.crop?.width ?? options.width,
+      options.crop?.height ?? options.height,
       options.columns,
     );
   }
