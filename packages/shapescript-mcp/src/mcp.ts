@@ -207,6 +207,7 @@ import {
 import { sharingOf, type Env } from "./site/base";
 import { draftCall, draftTools, isDraftTool } from "./drafts";
 import { CLI_TOOL, cliCall, cliTool, type CliKit } from "./cli";
+import { scriptDigest } from "./view/imports";
 import { PARTS_API } from "./partsApi";
 
 /** A model's title as it is kept. */
@@ -217,7 +218,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.29.0";
+export const SERVER_VERSION = "0.30.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -247,15 +248,12 @@ export type McpEnv = Env & {
 };
 
 // An address is a host cache key and can live in a conversation indefinitely.
-// Keep the already deployed r43 address for compatibility generation 1.
-// Never derive these addresses from package versions or diagnostic builds.
-// For a breaking change, retain this generation and its reader before adding
-// another. New tool results must also work with the cached generation.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r43.html";
+// Generation 2 reads import plans as well as the original inline results.
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r44.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
-    { length: 41 },
-    (_, i) => `ui://shapescript/view-0.18.0-r${42 - i}.html`,
+    { length: 42 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${43 - i}.html`,
   ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
@@ -1247,6 +1245,7 @@ type Calling = {
   env: McpEnv;
   request: Request;
   user: Member | null;
+  linked?: Pick<Awaited<ReturnType<typeof resolveParts>>, "script" | "layout">;
   imported?: ImportedMaps;
   uploaded?: { asset: TextureAssets[string]; url: string };
   /** `env.glb` is a terrain part's published archive, which an import of the
@@ -2638,11 +2637,13 @@ async function dispatch(
       // Replay the saved expansion, including pinned avatars and speech.
       // Only consult the original imports for a published texture reference.
       if (loaded.source && importsFile(loaded.script)) {
-        const { image, terrain, images } = await resolveParts(
+        const { image, terrain, images, script, layout } = await resolveParts(
           site.db,
           loaded.source,
           draftNames(loaded.script),
         );
+        if (script === loaded.script)
+          calling = { ...calling, linked: { script, layout } };
         if (images.size)
           calling = { ...calling, imported: await loadMaps(env, images) };
         if (image)
@@ -2695,11 +2696,13 @@ async function dispatch(
       new TextEncoder().encode(args.script).length <= MOST_SCRIPT_BYTES &&
       site
     ) {
-      const { script, image, terrain, images } = await resolveParts(
+      const { script, image, terrain, images, layout } = await resolveParts(
         site.db,
         args.script,
         reservedNames(args),
       );
+      if (name === PRESENT_TOOL && args.script === calling.source)
+        calling = { ...calling, linked: { script, layout } };
       if (images.size)
         calling = { ...calling, imported: await loadMaps(calling.env, images) };
       args = { ...args, script };
@@ -3777,7 +3780,26 @@ async function present(
     : handed(title, String(script), read?.ok ? read.time : undefined);
   if (draft && surfaces(args).size) meta.shape.draft = draft;
   if (imported) meta.shape.partMaps = imported.urls;
-  withSource(meta, source);
+  // A host can truncate a long metadata string in the middle of a token.
+  // Only relink exact expansions. Speech and avatar rewrites must survive.
+  const linked = calling.linked;
+  const origin = env.textureStore?.origin;
+  if (
+    linked &&
+    source &&
+    origin?.startsWith("https://") &&
+    linked.script.length > 300_000 &&
+    linked.script === meta.shape.script &&
+    source !== linked.script
+  ) {
+    meta.shape.script = source;
+    meta.shape.importPlan = {
+      ...linked.layout,
+      catalog: new URL(PARTS_API, origin).href,
+      length: linked.script.length,
+      digest: await scriptDigest(linked.script),
+    };
+  } else withSource(meta, source);
   if (env.glb) meta.shape.modelUrl = env.glb.url;
   if (
     shares(env) &&

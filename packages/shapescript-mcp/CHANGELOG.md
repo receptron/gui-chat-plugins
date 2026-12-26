@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.0
+
+Reassemble large imported scenes in the View from pinned public definitions. Check the result against the validated script before drawing so that a truncated transfer cannot be parsed as a model.
+
 ## 0.29.0
 
 Support up to 128 MiB of decoded maps across imported parts. Load large sets in the View and preserve independent images on publication. Inline MCP images retain their 32 MiB budget.
