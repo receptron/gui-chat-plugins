@@ -408,6 +408,50 @@ describe("the tools", () => {
     );
   });
 
+  it("finds the glsl height by the words for relief, in both languages", async () => {
+    const sine =
+      'glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"';
+    const detail = wordsOf(await callTool("get_feature", { name: "glsl" }));
+    assert.ok(detail.startsWith(`sphere {\n${sine}\n}\n\n`), detail);
+    assert.match(detail, /Surfaces \/ glsl — /);
+    // The reference's own line follows: what `w` is, and what it is not.
+    assert.match(detail, /signed height in p's units/);
+    assert.match(detail, /not an opacity and moves nothing/);
+    // And what reads one: an older CLI or View refuses it at its line.
+    assert.ok(
+      detail.includes(
+        "vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View.",
+      ),
+      detail,
+    );
+    for (const query of [
+      "凹凸",
+      "高さ",
+      "bump",
+      "height",
+      "革の凹凸をつけたい",
+      "surface height",
+    ]) {
+      const answer = wordsOf(await callTool("search_features", { query }));
+      assert.ok(answer.includes(sine), query + "\n" + answer.slice(0, 300));
+      assert.ok(answer.length <= 8000, query);
+    }
+    // A noise's bump is still found by its word, beside it.
+    assert.match(
+      wordsOf(await callTool("search_features", { query: "bump" })),
+      /sphere \{ noise bump \.3 \}/,
+    );
+    // A height map is the terrain's, as it was.
+    assert.match(
+      wordsOf(await callTool("search_features", { query: "高さマップ" })),
+      /^terrain \{/,
+    );
+    const built = await callTool(CHECK_TOOL, {
+      script: `sphere {\n${sine}\n}`,
+    });
+    assert.ok(!built.isError, wordsOf(built));
+  });
+
   it("finds built-ins and serves working examples for water and rainbows", async () => {
     for (const [query, keyword] of [
       ["海面", "water"],

@@ -296,6 +296,12 @@ const groups: Record<string, Entry[]> = {
       "sphere { noise bump .3 }",
     ],
     [
+      "glsl",
+      "Surface colour as one GLSL function; a vec4 adds a signed height in w (lit relief, not opacity or displacement). vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View.",
+      "シェーダー 凹凸 高さ 溝 shader shade bump height relief",
+      'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
+    ],
+    [
       "finish",
       "Clearcoat and anisotropy",
       "コート clearcoat",

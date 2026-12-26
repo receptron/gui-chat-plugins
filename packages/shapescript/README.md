@@ -1583,6 +1583,72 @@ channel (0 where it is no number). It takes the place of `base` and is not the p
 the shadows then fall on it, and the roughness, the metallicity and the opacity are the material's
 as before. The example darkens the shape's orange in bands along its x.
 
+**A height: `vec4 shade`** (8.28.0). The same function, written with `vec4` before its name, gives
+a relief beside the colour:
+
+```
+glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"
+sphere { size 1 }
+```
+
+The arguments are the same three. Of what it returns, `rgb` is the colour, exactly as a `vec3`
+function's, and `w` is the surface's height at `p`: how far it stands out of the shape along its
+normal (negative: how far it is cut in), in the units of `p`, the model's. The example is ridges
+0.002 high across x, about nineteen to a unit.
+
+- **Lit, not moved.** The lights fall on the surface as on one that high: its normal is tilted by
+  the height's slope, as a `noise`'s `bump` tilts it. No vertex moves, so the outline, the shadow
+  it casts and what is hit or measured are the plain shape's. Only the slope is seen: a constant
+  `w` is flat, and `w + 1.0` draws as `w` does.
+- **Not an opacity.** `w` is never an alpha: the opacity is the material's `opacity`, as before.
+- **A `vec3 shade` is drawn exactly as it was.** Nothing of a function without a height changed,
+  and there is no new word in the language: the head of the one function says which it is. What it
+  returns must be what its head names (a `vec4` from a `vec3 shade`, or the other way round, is an
+  error at the line).
+- **How the slope is found.** Where `w` does not read `n`, the function is called once a pixel
+  and the slope is the screen derivatives of its height (`dFdx`, `dFdy`). Where `w` reads `n`,
+  through a local too, or that cannot be told, it is called at two more points, `p` shifted by
+  `dFdx(p)` and by `dFdy(p)` with the same `n` and `base`, and the slope is the two differences.
+  So a height that is a function of `p` alone costs one call; one that uses `n` costs three.
+  The colour may read `n` freely.
+- **Still in the place of a `grain` or a `noise`.** A height does not add to a `noise bump`: the
+  three lines take each other's place as before (below).
+- **A `finish`'s `clearcoat` is unchanged**: the coat stays the smooth shape's, over the relief.
+- **Nothing is baked.** GLB, USDZ and STL hold the plain shape and its plain colour, with no
+  normal map and no displaced vertices.
+- **An older reader** (before 8.28.0) refuses `vec4 shade` at its line, as it refuses any other
+  head: a host or CLI must be updated to draw one. Parts published before need nothing: a
+  `vec3 shade` reads and draws as it did.
+
+A longer one, full-grain leather: pores (`grain`) and creases (`fold`) darken the dye and are cut
+into the height, as a shader a script may `export`.
+
+```shapescript
+export define FullGrainLeather shader {
+ color .42 .13 .046
+ roughness .42
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  vec3 t = vec3(p.x-.46*p.y,p.y-.43*p.x,.57*p.x+.76*p.y);
+  vec3 a = sin(21.0*p+sin(31.0*p.zxy+11.0*p.yzx));
+  vec3 b = sin(121.0*p+1.4*sin(159.0*p.zxy+27.0*p.yzx)+a);
+  vec3 g = fract(t*vec3(27.0,38.0,31.0)+.57*a+.127*b);
+  vec3 e = min(g,1.0-g);
+  float r = min(min(e.x,e.y),e.z);
+  float grain = 1.0-smoothstep(0.0,.14,r);
+  float w = p.y-.61*p.x+.032*sin(6.0*p.x+4.0*p.z)+.012*a.x;
+  float fold = 1.0-smoothstep(.0,.032,abs(fract(1.57*w+.39)-.5));
+  vec3 dye = base*(1.0+.06*a.x-.12*grain-.18*fold);
+  float height = -.00085*grain-.0024*fold;
+  return vec4(dye,height);
+ }"
+}
+sphere {
+ size 1
+ detail 64
+ material FullGrainLeather
+}
+```
+
 - **A ShapeScript string, written literally.** The source stands in double quotes after the word,
   and may run over several lines:
 
@@ -1605,7 +1671,7 @@ as before. The example darkens the shape's orange in bands along its x.
   function in force, as it ends a grain and a noise.
 - **Not drawn with a picture.** A surface with a `texture` shows the texture and keeps no function.
   A host that builds with `drawTextures: false` keeps the function on the material and does not
-  draw it. An export shows the shape's plain colour: nothing is baked into one.
+  draw it. An export shows the shape's plain colour: nothing is baked into one, a height included.
 - **Sixteen functions a model at most** (`MAX_GLSL_PROGRAMS`), each a shader of its own; the same
   function on many shapes is one. More is a `ShapeScriptLimitError` when the model is built.
 - **One pure function, not a shader program.** The script gives a colour as a function of a point,
@@ -1615,7 +1681,8 @@ as before. The example darkens the shape's orange in bands along its x.
   such a function is an error at its line, and what the material keeps is the validated function
   in a canonical form (`glsl?: string | null` on a material), its locals renamed.
 - **What the braces may hold** (`validateGlsl` in `src/shapescript/glsl.ts`, whose errors name what
-  it refused): locals, then one `return` of a `vec3`, and nothing else.
+  it refused): locals, then one `return` of what the head names (a `vec3`, or the `vec4` of a
+  `vec4 shade`), and nothing else.
   - A local is `float`, `vec2`, `vec3` or `vec4`, given a value of its own type where it is
     declared and never set again: `float v = sin(p.x * 6.0);`. Sixteen at most.
   - A value is a number (a bare `6` is read as `6.0`), `p`, `n`, `base`, a local declared before
@@ -1637,7 +1704,8 @@ as before. The example darkens the shape's orange in bands along its x.
 **In the source, not the package.** None of this is exported from the package's entries: a host
 gets a function by building a script that has one, and these are for code in this package.
 `validateGlsl(source: string): string` (`src/shapescript/glsl.ts`, with `MAX_GLSL_SOURCE`) returns
-the canonical text of the function, still named `shade` with the same signature, and throws an
+the canonical text of the function, still named `shade` with the same arguments and the `vec3` or
+`vec4` its source began with, and throws an
 `Error` for a source it does not accept. In `src/shapescript/glslMaterial.ts`,
 `applyGlsl(material: THREE.MeshStandardMaterial, source: string): void` validates the source again
 and installs it on the material, so no text reaches a shader without having passed the validator;
@@ -6125,7 +6193,8 @@ export define Stripes shader {
 sphere { material Stripes }
 ```
 
-The function is validated where the definition is read, as anywhere else. An
+A `vec4 shade` (a colour and a height, from 8.28.0) is published and imported the same way. The
+function is validated where the definition is read, as anywhere else. An
 importer names a definition as any part, and uses the alias as often as wanted:
 
 ```shapescript

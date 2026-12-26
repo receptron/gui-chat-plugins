@@ -15,7 +15,7 @@ const style = transformSync(
 const built = join(here, "dist/view-script.js");
 // The final inline module has no further tree-shaking stage. Its longer
 // strings are then kept deflated (pack-strings.mjs): the page is answered as
-// text, by the byte, and a host has a most it will take. Strings from 19
+// text, by the byte, and a host has a most it will take. Strings from 12
 // characters (quotes counted) are packed here, not the default 40: more margin
 // under the 2.3 MB that `resources/read` may answer with (test_mcp.ts).
 //
@@ -24,7 +24,7 @@ const built = join(here, "dist/view-script.js");
 //
 //   least  answer      saved    places in the script
 //   40     2,300,368        0   1,391   (over the 2,300,000)
-//   32     2,295,840    4,528   1,727   (what this was)
+//   32     2,295,840    4,528   1,727
 //   24     2,290,924    9,444   2,250
 //   20     2,288,754   11,614   2,661
 //   16     2,287,973   12,395   3,111
@@ -32,17 +32,20 @@ const built = join(here, "dist/view-script.js");
 //   10     2,287,345   13,023   5,363
 //   8      2,289,753   10,615   7,376
 //
-// 12 is where it stops paying, but it is not what this uses: at 12 the
-// 18 characters of `"shapescript-view"` are packed too, and that name is how
-// the built page is recognised as whole (test_mcp.ts looks for it in
-// dist/view.html). 19 is the lowest that leaves it written out, some 1,100
-// bytes of page above 12 and 250 below 20; the answer is 2,296,684 bytes at
-// 0323966. So this is all the margin this threshold has; more has to come
-// from what the script contains.
+// 12 is where it stops paying. At 12 the 18 characters of
+// `"shapescript-view"` would be packed too, and that name is how the built
+// page is recognised as whole (test_mcp.ts looks for it in dist/view.html), so
+// it is kept written out, by name. (This was 19, the lowest that left it
+// written without being told to, until the answer at 19 was 2,300,126 bytes.)
+// So this is all the margin a threshold has; more has to come from what the
+// script contains.
+const NAME = "shapescript-view";
 const script = packStrings(
   readFileSync(built, "utf8").replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""),
-  { least: 19 },
+  { least: 12, keep: [NAME] },
 );
+if (!script.includes(NAME))
+  throw new Error(`the packed script does not say "${NAME}" as it is written`);
 
 // Inside a <script> element the HTML parser reads two things in the text:
 // "</script", which ends the element, and "<!--", which begins a state where a

@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.28.0
+
+A height from a `glsl` function. See the README, "Surface colour in GLSL: `glsl`".
+
+- **`glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { … }"`**: the one function may give a `vec4`. Its `rgb` is the colour, as a `vec3 shade` gives it, and `w` is the surface's signed height at `p`, in the units of `p` (the model's). The lights fall on the height's slope, as on a `noise`'s `bump`: `glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"` draws ridges 0.002 high across x.
+- `w` is not an opacity and it is not a displacement: no vertex moves, the outline and the shadow are the plain shape's, and a constant `w` is flat. A `finish`'s `clearcoat` is unchanged.
+- A `vec3 shade` is read and drawn exactly as before. There is no new word in the language: the head of the function says which it is, and a `return` that is not what the head names is an error at the line.
+- Where `w` does not read `n`, the function is called once a pixel and the slope is `dFdx` and `dFdy` of the height. Where it reads `n` (through a local too), or that cannot be told, it is called at two more points, `p` shifted by `dFdx(p)` and by `dFdy(p)` with `n` and `base` held, and the slope is their differences.
+- A `glsl`, a `noise` and a `grain` still take each other's place: a height does not add to a `noise bump`.
+- Nothing is baked: GLB, USDZ and STL hold the plain shape and colour.
+- A reader before 8.28.0 refuses `vec4 shade` at its line, so a host or CLI must be updated to read a script or a part with one. Parts published before need no change.
+- The README has a full-grain leather as an example (`export define FullGrainLeather shader { … }`), and the skill (`skills/mulmo3d/SKILL.md`) and the tool's description teach the height.
+
 ## 8.27.0
 
 Stages 3 to 6 of `VISION-PLAN.md`, which records what was measured for each: built shapes held once, focus by name, a blind review, and reference sheets for the examples.

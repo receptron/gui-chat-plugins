@@ -208,6 +208,42 @@ sphere {
 
 `check` validates the function and refuses anything else, naming the line: another name or signature, a second function, a `main`, or a string built from an option or variable. An error on the `glsl` line itself with a valid function means an older CLI: update it, or drop the line. Use literal floats (`6.0`, not `6`). Reach for it only when `noise`, `noise pattern cells` and `grain` cannot make the pattern. Render a close frame and `compare` it with a copy without the line to confirm what it drew. It is published and imported like any shader, and a shape inside an exported shape may carry a `glsl` line too: the function is validated again wherever it is imported.
 
+**GLSL height (凹凸, relief).** With CLI 8.28.0 or later, write the same function as `vec4 shade` to add fine relief a `noise bump` cannot draw (grooves, stitching, knurling, weave, leather pores). `rgb` is the colour as before and `w` is the signed surface height in the units of `p`:
+
+```
+sphere {
+  glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"
+}
+```
+
+The height is lit by its slope and moves nothing: `w` is not an opacity, the outline stays smooth, and GLB, USDZ and STL keep the plain shape. Keep it small beside the shape (about a thousandth to a hundredth of its size) and make it a function of `p` alone: a height that reads `n` is evaluated three times a pixel. Darken the colour where the height is cut in, as real creases are. `glsl` still replaces `noise` and `grain` on the same surface, and a `finish` clearcoat stays smooth over it. An error at a `vec4 shade` line that is valid means a CLI before 8.28.0: update it. A fuller example, full-grain leather as a part:
+
+```
+export define FullGrainLeather shader {
+ color .42 .13 .046
+ roughness .42
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  vec3 t = vec3(p.x-.46*p.y,p.y-.43*p.x,.57*p.x+.76*p.y);
+  vec3 a = sin(21.0*p+sin(31.0*p.zxy+11.0*p.yzx));
+  vec3 b = sin(121.0*p+1.4*sin(159.0*p.zxy+27.0*p.yzx)+a);
+  vec3 g = fract(t*vec3(27.0,38.0,31.0)+.57*a+.127*b);
+  vec3 e = min(g,1.0-g);
+  float r = min(min(e.x,e.y),e.z);
+  float grain = 1.0-smoothstep(0.0,.14,r);
+  float w = p.y-.61*p.x+.032*sin(6.0*p.x+4.0*p.z)+.012*a.x;
+  float fold = 1.0-smoothstep(.0,.032,abs(fract(1.57*w+.39)-.5));
+  vec3 dye = base*(1.0+.06*a.x-.12*grain-.18*fold);
+  float height = -.00085*grain-.0024*fold;
+  return vec4(dye,height);
+ }"
+}
+sphere {
+ size 1
+ detail 64
+ material FullGrainLeather
+}
+```
+
 **Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. With CLI 8.27.0 or later a `for` over one `define`d built shape (a `lathe`, an `extrude`, a boolean) placed on a grid, a ring or a path also holds its geometry once, when every copy is built the same: vary `position`, `orientation` and `size` on the copy, not inside the builder. `usage.vertices` in `check --json` then has the shape once and `usage.drawnVertices` every copy. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 
 For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.

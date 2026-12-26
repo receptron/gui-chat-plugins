@@ -40,7 +40,7 @@ import {
 } from "@gui-chat-plugin/shapescript";
 import { readMap, type TextureStore } from "../src/upload";
 import { partsCatalog, PARTS_API } from "../src/partsApi";
-import { partHelp } from "../src/parts";
+import { partHelp, VEC4_SHADE_NEEDS } from "../src/parts";
 
 function memoryStore(): TextureStore {
   const objects = new Map<string, Uint8Array>();
@@ -3392,6 +3392,8 @@ sphere {
   assert.equal(inspected.isError, undefined, wordsOf(inspected));
   assert.equal(inspected.structuredContent?.shader, "material");
   assert.equal(inspected.structuredContent?.definition, stripes);
+  // A colour alone asks nothing newer of its reader.
+  assert.equal(inspected.structuredContent?.requires, undefined);
   assert.equal(
     inspected.structuredContent?.usage,
     `import "${ref}" as Stripes\nsphere {\n material Stripes\n}`,
@@ -3661,6 +3663,213 @@ it("refuses glsl that is not the one shade function, in a shader part and in a s
     "Alice_3D/good-shader@1.0",
     "Alice_3D/good-shape@1.0",
   ]);
+});
+
+// The same function written `vec4 shade(…)`: the colour, and in `w` a signed
+// height in the units of `p` that the surface is lit by (no opacity, and
+// nothing is moved). No new word of the language: it is published, read back
+// and pinned as a `vec3` one is, in a shader part and inside a shape part.
+const RIDGES =
+  "vec4 shade(vec3 p,vec3 n,vec3 base){ float h=.002*sin(120.0*p.x); return vec4(base,h); }";
+const LEATHER = `shader {
+ color .42 .13 .046
+ roughness .42
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  vec3 t = vec3(p.x-.46*p.y,p.y-.43*p.x,.57*p.x+.76*p.y);
+  vec3 a = sin(21.0*p+sin(31.0*p.zxy+11.0*p.yzx));
+  vec3 b = sin(121.0*p+1.4*sin(159.0*p.zxy+27.0*p.yzx)+a);
+  vec3 g = fract(t*vec3(27.0,38.0,31.0)+.57*a+.127*b);
+  vec3 e = min(g,1.0-g);
+  float r = min(min(e.x,e.y),e.z);
+  float grain = 1.0-smoothstep(0.0,.14,r);
+  float w = p.y-.61*p.x+.032*sin(6.0*p.x+4.0*p.z)+.012*a.x;
+  float fold = 1.0-smoothstep(.0,.032,abs(fract(1.57*w+.39)-.5));
+  vec3 dye = base*(1.0+.06*a.x-.12*grain-.18*fold);
+  float height = -.00085*grain-.0024*fold;
+  return vec4(dye,height);
+ }"
+}`;
+it("says that a glsl function may give a height, and what the height is not", () => {
+  assert.ok(
+    partHelp.includes(
+      "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }",
+    ),
+  );
+  assert.match(partHelp, /w is the signed height in the units of p/);
+  assert.match(partHelp, /not opacity, not displacement/);
+  assert.equal(
+    VEC4_SHADE_NEEDS,
+    "vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View.",
+  );
+  assert.ok(partHelp.includes(VEC4_SHADE_NEEDS));
+});
+
+it("publishes vec4 glsl in a shader part and in a shape part, and imports each pinned", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  const band = `{
+ option tint #7a3b1e
+ sphere {
+ size .5
+ color tint
+ glsl "${RIDGES}"
+ }
+}`;
+  for (const one of [
+    {
+      name: "FullGrainLeather",
+      ref: "Alice_3D/full-grain-leather@1.0",
+      block: LEATHER,
+      shader: true,
+      show: "sphere {\n size 1\n detail 64\n material FullGrainLeather\n}",
+      usage: (alias: string) =>
+        `sphere {\n material ${alias}\n}\ncube {\n position 2 0 0\n material ${alias}\n}`,
+    },
+    {
+      name: "Band",
+      ref: "Alice_3D/band@1.0",
+      block: band,
+      shader: false,
+      show: "Band",
+      usage: (alias: string) => `${alias} {\n tint #3366ff\n}`,
+    },
+  ]) {
+    const script = `export define ${one.name} ${one.block}\n${one.show}`;
+    const tested = await tool(env, CHECK_TOOL, { script }, token);
+    assert.equal(tested.structuredContent?.ok, true, wordsOf(tested));
+    const shown = await tool(
+      env,
+      PRESENT_TOOL,
+      { title: one.name, script },
+      token,
+    );
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    const offered = (
+      shown._meta?.shape as {
+        publish: { parts?: string[]; shaderParts?: string[] };
+      }
+    ).publish;
+    assert.deepEqual(one.shader ? offered.shaderParts : offered.parts, [
+      one.name,
+    ]);
+    const published = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        draft: shown.structuredContent?.draft,
+        part: { name: one.name, category: "Surfaces", tags: ["relief"] },
+        acceptLicense: true,
+      },
+      token,
+    );
+    assert.equal(published.isError, undefined, wordsOf(published));
+    assert.equal(published.structuredContent?.partRef, one.ref);
+    const kind = one.shader ? "shader" : "shape";
+    assert.deepEqual(
+      (await partsIn(env, { query: "relief", kind })).map((part) => part.ref),
+      [one.ref],
+    );
+    // Read back: a shader in its maker's words, the vec4 and its height with
+    // it; a shape by its options, as any shape.
+    const inspected = await tool(env, "get_part", { ref: one.ref });
+    assert.equal(inspected.isError, undefined, wordsOf(inspected));
+    assert.equal(inspected.structuredContent?.kind, kind);
+    assert.equal(
+      inspected.structuredContent?.usage,
+      `import "${one.ref}" as ${one.name}\n${one.shader ? `sphere {\n material ${one.name}\n}` : one.name}`,
+    );
+    // Either kind says what must read it, as its text does (a part with no
+    // height says nothing: see the vec3 parts above).
+    assert.equal(inspected.structuredContent?.requires, VEC4_SHADE_NEEDS);
+    if (one.shader) {
+      assert.equal(inspected.structuredContent?.shader, "material");
+      assert.equal(inspected.structuredContent?.definition, one.block);
+      assert.match(
+        String(inspected.structuredContent?.definition),
+        /vec4 shade\(/,
+      );
+    } else
+      assert.deepEqual(
+        (inspected.structuredContent?.options as { name: string }[]).map(
+          (option) => option.name,
+        ),
+        ["tint"],
+      );
+
+    // Somebody else pins it: checked, shown and shared, the function whole.
+    const consumer = `import "${one.ref}" as Hide\n${one.usage("Hide")}`;
+    const linked = consumer.replace(
+      `import "${one.ref}" as Hide`,
+      `// @part ${one.ref} (CC BY 4.0)\npart define Hide ${one.block}`,
+    );
+    const checked = await tool(
+      bob.env,
+      CHECK_TOOL,
+      { script: consumer },
+      bob.token,
+    );
+    assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+    const placed = await tool(
+      bob.env,
+      PRESENT_TOOL,
+      { title: "Hide " + one.name, script: consumer },
+      bob.token,
+    );
+    assert.equal(placed.isError, undefined, wordsOf(placed));
+    const saved = await tool(
+      bob.env,
+      SHARE_TOOL,
+      { draft: placed.structuredContent?.draft, acceptLicense: true },
+      bob.token,
+    );
+    assert.equal(saved.isError, undefined, wordsOf(saved));
+    for (const response of [placed, saved]) {
+      const view = response._meta?.shape as { source: string; script: string };
+      assert.equal(view.source, consumer);
+      assert.equal(view.script, linked);
+    }
+    // What is built from the import still gives four numbers.
+    assert.match(JSON.stringify(parseShapeScript(linked)), /vec4 shade\(/);
+    assert.doesNotMatch(
+      JSON.stringify(parseShapeScript(linked)),
+      /vec3 shade\(/,
+    );
+  }
+});
+
+it("refuses a glsl function whose return is not what its head says", async () => {
+  const { env, token } = await member();
+  for (const line of [
+    // A vec4 promised and a colour alone given, and the other way round.
+    'glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { return base; }"',
+    'glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return vec4(base, 0.0); }"',
+    // The height is the function's fourth number, not a line of its own.
+    'glsl "vec4 shade(vec3 p, vec3 n, vec3 base) { return vec4(base, 0.0); } float height(vec3 p) { return 0.0; }"',
+    'glsl "vec2 shade(vec3 p, vec3 n, vec3 base) { return p.xy; }"',
+  ])
+    for (const script of [
+      `export define Bad shader {\n color 1 0 0\n ${line}\n}\nsphere {\n material Bad\n}`,
+      `export define Bad {\n sphere {\n ${line}\n }\n}\nBad`,
+    ]) {
+      const checked = await tool(env, CHECK_TOOL, { script }, token);
+      assert.equal(checked.structuredContent?.ok, false, script);
+      assert.match(wordsOf(checked), /glsl|shade/i, script);
+      const shown = await tool(
+        env,
+        PRESENT_TOOL,
+        { title: "Bad", script },
+        token,
+      );
+      assert.equal(shown.isError, true, script);
+      const shared = await tool(
+        env,
+        SHARE_TOOL,
+        { title: "Bad", script, part: { name: "Bad" }, acceptLicense: true },
+        token,
+      );
+      assert.equal(shared.isError, true, script);
+    }
+  assert.deepEqual(await partsIn(env), []);
 });
 
 // Particles, water and clouds as parts: `export define Spray particles glow

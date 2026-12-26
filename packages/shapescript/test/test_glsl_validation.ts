@@ -410,7 +410,10 @@ describe("validateGlsl: one function, and nothing around it", () => {
       "vec3 shade(const vec3 p, vec3 n, vec3 base) { return base; }",
       "vec3 shade(highp vec3 p, vec3 n, vec3 base) { return base; }",
       "vec3 shade(vec3 p, vec3 n, vec3 base,) { return base; }",
-      "vec4 shade(vec3 p, vec3 n, vec3 base) { return vec4(base, 1); }",
+      "vec2 shade(vec3 p, vec3 n, vec3 base) { return vec2(1); }",
+      "vec2 shade(vec3 p, vec3 n, vec3 base) { return base; }",
+      "vec4 shade(vec3 p, vec3 n, vec3 base) { return base; }",
+      "vec4 shade(vec3 p, vec3 n, vec4 base) { return base; }",
       "float shade(vec3 p, vec3 n, vec3 base) { return 1.0; }",
       "void shade(vec3 p, vec3 n, vec3 base) { }",
       "vec3 main(vec3 p, vec3 n, vec3 base) { return base; }",
@@ -427,6 +430,22 @@ describe("validateGlsl: one function, and nothing around it", () => {
     ]) {
       refuses(source);
     }
+    // The return type is vec3 or vec4 (a colour, or a colour and a height),
+    // and no other: the vec4 form is written out as it was read.
+    refuses(
+      "vec2 shade(vec3 p, vec3 n, vec3 base) { return vec2(1); }",
+      /^glsl: expected "vec3" but found "vec2"$/,
+    );
+    refuses(
+      "vec4 shade(vec3 p, vec3 n, vec3 base) { return base; }",
+      /^glsl: returns a vec3, not a vec4$/,
+    );
+    assert.equal(
+      validateGlsl(
+        "vec4 shade(vec3 p, vec3 n, vec3 base) { return vec4(base, 1); }",
+      ),
+      "vec4 shade(vec3 p, vec3 n, vec3 base) { return vec4(base, 1.0); }",
+    );
   });
 
   it("nothing before or after it", () => {
