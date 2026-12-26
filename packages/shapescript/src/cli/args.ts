@@ -25,6 +25,7 @@ export const COMMANDS = [
   "analyze-motion",
   "review",
   "audition",
+  "refine",
   "verdict",
 ] as const;
 export type Command = (typeof COMMANDS)[number];
@@ -77,6 +78,8 @@ export interface CliOptions {
   /** verdict: the sheet the reviewer chose. */
   pick?: "A" | "B" | "C" | "D" | "E" | "F";
   candidates?: string[];
+  /** refine: previous private key for an already recorded decision. */
+  fromKey?: string;
   /** The same pixel rectangle of every rendered frame, from the top left. */
   crop?: { x: number; y: number; width: number; height: number };
   /** verdict: why, in the reviewer's words. */
@@ -124,6 +127,7 @@ Usage:
   mulmo3d analyze-motion scene.shape [--frames 16] [--subject NAME] [--json]
   mulmo3d audition a.shape b.shape c.shape --brief "…" --key key.json -o takes
   mulmo3d review before.shape after.shape --brief "…" --key key.json -o pair
+  mulmo3d refine pair fix.shape --from-key key.json --key next.json -o next
   mulmo3d verdict pair --pick A --reason "…"
   mulmo3d verdict pair --key key.json [--json]
   mulmo3d search "ocean waves" [--kind shape|shader|generator] [--category nature] [--json]
@@ -170,6 +174,10 @@ Commands:
           reviewer is the host's own agent, or a person.
   audition Compare 2 to 6 anonymous candidates of equal duration at the same
           times. Use the review options and keep the key outside the directory.
+  refine  Compare a revision to the verified winner of a completed review
+          or audition. Run from the original working directory. Keep the
+          same duration, browser and assets. The new blind pair inherits
+          the brief, times, frame size and crop. Record a fresh verdict.
   verdict Record the reviewer's answer in the review's directory, as
           verdict.json: --pick one sheet letter, and --reason. With --key, say which
           scene the recorded pick was, before or after: only once there is
@@ -211,7 +219,8 @@ Options:
                        it. Leave the change, and both file names, out of it.
   --seed <number>      review, audition: a whole number from 0 to 4294967295 that
                        decides the order: the same seed, the same pair.
-  --key <file.json>    review, audition: where the seed and the order are written,
+  --from-key <file>    refine: the previous review or audition key.
+  --key <file.json>    review, audition, refine: where the seed and the order are written,
                        outside the pair's directory. verdict: that file, to
                        unblind the recorded answer.
   --pick <A-F>         verdict: the sheet that serves the brief better.
@@ -261,7 +270,15 @@ is missing.
 
 /** Which options take a value, and which commands take each. */
 const VALUED: Record<string, readonly Command[]> = {
-  output: ["render", "movie", "audio", ...SHEETS, "review", "audition"],
+  output: [
+    "render",
+    "movie",
+    "audio",
+    ...SHEETS,
+    "review",
+    "audition",
+    "refine",
+  ],
   time: ["render", "inspect"],
   times: ["render", "benchmark", ...REVIEWS],
   frames: REVIEWS,
@@ -269,8 +286,9 @@ const VALUED: Record<string, readonly Command[]> = {
   subject: ["analyze-motion"],
   crop: ["review", "audition"],
   brief: ["review", "audition"],
-  seed: ["review", "audition"],
-  key: ["review", "audition", "verdict"],
+  seed: ["review", "audition", "refine"],
+  "from-key": ["refine"],
+  key: ["review", "audition", "verdict", "refine"],
   pick: ["verdict"],
   reason: ["verdict"],
   fps: ["movie"],
@@ -284,7 +302,7 @@ const VALUED: Record<string, readonly Command[]> = {
   "depth-range": ["render"],
 };
 const FLAGS: Record<string, readonly Command[]> = {
-  json: ["check", "inspect", "benchmark", ...REVIEWS, "verdict"],
+  json: ["check", "inspect", "benchmark", ...REVIEWS, "verdict", "refine"],
   offline: SCENES,
 };
 
@@ -451,7 +469,12 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     files.push(word);
   }
   const [file, second, third] = files;
-  const pair = command === "compare" || command === "review";
+  if (command === "refine" && (files.length !== 2 || files.includes("-")))
+    throw new UsageError(
+      "refine needs the previous review directory and a revised .shape file",
+    );
+  const pair =
+    command === "compare" || command === "review" || command === "refine";
   if (file === undefined || file === "-")
     throw new UsageError(
       command === "verdict"
@@ -688,6 +711,14 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
           ' needs --brief "…": what the scene is for, as the reviewer reads it',
       );
     options.brief = brief;
+  }
+  if (command === "refine") {
+    const from = text("from-key");
+    if (!from || !/\.json$/i.test(from))
+      throw new UsageError("refine needs --from-key <previous.json>");
+    options.fromKey = from;
+  }
+  if (command === "review" || audition || command === "refine") {
     const key = keyOf();
     if (key === undefined)
       throw new UsageError(

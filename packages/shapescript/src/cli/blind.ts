@@ -18,7 +18,7 @@
 import { createHash, randomInt } from "node:crypto";
 import { lstat, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { CliError, MOST_SEED, type CliOptions } from "./args";
+import { CliError, MOST_SEED, parseArgs, type CliOptions } from "./args";
 
 export type Slot = "A" | "B";
 export type Side = "before" | "after";
@@ -252,11 +252,29 @@ async function sheetsIn(
   return { A: await hash("A"), B: await hash("B") };
 }
 
+interface VerdictDeps {
+  cwd: string;
+  stdout: (text: string) => void;
+  /** An internal consumer instead of printing an unblinded answer. */
+  winner?: (
+    packet: Json,
+    key: Json,
+    choice: {
+      pick: string;
+      reason: string;
+      file: string;
+      script: unknown;
+      sheet: unknown;
+      duration: unknown;
+    },
+  ) => void;
+}
+
 /** `mulmo3d verdict`: records the pick and the reason in the review's
  *  directory, and with the key says which scene the recorded pick was. */
 export async function runVerdict(
   options: CliOptions,
-  deps: { stdout: (text: string) => void; cwd: string },
+  deps: VerdictDeps,
 ): Promise<number> {
   const shown = options.file;
   const directory = path.resolve(deps.cwd, shown);
@@ -327,15 +345,30 @@ export async function runVerdict(
     );
     return 0;
   }
-  const key = keyOf(
-    await readJson(
-      path.resolve(deps.cwd, options.key),
-      options.key,
-      "give the --key file that review wrote",
-    ),
+  const privateKey = await readJson(
+    path.resolve(deps.cwd, options.key),
     options.key,
+    "give the --key file that review wrote",
   );
+  const key = keyOf(privateKey, options.key);
   const result = unblind(key, verdict);
+  if (deps.winner) {
+    if (
+      packet.mulmo3dReview !== 1 ||
+      packet.question !== QUESTION ||
+      JSON.stringify(packet.sheets) !== JSON.stringify(SHEET_FILES)
+    )
+      throw new CliError("invalid review packet");
+    deps.winner(packet, privateKey, {
+      pick: result.pick,
+      reason: result.reason,
+      file: result.file,
+      script: key.scripts?.[result.picked],
+      sheet: sheets[result.pick],
+      duration: key.durations?.[result.picked],
+    });
+    return 0;
+  }
   deps.stdout(
     options.json
       ? `${JSON.stringify({ out: said, ...result }, null, 2)}\n`
@@ -369,7 +402,7 @@ export function auditionOrder(seed: number, count: number): number[] {
 
 async function auditionVerdict(
   options: CliOptions,
-  deps: { cwd: string; stdout: (s: string) => void },
+  deps: VerdictDeps,
   packet: Json,
   sheets: Record<string, string>,
 ) {
@@ -455,6 +488,17 @@ async function auditionVerdict(
   if (JSON.stringify(key.order) !== JSON.stringify(order))
     throw new CliError("audition key order does not match its seed");
   const index = order[slots.indexOf(pick)] as number;
+  if (deps.winner) {
+    deps.winner(packet, key, {
+      pick,
+      reason,
+      file: files[index] ?? "",
+      script: Array.isArray(key.scripts) ? key.scripts[index] : undefined,
+      sheet: sheets[pick],
+      duration: key.duration,
+    });
+    return 0;
+  }
   const result = { out: said, pick, reason, file: files[index], seed, order };
   deps.stdout(
     options.json
@@ -462,4 +506,133 @@ async function auditionVerdict(
       : `${said}\t${pick}\npicked: ${result.file}\nseed: ${seed}\nreason: ${reason}\n`,
   );
   return 0;
+}
+
+/** Only the new private key may describe the prior choice. */
+export interface PreviousChoice {
+  directory: string;
+  pick: string;
+  reason: string;
+  script: string;
+  sheet: string;
+  duration: number;
+}
+
+/** Reuse verdict's validation before trusting any input path in an old key.
+ * Pass the dimensions and times through the ordinary review limits again. */
+export async function refinement(options: CliOptions, cwd: string) {
+  let prepared: { options: CliOptions; previous: PreviousChoice } | undefined;
+  const from = options.fromKey;
+  if (!from) throw new CliError("missing previous key");
+  await runVerdict(
+    { ...options, key: from },
+    {
+      cwd,
+      stdout: () => {},
+      winner(packet, key, choice) {
+        const {
+          brief,
+          times,
+          width,
+          height,
+          columns,
+          crop,
+          frameWidth,
+          frameHeight,
+        } = packet;
+        for (const prop of [
+          "brief",
+          "times",
+          "width",
+          "height",
+          "columns",
+          "crop",
+          "frameWidth",
+          "frameHeight",
+        ])
+          if (JSON.stringify(packet[prop]) !== JSON.stringify(key[prop]))
+            throw new CliError(
+              `the previous review and key disagree on ${prop}`,
+            );
+        const { script, sheet, file, pick, reason, duration } = choice;
+        if (
+          !file ||
+          !reason.trim() ||
+          !isHash(script) ||
+          !isHash(sheet) ||
+          typeof duration !== "number" ||
+          !Number.isFinite(duration) ||
+          duration < 0 ||
+          !isText(brief) ||
+          !Array.isArray(times) ||
+          !times.length ||
+          !times.every(Number.isFinite) ||
+          ![width, height, columns].every(Number.isInteger)
+        )
+          throw new CliError(
+            "incomplete winner or review settings in previous key",
+          );
+        const region: string[] = [];
+        if (crop !== undefined) {
+          const r = (crop ?? {}) as Json;
+          if (
+            ![r.x, r.y, frameWidth, frameHeight].every(Number.isInteger) ||
+            width !== r.width ||
+            height !== r.height
+          )
+            throw new CliError("invalid previous crop");
+          region.push("--crop", [r.x, r.y, width, height].join(","));
+        }
+        // Only replay data. Path and option names come from this invocation.
+        const checked = parseArgs([
+          "review",
+          "a",
+          "b",
+          "-o",
+          "pair",
+          "--key",
+          "k.json",
+          "--brief=" + brief,
+          "--times",
+          times.join(","),
+          "--width",
+          String(crop ? frameWidth : width),
+          "--height",
+          String(crop ? frameHeight : height),
+          "--columns",
+          String(columns),
+          ...region,
+        ]);
+        if (
+          checked === "help" ||
+          !checked.times ||
+          !checked.columns ||
+          !checked.brief
+        )
+          throw new CliError("invalid previous review");
+        prepared = {
+          options: {
+            ...options,
+            file,
+            brief: checked.brief,
+            times: checked.times,
+            columns: checked.columns,
+            width: checked.width,
+            height: checked.height,
+            ...(checked.crop ? { crop: checked.crop } : {}),
+          },
+          previous: {
+            directory: options.file,
+            pick,
+            reason,
+            script,
+            sheet,
+            duration,
+          },
+        };
+      },
+    },
+  );
+  if (!prepared) throw new CliError("cannot identify the previous winner");
+  return prepared;
 }

@@ -1,0 +1,56 @@
+// Cedar bend. Keep the winding riverbank clear, then thin the forest.
+define river(x) { 1.35 * sin(.72 * x) + .4 * sin(1.5 * x) }
+camera {
+ position 3 11 12
+ target 0 .4 0
+ fov .22
+}
+light { color .74 .85 1 .36 }
+light {
+ orientation 0 .18 .24
+ color 1 .76 .46 .67
+ shadow true
+}
+cube {
+ color #8eaf60
+ position 0 -.35 0
+ size 14 .7 8
+}
+for bank in (1 0) {
+ parametric {
+  color if bank = 1 { #ffe49e } else { #308fb9 }
+  range u -7 7
+  range v -1 1
+  segments 120 2
+  point u (.02 - .01 * bank) (river(u) - (.56 + .18 * bank) * v)
+ }
+}
+detail 7
+scatter {
+ count 1200
+ seed 42
+ slope .01
+ size .74 1.24
+ turn 1
+ exclude abs(site.z - river(site.x)) < 1.18
+ minSpacing .72
+ scaleBy .61 + .09 * abs(site.z - river(site.x))
+ surface {
+  cube {
+   position 0 -.01 0
+   size 13.3 .02 7.3
+  }
+ }
+ cylinder {
+  color #854638
+  position 0 .3 0
+  size .14 .6 .14
+ }
+ for j in 0 to 2 {
+  cone {
+   color if j = 0 { #205045 } else { if j = 1 { #217850 } else { #59a464 } }
+   position 0 (.79 + j * .31) 0
+   size (.95 - .17 * j) 1 (.95 - .17 * j)
+  }
+ }
+}

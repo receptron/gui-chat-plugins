@@ -5584,6 +5584,25 @@ it("publishes an imported shader's named variant with pinned credit and standalo
     token,
   );
   assert.equal(linked.structuredContent?.ok, true, wordsOf(linked));
+  const pile = await share(
+    alice,
+    "Pile",
+    `export define Pile shader {
+ shells 8
+ thickness .02
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) { return Surface(base,0.0,vec3(0.0),.7,0.0,1.0-layer*.4); }"
+}
+sphere { material Pile }`,
+  );
+  const pileInfo = await tool(env, "get_part", { ref: pile });
+  assert.match(String(pileInfo.structuredContent?.requires), /8\.37\.0/);
+  const pileCheck = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${pile}" as Fur\nsphere { material Fur }` },
+    token,
+  );
+  assert.equal(pileCheck.structuredContent?.ok, true, wordsOf(pileCheck));
   const mistRef = await share(
     alice,
     "Mist",

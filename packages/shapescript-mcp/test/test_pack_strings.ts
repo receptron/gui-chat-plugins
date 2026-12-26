@@ -64,9 +64,9 @@ describe("the head of a packed script", () => {
 
   it("refuses a table that stops short", () => {
     const head = tableHead("$S", prose);
-    const [, data] = /atob\("([^"]+)"\)/.exec(head) ?? [];
+    const [, data] = /data="([^"]+)"/.exec(head) ?? [];
     assert.ok(data);
-    const short = data.slice(0, (data.length >> 3) << 2);
+    const short = data.slice(0, 5 * Math.floor(data.length / 10));
     assert.throws(() => read(head.replace(data, short)));
   });
 });

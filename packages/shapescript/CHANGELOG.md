@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.37.0
+
+- Add thin-film optics and bounded surface shells.
+- Keep scatter candidates clear of exclusion zones and enforce minimum separation without resampling.
+- Compare an exact prior winner against a revision with `refine`.
+
 ## 8.36.0
 
 - Support hard Surface cutouts and corresponding shadow silhouettes.

@@ -233,6 +233,7 @@ export function applyGlsl(
   params?: GlslParams,
   clock: GlslClock = { value: 0 },
   cutout = false,
+  shell?: Shell,
 ): void {
   const shade = validateGlsl(source, true);
   const { mode, arity, surface, coverage } = glslInfo(shade);
@@ -246,8 +247,10 @@ export function applyGlsl(
   if (cutout && !surface)
     throw new Error("coverageMode cutout requires Surface");
   if (coverage && !cutout) blendSurface(material);
-  const more = arity === 5 ? ", glslParams, glslTime" : "";
-  const uniforms = arity === 5 ? GLSL_UNIFORMS : "";
+  const more =
+    (arity >= 5 ? ", glslParams, glslTime" : "") +
+    (arity === 6 ? (shell ? ", vShell" : ", 0.0") : "");
+  const uniforms = arity >= 5 ? GLSL_UNIFORMS : "";
   const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
   const colour = (
     mode === 3 ? GLSL_COLOUR : mode === 4 ? GLSL_HEIGHT : GLSL_HEIGHT_SAMPLED
@@ -256,10 +259,13 @@ export function applyGlsl(
   if (cutout) {
     material.transparent = false;
     material.depthWrite = true;
-    shadows.set(material, makeCutoutShadows(material, shade, mine, clock));
+    shadows.set(
+      material,
+      makeCutoutShadows(material, shade, mine, clock, more, shell),
+    );
   }
   material.onBeforeCompile = (shader) => {
-    if (arity === 5) {
+    if (arity >= 5) {
       shader.uniforms.glslParams = mine;
       shader.uniforms.glslTime = clock;
     }
@@ -288,9 +294,10 @@ export function applyGlsl(
         "#include <opaque_fragment>",
         "if(diffuseColor.a < 0.5) discard;\ndiffuseColor.a=1.0;\n$&",
       );
+    shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell ? ":shell" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -422,7 +429,7 @@ export function applyGlslOverlay(
   const over = readLayer(overlay, "overlay");
   keepLayers(material, under, over);
   drawn.add(material);
-  const five = (layer: typeof under): boolean => layer?.info.arity === 5;
+  const five = (layer: typeof under): boolean => (layer?.info.arity ?? 0) >= 5;
   const height = (under?.info.mode ?? 3) > 3 || over.info.mode > 3;
   // Asked again where either height may change with what is held: the
   // base's with `n` (or, of five arguments, its colour), the overlay's with
@@ -431,8 +438,8 @@ export function applyGlslOverlay(
     height && (under?.info.mode === 5 || glslHeightHeld(over.shade));
   const underCall = !under
     ? "vec4(base, 0.0)"
-    : `shade(p, n, base${five(under) ? ", glslParams, glslTime" : ""})`;
-  const overCall = `glslOverlay(p, n, ${under ? "glslLayerColour(under.rgb)" : "under.rgb"}${five(over) ? ", glslOverlayParams, glslTime" : ""})`;
+    : `shade(p, n, base${five(under) ? ", glslParams, glslTime" : ""}${under.info.arity === 6 ? ", 0.0" : ""})`;
+  const overCall = `glslOverlay(p, n, ${under ? "glslLayerColour(under.rgb)" : "under.rgb"}${five(over) ? ", glslOverlayParams, glslTime" : ""}${over.info.arity === 6 ? ", 0.0" : ""})`;
   const vec4 = (call: string, mode: number): string =>
     mode > 3 ? call : `vec4(${call}, 0.0)`;
   const a = under?.info.surface;
@@ -515,6 +522,8 @@ function makeCutoutShadows(
   shade: string,
   params: { value: THREE.Vector4 },
   clock: GlslClock,
+  more: string,
+  shell?: Shell,
 ) {
   const depth = new THREE.MeshDepthMaterial();
   const distance = new THREE.MeshDistanceMaterial();
@@ -526,12 +535,12 @@ function makeCutoutShadows(
     "uniform vec3 cutoutBase; uniform float cutoutOpacity;",
   ].join("\n");
   const test = `${GLSL_NORMAL}
-    float mask = shade(vGlslPosition, glslNormal, cutoutBase, glslParams, glslTime).coverage;
+    float mask = shade(vGlslPosition, glslNormal, cutoutBase${more}).coverage;
     if (cutoutOpacity * surfaceUnit(mask, 0.0) < 0.5) discard;
   `;
   for (const shadow of [depth, distance]) {
     shadow.customProgramCacheKey = () =>
-      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}`;
+      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell ? ":shell" : ""}`;
     shadow.onBeforeCompile = (shader) => {
       shader.uniforms.glslParams = params;
       shader.uniforms.glslTime = clock;
@@ -553,6 +562,7 @@ function makeCutoutShadows(
           "#include <alphatest_fragment>",
           base.flatShading ? "#define FLAT_SHADED\n" + test : test,
         );
+      shiftShell(shader, shell);
     };
   }
   base.addEventListener("dispose", () => {
@@ -571,4 +581,99 @@ export function attachCutoutShadows(
     throw new Error("coverageMode cutout requires a single material per mesh");
   mesh.customDepthMaterial = pair.depth;
   mesh.customDistanceMaterial = pair.distance;
+}
+
+type Shell = readonly [number, number];
+
+// Keep p at the root. Only the projected vertex (including its view-space
+// position for bump mapping) is offset. Mesh and both shadow passes agree.
+function shiftShell(
+  shader: Parameters<THREE.Material["onBeforeCompile"]>[0],
+  shell?: Shell,
+) {
+  if (!shell) return;
+  shader.uniforms.glslShell = { value: new THREE.Vector2(...shell) };
+  const varying = "\nvarying float vShell;\n";
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "$&" + varying + "uniform vec2 glslShell;\n")
+    .replace(
+      GLSL_VERTEX,
+      GLSL_VERTEX +
+        `
+ vShell=(float(gl_InstanceID)+1.0)/glslShell.x;
+ transformed+=vGlslNormal/max(length(vGlslNormal),1e-12)*glslShell.y*vShell/glslFrame;
+ `,
+    );
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <common>",
+    "$&" + varying,
+  );
+}
+
+// Defer adding children until traversal is finished. A material may be
+// shared by several meshes, so keep the request until all have been read.
+export function drawShells(
+  meshes: THREE.Mesh[],
+  group: THREE.Group,
+  draw: boolean,
+  warn: (message: string) => void,
+) {
+  let triangles = 300000,
+    vertices = 600000,
+    layers = 1024,
+    batches = 128;
+  for (const mesh of meshes) {
+    const g = mesh.geometry;
+    const base = mesh.material as THREE.MeshStandardMaterial;
+    const shade = glslOf(base);
+    if (
+      !shade ||
+      !g.attributes.normal ||
+      !g.attributes.position ||
+      (mesh as THREE.SkinnedMesh).isSkinnedMesh ||
+      (mesh as THREE.InstancedMesh).isInstancedMesh ||
+      Object.keys(g.morphAttributes).length
+    )
+      throw new Error(
+        "shells need a static mesh with normals and a single material",
+      );
+    if (!draw) continue;
+    const [requested, h] = base.userData.glslShells as Shell;
+    const v = g.attributes.position.count,
+      t = Math.ceil((g.index?.count ?? v) / 3);
+    const n = batches
+      ? Math.min(
+          requested,
+          layers,
+          Math.floor(triangles / t),
+          Math.floor(vertices / v),
+        )
+      : 0;
+    if (n < requested)
+      warn(
+        `shells: scene budget (300000 triangles, 600000 vertices, 1024 layers, 128 batches) reduced ${requested} layers to ${n}`,
+      );
+    if (!n) continue;
+    batches--;
+    layers -= n;
+    vertices -= v * n;
+    triangles -= t * n;
+    // Cutting away the far side may leave only the face toward the light.
+    base.shadowSide = THREE.DoubleSide;
+    const copy = base.clone();
+    Reflect.deleteProperty(copy.userData, "glslShells");
+    applyGlsl(copy, shade, glslParamsOf(base), glslClock(group), true, [n, h]);
+    const child = new THREE.InstancedMesh(g, copy, n);
+    child.castShadow = mesh.castShadow;
+    child.receiveShadow = mesh.receiveShadow;
+    // Local bounds omit the GPU offset, which depends on the world scale.
+    child.frustumCulled = false;
+    attachCutoutShadows(child, copy);
+    mesh.add(child);
+  }
+  for (const mesh of meshes)
+    Reflect.deleteProperty(
+      (mesh.material as THREE.Material).userData,
+      "glslShells",
+    );
 }

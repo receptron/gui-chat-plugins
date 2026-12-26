@@ -63,6 +63,9 @@ export interface FunctionValue {
 /** An evaluated `material { … }` block. Colours carry alpha; a texture is
  *  kept only so the renderer can warn about it. */
 export interface Surface {
+  iridescence?: number;
+  filmthickness?: number;
+  filmior?: number;
   clearcoat?: number;
   reflections?: number;
   translucency?: number;
@@ -104,6 +107,8 @@ export interface MaterialValue {
   /** The validated `shade` function that recolours it; null ends that. */
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
+  shells?: number;
+  thickness?: number;
   /** The four numbers its function is given, where they are not all 0. */
   params?: GlslParams;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
@@ -1198,6 +1203,9 @@ export class Evaluator {
           throw Error(name + " needs a texture name");
         result[name] = v;
       } else if (
+        name === "iridescence" ||
+        name === "filmthickness" ||
+        name === "filmior" ||
         name === "clearcoat" ||
         name === "reflections" ||
         name === "translucency" ||
@@ -1209,11 +1217,15 @@ export class Evaluator {
         const v = this.evaluateToNumber(value);
         if (
           !Number.isFinite(v) ||
-          (name === "angle"
-            ? Math.abs(v) > 2
-            : name === "relief"
-              ? Math.abs(v) > 10
-              : v < 0 || v > 1)
+          (name === "filmthickness"
+            ? v < 1 || v > 2000
+            : name === "filmior"
+              ? v < 1 || v > 3
+              : name === "angle"
+                ? Math.abs(v) > 2
+                : name === "relief"
+                  ? Math.abs(v) > 10
+                  : v < 0 || v > 1)
         )
           throw Error("invalid finish " + name);
         result[name] = v;
@@ -1248,6 +1260,10 @@ export class Evaluator {
       material.glsl = expr.properties.glsl;
     if (expr.properties.coverageMode)
       material.coverageMode = expr.properties.coverageMode;
+    if (expr.properties.shells) {
+      material.shells = expr.properties.shells;
+      material.thickness = expr.properties.thickness ?? 0;
+    }
     if (expr.properties.params)
       material.params = this.evaluateParams(expr.properties.params);
     return material;

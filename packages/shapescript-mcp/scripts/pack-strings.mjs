@@ -51,6 +51,26 @@ export function inflaterSource() {
   return bundled;
 }
 
+// Five printable digits hold a 32-bit word. This alphabet keeps the data
+// literal safe in HTML, JavaScript and JSON without any escaping.
+const DIGITS =
+  "!#%()*+,-.0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxyz{|}~";
+
+function base85(bytes) {
+  let data = "";
+  for (let i = 0; i < bytes.length; i += 4) {
+    // Little-endian, with zero padding on the final word.
+    let word = bytes.readUIntLE(i, Math.min(4, bytes.length - i));
+    let group = "";
+    for (let j = 0; j < 5; j++) {
+      group = DIGITS[word % 85] + group;
+      word = Math.floor(word / 85);
+    }
+    data += group;
+  }
+  return data;
+}
+
 /**
  * The statement that defines `name` as `strings`, for the head of a script:
  * the table deflated, and what inflates it.
@@ -61,10 +81,12 @@ export function inflaterSource() {
  */
 export function tableHead(name, strings) {
   const bytes = Buffer.from(JSON.stringify(strings));
-  const data = deflateRawSync(bytes, { level: 9 }).toString("base64");
+  const compressed = deflateRawSync(bytes, { level: 9 });
   // (The inflater keeps its name, so it is given a scope of its own; the line
   // end is for a licence comment that the bundler may leave last.)
-  return `const ${name}=(()=>{${inflaterSource()}\nreturn JSON.parse(new TextDecoder().decode(${INFLATER}.default(Uint8Array.from(atob("${data}"),c=>c.charCodeAt(0)),{out:new Uint8Array(${bytes.length})})))})();`;
+  // Decode in the page using explicit little-endian stores. Pass only the
+  // original bytes to the inflater, excluding up to three padding bytes.
+  return `const ${name}=(()=>{${inflaterSource()}\nconst digits="${DIGITS}",data="${base85(compressed)}",buf=new DataView(new ArrayBuffer(data.length/5*4));for(let i=0,k=0;i<data.length;k+=4){let v=0;for(let j=0;j<5;j++)v=v*85+digits.indexOf(data[i++]);buf.setUint32(k,v,true)}return JSON.parse(new TextDecoder().decode(${INFLATER}.default(new Uint8Array(buf.buffer,0,${compressed.length}),{out:new Uint8Array(${bytes.length})})))})();`;
 }
 
 // Text that is already packed (the fonts, the shaders a plugin deflated): it

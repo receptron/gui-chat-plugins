@@ -1,6 +1,6 @@
 {
   "name": "@gui-chat-plugin/shapescript-mcp",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Mulmo3D: Mulmo3DScript as an MCP server with an MCP Apps view: an assistant (ChatGPT, Claude) writes a 3D model as Mulmo3DScript, has it checked, and shows it in the conversation. A function from a Request to a Response, and the view as one HTML file.",
   "type": "module",
   "main": "./dist/index.js",
@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@gui-chat-plugin/mcp-site": "^0.1.0",
-    "@gui-chat-plugin/shapescript": "^8.36.0",
+    "@gui-chat-plugin/shapescript": "^8.37.0",
     "gui-chat-protocol": "^2.3.1",
     "three": "^0.187.0"
   },

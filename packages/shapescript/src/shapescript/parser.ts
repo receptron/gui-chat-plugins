@@ -1009,6 +1009,9 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.toon) material.toon = properties.toon;
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
   if (properties.coverageMode) material.coverageMode = properties.coverageMode;
+  if (properties.shells !== undefined) material.shells = properties.shells;
+  if (properties.thickness !== undefined)
+    material.thickness = properties.thickness;
   if (properties.params) material.params = properties.params;
   return material;
 }
@@ -1667,6 +1670,7 @@ export class Parser {
     omit?: [Token, Token][],
   ): ShapeProperties {
     const properties: ShapeProperties = {};
+    let layers: Token | undefined;
     let mode: Token | undefined;
     let fn: Token | undefined;
     while (
@@ -1677,7 +1681,30 @@ export class Parser {
       const first = this.current();
       const previous = properties.params;
       // Only named shader definitions collect the ranges omitted from variants.
-      if (omit && this.isWord(first, "coverageMode")) {
+      if (
+        omit &&
+        (this.isWord(first, "shells") || this.isWord(first, "thickness"))
+      ) {
+        this.advance();
+        layers = first;
+        const key = first.value === "shells" ? "shells" : "thickness";
+        if (properties[key] !== undefined)
+          throw new ParseError("Duplicate " + key, first.line, first.column);
+        const n = Number(this.expect(TokenType.NUMBER).value);
+        if (
+          key === "shells"
+            ? !Number.isInteger(n) || n < 0 || n > 32
+            : !(Math.fround(n) > 0 && Number.isFinite(Math.fround(n)))
+        )
+          throw new ParseError(
+            key === "shells"
+              ? "shells takes an integer from 0 to 32"
+              : "thickness needs a positive finite number",
+            first.line,
+            first.column,
+          );
+        properties[key] = n;
+      } else if (omit && this.isWord(first, "coverageMode")) {
         this.advance();
         if (mode)
           throw new ParseError(
@@ -1716,6 +1743,28 @@ export class Parser {
 
     if (omit) {
       const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (layers && properties.shells) {
+        if (
+          info?.arity !== 6 ||
+          !properties.thickness ||
+          (mode && mode.value !== "cutout")
+        )
+          throw new ParseError(
+            "shells need a six-argument Surface shade, positive thickness and coverageMode cutout",
+            layers.line,
+            layers.column,
+          );
+        properties.coverageMode = "cutout";
+      } else if (
+        layers &&
+        properties.thickness &&
+        properties.shells === undefined
+      )
+        throw new ParseError(
+          "thickness requires shells",
+          layers.line,
+          layers.column,
+        );
       if (mode && !info?.surface)
         throw new ParseError(
           "coverageMode requires a Surface shader",
@@ -1726,7 +1775,7 @@ export class Parser {
         fn &&
         info?.coverage &&
         mode?.value !== "blend" &&
-        mode?.value !== "cutout"
+        properties.coverageMode !== "cutout"
       )
         throw new ParseError(
           "Surface coverage requires coverageMode blend or cutout",
@@ -2270,7 +2319,7 @@ export class Parser {
                 base.line,
                 base.column,
               );
-            if (glslInfo(parent.properties.glsl).arity !== 5)
+            if (glslInfo(parent.properties.glsl).arity < 5)
               throw new ParseError(PARAMS_OF_THREE, first.line, first.column);
             template = {
               ...parent,
@@ -5311,10 +5360,14 @@ export class Parser {
         this.expect(TokenType.RBRACE);
         node.surface = { line: token.line, children };
       } else if (
-        (this.isWord(token, "accept") || this.isWord(token, "scaleBy")) &&
+        (this.isWord(token, "accept") ||
+          this.isWord(token, "exclude") ||
+          this.isWord(token, "minSpacing") ||
+          this.isWord(token, "scaleBy")) &&
         !this.isTaken(String(token.value))
       ) {
-        const field = token.value as "accept" | "scaleBy";
+        const field = token.value as
+          "accept" | "exclude" | "minSpacing" | "scaleBy";
         once(token, node[field] !== undefined, field);
         this.advance();
         node[field] = this.parseExpression();

@@ -1,0 +1,48 @@
+// Wool pile on two swatches with shared roots and tapered tips.
+background .065 .052 .045
+camera {
+ position 1.5 1.35 2.4
+ target 0 .1 0
+ fov .19
+}
+light { color .62 .76 1 .62 }
+light {
+ position -2 2.7 1
+ target 0 0 0
+ spread .4
+ color 1 .85 .7 1.4
+ shadow { size 2048 }
+}
+export define WoolPile shader {
+ color .56 .124 .045
+ shells 20
+ thickness .07
+ params 49 .44 .46 3
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+  vec2 q = p.xz*params.x + vec2(layer*layer*params.z,.0);
+  float k = fract(sin(dot(floor(q),vec2(47.13,71.73)))*3147.0);
+  float r = params.y*(1.0-.49*layer);
+  float tuft = step(length(fract(q)-.5),r)*step(layer,.72+.28*k);
+  float cover = mix(1.0,tuft*step(.5,n.y),step(.0001,layer));
+  float weave = step(.54, abs(sin(p.x*14.0 + sin(p.z*9.0)) * cos(p.z*11.0)));
+  vec3 dye = mix(base,vec3(.72,.47,.23),weave*.76)*(.27+.74*layer+.29*k);
+  return Surface(dye,0.0,vec3(0.0),.94,0.0,cover);
+ }"
+}
+cube {
+ size 12 .08 12
+ position 0 -.04 0
+ color .23 .18 .135
+}
+cube {
+ material WoolPile
+ position -.56 .035 0
+ size 1 .07 1.5
+}
+cube {
+ material WoolPile
+ color .027 .36 .35
+ params 38 .42 -.4 3
+ position .56 .035 0
+ size 1 .07 1.5
+}

@@ -109,7 +109,7 @@ export interface GlslInfo {
   /** Coverage can differ from 1. The shader must opt into blending or cutout. */
   coverage?: true;
   /** How many arguments `shade` takes: 5 with `vec4 params, float time`. */
-  arity: 3 | 5;
+  arity: 3 | 5 | 6;
   /** Whether what it returns may change with `time`: a local that reads
    *  `time` and is no part of the result does not count. */
   time: boolean;
@@ -385,7 +385,7 @@ function read(
   // And whether it takes the material's four numbers and the scene's time:
   // both or neither. In the three-argument form the two words name nothing,
   // so a local may have them, as before.
-  const arity = peek() === "," ? 5 : 3;
+  let arity: GlslInfo["arity"] = peek() === "," ? 5 : 3;
   if (surface && arity !== 5)
     fail("Surface shade needs five arguments including params and time");
   if (arity === 5) {
@@ -395,10 +395,18 @@ function read(
     ", vec4 params , float time".split(" ").forEach(expect);
     names.set("params", [4, "params", 3, 15 << PARAMS]);
     names.set("time", [1, "time", 3, 1 << TIME]);
+    if (surface && peek() === ",") {
+      ", float layer".split(" ").forEach(expect);
+      names.set("layer", [1, "layer", 3, 0]);
+      arity = 6;
+    }
   }
   ") {".split(" ").forEach(expect);
   const inputs = names.size;
-  const head = arity === 5 ? ", vec4 params, float time" : "";
+  const head =
+    arity < 5
+      ? ""
+      : ", vec4 params, float time" + (arity === 6 ? ", float layer" : "");
   const body: string[] = [];
   let info: GlslInfo;
   let heightHeld = false;

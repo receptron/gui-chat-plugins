@@ -326,6 +326,24 @@ const groups: Record<string, Entry[]> = {
       'define Screen shader {\n coverageMode cutout\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return Surface(base,0.0,vec3(0.0),.6,0.0,step(.25,length(fract(p.xy*8.0)-.5))); }"\n}\ncube {\n size 1 1 .01\n material Screen\n}',
     ],
     [
+      "glsl shells",
+      "Mulmo3D 8.37.0+. Add 0–32 shells on a static mesh. With positive shells use positive thickness and a Surface with float layer, from 0 at the base to 1 outside. Cutout coverage controls each layer.",
+      "芝 苔 絨毯 毛足 層 pile moss thickness layer",
+      'define Pile shader {\n shells 8\n thickness .02\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) { return Surface(base*(.5+.5*layer),0.0,vec3(0.0),.9,0.0,1.0-step(.8-.56*layer,length(fract(p*48.0)-.5))*step(.001,layer)); }"\n}\nsphere { material Pile }',
+    ],
+    [
+      "thin film",
+      "Mulmo3D 8.37.0+. For angle-dependent reflections set iridescence (0–1), filmThickness (1–2000 nm) and filmIOR (1–3) inside finish.",
+      "鱗 薄膜 干渉 虹色 iridescence filmIOR filmThickness scales",
+      "sphere {\n finish {\n iridescence 1\n filmThickness 390\n filmIOR 1.46\n }\n}",
+    ],
+    [
+      "scatter exclusion",
+      "Mulmo3D 8.37.0+. Exclude sites matching a boolean expression and thin accepted sites by 3D distance without resampling.",
+      "除外 間隔 道 exclude minSpacing",
+      "scatter {\n count 120\n seed 42\n exclude abs(site.x) < .2\n minSpacing .1\n surface { sphere {} }\n sphere { size .05 }\n}",
+    ],
+    [
       "glsl variant",
       "Name a new set of defaults for an earlier five-argument shader or pinned import. Use only material Parent followed by params inside the shader. Publish with export define.",
       "派生シェーダー 既定値 鱗 樹皮 shader variant named defaults params",

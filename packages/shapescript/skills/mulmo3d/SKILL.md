@@ -157,6 +157,29 @@ All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or 
 
 Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
 
+### Compare a revision against a previous winner (8.37.0+)
+
+After recording a verdict for an audition or review, run
+`mulmo3d refine takes revised.shape --from-key private.json --key repair-key.json -o repair`.
+Use the original working directory and keep the duration unchanged. The previous winner must
+still match its source and rendered sheet. The new blind pair uses the same brief, dimensions,
+crop and sample times. Give reviewers only the new review directory, then use `verdict`
+as before. Keep both keys private.
+
+### Materials and placement (8.37.0+)
+
+- For angle-dependent reflections on scales or coated metal use a `finish` block with
+  `iridescence 1` (strength 0–1), `filmThickness 390` (1–2000 nm) and `filmIOR 1.46`
+  (index 1–3), one per line. Either optical parameter enables the film by default.
+- For short pile on a static single-material mesh use `shells 12` (0–32 extra layers)
+  and `thickness .02` inside a named shader with a sixth argument `float layer` after
+  time in `Surface shade`. The original surface has layer 0 and the outermost layer has 1.
+  Keep the base covered and narrow the coverage towards the tips. Positive shell counts
+  require positive thickness and use cutout. Budget warnings indicate reduced detail.
+- In `scatter`, try `exclude abs(site.x) < 2` to leave a path clear and `minSpacing .72`
+  to thin accepted sites in 3D. Both reduce the count without replacement. Use the existing
+  `spacing` when you need retries.
+
 ### Check a detail at full resolution (8.36.0+)
 
 Use `--crop x,y,width,height` on `review` or `audition` to examine a small feature

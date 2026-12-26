@@ -282,6 +282,7 @@ import {
   MAX_SCATTER_COUNT,
   MAX_SCATTER_WORK,
   scatterPlaces,
+  scatterReservation,
   scatterRandom,
   scatterSurface,
   scatterWork,
@@ -374,6 +375,7 @@ import {
   applyGlsl,
   applyGlslOverlay,
   attachCutoutShadows,
+  drawShells,
   glslClock,
   glslOverlayProgram,
   noteGlslOverlay,
@@ -1585,6 +1587,7 @@ type MaterialState = {
   glsl?: string | undefined;
   blend?: boolean | undefined;
   cutout?: boolean | undefined;
+  shells?: readonly [number, number] | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
@@ -1767,6 +1770,7 @@ function setGlsl(state: MaterialState, glsl: string | null): void {
   state.glsl = glsl ?? undefined;
   state.blend = undefined;
   state.cutout = undefined;
+  state.shells = undefined;
   // Another function's numbers mean nothing to this one.
   state.params = undefined;
   if (glsl) state.grain = state.noise = undefined;
@@ -1804,6 +1808,7 @@ function materialKey(state: MaterialState): string {
     state.glsl ?? null,
     !!(state.glsl && state.blend),
     !!(state.glsl && state.cutout),
+    state.glsl && state.shells,
     state.params ?? null,
     state.overlay
       ? [state.overlay.glsl, state.overlay.params ?? null, state.overlay.blend]
@@ -7230,6 +7235,7 @@ export class Converter {
    *  its own: `MAX_GLSL_PROGRAMS` different ones a model at most, whether or
    *  not they are drawn here. */
   private finishGrains(group: THREE.Group): void {
+    const shells: THREE.Mesh[] = [];
     let noise: THREE.Texture | undefined;
     const programs = new Set<string>();
     group.traverse((object) => {
@@ -7256,6 +7262,7 @@ export class Converter {
               : cutout
                 ? "cutout:" + glsl
                 : (glsl ?? "");
+            if (material.userData.glslShells) programs.add("shells:" + program);
             if (programs.add(program).size > MAX_GLSL_PROGRAMS)
               throw new ShapeScriptLimitError(
                 `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own (and each with an \`overlay\` one more) — give shapes that are drawn alike the same one`,
@@ -7279,6 +7286,7 @@ export class Converter {
           }
         }
         attachCutoutShadows(mesh, material);
+        if (material.userData.glslShells) shells.push(mesh);
         const surface = material.userData[NOISE_KEY] as Noise | undefined;
         if (surface !== undefined) {
           Reflect.deleteProperty(material.userData, NOISE_KEY);
@@ -7300,6 +7308,9 @@ export class Converter {
         applyGrain(standard, (noise ??= grainNoiseTexture()), grain);
       }
     });
+    drawShells(shells, group, this.drawsAllTextures, (message) =>
+      this.warn(message),
+    );
   }
 
   /** After the pictures, the grains and the noises, whose shaders it adds to:
@@ -7346,6 +7357,8 @@ export class Converter {
       setGlsl(state, material.glsl);
       state.blend = material.coverageMode === "blend";
       state.cutout = material.coverageMode === "cutout";
+      if (material.shells)
+        state.shells = [material.shells, material.thickness ?? 0];
       state.params = material.params;
     }
     if (material.refraction !== undefined)
@@ -7369,7 +7382,7 @@ export class Converter {
     let arity = glsl === undefined ? 0 : this.glslArities.get(glsl);
     if (glsl !== undefined && arity === undefined)
       this.glslArities.set(glsl, (arity = glslInfo(glsl).arity));
-    if (arity !== 5)
+    if ((arity ?? 0) < 5)
       throw paramsError(arity ? PARAMS_OF_THREE : PARAMS_OF_NONE, spec);
     state.params = this.evaluator.evaluateParams(spec);
   }
@@ -7525,6 +7538,7 @@ export class Converter {
       userData: {
         colored: vertexColors || state.color !== undefined,
         ...(cutout ? { [CUTOUT_KEY]: true } : {}),
+        ...(cutout && state.shells ? { glslShells: state.shells } : {}),
         // Until `finishTextures`, which draws it or reports it.
         ...(state.texture === undefined || vertexColors
           ? {}
@@ -7556,7 +7570,20 @@ export class Converter {
       const material = new THREE.MeshPhysicalMaterial({
         ...parameters,
         ...refraction,
-        iridescence: state.iridescence ?? 0,
+        // A film on its own opts in. Leave the legacy presets' coat and
+        // the renderer's default film parameters unchanged unless specified.
+        iridescence:
+          f?.iridescence ??
+          (f?.filmthickness !== undefined || f?.filmior !== undefined
+            ? 1
+            : (state.iridescence ?? 0)),
+        ...(f?.filmthickness === undefined
+          ? {}
+          : {
+              iridescenceThicknessMinimum: f.filmthickness,
+              iridescenceThicknessMaximum: f.filmthickness,
+            }),
+        ...(f?.filmior === undefined ? {} : { iridescenceIOR: f.filmior }),
         clearcoat: f?.clearcoat ?? (state.iridescence ? 0.5 : 0),
         clearcoatRoughness: f?.coatroughness ?? 0.12,
         anisotropy: f?.anisotropy ?? 0,
@@ -10050,6 +10077,17 @@ export class Converter {
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     const options = this.scatterOptions(node, refuse);
     const { count } = options;
+    const minSpacing =
+      node.minSpacing === undefined
+        ? 0
+        : this.evaluator.evaluate(node.minSpacing);
+    if (
+      typeof minSpacing !== "number" ||
+      !Number.isFinite(minSpacing) ||
+      minSpacing < 0
+    )
+      throw refuse("needs finite nonnegative minSpacing");
+    const reserve = minSpacing > 0 ? scatterReservation(minSpacing) : undefined;
     if (!node.surface)
       throw refuse(
         "needs a `surface { … }` block inside it: the shapes its copies are scattered over (they are not drawn — place them as well to see them)",
@@ -10099,10 +10137,12 @@ export class Converter {
         (sum, mesh) => sum + surfaceTriangleCount(mesh.geometry),
         0,
       );
-      const work = scatterWork(triangles, count, objects);
+      // Each surviving candidate checks at most 27 neighbouring buckets.
+      const work =
+        scatterWork(triangles, count, objects) + (reserve ? count * 27 : 0);
       if (work > MAX_SCATTER_WORK)
         throw new ShapeScriptLimitError(
-          `${where} is more than is scattered: ${triangles} triangles of its surface and ${count} copies of ${objects} objects are ${work} steps, and the most is ${MAX_SCATTER_WORK} — lower \`count\`, or the \`detail\` of its surface`,
+          `${where} is more than is scattered: ${triangles} triangles of its surface and ${count} copies of ${objects} objects${reserve ? " plus " + count * 27 + " minSpacing cell checks" : ""} are ${work} steps, and the most is ${MAX_SCATTER_WORK} — lower \`count\`, or the \`detail\` of its surface`,
         );
       if (this.nodeCount + count * objects > this.maxNodes)
         throw new ShapeScriptLimitError(
@@ -10141,7 +10181,12 @@ export class Converter {
         );
       // Mask the finished set, including spacing. Never refill rejected sites:
       // changing one patch must leave all the other candidates where they were.
-      if (node.accept !== undefined || node.scaleBy !== undefined) {
+      if (
+        node.accept !== undefined ||
+        node.scaleBy !== undefined ||
+        node.exclude !== undefined ||
+        reserve
+      ) {
         const fieldSeed = noiseSeed(options.seed);
         const roll = scatterRandom(fieldSeed ^ 0x713ad497);
         let kept = 0;
@@ -10191,7 +10236,17 @@ export class Converter {
                   );
                 return value;
               };
+              if (node.exclude !== undefined) {
+                this.symbols.reseed(
+                  fieldSeed ^ Math.imul(id + 1, 0x9e3779b1) ^ 3,
+                );
+                const excluded = this.evaluator.evaluate(node.exclude);
+                if (typeof excluded !== "boolean")
+                  throw refuse("exclude at site " + id + " needs a boolean");
+                if (excluded) return false;
+              }
               if (threshold >= read("accept")) return false;
+              if (reserve && !reserve(place.position)) return false;
               place.scale *= read("scaleBy");
               return true;
             },

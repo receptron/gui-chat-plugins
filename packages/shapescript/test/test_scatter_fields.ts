@@ -92,3 +92,41 @@ cube { position elevation rnd - first 0 }`),
     disposeObject3D(root);
   }
 });
+
+it("thins in candidate order in 3D without refilling excluded or crowded sites", () => {
+  const all = sample("scaleBy 1 + rnd");
+  const candidates = all.filter(
+    ([x], id) => id % 3 !== 1 && Math.abs(x ?? 0) >= 0.45,
+  );
+  const kept: number[][] = [];
+  for (const row of candidates) {
+    const p = new THREE.Vector3().fromArray(row);
+    if (
+      kept.every((q) => p.distanceTo(new THREE.Vector3().fromArray(q)) >= 0.8)
+    )
+      kept.push(row);
+  }
+  assert.ok(kept.length > 10 && kept.length < candidates.length);
+  const mask =
+    "exclude abs(site.x) < .45\naccept siteId % 3 <> 1\nscaleBy 1 + rnd";
+  assert.deepEqual(sample(mask + "\nminSpacing .8"), kept);
+  assert.deepEqual(sample("minSpacing .8\n" + mask), kept);
+  assert.deepEqual(sample(mask + "\nminSpacing 0"), candidates);
+  assert.deepEqual(sample("minSpacing 100"), sample("").slice(0, 1));
+  assert.deepEqual(sample("exclude siteId >= 0\nminSpacing 1"), []);
+});
+it("does not consume the random streams of other scatter masks", () => {
+  const mask = "accept rnd\nscaleBy .5 + rnd";
+  assert.deepEqual(sample(mask), sample(mask + "\nexclude rnd < 0"));
+});
+it("rejects bad or duplicate exclusions and thinning distances", () => {
+  for (const f of [
+    "exclude 1",
+    "exclude siteId > 0\nexclude siteId > 1",
+    "minSpacing -1",
+    "minSpacing 1\nminSpacing 2",
+    "minSpacing siteId",
+    "minSpacing 1 > 0",
+  ])
+    assert.throws(() => sample(f), /exclude|minSpacing|siteId/);
+});
