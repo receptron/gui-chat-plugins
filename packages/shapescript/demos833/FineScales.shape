@@ -1,0 +1,38 @@
+background .011 .018 .026
+camera {
+ position 0 0 2
+ target 0 0 0
+ fov .154
+}
+light { color .33 .41 .5 .64 }
+light {
+ orientation .21 -.31 .14
+ color 1 .92 .74 2.1
+}
+define ScaleBase shader {
+ color .052 .38 .45
+ roughness .31
+ params .11 .9 .32 .004
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ float pitch=max(.0001,params.x);
+ float y=p.y/(pitch*max(.01,params.y)*(1.0-clamp(params.z,.0,.95)));
+ float x=p.x/pitch;
+ float a=fract(x+.5*mod(floor(y),2.0))-.5;
+ float b=fract(y);
+ float d=b-.24-1.65*a*a;
+ float u=fract(x+.5*mod(floor(y)+1.0,2.0))-.5;
+ float t=mix(b+.76-1.65*u*u,d,step(0.0,d));
+ float edge=smoothstep(.0,.07,t);
+ float dome=edge*(1.0-.6*t);
+ vec3 dye=mix(vec3(.018,.056,.086),base*(.44+.75*dome),edge);
+ return vec4(dye+vec3(.21,.24,.17)*exp(-42.0*abs(t-.09)),params.w*dome);
+ }"
+}
+export define FineScales shader {
+ material ScaleBase
+ params .055 .9 .32 .004
+}
+cube {
+ size 1.6 1.04 .08
+ material FineScales
+}

@@ -1,0 +1,34 @@
+background .02 .03 .04
+camera {
+ position 0 0 3
+ target 0 0 0
+ fov .18
+}
+light { color .3 .3 .4 .2 }
+light {
+ orientation 0 .0 .04
+ color 1 .91 .8 1.1
+}
+export define Scales shader {
+ color .018 .13 .21
+ roughness .31
+ params .11 .9 .32 .004
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ float pitch=max(.0001,params.x);
+ float y=p.y/(pitch*max(.01,params.y)*(1.0-clamp(params.z,.0,.95)));
+ float x=p.x/pitch;
+ float a=fract(x+.5*mod(floor(y),2.0))-.5;
+ float b=fract(y);
+ float d=b-.24-1.65*a*a;
+ float u=fract(x+.5*mod(floor(y)+1.0,2.0))-.5;
+ float t=mix(b+.76-1.65*u*u,d,step(0.0,d));
+ float edge=smoothstep(.0,.07,t);
+ float dome=edge*(1.0-.6*t);
+ vec3 dye=mix(vec3(.018,.056,.086),base*(.44+.75*dome),edge);
+ return Surface(dye,params.w*dome,vec3(0.0),mix(.92,.21,edge),0.0,1.0);
+ }"
+}
+cube {
+ size 2.8 1.75 .03
+ material Scales
+}

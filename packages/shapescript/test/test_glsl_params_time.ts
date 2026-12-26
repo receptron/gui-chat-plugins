@@ -490,3 +490,110 @@ describe("applyGlsl: the two forms", () => {
     assert.throws(() => applyGlsl(material, PULSE, [1e39, 0, 0, 0]), /finite/);
   });
 });
+
+describe("named shader variants", () => {
+  const variants = `${WATER}
+define Small shader {
+ material RippleWater
+ params .125 .25 4 1
+}
+define Big shader {
+ material Small
+ params 2 1 6 .5
+}`;
+  it("shares code, preserves sibling defaults and allows a local override", () => {
+    const model = build(`${variants}
+cube { material Big }
+cube {
+ material Small
+ params 4 3 2 1
+}
+cube { material Small }
+cube { material RippleWater }`);
+    const m = materials(model);
+    assert.deepEqual(
+      m.map((v) => glslParamsOf(v)),
+      [
+        [2, 1, 6, 0.5],
+        [4, 3, 2, 1],
+        [0.125, 0.25, 4, 1],
+        [Math.fround(0.28), Math.fround(0.004), 6, 0],
+      ],
+    );
+    assert.equal(new Set(m.map((v) => v.customProgramCacheKey())).size, 1);
+    assert.equal(
+      new Set(m.map((v) => compiled(v).uniforms.glslParams)).size,
+      4,
+    );
+    assert.equal(new Set(m.map((v) => v.color.getHex())).size, 1);
+    assert.equal(new Set(m.map((v) => v.roughness)).size, 1);
+  });
+  it("rejects missing, cyclic, incompatible or extra definitions", () => {
+    for (const [parent, lines] of [
+      ["Unknown", "params 1 2 3 4"],
+      ["Variant", "params 1 2 3 4"],
+      ["Old", "params 1 2 3 4"],
+      ["Small", "params 1 2 3"],
+      ["Small", "params 1 2 3 4\n color 1 0 0"],
+      ["Small", "params 1 2 3 4\n params 1 2 3 4"],
+      ["Small", `params 1 2 3 4\n glsl "${PULSE}"`],
+    ])
+      assert.throws(
+        () =>
+          build(
+            `${variants}\ndefine Old shader { glsl "${STRIPES}" }\ndefine Variant shader {\n material ${parent}\n ${lines}\n}\ncube { material Variant }`,
+          ),
+        /shader|params|RBRACE|four|4/i,
+      );
+  });
+});
+
+describe("Surface channels", () => {
+  const source = (h = "p.y", coverage = "1.0") =>
+    `Surface ${HEAD} { return Surface(base*n.x, ${h}, vec3(time), params.x, .7, ${coverage}); }`;
+  it("tracks dependencies per height and across material outputs", () => {
+    const text = validateGlsl(source());
+    assert.equal(validateGlsl(text), text);
+    assert.deepEqual(glslInfo(text), {
+      surface: true,
+      mode: 4,
+      arity: 5,
+      time: true,
+      params: true,
+    });
+    assert.equal(glslMode(validateGlsl(source("n.z"))), 5);
+    assert.equal(glslMode(validateGlsl(source("base.x"))), 5);
+  });
+  it("requires the exact signature, channel types and fixed coverage", () => {
+    for (const bad of [
+      source().replace(", vec4 params, float time", ""),
+      source("base"),
+      source("p.y", "params.w"),
+      source("p.y", "0.0"),
+      source().replace("vec3(time)", "time"),
+      source().replace(".7, ", ""),
+      source() + PULSE,
+    ])
+      assert.throws(() => validateGlsl(bad));
+  });
+  it("applies each material channel once even with an overlay", () => {
+    for (const extra of ["", "overlay Alloy", "overlay Stripe"]) {
+      const model = build(`define Alloy shader { glsl "${source()}" }
+define Stripe shader { glsl "${STRIPES}" }
+sphere {
+ material Alloy
+ ${extra}
+}`);
+      const first = materials(model)[0];
+      assert.ok(first);
+      const frag = compiled(first).fragmentShader;
+      for (const expr of [
+        "roughnessFactor = surfaceUnit",
+        "metalnessFactor = surfaceUnit",
+        "totalEmissiveRadiance += surfaceGlow",
+        "struct Surface",
+      ])
+        assert.equal(frag.split(expr).length, 2, expr);
+    }
+  });
+});

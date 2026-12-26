@@ -21,11 +21,13 @@ export const PARAMS_TIME_NEEDS =
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export const partNeeds = (block: string): string | undefined =>
-  /\bshade\s*\([^)]*\bvec4\s+params\s*,\s*float\s+time\s*\)/.test(block)
-    ? PARAMS_TIME_NEEDS
-    : /\bvec4\s+shade\s*\(/.test(block)
-      ? VEC4_SHADE_NEEDS
-      : undefined;
+  /\bSurface\s+shade\s*\(/.test(block)
+    ? "Surface shade requires Mulmo3D 8.34.0+. Update the CLI or reload the current View."
+    : /\bshade\s*\([^)]*\bvec4\s+params\s*,\s*float\s+time\s*\)/.test(block)
+      ? PARAMS_TIME_NEEDS
+      : /\bvec4\s+shade\s*\(/.test(block)
+        ? VEC4_SHADE_NEEDS
+        : undefined;
 export const partHelp =
   'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. A textured import supplies the one surface map automatically, including in drafts. Do not upload another map. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope (not opacity, not displacement). ' +
   VEC4_SHADE_NEEDS +
@@ -368,7 +370,7 @@ export async function preparePart(
     tags.some((t) => typeof t !== "string" || !t.trim() || t.length > 60)
   )
     throw Error("Invalid part name, category or tags");
-  const selected = partDirectives(source).exports.filter(
+  const selected = partDirectives(source, name).exports.filter(
     (e) => e.name === name,
   );
   const block = selected[0]?.block,

@@ -5520,3 +5520,78 @@ it("publishes grass over a mesh surface as a part", async () => {
     undefined,
   );
 });
+
+it("publishes an imported shader's named variant with pinned credit and standalone defaults", async () => {
+  const alice = await member();
+  const { env, token, db } = alice;
+  const bob = await member(BOB, db);
+  const share = async (who: typeof bob, name: string, script: string) => {
+    const shown = await tool(
+      who.env,
+      PRESENT_TOOL,
+      { title: name, script },
+      who.token,
+    );
+    assert.equal(shown.isError, undefined, wordsOf(shown));
+    const result = await tool(
+      who.env,
+      SHARE_TOOL,
+      {
+        draft: shown.structuredContent?.draft,
+        part: { name },
+        acceptLicense: true,
+      },
+      who.token,
+    );
+    assert.equal(result.isError, undefined, wordsOf(result));
+    return String(result.structuredContent?.partRef);
+  };
+  const surface = RIPPLE.replace("vec4 shade", "Surface shade").replace(
+    "vec4(base, h)",
+    "Surface(base, h, vec3(0.0), .2, .8, 1.0)",
+  );
+  const alloy = await share(
+    alice,
+    "Alloy",
+    `export define Alloy ${surface}\nsphere { material Alloy }`,
+  );
+  const retrieved = await tool(env, "get_part", { ref: alloy });
+  const definition = String(retrieved.structuredContent?.definition);
+  assert.match(definition, /Surface shade/);
+  assert.match(partNeeds(definition) ?? "", /8\.34\.0/);
+  const imported = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${alloy}" as Metal\ncube { material Metal }` },
+    token,
+  );
+  assert.equal(imported.structuredContent?.ok, true, wordsOf(imported));
+  const parent = await share(
+    alice,
+    "WaterBase",
+    `export define WaterBase ${RIPPLE}\ncube { material WaterBase }`,
+  );
+  const ref = await share(
+    bob,
+    "Ripples",
+    `import "${parent}" as Water
+export define Ripples shader {
+ material Water
+ params .125 .005 3 .25
+}
+cube { material Ripples }`,
+  );
+  const read = await tool(env, "get_part", { ref });
+  const block = String(read.structuredContent?.definition);
+  assert.ok(block.includes("// @part " + parent + " (CC BY 4.0)"), block);
+  assert.ok(block.includes("params .125 .005 3 .25"));
+  assert.ok(block.includes("vec4 shade"));
+  assert.doesNotMatch(block, /material Water|params .28 .004/);
+  const checked = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${ref}" as Stream\nsphere { material Stream }` },
+    token,
+  );
+  assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+});
