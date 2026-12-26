@@ -7262,6 +7262,7 @@ export class Converter {
               : cutout
                 ? "cutout:" + glsl
                 : (glsl ?? "");
+            if (material.userData.glslShells) programs.add("shells:" + program);
             if (programs.add(program).size > MAX_GLSL_PROGRAMS)
               throw new ShapeScriptLimitError(
                 `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own (and each with an \`overlay\` one more) — give shapes that are drawn alike the same one`,

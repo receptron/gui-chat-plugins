@@ -658,6 +658,8 @@ export function drawShells(
     layers -= n;
     vertices -= v * n;
     triangles -= t * n;
+    // Cutting away the far side may leave only the face toward the light.
+    base.shadowSide = THREE.DoubleSide;
     const copy = base.clone();
     Reflect.deleteProperty(copy.userData, "glslShells");
     applyGlsl(copy, shade, glslParamsOf(base), glslClock(group), true, [n, h]);
