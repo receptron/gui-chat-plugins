@@ -70,22 +70,155 @@ export define Building generator {
  option lit .4
  option variant 1
  seed variant
- define LitWindows shader {
+ // Offices: a band of glass round each floor between pale spandrels, lit a
+ // bank of desks at a time and now and then a whole floor.
+ define Ribbon shader {
   color .03 .04 .07
-  roughness .45
-  params 3 3.6 .4 1
+  roughness .5
+  params 3 3 3.6 1.4
   glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
-   float u = mix(p.x, p.z, step(.5, abs(n.x))) / params.x;
-   float v = p.y / params.y;
-   float cell = floor(u) * 12.9898 + floor(v) * 78.233 + params.w;
-   float one = fract(sin(cell) * 43758.5453);
-   float storey = fract(sin(floor(v) * 37.719 + params.w * 3.1) * 24634.6345);
-   float share = params.z + .5 * step(.86, storey);
-   float pane = step(.16, fract(u)) * step(.42, fract(v)) * (1.0 - step(.5, abs(n.y)));
-   float lit = step(1.0 - share, one) * pane;
-   vec3 warm = mix(vec3(1.0, .5, .17), vec3(1.0, .8, .52), fract(one * 7.13));
-   vec3 lamp = mix(warm, vec3(.62, .8, 1.0), step(.94, fract(one * 3.7)));
-   return base * (1.0 + .5 * pane) + lit * lamp * (.4 + .6 * fract(one * 5.31));
+   float id = floor(params.w);
+   float side = step(.5, abs(n.x));
+   float u = mix(p.x / params.x, p.z / params.y, side);
+   float v = p.y / params.z + .5 * id;
+   float fl = floor(v);
+   float wall = step(abs(n.y), .5);
+   float hue = fract(floor(id * .5) * .618);
+   float zone = floor((floor(u) + floor(5.0 * fract(sin(fl * 7.31 + id) * 91.7))) / 5.0) + 9.0 * side;
+   float one = fract(sin(zone * 12.9898 + fl * 78.233 + id) * 43758.5453);
+   float whole = step(.8, fract(sin(fl * 37.719 + id) * 24634.6345));
+   float on = step(1.0 - fract(params.w) - .5 * whole, one);
+   float band = step(.36, fract(v)) * step(fract(v), .9) * step(.05, fract(u));
+   vec3 lamp = mix(vec3(1.0, .72, .42), vec3(.78, .92, 1.0), hue * hue) * (.55 + .45 * fract(one * 5.31)) * (.3 + .7 * fract(v));
+   vec3 glass = vec3(.03, .045, .08) * (.5 + fract(v));
+   return mix(base, mix(base * 2.4, mix(glass, lamp, on), band), wall);
+  }"
+ }
+ // A tower of stone piers from the street to the top, a narrow window
+ // between each two and each in its pier's shadow.
+ define Fins shader {
+  color .03 .04 .07
+  roughness .6
+  params 3 3 3.6 1.4
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float id = floor(params.w);
+   float side = step(.5, abs(n.x));
+   float u = mix(p.x / params.x, p.z / params.y, side);
+   float v = p.y / params.z + .5 * id;
+   float fl = floor(v);
+   float wall = step(abs(n.y), .5);
+   float hue = fract(floor(id * .5) * .618);
+   float fu = fract(u);
+   float zone = floor((floor(u) + floor(8.0 * fract(sin(fl * 7.31 + id) * 91.7))) / 8.0) + 9.0 * side;
+   float one = fract(sin(zone * 12.9898 + fl * 78.233 + id) * 43758.5453);
+   float on = step(1.0 - fract(params.w), one);
+   float win = step(.34, fu) * step(.1, fract(v));
+   vec3 lamp = mix(vec3(1.0, .7, .4), vec3(.88, .95, 1.0), hue * hue) * (.5 + .5 * fract(one * 5.31)) * (.35 + .65 * smoothstep(.34, .7, fu));
+   vec3 stone = base.g * vec3(1.2, 1.1, .95) * (2.0 + 7.0 * fu * step(fu, .34));
+   return mix(base, mix(stone, mix(vec3(.02, .03, .05), lamp, on), win), wall);
+  }"
+ }
+ // Flats: a bay is a home, with a glass door to a balcony under the shadow
+ // of the one above and a bedroom window beside it, each lit by itself.
+ define Flats shader {
+  color .03 .04 .07
+  roughness .7
+  params 3 3 3.6 1.4
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float id = floor(params.w);
+   float side = step(.5, abs(n.x));
+   float u = mix(p.x / params.x, p.z / params.y, side);
+   float v = p.y / params.z + .5 * id;
+   float fl = floor(v);
+   float wall = step(abs(n.y), .5);
+   float hue = fract(floor(id * .5) * .618);
+   float fu = fract(u);
+   float fv = fract(v);
+   float one = fract(sin(floor(u) * 12.9898 + fl * 78.233 + id + 9.0 * side) * 43758.5453);
+   float door = step(.07, fu) * step(fu, .58) * step(fv, .86);
+   float bed = step(.72, fu) * step(fu, .92) * step(.4, fv) * step(fv, .8);
+   float on = door * step(1.0 - fract(params.w), one) + bed * step(1.0 - .7 * fract(params.w), fract(one * 7.13));
+   vec3 lamp = mix(mix(vec3(1.0, .5, .18), vec3(1.0, .84, .6), fract(one * 5.31)), vec3(.45, .65, 1.0), step(.93, fract(one * 3.7)));
+   vec3 front = mix(base.g * mix(vec3(3.6, 3.1, 2.5), vec3(2.6, 2.9, 3.3), hue), vec3(.02, .025, .04), door + bed) + on * lamp * (1.0 - .7 * smoothstep(.55, .86, fv)) * (.5 + .5 * fract(one * 9.1));
+   float rail = step(fu, .66) * step(fv, .3);
+   return mix(base, mix(front, .4 * front + base * (1.0 + 6.0 * step(fv, .07)), rail), wall);
+  }"
+ }
+ // Brick or stone with a small window punched in each bay: a sill, a cross
+ // of glazing bars, a blind part of the way down and a warm lamp behind.
+ define Masonry shader {
+  color .03 .04 .07
+  roughness .85
+  params 3 3 3.6 1.4
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float id = floor(params.w);
+   float side = step(.5, abs(n.x));
+   float u = mix(p.x / params.x, p.z / params.y, side);
+   float v = p.y / params.z + .5 * id;
+   float fl = floor(v);
+   float wall = step(abs(n.y), .5);
+   float hue = fract(floor(id * .5) * .618);
+   float fu = fract(u);
+   float fv = fract(v);
+   float one = fract(sin(floor(u) * 12.9898 + fl * 78.233 + id + 9.0 * side) * 43758.5453);
+   float win = step(abs(fu - .5), .24) * step(.3, fv) * step(fv, .8);
+   float bars = step(.025, abs(fu - .5)) * step(.02, abs(fv - .56));
+   float sill = step(abs(fu - .5), .3) * step(.23, fv) * step(fv, .3);
+   float on = step(1.0 - fract(params.w), one);
+   vec3 lamp = mix(vec3(1.0, .46, .14), vec3(1.0, .78, .5), fract(one * 5.31)) * (.3 + .7 * step(fv, .42 + .38 * fract(one * 9.1)));
+   vec3 brick = base.g * mix(vec3(3.6, 1.9, 1.3), vec3(3.2, 2.8, 2.3), hue) * (1.0 + sill - .4 * step(fv, .06));
+   return mix(base, mix(brick, mix(vec3(.015, .02, .035), lamp, on) * bars, win), wall);
+  }"
+ }
+ // A curtain wall: glass from edge to edge in a fine grid, each pane with
+ // its own share of the sky and the floors behind it showing through.
+ define Curtain shader {
+  color .03 .04 .07
+  roughness .2
+  params 3 3 3.6 1.4
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float id = floor(params.w);
+   float side = step(.5, abs(n.x));
+   float u = mix(p.x / params.x, p.z / params.y, side);
+   float v = p.y / params.z + .5 * id;
+   float fl = floor(v);
+   float wall = step(abs(n.y), .5);
+   float hue = fract(floor(id * .5) * .618);
+   float zone = floor((floor(u) + floor(10.0 * fract(sin(fl * 7.31 + id) * 91.7))) / 10.0) + 9.0 * side;
+   float one = fract(sin(zone * 12.9898 + fl * 78.233 + id) * 43758.5453);
+   float pane = fract(sin(floor(u) * 12.9898 + fl * 78.233 + id) * 43758.5453);
+   float whole = step(.8, fract(sin(fl * 37.719 + id) * 24634.6345));
+   float on = step(1.0 - fract(params.w) - .5 * whole, one) * step(.28, fract(v));
+   float frame = step(.05, fract(u)) * step(.04, fract(v));
+   vec3 sky = mix(vec3(.035, .045, .09), vec3(.12, .11, .2), clamp(.5 + p.y * .006, 0.0, 1.0)) * (.85 + .3 * pane) * (.55 + .45 * step(.28, fract(v)));
+   vec3 lamp = mix(vec3(1.0, .78, .46), vec3(.5, .86, .92), hue) * (.3 + .45 * fract(one * 5.31)) * (.35 + .65 * fract(v));
+   return mix(base, mix(base * 1.5, sky + on * lamp, frame), wall);
+  }"
+ }
+ // A concrete frame of deep square bays, hotel or housing: the frame
+ // shades each window from above and one side, and the curtains are drawn
+ // as far as each room likes.
+ define Grid shader {
+  color .03 .04 .07
+  roughness .8
+  params 3 3 3.6 1.4
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float id = floor(params.w);
+   float side = step(.5, abs(n.x));
+   float u = mix(p.x / params.x, p.z / params.y, side);
+   float v = p.y / params.z + .5 * id;
+   float fl = floor(v);
+   float wall = step(abs(n.y), .5);
+   float hue = fract(floor(id * .5) * .618);
+   float fu = fract(u);
+   float fv = fract(v);
+   float one = fract(sin(floor(u) * 12.9898 + fl * 78.233 + id + 9.0 * side) * 43758.5453);
+   float hole = step(.16, fu) * step(.2, fv);
+   float reveal = (.25 + .75 * smoothstep(.16, .36, fu)) * (1.0 - .75 * smoothstep(.7, 1.0, fv));
+   float on = step(1.0 - fract(params.w), one);
+   float open = step(abs(fu - .58), .08 + .3 * fract(one * 9.1));
+   vec3 lamp = mix(vec3(1.0, .6, .28), vec3(1.0, .85, .62), hue) * (.25 + .75 * open) * (.6 + .4 * fract(one * 5.31));
+   return mix(base, mix(base.g * vec3(3.6, 3.4, 3.1) * (.8 + .4 * fv), mix(vec3(.02, .025, .04), lamp, on) * reveal, hole), wall);
   }"
  }
  define w footprint.x
@@ -93,32 +226,30 @@ export define Building generator {
  define base (min(floors, 2 + floor(3 * rnd)) * storey)
  define top (floors * storey)
  define pitch (2.4 + 1.8 * rnd)
- cube {
-  position 0 (base / 2) 0
-  size w base d
-  material LitWindows
-  color paint
-  params (pitch * 1.5) storey (min(.9, lit * 1.5)) variant
- }
+ // What it is: towers are glass and fins, the middle is offices and housing,
+ // the low streets brick and flats. 0 Ribbon, 1 Fins, 2 Flats, 3 Masonry,
+ // 4 Curtain, 5 Grid.
+ define pick (abs(sin(variant * 12.9898 + 717.3) * 43758.5453) % 1)
+ define high ((pick < .4) * 4 + (pick > .4) * (pick < .7) + (pick > .9) * 5)
+ define mid ((pick > .3) * (pick < .45) + (pick > .45) * (pick < .6) * 4 + (pick > .6) * (pick < .82) * 2 + (pick > .82) * 5)
+ define low ((pick < .4) * 3 + (pick > .4) * (pick < .7) * 2 + (pick > .85) * 5)
+ define kind ((floors > 24) * high + (floors > 8) * (floors < 25) * mid + (floors < 9) * low)
+ // A bay of each kind (m), and the number of them on a face is even, so the
+ // bays meet the corners: `p` is measured from the middle of a face.
+ define bay (((kind = 0) * 3 + (kind = 1) * 1.5 + (kind = 2) * 6.4 + (kind = 3) * 2.3 + (kind = 4) * 1.5 + (kind = 5) * 3.3) * pitch / 3.3)
+ define bays(span) { span / (2 * max(1, round(span / bay / 2))) }
+ define tw (w * (.62 + .3 * rnd))
+ define td (d * (.5 + .3 * rnd))
+ define tx ((w - tw) * (rnd - .5) * .8)
+ define tz ((d - td) * (rnd - .5) * .8)
+ define accent (rnd)
  if floors > 5 {
-  define tw (w * (.62 + .3 * rnd))
-  define td (d * (.5 + .3 * rnd))
-  define tx ((w - tw) * (rnd - .5) * .8)
-  define tz ((d - td) * (rnd - .5) * .8)
-  cube {
-   position tx (top / 2) tz
-   size tw top td
-   material LitWindows
-   color paint
-   params pitch storey lit (variant + .5)
-  }
   cube {
    position tx (top + 1.5) tz
    size (tw * .6) 3 (td * .6)
    color .02 .024 .035
   }
   if floors > 24 {
-   define accent (rnd)
    cube {
     position tx (top + .35) tz
     size (tw + .5) .7 (td + .5)
@@ -138,6 +269,33 @@ export define Building generator {
      glow 2.6 .12 .06
     }
    }
+  }
+ }
+ // The walls last, in the one material of the building's kind.
+ if kind = 0 {
+  material Ribbon
+ } else if kind = 1 {
+  material Fins
+ } else if kind = 2 {
+  material Flats
+ } else if kind = 3 {
+  material Masonry
+ } else if kind = 4 {
+  material Curtain
+ } else if kind = 5 {
+  material Grid
+ }
+ color paint
+ cube {
+  position 0 (base / 2) 0
+  size w base d
+  params bays(w) bays(d) storey (variant * 2 + round(base / storey) % 2 + min(.9, lit * 1.5))
+ }
+ if floors > 5 {
+  cube {
+   position tx (top / 2) tz
+   size tw top td
+   params bays(tw) bays(td) storey (variant * 2 + 1000 + floors % 2 + lit)
   }
  }
 }
