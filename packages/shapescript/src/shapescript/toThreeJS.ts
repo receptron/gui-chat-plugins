@@ -108,6 +108,7 @@ import {
   Color,
   ShapeProperties,
   GlslParamsSpec,
+  OverlaySpec,
 } from "./types";
 import {
   Evaluator,
@@ -356,7 +357,10 @@ import { applyGrain, grainNoiseTexture, noteGrain, type Grain } from "./grain";
 import { applyNoise, NOISE_CELL, type Noise } from "./noise";
 import {
   applyGlsl,
+  applyGlslOverlay,
   glslClock,
+  glslOverlayProgram,
+  noteGlslOverlay,
   noteGlsl,
   MAX_GLSL_PROGRAMS,
 } from "./glslMaterial";
@@ -930,6 +934,16 @@ const NOISE_KEY = "noise";
  *  likewise. */
 const GLSL_KEY = "glsl";
 const GLSL_PARAMS_KEY = "glslParams";
+const GLSL_OVERLAY_KEY = "glslOverlay";
+
+/** An `overlay` in force: the named shader's function and its own numbers,
+ *  and the line that named it, for what can not be drawn under it. */
+interface OverlayState {
+  name: string;
+  glsl: string;
+  params?: GlslParams | undefined;
+  line: number;
+}
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
@@ -1549,6 +1563,9 @@ type MaterialState = {
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
   params?: GlslParams | undefined;
+  /** A second function over what the material gives (`overlay Name`): the
+   *  shape's own, set by its line and by nothing else. Never changed. */
+  overlay?: OverlayState | undefined;
   /** How the shape bends what is behind it (`refraction ior 1.5 …`). It is
    *  see-through by that, so a preset's opacity is not applied with it. */
   refraction?: Refraction | undefined;
@@ -1758,6 +1775,7 @@ function materialKey(state: MaterialState): string {
     state.noise ?? null,
     state.glsl ?? null,
     state.params ?? null,
+    state.overlay ? [state.overlay.glsl, state.overlay.params ?? null] : null,
     state.refraction ?? null,
     state.presetOpacity ?? null,
     state.toon ?? null,
@@ -6922,7 +6940,10 @@ export class Converter {
    *  a `material` bundle first, then the individual properties, the way the
    *  same commands would apply in order inside its block. */
   private materialFor(
-    properties: MaterialProperties & { material?: Expression | undefined },
+    properties: MaterialProperties & {
+      material?: Expression | undefined;
+      overlay?: OverlaySpec | undefined;
+    },
     base: MaterialState,
   ): MaterialState {
     const state = cloneMaterialState(base);
@@ -6958,6 +6979,9 @@ export class Converter {
     // is an expression, and the block's own.)
     if (properties.params && !("type" in properties.params))
       this.applyParams(state, properties.params);
+    // (Likewise: a block's own option of the name is an expression.)
+    if (properties.overlay && !("type" in properties.overlay))
+      this.applyOverlay(state, properties.overlay);
     if (properties.refraction !== undefined)
       state.refraction =
         this.evaluator.evaluateRefraction(properties.refraction) ?? undefined;
@@ -7171,23 +7195,41 @@ export class Converter {
       if (!mesh.isMesh) return;
       for (const material of materialsOf(mesh)) {
         const glsl = material.userData[GLSL_KEY] as string | undefined;
-        if (glsl !== undefined) {
+        const overlay = material.userData[GLSL_OVERLAY_KEY] as
+          OverlayState | undefined;
+        if (glsl !== undefined || overlay) {
           const params = material.userData[GLSL_PARAMS_KEY] as
             GlslParams | undefined;
           Reflect.deleteProperty(material.userData, GLSL_KEY);
           Reflect.deleteProperty(material.userData, GLSL_PARAMS_KEY);
+          Reflect.deleteProperty(material.userData, GLSL_OVERLAY_KEY);
           const shaded = material as THREE.MeshStandardMaterial;
           if (!shaded.map) {
-            if (programs.add(glsl).size > MAX_GLSL_PROGRAMS)
+            // A function with an overlay is another program than the
+            // function alone, and one for each overlay.
+            const program = overlay
+              ? glslOverlayProgram(glsl, overlay.glsl)
+              : (glsl ?? "");
+            if (programs.add(program).size > MAX_GLSL_PROGRAMS)
               throw new ShapeScriptLimitError(
-                `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own — give shapes that are drawn alike the same one`,
+                `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own (and each with an \`overlay\` one more) — give shapes that are drawn alike the same one`,
               );
             // Validated again there, before a GPU is given it.
             // The time is the model's own: one for all of its materials.
-            if (this.drawsAllTextures)
-              applyGlsl(shaded, glsl, params, glslClock(group));
-            else noteGlsl(shaded, glsl, params);
-            this.glslReadsTime ||= glslInfo(glsl).time;
+            if (overlay) {
+              const base =
+                glsl === undefined ? undefined : { source: glsl, params };
+              const over = { source: overlay.glsl, params: overlay.params };
+              if (this.drawsAllTextures)
+                applyGlslOverlay(shaded, base, over, glslClock(group));
+              else noteGlslOverlay(shaded, base, over);
+              this.glslReadsTime ||= glslInfo(overlay.glsl).time;
+            } else if (glsl !== undefined) {
+              if (this.drawsAllTextures)
+                applyGlsl(shaded, glsl, params, glslClock(group));
+              else noteGlsl(shaded, glsl, params);
+            }
+            if (glsl !== undefined) this.glslReadsTime ||= glslInfo(glsl).time;
           }
         }
         const surface = material.userData[NOISE_KEY] as Noise | undefined;
@@ -7283,6 +7325,64 @@ export class Converter {
     state.params = this.evaluator.evaluateParams(spec);
   }
   private readonly glslArities = new Map<string, number>();
+
+  /** `overlay Name` (or `overlay none`): the named shader's function and
+   *  its own numbers, whatever else the shader says: the surface under it
+   *  stays the shape's. */
+  private applyOverlay(state: MaterialState, spec: OverlaySpec): void {
+    const { name, line } = spec;
+    if (name === null) {
+      state.overlay = undefined;
+      return;
+    }
+    let value: Value;
+    try {
+      value = this.evaluator.evaluate({ type: "identifier", name });
+    } catch {
+      throw paramsError(
+        `\`overlay ${name}\`: no shader is called \`${name}\` here — define it above (\`define ${name} shader { glsl "…" }\`) or import it (\`import "author/part@1.0" as ${name}\`)`,
+        spec,
+      );
+    }
+    if (
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      value.kind !== "material"
+    )
+      throw paramsError(
+        `\`overlay ${name}\`: \`${name}\` is not a shader — an overlay is a \`define ${name} shader { glsl "…" }\`, or an imported one`,
+        spec,
+      );
+    const { glsl, params } = value as MaterialValue;
+    if (typeof glsl !== "string")
+      throw paramsError(
+        `\`overlay ${name}\`: \`${name}\` has no \`glsl\` function, and an overlay is one — its colour, roughness and the rest are not laid over a shape`,
+        spec,
+      );
+    state.overlay = { name, glsl, params, line };
+  }
+
+  /** What an overlay can not be laid over, said at the overlay's line: it
+   *  is called with a `glsl` function's result or a plain colour. */
+  private refuseOverlayOver(state: MaterialState, vertexColors: boolean): void {
+    const { overlay } = state;
+    if (!overlay) return;
+    const under =
+      state.texture !== undefined
+        ? "a `texture`"
+        : state.grain
+          ? "a `grain` (a wood)"
+          : state.noise
+            ? "a `noise`"
+            : vertexColors
+              ? "a shape with colours of its own at each point"
+              : undefined;
+    if (under)
+      throw paramsError(
+        `\`overlay ${overlay.name}\` can not be laid over ${under}: its base is a \`glsl\` function's colour or a plain colour — give the shape a \`material\` that has a \`glsl\`, or a \`color\`, or end it with \`overlay none\``,
+        overlay,
+      );
+  }
   /** Whether a function that is drawn reads `time`. */
   private glslReadsTime = false;
 
@@ -7319,6 +7419,7 @@ export class Converter {
     refraction: Refraction | undefined,
     vertexColors: boolean,
   ): THREE.Material {
+    this.refuseOverlayOver(state, vertexColors);
     const opacity = Math.max(
       0,
       state.alpha *
@@ -7365,6 +7466,7 @@ export class Converter {
         vertexColors
           ? {}
           : { [GLSL_KEY]: state.glsl, [GLSL_PARAMS_KEY]: state.params }),
+        ...(state.overlay ? { [GLSL_OVERLAY_KEY]: state.overlay } : {}),
         ...(state.toon === undefined || refraction
           ? {}
           : { [TOON_KEY]: state.toon }),

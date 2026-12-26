@@ -240,6 +240,15 @@ function callType(name: string, args: Value[]): number {
 export const validateGlsl = (source: string): string => read(source)[0];
 
 /**
+ * Whether the height (`w`) of a function `validateGlsl` returned may change
+ * with `n` or with `base`, whichever of the two heads it has: false for a
+ * `vec3 shade(…)`. What an `overlay` asks: its `base` is another function's
+ * colour, which changes from pixel to pixel as `n` may.
+ */
+export const glslHeightHeld = (validated: string): boolean =>
+  read(validated)[2];
+
+/**
  * What a function `validateGlsl` returned gives, and so what drawing it
  * takes: 3 a colour (`vec3 shade(…)`); 4 a colour and a height in `w` that
  * is the same whatever `n` is, so one evaluation and `dFdx`/`dFdy` of its
@@ -261,7 +270,9 @@ export const glslMode = (validated: string): GlslMode =>
  */
 export const glslInfo = (validated: string): GlslInfo => read(validated)[1];
 
-function read(source: string): [text: string, info: GlslInfo] {
+function read(
+  source: string,
+): [text: string, info: GlslInfo, heightHeld: boolean] {
   if (typeof source !== "string") return fail("expected a string");
   if (source.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
@@ -377,6 +388,7 @@ function read(source: string): [text: string, info: GlslInfo] {
   const head = arity === 5 ? ", vec4 params, float time" : "";
   const body: string[] = [];
   let info: GlslInfo;
+  let heightHeld: boolean;
   for (;;) {
     const word = next();
     if (word === "return") {
@@ -396,6 +408,7 @@ function read(source: string): [text: string, info: GlslInfo] {
         time: any(bits, TIME),
         params: any(bits, PARAMS),
       };
+      heightHeld = size === 4 && (bits & ((8 << N) | (8 << BASE))) !== 0;
       break;
     }
     const type = TYPES.get(word);
@@ -426,5 +439,5 @@ function read(source: string): [text: string, info: GlslInfo] {
   if (text.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
   }
-  return [text, info];
+  return [text, info, heightHeld];
 }
