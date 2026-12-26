@@ -5232,6 +5232,9 @@ npx --no-install mulmo3d inspect scene.shape --time 0 --json
 npx --no-install mulmo3d audio scene.shape -o audio.wav
 npx --no-install mulmo3d movie scene.shape --fps 24 --start 0 --end 2 -o movie.mp4   # an export: only when a video file is asked for
 npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
+npx --no-install mulmo3d storyboard scene.shape -o sheet.png           # the motion as one sheet of small frames
+npx --no-install mulmo3d compare before.shape after.shape -o pair.png  # the same times of two scripts, in pairs
+npx --no-install mulmo3d analyze-motion scene.shape --subject crate --json
 npx --no-install mulmo3d search "ocean waves" --kind shader --json     # published parts, from share.mulmocast.com
 npx --no-install mulmo3d fetch "author/slug@1.0" --json                # one part, into the local cache
 npx --no-install mulmo3d doctor --json --fonts fonts
@@ -5243,19 +5246,22 @@ npx --no-install mulmo3d examples camera
 
 Installed globally it is `mulmo3d`, as written below.
 
-| Command            | Needs                                             | Writes                          |
-| ------------------ | ------------------------------------------------- | ------------------------------- |
-| `check`            | Node                                              | nothing: the answer is printed  |
-| `audio`            | Node                                              | the `.wav` given with `-o`      |
-| `render`           | `puppeteer` 25 and its Chromium                   | the `.png`, or the directory    |
-| `inspect`          | `puppeteer` 25 and its Chromium                   | nothing: the answer is printed  |
-| `movie`            | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`      |
-| `benchmark`        | Node; `puppeteer` 25 and its Chromium for frames  | nothing: the answer is printed  |
-| `search`           | Node and the network                              | nothing: the answer is printed  |
-| `fetch`            | Node, and the network for a part not cached       | the part, in the cache          |
-| `doctor`, `setup`  | Node                                              | nothing: the answer is printed  |
-| `setup --install`  | Node, npm and the network                         | `MULMO3D_HOME`, or `~/.mulmo3d` |
-| `docs`, `examples` | Node                                              | nothing: the answer is printed  |
+| Command            | Needs                                             | Writes                           |
+| ------------------ | ------------------------------------------------- | -------------------------------- |
+| `check`            | Node                                              | nothing: the answer is printed   |
+| `audio`            | Node                                              | the `.wav` given with `-o`       |
+| `render`           | `puppeteer` 25 and its Chromium                   | the `.png`, or the directory     |
+| `inspect`          | `puppeteer` 25 and its Chromium                   | nothing: the answer is printed   |
+| `storyboard`       | `puppeteer` 25 and its Chromium                   | the `.png` sheet given with `-o` |
+| `compare`          | `puppeteer` 25 and its Chromium                   | the `.png` sheet given with `-o` |
+| `analyze-motion`   | `puppeteer` 25 and its Chromium                   | nothing: the answer is printed   |
+| `movie`            | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`       |
+| `benchmark`        | Node; `puppeteer` 25 and its Chromium for frames  | nothing: the answer is printed   |
+| `search`           | Node and the network                              | nothing: the answer is printed   |
+| `fetch`            | Node, and the network for a part not cached       | the part, in the cache           |
+| `doctor`, `setup`  | Node                                              | nothing: the answer is printed   |
+| `setup --install`  | Node, npm and the network                         | `MULMO3D_HOME`, or `~/.mulmo3d`  |
+| `docs`, `examples` | Node                                              | nothing: the answer is printed   |
 
 `check` and `audio` need no package beside the file, and fetch nothing for a script with no
 `import` (see "Parts from the command line" below). `puppeteer` is imported
@@ -5357,7 +5363,8 @@ false` with `error`). The default times are not rounded, so a motion of a few mi
   **`examples`** example scripts, or those of one topic. Each is loaded when it is run.
 
 `--width` and `--height` set the frame of `render`, `inspect`, `movie` and `benchmark` (1280 × 720 by
-default, 16 to 4096). `--fonts <dir>` reads
+default, 16 to 4096), and one frame of `storyboard`, `compare` and `analyze-motion` (see "A
+motion looked over"). `--fonts <dir>` reads
 the faces a script's `text { font "…" }` names from font pages in a local directory
 (`fontDirectoryLoader`, see "Japanese lettering in the still"); without it such text is drawn in
 the built-in face and `check` says so. An existing file is never written over: the command stops
@@ -5365,6 +5372,103 @@ and says which. Exit codes: 0, 1 for a script or a run that failed, 2 for a comm
 cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file, but for the
 one file an imported part brings: its `texture.png`, or a terrain part's survey. A script's own
 `terrain` block takes a local ZIP with `--terrain` (see "A terrain from the command line").
+
+### `mulmo3d benchmark`: how the model is drawn (`drawing`)
+
+`benchmark` also says where a scene's objects go when it is drawn, from the page it already
+timed (nothing is built or drawn again for it). Three numbers that are not the same thing:
+
+- `drawables` — the objects the script made: the draw calls it would cost with nothing instanced.
+- `drawn` — what the renderer is handed for them: each run of repeats (same geometry, same
+  material) as one instanced draw, and the rest one by one. `saved` is the difference, and
+  `instancedShare` the part of the model drawn in runs (0 to 1).
+- `frame.drawCalls` — what the last timed frame really cost: every draw of the frame, the model
+  again for each shadow map, each `postprocess` pass and the overlays with it. `frame.triangles`
+  likewise.
+
+```json
+"drawing": {
+  "drawables": 3978, "drawn": 17, "batches": 16, "instances": 3977,
+  "saved": 3961, "instancedShare": 1,
+  "largestBatches": [{ "name": "tower", "instances": 984, "triangles": 12 }],
+  "alone": {
+    "total": 1, "notMeshes": 0, "moving": 0, "notOpaque": 0,
+    "uniqueShapes": 1, "sameSizeAsAnother": 0,
+    "byName": [{ "name": null, "objects": 1 }]
+  },
+  "frame": { "time": 0, "drawCalls": 17, "triangles": 66744 }
+}
+```
+
+`largestBatches` are the five largest runs (`triangles` is of one instance) and `alone.byName`
+the five names holding most objects drawn one by one; a name is the nearest `name "…"` over the
+object, `null` under none — so naming the groups of a large scene makes this readable. Each object
+drawn alone is counted once, under the first reason true of it:
+
+| `alone.…`           | why it is a draw call of its own                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notMeshes`         | a line, points or a sprite                                                                                                                                 |
+| `moving`            | under an `animate` block                                                                                                                                   |
+| `notOpaque`         | transparent: sorted and drawn object by object                                                                                                             |
+| `uniqueShapes`      | a mesh the size of no other left alone                                                                                                                     |
+| `sameSizeAsAnother` | the size of another and still not in a run: likely the same shape with another material, a texture or shader of its own, or a mirrored or skewed placement |
+
+`recommendation` is there only where it is warranted: one reason holds at least 50 objects and
+a quarter of what is drawn, or a frame's draw calls are three times the objects drawn (shadows
+and effects). It says what to change in the script. Without `--json` the same is printed as the
+`drawing:` lines. `drawing` is absent where no frame could be drawn.
+
+### A motion looked over
+
+Three commands look at a motion as a few small frames, without a video file: none of them runs
+`ffmpeg` or writes an MP4.
+
+```bash
+mulmo3d storyboard scene.shape -o sheet.png                    # 8 frames, 3 in a row
+mulmo3d storyboard scene.shape --frames 12 --columns 4 -o sheet.png
+mulmo3d compare before.shape after.shape -o pair.png --json    # 8 pairs, one in a row
+mulmo3d analyze-motion scene.shape --subject crate --json      # 16 frames, inspected
+```
+
+- **`storyboard`** draws the frames on one contact sheet, each with its time, and prints the
+  times and the scene's cuts (`file`, `out`, `duration`, `times`, `cuts`, `width`, `height` and
+  `columns` with `--json`).
+- **`compare`** draws two scripts at the same times and sets each pair side by side, the first
+  script on the left. `changes` has an entry a time: `changedFraction`, the share of the frame's
+  pixels that differ, and `meanAbsoluteError`, the mean difference of red, green and blue over
+  every pixel, both from 0 to 1. A pixel differs when its red, green or blue is more than 2
+  levels of 255 apart: a level or two is rounding, not a change, so two drawings of one script
+  give 0. Both scripts are drawn at the same times, chosen once for the two together: over the
+  longer of the two motions, and with the cuts of both (`cuts` is their union), so a cut only one
+  script has is looked at too. Where the two motions are not the same length a note says so
+  (`notes` with `--json`, a `note:` line on stderr without), and the shorter script is drawn past
+  its end. With `--json` it prints `before`, `after`, `out`, `width`, `height`, `columns`,
+  `times`, `cuts`, `changes` and `notes`.
+- **`analyze-motion`** inspects each frame as `inspect` does and reports what moves in the
+  picture between them: where each named object is on the screen and how large, and what of that
+  looks wrong (it disappears, the frame cuts it off, it jumps or changes size at once). Without
+  `--subject` that is every named object (the first 24); `--subject NAME` reports the one with
+  that `name "…"`, written exactly as in the script, and objects that share the name are read as
+  one subject. A name no object has is an error that lists the names there are (the first 12),
+  after the frames are inspected. Frames either side of a cut are not taken for a movement. The
+  report is JSON either way: with `--json` it is one object (`file`, `duration`, `width`,
+  `height`, `times`, `cuts`, `subject` where one was given, and `report`), and nothing is
+  written.
+
+`--frames N` is how many frames, 2 to 32 (8 by default, 16 for `analyze-motion`). The length of
+the motion and its cuts are the built scene's, not read off the script's text: the start and the
+end are looked at, then each cut and the moment before it (a thirtieth of a second), and the
+rest are spread over what is between. With more cuts than frames the ones looked at are spread
+through them, and `cuts` lists every one all the same; a scene with no motion is looked at once,
+at 0. `--times a,b,…` gives 1 to 32 times in place of `--frames` (not both), each later than the
+one before, and they are drawn as given; the cuts are still reported. `--width` and `--height`
+are of one frame, 384 × 216 by default, at least 128 × 72, below which a frame of a sheet cannot
+be read, and at most 2048 a side. `--columns` is the frames (for `compare`, the pairs) in a row,
+1 to 12: 3 by default, 1 for `compare`. Before a browser is started the frames are counted: at
+most 12,000,000 pixels in all, both scripts of `compare` included, and a sheet of at most 8192
+pixels a side and 16,000,000 pixels. Each script is drawn in one page, a frame
+at a time, and `compare` closes the first script's page before it opens the second's.
+`--terrain`, `--offline` and `--fonts` are as for `render`, and for both scripts of `compare`.
 
 ### Parts from the command line
 

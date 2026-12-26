@@ -19,6 +19,7 @@ import {
   type CheckPassed,
 } from "./check";
 import type { WithFrames } from "./main";
+import type { PageDrawStats } from "./page";
 
 /** The frame rate a motion's frames are counted at for the bottleneck. */
 export const MOVIE_FPS = 24;
@@ -63,6 +64,77 @@ export interface Bottleneck {
   advice: string;
 }
 
+/** How the model is drawn in the page, and where its objects go. `drawables`
+ *  is what the script made; `drawn` what the renderer is handed for them
+ *  once repeats are drawn as runs; `frame.drawCalls` what a whole frame
+ *  really cost, shadow maps and effects with it. */
+export interface Drawing extends PageDrawStats {
+  /** The draw calls instancing spares: `drawables` less `drawn`. */
+  saved: number;
+  /** The part of the model's objects drawn in runs, from 0 to 1. */
+  instancedShare: number;
+  /** What to change in the script, where something is worth changing. */
+  recommendation?: string;
+}
+
+/** The fewest objects drawn one by one for one reason, and the least part
+ *  of what is drawn they are, for a recommendation about them. */
+export const ADVISED_OBJECTS = 50;
+export const ADVISED_SHARE = 0.25;
+/** How many times the model's objects a frame's draw calls are before the
+ *  shadows and effects are named. */
+export const ADVISED_REDRAWS = 3;
+
+type AloneReason = Exclude<keyof PageDrawStats["alone"], "total" | "byName">;
+
+const ALONE_ADVICE: Record<AloneReason, (count: number) => string> = {
+  sameSizeAsAnother: (count) =>
+    `${count} meshes are the size of another and still each a draw call of its own: repeats are drawn as one only with the same geometry and the same material. Give copies one material (the same color, roughness and so on, not one a copy), keep them opaque and unmirrored (no negative scale, no skew), and without a texture or shader of their own; \`scatter\` or a \`define\` used again makes them alike.`,
+  uniqueShapes: (count) =>
+    `${count} meshes are each a shape of their own, a draw call each: build what repeats from one definition (\`define\`, \`scatter\`, a \`for\` that makes the same shape) so it is drawn as one run, and join still detail that never repeats into fewer shapes (a \`union\`, or one \`mesh\`).`,
+  moving: (count) =>
+    `${count} objects are under \`animate\` blocks, which are never drawn as runs: keep what stands still outside the \`animate\`, and move fewer, larger shapes (join the parts of one moving thing).`,
+  notOpaque: (count) =>
+    `${count} objects are not opaque, so they are sorted and drawn one by one: make those that need not be seen through opaque (opacity 1), or join them into fewer shapes.`,
+  notMeshes: (count) =>
+    `${count} lines, points or sprites are a draw call each: join paths that are drawn alike into one, or draw fewer.`,
+};
+
+/** A page's draw stats with what they come to, and what to change where a
+ *  reason holds many objects. */
+export function drawingOf(stats: PageDrawStats): Drawing {
+  const { alone, frame, drawn, drawables } = stats;
+  const advice: string[] = [];
+  const reasons = Object.keys(ALONE_ADVICE) as AloneReason[];
+  const most = reasons.reduce((a, b) => (alone[b] > alone[a] ? b : a));
+  if (alone[most] >= ADVISED_OBJECTS && alone[most] >= ADVISED_SHARE * drawn) {
+    const where = alone.byName[0];
+    advice.push(
+      ALONE_ADVICE[most](alone[most]) +
+        (where && where.objects >= ADVISED_SHARE * alone.total
+          ? ` Most objects drawn alone are ${
+              where.name === null ? "under no name" : `under "${where.name}"`
+            } (${where.objects} of ${alone.total}).`
+          : ""),
+    );
+  }
+  if (
+    frame &&
+    drawn >= ADVISED_OBJECTS &&
+    frame.drawCalls >= ADVISED_REDRAWS * drawn
+  )
+    advice.push(
+      `A frame is ${frame.drawCalls} draw calls for ${drawn} objects: the model is drawn again for each shadow map and \`postprocess\` pass. Fewer lights that cast shadows, or shapes that cast none, cut it.`,
+    );
+  return {
+    ...stats,
+    saved: drawables - drawn,
+    instancedShare:
+      drawables > 0 ? Math.round((stats.instances / drawables) * 100) / 100 : 0,
+    ...(advice.length ? { recommendation: advice.join(" ") } : {}),
+  };
+}
+
 export interface BenchmarkResult {
   /** False where no frame could be drawn: the build was timed, the frames
    *  asked for were not, and the rest is a partial result. */
@@ -84,6 +156,9 @@ export interface BenchmarkResult {
   /** Null with `render`: the costliest phase is not known from the build
    *  alone. */
   bottleneck: Bottleneck | null;
+  /** How the page draws the model: absent where no frame was drawn, or the
+   *  page says nothing of it. */
+  drawing?: Drawing;
 }
 
 const rounded = (ms: number): number => Math.round(ms * 100) / 100;
@@ -166,11 +241,12 @@ async function timeFrames(
   options: Parameters<WithFrames>[0],
   times: readonly number[],
   now: () => number,
-): Promise<RenderTimings> {
+): Promise<RenderTimings & { draws?: PageDrawStats }> {
   const asked = now();
+  let draws: PageDrawStats | undefined;
   let drawn: Omit<RenderTimings, "closeMs"> | undefined;
   let closing = asked;
-  await frames(options, async (draw) => {
+  await frames(options, async (draw, views) => {
     const startupMs = rounded(now() - asked);
     const timed = async (time: number): Promise<number> => {
       const from = now();
@@ -188,10 +264,17 @@ async function timeFrames(
       slowestFrameMs: Math.max(...all),
       frames: each,
     };
+    // Of the model the page already built, and the last frame timed: no
+    // frame is drawn for it, and a page that cannot say is not a failure.
+    draws = await views?.draws?.().catch(() => undefined);
     closing = now();
   });
   if (!drawn) throw new Error("no frame was drawn");
-  return { ...drawn, closeMs: rounded(now() - closing) };
+  return {
+    ...drawn,
+    closeMs: rounded(now() - closing),
+    ...(draws ? { draws } : {}),
+  };
 }
 
 export interface BenchmarkOptions {
@@ -252,9 +335,10 @@ export async function benchmarkScript(
   }
 
   let render: RenderTimings | null = null;
+  let drawing: Drawing | undefined;
   let renderError: string | undefined;
   try {
-    render = await timeFrames(
+    const { draws, ...timings } = await timeFrames(
       options.frames,
       {
         script,
@@ -267,6 +351,8 @@ export async function benchmarkScript(
       options.times ?? defaultTimes(report.duration),
       now,
     );
+    render = timings;
+    if (draws) drawing = drawingOf(draws);
   } catch (error) {
     renderError = (options.said ?? String)(error);
   }
@@ -290,7 +376,57 @@ export async function benchmarkScript(
     ...(report.usage ? { usage: report.usage } : {}),
     ...(renderError === undefined ? {} : { renderError }),
     bottleneck: render ? bottleneckOf({ ...measured, render }) : null,
+    ...(drawing ? { drawing } : {}),
   };
+}
+
+const named = (name: string | null): string => name ?? "(no name)";
+
+/** How the model is drawn, as lines for a person. */
+export function describeDrawing(drawing: Drawing): string[] {
+  const { alone, frame } = drawing;
+  const why = (
+    [
+      ["moving", alone.moving],
+      ["not opaque", alone.notOpaque],
+      ["a shape of its own", alone.uniqueShapes],
+      ["the size of another, not drawn with it", alone.sameSizeAsAnother],
+      ["lines, points or sprites", alone.notMeshes],
+    ] as const
+  )
+    .filter(([, count]) => count > 0)
+    .map(([reason, count]) => `${count} ${reason}`);
+  return [
+    `drawing: ${drawing.drawables} objects in the model are drawn as ${drawing.drawn}: ${drawing.batches} instanced ${
+      drawing.batches === 1 ? "run" : "runs"
+    } of ${drawing.instances} (${Math.round(drawing.instancedShare * 100)}%), ${alone.total} one by one`,
+    ...(frame
+      ? [
+          `  frame at ${seconds(frame.time)} s: ${frame.drawCalls} draw calls, ${frame.triangles} triangles (shadow maps, effects and overlays with them)`,
+        ]
+      : []),
+    ...(drawing.largestBatches.length
+      ? [
+          `  largest runs: ${drawing.largestBatches
+            .map(
+              (run) =>
+                `${named(run.name)} × ${run.instances} (${run.triangles} triangles each)`,
+            )
+            .join(", ")}`,
+        ]
+      : []),
+    ...(why.length ? [`  one by one: ${why.join(", ")}`] : []),
+    ...(alone.byName.length && alone.total > 1
+      ? [
+          `  most under: ${alone.byName
+            .map((one) => `${named(one.name)} ${one.objects}`)
+            .join(", ")}`,
+        ]
+      : []),
+    ...(drawing.recommendation
+      ? [`  recommendation: ${drawing.recommendation}`]
+      : []),
+  ];
 }
 
 /** A benchmark as lines for a person. */
@@ -318,6 +454,7 @@ export function describeBenchmark(
           `browser closed: ${render.closeMs} ms`,
         ]
       : [`frames: not measured: ${result.renderError}`]),
+    ...(result.drawing ? describeDrawing(result.drawing) : []),
     `memory: about ${megabytes(memory.estimatedBytes)} of geometry; this process grew by ${megabytes(memory.measuredBuildBytes)} building it and held ${megabytes(memory.peakRssBytes)} at most (the browser's is not measured)`,
     ...(bottleneck
       ? [

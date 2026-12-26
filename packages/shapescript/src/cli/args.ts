@@ -20,6 +20,9 @@ export const COMMANDS = [
   "audio",
   "inspect",
   "benchmark",
+  "storyboard",
+  "compare",
+  "analyze-motion",
 ] as const;
 export type Command = (typeof COMMANDS)[number];
 
@@ -37,10 +40,22 @@ export const isGroupCommand = (
   word: string | undefined,
 ): word is GroupCommand => word !== undefined && Object.hasOwn(GROUPS, word);
 
+/** The commands that draw a few small frames of a motion to look it over. */
+const REVIEWS: readonly Command[] = ["storyboard", "compare", "analyze-motion"];
+const SHEETS: readonly Command[] = ["storyboard", "compare"];
+
 export interface CliOptions {
   command: Command;
   /** The `.shape` file, as written. */
   file: string;
+  /** compare: the second `.shape` file, the scene after the change. */
+  after?: string;
+  /** storyboard, compare, analyze-motion: how many frames, without --times. */
+  frames?: number;
+  /** storyboard, compare: the tiles in a row of the sheet. */
+  columns?: number;
+  /** analyze-motion: the named object the report is about. */
+  subject?: string;
   json: boolean;
   /** Ask nothing of the network: an imported part comes from the cache. */
   offline: boolean;
@@ -73,6 +88,9 @@ Usage:
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
+  mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
+  mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
+  mulmo3d analyze-motion scene.shape [--frames 16] [--subject NAME] [--json]
   mulmo3d search "ocean waves" [--kind shape|shader] [--category nature] [--json]
   mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
@@ -96,6 +114,17 @@ Commands:
           Time the script: its build in Node, the browser's startup, the first
           frame and each frame after it (at --times), with memory, counts and
           what takes longest. Writes nothing.
+  storyboard
+          Draw a few small frames of the motion (--frames of them, 8 by
+          default, or those of --times) on one contact sheet, each with its
+          time: the motion looked over in one picture. Each cut is in it.
+  compare Draw the same times of two scripts, before and after a change, as
+          pairs on one sheet, and say how much of each frame changed
+          (changedFraction and meanAbsoluteError, both 0 to 1).
+  analyze-motion
+          Inspect the frames of the motion (16 by default) and report what
+          moves in the picture between them, apart from its cuts: of every
+          named object, or of --subject.
   search  List published parts (shapes and shaders) that match a query, each
           with its exact version, from share.mulmocast.com.
   fetch   Get one part by its exact version and keep it in the local cache:
@@ -115,6 +144,18 @@ Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
+                       storyboard, compare, analyze-motion: of one frame of
+                       the sheet (default 384 x 216, at least 128 x 72, at
+                       most 2048 a side). All their frames together are at
+                       most 12,000,000 pixels, and a sheet 16,000,000.
+  --frames <count>     storyboard, compare, analyze-motion: how many frames
+                       of the motion, 2 to 32.
+  --times <a,b,…>      The times to draw, in seconds. storyboard, compare,
+                       analyze-motion: 1 to 32 of them, each later than the
+                       one before, in place of --frames.
+  --columns <count>    storyboard, compare: the frames (compare: the pairs)
+                       in a row of the sheet (default 3, compare 1).
+  --subject <name>     analyze-motion: the named object to report.
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
   --terrain <file.zip> A local terrain ZIP (height.f32, surface.u8 and
                        terrain.json), for the script's own terrain { … }: at
@@ -131,8 +172,8 @@ Options:
   --depth-range <near>,<far>
                        render --pass depth: the depths the greys are spread
                        between, so the frames of --times share one scale.
-  --json               check, inspect, benchmark, doctor, search, fetch:
-                       answer as JSON.
+  --json               check, inspect, benchmark, storyboard, compare,
+                       analyze-motion, doctor, search, fetch: answer as JSON.
   --offline            Ask nothing of the network: an imported part must be
                        in the cache already (mulmo3d fetch), and search fails.
   -h, --help           Show this help.
@@ -143,11 +184,12 @@ in MULMO3D_CACHE_DIR, or this user's cache directory. A terrain part's survey
 (a ZIP) is fetched and kept with it. A script with no import asks nothing of
 the network, and --offline never does.
 
-check and audio need nothing but Node 22 or later. render, inspect, movie and
-benchmark's frames need Puppeteer 25 and a browser: mulmo3d setup --install
+check and audio need nothing but Node 22 or later. render, inspect, movie,
+storyboard, compare, analyze-motion and benchmark's frames need Puppeteer 25 and a browser: mulmo3d setup --install
 installs both (see setup above). movie also needs ffmpeg on the PATH,
 installed by hand. A video file is an export: run movie only when one is
-explicitly asked for, and look at a scene with render.
+explicitly asked for, and look at a scene with render, and at its motion with
+storyboard: neither it, compare nor analyze-motion writes a video.
 
 An agent starts with mulmo3d docs and mulmo3d examples, for the language and
 the commands, and with mulmo3d doctor, then setup --install where a browser
@@ -156,21 +198,24 @@ is missing.
 
 /** Which options take a value, and which commands take each. */
 const VALUED: Record<string, readonly Command[]> = {
-  output: ["render", "movie", "audio"],
+  output: ["render", "movie", "audio", ...SHEETS],
   time: ["render", "inspect"],
-  times: ["render", "benchmark"],
+  times: ["render", "benchmark", ...REVIEWS],
+  frames: REVIEWS,
+  columns: SHEETS,
+  subject: ["analyze-motion"],
   fps: ["movie"],
   start: ["movie", "audio"],
   end: ["movie", "audio"],
-  width: ["render", "movie", "inspect", "benchmark"],
-  height: ["render", "movie", "inspect", "benchmark"],
+  width: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
+  height: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
   fonts: COMMANDS,
   terrain: COMMANDS,
   pass: ["render"],
   "depth-range": ["render"],
 };
 const FLAGS: Record<string, readonly Command[]> = {
-  json: ["check", "inspect", "benchmark"],
+  json: ["check", "inspect", "benchmark", ...REVIEWS],
   offline: COMMANDS,
 };
 
@@ -180,6 +225,94 @@ export const MOST_TIMES = 64;
 export const MOST_FRAMES = MOST_SECONDS * 60;
 const LEAST_SIDE = 16;
 const MOST_SIDE = 4096;
+/** storyboard, compare, analyze-motion: the frames of one run, the least a
+ *  frame of a sheet is still read at and the most its side may be, the
+ *  pixels of all of them together (both scripts of compare), and the longest
+ *  side of a sheet. */
+export const MOST_REVIEW_FRAMES = 32;
+const LEAST_TILE = [128, 72] as const;
+const DEFAULT_TILE = [384, 216] as const;
+export const MOST_TILE_SIDE = 2048;
+export const MOST_REVIEW_PIXELS = 12_000_000;
+export const MOST_SHEET_SIDE = 8192;
+const MOST_COLUMNS = 12;
+/** What ./sheet makes of the frames, so that a sheet it would refuse is
+ *  refused here, before a frame is drawn: the most pixels of a sheet, and
+ *  its margin, the gutter between its cells, the gap between the two tiles
+ *  of a pair, and the rail above a tile (by the tile's width). They are
+ *  ./sheet's own (which this file does not load: it reads PNGs), and
+ *  test/test_cli_times.ts holds the two together. */
+export const MOST_SHEET_PIXELS = 16_000_000;
+const SHEET_MARGIN = 16;
+const SHEET_GUTTER = 12;
+const SHEET_PAIR_GAP = 4;
+const sheetRail = (width: number): number => (width >= 160 ? 24 : 13);
+
+/** The pixels of the sheet ./sheet makes: `count` cells, `columns` in a row,
+ *  each one tile or the two of a pair. */
+export function sheetSize(
+  count: number,
+  scenes: number,
+  width: number,
+  height: number,
+  columns: number,
+): [number, number] {
+  const across = Math.min(columns, count);
+  const down = Math.ceil(count / across);
+  const cell = scenes === 2 ? width * 2 + SHEET_PAIR_GAP : width;
+  return [
+    SHEET_MARGIN * 2 + across * cell + (across - 1) * SHEET_GUTTER,
+    SHEET_MARGIN * 2 +
+      down * (sheetRail(width) + height) +
+      (down - 1) * SHEET_GUTTER,
+  ];
+}
+
+/** Refuses frames that are more than a review draws, before any is drawn:
+ *  `count` frames of each of `scenes` scripts, `columns` in a row of a sheet
+ *  (none for analyze-motion, which writes no sheet). */
+export function checkReviewSize(
+  count: number,
+  scenes: number,
+  width: number,
+  height: number,
+  columns?: number,
+): void {
+  const pixels = count * scenes * width * height;
+  if (pixels > MOST_REVIEW_PIXELS)
+    throw new UsageError(
+      `${count * scenes} frames of ${width}x${height} are ${pixels} pixels, more than ${MOST_REVIEW_PIXELS}: lower --frames, --width or --height`,
+    );
+  if (columns === undefined) return;
+  const wide = Math.min(columns, count) * scenes * width;
+  const high = Math.ceil(count / columns) * height;
+  if (wide > MOST_SHEET_SIDE || high > MOST_SHEET_SIDE)
+    throw new UsageError(
+      `the sheet would be about ${wide}x${high}, over ${MOST_SHEET_SIDE} pixels a side: change --columns, or lower --frames, --width or --height`,
+    );
+  // (The limits above are the nearer ones for the tiles a review draws:
+  // this is ./sheet's own, so that none it would refuse is drawn first.)
+  const [sheetWidth, sheetHeight] = sheetSize(
+    count,
+    scenes,
+    width,
+    height,
+    columns,
+  );
+  if (sheetWidth * sheetHeight > MOST_SHEET_PIXELS)
+    throw new UsageError(
+      `the sheet would be ${sheetWidth}x${sheetHeight}, more than ${MOST_SHEET_PIXELS} pixels: change --columns, or lower --frames, --width or --height`,
+    );
+}
+
+function countOf(name: string, text: string, least: number, most: number) {
+  const value = numberOf(name, text);
+  if (!Number.isInteger(value) || value < least || value > most)
+    throw new UsageError(
+      `--${name} is a whole number from ${least} to ${most}`,
+    );
+  return value;
+}
 
 function numberOf(name: string, text: string): number {
   const value = text.trim() === "" ? NaN : Number(text);
@@ -248,11 +381,19 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError(`unknown option ${word}`);
     files.push(word);
   }
-  const [file, extra] = files;
+  const [file, second, third] = files;
+  const pair = command === "compare";
   if (file === undefined || file === "-")
     throw new UsageError(`${command} needs a .shape file`);
+  if (pair && (second === undefined || second === "-"))
+    throw new UsageError(
+      "compare needs two .shape files: compare before.shape after.shape",
+    );
+  const extra = pair ? third : second;
   if (extra !== undefined)
-    throw new UsageError(`${command} takes one file, not "${extra}" too`);
+    throw new UsageError(
+      `${command} takes ${pair ? "two files" : "one file"}, not "${extra}" too`,
+    );
 
   const text = (name: string): string | undefined => values.get(name);
   const out = text("output");
@@ -269,7 +410,10 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     width: 1280,
     height: 720,
     ...(out === undefined ? {} : { out }),
+    ...(pair && second !== undefined ? { after: second } : {}),
   };
+  const review = REVIEWS.includes(command);
+  if (review) [options.width, options.height] = DEFAULT_TILE;
   const fonts = text("fonts");
   if (fonts !== undefined) options.fonts = fonts;
   const terrain = text("terrain");
@@ -354,6 +498,64 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError("movie writes a .mp4 file: -o movie.mp4");
     if (options.width % 2 !== 0 || options.height % 2 !== 0)
       throw new UsageError("movie needs an even --width and --height");
+  }
+  if (review) {
+    if (options.width < LEAST_TILE[0] || options.height < LEAST_TILE[1])
+      throw new UsageError(
+        `${command} draws frames of at least ${LEAST_TILE[0]}x${LEAST_TILE[1]}: smaller ones cannot be read`,
+      );
+    if (options.width > MOST_TILE_SIDE || options.height > MOST_TILE_SIDE)
+      throw new UsageError(
+        `${command} draws frames of at most ${MOST_TILE_SIDE} pixels a side`,
+      );
+    const frames = text("frames");
+    const times = text("times");
+    if (frames !== undefined && times !== undefined)
+      throw new UsageError("give --frames or --times, not both");
+    if (times !== undefined) {
+      options.times = timesOf(times);
+      if (options.times.length > MOST_REVIEW_FRAMES)
+        throw new UsageError(
+          `${command} --times takes at most ${MOST_REVIEW_FRAMES} times`,
+        );
+      // A sheet reads left to right as the motion runs, and what moves
+      // between two frames is between one time and a later one.
+      options.times.forEach((time, index, all) => {
+        const last = all[index - 1];
+        if (last !== undefined && time <= last)
+          throw new UsageError(
+            `${command} --times are each later than the one before: ${time} follows ${last}`,
+          );
+      });
+    } else {
+      options.frames =
+        frames === undefined
+          ? command === "analyze-motion"
+            ? 16
+            : 8
+          : countOf("frames", frames, 2, MOST_REVIEW_FRAMES);
+    }
+    const sheet = SHEETS.includes(command);
+    if (sheet) {
+      const columns = text("columns");
+      options.columns =
+        columns === undefined
+          ? pair
+            ? 1
+            : 3
+          : countOf("columns", columns, 1, MOST_COLUMNS);
+      if (!/\.png$/i.test(out ?? ""))
+        throw new UsageError(`${command} writes a .png file: -o sheet.png`);
+    }
+    const subject = text("subject");
+    if (subject !== undefined) options.subject = subject;
+    checkReviewSize(
+      options.times?.length ?? (options.frames as number),
+      pair ? 2 : 1,
+      options.width,
+      options.height,
+      options.columns,
+    );
   }
   if (command === "audio" && !/\.wav$/i.test(out ?? ""))
     throw new UsageError("audio writes a .wav file: -o audio.wav");

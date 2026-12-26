@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.24.0
+
+The `mulmo3d` command looks a motion over without a video. See the README, "A motion looked over".
+
+- Add `mulmo3d storyboard scene.shape -o sheet.png`: a few small frames of the motion on one contact sheet, each with its time (`--frames`, 8 by default, `--columns`, 3 by default).
+- Add `mulmo3d compare before.shape after.shape -o pair.png`: the same times of two scripts as pairs on one sheet (`--columns`, 1 by default), with how much of each frame changed: `changedFraction` (a pixel has changed when its red, green or blue differs by more than 2 levels of 255) and `meanAbsoluteError` (of red, green and blue), both from 0 to 1. The times are chosen once for both scripts, over the longer motion and the cuts of either; a different length is a note.
+- Add `mulmo3d analyze-motion scene.shape [--subject NAME]`: the frames inspected (16 by default) and what moves in the picture between them, reported apart from the scene's cuts. `--subject` takes the name exactly as the script has it, and a name no object has is an error that lists the names. It writes no file.
+- All three take `--frames N` (2 to 32) or `--times a,b,…` (1 to 32), `--width` and `--height` of one frame (384 × 216 by default, at least 128 × 72, at most 2048 a side), `--terrain`, `--offline`, `--fonts` and `--json`. The length of the motion and its cuts are the built scene's; the times are chosen so that a cut is not missed (the cut and the moment before it), and the cuts are reported with them, for `--times` too.
+- Their frames are bounded before a browser is started: at most 12,000,000 pixels in all (both scripts of `compare`), and a sheet of at most 8192 pixels a side and 16,000,000 pixels. Each script is drawn in one page, a frame at a time. None writes a video or over an existing file.
+- `mulmo3d benchmark` adds `drawing`: how the model is drawn, from the page it already timed — the objects the script made (`drawables`), what the renderer is handed for them (`drawn`, `batches`, `instances`, `saved`, `instancedShare`, `largestBatches`), why the rest are drawn one by one (`alone`), the last frame's real cost (`frame.drawCalls`, `frame.triangles`), and a `recommendation` where one is warranted. See the README, "`mulmo3d benchmark`: how the model is drawn".
+
 ## 8.23.1
 
 - `partDirectives(source).sceneOnly` no longer takes a terrain's `surface 9 water` for a scene's `water`: a `surface ID water` line (ID a whole number below 256) directly inside a `terrain { … }` is the surface's style, so a terrain with water in an `export define` can be published. A `water` block, a water effect, a malformed line and the same words outside a terrain are reported as before.
