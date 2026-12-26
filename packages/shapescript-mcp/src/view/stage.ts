@@ -479,12 +479,12 @@ export function makeStage(holder: HTMLElement): Stage {
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
       lighting.setScript(info.lights ?? (vrm ? TOON_LIGHTS : null));
-      lighting.setSubject(
-        group,
-        streamed?.root ?? display.object,
-        reach,
-        motion?.poses,
-      );
+      if (streamed) {
+        // Frame with the stable bounds, but light the currently resident meshes.
+        lighting.setSubject(group, streamed.root, reach, motion?.poses);
+      } else {
+        lighting.setSubject(group, display.object, reach, motion?.poses);
+      }
       playback = createModelPlayback(
         display,
         time === undefined
