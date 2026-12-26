@@ -1794,7 +1794,7 @@ new is all in `Barnacles` and in the one line that names it. `demos829/barnacles
   `params` line on the shape is still `Rock`'s alone, and no line on a shape sets an overlay's:
   for other values, define another shader. `time` is the scene's one time, for both.
 - **One a shape.** A second `overlay` line is an error at that line: write both paints in one
-  function. `overlay none` ends one in force from an enclosing block.
+  function. `overlay none` leaves the shape with its base material alone.
 - **Where it is not written**: in a `shader` definition (an overlay has none of its own), and in
   the braces of a call of a block the script defined, where it is no option. Write it on the
   shape inside the definition.
