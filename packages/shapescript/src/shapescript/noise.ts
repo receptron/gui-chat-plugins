@@ -242,6 +242,23 @@ vNoisePosition = position * max(
   vec3(1e-6)
 );
 `;
+/** The one function a height becomes shading by, a noise's bump and a `glsl`
+ *  function's height (`glslMaterial.ts`) alike: a fragment shader's text,
+ *  which declares `noiseBumped`. */
+export const perturbHeightNormal = `// The normal of a surface raised by a height that changes by dH from this
+// pixel to the next one across and the next one down (Mikkelsen's bump
+// mapping of an unparametrised surface): heights and positions are both in
+// the model's units, so the dents are as deep from near as from far.
+vec3 noiseBumped(vec3 at, vec3 n, vec2 dH, float facing) {
+  vec3 sx = dFdx(at);
+  vec3 sy = dFdy(at);
+  vec3 r1 = cross(sy, n);
+  vec3 r2 = cross(n, sx);
+  float det = dot(sx, r1) * facing;
+  if (det == 0.0) return n;
+  return normalize(abs(det) * n - sign(det) * (dH.x * r1 + dH.y * r2));
+}
+`;
 // `hash`, `lattice`, `cellEdges`, `octave` and `noiseValueAt` above, line for
 // line. A program draws one pattern, chosen by a define.
 const NOISE_FUNCTIONS = `
@@ -311,20 +328,7 @@ float noiseValue(highp vec3 at) {
   #endif
 }
 #endif
-// The normal of a surface raised by a height that changes by dH from this
-// pixel to the next one across and the next one down (Mikkelsen's bump
-// mapping of an unparametrised surface): heights and positions are both in
-// the model's units, so the dents are as deep from near as from far.
-vec3 noiseBumped(vec3 at, vec3 n, vec2 dH, float facing) {
-  vec3 sx = dFdx(at);
-  vec3 sy = dFdy(at);
-  vec3 r1 = cross(sy, n);
-  vec3 r2 = cross(n, sx);
-  float det = dot(sx, r1) * facing;
-  if (det == 0.0) return n;
-  return normalize(abs(det) * n - sign(det) * (dH.x * r1 + dH.y * r2));
-}
-`;
+${perturbHeightNormal}`;
 // Where the pattern is finer than pixels it fades to its mean (half of each
 // colour, and no dents) instead of flickering.
 const NOISE_COLOUR = `

@@ -124,7 +124,9 @@ export interface MaterialProperties {
   toon?: ToonSpec;
   /** `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"`: one function that
    *  recolours the surface, as `validateGlsl` returned it (the parser keeps
-   *  nothing else). Null for `glsl none`, which ends one in force. Not
+   *  nothing else). Written `vec4 shade(…)`, it also gives in `w` a signed
+   *  height in the units of `p`, which the surface is lit by (no opacity, and
+   *  nothing is moved). Null for `glsl none`, which ends one in force. Not
    *  upstream's: an extension of this package. */
   glsl?: string | null;
 }

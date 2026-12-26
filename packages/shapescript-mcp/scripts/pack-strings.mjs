@@ -109,12 +109,15 @@ function parse(script, what) {
  * `least` characters or more, quotes counted, read from a table at its head.
  * (Forty: below it there are many more strings and little more to save, in
  * the view four hundred more places in the script for five kilobytes.)
+ * A string that says one of `keep` is left written where it is, whatever its
+ * length: a name that the page is looked for by, as text.
  *
  * @param {string} script
- * @param {{ least?: number }} [options]
+ * @param {{ least?: number, keep?: string[] }} [options]
  * @returns {string}
  */
-export function packStrings(script, { least = 40 } = {}) {
+export function packStrings(script, { least = 40, keep = [] } = {}) {
+  const kept = new Set(keep);
   // A template literal's line ends are all "\n" to JavaScript, whatever the
   // file has; nothing here writes "\r", so it is refused rather than handled.
   if (script.includes("\r"))
@@ -133,6 +136,7 @@ export function packStrings(script, { least = 40 } = {}) {
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
       node.end - node.getStart(file) >= least &&
       isValue(node) &&
+      !kept.has(node.text) &&
       !PACKED.test(node.text)
     ) {
       const start = node.getStart(file);

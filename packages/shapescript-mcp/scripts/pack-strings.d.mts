@@ -3,5 +3,5 @@ export function inflaterSource(): string;
 export function tableHead(name: string, strings: string[]): string;
 export function packStrings(
   script: string,
-  options?: { least?: number },
+  options?: { least?: number; keep?: string[] },
 ): string;

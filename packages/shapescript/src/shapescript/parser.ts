@@ -2796,7 +2796,8 @@ export class Parser {
     );
   }
 
-  /** `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"` or `glsl none`. The
+  /** `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"` (or `vec4 shade`,
+   *  whose `w` is a height: the same line, no word of its own) or `glsl none`. The
    *  source is one string as written (it may run over lines), never an
    *  expression: it is validated here, and what is kept is the validated
    *  text, so nothing reaches a shader that was not read as that one

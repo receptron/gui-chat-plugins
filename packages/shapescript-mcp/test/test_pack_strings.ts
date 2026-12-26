@@ -145,6 +145,26 @@ export default [thing, lazy];`;
     assert.ok(all.includes(`"use strict";`));
   });
 
+  it("leaves a string it is told to keep where it is written", () => {
+    const source = `return ["shapescript-view", "twelve chars", "shapescript-views", \`shapescript-view\`];`;
+    const all = packStrings(source, { least: 12 });
+    assert.equal(refs(all).length, 4);
+    assert.ok(!all.includes("shapescript-view"));
+    const packed = packStrings(source, {
+      least: 12,
+      keep: ["shapescript-view"],
+    });
+    // (What says it, not what contains it; and in either kind of quotes.)
+    assert.equal(refs(packed).length, 2);
+    assert.ok(packed.includes(`["shapescript-view",`));
+    assert.ok(packed.includes("`shapescript-view`]"));
+    assert.ok(!packed.includes("shapescript-views"));
+    assert.deepEqual(run(packed), run(source));
+    // (Kept, a long one too.)
+    const long = `return ["${LONG}"];`;
+    assert.equal(packStrings(long, { keep: [LONG] }), long);
+  });
+
   it("takes a name the script does not use", () => {
     const source = `const $S = ["mine"]; return [$S[0], "${LONG}"];`;
     const packed = packStrings(source);
