@@ -87,7 +87,9 @@ export function shapeReportOf(group: THREE.Object3D): ShapeReport {
     // Duck-typed, as the converter does: a bundle may carry its own three.
     if ((object as THREE.Mesh).isMesh) {
       meshes++;
-      triangles += Math.floor(count / 3);
+      const mesh = object as THREE.InstancedMesh;
+      triangles +=
+        Math.floor(count / 3) * (mesh.isInstancedMesh ? mesh.count : 1);
     } else if ((object as THREE.Line).isLine) paths++;
   });
   // By vertex: a rotated shape's own box, turned, is larger than the shape.

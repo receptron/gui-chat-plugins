@@ -554,6 +554,30 @@ describe("mulmo3d: a script's imports", () => {
     assert.equal(parseArgs(["check", file]) === "help", false);
   });
 
+  it("reuses a pinned model in a swarm, including offline", async () => {
+    const { fetch, asked } = serving(part(WAVE, "OceanWave"));
+    const file = scene(`import "${WAVE}" as Glider
+swarm Flight {
+ model Glider
+ count 7
+ seed 17
+ spawn box(4 4 4)
+ duration 2
+ behavior Boids
+}`);
+    for (const flags of [[], ["--offline"]]) {
+      const result = await cli(["check", file, "--json", ...flags], { fetch });
+      assert.equal(result.code, 0, result.out + result.err);
+      const report = JSON.parse(result.out);
+      assert.equal(report.duration, 2);
+      assert.equal(report.counts.triangles, 7 * 12);
+      assert.deepEqual(report.parts, [
+        { ref: WAVE, author: "alice", license: "CC BY 4.0" },
+      ]);
+    }
+    assert.equal(asked.length, 1);
+  });
+
   it("fetches each part once, links it, and credits it", async () => {
     const { fetch, asked } = serving(part(WAVE, "OceanWave"));
     const first = await cli(["check", scene(SCRIPT), "--json"], { fetch });

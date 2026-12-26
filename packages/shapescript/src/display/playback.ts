@@ -16,6 +16,7 @@ import {
   type ModelAnimation,
 } from "../shapescript/pose";
 import { skinBox, skinsOf } from "../shapescript/skin";
+import { swarmObjectsOf } from "../shapescript/swarmScene";
 import type { ModelDisplay } from "./instancing";
 
 export interface ModelPlaybackOptions {
@@ -103,7 +104,11 @@ export function prefersReducedMotion(
 export function movedRoots(model: THREE.Object3D): THREE.Object3D[] {
   const animation = animationOf(model);
   if (!animation || !(animation.duration > 0)) return [];
-  const targets = new Set(animation.tracks.map((track) => track.target));
+  // (A `swarm`'s group is moved by the seek too, each of it inside.)
+  const targets = new Set([
+    ...animation.tracks.map((track) => track.target),
+    ...swarmObjectsOf(model),
+  ]);
   return [...targets].filter((target) => {
     for (let at = target.parent; at; at = at.parent)
       if (targets.has(at)) return false;
@@ -224,7 +229,10 @@ export function poseBoxReader(
   ): void => {
     if (apart?.has(object)) return;
     const { geometry } = object as Partial<THREE.Mesh>;
-    if (geometry && !bent.has(object)) {
+    // (Every instance of a run, not the one geometry where the run stands.)
+    if ((object as Partial<THREE.InstancedMesh>).isInstancedMesh)
+      into.union(new THREE.Box3().setFromObject(object));
+    else if (geometry && !bent.has(object)) {
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       if (geometry.boundingBox)
         into.union(
