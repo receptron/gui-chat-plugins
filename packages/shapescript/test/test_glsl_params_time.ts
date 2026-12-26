@@ -897,6 +897,68 @@ describe("Surface shells", () => {
       );
     }
   });
+  it("switches only the shell instances at the transformed box distance for each camera", () => {
+    const model = build(`${pile("shells 3\nthickness .03\nlod 1 3")}
+cube {
+ material Pile
+ surfaceMask up
+ size 20 2 2
+}`);
+    const lod = model.getObjectByProperty("isLOD", true) as THREE.LOD;
+    const shell = lod.children[0] as THREE.InstancedMesh;
+    assert.ok(shell.customDepthMaterial && shell.customDistanceMaterial);
+    const camera = new THREE.PerspectiveCamera();
+    const parent = new THREE.Group();
+    parent.add(camera);
+    parent.position.x = 100;
+    model.position.x = 100;
+    model.scale.set(2, 2, 1);
+    model.updateMatrixWorld(true);
+    function draw(x: number, y: number, z: number, expected: boolean) {
+      camera.position.set(x, y, z);
+      parent.updateMatrixWorld(true);
+      lod.update(camera);
+      assert.equal(shell.visible, expected);
+      assert.equal(lod.parent?.visible, true);
+    }
+    draw(19, 2.2, 0, true); // nearer than 'near', far from the origin
+    draw(19, 5, 0, false); // equality goes to the base
+    draw(19, 4.99, 0, true);
+    draw(22.5, 4, 0, false); // distance to corner
+    model.rotation.y = Math.PI / 2;
+    model.updateMatrixWorld(true);
+    draw(19, 2.2, 0, false);
+    draw(0, 2.2, 19, true);
+    disposeObject3D(model);
+  });
+  it("repeats the shell visibility at a direct seek with a moving model", () => {
+    const model = build(`${pile("lod 0 2\nshells 2\nthickness .01")}
+animate {
+ key 0 position 0 0 0
+ key 4 position 12 0 0
+ cube { material Pile }
+}`);
+    const lod = model.getObjectByProperty("isLOD", true) as THREE.LOD;
+    const camera = new THREE.PerspectiveCamera();
+    for (const t of [4, 0, 4, 0]) {
+      seekPose(model, t);
+      model.updateMatrixWorld(true);
+      lod.update(camera);
+      assert.equal(lod.children[0]?.visible, t === 0);
+    }
+    disposeObject3D(model);
+  });
+  it("rejects invalid or orphan shell distances", () => {
+    for (const settings of [
+      "lod 0 4",
+      "shells 0\nlod 1 2",
+      "shells 1\nthickness .03\nlod 4 4",
+      "shells 1\nthickness .02\nlod 4 2",
+      "shells 1\nthickness .02\nlod 1 2\nlod 3 4",
+    ]) {
+      assert.throws(() => build(pile(settings)), /lod/);
+    }
+  });
   it("limits layers across repeated shapes sharing one definition", () => {
     const model = build(`${pile("shells 32\nthickness .04")}
  for i in 0 to 32 {

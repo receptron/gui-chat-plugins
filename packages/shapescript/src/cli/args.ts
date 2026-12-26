@@ -96,6 +96,8 @@ export interface CliOptions {
   out?: string;
   time?: number;
   times?: number[];
+  /** Zero-based target movie frame for storyboard or compare. */
+  around?: number;
   fps: number;
   start: number;
   end?: number;
@@ -123,6 +125,7 @@ Usage:
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
+  mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o detail.png
   mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
   mulmo3d analyze-motion scene.shape [--frames 16] [--subject NAME] [--json]
   mulmo3d audition a.shape b.shape c.shape --brief "…" --key key.json -o takes
@@ -210,6 +213,13 @@ Options:
                        most 12,000,000 pixels, and a sheet 16,000,000.
   --frames <count>     storyboard, compare, analyze-motion, review: how many
                        frames of the motion, 2 to 32.
+  --around <frame>     storyboard, compare: consecutive movie frames centred
+                       on a zero-based index from time 0, in place of --times.
+                       Use an odd --frames from 3 to 31 (default 5). Clip at
+                       the ends, using the longer motion for compare. A still
+                       has frame 0 only. --json includes frameNumbers and fps.
+  --fps <rate>         movie or --around: frames per second, 1 to 60 (24 by
+                       default). Frame i is sampled at i / fps seconds.
   --times <a,b,…>      The times to draw, in seconds. storyboard, compare,
                        analyze-motion, review: 1 to 32 of them, each later
                        than the one before, in place of --frames.
@@ -294,7 +304,8 @@ const VALUED: Record<string, readonly Command[]> = {
   key: ["review", "audition", "verdict", "refine"],
   pick: ["verdict"],
   reason: ["verdict"],
-  fps: ["movie"],
+  fps: ["movie", ...SHEETS],
+  around: SHEETS,
   start: ["movie", "audio"],
   end: ["movie", "audio"],
   width: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
@@ -535,6 +546,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   const fps = text("fps");
   if (fps !== undefined) {
+    if (command !== "movie" && !values.has("around"))
+      throw new UsageError(`${command} takes no --fps without --around`);
     options.fps = numberOf("fps", fps);
     if (options.fps < 1 || options.fps > 60)
       throw new UsageError("--fps is from 1 to 60");
@@ -613,6 +626,9 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       );
     const frames = text("frames");
     const times = text("times");
+    const around = text("around");
+    if (around !== undefined && times !== undefined)
+      throw new UsageError("give --around or --times, not both");
     if (frames !== undefined && times !== undefined)
       throw new UsageError("give --frames or --times, not both");
     if (times !== undefined) {
@@ -630,6 +646,14 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
             `${command} --times are each later than the one before: ${time} follows ${last}`,
           );
       });
+    } else if (around !== undefined) {
+      options.around = countOf("around", around, 0, MOST_FRAMES - 1);
+      options.frames =
+        frames === undefined
+          ? 5
+          : countOf("frames", frames, 3, MOST_REVIEW_FRAMES - 1);
+      if (options.frames % 2 === 0)
+        throw new UsageError("--around needs an odd --frames from 3 to 31");
     } else {
       options.frames =
         frames === undefined
@@ -681,13 +705,16 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     // output sheet's layout and memory limits use the cropped dimensions.
     if (blind)
       checkReviewSize(count, files.length, options.width, options.height);
-    checkReviewSize(
-      count,
-      pair && !blind ? 2 : 1,
-      options.crop?.width ?? options.width,
-      options.crop?.height ?? options.height,
-      options.columns,
-    );
+    // --around may be clipped to fewer frames. Its actual size is checked
+    // after resolving the duration, still before opening a browser.
+    if (options.around === undefined)
+      checkReviewSize(
+        count,
+        pair && !blind ? 2 : 1,
+        options.crop?.width ?? options.width,
+        options.crop?.height ?? options.height,
+        options.columns,
+      );
   }
   const wordsOf = (name: string): string | undefined => {
     const given = text(name);

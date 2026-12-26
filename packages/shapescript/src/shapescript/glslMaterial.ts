@@ -658,10 +658,11 @@ export function drawShells(
         "shells need a static mesh with normals and a single material",
       );
     if (!draw) continue;
-    const [requested, h, up] = base.userData.glslShells as readonly [
+    const [requested, h, up, far] = base.userData.glslShells as readonly [
       number,
       number,
-      true?,
+      boolean,
+      number,
     ];
     const v = g.attributes.position.count,
       t = Math.ceil((g.index?.count ?? v) / 3);
@@ -702,7 +703,28 @@ export function drawShells(
     // Local bounds omit the GPU offset, which depends on the world scale.
     child.frustumCulled = false;
     attachCutoutShadows(child, copy);
-    mesh.add(child);
+    if (!far) mesh.add(child);
+    else {
+      // Three updates LOD before collecting shadow casters. Keep the base
+      // outside the switch. Shells alone use the far threshold at all angles.
+      const lod = new THREE.LOD();
+      lod.addLevel(child, 0);
+      if (!g.boundingBox) g.computeBoundingBox();
+      const bounds = g.boundingBox;
+      const eye = new THREE.Vector3(),
+        point = new THREE.Vector3(),
+        inverse = new THREE.Matrix4();
+      lod.update = (camera) => {
+        if (!bounds) return;
+        // Clamp in the geometry's axes and measure in scene units, so both
+        // rotation and nonuniform scale are respected even far from the origin.
+        eye.setFromMatrixPosition(camera.matrixWorld);
+        point.copy(eye).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
+        bounds.clampPoint(point, point).applyMatrix4(mesh.matrixWorld);
+        child.visible = point.distanceTo(eye) < far;
+      };
+      mesh.add(lod);
+    }
   }
   for (const mesh of meshes)
     Reflect.deleteProperty(

@@ -1587,7 +1587,7 @@ type MaterialState = {
   glsl?: string | undefined;
   blend?: boolean | undefined;
   cutout?: boolean | undefined;
-  shells?: readonly [number, number, true?] | undefined;
+  shells?: readonly [number, number, boolean, number] | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
@@ -7033,7 +7033,7 @@ export class Converter {
           "surfaceMask up needs a material with shells",
           properties.surfaceMask,
         );
-      state.shells = [state.shells[0], state.shells[1], true];
+      state.shells = [state.shells[0], state.shells[1], true, state.shells[3]];
     }
     // (Likewise: a block's own option of the name is an expression.)
     if (properties.overlay && !("type" in properties.overlay))
@@ -7376,7 +7376,12 @@ export class Converter {
       state.blend = material.coverageMode === "blend";
       state.cutout = material.coverageMode === "cutout";
       if (material.shells)
-        state.shells = [material.shells, material.thickness ?? 0];
+        state.shells = [
+          material.shells,
+          material.thickness ?? 0,
+          false,
+          material.lod?.[1] ?? 0,
+        ];
       state.params = material.params;
     }
     if (material.refraction !== undefined)

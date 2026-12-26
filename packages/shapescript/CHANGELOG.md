@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.39.0
+
+- Limit extra shell layers to nearby meshes with `lod`.
+- Request storyboard and comparison samples by movie frame number.
+
 ## 8.38.0
 
 - Restrict shell materials to upward-facing areas with `surfaceMask up`.

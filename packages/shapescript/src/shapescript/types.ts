@@ -131,6 +131,7 @@ export interface MaterialProperties {
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
   shells?: number;
+  lod?: readonly [number, number];
   thickness?: number;
   /** `params a b c d`: the four numbers a five-argument `shade` is given. */
   params?: GlslParamsSpec;

@@ -434,3 +434,100 @@ describe("mulmo3d analyze-motion", () => {
     assert.match(err, /no object named "lid" \(it names crate\)/);
   });
 });
+
+describe("targeted movie frames for storyboard and compare", () => {
+  it("aligns both scripts exactly on the longer movie's frame grid", async () => {
+    writeFileSync(
+      path.join(dir, "after.shape"),
+      MOVED.replace("key 2", "key 4"),
+    );
+    const calls: Call[] = [];
+    const { code, out, err } = await cli(
+      "compare scene.shape after.shape --around 60 --fps 30 --frames 5 -o pair.png --json".split(
+        " ",
+      ),
+      { frames: fakeFrames(calls) },
+    );
+    assert.equal(code, 0, err);
+    const result = JSON.parse(out);
+    assert.equal(result.fps, 30);
+    const numbers = [58, 59, 60, 61, 62];
+    const times = numbers.map((i) => i / 30);
+    assert.deepEqual(result.frameNumbers, numbers);
+    assert.deepEqual(result.times, times);
+    assert.deepEqual(
+      calls.filter(([op]) => op === "frame").map(([, t]) => t),
+      times.concat(times),
+    );
+    assert.ok(result.notes.length);
+  });
+
+  it("clips the default window at frame zero and the movie's exclusive end", async () => {
+    const left = await cli(
+      "storyboard scene.shape --around 0 -o left.png".split(" "),
+    );
+    assert.equal(left.code, 0, left.err);
+    assert.match(left.out, /frames at 24 fps: 0, 1, 2\n/);
+    const right = await cli(
+      "storyboard scene.shape --around 59 --fps 29.97 -o right.png --json".split(
+        " ",
+      ),
+    );
+    assert.equal(right.code, 0, right.err);
+    const result = JSON.parse(right.out);
+    assert.deepEqual(result.frameNumbers, [57, 58, 59]);
+    assert.deepEqual(result.times, [57 / 29.97, 58 / 29.97, 59 / 29.97]);
+    assert.equal(result.continuity.pairs.length, 2);
+  });
+
+  it("keeps only frame zero for a still", async () => {
+    writeFileSync(path.join(dir, "still.shape"), "cube {}");
+    const { code, out, err } = await cli(
+      "storyboard still.shape --around 0 --frames 31 --width 1280 --height 720 -o still.png --json".split(
+        " ",
+      ),
+    );
+    assert.equal(code, 0, err);
+    assert.deepEqual(JSON.parse(out).frameNumbers, [0]);
+  });
+
+  it("rejects missing frames and excessive actual pixel counts before drawing", async () => {
+    const calls: Call[] = [];
+    for (const [args, why] of [
+      ["--around 48", /outside frames 0 to 47/],
+      ["--around 24 --frames 31 --width 1280 --height 720", /pixels/],
+    ] as const) {
+      const { code, err } = await cli(
+        `storyboard scene.shape ${args} -o detail.png`.split(" "),
+        { frames: fakeFrames(calls) },
+      );
+      assert.notEqual(code, 0);
+      assert.match(err, why);
+    }
+    assert.deepEqual(calls, []);
+    assert.ok(!existsSync(path.join(dir, "detail.png")));
+  });
+
+  it("rejects invalid indices, rates, counts and conflicting schedules", () => {
+    for (const extra of [
+      "--around -1",
+      "--around 3.5",
+      "--around 18000",
+      "--around 1 --fps 61",
+      "--around 2 --times 0,1",
+      "--around 4 --frames 4",
+      "--around 4 --frames 1",
+      "--around 4 --frames 32",
+      "--fps 30",
+    ]) {
+      assert.throws(
+        () => parsed(`storyboard scene.shape -o detail.png ${extra}`),
+        UsageError,
+      );
+    }
+    assert.throws(
+      () => parsed("analyze-motion scene.shape --around 1"),
+      /takes no --around/,
+    );
+  });
+});
