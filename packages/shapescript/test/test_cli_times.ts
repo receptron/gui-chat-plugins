@@ -298,6 +298,57 @@ describe("mulmo3d compare: one plan for both scripts", () => {
     assert.match(one.said.notes.join("\n"), /4 s long and bars\.shape 6 s/);
   });
 
+  it("does not count a shorter movie's exclusive endpoint as a shared frame", async () => {
+    for (const [a, b] of [
+      ["plain.shape", "shots.shape"],
+      ["shots.shape", "plain.shape"],
+    ] as const) {
+      const { said } = await compared(a, b, [
+        "--around",
+        "60",
+        "--fps",
+        "30",
+        "--frames",
+        "5",
+      ]);
+      assert.deepEqual(said.frameNumbers, [58, 59, 60, 61, 62]);
+      assert.deepEqual(
+        said.continuity.skipped,
+        [59, 60, 61].map((i) => ({
+          from: i / 30,
+          to: (i + 1) / 30,
+          reason: "duration",
+        })),
+      );
+      assert.deepEqual(
+        said.continuity.persisted.map((h: { from: number; to: number }) => [
+          h.from,
+          h.to,
+        ]),
+        [[58 / 30, 59 / 30]],
+      );
+    }
+  });
+
+  it("skips cuts in either scene even when no sample lands on the cut", async () => {
+    const { said } = await compared("bars.shape", "shots.shape", [
+      "--times",
+      "2.5,2.8,3.2,3.3,4.2",
+    ]);
+    assert.deepEqual(said.continuity.skipped, [
+      { from: 2.5, to: 2.8, reason: "cut" },
+      { from: 2.8, to: 3.2, reason: "cut" },
+      { from: 3.3, to: 4.2, reason: "duration" },
+    ]);
+    assert.deepEqual(
+      said.continuity.persisted.map((h: { from: number; to: number }) => [
+        h.from,
+        h.to,
+      ]),
+      [[3.2, 3.3]],
+    );
+  });
+
   it("looks at the second script's cuts where the first has none", async () => {
     const { said } = await compared("plain.shape", "shots.shape", [
       "--frames",

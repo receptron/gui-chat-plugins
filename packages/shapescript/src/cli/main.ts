@@ -70,7 +70,7 @@ import {
 } from "./check";
 import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
-import { describeContinuity } from "./continuity";
+import { describeContinuity, describeRevision } from "./continuity";
 import { reviewMotion } from "./motionReview";
 import type { Inspection } from "./passData";
 import {
@@ -751,6 +751,7 @@ async function compare(
   // Both scripts are drawn at the same times, or there is nothing to set
   // side by side: one plan, over the cuts of both and the longer motion.
   const { times, cuts, window } = reviewPlan(options, [first, second]);
+  const shared = Math.min(first.duration, second.duration);
   const notes =
     first.duration === second.duration
       ? []
@@ -764,13 +765,23 @@ async function compare(
   const drawnAfter = await drawAll(options, later, deps, times, (time, draw) =>
     draw(time),
   );
-  const { png, changes = [] } = await makeSheet({
+  const {
+    png,
+    changes = [],
+    revision,
+  } = await makeSheet({
     times,
     width,
     height,
     columns,
     before,
     after: drawnAfter,
+    continuityCuts: cuts,
+    // An explicit time may sample the end pose. In a movie window the
+    // shorter script's final frame lies strictly before that endpoint.
+    sharedDuration: window
+      ? (movieFrameCount(shared, window.fps) - 1) / window.fps
+      : shared,
   });
   await writeNew(out, shown, png);
   if (options.json)
@@ -787,6 +798,7 @@ async function compare(
           cuts,
           ...window,
           changes,
+          continuity: revision,
           notes,
         },
         null,
@@ -805,6 +817,7 @@ async function compare(
           (change) =>
             `${Number(change.time.toFixed(3))}\t${percent(change.changedFraction)}\t${percent(change.meanAbsoluteError)}`,
         ),
+        ...(revision ? [describeRevision(revision)] : []),
       ].join("\n")}\n`,
     );
     for (const note of notes) deps.stderr(`note: ${note}\n`);

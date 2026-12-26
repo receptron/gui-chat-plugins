@@ -8,5 +8,6 @@ export function packStrings(
     keep?: string[];
     leastText?: number;
     leastNumbers?: number;
+    compact?: boolean;
   },
 ): string;

@@ -29,6 +29,27 @@ const alike = (pair: Difference) =>
 const abrupt = (pair: Pair, threshold = 0.12) =>
   pair.to - pair.from <= 0.100001 && pair.meanAbsoluteError >= threshold;
 
+// Suggest unsampled times and keep one note for a contiguous hold.
+function addHold(
+  group: Hint[],
+  times: readonly number[],
+  from: number,
+  to: number,
+) {
+  const last = group.at(-1);
+  if (last?.kind === "near-duplicate" && last.to === from) {
+    last.to = to;
+    last.recheck = between(last.from, to).filter((t) => !times.includes(t));
+    if (!last.recheck.length) last.recheck = between(from, to);
+  } else
+    group.push({
+      kind: "near-duplicate",
+      from,
+      to,
+      recheck: between(from, to),
+    });
+}
+
 export function continuityOf(
   times: readonly number[],
   cuts: readonly number[],
@@ -44,19 +65,7 @@ export function continuityOf(
     pairs.push(pair);
     const last = findings.at(-1);
     if (alike(pair)) {
-      if (last?.kind === "near-duplicate" && last.to === from) {
-        // Keep a single note for a run and suggest unsampled times.
-        last.to = to;
-        last.recheck = between(last.from, to).filter((t) => !times.includes(t));
-        if (!last.recheck.length) last.recheck = between(from, to);
-      } else {
-        findings.push({
-          kind: "near-duplicate",
-          from,
-          to,
-          recheck: between(from, to),
-        });
-      }
+      addHold(findings, times, from, to);
     } else {
       // A matching return frame is strong evidence even in a dark shot.
       // Keep the higher threshold for ordinary one-way changes.
@@ -89,12 +98,92 @@ export function continuityOf(
   return { pairs, findings };
 }
 
+function describeHint({ kind, from, to, peak, recheck }: Hint) {
+  return `${kind} ${from}–${to}s${peak === undefined ? "" : ` at ${peak}s`}${recheck.length ? ` — recheck --times ${recheck.join(",")}` : ""}`;
+}
+
 export function describeContinuity({ pairs, findings }: Continuity): string {
   return [
     `continuity: ${pairs.length} within-shot sample pairs, ${findings.length} hints`,
-    ...findings.map(
-      ({ kind, from, to, peak, recheck }) =>
-        `${kind} ${from}–${to}s${peak === undefined ? "" : ` at ${peak}s`}${recheck.length ? ` — recheck --times ${recheck.join(",")}` : ""}`,
-    ),
+    ...findings.map(describeHint),
+  ].join("\n");
+}
+
+export interface RevisionContinuity {
+  resolved: Hint[];
+  persisted: Hint[];
+  new: Hint[];
+  skipped: { from: number; to: number; reason: "cut" | "duration" }[];
+}
+
+// Compare the same adjacent frames on both sides. A new cut or a shorter
+// clip cannot by itself count as fixing a jump. Split holds at the other
+// side's boundaries so shortening a hold preserves its common portion.
+export function compareContinuity(
+  times: readonly number[],
+  cuts: readonly number[],
+  duration: number,
+  difference: (a: number, b: number, after: boolean) => Difference,
+): RevisionContinuity {
+  const skipped: RevisionContinuity["skipped"] = [];
+  for (const [index, to] of times.entries()) {
+    const from = times[index - 1];
+    if (from === undefined) continue;
+    if (to > duration) skipped.push({ from, to, reason: "duration" });
+    else if (cuts.some((cut) => from < cut && cut <= to))
+      skipped.push({ from, to, reason: "cut" });
+  }
+  const shared = times.filter((t) => t <= duration);
+  const hints = (after: boolean) =>
+    continuityOf(shared, cuts, (a, b) => difference(a, b, after)).findings;
+  const before = hints(false),
+    after = hints(true);
+  const result: RevisionContinuity = {
+    resolved: [],
+    persisted: [],
+    new: [],
+    skipped,
+  };
+  const matches = (hint: Hint, others: Hint[]) =>
+    others.some(
+      (other) =>
+        hint.kind === other.kind &&
+        hint.from === other.from &&
+        hint.to === other.to,
+    );
+  for (const hint of before) {
+    if (hint.kind !== "near-duplicate")
+      (matches(hint, after) ? result.persisted : result.resolved).push(hint);
+  }
+  for (const hint of after) {
+    if (hint.kind !== "near-duplicate" && !matches(hint, before))
+      result.new.push(hint);
+  }
+  for (const [index, to] of shared.entries()) {
+    const from = shared[index - 1];
+    if (from === undefined) continue;
+    const held = (list: Hint[]) =>
+      list.some(
+        (h) => h.kind === "near-duplicate" && h.from <= from && h.to >= to,
+      );
+    const a = held(before),
+      b = held(after);
+    if (!a && !b) continue;
+    const group = a ? (b ? result.persisted : result.resolved) : result.new;
+    addHold(group, times, from, to);
+  }
+  for (const group of [result.resolved, result.persisted, result.new])
+    group.sort((a, b) => a.from - b.from);
+  return result;
+}
+
+export function describeRevision(report: RevisionContinuity): string {
+  return [
+    "Continuity hints at shared samples",
+    ...(["resolved", "persisted", "new"] as const).flatMap((key) => [
+      key + " " + report[key].length,
+      ...report[key].map(describeHint),
+    ]),
+    ...report.skipped.map((s) => `skipped ${s.from}–${s.to}s (${s.reason})`),
   ].join("\n");
 }

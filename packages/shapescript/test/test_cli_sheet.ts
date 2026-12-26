@@ -383,3 +383,66 @@ describe("storyboard continuity", () => {
     assert.equal(continuity?.findings[0]?.kind, "near-duplicate");
   });
 });
+
+describe("compare continuity", () => {
+  it("locates removed and newly introduced flashes without crossing cuts or shorter ends", async () => {
+    const black = await frame([0, 0, 0]),
+      white = await frame([255, 255, 255]);
+    const options = {
+      times: [0, 0.04, 0.08, 0.12, 0.16, 0.2, 0.24],
+      width: W,
+      height: H,
+      columns: 2,
+      before: [black, white, black, white, white, white, black],
+      after: [black, black, black, black, white, black, white],
+    };
+    const { png, revision } = await makeSheet({
+      ...options,
+      continuityCuts: [0.12],
+      sharedDuration: 0.2,
+    });
+    assert.deepEqual(png, (await makeSheet(options)).png);
+    assert.ok(revision);
+    assert.deepEqual(
+      revision.resolved.map((h) => [h.kind, h.from, h.to, h.peak]),
+      [
+        ["flash", 0, 0.08, 0.04],
+        ["near-duplicate", 0.12, 0.2, undefined],
+      ],
+    );
+    assert.deepEqual(
+      revision.new.map((h) => [h.kind, h.from, h.to, h.peak]),
+      [
+        ["near-duplicate", 0, 0.08, undefined],
+        ["flash", 0.12, 0.2, 0.16],
+      ],
+    );
+    assert.deepEqual(revision.skipped, [
+      { from: 0.08, to: 0.12, reason: "cut" },
+      { from: 0.2, to: 0.24, reason: "duration" },
+    ]);
+  });
+  it("splits a shortened hold into its resolved and persistent samples", async () => {
+    const black = await frame([0, 0, 0]),
+      white = await frame([255, 255, 255]);
+    const { revision } = await makeSheet({
+      times: [0, 0.5, 1, 1.5],
+      width: W,
+      height: H,
+      columns: 1,
+      before: [black, black, black, black],
+      after: [black, black, black, white],
+      continuityCuts: [],
+    });
+    assert.ok(revision);
+    assert.deepEqual(
+      revision.persisted.map((h) => [h.kind, h.from, h.to]),
+      [["near-duplicate", 0, 1]],
+    );
+    assert.deepEqual(
+      revision.resolved.map((h) => [h.kind, h.from, h.to]),
+      [["near-duplicate", 1, 1.5]],
+    );
+    assert.deepEqual(revision.new, []);
+  });
+});

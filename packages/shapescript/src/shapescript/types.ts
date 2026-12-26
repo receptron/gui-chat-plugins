@@ -130,6 +130,7 @@ export interface MaterialProperties {
    *  upstream's: an extension of this package. */
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
+  maxWidth?: number;
   shells?: number;
   lod?: readonly [number, number];
   thickness?: number;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.40.0
+
+- Render tapered strands near the camera on upward-facing cube tops.
+- Compare continuity findings across revisions on a shared timeline.
+
 ## 8.39.0
 
 - Limit extra shell layers to nearby meshes with `lod`.

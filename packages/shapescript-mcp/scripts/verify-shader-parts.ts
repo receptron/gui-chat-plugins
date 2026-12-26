@@ -379,3 +379,49 @@ assert.ok(
   Buffer.compare(results[0] as Buffer, results[1] as Buffer) !== 0,
   "the shell cutoff changes the image",
 );
+
+// A sphere is not a valid preview for a grid. Run the exact usage supplied
+// to a consumer and verify both sides of the transition at fixed framing.
+const grid = `export define Tufts shader {
+ color .13 .36 .04
+ params 60 .39 0 0
+ shells 10
+ thickness .05
+ strands gridXZ
+ maxWidth .006
+ lod 2 8
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+  vec2 cell=fract(p.xz*params.x)-.5;
+  float mask=1.0-step(params.y*(1.0-.8*layer),length(cell))*step(.001,layer);
+  return Surface(base*(.5+.75*layer),0.0,vec3(0.0),.85,0.0,mask);
+ }"
+}
+cube {
+ material Tufts
+ surfaceMask up
+ size 1 .04 1
+}`;
+const gridRef = await shared("Tufts", grid, "Tufts");
+const gridInfo = await call("get_part", { ref: gridRef });
+const usage = String(gridInfo.structuredContent?.usage);
+assert.match(usage, /surfaceMask up/);
+const framing =
+  "\ncamera {\n position 0 .68 1.25\n target 0 0 0\n fov .23\n}\nlight { color 1 1 1 1 }";
+const gridScene = await call(PRESENT_TOOL, {
+  title: "Grid",
+  script: usage + framing,
+});
+const imported = (gridScene._meta?.shape as { script: string }).script;
+const near = await renderSwatch(imported);
+assert.ok(
+  near.equals(await renderSwatch(grid + framing)),
+  "pinned grid matches the local definition",
+);
+assert.ok(
+  !near.equals(
+    await renderSwatch(grid.replace("lod 2 8", "lod .1 8") + framing),
+  ),
+  "near blades differ from shells",
+);
+assert.equal(rendered, 0);
+writeFileSync(join(out, "grid.png"), near);

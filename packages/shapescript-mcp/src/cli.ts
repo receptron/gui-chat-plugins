@@ -201,7 +201,7 @@ With CLI 8.24.0 or later, review a whole scene in one picture (PNG and JSON only
   node mulmo3d.mjs storyboard scene.shape -o sheet.png
   node mulmo3d.mjs compare before.shape after.shape -o pair.png
   node mulmo3d.mjs analyze-motion scene.shape --subject NAME --json
-8.39+ storyboard --around 60 --fps 30 --json checks continuity.
+8.40+ compare --around 60 --fps 30 --json checks repairs.
 8.35+ audition compares 2–6 equal-duration takes. Record a blind verdict.
 8.36+ review and audition accept --crop x,y,width,height.
 8.37+ refine compares the verified winner to an edit. Keep keys private (see SKILL.md).

@@ -350,6 +350,12 @@ const groups: Record<string, Entry[]> = {
       'define Moss shader {\n shells 8\n thickness .03\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) { return Surface(vec3(.14,.3,.02),0.0,vec3(0.0),.9,0.0,1.0-step(.8-.56*layer,length(fract(p.xz*48.0)-.5))); }"\n}\ncube {\n material Moss\n surfaceMask up\n}',
     ],
     [
+      "strands gridXZ",
+      "Mulmo3D 8.40.0+. Static crossed blades on a cube with surfaceMask up. A positive-shell Surface shader uses params.x roots per unit along X and Z. Set maxWidth and positive lod near far. Blades replace shells within near.",
+      "芝 毛足 絨毯 苔 草 blades pile gridXZ strands maxWidth",
+      'define Tufts shader {\n color .13 .36 .04\n params 60 .39 0 0\n shells 10\n thickness .05\n strands gridXZ\n maxWidth .006\n lod 2 8\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {\n  vec2 cell=fract(p.xz*params.x)-.5;\n  float mask=1.0-step(params.y*(1.0-.8*layer),length(cell))*step(.001,layer);\n  return Surface(base*(.5+.75*layer),0.0,vec3(0.0),.85,0.0,mask);\n }"\n}\ncube {\n material Tufts\n surfaceMask up\n size 1 .04 1\n}',
+    ],
+    [
       "shell lod",
       "Mulmo3D 8.39.0+. Inside a named shader with positive shells, lod 0 12 hides only the extra layers from 12 scene units away. The layers thin over the last 10% before far. Use 0 <= near < far. Only far applies for shells alone.",
       "遠景 距離 間引き 苔 毛足 shells distance culling",

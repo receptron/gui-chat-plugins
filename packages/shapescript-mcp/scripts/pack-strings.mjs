@@ -89,6 +89,16 @@ export function tableHead(name, strings) {
   return `const ${name}=(()=>{${inflaterSource()}\nconst digits="${DIGITS}",data="${base85(compressed)}",buf=new DataView(new ArrayBuffer(data.length/5*4));for(let i=0,k=0;i<data.length;k+=4){let v=0;for(let j=0;j<5;j++)v=v*85+digits.indexOf(data[i++]);buf.setUint32(k,v,true)}return JSON.parse(new TextDecoder().decode(${INFLATER}.default(new Uint8Array(buf.buffer,0,${compressed.length}),{out:new Uint8Array(${bytes.length})})))})();`;
 }
 
+// A string table can have thousands of references. Use one to three
+// identifier letters in place of each bracketed decimal index. Assign in
+// insertion order and verify every generated key against its expected value
+// at build time, just as for the array. The page only decodes data.
+const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function shortKey(i) {
+  const n = LETTERS.length;
+  return LETTERS[i % n] + (i < n ? "" : shortKey(Math.floor(i / n) - 1));
+}
+
 // Text that is already packed (the fonts, the shaders a plugin deflated): it
 // would come out of a second deflate no smaller.
 const PACKED = /^[A-Za-z0-9+/=]{512,}$/;
@@ -175,32 +185,40 @@ function numbers(node) {
  * characters as it is written: `[1,2]` becomes `JSON.parse($S[3])`, a new
  * array of the same numbers each time it is reached, as the literal was.
  * (For tables of constants, hence long ones only: it is parsed each time.)
+ * With compact, read properties by short names in place of decimal indices.
  *
  * @param {string} script
- * @param {{ least?: number, keep?: string[], leastText?: number, leastNumbers?: number }} [options]
+ * @param {{ least?: number, keep?: string[], leastText?: number, leastNumbers?: number, compact?: boolean }} [options]
  * @returns {string}
  */
 export function packStrings(
   script,
-  { least = 40, keep = [], leastText = Infinity, leastNumbers = Infinity } = {},
+  {
+    least = 40,
+    keep = [],
+    leastText = Infinity,
+    leastNumbers = Infinity,
+    compact = false,
+  } = {},
 ) {
   const kept = new Set(keep);
   // A template literal's line ends are all "\n" to JavaScript, whatever the
   // file has; nothing here writes "\r", so it is refused rather than handled.
   if (script.includes("\r"))
     throw new Error("the script has a carriage return");
+  const file = parse(script, "the script");
   const name = ["$S", "$T", "$$S", "$$T"].find((one) => !script.includes(one));
   if (!name) throw new Error("no name is free for the table of strings");
   if (script.includes(INFLATER))
     throw new Error(`the script has a ${INFLATER} of its own`);
 
-  const file = parse(script, "the script");
   const table = new Map();
   const parts = [];
   let done = 0;
   const entry = (text) => {
     if (!table.has(text)) table.set(text, table.size);
-    return `${name}[${table.get(text)}]`;
+    const i = table.get(text);
+    return compact ? `${name}.${shortKey(i)}` : `${name}[${i}]`;
   };
   function visit(node) {
     if (
@@ -213,7 +231,17 @@ export function packStrings(
       const start = node.getStart(file);
       // (`return"…"` would become `return$S[0]`, one name.)
       const apart = /[\w$]/.test(script[start - 1] ?? "") ? " " : "";
-      parts.push(script.slice(done, start), `${apart}${entry(node.text)}`);
+      // Compact references end in a letter. Keep a following keyword
+      // (for instance "in") separate as well.
+      const after =
+        compact &&
+        /^[$_\p{ID_Continue}\\]/u.test(script.slice(node.end, node.end + 2))
+          ? " "
+          : "";
+      parts.push(
+        script.slice(done, start),
+        `${apart}${entry(node.text)}${after}`,
+      );
       done = node.end;
       return;
     }
@@ -253,13 +281,23 @@ export function packStrings(
   if (!table.size) return script;
 
   const strings = [...table.keys()];
-  const head = tableHead(name, strings);
+  let head = tableHead(name, strings);
+  if (compact) {
+    // This runs after inflation, inside its own scope. The null prototype
+    // keeps the table independent of inherited property names.
+    head =
+      head.slice(0, -1) +
+      `.reduce((o,v,i)=>{const a="${LETTERS}",k=j=>a[j%52]+(j<52?"":k(Math.floor(j/52)-1));o[k(i)]=v;return o},Object.create(null));`;
+  }
 
   // The table as a page will have it: the head run by itself. (Run here, by
   // the build, to check what it made; the page runs the head only as part of
   // its own script.)
   const read = new Function(`${head}return JSON.stringify(${name})`)();
-  if (read !== JSON.stringify(strings))
+  const expected = compact
+    ? Object.fromEntries(strings.map((v, i) => [shortKey(i), v]))
+    : strings;
+  if (read !== JSON.stringify(expected))
     throw new Error("the table of strings does not read back as it was");
 
   const packed = head + parts.join("") + script.slice(done);

@@ -138,7 +138,9 @@ function surfaceFragment(fragment: string, up = false, shell?: Shell): string {
       mask +
         guard +
         GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb.") +
-        "\ndiffuseColor.a *= surfaceUnit(glslShaded.coverage, 0.0);\n",
+        (shell?.[3]
+          ? ""
+          : "\ndiffuseColor.a *= surfaceUnit(glslShaded.coverage, 0.0);\n"),
     )
     .replace(
       "#include <roughnessmap_fragment>",
@@ -270,7 +272,13 @@ export function applyGlsl(
   const uniforms = arity >= 5 ? GLSL_UNIFORMS : "";
   const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
   const colour = (
-    mode === 3 ? GLSL_COLOUR : mode === 4 ? GLSL_HEIGHT : GLSL_HEIGHT_SAMPLED
+    shell?.[3]
+      ? GLSL_COLOUR.replace("vec3 glslShaded", "Surface glslShaded")
+      : mode === 3
+        ? GLSL_COLOUR
+        : mode === 4
+          ? GLSL_HEIGHT
+          : GLSL_HEIGHT_SAMPLED
   ).replace(GLSL_MORE, more);
   const mine = { value: new THREE.Vector4(...(params ?? [0, 0, 0, 0])) };
   if (cutout) {
@@ -300,7 +308,7 @@ export function applyGlsl(
       );
     if (surface)
       shader.fragmentShader = surfaceFragment(shader.fragmentShader, up, shell);
-    if (mode > 3)
+    if (mode > 3 && !shell?.[3])
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>${GLSL_BUMP}`,
@@ -310,13 +318,13 @@ export function applyGlsl(
     if (cutout)
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <opaque_fragment>",
-        (shell ? SHELL_FADE : "") +
+        (shell && !shell[3] ? SHELL_FADE : "") +
           "if(diffuseColor.a < 0.5) discard;\ndiffuseColor.a=1.0;\n$&",
       );
     shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell ? ":shell" : ""}${up ? ":up" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" : shell ? ":shell" : ""}${up ? ":up" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -554,7 +562,9 @@ function makeCutoutShadows(
     shade,
     "uniform vec3 cutoutBase; uniform float cutoutOpacity;",
   ].join("\n");
-  const test = `${GLSL_NORMAL}
+  const test = shell?.[3]
+    ? "if(cutoutOpacity < 0.5) discard;"
+    : `${GLSL_NORMAL}
     float mask = shade(vGlslPosition, glslNormal, cutoutBase${more}).coverage;
     ${up ? `if(glslNormal.y <= 0.5) mask=${shell ? "0.0" : "1.0"};` : ""}
     ${shell ? SHELL_FADE : ""}
@@ -562,7 +572,7 @@ function makeCutoutShadows(
   `;
   for (const shadow of [depth, distance]) {
     shadow.customProgramCacheKey = () =>
-      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell ? ":shell" : ""}${up ? ":up" : ""}`;
+      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell?.[3] ? ":strands" : shell ? ":shell" : ""}${up ? ":up" : ""}`;
     shadow.onBeforeCompile = (shader) => {
       shader.uniforms.glslParams = params;
       shader.uniforms.glslTime = clock;
@@ -605,7 +615,7 @@ export function attachCutoutShadows(
   mesh.customDistanceMaterial = pair.distance;
 }
 
-type Shell = readonly [number, number, { value: number }];
+type Shell = readonly [number, number, { value: number }, boolean?];
 
 // Dither the last fractional layer at fixed root positions. Using the same
 // mask on the light passes avoids casting from invisible tips.
@@ -627,16 +637,28 @@ function shiftShell(
   shader.uniforms.glslShell = { value: new THREE.Vector2(shell[0], shell[1]) };
   shader.uniforms.glslFade = shell[2];
   const varying = "\nvarying float vShell;\n";
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "$&" + varying + "uniform vec2 glslShell;\n")
-    .replace(
-      GLSL_VERTEX,
-      GLSL_VERTEX +
-        `
+  if (shell[3]) {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "$&" + varying)
+      .replace(
+        GLSL_VERTEX,
+        GLSL_VERTEX +
+          "\nvShell=uv.y; vGlslPosition=instanceMatrix[3].xyz*glslFrame; vGlslNormal=vec3(0.,1.,0.);\n",
+      );
+  } else
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "$&" + varying + "uniform vec2 glslShell;\n",
+      )
+      .replace(
+        GLSL_VERTEX,
+        GLSL_VERTEX +
+          `
  vShell=(float(gl_InstanceID)+1.0)/glslShell.x;
  transformed+=vGlslNormal/max(length(vGlslNormal),1e-12)*glslShell.y*vShell/glslFrame;
  `,
-    );
+      );
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <common>",
     "$&" + varying + "uniform vec2 glslShell; uniform float glslFade;\n",
@@ -654,7 +676,8 @@ export function drawShells(
   let triangles = 300000,
     vertices = 600000,
     layers = 1024,
-    batches = 128;
+    batches = 128,
+    roots = 50000;
   for (const mesh of meshes) {
     const g = mesh.geometry;
     const base = mesh.material as THREE.MeshStandardMaterial;
@@ -670,13 +693,14 @@ export function drawShells(
       throw new Error(
         "shells need a static mesh with normals and a single material",
       );
+    const [requested, h, up, far, near, width] = base.userData
+      .glslShells as readonly [number, number, boolean, number, number, number];
+    const rate = glslParamsOf(base)?.[0] ?? 0;
+    if (width && (!(g instanceof THREE.BoxGeometry) || !up || rate < 1))
+      throw Error(
+        "strands gridXZ needs a cube, surfaceMask up and params.x >= 1",
+      );
     if (!draw) continue;
-    const [requested, h, up, far] = base.userData.glslShells as readonly [
-      number,
-      number,
-      boolean,
-      number,
-    ];
     const v = g.attributes.position.count,
       t = Math.ceil((g.index?.count ?? v) / 3);
     const n = batches
@@ -725,6 +749,108 @@ export function drawShells(
       lod.addLevel(child, 0);
       if (!g.boundingBox) g.computeBoundingBox();
       const bounds = g.boundingBox;
+      let blades: THREE.InstancedMesh | undefined;
+      let count = 0;
+      if (width && bounds) {
+        const scale = mesh.getWorldScale(new THREE.Vector3());
+        const x = Math.abs(scale.x),
+          y = Math.abs(scale.y),
+          z = Math.abs(scale.z);
+        const valid = [x, y, z, width / x, h / y, width / z].every(
+          (k) => Math.fround(k) > 0 && Number.isFinite(Math.fround(k)),
+        );
+        // Half-open bounds prevent two touching tiles from owning the
+        // same edge root (e.g. three cells across a unit cube).
+        const x0 = Math.ceil(bounds.min.x * x * rate - 0.5),
+          x1 = Math.ceil(bounds.max.x * x * rate - 0.5),
+          z0 = Math.ceil(bounds.min.z * z * rate - 0.5),
+          z1 = Math.ceil(bounds.max.z * z * rate - 0.5);
+        count = (x1 - x0) * (z1 - z0);
+        if (
+          !batches ||
+          !count ||
+          !valid ||
+          !(count <= roots && count * 2 <= triangles && count * 6 <= vertices)
+        ) {
+          warn(
+            "strands gridXZ: empty grid or scene budget exceeded (50000 roots), keeping shells",
+          );
+        } else {
+          batches--;
+          roots -= count;
+          triangles -= count * 2;
+          vertices -= count * 6;
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute(
+            "position",
+            new THREE.Float32BufferAttribute(
+              [
+                -width / x,
+                0,
+                0,
+                width / x,
+                0,
+                0,
+                0,
+                h / y,
+                0,
+                0,
+                0,
+                -width / z,
+                0,
+                0,
+                width / z,
+                0,
+                h / y,
+                0,
+              ],
+              3,
+            ),
+          );
+          geo.setAttribute(
+            "uv",
+            new THREE.Float32BufferAttribute(
+              [0, 0, 1, 0, 0.5, 1, 0, 0, 1, 0, 0.5, 1],
+              2,
+            ),
+          );
+          geo.setAttribute(
+            "normal",
+            new THREE.Float32BufferAttribute(
+              [0, 0, 1, 0, 0, 1, 0, 0, 1, -1, 0, 0, -1, 0, 0, -1, 0, 0],
+              3,
+            ),
+          );
+          const mat = copy.clone();
+          mat.side = THREE.DoubleSide;
+          applyGlsl(mat, shade, glslParamsOf(base), glslClock(group), true, [
+            1,
+            h,
+            { value: 1 },
+            true,
+          ]);
+          // Crossed triangles use the original grid centre throughout their height.
+          blades = new THREE.InstancedMesh(geo, mat, count);
+          const matrix = new THREE.Matrix4();
+          let i = 0;
+          for (let a = x0; a < x1; a++)
+            for (let b = z0; b < z1; b++)
+              blades.setMatrixAt(
+                i++,
+                matrix.makeTranslation(
+                  (a + 0.5) / (rate * x),
+                  bounds.max.y,
+                  (b + 0.5) / (rate * z),
+                ),
+              );
+          blades.frustumCulled = false;
+          blades.castShadow = child.castShadow;
+          blades.receiveShadow = child.receiveShadow;
+          attachCutoutShadows(blades, mat);
+          blades.count = 0;
+          lod.add(blades);
+        }
+      }
       const eye = new THREE.Vector3(),
         point = new THREE.Vector3(),
         inverse = new THREE.Matrix4();
@@ -739,7 +865,9 @@ export function drawShells(
         fade.value = 1 - THREE.MathUtils.smoothstep(d / far, 0.9, 1);
         // Keep the material in the render list even at zero instances. A
         // hidden first frame can change the shadow result on a later seek.
-        child.count = d < far ? n : 0;
+        const close = blades && d < near;
+        if (blades) blades.count = close ? count : 0;
+        child.count = !close && d < far ? n : 0;
       };
       mesh.add(lod);
     }
