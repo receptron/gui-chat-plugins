@@ -212,7 +212,30 @@ export function packStrings(
   if (script.includes(INFLATER))
     throw new Error(`the script has a ${INFLATER} of its own`);
 
+  // Frequently read property names can share the literal table. Give the
+  // shortest keys to the names that remove the most bytes. Only ordinary
+  // dot access is eligible, so optional chaining and private names survive.
   const table = new Map();
+  const keys = new Set();
+  if (compact) {
+    const counts = new Map();
+    function count(node) {
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        !node.questionDotToken &&
+        ts.isIdentifier(node.name) &&
+        node.name.text.length >= 7
+      )
+        counts.set(node.name.text, (counts.get(node.name.text) ?? 0) + 1);
+      ts.forEachChild(node, count);
+    }
+    count(file);
+    for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+      if ((key.length - 6) * n < key.length + 5 || kept.has(key)) continue;
+      keys.add(key);
+      table.set(key, table.size);
+    }
+  }
   const parts = [];
   let done = 0;
   const entry = (text) => {
@@ -221,6 +244,22 @@ export function packStrings(
     return compact ? `${name}.${shortKey(i)}` : `${name}[${i}]`;
   };
   function visit(node) {
+    if (
+      compact &&
+      ts.isIdentifier(node) &&
+      keys.has(node.text) &&
+      ts.isPropertyAccessExpression(node.parent) &&
+      node.parent.name === node &&
+      !node.parent.questionDotToken &&
+      script[node.getStart(file) - 1] === "."
+    ) {
+      parts.push(
+        script.slice(done, node.getStart(file) - 1),
+        `[${entry(node.text)}]`,
+      );
+      done = node.end;
+      return;
+    }
     if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
       node.end - node.getStart(file) >= least &&

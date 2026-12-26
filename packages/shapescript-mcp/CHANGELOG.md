@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.0
+
+View r45 supports indexed UV meshes, bundled M3D1 geometry and distance-based detail. Eligible pinned static parts carry bounds and per-level URLs. The View requests visible levels on demand and keeps the original imports in the source panel.
+
 ## 0.30.0
 
 Reassemble large imported scenes in the View from pinned public definitions. Check the result against the validated script before drawing so that a truncated transfer cannot be parsed as a model.

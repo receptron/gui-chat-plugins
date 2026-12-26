@@ -255,6 +255,7 @@ export type SceneNode =
   | { type: "model"; name: string; properties: ShapeProperties; line: number }
   | VrmNode
   | GroupNode
+  | LodNode
   | DetailNode
   | SeedNode
   | PathNode
@@ -404,6 +405,11 @@ export interface VrmMotionNode {
 /** `mesh { polygon { … } … }` — a mesh assembled from polygon values. */
 export interface MeshNode {
   type: "mesh";
+  indexed?: {
+    vertices: number[][];
+    faces: number[][];
+    properties: ShapeProperties;
+  };
   children: SceneNode[];
 }
 
@@ -1599,6 +1605,13 @@ export interface TextNode {
   font?: Expression;
   /** 1-based line of the block's `font` line. */
   fontLine?: number;
+}
+
+export interface LodNode {
+  type: "lod";
+  line: number;
+  children: GroupNode[];
+  distances: Expression[];
 }
 
 export interface GroupNode {

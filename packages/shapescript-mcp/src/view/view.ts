@@ -129,7 +129,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.30.0" },
+  { name: "shapescript-view", version: "0.31.0" },
   {},
   { autoResize: true },
 );
@@ -530,7 +530,7 @@ function headline(shape: Shape, summary: string): void {
     }
     light.setAttribute("aria-pressed", String(studio));
   };
-  buttons.append(see, ...(avatar ? [] : [get]));
+  buttons.append(see, ...(avatar || shape.stream ? [] : [get]));
   const info = shape.publish;
   if (!page && !shape.url && info && summary) {
     const publish = el("button", "publish", "Publish");
@@ -809,7 +809,7 @@ function transport(
   gif.title = `A silent looping GIF of the first ${GIF_MAX_SECONDS} seconds`;
   gif.onclick = () => void capture("GIF", makeGif);
   save.append(gif);
-  row.append(save);
+  if (!shown?.stream) row.append(save);
   if (capturing) row.inert = true;
   holder.after(row);
   if (dialogue?.speech === "device") {
@@ -1328,10 +1328,35 @@ function put(
     stage.fonts(faces);
     stage.supply(shape.textures, shape.models);
     stage.voice(sound.voiced);
-    const drawn = stage.draw(shape.script, shape.camera, shape.time, vrm);
+    const drawn = stage.draw(
+      shape.script,
+      shape.camera,
+      shape.time,
+      vrm,
+      false,
+      shape.stream
+        ? {
+            plan: shape.stream,
+            status(summary) {
+              if (shown?.stream !== shape.stream) return;
+              summaryShown = summary;
+              const label = bar.querySelector("#summary");
+              if (label)
+                label.textContent =
+                  summary + " · CC BY 4.0 " + partCredits(shape).join(", ");
+            },
+            error(message) {
+              if (shown?.stream === shape.stream) tell(message, true);
+            },
+          }
+        : undefined,
+    );
     surfaced = drawn.report.triangles > 0;
     transport(drawn.playback, drawn.jingle, drawn.dialogue);
-    headline(shape, summarizeShapeReport(drawn.report));
+    headline(
+      shape,
+      shape.stream ? "Loading parts…" : summarizeShapeReport(drawn.report),
+    );
     credit(files);
     const skipped = drawn.skipped.map((message) =>
       message.replace(
@@ -1442,6 +1467,7 @@ const shapeIn = (
   return typeof shape.script === "string" && shape.script.trim() !== ""
     ? {
         script: shape.script,
+        ...(shape.stream ? { stream: shape.stream } : {}),
         ...(typeof shape.draft === "string" &&
         /^[a-zA-Z0-9]{12}$/.test(shape.draft)
           ? { draft: shape.draft }

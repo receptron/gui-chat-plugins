@@ -19,6 +19,8 @@ Moved here from MulmoClaude in 8.0.0: it was `@mulmoclaude/shapescript-plugin` u
 same code and tools. MulmoClaude and MulmoTerminal are its hosts today; MulmoChat and MulmoGlass
 don't use it yet.
 
+See [Indexed meshes, LOD and streaming tiles](docs/tiles.md) for UV coordinates, portable geometry, CityGML conversion, camera paths and offline tile movies.
+
 ## What a host provides
 
 Everything reaches the host through gui-chat-protocol's context. Beyond `files.artifacts`, three

@@ -191,13 +191,13 @@ export async function answer(
     // withdrawn part must never turn into a private asset URL or a later version.
     if (draft.source && /\bimport\b/.test(draft.source)) {
       try {
-        const partMaps = await draftPartMaps(
+        const assets = await draftPartMaps(
           rest.db,
           (origin ?? new URL(request.url).origin).replace(/\/$/, ""),
           draft.source,
           draft.script,
         );
-        if (partMaps) return Response.json({ ...draft, partMaps }, { headers });
+        if (assets) return Response.json({ ...draft, ...assets }, { headers });
       } catch {
         return new Response(null, { status: 404, headers });
       }

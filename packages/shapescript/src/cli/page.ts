@@ -755,3 +755,6 @@ const page: MulmoPage = {
 // (A test reads `drawStatsOf` in Node, where there is no window.)
 if (typeof window !== "undefined")
   (window as unknown as { mulmo3d: MulmoPage }).mulmo3d = page;
+
+import { startTiles } from "./tilePage";
+if (typeof document !== "undefined") startTiles();

@@ -8,6 +8,7 @@ import { sameTextures } from "../textures";
  *  where to look at it from, in place of the fitted view: the server sends
  *  none, a host comparing pictures with another viewer's may. */
 export type Shape = {
+  stream?: import("../parts").StreamPlan;
   /** Private playback also when the View cannot offer publication. */
   draft?: string;
   mapsUrl?: string;
@@ -53,6 +54,7 @@ export const sameViewpoint = (
  *  is not part of the drawing.) */
 export const sameDrawing = (a: Shape, b: Shape): boolean =>
   a.modelUrl === b.modelUrl &&
+  JSON.stringify(a.stream) === JSON.stringify(b.stream) &&
   a.script === b.script &&
   a.source === b.source &&
   a.title === b.title &&

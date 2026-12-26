@@ -1,0 +1,138 @@
+# Indexed geometry and distance-based rendering
+
+Use an indexed mesh to share vertices across triangles and place a whole texture atlas on a surface. Use an in-scene `lod` block for alternatives small enough to load together. For a neighbourhood, a forest or a survey larger than the display budget, the CLI can make a separate HTML viewer from a tile manifest.
+
+## A mesh with UVs
+
+Save this as `wall.shape` to try the built-in grid.
+
+```shapescript
+mesh {
+  texture "test-pattern"
+  vertices {
+    -1 -1 0 0 0
+    1 -1 0 1 0
+    1 1 0 1 1
+    -1 1 0 0 1
+  }
+  faces {
+    0 1 2
+    0 2 3
+  }
+}
+```
+
+Each vertex row gives X, Y, Z, U, V as finite numbers. UVs run from 0 to 1, with (0,0) at the lower left. Each face gives three zero-based indices in counterclockwise order when seen from the front. Keep each row on its own line. Duplicate a position when adjacent faces use different UVs. Leave gutters around each atlas region to reduce bleeding during filtering. A mesh can use polygon faces, indexed rows or a binary asset. Choose one representation per mesh.
+
+To use a PNG, change the texture name to `texture.png` and pass `--texture texture.png=wall.png` to each check and render. The name in the script is a slot. Code in the model cannot fetch the file.
+
+## Compact geometry and portable parts
+
+Save this as `building.shape` after generating an M3D1 file and atlas.
+
+```shapescript
+export define Building {
+  mesh {
+    texture "texture.png"
+    geometry "wall.bin"
+  }
+}
+Building
+```
+
+```sh
+mulmo3d check building.shape --geometry wall.bin=city/wall.bin --texture texture.png=city/texture.png --bundle-geometry portable.shape
+mulmo3d render portable.shape --texture texture.png=city/texture.png -o preview.png
+```
+
+Repeat `--geometry NAME=PATH` for each file. The CLI resolves paths from the current working directory. On a successful check, `--bundle-geometry` writes a new script with the supplied geometry references replaced by `"m3d1:…"` base64 strings. The PNG stays separate. For a reusable textured part, use `texture.png` and supply the actual map through the normal authenticated sharing workflow. Get permission before sharing. A separately stored local binary path will not work for another user. MCP input still has a 200,000-byte limit including the base64. Split a large part or use the tile viewer locally.
+
+### M3D1 layout
+
+Integers and floats are little-endian. No padding, trailing bytes or compression.
+
+| Offset in bytes | Contents                                                   |
+| --------------- | ---------------------------------------------------------- |
+| 0               | Four ASCII bytes `M3D1`                                    |
+| 4               | Vertex count N, uint32, at least 3                         |
+| 8               | Triangle count M, uint32, at least 1                       |
+| 12              | N records of five float32 values X Y Z U V                 |
+| 12 + 20N        | M records of three uint32 vertex indices, each less than N |
+
+The total length is 12 + 20N + 12M bytes, at most 16 MiB per file. Use a local origin to retain precision. See [the offline CityGML tools](../scripts/citygml.md) for creating these files and atlases from supported PLATEAU polygons or mapping a registered aerial image onto ground triangles.
+
+## An alternative inside a scene
+
+```shapescript
+lod {
+  near 150 { cube { size 2 } }
+  medium 500 { sphere { size 2 } }
+  far {}
+}
+```
+
+At zoom 1 the camera distance is measured to the centre of the near geometry in scene units. From 150 the medium model appears. At 500 the empty far block hides the model. Omit the medium block for a single transition. The levels share placement. All variants are constructed and count toward model and texture limits.
+
+## A separate streaming viewer
+
+Save a manifest as `tiles.json`. Here is a minimal example with a four-second camera track. The bounds cover a building at the origin. The near file can contain the mesh from `building.shape` above, with vertices already in world coordinates. For `far.shape` use `cube { size 2 }` or another static proxy in the same place.
+
+```json
+{
+  "title": "Harbour",
+  "credits": "Add the data and imagery credits here",
+  "camera": "camera {\n key 0 position -9 5 12 target 0 0 0 fov .21\n key 4 position 2 2 5 target 0 0 0 fov .21\n}",
+  "duration": 4,
+  "tiles": [
+    {
+      "id": "tower",
+      "bounds": [-1, -1, -1, 1, 1, 1],
+      "levels": [
+        {
+          "until": 10,
+          "script": "building.shape",
+          "geometry": { "wall.bin": "wall.bin" },
+          "textures": {
+            "texture.png": {
+              "file": "atlas.png",
+              "width": 1024,
+              "height": 1024
+            }
+          }
+        },
+        { "script": "far.shape" }
+      ]
+    }
+  ]
+}
+```
+
+- Each unique ID owns one world-space box [minX, minY, minZ, maxX, maxY, maxZ]. Include every level in this box. Bounds control visibility and distance. They do not reposition geometry.
+- Levels run from near to far. Use strictly increasing positive `until` distances. Omit the last threshold for unlimited visibility or set it for a cutoff. Distances are measured to the closest point of each box. Prefer a cheap final level without images.
+- Use relative files inside the manifest directory, with ASCII letters, digits, dots, underscores or hyphens in each path segment. Do not use remote URLs, parent paths or paths through symlinks outside the directory. Specify exact PNG dimensions. Each tile script must be static and self-contained, with assets declared per level. Resolve public parts before packaging.
+- Each level supports 200,000 bytes of UTF-8 script, a total of 16 MiB of named geometry files, and up to 4,000,000 bytes per PNG. Keep PNGs at most 2,048 pixels on each side. The stream reserves up to 128 MiB of decoded RGBA across selected levels. This is a texture budget, not a process memory bound.
+- Visible boxes take priority, nearest first. If a level would exceed the budget, the viewer tries coarser choices. Interactive playback accounts for mipmaps, uses 10% hysteresis around distance thresholds and looks 2.5 seconds ahead for prefetching. A tile without an affordable level can disappear.
+- The optional camera is a single Mulmo3DScript `camera` block as a JSON string. Supply positive `duration` in seconds. Use explicit positions and targets. Play, pause and drag the time slider to review the move. Orbiting or selecting a preset leaves the path. Play or seek to return to it. Without a camera the normal orbit controls and presets still work.
+
+```sh
+mulmo3d tiles tiles.json
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [the local viewer](http://127.0.0.1:8000/) from the same directory. The generated `index.html` reads assets over HTTP as needed. For a portable offline file, use the following command.
+
+```sh
+mulmo3d tiles tiles.json --standalone
+```
+
+The resulting `standalone.html` embeds all assets, up to 128 MiB of distinct input files before base64 encoding. It still decodes levels on demand. It does not reduce the download size of the entire collection. Generating either page requires a fresh output filename.
+
+### Optional silent MP4
+
+Only export a movie when a file is requested. Use the standalone page with a camera track, Puppeteer, Chromium with WebGL 2, and ffmpeg on PATH.
+
+```sh
+mulmo3d tile-movie standalone.html -o harbour.mp4 --fps 24 --width 1280 --height 720
+```
+
+The command reads only the embedded data and runs its own viewer with external requests disabled. The film camera evaluates each frame at i / fps, starting at zero, for ceil(duration × fps) frames. It waits for selected visible levels, excludes controls and uses exact thresholds without interactive history or speculative loading. Budget choices can differ from interactive playback. Duration is at most 300 seconds. Frame rate is 1 to 60. Dimensions must be even and between 16 and 4096. Choose a new MP4 path.

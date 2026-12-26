@@ -1,3 +1,4 @@
+import { streamParts, type StreamView } from "./stream";
 import { castVoice } from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
 // lights (those of the plugin's View, so a model looks the same in both).
@@ -109,6 +110,7 @@ export interface Stage {
     vrm?: VrmLibrary,
     /** The model on screen built again: the user's view of it is kept. */
     again?: boolean,
+    stream?: StreamView,
   ): Drawn;
   /** The speech made of `yomi` lines, for the models drawn from now on. */
   voice(audio: ReadonlyMap<string, Uint8Array>): void;
@@ -207,8 +209,10 @@ export function makeStage(holder: HTMLElement): Stage {
   /** True while a frame's samples are drawn: the camera they move asks for
    *  no frame of its own. */
   let sampling = false;
+  let streamed: ReturnType<typeof streamParts> | undefined;
   const renderScene = () => {
     detail?.(camera.position);
+    streamed?.update(camera, playback?.playing ? playback.time : undefined);
     if (fx && shutter && playback) {
       const time = playback.time;
       sampling = true;
@@ -244,6 +248,8 @@ export function makeStage(holder: HTMLElement): Stage {
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
     if (!model) return;
+    streamed?.dispose();
+    streamed = undefined;
     release(titles);
     titles.clear();
     labels.length = 0;
@@ -328,7 +334,7 @@ export function makeStage(holder: HTMLElement): Stage {
     voice(audio) {
       voiced = audio;
     },
-    draw(script, home, time, vrm, again) {
+    draw(script, home, time, vrm, again, stream) {
       let group: ReturnType<typeof astToThreeJS>;
       try {
         group = astToThreeJS(parseShapeScript(script), {
@@ -354,8 +360,11 @@ export function makeStage(holder: HTMLElement): Stage {
       const reach = motion?.room ?? null;
       display = createModelDisplay(group);
       detail = surveyLOD(group);
-      scene.add(display.object);
       const info = sceneInfoOf(group);
+      if (stream) {
+        streamed = streamParts(stream, redraw, group, info.camera ?? undefined);
+        scene.add(streamed.root);
+      } else scene.add(display.object);
       lettering = info.overlays ?? [];
       for (const c of lettering) {
         // Each sprite (a title, a unit of one, a shape, a bar) once:
@@ -470,7 +479,12 @@ export function makeStage(holder: HTMLElement): Stage {
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
       lighting.setScript(info.lights ?? (vrm ? TOON_LIGHTS : null));
-      lighting.setSubject(group, display.object, reach, motion?.poses);
+      lighting.setSubject(
+        group,
+        streamed?.root ?? display.object,
+        reach,
+        motion?.poses,
+      );
       playback = createModelPlayback(
         display,
         time === undefined

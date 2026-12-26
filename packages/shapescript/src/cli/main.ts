@@ -13,6 +13,8 @@
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { tileMovie } from "./tileMovie";
+import { tilePage } from "./tiles";
 import { spawn as spawnProcess } from "node:child_process";
 import { constants, realpathSync, rmSync } from "node:fs";
 import {
@@ -31,6 +33,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
+import { bindGeometry } from "../shapescript/parser";
+import {
+  geometryLiteral,
+  MAX_GEOMETRY_BYTES,
+} from "../shapescript/binaryGeometry";
 import { stageCutTimes } from "../shapescript/stage";
 import type { Survey } from "../shapescript/survey";
 import { MAX_TEXTURE_BYTES, type TextureAssets } from "../shapescript/textures";
@@ -242,6 +249,17 @@ async function readScene(
   }
   if (expectedHash && sha256(script) !== expectedHash)
     throw new CliError("the winning script has changed since it was reviewed");
+  if (options.geometries) {
+    const files = new Map<string, string>();
+    for (const [name, shown] of Object.entries(options.geometries)) {
+      const file = path.resolve(cwd, shown);
+      const info = await stat(file);
+      if (!info.isFile() || info.size > MAX_GEOMETRY_BYTES)
+        throw new CliError("Invalid or oversized --geometry " + name);
+      files.set(name, geometryLiteral(await readFile(file)));
+    }
+    script = bindGeometry(script, files);
+  }
   const linked = await linkImports(
     script,
     deps,
@@ -343,6 +361,18 @@ async function check(
     scene.textures,
     scene.terrain,
   );
+  if (result.ok && options.bundleGeometry) {
+    const bytes = new TextEncoder().encode(scene.source);
+    if (bytes.length > 200_000)
+      deps.stderr(
+        "warning: bundled source exceeds the 200000-byte MCP input limit. Split the part into smaller tiles.\n",
+      );
+    await writeNew(
+      path.resolve(deps.cwd, options.bundleGeometry),
+      options.bundleGeometry,
+      bytes,
+    );
+  }
   if (options.json)
     deps.stdout(
       `${JSON.stringify(
@@ -1201,6 +1231,18 @@ export async function run(
   let options: CliOptions | undefined;
   try {
     const [word] = argv;
+    if (
+      word === "tile-movie" &&
+      !argv.includes("--help") &&
+      !argv.includes("-h")
+    ) {
+      deps.stdout((await tileMovie(argv, deps.cwd)) + "\n");
+      return 0;
+    }
+    if (word === "tiles" && !argv.includes("--help") && !argv.includes("-h")) {
+      deps.stdout((await tilePage(argv, deps.cwd)) + "\n");
+      return 0;
+    }
     // (Asked for help, a group's line is answered with this help too.)
     if (
       isGroupCommand(word) &&

@@ -21,6 +21,9 @@ import type { Inspection, Pass } from "./passData";
 
 /** The page's script: put here by the command's build (esbuild `define`). */
 declare const __MULMO_PAGE__: string;
+export function browserBundle() {
+  return __MULMO_PAGE__;
+}
 
 type Puppeteer = typeof import("puppeteer");
 type Browser = Awaited<ReturnType<Puppeteer["launch"]>>;
@@ -316,7 +319,7 @@ async function openPage(browser: Browser): Promise<Page | null> {
         : url === `${ORIGIN}/page.js`
           ? {
               contentType: "text/javascript; charset=utf-8",
-              body: __MULMO_PAGE__,
+              body: browserBundle(),
             }
           : null;
     // (A request of a page already closed rejects: nothing to do.)
