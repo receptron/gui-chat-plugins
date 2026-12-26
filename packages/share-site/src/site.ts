@@ -20,6 +20,7 @@ import {
 } from "@gui-chat-plugin/mcp-site";
 import {
   serve,
+  draftPartMaps,
   shapeKind,
   partsCatalog,
   PARTS_API,
@@ -186,6 +187,21 @@ export async function answer(
     const draft = await loadDraft(rest.db, user, kind, movie[1]);
     if (typeof draft === "string" || user.blocked)
       return new Response(null, { status: 404, headers });
+    // Resolve public pinned maps only after checking draft ownership. A
+    // withdrawn part must never turn into a private asset URL or a later version.
+    if (draft.source && /\bimport\b/.test(draft.source)) {
+      try {
+        const partMaps = await draftPartMaps(
+          rest.db,
+          (origin ?? new URL(request.url).origin).replace(/\/$/, ""),
+          draft.source,
+          draft.script,
+        );
+        if (partMaps) return Response.json({ ...draft, partMaps }, { headers });
+      } catch {
+        return new Response(null, { status: 404, headers });
+      }
+    }
     return Response.json(draft, { headers });
   }
   // The part catalog, for a reader that is no MCP host (the Mulmo3D CLI):

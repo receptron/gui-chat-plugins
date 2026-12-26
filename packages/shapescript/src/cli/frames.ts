@@ -31,8 +31,7 @@ export interface FramesOptions {
   width: number;
   height: number;
   fonts?: FontFaces;
-  /** `texture.png`, as a PNG data URL: an imported part's picture. */
-  texture?: string;
+  texture?: PageJob["texture"];
   /** The survey a `terrain` block draws. */
   terrain?: Survey;
   /** Told what the engine skipped or could not draw (a `texture` with no

@@ -52,6 +52,10 @@ import {
 } from "../ani";
 import {
   loadMapAsset,
+  loadPartMaps,
+  loadMapsBundle,
+  MAP_BUDGET,
+  pixelBytes,
   type MapAsset,
   loadMapInput,
   mapData,
@@ -103,8 +107,10 @@ const pageIn = (): Page | null => {
     const key = (kept.asset as { textureKey?: string } | undefined)?.textureKey;
     if (key && /\.(glb|zip)$/.test(key))
       kept.modelUrl = location.origin + "/api/textures/" + kept.id + "/" + key;
+    else if (key?.endsWith(".maps"))
+      kept.mapsUrl = location.origin + "/api/textures/" + kept.id + "/" + key;
     else if (key) kept.mapAsset = sharedMap(location.origin, kept.id, key);
-    const textures = texturesIn(kept.asset);
+    const textures = key ? undefined : texturesIn(kept.asset);
     if (textures) kept.textures = textures;
     delete kept.asset;
     return typeof kept.script === "string" && typeof kept.id === "string"
@@ -122,7 +128,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.27.0" },
+  { name: "shapescript-view", version: "0.28.0" },
   {},
   { autoResize: true },
 );
@@ -587,7 +593,12 @@ function headline(shape: Shape, summary: string): void {
     buttons.append(full);
   }
   const map = shape.textures?.["texture.png"];
-  const resolution = map?.width ? `Map ${map.width} × ${map.height} · ` : "";
+  const resolution =
+    shape.partMaps || shape.mapsUrl
+      ? Object.keys(shape.textures ?? {}).length + " maps · "
+      : map?.width
+        ? `Map ${map.width} × ${map.height} · `
+        : "";
   const credits = partCredits(shape);
   bar.replaceChildren(
     el("span", "title", shape.title),
@@ -1361,6 +1372,7 @@ function show(shape: Shape): void {
     // (The same model, now shared: only its bar changes.)
     if (
       shown.url !== shape.url ||
+      shown.draft !== shape.draft ||
       shown.publish?.draft !== shape.publish?.draft ||
       shown.publish?.textureId !== shape.publish?.textureId ||
       !!shown.publish !== !!shape.publish
@@ -1429,6 +1441,10 @@ const shapeIn = (
   return typeof shape.script === "string" && shape.script.trim() !== ""
     ? {
         script: shape.script,
+        ...(typeof shape.draft === "string" &&
+        /^[a-zA-Z0-9]{12}$/.test(shape.draft)
+          ? { draft: shape.draft }
+          : {}),
         ...(typeof shape.source === "string" ? { source: shape.source } : {}),
         title:
           typeof shape.title === "string" && shape.title.trim()
@@ -1467,7 +1483,7 @@ let askedData: unknown;
 
 let delivery = 0;
 let loading:
-  | { id: string; data: unknown; promise: ReturnType<typeof loadMapFile> }
+  | { id: string; data: unknown; promise: ReturnType<typeof loadMapsBundle> }
   | undefined;
 
 let modelLoad:
@@ -1524,11 +1540,15 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
     );
   }
   const {
+    mapsUrl,
+    partMaps,
     mapFile: ref,
     mapInput,
     mapAsset,
     mapTrace,
   } = value as {
+    mapsUrl?: string;
+    partMaps?: Shape["partMaps"];
     mapAsset?: MapAsset;
     mapInput?: MapInput;
     mapFile?: MapFile;
@@ -1539,15 +1559,18 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
       ? mapTrace
       : "untracked";
   const map = shape.textures?.["texture.png"];
-  const route = mapAsset
-    ? "upload"
-    : mapInput
-      ? "base64"
-      : ref
-        ? "mapFile"
-        : map
-          ? "inline"
-          : "missing";
+  const route =
+    mapsUrl || partMaps
+      ? "parts"
+      : mapAsset
+        ? "upload"
+        : mapInput
+          ? "base64"
+          : ref
+            ? "mapFile"
+            : map
+              ? "inline"
+              : "missing";
   const label = "r" + VIEW_REVISION + " " + trace + " " + source + " " + route;
   const log = (stage: string, bytes?: number) =>
     console.info("[ShapeScript texture]", {
@@ -1567,7 +1590,7 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
     log("received");
   const info = (value as Shape).publish;
   if (info && !page && !shape.url) shape.publish = { ...info };
-  if (!mapAsset && !ref && !mapInput) {
+  if (!mapsUrl && !partMaps && !mapAsset && !ref && !mapInput) {
     loading = undefined;
     if (map?.width === 0 || (!map && mapTrace)) {
       const problem = map ? reason : "no-map-metadata";
@@ -1590,22 +1613,45 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
     ready(shape);
     return true;
   }
-  const data = mapInput
-    ? source === "bridge"
-      ? (mapData(bridge()?.toolInput) ?? askedData)
-      : (askedData ?? mapData(bridge()?.toolInput))
-    : undefined;
+  const data =
+    !partMaps?.["texture.png"] && mapInput
+      ? source === "bridge"
+        ? (mapData(bridge()?.toolInput) ?? askedData)
+        : (askedData ?? mapData(bridge()?.toolInput))
+      : undefined;
   if (shape.publish) {
     if (ref) shape.publish.fileId = ref.fileId;
     if (mapInput && typeof data === "string") shape.publish.base64 = data;
   }
-  const id = JSON.stringify(
-    mapAsset
-      ? ["upload", mapAsset]
-      : mapInput
-        ? ["input", mapInput.checksum, mapInput.width, mapInput.height]
-        : ["file", ref?.fileId, ref?.width, ref?.height],
-  );
+  const budget = MAP_BUDGET - pixelBytes(shape.textures);
+  const id = JSON.stringify([
+    mapsUrl,
+    partMaps,
+    budget,
+    mapAsset,
+    mapInput,
+    ref,
+  ]);
+  async function load() {
+    if (mapsUrl) {
+      const textures = await loadMapsBundle(mapsUrl);
+      if (pixelBytes(textures) > budget) throw Error("Texture budget exceeded");
+      return textures;
+    }
+    const single = partMaps?.["texture.png"]
+      ? undefined
+      : mapAsset
+        ? await loadMapAsset(mapAsset)
+        : mapInput
+          ? await loadMapInput(mapInput, data)
+          : ref
+            ? await loadMapFile(ref, bridge(), fetch, log)
+            : undefined;
+    const remaining = budget - (single?.data.byteLength ?? 0);
+    if (remaining < 0) throw Error("Texture budget exceeded");
+    const maps = partMaps ? await loadPartMaps(partMaps, remaining) : {};
+    return single ? { ...maps, "texture.png": single } : maps;
+  }
   if (loading?.id !== id || loading.data !== data) {
     dismissPublish();
     if (!shown) say("Loading original texture…");
@@ -1614,23 +1660,19 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
     loading = {
       id,
       data,
-      promise: mapAsset
-        ? loadMapAsset(mapAsset)
-        : mapInput
-          ? loadMapInput(mapInput, data)
-          : ref
-            ? loadMapFile(ref, bridge(), fetch, log)
-            : Promise.reject(Error("Missing texture reference")),
+      promise: load(),
     };
   }
   void loading.promise.then(
-    (map) => {
+    (maps) => {
       if (mine !== delivery) return log("superseded");
-      log("validated", map.data.byteLength);
+      log("validated", pixelBytes(maps));
       ready({
         ...shape,
-        ...(mapAsset ? { mapAsset } : {}),
-        textures: { ...shape.textures, "texture.png": map },
+        ...(mapsUrl ? { mapsUrl } : {}),
+        ...(partMaps ? { partMaps } : {}),
+        ...(mapAsset && !partMaps?.["texture.png"] ? { mapAsset } : {}),
+        textures: { ...shape.textures, ...maps },
       });
     },
     (error) => {
@@ -1896,7 +1938,8 @@ if (standalone) {
 } else if (page) {
   // A page of its own: no host to wait for.
   document.body.dataset.page = "";
-  if (page.mapAsset || page.modelUrl) displayResult(page, "shared");
+  if (page.mapsUrl || page.partMaps || page.mapAsset || page.modelUrl)
+    displayResult(page, "shared");
   else show(page);
   foot(page);
 } else {

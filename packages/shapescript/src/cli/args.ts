@@ -107,6 +107,7 @@ export interface CliOptions {
   fonts?: string;
   /** A local terrain ZIP, for a script's own `terrain` block. */
   terrain?: string;
+  textures?: Record<string, string>;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
   /** render --pass depth: the depths its greys are spread between. */
@@ -245,6 +246,10 @@ Options:
   --reason <text>      verdict: why, in the reviewer's words.
   --subject <name>     analyze-motion: the named object to report.
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
+  --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
+                       Repeat for different names. Each PNG is at most 4 MB,
+                       2048 per side and 3 million pixels. The 32 MiB decoded
+                       budget includes all imported pictures.
   --terrain <file.zip> A local terrain ZIP (height.f32, surface.u8 and
                        terrain.json), for the script's own terrain { … }: at
                        most 12 MB. Not with an imported terrain part, which
@@ -269,7 +274,9 @@ Options:
 
 A script's import "author/slug@1.0" as Alias lines are resolved before any
 command reads it: each part is fetched once from share.mulmocast.com and kept
-in MULMO3D_CACHE_DIR, or this user's cache directory. A terrain part's survey
+in MULMO3D_CACHE_DIR, or this user's cache directory. Imported parts can
+each bring a different PNG, up to 32 MiB of decoded pixels together. A
+terrain part cannot share a scene with a textured part. Its survey
 (a ZIP) is fetched and kept with it. A script with no import asks nothing of
 the network, and --offline never does.
 
@@ -317,6 +324,7 @@ const VALUED: Record<string, readonly Command[]> = {
   height: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
   fonts: SCENES,
   terrain: SCENES,
+  texture: SCENES,
   pass: ["render"],
   "depth-range": ["render"],
 };
@@ -459,6 +467,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     );
   const values = new Map<string, string>();
   const flags = new Set<string>();
+  const textures = new Map<string, string>();
   const files: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i] as string;
@@ -480,7 +489,21 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       const value = inline ?? rest[++i];
       if (value === undefined || value === "")
         throw new UsageError(`--${name} needs a value`);
-      values.set(name, value);
+      if (name === "texture") {
+        const split = value.indexOf("="),
+          slot = value.slice(0, split);
+        if (
+          split < 1 ||
+          split === value.length - 1 ||
+          !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(slot)
+        )
+          throw new UsageError(
+            "--texture needs NAME=PATH (a name of up to 64 letters, digits, spaces, . _ - starting with a letter or digit)",
+          );
+        if (textures.has(slot))
+          throw new UsageError("--texture " + slot + " is given twice");
+        textures.set(slot, value.slice(split + 1));
+      } else values.set(name, value);
       continue;
     }
     if (word.startsWith("-") && word !== "-")
@@ -533,6 +556,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   };
   const review = REVIEWS.includes(command);
   if (review) [options.width, options.height] = DEFAULT_TILE;
+  if (textures.size) options.textures = Object.fromEntries(textures);
   const fonts = text("fonts");
   if (fonts !== undefined) options.fonts = fonts;
   const terrain = text("terrain");

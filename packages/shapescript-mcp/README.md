@@ -501,7 +501,7 @@ and synthesizes nothing.
 
 - **Limits** are 3 lines per call and 40 words per line. A word can have 48 text characters and
   64 reading characters. A line can have 80 text characters and 120 reading characters.
-  Exclude double quotes, backslashes and control characters. A model is at most 200,000 bytes, which holds about 9 seconds of recording; plans are far smaller, and are held to 12 s a line and 40 s a model.
+  Exclude double quotes, backslashes and control characters. The original source is at most 200,000 bytes, which holds about 9 seconds of recording; plans are far smaller, and are held to 12 s a line and 40 s a model.
 - **Privacy**: only words and accents or inline YomiScript are sent to the YomiScript service
   at share.mulmocast.com. A plan's sound is made in the viewer's page; a recording's, by the
   renderer with the service's player page. Either is part of the
@@ -788,21 +788,13 @@ bundled avatar's, which are asked for by themselves.
 
 `McpEnv.textures` are the pictures a script's `texture "name"` may draw, by name:
 pixels the deployment holds in memory (`{ width, height, data }`, RGBA bytes from the top row;
-the plugin's README, "Textures", says what is drawn and how). A script reaches no other picture:
-the server and the view read no file and fetch nothing for one (the one fetch the server makes is a
-host's own `frontImage` / `sideImage` file, below), and a name with no picture is on
-the `Not rendered` line and drawn in the shape's colour. The engine's generated `test-pattern`
-needs no deployment. The pictures a shown model draws go to the view inside the tool's answer
-(`_meta.shape.textures`, base64), up to `MOST_VIEW_TEXTURE_BYTES` of pixels a model (4 MiB, four
-512 × 512 pictures) plus a separate 12,000,000-byte allowance for texture.png; one past that stays behind (its name goes with `null`), is said so on the
-`Not rendered` line, is not among the textures the answer says the view draws, and its shape is
-in its colour in the view. That holds for a deployment's own `test-pattern` too: one that is too
-large, or that the engine cannot draw, is in the colour in the view, not in the generated grid.
-The view reads what it is sent as a stranger's: a picture's stated size is checked, and counted
-against the same budgets, before any of
-it is decoded. A model told again is built again when its pictures' pixels or its camera differ,
-not only its script. The downloads show the plain colour (no export carries a picture). A shared model's page is
-given no pictures: there only `test-pattern` is drawn, and any other texture is reported.
+the plugin's README, "Textures", says what is drawn and how). Texture names never
+authorize file or network access. The generated `test-pattern` needs no deployment.
+The view checks dimensions and pixel budgets before decoding. Ordinary inline pictures
+use up to 4 MiB (`MOST_VIEW_TEXTURE_BYTES`). Explicit surface maps and imported part
+images count toward the 32 MiB combined budget described under [Surface maps](#surface-maps).
+A missing ordinary texture is reported and the shape uses its colour. Mesh downloads
+do not bake these maps. A shared page loads the published maps from permanent storage.
 
 The view is declared both ways: the MCP Apps fields (`_meta.ui.resourceUri`, `_meta.ui.csp`) and
 ChatGPT's own keys (`openai/outputTemplate`, `openai/widgetCSP`, `openai/widgetDomain`,
@@ -956,12 +948,47 @@ resource identifier. If you switch URLs, authorize the new connection separately
 
 ## Surface maps
 
+### Multiple PNGs in one scene (MCP 0.28.0+, CLI 8.42.0+)
+
+Give each surface a name in the script, such as `cube { texture "wall.png" }`
+and `sphere { texture "globe.png" }`. Preview the same file locally with
+`mulmo3d render scene.shape --texture wall.png=wall.png --texture globe.png=earth.png -o preview.png`.
+Repeat `--texture NAME=PATH` for every local PNG on each CLI invocation.
+For `check_shapescript`, `present_shapescript` and an authorized `share_shapescript`,
+include this field with the actual PNG bytes encoded as Base64:
+
+```json
+{
+  "textures": [
+    { "name": "wall.png", "data": "<wall PNG base64>", "surface": true },
+    { "name": "globe.png", "data": "<earth PNG base64>", "surface": true }
+  ]
+}
+```
+
+Use distinct names of up to 64 ASCII letters, digits, spaces, dots, hyphens
+or underscores, starting with a letter or digit. Set `surface: true` on each
+named map so it retains its resolution and can be shared. Every supplied map
+must be used. Send local images again when sharing a draft. Pinned imports
+bring their own images automatically. The view receives those links in
+`_meta.shape.partMaps` when multiple maps are used. Sharing stores a permanent
+`.maps` bundle of the decoded pixels, available via `_meta.shape.mapsUrl` when
+the work is reopened. Obtain permission to publish all included images.
+
+Each surface PNG is limited to 4,000,000 bytes, 2048 pixels per side and
+3,000,000 pixels. The combined decoded RGBA limit is **32 MiB** including
+imported images. Eight 1024 × 1024 images fill this budget. The request
+body limit also applies to Base64 text. For many buildings, publish each
+textured part separately and import its pinned version in the scene.
+
+### Single default map
+
 On the hosted site, sign in and call `upload_texture` once. Pass the generated
 or attached file as `image` (ChatGPT fills `download_url` and may include
 `file_id`). PNG, JPEG and WebP are accepted. A client without file support
 can send a PNG in `base64` instead. Use only one input. The server checks
 the image at full resolution and returns `texture_id`, width, height and TTL.
-Pass that ID as `texture_id` to check, render, present and, with permission,
+Pass that ID as `texture_id` to check, present and, with permission,
 share, even with a draft. The script uses `texture "texture.png"`.
 
 View r32 reads the original-size PNG via an expiring bearer link in
@@ -971,12 +998,11 @@ it private. Only the uploader can reuse the ID. An expired preview requires
 a new upload. Shared pages keep their own pixels independently of this link.
 
 For older clients, pass a generated or attached PNG as `textures: [{name: "texture.png", data: "<PNG base64>"}]` or as a host file via `textureImage` on each call to `check_shapescript`,
-`present_shapescript` or `render_frames`. Use `texture "texture.png"` inside a shape.
+`present_shapescript` or an authorized `share_shapescript`. Use `texture "texture.png"` inside a shape.
 For Earth, generate a flat 2:1 equirectangular map, north up, with matching edges.
-Other shapes use triplanar projection. The file is limited to 4,000,000 bytes and uses
-the same host, pixel, and picture count restrictions as character images. The interactive
+Other shapes use triplanar projection. The surface map limits above apply. The interactive
 view receives the original texture.png at up to 3,000,000 pixels, maximum 2048 per side.
-For these Base64 inputs the conversation view reads the original Base64 PNG from the tool input.
+For this single default map sent as Base64 the conversation view reads the original Base64 PNG from the tool input.
 The result carries only its dimensions and pixel CRC-32. The view checks both
 before drawing. The host must expose the complete input to the view.
 For file references, attach the original PNG as the top-level
@@ -1009,13 +1035,13 @@ readable until replaced.
   This is the one fetch the server makes: https on `oaiusercontent.com` only, never followed to
   another host, 10 s for a file. Both ways may be mixed, but not for the same name.
 
-Limits: at most **4 pictures** in a call (`textures` and files together, counted before any file
-is fetched); a character or inline PNG of at most **1,500,000 bytes**, **2048 pixels** a side and 3,000,000 pixels;
-each character picture is kept at up to 262,144 pixels, and at most 4 MiB of them go to the view with a
+For character references, use up to **4 pictures** per call. Each character
+PNG can use at most **1,500,000 bytes**, **2048 pixels** a side and 3,000,000 pixels.
+Each character picture is kept at up to 262,144 pixels, and at most 4 MiB of them go to the view with a
 model. Files are fetched, decoded and shrunk one at a time. A picture that cannot be read refuses
 the whole call and says what to do without it. Nothing is saved: the pictures serve the call and
-that model's view, and **sharing publishes the script alone**, so a shared copy draws the
-character's own features.
+that model's view. Sharing omits character references, so the shared copy draws the
+character's own features. Keep private character references out of surface maps.
 
 ```
 rig anime {
@@ -1107,7 +1133,7 @@ animate {
 The server validates the file and draws no preview of it. The View loads embedded images.
 Upload links expire after 24 hours. Publishing copies the entire original file,
 including metadata and unused content, into permanent storage accessible to
-anyone with the public link. Obtain permission first. A separate texture.png
+anyone with the public link. Obtain permission first. Separate surface maps
 cannot be published alongside the GLB. See the engine README for file limits.
 
 ### Reusable parts (View r37)
@@ -1192,10 +1218,12 @@ longer says whether a new version's file is still readable: publishing, an
 `partTerrainZip`) read and validate it every time. No migration: the size is
 in the version's own record.
 
-The server resolves up to eight import declarations per script before building
-or saving. Keep the expanded script within 200,000 bytes. Reuse the alias for
-additional instances. Define helpers and import dependencies inside the
-export. Keep scene settings and external assets other than the published surface PNG outside. Each published part
+MCP 0.28.0 and CLI 8.42.0 remove the eight-import limit and the 200,000-byte
+limit on expanded scripts. MCP still limits the original script to 200,000 UTF-8
+bytes. Each definition fetched by the CLI has a 200,000-byte limit. Import a part
+once and reuse its alias for additional instances. Define helpers and import
+dependencies inside the export. Keep scene settings outside the export. Each
+part may bring one surface PNG or one terrain archive. Each published part
 revision gets a new number (1.0, 2.0, …). Search returns the current revision.
 Hidden, unlisted or deleted works cannot supply new imports. Saved scenes
 retain the resolved definitions and credits, including nested dependencies.
@@ -1568,11 +1596,12 @@ PrintedBall
 ```
 
 Use the actual published reference. A consumer importing PrintedBall supplies
-no image. Search and inspection report `textured: true`. Each work can use
-one surface PNG, including its imports. Repeat a part or use multiple crops
-of one PNG. Mixing different part image keys or overriding an imported map
-is rejected. Drafts require the original part version to remain available.
-Publication copies its pixels to an independent permanent object.
+no image. Search and inspection report `textured: true`. Each textured part
+keeps its own `texture.png`. A scene can combine several such parts with
+[named surface maps](#surface-maps). A caller's `texture.png` retains its name.
+The linker gives imported images separate internal names, so leave the original
+imports intact. Drafts require the pinned versions to remain available.
+Publication copies the images to permanent storage independent of the parts.
 
 ### Terrain parts
 

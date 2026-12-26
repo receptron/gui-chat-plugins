@@ -49,7 +49,18 @@ npx --no-install mulmo3d search "ocean waves" --kind shader --json   # or --kind
 npx --no-install mulmo3d fetch "author/slug@1.0" --json
 ```
 
-`fetch` prints the part's `usage` (its `import "author/slug@1.0" as Alias` line and a call), its `options`, author and licence, and keeps it in a local cache. Write that `import` line in the `.shape` file and leave it there: the same source works in the CLI and in MCP. `check`, `render`, `inspect`, `audio`, `benchmark` and `movie` resolve a script's imports themselves, fetching each part once from share.mulmocast.com and then reading the cache (`MULMO3D_CACHE_DIR`, or the user's cache directory). A script with no import asks nothing of the network. `--offline` never does: a part that is not cached fails with the `fetch` to run. A textured part brings its one `texture.png`, which `render` draws; a scene takes one such picture.
+`fetch` prints the part's `usage` (its `import "author/slug@1.0" as Alias` line and a call), its `options`, author and licence, and keeps it in a local cache. Write that `import` line in the `.shape` file and leave it there: the same source works in the CLI and in MCP. `check`, `render`, `inspect`, `audio`, `benchmark` and `movie` resolve a script's imports themselves, fetching each part once from share.mulmocast.com and then reading the cache (`MULMO3D_CACHE_DIR`, or the user's cache directory). A script with no import asks nothing of the network. `--offline` never does: a part that is not cached fails with the `fetch` to run. Each textured part brings its own PNG. Different parts can use different images, even when each calls its image `texture.png`. Keep the original imports and let the linker handle the names.
+
+**Multiple surface images (CLI 8.42.0+, MCP 0.28.0+).** Import each pinned part once and repeat its alias. The former eight-import and 200,000-byte expanded-source limits are removed. MCP still limits the original script to 200,000 UTF-8 bytes and the CLI limits each fetched definition to 200,000 bytes.
+
+For local images use `texture "wall.png"` and `texture "roof.png"` on the corresponding shapes. Repeat the same bindings for every CLI command. A cube tiles the image once per unit. Use `decal` to fit a full façade image to a single face.
+
+```bash
+mulmo3d check scene.shape --texture wall.png=wall.png --texture roof.png=roof.png
+mulmo3d render scene.shape --texture wall.png=wall.png --texture roof.png=roof.png -o preview.png
+```
+
+For MCP, pass each local PNG in `textures` as `{"name":"wall.png","data":"<PNG base64>","surface":true}` on check, present and authorized share calls, including when sharing a draft. Omit images carried by imports. Only send surface images the user agrees to publish. Publish each textured part separately with its own `texture.png`, then import them in the scene. Each PNG may use up to 4,000,000 bytes, 2048 pixels per side and 3,000,000 pixels. Count local and imported images together against 32 MiB decoded (width × height × 4 bytes each).
 
 In CLI 8.23.0 or later, a part listed by `search` with `terrain: true` brings its survey. Import it directly. The CLI and MCP load the ZIP for that version automatically. Both accept one terrain part per scene and refuse a textured part alongside it. Before working offline, run `mulmo3d fetch "author/slug@1.0"` while connected to cache the definition and ZIP. Only publish a terrain part with permission to redistribute the entire archive, including any routing data.
 
@@ -520,7 +531,7 @@ Only that colour and that added height come from the overlay. Its `color`, `roug
 
 For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.
 
-The CLI draws from the script alone: it does not load a `vrm`, a `model` or a `texture` file (but an imported part's own `texture.png`). Those appear only in the user's View, so say that you have not seen them.
+The CLI loads local PNGs via `--texture NAME=PATH` and images from imported parts. It does not load `vrm` or `model` files. Say which assets you could not verify locally.
 
 For unfamiliar syntax use `get_shapescript_guide`, `search_features` and `get_feature`. For an existing private draft use `get_draft_source` with the draft ID, follow `next` and `nextAt`, and join split lines in order.
 

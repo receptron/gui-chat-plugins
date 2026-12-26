@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0
+
+Load multiple textured parts, publish named scene maps and keep a copy of the textures with each shared scene.
+
 ## 0.27.0
 
 Describe animated strands and their minimum reader version.

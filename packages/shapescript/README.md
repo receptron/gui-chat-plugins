@@ -1358,25 +1358,26 @@ as before.
 until the size a value states is one that is drawn (and, given a budget, within it:
 `textureAssetJsonBytes` is that size alone) and its base64 is exactly as long as those pixels. A
 `sceneToGlb` or `sceneToUsdz` of a model on screen writes from a copy without the pictures: the
-model itself is not changed while the write is awaited. Not supported: `background "file"`, normal
-maps, a tiling or an offset the script sets, and anything else of upstream's texture handling not named here.
+model itself is not changed while the write is awaited. Use `finish` for normal maps. Script-defined tiling and offsets for `texture`
+and `background "file"` are unsupported.
 
 **Where it is drawn**:
 
-| Where                                                                                    | Textures                                                                                              |
-| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| The View and the Preview (`./vue`)                                                       | drawn, from `setTextureAssets` in the page (also exported from `./vue`) and `test-pattern`            |
-| The MCP view (`@gui-chat-plugin/shapescript-mcp`)                                        | drawn: `test-pattern`, and the deployment's `McpEnv.textures` that fit in the answer (see its README) |
-| `executePresentShapeScript` (validation)                                                 | not drawn; the same warnings, from `setTextureAssets` where the tool runs                             |
-| GLB, USDZ (`shapeScriptTo…`, `sceneTo…`, the tools, the downloads)                       | not written: a textured shape is exported in its plain colour, with no image in the file              |
-| STL, printable STL                                                                       | geometry only, as before                                                                              |
-| `./render` (the contact sheet and thumbnails), the MCP server's four-view sheet and card | plain colour                                                                                          |
-| The gallery and a shared model's page                                                    | the script alone is shared; no picture travels with it (below)                                        |
+| Where                                                              | Textures                                                                                   |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| The View and the Preview (`./vue`)                                 | drawn, from `setTextureAssets` in the page (also exported from `./vue`) and `test-pattern` |
+| The MCP view (`@gui-chat-plugin/shapescript-mcp`)                  | draws supplied pictures, imported maps and `test-pattern`                                  |
+| CLI 8.42.0+ (`render`, `movie` and other browser-based commands)   | draws local PNGs supplied with `--texture`, imported maps and `test-pattern`               |
+| `executePresentShapeScript` (validation)                           | checks against `setTextureAssets` where the tool runs                                      |
+| GLB, USDZ (`shapeScriptTo…`, `sceneTo…`, the tools, the downloads) | the shape's plain colour without images                                                    |
+| STL, printable STL                                                 | geometry only                                                                              |
+| `./render` (contact sheets and thumbnails)                         | plain colour                                                                               |
+| The MCP shared model page                                          | draws published surface maps and `test-pattern`                                            |
 
-**Sharing**: `manageShapeScript` and the MCP server's sharing publish the script and nothing else.
-A shared script that names `test-pattern` draws it wherever it is opened; one that names a host's
-picture draws it only where a host supplies a picture of that name, and elsewhere is reported and
-drawn in its colour. Bundling pictures with a shared model is not implemented.
+**Sharing.** `manageShapeScript` shares source alone. MCP's `share_shapescript` also
+stores [surface maps](../shapescript-mcp/README.md#surface-maps) supplied for publication
+or carried by imported parts. A host's private in-memory assets and character references
+stay private. The built-in `test-pattern` is always available.
 
 **Disposal**: a built model has one copy of a name's pixels and one `THREE.Texture` for each way
 the name is laid in it (on a sphere, projected: two at most, sharing the pixels, which count once
@@ -5882,8 +5883,8 @@ the faces a script's `text { font "…" }` names from font pages in a local dire
 (`fontDirectoryLoader`, see "Japanese lettering in the still"); without it such text is drawn in
 the built-in face and `check` says so. An existing file is never written over: the command stops
 and says which. Exit codes: 0, 1 for a script or a run that failed, 2 for a command line that
-cannot be run. The command does not load a `vrm`, a `model` or a `texture`'s file, but for the
-one file an imported part brings: its `texture.png`, or a terrain part's survey. A script's own
+cannot be run. The command does not load a `vrm` or `model` file. It reads PNGs supplied via
+`--texture NAME=PATH` and images or surveys that come with pinned imports. A script's own
 `terrain` block takes a local ZIP with `--terrain` (see "A terrain from the command line").
 
 ### `mulmo3d benchmark`: how the model is drawn (`drawing`)
@@ -6225,10 +6226,47 @@ What is asked and what is trusted:
   `block` is one definition with nothing after it and no import of its own, and a `texture` is
   PNG data (`data:image/png;base64,…`) of at most 4,000,000 bytes, 2048 pixels a side and
   3,000,000 pixels. A cached file that fails is fetched again, or refused with `--offline`.
-- The servers' limits hold: at most eight imports, 200,000 bytes of linked script, and one
-  part file a scene: one distinct part picture, or one terrain part, not both. A picture is
-  handed to the page as `texture.png` and drawn by `render`, `inspect`, `movie` and
-  `benchmark`; `check` builds as with it supplied.
+- CLI 8.42.0 and MCP 0.28.0 remove the eight-import limit and the 200,000-byte
+  limit on the **expanded** script. MCP still accepts up to 200,000 UTF-8 bytes of
+  original source. The CLI checks each fetched definition against 200,000 bytes.
+  Import each part once and reuse the alias to avoid repeating its definition.
+
+#### Several surface maps in one scene (CLI 8.42.0+)
+
+Give each local PNG a name matching the script. For example, save this as `street.shape`:
+
+```shapescript
+cube {
+  position -0.6 0 0
+  texture "brick.png"
+}
+cube {
+  position 0.6 0 0
+  texture "glass.png"
+}
+```
+
+```bash
+mulmo3d check street.shape --texture brick.png=walls/red.png --texture glass.png=walls/blue.png
+mulmo3d render street.shape --texture brick.png=walls/red.png --texture glass.png=walls/blue.png -o street.png
+```
+
+Repeat `--texture NAME=PATH` on each command. Paths are relative to the working directory.
+Use a distinct name for each binding, up to 64 ASCII letters, digits, spaces, dots, underscores
+or hyphens, starting with a letter or digit. The script itself cannot open files. `check`
+checks names and dimensions. Render a frame to verify the actual pixels. On a cube a
+texture tiles once per unit. For one photograph across a façade use a
+[decal](#decals-on-part-instances) sized to the face.
+
+Imported parts bring their own PNGs automatically. Each can use `texture "texture.png"`
+inside its definition, even when a local image also has that name. The linker assigns
+separate names internally and reuses identical imported PNGs. Keep the original imports
+in the source. Each PNG is limited to 4,000,000 bytes, 2048 pixels per side and 3,000,000
+pixels. Local and imported images together have a 32 MiB decoded RGBA budget
+(`width × height × 4` bytes per image). Eight 1024 × 1024 images fill it.
+
+To send the same scene to MCP, supply the local PNGs as
+[named surface maps](../shapescript-mcp/README.md#surface-maps). Local paths stay on your machine.
 
 #### A terrain from the command line
 
@@ -6250,7 +6288,7 @@ npx --no-install mulmo3d fetch "author/course@1.0" && npx --no-install mulmo3d c
 - **`--terrain <file.zip>`** gives a script's own `terrain` a local ZIP (`height.f32`,
   `surface.u8` and `terrain.json`, at most 12 MB), on `check`, `render`, `inspect`, `movie`,
   `audio` and `benchmark`. Nothing of it is sent, cached or printed.
-- **One file a scene**, as on the servers. Refused with exit code 1: `--terrain` beside an
+- **One terrain per scene.** Refused with exit code 1: `--terrain` beside an
   imported terrain part, two different terrain parts, a terrain part beside a textured part
   (in either order), and a part marked both.
 - **`--offline`** uses a cached terrain part as it is; one whose ZIP is not cached is an error

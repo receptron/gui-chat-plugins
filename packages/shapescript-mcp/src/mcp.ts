@@ -7,6 +7,7 @@ import {
   readForRenderer,
   rendererFailure,
 } from "./framesPreflight";
+import { packMaps, unpackMaps } from "./mapBundle";
 import { sharedViewMap } from "./sharedMap";
 // Mulmo3D: Mulmo3DScript spoken as MCP, for an assistant (ChatGPT, Claude) to
 // make a 3D model with somebody: it reads how Mulmo3DScript is written, writes
@@ -144,6 +145,7 @@ import {
   getPart,
   example,
   resolveParts,
+  draftNames,
   preparePart,
   holdsTerrain,
   partSize,
@@ -207,7 +209,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.27.0";
+export const SERVER_VERSION = "0.28.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -701,8 +703,8 @@ const TIME_INPUT = {
 };
 const TEXTURES_INPUT = {
   type: "array",
-  maxItems: MOST_PICTURES,
-  description: `For a surface map send {name:"texture.png", data:"<original PNG base64>"} up to ${MOST_MAP_BYTES} bytes, 2048 pixels per side and 3000000 pixels. For character references only: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link given here, and an entry that gives one is refused (a host's own file goes in \`frontImage\`/\`sideImage\` instead). Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
+
+  description: `Use multiple named surface PNGs as {name:"wall.png", data:"...", surface:true} with texture "wall.png". Total decoded 32 MiB. For a surface map send {name:"texture.png", data:"<original PNG base64>"} up to ${MOST_MAP_BYTES} bytes, 2048 pixels per side and 3000000 pixels. For character references only: PNG pictures the user gave you or you generated, for a script to name (an \`animeHead\`'s \`front "front.png"\` and \`side "side.png"\`). Each is { name, data }: \`name\` is what the script writes, \`data\` the PNG as base64 text (or a data:image/png;base64 address), at most ${MOST_PICTURE_BYTES} bytes and 2048 pixels on a side; at most ${MOST_PICTURES} pictures. Send the picture ITSELF: this server never fetches a URL, file id or download link given here, and an entry that gives one is refused (a host's own file goes in \`frontImage\`/\`sideImage\` instead). Used for this call and this model's view only; never saved or shared. If your host cannot send an image you hold as bytes, say so to the user and build the character without pictures (no \`front\` or \`side\` in its \`animeHead\`).`,
   items: {
     type: "object",
     properties: {
@@ -710,6 +712,11 @@ const TEXTURES_INPUT = {
         type: "string",
         maxLength: 64,
         description: 'The name the script writes, such as "front.png".',
+      },
+      surface: {
+        type: "boolean",
+        description:
+          "Set true for a full-resolution named surface map. Only resubmit for publication with permission.",
       },
       data: {
         type: "string",
@@ -979,9 +986,8 @@ const SHARE = {
       script: SCRIPT_INPUT,
       textures: {
         ...TEXTURES_INPUT,
-        maxItems: 1,
         description:
-          "Only texture.png as original PNG base64. Publishing includes this surface map. Send only with the user’s agreement.",
+          "Send texture.png or named PNG maps with surface:true. Never include private reference pictures. Publishing includes this surface map. Send only with the user’s agreement.",
       },
       textureImage: {
         ...FILE_INPUT,
@@ -1233,6 +1239,7 @@ type Calling = {
   env: McpEnv;
   request: Request;
   user: Member | null;
+  imported?: ImportedMaps;
   uploaded?: { asset: TextureAssets[string]; url: string };
   /** `env.glb` is a terrain part's published archive, which an import of the
    *  script gave: nothing of the caller's own, and already public. */
@@ -1278,6 +1285,7 @@ type Built =
       /** Commands the engine took and did not draw (a texture with no asset,
        *  a camera), and textures too large to send to the view. */
       skipped: string[];
+      drawn: string[];
       /** The deployment's textures the model draws, for the view: null for
        *  one that stays behind. */
       textures: TexturesJson;
@@ -1294,7 +1302,13 @@ type Built =
  *  moves, asked for at a time, is opened there. */
 const shown = async (
   built: Extract<Built, { ok: true }>,
-  shape: { title: string; script: unknown; url?: string; modelUrl?: string },
+  shape: {
+    title: string;
+    script: unknown;
+    url?: string;
+    modelUrl?: string;
+    mapsUrl?: string;
+  },
 ): Promise<{ shape: Record<string, unknown> }> => ({
   shape: {
     ...shape,
@@ -1349,6 +1363,7 @@ const diagnosed = (
  *  source, or more than is built here. */
 function sourceOf(
   script: unknown,
+  expanded = false,
 ): { ok: true; script: string } | { ok: false; error: ShapeScriptDiagnostic } {
   if (typeof script !== "string" || script.trim() === "")
     return {
@@ -1358,7 +1373,7 @@ function sourceOf(
         message: "`script` is required: the Mulmo3DScript source, as a string",
       },
     };
-  if (new TextEncoder().encode(script).length > MOST_SCRIPT_BYTES)
+  if (!expanded && new TextEncoder().encode(script).length > MOST_SCRIPT_BYTES)
     return {
       ok: false,
       error: {
@@ -1507,6 +1522,9 @@ async function build(
   more: {
     fontFetch?: FontFetch | undefined;
     glb?: McpEnv["glb"];
+    expanded?: boolean;
+    remote?: TextureAssets | undefined;
+    surfaces?: ReadonlySet<string>;
     sent?: string[];
   } = {},
 ): Promise<Built> {
@@ -1516,7 +1534,7 @@ async function build(
   } catch (cause) {
     return { ok: false, error: diagnosed(cause, "INVALID_ARGUMENT") };
   }
-  const read = sourceOf(given);
+  const read = sourceOf(given, more.expanded);
   if (!read.ok) return read;
   const { script } = read;
   let nodes: ReturnType<typeof parseShapeScript>;
@@ -1638,7 +1656,12 @@ async function build(
         drawn.push(name);
         continue;
       }
-      const isMap = name === "texture.png";
+      if (more.remote && Object.hasOwn(more.remote, name)) {
+        drawn.push(name);
+        continue;
+      }
+      const surface = more.surfaces?.has(name);
+      const isMap = name === "texture.png" || surface;
       const remaining = isMap ? MAP_BYTES : MOST_VIEW_TEXTURE_BYTES - bytes;
       if (asset.data.length > remaining) {
         skipped.push(
@@ -1648,7 +1671,10 @@ async function build(
         continue;
       }
       if (!isMap) bytes += asset.data.length;
-      textures[name] = textureAssetToJson(asset);
+      textures[name] = Object.assign(
+        textureAssetToJson(asset),
+        surface ? { surface: true } : {},
+      );
       drawn.push(name);
     }
     // A deployment's own `test-pattern` that the engine would not draw (not
@@ -1712,6 +1738,7 @@ async function build(
       hasOverlap: overlaps.length > 0,
       described: lines.join("\n"),
       report,
+      drawn,
       skipped,
       textures,
       ...(pose ? { pose } : {}),
@@ -1805,7 +1832,7 @@ async function share(
   calling: Calling,
 ): Promise<ToolResult> {
   const { request, user } = calling;
-  let { env, uploaded, source } = calling;
+  let { env, uploaded, source, imported } = calling;
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env))
     return failed(
@@ -1832,11 +1859,12 @@ async function share(
     source = loaded.source;
     if (source && importsFile(loaded.script)) {
       try {
-        const { image, terrain } = await resolveParts(
+        const { image, terrain, images } = await resolveParts(
           db,
           source,
-          MOST_SCRIPT_BYTES,
+          draftNames(loaded.script),
         );
+        if (images.size) imported = await loadMaps(env, images);
         if (image) uploaded = await importedImage(env, image, args);
         if (terrain)
           env = { ...env, glb: await importedTerrain(env, terrain, args) };
@@ -1891,34 +1919,48 @@ async function share(
   }
   // Built here, whatever was checked before: nothing is published that does
   // not build.
-  // Only a surface map explicitly resubmitted for publication is public.
+  // Publication always needs explicit resubmission of private surface images.
+  // Ordinary character reference pictures are never part of a public bundle.
   if (
     args.textures != null &&
     (!Array.isArray(args.textures) ||
-      args.textures.length !== 1 ||
-      args.textures[0]?.name !== "texture.png" ||
+      !args.textures.length ||
+      args.textures.some(
+        (t) => t?.name !== "texture.png" && t?.surface !== true,
+      ) ||
       args.textureImage != null)
   )
     return failed(
-      "Not shared: supply only texture.png via textures or textureImage.",
+      "Not shared: supply only texture.png or explicit surface:true maps via textures or textureImage.",
     );
-  const maps = uploaded
-    ? {
-        ok: true as const,
-        assets: { "texture.png": uploaded.asset },
-        notes: [],
-      }
-    : args.textures != null
+  const inline =
+    args.textures != null
       ? await picturesIn(args.textures)
       : await filePicturesIn(
           { textureImage: args.textureImage },
           new Set(),
           env.fetch,
         );
-  if (!maps.ok) return failed(`Not shared: ${maps.message}`);
+  if (!inline.ok) return failed(`Not shared: ${inline.message}`);
+  let assets: TextureAssets;
+  try {
+    assets = mergeMaps(
+      mergeMaps(
+        inline.assets,
+        uploaded ? { "texture.png": uploaded.asset } : undefined,
+      ),
+      imported?.assets,
+    );
+  } catch (e) {
+    return failed(String(e));
+  }
+  const maps = { assets };
+  const bundle = Object.keys(assets).some((name) => name !== "texture.png");
   const built = await build(given.script, withPictures(env, maps), undefined, {
     fontFetch: env.fontFetch,
     glb: env.glb,
+    expanded: !!source && source !== given.script,
+    remote: bundle ? assets : undefined,
   });
   if (!built.ok)
     return failed(
@@ -1969,7 +2011,26 @@ async function share(
       return failed(String(error));
     }
   }
-  const map = maps.assets["texture.png"] && built.textures["texture.png"];
+  if (bundle && partUsesMap)
+    return failed(
+      "Publish each textured part independently before assembling its scene.",
+    );
+  if (bundle && Object.keys(assets).some((name) => !built.drawn.includes(name)))
+    return failed(
+      "Not shared: this model does not draw every supplied surface map.",
+    );
+  if (
+    built.skipped.some(
+      (line) =>
+        line.startsWith('texture "') &&
+        !line.startsWith('texture "texture.png"'),
+    )
+  )
+    return failed(
+      "Not shared: resubmit all named surface PNGs with surface:true and permission to publish.",
+    );
+  const map =
+    maps.assets["texture.png"] && (bundle || built.textures["texture.png"]);
   if (maps.assets["texture.png"] && !map)
     return failed(
       "Not shared: this model does not draw the supplied surface map.",
@@ -1995,18 +2056,19 @@ async function share(
   const pixels = maps.assets["texture.png"];
   const store = env.textureStore;
   let assetKey: string | undefined;
-  if (env.glb && pixels)
+  if (env.glb && (pixels || bundle))
     return failed(
       isZip(env.glb.bytes)
         ? "Not shared: only one public file is supported, and a terrain ZIP cannot be shared with texture.png."
         : "Embed the texture in the GLB before sharing. Only one public file is supported.",
     );
-  if (env.glb || pixels) {
+  if (env.glb || pixels || bundle) {
     if (!store)
       return failed("Not shared: permanent texture storage is unavailable.");
     const data = pixels?.data;
-    assetKey =
-      !pixels || !data
+    assetKey = bundle
+      ? "permanent/" + crypto.randomUUID().replaceAll("-", "") + ".maps"
+      : !pixels || !data
         ? "permanent/" +
           crypto.randomUUID().replaceAll("-", "") +
           (env.glb && isZip(env.glb.bytes) ? ".zip" : ".glb")
@@ -2019,7 +2081,8 @@ async function share(
       )
       .bind(assetKey)
       .run();
-    if (env.glb) await store.publish(assetKey, env.glb.bytes);
+    if (bundle) await store.publish(assetKey, packMaps(assets));
+    else if (env.glb) await store.publish(assetKey, env.glb.bytes);
     else if (pixels && data)
       await store.publish(
         assetKey,
@@ -2117,24 +2180,35 @@ async function share(
         ...stoodIn(built),
       },
       _meta: withSource(
-        env.glb && store && assetKey
+        bundle && store && assetKey
           ? await shown(built, {
               title,
               script: given.script,
               url: address,
-              modelUrl: terrainUrl(store.origin, kept.id, assetKey),
+              mapsUrl: terrainUrl(store.origin, kept.id, assetKey),
             })
-          : assetKey && store
-            ? await presentedView(
-                built,
+          : env.glb && store && assetKey
+            ? await shown(built, {
                 title,
-                given.script,
-                undefined,
-                pixels,
-                sharedViewMap(store.origin, kept.id, assetKey).url,
-                address,
-              )
-            : await shown(built, { title, script: given.script, url: address }),
+                script: given.script,
+                url: address,
+                modelUrl: terrainUrl(store.origin, kept.id, assetKey),
+              })
+            : assetKey && store
+              ? await presentedView(
+                  built,
+                  title,
+                  given.script,
+                  undefined,
+                  pixels,
+                  sharedViewMap(store.origin, kept.id, assetKey).url,
+                  address,
+                )
+              : await shown(built, {
+                  title,
+                  script: given.script,
+                  url: address,
+                }),
         source,
       ),
     },
@@ -2165,12 +2239,16 @@ async function open(
     : shape.author.name;
   let saved: TextureAssets | undefined;
   let glb: McpEnv["glb"];
+  let mapsUrl: string | undefined;
   let mapUrl: string | undefined;
   if (shape.assetKey?.startsWith("permanent/")) {
     const store = env.textureStore;
     const png = await store?.shared(shape.assetKey);
     if (!store || !png) return failed("Shared texture unavailable.");
-    if (/\.(glb|zip)$/.test(shape.assetKey)) {
+    if (shape.assetKey.endsWith(".maps")) {
+      saved = unpackMaps(png);
+      mapsUrl = terrainUrl(store.origin, shape.id, shape.assetKey);
+    } else if (/\.(glb|zip)$/.test(shape.assetKey)) {
       glb = {
         bytes: png,
         url: store.origin + "/api/textures/" + shape.id + "/" + shape.assetKey,
@@ -2194,7 +2272,12 @@ async function open(
     shape.script,
     withPictures(env, { assets: saved ?? {} }),
     undefined,
-    { glb, fontFetch: env.fontFetch },
+    {
+      glb,
+      fontFetch: env.fontFetch,
+      expanded: true,
+      remote: mapsUrl ? saved : undefined,
+    },
   );
   const original = shape.source ?? shape.script;
   const readable = withoutRecordings(original);
@@ -2240,6 +2323,7 @@ async function open(
           )
         : await shown(built, {
             title: shape.title,
+            ...(mapsUrl ? { mapsUrl } : {}),
             ...(glb ? { modelUrl: glb.url } : {}),
             script: shape.script,
             url: address,
@@ -2398,6 +2482,54 @@ async function call(
   };
 }
 
+type ImportedMaps = { assets: TextureAssets; urls: Record<string, string> };
+function reservedNames(args: Record<string, unknown>) {
+  const names = new Set<string>();
+  if (args.textureImage != null || args.texture_id != null)
+    names.add("texture.png");
+  if (Array.isArray(args.textures))
+    for (const entry of args.textures)
+      if (typeof entry?.name === "string") names.add(entry.name);
+  return names;
+}
+function surfaces(args: Record<string, unknown>): Set<string> {
+  return new Set(
+    Array.isArray(args.textures)
+      ? args.textures
+          .filter((item) => item?.surface === true)
+          .map((item) => item.name)
+      : [],
+  );
+}
+async function loadMaps(
+  env: McpEnv,
+  images: Map<string, { key: string; id: string }>,
+): Promise<ImportedMaps> {
+  const assets = named<TextureAssets[string]>(),
+    urls = named<string>();
+  let bytes = 0;
+  for (const [slot, image] of images) {
+    const { asset, url } = await publishedTexture(env.textureStore, image);
+    bytes += asset.data.byteLength;
+    if (bytes > 32 * 1024 * 1024)
+      throw Error("Part textures exceed 32 MiB decoded");
+    assets[slot] = asset;
+    urls[slot] = url;
+  }
+  return { assets, urls };
+}
+function mergeMaps(a: TextureAssets, b?: TextureAssets): TextureAssets {
+  if (!b) b = {};
+  for (const name of Object.keys(b))
+    if (Object.hasOwn(a, name)) throw Error("Duplicate texture " + name);
+  const result = { ...a, ...b };
+  if (
+    Object.values(result).reduce((n, x) => n + x.data.byteLength, 0) >
+    32 * 1024 * 1024
+  )
+    throw Error("Combined textures exceed 32 MiB decoded");
+  return result;
+}
 async function importedImage(
   env: McpEnv,
   image: { id: string; key: string },
@@ -2418,7 +2550,9 @@ async function importedImage(
 
 /** Whether a script that was linked may draw a file a part of it gives. */
 const importsFile = (script: string) =>
-  script.includes("texture.png") || script.includes("terrain");
+  script.includes("texture.png") ||
+  /part-\d+\.png/.test(script) ||
+  script.includes("terrain");
 
 /** Whether what was parsed draws a `terrain`, wherever it is nested. */
 function drawsTerrain(parsed: unknown): boolean {
@@ -2503,11 +2637,13 @@ async function dispatch(
       // Replay the saved expansion, including pinned avatars and speech.
       // Only consult the original imports for a published texture reference.
       if (loaded.source && importsFile(loaded.script)) {
-        const { image, terrain } = await resolveParts(
+        const { image, terrain, images } = await resolveParts(
           site.db,
           loaded.source,
-          MOST_SCRIPT_BYTES,
+          draftNames(loaded.script),
         );
+        if (images.size)
+          calling = { ...calling, imported: await loadMaps(env, images) };
         if (image)
           calling = {
             ...calling,
@@ -2555,14 +2691,16 @@ async function dispatch(
       !(name === PRESENT_TOOL && args.draft !== undefined) &&
       typeof args.script === "string" &&
       args.script.includes("import") &&
-      args.script.length <= MOST_SCRIPT_BYTES &&
+      new TextEncoder().encode(args.script).length <= MOST_SCRIPT_BYTES &&
       site
     ) {
-      const { script, image, terrain } = await resolveParts(
+      const { script, image, terrain, images } = await resolveParts(
         site.db,
         args.script,
-        MOST_SCRIPT_BYTES,
+        reservedNames(args),
       );
+      if (images.size)
+        calling = { ...calling, imported: await loadMaps(calling.env, images) };
       args = { ...args, script };
       if (image)
         calling = {
@@ -2758,7 +2896,7 @@ async function dispatch(
             physicsRule,
             ...(keeps(env)
               ? [
-                  "For reusable models call search_parts and get_part. Pin the exact version in import.",
+                  "Pin exact versions from search_parts and get_part. Multiple textured parts can share a scene. Each keeps its own texture.png. Use textures entries {name,data,surface:true} for named scene maps.",
                 ]
               : []),
             CAST,
@@ -2868,19 +3006,32 @@ async function dispatch(
         assets[key] = asset;
       for (const [key, asset] of Object.entries(files.assets))
         assets[key] = asset;
-      if (Object.keys(assets).length > MOST_PICTURES)
+      if (Object.keys(assets).length - surfaces(args).size > MOST_PICTURES)
         return refuse(
           `more than ${MOST_PICTURES} pictures in all (\`textures\` and the files together)`,
         );
       sent = { ok: true, assets, notes: [...inline.notes, ...files.notes] };
     }
     if (calling.uploaded) {
-      if (Object.keys(sent.assets).length >= MOST_PICTURES)
+      if (
+        Object.keys(sent.assets).length - surfaces(args).size >=
+        MOST_PICTURES
+      )
         return failed("Too many pictures including texture_id.");
       sent = {
         ...sent,
         assets: { ...sent.assets, "texture.png": calling.uploaded.asset },
       };
+    }
+    if (calling.imported || calling.uploaded || fileCount) {
+      try {
+        sent = {
+          ...sent,
+          assets: mergeMaps(sent.assets, calling.imported?.assets),
+        };
+      } catch (e) {
+        return failed(String(e));
+      }
     }
     if (name === FRAMES_TOOL) return frames(args, calling, sent);
     return name === CHECK_TOOL
@@ -3052,11 +3203,19 @@ async function frames(
     script = loaded.script;
     if (loaded.source && loaded.script.includes("texture.png")) {
       try {
-        const { image } = await resolveParts(
+        const { image, images } = await resolveParts(
           sharing.db,
           loaded.source,
-          MOST_SCRIPT_BYTES,
+          draftNames(loaded.script),
         );
+        if (images.size)
+          sent = {
+            ...sent,
+            assets: mergeMaps(
+              sent.assets,
+              (await loadMaps(env, images)).assets,
+            ),
+          };
         if (image) {
           const { asset } = await importedImage(env, image, args);
           sent = { ...sent, assets: { ...sent.assets, "texture.png": asset } };
@@ -3223,7 +3382,7 @@ async function reviewed(
 
 async function check(
   args: Record<string, unknown>,
-  { env }: Calling,
+  { env, source, imported }: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
   let size: { width: number; height: number } | undefined;
@@ -3248,6 +3407,9 @@ async function check(
     {
       fontFetch: env.fontFetch,
       glb: env.glb,
+      expanded: !!source && source !== args.script,
+      remote: imported?.assets,
+      surfaces: surfaces(args),
       sent: Object.keys(sent.assets),
     },
   );
@@ -3480,10 +3642,11 @@ function namesFile(parsed: unknown): boolean {
 function readPresentation(
   script: unknown,
   asked: unknown,
+  expanded = false,
 ):
   | { ok: true; alone: boolean; time?: number }
   | { ok: false; error: ShapeScriptDiagnostic } {
-  const read = sourceOf(script);
+  const read = sourceOf(script, expanded);
   if (!read.ok) return read;
   let alone: boolean;
   try {
@@ -3515,7 +3678,8 @@ async function present(
   calling: Calling,
   sent: Sent,
 ): Promise<ToolResult> {
-  const { env, request, user, uploaded, source, partTerrain } = calling;
+  const { env, request, user, uploaded, source, partTerrain, imported } =
+    calling;
   const title =
     typeof args.title === "string" && args.title.trim()
       ? args.title.trim()
@@ -3530,7 +3694,11 @@ async function present(
   // speech asked of it is built here, where those are checked: before
   // anything is sent to be said.
   const read = standsAlone(args, calling, sent)
-    ? readPresentation(args.script, args.time)
+    ? readPresentation(
+        args.script,
+        args.time,
+        !!source && source !== args.script,
+      )
     : undefined;
   if (read && !read.ok) return notShown(read.error);
   const alone = read?.alone === true;
@@ -3546,11 +3714,15 @@ async function present(
     : await build(script, assets, args.time, {
         fontFetch: env.fontFetch,
         glb: env.glb,
+        expanded: !!source && source !== args.script,
+        remote: imported?.assets,
+        surfaces: surfaces(args),
         sent: Object.keys(sent.assets),
       });
   if (built && !built.ok) return notShown(built.error);
   if (
     built &&
+    !imported?.assets["texture.png"] &&
     !built.textures["texture.png"] &&
     (sent.assets["texture.png"] ||
       built.skipped.some((line) => line.startsWith('texture "texture.png"')))
@@ -3591,10 +3763,13 @@ async function present(
         uploaded?.url,
       )
     : handed(title, String(script), read?.ok ? read.time : undefined);
+  if (draft && surfaces(args).size) meta.shape.draft = draft;
+  if (imported) meta.shape.partMaps = imported.urls;
   withSource(meta, source);
   if (env.glb) meta.shape.modelUrl = env.glb.url;
   if (
     shares(env) &&
+    !surfaces(args).size &&
     !user?.blocked &&
     (!built?.textures["texture.png"] || env.textureStore)
   ) {
@@ -3620,7 +3795,7 @@ async function present(
       ...(env.glb && isZip(env.glb.bytes)
         ? { partTerrain: Boolean(partTerrain) }
         : {}),
-      ...(uploaded
+      ...(uploaded || imported
         ? args.texture_id
           ? { textureId: args.texture_id }
           : { partTexture: true }
@@ -3633,7 +3808,7 @@ async function present(
       ? " with this title and script (which publishes it WITHOUT the synthesized voice: tell the user first)"
       : " with this title and script";
   const sharing = shares(env)
-    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
+    ? ` Nothing was published: if the user asks to share it, call ${SHARE_TOOL}${how}.${partTerrain ? " The part supplies its own published terrain ZIP, and sharing publishes a copy of that archive with this model. Keep the original import or draft and omit model_id." : ""}${imported ? " Keep the import source and all pinned part maps. Resubmit any named scene maps with explicit permission." : uploaded && !args.texture_id ? " The part supplies its own published texture. Keep the original import or draft and omit image arguments." : built?.textures["texture.png"] ? " Include the same surface map again and confirm publication of the surface image too." : ""}`
     : "";
   const sound = voiced
     ? " The speech is in the model: it is heard after the user presses the sound button (tell them). You have not heard it."
@@ -3651,6 +3826,7 @@ async function present(
     Object.keys(built?.textures ?? {}).length > 0 ||
     args.textureImage != null ||
     Boolean(uploaded) ||
+    Boolean(imported) ||
     Boolean(env.glb);
   const told = {
     title,

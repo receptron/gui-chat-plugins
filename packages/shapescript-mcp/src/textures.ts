@@ -2,6 +2,7 @@
 // (`_meta.shape.textures`): what one answer may carry, and how the view reads
 // what came. No DOM and nothing of the server: both ends load this.
 import {
+  MAX_TEXTURE_BYTES,
   textureAssetFromJson,
   textureAssetJsonBytes,
   type TextureAsset,
@@ -13,11 +14,12 @@ import { unzlibSync } from "three/examples/jsm/libs/fflate.module.js";
 import { crc32 } from "./png";
 import { toBase64 } from "./animation";
 
-export const VIEW_REVISION = 58;
+export const VIEW_REVISION = 59;
 export const MAP_BYTES = 3_000_000 * 4;
 
 /** The most pixel bytes of textures (a deployment's `McpEnv.textures`, and the
- *  pictures a call sends, excluding the separate texture.png budget) that go to the view with one model: 4 MiB. They travel in the
+ *  pictures a call sends, excluding texture.png and named surface maps)
+ *  that go to the view with one model: 4 MiB. They travel in the
  *  tool's answer, as base64. A texture past this stays behind, is said so,
  *  and the view draws its shape in its plain colour. The view holds what it
  *  is sent to the same. */
@@ -28,7 +30,10 @@ export const MOST_VIEW_TEXTURE_BYTES = 4 * 512 * 512 * 4;
  *  not send (too large, or not one that can be drawn). The null is what keeps
  *  the view from drawing anything else under the name: the engine's generated
  *  `test-pattern`, where a deployment has a picture of its own by that name. */
-export type TexturesJson = Record<string, TextureAssetJson | null>;
+export type TexturesJson = Record<
+  string,
+  (TextureAssetJson & { surface?: true }) | null
+>;
 
 /** A dictionary by names a script or a server wrote: with no prototype, so
  *  `__proto__` and `constructor` are names like any other. */
@@ -93,10 +98,11 @@ export async function forView(textures: TexturesJson) {
 
 function unpack(
   value: unknown,
+  budget: number,
   reject: (reason: string) => null,
 ): TextureAsset | null {
   const size = textureAssetJsonBytes(value);
-  if (!size || size > MAP_BYTES) return reject("dimensions");
+  if (!size || size > budget) return reject("dimensions");
   const { width, height, checksum, length, pages } = value as {
     width: number;
     height: number;
@@ -178,10 +184,14 @@ const WITHHELD: TextureAsset = Object.freeze({
   data: new Uint8Array(0),
 });
 
+// Preserve the surface designation when opening the View in a browser.
+export const namedSurfaces = new WeakSet<TextureAsset>();
+
 /** The textures a server sent, as the view gives them to the engine; nothing
  *  where it sent none. Read as what a stranger may have written: each
  *  picture's size is checked, and counted against what one answer carries
- *  (`MAP_BYTES` for texture.png, `MOST_VIEW_TEXTURE_BYTES` for the rest), before a byte of it is
+ *  (32 MiB total, `MAP_BYTES` for texture.png, `MOST_VIEW_TEXTURE_BYTES`
+ *  for ordinary pictures) before a byte of it is
  *  decoded, and one that is past it, or is no picture, is withheld like one
  *  the server sent null for. */
 export function texturesIn(
@@ -191,23 +201,32 @@ export function texturesIn(
   if (!value || typeof value !== "object" || Array.isArray(value))
     return undefined;
   const found = named<TextureAsset>();
+  let total = MAX_TEXTURE_BYTES;
   let left = MOST_VIEW_TEXTURE_BYTES;
   for (const [name, json] of Object.entries(value)) {
-    const budget = name === "texture.png" ? MAP_BYTES : left;
+    const surface = name !== "texture.png" && json?.surface === true;
+    const budget = Math.min(
+      total,
+      name === "texture.png" ? MAP_BYTES : surface ? total : left,
+    );
     // Never fall back to the thumbnail of an earlier answer.
     const asset =
       name === "texture.png" &&
       json &&
       typeof json === "object" &&
       Object.hasOwn(json, "pages")
-        ? unpack(json, (reason) => {
+        ? unpack(json, budget, (reason) => {
             onMapError?.(reason);
             return null;
           })
         : json && typeof json === "object" && Object.hasOwn(json, "full")
           ? fullPicture(json, budget)
           : textureAssetFromJson(json, budget);
-    if (asset && name !== "texture.png") left -= asset.data.length;
+    if (asset) {
+      total -= asset.data.length;
+      if (surface) namedSurfaces.add(asset);
+      else if (name !== "texture.png") left -= asset.data.length;
+    }
     found[name] = asset ?? WITHHELD;
   }
   return Object.keys(found).length ? found : undefined;

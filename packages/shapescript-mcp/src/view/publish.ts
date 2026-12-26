@@ -1,3 +1,4 @@
+import { namedSurfaces } from "../textures";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import type { Shape } from "./shape";
 import type { FileBridge } from "./mapFile";
@@ -241,15 +242,20 @@ export function publishDialog(
           `Anyone can download the ${zip ? "imported part's " : ""}entire ${zip == null ? "GLB or terrain ZIP" : "terrain ZIP, with routing metadata,"} and view the source.`,
           `${zip ? "部品の" : ""}${zip == null ? "GLBまたは地形ZIP" : "地形ZIP（ルーティング情報を含む）"}の全内容とソースコードが公開されます。`,
         )
-      : map
+      : shape.partMaps
         ? tr(
-            "Anyone can view the model, source and surface texture.",
-            "作品、ソースコード、表面の画像を誰でも閲覧できます。",
+            "Anyone can view the source and all surface textures.",
+            "ソースコードと表面の画像を誰でも閲覧できます。",
           )
-        : tr(
-            "Anyone can view the model and its source.",
-            "作品とソースコードを誰でも閲覧できます。",
-          )) +
+        : map
+          ? tr(
+              "Anyone can view the model, source and surface texture.",
+              "作品、ソースコード、表面の画像を誰でも閲覧できます。",
+            )
+          : tr(
+              "Anyone can view the model and its source.",
+              "作品とソースコードを誰でも閲覧できます。",
+            )) +
     (/\banimeHead\b/.test(shape.script)
       ? tr(
           " Character reference images stay private.",
@@ -341,6 +347,14 @@ export function publishDialog(
   const cancel = button(tr("Cancel", "キャンセル"), () => dialog.close());
   const submit = button(tr("Publish", "公開する"), () => void send());
   submit.className = "primary";
+  const needsMaps = Object.values(shape.textures ?? {}).some((asset) =>
+    namedSurfaces.has(asset),
+  );
+  if (needsMaps)
+    description.textContent = tr(
+      "Ask the assistant to publish with the original named textures.",
+      "元の画像を名前付きで添えて、アシスタントに公開を依頼してください。",
+    );
   const refresh = () => {
     fields.disabled =
       reuse.disabled =
@@ -350,6 +364,7 @@ export function publishDialog(
       cancel.disabled =
         busy;
     submit.disabled =
+      needsMaps ||
       busy ||
       !consent.checked ||
       !title.value.trim() ||
@@ -445,7 +460,12 @@ export function publishDialog(
       if (!native && !bridge) return stop("unavailable");
       // (An imported part's terrain is the server's to copy: never an id.)
       if (info.modelId && !zip) args.model_id = info.modelId;
-      if (map && !info.partTexture) {
+      if (
+        map &&
+        (shape.partMaps
+          ? !Object.hasOwn(shape.partMaps, "texture.png")
+          : !info.partTexture)
+      ) {
         if (info.textureId) args.texture_id = info.textureId;
         else if (info.base64)
           args.textures = [{ name: "texture.png", data: info.base64 }];

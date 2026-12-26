@@ -1,3 +1,8 @@
+import {
+  MAX_TEXTURE_BYTES,
+  type TextureAssets,
+} from "@gui-chat-plugin/shapescript";
+import { unpackMaps } from "../mapBundle";
 import { fetchFile, MOST_MAP_BYTES, FILE_TIMEOUT_MS } from "../files";
 import {
   picturesIn,
@@ -76,14 +81,26 @@ export async function loadMapInput(ref: MapInput, data: unknown) {
 
 export type MapAsset = MapInput & { url: string };
 
-export async function loadMapAsset(ref: MapAsset, fetcher = fetch) {
+async function readMap(url: string, fetcher: typeof fetch, maxPixels: number) {
   if (
     !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[A-Za-z0-9]{10}\/permanent\/[a-f0-9]{32}-\d+-\d+-\d+\.png)$/.test(
-      ref.url,
+      url,
     )
   )
     throw Error("Invalid texture link");
-  const response = await fetcher(ref.url, {
+  return decodePng(await readBytes(url, fetcher, "image/png", 16_000_000), {
+    maxSide: MOST_PICTURE_SIDE,
+    maxPixels,
+  });
+}
+
+async function readBytes(
+  url: string,
+  fetcher: typeof fetch,
+  mime: string,
+  limit: number,
+) {
+  const response = await fetcher(url, {
     credentials: "omit",
     referrerPolicy: "no-referrer",
     redirect: "error",
@@ -92,12 +109,9 @@ export async function loadMapAsset(ref: MapAsset, fetcher = fetch) {
   }).catch(() => {
     throw Error("Texture download failed");
   });
-  if (
-    response.status !== 200 ||
-    response.headers.get("content-type") !== "image/png"
-  )
+  if (response.status !== 200 || response.headers.get("content-type") !== mime)
     throw Error(
-      ref.url.includes("/permanent/")
+      url.includes("/permanent/")
         ? "Shared texture unavailable. Reload the model."
         : "Texture unavailable or expired. Upload the original image again.",
     );
@@ -111,7 +125,7 @@ export async function loadMapAsset(ref: MapAsset, fetcher = fetch) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > 16_000_000) {
+    if (total > limit) {
       await reader.cancel();
       throw Error("Texture download exceeds the size limit");
     }
@@ -123,10 +137,11 @@ export async function loadMapAsset(ref: MapAsset, fetcher = fetch) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  const map = await decodePng(bytes, {
-    maxSide: MOST_PICTURE_SIDE,
-    maxPixels: MOST_PICTURE_PIXELS,
-  });
+  return bytes;
+}
+
+export async function loadMapAsset(ref: MapAsset, fetcher = fetch) {
+  const map = await readMap(ref.url, fetcher, MOST_PICTURE_PIXELS);
   if (
     map.width !== ref.width ||
     map.height !== ref.height ||
@@ -134,4 +149,61 @@ export async function loadMapAsset(ref: MapAsset, fetcher = fetch) {
   )
     throw Error("Uploaded texture did not match the validated pixels");
   return map;
+}
+
+export const MAP_BUDGET = MAX_TEXTURE_BYTES;
+export const pixelBytes = (textures: TextureAssets = {}) =>
+  Object.values(textures).reduce((n, t) => n + t.data.byteLength, 0);
+
+export async function loadMapsBundle(url: string, fetcher = fetch) {
+  if (
+    typeof url !== "string" ||
+    !/^https:\/\/[a-z0-9.-]+\/api\/textures\/[A-Za-z0-9]{10}\/permanent\/[a-f0-9]{32}\.maps$/.test(
+      url,
+    )
+  )
+    throw Error("Invalid texture bundle link");
+  return unpackMaps(
+    await readBytes(url, fetcher, "application/octet-stream", 36 * 1024 * 1024),
+  );
+}
+
+// One immutable URL per imported slot. Limit each decode before inflation and
+// read in order so a later map can only use the remaining pixel budget.
+export async function loadPartMaps(
+  urls: Record<string, string>,
+  remaining = MAP_BUDGET,
+  fetcher = fetch,
+) {
+  const entries = Object.entries(urls);
+  if (
+    Array.isArray(urls) ||
+    entries.length < 1 ||
+    typeof urls !== "object" ||
+    entries.some(
+      ([name, url]) =>
+        !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(name) ||
+        typeof url !== "string",
+    )
+  )
+    throw Error("Invalid part texture slots");
+  const maps: Record<string, Awaited<ReturnType<typeof readMap>>> = {};
+  for (const [name, url] of entries) {
+    const map = await readMap(
+      url,
+      fetcher,
+      Math.min(MOST_PICTURE_PIXELS, remaining / 4),
+    );
+    const expected = /-(\d+)-(\d+)-(\d+)\.png$/.exec(url);
+    if (
+      expected &&
+      (map.width !== Number(expected[1]) ||
+        map.height !== Number(expected[2]) ||
+        crc32(map.data) !== Number(expected[3]))
+    )
+      throw Error("Invalid part texture: " + name);
+    maps[name] = map;
+    remaining -= map.data.byteLength;
+  }
+  return maps;
 }

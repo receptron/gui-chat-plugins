@@ -30,9 +30,11 @@ import { MAX_GLB_BYTES } from "../shapescript/glb";
 import { generatorInputs, type GeneratorInput } from "../shapescript/generator";
 import {
   linkParts,
+  namespacePartTexture,
   parseShapeScript,
   partDirectives,
 } from "../shapescript/parser";
+import { MAX_TEXTURE_BYTES } from "../shapescript/textures";
 import type { Survey } from "../shapescript/survey";
 import { CliError, UsageError } from "./args";
 
@@ -43,12 +45,10 @@ const REF = /^([a-z0-9_]{1,15})\/([a-z0-9-]{1,60})@([1-9]\d{0,4})\.0$/i;
 export const isPartRef = (ref: unknown): ref is string =>
   typeof ref === "string" && REF.test(ref);
 
-/** As the servers have them: imports in a script, and its bytes once every
- *  import is its part's block. */
-export const MOST_IMPORTS = 8;
-export const MOST_LINKED_BYTES = 200_000;
+/** Bound each downloaded definition independently of how many are linked. */
+export const MOST_PART_SOURCE_BYTES = 200_000;
 /** The most a part's picture is: the servers' surface map. */
-const MOST_TEXTURE_BYTES = 4_000_000;
+export const MOST_TEXTURE_BYTES = 4_000_000;
 const MOST_TEXTURE_SIDE = 2048;
 const MOST_TEXTURE_PIXELS = 3_000_000;
 /** The most that is read of an answer: a list, and one part with its
@@ -220,7 +220,7 @@ function partOf(value: unknown, ref: string): Part {
   if (
     typeof block !== "string" ||
     !block.trim() ||
-    Buffer.byteLength(block) > MOST_LINKED_BYTES
+    Buffer.byteLength(block) > MOST_PART_SOURCE_BYTES
   )
     throw new Invalid("it has no block a script can hold");
   // One block and nothing after it, importing nothing itself: what a script's
@@ -657,8 +657,8 @@ export interface Linked {
   script: string;
   /** The parts it uses, for their credit. */
   parts: { ref: string; author: string; license: string }[];
-  /** The one picture its parts draw as `texture "texture.png"`. */
-  texture?: { url: string; width: number; height: number };
+  /** Distinct pictures in first-use order, named at link time. */
+  pictures: { name: string; url: string; width: number; height: number }[];
   /** The one survey its parts draw as `terrain`, and the part it is of. */
   terrain?: { ref: string; survey: Survey };
 }
@@ -670,6 +670,7 @@ export async function linkImports(
   deps: PartsDeps,
   offline: boolean,
   warn: (message: string) => void = () => undefined,
+  reservedNames: readonly string[] = [],
 ): Promise<Linked | undefined> {
   if (!/\bimport\b/.test(script)) return undefined;
   let imports: ReturnType<typeof partDirectives>["imports"];
@@ -680,18 +681,18 @@ export async function linkImports(
     return undefined;
   }
   if (!imports.length) return undefined;
-  if (imports.length > MOST_IMPORTS)
-    throw new CliError(
-      `At most ${MOST_IMPORTS} imports. Instantiate aliases repeatedly.`,
-    );
   const blocks = new Map<string, string>();
   // The refs whose part was read as a generator (`readPart`: listed as one,
   // and its block checked to be one): each stays one under its alias.
   const generators = new Set<string>();
   const parts: Linked["parts"] = [];
-  let texture: string | undefined;
+  const pictures = new Map<string, Linked["pictures"][number]>();
+  const partNames = new Map<string, string>();
+  // Local pictures retain their names. Number only distinct imported PNGs.
+  const reserved = new Set(reservedNames);
+  let slot = 1;
+  let pixelBytes = 0;
   let terrain: Linked["terrain"];
-  let bytes = Buffer.byteLength(script);
   for (const { ref } of imports) {
     if (!blocks.has(ref)) {
       const fetched = await fetchPart(ref, deps, offline);
@@ -705,35 +706,44 @@ export async function linkImports(
         terrain = { ref, survey: fetched.terrain.survey };
       }
       if (part.texture !== undefined) {
-        if (texture !== undefined && texture !== part.texture)
-          throw new CliError(
-            "Only one distinct part texture is supported per scene.",
-          );
-        ({ texture } = part);
+        let picture = pictures.get(part.texture);
+        if (!picture) {
+          const { width, height } = pngOf(part.texture);
+          pixelBytes += width * height * 4;
+          if (pixelBytes > MAX_TEXTURE_BYTES)
+            throw new CliError(
+              `Part textures exceed ${MAX_TEXTURE_BYTES} decoded bytes at ${ref}`,
+            );
+          let name =
+            slot === 1 && !reserved.has("texture.png")
+              ? "texture.png"
+              : `part-${slot}.png`;
+          while (reserved.has(name)) name = `part-${++slot}.png`;
+          slot++;
+          picture = { name, url: part.texture, width, height };
+          pictures.set(part.texture, picture);
+        }
+        partNames.set(ref, picture.name);
       }
-      // (As the servers' resolveParts: one file is published with a work.)
-      if (terrain && texture !== undefined)
+      if (terrain && pictures.size)
         throw new CliError(
-          "A scene uses one part file: a terrain part or a textured part, not both.",
+          "A scene uses a terrain part or textured parts, not both.",
         );
       blocks.set(ref, part.block);
       if (part.inputs) generators.add(ref);
       parts.push({ ref, author: part.author, license: part.license });
     }
-    bytes += Buffer.byteLength(blocks.get(ref) ?? "");
-    if (bytes > MOST_LINKED_BYTES)
-      throw new CliError(
-        `Expanded part source exceeds ${MOST_LINKED_BYTES} bytes`,
-      );
   }
+  // Preserve the original source for a single distinct picture. In a
+  // multi-image scene rewrite only the importing part's texture references.
+  if (pictures.size > 1 || reserved.has("texture.png"))
+    for (const [ref, name] of partNames)
+      blocks.set(ref, namespacePartTexture(blocks.get(ref) as string, name));
   const linked: Linked = {
     script: linkParts(script, blocks, generators),
     parts,
+    pictures: [...pictures.values()],
   };
-  if (texture !== undefined) {
-    const { width, height } = pngOf(texture);
-    linked.texture = { url: texture, width, height };
-  }
   if (terrain) linked.terrain = terrain;
   return linked;
 }

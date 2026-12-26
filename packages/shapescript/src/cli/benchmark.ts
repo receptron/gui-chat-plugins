@@ -19,7 +19,7 @@ import {
   type CheckPassed,
 } from "./check";
 import type { WithFrames } from "./main";
-import type { PageDrawStats } from "./page";
+import type { PageDrawStats, PageJob } from "./page";
 
 /** The frame rate a motion's frames are counted at for the bottleneck. */
 export const MOVIE_FPS = 24;
@@ -280,8 +280,7 @@ async function timeFrames(
 export interface BenchmarkOptions {
   script: string;
   fonts?: FontFaces;
-  /** `texture.png`, as a PNG data URL: an imported part's picture. */
-  texture?: string;
+  texture?: PageJob["texture"];
   /** The pictures the build in Node may name (it draws none): this build's
    *  alone, in place of the package-wide set. */
   textures?: TextureAssets;

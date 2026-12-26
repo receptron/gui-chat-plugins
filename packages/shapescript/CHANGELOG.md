@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.42.0
+
+Link independent texture maps from pinned parts and accept repeated `--texture NAME=PATH` options. Remove the import count and combined source limits.
+
 ## 8.41.0
 
 - Bend segmented strands with a bounded `grow` function on the scene clock.

@@ -34,6 +34,7 @@ import {
 } from "@gui-chat-plugin/mcp-site";
 import { loadMapAsset, type MapAsset } from "../src/view/mapFile";
 import { encodePng } from "../src/render";
+import { unpackMaps } from "../src/mapBundle";
 import {
   parseShapeScript,
   textureAssetToJson,
@@ -4554,6 +4555,113 @@ it("keeps shapes, materials, auroras and unnamed effects what they were beside t
   assert.equal(inside.isError, true);
 });
 
+async function assertSharedMaps(
+  env: McpEnv,
+  shared: ToolResult,
+  opened: ToolResult,
+  expected: Record<string, number>,
+) {
+  const url = (shared._meta?.shape as { mapsUrl: string }).mapsUrl;
+  assert.match(url, /\.maps$/);
+  assert.equal((opened._meta?.shape as { mapsUrl: string }).mapsUrl, url);
+  const key = new URL(url).pathname.split("/").slice(-2).join("/");
+  const bytes = await env.textureStore?.shared(key);
+  assert.ok(bytes);
+  const maps = unpackMaps(bytes);
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(maps).map(([name, asset]) => [name, asset.data[0]]),
+    ),
+    expected,
+  );
+}
+
+it("keeps named surface PNGs distinct from presentation through sharing and reopening", async () => {
+  const { env, token } = await member();
+  env.textureStore = memoryStore();
+  const expected = { "wall.png": 45, "roof.png": 180 };
+  const textures = await Promise.all(
+    Object.entries(expected).map(async ([name, n]) => ({
+      name,
+      surface: true,
+      data: Buffer.from(
+        await encodePng(new Uint8Array(32).fill(n), 4, 2, 4),
+      ).toString("base64"),
+    })),
+  );
+  const scene = {
+    title: "Two surfaces",
+    script: 'cube { texture "wall.png" }\nsphere { texture "roof.png" }',
+    textures,
+  };
+  const presented = fine(await tool(env, PRESENT_TOOL, scene, token));
+  assert.equal(builtOf(presented), scene.script);
+  assert.deepEqual(
+    Object.keys(
+      (presented._meta?.shape as { textures: Record<string, unknown> })
+        .textures,
+    ).sort(),
+    Object.keys(expected).sort(),
+  );
+  const shared = fine(
+    await tool(env, SHARE_TOOL, { ...scene, acceptLicense: true }, token),
+  );
+  const opened = fine(
+    await tool(env, SHOW_TOOL, { shape: shared.structuredContent?.id }),
+  );
+  assert.equal(builtOf(opened), scene.script);
+  await assertSharedMaps(env, shared, opened, expected);
+});
+
+it("presents and shares twelve textured imports whose combined definitions exceed 200 kB", async () => {
+  const user = await member();
+  user.env.textureStore = memoryStore();
+  const me = callsAs(user);
+  const expected: Record<string, number> = {};
+  const image = async (n: number) => [
+    {
+      name: "texture.png",
+      data: Buffer.from(
+        await encodePng(new Uint8Array(32).fill(n), 4, 2, 4),
+      ).toString("base64"),
+    },
+  ];
+  const imports: string[] = [],
+    calls: string[] = [];
+  for (const suffix of "ABCDEFGHIJKL") {
+    const name = "Block" + suffix;
+    const source = `export define ${name} {\n// ${"x".repeat(23000)}\n cube { texture "texture.png" }\n}\n${name}`;
+    const n = imports.length + 1;
+    expected["part-" + n + ".png"] = n;
+    const ref = fine(
+      await me(SHARE_TOOL, {
+        title: name,
+        script: source,
+        part: { name },
+        acceptLicense: true,
+        textures: await image(n),
+      }),
+    ).structuredContent?.partRef;
+    imports.push(`import "${ref}" as Tower${suffix}`);
+    calls.push("Tower" + suffix);
+  }
+  expected["texture.png"] = 99;
+  calls.push('cube { texture "texture.png" }');
+  const scene = {
+    textures: await image(99),
+    title: "District",
+    script: [...imports, ...calls].join("\n"),
+  };
+  const shown = fine(await me(PRESENT_TOOL, scene));
+  assert.ok(Buffer.byteLength(builtOf(shown)) > 200_000);
+  const shared = fine(await me(SHARE_TOOL, { ...scene, acceptLicense: true }));
+  const opened = fine(
+    await me(SHOW_TOOL, { shape: shared.structuredContent?.id }),
+  );
+  assert.equal(builtOf(opened), builtOf(shown));
+  await assertSharedMaps(user.env, shared, opened, expected);
+});
+
 it("pins a decal to a part version and copies its PNG into nested publications", async () => {
   const { env, db, token } = await member();
   env.textureStore = memoryStore();
@@ -4603,20 +4711,30 @@ it("pins a decal to a part version and copies its PNG into nested publications",
   const one = await publish({ ...ball, textures: await image(80) });
   const ref = one.partRef;
   await publish({ ...ball, update: one.id, textures: await image(160) });
-  const collision = await tool(
-    env,
-    PRESENT_TOOL,
-    {
-      title: "Mixed",
-      script: `import "${ref}" as A
+  const mixed = {
+    title: "Mixed",
+    script: `import "${ref}" as A
 import "Alice_3D/ball@2.0" as B
 A
 B`,
-    },
-    token,
+  };
+  const shownPair = fine(await tool(env, PRESENT_TOOL, mixed, token));
+  const slots = (shownPair._meta?.shape as { partMaps: Record<string, string> })
+    .partMaps;
+  assert.deepEqual(Object.keys(slots).sort(), ["part-2.png", "texture.png"]);
+  assert.notEqual(slots["part-2.png"], slots["texture.png"]);
+  assert.match(builtOf(shownPair), /texture "part-2\.png"/);
+  const sharedPair = fine(
+    await tool(env, SHARE_TOOL, { ...mixed, acceptLicense: true }, token),
   );
-  assert.equal(collision.isError, true);
-  assert.match(wordsOf(collision), /distinct part texture/);
+  const reopened = fine(
+    await tool(env, SHOW_TOOL, { shape: sharedPair.structuredContent?.id }),
+  );
+  assert.equal(builtOf(reopened), builtOf(shownPair));
+  await assertSharedMaps(env, sharedPair, reopened, {
+    "texture.png": 80,
+    "part-2.png": 160,
+  });
   const inspected = await tool(env, "get_part", { ref });
   assert.equal(inspected.structuredContent?.textured, true, wordsOf(inspected));
   const nested = `export define SetBall {
@@ -4637,13 +4755,32 @@ B`,
   };
   assert.equal(shape.publish.partTexture, true);
   assert.equal(shape.mapAsset.width, 4);
-  const conflict = await tool(
-    env,
-    PRESENT_TOOL,
-    { script: nested, title: "Conflict", textures: await image(42) },
-    token,
+  // A caller's own texture.png stays in the default slot, even if the
+  // imported part was originally published using exactly the same name.
+  const combined = {
+    script: `import "${ref}" as Ball\nBall\ncube { texture "texture.png" }`,
+    title: "Local and imported",
+    textures: await image(42),
+  };
+  const local = fine(await tool(env, PRESENT_TOOL, combined, token));
+  assert.deepEqual(
+    Object.keys(
+      (local._meta?.shape as { partMaps: Record<string, string> }).partMaps,
+    ),
+    ["part-1.png"],
   );
-  assert.equal(conflict.isError, true);
+  assert.match(builtOf(local), /decal\s*\{\s*texture "part-1\.png"/);
+  assert.match(builtOf(local), /cube\s*\{\s*texture "texture\.png"/);
+  const joint = fine(
+    await tool(env, SHARE_TOOL, { ...combined, acceptLicense: true }, token),
+  );
+  const again = fine(
+    await tool(env, SHOW_TOOL, { shape: joint.structuredContent?.id }),
+  );
+  await assertSharedMaps(env, joint, again, {
+    "texture.png": 42,
+    "part-1.png": 80,
+  });
   const two = await publish({
     draft: shown.structuredContent?.draft,
     part: { name: "SetBall" },

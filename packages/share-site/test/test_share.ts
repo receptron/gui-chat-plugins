@@ -1380,6 +1380,72 @@ it("keeps a terrain part's archive at its address for as long as the version is 
 });
 
 describe("browser movie recording", () => {
+  it("restores only pinned, still-public part maps for the owner of a saved draft", async () => {
+    const { db } = await before();
+    for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+    const env = envOf(db);
+    const token = "a".repeat(40);
+    db.raw
+      .prepare("INSERT INTO sessions VALUES (?, 'u1', 4000000000, 'then')")
+      .run(await sha(token));
+    const key = (v: number) =>
+      "permanent/" + String(v).repeat(32) + "-2-1-123.png";
+    const block = '{ cube { texture "texture.png" } }';
+    const ref = "Alice_3D/front@1.0";
+    for (const v of [1, 2]) {
+      db.raw
+        .prepare("UPDATE works SET part=?,asset_key=? WHERE id='aaaaaaaaaa'")
+        .run(
+          JSON.stringify({
+            path: "Alice_3D/front",
+            name: "Front",
+            block,
+            version: v,
+            textureKey: key(v),
+          }),
+          key(v),
+        );
+    }
+    const source = `import "${ref}" as Shop\nShop`;
+    const script = `// @part ${ref} (CC BY 4.0)\npart define Shop ${block}\nShop`;
+    db.raw.prepare("UPDATE drafts SET source=?,script=?").run(source, script);
+    const read = () =>
+      answer(
+        new Request(SHARE + "/api/movie/dddddddddddd", {
+          headers: { cookie: "__Host-ss_session=" + token },
+        }),
+        env,
+      );
+    const owner = await read();
+    assert.equal(owner.status, 200);
+    assert.equal(owner.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(await owner.json(), {
+      title: "A draft",
+      source,
+      script,
+      partMaps: {
+        "texture.png": sharedViewMap(SHARE, "aaaaaaaaaa", key(1)).url,
+      },
+    });
+    // The caller's own images are absent. The imported map must retain its
+    // exact slot, leaving both reserved names empty.
+    db.raw
+      .prepare("UPDATE drafts SET script=?")
+      .run(
+        "// @reserved-maps texture.png,part-1.png\n" +
+          script.replace("texture.png", "part-2.png"),
+      );
+    const reserved = await read();
+    assert.deepEqual(
+      ((await reserved.json()) as { partMaps: unknown }).partMaps,
+      { "part-2.png": sharedViewMap(SHARE, "aaaaaaaaaa", key(1)).url },
+    );
+    db.raw.exec("UPDATE works SET listed=0");
+    const hidden = await read();
+    assert.equal(hidden.status, 404);
+    assert.doesNotMatch(await hidden.text(), /api\/textures/);
+  });
+
   it("serves a model-free shell and restricts the draft to its signed-in owner", async () => {
     const { db } = await before();
     for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
@@ -2159,4 +2225,71 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
     assert.equal(answered.status, 404);
     assert.equal(typeof (await answered.json()).error, "string");
   });
+});
+
+it("serves a .maps bundle only at the current work key and retires it on replacement", async () => {
+  const { db } = await before();
+  for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+  const version = "d".repeat(32),
+    key = "permanent/" + version + ".maps";
+  const bytes = new Uint8Array([1, 2, 3]);
+  const deleted: string[] = [];
+  const bindings: TextureBindings & { DB: typeof db } = {
+    DB: db,
+    SHARE_ORIGIN: SHARE,
+    TEXTURE_LIMIT: { limit: async () => ({ success: true }) },
+    IMAGES: {
+      info: async () => ({ format: "png" }),
+      input() {
+        throw Error();
+      },
+    },
+    TEXTURES: {
+      async put() {},
+      async head() {
+        return null;
+      },
+      async get(path) {
+        assert.equal(path, key);
+        return {
+          uploaded: new Date(),
+          size: bytes.length,
+          body: new Blob([bytes]).stream(),
+          arrayBuffer: async () => bytes.buffer,
+        };
+      },
+      async delete(keys) {
+        deleted.push(...keys);
+      },
+    },
+  };
+  const url = SHARE + "/api/textures/aaaaaaaaaa/" + key;
+  const get = (address = url) =>
+    textureResponse(new Request(address), bindings);
+  const set = db.raw.prepare(
+    "UPDATE works SET asset_key=? WHERE id='aaaaaaaaaa'",
+  );
+  set.run(key);
+  const response = await get();
+  assert.equal(
+    response.headers.get("content-type"),
+    "application/octet-stream",
+  );
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+  assert.equal((await get(url.replace(version, "e".repeat(32)))).status, 404);
+  const alias = sharedViewMap(
+    SHARE,
+    "aaaaaaaaaa",
+    "permanent/" + version + "-2-1-456.png",
+  ).url;
+  assert.equal((await get(alias)).status, 404);
+  db.raw.exec("UPDATE works SET listed=0");
+  assert.equal((await get()).status, 200);
+  db.raw.exec("UPDATE works SET hidden=1");
+  assert.equal((await get()).status, 404);
+  db.raw.exec("UPDATE works SET hidden=0");
+  set.run(null);
+  assert.equal((await get()).status, 404);
+  await sweepTextures(db, bindings.TEXTURES);
+  assert.deepEqual(deleted, [key]);
 });
