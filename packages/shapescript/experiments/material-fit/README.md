@@ -1,0 +1,24 @@
+# Experiment · Fitting a reusable bark shader locally
+
+From packages/shapescript with workspace dependencies and Puppeteer's browser installed, run `yarn build`, then
+
+```sh
+cd experiments/material-fit
+node --test metrics.test.mjs
+node fit.mjs /path/to/bark.jpg /tmp/new-bark-run
+```
+
+Open the resulting index.html. It embeds the reference crop, previews, the CLI render and a nine-frame slider. Only share it if the source image permits that. The standalone material.shape and far.shape contain the exported FittedBark shader and a test slab. The four controls are frequency along X, relative frequency along Y, tone contrast and projected pixel width in patch units. Zero disables detail filtering. Set the fourth to 1/64 for a front-facing unit slab spanning 64 pixels. Distance selection is manual.
+
+The experiment uses Sharp to center-crop a square and convert to sRGB. It evaluates the same fixed Surface function in an offline Chromium WebGL2 page, with linear RGB from the photo's mean sRGB. The search compares unlit colors at 128 square after reducing 512 square samples, trying a grid followed by two coordinate sweeps. The score combines RMS errors of RGB means, luma standard deviation and horizontal and vertical luma differences at six pixel distances. Lower is better. Exact alignment is irrelevant. The original photo does not participate in rendering the exported material. A separate invocation of the built CLI checks it under lighting.
+
+For the distance experiment the same 64-pixel patch shifts horizontally by 1/8 pixel per frame. Compare RGB deltas to corresponding deltas from a 512-pixel rendering reduced to 64 using Sharp. This measures one kind of temporal aliasing. The static error is also recorded to expose the cost of excessive smoothing.
+
+## Example run
+
+[Willow bark 02](https://polyhaven.com/a/bark_willow_02) by Charlotte Baglioni, Poly Haven, [CC0](https://polyhaven.com/license), [1K diffuse JPEG](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bark_willow_02/bark_willow_02_diff_1k.jpg). No photo or third-party shader is bundled. Inspired by [MapSynth](https://github.com/xirtus/Mapsynth).
+
+- 51 candidates including the starting point. Distance 17.95 to 3.34. Selected settings 35, 0.192, 1, 0.
+- Filtering at 64 pixels reduced static mean absolute error from 17.56 to 8.11 and frame-delta error from 20.77 to 3.17 on a 0–255 scale.
+
+These are in-sample scores for one image. A close score can hide unnatural grooves and missing detail. This template assumes vertical grain on XY and may stretch on other surfaces. It guesses height and roughness. It cannot recover real depth, scale or species from a photograph. The experiment is separate from the CLI, MCP, and shipped renderer.
