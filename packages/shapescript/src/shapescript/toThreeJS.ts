@@ -1587,7 +1587,7 @@ type MaterialState = {
   glsl?: string | undefined;
   blend?: boolean | undefined;
   cutout?: boolean | undefined;
-  shells?: readonly [number, number] | undefined;
+  shells?: readonly [number, number, true?] | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
@@ -6990,6 +6990,7 @@ export class Converter {
     properties: MaterialProperties & {
       material?: Expression | undefined;
       overlay?: OverlaySpec | undefined;
+      surfaceMask?: ShapeProperties["surfaceMask"];
     },
     base: MaterialState,
   ): MaterialState {
@@ -7026,6 +7027,14 @@ export class Converter {
     // is an expression, and the block's own.)
     if (properties.params && !("type" in properties.params))
       this.applyParams(state, properties.params);
+    if (properties.surfaceMask && !("type" in properties.surfaceMask)) {
+      if (!state.glsl || !state.shells)
+        throw paramsError(
+          "surfaceMask up needs a material with shells",
+          properties.surfaceMask,
+        );
+      state.shells = [state.shells[0], state.shells[1], true];
+    }
     // (Likewise: a block's own option of the name is an expression.)
     if (properties.overlay && !("type" in properties.overlay))
       this.applyOverlay(state, properties.overlay);
@@ -7257,10 +7266,11 @@ export class Converter {
           if (!shaded.map) {
             // A function with an overlay is another program than the
             // function alone, and one for each overlay.
+            const up = material.userData.glslShells?.[2] === true;
             const program = overlay
               ? glslOverlayProgram(glsl, overlay.glsl)
               : cutout
-                ? "cutout:" + glsl
+                ? (up ? "up:" : "cutout:") + glsl
                 : (glsl ?? "");
             if (material.userData.glslShells) programs.add("shells:" + program);
             if (programs.add(program).size > MAX_GLSL_PROGRAMS)
@@ -7279,7 +7289,15 @@ export class Converter {
               this.glslReadsTime ||= glslInfo(overlay.glsl).time;
             } else if (glsl !== undefined) {
               if (this.drawsAllTextures)
-                applyGlsl(shaded, glsl, params, glslClock(group), cutout);
+                applyGlsl(
+                  shaded,
+                  glsl,
+                  params,
+                  glslClock(group),
+                  cutout,
+                  undefined,
+                  up,
+                );
               else noteGlsl(shaded, glsl, params);
             }
             if (glsl !== undefined) this.glslReadsTime ||= glslInfo(glsl).time;

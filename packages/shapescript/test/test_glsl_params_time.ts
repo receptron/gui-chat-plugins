@@ -828,6 +828,73 @@ describe("Surface shells", () => {
       disposeObject3D(model);
     });
   }
+  it("masks only the selected shape, for the base, extra layers and both shadows", () => {
+    const model = build(`${pile("shells 8\nthickness .03")}
+ cube {
+  material Pile
+  surfaceMask up
+ }
+ cube { material Pile }`);
+    const meshes: THREE.Mesh[] = [];
+    model.traverse((o) => {
+      if (o instanceof THREE.Mesh) meshes.push(o);
+    });
+    assert.equal(meshes.length, 4);
+    for (const [index, mesh] of meshes.entries()) {
+      const mat = mesh.material;
+      assert.ok(
+        mat instanceof THREE.MeshStandardMaterial &&
+          mesh.customDepthMaterial &&
+          mesh.customDistanceMaterial,
+      );
+      const main = compiled(mat).fragmentShader;
+      const shadows = [
+        compiled(mesh.customDepthMaterial, THREE.ShaderLib.depth),
+        compiled(mesh.customDistanceMaterial, THREE.ShaderLib.distance),
+      ];
+      if (index < 2) {
+        const coverage = index === 0 ? "1.0" : "0.0";
+        assert.ok(main.includes("glslShaded.coverage=" + coverage));
+        assert.ok(
+          main.indexOf("dFdx(vGlslPosition)") <
+            main.indexOf("glslDH=vec2(0.0)"),
+        );
+        for (const target of [
+          "diffuseColor.rgb",
+          "metalnessFactor",
+          "roughnessFactor",
+          "totalEmissiveRadiance",
+        ]) {
+          assert.ok(main.includes("if(glslNormal.y > 0.5) " + target));
+        }
+        for (const shadow of shadows)
+          assert.ok(
+            shadow.fragmentShader.includes(
+              "if(glslNormal.y <= 0.5) mask=" + coverage,
+            ),
+          );
+      } else {
+        assert.doesNotMatch(main, /glslNormal.y > 0.5/);
+        for (const shadow of shadows)
+          assert.doesNotMatch(shadow.fragmentShader, /glslNormal.y <= 0.5/);
+      }
+    }
+    disposeObject3D(model);
+  });
+  it("rejects masks without shells, unsupported directions and duplicates", () => {
+    assert.equal(lineOf("cube {\n surfaceMask up\n}"), 2);
+    for (const mask of ["down", "up\n surfaceMask up"]) {
+      assert.throws(
+        () =>
+          build(`${pile("shells 8\nthickness .03")}
+ cube {
+  material Pile
+  surfaceMask ${mask}
+ }`),
+        /surfaceMask/,
+      );
+    }
+  });
   it("limits layers across repeated shapes sharing one definition", () => {
     const model = build(`${pile("shells 32\nthickness .04")}
  for i in 0 to 32 {

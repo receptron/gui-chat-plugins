@@ -1865,6 +1865,18 @@ export class Parser {
           properties.params = this.parseParams();
           return true;
         }
+        if (glsl && this.isOwnWord(token, "surfaceMask")) {
+          this.advance();
+          if (properties.surfaceMask || !this.isWord(this.current(), "up"))
+            throw new ParseError(
+              "Use surfaceMask up once on a shape with shells",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          properties.surfaceMask = { line: token.line };
+          return true;
+        }
         if (glsl && this.isOverlayLine(token)) {
           if (properties.overlay)
             throw new ParseError(

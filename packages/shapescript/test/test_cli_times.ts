@@ -219,6 +219,9 @@ describe("mulmo3d storyboard and analyze-motion: the built scene's cuts", () => 
     const said = JSON.parse(out);
     assert.equal(said.duration, 4);
     assert.deepEqual(said.cuts, [3, 4]);
+    assert.equal(said.continuity.pairs.length, said.times.length - 3);
+    for (const pair of said.continuity.pairs)
+      assert.ok(!said.cuts.includes(pair.to));
     assert.equal(said.times.length, 8);
     assert.ok(said.times.includes(3) && said.times.at(-1) === 4);
     // The moment before each cut is the time before it.

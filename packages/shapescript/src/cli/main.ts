@@ -70,6 +70,7 @@ import {
 } from "./check";
 import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
+import { describeContinuity } from "./continuity";
 import { reviewMotion } from "./motionReview";
 import type { Inspection } from "./passData";
 import {
@@ -661,13 +662,27 @@ async function storyboard(
   const before = await drawAll(options, scene, deps, times, (time, draw) =>
     draw(time),
   );
-  const { png } = await makeSheet({ times, width, height, columns, before });
+  const { png, continuity } = await makeSheet({
+    times,
+    width,
+    height,
+    columns,
+    before,
+    continuityCuts: cuts,
+  });
   await writeNew(out, shown, png);
-  const said = { file: options.file, out: shown, duration, times, cuts };
+  const said = {
+    file: options.file,
+    out: shown,
+    duration,
+    times,
+    cuts,
+    continuity,
+  };
   deps.stdout(
     options.json
       ? `${JSON.stringify({ ...said, width, height, columns }, null, 2)}\n`
-      : `${shown}\t${times.length} frames of ${width}x${height}\ntimes: ${seconds(times)}\ncuts: ${seconds(cuts)}\n`,
+      : `${shown}\t${times.length} frames of ${width}x${height}\ntimes: ${seconds(times)}\ncuts: ${seconds(cuts)}\n${continuity ? describeContinuity(continuity) + "\n" : ""}`,
   );
   return 0;
 }

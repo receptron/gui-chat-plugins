@@ -1,0 +1,22 @@
+// An isolated wrong frame at 80 ms in a luminous panel.
+background .02 .03 .04
+camera {
+ position 0 0 3
+ target 0 0 0
+ fov .17
+}
+define Panel shader {
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float pulse=1.0-step(.015,abs(time-.08));
+  return mix(vec3(.014,.032,.061),vec3(.85,.58,.18),pulse);
+ }"
+}
+light { color 1 1 1 1 }
+animate {
+ key 0 position 0 0 0
+ key 1 position 0 0 0
+ cube {
+  material Panel
+  size 3.4 1.9 .05
+ }
+}

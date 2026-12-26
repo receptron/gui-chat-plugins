@@ -122,25 +122,41 @@ function blendSurface(material: THREE.Material) {
   material.transparent = true;
   material.depthWrite = false;
 }
-function surfaceFragment(fragment: string): string {
+function surfaceFragment(fragment: string, up = false, shell?: Shell): string {
+  // Use the base normal before bump mapping or the camera-facing flip.
+  // Mask after height derivatives. Non-growing faces keep their original
+  // channels, including any finish maps, on the base pass only.
+  const guard = up ? "if(glslNormal.y > 0.5) " : "";
+  const mask = up
+    ? `if(glslNormal.y <= 0.5){glslDH=vec2(0.0);glslShaded.coverage=${shell ? "0.0" : "1.0"};}
+`
+    : "";
   return fragment
     .replace("vec4 glslShaded = ", "Surface glslShaded = ")
     .replace(
       GLSL_CLAMP,
-      GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb.") +
+      mask +
+        guard +
+        GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb.") +
         "\ndiffuseColor.a *= surfaceUnit(glslShaded.coverage, 0.0);\n",
     )
     .replace(
       "#include <roughnessmap_fragment>",
-      "$&\nroughnessFactor = surfaceUnit(glslShaded.rough, roughnessFactor);",
+      "$&\n" +
+        guard +
+        "roughnessFactor = surfaceUnit(glslShaded.rough, roughnessFactor);",
     )
     .replace(
       "#include <metalnessmap_fragment>",
-      "$&\nmetalnessFactor = surfaceUnit(glslShaded.metal, metalnessFactor);",
+      "$&\n" +
+        guard +
+        "metalnessFactor = surfaceUnit(glslShaded.metal, metalnessFactor);",
     )
     .replace(
       "#include <emissivemap_fragment>",
-      "$&\ntotalEmissiveRadiance += surfaceGlow(glslShaded.emission);",
+      "$&\n" +
+        guard +
+        "totalEmissiveRadiance += surfaceGlow(glslShaded.emission);",
     );
 }
 const GLSL_PROGRAM = "shapescript-glsl-1";
@@ -234,6 +250,7 @@ export function applyGlsl(
   clock: GlslClock = { value: 0 },
   cutout = false,
   shell?: Shell,
+  up = false,
 ): void {
   const shade = validateGlsl(source, true);
   const { mode, arity, surface, coverage } = glslInfo(shade);
@@ -261,7 +278,7 @@ export function applyGlsl(
     material.depthWrite = true;
     shadows.set(
       material,
-      makeCutoutShadows(material, shade, mine, clock, more, shell),
+      makeCutoutShadows(material, shade, mine, clock, more, shell, up),
     );
   }
   material.onBeforeCompile = (shader) => {
@@ -281,7 +298,8 @@ export function applyGlsl(
         "#include <color_fragment>",
         `#include <color_fragment>${colour}`,
       );
-    if (surface) shader.fragmentShader = surfaceFragment(shader.fragmentShader);
+    if (surface)
+      shader.fragmentShader = surfaceFragment(shader.fragmentShader, up, shell);
     if (mode > 3)
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <normal_fragment_maps>",
@@ -297,7 +315,7 @@ export function applyGlsl(
     shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell ? ":shell" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell ? ":shell" : ""}${up ? ":up" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -524,6 +542,7 @@ function makeCutoutShadows(
   clock: GlslClock,
   more: string,
   shell?: Shell,
+  up = false,
 ) {
   const depth = new THREE.MeshDepthMaterial();
   const distance = new THREE.MeshDistanceMaterial();
@@ -536,11 +555,12 @@ function makeCutoutShadows(
   ].join("\n");
   const test = `${GLSL_NORMAL}
     float mask = shade(vGlslPosition, glslNormal, cutoutBase${more}).coverage;
+    ${up ? `if(glslNormal.y <= 0.5) mask=${shell ? "0.0" : "1.0"};` : ""}
     if (cutoutOpacity * surfaceUnit(mask, 0.0) < 0.5) discard;
   `;
   for (const shadow of [depth, distance]) {
     shadow.customProgramCacheKey = () =>
-      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell ? ":shell" : ""}`;
+      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell ? ":shell" : ""}${up ? ":up" : ""}`;
     shadow.onBeforeCompile = (shader) => {
       shader.uniforms.glslParams = params;
       shader.uniforms.glslTime = clock;
@@ -638,7 +658,11 @@ export function drawShells(
         "shells need a static mesh with normals and a single material",
       );
     if (!draw) continue;
-    const [requested, h] = base.userData.glslShells as Shell;
+    const [requested, h, up] = base.userData.glslShells as readonly [
+      number,
+      number,
+      true?,
+    ];
     const v = g.attributes.position.count,
       t = Math.ceil((g.index?.count ?? v) / 3);
     const n = batches
@@ -658,11 +682,20 @@ export function drawShells(
     layers -= n;
     vertices -= v * n;
     triangles -= t * n;
-    // Cutting away the far side may leave only the face toward the light.
-    base.shadowSide = THREE.DoubleSide;
     const copy = base.clone();
+    // Cutting away the far side may leave only the face toward the light.
+    // Keep the solid base on its usual shadow side to avoid self-shadow acne.
+    copy.shadowSide = THREE.DoubleSide;
     Reflect.deleteProperty(copy.userData, "glslShells");
-    applyGlsl(copy, shade, glslParamsOf(base), glslClock(group), true, [n, h]);
+    applyGlsl(
+      copy,
+      shade,
+      glslParamsOf(base),
+      glslClock(group),
+      true,
+      [n, h],
+      up,
+    );
     const child = new THREE.InstancedMesh(g, copy, n);
     child.castShadow = mesh.castShadow;
     child.receiveShadow = mesh.receiveShadow;

@@ -157,6 +157,19 @@ All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or 
 
 Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
 
+### Inspect continuity and shell placement (8.38.0+)
+
+Run `mulmo3d storyboard scene.shape --times 0,.04,.08,.12 -o sheet.png --json`
+around a suspected jump. Read `continuity.findings` and sample the suggested
+`recheck` times before changing a shot. A near-duplicate can be an intentional hold or a
+loop. Samples at most 100 ms apart can flag abrupt changes and isolated flashes.
+Declared cuts between samples are skipped. Changes between samples can still be missed.
+
+For a layer of moss on top of a rock, put `surfaceMask up` after `material Moss` on
+the shape. Use a shader with positive `shells`. Where the local unit normal has
+Y ≤ 0.5 the rock keeps the constant material without the pattern or extra layers.
+Rotating the rock rotates the mask with it.
+
 ### Compare a revision against a previous winner (8.37.0+)
 
 After recording a verdict for an audition or review, run

@@ -296,3 +296,72 @@ describe("a sheet that cannot be made", () => {
     );
   });
 });
+
+describe("storyboard continuity", () => {
+  it("measures displayed RGB across rows, skipping cut boundaries and labels", async () => {
+    const black = await frame([0, 0, 0]);
+    const white = await frame([255, 255, 255]);
+    const before = [black, white, black, white, white, white, black, white];
+    const options = {
+      times: [0, 0.04, 0.08, 0.12, 0.16, 0.2, 0.24, 1],
+      width: W,
+      height: H,
+      columns: 2,
+      before,
+    };
+    const { png, continuity } = await makeSheet({
+      ...options,
+      continuityCuts: [0.12],
+    });
+    assert.deepEqual(png, (await makeSheet(options)).png);
+    assert.deepEqual(
+      continuity?.pairs.map((p) => [
+        p.from,
+        p.to,
+        p.changedFraction,
+        p.meanAbsoluteError,
+      ]),
+      [
+        [0, 0.04, 1, 1],
+        [0.04, 0.08, 1, 1],
+        [0.12, 0.16, 0, 0],
+        [0.16, 0.2, 0, 0],
+        [0.2, 0.24, 1, 1],
+        [0.24, 1, 1, 1],
+      ],
+    );
+    assert.deepEqual(
+      continuity?.findings.map((f) => [f.kind, f.from, f.to]),
+      [
+        ["flash", 0, 0.08],
+        ["near-duplicate", 0.12, 0.2],
+        ["abrupt-change", 0.2, 0.24],
+      ],
+    );
+    assert.equal(continuity?.findings[0]?.peak, 0.04);
+    for (const hint of continuity?.findings ?? []) {
+      assert.ok(hint.recheck.length);
+      for (const t of hint.recheck)
+        assert.ok(t > hint.from && t < hint.to && !options.times.includes(t));
+    }
+  });
+
+  it("compares transparent tiles on their backdrop and respects unsampled cuts", async () => {
+    const before = [
+      await frame([0, 0, 0, 0]),
+      await frame([255, 255, 255, 0]),
+      await frame([255, 255, 255]),
+    ];
+    const { continuity } = await makeSheet({
+      before,
+      times: [0, 0.05, 0.1],
+      width: W,
+      height: H,
+      columns: 3,
+      continuityCuts: [0.07],
+    });
+    assert.equal(continuity?.pairs.length, 1);
+    assert.equal(continuity?.pairs[0]?.meanAbsoluteError, 0);
+    assert.equal(continuity?.findings[0]?.kind, "near-duplicate");
+  });
+});

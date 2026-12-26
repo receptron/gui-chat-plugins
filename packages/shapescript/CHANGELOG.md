@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.38.0
+
+- Restrict shell materials to upward-facing areas with `surfaceMask up`.
+- Check rendered storyboard samples for potential freezes, jumps and flashes.
+
 ## 8.37.0
 
 - Add thin-film optics and bounded surface shells.

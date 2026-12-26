@@ -156,7 +156,10 @@ Commands:
   storyboard
           Draw a few small frames of the motion (--frames of them, 8 by
           default, or those of --times) on one contact sheet, each with its
-          time: the motion looked over in one picture. Each cut is in it.
+          time. Report within-shot RGB changes and suggest times to check
+          possible holds, jumps and flashes. For fast changes, sample at
+          most 0.1 s apart, e.g. --times 0,.04,.08,.12. Hints concern
+          sampled images only. Use --json for continuity.pairs and findings.
   compare Draw the same times of two scripts, before and after a change, as
           pairs on one sheet, and say how much of each frame changed
           (changedFraction and meanAbsoluteError, both 0 to 1).
