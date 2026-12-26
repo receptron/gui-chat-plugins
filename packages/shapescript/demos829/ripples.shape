@@ -1,0 +1,57 @@
+// Two slabs of one RippleWater: the right one changes only its colour and
+// its params. Needs Mulmo3D 8.29.0+ (five-argument shade, params, time).
+// params: x wavelength, y amplitude, z period in seconds, w phase in turns.
+// Play it: the strip of light on each slab breaks up and travels, and the
+// six seconds loop (periods 6 and 3). Nothing moves but the highlights.
+background .012 .016 .022
+camera {
+ position 0 1.25 3.3
+ target 0 0 .1
+ fov .2
+}
+postprocess {
+ tone aces
+ exposure 1
+}
+light { color .1 .12 .15 }
+light {
+ area 4.4 .14
+ position 0 1.25 -3.1
+ target 0 0 0
+ color 1 .95 .86 2.4
+}
+light {
+ orientation 0 .3 .18
+ color .75 .85 1 .35
+}
+export define RippleWater shader {
+ color .065 .24 .32
+ roughness .18
+ params .28 .004 6 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float wavelength = max(abs(params.x), .0001);
+  float period = max(abs(params.z), .001);
+  float k = 6.2831853 / wavelength;
+  float phase = 6.2831853 * (time / period + params.w);
+  float a = sin(k * p.x - phase);
+  float b = sin(k * (.6 * p.x + .8 * p.z) * 1.7 - 2.0 * phase);
+  float h = params.y * (.72 * a + .28 * b);
+  return vec4(base, h);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ cube {
+  position -1.05 0 0
+  size 2 .02 2
+  material RippleWater
+ }
+ cube {
+  position 1.05 0 0
+  size 2 .02 2
+  material RippleWater
+  color .04 .17 .21
+  params .16 .007 3 .25
+ }
+}

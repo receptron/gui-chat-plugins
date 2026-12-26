@@ -424,6 +424,30 @@ describe("the tools", () => {
       ),
       detail,
     );
+    // The five-argument form is taught beside it, with what reads it: the
+    // feature's own line and the reference's.
+    assert.ok(
+      detail.includes(
+        "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)",
+      ),
+      detail,
+    );
+    assert.match(detail, /params \.28 \.004 6 0/);
+    assert.match(
+      detail,
+      /time the scene's seconds \(0 in a scene with no motion\)/,
+    );
+    assert.ok(
+      detail.includes(
+        "A shade of five arguments (vec4 params, float time) and a params line require Mulmo3D 8.29.0+: if they are rejected, update an older CLI or reload the current View.",
+      ),
+      detail,
+    );
+    assert.match(detail, /a function gives a scene no length/);
+    for (const query of ["設定値", "動く模様", "params", "shader uniform"]) {
+      const answer = wordsOf(await callTool("search_features", { query }));
+      assert.ok(answer.includes(sine), query + "\n" + answer.slice(0, 300));
+    }
     for (const query of [
       "凹凸",
       "高さ",

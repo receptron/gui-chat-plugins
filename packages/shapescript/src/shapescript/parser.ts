@@ -35,6 +35,7 @@ import {
   HullNode,
   MinkowskiNode,
   BevelNode,
+  GlslParamsSpec,
   GrainSpec,
   NoiseSpec,
   RefractionSpec,
@@ -106,7 +107,7 @@ import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { VRM_LAYER_MASKS } from "./vrmLayer";
 import { VRM_FACE_EXPRESSIONS } from "./vrmFace";
 import { at } from "./at";
-import { validateGlsl } from "./glsl";
+import { glslInfo, validateGlsl } from "./glsl";
 
 /** The lines of a `sway` that take values, and what each might say. */
 const SWAY_EXAMPLES: Record<SwayOption, string> = {
@@ -1005,8 +1006,15 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.refraction) material.refraction = properties.refraction;
   if (properties.toon) material.toon = properties.toon;
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
+  if (properties.params) material.params = properties.params;
   return material;
 }
+
+/** What is wrong with a `params` line that no function takes. */
+export const PARAMS_OF_NONE =
+  "`params` has no `glsl` function to be given to: it follows a `glsl` line, or a `material` that has one, whose `shade` takes five arguments (…, vec4 params, float time)";
+export const PARAMS_OF_THREE =
+  "`params` is for a `shade` of five arguments, and this one takes three: write `shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`";
 
 // Parser
 export class Parser {
@@ -1708,6 +1716,10 @@ export class Parser {
           properties.glsl = this.parseGlsl();
           return true;
         }
+        if (glsl && this.isParamsLine(token)) {
+          properties.params = this.parseParams();
+          return true;
+        }
         const key = String(token.value);
         if (
           ![
@@ -2079,9 +2091,17 @@ export class Parser {
     const effect = kind ? undefined : this.effectWord(word);
     this.effects.delete(name);
     if (effect) return this.parseEffectDefine(nameToken, effect, part);
+    // `export define Tower generator {`: the word says what the block is and
+    // changes nothing of how it is read. (Only on a part: it was never a block's
+    // second word, so no script's own `generator` is taken from it.)
+    // A pinned import keeps the word (`part define High generator {`, which
+    // `linkParts` writes), so what is called is still known to be one.
+    const generator =
+      !!part && !kind && braced && this.isWord(word, "generator");
+    if (generator) this.advance();
     if (
       part &&
-      ((!kind && word.type !== TokenType.LBRACE) ||
+      ((!kind && this.current().type !== TokenType.LBRACE) ||
         this.isTaken(name) ||
         nameToken.type !== TokenType.IDENTIFIER)
     )
@@ -2114,6 +2134,14 @@ export class Parser {
           this.expect(TokenType.RBRACE);
           const material = materialSubset(properties);
           bad = Object.keys(properties).find((key) => !(key in material));
+          // Read with the whole block: `params` may stand before `glsl`.
+          const { params } = material;
+          if (params && (!material.glsl || glslInfo(material.glsl).arity < 5))
+            throw new ParseError(
+              material.glsl ? PARAMS_OF_THREE : PARAMS_OF_NONE,
+              params.line,
+              params.column,
+            );
           node.value = { type: "material", properties: material };
         }
         if (bad !== undefined)
@@ -2197,11 +2225,18 @@ export class Parser {
       });
 
       this.expect(TokenType.RBRACE);
+      if (generator && !options.length)
+        throw new ParseError(
+          `A generator is made from its inputs: \`${name}\` needs at least one \`option\` line (without one, write \`export define ${name} { … }\`)`,
+          nameToken.line,
+          nameToken.column,
+        );
 
       return {
         type: "define",
         name,
         ...(part ? { part } : {}),
+        ...(generator ? { generator: true as const } : {}),
         options,
         body,
       };
@@ -2831,6 +2866,29 @@ export class Parser {
         token.column,
       );
     }
+  }
+
+  /** `params` at the start of a line with values after it, where the script
+   *  has given the word no meaning of its own (an option, a value, a block). */
+  private isParamsLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "params") &&
+      next.line === token.line &&
+      next.type !== TokenType.NEWLINE &&
+      next.type !== TokenType.RBRACE &&
+      next.type !== TokenType.EOF &&
+      next.type !== TokenType.LBRACE &&
+      !this.isTaken("params")
+    );
+  }
+
+  /** `params a b c d`: four numbers for the `glsl` function in force, which
+   *  says what each means. How many is known once they are evaluated. */
+  private parseParams(): GlslParamsSpec {
+    const { line, column } = this.advance(); // consume 'params'
+    return { value: this.parseVectorOrExpression(), line, column };
   }
 
   /** Nothing but the end of the line after a `glsl` line's one value. */
@@ -7145,6 +7203,13 @@ export class Parser {
               value: { type: "number", value: 0 },
               glsl: this.parseGlsl(),
             };
+          if (this.isParamsLine(token))
+            return {
+              type: "material",
+              property: "params",
+              value: { type: "number", value: 0 },
+              params: this.parseParams(),
+            };
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();
@@ -7350,14 +7415,26 @@ export class Parser {
   private refuseGlslOfCall(name: string): void {
     const token = this.current();
     const next = this.peek();
+    const declared = this.blocks.has(name)
+      ? this.blockOptions.get(name)
+      : undefined;
+    if (
+      declared &&
+      !declared.has("params") &&
+      this.isWord(token, "params") &&
+      !this.isTaken("params")
+    )
+      throw new ParseError(
+        `\`params\` is not an option of \`${name}\`, and a call of a block has no \`glsl\` function of its own to give them to: ` +
+          `write the \`params\` line on a shape inside \`define ${name} { … }\`, after its \`material\` or \`glsl\` line`,
+        token.line,
+        token.column,
+      );
     if (
       !this.isWord(token, "glsl") ||
       (next.type !== TokenType.STRING && !this.isWord(next, "none"))
     )
       return;
-    const declared = this.blocks.has(name)
-      ? this.blockOptions.get(name)
-      : undefined;
     if (!declared || declared.has("glsl")) return;
     throw new ParseError(
       `\`glsl\` is not an option of \`${name}\`, and a call of a block takes no shader of its own: ` +
@@ -7531,6 +7608,9 @@ export function partDirectives(source: string) {
     name: string;
     block: string;
     shader?: "material" | "aurora" | EffectKind;
+    /** `export define Tower generator { … }`. Its `block` is the braces
+     *  alone, as a shape's is: it is imported as any block. */
+    generator?: true;
     /** On a `particles`, `water` or `clouds` export only, and only when what
      *  is inside its braces is more than its own lines: something of a scene,
      *  a file other than texture.png, or an `import`, `export`, `define` or
@@ -7574,11 +7654,17 @@ export function partDirectives(source: string) {
       )?.[0];
       const kept = word === "particles" ? 5 : 4;
       const typed = word && tokens[i + kept]?.type === TokenType.LBRACE;
-      const skip = typed ? i + kept + 1 : i + 4;
+      const generator =
+        alias?.type === TokenType.IDENTIFIER &&
+        alias.value === "generator" &&
+        tokens[i + 4]?.type === TokenType.LBRACE;
+      const skip = typed ? i + kept + 1 : generator ? i + 5 : i + 4;
+      const opens = generator ? tokens[i + 4] : alias;
       if (
         depth !== 0 ||
         name?.type !== TokenType.IDENTIFIER ||
         !alias ||
+        !opens ||
         tokens[skip - 1]?.type !== TokenType.LBRACE
       )
         throw new ParseError("Export a top-level block", t.line, t.column);
@@ -7590,7 +7676,8 @@ export function partDirectives(source: string) {
         if (end.type === TokenType.RBRACE && --level === 0) {
           exports.push({
             name: String(name.value),
-            block: source.slice(at(alias), at(end) + 1),
+            block: source.slice(at(opens), at(end) + 1),
+            ...(generator ? { generator: true as const } : {}),
             ...(typed
               ? {
                   shader:
@@ -7614,7 +7701,12 @@ export function partDirectives(source: string) {
 }
 
 /** Resolve exact versions once. The returned source also works offline. */
-export function linkParts(source: string, parts: ReadonlyMap<string, string>) {
+export function linkParts(
+  source: string,
+  parts: ReadonlyMap<string, string>,
+  /** The refs that are generators: each stays one under its alias. */
+  generators?: { has(ref: string): boolean },
+) {
   let result = "",
     cursor = 0;
   for (const { ref, alias, start, end } of partDirectives(source).imports) {
@@ -7626,7 +7718,7 @@ export function linkParts(source: string, parts: ReadonlyMap<string, string>) {
       ref +
       " (CC BY 4.0)\npart define " +
       alias +
-      " " +
+      (generators?.has(ref) ? " generator " : " ") +
       block;
     cursor = end;
   }

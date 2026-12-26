@@ -1328,14 +1328,68 @@ Pearl {
 }
 ```
 
+From ShapeScript 8.29.0 the function may take two more arguments, both or
+neither: `vec4 params`, the four numbers of a `params` line, and `float time`,
+the scene's time in seconds. A `vec3` one gives the colour and a `vec4` one the
+colour and a height, as with three.
+
+```shapescript
+export define RippleWater shader {
+  color .065 .24 .32
+  roughness .18
+  params .28 .004 6 0
+  glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+    float k = 6.2831853 / max(abs(params.x), .0001);
+    float phase = 6.2831853 * (time / max(abs(params.z), .001) + params.w);
+    return vec4(base, params.y * sin(k * p.x - phase));
+  }"
+}
+animate {
+  key 0 position 0 0 0
+  key 6 position 0 0 0
+  cube {
+    size 2 .02 2
+    material RippleWater
+  }
+}
+```
+
+The `params` line in the definition is the part's defaults, published and
+pinned with it (with no line, four zeros). Where it is imported, a shape gives
+its own four after the material, for itself alone:
+
+```shapescript
+import "alice/ripple-water@1.0" as Ripple
+animate {
+  key 0 position 0 0 0
+  key 6 position 0 0 0
+  cube {
+    size 2 .02 2
+    material Ripple
+    params .16 .007 3 .25
+  }
+}
+```
+
+What the four mean is the part's to say: put it in the description it is
+shared with (here: wavelength, amplitude, period in seconds, phase in turns).
+The time is the scene's own, the same in the View, a frame rendered at a time
+and a shared page, and it is not saved with the work. A scene with no motion
+has no length, so its time stays 0: `check_shapescript` warns. `get_part`
+answers `requires` for such a part, as it does for a `vec4 shade`: a View or
+a CLI before 8.29.0 refuses the head and the `params` line where they are
+written, and one from 8.28.0 still reads every part with three arguments.
+
 The function is not a shader program, and its text is not what a GPU is given:
 `validateGlsl` (ShapeScript's `src/shapescript/glsl.ts`) reads it with a small
 grammar of its own and writes it out again. What it accepts:
 
 - **The body**: up to 16 locals, each `float`, `vec2`, `vec3` or `vec4`, given
-  its value where it is declared and never set again, then one `return` of a
-  `vec3` as the last statement.
-- **Values**: `p`, `n`, `base`, the locals before, and decimal numbers (`6` is
+  its value where it is declared and never set again, then one `return` of
+  what the head names (a `vec3`, or the `vec4` of a `vec4 shade`) as the last
+  statement.
+- **Values**: `p`, `n`, `base` (and `params` and `time` in a function of five
+  arguments), the locals before, and decimal numbers (`6` is
   read as `6.0`; no exponent and no suffix), with `+ - * /`, one unary minus,
   parentheses, swizzles of one set of letters (`.xyz` or `.rgb`, not `.xgb`)
   and the constructors `float(…)`, `vec2(…)`, `vec3(…)`, `vec4(…)`. Types are
@@ -1348,8 +1402,9 @@ grammar of its own and writes it out again. What it accepts:
   `length`, `dot`, `distance` and `cross`.
 - **Nothing else**: no `if`, loop, `?:` or comparison, no assignment, no
   `int`, `bool` or matrix, no comment or `#` directive, no sampler or texture,
-  no uniform (so no time: the colour is static), no other function to call and
-  no second function beside `shade`.
+  no uniform of its own (with three arguments there is no time and the colour
+  is static; the four values and the time below are the only others), no other
+  function to call and no second function beside `shade`.
 - **Limits**: 2,048 characters of source, 512 tokens, 16 levels of
   parentheses and calls, 32 characters to a name, 16 to a number, and 16
   different functions in one model.
@@ -1457,6 +1512,31 @@ before have no `shader` and are shapes. `get_part` answers a shader with its
 `usage`, in text like a shape's: no swatch is drawn and no four views, so how
 a material or an aurora looks is seen where a scene that uses it is drawn, in
 the view.
+
+A third `kind` is `"generator"`: a shape made from named inputs, published as
+`export define Building generator { option floors 3 … }` with at least one
+`option`, each default a constant number, a vector of two to four numbers, or
+text (up to 32 of them). `search_parts` takes `kind: "generator"`, and
+`get_part` answers one with `inputs` (each a `name`, a `type` of `"number"`,
+`"vector"` or `"string"`, and a `default`), read from its own `option` lines
+when it was published, and a `usage` that calls it. An import is called as
+any part, in a `for` loop or a `scatter` too:
+
+```shapescript
+import "author/building@1.0" as Building
+for lot in 0 to 9 {
+  Building {
+    position (lot * 12 - 54) 0 0
+    floors (2 + lot % 4)
+    variant (lot + 1)
+  }
+}
+```
+
+A generator with no `option`, or with a default that is not a constant, is
+refused when it is checked and published. The engine's
+[`examples/world/blocks.shape`](../shapescript/examples/world/blocks.shape) is
+a street and a park made from one such definition.
 
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart, with

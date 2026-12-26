@@ -120,7 +120,7 @@ Usage:
   mulmo3d review before.shape after.shape --brief "…" --key key.json -o pair
   mulmo3d verdict pair --pick A --reason "…"
   mulmo3d verdict pair --key key.json [--json]
-  mulmo3d search "ocean waves" [--kind shape|shader] [--category nature] [--json]
+  mulmo3d search "ocean waves" [--kind shape|shader|generator] [--category nature] [--json]
   mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
   mulmo3d setup [--install]

@@ -22,7 +22,7 @@
 // compiled. Nothing here touches the DOM.
 
 import * as THREE from "three";
-import { glslMode, validateGlsl } from "./glsl";
+import { glslInfo, validateGlsl } from "./glsl";
 import { perturbHeightNormal } from "./noise";
 
 /** The most different functions one scene draws: each is a program of its
@@ -70,7 +70,7 @@ const GLSL_CLAMP = `diffuseColor.rgb = vec3(
   glslShaded.b > 0.0 ? min(glslShaded.b, 1.0) : 0.0
 );
 `;
-const GLSL_COLOUR = `${GLSL_NORMAL}vec3 glslShaded = shade(vGlslPosition, glslNormal, diffuseColor.rgb);
+const GLSL_COLOUR = `${GLSL_NORMAL}vec3 glslShaded = shade(vGlslPosition, glslNormal, diffuseColor.rgb GLSL_MORE);
 ${GLSL_CLAMP}`;
 // A function that gives a vec4: the colour as before, and `w` a height. A
 // height that is no number, or no finite one, is none (0), before anything
@@ -82,7 +82,7 @@ float glslH(float h) { return isnan(h) || isinf(h) ? 0.0 : h; }
 ${perturbHeightNormal}`;
 // A height that `n` is no part of is asked once, and its change is the
 // pixels' own (`dFdx`, `dFdy`).
-const GLSL_HEIGHT = `${GLSL_NORMAL}vec4 glslShaded = shade(vGlslPosition, glslNormal, diffuseColor.rgb);
+const GLSL_HEIGHT = `${GLSL_NORMAL}vec4 glslShaded = shade(vGlslPosition, glslNormal, diffuseColor.rgb GLSL_MORE);
 float glslHeight = glslH(glslShaded.w);
 vec2 glslDH = vec2(dFdx(glslHeight), dFdy(glslHeight));
 ${GLSL_CLAMP}`;
@@ -90,10 +90,10 @@ ${GLSL_CLAMP}`;
 // own change is not the surface's. So the function is asked again a pixel
 // across and a pixel down, of the same `n` and the same `base`.
 const GLSL_HEIGHT_SAMPLED = `${GLSL_NORMAL}vec3 glslBase = diffuseColor.rgb;
-vec4 glslShaded = shade(vGlslPosition, glslNormal, glslBase);
+vec4 glslShaded = shade(vGlslPosition, glslNormal, glslBase GLSL_MORE);
 vec2 glslDH = vec2(
-  glslH(shade(vGlslPosition + dFdx(vGlslPosition), glslNormal, glslBase).w),
-  glslH(shade(vGlslPosition + dFdy(vGlslPosition), glslNormal, glslBase).w)
+  glslH(shade(vGlslPosition + dFdx(vGlslPosition), glslNormal, glslBase GLSL_MORE).w),
+  glslH(shade(vGlslPosition + dFdy(vGlslPosition), glslNormal, glslBase GLSL_MORE).w)
 ) - glslH(glslShaded.w);
 ${GLSL_CLAMP}`;
 // In view space, on the side that is seen, after the material's own maps;
@@ -108,8 +108,52 @@ vec3 glslBumped = noiseBumped(-vViewPosition, normal, glslDH, faceDirection);
 if (glslDH != vec2(0.0) && abs(dot(glslBumped, glslBumped) - 1.0) < 0.1) normal = glslBumped;
 `;
 const GLSL_PROGRAM = "shapescript-glsl-1";
+// A function of five arguments is given two more: the material's four
+// numbers and the model's time, neither a part of the program (its key is
+// the function's text), so materials that differ in them share one. Where
+// the function is asked again for its height's slope they are the same, as
+// `n` and `base` are.
+const GLSL_MORE = / GLSL_MORE/g;
+const GLSL_UNIFORMS = `
+uniform vec4 glslParams;
+uniform float glslTime;
+`;
+
+/** A `params` line's four numbers. */
+export type GlslParams = readonly [number, number, number, number];
+/** A model's time in seconds, as every one of its materials reads it. */
+export interface GlslClock {
+  value: number;
+}
 
 const sources = new WeakMap<THREE.Material, string>();
+const numbers = new WeakMap<THREE.Material, GlslParams>();
+const clocks = new WeakMap<THREE.Object3D, GlslClock>();
+
+/** The time `model`'s functions read (`float time`): one for the model and
+ *  no other, at 0 until `setGlslTime`. Not in `userData`, which a file
+ *  would be given. */
+export function glslClock(model: THREE.Object3D): GlslClock {
+  const clock = clocks.get(model) ?? { value: 0 };
+  clocks.set(model, clock);
+  return clock;
+}
+
+/** `seekPose`'s: the time `model` stands at, for the functions that read
+ *  it. Nothing is compiled or drawn by it, and a model with no such
+ *  function is not touched. */
+export function setGlslTime(model: THREE.Object3D, time: number): void {
+  const clock = clocks.get(model);
+  if (clock) clock.value = time;
+}
+
+/** The four numbers `material`'s function is given: 0s where none were
+ *  set, undefined for a material with no function. */
+export function glslParamsOf(material: THREE.Material): GlslParams | undefined {
+  return sources.has(material)
+    ? (numbers.get(material) ?? [0, 0, 0, 0])
+    : undefined;
+}
 const drawn = new WeakSet<THREE.Material>();
 
 /** The function the script gave `material` (as validated), or undefined for
@@ -127,8 +171,13 @@ export function glslDrawnOn(material: THREE.Material): boolean {
 
 /** Give `material` a function that is not drawn: its colour stays alone.
  *  Validated all the same, so what is kept is what would be drawn. */
-export function noteGlsl(material: THREE.Material, source: string): void {
+export function noteGlsl(
+  material: THREE.Material,
+  source: string,
+  params?: GlslParams,
+): void {
   sources.set(material, validateGlsl(source));
+  if (params) numbers.set(material, params);
 }
 
 /** Give `material` the shader that calls `source` for its colour. `source`
@@ -139,18 +188,36 @@ export function noteGlsl(material: THREE.Material, source: string): void {
  *  its place. The shape needs positions and nothing else, and the material
  *  no texture. A `vec4 shade(…)` also tilts the shading by its height
  *  (`w`); a `vec3 shade(…)` is the shader it always was. Call it before what adds to a shader (a refraction, a toon,
- *  a decal). */
+ *  a decal). A function of five arguments is given `params` (0s without)
+ *  and `clock`'s time, read as it stands at each draw: `clock` is kept, not
+ *  copied, so a time set before the first draw is the one first drawn. */
 export function applyGlsl(
   material: THREE.MeshStandardMaterial,
   source: string,
+  params?: GlslParams,
+  clock: GlslClock = { value: 0 },
 ): void {
   const shade = validateGlsl(source);
+  const { mode, arity } = glslInfo(shade);
+  if (params && arity < 5)
+    throw new Error("glsl: `params` is for a shade of five arguments");
+  if (params?.some((each) => !Number.isFinite(Math.fround(each))))
+    throw new Error("glsl: `params` takes four finite numbers");
   sources.set(material, shade);
+  if (params) numbers.set(material, params);
   drawn.add(material);
-  const mode = glslMode(shade);
-  const head = mode > 3 ? GLSL_HEIGHT_HEAD : "";
-  const colour = [GLSL_COLOUR, GLSL_HEIGHT, GLSL_HEIGHT_SAMPLED][mode - 3];
+  const more = arity === 5 ? ", glslParams, glslTime" : "";
+  const uniforms = arity === 5 ? GLSL_UNIFORMS : "";
+  const head = `${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
+  const colour = (
+    mode === 3 ? GLSL_COLOUR : mode === 4 ? GLSL_HEIGHT : GLSL_HEIGHT_SAMPLED
+  ).replace(GLSL_MORE, more);
+  const mine = { value: new THREE.Vector4(...(params ?? [0, 0, 0, 0])) };
   material.onBeforeCompile = (shader) => {
+    if (arity === 5) {
+      shader.uniforms.glslParams = mine;
+      shader.uniforms.glslTime = clock;
+    }
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>${GLSL_VARYINGS}`)
       .replace(
@@ -158,10 +225,7 @@ export function applyGlsl(
         `#include <begin_vertex>${GLSL_VERTEX}`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>${GLSL_VARYINGS}\n${shade}\n${head}`,
-      )
+      .replace("#include <common>", `#include <common>${GLSL_VARYINGS}${head}`)
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>${colour}`,

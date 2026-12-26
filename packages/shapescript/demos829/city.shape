@@ -1,0 +1,175 @@
+// A city at the blue hour: one Building generator called from two bounded
+// loops. Needs Mulmo3D 8.29.0+ (generator, five-argument shade, params).
+// 10 x 10 blocks of 96 x 136 m, road included (960 x 1360 m), each with
+// 2 x 2 lots of 32 x 52 m: 400 lots, 400 buildings, no scatter.
+// A lot's id is its block and its place in the block, and everything of a
+// building is drawn from that id (`seed variant`), so the order of the loops,
+// or another building in a lot, moves neither the roads nor the neighbours.
+// A building is 1 to 6 meshes. Its windows are its own LitWindows shader,
+// inside the generator, so the part is whole when it is imported alone:
+// params x a window's width (m), y a storey (m), z the lit share, w the lot.
+sky {
+ horizon .85 .36 .2
+ mid .13 .17 .42
+ midHeight .075
+ zenith .004 .01 .05
+ sun 0 -1 0
+ stars .3
+}
+camera {
+ position -150 150 1170
+ target 60 104 0
+ fov .15
+}
+postprocess {
+ tone aces
+ exposure .4
+ bloom .8
+ threshold 1.2
+ radius .5
+ fog .0006
+ fogColor .34 .25 .44
+ vignette .35
+}
+// The windows and the streets are lit colours, not emission (a shade returns
+// the colour that is lit), so the ambient light is what they shine by.
+light { color 1 .97 .94 1.5 }
+light {
+ orientation 0 0 -.5
+ color .4 .55 1 .5
+}
+
+// The ground of the whole city as one mesh: carriageways, pavements, a lamp
+// every 24 m and the cars of the avenues, white coming and red going.
+define Streets shader {
+ color .012 .014 .024
+ roughness .9
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base) {
+  float sx = mod(p.x + 48.0, 96.0) - 48.0;
+  float sz = mod(p.z + 68.0, 136.0) - 68.0;
+  float ax = abs(sx);
+  float az = abs(sz);
+  float city = step(abs(p.x), 492.0) * step(abs(p.z), 692.0);
+  float road = max(step(ax, 10.0), step(az, 10.0));
+  float lx = mod(p.x, 24.0) - 12.0;
+  float lz = mod(p.z, 24.0) - 12.0;
+  float lamps = 1.0 / (1.0 + .12 * ((ax - 12.0) * (ax - 12.0) + lz * lz)) + 1.0 / (1.0 + .12 * ((az - 12.0) * (az - 12.0) + lx * lx));
+  float slot = floor(p.z / 9.0);
+  float some = step(.62, fract(sin(slot * 91.7 + floor(p.x / 96.0 + .5) * 13.1 + sign(sx)) * 43758.5453));
+  float car = some * step(abs(mod(p.z, 9.0) - 4.5), 2.2) * step(abs(ax - 4.5), 1.3) * step(12.0, az);
+  vec3 lights = lamps * vec3(.85, .43, .13) + car * mix(vec3(1.0, .1, .04), vec3(1.0, .93, .8), step(0.0, sx));
+  return base * (1.0 + 2.0 * road) + city * lights;
+ }"
+}
+
+export define Building generator {
+ option floors 12
+ option footprint 26 44
+ option storey 3.6
+ option paint .03 .04 .07
+ option lit .4
+ option variant 1
+ seed variant
+ define LitWindows shader {
+  color .03 .04 .07
+  roughness .45
+  params 3 3.6 .4 1
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float u = mix(p.x, p.z, step(.5, abs(n.x))) / params.x;
+   float v = p.y / params.y;
+   float cell = floor(u) * 12.9898 + floor(v) * 78.233 + params.w;
+   float one = fract(sin(cell) * 43758.5453);
+   float storey = fract(sin(floor(v) * 37.719 + params.w * 3.1) * 24634.6345);
+   float share = params.z + .5 * step(.86, storey);
+   float pane = step(.16, fract(u)) * step(.42, fract(v)) * (1.0 - step(.5, abs(n.y)));
+   float lit = step(1.0 - share, one) * pane;
+   vec3 warm = mix(vec3(1.0, .5, .17), vec3(1.0, .8, .52), fract(one * 7.13));
+   vec3 lamp = mix(warm, vec3(.62, .8, 1.0), step(.94, fract(one * 3.7)));
+   return base * (1.0 + .5 * pane) + lit * lamp * (.4 + .6 * fract(one * 5.31));
+  }"
+ }
+ define w footprint.x
+ define d footprint.y
+ define base (min(floors, 2 + floor(3 * rnd)) * storey)
+ define top (floors * storey)
+ define pitch (2.4 + 1.8 * rnd)
+ cube {
+  position 0 (base / 2) 0
+  size w base d
+  material LitWindows
+  color paint
+  params (pitch * 1.5) storey (min(.9, lit * 1.5)) variant
+ }
+ if floors > 5 {
+  define tw (w * (.62 + .3 * rnd))
+  define td (d * (.5 + .3 * rnd))
+  define tx ((w - tw) * (rnd - .5) * .8)
+  define tz ((d - td) * (rnd - .5) * .8)
+  cube {
+   position tx (top / 2) tz
+   size tw top td
+   material LitWindows
+   color paint
+   params pitch storey lit (variant + .5)
+  }
+  cube {
+   position tx (top + 1.5) tz
+   size (tw * .6) 3 (td * .6)
+   color .02 .024 .035
+  }
+  if floors > 24 {
+   define accent (rnd)
+   cube {
+    position tx (top + .35) tz
+    size (tw + .5) .7 (td + .5)
+    color .02 .02 .03
+    glow (.9 + .5 * accent) (.55 + .25 * accent) (.2 + .9 * accent * accent)
+   }
+   if floors > 38 {
+    cylinder {
+     position tx (top + 3 + floors * .25) tz
+     size 1.1 (floors * .5) 1.1
+     color .03 .03 .04
+    }
+    sphere {
+     position tx (top + 3.6 + floors * .5) tz
+     size 2.2
+     color .1 0 0
+     glow 2.6 .12 .06
+    }
+   }
+  }
+ }
+}
+
+cube {
+ position 0 -.5 0
+ size 6000 1 6000
+ material Streets
+}
+
+// A number from 0 to 1 of a lot and a use, the same wherever it is asked.
+define chance(id use) { abs(sin(id * 12.9898 + use * 78.233) * 43758.5453) % 1 }
+// How much of a downtown stands at a place: two centres, the eastern one lower.
+define downtown(x z) { pow(2, -((x + 70) * (x + 70) + (z + 60) * (z + 60)) / 43000) + .55 * pow(2, -((x - 250) * (x - 250) + (z + 330) * (z + 330)) / 21000) }
+
+for bz in 0 to 9 {
+ for bx in 0 to 9 {
+  for lot in 0 to 3 {
+   define id ((bz * 10 + bx) * 4 + lot + 1)
+   define x ((bx - 4.5) * 96 + (lot % 2 - .5) * 32)
+   define z ((bz - 4.5) * 136 + (floor(lot / 2) - .5) * 52)
+   define core downtown(x z)
+   define tall (chance(id 1) * chance(id 1))
+   Building {
+    position x 0 z
+    floors round(3 + 7 * chance(id 2) + 58 * core * (.3 + .7 * tall))
+    footprint (22 + 8 * chance(id 3)) (36 + 14 * chance(id 4))
+    storey (3.3 + .9 * chance(id 5))
+    paint (.02 + .03 * chance(id 6)) (.03 + .025 * chance(id 6)) (.05 + .04 * chance(id 7))
+    lit (.16 + .34 * chance(id 8))
+    variant id
+   }
+  }
+ }
+}

@@ -98,6 +98,13 @@ export default defineConfig({
             test: /[\\/]node_modules[\\/]jinglescript[\\/]/,
             sideEffects: false,
           },
+          // The MCP Apps client is built on the MCP client, of which the view
+          // uses the protocol alone. What nothing reaches from there (its
+          // JSON Schema validator, its OAuth errors) only defines things too.
+          {
+            test: /[\\/]node_modules[\\/](@modelcontextprotocol|pkce-challenge)[\\/]/,
+            sideEffects: false,
+          },
         ],
       },
       output: {

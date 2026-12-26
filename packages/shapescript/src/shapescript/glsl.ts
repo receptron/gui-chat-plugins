@@ -8,6 +8,12 @@
 //
 //   vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }
 //
+// Either may take two more arguments, both or neither: the material's four
+// numbers (`params a b c d`, whose meaning is the function's own) and the
+// scene's time in seconds:
+//
+//   vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return base * (0.5 + 0.5 * cos(time * params.x)); }
+//
 // `validateGlsl` reads it with its own small grammar and writes it out
 // again, so nothing of the author's text reaches a shader except numbers and
 // the names listed here: a few typed locals that are set once, then a
@@ -83,7 +89,8 @@ const WHOLE = /^(normalize|reflect|cross|length|dot|distance)$/;
 
 /** [type as a count of components, text, precedence: 0 sum, 1 product,
  *  2 negation, 3 anything that needs no parentheses, and which of its
- *  components may change with `n`: a bit each, x first]. */
+ *  components may change with an input: four bits (a component each, x
+ *  first) for `n`, then four each for `base`, `time` and `params`]. */
 type Value = readonly [
   type: number,
   text: string,
@@ -93,6 +100,25 @@ type Value = readonly [
 
 /** What `glslMode` answers. */
 export type GlslMode = 3 | 4 | 5;
+
+/** What `glslInfo` answers of a validated function. */
+export interface GlslInfo {
+  /** `glslMode`'s answer. */
+  mode: GlslMode;
+  /** How many arguments `shade` takes: 5 with `vec4 params, float time`. */
+  arity: 3 | 5;
+  /** Whether what it returns may change with `time`: a local that reads
+   *  `time` and is no part of the result does not count. */
+  time: boolean;
+  /** Whether what it returns may change with `params`. */
+  params: boolean;
+}
+
+// The first bit of each input's four, and where each input's begin.
+const EACH = 0x1111;
+const [N, BASE, TIME, PARAMS] = [0, 4, 8, 12];
+const any = (bits: number, input: number): boolean =>
+  ((bits >> input) & 15) !== 0;
 
 function fail(message: string): never {
   throw new Error(`glsl: ${message}`);
@@ -147,7 +173,7 @@ function swizzle(value: Value, name: string): Value {
   }
   const normal = [...name].reduce(
     (bits, letter, at) =>
-      bits | (((value[3] >> set.indexOf(letter)) & 1) << at),
+      bits | (((value[3] >> set.indexOf(letter)) & EACH) << at),
     0,
   );
   return [name.length, `${wrap(value, 3)}.${name}`, 3, normal];
@@ -155,7 +181,11 @@ function swizzle(value: Value, name: string): Value {
 
 /** A value's bits as one of `type`'s: a float is every component of it. */
 const spread = (value: Value, type: number): number =>
-  value[0] === 1 && value[3] ? (1 << type) - 1 : value[3];
+  value[0] === 1 ? (value[3] & EACH) * ((1 << type) - 1) : value[3];
+
+/** Every component of `type` for each input that any component has. */
+const whole = (bits: number, type: number): number =>
+  ((bits | (bits >> 1) | (bits >> 2) | (bits >> 3)) & EACH) * ((1 << type) - 1);
 
 /** The bits of what a call gives. A constructor of several parts keeps each
  *  part's own; a builtin's components are made of its arguments' same ones,
@@ -165,7 +195,7 @@ function callNormal(name: string, type: number, args: Value[]): number {
     return args.reduceRight((bits, each) => (bits << each[0]) | each[3], 0);
   }
   const bits = args.reduce((all, each) => all | spread(each, type), 0);
-  return bits && WHOLE.test(name) ? (1 << type) - 1 : bits;
+  return WHOLE.test(name) ? whole(bits, type) : bits;
 }
 
 /** The type a call gives, or an error. */
@@ -218,9 +248,20 @@ export const validateGlsl = (source: string): string => read(source)[0];
  * same `n` and `base`. "May": `n.x - n.x` in `w` is 5. Throws as
  * `validateGlsl` does for a text it would not return.
  */
-export const glslMode = (validated: string): GlslMode => read(validated)[1];
+export const glslMode = (validated: string): GlslMode =>
+  read(validated)[1].mode;
 
-function read(source: string): [text: string, mode: GlslMode] {
+/**
+ * `glslMode`'s answer and the rest a renderer asks of a function
+ * `validateGlsl` returned: whether it is the five-argument form
+ * (`…, vec4 params, float time)`), and whether its result reads either. In
+ * that form a height (`w`) that may change with `n` or with `base` is mode 5,
+ * drawn with `n`, `base`, `params` and `time` held; the three-argument form
+ * is as it was (only `n` makes it 5).
+ */
+export const glslInfo = (validated: string): GlslInfo => read(validated)[1];
+
+function read(source: string): [text: string, info: GlslInfo] {
   if (typeof source !== "string") return fail("expected a string");
   if (source.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
@@ -228,12 +269,11 @@ function read(source: string): [text: string, mode: GlslMode] {
   const tokens = tokenize(source);
   let at = 0;
   let depth = 0;
-  const names = new Map<string, Value>(
-    ["p", "n", "base"].map((name) => [
-      name,
-      [3, name, 3, name === "n" ? 7 : 0],
-    ]),
-  );
+  const names = new Map<string, Value>([
+    ["p", [3, "p", 3, 0]],
+    ["n", [3, "n", 3, 7 << N]],
+    ["base", [3, "base", 3, 7 << BASE]],
+  ]);
 
   const show = (token: string | undefined): string =>
     token === undefined ? "the end" : `"${token}"`;
@@ -319,46 +359,72 @@ function read(source: string): [text: string, mode: GlslMode] {
   // the colour and, in its fourth number, the surface's height there.
   const gives = peek() === "vec4" ? "vec4" : "vec3";
   const size = gives === "vec4" ? 4 : 3;
-  `${gives} shade ( vec3 p , vec3 n , vec3 base ) {`.split(" ").forEach(expect);
+  `${gives} shade ( vec3 p , vec3 n , vec3 base`.split(" ").forEach(expect);
+  // And whether it takes the material's four numbers and the scene's time:
+  // both or neither. In the three-argument form the two words name nothing,
+  // so a local may have them, as before.
+  const arity = peek() === "," ? 5 : 3;
+  if (arity === 5) {
+    if (tokens[at + 3] === ")") {
+      fail("shade takes 3 arguments, or 5: …, vec4 params, float time");
+    }
+    ", vec4 params , float time".split(" ").forEach(expect);
+    names.set("params", [4, "params", 3, 15 << PARAMS]);
+    names.set("time", [1, "time", 3, 1 << TIME]);
+  }
+  ") {".split(" ").forEach(expect);
+  const inputs = names.size;
+  const head = arity === 5 ? ", vec4 params, float time" : "";
   const body: string[] = [];
-  let mode: GlslMode = 3;
+  let info: GlslInfo;
   for (;;) {
-    const head = next();
-    if (head === "return") {
+    const word = next();
+    if (word === "return") {
       const value = sum();
       expect(";");
       if (value[0] !== size) {
         fail(`returns a ${TYPE_NAMES[value[0]]}, not a ${gives}`);
       }
       body.push(`return ${value[1]};`);
-      if (size === 4) mode = value[3] & 8 ? 5 : 4;
+      const bits = value[3];
+      // The height's own inputs: `n` alone as it was, and in the form with
+      // five arguments `base` too.
+      const held = (8 << N) | (arity === 5 ? 8 << BASE : 0);
+      info = {
+        mode: size === 3 ? 3 : bits & held ? 5 : 4,
+        arity,
+        time: any(bits, TIME),
+        params: any(bits, PARAMS),
+      };
       break;
     }
-    const type = TYPES.get(head);
-    if (!type) fail(`expected a local or "return" but found "${head}"`);
+    const type = TYPES.get(word);
+    if (!type) fail(`expected a local or "return" but found "${word}"`);
     const name = next();
     if (!isName(name) || RESERVED.test(name) || BUILTINS.has(name)) {
       fail(`"${name}" can not name a local`);
     }
     if (names.has(name)) fail(`"${name}" is already defined`);
-    if (names.size - 3 >= MAX_LOCALS) fail(`more than ${MAX_LOCALS} locals`);
+    if (names.size - inputs >= MAX_LOCALS) {
+      fail(`more than ${MAX_LOCALS} locals`);
+    }
     expect("=");
     const value = sum();
     expect(";");
     if (value[0] !== type) {
-      fail(`${head} ${name} is given a ${TYPE_NAMES[value[0]]}`);
+      fail(`${word} ${name} is given a ${TYPE_NAMES[value[0]]}`);
     }
     // Named after its value is read, so it can not be part of it.
-    const local = `shade_l${names.size - 3}`;
+    const local = `shade_l${names.size - inputs}`;
     names.set(name, [value[0], local, 3, value[3]]);
-    body.push(`${head} ${local} = ${value[1]};`);
+    body.push(`${word} ${local} = ${value[1]};`);
   }
   expect("}");
   if (at < tokens.length) fail(`unexpected ${show(tokens[at])} after "}"`);
 
-  const text = `${gives} shade(vec3 p, vec3 n, vec3 base) { ${body.join(" ")} }`;
+  const text = `${gives} shade(vec3 p, vec3 n, vec3 base${head}) { ${body.join(" ")} }`;
   if (text.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
   }
-  return [text, mode];
+  return [text, info];
 }

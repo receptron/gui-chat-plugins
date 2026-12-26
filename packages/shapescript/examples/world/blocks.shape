@@ -1,0 +1,61 @@
+// A generator: a building made from named inputs. The same definition is
+// called in a loop (a street of lots, each with its own inputs) and by a
+// scatter (copies over a park). Published, it is a part of kind "generator":
+//   import "author/building@1.0" as Building
+export define Building generator {
+  option floors 3
+  option footprint 8 6
+  option storey 3
+  option paint 0.78 0.74 0.68
+  option variant 1
+  seed variant
+  define w footprint.x
+  define d footprint.y
+  for i in 1 to floors {
+    cube {
+      position 0 ((i - 0.5) * storey) 0
+      size (w - 0.3 * rnd) storey (d - 0.3 * rnd)
+      color paint
+    }
+  }
+  cube {
+    position 0 (floors * storey + 0.15) 0
+    size (w + 0.4) 0.3 (d + 0.4)
+    color 0.3 0.3 0.32
+  }
+}
+
+// A street: ten lots 12 m apart, every lot its own building.
+for lot in 0 to 9 {
+  Building {
+    position (lot * 12 - 54) 0 0
+    floors (2 + lot % 4)
+    footprint 8 (6 + lot % 3)
+    paint (0.6 + 0.03 * lot) 0.7 0.66
+    variant (lot + 1)
+  }
+}
+
+// A park behind it, with small pavilions scattered over the lawn.
+scatter {
+  count 12
+  seed 7
+  turn 1
+  surface {
+    cube {
+      position 0 -0.05 30
+      size 120 0.1 30
+      color 0.3 0.5 0.3
+    }
+  }
+  Building {
+    floors 1
+    footprint 3 3
+    storey 2.4
+  }
+}
+cube {
+  position 0 -0.05 30
+  size 120 0.1 30
+  color 0.3 0.5 0.3
+}

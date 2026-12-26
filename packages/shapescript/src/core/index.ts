@@ -149,6 +149,13 @@ export {
 } from "../shapescript/parser";
 export type { EffectKind } from "../shapescript/parser";
 export {
+  generatorInputs,
+  readGeneratorInputs,
+  generatorCall,
+  MAX_GENERATOR_INPUTS,
+} from "../shapescript/generator";
+export type { GeneratorInput } from "../shapescript/generator";
+export {
   astToThreeJS,
   sceneInfoOf,
   enableManifoldCsg,
@@ -305,6 +312,7 @@ export { auroraAzimuthOf } from "../shapescript/sky";
 export type { SceneNode } from "../shapescript/types";
 export { loadGlb, MAX_GLB_BYTES } from "../shapescript/glb";
 export type { ConversionOptions } from "../shapescript/toThreeJS";
+export { TIME_STANDS_STILL } from "../shapescript/toThreeJS";
 // Texture assets: the pictures a host supplies in memory for a script's
 // `texture "name"`, and the generated one to check a mapping with.
 export {

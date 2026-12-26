@@ -59,6 +59,21 @@ With imports, the line numbers in errors and warnings count the linked script, w
 
 Without that CLI, use `search_parts` and `get_part`, keep the pinned `import` for MCP, and in a local preview copy replace the import line with `define Alias` followed by a space and the returned `definition`. Use CLI 8.21.0 or later for particles, water and clouds.
 
+**Generators (ジェネレーター, 街並み).** With CLI 8.29.0 or later, a generator is a shape made from named inputs: `search --kind generator` finds one, and `fetch` lists its `inputs` (name, type and default) in place of `options`. Import it and call it as any part, setting only the inputs to change. It may be called in a `for` loop or a `scatter`:
+
+```shapescript
+import "author/building@1.0" as Building
+for lot in 0 to 9 {
+  Building {
+    position (lot * 12 - 54) 0 0
+    floors (2 + lot % 4)
+    variant (lot + 1)
+  }
+}
+```
+
+To offer one, write `export define Building generator { ... }` with at least one `option` (up to 32). Each default is a constant number, a vector of two to four numbers, or text, written from numbers and the options above it. Feed a `variant` input to `seed` inside the block so each call can differ and still repeat. See `examples/world/blocks.shape` in the package.
+
 For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and cloud effects use `water Alias {}` and `clouds Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
 ## Iterate
@@ -243,6 +258,46 @@ sphere {
  material FullGrainLeather
 }
 ```
+
+**GLSL values and time (設定値, 動く模様).** With CLI 8.29.0 or later, the function may take two more arguments, always both and in this order: `vec4 params`, four numbers set by a `params` line, and `float time`, the scene's time in seconds. Use them to make one shader adjustable where it is used, and to make a surface move (ripples, a shimmer, a pulse) without moving any shape:
+
+```
+export define RippleWater shader {
+ color .065 .24 .32
+ roughness .18
+ params .28 .004 6 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float wavelength = max(abs(params.x), .0001);
+  float period = max(abs(params.z), .001);
+  float k = 6.2831853 / wavelength;
+  float phase = 6.2831853 * (time / period + params.w);
+  float a = sin(k * p.x - phase);
+  float b = sin(k * (.6 * p.x + .8 * p.z) * 1.7 - 2.0 * phase);
+  float h = params.y * (.72 * a + .28 * b);
+  return vec4(base, h);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ cube {
+  position -1.05 0 0
+  size 2 .02 2
+  material RippleWater
+ }
+ cube {
+  position 1.05 0 0
+  size 2 .02 2
+  material RippleWater
+  color .04 .17 .21
+  params .16 .007 3 .25
+ }
+}
+```
+
+`params` takes exactly four numbers. In the shader they are its defaults (all 0 with no line); on a shape, write the line after `material Name` to replace all four for that shape only. Say in the shader's description what each of the four means (here: wavelength, amplitude, period in seconds, phase in turns), because nothing else names them. `check` refuses, at the line, a `params` with no five-argument function to take it, a count other than four, and a four-argument head. `params.w` is an input and the returned `w` is still the height: neither is an opacity.
+
+`time` alone gives the scene no length: without an `animate` (or other motion) the scene stays at time 0 and `check` warns. Give it one, as the `animate` above does with two equal keys, and choose periods that divide the length so that it loops. To see it move, `render --times 0,1.5,3` and compare the frames, or `storyboard`: a still shows one moment. Light it for the slope: a low light opposite the camera and a low `roughness` make the highlights travel. `p` is each shape's own, so a wave does not continue from one shape into its neighbour. An error at a valid five-argument line means a CLI before 8.29.0: update it.
 
 **Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. With CLI 8.27.0 or later a `for` over one `define`d built shape (a `lathe`, an `extrude`, a boolean) placed on a grid, a ring or a path also holds its geometry once, when every copy is built the same: vary `position`, `orientation` and `size` on the copy, not inside the builder. `usage.vertices` in `check --json` then has the shape once and `usage.drawnVertices` every copy. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 
