@@ -310,7 +310,8 @@ export function applyGlsl(
     if (cutout)
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <opaque_fragment>",
-        "if(diffuseColor.a < 0.5) discard;\ndiffuseColor.a=1.0;\n$&",
+        (shell ? SHELL_FADE : "") +
+          "if(diffuseColor.a < 0.5) discard;\ndiffuseColor.a=1.0;\n$&",
       );
     shiftShell(shader, shell);
   };
@@ -556,6 +557,7 @@ function makeCutoutShadows(
   const test = `${GLSL_NORMAL}
     float mask = shade(vGlslPosition, glslNormal, cutoutBase${more}).coverage;
     ${up ? `if(glslNormal.y <= 0.5) mask=${shell ? "0.0" : "1.0"};` : ""}
+    ${shell ? SHELL_FADE : ""}
     if (cutoutOpacity * surfaceUnit(mask, 0.0) < 0.5) discard;
   `;
   for (const shadow of [depth, distance]) {
@@ -603,7 +605,17 @@ export function attachCutoutShadows(
   mesh.customDistanceMaterial = pair.distance;
 }
 
-type Shell = readonly [number, number];
+type Shell = readonly [number, number, { value: number }];
+
+// Dither the last fractional layer at fixed root positions. Using the same
+// mask on the light passes avoids casting from invisible tips.
+const SHELL_FADE = `
+if (glslFade < 1.0) {
+ vec3 cell=floor(vGlslPosition * (12.0 / max(glslShell.y,1e-6)));
+ float jitter=fract(52.982 * fract(dot(cell,vec3(.06711,.00584,.03173))));
+ if (vShell - jitter/glslShell.x > glslFade) discard;
+}
+`;
 
 // Keep p at the root. Only the projected vertex (including its view-space
 // position for bump mapping) is offset. Mesh and both shadow passes agree.
@@ -612,7 +624,8 @@ function shiftShell(
   shell?: Shell,
 ) {
   if (!shell) return;
-  shader.uniforms.glslShell = { value: new THREE.Vector2(...shell) };
+  shader.uniforms.glslShell = { value: new THREE.Vector2(shell[0], shell[1]) };
+  shader.uniforms.glslFade = shell[2];
   const varying = "\nvarying float vShell;\n";
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "$&" + varying + "uniform vec2 glslShell;\n")
@@ -626,7 +639,7 @@ function shiftShell(
     );
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <common>",
-    "$&" + varying,
+    "$&" + varying + "uniform vec2 glslShell; uniform float glslFade;\n",
   );
 }
 
@@ -688,13 +701,14 @@ export function drawShells(
     // Keep the solid base on its usual shadow side to avoid self-shadow acne.
     copy.shadowSide = THREE.DoubleSide;
     Reflect.deleteProperty(copy.userData, "glslShells");
+    const fade = { value: 1 };
     applyGlsl(
       copy,
       shade,
       glslParamsOf(base),
       glslClock(group),
       true,
-      [n, h],
+      [n, h, fade],
       up,
     );
     const child = new THREE.InstancedMesh(g, copy, n);
@@ -721,7 +735,11 @@ export function drawShells(
         eye.setFromMatrixPosition(camera.matrixWorld);
         point.copy(eye).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
         bounds.clampPoint(point, point).applyMatrix4(mesh.matrixWorld);
-        child.visible = point.distanceTo(eye) < far;
+        const d = point.distanceTo(eye);
+        fade.value = 1 - THREE.MathUtils.smoothstep(d / far, 0.9, 1);
+        // Keep the material in the render list even at zero instances. A
+        // hidden first frame can change the shadow result on a later seek.
+        child.count = d < far ? n : 0;
       };
       mesh.add(lod);
     }

@@ -6004,7 +6004,9 @@ The window defaults to five samples at 24 fps and clips to available frames.
 Choose an odd window of 3–31 and omit `--times`. No movie is encoded.
 
 For positive `shells` in a named shader, add `lod 0 12` to hide the extra layers
-at 12 scene units and beyond. The base remains. The first number is reserved
+at 12 scene units and beyond. The pile thins over the final 10% of the distance
+(10.8 to 12 in this example), with the same transition in shadows. The base remains.
+The first number is reserved
 for a future near representation. Use 0 ≤ near < far. Distance is measured
 to the nearest point of the transformed mesh bounds. Split very large surfaces
 into tiles if distant parts need to lose detail independently.

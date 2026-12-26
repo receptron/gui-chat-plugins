@@ -918,11 +918,35 @@ cube {
       camera.position.set(x, y, z);
       parent.updateMatrixWorld(true);
       lod.update(camera);
-      assert.equal(shell.visible, expected);
+      assert.equal(shell.count, expected ? shell.instanceMatrix.count : 0);
       assert.equal(lod.parent?.visible, true);
     }
+    assert.ok(shell.material instanceof THREE.MeshStandardMaterial);
+    const main = compiled(shell.material);
+    const fade = main.uniforms.glslFade;
+    assert.ok(fade);
+    for (const shader of [
+      main,
+      compiled(shell.customDepthMaterial, THREE.ShaderLib.depth),
+      compiled(shell.customDistanceMaterial, THREE.ShaderLib.distance),
+    ]) {
+      assert.equal(shader.uniforms.glslFade, fade);
+      assert.match(shader.fragmentShader, /floor\(vGlslPosition/);
+      assert.match(
+        shader.fragmentShader,
+        /vShell - jitter\/glslShell.x > glslFade/,
+      );
+    }
+    draw(19, 4.7, 0, true);
+    assert.ok(Math.abs(fade.value - 1) < 1e-8);
+    draw(19, 4.85, 0, true);
+    const middle = fade.value;
+    assert.ok(Math.abs(middle - 0.5) < 1e-8);
     draw(19, 2.2, 0, true); // nearer than 'near', far from the origin
     draw(19, 5, 0, false); // equality goes to the base
+    assert.equal(fade.value, 0);
+    draw(19, 4.85, 0, true);
+    assert.equal(fade.value, middle);
     draw(19, 4.99, 0, true);
     draw(22.5, 4, 0, false); // distance to corner
     model.rotation.y = Math.PI / 2;
@@ -944,7 +968,10 @@ animate {
       seekPose(model, t);
       model.updateMatrixWorld(true);
       lod.update(camera);
-      assert.equal(lod.children[0]?.visible, t === 0);
+      assert.equal(
+        (lod.children[0] as THREE.InstancedMesh).count,
+        t === 0 ? 2 : 0,
+      );
     }
     disposeObject3D(model);
   });
