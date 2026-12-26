@@ -1203,8 +1203,10 @@ retain the resolved definitions and credits, including nested dependencies.
 ### Reusable shaders
 
 A part can also be a shader: a material, or an aurora for a sky. It is written
-with Mulmo3DScript's own properties alone (no GLSL, no JavaScript), exported at
-the top level, and used in the same script. `material` is a synonym for `shader`.
+with Mulmo3DScript's own properties, exported at the top level, and used in the
+same script. `material` is a synonym for `shader`. There is no JavaScript in
+one, and no GLSL program: the only GLSL is a material's one validated `shade`
+function (see "A GLSL function in a part" below).
 
 ```shapescript
 export define Frost shader {
@@ -1254,6 +1256,114 @@ sky {
   duration 12
 }
 ```
+
+#### A GLSL function in a part
+
+With ShapeScript 8.26.0, a material takes one `glsl` line: a double-quoted
+string, written literally, that holds exactly one function with this name and
+signature. `p` is the point in the shape's own frame (in the model's units, so
+a `size` does not stretch the pattern), `n` the unit normal there in the same
+frame, and `base` the material's diffuse colour as linear RGB. What it returns
+is the diffuse colour, held to 0 to 1, that the lights then fall on. The string
+may run over several lines, and `glsl none` ends it.
+
+```shapescript
+export define Stripes shader {
+  color .9 .5 .2
+  roughness .5
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base) {
+    float band = smoothstep(0.4, 0.6, fract(p.y * 4.0));
+    vec3 dark = base * 0.35;
+    return mix(dark, base, band) * (0.75 + 0.25 * n.y);
+  }"
+}
+sphere {
+  material Stripes
+}
+```
+
+Publish it as any shader, with `part: {name:"Stripes", category:"Patterns", tags:["glsl"]}`.
+`search_parts` finds it with `kind: "shader"`, and `get_part` answers
+`shader: "material"`, its `usage`, and its `definition` in its maker's words,
+the function included. Replace the reference with one the server returned:
+
+```shapescript
+import "alice/stripes@1.0" as Tiger
+sphere {
+  material Tiger
+}
+cube {
+  position 2 0 0
+  material Tiger
+}
+```
+
+A shape part may hold the line too, on the shapes inside its export. It is
+then a shape (`kind: "shape"`), imported and called like any other:
+
+```shapescript
+export define Bead {
+  option tint #e6802f
+  sphere {
+    size .5
+    color tint
+    glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return base * (0.6 + 0.4 * abs(n.y)); }"
+  }
+  cube {
+    position 1 0 0
+    size .4
+    glsl none
+  }
+}
+Bead
+```
+
+```shapescript
+import "alice/bead@1.0" as Pearl
+Pearl {
+  tint #3366ff
+}
+Pearl {
+  position 0 2 0
+}
+```
+
+The function is not a shader program, and its text is not what a GPU is given:
+`validateGlsl` (ShapeScript's `src/shapescript/glsl.ts`) reads it with a small
+grammar of its own and writes it out again. What it accepts:
+
+- **The body**: up to 16 locals, each `float`, `vec2`, `vec3` or `vec4`, given
+  its value where it is declared and never set again, then one `return` of a
+  `vec3` as the last statement.
+- **Values**: `p`, `n`, `base`, the locals before, and decimal numbers (`6` is
+  read as `6.0`; no exponent and no suffix), with `+ - * /`, one unary minus,
+  parentheses, swizzles of one set of letters (`.xyz` or `.rgb`, not `.xgb`)
+  and the constructors `float(…)`, `vec2(…)`, `vec3(…)`, `vec4(…)`. Types are
+  checked as GLSL ES 3.00 checks them: two operands are the same size, or one
+  of them is a float.
+- **Builtins**: `sin`, `cos`, `tan`, `asin`, `acos`, `atan` (with one argument
+  or two), `exp`, `log`, `exp2`, `log2`, `sqrt`, `inversesqrt`, `abs`, `sign`,
+  `floor`, `ceil`, `fract`, `radians`, `degrees`, `normalize`, `pow`,
+  `reflect`, `mod`, `min`, `max`, `step`, `clamp`, `mix`, `smoothstep`,
+  `length`, `dot`, `distance` and `cross`.
+- **Nothing else**: no `if`, loop, `?:` or comparison, no assignment, no
+  `int`, `bool` or matrix, no comment or `#` directive, no sampler or texture,
+  no uniform (so no time: the colour is static), no other function to call and
+  no second function beside `shade`.
+- **Limits**: 2,048 characters of source, 512 tokens, 16 levels of
+  parentheses and calls, 32 characters to a name, 16 to a number, and 16
+  different functions in one model.
+
+Anything else is refused with what was wrong, when the script is checked or
+shown, when the part is published, and again where a pinned version is
+imported: a stored version that no longer holds that one function is not
+imported. The source is the string as written, never an option or a variable
+(`glsl code` is refused). What a part may not hold otherwise is unchanged (a
+light inside the export, another picture in a shader).
+
+In the scene, the function takes the place of a `grain` or a `noise` on the
+same material, a surface with a `texture` keeps its picture, and exports show
+the material's plain colour.
 
 Particle systems, water and clouds can also be published as shaders.
 Use the matching keyword and an empty block to keep all defaults.

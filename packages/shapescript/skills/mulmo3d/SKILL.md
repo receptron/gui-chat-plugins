@@ -1,6 +1,6 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
@@ -155,7 +155,7 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 
 **Particles.** `particles glow { … }` at the root, against a dark background: `rate` (or `count` with `burst`), `life`, `scale .01 .04`, `brightness .2 1`, `color`, `gravity`, `wind`, `drag`, `seed`. Start sparse and dim, and add `bloom .4` in `postprocess` only after that. `particles trail { follow "comet" }` follows a named `animate` block. `check` warns when a repeating piece shows its reset.
 
-**Shaders.** A shader is a named material: `define Frost shader { … }` holds material lines such as `color`, `roughness`, `metallicity`, `glow` and `noise`, and is used as `material Frost`. `export define` makes it a part. `search --kind shader` finds published ones. There is no custom shader code.
+**Shaders.** A shader is a named material: `define Frost shader { … }` holds material lines such as `color`, `roughness`, `metallicity`, `glow` and `noise`, and is used as `material Frost`. `export define` makes it a part. `search --kind shader` finds published ones. The only shader code is one `glsl` function (below): no whole GLSL program and no JavaScript.
 
 **Cell patterns.** With CLI 8.25.0 or later, `noise pattern cells` draws the edges between seeded 3D cells in place of patches: ice cracks, stone joints, veins, scales. `color` is the edges' colour, `bump` cuts them into the surface, and a cell is about 0.1 wide at `scale 1`. Make it as an exported shader so it can be reused:
 
@@ -172,6 +172,22 @@ sphere {
 ```
 
 Test it: `check` first (an error on the `pattern` line means an older CLI: update it, or drop `pattern cells` for plain patches), then a small `render` close enough to count a few cells across the object. To tune, copy the file, change only `scale`, `seed` or `bump`, and `compare` the two. The pattern is solid, so edges meet around corners and move with the shape; exports and thumbnails show the plain colour. Reuse it: `material CrackedIce` on every shape of the set in this file, and once published on explicit request, `import "author/slug@1.0" as CrackedIce` in any scene, found with `search "cracked ice" --kind shader`. An imported one draws the same.
+
+**GLSL function.** With CLI 8.26.0 or later, a material takes one `glsl` line: a literal string holding exactly one pure function with this name and signature. `p` is the object-space position, `n` the normalized object-space normal, `base` the linear diffuse RGB, and the result is the diffuse colour. The string may span lines, and `glsl none` removes it.
+
+```
+export define Stripes shader {
+  color .9 .5 .2
+  roughness .5
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }"
+}
+sphere {
+  name "ball"
+  material Stripes
+}
+```
+
+`check` validates the function and refuses anything else, naming the line: another name or signature, a second function, a `main`, or a string built from an option or variable. An error on the `glsl` line itself with a valid function means an older CLI: update it, or drop the line. Use literal floats (`6.0`, not `6`). Reach for it only when `noise`, `noise pattern cells` and `grain` cannot make the pattern. Render a close frame and `compare` it with a copy without the line to confirm what it drew. It is published and imported like any shader, and a shape inside an exported shape may carry a `glsl` line too: the function is validated again wherever it is imported.
 
 **Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 

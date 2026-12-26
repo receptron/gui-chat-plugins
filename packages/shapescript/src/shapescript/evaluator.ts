@@ -87,6 +87,8 @@ export interface MaterialValue {
   refraction?: Refraction | null;
   /** Cel shading and an ink line; null ends that. */
   toon?: Toon | null;
+  /** The validated `shade` function that recolours it; null ends that. */
+  glsl?: string | null;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
    *  `opacity` multiplies, so one preset after another starts afresh. */
   surface?: Surface;
@@ -1225,6 +1227,8 @@ export class Evaluator {
       material.refraction = this.evaluateRefraction(expr.properties.refraction);
     if (expr.properties.toon)
       material.toon = this.evaluateToon(expr.properties.toon);
+    if (expr.properties.glsl !== undefined)
+      material.glsl = expr.properties.glsl;
     return material;
   }
 

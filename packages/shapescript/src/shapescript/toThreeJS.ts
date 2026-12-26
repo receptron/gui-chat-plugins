@@ -350,6 +350,7 @@ import {
 } from "./textures";
 import { applyGrain, grainNoiseTexture, noteGrain, type Grain } from "./grain";
 import { applyNoise, NOISE_CELL, type Noise } from "./noise";
+import { applyGlsl, noteGlsl, MAX_GLSL_PROGRAMS } from "./glslMaterial";
 import {
   REFRACTION_ROUGHNESS,
   applyRefraction,
@@ -912,6 +913,9 @@ const TEXTURE_KEY = "texture";
 const GRAIN_KEY = "grain";
 /** Where a material that is to be noisy holds its noise, likewise. */
 const NOISE_KEY = "noise";
+/** Where a material that is to call a function for its colour holds it,
+ *  likewise. */
+const GLSL_KEY = "glsl";
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
@@ -1518,6 +1522,9 @@ type MaterialState = {
   /** A noise over the colour (`noise color … bump …`). It and a grain take
    *  each other's place: the later of the two is the one drawn. */
   noise?: Noise | undefined;
+  /** A function called for the colour (`glsl "vec3 shade(…) { … }"`), as the
+   *  parser validated it. It, a grain and a noise take each other's place. */
+  glsl?: string | undefined;
   /** How the shape bends what is behind it (`refraction ior 1.5 …`). It is
    *  see-through by that, so a preset's opacity is not applied with it. */
   refraction?: Refraction | undefined;
@@ -1676,17 +1683,22 @@ type TransformState = {
   material: MaterialState;
 };
 
-/** A grain and a noise take each other's place: the later one is drawn
- *  (of the two among one shape's own lines or in one `material { … }`, which
- *  are read together, the noise). `grain none` and `noise none` each end
- *  their own and nothing else. */
+/** A grain, a noise and a `glsl` function take each other's place: the later
+ *  one is drawn (of those among one shape's own lines or in one
+ *  `material { … }`, which are read together, the function, then the noise).
+ *  `grain none`, `noise none` and `glsl none` each end their own and nothing
+ *  else. */
 function setGrain(state: MaterialState, grain: Grain | null): void {
   state.grain = grain ?? undefined;
-  if (grain) state.noise = undefined;
+  if (grain) state.noise = state.glsl = undefined;
 }
 function setNoise(state: MaterialState, noise: Noise | null): void {
   state.noise = noise ?? undefined;
-  if (noise) state.grain = undefined;
+  if (noise) state.grain = state.glsl = undefined;
+}
+function setGlsl(state: MaterialState, glsl: string | null): void {
+  state.glsl = glsl ?? undefined;
+  if (glsl) state.grain = state.noise = undefined;
 }
 
 /** The most materials one smooth body is drawn in: each is a draw of its
@@ -1718,6 +1730,7 @@ function materialKey(state: MaterialState): string {
     state.iridescence ?? 0,
     state.grain ?? null,
     state.noise ?? null,
+    state.glsl ?? null,
     state.refraction ?? null,
     state.presetOpacity ?? null,
     state.toon ?? null,
@@ -6791,6 +6804,8 @@ export class Converter {
       setGrain(state, this.evaluator.evaluateGrain(properties.grain));
     if (properties.noise !== undefined)
       setNoise(state, this.evaluator.evaluateNoise(properties.noise));
+    // Null is `glsl none`; undefined, no line of it.
+    if (properties.glsl !== undefined) setGlsl(state, properties.glsl);
     if (properties.refraction !== undefined)
       state.refraction =
         this.evaluator.evaluateRefraction(properties.refraction) ?? undefined;
@@ -6993,13 +7008,30 @@ export class Converter {
    *  materials that asked for it, unless a picture was put there. One noise
    *  texture a model, whatever its seeds, released with the model
    *  (`disposeObject3D`); none with `drawTextures: false`, where the wood
-   *  keeps its colour alone. */
+   *  keeps its colour alone. A `glsl` function likewise, each a program of
+   *  its own: `MAX_GLSL_PROGRAMS` different ones a model at most, whether or
+   *  not they are drawn here. */
   private finishGrains(group: THREE.Group): void {
     let noise: THREE.Texture | undefined;
+    const programs = new Set<string>();
     group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       for (const material of materialsOf(mesh)) {
+        const glsl = material.userData[GLSL_KEY] as string | undefined;
+        if (glsl !== undefined) {
+          Reflect.deleteProperty(material.userData, GLSL_KEY);
+          const shaded = material as THREE.MeshStandardMaterial;
+          if (!shaded.map) {
+            if (programs.add(glsl).size > MAX_GLSL_PROGRAMS)
+              throw new ShapeScriptLimitError(
+                `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own — give shapes that are drawn alike the same one`,
+              );
+            // Validated again there, before a GPU is given it.
+            if (this.drawsAllTextures) applyGlsl(shaded, glsl);
+            else noteGlsl(shaded, glsl);
+          }
+        }
         const surface = material.userData[NOISE_KEY] as Noise | undefined;
         if (surface !== undefined) {
           Reflect.deleteProperty(material.userData, NOISE_KEY);
@@ -7061,6 +7093,7 @@ export class Converter {
       this.applyTextureName(state, material.texture);
     if (material.grain !== undefined) setGrain(state, material.grain);
     if (material.noise !== undefined) setNoise(state, material.noise);
+    if (material.glsl !== undefined) setGlsl(state, material.glsl);
     if (material.refraction !== undefined)
       state.refraction = material.refraction ?? undefined;
     if (material.toon !== undefined) state.toon = material.toon ?? undefined;
@@ -7069,6 +7102,10 @@ export class Converter {
     if (material.presetOpacity !== undefined) {
       state.iridescence = material.iridescence;
       state.presetOpacity = material.presetOpacity;
+      // A preset is whole: it ends a function in force as it ends a grain
+      // and a noise, whether or not it has a pattern of its own to take
+      // the function's place (`material gold` has none).
+      if (material.glsl === undefined) state.glsl = undefined;
     }
   }
 
@@ -7146,6 +7183,11 @@ export class Converter {
         vertexColors
           ? {}
           : { [NOISE_KEY]: state.noise }),
+        ...(state.glsl === undefined ||
+        state.texture !== undefined ||
+        vertexColors
+          ? {}
+          : { [GLSL_KEY]: state.glsl }),
         ...(state.toon === undefined || refraction
           ? {}
           : { [TOON_KEY]: state.toon }),
@@ -7926,6 +7968,10 @@ export class Converter {
       case "toon":
         if (node.toon)
           state.toon = this.evaluator.evaluateToon(node.toon) ?? undefined;
+        break;
+      case "glsl":
+        // Null is `glsl none`; a line always says one or the other.
+        if (node.glsl !== undefined) setGlsl(state, node.glsl);
         break;
     }
   }

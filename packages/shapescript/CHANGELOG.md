@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.26.0
+
+A surface's colour as a GLSL function. See the README, "Surface colour in GLSL: `glsl`".
+
+- Add the material line `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"`: one GLSL function that gives the colour at each point of a surface. `p` is the point in the shape's own frame, `n` the unit normal there in the same frame, `base` the material's diffuse colour as linear RGB, and what it returns is drawn in place of `base`. The source is a ShapeScript string, which may run over several lines. `glsl none` ends it.
+- It is one function of those three values and not a shader program: the text is validated when the script is read, anything else is an error at that line, and the material keeps the validated function in a canonical form (`glsl?: string | null` on a material).
+- `src/shapescript/glsl.ts` has `validateGlsl(source)`, which returns that canonical `shade` or throws, and `src/shapescript/glslMaterial.ts` has `applyGlsl(material, source)`, which validates again and installs it on a `THREE.MeshStandardMaterial`.
+- It is a material line, so a reusable `export define Name shader { … }` may hold one. The README no longer says a shader definition has no GLSL in it.
+
 ## 8.25.0
 
 Surface noise. See the README, "Surface noise: `noise`".

@@ -15,11 +15,30 @@ const style = transformSync(
 const built = join(here, "dist/view-script.js");
 // The final inline module has no further tree-shaking stage. Its longer
 // strings are then kept deflated (pack-strings.mjs): the page is answered as
-// text, by the byte, and a host has a most it will take. Strings from 32
-// characters are packed here, not the default 40: more margin under 2.3 MB.
+// text, by the byte, and a host has a most it will take. Strings from 12
+// characters (quotes counted) are packed here, not the default 40: more margin
+// under the 2.3 MB that `resources/read` may answer with (test_mcp.ts).
+//
+// Measured at a62cde2, as the bytes of that answer, with the saving against
+// the default beside each:
+//
+//   least  answer      saved    places in the script
+//   40     2,300,368        0   1,391   (over the 2,300,000)
+//   32     2,295,840    4,528   1,727   (what this was)
+//   24     2,290,924    9,444   2,250
+//   20     2,288,754   11,614   2,661
+//   16     2,287,973   12,395   3,111
+//   12     2,287,370   12,998   4,115
+//   10     2,287,345   13,023   5,363
+//   8      2,289,753   10,615   7,376
+//
+// 12 is where it stops paying: 10 saves 25 bytes more for 1,248 more places,
+// and below that a place (`$$S[1234]`) is longer than the string it stands
+// for. So this is all the margin this threshold has; more has to come from
+// what the script contains.
 const script = packStrings(
   readFileSync(built, "utf8").replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""),
-  { least: 32 },
+  { least: 12 },
 );
 
 // Inside a <script> element the HTML parser reads two things in the text:
