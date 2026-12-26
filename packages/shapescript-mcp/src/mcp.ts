@@ -207,7 +207,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.21.0";
+export const SERVER_VERSION = "0.22.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {

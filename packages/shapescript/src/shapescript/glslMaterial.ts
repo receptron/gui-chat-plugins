@@ -232,6 +232,7 @@ export function applyGlsl(
   source: string,
   params?: GlslParams,
   clock: GlslClock = { value: 0 },
+  cutout = false,
 ): void {
   const shade = validateGlsl(source, true);
   const { mode, arity, surface, coverage } = glslInfo(shade);
@@ -242,7 +243,9 @@ export function applyGlsl(
   sources.set(material, shade);
   if (params) numbers.set(material, params);
   drawn.add(material);
-  if (coverage) blendSurface(material);
+  if (cutout && !surface)
+    throw new Error("coverageMode cutout requires Surface");
+  if (coverage && !cutout) blendSurface(material);
   const more = arity === 5 ? ", glslParams, glslTime" : "";
   const uniforms = arity === 5 ? GLSL_UNIFORMS : "";
   const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
@@ -250,6 +253,11 @@ export function applyGlsl(
     mode === 3 ? GLSL_COLOUR : mode === 4 ? GLSL_HEIGHT : GLSL_HEIGHT_SAMPLED
   ).replace(GLSL_MORE, more);
   const mine = { value: new THREE.Vector4(...(params ?? [0, 0, 0, 0])) };
+  if (cutout) {
+    material.transparent = false;
+    material.depthWrite = true;
+    shadows.set(material, makeCutoutShadows(material, shade, mine, clock));
+  }
   material.onBeforeCompile = (shader) => {
     if (arity === 5) {
       shader.uniforms.glslParams = mine;
@@ -273,8 +281,16 @@ export function applyGlsl(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>${GLSL_BUMP}`,
       );
+    // The lighting path may still evaluate screen derivatives. Discard only
+    // after these and the height gradients have been computed.
+    if (cutout)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        "if(diffuseColor.a < 0.5) discard;\ndiffuseColor.a=1.0;\n$&",
+      );
   };
-  material.customProgramCacheKey = () => `${GLSL_PROGRAM}:${shade}`;
+  material.customProgramCacheKey = () =>
+    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -485,4 +501,74 @@ export function applyGlslOverlay(
   const key = glslOverlayProgram(under?.shade, over.shade);
   material.customProgramCacheKey = () => key;
   material.needsUpdate = true;
+}
+
+// The same base material can be shared by many meshes. Install one pair of
+// shadow materials per base and release both with it. Each shadow shader
+// runs the validated function once, with no perturbation or lighting.
+const shadows = new WeakMap<
+  THREE.Material,
+  ReturnType<typeof makeCutoutShadows>
+>();
+function makeCutoutShadows(
+  base: THREE.MeshStandardMaterial,
+  shade: string,
+  params: { value: THREE.Vector4 },
+  clock: GlslClock,
+) {
+  const depth = new THREE.MeshDepthMaterial();
+  const distance = new THREE.MeshDistanceMaterial();
+  const head = [
+    GLSL_VARYINGS,
+    SURFACE_HEAD,
+    GLSL_UNIFORMS,
+    shade,
+    "uniform vec3 cutoutBase; uniform float cutoutOpacity;",
+  ].join("\n");
+  const test = `${GLSL_NORMAL}
+    float mask = shade(vGlslPosition, glslNormal, cutoutBase, glslParams, glslTime).coverage;
+    if (cutoutOpacity * surfaceUnit(mask, 0.0) < 0.5) discard;
+  `;
+  for (const shadow of [depth, distance]) {
+    shadow.customProgramCacheKey = () =>
+      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}`;
+    shadow.onBeforeCompile = (shader) => {
+      shader.uniforms.glslParams = params;
+      shader.uniforms.glslTime = clock;
+      shader.uniforms.cutoutBase = { value: base.color };
+      shader.uniforms.cutoutOpacity = {
+        get value() {
+          return base.opacity;
+        },
+      };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>${GLSL_VARYINGS}`)
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>${GLSL_VERTEX}`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${head}\n`)
+        .replace(
+          "#include <alphatest_fragment>",
+          base.flatShading ? "#define FLAT_SHADED\n" + test : test,
+        );
+    };
+  }
+  base.addEventListener("dispose", () => {
+    depth.dispose();
+    distance.dispose();
+  });
+  return { depth, distance };
+}
+export function attachCutoutShadows(
+  mesh: THREE.Mesh,
+  material: THREE.Material,
+) {
+  const pair = shadows.get(material);
+  if (!pair) return;
+  if (Array.isArray(mesh.material) && mesh.material.length !== 1)
+    throw new Error("coverageMode cutout requires a single material per mesh");
+  mesh.customDepthMaterial = pair.depth;
+  mesh.customDistanceMaterial = pair.distance;
 }

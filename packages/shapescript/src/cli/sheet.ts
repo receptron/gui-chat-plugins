@@ -19,9 +19,11 @@ export class SheetError extends Error {
 export interface SheetInput {
   /** The time of each frame, in seconds: 1 to `MOST_SHEET_FRAMES` of them. */
   times: number[];
-  /** The size of each frame, in pixels: every PNG is exactly this. */
+  /** The visible tile size. The PNG has this size unless a crop is given. */
   width: number;
   height: number;
+  /** Pixel origin and stride in the original PNG, for a 1:1 close look. */
+  source?: { x: number; y: number; frameWidth: number; frameHeight: number };
   /** How many times are in a row (a pair counts as one). */
   columns: number;
   /** A PNG for each time. */
@@ -173,6 +175,16 @@ function layoutOf(input: SheetInput) {
       throw new SheetError(
         `a tile's ${name} is a whole number from ${LEAST_TILE_SIDE} to ${MOST_TILE_SIDE}, not ${String(value)}`,
       );
+  if (input.source) {
+    const { x, y, frameWidth, frameHeight } = input.source;
+    if (
+      !isCount(frameWidth, width, MOST_TILE_SIDE) ||
+      !isCount(frameHeight, height, MOST_TILE_SIDE) ||
+      !isCount(x, 0, frameWidth - width) ||
+      !isCount(y, 0, frameHeight - height)
+    )
+      throw new SheetError("the tile must fit inside the source frame");
+  }
   if (!isCount(columns, 1, MOST_SHEET_FRAMES))
     throw new SheetError(
       `the columns of a sheet are a whole number from 1 to ${MOST_SHEET_FRAMES}, not ${String(columns)}`,
@@ -272,7 +284,7 @@ async function tileOf(
 ): Promise<Uint8Array | Uint8ClampedArray> {
   let picture;
   try {
-    // Nothing larger than a tile is inflated.
+    // Nothing larger than the requested frame is inflated.
     picture = await readComparisonPicture(png, what, {
       maxSide: Math.max(width, height),
       maxPixels: width * height,
@@ -298,11 +310,14 @@ function drawTile(
   y: number,
   width: number,
   height: number,
+  source: SheetInput["source"],
 ): void {
   const { data } = canvas;
   for (let row = 0; row < height; row++) {
     let to = ((y + row) * canvas.width + x) * 4;
-    let from = row * width * 4;
+    let from = source
+      ? ((source.y + row) * source.frameWidth + source.x) * 4
+      : row * width * 4;
     for (let column = 0; column < width; column++, to += 4, from += 4) {
       const alpha = tile[from + 3] as number;
       if (alpha === 255) {
@@ -383,11 +398,17 @@ export async function makeSheet(input: SheetInput): Promise<Sheet> {
     canvas.fill(x, y + rail, width, height, BACKDROP);
     drawTile(
       canvas,
-      await tileOf(png, width, height, what),
+      await tileOf(
+        png,
+        input.source?.frameWidth ?? width,
+        input.source?.frameHeight ?? height,
+        what,
+      ),
       x,
       y + rail,
       width,
       height,
+      input.source,
     );
     if (!label) return;
     canvas.fill(

@@ -106,7 +106,7 @@ export interface GlslInfo {
   /** `glslMode`'s answer. */
   mode: GlslMode;
   surface?: true;
-  /** Coverage can differ from 1. A shader must opt into blending. */
+  /** Coverage can differ from 1. The shader must opt into blending or cutout. */
   coverage?: true;
   /** How many arguments `shade` takes: 5 with `vec4 params, float time`. */
   arity: 3 | 5;
@@ -243,7 +243,9 @@ function callType(name: string, args: Value[]): number {
 export function validateGlsl(source: string, allowCoverage = false): string {
   const [text, info] = read(source);
   if (info.coverage && !allowCoverage)
-    fail("Surface coverage requires coverageMode blend in a named shader");
+    fail(
+      "Surface coverage requires coverageMode blend or cutout in a named shader",
+    );
   return text;
 }
 

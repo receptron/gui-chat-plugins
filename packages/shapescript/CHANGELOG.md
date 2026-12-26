@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.36.0
+
+- Support hard Surface cutouts and corresponding shadow silhouettes.
+- Crop matching details in `review` and `audition` sheets without rescaling the pixels.
+
 ## 8.35.0
 
 - Allow named Surface shaders to vary coverage with `coverageMode blend`.

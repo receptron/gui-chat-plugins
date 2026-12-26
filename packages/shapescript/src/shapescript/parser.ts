@@ -1687,11 +1687,13 @@ export class Parser {
           );
         mode = this.advance();
         if (
-          (mode.value !== "opaque" && mode.value !== "blend") ||
+          (mode.value !== "opaque" &&
+            mode.value !== "blend" &&
+            mode.value !== "cutout") ||
           mode.type === TokenType.STRING
         )
           throw new ParseError(
-            "coverageMode must be opaque or blend. Cutout is not supported yet.",
+            "coverageMode must be opaque, blend or cutout",
             first.line,
             first.column,
           );
@@ -1720,9 +1722,14 @@ export class Parser {
           mode.line,
           mode.column,
         );
-      if (fn && info?.coverage && mode?.value !== "blend")
+      if (
+        fn &&
+        info?.coverage &&
+        mode?.value !== "blend" &&
+        mode?.value !== "cutout"
+      )
         throw new ParseError(
-          "Surface coverage requires coverageMode blend",
+          "Surface coverage requires coverageMode blend or cutout",
           fn.line,
           fn.column,
         );

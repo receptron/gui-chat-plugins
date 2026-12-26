@@ -33,8 +33,14 @@ export const VERDICT_FILE = "verdict.json";
 export const QUESTION =
   "Which sheet serves the brief better, A or B, and why? Both show the same times of one scene, one before a change and one after it, in an order that is not told. Answer with one letter and your reason.";
 
+interface ReviewRegion {
+  crop?: CliOptions["crop"];
+  frameWidth?: number;
+  frameHeight?: number;
+}
+
 /** What the reviewer is given, beside the two sheets. */
-export interface ReviewPacket {
+export interface ReviewPacket extends ReviewRegion {
   mulmo3dReview: 1;
   brief: string;
   question: string;
@@ -49,7 +55,7 @@ export interface ReviewPacket {
 }
 
 /** What unblinds a review, and runs it again. */
-export interface ReviewKey {
+export interface ReviewKey extends ReviewRegion {
   mulmo3dReviewKey: 1;
   seed: number;
   /** Which scene each sheet is: `orderOf(seed)`. */
@@ -72,6 +78,8 @@ export interface ReviewKey {
 /** The reviewer's answer, and the sheets it is about. */
 export interface Verdict {
   mulmo3dVerdict: 1;
+  /** A detail may be visually identical to another area of the frame. */
+  region?: string;
   pick: Slot;
   reason: string;
   /** The SHA-256 of each sheet as it was when the answer was recorded. */
@@ -177,13 +185,29 @@ function verdictOf(value: Json, shown: string): Verdict {
   const sheets = hashesOf(value.sheets);
   if (
     value.mulmo3dVerdict !== 1 ||
+    (value.region !== undefined && !isHash(value.region)) ||
     !isSlot(value.pick) ||
     !isText(value.reason) ||
     !sheets
   )
     throw new CliError(`${shown} is not the verdict of a review`);
-  return { mulmo3dVerdict: 1, pick: value.pick, reason: value.reason, sheets };
+  return {
+    mulmo3dVerdict: 1,
+    pick: value.pick,
+    reason: value.reason,
+    sheets,
+    ...(isHash(value.region) ? { region: value.region } : {}),
+  };
 }
+
+const regionOf = (r: {
+  crop?: unknown;
+  frameWidth?: unknown;
+  frameHeight?: unknown;
+}) =>
+  r.crop === undefined
+    ? undefined
+    : sha256(JSON.stringify([r.frameWidth, r.frameHeight, r.crop]));
 
 /** Which scene a verdict picked. The key and the verdict are of the same
  *  two sheets, or nothing is said. */
@@ -193,6 +217,8 @@ export function unblind(key: ReviewKey, verdict: Verdict): Unblinded {
       throw new CliError(
         `the key is not of this review: its ${SHEET_FILES[slot]} is another picture`,
       );
+  if (regionOf(key) !== verdict.region)
+    throw new CliError("the key refers to another crop");
   const picked = key.order[verdict.pick];
   const other: Side = picked === "before" ? "after" : "before";
   return {
@@ -251,11 +277,18 @@ export async function runVerdict(
   const said = path.join(shown, VERDICT_FILE);
   const file = path.join(directory, VERDICT_FILE);
 
+  const region = regionOf(packet);
   let verdict: Verdict;
   const { pick, reason } = options;
   if (pick !== undefined && reason !== undefined) {
     if (!isSlot(pick)) throw new CliError("a pair allows --pick A or B");
-    verdict = { mulmo3dVerdict: 1, pick, reason, sheets };
+    verdict = {
+      mulmo3dVerdict: 1,
+      pick,
+      reason,
+      sheets,
+      ...(region ? { region } : {}),
+    };
     try {
       await writeFile(file, `${JSON.stringify(verdict, null, 2)}\n`, {
         flag: "wx",
@@ -276,6 +309,8 @@ export async function runVerdict(
       ),
       said,
     );
+    if (verdict.region !== region)
+      throw new CliError("the crop has changed since the verdict was recorded");
     // The answer is about the sheets that are there, or it is about nothing.
     for (const slot of SLOTS)
       if (verdict.sheets[slot] !== sheets[slot])

@@ -309,7 +309,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "glsl surface",
-      "Mulmo3D 8.34.0+. Return Surface(color, height, emission, roughness, metallicity, 1.0) from a five-argument shade. Emission adds to glow. Use literal 1.0 for coverage unless the shader declares coverageMode blend (8.35.0+). Use opacity for uniform transparency.",
+      "Mulmo3D 8.34.0+. Return Surface(color, height, emission, roughness, metallicity, 1.0) from a five-argument shade. Emission adds to glow. Use literal 1.0 for coverage unless the shader declares coverageMode blend (8.35.0+) or cutout (8.36.0+). Use opacity for uniform transparency.",
       "鱗 反射 光沢 粗さ 金属度 発光 roughness metallicity emission scales",
       'define Alloy shader {\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return Surface(base,0.0,vec3(0.0),mix(.15,.95,step(0.0,p.x)),.8,1.0); }"\n}\nsphere { material Alloy }',
     ],
@@ -318,6 +318,12 @@ const groups: Record<string, Entry[]> = {
       "Mulmo3D 8.35.0+. Inside a shader, coverageMode blend lets Surface vary coverage from 0 to 1. It multiplies opacity and any overlay coverage. Transparent layers do not write depth. No cutout shadows.",
       "透過 半透明 被覆率 不透明度 opacity blend alpha",
       'define Veil shader {\n coverageMode blend\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return Surface(base,0.0,vec3(0.0),.6,0.0,smoothstep(-.45,.45,p.x)); }"\n}\ncube { material Veil }',
+    ],
+    [
+      "glsl cutout",
+      "Mulmo3D 8.36.0+. Set coverageMode cutout on one named Surface shader. Fragments below 0.5 opacity times coverage are removed, including from shadows. Keep the rest opaque. Avoid overlays, maps, toon and refraction.",
+      "切り抜き 穴 影 被覆率 coverage shadow mask alpha test",
+      'define Screen shader {\n coverageMode cutout\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return Surface(base,0.0,vec3(0.0),.6,0.0,step(.25,length(fract(p.xy*8.0)-.5))); }"\n}\ncube {\n size 1 1 .01\n material Screen\n}',
     ],
     [
       "glsl variant",

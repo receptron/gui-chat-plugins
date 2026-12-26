@@ -103,7 +103,7 @@ export interface MaterialValue {
   toon?: Toon | null;
   /** The validated `shade` function that recolours it; null ends that. */
   glsl?: string | null;
-  coverageMode?: "blend" | "opaque";
+  coverageMode?: "blend" | "opaque" | "cutout";
   /** The four numbers its function is given, where they are not all 0. */
   params?: GlslParams;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's

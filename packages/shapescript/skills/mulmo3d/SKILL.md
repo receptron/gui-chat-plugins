@@ -83,7 +83,11 @@ roughness and metallicity (both clamped to 0–1), and coverage (literal 1.0 in 
 In 8.35.0+, set `coverageMode blend` in the named shader to allow variable coverage.
 The final alpha is opacity times coverage clamped to 0–1. Two blended layers multiply
 their coverage. Transparent surfaces do not write depth. Standard transparency sorting
-and shadow limitations apply. Do not use this for a hard cutout or an exact shadow mask.
+and shadow limitations apply. For hard holes in a single Surface material, use `coverageMode cutout` (8.36.0+).
+Pixels with opacity times coverage below 0.5 are discarded. The rest are opaque
+and write depth. Use a light with shadows enabled to project the same pattern.
+Keep the material simple and use a single layer, without textures, vertex colours,
+refraction, displacement maps or toon shading. Cutouts do not alter mesh geometry or collisions.
 Use `opacity` for uniform transparency. An overlay adds height and emission.
 The uppermost Surface sets roughness and metallicity. A vec3 or vec4 overlay preserves both.
 
@@ -152,6 +156,16 @@ npx --no-install mulmo3d analyze-motion scene.shape --subject hero --json
 All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or `--times 0,1.5,3` (1 to 32 times, in place of `--frames`), `--width` and `--height` of one tile (default 384 by 216), `--terrain`, `--offline`, `--fonts` and `--json`. The two sheets take `--columns N` (default 3 for `storyboard`, 1 for `compare`). They need the same browser as `render`. They write PNG or JSON only: no video, and nothing is published.
 
 Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
+
+### Check a detail at full resolution (8.36.0+)
+
+Use `--crop x,y,width,height` on `review` or `audition` to examine a small feature
+at identical pixel coordinates across all candidates. The origin is the top left
+of each frame. Render a full sheet first to locate the feature. Keep the feature
+inside the rectangle at every chosen time. For example, to check the centre of
+a 1280 × 720 shot at two times, add `--width 1280 --height 720 --times 0,2 --crop 480,240,320,240`.
+The crop must be at least 128 × 72. The full frames still count towards the rendering limit.
+Give each review its own output directory and private key.
 
 ### Compare competing shots (8.35.0+)
 
