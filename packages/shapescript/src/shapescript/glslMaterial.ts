@@ -22,7 +22,7 @@
 // compiled. Nothing here touches the DOM.
 
 import * as THREE from "three";
-import { glslInfo, validateGlsl } from "./glsl";
+import { glslHeightHeld, glslInfo, validateGlsl } from "./glsl";
 import { perturbHeightNormal } from "./noise";
 
 /** The most different functions one scene draws: each is a program of its
@@ -237,5 +237,200 @@ export function applyGlsl(
       );
   };
   material.customProgramCacheKey = () => `${GLSL_PROGRAM}:${shade}`;
+  material.needsUpdate = true;
+}
+
+// An `overlay`: a second function, laid over what the material gives.
+//
+//   cube { material Rock  overlay Moss }
+//
+// The shape's own material is the base: its `glsl` function, or its plain
+// colour. The overlay's `shade` is the same kind of function, validated the
+// same, and its `base` is the base's result (what would have been drawn, 0
+// to 1), so `mix(base, paint, mask)` paints over it. A height (`w`) is added
+// to the base's. Everything else is the base's: roughness, metalness,
+// opacity, glow. Each has its own four numbers; the time is one.
+//
+// Both are in one function of `p`, `n` and the material's colour
+// (`glslLayers`), so a height that has to be asked again a pixel across and
+// a pixel down is the whole of it asked again, of positions and never of a
+// derivative's result. A material with no overlay is not drawn by anything
+// here: `applyGlsl` is as it was, and so is its program.
+const LAYERS_PROGRAM = "shapescript-glsl-layers-1";
+const LAYERS_HEAD = `
+float glslLayerH(float h) { return isnan(h) || isinf(h) ? 0.0 : h; }
+vec3 glslLayerColour(vec3 c) {
+  return vec3(
+    c.r > 0.0 ? min(c.r, 1.0) : 0.0,
+    c.g > 0.0 ? min(c.g, 1.0) : 0.0,
+    c.b > 0.0 ? min(c.b, 1.0) : 0.0
+  );
+}
+`;
+const LAYERS_ONCE = `${GLSL_NORMAL}vec4 glslShaded = glslLayers(vGlslPosition, glslNormal, diffuseColor.rgb);
+`;
+const LAYERS_COLOUR = `${LAYERS_ONCE}${GLSL_CLAMP}`;
+const LAYERS_HEIGHT = `${LAYERS_ONCE}vec2 glslDH = vec2(dFdx(glslShaded.w), dFdy(glslShaded.w));
+${GLSL_CLAMP}`;
+const LAYERS_SAMPLED = `${GLSL_NORMAL}vec3 glslBase = diffuseColor.rgb;
+vec4 glslShaded = glslLayers(vGlslPosition, glslNormal, glslBase);
+vec2 glslDH = vec2(
+  glslLayers(vGlslPosition + dFdx(vGlslPosition), glslNormal, glslBase).w,
+  glslLayers(vGlslPosition + dFdy(vGlslPosition), glslNormal, glslBase).w
+) - glslShaded.w;
+${GLSL_CLAMP}`;
+
+/** One of the two functions of a material that has an overlay: its source,
+ *  and the four numbers it is given (0s without). */
+export interface GlslLayer {
+  source: string;
+  params?: GlslParams | undefined;
+}
+
+const overlays = new WeakMap<THREE.Material, string>();
+const overlayNumbers = new WeakMap<THREE.Material, GlslParams>();
+
+/** The overlay's function on `material` (as validated), or undefined. */
+export function glslOverlayOf(material: THREE.Material): string | undefined {
+  return overlays.get(material);
+}
+
+/** The four numbers `material`'s overlay is given: its own, not the base's
+ *  (`glslParamsOf`). Undefined for a material with no overlay. */
+export function glslOverlayParamsOf(
+  material: THREE.Material,
+): GlslParams | undefined {
+  return overlays.has(material)
+    ? (overlayNumbers.get(material) ?? [0, 0, 0, 0])
+    : undefined;
+}
+
+/** A layer read: validated, and its numbers checked against it. */
+function readLayer(layer: GlslLayer, what: string) {
+  const shade = validateGlsl(layer.source);
+  const info = glslInfo(shade);
+  if (layer.params && info.arity < 5)
+    throw new Error(`${what}: \`params\` is for a shade of five arguments`);
+  if (layer.params?.some((each) => !Number.isFinite(Math.fround(each))))
+    throw new Error(`${what}: \`params\` takes four finite numbers`);
+  return { shade, info, params: layer.params };
+}
+
+function keepLayers(
+  material: THREE.Material,
+  base: ReturnType<typeof readLayer> | undefined,
+  overlay: ReturnType<typeof readLayer>,
+): void {
+  if (base) {
+    sources.set(material, base.shade);
+    if (base.params) numbers.set(material, base.params);
+  }
+  overlays.set(material, overlay.shade);
+  if (overlay.params) overlayNumbers.set(material, overlay.params);
+}
+
+/** Give `material` an overlay that is not drawn, as `noteGlsl` a function. */
+export function noteGlslOverlay(
+  material: THREE.Material,
+  base: GlslLayer | undefined,
+  overlay: GlslLayer,
+): void {
+  keepLayers(
+    material,
+    base && readLayer(base, "glsl"),
+    readLayer(overlay, "overlay"),
+  );
+}
+
+/** The key of the program `base` (none: a plain colour) and `overlay` are
+ *  drawn by: the two functions' texts, and no number of either. */
+export function glslOverlayProgram(
+  base: string | undefined,
+  overlay: string,
+): string {
+  return `${LAYERS_PROGRAM}:${base ?? ""}|${overlay}`;
+}
+
+/** Give `material` the shader that calls `overlay` over `base`: over the
+ *  material's plain colour where `base` is undefined. Both are validated
+ *  first (an Error, and the material untouched, for one that is not a
+ *  `shade` function). The program is the two functions' own, shared by
+ *  every material with the same two; the numbers are each material's, the
+ *  base's and the overlay's apart, and the time is `clock`'s, kept as
+ *  `applyGlsl` keeps it. Call it where `applyGlsl` would be, and not both. */
+export function applyGlslOverlay(
+  material: THREE.MeshStandardMaterial,
+  base: GlslLayer | undefined,
+  overlay: GlslLayer,
+  clock: GlslClock = { value: 0 },
+): void {
+  const under = base && readLayer(base, "glsl");
+  const over = readLayer(overlay, "overlay");
+  keepLayers(material, under, over);
+  drawn.add(material);
+  const five = (layer: typeof under): boolean => layer?.info.arity === 5;
+  const height = (under?.info.mode ?? 3) > 3 || over.info.mode > 3;
+  // Asked again where either height may change with what is held: the
+  // base's with `n` (or, of five arguments, its colour), the overlay's with
+  // `n` or with its `base`, which is the base's result.
+  const sampled =
+    height && (under?.info.mode === 5 || glslHeightHeld(over.shade));
+  const underCall = !under
+    ? "vec4(base, 0.0)"
+    : `shade(p, n, base${five(under) ? ", glslParams, glslTime" : ""})`;
+  const overCall = `glslOverlay(p, n, ${under ? "glslLayerColour(under.rgb)" : "under.rgb"}${five(over) ? ", glslOverlayParams, glslTime" : ""})`;
+  const vec4 = (call: string, mode: number): string =>
+    mode > 3 ? call : `vec4(${call}, 0.0)`;
+  const head = [
+    five(under) ? "uniform vec4 glslParams;" : "",
+    five(over) ? "uniform vec4 glslOverlayParams;" : "",
+    five(under) || five(over) ? "uniform float glslTime;" : "",
+    under?.shade ?? "",
+    // `shade` is no name a function's text can hold but its own.
+    over.shade.replace(/^(vec[34]) shade\(/, "$1 glslOverlay("),
+    LAYERS_HEAD,
+    `vec4 glslLayers(vec3 p, vec3 n, vec3 base) {
+  vec4 under = ${under ? vec4(underCall, under.info.mode) : underCall};
+  vec4 over = ${vec4(overCall, over.info.mode)};
+  return vec4(over.rgb, glslLayerH(under.w) + glslLayerH(over.w));
+}`,
+    height ? perturbHeightNormal : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const colour = !height
+    ? LAYERS_COLOUR
+    : sampled
+      ? LAYERS_SAMPLED
+      : LAYERS_HEIGHT;
+  const mine = { value: new THREE.Vector4(...(under?.params ?? [0, 0, 0, 0])) };
+  const theirs = { value: new THREE.Vector4(...(over.params ?? [0, 0, 0, 0])) };
+  material.onBeforeCompile = (shader) => {
+    if (five(under)) shader.uniforms.glslParams = mine;
+    if (five(over)) shader.uniforms.glslOverlayParams = theirs;
+    if (five(under) || five(over)) shader.uniforms.glslTime = clock;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>${GLSL_VARYINGS}`)
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>${GLSL_VERTEX}`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>${GLSL_VARYINGS}\n${head}\n`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>${colour}`,
+      );
+    if (height)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>${GLSL_BUMP}`,
+      );
+  };
+  const key = glslOverlayProgram(under?.shade, over.shade);
+  material.customProgramCacheKey = () => key;
   material.needsUpdate = true;
 }

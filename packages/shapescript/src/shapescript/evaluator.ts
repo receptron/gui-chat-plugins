@@ -76,7 +76,10 @@ export interface Surface {
   relief?: number;
 }
 /** What is wrong with a `params` line, noted at its own line. */
-export function paramsError(message: string, spec: GlslParamsSpec): Error {
+export function paramsError(
+  message: string,
+  spec: Pick<GlslParamsSpec, "line">,
+): Error {
   const error = new Error(message);
   noteFailure(error, { line: spec.line });
   return error;

@@ -1745,6 +1745,72 @@ moving, and `demos829/tatami.shape` a woven facing that reads its values and no 
 - **An older reader** (before 8.29.0) refuses a five-argument head and a `params` line at their
   lines. A part with three arguments needs nothing new and is not published again.
 
+**One shader over another: `overlay Name`** (8.30.0). A shape that has its material takes one
+more line, the name of a shader whose `glsl` function is painted over it:
+
+```shapescript
+define Rock shader {
+ color .4 .38 .35
+ roughness .9
+}
+define Barnacles shader {
+ params 14 .004 0 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float d = length(fract(p * params.x) - .5);
+  float mask = 1.0 - smoothstep(.3, .36, d);
+  float pit = smoothstep(.06, .12, d);
+  vec3 shell = vec3(.82, .8, .72) * (.55 + .45 * pit);
+  return vec4(mix(base, shell, mask), params.y * mask * pit * (1.0 - 2.0 * d));
+ }"
+}
+sphere {
+ size 1
+ detail 64
+ material Rock
+ overlay Barnacles
+}
+```
+
+`Rock` is as it was: a shader with or without a function of its own, or a plain colour. What is
+new is all in `Barnacles` and in the one line that names it. `demos829/barnacles.shape` lays one
+`Barnacles` over a basalt and over a rusting hull, each with a function of its own.
+
+- **What `Barnacles` needs**: to be a shader (`define`, `export define`, or a pinned
+  `import "author/part@1.0" as Barnacles`) with a `glsl` function, the same validated `shade` of
+  three arguments or five, a `vec3` or a `vec4`. A name that is no shader, or a shader with no
+  function, is an error at the line.
+- **Its `base` is what `Rock` gave**: the `rgb` of `Rock`'s own function, held to 0–1, or its
+  plain colour where it has none. So `mix(base, paint, mask)` is the paint where `mask` is 1 and
+  the rock where it is 0.
+- **The mask is the function's own.** There is no alpha and no other line that says where an
+  overlay lies: the function finds it from `p`, `n` and its values (the cells of `fract` above, a
+  `smoothstep` of `n.y` for what settles on top), and returns `base` and a height of 0 elsewhere.
+- **Only a colour and a height are taken from it.** The `w` of a `vec4` is added to the height
+  `Rock` has there, signed as ever, and a `vec3` adds none. The `color`, `roughness`,
+  `metallicity`, `opacity`, `glow` and other lines of `Barnacles` are not read: the shape keeps
+  `Rock`'s, under the paint as beside it. Paint the look of a duller or a brighter thing in the
+  colour.
+- **Its four values are its shader's.** `params` in `Barnacles` gives them (0 0 0 0 without). A
+  `params` line on the shape is still `Rock`'s alone, and no line on a shape sets an overlay's:
+  for other values, define another shader. `time` is the scene's one time, for both.
+- **One a shape.** A second `overlay` line is an error at that line: write both paints in one
+  function. `overlay none` leaves the shape with its base material alone.
+- **Where it is not written**: in a `shader` definition (an overlay has none of its own), and in
+  the braces of a call of a block the script defined, where it is no option. Write it on the
+  shape inside the definition.
+- **Not over a `noise`, a `grain` or a `texture`.** A material with one of these under an
+  overlay is an error at the line, the presets that have one (`material wood`) included. Under an
+  overlay a material is a function or a plain colour.
+- **Not the screen's.** `overlay { … }` at a script's root is the block that draws on the screen
+  ([`OVERLAYS.md`](OVERLAYS.md)) and is read as before: this is the word followed by a name, in a
+  shape.
+- **Limits.** Each function has its own 2048 characters and 512 tokens. Of the sixteen programs
+  a model, a material's function and an overlay's over it are one, and another pairing another.
+- **Only what is lit**, as a function alone: no outline or vertex moves, and GLB, USDZ and STL
+  hold the plain shape and colour.
+- **An older reader** (before 8.30.0) does not read the line. A script or a part without one
+  needs nothing new.
+
 - **A ShapeScript string, written literally.** The source stands in double quotes after the word,
   and may run over several lines:
 

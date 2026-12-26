@@ -438,7 +438,20 @@ export type ShapePrimitive =
   | "roundrect"
   | "polygon";
 
+/** An `overlay Name` line: the shader named (null for `overlay none`), and
+ *  where the line is, for what is wrong with it. */
+export interface OverlaySpec {
+  name: string | null;
+  line: number;
+  column: number;
+}
+
 export interface ShapeProperties extends MaterialProperties {
+  /** `overlay Name`: a second `glsl` function, a named shader's, called with
+   *  the colour the shape's own material gives (its `glsl` function's, or its
+   *  plain colour) as `base`. One a shape. Not a material's own line: a
+   *  `define … shader { … }` can not hold one. */
+  overlay?: OverlaySpec;
   decal?: SceneField[][];
   position?: Vector3 | Expression;
   rotation?: Vector3 | Expression;

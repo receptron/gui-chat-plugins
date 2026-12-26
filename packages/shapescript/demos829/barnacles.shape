@@ -1,0 +1,84 @@
+// Barnacles as an overlay: one reusable shader laid over two base materials.
+// Left: a basalt Rock alone. Middle: the same Rock with Barnacles over it.
+// Right: a painted, rusting ship's Hull with the same Barnacles.
+// UNDER CONSTRUCTION: `overlay Name` after `material Name` is the syntax
+// being built and no released Mulmo3D reads it yet. An overlay is a
+// three-argument vec4 shade whose `base` is the colour of the material under
+// it: it returns mix(base, paint, mask) and, in w, a height that is ADDED to
+// the base's own. Rock and Hull are ordinary three-argument shaders (8.28.0).
+// The patterns are in each shape's own XY, so each panel is a slab facing +Z.
+background .02 .022 .026
+camera {
+ position 0 0 3.75
+ target 0 0 0
+ fov .1
+}
+postprocess {
+ tone aces
+ exposure 1
+}
+light { color .14 .15 .17 }
+light {
+ orientation 0 -.28 -.16
+ color 1 .94 .84 1.5
+}
+light {
+ orientation -.1 -.3 0
+ color .6 .75 1 .35
+}
+export define Barnacles shader {
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  vec2 q = 5.6 * p.xy + 2.25 * vec2(p.y, -p.x);
+  vec2 id = floor(q);
+  vec4 r = fract(sin(dot(id, vec2(12.9898, 78.233)) * vec4(1.0, 1.37, 1.91, 2.73)) * 43758.5453);
+  float rad = .24 + .26 * r.y;
+  vec2 v = fract(q) - rad - (1.0 - 2.0 * rad) * r.zw;
+  float t = atan(v.y / v.x);
+  float rib = cos(14.0 * t + 6.0 * r.x);
+  float d = length(v) / rad * (1.21 + .16 * sin(2.0 * t + 40.0 * r.x) + .05 * rib);
+  float mask = (1.0 - smoothstep(.9, 1.0, d)) * step(r.x, .7 + .9 * sin(.7 * id.x + 2.0 * sin(.5 * id.y)));
+  float hole = 1.0 - smoothstep(.3, .44, length(v * vec2(1.0 + 1.6 * r.z, 2.6 - 1.6 * r.z)) / rad);
+  float cone = 1.0 - smoothstep(.36, 1.0, d);
+  return vec4(mix(base, mix(vec3(.8, .71, .52) * (.45 + .55 * cone) * (.82 + .18 * rib), vec3(.025), hole), mask), .06 * rad * mask * (cone * (1.0 + .06 * rib) - .8 * hole));
+ }"
+}
+define Rock shader {
+ color .04 .042 .05
+ roughness .85
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  float a = sin(11.0 * p.x + sin(9.0 * p.y)) * sin(13.0 * p.y + sin(7.0 * p.x));
+  float b = sin(61.0 * p.x + 6.0 * a) * sin(53.0 * p.y - 6.0 * a);
+  vec2 g = 30.0 * p.xy + a;
+  float k = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453);
+  float pit = step(length(fract(g) - .5), .5 * k - .2);
+  return vec4(base * (.8 + .25 * a + .15 * b + .1 * k) * (1.0 - .65 * pit), .004 * a + .0015 * b - .001 * pit);
+ }"
+}
+define Hull shader {
+ color .12 .02 .018
+ roughness .55
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  float w = sin(7.0 * p.x + 2.0 * sin(5.0 * p.y)) + sin(9.0 * p.y + 2.0 * sin(6.0 * p.x)) + .6 * sin(31.0 * p.x + 3.0 * sin(23.0 * p.y));
+  float grit = fract(sin(dot(floor(260.0 * p.xy), vec2(12.9898, 78.233))) * 43758.5453);
+  float rust = smoothstep(.35, .5, .5 * w + .1 * grit);
+  float seam = step(abs(p.y - .17), .008);
+  return vec4(mix(base, vec3(.42, .15, .05) * (.3 + grit), rust), rust * (.0008 * grit - .003) - .004 * seam);
+ }"
+}
+cube {
+ position -1.06 0 0
+ size 1 1 .08
+ material Rock
+}
+cube {
+ position 0 0 0
+ size 1 1 .08
+ material Rock
+ overlay Barnacles
+}
+cube {
+ position 1.06 0 0
+ size 1 1 .08
+ material Hull
+ overlay Barnacles
+}

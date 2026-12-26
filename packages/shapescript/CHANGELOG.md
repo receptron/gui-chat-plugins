@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.30.0
+
+One shader's `glsl` function painted over a shape's material. See the README, "Surface colour in GLSL: `glsl`".
+
+- **`overlay Name`**: a line among a shape's own, after its `material`. `Name` is a shader that has a `glsl` function (`define Name shader { … }`, an `export define`, or a pinned `import "author/part@1.0" as Name`), and its function is drawn over what the shape's material gives: `cube { material Rock overlay Barnacles }`, each on a line of its own. The material under it needs no change, and one overlay shader goes over as many materials as name it.
+- The overlay's function is the same validated `shade`, of three arguments or five, a `vec3` or a `vec4`. Its `base` is the colour the material under it gave (its own function's `rgb`, held to 0–1, or its plain colour), so `mix(base, paint, mask)` paints where `mask` is 1 and leaves the material where it is 0. The mask is the function's own: there is no alpha, and nothing else says where an overlay lies.
+- Only its colour and its height are taken. The `w` of a `vec4` is a signed height added to the height of the material under it (0 for a `vec3`, and where the function gives 0). The overlay shader's `color`, `roughness`, `metallicity`, `opacity`, `glow` and the rest are not read: the shape keeps its material's.
+- An overlay's `params` are its shader's own defaults (all 0 with none). A shape's `params` line still sets its material's four and not the overlay's; for other numbers, define another shader. `time` is the scene's one time for both.
+- One overlay a shape: a second `overlay` line is an error at that line. `overlay none` leaves the shape with its base material alone. The screen's `overlay { … }` block is read as before, and `overlay` stays a script's own word where it has given it a meaning.
+- An error with its line: a name that is no shader, or a shader with no `glsl` function; an `overlay` in a `shader` definition (an overlay has none of its own); one in the braces of a call of a block; and a material with a `noise`, a `grain` or a `texture` under an overlay (the presets that have one, such as `wood`, included).
+- Each function is held to its limits alone (2048 characters, 512 tokens). The sixteen programs a model (`MAX_GLSL_PROGRAMS`) count each pair of a material's function and an overlay's as one.
+- A reader before 8.30.0 does not read an `overlay Name` line, so a host or CLI must be updated to read a script or a part with one. Scripts and parts without one are read and drawn as before. Nothing is baked into GLB, USDZ or STL.
+- The skill (`skills/mulmo3d/SKILL.md`) teaches it, and `demos829/barnacles.shape` lays one `Barnacles` over a rock and a ship's hull.
+
 ## 8.29.0
 
 A `glsl` function's own numbers and the scene's time, and a block said to be a generator; the README and the skill follow.

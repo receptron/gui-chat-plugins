@@ -2,14 +2,33 @@
 // 2D shapes, charts and counters, and where each stands in a wide, a square
 // and a tall frame. The viewer only rasterizes sprites and places them as
 // `overlayFrame` says, so what is on screen is read here without one.
+//
+// And, at the end, the other `overlay`: a shape's line (`overlay Moss`) that
+// lays a second `glsl` function over what its material gives.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseShapeScript } from "../src/shapescript/parser";
-import { animationOf } from "../src/shapescript/pose";
-import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
+import * as THREE from "three";
+import { linkParts, parseShapeScript } from "../src/shapescript/parser";
+import { animationOf, seekPose } from "../src/shapescript/pose";
+import {
+  astToThreeJS,
+  sceneInfoOf,
+  ShapeScriptLimitError,
+} from "../src/shapescript/toThreeJS";
+import {
+  glslDrawnOn,
+  glslOf,
+  glslOverlayOf,
+  glslOverlayParamsOf,
+  glslParamsOf,
+  MAX_GLSL_PROGRAMS,
+} from "../src/shapescript/glslMaterial";
+import { glslHeightHeld, validateGlsl } from "../src/shapescript/glsl";
+import { failureOf } from "../src/shapescript/diagnostics";
+import { testPatternTexture } from "../src/shapescript/textures";
 import {
   counterText,
   overlayFrame,
@@ -518,5 +537,498 @@ describe("examples/overlays/timeline-ja", () => {
     assert.equal(counterText(counter, 0), "0万km");
     assert.equal(counterText(counter, 2.5), "78,000万km");
     assert.deepEqual(overlayFrame(at(COUNT), 9.5, 1920), []);
+  });
+});
+
+// --- `overlay Name` on a shape -------------------------------------------
+//
+// A second `shade` function, a named shader's, called with what the shape's
+// own material gives as `base`. What is checked: where the line is read and
+// where it is an error with its line, that the base's surface is kept, that
+// each function has its own numbers and both one time, that materials share
+// a program by their two functions and no uniform, that a shape with no
+// overlay is drawn by the program it always was, and the text a GPU is
+// given for every pair of heads.
+
+const H3 = "shade(vec3 p, vec3 n, vec3 base)";
+const H5 = "shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)";
+const ROCK3 = `vec3 ${H3} { return base * (0.6 + 0.4 * sin(p.x * 9.0)); }`;
+const ROCK4 = `vec4 ${H3} { return vec4(base * (0.6 + 0.4 * sin(p.x * 9.0)), 0.01 * sin(p.x * 40.0)); }`;
+const ROCK5 = `vec4 ${H5} { return vec4(base * (0.6 + 0.4 * sin(p.x * 9.0 + time)), params.x * n.y); }`;
+const MOSS3 = `vec3 ${H3} { return mix(base, vec3(0.1, 0.9, 0.1), smoothstep(0.2, 0.6, n.y)); }`;
+const MOSS4 = `vec4 ${H3} { float m = smoothstep(0.0, 0.3, sin(p.x * 20.0)); return vec4(mix(base, vec3(0.1, 0.9, 0.1), m), 0.01 * m); }`;
+const MOSS5 = `vec4 ${H5} { float m = smoothstep(0.2, 0.6, n.y + 0.2 * sin(time)); return vec4(mix(base, vec3(0.1, 0.9, 0.1), m * params.x), params.y * m * base.r); }`;
+const shader = (name: string, glsl: string, more = "") =>
+  `define ${name} shader {\n${more}${more && "\n"} glsl "${glsl}"\n}\n`;
+const ROCK = shader("Rock", ROCK4, " color .4 .38 .35\n roughness .9");
+const MOSS = shader("Moss", MOSS5, " params 1 .01 0 0");
+
+type Compiled = Parameters<THREE.Material["onBeforeCompile"]>[0];
+const surfaces = (script: string, options = {}) => {
+  const model = astToThreeJS(parseShapeScript(script), options);
+  const found: THREE.MeshStandardMaterial[] = [];
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh) found.push(mesh.material as THREE.MeshStandardMaterial);
+  });
+  return { model, found };
+};
+const only = (script: string) => {
+  const [material] = surfaces(script).found;
+  assert.ok(material);
+  return material;
+};
+/** The shader a renderer would be given for `material`: three's own
+ *  standard one, as `onBeforeCompile` leaves it. */
+const given = (material: THREE.Material): Compiled => {
+  const lib = THREE.ShaderLib.standard;
+  const made = {
+    uniforms: THREE.UniformsUtils.clone(lib.uniforms),
+    vertexShader: lib.vertexShader,
+    fragmentShader: lib.fragmentShader,
+  } as unknown as Compiled;
+  material.onBeforeCompile(made, undefined as never);
+  return made;
+};
+const refused = (script: string, parts?: Map<string, string>, options = {}) => {
+  try {
+    const source = parts ? linkParts(script, parts) : script;
+    astToThreeJS(parseShapeScript(source), options);
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    return {
+      message: error.message,
+      line: (error as { line?: number }).line ?? failureOf(error)?.line,
+    };
+  }
+  return assert.fail("expected an error");
+};
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+describe("overlay Name: a second glsl function over a shape's material", () => {
+  it("lays a named shader over a glsl material, whose surface is kept", () => {
+    const material = only(
+      `${ROCK}${shader("Moss", MOSS5, " color 1 0 0\n roughness .1\n metallicity 1\n params 1 .01 0 0")}cube {\n material Rock\n overlay Moss\n}`,
+    );
+    assert.equal(glslOf(material), validateGlsl(ROCK4));
+    assert.equal(glslOverlayOf(material), validateGlsl(MOSS5));
+    assert.ok(glslDrawnOn(material));
+    // The base's: nothing of the overlay's shader but its function.
+    assert.equal(material.roughness, 0.9);
+    assert.equal(material.metalness, 0);
+    assert.deepEqual(
+      material.color.toArray().map((each) => Math.round(each * 1000)),
+      new THREE.Color(0.4, 0.38, 0.35)
+        .toArray()
+        .map((each) => Math.round(each * 1000)),
+    );
+    assert.equal(material.transparent, false);
+    // The overlay is given the base's result, as it would have been drawn.
+    const { fragmentShader } = given(material);
+    assert.match(
+      fragmentShader,
+      /vec4 over = glslOverlay\(p, n, glslLayerColour\(under\.rgb\), glslOverlayParams, glslTime\);/,
+    );
+    assert.match(fragmentShader, /vec4 under = shade\(p, n, base\);/);
+    // And the heights are added, each a number or none.
+    assert.match(
+      fragmentShader,
+      /return vec4\(over\.rgb, glslLayerH\(under\.w\) \+ glslLayerH\(over\.w\)\);/,
+    );
+  });
+
+  it("lays one over a plain colour", () => {
+    const material = only(`${MOSS}cube {\n color .2 .4 .6\n overlay Moss\n}`);
+    assert.equal(glslOf(material), undefined);
+    assert.equal(glslParamsOf(material), undefined);
+    assert.equal(glslOverlayOf(material), validateGlsl(MOSS5));
+    const { fragmentShader } = given(material);
+    assert.match(fragmentShader, /vec4 under = vec4\(base, 0\.0\);/);
+    assert.match(fragmentShader, /glslOverlay\(p, n, under\.rgb, /);
+    // One function in the program, and it is not called `shade`.
+    assert.equal(count(fragmentShader, " shade("), 0);
+    assert.equal(count(fragmentShader, "vec4 glslOverlay(vec3 p"), 1);
+  });
+
+  it("gives a GPU one program's text for every pair of heads", () => {
+    const bases = { none: "", ROCK3, ROCK4, ROCK5 };
+    const overs = { MOSS3, MOSS4, MOSS5 };
+    for (const [baseName, base] of Object.entries(bases))
+      for (const [overName, over] of Object.entries(overs)) {
+        const said = `${baseName} + ${overName}`;
+        const material = only(
+          `${base && shader("Rock", base)}${shader("Moss", over)}cube {\n ${base ? "material Rock" : "color .4 .4 .4"}\n overlay Moss\n}`,
+        );
+        const { fragmentShader, vertexShader, uniforms } = given(material);
+        // The uniforms each head asks, and no other.
+        const [five, overFive] = [base === ROCK5, over === MOSS5];
+        assert.deepEqual(
+          Object.keys(uniforms)
+            .filter((name) => name.startsWith("glsl"))
+            .sort(),
+          [
+            ...(overFive ? ["glslOverlayParams"] : []),
+            ...(five ? ["glslParams"] : []),
+            ...(five || overFive ? ["glslTime"] : []),
+          ],
+          said,
+        );
+        for (const [name, used] of [
+          ["uniform vec4 glslParams;", five],
+          ["uniform vec4 glslOverlayParams;", overFive],
+          ["uniform float glslTime;", five || overFive],
+        ] as const)
+          assert.equal(count(fragmentShader, name), used ? 1 : 0, said);
+        // Each function once, under its own name, and one that calls both.
+        assert.equal(count(fragmentShader, " shade(vec3 p"), base ? 1 : 0);
+        assert.equal(count(fragmentShader, " glslOverlay(vec3 p"), 1, said);
+        assert.equal(count(fragmentShader, "vec4 glslLayers(vec3 p"), 1);
+        assert.match(vertexShader, /vGlslPosition = position \* glslFrame;/);
+        // What the height takes: nothing for two colours, the pixels' own
+        // change where neither height is held to `n` or `base`, and the
+        // whole asked again where one is. Never a derivative of one.
+        const height = base === ROCK4 || base === ROCK5 || over !== MOSS3;
+        const sampled = base === ROCK5 || over === MOSS5;
+        const calls = count(fragmentShader, "glslLayers(vGlslPosition");
+        assert.equal(calls, height && sampled ? 3 : 1, said);
+        assert.equal(
+          count(fragmentShader, "dFdx(glslShaded.w)"),
+          height && !sampled ? 1 : 0,
+          said,
+        );
+        assert.equal(
+          count(fragmentShader, "normal = glslBumped"),
+          height ? 1 : 0,
+          said,
+        );
+        assert.equal(count(fragmentShader, "vec3 noiseBumped("), +height);
+        assert.doesNotMatch(fragmentShader, /dFd[xy]\([^)]*dFd[xy]/, said);
+        assert.doesNotMatch(fragmentShader, /GLSL_MORE/, said);
+        // Nothing of three's is lost, and the braces still close.
+        assert.match(fragmentShader, /#include <color_fragment>\nvec3 glslN/);
+        assert.equal(
+          count(fragmentShader, "{"),
+          count(fragmentShader, "}"),
+          said,
+        );
+      }
+  });
+
+  it("says of a height whether it is held to n or to base", () => {
+    assert.equal(glslHeightHeld(validateGlsl(MOSS3)), false);
+    assert.equal(glslHeightHeld(validateGlsl(MOSS4)), false);
+    assert.equal(glslHeightHeld(validateGlsl(MOSS5)), true);
+    // In the three-argument form too: an overlay's base is not one colour.
+    assert.equal(
+      glslHeightHeld(
+        validateGlsl(`vec4 ${H3} { return vec4(base, 0.01 * base.g); }`),
+      ),
+      true,
+    );
+    assert.equal(
+      glslHeightHeld(validateGlsl(`vec4 ${H3} { return vec4(n, p.y); }`)),
+      false,
+    );
+  });
+
+  it("gives each function its own numbers, and both one time", () => {
+    const script = `${shader("Rock", ROCK5, " params 9 9 9 9")}${MOSS}${shader("Lichen", MOSS5, " params .5 .02 0 0")}animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ cube {
+  material Rock
+  overlay Moss
+ }
+ cube {
+  material Rock
+  params .01 .02 .03 .04
+  overlay Moss
+ }
+ cube {
+  material Rock
+  overlay Lichen
+ }
+ cube {
+  color .5 .5 .5
+  overlay Moss
+ }
+}`;
+    const { model, found } = surfaces(script);
+    assert.equal(found.length, 4);
+    const [first, second, third, plain] = found as [
+      THREE.MeshStandardMaterial,
+      THREE.MeshStandardMaterial,
+      THREE.MeshStandardMaterial,
+      THREE.MeshStandardMaterial,
+    ];
+    const round = (params: readonly number[] | undefined) =>
+      params?.map((each) => Math.round(each * 1000) / 1000);
+    // A shape's `params` line is its base's; the overlay's are its shader's.
+    assert.deepEqual(round(glslParamsOf(first)), [9, 9, 9, 9]);
+    assert.deepEqual(round(glslParamsOf(second)), [0.01, 0.02, 0.03, 0.04]);
+    assert.deepEqual(round(glslOverlayParamsOf(first)), [1, 0.01, 0, 0]);
+    assert.deepEqual(round(glslOverlayParamsOf(second)), [1, 0.01, 0, 0]);
+    assert.deepEqual(round(glslOverlayParamsOf(third)), [0.5, 0.02, 0, 0]);
+    // One program for the three (the same two functions), and another for
+    // the same overlay over a plain colour: no number is in a key.
+    const keys = found.map((each) => each.customProgramCacheKey());
+    assert.equal(keys[0], keys[1]);
+    assert.equal(keys[0], keys[2]);
+    assert.notEqual(keys[0], keys[3]);
+    for (const key of keys) {
+      assert.match(key, /^shapescript-glsl-layers-1:/);
+      assert.doesNotMatch(key, /0\.02|0\.03|9\.0, 9/);
+    }
+    // And no uniform is shared but the time, which is the model's.
+    const all = found.map((each) => given(each).uniforms);
+    const numbers = (name: string) =>
+      all.map((each) => (each[name]?.value as THREE.Vector4)?.toArray());
+    assert.notEqual(all[0]?.glslParams, all[1]?.glslParams);
+    assert.notEqual(all[0]?.glslOverlayParams, all[1]?.glslOverlayParams);
+    assert.deepEqual(round(numbers("glslParams")[1]), [0.01, 0.02, 0.03, 0.04]);
+    assert.deepEqual(round(numbers("glslOverlayParams")[2]), [0.5, 0.02, 0, 0]);
+    assert.equal(all[3]?.glslParams, undefined);
+    assert.deepEqual(round(numbers("glslOverlayParams")[3]), [1, 0.01, 0, 0]);
+    for (const each of all) {
+      assert.equal(each.glslTime, all[0]?.glslTime);
+      assert.equal(each.glslTime?.value, 0);
+    }
+    seekPose(model, 2.5);
+    for (const each of all) assert.equal(each.glslTime?.value, 2.5);
+    // Another model's time is its own.
+    const [other] = surfaces(script).found;
+    assert.ok(other);
+    assert.equal(given(first).uniforms.glslTime?.value, 2.5);
+    assert.equal(given(other).uniforms.glslTime?.value, 0);
+    assert.deepEqual(sceneInfoOf(model)?.warnings ?? [], []);
+    // And the surface under each is its own: the plain one has no base.
+    assert.equal(glslOf(third), glslOf(first));
+    assert.equal(glslOf(plain), undefined);
+  });
+
+  it("warns of an overlay that reads time in a scene with no length", () => {
+    const { model } = surfaces(`${MOSS}cube {\n overlay Moss\n}`);
+    assert.match(
+      (sceneInfoOf(model)?.warnings ?? []).join("\n"),
+      /reads `time`, and the scene has no length/,
+    );
+    const still = surfaces(
+      `${shader("Moss", MOSS4)}cube {\n overlay Moss\n}`,
+    ).model;
+    assert.deepEqual(sceneInfoOf(still)?.warnings ?? [], []);
+  });
+
+  it("leaves a shape with no overlay, and the shader named, as they were", () => {
+    const alone = only(`${ROCK}cube {\n material Rock\n}`);
+    const { found } = surfaces(
+      `${ROCK}${MOSS}cube {\n material Rock\n overlay Moss\n}\ncube {\n material Rock\n}\ncube {\n material Moss\n}\nsphere {\n color red\n}`,
+    );
+    const [laid, sibling, moss, plain] = found;
+    assert.ok(laid && sibling && moss && plain);
+    // The sibling is the single function's program, text for text.
+    assert.equal(glslOverlayOf(sibling), undefined);
+    assert.equal(
+      sibling.customProgramCacheKey(),
+      alone.customProgramCacheKey(),
+    );
+    assert.match(sibling.customProgramCacheKey(), /^shapescript-glsl-1:vec4 /);
+    assert.equal(given(sibling).fragmentShader, given(alone).fragmentShader);
+    assert.doesNotMatch(given(sibling).fragmentShader, /glslLayer|glslOverlay/);
+    assert.notEqual(
+      laid.customProgramCacheKey(),
+      sibling.customProgramCacheKey(),
+    );
+    // The shader named is still a material of its own, with its numbers.
+    assert.equal(glslOf(moss), validateGlsl(MOSS5));
+    assert.equal(glslOverlayOf(moss), undefined);
+    assert.deepEqual(
+      glslParamsOf(moss)?.map((each) => Math.round(each * 100) / 100),
+      [1, 0.01, 0, 0],
+    );
+    // And a shape after it has none.
+    assert.equal(glslOverlayOf(plain), undefined);
+    assert.equal(
+      plain.customProgramCacheKey(),
+      new THREE.MeshStandardMaterial().customProgramCacheKey(),
+    );
+    // `overlay none` is no overlay.
+    const none = only(`${ROCK}${MOSS}cube {\n material Rock\n overlay none\n}`);
+    assert.equal(none.customProgramCacheKey(), alone.customProgramCacheKey());
+  });
+
+  it("keeps the function where nothing is drawn", () => {
+    const [material] = surfaces(
+      `${ROCK}${MOSS}cube {\n material Rock\n overlay Moss\n}`,
+      { drawTextures: false },
+    ).found;
+    assert.ok(material);
+    assert.equal(glslOf(material), validateGlsl(ROCK4));
+    assert.equal(glslOverlayOf(material), validateGlsl(MOSS5));
+    assert.equal(glslDrawnOn(material), false);
+    assert.doesNotMatch(given(material).fragmentShader, /glslOverlay/);
+  });
+
+  it("lays over a pinned import as over a shader of the script", () => {
+    const ref = "alice/moss@1.0";
+    const parts = new Map([
+      [ref, `shader {\n params 1 .01 0 0\n glsl "${MOSS5}"\n}`],
+    ]);
+    const script = `import "${ref}" as Moss\n${ROCK}cube {\n material Rock\n overlay Moss\n}`;
+    const linked = linkParts(script, parts);
+    assert.match(linked, /part define Moss shader \{/);
+    const material = only(linked);
+    const local = only(
+      `${MOSS}${ROCK}cube {\n material Rock\n overlay Moss\n}`,
+    );
+    assert.equal(glslOverlayOf(material), validateGlsl(MOSS5));
+    assert.deepEqual(glslOverlayParamsOf(material), glslOverlayParamsOf(local));
+    assert.equal(
+      material.customProgramCacheKey(),
+      local.customProgramCacheKey(),
+    );
+    assert.equal(given(material).fragmentShader, given(local).fragmentShader);
+    // Somebody else's part is read as the script's own: one function.
+    const hostile = refused(
+      script,
+      new Map([
+        [
+          ref,
+          'shader {\n glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return base; } void main() { discard; }"\n}',
+        ],
+      ]),
+    );
+    assert.match(hostile.message, /glsl: /);
+    // An import that was never linked names nothing.
+    assert.throws(() => astToThreeJS(parseShapeScript(script)));
+  });
+
+  it("refuses what is not one overlay, at its line", () => {
+    const cube = (lines: string) => `${ROCK}${MOSS}cube {\n${lines}\n}`;
+    // (ROCK is five lines and MOSS four: a cube's first line is the 11th.)
+    const cases: [script: string, line: number, said: RegExp][] = [
+      [cube(" material Rock\n overlay Moss\n overlay Moss"), 13, /duplicate/],
+      [cube(" overlay Moss\n color red\n overlay none"), 13, /duplicate/],
+      [cube(" material Rock\n overlay Lichen"), 12, /no shader is called/],
+      [cube(" overlay Moss Rock"), 11, /one name/],
+      [cube(" overlay Moss 1 2 3 4"), 11, /one name/],
+      [cube(' overlay "Moss"'), 11, /takes the name of a shader/],
+      [cube(" overlay 3"), 11, /takes the name of a shader/],
+      [`define Width 3\n${cube(" overlay Width")}`, 12, /is not a shader/],
+      [
+        `define Plain shader {\n color red\n}\n${cube(" overlay Plain")}`,
+        14,
+        /has no `glsl` function/,
+      ],
+      [cube(" overlay gold"), 11, /no shader|not a shader|no `glsl`/],
+      // Only on a shape: not a line of a block, nor of a shader.
+      [`${ROCK}${MOSS}overlay Moss\ncube`, 10, /a shape's own line/],
+      [
+        `${ROCK}${MOSS}group {\n overlay Moss\n cube\n}`,
+        11,
+        /a shape's own line/,
+      ],
+      [
+        `${MOSS}define Both shader {\n glsl "${ROCK3}"\n overlay Moss\n}`,
+        5,
+        /cannot take `overlay`/,
+      ],
+      [
+        `${MOSS}define Box {\n cube\n}\nBox {\n overlay Moss\n}`,
+        9,
+        /not an option of `Box`/,
+      ],
+      // What it can not be laid over: said at the overlay's line.
+      [
+        cube(" noise color .2 .2 .2 scale 4\n overlay Moss"),
+        12,
+        /can not be laid over a `noise`/,
+      ],
+      [cube(" overlay Moss\n grain y"), 11, /can not be laid over a `grain`/],
+      [
+        cube(" overlay Moss\n material wood"),
+        11,
+        /can not be laid over a `grain`/,
+      ],
+    ];
+    for (const [script, line, said] of cases) {
+      const found = refused(script);
+      assert.match(found.message, said, script);
+      assert.equal(found.line, line, `${found.message}\n${script}`);
+    }
+    // A picture the host has: one it has not is no picture, and warned of.
+    const bricks = cube(' texture "bricks.png"\n overlay Moss');
+    const pictured = refused(bricks, undefined, {
+      textures: { "bricks.png": testPatternTexture(64) },
+    });
+    assert.match(pictured.message, /can not be laid over a `texture`/);
+    assert.equal(pictured.line, 12);
+    const { model, found } = surfaces(bricks, { textures: {} });
+    assert.ok(found[0] && glslOverlayOf(found[0]));
+    assert.match(
+      (sceneInfoOf(model)?.warnings ?? []).join("\n"),
+      /"bricks.png" was not supplied/,
+    );
+  });
+
+  it("reads an overlay's source as a glsl's: one function, no more", () => {
+    const of = (glsl: string) =>
+      refused(
+        `define Moss shader {\n glsl "${glsl}"\n}\ncube {\n overlay Moss\n}`,
+      );
+    for (const glsl of [
+      `vec3 ${H3} { return base; } vec3 glslLayers(vec3 p) { return p; }`,
+      `vec3 ${H3} { return texture(map, p.xy).rgb; }`,
+      `vec3 ${H3} { return base * glslParams.x; }`,
+      `vec3 ${H3} { return dFdx(base); }`,
+      `vec3 glslOverlay(vec3 p, vec3 n, vec3 base) { return base; }`,
+      `vec3 ${H3} { return base; }\n#define shade main`,
+      `vec3 ${H3} { ${"float a = 1.0; ".repeat(200)} return base; }`,
+    ]) {
+      const found = of(glsl);
+      assert.match(found.message, /^glsl: |glsl: /, glsl);
+      assert.equal(found.line, 2, glsl);
+    }
+    // A local of each may have the other's name: they are renamed apart.
+    const material = only(
+      `${shader("Rock", `vec3 ${H3} { float m = 0.5; vec3 under = base * m; return under; }`)}${shader("Moss", `vec3 ${H3} { float m = 0.25; vec3 under = base * m; vec3 over = under; return over; }`)}cube {\n material Rock\n overlay Moss\n}`,
+    );
+    const { fragmentShader } = given(material);
+    assert.equal(count(fragmentShader, "vec3 shade_l1 = "), 2);
+    assert.doesNotMatch(fragmentShader, /vec3 under = base/);
+  });
+
+  it("counts a function with an overlay as a program of its own", () => {
+    const names = Array.from({ length: MAX_GLSL_PROGRAMS }, (_, at) => at);
+    const shaders = names
+      .map((at) =>
+        shader(`Paint${at}`, `vec3 ${H3} { return base * ${at + 1}.0; }`),
+      )
+      .join("");
+    const cubes = (more: string) =>
+      `${shaders}${names.map((at) => `cube {\n overlay Paint${at}\n}\n`).join("")}${more}`;
+    assert.equal(surfaces(cubes("")).found.length, MAX_GLSL_PROGRAMS);
+    // The same overlay again is no other program; over another base it is.
+    assert.equal(
+      surfaces(cubes("sphere {\n color red\n overlay Paint0\n}")).found.length,
+      MAX_GLSL_PROGRAMS + 1,
+    );
+    assert.throws(
+      () =>
+        surfaces(cubes(`${ROCK}cube {\n material Rock\n overlay Paint0\n}`)),
+      ShapeScriptLimitError,
+    );
+  });
+
+  it("leaves the word to a script that has it, and to the screen's block", () => {
+    const own = surfaces("define overlay {\n cube\n}\noverlay");
+    assert.equal(own.found.length, 1);
+    const option = surfaces(
+      "define Box {\n option overlay 2\n cube {\n  size overlay\n }\n}\nBox {\n overlay 3\n}",
+    );
+    assert.equal(option.found.length, 1);
+    const both = build(
+      `${MOSS}overlay {\n text "銀河"\n font "Noto Sans JP"\n weight 700\n size 80\n}\ncube {\n color .5 .5 .5\n overlay Moss\n}`,
+    );
+    assert.equal(both.info.overlays?.length, 1);
   });
 });

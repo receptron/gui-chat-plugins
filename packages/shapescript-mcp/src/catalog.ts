@@ -302,6 +302,12 @@ const groups: Record<string, Entry[]> = {
       'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
     ],
     [
+      "glsl overlay",
+      "One shader's glsl function painted over a shape's material: overlay Barnacles on a line after material Rock. Rock needs no change (a glsl of its own or a plain colour, with no noise, grain or texture). Barnacles is a define ... shader (or a pinned import) with a glsl function that computes its own mask, as there is no alpha: its base is the colour Rock gave, so it returns mix(base, paint, mask), and the w of a vec4 is a signed height added to Rock's. Only that colour and height are taken: the overlay shader's color, roughness, metallicity and opacity are ignored and the shape keeps Rock's. Its params are its shader's own; a shape's params line sets Rock's. One overlay line a shape; overlay none leaves only the base material. The root overlay { ... } block for screen titles is another feature. An overlay Name line requires Mulmo3D 8.30.0+: if it is rejected, update an older CLI or reload the current View.",
+      "重ね塗り 上塗り 重ねる フジツボ 藤壺 苔 コケ 錆 サビ 汚れ 積雪 付着 レイヤー overlay overlays layer layered barnacle barnacles moss rust dirt lichen weathering mask",
+      'define Rock shader {\n color .4 .38 .35\n roughness .9\n}\ndefine Barnacles shader {\n glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {\n  float d = length(fract(p * 14.0) - .5);\n  float mask = 1.0 - smoothstep(.3, .36, d);\n  float pit = smoothstep(.06, .12, d);\n  vec3 shell = vec3(.82, .8, .72) * (.55 + .45 * pit);\n  return vec4(mix(base, shell, mask), .004 * mask * pit * (1.0 - 2.0 * d));\n }"\n}\nsphere {\n size 1\n material Rock\n overlay Barnacles\n}',
+    ],
+    [
       "finish",
       "Clearcoat and anisotropy",
       "コート clearcoat",
@@ -423,7 +429,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "overlay",
-      "Screen titles, subtitles, kinetic text, 2D shapes, charts and counters with timed fades and safe areas",
+      "Screen titles, subtitles, kinetic text, 2D shapes, charts and counters with timed fades and safe areas. To paint a shader over a material (overlay Name in a shape) see glsl overlay",
       `テロップ 字幕 タイトル エンドカード エンドロール キネティック グラフ カウンター title titles subtitle subtitles caption captions credits endcard fadeIn fadeOut kinetic typography stagger chart bars counter safe portrait ${fontKeywords}`,
       'overlay {\n text "Happy Holidays!"\n font "Great Vibes"\n size 72\n color #FFD700\n align center\n x 0.5\n y 0.85\n start 8\n fadeIn 1\n end 12\n fadeOut 1\n}',
     ],

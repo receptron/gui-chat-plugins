@@ -36,6 +36,7 @@ import {
   MinkowskiNode,
   BevelNode,
   GlslParamsSpec,
+  OverlaySpec,
   GrainSpec,
   NoiseSpec,
   RefractionSpec,
@@ -1720,6 +1721,16 @@ export class Parser {
           properties.params = this.parseParams();
           return true;
         }
+        if (glsl && this.isOverlayLine(token)) {
+          if (properties.overlay)
+            throw new ParseError(
+              "duplicate `overlay`: a shape takes one, and two functions are not laid over each other — write both in one shader",
+              token.line,
+              token.column,
+            );
+          properties.overlay = this.parseOverlay();
+          return true;
+        }
         const key = String(token.value);
         if (
           ![
@@ -2889,6 +2900,43 @@ export class Parser {
   private parseParams(): GlslParamsSpec {
     const { line, column } = this.advance(); // consume 'params'
     return { value: this.parseVectorOrExpression(), line, column };
+  }
+
+  /** `overlay` at the start of a line with something after it that is not a
+   *  `{` (the screen's `overlay { … }` is another thing), where the script
+   *  has given the word no meaning of its own. */
+  private isOverlayLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "overlay") &&
+      next.line === token.line &&
+      next.type !== TokenType.NEWLINE &&
+      next.type !== TokenType.RBRACE &&
+      next.type !== TokenType.EOF &&
+      next.type !== TokenType.LBRACE &&
+      !this.isTaken("overlay")
+    );
+  }
+
+  /** `overlay Name` or `overlay none`: one name as written, of a shader the
+   *  script defines or imports. What it names is looked up where the shape
+   *  is built, as a `material`'s name is. */
+  private parseOverlay(): OverlaySpec {
+    const { line, column } = this.advance(); // consume 'overlay'
+    const token = this.current();
+    if (token.type !== TokenType.IDENTIFIER)
+      throw new ParseError(
+        '`overlay` takes the name of a shader that has a `glsl` function (`define Name shader { glsl "…" }`, or an imported one), or `none`',
+        line,
+        column,
+      );
+    this.advance();
+    this.endGlsl(
+      "`overlay` takes one name, of one shader: nothing after it (its numbers are the shader's own `params`)",
+    );
+    const name = String(token.value);
+    return { name: name === "none" ? null : name, line, column };
   }
 
   /** Nothing but the end of the line after a `glsl` line's one value. */
@@ -7210,6 +7258,12 @@ export class Parser {
               value: { type: "number", value: 0 },
               params: this.parseParams(),
             };
+          if (this.isOverlayLine(token))
+            throw new ParseError(
+              "`overlay Name` is a shape's own line: write it inside the shape's braces, after its `material` (`cube { material Rock overlay Moss }`)",
+              token.line,
+              token.column,
+            );
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();
@@ -7427,6 +7481,20 @@ export class Parser {
       throw new ParseError(
         `\`params\` is not an option of \`${name}\`, and a call of a block has no \`glsl\` function of its own to give them to: ` +
           `write the \`params\` line on a shape inside \`define ${name} { … }\`, after its \`material\` or \`glsl\` line`,
+        token.line,
+        token.column,
+      );
+    if (
+      declared &&
+      !declared.has("overlay") &&
+      this.isWord(token, "overlay") &&
+      next.type === TokenType.IDENTIFIER &&
+      next.line === token.line &&
+      !this.isTaken("overlay")
+    )
+      throw new ParseError(
+        `\`overlay\` is not an option of \`${name}\`, and a call of a block takes no shader of its own: ` +
+          `write the \`overlay\` line on a shape inside \`define ${name} { … }\`, after its \`material\``,
         token.line,
         token.column,
       );

@@ -1,6 +1,6 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, independent blind A/B review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, independent blind A/B review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, a GLSL overlay painted over a material, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
@@ -298,6 +298,35 @@ animate {
 `params` takes exactly four numbers. In the shader they are its defaults (all 0 with no line); on a shape, write the line after `material Name` to replace all four for that shape only. Say in the shader's description what each of the four means (here: wavelength, amplitude, period in seconds, phase in turns), because nothing else names them. `check` refuses, at the line, a `params` with no five-argument function to take it, a count other than four, and a four-argument head. `params.w` is an input and the returned `w` is still the height: neither is an opacity.
 
 `time` alone gives the scene no length: without an `animate` (or other motion) the scene stays at time 0 and `check` warns. Give it one, as the `animate` above does with two equal keys, and choose periods that divide the length so that it loops. To see it move, `render --times 0,1.5,3` and compare the frames, or `storyboard`: a still shows one moment. Light it for the slope: a low light opposite the camera and a low `roughness` make the highlights travel. `p` is each shape's own, so a wave does not continue from one shape into its neighbour. An error at a valid five-argument line means a CLI before 8.29.0: update it.
+
+**GLSL overlay (重ね塗り, フジツボ, 苔, 錆, 雪).** With CLI 8.30.0 or later, a shape takes one `overlay Name` line after its `material`: the `glsl` function of the shader `Name` is painted over what the material gives. Use it for what grows or settles on a surface (barnacles, moss, rust, snow, dirt), and write it once for every material it goes over:
+
+```
+define Rock shader {
+ color .4 .38 .35
+ roughness .9
+}
+define Barnacles shader {
+ params 14 .004 0 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float d = length(fract(p * params.x) - .5);
+  float mask = 1.0 - smoothstep(.3, .36, d);
+  float pit = smoothstep(.06, .12, d);
+  vec3 shell = vec3(.82, .8, .72) * (.55 + .45 * pit);
+  return vec4(mix(base, shell, mask), params.y * mask * pit * (1.0 - 2.0 * d));
+ }"
+}
+sphere {
+ size 1
+ detail 64
+ material Rock
+ overlay Barnacles
+}
+```
+
+`Rock` needs no change: it may have a `glsl` of its own or only a colour. `Barnacles` must be a shader with a `glsl` function (a `define`, or a pinned `import … as Barnacles`), and that function decides by itself where it lies. There is no alpha: compute a `mask` from `p` and `n` (cells, a band, `smoothstep(.2, .6, n.y)` for the top), return `mix(base, paint, mask)` for the colour and `height * mask` in `w`, so that the rock shows untouched where the mask is 0. Its `base` is the colour `Rock` gave, and its `w` is added to `Rock`'s height.
+
+Only that colour and that added height come from the overlay. Its `color`, `roughness`, `metallicity`, `opacity` and `glow` are ignored and the shape keeps `Rock`'s, so paint a dull or a wet look into the colour. Its `params` are its shader's own defaults: a `params` line on the shape sets `Rock`'s four, and for other overlay numbers define a second shader. `check` refuses, at the line, a second `overlay` on one shape, a name without a `glsl` function, an `overlay` inside a `shader` definition or in a block call's braces, and a material with `noise`, `grain` or a `texture` (so no `material wood`) under one. `overlay none` leaves the shape with its base material alone; the root `overlay { … }` for screen text is another thing. Use CLI 8.30.0 or later.
 
 **Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. With CLI 8.27.0 or later a `for` over one `define`d built shape (a `lathe`, an `extrude`, a boolean) placed on a grid, a ring or a path also holds its geometry once, when every copy is built the same: vary `position`, `orientation` and `size` on the copy, not inside the builder. `usage.vertices` in `check --json` then has the shape once and `usage.drawnVertices` every copy. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 
