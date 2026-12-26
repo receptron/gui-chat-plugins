@@ -168,6 +168,9 @@ Commands:
           (changedFraction and meanAbsoluteError, both 0 to 1).
           --json includes continuity.resolved, persisted, new and skipped.
           Hints compare shared samples only, excluding cuts in either script.
+          Both commands give inspectTimes for --times, including the original
+          endpoints, flash peak and extra samples between frames. --around
+          also identifies the original zero-based frame numbers per hint.
   analyze-motion
           Inspect the frames of the motion (16 by default) and report what
           moves in the picture between them, apart from its cuts: of every

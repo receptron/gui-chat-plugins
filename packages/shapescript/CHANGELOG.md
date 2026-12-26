@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.41.0
+
+- Bend segmented strands with a bounded `grow` function on the scene clock.
+- Include suspect frames and surrounding samples in continuity review hints.
+
 ## 8.40.0
 
 - Render tapered strands near the camera on upward-facing cube tops.

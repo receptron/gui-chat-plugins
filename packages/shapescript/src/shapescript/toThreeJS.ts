@@ -382,7 +382,7 @@ import {
   noteGlsl,
   MAX_GLSL_PROGRAMS,
 } from "./glslMaterial";
-import { glslInfo } from "./glsl";
+import { glslInfo, growUsesTime } from "./glsl";
 import { PARAMS_OF_NONE, PARAMS_OF_THREE } from "./parser";
 import { checkGeneratorOverride, generatorInputsOf } from "./generator";
 import {
@@ -1588,7 +1588,18 @@ type MaterialState = {
   blend?: boolean | undefined;
   cutout?: boolean | undefined;
   shells?:
-    readonly [number, number, boolean, number, number, number] | undefined;
+    | readonly [
+        number,
+        number,
+        boolean,
+        number,
+        number,
+        number,
+        string,
+        number,
+        number,
+      ]
+    | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
@@ -7041,6 +7052,9 @@ export class Converter {
         state.shells[3],
         state.shells[4],
         state.shells[5],
+        state.shells[6],
+        state.shells[7],
+        state.shells[8],
       ];
     }
     // (Likewise: a block's own option of the name is an expression.)
@@ -7280,8 +7294,11 @@ export class Converter {
               : cutout
                 ? (up ? "up:" : "cutout:") + glsl
                 : (glsl ?? "");
-            if (material.userData.glslShells?.[5])
-              programs.add("strands:" + program);
+            if (material.userData.glslShells?.[5]) {
+              const grow: string = material.userData.glslShells[6];
+              programs.add("strands:" + grow + ":" + program);
+              if (grow) this.glslReadsTime ||= growUsesTime(grow);
+            }
             if (material.userData.glslShells) programs.add("shells:" + program);
             if (programs.add(program).size > MAX_GLSL_PROGRAMS)
               throw new ShapeScriptLimitError(
@@ -7393,6 +7410,9 @@ export class Converter {
           material.lod?.[1] ?? 0,
           material.lod?.[0] ?? 0,
           material.maxWidth ?? 0,
+          material.grow ?? "",
+          material.segments ?? 1,
+          material.maxBend ?? 0,
         ];
       state.params = material.params;
     }

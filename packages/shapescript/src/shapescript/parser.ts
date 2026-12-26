@@ -109,7 +109,7 @@ import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { VRM_LAYER_MASKS } from "./vrmLayer";
 import { VRM_FACE_EXPRESSIONS } from "./vrmFace";
 import { at } from "./at";
-import { glslInfo, validateGlsl } from "./glsl";
+import { glslInfo, validateGlsl, validateGrow } from "./glsl";
 
 /** The lines of a `sway` that take values, and what each might say. */
 const SWAY_EXAMPLES: Record<SwayOption, string> = {
@@ -1011,6 +1011,9 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.coverageMode) material.coverageMode = properties.coverageMode;
   if (properties.shells !== undefined) material.shells = properties.shells;
   if (properties.maxWidth) material.maxWidth = properties.maxWidth;
+  if (properties.grow) material.grow = properties.grow;
+  if (properties.segments) material.segments = properties.segments;
+  if (properties.maxBend !== undefined) material.maxBend = properties.maxBend;
   if (properties.lod) material.lod = properties.lod;
   if (properties.thickness !== undefined)
     material.thickness = properties.thickness;
@@ -1673,6 +1676,7 @@ export class Parser {
   ): ShapeProperties {
     const properties: ShapeProperties = {};
     let strands: Token | undefined;
+    let strandOption: Token | undefined;
     let layers: Token | undefined;
     let lod: Token | undefined;
     let mode: Token | undefined;
@@ -1711,6 +1715,42 @@ export class Parser {
             key === "shells"
               ? "shells takes an integer from 0 to 32"
               : key + " needs a positive finite number",
+            first.line,
+            first.column,
+          );
+        properties[key] = n;
+      } else if (omit && this.isWord(first, "grow")) {
+        strandOption = this.advance();
+        if (properties.grow)
+          throw new ParseError("Duplicate grow", first.line, first.column);
+        const token = this.expect(TokenType.STRING);
+        try {
+          properties.grow = validateGrow(String(token.value));
+        } catch (error) {
+          throw new ParseError(
+            "grow: " + (error instanceof Error ? error.message : String(error)),
+            token.line,
+            token.column,
+          );
+        }
+      } else if (
+        omit &&
+        (this.isWord(first, "segments") || this.isWord(first, "maxBend"))
+      ) {
+        strandOption = this.advance();
+        const key = first.value === "segments" ? "segments" : "maxBend";
+        if (properties[key] !== undefined)
+          throw new ParseError("Duplicate " + key, first.line, first.column);
+        const n = Number(this.expect(TokenType.NUMBER).value);
+        if (
+          key === "segments"
+            ? !Number.isInteger(n) || n < 1 || n > 8
+            : !(n >= 0 && Number.isFinite(Math.fround(n)))
+        )
+          throw new ParseError(
+            key === "segments"
+              ? "segments takes an integer from 1 to 8"
+              : "maxBend needs a nonnegative finite number",
             first.line,
             first.column,
           );
@@ -1778,6 +1818,18 @@ export class Parser {
 
     if (omit) {
       const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (strandOption && !strands)
+        throw new ParseError(
+          "grow, segments and maxBend need strands gridXZ",
+          strandOption.line,
+          strandOption.column,
+        );
+      if (strandOption && properties.grow && properties.maxBend === undefined)
+        throw new ParseError(
+          "grow needs maxBend",
+          strandOption.line,
+          strandOption.column,
+        );
       if (
         (strands || properties.maxWidth) &&
         !(
