@@ -791,6 +791,7 @@ describe("Surface shells", () => {
  }`);
       const [base, ...copies] = materials(model);
       assert.ok(base);
+      assert.equal(base.shadowSide, null);
       const main = compiled(base);
       assert.match(main.fragmentShader, /glslParams, glslTime, 0\.0\)/);
       assert.doesNotMatch(main.vertexShader, /vShell/);
@@ -805,6 +806,7 @@ describe("Surface shells", () => {
         assert.ok(
           copy && mesh.customDepthMaterial && mesh.customDistanceMaterial,
         );
+        assert.equal(copy.shadowSide, THREE.DoubleSide);
         assert.notEqual(
           copy.customProgramCacheKey(),
           base.customProgramCacheKey(),
