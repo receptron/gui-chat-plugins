@@ -3275,6 +3275,32 @@ that varies over the surface (a map, a slope or a height limit), a least distanc
 copies, copies kept from passing through one another, and a tilt between upright and the
 normal.
 
+### Local fields for placement and size
+
+Starting in 8.32.0, a scatter can sample the same function for both density and size.
+
+```shapescript
+define cover(p) { min(1 max(0 .5 + p.y / 4)) }
+scatter {
+  count 600
+  seed 12
+  accept cover(site)
+  scaleBy .2 + cover(site)
+  surface { sphere { size 4 } }
+  sphere { size .1 }
+}
+```
+
+- `site` and `siteNormal` are the sampled point and unit normal in the scatter block, before
+  its enclosing transforms. `elevation` is `site.y`. `slopeDegrees` is the angle from +Y in
+  degrees (0–180). The existing `slope` option still uses half-turns.
+- `accept` takes a boolean or probability in [0, 1]. `count` candidates are generated with the
+  existing constraints including spacing. A rejected candidate leaves a gap. The engine does
+  not retry or move other points. The budget is checked against the full candidate count.
+- `scaleBy` multiplies the sampled size by a positive finite number on accepted sites.
+  `siteId` starts at zero before filtering. Each expression has its own seeded random stream.
+  Changing the surface, seed or spacing can change the candidate list.
+
 ## Keyframes: `animate`
 
 Not upstream's: an extension of this package. An `animate` block is a group that moves: its

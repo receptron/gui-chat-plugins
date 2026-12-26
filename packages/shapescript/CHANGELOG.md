@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.32.0
+
+- Filter and resize scattered copies with local position, elevation, slope, normal and stable candidate index. Changing a mask keeps surviving candidates in place.
+
 ## 8.31.0
 
 - Animate a static model in a seeded `swarm` with Boids steering. The timeline drives the group and an optional named tail joint at a fixed simulation rate. See `demos831/shoal.shape`.

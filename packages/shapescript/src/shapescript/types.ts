@@ -1545,6 +1545,8 @@ export interface ScatterNode {
   line?: number;
   /** How many copies. */
   count?: Expression;
+  accept?: Expression;
+  scaleBy?: Expression;
   spacing?: Expression;
   slope?: Expression;
   altitude?: [Expression, Expression];
