@@ -791,6 +791,7 @@ describe("Surface shells", () => {
  }`);
       const [base, ...copies] = materials(model);
       assert.ok(base);
+      assert.equal(base.shadowSide, null);
       const main = compiled(base);
       assert.match(main.fragmentShader, /glslParams, glslTime, 0\.0\)/);
       assert.doesNotMatch(main.vertexShader, /vShell/);
@@ -805,6 +806,7 @@ describe("Surface shells", () => {
         assert.ok(
           copy && mesh.customDepthMaterial && mesh.customDistanceMaterial,
         );
+        assert.equal(copy.shadowSide, THREE.DoubleSide);
         assert.notEqual(
           copy.customProgramCacheKey(),
           base.customProgramCacheKey(),
@@ -828,6 +830,162 @@ describe("Surface shells", () => {
       disposeObject3D(model);
     });
   }
+  it("masks only the selected shape, for the base, extra layers and both shadows", () => {
+    const model = build(`${pile("shells 8\nthickness .03")}
+ cube {
+  material Pile
+  surfaceMask up
+ }
+ cube { material Pile }`);
+    const meshes: THREE.Mesh[] = [];
+    model.traverse((o) => {
+      if (o instanceof THREE.Mesh) meshes.push(o);
+    });
+    assert.equal(meshes.length, 4);
+    for (const [index, mesh] of meshes.entries()) {
+      const mat = mesh.material;
+      assert.ok(
+        mat instanceof THREE.MeshStandardMaterial &&
+          mesh.customDepthMaterial &&
+          mesh.customDistanceMaterial,
+      );
+      const main = compiled(mat).fragmentShader;
+      const shadows = [
+        compiled(mesh.customDepthMaterial, THREE.ShaderLib.depth),
+        compiled(mesh.customDistanceMaterial, THREE.ShaderLib.distance),
+      ];
+      if (index < 2) {
+        const coverage = index === 0 ? "1.0" : "0.0";
+        assert.ok(main.includes("glslShaded.coverage=" + coverage));
+        assert.ok(
+          main.indexOf("dFdx(vGlslPosition)") <
+            main.indexOf("glslDH=vec2(0.0)"),
+        );
+        for (const target of [
+          "diffuseColor.rgb",
+          "metalnessFactor",
+          "roughnessFactor",
+          "totalEmissiveRadiance",
+        ]) {
+          assert.ok(main.includes("if(glslNormal.y > 0.5) " + target));
+        }
+        for (const shadow of shadows)
+          assert.ok(
+            shadow.fragmentShader.includes(
+              "if(glslNormal.y <= 0.5) mask=" + coverage,
+            ),
+          );
+      } else {
+        assert.doesNotMatch(main, /glslNormal.y > 0.5/);
+        for (const shadow of shadows)
+          assert.doesNotMatch(shadow.fragmentShader, /glslNormal.y <= 0.5/);
+      }
+    }
+    disposeObject3D(model);
+  });
+  it("rejects masks without shells, unsupported directions and duplicates", () => {
+    assert.equal(lineOf("cube {\n surfaceMask up\n}"), 2);
+    for (const mask of ["down", "up\n surfaceMask up"]) {
+      assert.throws(
+        () =>
+          build(`${pile("shells 8\nthickness .03")}
+ cube {
+  material Pile
+  surfaceMask ${mask}
+ }`),
+        /surfaceMask/,
+      );
+    }
+  });
+  it("switches only the shell instances at the transformed box distance for each camera", () => {
+    const model = build(`${pile("shells 3\nthickness .03\nlod 1 3")}
+cube {
+ material Pile
+ surfaceMask up
+ size 20 2 2
+}`);
+    const lod = model.getObjectByProperty("isLOD", true) as THREE.LOD;
+    const shell = lod.children[0] as THREE.InstancedMesh;
+    assert.ok(shell.customDepthMaterial && shell.customDistanceMaterial);
+    const camera = new THREE.PerspectiveCamera();
+    const parent = new THREE.Group();
+    parent.add(camera);
+    parent.position.x = 100;
+    model.position.x = 100;
+    model.scale.set(2, 2, 1);
+    model.updateMatrixWorld(true);
+    function draw(x: number, y: number, z: number, expected: boolean) {
+      camera.position.set(x, y, z);
+      parent.updateMatrixWorld(true);
+      lod.update(camera);
+      assert.equal(shell.count, expected ? shell.instanceMatrix.count : 0);
+      assert.equal(lod.parent?.visible, true);
+    }
+    assert.ok(shell.material instanceof THREE.MeshStandardMaterial);
+    const main = compiled(shell.material);
+    const fade = main.uniforms.glslFade;
+    assert.ok(fade);
+    for (const shader of [
+      main,
+      compiled(shell.customDepthMaterial, THREE.ShaderLib.depth),
+      compiled(shell.customDistanceMaterial, THREE.ShaderLib.distance),
+    ]) {
+      assert.equal(shader.uniforms.glslFade, fade);
+      assert.match(shader.fragmentShader, /floor\(vGlslPosition/);
+      assert.match(
+        shader.fragmentShader,
+        /vShell - jitter\/glslShell.x > glslFade/,
+      );
+    }
+    draw(19, 4.7, 0, true);
+    assert.ok(Math.abs(fade.value - 1) < 1e-8);
+    draw(19, 4.85, 0, true);
+    const middle = fade.value;
+    assert.ok(Math.abs(middle - 0.5) < 1e-8);
+    draw(19, 2.2, 0, true); // nearer than 'near', far from the origin
+    draw(19, 5, 0, false); // equality goes to the base
+    assert.equal(fade.value, 0);
+    draw(19, 4.85, 0, true);
+    assert.equal(fade.value, middle);
+    draw(19, 4.99, 0, true);
+    draw(22.5, 4, 0, false); // distance to corner
+    model.rotation.y = Math.PI / 2;
+    model.updateMatrixWorld(true);
+    draw(19, 2.2, 0, false);
+    draw(0, 2.2, 19, true);
+    disposeObject3D(model);
+  });
+  it("repeats the shell visibility at a direct seek with a moving model", () => {
+    const model = build(`${pile("lod 0 2\nshells 2\nthickness .01")}
+animate {
+ key 0 position 0 0 0
+ key 4 position 12 0 0
+ cube { material Pile }
+}`);
+    const lod = model.getObjectByProperty("isLOD", true) as THREE.LOD;
+    const camera = new THREE.PerspectiveCamera();
+    for (const t of [4, 0, 4, 0]) {
+      seekPose(model, t);
+      model.updateMatrixWorld(true);
+      lod.update(camera);
+      assert.equal(
+        (lod.children[0] as THREE.InstancedMesh).count,
+        t === 0 ? 2 : 0,
+      );
+    }
+    disposeObject3D(model);
+  });
+  it("rejects invalid or orphan shell distances", () => {
+    for (const settings of [
+      "lod 0 4",
+      "shells 0\nlod 1 2",
+      "shells 1\nthickness .03\nlod 4 4",
+      "shells 1\nthickness .02\nlod 4 2",
+      "shells 1\nthickness .02\nlod 1 2\nlod 3 4",
+    ]) {
+      assert.throws(() => build(pile(settings)), /lod/);
+    }
+  });
   it("limits layers across repeated shapes sharing one definition", () => {
     const model = build(`${pile("shells 32\nthickness .04")}
  for i in 0 to 32 {

@@ -1,0 +1,49 @@
+// The base of every step stays visible. Raised moss appears within 3 units.
+background .039 .062 .076
+camera {
+ ease smooth
+ key 0 position 1.45 1.35 2.3 target 0 .15 -.8 fov .21
+ key 4 position 1.45 1.35 -1.7 target 0 .15 -4.8 fov .21
+ key 8 position 1.45 1.35 2.3 target 0 .15 -.8 fov .21
+}
+light { color .68 .8 1 .68 }
+light {
+ orientation 0 .13 .24
+ color 1 .81 .56 1.65
+ shadow { size 2048 }
+}
+export define Moss shader {
+ color .19 .14 .11
+ shells 20
+ thickness .09
+ lod 1 3
+ params 45 .46 .42 3
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+  vec2 q = p.xz*params.x + vec2(layer*layer*params.z,.0);
+  float k = fract(sin(dot(floor(q),vec2(47.13,71.73)))*3147.0);
+  float r = params.y*(1.0-.56*layer);
+  float tuft = step(length(fract(q)-.5),r)*step(layer,.54+.46*k);
+  float cover = mix(1.0,tuft,step(.0001,layer));
+  float growth = .5+.24*sin(9.3*p.z + 2.8*cos(p.x*6.1))+.2*sin(9.1*p.x);
+  vec3 dye = mix(vec3(.024,.11,.042),vec3(.31,.5,.04),growth)*(.51+.71*layer+.28*k);
+  return Surface(dye,0.0,vec3(0.0),.94,0.0,cover);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 8 position 0 0 0
+ cube {
+  size 18 .08 20
+  position 0 -.04 -4
+  color .054 .094 .102
+  roughness .22
+ }
+}
+for i in 0 to 6 {
+ cube {
+  material Moss
+  surfaceMask up
+  position .18 * cos(pi*i) .152 0 - i * 1.3
+  size 1.6 .304 1.08
+ }
+}

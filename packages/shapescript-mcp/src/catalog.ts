@@ -344,6 +344,18 @@ const groups: Record<string, Entry[]> = {
       "scatter {\n count 120\n seed 42\n exclude abs(site.x) < .2\n minSpacing .1\n surface { sphere {} }\n sphere { size .05 }\n}",
     ],
     [
+      "surfaceMask",
+      "Mulmo3D 8.38.0+. On a shape with a named shader and positive shells, surfaceMask up limits the shader and extra layers to local unit normal Y above 0.5. Other faces keep the constant material.",
+      "上面 芝 苔 毛足 層 法線 mask up shells",
+      'define Moss shader {\n shells 8\n thickness .03\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) { return Surface(vec3(.14,.3,.02),0.0,vec3(0.0),.9,0.0,1.0-step(.8-.56*layer,length(fract(p.xz*48.0)-.5))); }"\n}\ncube {\n material Moss\n surfaceMask up\n}',
+    ],
+    [
+      "shell lod",
+      "Mulmo3D 8.39.0+. Inside a named shader with positive shells, lod 0 12 hides only the extra layers from 12 scene units away. The layers thin over the last 10% before far. Use 0 <= near < far. Only far applies for shells alone.",
+      "遠景 距離 間引き 苔 毛足 shells distance culling",
+      'define Velvet shader {\n shells 8\n thickness .03\n lod 0 12\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) { return Surface(base*(.6+.4*layer),0.0,vec3(0.0),.9,0.0,1.0-step(.8-.56*layer,length(fract(p.xz*48.0)-.5))); }"\n}\ncube {\n material Velvet\n surfaceMask up\n}',
+    ],
+    [
       "glsl variant",
       "Name a new set of defaults for an earlier five-argument shader or pinned import. Use only material Parent followed by params inside the shader. Publish with export define.",
       "派生シェーダー 既定値 鱗 樹皮 shader variant named defaults params",

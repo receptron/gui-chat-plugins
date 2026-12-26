@@ -321,3 +321,61 @@ const path = join(out, "consumer.png");
 writeFileSync(path, bytes);
 
 console.log(`\nShader parts in words; their consumer drawn locally: ${path}`);
+
+// The same pinned layers must render like the local definition at both
+// distances. Keep the camera fixed and vary only the shell cutoff.
+const swatch = (far: number) => `export define Pile shader {
+ color .3 .07 .01
+ shells 12
+ thickness .09
+ lod 0 ${far}
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+   return Surface(base + layer*vec3(.03,.51,.12),0.0,vec3(0.0),.9,0.0,1.0-step(.85-.5*layer,length(fract(p.xz*35.0)-.5)));
+ }"
+}`;
+const sample = `cube {
+ material Pile
+ surfaceMask up
+ size 1.5 .3 1
+}
+camera {
+ position 0 1.7 2.2
+ target 0 0 0
+ fov .21
+}
+light { color 1 1 1 1 }`;
+async function renderSwatch(script: string) {
+  const frame = await draw({
+    kind: "frames",
+    script,
+    times: [0],
+    width: 384,
+    height: 216,
+  });
+  if (frame.kind !== "frames") throw Error("Missing swatch");
+  return Buffer.from(frame.png);
+}
+const results: Buffer[] = [];
+for (const far of [1, 10]) {
+  const local = swatch(far) + "\n" + sample;
+  const name = far === 1 ? "ShortPile" : "LongPile";
+  const ref = await shared(name, local.replaceAll("Pile", name), name);
+  const info = await call("get_part", { ref });
+  assert.match(String(info.structuredContent?.requires), /8\.39\.0/);
+  const presented = await call(PRESENT_TOOL, {
+    title: "Pile",
+    script: `import "${ref}" as Pile\n${sample}`,
+  });
+  const linked = (presented._meta?.shape as { script: string }).script;
+  const actual = await renderSwatch(linked);
+  assert.ok(
+    actual.equals(await renderSwatch(local)),
+    "linked layers match local pixels",
+  );
+  results.push(actual);
+  writeFileSync(join(out, `pile-${far}.png`), actual);
+}
+assert.ok(
+  Buffer.compare(results[0] as Buffer, results[1] as Buffer) !== 0,
+  "the shell cutoff changes the image",
+);

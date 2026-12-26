@@ -44,7 +44,7 @@ const exact = (value: number): string => String(Number(value.toFixed(6)));
  *  to the next, each strictly between the two and different from the
  *  others: as few decimals as keep them so. None where the two are too
  *  close to tell apart. */
-function between(from: number, to: number): number[] {
+export function between(from: number, to: number): number[] {
   if (!(to > from)) return [];
   for (let digits = 2; digits <= 6; digits++) {
     const times = [0.25, 0.5, 0.75]

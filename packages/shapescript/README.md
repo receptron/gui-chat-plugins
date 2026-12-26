@@ -5995,6 +5995,35 @@ name to the same name stays on it throughout. `subject` is null as well where th
 typed distance. A script that names no focus has none of
 these.
 
+### Inspect a movie frame or a material transition (8.39.0+)
+
+Use `mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o sheet.png --json`
+to see frames 58 through 62. For a repair, use the same options with
+`mulmo3d compare before.shape after.shape`. The frame index starts at zero.
+The window defaults to five samples at 24 fps and clips to available frames.
+Choose an odd window of 3–31 and omit `--times`. No movie is encoded.
+
+For positive `shells` in a named shader, add `lod 0 12` to hide the extra layers
+at 12 scene units and beyond. The pile thins over the final 10% of the distance
+(10.8 to 12 in this example), with the same transition in shadows. The base remains.
+The first number is reserved
+for a future near representation. Use 0 ≤ near < far. Distance is measured
+to the nearest point of the transformed mesh bounds. Split very large surfaces
+into tiles if distant parts need to lose detail independently.
+
+### Inspect continuity and shell placement (8.38.0+)
+
+Run `mulmo3d storyboard scene.shape --times 0,.04,.08,.12 -o sheet.png --json`
+around a suspected jump. Read `continuity.findings` and sample the suggested
+`recheck` times before changing a shot. A near-duplicate can be an intentional hold or a
+loop. Samples at most 100 ms apart can flag abrupt changes and isolated flashes.
+Declared cuts between samples are skipped. Changes between samples can still be missed.
+
+For a layer of moss on top of a rock, put `surfaceMask up` after `material Moss` on
+the shape. Use a shader with positive `shells`. Where the local unit normal has
+Y ≤ 0.5 the rock keeps the constant material without the pattern or extra layers.
+Rotating the rock rotates the mask with it.
+
 ### Compare a revision against a previous winner (8.37.0+)
 
 After recording a verdict for an audition or review, run

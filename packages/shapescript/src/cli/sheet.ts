@@ -8,6 +8,7 @@
 // A frame is decoded, drawn and let go before the next is read, so what is
 // held at once is the sheet and at most two tiles.
 
+import { continuityOf, type Continuity } from "./continuity";
 import { readComparisonPicture } from "../export/compare";
 import { encodeRgbaPng } from "../export/png";
 
@@ -30,6 +31,8 @@ export interface SheetInput {
   before: Uint8Array[];
   /** A second PNG for each time: the sheet is then pairs, A and B. */
   after?: Uint8Array[];
+  /** Request temporal comparisons on a single storyboard, skipping cuts. */
+  continuityCuts?: readonly number[];
 }
 
 /** What changed between the two frames of one time. */
@@ -45,6 +48,7 @@ export interface Sheet {
   png: Uint8Array;
   /** One for each time, in order: only when `after` is given. */
   changes?: SheetChange[];
+  continuity?: Continuity;
 }
 
 export const MOST_SHEET_FRAMES = 32;
@@ -341,8 +345,9 @@ function drawTile(
 function changeBetween(
   canvas: Canvas,
   ax: number,
+  ay: number,
   bx: number,
-  y: number,
+  by: number,
   width: number,
   height: number,
 ): Omit<SheetChange, "time"> {
@@ -350,8 +355,8 @@ function changeBetween(
   let changed = 0;
   let total = 0;
   for (let row = 0; row < height; row++) {
-    let a = ((y + row) * canvas.width + ax) * 4;
-    let b = ((y + row) * canvas.width + bx) * 4;
+    let a = ((ay + row) * canvas.width + ax) * 4;
+    let b = ((by + row) * canvas.width + bx) * 4;
     for (let column = 0; column < width; column++, a += 4, b += 4) {
       const dr = Math.abs((data[a] as number) - (data[b] as number));
       const dg = Math.abs((data[a + 1] as number) - (data[b + 1] as number));
@@ -440,7 +445,15 @@ export async function makeSheet(input: SheetInput): Promise<Sheet> {
       letter: "B",
       colour: LABEL_B,
     });
-    const change = changeBetween(canvas, x, bx, y + rail, width, height);
+    const change = changeBetween(
+      canvas,
+      x,
+      y + rail,
+      bx,
+      y + rail,
+      width,
+      height,
+    );
     changes.push({ time, ...change });
     // The time beside A, and beside B how much of the frame changed.
     const room = width - badge - 3 * scale;
@@ -458,5 +471,12 @@ export async function makeSheet(input: SheetInput): Promise<Sheet> {
   }
 
   const png = await encodeRgbaPng(canvas.data, canvas.width, canvas.height);
-  return after ? { png, changes } : { png };
+  if (after) return { png, changes };
+  if (!input.continuityCuts) return { png };
+  const continuity = continuityOf(times, input.continuityCuts, (a, b) => {
+    const [ax, ay] = cellAt(layout, a);
+    const [bx, by] = cellAt(layout, b);
+    return changeBetween(canvas, ax, ay + rail, bx, by + rail, width, height);
+  });
+  return { png, continuity };
 }

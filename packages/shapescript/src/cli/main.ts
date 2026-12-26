@@ -70,6 +70,7 @@ import {
 } from "./check";
 import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
+import { describeContinuity } from "./continuity";
 import { reviewMotion } from "./motionReview";
 import type { Inspection } from "./passData";
 import {
@@ -498,7 +499,7 @@ async function movie(
         ? `--start ${start} is not before the end of the motion (${duration} s)`
         : `${options.file} does not move: give --end for a movie of it`,
     );
-  const count = Math.max(1, Math.round((until - start) * fps));
+  const count = movieFrameCount(until - start, fps);
   if (count > MOST_FRAMES)
     throw new CliError(
       `${count} frames are more than a movie's ${MOST_FRAMES}: lower --fps or --end`,
@@ -600,6 +601,21 @@ function motionOf(scene: Scene): { cuts: number[]; duration: number } {
   };
 }
 
+// Keep targeted inspection on the exact same grid as a movie starting at 0.
+// The end time is exclusive. A still gets a single sample at zero.
+const movieFrameCount = (duration: number, fps: number) =>
+  Math.max(1, Math.round(duration * fps));
+
+interface FrameWindow {
+  frameNumbers: number[];
+  fps: number;
+}
+
+const describeWindow = (window: FrameWindow | undefined) =>
+  window
+    ? `frames at ${window.fps} fps: ${window.frameNumbers.join(", ")}`
+    : "";
+
 /** The times a review draws and the cuts among them (./reviewTimes), for
  *  one scene or for the two of `compare` together: one plan, over the cuts
  *  of every scene and the longest of their motions. Times that are given
@@ -607,7 +623,7 @@ function motionOf(scene: Scene): { cuts: number[]; duration: number } {
 function reviewPlan(
   options: CliOptions,
   motions: readonly { cuts: number[]; duration: number }[],
-): { times: number[]; cuts: number[]; duration: number } {
+): { times: number[]; cuts: number[]; duration: number; window?: FrameWindow } {
   const duration = Math.max(0, ...motions.map((motion) => motion.duration));
   const count = options.times?.length ?? options.frames ?? 8;
   const { times, cuts } = reviewTimes(
@@ -615,6 +631,27 @@ function reviewPlan(
     duration,
     count,
   );
+  const { around, fps } = options;
+  if (around !== undefined) {
+    const last = movieFrameCount(duration, fps) - 1;
+    if (around > last)
+      throw new CliError(
+        `--around ${around} is outside frames 0 to ${last} at ${fps} fps (${duration} s)`,
+      );
+    const radius = (count - 1) / 2;
+    const start = Math.max(0, around - radius);
+    const end = Math.min(last, around + radius);
+    const frameNumbers = Array.from(
+      { length: end - start + 1 },
+      (_, i) => start + i,
+    );
+    return {
+      times: frameNumbers.map((frame) => frame / fps),
+      cuts,
+      duration,
+      window: { frameNumbers, fps },
+    };
+  }
   return { times: options.times ?? times, cuts, duration };
 }
 
@@ -656,18 +693,35 @@ async function storyboard(
   await refuseExisting(out, shown);
   const { width, height } = options;
   const columns = options.columns ?? 3;
-  const { times, cuts, duration } = reviewPlan(options, [motionOf(scene)]);
+  const { times, cuts, duration, window } = reviewPlan(options, [
+    motionOf(scene),
+  ]);
   checkReviewSize(times.length, 1, width, height, columns);
   const before = await drawAll(options, scene, deps, times, (time, draw) =>
     draw(time),
   );
-  const { png } = await makeSheet({ times, width, height, columns, before });
+  const { png, continuity } = await makeSheet({
+    times,
+    width,
+    height,
+    columns,
+    before,
+    continuityCuts: cuts,
+  });
   await writeNew(out, shown, png);
-  const said = { file: options.file, out: shown, duration, times, cuts };
+  const said = {
+    file: options.file,
+    out: shown,
+    duration,
+    times,
+    cuts,
+    ...window,
+    continuity,
+  };
   deps.stdout(
     options.json
       ? `${JSON.stringify({ ...said, width, height, columns }, null, 2)}\n`
-      : `${shown}\t${times.length} frames of ${width}x${height}\ntimes: ${seconds(times)}\ncuts: ${seconds(cuts)}\n`,
+      : `${shown}\t${times.length} frames of ${width}x${height}\ntimes: ${seconds(times)}\ncuts: ${seconds(cuts)}\n${window ? describeWindow(window) + "\n" : ""}${continuity ? describeContinuity(continuity) + "\n" : ""}`,
   );
   return 0;
 }
@@ -696,7 +750,7 @@ async function compare(
   }
   // Both scripts are drawn at the same times, or there is nothing to set
   // side by side: one plan, over the cuts of both and the longer motion.
-  const { times, cuts } = reviewPlan(options, [first, second]);
+  const { times, cuts, window } = reviewPlan(options, [first, second]);
   const notes =
     first.duration === second.duration
       ? []
@@ -731,6 +785,7 @@ async function compare(
           columns,
           times,
           cuts,
+          ...window,
           changes,
           notes,
         },
@@ -744,6 +799,7 @@ async function compare(
       `${[
         `${shown}\t${times.length} pairs of ${width}x${height}`,
         `cuts: ${seconds(cuts)}`,
+        ...(window ? [describeWindow(window)] : []),
         "time\tchanged\tmean error",
         ...changes.map(
           (change) =>

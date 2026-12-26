@@ -108,6 +108,7 @@ export interface MaterialValue {
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
   shells?: number;
+  lod?: readonly [number, number];
   thickness?: number;
   /** The four numbers its function is given, where they are not all 0. */
   params?: GlslParams;
@@ -1263,6 +1264,7 @@ export class Evaluator {
     if (expr.properties.shells) {
       material.shells = expr.properties.shells;
       material.thickness = expr.properties.thickness ?? 0;
+      if (expr.properties.lod) material.lod = expr.properties.lod;
     }
     if (expr.properties.params)
       material.params = this.evaluateParams(expr.properties.params);

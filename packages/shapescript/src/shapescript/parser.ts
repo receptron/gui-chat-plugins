@@ -1010,6 +1010,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
   if (properties.coverageMode) material.coverageMode = properties.coverageMode;
   if (properties.shells !== undefined) material.shells = properties.shells;
+  if (properties.lod) material.lod = properties.lod;
   if (properties.thickness !== undefined)
     material.thickness = properties.thickness;
   if (properties.params) material.params = properties.params;
@@ -1671,6 +1672,7 @@ export class Parser {
   ): ShapeProperties {
     const properties: ShapeProperties = {};
     let layers: Token | undefined;
+    let lod: Token | undefined;
     let mode: Token | undefined;
     let fn: Token | undefined;
     while (
@@ -1704,6 +1706,20 @@ export class Parser {
             first.column,
           );
         properties[key] = n;
+      } else if (omit && this.isWord(first, "lod")) {
+        lod = this.advance();
+        const near = Number(this.expect(TokenType.NUMBER).value);
+        const far = Number(this.expect(TokenType.NUMBER).value);
+        if (
+          properties.lod ||
+          !(near >= 0 && near < far && Number.isFinite(far))
+        )
+          throw new ParseError(
+            "Use lod near far once with 0 <= near < far",
+            first.line,
+            first.column,
+          );
+        properties.lod = [near, far];
       } else if (omit && this.isWord(first, "coverageMode")) {
         this.advance();
         if (mode)
@@ -1743,6 +1759,12 @@ export class Parser {
 
     if (omit) {
       const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (lod && !properties.shells)
+        throw new ParseError(
+          "lod needs shells above zero",
+          lod.line,
+          lod.column,
+        );
       if (layers && properties.shells) {
         if (
           info?.arity !== 6 ||
@@ -1863,6 +1885,18 @@ export class Parser {
         }
         if (glsl && this.isParamsLine(token)) {
           properties.params = this.parseParams();
+          return true;
+        }
+        if (glsl && this.isOwnWord(token, "surfaceMask")) {
+          this.advance();
+          if (properties.surfaceMask || !this.isWord(this.current(), "up"))
+            throw new ParseError(
+              "Use surfaceMask up once on a shape with shells",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          properties.surfaceMask = { line: token.line };
           return true;
         }
         if (glsl && this.isOverlayLine(token)) {

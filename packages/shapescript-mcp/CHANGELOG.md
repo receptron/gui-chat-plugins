@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.0
+
+Teach distance limits for shell layers and frame-based shot inspection.
+
+## 0.24.0
+
+Teach upward surface masks and storyboard continuity checks.
+
 ## 0.23.0
 
 Document thin films, layered cutouts, scatter exclusions and blind refinement. Report new reader requirements on shared parts.

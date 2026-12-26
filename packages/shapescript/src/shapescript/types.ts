@@ -131,6 +131,7 @@ export interface MaterialProperties {
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
   shells?: number;
+  lod?: readonly [number, number];
   thickness?: number;
   /** `params a b c d`: the four numbers a five-argument `shade` is given. */
   params?: GlslParamsSpec;
@@ -456,6 +457,8 @@ export interface ShapeProperties extends MaterialProperties {
    *  plain colour) as `base`. One a shape. Not a material's own line: a
    *  `define … shader { … }` can not hold one. */
   overlay?: OverlaySpec;
+  /** surfaceMask up on the shape that wears a layered material. */
+  surfaceMask?: { line: number };
   decal?: SceneField[][];
   position?: Vector3 | Expression;
   rotation?: Vector3 | Expression;
