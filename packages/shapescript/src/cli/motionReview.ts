@@ -73,7 +73,17 @@ export interface SubjectSample {
   clipped?: Edge[];
   /** The edges it is near, and does not reach. */
   near?: Edge[];
+  /** Whether it is what the lens is set by at this time (`focus "name"`
+   *  until a `rackFocus` starts, the name the rack goes to from where it
+   *  ends; neither while it is under way). Absent for a script that names
+   *  no focus. */
+  focused?: boolean;
 }
+
+/** Whether a focus set by `by` is set by the subject `name`: by itself, or
+ *  by a part inside it ("hero/head"). */
+const focusedOn = (by: string | null, name: string): boolean =>
+  by === name || by?.startsWith(`${name}/`) === true;
 
 export type FindingKind =
   | "unknown-subject"
@@ -126,6 +136,9 @@ export interface SubjectReview {
   stats: {
     sampled: number;
     visible: number;
+    /** The frames it is the focused object in, for a script that names its
+     *  focus: absent otherwise. */
+    focused?: number;
     firstSeen: number | null;
     lastSeen: number | null;
     coverage: { min: number; max: number; mean: number } | null;
@@ -153,6 +166,11 @@ export interface MotionReport {
   /** The cuts with no frame on one side or the other: what happens round
    *  them was not seen. */
   unsampledCuts: number[];
+  /** For a script whose focus names its subject: at each frame, the name the
+   *  lens is set by (null for a typed distance, and during a rack from one
+   *  to another) and the distance in focus,
+   *  in front of the camera. Absent otherwise. */
+  focus?: { time: number; subject: string | null; distance: number }[];
   subject: {
     requested: string | null;
     /** "all": none was asked for. "unknown": no object has the name.
@@ -482,6 +500,18 @@ export function reviewMotion(
       ? { width: first.inspection.width, height: first.inspection.height }
       : null;
 
+  const focus = ordered.flatMap(({ time, inspection }) =>
+    inspection.focus
+      ? [
+          {
+            time,
+            subject: inspection.focus.subject,
+            distance: round(inspection.focus.distance),
+          },
+        ]
+      : [],
+  );
+
   // Every name of any frame: a model's objects are the same in each, and a
   // frame that says otherwise is still read.
   const named = new Map<string, Named>();
@@ -542,9 +572,12 @@ export function reviewMotion(
   const reviews = chosen.map((name) => {
     const entry = named.get(name) as Named;
     const ids = new Set(entry.ids);
-    const samples = ordered.map(({ time, inspection }) =>
-      sampleOf(inspection, ids, time),
-    );
+    const samples = ordered.map(({ time, inspection }) => {
+      const sample: SubjectSample = sampleOf(inspection, ids, time);
+      if (inspection.focus)
+        sample.focused = focusedOn(inspection.focus.subject, name);
+      return sample;
+    });
     const seen = samples.filter((sample) => sample.visible);
     const coverages = seen.map((sample) => sample.coverage);
     const stats: SubjectReview["stats"] = {
@@ -568,6 +601,8 @@ export function reviewMotion(
       maxSpeed: 0,
       maxScale: 1,
     };
+    if (samples.some((sample) => sample.focused !== undefined))
+      stats.focused = samples.filter((sample) => sample.focused).length;
     const own: MotionFinding[] =
       entry.drawables === 0
         ? [
@@ -643,6 +678,7 @@ export function reviewMotion(
     cuts: cutTimes,
     shots,
     unsampledCuts,
+    ...(focus.length > 0 ? { focus } : {}),
     subject: {
       requested,
       status,

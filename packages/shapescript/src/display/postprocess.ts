@@ -9,6 +9,10 @@ export interface Postprocess {
   reach?: number;
   focus?: number;
   rackFocus?: [number, number, number];
+  /** `focus "hero"` and `rackFocus 1 3 "rival"`: the names of what the focus
+   *  follows, in place of the distance (`focusSubjects` holds the objects). */
+  focusOn?: string;
+  rackOn?: string;
   aperture?: number;
   fog?: number;
   fogColor?: [number, number, number];
@@ -30,6 +34,61 @@ export interface Postprocess {
   /** Motion blur: how much of a 1/24 s frame the shutter stays open, 0 to 1
    *  (0.5 is a 180 degree shutter). Absent or 0 draws each frame once. */
   motionBlur?: number;
+}
+
+/** The objects a named focus follows, the `focus` one first and the
+ *  `rackFocus` one second: set where the model is made, for its own
+ *  `postprocess`. They are the model's, which is posed whatever is drawn. */
+export const focusSubjects = new WeakMap<
+  Postprocess,
+  readonly [THREE.Object3D | undefined, THREE.Object3D | undefined]
+>();
+
+const focusPoint = new THREE.Vector3();
+
+/** The distance in focus at `time`, in front of `camera` along where it
+ *  looks: a named subject's as it stands now, a typed one as written. */
+export function focusAt(
+  options: Postprocess,
+  camera: THREE.Camera,
+  time: number,
+): number {
+  const [near, far] = focusSubjects.get(options) ?? [];
+  if (near || far) camera.updateMatrixWorld();
+  const depth = (object: THREE.Object3D | undefined, typed: number): number =>
+    object
+      ? Math.max(
+          1e-3,
+          -object
+            .getWorldPosition(focusPoint)
+            .applyMatrix4(camera.matrixWorldInverse).z,
+        )
+      : typed;
+  const from = depth(near, options.focus ?? 1);
+  if (!options.rackFocus) return from;
+  const [start, end, distance] = options.rackFocus;
+  return THREE.MathUtils.lerp(
+    from,
+    depth(far, distance),
+    THREE.MathUtils.smoothstep(time, start, end),
+  );
+}
+
+/** The name in focus at `time`: the `focus` one until a rack starts, the
+ *  rack's from where it ends. Null where that end is a typed distance, and
+ *  null while the rack is under way, when the lens is set between the two
+ *  and by neither (unless both ends are the one name). */
+export function focusSubjectAt(
+  options: Postprocess,
+  time: number,
+): string | null {
+  const from = options.focusOn ?? null;
+  if (!options.rackFocus) return from;
+  const [start, end] = options.rackFocus;
+  const to = options.rackOn ?? null;
+  if (time <= start) return from;
+  if (time >= end) return to;
+  return from === to ? from : null;
 }
 
 export type PostprocessLook = Partial<
@@ -578,14 +637,8 @@ export function createPostprocess(
       moving?: MotionShutter,
     ) {
       const previousFog = scene.fog;
-      if (options.rackFocus) {
-        const [from, to, end] = options.rackFocus;
-        focus.value = THREE.MathUtils.lerp(
-          options.focus ?? 1,
-          end,
-          THREE.MathUtils.smoothstep(time, from, to),
-        );
-      }
+      if (options.rackFocus || options.focusOn)
+        focus.value = focusAt(options, camera, time);
       grainFrame.value = grainFrameAt(time);
       const original = renderer.getRenderTarget();
       const tone = renderer.toneMapping,

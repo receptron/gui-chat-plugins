@@ -259,6 +259,7 @@ import {
   type LatticeMove,
 } from "./lattice";
 import { mirrorGeometry } from "./mirror";
+import { createSharer } from "../export/share";
 import {
   MAX_SCATTER_COUNT,
   MAX_SCATTER_WORK,
@@ -521,6 +522,7 @@ import {
 } from "./trailCloth";
 import {
   POSTPROCESS_LOOKS,
+  focusSubjects,
   type Postprocess,
   type PostprocessLook,
 } from "../display/postprocess";
@@ -1933,6 +1935,11 @@ export class Converter {
   private readonly shared = new WeakSet<object>();
   /** The shared geometries already charged to `vertexCount`, once. */
   private readonly chargedShared = new WeakSet<THREE.BufferGeometry>();
+  /** What tells one built geometry's content from another's (`shareBuilt`),
+   *  and the built geometries by size: the first of a size as it is, not yet
+   *  read, and null once a second has come and both were. */
+  private builtSharer = createSharer();
+  private readonly builtSizes = new Map<string, THREE.BufferGeometry | null>();
   private manifoldEvaluator: CsgEvaluator | undefined;
   /** When this conversion began, checked against `maxDurationMs` on every node. */
   private readonly startedAt = Date.now();
@@ -1960,6 +1967,7 @@ export class Converter {
   private readonly trails: { cloth: TrailCloth; line?: number }[] = [];
   private overlays: Caption[] = [];
   private postprocess?: Postprocess;
+  private postprocessWhere = "";
   private background: RGBA | undefined;
   /** The script's first `camera` block, whether or not anything in it was
    *  usable: a later one is not looked from. */
@@ -2175,6 +2183,7 @@ export class Converter {
       this.finishDialogue(group);
       this.finishJingle(group);
       this.finishStage(group);
+      this.finishFocus(group);
       // An empty sky has no geometry for the usual automatic framing.
       if (
         this.atmosphere &&
@@ -2231,6 +2240,9 @@ export class Converter {
       // Every value has been placed (as a clone) by now; the originals go.
       this.retained.forEach((geometry) => geometry.dispose());
       this.retained = [];
+      // (What told the built geometries apart holds them no longer.)
+      this.builtSizes.clear();
+      this.builtSharer = createSharer();
     }
 
     return group;
@@ -2337,6 +2349,66 @@ export class Converter {
     this.sharedGeometries.set(key, geometry);
     this.shared.add(geometry);
     return geometry;
+  }
+
+  /** What a builder made (a boolean, an `extrude`, a `lathe`, a placed
+   *  value: anything that is not a primitive), where it is drawn as it is
+   *  (`sharing`): a mesh whose geometry is the same in content as one built
+   *  before (`export/share.ts`: every attribute, the index, the groups)
+   *  draws with that one, and its own is freed. So a loop over one `define`d
+   *  shape, on a grid, a ring or a path, holds its vertices once, as a loop
+   *  of one primitive does. Only a geometry as long as another is read
+   *  through.
+   *
+   *  `build` is charged as ever while it runs, so a repeat is refused where
+   *  there is no room to build it. What it was charged is then a repeat's
+   *  (`copyVertexCount`): all of it where nothing of the result is its own,
+   *  and else the vertices freed. Never a value it retained, which is held
+   *  to the end of the conversion. */
+  private shareBuilt<T extends THREE.Object3D | null>(build: () => T): T {
+    const charged = this.vertexCount;
+    const retained = this.retained.length;
+    const made = build();
+    if (!made || !this.sharing) return made;
+    const spare = new Set<THREE.BufferGeometry>();
+    let own = false;
+    made.traverse((object) => {
+      const mesh = object as Partial<THREE.SkinnedMesh>;
+      const { geometry } = mesh;
+      if (!geometry?.isBufferGeometry || this.shared.has(geometry)) return;
+      const position = geometry.getAttribute("position");
+      // (A line, or a mesh that bends: the result's own, as it is.)
+      if (!mesh.isMesh || mesh.isSkinnedMesh || !position)
+        return void (own = true);
+      const size = `${position.count}/${geometry.index?.count ?? -1}`;
+      const sized = this.builtSizes.get(size);
+      let first = geometry;
+      if (sized !== undefined) {
+        if (sized) this.builtSharer.geometry(sized);
+        first = this.builtSharer.geometry(geometry);
+        this.builtSizes.set(size, null);
+      } else this.builtSizes.set(size, geometry);
+      if (first === geometry) {
+        this.shared.add(geometry);
+        own = true;
+      } else {
+        mesh.geometry = first;
+        spare.add(geometry);
+      }
+    });
+    let freed = 0;
+    for (const geometry of spare) {
+      freed += geometry.getAttribute("position").count;
+      geometry.dispose();
+    }
+    const held = this.retained
+      .slice(retained)
+      .reduce((sum, each) => sum + each.getAttribute("position").count, 0);
+    const mine = Math.max(0, this.vertexCount - charged - held);
+    const repeated = spare.size === 0 ? 0 : own ? Math.min(freed, mine) : mine;
+    this.vertexCount -= repeated;
+    this.copyVertexCount += repeated;
+    return made;
   }
 
   /** What the drawn ceiling is called in a refusal: "vertices" where it is
@@ -2568,7 +2640,9 @@ export class Converter {
     if (typeof line === "number") this.currentLine = line;
     if (this.nodeDepth === 1) this.topNode = node;
     try {
-      return this.convertNodeAtDepth(node);
+      return BUILT_NODE_TYPES.has(node.type)
+        ? this.shareBuilt(() => this.convertNodeAtDepth(node))
+        : this.convertNodeAtDepth(node);
     } catch (error) {
       // The innermost statement with a line notes it first, and is kept.
       if (this.currentLine !== undefined)
@@ -2963,8 +3037,25 @@ export class Converter {
             if (n === undefined || !(n >= 0 && n <= 1))
               throw Error(where + ": motionBlur needs 0 to 1");
             fx.motionBlur = n;
+          } else if (name === "focus" && value.type === "string") {
+            // `focus "hero"`: what it follows is found once the model is.
+            // One or the other says where the lens is set, never both.
+            fx.focusOn = value.value;
+            delete fx.focus;
           } else if (name === "rackfocus") {
-            const v = this.fieldNumbers(name, value, 3);
+            // `rackFocus 1 3 "rival"`: to a name, in place of a distance.
+            const to =
+              value.type === "tuple" && value.elements.length === 3
+                ? value.elements[2]
+                : undefined;
+            let v: number[];
+            delete fx.rackOn;
+            if (value.type === "tuple" && to?.type === "string") {
+              fx.rackOn = to.value;
+              const span = { ...value, elements: value.elements.slice(0, 2) };
+              v = [...this.fieldNumbers(name, span, 2), 1];
+              if (v.length < 3) v = [];
+            } else v = this.fieldNumbers(name, value, 3);
             const [start = -1, end = -1, distance = 0] = v;
             if (
               start < 0 ||
@@ -3013,6 +3104,7 @@ export class Converter {
             if (name === "samples" && n !== 1 && n !== 4)
               throw Error(where + " samples must be 1 or 4");
             fx[name] = n;
+            if (name === "focus") delete fx.focusOn;
           } else if (
             name === "bloom" ||
             name === "threshold" ||
@@ -3037,9 +3129,10 @@ export class Converter {
         if (fx.reach === 0) throw Error(where + " reach must be positive");
         if (fx.rackFocus && !fx.aperture)
           throw Error(where + " rackFocus requires aperture");
-        if (fx.aperture && !fx.focus)
+        if (fx.aperture && !fx.focus && !fx.focusOn)
           throw Error(where + " aperture requires focus distance");
         this.postprocess = fx;
+        this.postprocessWhere = where;
         return null;
       }
       case "particles":
@@ -4376,6 +4469,27 @@ export class Converter {
         end,
       });
     }
+  }
+
+  /** What a named `focus` and `rackFocus` follow, as a camera's `target`
+   *  finds it. A name nothing has is an error: the lens would be set to
+   *  nothing. */
+  private finishFocus(root: THREE.Group): void {
+    const fx = this.postprocess;
+    if (!fx || (fx.focusOn === undefined && fx.rackOn === undefined)) return;
+    const part = (field: string, name?: string): THREE.Object3D | undefined => {
+      if (name === undefined) return undefined;
+      const found = this.stagePart(root, name);
+      if (!found)
+        throw Error(
+          `${this.postprocessWhere}: ${field} "${name}" is not in the model (name a shape, a group or an \`animate\` with \`name\`)`,
+        );
+      return found;
+    };
+    focusSubjects.set(fx, [
+      part("focus", fx.focusOn),
+      part("rackFocus", fx.rackOn),
+    ]);
   }
 
   /** The part of the model a `target` names: an object of that name, or
@@ -6001,7 +6115,14 @@ export class Converter {
    *  `shape` node itself, which `convertNode` charged on the way in. */
   private placeValue(
     value: Value,
-    { charged = false } = {},
+    options: { charged?: boolean } = {},
+  ): THREE.Object3D | null {
+    return this.shareBuilt(() => this.placeOwnValue(value, options));
+  }
+
+  private placeOwnValue(
+    value: Value,
+    { charged = false }: { charged?: boolean },
   ): THREE.Object3D | null {
     if (this.valueSink) {
       // Captured in the current frame, as a placed shape would be: a
@@ -14556,6 +14677,34 @@ const GEOMETRY_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
   "mesh",
   "built",
   "path",
+]);
+
+/** The statements whose result is geometry built there and never written
+ *  again (`shareBuilt`): not a container, whose contents were each seen, nor
+ *  what a pose moves the vertices of (a `cloth`, grass, a skin). A value is
+ *  seen where it is placed (`placeValue`). */
+const BUILT_NODE_TYPES: ReadonlySet<SceneNode["type"]> = new Set<
+  SceneNode["type"]
+>([
+  "shape",
+  "csg",
+  "extrude",
+  "loft",
+  "lathe",
+  "fill",
+  "hull",
+  "minkowski",
+  "bevel",
+  "tube",
+  "smoothUnion",
+  "subdivision",
+  "parametric",
+  "deform",
+  "modifier",
+  "scatter",
+  "text",
+  "mesh",
+  "built",
 ]);
 
 /** " (line 12)" in an error, or nothing for a tree not parsed from source. */

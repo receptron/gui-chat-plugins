@@ -53,6 +53,9 @@ export interface CheckPassed {
     meshes: number;
     paths: number;
     triangles: number;
+    /** The geometries the meshes and paths are drawn with, one that several
+     *  share counted once: a loop of one shape is 1, however many it draws. */
+    geometries: number;
     objects?: number;
     vertices?: number;
     drawnVertices?: number;
@@ -158,8 +161,9 @@ export function sceneOf(
   }
 }
 
-/** The bytes of a model's vertex and index buffers. */
-function geometryBytes(model: THREE.Object3D): number {
+/** The bytes of a model's vertex and index buffers, and how many geometries
+ *  they are. */
+function geometriesOf(model: THREE.Object3D): { bytes: number; count: number } {
   const seen = new Set<unknown>();
   let bytes = 0;
   model.traverse((object) => {
@@ -176,7 +180,7 @@ function geometryBytes(model: THREE.Object3D): number {
     if (instanceMatrix)
       bytes += (instanceMatrix.array as ArrayBufferView).byteLength;
   });
-  return bytes;
+  return { bytes, count: seen.size };
 }
 
 /** The JavaScript heap and the array buffers of this process, in bytes. */
@@ -225,7 +229,7 @@ export function reportScene(model: THREE.Group, before: number): CheckPassed {
   );
   const { usage } = info;
   const duration = animationOf(model)?.duration ?? 0;
-  const estimatedBytes = geometryBytes(model);
+  const { bytes: estimatedBytes, count: geometries } = geometriesOf(model);
   const measuredBuildBytes = Math.max(0, heldBytes() - before);
   return {
     ok: true,
@@ -235,6 +239,7 @@ export function reportScene(model: THREE.Group, before: number): CheckPassed {
       meshes: report.meshes,
       paths: report.paths,
       triangles: report.triangles,
+      geometries,
       ...(usage
         ? {
             objects: usage.objects.used,
@@ -283,7 +288,7 @@ export function describeCheck(file: string, passed: CheckPassed): string {
   return [
     `${file}: ok`,
     `size ${size}; ${counts.meshes} meshes, ${counts.paths} paths, ${counts.triangles} triangles`,
-    `duration ${Number(passed.duration.toFixed(3))} s${passed.sound ? ", with sound" : ""}; about ${megabytes(passed.memory.estimatedBytes)} of geometry`,
+    `duration ${Number(passed.duration.toFixed(3))} s${passed.sound ? ", with sound" : ""}; about ${megabytes(passed.memory.estimatedBytes)} of geometry in ${counts.geometries} ${counts.geometries === 1 ? "geometry" : "geometries"}`,
     `memory: this process grew by ${megabytes(passed.memory.measuredBuildBytes)} building it (measured on this run: not a peak)`,
     ...passed.warnings.map((each) => `warning: ${each}`),
     ...passed.notRendered.map((each) => `not rendered: ${each}`),

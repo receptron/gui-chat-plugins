@@ -1,6 +1,6 @@
 {
   "name": "@gui-chat-plugin/shapescript",
-  "version": "8.26.0",
+  "version": "8.27.0",
   "description": "presentShapeScript — interactive 3D models authored in the Mulmo3DScript language (parser + Three.js renderer), with USDZ / GLB / STL export, for GUI Chat Protocol hosts. Core (tool definition + execute) on `.`, Vue View/Preview on `./vue`, server-only rasterising on `./render`.",
   "type": "module",
   "main": "./dist/index.js",
@@ -54,7 +54,9 @@
   "scripts": {
     "build": "vite build && vite build --config vite.still.config.ts && vue-tsc -p tsconfig.build.json --emitDeclarationOnly && node scripts/build-cli.mjs",
     "typecheck": "vue-tsc --noEmit",
-    "test": "tsx --test test/test_*.ts",
+    "test": "tsx --test test/test_*.ts && tsx scripts/visual-regression.ts",
+    "regression": "tsx scripts/visual-regression.ts",
+    "regression:update": "tsx scripts/visual-regression.ts --update",
     "vrm-viewer": "tsx scripts/vrm-viewer.ts",
     "verify-vrm-viewer": "tsx scripts/verify-vrm-viewer.ts"
   },

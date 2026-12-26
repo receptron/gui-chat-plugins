@@ -3,7 +3,8 @@
 // Chromium (./frames, which needs puppeteer) and `movie` encodes with ffmpeg;
 // `benchmark` times both; `storyboard`, `compare` and `analyze-motion` draw a
 // few small frames of a motion to look it over (./sheet, ./motionReview, at
-// the times of ./reviewTimes). Nothing is fetched but the parts a script imports
+// the times of ./reviewTimes); `review` draws two scenes as a blind pair for
+// a reviewer and `verdict` records the answer (./blind). Nothing is fetched but the parts a script imports
 // by exact version (./parts), once each, and never with `--offline`; `search`
 // and `fetch` ask that catalog by themselves. `doctor`, `setup`, `docs` and
 // `examples` are not about one file: ./doctor and ./docs read their lines. A
@@ -20,6 +21,8 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
+  realpath,
   rm,
   stat,
   writeFile,
@@ -44,6 +47,18 @@ import {
   type CliOptions,
 } from "./args";
 import { benchmarkScript, describeBenchmark } from "./benchmark";
+import {
+  PACKET_FILE,
+  QUESTION,
+  SHEET_FILES,
+  SLOTS,
+  newSeed,
+  orderOf,
+  runVerdict,
+  sha256,
+  type ReviewKey,
+  type ReviewPacket,
+} from "./blind";
 import {
   ScriptError,
   checkScript,
@@ -116,7 +131,7 @@ export interface CliDeps {
 }
 
 const BROWSER_HINT =
-  "render, movie, inspect, storyboard, compare and analyze-motion need Puppeteer 25 and a browser: run mulmo3d setup --install";
+  "render, movie, inspect, storyboard, compare, analyze-motion and review need Puppeteer 25 and a browser: run mulmo3d setup --install";
 
 // Loaded when a frame is first asked for: `check` and `audio` never reach it.
 const browserFrames: WithFrames = async (options, use) => {
@@ -173,6 +188,8 @@ async function writeNew(
 interface Scene {
   /** The script, with each import as its part's block. */
   script: string;
+  /** The script as its file has it. */
+  source: string;
   fonts?: FontFaces;
   /** The parts it imports, for their credit. */
   parts?: Linked["parts"];
@@ -220,8 +237,8 @@ async function readScene(options: CliOptions, deps: CliDeps): Promise<Scene> {
     deps.stderr(`warning: ${message}\n`),
   );
   const scene: Scene = linked
-    ? { script: linked.script, parts: linked.parts }
-    : { script };
+    ? { script: linked.script, source: script, parts: linked.parts }
+    : { script, source: script };
   if (linked?.texture) {
     scene.texture = linked.texture.url;
     // The builds in Node draw no picture: they are told there is one, of its
@@ -773,7 +790,198 @@ async function analyzeMotion(
   return 0;
 }
 
+/** Where a path is once its links are followed, as far as it is there yet:
+ *  what is still to be made is under the last directory that is. */
+async function realOf(file: string): Promise<string> {
+  const rest: string[] = [];
+  for (let at = file; ;) {
+    try {
+      return path.join(await realpath(at), ...rest);
+    } catch (error) {
+      const parent = path.dirname(at);
+      const missing = codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR";
+      if (!missing || parent === at)
+        throw new CliError(`cannot read ${file}: ${messageOf(error)}`);
+      rest.unshift(path.basename(at));
+      at = parent;
+    }
+  }
+}
+
+/** Whether a file is a directory itself or anywhere under it, by the names
+ *  on the way: `..key.json` in it is in it, `../key.json` is not. */
+function isWithin(directory: string, file: string): boolean {
+  const from = path.relative(directory, file);
+  return from.split(path.sep)[0] !== ".." && !path.isAbsolute(from);
+}
+
+/** Refuses a key the reviewer would be given with the pair: one in the
+ *  pair's directory, as written or by another name of it (a link to the
+ *  directory, or to one above the key). */
+async function refuseKeyInside(
+  review: { out: string; shown: string },
+  key: { file: string; shown: string },
+): Promise<void> {
+  if (
+    isWithin(review.out, key.file) ||
+    isWithin(await realOf(review.out), await realOf(key.file))
+  )
+    throw new CliError(
+      `--key ${key.shown} is inside ${review.shown}, which the reviewer is given: keep the key somewhere else`,
+    );
+}
+
+/** Refuses a directory that has anything in it: the reviewer is given all
+ *  of it, and an answer left there (verdict.json) would be taken for this
+ *  pair's. A file of a review says so by its own name. */
+async function refuseOccupied(
+  out: string,
+  shown: string,
+  names: readonly string[],
+): Promise<void> {
+  for (const name of names)
+    await refuseExisting(path.join(out, name), path.join(shown, name));
+  let found: string[];
+  try {
+    found = await readdir(out);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return;
+    throw new CliError(`cannot read ${shown}: ${messageOf(error)}`);
+  }
+  const [other] = found.sort();
+  if (other !== undefined)
+    throw new CliError(
+      `${shown} already has ${other} in it: a review is written to a directory of its own, with nothing else in it`,
+    );
+}
+
+/** `review`: the two scenes as a blind pair. Each is a storyboard of its
+ *  own, at the same times, written as A.png and B.png in the order of the
+ *  seed, with the brief beside them; the seed and the order go to the key,
+ *  outside that directory. A sheet's bytes are its scene's alone: whichever
+ *  name it is written under, it is the same file. */
+async function review(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const shown = options.out as string;
+  const out = path.resolve(deps.cwd, shown);
+  const shownKey = options.key as string;
+  const keyFile = path.resolve(deps.cwd, shownKey);
+  const pair = { out, shown };
+  const kept = { file: keyFile, shown: shownKey };
+  await refuseKeyInside(pair, kept);
+  if ((await exists(out)) && !(await stat(out)).isDirectory())
+    throw new CliError(`${shown} is not a directory`);
+  const names = [SHEET_FILES.A, SHEET_FILES.B, PACKET_FILE];
+  await refuseOccupied(out, shown, names);
+  await refuseExisting(keyFile, shownKey);
+
+  const { width, height } = options;
+  const columns = options.columns ?? 3;
+  const after = options.after as string;
+  const later = await readScene({ ...options, file: after }, deps);
+  const first = motionOf(scene);
+  let second: ReturnType<typeof motionOf>;
+  try {
+    second = motionOf(later);
+  } catch (error) {
+    if (!(error instanceof ScriptError)) throw error;
+    deps.stderr(`${describeFailure(after, error.failed)}\n`);
+    return 1;
+  }
+  const { times, cuts } = reviewPlan(options, [first, second]);
+  checkReviewSize(times.length, 2, width, height);
+  checkReviewSize(times.length, 1, width, height, columns);
+  const sheetOf = async (one: Scene): Promise<Uint8Array> => {
+    const before = await drawAll(options, one, deps, times, (time, draw) =>
+      draw(time),
+    );
+    return (await makeSheet({ times, width, height, columns, before })).png;
+  };
+  const sheets = { before: await sheetOf(scene), after: await sheetOf(later) };
+
+  const seed = options.seed ?? newSeed();
+  const order = orderOf(seed);
+  const brief = options.brief as string;
+  const packet: ReviewPacket = {
+    mulmo3dReview: 1,
+    brief,
+    question: QUESTION,
+    sheets: SHEET_FILES,
+    width,
+    height,
+    columns,
+    times,
+    cuts,
+  };
+  const key: ReviewKey = {
+    mulmo3dReviewKey: 1,
+    seed,
+    order,
+    before: options.file,
+    after,
+    scripts: { before: sha256(scene.source), after: sha256(later.source) },
+    sheets: { A: sha256(sheets[order.A]), B: sha256(sheets[order.B]) },
+    brief,
+    width,
+    height,
+    columns,
+    times,
+    durations: { before: first.duration, after: second.duration },
+  };
+  const json = (value: unknown): Uint8Array =>
+    new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
+  await mkdir(out, { recursive: true });
+  await mkdir(path.dirname(keyFile), { recursive: true });
+  // Asked again of the directories as they now are, before a byte is
+  // written: one that was not there to follow is, and may be a link.
+  await refuseKeyInside(pair, kept);
+  await refuseOccupied(out, shown, names);
+  // A first and then B, whichever scene each is: the order they are written
+  // in says nothing either.
+  for (const slot of SLOTS)
+    await writeNew(
+      path.join(out, SHEET_FILES[slot]),
+      path.join(shown, SHEET_FILES[slot]),
+      sheets[order[slot]],
+    );
+  await writeNew(
+    path.join(out, PACKET_FILE),
+    path.join(shown, PACKET_FILE),
+    json(packet),
+  );
+  await writeNew(keyFile, shownKey, json(key));
+  // What is printed may be handed on with the directory: no seed, no order.
+  deps.stdout(
+    options.json
+      ? `${JSON.stringify(
+          {
+            out: shown,
+            files: names,
+            key: shownKey,
+            width,
+            height,
+            columns,
+            times,
+            cuts,
+          },
+          null,
+          2,
+        )}\n`
+      : `${[
+          ...names.map((name) => path.join(shown, name)),
+          `${times.length} frames of ${width}x${height} a sheet`,
+          `times: ${seconds(times)}`,
+          `key: ${shownKey} (the order: keep it from the reviewer)`,
+        ].join("\n")}\n`,
+  );
+  return 0;
+}
+
 const RUN = {
+  review,
   check,
   render,
   movie,
@@ -829,6 +1037,8 @@ export async function run(
       return 0;
     }
     options = parsed;
+    // (It reads a review's directory, and no script.)
+    if (parsed.command === "verdict") return await runVerdict(parsed, deps);
     return await RUN[parsed.command](
       parsed,
       await readScene(parsed, deps),

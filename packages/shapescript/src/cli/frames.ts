@@ -38,6 +38,20 @@ export interface FramesOptions {
   /** Told what the engine skipped or could not draw (a `texture` with no
    *  picture, say). Without it they are written to stderr. */
   onWarning?: (message: string) => void;
+  /** Draws with the browser's software renderer and nothing else, so that a
+   *  frame does not depend on this machine's GPU: what a picture kept to
+   *  compare later is made with. */
+  software?: boolean;
+  /** Told which browser draws, once it has the page up. */
+  onBrowser?: (browser: DrawingBrowser) => void;
+}
+
+/** The browser that draws, in its own words. */
+export interface DrawingBrowser {
+  /** `Chrome/…`, as the browser says its version. */
+  version: string;
+  /** The WebGL renderer, as the browser names it. */
+  renderer: string;
 }
 
 /** A frame drawn as a pass (`./passes`). */
@@ -87,10 +101,8 @@ const PAGE_HTML = `<!doctype html>
  *  what it falls back to by itself), then its software renderer named
  *  outright, for a machine with no GPU. Neither is `--enable-unsafe-…` or
  *  `--no-sandbox`. */
-const GRAPHICS: readonly (readonly string[])[] = [
-  [],
-  ["--use-angle=swiftshader"],
-];
+const SOFTWARE: readonly string[] = ["--use-angle=swiftshader"];
+const GRAPHICS: readonly (readonly string[])[] = [[], SOFTWARE];
 
 const LAUNCH_TIMEOUT_MS = 60_000;
 /** A heavy model is minutes to build and a 4K frame seconds to draw. */
@@ -169,6 +181,8 @@ export interface Runtime {
   browsers: BrowserChoice[];
   /** A PUPPETEER_EXECUTABLE_PATH that names no file: not used. */
   brokenPath?: string;
+  /** Each browser is started with its software renderer only. */
+  software?: boolean;
 }
 
 /**
@@ -253,7 +267,7 @@ export async function withBrowser<T>(
   let failed: unknown;
   let started = false;
   for (const choice of runtime.browsers) {
-    for (const args of GRAPHICS) {
+    for (const args of runtime.software ? [SOFTWARE] : GRAPHICS) {
       let browser: Browser;
       try {
         browser = await runtime.puppeteer.launch({
@@ -382,7 +396,10 @@ export async function withFrames(
   const warn =
     options.onWarning ??
     ((message: string) => void process.stderr.write(`warning: ${message}\n`));
-  const runtime = await resolveRuntime();
+  const runtime: Runtime = {
+    ...(await resolveRuntime()),
+    ...(options.software ? { software: true } : {}),
+  };
   if (runtime.brokenPath && runtime.browsers.length)
     warn(
       `PUPPETEER_EXECUTABLE_PATH names ${runtime.brokenPath}, which is not a file: drawing with the browser of mulmo3d setup instead`,
@@ -391,6 +408,19 @@ export async function withFrames(
   await withBrowser(runtime, async (browser) => {
     const page = await openPage(browser);
     if (!page) return null;
+    if (options.onBrowser)
+      options.onBrowser({
+        version: await browser.version(),
+        renderer: await page.evaluate(() => {
+          const gl = document.createElement("canvas").getContext("webgl2");
+          const named = gl?.getExtension("WEBGL_debug_renderer_info");
+          return String(
+            gl?.getParameter(
+              named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER,
+            ) ?? "",
+          );
+        }),
+      });
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     const job: PageJob = {
       script,

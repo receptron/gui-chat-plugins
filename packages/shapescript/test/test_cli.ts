@@ -994,7 +994,7 @@ describe("mulmo3d benchmark", () => {
   });
 
   it("names the phase that costs most, for a still and for a motion", () => {
-    const counts = { meshes: 1, paths: 0, triangles: 12 };
+    const counts = { meshes: 1, paths: 0, triangles: 12, geometries: 1 };
     const build = { parseMs: 1, buildMs: 8, reportMs: 1, totalMs: 10 };
     const render = {
       startupMs: 400,

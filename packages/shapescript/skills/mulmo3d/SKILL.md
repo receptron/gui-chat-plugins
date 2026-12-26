@@ -1,6 +1,6 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, independent blind A/B review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
@@ -95,7 +95,26 @@ npx --no-install mulmo3d analyze-motion scene.shape --subject hero --json
 
 All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or `--times 0,1.5,3` (1 to 32 times, in place of `--frames`), `--width` and `--height` of one tile (default 384 by 216), `--terrain`, `--offline`, `--fonts` and `--json`. The two sheets take `--columns N` (default 3 for `storyboard`, 1 for `compare`). They need the same browser as `render`. They write PNG or JSON only: no video, and nothing is published.
 
-Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved. Optional blind A/B, where a second reviewer (the user, or a fresh agent) is at hand: copy the two sheets to `a.png` and `b.png` in an order you do not reveal, ask which serves the brief better and why, then unblind. Report the answer as theirs, not as proof.
+Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
+
+## Independent review
+
+You wrote the change, so you are not its only judge. With CLI 8.27.0 or later, at a milestone or when an edit is a matter of taste, hand it to a reviewer who has seen neither script nor the edit: a fresh agent with none of this conversation, or the user. The CLI prepares the pair and records the answer. It calls no model.
+
+```sh
+npx --no-install mulmo3d review before.shape after.shape --brief "A product shot of a glazed vase" --key ../review-keys/vase.json -o pair
+npx --no-install mulmo3d verdict pair --pick B --reason "the reviewer's words"
+npx --no-install mulmo3d verdict pair --key ../review-keys/vase.json --json
+```
+
+1. **Prepare.** `review` writes `pair/A.png` and `pair/B.png` (each scene's storyboard at the same times) and `pair/review.json` (the brief and the question). Which sheet is the scene after the change is random, and is written only in the `--key` file. Keep the `camera` block and every `seed` identical in both files, as for `compare`.
+2. **Keep the key separate.** The key goes outside `pair` (the command refuses one inside it), in a place the reviewer is not given. Do not open it, and do not look at the sheets to work out the order before the answer is recorded: you cannot leak what you do not know. Pass `--seed N` only to replay an earlier review.
+3. **Write the brief blind.** `--brief` says what the scene is for, in the user's terms. Leave out the change, what you hoped it would do, and both file names.
+4. **Hand over the directory alone.** Give the reviewer `pair` and nothing else: not the scripts, the diff, the key, this conversation or your opinion. Ask them to read `review.json`, look at both sheets, and answer with one letter and a reason. For a fresh agent, that is its whole prompt.
+5. **Record, then unblind.** Run `verdict pair --pick … --reason …` with the reviewer's letter and words, unedited. It is recorded once and never overwritten. Only then run `verdict pair --key …`: `picked` says `before` or `after`.
+6. **Act on it.** If `before` was picked, the edit did not help this reader: revert it or try again, and do not re-run the review until the answer suits you. Report the pick and the reason as the reviewer's, one judgement of two sheets and not proof. Say who reviewed. If no independent reviewer was at hand, say that the change was reviewed by its author only.
+
+With an older CLI, a second party can copy two `storyboard` sheets to `a.png` and `b.png` in an order they keep from you; the rule is the same, the order stays away from whoever judges.
 
 ## Craft recipes
 
@@ -121,7 +140,7 @@ bevel {
 
 `material wood` with `grain y scale .4` runs along a board's length. `finish { clearcoat .8 }` is lacquer or car paint. `material gold` or `silver` needs a floor and side light to reflect. One `define Name shader { … }` reused by many shapes keeps a set consistent.
 
-**Camera.** Write an explicit `camera` with `position`, `target` and `fov` (half-turns: .2 to .3 is a normal lens, under .15 a long lens for portraits and products). Put the subject off centre with foreground, subject and background at three depths. For a move, use `key T position … target …` lines with `ease smooth`, and `key T cut …` for a cut. Render both sides of each cut. Depth of field: `postprocess` with `focus` at the camera-to-subject distance and `aperture 2` to `5`; `rackFocus 1 3 9` shifts it.
+**Camera.** Write an explicit `camera` with `position`, `target` and `fov` (half-turns: .2 to .3 is a normal lens, under .15 a long lens for portraits and products). Put the subject off centre with foreground, subject and background at three depths. For a move, use `key T position … target …` lines with `ease smooth`, and `key T cut …` for a cut. Render both sides of each cut. Depth of field: `postprocess` with `focus` at the camera-to-subject distance and `aperture 2` to `5`; `rackFocus 1 3 9` shifts it. With CLI 8.27.0 or later, name the subject in place of measuring: `postprocess { focus "hero" / rackFocus 1 3 "rival" / aperture 4 }` (slashes are newlines) keeps a named object sharp as it or the camera moves, and racks to another. Either end may be a name or a distance, and a name no object has is an error at the `postprocess` line. `analyze-motion --subject hero --json` then says where the lens is: `report.focus` at each time and `focused` on each sample. While a rack is under way, between its two times, no subject is the focused one, unless both ends name the same object. Render a frame either side of the rack.
 
 **Lighting.** Three roles: key, fill, separation.
 
@@ -189,7 +208,7 @@ sphere {
 
 `check` validates the function and refuses anything else, naming the line: another name or signature, a second function, a `main`, or a string built from an option or variable. An error on the `glsl` line itself with a valid function means an older CLI: update it, or drop the line. Use literal floats (`6.0`, not `6`). Reach for it only when `noise`, `noise pattern cells` and `grain` cannot make the pattern. Render a close frame and `compare` it with a copy without the line to confirm what it drew. It is published and imported like any shader, and a shape inside an exported shape may carry a `glsl` line too: the function is validated again wherever it is imported.
 
-**Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
+**Optimization.** Read `counts` and `usage` in `check --json` first, then `benchmark`. Many copies of one shape belong in a `scatter`: every copy draws with one geometry. With CLI 8.27.0 or later a `for` over one `define`d built shape (a `lathe`, an `extrude`, a boolean) placed on a grid, a ring or a path also holds its geometry once, when every copy is built the same: vary `position`, `orientation` and `size` on the copy, not inside the builder. `usage.vertices` in `check --json` then has the shape once and `usage.drawnVertices` every copy. Lower `segments`, `detail` and `count` on what is far away, keep `shadow true` to one light, and drop `ao`, `bloom` and `motionBlur` before cutting geometry. `compare` the result with the original to confirm the picture held.
 
 For Japanese text pass `--fonts` with a directory of Mulmo3D font pages and check the lettering in a frame.
 

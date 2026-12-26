@@ -1,0 +1,121 @@
+{
+  "pinned": {
+    "version": "Chrome/158.0.8127.88",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "sheet": { "width": 192, "height": 108, "columns": 4, "frames": 4 },
+  "examples": {
+    "cloth/scarf": {
+      "times": [0, 3.013, 6.0259, 9.038921278000522],
+      "sha256": "b0abcb9e2e79dca1c52d781ae9a21061487afd9a8f9598daec96acd44b55d34f",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/coast33": {
+      "times": [0, 4, 8, 12],
+      "sha256": "22bb6acf2edb71c5dd9ad2dcd93e6b494ac414d01c3912f1504e78d98199756b",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/course35": {
+      "times": [0, 4, 8, 12],
+      "sha256": "578523552400d28a066b93afcf8fbd003ed7ee29e4cf7bad4172ebcf9ad508f3",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/forest34": {
+      "times": [0, 4, 8, 12],
+      "sha256": "4529988e5a090e03e98c35c79e723054f9eb5c2b17575483373f776079a3d505",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/garden": {
+      "times": [0, 2.6667, 5.3333, 8],
+      "sha256": "082f916f7280bcf98904477b19e90bba4d040b3dfcba21cd5c6b9d6b92ba8c5a",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/harbor-lights": {
+      "times": [0, 4, 8, 12],
+      "sha256": "adc128cce1ab8acde6ff41c75c623571c155ba4e1a58756dba593ae9a52c6d74",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/impacts": {
+      "times": [0, 1.3333, 2.6667, 4],
+      "sha256": "b07ba8457252bf3dabab1d7998002038e9f9422fa7036af038957781a5562da6",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/island33": {
+      "times": [0, 4.6667, 9.3333, 14],
+      "sha256": "a110ee25abfe18aefa1c8e9bd24c947eff41912ad21d0136bb711729731201a1",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/metal33": {
+      "times": [0, 4, 8, 12],
+      "sha256": "7d5e97a523e0624a4cf3247bf35f99ecdb3da6586cfd3d6438fc7b0c1b1ac2f5",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/metal34": {
+      "times": [0],
+      "sha256": "508fc2f24ea807650abe197915024dbfdd7edd080c1ab7c98e25d1d1d907a166",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/petal33": {
+      "times": [0],
+      "sha256": "8ba1a9289db3b3f62b2cf7644d77f68891470fa1338be8863dbbd2f7aa7a5688",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "effects/putt35": {
+      "times": [0, 1.3333, 2.6667, 4],
+      "sha256": "471b621b329939e04e32feac229b7503db269b602114f39b8ebc1471a231a864",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "fonts/sakura-ja": {
+      "times": [0],
+      "sha256": "fd74f161eb9bd17311fcad6bcae2c03c546a0018ea835f49bd775afe02ae5bc0",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "gaze/anime-gaze": {
+      "times": [0, 2.5, 5.5, 8],
+      "sha256": "ebd6c30aa0f2dc6568fe3dd1fb0efe00dfceb1f4dfacc77c863a113cc8591d78",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "lighting/shadows": {
+      "times": [0],
+      "sha256": "7c37f7d4811d3ce06494e0337d851bd9e052a3f729399278145ae3938bf8029f",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "overlays/overlays": {
+      "times": [0, 2.6667, 5.3333, 8],
+      "sha256": "3afc960a6f1c383cf64b6d90ac8dd8589ecfd02432b479a31c3675f26ca1ba30",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "overlays/timeline-ja": {
+      "times": [0, 3.3333, 6.6667, 10],
+      "sha256": "4e714b8f34fc8fc85bee02efca42989fe9320c0bd001e4950fd249e75b4972c8",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "sky/sakura-dusk": {
+      "times": [0],
+      "sha256": "47667d72d04a06b1529fbf125dd2dcbc8bd6a8978d54db2c8a5e4b2c62120718",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "winter/cottage-day": {
+      "times": [0, 4, 8, 12],
+      "sha256": "83ff322a74027c8eaf09bc795fa35825d33dcaa1bd2b91e6afa4379c0c96bf6e",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "winter/cottage-night": {
+      "times": [0, 2.6667, 5.3333, 8],
+      "sha256": "06ad17ba9881c446370716be9ef6c8e300bf42789b7fbb29e0b1f159a4d91ac2",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "winter/cottage-window": {
+      "times": [0, 4, 8, 12],
+      "sha256": "d61d2d1342f3dde14095c4a8ecbed22bc5b93571ad28f4077b1660d99c8c98d8",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "winter/village-night": {
+      "times": [0, 2.6667, 5.3333, 8],
+      "sha256": "0eccc1457b8d6422addaf063a05ba4b7f722bcf3aad0e5c9691d5396d07e8ab5",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    }
+  }
+}

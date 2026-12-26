@@ -4394,6 +4394,29 @@ In the same `postprocess` block, `focus 7` sets axial camera distance and
 `rackFocus 1 3 9` smoothly shifts focus from 7 to 9 between seconds 1 and 3
 of the existing animation. Depth blur uses the visible depth buffer, so
 transparent layers can share the focus of objects behind them.
+
+**Focus by name** (8.27.0). `focus "hero"` sets the lens by a named object in place of a typed
+distance, and follows it as it or the camera moves; `rackFocus 1 3 "rival"` racks to another
+name between seconds 1 and 3. Either end of a rack may be a name or a distance (`focus 4` with
+`rackFocus 1 3 "rival"`, `focus "hero"` with `rackFocus 1 3 9`).
+
+```shapescript
+postprocess {
+ focus "near orb"
+ rackFocus 1.1 2.9 "far orb"
+ aperture 14
+}
+```
+
+The distance in focus is the object's depth in front of the camera, along where it looks: the
+plane a typed `focus` sets, not the length of the line to the object, so a subject off to one
+side is as sharp as one in the middle at the same depth. It is read from the object's own origin
+as the model is posed at that time, and during a rack each end is where its object is then. A
+name is found as a camera's `target` finds one: a shape, a group or an `animate` with that
+`name`, or one inside another (`"lead/head"`); a skeleton or a rig is followed by its first bone.
+A name nothing in the model has is an error that gives the `postprocess` block's line.
+`aperture` needs a `focus`, and a named one will do. A typed `focus` and `rackFocus` are read as
+before. `inspect` and `analyze-motion` say what the lens is set by (see "A motion looked over").
 Start with aperture 2–5 for fine detail. Blur samples use matched colour and
 depth texels to keep sharp edges from bleeding into the background.
 `fog 0.03` applies exponential squared fog to fog-aware materials, with
@@ -4943,6 +4966,47 @@ other player on a device.
 A USDZ's time samples are standard USD, and whether Quick Look plays them on its own or loops
 them is its to decide: the file asks for neither.
 
+## Built shapes that repeat are held once
+
+From 8.27.0 a shape a builder made, and that is the same as one built before, keeps one
+geometry. A loop of one primitive (`cube { size 0.3 }` a thousand times) already held its
+vertices once; a loop over one `define`d `lathe`, `extrude`, boolean, `bevel`, `tube`, `text` or
+other built shape built and held every copy. Now each is still built, and where its geometry is
+the same in content as an earlier one (every attribute, the index and the groups, number for
+number: the test an export already shares by), the mesh draws with the earlier one and its own
+is freed.
+
+```shapescript
+define bead {
+ lathe {
+  path {
+   for k in 0 to 16 {
+    point 0.2 * sin(pi * k / 16) -0.2 * cos(pi * k / 16)
+   }
+  }
+ }
+}
+for i in 0 to 999 {
+ bead { position i % 40 * 0.5 0 floor(i / 40) * 0.5 }
+}
+```
+
+- **Nothing in a script turns it on or off**, and nothing is written differently: place the
+  `define`d shape on a grid, a ring or a path with `for` as before. A copy that differs at all
+  (another `size` inside the builder, another profile) is another geometry. A placement
+  (`position`, `orientation`, `size` on the copy) and a material are the mesh's own, and do not
+  make it another.
+- **What it changes in the report.** A repeat's vertices count as drawn and not as held:
+  `usage.vertices` has the shape once, `usage.drawnVertices` every copy, as for a primitive in a
+  loop, and `check` counts one in `counts.geometries` and `memory.estimatedBytes`. Each copy is
+  built before it is known to be a repeat, so a loop is refused where there is no room to build
+  one more, and the time to build is not saved: the memory is.
+- **What is left as it is**: a line, a skinned mesh, and what a pose moves the vertices of (a
+  `cloth`, grass), which must be the mesh's own. Only a geometry with the same vertex and index
+  counts as another is read through, so a model in which nothing repeats pays for no comparison.
+- The display below (`createModelDisplay`) draws meshes that share a geometry and a material in
+  one call, so these copies are instances there too, by the same rules.
+
 ## Repeated shapes are drawn as instances
 
 The View and the MCP view draw a model's repeated shapes in one draw call a kind, with a matrix
@@ -5349,6 +5413,8 @@ npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
 npx --no-install mulmo3d storyboard scene.shape -o sheet.png           # the motion as one sheet of small frames
 npx --no-install mulmo3d compare before.shape after.shape -o pair.png  # the same times of two scripts, in pairs
 npx --no-install mulmo3d analyze-motion scene.shape --subject crate --json
+npx --no-install mulmo3d review before.shape after.shape --brief "…" --key key.json -o pair   # a blind pair for a reviewer
+npx --no-install mulmo3d verdict pair --pick A --reason "…"            # the reviewer's answer; --key key.json unblinds it
 npx --no-install mulmo3d search "ocean waves" --kind shader --json     # published parts, from share.mulmocast.com
 npx --no-install mulmo3d fetch "author/slug@1.0" --json                # one part, into the local cache
 npx --no-install mulmo3d doctor --json --fonts fonts
@@ -5369,6 +5435,8 @@ Installed globally it is `mulmo3d`, as written below.
 | `storyboard`       | `puppeteer` 25 and its Chromium                   | the `.png` sheet given with `-o` |
 | `compare`          | `puppeteer` 25 and its Chromium                   | the `.png` sheet given with `-o` |
 | `analyze-motion`   | `puppeteer` 25 and its Chromium                   | nothing: the answer is printed   |
+| `review`           | `puppeteer` 25 and its Chromium                   | the directory, and the key file  |
+| `verdict`          | Node                                              | `verdict.json` in that directory |
 | `movie`            | `puppeteer` 25, its Chromium and `ffmpeg` on PATH | the `.mp4` given with `-o`       |
 | `benchmark`        | Node; `puppeteer` 25 and its Chromium for frames  | nothing: the answer is printed   |
 | `search`           | Node and the network                              | nothing: the answer is printed   |
@@ -5407,8 +5475,9 @@ one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac`, installed 
 - **`check`** builds the script once, as `presentShapeScript` validates it, and exits 0 for a
   script that builds, 1 for one that does not. With `--json` it prints one object. For a script
   that builds: `ok: true`, `duration` (seconds of motion, 0 for a still model), `size`, `counts`
-  (`meshes`, `paths`, `triangles`, and the `objects`, `vertices` and `drawnVertices` the budgets
-  count), `memory.estimatedBytes` (the model's vertex and index buffers, a shared one counted
+  (`meshes`, `paths`, `triangles`, `geometries` (from 8.27.0: what they draw with, a shared one
+  counted once), and the `objects`, `vertices` and `drawnVertices` the budgets count),
+  `memory.estimatedBytes` (the model's vertex and index buffers, a shared one counted
   once: a viewer holds about as much again on the GPU) and `memory.measuredBuildBytes` (what this
   process's heap and array buffers grew by in building it: measured on the run, so it varies, and
   is not a peak), `sound` (whether `audio` has anything to
@@ -5584,6 +5653,60 @@ pixels a side and 16,000,000 pixels. Each script is drawn in one page, a frame
 at a time, and `compare` closes the first script's page before it opens the second's.
 `--terrain`, `--offline` and `--fonts` are as for `render`, and for both scripts of `compare`.
 
+**What the lens is set by** (8.27.0). For a script whose `focus` or `rackFocus` names an object
+(see "Focus by name"), `inspect --json` adds `focus`: `distance`, the depth in focus at that
+time, and `subject`, the name the lens is set by. `analyze-motion` adds `report.focus`, an entry
+a frame (`time`, `subject`, `distance`); `focused` on each sample of a subject, true where it is
+what the lens is set by, itself or a part inside it (`hero` for a focus on `"hero/head"`); and
+`stats.focused`, the frames it is. Before a rack begins the subject is the `focus` name and from
+its end the rack's. While the rack is under way, between its two times, the lens is on neither:
+`subject` is null and no subject is `focused`, and `distance` says where it is. A rack from a
+name to the same name stays on it throughout. `subject` is null as well where that end is a
+typed distance. A script that names no focus has none of
+these.
+
+### A blind review
+
+The author of a change is not its only judge. `review` prepares two scenes for a reviewer who
+has seen neither script, and `verdict` records the answer. Neither calls a model: the reviewer
+is the host's own agent, in a context that has not seen the scripts or the edit, or a person.
+
+```bash
+mulmo3d review before.shape after.shape --brief "A product shot of a glazed vase" --key ../keys/vase.json -o pair
+mulmo3d verdict pair --pick B --reason "The vase reads clearly against the wall"   # the reviewer's, word for word
+mulmo3d verdict pair --key ../keys/vase.json --json                                # the author's: which scene was picked
+```
+
+| File             | Where                  | Whose          | What is in it                                                      |
+| ---------------- | ---------------------- | -------------- | ------------------------------------------------------------------ |
+| `A.png`, `B.png` | the `-o` directory     | the reviewer's | each scene's storyboard, at the same times                         |
+| `review.json`    | the `-o` directory     | the reviewer's | the brief, the question, the sheets' names, the times and the cuts |
+| the `--key` file | outside that directory | the author's   | the seed, the order, both file names, hashes of scripts and sheets |
+| `verdict.json`   | the `-o` directory     | the reviewer's | the pick, the reason and the hashes of the two sheets it is about  |
+
+- **`review`** draws each script as `storyboard` does, at times chosen once for the two (as
+  `compare` chooses them), and writes the sheets as `A.png` and `B.png`. Which of them is the
+  scene after the change is a function of the seed alone: `--seed N` (a whole number from 0 to 4294967295) gives the same pair again, and without it one is drawn at random. The seed and
+  the order are written only to the `--key` file, which must be a `.json` outside the `-o`
+  directory: one inside it is refused. Nothing in the directory tells before from after: not a
+  file's name, not `review.json`, not the order the files are written in, and a sheet's bytes
+  are its scene's alone, whichever name it has. What the command prints names no seed and no
+  order, so it may be handed on with the directory. `--brief` is required (at most 4000
+  characters): what the scene is for, as the reviewer reads it. Leave the change, and both file
+  names, out of it. No existing file is written over. It takes `--frames`, `--times`, `--width`,
+  `--height`, `--columns` (3 by default), `--terrain`, `--offline`, `--fonts` and `--json`,
+  within the bounds above.
+- **`verdict pair --pick A|B --reason "…"`** writes `verdict.json` into the directory, with the
+  hashes of the sheets as they are then. An answer is recorded once and is not overwritten.
+- **`verdict pair --key key.json`** says which scene the recorded pick was: `picked` (`before`
+  or `after`), its `file`, the `other`, the `seed`, the `order` and the `reason`. It can be
+  given with `--pick` to record and unblind in one call, but a key is only ever read once there
+  is an answer. It refuses a key whose order is not its seed's (an order edited by hand), a key
+  whose sheets are other pictures, and sheets that changed since the answer was recorded.
+
+Keep the key where the reviewer cannot read it, and give the reviewer the directory alone. The
+answer is one reviewer's judgement of two sheets: report it as theirs.
+
 ### Parts from the command line
 
 Published parts (shapes, and `shader`, `aurora`, `particles`, `water` and `clouds` definitions)
@@ -5669,6 +5792,10 @@ yarn build      # vite build + d.ts emit, then scripts/build-cli.mjs (esbuild) w
 yarn typecheck  # vue-tsc --noEmit
 yarn lint
 yarn test       # node:test — tool execute + parser + Three.js conversion
+yarn tsx scripts/visual-regression.ts [name…]           # every example against its reference storyboard, in the software renderer
+yarn tsx scripts/visual-regression.ts --update [name…]  # make the references anew: never implied, and its diff sheets are for review
+yarn tsx scripts/blind-review.ts prepare <pairs> <private> [--seed N] [--frames 6]  # the fixed set of 20 regressions as blind pairs (after yarn build)
+yarn tsx scripts/blind-review.ts score <pairs> <private> [--json]  # unblind the recorded verdicts: 18 of 20 for the intact scene pass
 yarn tsx scripts/verify-textures.ts [dir]  # textures in both viewers, in headless Chrome (after yarn build here and in ../shapescript-mcp)
 yarn tsx scripts/measure-instancing.ts <dir> [--gpu]  # instanced against plain drawing: frame time, draw calls, memory, pictures
 yarn tsx --expose-gc scripts/measure-capacity.ts [--runs 3] [--only <case>]  # how many parts a model takes: build time, memory, report, display, GLB, STL
@@ -5680,6 +5807,44 @@ yarn tsx scripts/measure-skeleton.ts <dir> [--gpu]  # the walking robot: build, 
 yarn tsx scripts/measure-skinning.ts  # a skinned arm bent and twisted: volume, thinnest section, normals; and the elephant's build, seek and files
 yarn tsx scripts/measure-rigs.ts <dir> [--kind quadruped] [--clip walk] [--numbers]  # every rig and clip: build time, feet, GLB size, and a sheet of eight stills (after yarn build)
 ```
+
+**Reference sheets for the examples** (8.27.0, `VISION-PLAN.md` stage 6).
+`scripts/visual-regression.ts` bundles the page from the source (no build), draws every `.shape`
+under `examples/` (22, each with a reference) with the software renderer of the Chromium Puppeteer brings, and sets each
+against its reference in `test/regression/`: a small storyboard (four frames of 192 × 108, four
+in a row; one frame for a scene that does not move) at `<name>.png`, where a name is the
+example's path without `.shape` (`cloth/scarf`). The numbers are `compare`'s: the reference's
+frames are read back out of its sheet and set beside the frames drawn now.
+
+- `baselines.json` there has, for each example, its `times`, the sheet's `sha256` (a sheet put
+  there by hand does not match) and its `tolerance`: 0.01 `meanAbsoluteError` and 0.02
+  `changedFraction` for a new reference. It also has `pinned`: the browser's version, the WebGL
+  renderer's name, the platform and the processor the references were made on.
+- A frame over its tolerance **fails the run only where the references were made**, naming the
+  example, the time and both numbers, and its diff sheet (A the reference, B now) is written
+  under `MULMO3D_REGRESSION_OUT`, or a directory of the system's temporary one. On any other
+  browser or machine the difference is reported and the run does not fail. With no browser
+  nothing is drawn and the run is skipped, as it is with `MULMO3D_REGRESSION=off`.
+- `--update` writes the references. Where there was one before, `<name>.diff.png` (the old
+  beside the new) is written beside it and `baselines.json` records the change
+  (`updated.from`, `updated.changes`), so an update is seen in the review of the change that
+  made it.
+- A run has five minutes: longer fails where the references were made, and stops drawing
+  elsewhere.
+
+An example with no reference is named by the run.
+
+**The fixed set of a blind review** (8.27.0, `VISION-PLAN.md` stage 5).
+`scripts/blind-review.ts prepare` draws the 20 regressions of `test/fixtures/blindReview.ts`
+with `mulmo3d review`, so it needs the built command and the browser. `<pairs>` is all a
+reviewer is given: `case-01` to `case-20`, each with `A.png`, `B.png` and `review.json`, and a
+`README.md` that says how to answer with `mulmo3d verdict`. `<private>` is kept from them, and
+is refused inside `<pairs>`: the scripts, each pair's key and `manifest.json` (which case is
+which regression, and the seed). The order of the cases, and which scene of a case is given as
+the one before, come from `--seed`, and the same seed gives the same set. A set already
+prepared in either directory is not written over. `score` unblinds each recorded verdict with its key and exits 0 where the intact scene
+was picked in at least 18 cases, 1 where it was not or a case has no answer. Neither calls a
+model.
 
 ## Lighting and natural surfaces
 

@@ -23,6 +23,8 @@ export const COMMANDS = [
   "storyboard",
   "compare",
   "analyze-motion",
+  "review",
+  "verdict",
 ] as const;
 export type Command = (typeof COMMANDS)[number];
 
@@ -41,18 +43,42 @@ export const isGroupCommand = (
 ): word is GroupCommand => word !== undefined && Object.hasOwn(GROUPS, word);
 
 /** The commands that draw a few small frames of a motion to look it over. */
-const REVIEWS: readonly Command[] = ["storyboard", "compare", "analyze-motion"];
+const REVIEWS: readonly Command[] = [
+  "storyboard",
+  "compare",
+  "analyze-motion",
+  "review",
+];
+/** Those that write one sheet, a PNG. (`review` writes two, in a directory.) */
 const SHEETS: readonly Command[] = ["storyboard", "compare"];
+/** Every command but `verdict`, which reads no script. */
+const SCENES: readonly Command[] = COMMANDS.filter(
+  (command) => command !== "verdict",
+);
+/** review --seed: a whole number an order is made of (./blind). */
+export const MOST_SEED = 0xffffffff;
+/** review --brief, verdict --reason: the most characters of either. */
+export const MOST_WORDS = 4000;
 
 export interface CliOptions {
   command: Command;
-  /** The `.shape` file, as written. */
+  /** The `.shape` file, as written. verdict: the directory of a review. */
   file: string;
-  /** compare: the second `.shape` file, the scene after the change. */
+  /** compare, review: the second `.shape` file, the scene after the change. */
   after?: string;
+  /** review: what the scene is for, as the reviewer is told it. */
+  brief?: string;
+  /** review: what the order of the two sheets is made of. */
+  seed?: number;
+  /** review: where the key is written. verdict: the key to unblind with. */
+  key?: string;
+  /** verdict: the sheet the reviewer chose. */
+  pick?: "A" | "B";
+  /** verdict: why, in the reviewer's words. */
+  reason?: string;
   /** storyboard, compare, analyze-motion: how many frames, without --times. */
   frames?: number;
-  /** storyboard, compare: the tiles in a row of the sheet. */
+  /** storyboard, compare, review: the tiles in a row of a sheet. */
   columns?: number;
   /** analyze-motion: the named object the report is about. */
   subject?: string;
@@ -91,6 +117,9 @@ Usage:
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
   mulmo3d analyze-motion scene.shape [--frames 16] [--subject NAME] [--json]
+  mulmo3d review before.shape after.shape --brief "…" --key key.json -o pair
+  mulmo3d verdict pair --pick A --reason "…"
+  mulmo3d verdict pair --key key.json [--json]
   mulmo3d search "ocean waves" [--kind shape|shader] [--category nature] [--json]
   mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
@@ -125,6 +154,18 @@ Commands:
           Inspect the frames of the motion (16 by default) and report what
           moves in the picture between them, apart from its cuts: of every
           named object, or of --subject.
+  review  Prepare a blind pair for a reviewer who has seen neither script:
+          a directory with A.png and B.png (each scene's storyboard, at the
+          same times) and review.json (the brief and the question). Which of
+          the two is the scene after the change is decided by --seed (one is
+          drawn where none is given) and written only in the --key file,
+          with the seed: keep that file from the reviewer. Nothing in the
+          directory tells before from after. No model is called: the
+          reviewer is the host's own agent, or a person.
+  verdict Record the reviewer's answer in the review's directory, as
+          verdict.json: --pick A or B, and --reason. With --key, say which
+          scene the recorded pick was, before or after: only once there is
+          an answer.
   search  List published parts (shapes and shaders) that match a query, each
           with its exact version, from share.mulmocast.com.
   fetch   Get one part by its exact version and keep it in the local cache:
@@ -144,17 +185,26 @@ Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
-                       storyboard, compare, analyze-motion: of one frame of
-                       the sheet (default 384 x 216, at least 128 x 72, at
+                       storyboard, compare, analyze-motion, review: of one
+                       frame of the sheet (default 384 x 216, at least 128 x 72, at
                        most 2048 a side). All their frames together are at
                        most 12,000,000 pixels, and a sheet 16,000,000.
-  --frames <count>     storyboard, compare, analyze-motion: how many frames
-                       of the motion, 2 to 32.
+  --frames <count>     storyboard, compare, analyze-motion, review: how many
+                       frames of the motion, 2 to 32.
   --times <a,b,…>      The times to draw, in seconds. storyboard, compare,
-                       analyze-motion: 1 to 32 of them, each later than the
-                       one before, in place of --frames.
-  --columns <count>    storyboard, compare: the frames (compare: the pairs)
-                       in a row of the sheet (default 3, compare 1).
+                       analyze-motion, review: 1 to 32 of them, each later
+                       than the one before, in place of --frames.
+  --columns <count>    storyboard, compare, review: the frames (compare: the
+                       pairs) in a row of the sheet (default 3, compare 1).
+  --brief <text>       review: what the scene is for, as the reviewer reads
+                       it. Leave the change, and both file names, out of it.
+  --seed <number>      review: a whole number from 0 to 4294967295 that
+                       decides the order: the same seed, the same pair.
+  --key <file.json>    review: where the seed and the order are written,
+                       outside the pair's directory. verdict: that file, to
+                       unblind the recorded answer.
+  --pick <A|B>         verdict: the sheet that serves the brief better.
+  --reason <text>      verdict: why, in the reviewer's words.
   --subject <name>     analyze-motion: the named object to report.
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
   --terrain <file.zip> A local terrain ZIP (height.f32, surface.u8 and
@@ -173,7 +223,8 @@ Options:
                        render --pass depth: the depths the greys are spread
                        between, so the frames of --times share one scale.
   --json               check, inspect, benchmark, storyboard, compare,
-                       analyze-motion, doctor, search, fetch: answer as JSON.
+                       analyze-motion, review, verdict, doctor, search,
+                       fetch: answer as JSON.
   --offline            Ask nothing of the network: an imported part must be
                        in the cache already (mulmo3d fetch), and search fails.
   -h, --help           Show this help.
@@ -184,8 +235,9 @@ in MULMO3D_CACHE_DIR, or this user's cache directory. A terrain part's survey
 (a ZIP) is fetched and kept with it. A script with no import asks nothing of
 the network, and --offline never does.
 
-check and audio need nothing but Node 22 or later. render, inspect, movie,
-storyboard, compare, analyze-motion and benchmark's frames need Puppeteer 25 and a browser: mulmo3d setup --install
+check, audio and verdict need nothing but Node 22 or later. render, inspect,
+movie, storyboard, compare, analyze-motion, review and benchmark's frames
+need Puppeteer 25 and a browser: mulmo3d setup --install
 installs both (see setup above). movie also needs ffmpeg on the PATH,
 installed by hand. A video file is an export: run movie only when one is
 explicitly asked for, and look at a scene with render, and at its motion with
@@ -198,25 +250,30 @@ is missing.
 
 /** Which options take a value, and which commands take each. */
 const VALUED: Record<string, readonly Command[]> = {
-  output: ["render", "movie", "audio", ...SHEETS],
+  output: ["render", "movie", "audio", ...SHEETS, "review"],
   time: ["render", "inspect"],
   times: ["render", "benchmark", ...REVIEWS],
   frames: REVIEWS,
-  columns: SHEETS,
+  columns: [...SHEETS, "review"],
   subject: ["analyze-motion"],
+  brief: ["review"],
+  seed: ["review"],
+  key: ["review", "verdict"],
+  pick: ["verdict"],
+  reason: ["verdict"],
   fps: ["movie"],
   start: ["movie", "audio"],
   end: ["movie", "audio"],
   width: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
   height: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
-  fonts: COMMANDS,
-  terrain: COMMANDS,
+  fonts: SCENES,
+  terrain: SCENES,
   pass: ["render"],
   "depth-range": ["render"],
 };
 const FLAGS: Record<string, readonly Command[]> = {
-  json: ["check", "inspect", "benchmark", ...REVIEWS],
-  offline: COMMANDS,
+  json: ["check", "inspect", "benchmark", ...REVIEWS, "verdict"],
+  offline: SCENES,
 };
 
 /** The longest motion the engine plays, in seconds. */
@@ -382,17 +439,21 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     files.push(word);
   }
   const [file, second, third] = files;
-  const pair = command === "compare";
+  const pair = command === "compare" || command === "review";
   if (file === undefined || file === "-")
-    throw new UsageError(`${command} needs a .shape file`);
+    throw new UsageError(
+      command === "verdict"
+        ? "verdict needs the directory of a review: verdict pair --pick A"
+        : `${command} needs a .shape file`,
+    );
   if (pair && (second === undefined || second === "-"))
     throw new UsageError(
-      "compare needs two .shape files: compare before.shape after.shape",
+      `${command} needs two .shape files: ${command} before.shape after.shape`,
     );
   const extra = pair ? third : second;
   if (extra !== undefined)
     throw new UsageError(
-      `${command} takes ${pair ? "two files" : "one file"}, not "${extra}" too`,
+      `${command} takes ${pair ? "two files" : command === "verdict" ? "one directory" : "one file"}, not "${extra}" too`,
     );
 
   const text = (name: string): string | undefined => values.get(name);
@@ -536,26 +597,82 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
           : countOf("frames", frames, 2, MOST_REVIEW_FRAMES);
     }
     const sheet = SHEETS.includes(command);
-    if (sheet) {
+    const blind = command === "review";
+    if (sheet || blind) {
       const columns = text("columns");
       options.columns =
         columns === undefined
-          ? pair
+          ? command === "compare"
             ? 1
             : 3
           : countOf("columns", columns, 1, MOST_COLUMNS);
-      if (!/\.png$/i.test(out ?? ""))
+      if (sheet && !/\.png$/i.test(out ?? ""))
         throw new UsageError(`${command} writes a .png file: -o sheet.png`);
     }
     const subject = text("subject");
     if (subject !== undefined) options.subject = subject;
+    const count = options.times?.length ?? (options.frames as number);
+    // review draws the frames of two scripts, and each on a sheet of its own.
+    if (blind) checkReviewSize(count, 2, options.width, options.height);
     checkReviewSize(
-      options.times?.length ?? (options.frames as number),
-      pair ? 2 : 1,
+      count,
+      pair && !blind ? 2 : 1,
       options.width,
       options.height,
       options.columns,
     );
+  }
+  const wordsOf = (name: string): string | undefined => {
+    const given = text(name);
+    if (given === undefined) return undefined;
+    const words = given.trim();
+    if (words === "") throw new UsageError(`--${name} needs words`);
+    if (words.length > MOST_WORDS)
+      throw new UsageError(
+        `--${name} is at most ${MOST_WORDS} characters, not ${words.length}`,
+      );
+    return words;
+  };
+  const keyOf = (): string | undefined => {
+    const key = text("key");
+    if (key !== undefined && !/\.json$/i.test(key))
+      throw new UsageError(`${command} --key is a .json file: --key key.json`);
+    return key;
+  };
+  if (command === "review") {
+    const brief = wordsOf("brief");
+    if (brief === undefined)
+      throw new UsageError(
+        'review needs --brief "…": what the scene is for, as the reviewer reads it',
+      );
+    options.brief = brief;
+    const key = keyOf();
+    if (key === undefined)
+      throw new UsageError(
+        "review needs --key <file.json>: where the order is kept from the reviewer",
+      );
+    options.key = key;
+    const seed = text("seed");
+    if (seed !== undefined) options.seed = countOf("seed", seed, 0, MOST_SEED);
+  }
+  if (command === "verdict") {
+    const pick = text("pick");
+    const reason = wordsOf("reason");
+    const key = keyOf();
+    if (pick !== undefined) {
+      if (pick !== "A" && pick !== "B")
+        throw new UsageError(`--pick is A or B, not "${pick}"`);
+      if (reason === undefined)
+        throw new UsageError('verdict --pick needs --reason "…": why');
+      options.pick = pick;
+      options.reason = reason;
+    } else if (reason !== undefined)
+      throw new UsageError("verdict --reason goes with --pick A or --pick B");
+    else if (key === undefined)
+      throw new UsageError(
+        "verdict needs --pick A or --pick B to record an answer, or --key <file.json> to unblind one",
+      );
+    if (key !== undefined) options.key = key;
   }
   if (command === "audio" && !/\.wav$/i.test(out ?? ""))
     throw new UsageError("audio writes a .wav file: -o audio.wav");
