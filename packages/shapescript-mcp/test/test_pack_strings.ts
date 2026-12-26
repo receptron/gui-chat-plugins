@@ -226,6 +226,20 @@ export default [thing, lazy];`;
     assert.ok(packed.includes("$T.aaa"));
     assert.ok(packed.length < packStrings(source).length);
   });
+  it("packs common member access while preserving receiver, assignments and optional chains", () => {
+    const source = `class A {
+      #importantValue=2;
+      incrementValue(){this.importantValue+=this.#importantValue}
+    }
+    const a=new A();
+    a.importantValue=0;
+    ${"a.incrementValue();".repeat(20)}
+    return [a.importantValue, null?.importantValue, a?.incrementValue()];`;
+    const packed = packStrings(source, { compact: true });
+    assert.ok(!packed.includes("a.incrementValue();"));
+    assert.deepEqual(run(packed), run(source));
+  });
+
   it("takes a name the script does not use", () => {
     const source = `const $S = ["mine"]; return [$S[0], "${LONG}"];`;
     const packed = packStrings(source);

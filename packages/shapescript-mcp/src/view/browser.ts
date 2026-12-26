@@ -49,7 +49,7 @@ export async function browserUrl(shape: Shape): Promise<string> {
   )
     return path;
   const payload = JSON.stringify({
-    ...(draft ? {} : { title, script, source }),
+    ...(draft ? {} : { title, script, source, stream: shape.stream }),
     time,
     camera,
     modelUrl,
@@ -111,6 +111,7 @@ export async function browserModel() {
     title: model.title,
     script: model.script,
     source: model.source,
+    ...(model.stream ? { stream: model.stream } : {}),
     textures,
     modelUrl,
     mapAsset,

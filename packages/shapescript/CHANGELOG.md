@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.44.0
+
+- Draw indexed XYZUV meshes and load M3D1 files with CLI `--geometry`. Embed the data with `check --bundle-geometry`.
+- Switch geometry by camera distance with `lod`. Generate streaming or standalone HTML viewers with `tiles`, including optional camera tracks and explicit `tile-movie` export.
+- Add offline workspace tools for a subset of PLATEAU CityGML, atlas packing and aerial imagery on terrain.
+
 ## 8.43.0
 
 Raise the combined decoded texture budget to 128 MiB. Share validation buffers and release temporary browser canvases after decoding.

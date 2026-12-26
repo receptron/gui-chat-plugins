@@ -105,9 +105,22 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
-the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
-The second compatibility generation uses r44 (`VIEW_URI`) and also reads r43 inline results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r45 (`VIEW_URI`) reads earlier inline and linked results.
+
+A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
+can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
+`&asset=level&level=0` (zero-based). The manifest describes world bounds,
+level distances, script paths and optional validated texture links. Levels
+can share the part's one atlas. Give the far level a plain colour for low memory use.
+
+When every pinned import has a manifest and is placed once without transforms,
+present sends bounds for framing and a stream plan. Camera, light, background
+and postprocess are allowed. The host still resolves public definitions to save the
+draft. The View fetches visible levels and can preload the camera path 2.5 seconds
+ahead. The private playback link uses the same plan for an unchanged expansion.
+File and video downloads in this mode are disabled. Use the standalone CLI tile
+viewer for offline capture. Mixed scenes and transformed instances use ordinary linking.
+
 For a large exact import expansion (over 300,000 JavaScript string units), present can
 send the original source, texture slot assignments and a SHA-256 digest. The View reads
 each distinct pinned public definition once via `GET /api/mulmo3d/parts?ref=…&asset=source`

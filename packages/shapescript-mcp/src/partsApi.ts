@@ -7,6 +7,8 @@
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import {
   getPart,
+  partManifest,
+  levelSource,
   holdsTerrain,
   partTerrainZip,
   searchParts,
@@ -17,7 +19,7 @@ import { sharedViewMap } from "./sharedMap";
 import { readMap, type TextureStore } from "./upload";
 
 /** Where a site answers the catalog. */
-export const PARTS_API = "/api/mulmo3d/parts";
+export { PARTS_API } from "./parts";
 
 /** The longest `query` or `category` read. */
 const MOST_WORDS = 200;
@@ -96,7 +98,9 @@ async function terrainZip(
  *  that part flat, as `get_part` describes it, with its `block` and, for a
  *  textured one, `texture` (a PNG data URL); with `asset=terrain` beside it,
  *  a terrain part's ZIP itself (`application/zip`), which the flat answer
- *  only announces (`terrain: true`); otherwise `{ parts }`, the listed parts
+ *  only announces (`terrain: true`). A static LOD part can also be read as a
+ *  small JSON `asset=manifest` and an independent `asset=level&level=N`
+ *  text script. Without a ref, return `{ parts }`, the listed parts
  *  matching `query`, `kind` and `category` as `search_parts` finds them. A
  *  mistake is `{ error }`: 400 for what was asked, 404 for a part (or a
  *  catalog) that is not available. */
@@ -108,19 +112,41 @@ export async function partsCatalog(
     return refused("The part catalog is read with GET.", 405, { allow: "GET" });
   if (!env.db) return refused("The part catalog is not available.", 404);
   const asked = new URL(request.url).searchParams;
-  for (const name of ["ref", "asset"])
+  for (const name of ["ref", "asset", "level"])
     if (asked.getAll(name).length > 1)
       return refused(`${name} is given once.`, 400);
   const ref = asked.get("ref");
   const asset = asked.get("asset");
-  if (asset !== null && asset !== TERRAIN && asset !== "source")
+  if (
+    asset !== null &&
+    ![TERRAIN, "source", "manifest", "level"].includes(asset)
+  )
     return refused(
-      'asset is "terrain" or "source". Omit it for the part itself.',
+      'asset is "terrain", "source", "manifest" or "level". Omit it for the part itself.',
       400,
     );
   if (asset !== null && ref === null)
     return refused("asset needs ref: an exact part version.", 400);
+  const number = asked.get("level");
+  if (asset === "level" ? !/^[012]$/.test(number ?? "") : number !== null)
+    return refused("Specify level 0, 1 or 2 only with asset=level.", 400);
   try {
+    if ((asset === "manifest" || asset === "level") && ref !== null) {
+      const { part, info } = await getPart(env.db, ref);
+      const manifest = partManifest(ref, part, info.workId);
+      if (!manifest) return refused("No independent levels for " + ref, 404);
+      const cors = { "access-control-allow-origin": "*" };
+      if (asset === "manifest") return answer(manifest, 200, cors);
+      const layer = part.lod?.levels[Number(number)];
+      if (!layer) return refused("Level unavailable", 404);
+      return new Response(levelSource(part.block, layer), {
+        headers: {
+          ...HEADERS,
+          ...cors,
+          "content-type": "text/plain; charset=utf-8",
+        },
+      });
+    }
     if (asset === "source" && ref !== null) {
       const { part, info } = await getPart(env.db, ref);
       return answer({ block: part.block, kind: info.kind }, 200, {

@@ -708,3 +708,11 @@ export type {
   CameraSequenceShot,
   CameraSequenceOptions,
 } from "../movie/cameraShots";
+export {
+  encodeGeometry,
+  decodeGeometry,
+  geometryLiteral,
+} from "../shapescript/binaryGeometry";
+export { bindGeometry } from "../shapescript/parser";
+export { TileStream, type Tile, type TileLevel } from "../display/tileStream";
+export { tileLoader } from "../display/tileLoader";

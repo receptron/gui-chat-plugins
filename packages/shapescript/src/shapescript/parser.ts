@@ -1,3 +1,4 @@
+import { decodeGeometry } from "./binaryGeometry";
 import {
   Token,
   TokenType,
@@ -29,6 +30,7 @@ import {
   Expression,
   ParseError,
   GroupNode,
+  LodNode,
   LoftNode,
   LatheNode,
   FillNode,
@@ -93,6 +95,7 @@ import {
   VrmGazeNode,
   VrmReachNode,
   ShapeProperties,
+  MeshNode,
   ShapePrimitive,
 } from "./types";
 import {
@@ -2102,6 +2105,127 @@ export class Parser {
         token.column,
       );
     return true;
+  }
+
+  // Keep the polygon/value grammar for ordinary meshes, including user
+  // definitions called vertices or faces. Only direct data blocks opt in.
+  private indexedBody(): boolean {
+    let depth = 0;
+    for (let i = this.pos; i < this.tokens.length; i++) {
+      const t = this.at(i);
+      if (t.type === TokenType.LBRACE) depth++;
+      else if (t.type === TokenType.RBRACE && --depth === 0) break;
+      else if (
+        depth === 1 &&
+        (i === this.pos + 1 || this.at(i - 1).type === TokenType.NEWLINE) &&
+        t.type === TokenType.IDENTIFIER &&
+        !this.blocks.has(String(t.value))
+      ) {
+        const next = this.at(i + 1).type;
+        if (
+          (t.value === "vertices" || t.value === "faces") &&
+          next === TokenType.LBRACE
+        )
+          return true;
+        if (t.value === "geometry" && next === TokenType.STRING) return true;
+      }
+    }
+    return false;
+  }
+
+  private parseMesh(): MeshNode {
+    if (this.current().type !== TokenType.LBRACE || !this.indexedBody())
+      return { type: "mesh", children: this.parseBlock() };
+    const start = this.expect(TokenType.LBRACE);
+    const properties: ShapeProperties = {};
+    let vertices: number[][] | undefined;
+    let faces: number[][] | undefined;
+    const fail = (t: Token, message: string) =>
+      new ParseError("Indexed mesh: " + message, t.line, t.column);
+    const rows = (count: number) => {
+      this.expect(TokenType.LBRACE);
+      const result: number[][] = [];
+      this.skipNewlines();
+      while (this.current().type !== TokenType.RBRACE) {
+        const first = this.current();
+        const row: number[] = [];
+        for (let i = 0; i < count; i++) {
+          const negative = this.current().type === TokenType.MINUS;
+          if (negative) this.advance();
+          if (this.current().type !== TokenType.NUMBER)
+            throw fail(
+              first,
+              count === 5
+                ? "expected X Y Z U V"
+                : "expected three vertex indices",
+            );
+          row.push((negative ? -1 : 1) * Number(this.advance().value));
+        }
+        if (count === 3 && row.some((v) => !Number.isInteger(v) || v < 0))
+          throw fail(first, "indices must be nonnegative integers");
+        this.expectEndOfStatement();
+        result.push(row);
+        this.skipNewlines();
+      }
+      this.advance();
+      return result;
+    };
+    this.scoped(() => {
+      while (true) {
+        Object.assign(properties, this.parseProperties());
+        const t = this.current();
+        if (t.type === TokenType.RBRACE) break;
+        if (this.isWord(t, "geometry")) {
+          if (vertices || faces)
+            throw fail(t, "geometry and inline data are exclusive");
+          this.advance();
+          const value = this.expect(TokenType.STRING);
+          try {
+            ({ vertices, faces } = decodeGeometry(String(value.value)));
+          } catch (error) {
+            throw fail(
+              t,
+              error instanceof Error ? error.message : String(error),
+            );
+          }
+        } else if (this.isWord(t, "vertices")) {
+          if (vertices) throw fail(t, "duplicate vertices");
+          this.advance();
+          vertices = rows(5);
+        } else if (this.isWord(t, "faces")) {
+          if (faces) throw fail(t, "duplicate faces");
+          this.advance();
+          faces = rows(3);
+        } else
+          throw fail(
+            t,
+            "expected vertices and faces or geometry, without polygons",
+          );
+        this.expectEndOfStatement();
+        this.skipNewlines();
+      }
+    });
+    this.expect(TokenType.RBRACE);
+    if (!vertices || vertices.length < 3 || !faces?.length)
+      throw fail(start, "expected at least three vertices and one face");
+    for (const row of vertices) {
+      if (row.some((v) => !Number.isFinite(Math.fround(v))))
+        throw fail(start, "coordinates must be finite float32 values");
+      if (row.slice(3).some((v) => v < 0 || v > 1))
+        throw fail(start, "UV coordinates must be in 0..1");
+    }
+    const count = vertices.length;
+    for (const face of faces) {
+      if (face.some((v) => !Number.isInteger(v) || v < 0 || v >= count))
+        throw fail(start, "vertex index out of range (0.." + (count - 1) + ")");
+      if (face[0] === face[1] || face[1] === face[2] || face[0] === face[2])
+        throw fail(start, "a face needs three distinct indices");
+    }
+    return {
+      type: "mesh",
+      children: [],
+      indexed: { vertices, faces, properties },
+    };
   }
 
   private parseShape(primitive: ShapePrimitive): ShapeNode {
@@ -4640,6 +4764,33 @@ export class Parser {
         : name === "font"
           ? "font"
           : undefined;
+  }
+
+  /** Camera-distance alternatives, each scoped like a group. */
+  private parseLod(): LodNode {
+    const { line } = this.advance();
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const children: GroupNode[] = [];
+    const distances: Expression[] = [];
+    for (const level of ["near", "medium", "far"]) {
+      const token = this.current();
+      if (level === "medium" && this.isWord(token, "far")) continue;
+      if (!this.isWord(token, level))
+        throw new ParseError(
+          "lod needs near distance { … }, optional medium distance { … }, then far { … }",
+          token.line,
+          token.column,
+        );
+      this.advance();
+      if (level !== "far") distances.push(this.parseExpression());
+      this.expect(TokenType.LBRACE);
+      children.push({ type: "group", children: this.parseBlockContents() });
+      this.expect(TokenType.RBRACE);
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return { type: "lod", line, children, distances };
   }
 
   private parseGroup(): GroupNode {
@@ -7515,6 +7666,12 @@ export class Parser {
       this.advance();
       return this.parseDefine(token.value === "export" ? "export" : "import");
     }
+    if (
+      this.isWord(token, "lod") &&
+      this.peek().type === TokenType.LBRACE &&
+      !this.blocks.has("lod")
+    )
+      return this.parseLod();
     type CSGOperation =
       "union" | "difference" | "intersection" | "xor" | "stencil";
     type BuilderType =
@@ -7655,7 +7812,7 @@ export class Parser {
 
       case TokenType.MESH:
         this.advance();
-        return { type: "mesh", children: this.parseBlock() };
+        return this.parseMesh();
 
       case TokenType.TEXT:
         return this.parseText();
@@ -8332,5 +8489,38 @@ export function linkParts(
       block;
     cursor = end;
   }
+  return result + source.slice(cursor);
+}
+
+/** Embed only explicit geometry slots, never filenames in comments, shader
+ * strings or unrelated properties. No file access is implied by the scene. */
+export function bindGeometry(
+  source: string,
+  slots: ReadonlyMap<string, string>,
+  maxChars = Infinity,
+) {
+  const { tokens, at } = partTokens(source);
+  let cursor = 0,
+    result = "";
+  for (const [i, t] of tokens.entries()) {
+    if (
+      t.type !== TokenType.STRING ||
+      tokens[i - 1]?.value !== "geometry" ||
+      tokens[i - 1]?.type === TokenType.STRING
+    )
+      continue;
+    const name = String(t.value);
+    const data = slots.get(name);
+    if (data === undefined) continue;
+    const pos = at(t);
+    if (!source.startsWith('"' + name + '"', pos))
+      throw Error("Use a literal geometry slot name");
+    if (result.length + pos - cursor + data.length + 2 > maxChars)
+      throw Error("Geometry expansion exceeds tile budget");
+    result += source.slice(cursor, pos) + JSON.stringify(data);
+    cursor = pos + name.length + 2;
+  }
+  if (result.length + source.length - cursor > maxChars)
+    throw Error("Geometry expansion exceeds tile budget");
   return result + source.slice(cursor);
 }

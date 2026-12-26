@@ -1,6 +1,12 @@
+import { Box3 } from "three";
 import { sharedViewMap } from "./sharedMap";
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import {
+  animationOf,
+  astToThreeJS,
+  disposeObject3D,
+  sceneInfoOf,
+  type SceneNode,
   partDirectives,
   linkParts,
   namespacePartTexture,
@@ -120,6 +126,7 @@ export const partTools = [
   },
 ];
 type Part = {
+  lod?: PublishedLod;
   path: string;
   version: number;
   name: string;
@@ -147,6 +154,153 @@ type Part = {
    *  caller sends, and absent on every record from before. */
   size?: PartSize;
 };
+
+export const PARTS_API = "/api/mulmo3d/parts";
+
+type LevelSlice = {
+  start: number;
+  end: number;
+  until?: number;
+  textured: boolean;
+};
+type PublishedLod = {
+  bounds: [number, number, number, number, number, number];
+  levels: LevelSlice[];
+};
+
+/** Offsets into the published block, not a second copy of the geometry.
+ * The AST already identified one outer lod. Ignore braces in literals and
+ * comments (including nested block comments) when slicing its direct levels. */
+function ranges(block: string) {
+  const result: { start: number; end: number }[] = [];
+  let depth = 0,
+    start = 0,
+    comments = 0;
+  for (let i = 0; i < block.length; i++) {
+    const pair = block.slice(i, i + 2);
+    if (pair === "/*") {
+      comments++;
+      i++;
+      continue;
+    }
+    if (comments) {
+      if (pair === "*/") {
+        comments--;
+        i++;
+      }
+      continue;
+    }
+    if (pair === "//") {
+      i = block.indexOf("\n", i);
+      if (i < 0) break;
+    } else if (block[i] === '"') {
+      while (++i < block.length && block[i] !== '"') if (block[i] === "\\") i++;
+    } else if (block[i] === "{") {
+      if (++depth === 3) start = i;
+    } else if (block[i] === "}" && depth-- === 3)
+      result.push({ start, end: i + 1 });
+  }
+  return result;
+}
+
+export function levelSource(block: string, level: LevelSlice) {
+  return "group " + block.slice(level.start, level.end);
+}
+
+// Optional publication-time optimization only. If an alternative depends on
+// caller state, randomness, motion or other assets, retain ordinary imports.
+function lodMetadata(
+  block: string,
+  body?: SceneNode[],
+): PublishedLod | undefined {
+  const lod = body?.[0];
+  if (
+    lod?.type !== "lod" ||
+    body?.length !== 1 ||
+    /\b(?:rnd|terrain|grass|animate|scatter)\b/.test(block)
+  )
+    return;
+  const slices = ranges(block);
+  if (slices.length !== lod.children.length) return;
+  const levels: LevelSlice[] = [];
+  const box = new Box3();
+  let previous = 0;
+  for (const [index, slice] of slices.entries()) {
+    const threshold = lod.distances[index];
+    if (
+      threshold &&
+      (threshold.type !== "number" || threshold.value <= previous)
+    )
+      return;
+    const level: LevelSlice = { ...slice, textured: false };
+    if (threshold) {
+      level.until = threshold.value;
+      previous = threshold.value;
+    }
+    try {
+      const model = astToThreeJS(parseShapeScript(levelSource(block, level)), {
+        drawTextures: false,
+        textures: {
+          "texture.png": { width: 1, height: 1, data: new Uint8Array(4) },
+        },
+      });
+      try {
+        const info = sceneInfoOf(model);
+        if (
+          animationOf(model)?.duration ||
+          info.warnings.length ||
+          info.textures?.some((n) => n !== "texture.png")
+        )
+          return;
+        level.textured = Boolean(info.textures?.includes("texture.png"));
+        box.expandByObject(model, true);
+      } finally {
+        disposeObject3D(model);
+      }
+    } catch {
+      return;
+    }
+    levels.push(level);
+  }
+  const { min, max } = box;
+  const bounds: PublishedLod["bounds"] = [
+    min.x,
+    min.y,
+    min.z,
+    max.x,
+    max.y,
+    max.z,
+  ];
+  if (box.isEmpty() || !bounds.every(Number.isFinite)) return;
+  return { levels, bounds };
+}
+
+export function partManifest(ref: string, part: Part, workId: string) {
+  const lod = part.lod;
+  if (
+    !lod ||
+    part.terrain ||
+    (!part.textureKey && lod.levels.some((l) => l.textured))
+  )
+    return;
+  return {
+    id: ref,
+    bounds: lod.bounds,
+    levels: lod.levels.map(({ until, textured }, index) => ({
+      ...(until === undefined ? {} : { until }),
+      script:
+        PARTS_API +
+        "?ref=" +
+        encodeURIComponent(ref) +
+        "&asset=level&level=" +
+        index,
+      ...(textured && part.textureKey
+        ? { textureLink: sharedViewMap("", workId, part.textureKey) }
+        : {}),
+    })),
+  };
+}
+
 export type PartSize = [number, number, number];
 /** A size as a build reports one, or nothing: what is kept in a version, and
  *  what is believed of one read back. Anything else is measured again. */
@@ -281,12 +435,74 @@ export async function getPart(db: Database, ref: unknown) {
     },
   };
 }
+type PublicTile = NonNullable<ReturnType<typeof partManifest>>;
+export type StreamPlan = {
+  script: string;
+  tiles: PublicTile[];
+  origin: string;
+};
+
+// The cubes preserve framing while the View streams the actual geometry.
+// Stay on the normal path whenever replacing a call might change its meaning.
+function streamPlan(
+  source: string,
+  imports: ReturnType<typeof partDirectives>["imports"],
+  manifests: Map<string, PublicTile>,
+): Omit<StreamPlan, "origin"> | undefined {
+  if (!imports.length || imports.length !== manifests.size) return;
+  const names = new Set(imports.map((i) => i.alias));
+  if (names.size !== imports.length) return;
+  const proxies = new Map<string, string>();
+  for (const [ref, { bounds }] of manifests) {
+    const [x, y, z, X, Y, Z] = bounds;
+    const size = [X - x, Y - y, Z - z].map((d) => Math.max(d, 1e-6));
+    const position = [(x + X) / 2, (y + Y) / 2, (z + Z) / 2];
+    if (![...size, ...position].every(Number.isFinite)) return;
+    proxies.set(
+      ref,
+      '{ cube {\n name "__mulmoTileProxy"\n opacity 0\n position ' +
+        position.join(" ") +
+        "\n size " +
+        size.join(" ") +
+        "\n} }",
+    );
+  }
+  const script = linkParts(source, proxies);
+  let declarations = 0;
+  try {
+    for (const node of parseShapeScript(script)) {
+      switch (node.type) {
+        case "camera":
+        case "light":
+        case "background":
+        case "postprocess":
+          break;
+        case "define":
+          if (node.part !== "import" || !names.has(node.name)) return;
+          declarations++;
+          break;
+        case "customShape":
+          if (Object.keys(node.properties).length || !names.delete(node.name))
+            return;
+          break;
+        default:
+          return;
+      }
+    }
+  } catch {
+    return;
+  }
+  if (names.size || declarations !== imports.length) return;
+  return { script, tiles: Array.from(manifests.values()) };
+}
+
 export async function resolveParts(
   db: Database,
   source: string,
   reserved: ReadonlySet<string> = new Set(),
 ) {
   const imports = partDirectives(source).imports;
+  const manifests = new Map<string, PublicTile>();
   const parts = new Map<string, string>();
   // The refs read as a generator (`describe`): each stays one under its alias.
   const generators = new Set<string>();
@@ -300,6 +516,8 @@ export async function resolveParts(
     let block = parts.get(ref);
     if (!block) {
       const { part, info } = await getPart(db, ref);
+      const manifest = partManifest(ref, part, info.workId);
+      if (manifest) manifests.set(ref, manifest);
       block = part.block;
       if (info.kind === "generator") generators.add(ref);
       if (holdsTerrain(part)) {
@@ -341,6 +559,7 @@ export async function resolveParts(
       : "";
   const image = images.size === 1 ? images.get("texture.png") : undefined;
   return {
+    stream: reserved.size ? undefined : streamPlan(source, imports, manifests),
     layout: { prefix, slots: renamed },
     script: prefix + linkParts(source, parts, generators),
     image,
@@ -480,9 +699,14 @@ export async function preparePart(
       "Part name in use. Update the original work or rename the export.",
     );
   if (last && last.version >= 99999) throw Error("Part version limit reached");
+  const lod =
+    shader || generator || node.options?.length
+      ? undefined
+      : lodMetadata(block, node.body);
   return {
     path,
     version: (last?.version ?? 0) + 1,
+    ...(lod ? { lod } : {}),
     name,
     category: category.trim(),
     tags: tags.map((t) => t.trim()),
@@ -509,14 +733,27 @@ export async function draftPartMaps(
   origin: string,
   source: string,
   script: string,
-): Promise<Record<string, string> | undefined> {
-  const { image, images } = await resolveParts(db, source, draftNames(script));
+): Promise<
+  | { partMaps: Record<string, string> }
+  | { script: string; stream: StreamPlan }
+  | undefined
+> {
+  const {
+    image,
+    images,
+    stream,
+    script: expanded,
+  } = await resolveParts(db, source, draftNames(script));
+  if (stream && expanded === script)
+    return { script: stream.script, stream: { ...stream, origin } };
   if (image) images.set("texture.png", image);
   if (!images.size) return;
-  return Object.fromEntries(
-    [...images].map(([slot, x]) => [
-      slot,
-      sharedViewMap(origin, x.id, x.key).url,
-    ]),
-  );
+  return {
+    partMaps: Object.fromEntries(
+      [...images].map(([slot, x]) => [
+        slot,
+        sharedViewMap(origin, x.id, x.key).url,
+      ]),
+    ),
+  };
 }

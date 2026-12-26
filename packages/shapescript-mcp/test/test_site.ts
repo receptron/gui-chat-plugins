@@ -5973,3 +5973,79 @@ async function readSharedMaps(
   });
   return { maps, fetched };
 }
+
+it("publishes a bundled M3D1 façade, its atlas and LOD, then links a pinned copy", async () => {
+  const { encodeGeometry, geometryLiteral } =
+    await import("@gui-chat-plugin/shapescript");
+  const data = geometryLiteral(
+    encodeGeometry(
+      [
+        [0, 0, 0, 0, 0],
+        [2, 0, 0, 1, 0],
+        [0, 3, 0, 0, 1],
+      ],
+      [[0, 1, 2]],
+    ),
+  );
+  const script = `export define Facade {
+ lod {
+  near 50 {
+   mesh {
+    texture "texture.png"
+    geometry "${data}"
+   }
+  }
+  medium 100 { cube { size 2 3 .05 } }
+  far {}
+ }
+}
+Facade`;
+  const user = await member();
+  user.env.textureStore = memoryStore();
+  const me = callsAs(user);
+  const textures = [
+    {
+      name: "texture.png",
+      data: Buffer.from(
+        await encodePng(new Uint8Array(32).fill(255), 4, 2, 4),
+      ).toString("base64"),
+    },
+  ];
+  const result = fine(await sharingAs(me)(script, "Facade", { textures }));
+  const ref = result.structuredContent?.partRef;
+  assert.equal(ref, "Alice_3D/facade@1.0");
+  const part = fine(await me("get_part", { ref }));
+  assert.equal(part.structuredContent?.kind, "shape");
+  const response = await partsCatalog(
+    new Request(
+      `${ORIGIN}${PARTS_API}?asset=source&ref=${encodeURIComponent(ref)}`,
+    ),
+    user.env,
+  );
+  assert.ok(
+    ((await response.json()) as { block: string }).block.includes(data),
+  );
+  const shown = fine(
+    await me(PRESENT_TOOL, {
+      title: "Street",
+      script: `import "${ref}" as Wall\nWall`,
+    }),
+  );
+  assert.equal(shown.structuredContent?.streamedParts, 1);
+  assert.ok(!JSON.stringify(shown).includes(data));
+  const { stream } = shown._meta?.shape as {
+    stream: import("../src/parts").StreamPlan;
+  };
+  const near = stream.tiles[0]?.levels[0];
+  assert.ok(near);
+  assert.equal(near.textureLink?.width, 4);
+  const selected = await partsCatalog(
+    new Request(new URL(near.script, stream.origin)),
+    user.env,
+  );
+  assert.ok((await selected.text()).includes(data));
+  const replay = fine(
+    await me(PRESENT_TOOL, { draft: shown.structuredContent?.draft }),
+  );
+  assert.equal(replay.structuredContent?.streamedParts, 1);
+});

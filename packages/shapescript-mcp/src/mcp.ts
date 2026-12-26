@@ -218,7 +218,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.30.0";
+export const SERVER_VERSION = "0.31.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -249,11 +249,11 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r44.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r45.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
-    { length: 42 },
-    (_, i) => `ui://shapescript/view-0.18.0-r${43 - i}.html`,
+    { length: 43 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${44 - i}.html`,
   ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
@@ -1241,6 +1241,7 @@ function toolsOf(env: McpEnv): unknown[] {
 /** What a call is made with: the deployment, the request it came in, and who
  *  is signed in through the host that calls. */
 type Calling = {
+  stream?: import("./parts").StreamPlan | undefined;
   source?: string;
   env: McpEnv;
   request: Request;
@@ -2616,6 +2617,16 @@ async function dispatch(
 ): Promise<ToolResult> {
   try {
     const site = sharingOf(calling.env);
+    const origin = calling.env.textureStore?.origin;
+    // Stream only validated, standalone pinned placements with no caller files.
+    const streaming =
+      name === PRESENT_TOOL &&
+      origin?.startsWith("https://") &&
+      !calling.env.glb &&
+      args.textures == null &&
+      args.textureImage == null &&
+      args.yomi === undefined &&
+      !surfaces(args).size;
     if (name === PRESENT_TOOL && args.draft !== undefined) {
       const { env, user, request } = calling;
       if (!site || !signsIn(env))
@@ -2636,17 +2647,22 @@ async function dispatch(
       if (typeof loaded === "string") return failed(loaded);
       // Replay the saved expansion, including pinned avatars and speech.
       // Only consult the original imports for a published texture reference.
-      if (loaded.source && importsFile(loaded.script)) {
-        const { image, terrain, images, script, layout } = await resolveParts(
-          site.db,
-          loaded.source,
-          draftNames(loaded.script),
-        );
+      if (
+        loaded.source &&
+        (importsFile(loaded.script) || /\blod\s*\{/.test(loaded.script))
+      ) {
+        const { image, terrain, images, script, layout, stream } =
+          await resolveParts(site.db, loaded.source, draftNames(loaded.script));
         if (script === loaded.script)
-          calling = { ...calling, linked: { script, layout } };
-        if (images.size)
+          calling = {
+            ...calling,
+            linked: { script, layout },
+            stream:
+              streaming && stream && origin ? { ...stream, origin } : undefined,
+          };
+        if (!calling.stream && images.size)
           calling = { ...calling, imported: await loadMaps(env, images) };
-        if (image)
+        if (!calling.stream && image)
           calling = {
             ...calling,
             uploaded: await importedImage(env, image, args),
@@ -2696,17 +2712,19 @@ async function dispatch(
       new TextEncoder().encode(args.script).length <= MOST_SCRIPT_BYTES &&
       site
     ) {
-      const { script, image, terrain, images, layout } = await resolveParts(
-        site.db,
-        args.script,
-        reservedNames(args),
-      );
+      const { script, image, terrain, images, layout, stream } =
+        await resolveParts(site.db, args.script, reservedNames(args));
       if (name === PRESENT_TOOL && args.script === calling.source)
-        calling = { ...calling, linked: { script, layout } };
-      if (images.size)
+        calling = {
+          ...calling,
+          linked: { script, layout },
+          stream:
+            streaming && stream && origin ? { ...stream, origin } : undefined,
+        };
+      if (!calling.stream && images.size)
         calling = { ...calling, imported: await loadMaps(calling.env, images) };
       args = { ...args, script };
-      if (image)
+      if (!calling.stream && image)
         calling = {
           ...calling,
           uploaded: await importedImage(calling.env, image, args),
@@ -3710,7 +3728,7 @@ async function present(
   // anything is sent to be said.
   const read = standsAlone(args, calling, sent)
     ? readPresentation(
-        args.script,
+        calling.stream?.script ?? args.script,
         args.time,
         !!source && source !== args.script,
       )
@@ -3784,7 +3802,11 @@ async function present(
   // Only relink exact expansions. Speech and avatar rewrites must survive.
   const linked = calling.linked;
   const origin = env.textureStore?.origin;
-  if (
+  if (calling.stream) {
+    meta.shape.script = calling.stream.script;
+    meta.shape.stream = calling.stream;
+    withSource(meta, source);
+  } else if (
     linked &&
     source &&
     origin?.startsWith("https://") &&
@@ -3872,6 +3894,18 @@ async function present(
     : "";
   // Of a script that was not built, only that it was sent, and what builds
   // one: no report, no warning and no picture is claimed.
+  if (calling.stream)
+    return text(
+      `${link}Sent "${title}" with ${calling.stream.tiles.length} pinned streaming parts. The View fetches visible levels on demand. No server rendering or confirmation of display. Static mesh downloads are unavailable for this scene.${sharing}`,
+      {
+        structuredContent: {
+          ...told,
+          built: false,
+          streamedParts: calling.stream.tiles.length,
+        },
+        _meta: meta,
+      },
+    );
   if (!built)
     return text(
       `${link}"${title}" was sent to the view as written. Display is not confirmed: there they can turn it, zoom, read its source and download it as USDZ, GLB or STL (a model with a \`vrm\` has no 3D file download). ${MOVIE}${read?.ok && read.time !== undefined ? " If it moves, the view opens paused at the time asked for; they can play it from there." : ""}\nOnly its syntax was read here. It was not built: there is no report, warning or picture of it, and what the view makes of it is not known to you. Do not say it was built, checked or displayed. To have it built and reported (size, warnings, overlaps, motion), call ${CHECK_TOOL} with the same script. Answer in a line, and do not repeat the script.${sound}${sharing}`,

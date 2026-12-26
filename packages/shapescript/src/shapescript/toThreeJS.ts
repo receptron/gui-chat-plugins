@@ -938,12 +938,9 @@ function linePlaceReader(
     return made;
   };
 }
-/** The geometries `sphere` statements built: the one shape whose own texture
- *  coordinates are checked, so the one a texture is laid on by them. A shape
- *  made from a sphere (a boolean's result, a stored value, a mirrored or
- *  deformed one) has a geometry of its own and is not here: its texture is
- *  projected, as any other shape's is. */
-const SPHERES = new WeakSet<THREE.BufferGeometry>();
+/** Direct spheres and indexed meshes have authored UVs. Derived shapes
+ *  such as boolean results still use triplanar projection. */
+const UV_GEOMETRIES = new WeakSet<THREE.BufferGeometry>();
 /** Where a material that is to be textured holds the texture's name while
  *  the script is converted: in its `userData`, which a clone keeps. Taken
  *  out again before the conversion returns. */
@@ -2864,6 +2861,39 @@ export class Converter {
       }
       case "vrm":
         return this.convertVrm(node);
+      case "lod": {
+        // Native THREE.LOD switches during projection, including camera seeks
+        // and CLI renders. Keep the hierarchy intact in the display path.
+        const distances = node.distances.map((d) => this.evaluateNumber(d));
+        if (
+          distances.some(
+            (d, i) => !Number.isFinite(d) || d <= (distances[i - 1] ?? 0),
+          )
+        )
+          throw Error(
+            "lod distances must be finite, positive and strictly increasing",
+          );
+        const lod = new THREE.LOD();
+        try {
+          for (const [i, level] of node.children.entries()) {
+            const contents = this.convertBlock(level);
+            // Shapes can already be in world coordinates, e.g. CityGML.
+            // Anchor at the near geometry's centre, leaving all placements
+            // and any animation tracks in their original coordinate system.
+            const holder = new THREE.Group();
+            holder.add(contents);
+            lod.addLevel(holder, distances[i - 1] ?? 0);
+            if (!i)
+              new THREE.Box3().setFromObject(contents).getCenter(lod.position);
+            holder.position.copy(lod.position).negate();
+            holder.visible = i === 0;
+          }
+          return lod;
+        } catch (error) {
+          disposeObject3D(lod);
+          throw error;
+        }
+      }
       case "group":
         return this.convertBlock(node);
       case "detail":
@@ -6182,7 +6212,7 @@ export class Converter {
         undefined,
         share,
       );
-      if (node.primitive === "sphere") SPHERES.add(mesh.geometry);
+      if (node.primitive === "sphere") UV_GEOMETRIES.add(mesh.geometry);
       if (node.primitive === "cube") {
         const { width, height, depth } = (mesh.geometry as THREE.BoxGeometry)
           .parameters;
@@ -6491,6 +6521,33 @@ export class Converter {
   /** `mesh { … }`: every polygon its body produces, and every mesh it builds,
    *  merged into one mesh in the current frame. */
   private convertMesh(node: MeshNode): THREE.Mesh {
+    if (node.indexed) {
+      const { vertices, faces } = node.indexed;
+      // An index stream can reference the same three vertices indefinitely.
+      // Charge the larger count before allocation. makeMesh charges positions.
+      this.chargeEstimate(Math.max(vertices.length, faces.length * 3));
+      this.chargeAllocated(Math.max(0, faces.length * 3 - vertices.length));
+      const geometry = new THREE.BufferGeometry();
+      const position = new THREE.BufferAttribute(
+        new Float32Array(vertices.length * 3),
+        3,
+      );
+      const uv = new THREE.BufferAttribute(
+        new Float32Array(vertices.length * 2),
+        2,
+      );
+      for (const [i, row] of vertices.entries()) {
+        position.setXYZ(i, row[0] ?? 0, row[1] ?? 0, row[2] ?? 0);
+        uv.setXY(i, row[3] ?? 0, row[4] ?? 0);
+      }
+      geometry.setAttribute("position", position);
+      geometry.setAttribute("uv", uv);
+      geometry.setIndex(faces.flat());
+      geometry.computeVertexNormals();
+      UV_GEOMETRIES.add(geometry);
+      return this.finishMesh(geometry, node.indexed);
+    }
+
     const { captured, geometries } = this.buildScratch(node.children);
     const polygons = flattenShapeValues(captured).filter(
       (value): value is PolygonValue => value.kind === "polygon",
@@ -7201,7 +7258,7 @@ export class Converter {
         const before = asked.get(standard);
         const here = !mesh.geometry.hasAttribute("normal")
           ? null
-          : !Array.isArray(mesh.material) && SPHERES.has(mesh.geometry)
+          : !Array.isArray(mesh.material) && UV_GEOMETRIES.has(mesh.geometry)
             ? "uv"
             : "triplanar";
         asked.set(

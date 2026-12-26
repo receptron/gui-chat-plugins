@@ -107,6 +107,8 @@ export interface CliOptions {
   fonts?: string;
   /** A local terrain ZIP, for a script's own `terrain` block. */
   terrain?: string;
+  geometries?: Record<string, string>;
+  bundleGeometry?: string;
   textures?: Record<string, string>;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
@@ -118,6 +120,8 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 
 Usage:
   mulmo3d check scene.shape [--json]
+  mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
+  mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d render scene.shape --time 1 -o frame.png
   mulmo3d render scene.shape --times 0,1,2 -o frames
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
@@ -246,6 +250,8 @@ Options:
   --reason <text>      verdict: why, in the reviewer's words.
   --subject <name>     analyze-motion: the named object to report.
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
+  --geometry NAME=PATH  Supply a named M3D1 binary mesh, repeatable.
+  --bundle-geometry FILE  check only: save a portable script with local meshes embedded.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
                        Repeat for different names. Each PNG is at most 4 MB,
                        2048 per side and 3 million pixels. The 128 MiB decoded
@@ -324,6 +330,8 @@ const VALUED: Record<string, readonly Command[]> = {
   height: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
   fonts: SCENES,
   terrain: SCENES,
+  geometry: SCENES,
+  "bundle-geometry": ["check"],
   texture: SCENES,
   pass: ["render"],
   "depth-range": ["render"],
@@ -467,6 +475,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     );
   const values = new Map<string, string>();
   const flags = new Set<string>();
+  const geometries = new Map<string, string>();
   const textures = new Map<string, string>();
   const files: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -489,7 +498,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       const value = inline ?? rest[++i];
       if (value === undefined || value === "")
         throw new UsageError(`--${name} needs a value`);
-      if (name === "texture") {
+      if (name === "texture" || name === "geometry") {
+        const slots = name === "texture" ? textures : geometries;
         const split = value.indexOf("="),
           slot = value.slice(0, split);
         if (
@@ -498,11 +508,13 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
           !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(slot)
         )
           throw new UsageError(
-            "--texture needs NAME=PATH (a name of up to 64 letters, digits, spaces, . _ - starting with a letter or digit)",
+            "--" +
+              name +
+              " needs NAME=PATH (a name of up to 64 letters, digits, spaces, . _ - starting with a letter or digit)",
           );
-        if (textures.has(slot))
-          throw new UsageError("--texture " + slot + " is given twice");
-        textures.set(slot, value.slice(split + 1));
+        if (slots.has(slot))
+          throw new UsageError("--" + name + " " + slot + " is given twice");
+        slots.set(slot, value.slice(split + 1));
       } else values.set(name, value);
       continue;
     }
@@ -556,6 +568,13 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   };
   const review = REVIEWS.includes(command);
   if (review) [options.width, options.height] = DEFAULT_TILE;
+  if (geometries.size) options.geometries = Object.fromEntries(geometries);
+  const bundle = text("bundle-geometry");
+  if (bundle !== undefined) {
+    if (!geometries.size)
+      throw new UsageError("--bundle-geometry needs --geometry");
+    options.bundleGeometry = bundle;
+  }
   if (textures.size) options.textures = Object.fromEntries(textures);
   const fonts = text("fonts");
   if (fonts !== undefined) options.fonts = fonts;
