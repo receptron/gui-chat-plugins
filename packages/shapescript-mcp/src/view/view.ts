@@ -1,3 +1,4 @@
+import { expandViewImports, type ImportPlan } from "./imports";
 import { loadFonts } from "../fonts";
 import { browserUrl, browserModel } from "./browser";
 import { dismissPublish, publishDialog } from "./publish";
@@ -128,7 +129,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.29.0" },
+  { name: "shapescript-view", version: "0.30.0" },
   {},
   { autoResize: true },
 );
@@ -1504,6 +1505,8 @@ async function fetchGlb(url: string) {
   return loadModelAsset(new Uint8Array(await r.arrayBuffer()));
 }
 
+// The bridge and the MCP notification can deliver the same result together.
+let linking: { key: string; promise: Promise<string> } | undefined;
 function displayResult(value: unknown, source = "toolresult"): boolean {
   let reason = "invalid-format";
   const shape = shapeIn(value, (code) => {
@@ -1511,6 +1514,30 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
   });
   if (!shape) return false;
   const mine = ++delivery;
+  const { importPlan, ...payload } = value as Shape & {
+    importPlan?: ImportPlan;
+  };
+  if (importPlan) {
+    const key = JSON.stringify([shape.script, importPlan]);
+    if (linking?.key !== key)
+      linking = { key, promise: expandViewImports(shape.script, importPlan) };
+    const pending = linking;
+    if (!shown) say("Loading imported parts…");
+    void pending.promise.then(
+      (script) => {
+        if (mine === delivery)
+          displayResult({ ...payload, script, source: shape.script }, source);
+      },
+      (error) => {
+        if (linking === pending) linking = undefined;
+        if (mine !== delivery) return;
+        shown = undefined;
+        asking++;
+        failed(shape, error);
+      },
+    );
+    return true;
+  }
   const url = (value as Shape).modelUrl;
   function ready(next: Shape) {
     if (!url) {

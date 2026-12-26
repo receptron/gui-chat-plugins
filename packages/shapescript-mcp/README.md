@@ -107,7 +107,14 @@ it uses of the client's libraries and with its longer strings deflated in one ta
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
 `resources/read` answer under 2.3 MB, though no host is known to limit it). It fetches nothing but
 the files of avatars and motions, and only for a script that places one ([below](#the-bundled-avatar)).
-The first compatibility generation keeps the deployed r43 address (`VIEW_URI`).
+The second compatibility generation uses r44 (`VIEW_URI`) and also reads r43 inline results.
+For a large exact import expansion (over 300,000 JavaScript string units), present can
+send the original source, texture slot assignments and a SHA-256 digest. The View reads
+each distinct pinned public definition once via `GET /api/mulmo3d/parts?ref=…&asset=source`
+(up to three simultaneous requests), links locally and checks the digest before drawing.
+The endpoint uses the catalog visibility checks and returns only the kind and block.
+The server still validates the scene and saves the full draft. Small scenes and scripts
+rewritten for speech or avatars keep the inline path.
 Package updates and diagnostic `VIEW_REVISION` changes do not change it.
 Keep tool results readable by cached clients. A breaking HTML, JavaScript, CSS or CSP
 change needs a new cache key and a retained reader for the prior generation. A host may retain an older

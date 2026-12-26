@@ -113,12 +113,21 @@ export async function partsCatalog(
       return refused(`${name} is given once.`, 400);
   const ref = asked.get("ref");
   const asset = asked.get("asset");
-  if (asset !== null && asset !== TERRAIN)
-    return refused('asset is "terrain". Omit it for the part itself.', 400);
+  if (asset !== null && asset !== TERRAIN && asset !== "source")
+    return refused(
+      'asset is "terrain" or "source". Omit it for the part itself.',
+      400,
+    );
   if (asset !== null && ref === null)
     return refused("asset needs ref: an exact part version.", 400);
   try {
-    if (asset !== null && ref !== null)
+    if (asset === "source" && ref !== null) {
+      const { part, info } = await getPart(env.db, ref);
+      return answer({ block: part.block, kind: info.kind }, 200, {
+        "access-control-allow-origin": "*",
+      });
+    }
+    if (asset === TERRAIN && ref !== null)
       return await terrainZip({ ...env, db: env.db }, ref);
     if (ref === null) {
       const args: Record<string, string> = {};

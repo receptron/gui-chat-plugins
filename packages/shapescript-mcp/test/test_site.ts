@@ -37,6 +37,7 @@ import {
   loadMapsBundle,
   type MapAsset,
 } from "../src/view/mapFile";
+import { expandViewImports } from "../src/view/imports";
 import { encodePng } from "../src/render";
 
 import {
@@ -4615,9 +4616,10 @@ it("keeps named surface PNGs distinct from presentation through sharing and reop
   await assertSharedMaps(env, shared, opened, expected);
 });
 
-it("presents and shares twelve textured imports whose combined definitions exceed 200 kB", async () => {
+it("presents and shares twelve textured imports whose combined definitions exceed 1 MiB", async () => {
   const user = await member();
-  user.env.textureStore = memoryStore();
+  const store = memoryStore();
+  user.env.textureStore = store;
   const me = callsAs(user);
   const expected: Record<string, number> = {};
   const image = async (n: number) => [
@@ -4632,7 +4634,7 @@ it("presents and shares twelve textured imports whose combined definitions excee
     calls: string[] = [];
   for (const suffix of "ABCDEFGHIJKL") {
     const name = "Block" + suffix;
-    const source = `export define ${name} {\n// ${"x".repeat(23000)}\n cube { texture "texture.png" }\n}\n${name}`;
+    const source = `export define ${name} {\n// ${"x".repeat(105000)}\n cube { texture "texture.png" }\n}\n${name}`;
     const n = imports.length + 1;
     expected["part-" + n + ".png"] = n;
     const ref = fine(
@@ -4655,12 +4657,52 @@ it("presents and shares twelve textured imports whose combined definitions excee
     script: [...imports, ...calls].join("\n"),
   };
   const shown = fine(await me(PRESENT_TOOL, scene));
-  assert.ok(Buffer.byteLength(builtOf(shown)) > 200_000);
+  assert.equal(builtOf(shown), scene.script);
+  assert.ok(Buffer.byteLength(JSON.stringify(shown)) < 32_768);
+  const { importPlan } = shown._meta?.shape as {
+    importPlan: Parameters<typeof expandViewImports>[1];
+  };
+  assert.ok(importPlan);
+  const fetched = new Set<string>();
+  const fetcher: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    assert.equal(url.pathname, PARTS_API);
+    assert.equal(url.searchParams.get("asset"), "source");
+    const ref = url.searchParams.get("ref");
+    assert.ok(ref);
+    fetched.add(ref);
+    const response = await partsCatalog(request, {
+      db: user.db,
+      textureStore: {
+        ...store,
+        shared: async () => {
+          throw Error("Unexpected PNG read");
+        },
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("access-control-allow-origin"), "*");
+    return response;
+  };
+  const expanded = await expandViewImports(scene.script, importPlan, fetcher);
+  assert.equal(fetched.size, imports.length);
+  assert.ok(Buffer.byteLength(expanded) > 1_048_576);
+  await assert.rejects(
+    expandViewImports(scene.script, importPlan, async (input, init) => {
+      const response = await fetcher(input, init);
+      return new Response((await response.text()).replace("xxxx", "yyyy"), {
+        headers: response.headers,
+      });
+    }),
+    /differs from the validated source/,
+  );
   const shared = fine(await me(SHARE_TOOL, { ...scene, acceptLicense: true }));
   const opened = fine(
     await me(SHOW_TOOL, { shape: shared.structuredContent?.id }),
   );
-  assert.equal(builtOf(opened), builtOf(shown));
+  assert.equal(builtOf(shared), expanded);
+  assert.equal(builtOf(opened), expanded);
   await assertSharedMaps(user.env, shared, opened, expected);
 });
 

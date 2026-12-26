@@ -292,6 +292,7 @@ export async function resolveParts(
   const generators = new Set<string>();
   const images = new Map<string, { key: string; id: string }>();
   const slots = new Map<string, string>();
+  const renamed: Record<string, string> = Object.create(null);
   let next = 1;
   let terrain: { key: string; id: string } | undefined;
 
@@ -317,7 +318,10 @@ export async function resolveParts(
           slots.set(part.textureKey, slot);
           images.set(slot, { key: part.textureKey, id: info.workId });
         }
-        if (slot !== "texture.png") block = namespacePartTexture(block, slot);
+        if (slot !== "texture.png") {
+          renamed[ref] = slot;
+          block = namespacePartTexture(block, slot);
+        }
       }
       // (One file is published with a work: a scene of both could be shown
       // and never shared.)
@@ -337,6 +341,7 @@ export async function resolveParts(
       : "";
   const image = images.size === 1 ? images.get("texture.png") : undefined;
   return {
+    layout: { prefix, slots: renamed },
     script: prefix + linkParts(source, parts, generators),
     image,
     terrain,
