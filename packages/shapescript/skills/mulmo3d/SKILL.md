@@ -79,7 +79,11 @@ For example, if you name a particle effect `Sparks`, use `particles Sparks {}` f
 **Surface (8.34.0+).** Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`
 with a direct `return Surface(base, 0.0, vec3(0.0), .35, .8, 1.0);`.
 In order these are linear RGB, signed bump height, additive linear emission (HDR allowed),
-roughness and metallicity (both clamped to 0–1), and coverage (literal 1.0 required).
+roughness and metallicity (both clamped to 0–1), and coverage (literal 1.0 in opaque mode).
+In 8.35.0+, set `coverageMode blend` in the named shader to allow variable coverage.
+The final alpha is opacity times coverage clamped to 0–1. Two blended layers multiply
+their coverage. Transparent surfaces do not write depth. Standard transparency sorting
+and shadow limitations apply. Do not use this for a hard cutout or an exact shadow mask.
 Use `opacity` for uniform transparency. An overlay adds height and emission.
 The uppermost Surface sets roughness and metallicity. A vec3 or vec4 overlay preserves both.
 
@@ -148,6 +152,25 @@ npx --no-install mulmo3d analyze-motion scene.shape --subject hero --json
 All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or `--times 0,1.5,3` (1 to 32 times, in place of `--frames`), `--width` and `--height` of one tile (default 384 by 216), `--terrain`, `--offline`, `--fonts` and `--json`. The two sheets take `--columns N` (default 3 for `storyboard`, 1 for `compare`). They need the same browser as `render`. They write PNG or JSON only: no video, and nothing is published.
 
 Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
+
+### Compare competing shots (8.35.0+)
+
+When framing or lighting is uncertain, keep the subject, seed, timing and action fixed.
+Make two to six versions of the same duration. Change one decision per round.
+Use shared sample times, including the hardest instant for the subject to read.
+
+```bash
+mulmo3d audition wide.shape low.shape high.shape --times 0,2,4 --brief "Enter the city at dusk with the central tower in sight" --key private.json -o takes
+mulmo3d verdict takes --pick C --reason "The tower remains visible above the moving foreground"
+mulmo3d verdict takes --key private.json --json
+```
+
+Give a fresh reviewer only the brief and anonymous sheets inside `takes`.
+Keep the key, input names and scripts private until the choice is recorded.
+The letter and reason above illustrate the format. Record the actual reviewer's decision.
+If no independent reviewer is available, offer the sheets for review and label any self-assessment.
+Keep the selected source. To fix one problem, edit a copy of that shot and compare it
+against the winner with `review`. No step invokes a remote model or renders a movie.
 
 ## Independent review
 

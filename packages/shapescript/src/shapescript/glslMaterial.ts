@@ -118,12 +118,17 @@ vec3 surfaceGlow(vec3 x) {
   return max(vec3(0.0), mix(mix(x, vec3(0.0), isnan(x)), vec3(0.0), isinf(x)));
 }
 `;
+function blendSurface(material: THREE.Material) {
+  material.transparent = true;
+  material.depthWrite = false;
+}
 function surfaceFragment(fragment: string): string {
   return fragment
     .replace("vec4 glslShaded = ", "Surface glslShaded = ")
     .replace(
       GLSL_CLAMP,
-      GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb."),
+      GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb.") +
+        "\ndiffuseColor.a *= surfaceUnit(glslShaded.coverage, 0.0);\n",
     )
     .replace(
       "#include <roughnessmap_fragment>",
@@ -207,7 +212,7 @@ export function noteGlsl(
   source: string,
   params?: GlslParams,
 ): void {
-  sources.set(material, validateGlsl(source));
+  sources.set(material, validateGlsl(source, true));
   if (params) numbers.set(material, params);
 }
 
@@ -228,8 +233,8 @@ export function applyGlsl(
   params?: GlslParams,
   clock: GlslClock = { value: 0 },
 ): void {
-  const shade = validateGlsl(source);
-  const { mode, arity, surface } = glslInfo(shade);
+  const shade = validateGlsl(source, true);
+  const { mode, arity, surface, coverage } = glslInfo(shade);
   if (params && arity < 5)
     throw new Error("glsl: `params` is for a shade of five arguments");
   if (params?.some((each) => !Number.isFinite(Math.fround(each))))
@@ -237,6 +242,7 @@ export function applyGlsl(
   sources.set(material, shade);
   if (params) numbers.set(material, params);
   drawn.add(material);
+  if (coverage) blendSurface(material);
   const more = arity === 5 ? ", glslParams, glslTime" : "";
   const uniforms = arity === 5 ? GLSL_UNIFORMS : "";
   const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
@@ -339,7 +345,7 @@ export function glslOverlayParamsOf(
 
 /** A layer read: validated, and its numbers checked against it. */
 function readLayer(layer: GlslLayer, what: string) {
-  const shade = validateGlsl(layer.source);
+  const shade = validateGlsl(layer.source, true);
   const info = glslInfo(shade);
   if (layer.params && info.arity < 5)
     throw new Error(`${what}: \`params\` is for a shade of five arguments`);
@@ -416,9 +422,14 @@ export function applyGlslOverlay(
   const a = under?.info.surface;
   const b = over.info.surface;
   const surface = a || b;
+  if (under?.info.coverage || over.info.coverage) blendSurface(material);
+  const coverage = [
+    a ? "surfaceUnit(under.coverage, 0.0)" : "1.0",
+    b ? "surfaceUnit(over.coverage, 0.0)" : "1.0",
+  ].join(" * ");
   const top = b ? "over" : "under";
   const result = surface
-    ? `Surface(over.rgb, glslLayerH(under.w) + glslLayerH(over.w), ${a && b ? "surfaceGlow(under.emission) + surfaceGlow(over.emission)" : top + ".emission"}, ${top}.rough, ${top}.metal, 1.0)`
+    ? `Surface(over.rgb, glslLayerH(under.w) + glslLayerH(over.w), ${a && b ? "surfaceGlow(under.emission) + surfaceGlow(over.emission)" : top + ".emission"}, ${top}.rough, ${top}.metal, ${coverage})`
     : "vec4(over.rgb, glslLayerH(under.w) + glslLayerH(over.w))";
   const head = [
     surface ? SURFACE_HEAD : "",

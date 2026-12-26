@@ -1,0 +1,36 @@
+background .008 .02 .05
+camera {
+ position 0 0 4
+ target 0 0 0
+ fov .16
+}
+light { color .4 .55 1 .4 }
+light {
+ orientation 0 .19 .15
+ color 1 .9 .7 1.2
+}
+export define Frost shader {
+ coverageMode blend
+ params 18 .43 .13 0
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   vec3 q = p * params.x;
+   vec3 a = sin(q + sin(q.yzx*1.49));
+   vec3 b = sin(q*3.1 + a.zxy + sin(q.yzx*5.4));
+   float field = .5 + dot(a,vec3(.07,.11,.03)) + dot(b,vec3(.04)) + p.x*.24;
+   float frost = smoothstep(params.y-params.z,params.y+params.z,field);
+   return Surface(vec3(.73,.94,1.0),frost*.003,vec3(.08,.16,.2),.6,.0,frost);
+ }"
+}
+for i in 0 to 6 {
+ sphere {
+  position (i-3)*.47 0 0
+  size .42
+  color .97 .27 .035
+  roughness .32
+ }
+}
+cube {
+ position 0 0 .45
+ size 3 .8 .02
+ material Frost
+}

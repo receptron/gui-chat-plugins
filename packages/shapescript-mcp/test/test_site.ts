@@ -5566,6 +5566,35 @@ it("publishes an imported shader's named variant with pinned credit and standalo
     token,
   );
   assert.equal(imported.structuredContent?.ok, true, wordsOf(imported));
+  const mist = surface
+    .replace("shader {", "shader {\n coverageMode blend")
+    .replace(".8, 1.0)", ".8, .5 + .5 * sin(p.x))");
+  const mistRef = await share(
+    alice,
+    "Mist",
+    `export define Mist ${mist}\nsphere { material Mist }`,
+  );
+  const thin = await share(
+    bob,
+    "ThinMist",
+    `import "${mistRef}" as Veil
+export define ThinMist shader {
+ material Veil
+ params .17 .002 3 .25
+}
+cube { material ThinMist }`,
+  );
+  const variant = await tool(env, "get_part", { ref: thin });
+  const saved = String(variant.structuredContent?.definition);
+  assert.match(saved, /coverageMode blend/);
+  assert.match(partNeeds(saved) ?? "", /8\.35\.0/);
+  const restored = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${thin}" as FogMat\ncube { material FogMat }` },
+    token,
+  );
+  assert.equal(restored.structuredContent?.ok, true, wordsOf(restored));
   const parent = await share(
     alice,
     "WaterBase",

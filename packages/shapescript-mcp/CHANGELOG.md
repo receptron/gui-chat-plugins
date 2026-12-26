@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0
+
+Teach material coverage and local shot auditions. Identify the minimum reader for blended shader parts.
+
 ## 0.20.0
 
 Describe Surface channels and report the minimum reader version for shared Surface shaders.

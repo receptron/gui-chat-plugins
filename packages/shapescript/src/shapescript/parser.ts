@@ -1008,6 +1008,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.refraction) material.refraction = properties.refraction;
   if (properties.toon) material.toon = properties.toon;
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
+  if (properties.coverageMode) material.coverageMode = properties.coverageMode;
   if (properties.params) material.params = properties.params;
   return material;
 }
@@ -1666,7 +1667,8 @@ export class Parser {
     omit?: [Token, Token][],
   ): ShapeProperties {
     const properties: ShapeProperties = {};
-
+    let mode: Token | undefined;
+    let fn: Token | undefined;
     while (
       this.current().type !== TokenType.RBRACE &&
       this.current().type !== TokenType.EOF
@@ -1674,13 +1676,57 @@ export class Parser {
       this.skipNewlines();
       const first = this.current();
       const previous = properties.params;
-      if (!this.parseProperty(properties, glsl)) return properties;
+      // Only named shader definitions collect the ranges omitted from variants.
+      if (omit && this.isWord(first, "coverageMode")) {
+        this.advance();
+        if (mode)
+          throw new ParseError(
+            "Duplicate coverageMode",
+            first.line,
+            first.column,
+          );
+        mode = this.advance();
+        if (
+          (mode.value !== "opaque" && mode.value !== "blend") ||
+          mode.type === TokenType.STRING
+        )
+          throw new ParseError(
+            "coverageMode must be opaque or blend. Cutout is not supported yet.",
+            first.line,
+            first.column,
+          );
+        properties.coverageMode = mode.value;
+      } else if (omit && this.isGlslLine(first)) {
+        if (fn)
+          throw new ParseError(
+            "Duplicate glsl in shader",
+            first.line,
+            first.column,
+          );
+        fn = first;
+        properties.glsl = this.parseGlsl(true);
+      } else if (!this.parseProperty(properties, glsl)) break;
       if (omit && properties.params !== previous)
         omit.push([first, this.current()]);
       this.expectEndOfStatement();
       this.skipNewlines();
     }
 
+    if (omit) {
+      const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (mode && !info?.surface)
+        throw new ParseError(
+          "coverageMode requires a Surface shader",
+          mode.line,
+          mode.column,
+        );
+      if (fn && info?.coverage && mode?.value !== "blend")
+        throw new ParseError(
+          "Surface coverage requires coverageMode blend",
+          fn.line,
+          fn.column,
+        );
+    }
     return properties;
   }
 
@@ -2946,7 +2992,7 @@ export class Parser {
    *  expression: it is validated here, and what is kept is the validated
    *  text, so nothing reaches a shader that was not read as that one
    *  function. Null for `none`. */
-  private parseGlsl(): string | null {
+  private parseGlsl(allowCoverage = false): string | null {
     const word = this.advance(); // consume 'glsl'
     const token = this.current();
     if (this.isWord(token, "none")) {
@@ -2965,7 +3011,7 @@ export class Parser {
       "`glsl` takes one string as written, not an expression: nothing after it",
     );
     try {
-      return validateGlsl(String(token.value));
+      return validateGlsl(String(token.value), allowCoverage);
     } catch (error) {
       // `validateGlsl` names itself (`glsl: …`): said once, not twice.
       const said = error instanceof Error ? error.message : String(error);

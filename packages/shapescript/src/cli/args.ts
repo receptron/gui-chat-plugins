@@ -24,6 +24,7 @@ export const COMMANDS = [
   "compare",
   "analyze-motion",
   "review",
+  "audition",
   "verdict",
 ] as const;
 export type Command = (typeof COMMANDS)[number];
@@ -48,6 +49,7 @@ const REVIEWS: readonly Command[] = [
   "compare",
   "analyze-motion",
   "review",
+  "audition",
 ];
 /** Those that write one sheet, a PNG. (`review` writes two, in a directory.) */
 const SHEETS: readonly Command[] = ["storyboard", "compare"];
@@ -66,14 +68,15 @@ export interface CliOptions {
   file: string;
   /** compare, review: the second `.shape` file, the scene after the change. */
   after?: string;
-  /** review: what the scene is for, as the reviewer is told it. */
+  /** review, audition: what the scene is for, as the reviewer is told it. */
   brief?: string;
   /** review: what the order of the two sheets is made of. */
   seed?: number;
   /** review: where the key is written. verdict: the key to unblind with. */
   key?: string;
   /** verdict: the sheet the reviewer chose. */
-  pick?: "A" | "B";
+  pick?: "A" | "B" | "C" | "D" | "E" | "F";
+  candidates?: string[];
   /** verdict: why, in the reviewer's words. */
   reason?: string;
   /** storyboard, compare, analyze-motion: how many frames, without --times. */
@@ -117,6 +120,7 @@ Usage:
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
   mulmo3d analyze-motion scene.shape [--frames 16] [--subject NAME] [--json]
+  mulmo3d audition a.shape b.shape c.shape --brief "…" --key key.json -o takes
   mulmo3d review before.shape after.shape --brief "…" --key key.json -o pair
   mulmo3d verdict pair --pick A --reason "…"
   mulmo3d verdict pair --key key.json [--json]
@@ -162,8 +166,10 @@ Commands:
           with the seed: keep that file from the reviewer. Nothing in the
           directory tells before from after. No model is called: the
           reviewer is the host's own agent, or a person.
+  audition Compare 2 to 6 anonymous candidates of equal duration at the same
+          times. Use the review options and keep the key outside the directory.
   verdict Record the reviewer's answer in the review's directory, as
-          verdict.json: --pick A or B, and --reason. With --key, say which
+          verdict.json: --pick one sheet letter, and --reason. With --key, say which
           scene the recorded pick was, before or after: only once there is
           an answer.
   search  List published parts (shapes and shaders) that match a query, each
@@ -196,14 +202,14 @@ Options:
                        than the one before, in place of --frames.
   --columns <count>    storyboard, compare, review: the frames (compare: the
                        pairs) in a row of the sheet (default 3, compare 1).
-  --brief <text>       review: what the scene is for, as the reviewer reads
+  --brief <text>       review, audition: what the scene is for, as the reviewer reads
                        it. Leave the change, and both file names, out of it.
-  --seed <number>      review: a whole number from 0 to 4294967295 that
+  --seed <number>      review, audition: a whole number from 0 to 4294967295 that
                        decides the order: the same seed, the same pair.
-  --key <file.json>    review: where the seed and the order are written,
+  --key <file.json>    review, audition: where the seed and the order are written,
                        outside the pair's directory. verdict: that file, to
                        unblind the recorded answer.
-  --pick <A|B>         verdict: the sheet that serves the brief better.
+  --pick <A-F>         verdict: the sheet that serves the brief better.
   --reason <text>      verdict: why, in the reviewer's words.
   --subject <name>     analyze-motion: the named object to report.
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
@@ -250,15 +256,15 @@ is missing.
 
 /** Which options take a value, and which commands take each. */
 const VALUED: Record<string, readonly Command[]> = {
-  output: ["render", "movie", "audio", ...SHEETS, "review"],
+  output: ["render", "movie", "audio", ...SHEETS, "review", "audition"],
   time: ["render", "inspect"],
   times: ["render", "benchmark", ...REVIEWS],
   frames: REVIEWS,
-  columns: [...SHEETS, "review"],
+  columns: [...SHEETS, "review", "audition"],
   subject: ["analyze-motion"],
-  brief: ["review"],
-  seed: ["review"],
-  key: ["review", "verdict"],
+  brief: ["review", "audition"],
+  seed: ["review", "audition"],
+  key: ["review", "audition", "verdict"],
   pick: ["verdict"],
   reason: ["verdict"],
   fps: ["movie"],
@@ -450,7 +456,10 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     throw new UsageError(
       `${command} needs two .shape files: ${command} before.shape after.shape`,
     );
-  const extra = pair ? third : second;
+  const audition = command === "audition";
+  if (audition && (files.length < 2 || files.length > 6 || files.includes("-")))
+    throw new UsageError("audition needs 2 to 6 .shape files");
+  const extra = audition ? undefined : pair ? third : second;
   if (extra !== undefined)
     throw new UsageError(
       `${command} takes ${pair ? "two files" : command === "verdict" ? "one directory" : "one file"}, not "${extra}" too`,
@@ -471,6 +480,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     width: 1280,
     height: 720,
     ...(out === undefined ? {} : { out }),
+    ...(audition ? { candidates: files } : {}),
     ...(pair && second !== undefined ? { after: second } : {}),
   };
   const review = REVIEWS.includes(command);
@@ -597,7 +607,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
           : countOf("frames", frames, 2, MOST_REVIEW_FRAMES);
     }
     const sheet = SHEETS.includes(command);
-    const blind = command === "review";
+    const blind = command === "review" || audition;
     if (sheet || blind) {
       const columns = text("columns");
       options.columns =
@@ -613,7 +623,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     if (subject !== undefined) options.subject = subject;
     const count = options.times?.length ?? (options.frames as number);
     // review draws the frames of two scripts, and each on a sheet of its own.
-    if (blind) checkReviewSize(count, 2, options.width, options.height);
+    if (blind)
+      checkReviewSize(count, files.length, options.width, options.height);
     checkReviewSize(
       count,
       pair && !blind ? 2 : 1,
@@ -639,17 +650,19 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError(`${command} --key is a .json file: --key key.json`);
     return key;
   };
-  if (command === "review") {
+  if (command === "review" || audition) {
     const brief = wordsOf("brief");
     if (brief === undefined)
       throw new UsageError(
-        'review needs --brief "…": what the scene is for, as the reviewer reads it',
+        command +
+          ' needs --brief "…": what the scene is for, as the reviewer reads it',
       );
     options.brief = brief;
     const key = keyOf();
     if (key === undefined)
       throw new UsageError(
-        "review needs --key <file.json>: where the order is kept from the reviewer",
+        command +
+          " needs --key <file.json>: where the order is kept from the reviewer",
       );
     options.key = key;
     const seed = text("seed");
@@ -660,11 +673,13 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     const reason = wordsOf("reason");
     const key = keyOf();
     if (pick !== undefined) {
-      if (pick !== "A" && pick !== "B")
-        throw new UsageError(`--pick is A or B, not "${pick}"`);
+      if (!/^[A-F]$/.test(pick))
+        throw new UsageError(
+          `--pick is A or B for a pair, A through F for an audition, not "${pick}"`,
+        );
       if (reason === undefined)
         throw new UsageError('verdict --pick needs --reason "…": why');
-      options.pick = pick;
+      options.pick = pick as NonNullable<CliOptions["pick"]>;
       options.reason = reason;
     } else if (reason !== undefined)
       throw new UsageError("verdict --reason goes with --pick A or --pick B");

@@ -240,7 +240,7 @@ describe("mulmo3d review, verdict: the command line", () => {
       ],
       [["verdict"], /verdict needs the directory of a review/],
       [["verdict", "pair"], /verdict needs --pick A or --pick B/],
-      [["verdict", "pair", "--pick", "C", "--reason", "x"], /--pick is A or B/],
+      [["verdict", "pair", "--pick", "G", "--reason", "x"], /--pick is A or B/],
       [["verdict", "pair", "--pick", "a", "--reason", "x"], /--pick is A or B/],
       [["verdict", "pair", "--pick", "A"], /--pick needs --reason/],
       [["verdict", "pair", "--reason", "x"], /--reason goes with --pick/],

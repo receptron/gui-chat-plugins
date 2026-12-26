@@ -958,6 +958,7 @@ const GLSL_OVERLAY_KEY = "glslOverlay";
 /** An `overlay` in force: the named shader's function and its own numbers,
  *  and the line that named it, for what can not be drawn under it. */
 interface OverlayState {
+  blend: boolean;
   name: string;
   glsl: string;
   params?: GlslParams | undefined;
@@ -1580,6 +1581,7 @@ type MaterialState = {
   /** A function called for the colour (`glsl "vec3 shade(…) { … }"`), as the
    *  parser validated it. It, a grain and a noise take each other's place. */
   glsl?: string | undefined;
+  blend?: boolean | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
@@ -1760,6 +1762,7 @@ function setNoise(state: MaterialState, noise: Noise | null): void {
 }
 function setGlsl(state: MaterialState, glsl: string | null): void {
   state.glsl = glsl ?? undefined;
+  state.blend = undefined;
   // Another function's numbers mean nothing to this one.
   state.params = undefined;
   if (glsl) state.grain = state.noise = undefined;
@@ -1795,8 +1798,11 @@ function materialKey(state: MaterialState): string {
     state.grain ?? null,
     state.noise ?? null,
     state.glsl ?? null,
+    !!(state.glsl && state.blend),
     state.params ?? null,
-    state.overlay ? [state.overlay.glsl, state.overlay.params ?? null] : null,
+    state.overlay
+      ? [state.overlay.glsl, state.overlay.params ?? null, state.overlay.blend]
+      : null,
     state.refraction ?? null,
     state.presetOpacity ?? null,
     state.toon ?? null,
@@ -7328,6 +7334,7 @@ export class Converter {
     // shape before set of them is not this shape's.
     if (material.glsl !== undefined) {
       setGlsl(state, material.glsl);
+      state.blend = material.coverageMode === "blend";
       state.params = material.params;
     }
     if (material.refraction !== undefined)
@@ -7384,13 +7391,19 @@ export class Converter {
         `\`overlay ${name}\`: \`${name}\` is not a shader — an overlay is a \`define ${name} shader { glsl "…" }\`, or an imported one`,
         spec,
       );
-    const { glsl, params } = value as MaterialValue;
+    const { glsl, params, coverageMode } = value as MaterialValue;
     if (typeof glsl !== "string")
       throw paramsError(
         `\`overlay ${name}\`: \`${name}\` has no \`glsl\` function, and an overlay is one — its colour, roughness and the rest are not laid over a shape`,
         spec,
       );
-    state.overlay = { name, glsl, params, line };
+    state.overlay = {
+      name,
+      glsl,
+      params,
+      line,
+      blend: coverageMode === "blend",
+    };
   }
 
   /** What an overlay can not be laid over, said at the overlay's line: it
@@ -7457,6 +7470,10 @@ export class Converter {
         state.opacity *
         (refraction ? 1 : (state.presetOpacity ?? 1)),
     );
+    const blend =
+      this.drawsAllTextures &&
+      (state.overlay?.blend ||
+        (state.glsl && state.blend && !state.texture && !vertexColors));
     const parameters: THREE.MeshStandardMaterialParameters = {
       // Vertex colours multiply the material colour, so a coloured mesh keeps its own.
       color: vertexColors
@@ -7465,6 +7482,7 @@ export class Converter {
       vertexColors,
       opacity: Math.min(1, opacity),
       transparent: opacity < 1,
+      ...(blend ? { transparent: true, depthWrite: false } : {}),
       ...(state.metallicity === undefined
         ? {}
         : { metalness: Math.min(1, Math.max(0, state.metallicity)) }),
