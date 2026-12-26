@@ -13,6 +13,9 @@
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { production } from "./production";
+import { optimize } from "./optimize";
+import { checkShot } from "./shotEvidence";
 import { tileMovie } from "./tileMovie";
 import { tilePage } from "./tiles";
 import { spawn as spawnProcess } from "node:child_process";
@@ -1231,17 +1234,22 @@ export async function run(
   let options: CliOptions | undefined;
   try {
     const [word] = argv;
-    if (
-      word === "tile-movie" &&
-      !argv.includes("--help") &&
-      !argv.includes("-h")
-    ) {
-      deps.stdout((await tileMovie(argv, deps.cwd)) + "\n");
-      return 0;
-    }
-    if (word === "tiles" && !argv.includes("--help") && !argv.includes("-h")) {
-      deps.stdout((await tilePage(argv, deps.cwd)) + "\n");
-      return 0;
+    if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "contract") return await checkShot(argv, deps);
+      const action =
+        word === "production"
+          ? production
+          : word === "optimize"
+            ? optimize
+            : word === "tiles"
+              ? tilePage
+              : word === "tile-movie"
+                ? tileMovie
+                : undefined;
+      if (action) {
+        deps.stdout((await action(argv, deps.cwd)) + "\n");
+        return 0;
+      }
     }
     // (Asked for help, a group's line is answered with this help too.)
     if (
