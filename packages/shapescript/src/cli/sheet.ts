@@ -38,6 +38,8 @@ export interface SheetInput {
   after?: Uint8Array[];
   /** Request temporal comparisons, skipping cuts. */
   continuityCuts?: readonly number[];
+  /** Set only for exact movie frames sampled by --around. */
+  frameRate?: number;
   sharedDuration?: number;
 }
 
@@ -502,12 +504,18 @@ export async function makeSheet(input: SheetInput): Promise<Sheet> {
         input.continuityCuts,
         input.sharedDuration ?? Infinity,
         difference,
+        input.frameRate,
       ),
     };
   }
   if (!input.continuityCuts) return { png };
   return {
     png,
-    continuity: continuityOf(times, input.continuityCuts, difference),
+    continuity: continuityOf(
+      times,
+      input.continuityCuts,
+      difference,
+      input.frameRate,
+    ),
   };
 }

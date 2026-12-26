@@ -9,12 +9,36 @@ interface Pair extends Difference {
   from: number;
   to: number;
 }
-interface Hint {
+interface SampleHint {
   kind: "near-duplicate" | "abrupt-change" | "flash";
   from: number;
   to: number;
   peak?: number;
   recheck: number[];
+}
+
+interface Hint extends SampleHint {
+  inspectTimes: number[];
+  fromFrame?: number;
+  peakFrame?: number;
+  toFrame?: number;
+}
+
+// Include the actual evidence when sampling more densely. Rechecking only
+// the in-between times can miss the very frame that triggered a flash.
+function focus(hint: SampleHint, fps?: number): Hint {
+  const { from, peak, to, recheck } = hint;
+  const inspectTimes = [from, ...recheck, to];
+  if (peak !== undefined) inspectTimes.push(peak);
+  inspectTimes.sort((a, b) => a - b);
+  if (fps === undefined) return { ...hint, inspectTimes };
+  return {
+    ...hint,
+    inspectTimes,
+    fromFrame: Math.round(from * fps),
+    toFrame: Math.round(to * fps),
+    ...(peak === undefined ? {} : { peakFrame: Math.round(peak * fps) }),
+  };
 }
 
 export interface Continuity {
@@ -31,7 +55,7 @@ const abrupt = (pair: Pair, threshold = 0.12) =>
 
 // Suggest unsampled times and keep one note for a contiguous hold.
 function addHold(
-  group: Hint[],
+  group: SampleHint[],
   times: readonly number[],
   from: number,
   to: number,
@@ -54,9 +78,10 @@ export function continuityOf(
   times: readonly number[],
   cuts: readonly number[],
   difference: (a: number, b: number) => Difference,
+  fps?: number,
 ): Continuity {
   const pairs: Pair[] = [];
-  const findings: Hint[] = [];
+  const findings: SampleHint[] = [];
   for (let i = 1; i < times.length; i++) {
     const from = times[i - 1] as number;
     const to = times[i] as number;
@@ -95,11 +120,24 @@ export function continuityOf(
       }
     }
   }
-  return { pairs, findings };
+  return { pairs, findings: findings.map((h) => focus(h, fps)) };
 }
 
-function describeHint({ kind, from, to, peak, recheck }: Hint) {
-  return `${kind} ${from}–${to}s${peak === undefined ? "" : ` at ${peak}s`}${recheck.length ? ` — recheck --times ${recheck.join(",")}` : ""}`;
+function describeHint({
+  kind,
+  from,
+  to,
+  peak,
+  inspectTimes,
+  fromFrame,
+  peakFrame,
+  toFrame,
+}: Hint) {
+  const frames =
+    fromFrame === undefined
+      ? ""
+      : ` (frames ${fromFrame}–${toFrame}${peakFrame === undefined ? "" : `, peak ${peakFrame}`})`;
+  return `${kind} ${from}–${to}s${peak === undefined ? "" : ` at ${peak}s`}${frames} — recheck --times ${inspectTimes.join(",")}`;
 }
 
 export function describeContinuity({ pairs, findings }: Continuity): string {
@@ -124,6 +162,7 @@ export function compareContinuity(
   cuts: readonly number[],
   duration: number,
   difference: (a: number, b: number, after: boolean) => Difference,
+  fps?: number,
 ): RevisionContinuity {
   const skipped: RevisionContinuity["skipped"] = [];
   for (const [index, to] of times.entries()) {
@@ -138,11 +177,10 @@ export function compareContinuity(
     continuityOf(shared, cuts, (a, b) => difference(a, b, after)).findings;
   const before = hints(false),
     after = hints(true);
-  const result: RevisionContinuity = {
+  const result: Record<"resolved" | "persisted" | "new", SampleHint[]> = {
     resolved: [],
     persisted: [],
     new: [],
-    skipped,
   };
   const matches = (hint: Hint, others: Hint[]) =>
     others.some(
@@ -172,9 +210,14 @@ export function compareContinuity(
     const group = a ? (b ? result.persisted : result.resolved) : result.new;
     addHold(group, times, from, to);
   }
-  for (const group of [result.resolved, result.persisted, result.new])
-    group.sort((a, b) => a.from - b.from);
-  return result;
+  const review = (group: SampleHint[]) =>
+    group.sort((a, b) => a.from - b.from).map((h) => focus(h, fps));
+  return {
+    resolved: review(result.resolved),
+    persisted: review(result.persisted),
+    new: review(result.new),
+    skipped,
+  };
 }
 
 export function describeRevision(report: RevisionContinuity): string {

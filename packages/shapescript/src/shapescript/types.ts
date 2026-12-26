@@ -131,6 +131,9 @@ export interface MaterialProperties {
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
   maxWidth?: number;
+  grow?: string;
+  segments?: number;
+  maxBend?: number;
   shells?: number;
   lod?: readonly [number, number];
   thickness?: number;

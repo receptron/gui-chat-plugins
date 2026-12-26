@@ -425,3 +425,26 @@ assert.ok(
 );
 assert.equal(rendered, 0);
 writeFileSync(join(out, "grid.png"), near);
+
+const wind = grid.replaceAll("Tufts", "Reeds").replace(
+  "maxWidth .006",
+  `maxWidth .006
+ segments 3
+ maxBend .04
+ grow "vec4 grow(vec3 root, vec3 n, vec4 params, float time, float layer, float seed) {
+  return vec4(.04*sin(time+seed)*layer*layer,0.0,0.0,.006*(1.0-layer));
+ }"`,
+);
+const reeds = await shared("Reeds", wind, "Reeds");
+const details = await call("get_part", { ref: reeds });
+assert.match(String(details.structuredContent?.requires), /8\.41\.0/);
+const scene = await call(PRESENT_TOOL, {
+  title: "Reeds",
+  script: String(details.structuredContent?.usage) + framing,
+});
+const moving = await renderSwatch(
+  (scene._meta?.shape as { script: string }).script,
+);
+assert.ok(moving.equals(await renderSwatch(wind + framing)));
+assert.ok(!moving.equals(near));
+assert.equal(rendered, 0);

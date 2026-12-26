@@ -1,0 +1,58 @@
+// One shader, two patches. The same clock drives the blades and their shadows.
+background .033 .054 .071
+camera {
+ position .92 .47 1.44
+ target 0 .08 0
+ fov .17
+}
+light { color .58 .74 1 .69 }
+light {
+ orientation 0 .14 .16
+ color 1 .8 .52 2.2
+ shadow { size 2048 }
+}
+export define Field shader {
+ color .16 .29 .07
+ params 54 .069 .32 4
+ shells 16
+ thickness .14
+ strands gridXZ
+ maxWidth .007
+ maxBend .08
+ segments 4
+ lod 3 7
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+  float phase=6.2831853*time/params.w+4.0*p.z;
+  float wind=params.y*sin(phase)*layer*layer;
+  vec2 cell=fract((p.xz-vec2(wind,0.0))*params.x)-.5;
+  float r=params.z*(1.0-.91*layer);
+  float cover=1.0-step(r,length(cell))*step(.001,layer);
+  float k=sin(p.x*25.0+sin(12.0*p.z));
+  vec3 dye=base*(.24+layer*(1.25+.23*k))+vec3(.17,.12,.01)*layer*layer;
+  return Surface(dye,0.0,vec3(0.0),.8,0.0,cover);
+ }"
+ grow "vec4 grow(vec3 root, vec3 n, vec4 params, float time, float layer, float seed) {
+  float phase=6.2831853*time/params.w+4.0*root.z;
+  float wind=params.y*sin(phase)*layer*layer;
+  float width=params.z*(1.0-.91*layer)/params.x;
+  return vec4(wind,-.03*seed*layer,.0,width);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 4 position 0 0 0
+ cube {
+  material Field
+  surfaceMask up
+  position -.38 -.056 0
+  size .7 .112 .86
+ }
+ cube {
+  material Field
+  surfaceMask up
+  color .48 .24 .038
+  params 64 .03 .4 2
+  position .38 -.056 0
+  size .7 .112 .86
+ }
+}

@@ -157,6 +157,31 @@ All three take `--frames N` (2 to 32; default 8, or 16 for `analyze-motion`) or 
 
 Loop: change one thing, `check`, `compare` against the copy from before the change, and keep the edit only if the picture improved.
 
+### Animate strand tips and revisit suspect frames (8.41.0+)
+
+Use `strands gridXZ` on a cube with `surfaceMask up` as below. Add these
+lines inside its shader definition for flexible tips. Each root receives
+a stable seed. The centerline offset in scene units is limited to
+`maxBend` and held at zero at the root. The fourth value is half-width
+limited to `maxWidth`. Use 1–8 segments (default 1). Give the scene a
+duration for playback. Match the wind separately in the mid-distance
+shell mask. See `demos841/wind.shape` for two instances sharing a clock.
+
+```shapescript
+segments 4
+maxBend .02
+grow "vec4 grow(vec3 root, vec3 n, vec4 params, float time, float layer, float seed) {
+ float sway=.018*sin(time*3.14159265+root.z+seed)*layer*layer;
+ return vec4(sway,0.0,0.0,.006*(1.0-layer));
+}"
+```
+
+With `storyboard` or `compare --json`, join a continuity hint's
+`inspectTimes` with commas and rerun with `--times` in place of the
+movie window. This includes the peak of a flash and surrounding samples.
+With `--around`, use zero-based `fromFrame`, `toFrame` and, for flashes,
+`peakFrame` to locate the issue in a movie.
+
 ### Inspect a repair and render individual fibers (8.40.0+)
 
 Run `mulmo3d compare before.shape after.shape --around 50 --fps 25 --frames 5 -o pair.png --json`.

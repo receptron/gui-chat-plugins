@@ -280,8 +280,14 @@ export const glslMode = (validated: string): GlslMode =>
  */
 export const glslInfo = (validated: string): GlslInfo => read(validated)[1];
 
+/** Vertex-only function for strands. Uses the same restricted expression grammar. */
+export const validateGrow = (source: string): string => read(source, true)[0];
+export const growUsesTime = (source: string): boolean =>
+  read(source, true)[1].time;
+
 function read(
   source: string,
+  grow = false,
 ): [text: string, info: GlslInfo, heightHeld: boolean] {
   if (typeof source !== "string") return fail("expected a string");
   if (source.length > MAX_GLSL_SOURCE) {
@@ -378,26 +384,43 @@ function read(
 
   // The one choice a source has in its head: what `shade` gives. A vec4 is
   // the colour and, in its fourth number, the surface's height there.
-  const surface = peek() === "Surface";
-  const gives = surface ? "Surface" : peek() === "vec4" ? "vec4" : "vec3";
+  const surface = !grow && peek() === "Surface";
+  const gives = surface
+    ? "Surface"
+    : grow || peek() === "vec4"
+      ? "vec4"
+      : "vec3";
   const size = gives === "vec4" ? 4 : 3;
-  `${gives} shade ( vec3 p , vec3 n , vec3 base`.split(" ").forEach(expect);
+  const prefix = grow
+    ? "vec4 grow(vec3 root, vec3 n"
+    : `${gives} shade(vec3 p, vec3 n, vec3 base`;
+  if (grow) {
+    names.delete("p");
+    names.delete("base");
+    names.set("root", [3, "root", 3, 0]);
+  }
+  tokenize(prefix).forEach(expect);
   // And whether it takes the material's four numbers and the scene's time:
   // both or neither. In the three-argument form the two words name nothing,
   // so a local may have them, as before.
   let arity: GlslInfo["arity"] = peek() === "," ? 5 : 3;
+  if (grow && arity !== 5) fail("grow needs six arguments");
   if (surface && arity !== 5)
     fail("Surface shade needs five arguments including params and time");
   if (arity === 5) {
-    if (tokens[at + 3] === ")") {
+    if (!grow && tokens[at + 3] === ")") {
       fail("shade takes 3 arguments, or 5: …, vec4 params, float time");
     }
     ", vec4 params , float time".split(" ").forEach(expect);
     names.set("params", [4, "params", 3, 15 << PARAMS]);
     names.set("time", [1, "time", 3, 1 << TIME]);
-    if (surface && peek() === ",") {
+    if (grow || (surface && peek() === ",")) {
       ", float layer".split(" ").forEach(expect);
       names.set("layer", [1, "layer", 3, 0]);
+      if (grow) {
+        ", float seed".split(" ").forEach(expect);
+        names.set("seed", [1, "seed", 3, 0]);
+      }
       arity = 6;
     }
   }
@@ -481,7 +504,12 @@ function read(
     const type = TYPES.get(word);
     if (!type) fail(`expected a local or "return" but found "${word}"`);
     const name = next();
-    if (!isName(name) || RESERVED.test(name) || BUILTINS.has(name)) {
+    if (
+      (grow && name === "grow") ||
+      !isName(name) ||
+      RESERVED.test(name) ||
+      BUILTINS.has(name)
+    ) {
       fail(`"${name}" can not name a local`);
     }
     if (names.has(name)) fail(`"${name}" is already defined`);
@@ -502,7 +530,7 @@ function read(
   expect("}");
   if (at < tokens.length) fail(`unexpected ${show(tokens[at])} after "}"`);
 
-  const text = `${gives} shade(vec3 p, vec3 n, vec3 base${head}) { ${body.join(" ")} }`;
+  const text = `${prefix}${head}${grow ? ", float seed" : ""}) { ${body.join(" ")} }`;
   if (text.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
   }

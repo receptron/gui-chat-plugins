@@ -14,6 +14,8 @@ import {
   timeLabel,
 } from "../src/cli/sheet";
 
+import { describeRevision, describeContinuity } from "../src/cli/continuity";
+
 const W = 160;
 const H = 90;
 const MARGIN = 16;
@@ -356,7 +358,19 @@ describe("storyboard continuity", () => {
         ["abrupt-change", 0.2, 0.24],
       ],
     );
-    assert.equal(continuity?.findings[0]?.peak, 0.04);
+    assert.ok(continuity);
+    const flash = continuity.findings[0];
+    assert.equal(flash?.peak, 0.04);
+    assert.deepEqual(
+      flash.inspectTimes,
+      [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08],
+    );
+    assert.ok(!("peakFrame" in flash));
+    assert.ok(
+      describeContinuity(continuity).includes(
+        "--times " + flash.inspectTimes.join(","),
+      ),
+    );
     for (const hint of continuity?.findings ?? []) {
       assert.ok(hint.recheck.length);
       for (const t of hint.recheck)
@@ -400,6 +414,7 @@ describe("compare continuity", () => {
       ...options,
       continuityCuts: [0.12],
       sharedDuration: 0.2,
+      frameRate: 25,
     });
     assert.deepEqual(png, (await makeSheet(options)).png);
     assert.ok(revision);
@@ -417,6 +432,19 @@ describe("compare continuity", () => {
         ["flash", 0.12, 0.2, 0.16],
       ],
     );
+    const added = revision.new[1];
+    assert.ok(added);
+    assert.deepEqual(
+      [added.fromFrame, added.peakFrame, added.toFrame],
+      [3, 4, 5],
+    );
+    assert.deepEqual(
+      added.inspectTimes,
+      [0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2],
+    );
+    assert.equal(revision.resolved[0]?.peakFrame, 1);
+    assert.deepEqual(revision.new[0]?.inspectTimes, [0, 0.02, 0.06, 0.08]);
+    assert.ok(describeRevision(revision).includes("frames 3–5, peak 4"));
     assert.deepEqual(revision.skipped, [
       { from: 0.08, to: 0.12, reason: "cut" },
       { from: 0.2, to: 0.24, reason: "duration" },

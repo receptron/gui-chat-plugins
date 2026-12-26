@@ -897,6 +897,36 @@ describe("Surface shells", () => {
       );
     }
   });
+  it("shares the grow clock with both shadow passes and limits segmented geometry", () => {
+    const spec = `strands gridXZ
+maxWidth .003
+lod 1 3
+shells 8
+thickness .1
+maxBend .02
+segments 4
+grow "vec4 grow(vec3 root, vec3 n, vec4 params, float time, float layer, float seed) {
+ return vec4(.02*sin(time+seed)*layer,0.0,0.0,.003);
+}"`;
+    const cube = "\ncube {\nmaterial Pile\nsurfaceMask up\nparams 120 0 0 0\n}";
+    const model = build(pile(spec) + cube);
+    const blades = model.getObjectByProperty("isLOD", true)
+      ?.children[1] as THREE.InstancedMesh;
+    assert.equal(blades.geometry.index?.count, 48);
+    assert.ok(blades.customDepthMaterial && blades.customDistanceMaterial);
+    for (const pass of [
+      compiled(blades.material as THREE.MeshStandardMaterial),
+      compiled(blades.customDepthMaterial, THREE.ShaderLib.depth),
+      compiled(blades.customDistanceMaterial, THREE.ShaderLib.distance),
+    ]) {
+      assert.match(pass.vertexShader, /blade=grow/);
+      assert.equal(pass.uniforms.glslTime, glslClock(model));
+    }
+    disposeObject3D(model);
+    const large = build(pile(spec.replace("segments 4", "segments 8")) + cube);
+    assert.equal(large.getObjectByProperty("isLOD", true)?.children.length, 1);
+    disposeObject3D(large);
+  });
   it("switches grid blades, shells and ground without moving the roots", () => {
     const spec =
       "strands gridXZ\nmaxWidth .02\nlod 1 3\nshells 8\nthickness .1";

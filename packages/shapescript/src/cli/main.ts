@@ -707,6 +707,7 @@ async function storyboard(
     columns,
     before,
     continuityCuts: cuts,
+    ...(window ? { frameRate: window.fps } : {}),
   });
   await writeNew(out, shown, png);
   const said = {
@@ -777,6 +778,7 @@ async function compare(
     before,
     after: drawnAfter,
     continuityCuts: cuts,
+    ...(window ? { frameRate: window.fps } : {}),
     // An explicit time may sample the end pose. In a movie window the
     // shorter script's final frame lies strictly before that endpoint.
     sharedDuration: window

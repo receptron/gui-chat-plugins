@@ -22,7 +22,7 @@
 // compiled. Nothing here touches the DOM.
 
 import * as THREE from "three";
-import { glslHeightHeld, glslInfo, validateGlsl } from "./glsl";
+import { glslHeightHeld, glslInfo, validateGrow, validateGlsl } from "./glsl";
 import { perturbHeightNormal } from "./noise";
 
 /** The most different functions one scene draws: each is a program of its
@@ -273,7 +273,10 @@ export function applyGlsl(
   const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
   const colour = (
     shell?.[3]
-      ? GLSL_COLOUR.replace("vec3 glslShaded", "Surface glslShaded")
+      ? GLSL_COLOUR.replace(
+          GLSL_NORMAL,
+          "\nvec3 glslNormal=vec3(0.,1.,0.);",
+        ).replace("vec3 glslShaded", "Surface glslShaded")
       : mode === 3
         ? GLSL_COLOUR
         : mode === 4
@@ -324,7 +327,7 @@ export function applyGlsl(
     shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -572,7 +575,7 @@ function makeCutoutShadows(
   `;
   for (const shadow of [depth, distance]) {
     shadow.customProgramCacheKey = () =>
-      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell?.[3] ? ":strands" : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+      `${GLSL_PROGRAM}:cutout-shadow:${base.flatShading}:${shade}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
     shadow.onBeforeCompile = (shader) => {
       shader.uniforms.glslParams = params;
       shader.uniforms.glslTime = clock;
@@ -615,7 +618,15 @@ export function attachCutoutShadows(
   mesh.customDistanceMaterial = pair.distance;
 }
 
-type Shell = readonly [number, number, { value: number }, boolean?];
+type Shell = readonly [
+  number,
+  number,
+  { value: number },
+  boolean?,
+  string?,
+  number?,
+  number?,
+];
 
 // Dither the last fractional layer at fixed root positions. Using the same
 // mask on the light passes avoids casting from invisible tips.
@@ -626,6 +637,57 @@ if (glslFade < 1.0) {
  if (vShell - jitter/glslShell.x > glslFade) discard;
 }
 `;
+
+// One seed per root, shared by both ribbons and both shadow passes.
+const GROW_VERTEX = `
+ float rootSeed=float((uint(gl_InstanceID)*1664525u+1013904223u)>>8u)/16777216.;
+ vec4 blade=grow(vGlslPosition,vGlslNormal,glslParams,glslTime,vShell,rootSeed);
+ vec3 bend=blade.xyz;
+ if(vShell==0. || any(isnan(bend)) || any(isinf(bend))) bend=vec3(0.);
+ float peak=max(max(abs(bend.x),abs(bend.y)),abs(bend.z));
+ if(peak>0.){
+   vec3 direction=bend/peak;
+   bend=direction*min(peak,glslLimits.x/length(direction));
+ }
+ transformed.xz *= isnan(blade.w)||isinf(blade.w)?0.:clamp(blade.w,0.,glslLimits.y)/glslLimits.y;
+ transformed += bend/glslFrame;
+`;
+
+function ribbons(
+  segments: number,
+  x: number,
+  y: number,
+  z: number,
+  growing: boolean,
+) {
+  const positions: number[] = [],
+    normals: number[] = [],
+    uv: number[] = [],
+    index: number[] = [];
+  for (const alongX of [true, false]) {
+    for (let j = 0; j <= segments; j++) {
+      const t = j / segments,
+        width = growing ? 1 : 1 - t;
+      const a = positions.length / 3;
+      for (const side of [-1, 1]) {
+        positions.push(
+          alongX ? side * x * width : 0,
+          y * t,
+          alongX ? 0 : side * z * width,
+        );
+        normals.push(alongX ? 0 : -1, 0, alongX ? 1 : 0);
+        uv.push((side + 1) / 2, t);
+      }
+      if (j < segments) index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setIndex(index);
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  return geo;
+}
 
 // Keep p at the root. Only the projected vertex (including its view-space
 // position for bump mapping) is offset. Mesh and both shadow passes agree.
@@ -638,12 +700,25 @@ function shiftShell(
   shader.uniforms.glslFade = shell[2];
   const varying = "\nvarying float vShell;\n";
   if (shell[3]) {
+    const grow = shell[4];
+    if (grow)
+      shader.uniforms.glslLimits = {
+        value: new THREE.Vector2(shell[5], shell[6]),
+      };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "$&" + varying)
+      .replace(
+        "#include <common>",
+        "$&" +
+          varying +
+          (grow
+            ? GLSL_UNIFORMS + "uniform vec2 glslLimits;\n" + grow + "\n"
+            : ""),
+      )
       .replace(
         GLSL_VERTEX,
         GLSL_VERTEX +
-          "\nvShell=uv.y; vGlslPosition=instanceMatrix[3].xyz*glslFrame; vGlslNormal=vec3(0.,1.,0.);\n",
+          "\nvShell=uv.y; vGlslPosition=instanceMatrix[3].xyz*glslFrame; vGlslNormal=vec3(0.,1.,0.);\n" +
+          (grow ? GROW_VERTEX : ""),
       );
   } else
     shader.vertexShader = shader.vertexShader
@@ -693,8 +768,27 @@ export function drawShells(
       throw new Error(
         "shells need a static mesh with normals and a single material",
       );
-    const [requested, h, up, far, near, width] = base.userData
-      .glslShells as readonly [number, number, boolean, number, number, number];
+    const [requested, h, up, far, near, width, source, segments = 1, bend = 0] =
+      base.userData.glslShells as readonly [
+        number,
+        number,
+        boolean,
+        number,
+        number,
+        number,
+        string?,
+        number?,
+        number?,
+      ];
+    const grow = source ? validateGrow(source) : undefined;
+    if (
+      !Number.isInteger(segments) ||
+      segments < 1 ||
+      segments > 8 ||
+      !(bend >= 0 && Number.isFinite(Math.fround(bend))) ||
+      (grow && !(Math.fround(width) > 0 && Number.isFinite(Math.fround(width))))
+    )
+      throw Error("Invalid strand limits");
     const rate = glslParamsOf(base)?.[0] ?? 0;
     if (width && (!(g instanceof THREE.BoxGeometry) || !up || rate < 1))
       throw Error(
@@ -766,11 +860,19 @@ export function drawShells(
           z0 = Math.ceil(bounds.min.z * z * rate - 0.5),
           z1 = Math.ceil(bounds.max.z * z * rate - 0.5);
         count = (x1 - x0) * (z1 - z0);
+        const segmented = !!grow || segments > 1;
+        const tc = count * (segmented ? 4 * segments : 2),
+          vc = count * (segmented ? 4 * (segments + 1) : 6);
         if (
           !batches ||
           !count ||
           !valid ||
-          !(count <= roots && count * 2 <= triangles && count * 6 <= vertices)
+          !(
+            count <= roots &&
+            tc <= triangles &&
+            vc <= vertices &&
+            Number.isFinite(Math.fround(bend / Math.min(x, y, z)))
+          )
         ) {
           warn(
             "strands gridXZ: empty grid or scene budget exceeded (50000 roots), keeping shells",
@@ -778,56 +880,64 @@ export function drawShells(
         } else {
           batches--;
           roots -= count;
-          triangles -= count * 2;
-          vertices -= count * 6;
-          const geo = new THREE.BufferGeometry();
-          geo.setAttribute(
-            "position",
-            new THREE.Float32BufferAttribute(
-              [
-                -width / x,
-                0,
-                0,
-                width / x,
-                0,
-                0,
-                0,
-                h / y,
-                0,
-                0,
-                0,
-                -width / z,
-                0,
-                0,
-                width / z,
-                0,
-                h / y,
-                0,
-              ],
-              3,
-            ),
-          );
-          geo.setAttribute(
-            "uv",
-            new THREE.Float32BufferAttribute(
-              [0, 0, 1, 0, 0.5, 1, 0, 0, 1, 0, 0.5, 1],
-              2,
-            ),
-          );
-          geo.setAttribute(
-            "normal",
-            new THREE.Float32BufferAttribute(
-              [0, 0, 1, 0, 0, 1, 0, 0, 1, -1, 0, 0, -1, 0, 0, -1, 0, 0],
-              3,
-            ),
-          );
+          triangles -= tc;
+          vertices -= vc;
+          const geo = segmented
+            ? ribbons(segments, width / x, h / y, width / z, !!grow)
+            : new THREE.BufferGeometry();
+          if (!segmented) {
+            geo.setAttribute(
+              "position",
+              new THREE.Float32BufferAttribute(
+                [
+                  -width / x,
+                  0,
+                  0,
+                  width / x,
+                  0,
+                  0,
+                  0,
+                  h / y,
+                  0,
+                  0,
+                  0,
+                  -width / z,
+                  0,
+                  0,
+                  width / z,
+                  0,
+                  h / y,
+                  0,
+                ],
+                3,
+              ),
+            );
+            geo.setAttribute(
+              "uv",
+              new THREE.Float32BufferAttribute(
+                [0, 0, 1, 0, 0.5, 1, 0, 0, 1, 0, 0.5, 1],
+                2,
+              ),
+            );
+            geo.setAttribute(
+              "normal",
+              new THREE.Float32BufferAttribute(
+                [0, 0, 1, 0, 0, 1, 0, 0, 1, -1, 0, 0, -1, 0, 0, -1, 0, 0],
+                3,
+              ),
+            );
+          }
           const mat = copy.clone();
+          if (grow) mat.flatShading = true;
           mat.side = THREE.DoubleSide;
           applyGlsl(mat, shade, glslParamsOf(base), glslClock(group), true, [
             1,
             h,
             { value: 1 },
             true,
+            grow ?? "",
+            bend,
+            width,
           ]);
           // Crossed triangles use the original grid centre throughout their height.
           blades = new THREE.InstancedMesh(geo, mat, count);

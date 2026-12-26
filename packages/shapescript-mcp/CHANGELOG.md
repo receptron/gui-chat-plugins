@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0
+
+Describe animated strands and their minimum reader version.
+
 ## 0.26.0
 
 Teach grid strands, pinned imports and comparison of continuity findings.
