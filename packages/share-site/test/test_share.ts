@@ -1186,6 +1186,7 @@ it("serves only the current visible version and retries failed R2 cleanup", asyn
   const bytes = new Uint8Array([1, 2, 3]);
   const deleted: string[] = [];
   const bucket: TextureBindings["TEXTURES"] = {
+    list: async () => ({ objects: [], truncated: false }),
     async put() {},
     async head() {
       return null;
@@ -1284,6 +1285,7 @@ it("keeps a terrain part's archive at its address for as long as the version is 
     [stray, new Uint8Array([80, 75, 3])],
   ]);
   const bucket: TextureBindings["TEXTURES"] = {
+    list: async () => ({ objects: [], truncated: false }),
     async put() {},
     async head() {
       return null;
@@ -2233,6 +2235,7 @@ it("serves a .maps bundle only at the current work key and retires it on replace
   const version = "d".repeat(32),
     key = "permanent/" + version + ".maps";
   const bytes = new Uint8Array([1, 2, 3]);
+  const child = key + "/0.png";
   const deleted: string[] = [];
   const bindings: TextureBindings & { DB: typeof db } = {
     DB: db,
@@ -2245,12 +2248,20 @@ it("serves a .maps bundle only at the current work key and retires it on replace
       },
     },
     TEXTURES: {
+      async list({ prefix, cursor }) {
+        assert.equal(prefix, key + "/");
+        if (cursor) {
+          assert.equal(cursor, "next");
+          return { objects: [{ key: key + "/1.png" }], truncated: false };
+        }
+        return { objects: [{ key: child }], truncated: true, cursor: "next" };
+      },
       async put() {},
       async head() {
         return null;
       },
       async get(path) {
-        assert.equal(path, key);
+        assert.ok(path === key || path === child);
         return {
           uploaded: new Date(),
           size: bytes.length,
@@ -2277,6 +2288,17 @@ it("serves a .maps bundle only at the current work key and retires it on replace
   );
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
   assert.equal((await get(url.replace(version, "e".repeat(32)))).status, 404);
+  const png = await get(url + "/0.png");
+  assert.equal(png.headers.get("content-type"), "image/png");
+  assert.deepEqual(new Uint8Array(await png.arrayBuffer()), bytes);
+  for (const path of [
+    url.replace(version, "e".repeat(32)) + "/0.png",
+    url + "/00.png",
+    url + "/x.png",
+    url + "/0.png/0.png",
+    url + "/0.zip",
+  ])
+    assert.equal((await get(path)).status, 404);
   const alias = sharedViewMap(
     SHARE,
     "aaaaaaaaaa",
@@ -2287,9 +2309,20 @@ it("serves a .maps bundle only at the current work key and retires it on replace
   assert.equal((await get()).status, 200);
   db.raw.exec("UPDATE works SET hidden=1");
   assert.equal((await get()).status, 404);
+  assert.equal((await get(url + "/0.png")).status, 404);
   db.raw.exec("UPDATE works SET hidden=0");
   set.run(null);
   assert.equal((await get()).status, 404);
+  assert.equal((await get(url + "/0.png")).status, 404);
+  await assert.rejects(
+    sweepTextures(db, {
+      ...bindings.TEXTURES,
+      async delete() {
+        throw Error("offline");
+      },
+    }),
+    /offline/,
+  );
   await sweepTextures(db, bindings.TEXTURES);
-  assert.deepEqual(deleted, [key]);
+  assert.deepEqual(deleted, [child, key + "/1.png", key]);
 });

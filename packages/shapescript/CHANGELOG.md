@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.43.0
+
+Raise the combined decoded texture budget to 128 MiB. Share validation buffers and release temporary browser canvases after decoding.
+
 ## 8.42.0
 
 Link independent texture maps from pinned parts and accept repeated `--texture NAME=PATH` options. Remove the import count and combined source limits.

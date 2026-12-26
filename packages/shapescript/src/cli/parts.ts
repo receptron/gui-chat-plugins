@@ -1,7 +1,7 @@
 // `mulmo3d search` and `mulmo3d fetch`, and the `import "author/part@1.0" as
 // Alias` lines of a script: the parts catalog of share.mulmocast.com.
 //
-// The one address asked is PARTS_URL, over HTTPS, with no credentials and no
+// The CLI asks PARTS_URL and its same-origin public texture paths, with no credentials and no
 // redirect followed, within a time and a size. A script names an exact
 // version only, and what the catalog answers for one never changes, so it is
 // kept in a local cache (MULMO3D_CACHE_DIR, or the user's cache directory)
@@ -26,6 +26,8 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { readTexturePicture } from "../export/compare";
+import { crc32 } from "../export/png";
 import { MAX_GLB_BYTES } from "../shapescript/glb";
 import { generatorInputs, type GeneratorInput } from "../shapescript/generator";
 import {
@@ -285,22 +287,36 @@ function partOf(value: unknown, ref: string): Part {
  *  `CliError` saying why not. */
 async function get(
   deps: PartsDeps,
-  query: Record<string, string>,
+  query: Record<string, string> | string,
   most: number,
   what: string,
   accept: string,
 ): Promise<{ status: number; bytes: Buffer }> {
-  const url = `${PARTS_URL}?${new URLSearchParams(query)}`;
+  const url =
+    typeof query === "string"
+      ? new URL(query, PARTS_URL).href
+      : `${PARTS_URL}?${new URLSearchParams(query)}`;
   try {
     const response = await deps.fetch(url, {
       method: "GET",
       redirect: "error",
       credentials: "omit",
       referrerPolicy: "no-referrer",
-      headers: { accept },
+      headers: {
+        accept,
+        ...(typeof query !== "string" && query.ref && !query.asset
+          ? { "X-Mulmo-Texture": "link" }
+          : {}),
+      },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const { status } = response;
+    if (
+      typeof query === "string" &&
+      status === 200 &&
+      response.headers.get("content-type") !== "image/png"
+    )
+      throw new Error("expected image/png");
     const length = Number(response.headers.get("content-length") ?? 0);
     if (length > most) throw new Error(`an answer of over ${most} bytes`);
     const chunks: Uint8Array[] = [];
@@ -361,6 +377,64 @@ async function ask(
   const answer = jsonOf(bytes);
   refuse(status, answer, what);
   return answer;
+}
+
+/** Resolve only network answers, never links from a script or cached JSON.
+ * Bind the exact public View path to the work ID, excluding draft paths. */
+async function downloadPart(deps: PartsDeps, ref: string): Promise<Part> {
+  const given = await ask(deps, { ref }, MOST_PART_BYTES, ref);
+  if (!given || typeof given !== "object" || !("textureLink" in given))
+    return partOf(given, ref);
+  const record = given as Record<string, unknown>;
+  const link = record.textureLink as Record<string, unknown> | null;
+  const id = record.workId;
+  if (
+    record.ref !== ref ||
+    record.textured !== true ||
+    record.terrain ||
+    record.texture !== undefined ||
+    typeof id !== "string" ||
+    !/^[a-zA-Z0-9]{10}$/.test(id) ||
+    typeof link?.url !== "string" ||
+    !/^\/api\/textures\/[0-9a-f]{20}000000000000\?token=[0-9a-f]{32}$/.test(
+      link.url,
+    ) ||
+    !link.url.startsWith("/api/textures/" + Buffer.from(id).toString("hex"))
+  )
+    throw new Invalid("invalid public texture link");
+  const what = "texture of " + ref;
+  const { status, bytes } = await get(
+    deps,
+    link.url,
+    MOST_TEXTURE_BYTES,
+    what,
+    "image/png",
+  );
+  refuse(status, undefined, what);
+  // Check the original top-down RGBA once before writing the portable cache.
+  const image = await readTexturePicture(bytes, what, {
+    maxBytes: MOST_TEXTURE_BYTES,
+    maxSide: MOST_TEXTURE_SIDE,
+    maxPixels: MOST_TEXTURE_PIXELS,
+  }).catch(() => {
+    throw new Invalid("invalid texture PNG");
+  });
+  if (
+    image.width !== link.width ||
+    image.height !== link.height ||
+    crc32(
+      new Uint8Array(
+        image.data.buffer,
+        image.data.byteOffset,
+        image.data.byteLength,
+      ),
+    ) !== link.checksum
+  )
+    throw new Invalid("published texture does not match its pixels");
+  return partOf(
+    { ...record, texture: TEXTURE_HEAD + bytes.toString("base64") },
+    ref,
+  );
 }
 
 /** A terrain part's ZIP, as the catalog gives it. */
@@ -612,7 +686,7 @@ export async function fetchPart(
     );
   let part: Part;
   try {
-    part = partOf(await ask(deps, { ref }, MOST_PART_BYTES, ref), ref);
+    part = await downloadPart(deps, ref);
   } catch (error) {
     if (!(error instanceof Invalid)) throw error;
     throw new CliError(

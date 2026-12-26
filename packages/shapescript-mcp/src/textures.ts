@@ -2,7 +2,6 @@
 // (`_meta.shape.textures`): what one answer may carry, and how the view reads
 // what came. No DOM and nothing of the server: both ends load this.
 import {
-  MAX_TEXTURE_BYTES,
   textureAssetFromJson,
   textureAssetJsonBytes,
   type TextureAsset,
@@ -14,7 +13,7 @@ import { unzlibSync } from "three/examples/jsm/libs/fflate.module.js";
 import { crc32 } from "./png";
 import { toBase64 } from "./animation";
 
-export const VIEW_REVISION = 59;
+export const VIEW_REVISION = 60;
 export const MAP_BYTES = 3_000_000 * 4;
 
 /** The most pixel bytes of textures (a deployment's `McpEnv.textures`, and the
@@ -201,7 +200,7 @@ export function texturesIn(
   if (!value || typeof value !== "object" || Array.isArray(value))
     return undefined;
   const found = named<TextureAsset>();
-  let total = MAX_TEXTURE_BYTES;
+  let total = 32 * 1024 * 1024;
   let left = MOST_VIEW_TEXTURE_BYTES;
   for (const [name, json] of Object.entries(value)) {
     const surface = name !== "texture.png" && json?.surface === true;

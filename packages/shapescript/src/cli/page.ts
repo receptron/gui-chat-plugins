@@ -676,11 +676,11 @@ async function pictureOf(name: string, url: string): Promise<TextureAsset> {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("this browser has no 2D canvas");
   context.drawImage(image, 0, 0);
-  return {
-    width,
-    height,
-    data: context.getImageData(0, 0, width, height).data,
-  };
+  const data = context.getImageData(0, 0, width, height).data;
+  // Release the temporary canvas before decoding the next façade.
+  canvas.width = canvas.height = 0;
+  image.removeAttribute("src");
+  return { width, height, data };
 }
 
 /** The survey of a job, from the bytes held for it. */

@@ -341,7 +341,12 @@ Keep query strings on /api/textures/ out of logs because the token grants
 temporary read access. Apply migrations through 0005 before deployment.
 Keep permanent/ outside the draft lifecycle. Public texture requests check
 the current work, its visibility and its author before serving R2 bytes.
-The daily job deletes up to 80 queued objects, including superseded and deleted
+Large multi-image works keep a versioned manifest at
+`/api/textures/<work>/permanent/<key>.maps` and their own PNG copies at
+`<manifest-url>/<index>.png`, starting at zero. The same visibility check
+protects each file, and removing the original part leaves published copies
+intact. A request streams just the requested object. The daily job deletes up
+to 80 queued versions and their child files, including superseded and deleted
 versions and uploads unclaimed after 24 hours. The original draft stays private
 until expiry. Legacy work_assets rows remain readable until replacement.
 A terrain part's ZIP is the exception to "the current work": a version pinned

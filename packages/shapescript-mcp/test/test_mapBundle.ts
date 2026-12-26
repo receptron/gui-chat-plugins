@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { packMaps, unpackMaps } from "../src/mapBundle";
+import { packMaps, unpackMaps, readMapIndex } from "../src/mapBundle";
 
 const pixel = { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
 it("round trips many named maps from an offset view", () => {
@@ -39,5 +39,35 @@ it("checks map names, dimensions, decoded budgets and exact boundaries", () => {
     const bad = bytes.slice();
     bad[at] = v;
     assert.throws(() => unpackMaps(bad));
+  }
+});
+
+it("checks the shared map index before any PNG fetch and accepts 128 MiB exactly", () => {
+  const entries = Array.from({ length: 16 }, (_, i) => ({
+    name: i + ".png",
+    width: 2048,
+    height: 1024,
+    checksum: 0xffffffff,
+  }));
+  const read = (maps: unknown, version = 2) =>
+    readMapIndex(new TextEncoder().encode(JSON.stringify({ version, maps })));
+  assert.deepEqual(read(entries), entries);
+  assert.equal(readMapIndex(packMaps({ one: pixel })), undefined);
+  assert.throws(
+    () =>
+      read([...entries, { name: "extra", width: 1, height: 1, checksum: 0 }]),
+    /128 MiB/,
+  );
+  assert.throws(() => read(entries, 3));
+  assert.throws(() => read([entries[0], entries[0]]));
+  for (const invalid of [
+    { name: "../a" },
+    { height: -1 },
+    { width: 0.5 },
+    { height: 2048 },
+    { checksum: 4294967296 },
+    { checksum: null },
+  ]) {
+    assert.throws(() => read([{ ...entries[0], ...invalid }]));
   }
 });

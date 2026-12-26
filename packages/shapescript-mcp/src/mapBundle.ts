@@ -24,7 +24,7 @@ export function packMaps(assets: TextureAssets): Uint8Array {
     pixels += asset.data.length;
     header += 5 + name.length;
   }
-  if (pixels > MAX_TEXTURE_BYTES) throw Error("Maps exceed 32 MiB");
+  if (pixels > 32 * 1024 * 1024) throw Error("Maps exceed 32 MiB");
   if (header + pixels > MAX_BUNDLE_BYTES)
     throw Error("Map bundle exceeds 36 MiB");
   const out = new Uint8Array(header + pixels),
@@ -69,7 +69,7 @@ export function unpackMaps(bytes: Uint8Array): TextureAssets {
     cursor += n;
     const size = width * height * 4;
     pixels += size;
-    if (pixels > MAX_TEXTURE_BYTES) throw Error("Maps exceed 32 MiB");
+    if (pixels > 32 * 1024 * 1024) throw Error("Maps exceed 32 MiB");
     if (cursor + size > bytes.length) throw Error("Truncated map data");
     assets[name] = {
       width,
@@ -80,4 +80,55 @@ export function unpackMaps(bytes: Uint8Array): TextureAssets {
   }
   if (cursor !== bytes.length) throw Error("Unexpected bytes after maps");
   return assets;
+}
+
+// Large works store each image as a separate PNG under the same work ACL.
+// Indices are implicit: an index never supplies a URL or storage key.
+export type MapEntry = {
+  name: string;
+  width: number;
+  height: number;
+  checksum: number;
+};
+export function checkMapEntries(entries: MapEntry[]) {
+  if (!Array.isArray(entries) || !entries.length)
+    throw Error("Invalid map index");
+  const names = new Set<string>();
+  let bytes = 0;
+  for (const e of entries) {
+    if (
+      !e ||
+      typeof e.name !== "string" ||
+      !validName.test(e.name) ||
+      names.has(e.name) ||
+      !Number.isInteger(e.width) ||
+      !Number.isInteger(e.height) ||
+      Math.min(e.width, e.height) < 1 ||
+      Math.max(e.width, e.height) > MAX_TEXTURE_SIZE ||
+      e.width * e.height > 3_000_000 ||
+      !Number.isInteger(e.checksum) ||
+      e.checksum < 0 ||
+      e.checksum > 0xffffffff
+    )
+      throw Error("Invalid map index entry");
+    names.add(e.name);
+    bytes += e.width * e.height * 4;
+    if (bytes > MAX_TEXTURE_BYTES)
+      throw Error("Part textures exceed 128 MiB decoded");
+  }
+  return bytes;
+}
+export function readMapIndex(bytes: Uint8Array): MapEntry[] | undefined {
+  if (
+    bytes.length >= 4 &&
+    new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) === MAGIC
+  )
+    return;
+  if (bytes.length > 4 * 1024 * 1024) throw Error("Map index too large");
+  const index = JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+  );
+  if (index?.version !== 2) throw Error("Invalid map index version");
+  checkMapEntries(index.maps);
+  return index.maps;
 }

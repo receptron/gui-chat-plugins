@@ -205,6 +205,7 @@ function checkShape(
   height: number,
   what: string,
   limits: ComparisonLimits,
+  kind: "comparison" | "texture" = "comparison",
 ): void {
   if (width < 1 || height < 1)
     throw new ComparisonError(`${what} has no pixels (its size is 0)`);
@@ -217,6 +218,7 @@ function checkShape(
     throw new ComparisonError(
       `${size}, and the most is ${limits.maxPixels} pixels`,
     );
+  if (kind === "texture") return;
   if (width < LEAST_COMPARISON_SIDE || height < LEAST_COMPARISON_SIDE)
     throw new ComparisonError(
       `${size}, and the least is ${LEAST_COMPARISON_SIDE} on a side`,
@@ -278,6 +280,7 @@ async function decode(
   bytes: Uint8Array,
   what: string,
   limits: ComparisonLimits,
+  kind: "comparison" | "texture" = "comparison",
 ): Promise<ComparisonPicture> {
   if (bytes.length < 33 || SIGNATURE.some((byte, at) => bytes[at] !== byte))
     throw new ComparisonError(
@@ -314,7 +317,7 @@ async function decode(
         depth: body[8] as number,
         type: body[9] as number,
       };
-      checkShape(header.width, header.height, what, limits);
+      checkShape(header.width, header.height, what, limits, kind);
       if (
         !(header.type in CHANNELS) ||
         !DEPTHS[header.type]?.includes(header.depth)
@@ -455,6 +458,16 @@ async function decode(
     }
   }
   return { width, height, data };
+}
+
+/** Read a public texture with the same PNG checks, allowing thin and tiny maps. */
+export function readTexturePicture(
+  bytes: Uint8Array,
+  what: string,
+  limits: ComparisonLimits,
+) {
+  const within = limitsOf(limits);
+  return decode(fileOf(bytes, what, within), what, within, "texture");
 }
 
 const isPicture = (input: unknown): input is ComparisonPicture =>

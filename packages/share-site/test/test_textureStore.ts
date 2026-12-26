@@ -15,6 +15,7 @@ it("separates owner access and the view capability and expires both after a day"
     SHARE_ORIGIN: "https://share.mulmocast.com",
     TEXTURE_LIMIT: { limit: async ({ key }) => ({ success: key === "alice" }) },
     TEXTURES: {
+      list: async () => ({ objects: [], truncated: false }),
       async delete() {},
       async put(key, bytes, opts) {
         assert.deepEqual(bytes, png);
@@ -92,4 +93,65 @@ it("separates owner access and the view capability and expires both after a day"
     (await get(terrain.url)).headers.get("content-type"),
     "application/zip",
   );
+});
+
+it("streams a pinned public PNG into a new work without buffering it", async () => {
+  const from = "permanent/" + "a".repeat(32) + "-1-1-123.png";
+  const parent = "permanent/" + "b".repeat(32);
+  const child = parent + ".maps/0.png";
+  const copy = parent + "-1-1-123.png";
+  const writes: string[] = [];
+  const reads: string[] = [];
+  let stream: ReadableStream<Uint8Array>;
+  const store = textureStore({
+    SHARE_ORIGIN: "https://share.mulmocast.com",
+    TEXTURE_LIMIT: { limit: async () => ({ success: true }) },
+    IMAGES: {
+      info: async () => {
+        throw Error();
+      },
+      input() {
+        throw Error();
+      },
+    },
+    TEXTURES: {
+      list: async () => ({ objects: [], truncated: false }),
+      async delete() {},
+      async head() {
+        return null;
+      },
+      async get(key) {
+        reads.push(key);
+        if (key !== from) return null;
+        stream = new Blob(["encoded image"]).stream();
+        return {
+          uploaded: new Date(),
+          size: 13,
+          body: stream,
+          arrayBuffer: async () => assert.fail("buffered a published file"),
+        };
+      },
+      async put(key, body, options) {
+        assert.equal(body, stream);
+        assert.deepEqual(options.customMetadata, {});
+        writes.push(key);
+      },
+    },
+  });
+  const transfer = store.copyPublished;
+  assert.ok(transfer);
+  await transfer(from, child);
+  await transfer(from, copy);
+  await assert.rejects(transfer(copy, child), /unavailable/);
+  for (const path of [
+    "draft/" + "a".repeat(32),
+    parent + ".zip",
+    parent + ".maps/../1.png",
+    parent + ".maps/00.png",
+  ]) {
+    await assert.rejects(transfer(path, copy), /Invalid/);
+    await assert.rejects(transfer(from, path), /Invalid/);
+  }
+  assert.deepEqual(reads, [from, from, copy]);
+  assert.deepEqual(writes, [child, copy]);
 });
