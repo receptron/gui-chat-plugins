@@ -128,7 +128,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.28.0" },
+  { name: "shapescript-view", version: "0.29.0" },
   {},
   { autoResize: true },
 );
@@ -1634,9 +1634,7 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
   ]);
   async function load() {
     if (mapsUrl) {
-      const textures = await loadMapsBundle(mapsUrl);
-      if (pixelBytes(textures) > budget) throw Error("Texture budget exceeded");
-      return textures;
+      return loadMapsBundle(mapsUrl, fetch, budget);
     }
     const single = partMaps?.["texture.png"]
       ? undefined

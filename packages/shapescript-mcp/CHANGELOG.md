@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.0
+
+Support up to 128 MiB of decoded maps across imported parts. Load large sets in the View and preserve independent images on publication. Inline MCP images retain their 32 MiB budget.
+
 ## 0.28.0
 
 Load multiple textured parts, publish named scene maps and keep a copy of the textures with each shared scene.

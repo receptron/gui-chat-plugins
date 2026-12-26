@@ -792,7 +792,7 @@ the plugin's README, "Textures", says what is drawn and how). Texture names neve
 authorize file or network access. The generated `test-pattern` needs no deployment.
 The view checks dimensions and pixel budgets before decoding. Ordinary inline pictures
 use up to 4 MiB (`MOST_VIEW_TEXTURE_BYTES`). Explicit surface maps and imported part
-images count toward the 32 MiB combined budget described under [Surface maps](#surface-maps).
+images count toward the 128 MiB combined budget described under [Surface maps](#surface-maps).
 A missing ordinary texture is reported and the shape uses its colour. Mesh downloads
 do not bake these maps. A shared page loads the published maps from permanent storage.
 
@@ -976,8 +976,11 @@ bring their own images automatically. The view receives those links in
 the work is reopened. Obtain permission to publish all included images.
 
 Each surface PNG is limited to 4,000,000 bytes, 2048 pixels per side and
-3,000,000 pixels. The combined decoded RGBA limit is **32 MiB** including
-imported images. Eight 1024 × 1024 images fill this budget. The request
+3,000,000 pixels. MCP 0.29.0 and CLI 8.43.0 support **128 MiB** of decoded RGBA pixels
+including imported images. Direct MCP inputs retain a **32 MiB** decoded limit.
+For large imports the View loads each image separately. Published scenes keep
+independent copies with dimensions and pixel checksums so removing a source
+part does not invalidate the published scene. The request
 body limit also applies to Base64 text. For many buildings, publish each
 textured part separately and import its pinned version in the scene.
 

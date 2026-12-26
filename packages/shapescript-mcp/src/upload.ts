@@ -9,6 +9,7 @@ import {
 import { decodePng } from "./png";
 
 export interface TextureStore {
+  copyPublished?(from: string, to: string): Promise<void>;
   origin: string;
   publish(key: string, png: Uint8Array): Promise<void>;
   shared(key: string): Promise<Uint8Array | null>;

@@ -405,19 +405,25 @@ describe("where a texture comes from", () => {
   });
 
   it("draws no more pixels than the budget of one script, and reports the texture past it", () => {
-    const full = () => ({
-      width: MAX_TEXTURE_SIZE,
-      height: MAX_TEXTURE_SIZE,
-      data: new Uint8Array(MAX_TEXTURE_SIZE * MAX_TEXTURE_SIZE * 4),
-    });
-    assert.equal(MAX_TEXTURE_BYTES, 2 * full().data.length);
+    // Eight names charge eight images. Share backing storage for this
+    // dimensions-only test to keep the CI memory footprint small.
+    const full = flat(MAX_TEXTURE_SIZE, MAX_TEXTURE_SIZE);
+    assert.equal(MAX_TEXTURE_BYTES, 128 * 1024 * 1024);
+    const names = Array.from({ length: 8 }, (_, i) => "photo" + i);
     const group = model(
-      'texture "a"\nsphere\ntexture "b"\nsphere\ntexture "c"\nsphere\ntexture "a"\nsphere',
-      // (Not drawn: the count is the same, and nothing is copied.)
-      { textures: { a: full(), b: full(), c: full() }, drawTextures: false },
+      [...names, "c", "photo0"]
+        .map((key) => `texture "${key}"\nsphere`)
+        .join("\n"),
+      {
+        textures: {
+          ...Object.fromEntries(names.map((key) => [key, full])),
+          c: flat(1, 1),
+        },
+        drawTextures: false,
+      },
     );
     const info = sceneInfoOf(group);
-    assert.deepEqual(info.textures, ["a", "b"]);
+    assert.deepEqual(info.textures, names);
     assert.deepEqual(info.warnings, [
       `texture "c" was not drawn: the script's textures hold more than ${MAX_TEXTURE_BYTES} bytes of pixels together — the shape is drawn with its colour instead`,
     ]);

@@ -277,10 +277,15 @@ async function readScene(
         ? pictures[0].url
         : Object.fromEntries(pictures.map(({ name, url }) => [name, url]));
     // Node checks dimensions and pixel budgets without decoding the PNGs.
+    // Only dimensions and byte lengths are inspected with drawTextures:false.
+    // One shared zero buffer avoids reserving up to 128 MiB of placeholders.
+    const blank = new Uint8Array(
+      pictures.reduce((max, p) => Math.max(max, p.width * p.height * 4), 0),
+    );
     scene.textures = Object.fromEntries(
       pictures.map(({ name, width, height }) => [
         name,
-        { width, height, data: new Uint8Array(width * height * 4) },
+        { width, height, data: blank.subarray(0, width * height * 4) },
       ]),
     );
   }

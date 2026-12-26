@@ -248,7 +248,7 @@ Options:
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
                        Repeat for different names. Each PNG is at most 4 MB,
-                       2048 per side and 3 million pixels. The 32 MiB decoded
+                       2048 per side and 3 million pixels. The 128 MiB decoded
                        budget includes all imported pictures.
   --terrain <file.zip> A local terrain ZIP (height.f32, surface.u8 and
                        terrain.json), for the script's own terrain { … }: at
@@ -275,7 +275,7 @@ Options:
 A script's import "author/slug@1.0" as Alias lines are resolved before any
 command reads it: each part is fetched once from share.mulmocast.com and kept
 in MULMO3D_CACHE_DIR, or this user's cache directory. Imported parts can
-each bring a different PNG, up to 32 MiB of decoded pixels together. A
+each bring a different PNG, up to 128 MiB of decoded pixels together. A
 terrain part cannot share a scene with a textured part. Its survey
 (a ZIP) is fetched and kept with it. A script with no import asks nothing of
 the network, and --offline never does.

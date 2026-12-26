@@ -1288,7 +1288,7 @@ top. A browser's `ImageData` is one as it stands. Encoded files (PNG, JPEG) are 
 core has no decoder and no DOM, so a host decodes with what it has (`createImageBitmap` and a
 canvas in a page, an image library on a server). The alpha is carried and not drawn. A picture is
 at most 2048 pixels on a side (`MAX_TEXTURE_SIZE`), and the pictures one script draws hold at most
-32 MiB of pixels together (`MAX_TEXTURE_BYTES`). A host whose tool runs on a server and whose
+128 MiB of pixels together (`MAX_TEXTURE_BYTES`). A host whose tool runs on a server and whose
 View runs in a page sets the assets in both; the assets are held, not copied, until a model is
 built, which copies the pixels it draws.
 
@@ -1381,7 +1381,7 @@ stay private. The built-in `test-pattern` is always available.
 
 **Disposal**: a built model has one copy of a name's pixels and one `THREE.Texture` for each way
 the name is laid in it (on a sphere, projected: two at most, sharing the pixels, which count once
-against the 32 MiB), which go with the model:
+against the 128 MiB), which go with the model:
 `disposeObject3D(group)` (exported) releases its geometries, materials and textures, and is what
 the View, the Preview and the MCP view call when a model is replaced or the view goes. A
 conversion with `drawTextures: false`, or one that fails, makes no texture. An export of a model
@@ -6215,8 +6215,12 @@ never fetched again; delete the file to fetch it anew.
 
 What is asked and what is trusted:
 
-- One address only, `https://share.mulmocast.com/api/mulmo3d/parts`, with `query`, `kind` and
-  `category`, or `ref`. No option, variable or script names another. No credentials are sent,
+- The CLI reads `https://share.mulmocast.com/api/mulmo3d/parts` with `query`, `kind` and
+  `category`, or `ref`. For a pinned part it requests `X-Mulmo-Texture: link` so the server can
+  skip decoding the PNG. The CLI downloads the PNG from the same origin's public
+  `/api/textures/` path for that work and version, verifies the dimensions and pixel checksum,
+  and stores the image inline for offline use. Older catalogs can return the PNG inline.
+  A script cannot specify a URL. No credentials are sent,
   a redirect is an error, a request ends after 20 seconds, and at most 1 MB of a search and 8 MB
   of a part are read.
 - A ref is `author/slug@N.0` exactly (`[a-z0-9_]{1,15}/[a-z0-9-]{1,60}@N.0`), on the command
@@ -6262,8 +6266,11 @@ Imported parts bring their own PNGs automatically. Each can use `texture "textur
 inside its definition, even when a local image also has that name. The linker assigns
 separate names internally and reuses identical imported PNGs. Keep the original imports
 in the source. Each PNG is limited to 4,000,000 bytes, 2048 pixels per side and 3,000,000
-pixels. Local and imported images together have a 32 MiB decoded RGBA budget
-(`width × height × 4` bytes per image). Eight 1024 × 1024 images fill it.
+pixels. Local and imported images together have a 128 MiB decoded RGBA budget
+(`width × height × 4` bytes per image). Thirty-two 1024 × 1024 images fill it.
+For example, eleven buildings with a 2000 × 1500 façade each use about 126 MiB.
+MCP also limits directly supplied images to 32 MiB decoded, subject to host transfer limits.
+For large sets use pinned imports, so each building brings its own map.
 
 To send the same scene to MCP, supply the local PNGs as
 [named surface maps](../shapescript-mcp/README.md#surface-maps). Local paths stay on your machine.

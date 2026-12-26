@@ -32,9 +32,13 @@ import {
   site,
   type Site,
 } from "@gui-chat-plugin/mcp-site";
-import { loadMapAsset, type MapAsset } from "../src/view/mapFile";
+import {
+  loadMapAsset,
+  loadMapsBundle,
+  type MapAsset,
+} from "../src/view/mapFile";
 import { encodePng } from "../src/render";
-import { unpackMaps } from "../src/mapBundle";
+
 import {
   parseShapeScript,
   textureAssetToJson,
@@ -4564,10 +4568,8 @@ async function assertSharedMaps(
   const url = (shared._meta?.shape as { mapsUrl: string }).mapsUrl;
   assert.match(url, /\.maps$/);
   assert.equal((opened._meta?.shape as { mapsUrl: string }).mapsUrl, url);
-  const key = new URL(url).pathname.split("/").slice(-2).join("/");
-  const bytes = await env.textureStore?.shared(key);
-  assert.ok(bytes);
-  const maps = unpackMaps(bytes);
+  assert.ok(env.textureStore);
+  const { maps } = await readSharedMaps(url, env.textureStore);
   assert.deepEqual(
     Object.fromEntries(
       Object.entries(maps).map(([name, asset]) => [name, asset.data[0]]),
@@ -4660,6 +4662,73 @@ it("presents and shares twelve textured imports whose combined definitions excee
   );
   assert.equal(builtOf(opened), builtOf(shown));
   await assertSharedMaps(user.env, shared, opened, expected);
+});
+
+it("publishes, imports and reopens more than 32 MiB of façade pixels through the View", async () => {
+  const user = await member();
+  const store = memoryStore();
+  user.env.textureStore = store;
+  const me = callsAs(user);
+  // Just over 32 MiB decoded. Each source remains below the single PNG limit.
+  const width = 2000,
+    height = 1400;
+  const imports: string[] = [];
+  const expected: Record<string, number> = {};
+  for (const suffix of "ABC") {
+    const name = "Facade" + suffix;
+    const pixel = suffix.charCodeAt(0);
+    const png = await encodePng(
+      new Uint8Array(width * height * 4).fill(pixel),
+      width,
+      height,
+      4,
+    );
+    const part = fine(
+      await me(SHARE_TOOL, {
+        title: name,
+        script: `export define ${name} {\n cube { texture "texture.png" }\n}\n${name}`,
+        part: { name },
+        acceptLicense: true,
+        textures: [
+          { name: "texture.png", data: Buffer.from(png).toString("base64") },
+        ],
+      }),
+    );
+    expected[
+      imports.length ? "part-" + (imports.length + 1) + ".png" : "texture.png"
+    ] = pixel;
+    imports.push(
+      `import "${part.structuredContent?.partRef}" as Wall${suffix}\nWall${suffix}`,
+    );
+  }
+  const scene = { title: "Full size", script: imports.join("\n") };
+  // The Worker resolves immutable references without touching the image bodies.
+  const read = store.shared.bind(store);
+  store.shared = async () => {
+    throw Error("Unexpected PNG read");
+  };
+  fine(await me(CHECK_TOOL, { script: scene.script }));
+  const shown = fine(await me(PRESENT_TOOL, scene));
+  const urls = (shown._meta?.shape as { partMaps: Record<string, string> })
+    .partMaps;
+  assert.deepEqual(Object.keys(urls).sort(), Object.keys(expected).sort());
+  store.shared = read;
+  const shared = fine(await me(SHARE_TOOL, { ...scene, acceptLicense: true }));
+  const opened = fine(
+    await me(SHOW_TOOL, { shape: shared.structuredContent?.id }),
+  );
+  assert.equal(builtOf(opened), builtOf(shown));
+  const url = (opened._meta?.shape as { mapsUrl: string }).mapsUrl;
+  assert.equal(url, (shared._meta?.shape as { mapsUrl: string }).mapsUrl);
+  const { maps, fetched } = await readSharedMaps(url, store);
+  assert.equal(fetched.length, 4);
+  assert.deepEqual(Object.keys(maps).sort(), Object.keys(expected).sort());
+  for (const [name, map] of Object.entries(maps)) {
+    assert.equal(map.width, width);
+    assert.equal(map.height, height);
+    assert.equal(map.data[0], expected[name]);
+    assert.equal(map.data.at(-1), expected[name]);
+  }
 });
 
 it("pins a decal to a part version and copies its PNG into nested publications", async () => {
@@ -5620,7 +5689,8 @@ it("keeps a measured size for a shape, a textured part and every shader", async 
       .run(ref);
     const legacy = fine(await me("get_part", { ref }));
     assert.deepEqual(legacy.structuredContent, answer, ref);
-    assert.equal(counted.reads > before, Boolean(record?.textureKey), ref);
+    // Even for older versions the pinned key supplies dimensions without a PNG read.
+    assert.equal(counted.reads, before, ref);
     db.raw
       .prepare("UPDATE part_versions SET data=? WHERE path||'@1.0'=?")
       .run(JSON.stringify(record), ref);
@@ -5839,3 +5909,25 @@ cube { material Ripples }`,
   );
   assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
 });
+
+async function readSharedMaps(
+  url: string,
+  store: NonNullable<McpEnv["textureStore"]>,
+) {
+  const fetched: string[] = [];
+  const maps = await loadMapsBundle(url, async (input) => {
+    const key = new URL(String(input)).pathname.split("/permanent/")[1];
+    assert.ok(key);
+    const bytes = await store.shared("permanent/" + key);
+    assert.ok(bytes);
+    fetched.push(key);
+    return new Response(new Uint8Array(bytes), {
+      headers: {
+        "content-type": key.endsWith(".png")
+          ? "image/png"
+          : "application/octet-stream",
+      },
+    });
+  });
+  return { maps, fetched };
+}

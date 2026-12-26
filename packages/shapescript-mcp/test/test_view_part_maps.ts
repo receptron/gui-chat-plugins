@@ -148,3 +148,68 @@ it("opens an owner draft with only pinned part maps without exposing any URLs in
     "",
   );
 });
+
+it("opens indexed maps by ordinal, checking the shared budget before fetching PNGs", async () => {
+  const url = permanent + ".maps";
+  const entries = [42, 55].map((value, i) => ({
+    name: "wall" + i + ".png",
+    width: 1,
+    height: 1,
+    checksum: crc32(pixel(value).data),
+  }));
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (path, init) => {
+    seen.push(String(path));
+    if (path === url)
+      return new Response(JSON.stringify({ version: 2, maps: entries }), {
+        headers: { "content-type": "application/octet-stream" },
+      });
+    return png(path === url + "/0.png" ? pinned : urls["part-2.png"], init);
+  };
+  await assert.rejects(loadMapsBundle(url, fetcher, 7), /budget/);
+  assert.deepEqual(seen, [url]);
+  seen.length = 0;
+  const maps = await loadMapsBundle(url, fetcher, 8);
+  assert.deepEqual(seen, [url, url + "/0.png", url + "/1.png"]);
+  assert.equal(maps["wall0.png"]?.data[0], 42);
+  assert.equal(maps["wall1.png"]?.data[0], 55);
+  assert.ok(entries[1]);
+  entries[1].checksum = 0;
+  await assert.rejects(loadMapsBundle(url, fetcher), /Invalid part texture/);
+});
+
+it("checks 128 MiB of imported texture declarations before downloading and limits concurrent downloads", async () => {
+  const links = Object.fromEntries(
+    Array.from({ length: 11 }, (_, i) => [
+      "wall" + i + ".png",
+      permanent + "-2048-1440-0.png",
+    ]),
+  );
+  let active = 0,
+    peak = 0;
+  const fetcher: typeof fetch = async (url, init) => {
+    active++;
+    peak = Math.max(active, peak);
+    try {
+      return await png(url, init);
+    } finally {
+      active--;
+    }
+  };
+  await assert.rejects(
+    loadPartMaps(
+      { ...links, "extra.png": permanent + "-2048-1440-0.png" },
+      undefined,
+      fetcher,
+    ),
+    /budget/,
+  );
+  assert.equal(peak, 0);
+  // The first eleven fit the 128 MiB limit. The tiny test PNG deliberately
+  // differs from the claims to check validation after the bounded prefetch.
+  await assert.rejects(
+    loadPartMaps(links, undefined, fetcher),
+    /Invalid part texture/,
+  );
+  assert.equal(peak, 2);
+});

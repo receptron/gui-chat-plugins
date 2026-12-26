@@ -135,6 +135,15 @@ export async function partsCatalog(
     // (A terrain part's file is its ZIP, asked for apart: `info` says so.)
     if (!part.textureKey || holdsTerrain(part))
       return answer({ ...info, block: part.block });
+    // The CLI can verify pixels locally. Give it the public, pinned View
+    // address without reading, inflating or base64-encoding a PNG here.
+    if (request.headers.get("X-Mulmo-Texture") === "link" && env.textureStore) {
+      return answer({
+        ...info,
+        block: part.block,
+        textureLink: sharedViewMap("", info.workId, part.textureKey),
+      });
+    }
     const png = await publishedTexture(env.textureStore, {
       id: info.workId,
       key: part.textureKey,

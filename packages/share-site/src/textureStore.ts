@@ -12,10 +12,18 @@ type ObjectInfo = {
   size: number;
 };
 interface Bucket {
+  list(options: {
+    prefix: string;
+    cursor?: string;
+  }): Promise<
+    { objects: { key: string }[] } & (
+      { truncated: false } | { truncated: true; cursor: string }
+    )
+  >;
   delete(keys: string[]): Promise<void>;
   put(
     key: string,
-    bytes: Uint8Array,
+    bytes: Uint8Array | ReadableStream<Uint8Array>,
     options: { customMetadata: Record<string, string> },
   ): Promise<unknown>;
   head(key: string): Promise<ObjectInfo | null>;
@@ -49,6 +57,9 @@ const live = (obj: ObjectInfo) =>
   Date.now() < obj.uploaded.getTime() + 86400000;
 const keyOf = (id: string) => "draft/" + id;
 
+const publicPng = /^permanent\/[a-f0-9]{32}-\d+-\d+-\d+\.png$/;
+const mapChild = /^permanent\/[a-f0-9]{32}\.maps\/(?:0|[1-9]\d*)\.png$/;
+
 export function textureStore(bindings: TextureBindings): TextureStore {
   const { TEXTURES: bucket, SHARE_ORIGIN: origin, IMAGES: images } = bindings;
   return {
@@ -56,6 +67,15 @@ export function textureStore(bindings: TextureBindings): TextureStore {
     async publish(key, png) {
       if (!key.startsWith("permanent/")) throw Error("Invalid public key");
       await bucket.put(key, png, { customMetadata: {} });
+    },
+    async copyPublished(from, to) {
+      if (!publicPng.test(from) || !(publicPng.test(to) || mapChild.test(to)))
+        throw Error("Invalid public PNG key");
+      const source = await bucket.get(from);
+      if (!source) throw Error("Published texture unavailable");
+      // R2 already provides a byte-length stream. Forward it untouched so
+      // publishing never has to hold the source PNG in Worker memory.
+      await bucket.put(to, source.body, { customMetadata: {} });
     },
     async shared(key) {
       if (!key.startsWith("permanent/")) return null;
@@ -129,7 +149,7 @@ export async function textureResponse(
     "X-Content-Type-Options": "nosniff",
   });
   const shared =
-    /^\/api\/textures\/([a-zA-Z0-9]{10})\/(permanent\/[a-f0-9]{32}(?:-\d+-\d+-\d+\.png|\.(?:glb|zip|maps)))$/.exec(
+    /^\/api\/textures\/([a-zA-Z0-9]{10})\/(permanent\/[a-f0-9]{32}(?:-\d+-\d+-\d+\.png|\.(?:glb|zip|maps)))(\/(?:0|[1-9]\d*)\.png)?$/.exec(
       url.pathname,
     );
   const workId = shared?.[1] ?? (id && sharedViewId(id));
@@ -180,15 +200,21 @@ export async function textureResponse(
           sharedViewMap(url.origin, workId, assetKey).url !== url.href
     )
       return new Response(null, { status: 404, headers });
-    const obj = await bucket.get(assetKey);
+    // A v2 manifest and its indexed PNGs share the work’s exact version
+    // key. No reference to the original imported work is needed here.
+    const child = shared?.[3];
+    if (child && !assetKey.endsWith(".maps"))
+      return new Response(null, { status: 404, headers });
+    const path = assetKey + (child ?? "");
+    const obj = await bucket.get(path);
     if (!obj) return new Response(null, { status: 404, headers });
     headers.set(
       "Content-Type",
-      assetKey.endsWith(".maps")
+      path.endsWith(".maps")
         ? "application/octet-stream"
-        : assetKey.endsWith(".zip")
+        : path.endsWith(".zip")
           ? "application/zip"
-          : assetKey.endsWith(".glb")
+          : path.endsWith(".glb")
             ? "model/gltf-binary"
             : "image/png",
     );
@@ -249,6 +275,22 @@ export async function sweepTextures(db: Database, bucket: Bucket) {
     .all<{ asset_key: string }>();
   const keys = results.map((row) => row.asset_key);
   if (!keys.length) return;
+  // A publication may have stopped before writing its manifest. Sweep
+  // by prefix even when the parent is missing. Each R2 page holds at most
+  // 1,000 objects, also the limit for one delete.
+  for (const key of keys) {
+    if (!/^permanent\/[a-f0-9]{32}\.maps$/.test(key)) continue;
+    let cursor: string | undefined;
+    do {
+      const page = await bucket.list({
+        prefix: key + "/",
+        ...(cursor ? { cursor } : {}),
+      });
+      if (page.objects.length)
+        await bucket.delete(page.objects.map((object) => object.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
   await bucket.delete(keys);
   await db
     .prepare(

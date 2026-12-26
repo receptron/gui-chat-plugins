@@ -16,7 +16,7 @@ import {
 import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { encodeRgbaPng } from "../src/export/png";
+import { crc32, encodeRgbaPng } from "../src/export/png";
 import { HELP, parseArgs } from "../src/cli/args";
 import { run, type CliDeps, type WithFrames } from "../src/cli/main";
 import {
@@ -259,6 +259,77 @@ describe("mulmo3d fetch", () => {
     }
     assert.equal((await cli(["fetch"])).code, 2);
     assert.deepEqual(cached(), []);
+  });
+
+  it("downloads a pinned public texture once, checks pixels and caches it inline", async () => {
+    const id = "AbCd123456";
+    const path =
+      "/api/textures/" +
+      Buffer.from(id).toString("hex") +
+      "000000000000?token=" +
+      "a".repeat(32);
+    const pixels = new Uint8Array([12, 23, 34, 255]);
+    const png = await encodeRgbaPng(pixels, 1, 1);
+    const link = { url: path, width: 1, height: 1, checksum: crc32(pixels) };
+    const source = (textureLink: object) =>
+      part(WAVE, "OceanWave", { workId: id, textured: true, textureLink });
+    const serve = (
+      textureLink: object,
+      response = () =>
+        new Response(new Uint8Array(png), {
+          headers: { "content-type": "image/png" },
+        }),
+    ) =>
+      catalog((url) =>
+        url.searchParams.has("ref")
+          ? { body: source(textureLink) }
+          : response(),
+      );
+    for (const bad of [
+      "https://other.example/" + path,
+      "/api/textures/" + "f".repeat(32) + "?token=" + "b".repeat(32),
+      path + "#x",
+      path.replace("41", "42"),
+    ]) {
+      const invalid = serve({ ...link, url: bad });
+      assert.equal((await cli(["fetch", WAVE], invalid)).code, 1);
+      assert.equal(invalid.asked.length, 1);
+    }
+    for (const invalid of [
+      serve({ ...link, checksum: 0 }),
+      serve({ ...link, width: 2 }),
+      serve(link, () => new Response("", { status: 302 })),
+      serve(
+        link,
+        () =>
+          new Response("", {
+            headers: {
+              "content-type": "image/png",
+              "content-length": "4000001",
+            },
+          }),
+      ),
+    ]) {
+      assert.equal((await cli(["fetch", WAVE], invalid)).code, 1);
+      assert.deepEqual(cached(), []);
+    }
+    const server = serve(link);
+    const result = await cli(["fetch", WAVE], server);
+    assert.equal(result.code, 0, result.err);
+    assert.equal(
+      new Headers(server.asked[0]?.init.headers).get("X-Mulmo-Texture"),
+      "link",
+    );
+    assert.equal(server.asked[1]?.url, "https://share.mulmocast.com" + path);
+    assert.equal(server.asked[1]?.init.redirect, "error");
+    assert.equal(server.asked[1]?.init.credentials, "omit");
+    const saved = JSON.parse(readFileSync(cacheFile(cache, WAVE), "utf8"));
+    assert.equal(saved.textureLink, undefined);
+    assert.equal(
+      saved.texture,
+      "data:image/png;base64," + Buffer.from(png).toString("base64"),
+    );
+    assert.equal((await cli(["fetch", WAVE, "--offline"])).code, 0);
   });
 
   it("keeps the part in the cache, whole, and asks once", async () => {
@@ -806,24 +877,50 @@ swarm Flight {
   });
 
   it("checks combined decoded pixels before allocating placeholders or opening a browser", async () => {
-    const refs = ["first", "second", "third"].map((slug, i) => {
+    // 16 distinct 2048 × 1024 IHDRs (128 MiB), plus one extra pixel.
+    // The linker reads dimensions only. Vary a trailing byte to distinguish maps.
+    const refs = Array.from({ length: 17 }, (_, i) => {
       const bytes = Buffer.from(PNG.split(",")[1] as string, "base64");
-      bytes.writeUInt32BE(2000, 16);
-      bytes.writeUInt32BE(1500 - i, 20);
-      return part(`alice/${slug}@1.0`, "Photo", {
+      if (i < 16) {
+        bytes.writeUInt32BE(2048, 16);
+        bytes.writeUInt32BE(1024, 20);
+        bytes[bytes.length - 1] = i;
+      }
+      return part(`alice/photo-${i}@1.0`, "Photo", {
         texture: "data:image/png;base64," + bytes.toString("base64"),
         block: '{\n cube {\n texture "texture.png"\n }\n}',
       });
     });
-    const source = refs
-      .map(({ ref }, i) => `import "${ref}" as Photo${i}`)
-      .join("\n");
-    const failed = await cli(
-      ["check", scene(source + "\nPhoto0")],
-      serving(...refs),
+    const source = refs.map(
+      ({ ref }, i) => `import "${ref}" as Photo${i}\nPhoto${i}`,
     );
+    const catalog = serving(...refs);
+    const exact = await cli(
+      ["check", scene(source.slice(0, 16).join("\n"))],
+      catalog,
+    );
+    assert.equal(exact.code, 0, exact.err);
+    const failed = await cli(["check", scene(source.join("\n"))], catalog);
     assert.equal(failed.code, 1);
-    assert.match(failed.err, /decoded bytes at alice\/third/);
+    assert.match(failed.err, /134217728 decoded bytes at alice\/photo-16/);
+    writeFileSync(
+      path.join(dir, "extra.png"),
+      Buffer.from(PNG.split(",")[1] as string, "base64"),
+    );
+    const mixed = await cli(
+      [
+        "check",
+        scene(source.slice(0, 16).join("\n")),
+        "--texture",
+        "extra=extra.png",
+      ],
+      catalog,
+    );
+    assert.equal(mixed.code, 1);
+    assert.match(
+      mixed.err,
+      /--texture extra=extra.png: textures exceed 134217728 decoded bytes/,
+    );
   });
 
   it("is in the help", () => {

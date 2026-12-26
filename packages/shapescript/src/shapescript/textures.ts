@@ -28,8 +28,8 @@ export type TextureAssets = Readonly<Record<string, TextureAsset>>;
 /** The longest side of a picture that is drawn, in pixels. */
 export const MAX_TEXTURE_SIZE = 2048;
 /** The most pixel bytes the pictures one script draws may hold together:
- *  two of the largest. */
-export const MAX_TEXTURE_BYTES = 2 * MAX_TEXTURE_SIZE * MAX_TEXTURE_SIZE * 4;
+ *  eight of the largest (128 MiB). */
+export const MAX_TEXTURE_BYTES = 128 * 1024 * 1024;
 
 /** The one name that needs no host: a generated grid for checking how a
  *  picture lies on a shape (`testPatternTexture`). A host's asset of the same
