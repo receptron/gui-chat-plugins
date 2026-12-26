@@ -1,0 +1,37 @@
+background .011 .018 .026
+camera {
+ position 0 0 2
+ target 0 0 0
+ fov .154
+}
+light { color .33 .41 .5 .64 }
+light {
+ orientation .21 -.31 .14
+ color 1 .92 .74 2.1
+}
+define Bark shader {
+ color .4 .18 .07
+ roughness .86
+ params .08 4 .2 .009
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ vec2 q=p.xy/max(.001,params.x);
+ float y=q.y/max(.1,params.y);
+ float x=q.x+params.z*(sin(y*2.7+sin(q.x))+ .41*sin(q.y*2.3)+.13*sin(7.1*q.y+q.x));
+ float f=x+.31*sin(3.4*x+2.2*y)+.13*sin(x*6.0+y);
+ float g=y+.35*sin(3.2*x)+.3*sin(y*4.0+x);
+ float slit=abs(fract(f)-.5);
+ float seam=abs(fract(g+.5*floor(f))-.5);
+ float ridge=smoothstep(.015,.22,min(slit,seam*2.8));
+ float grain=.55+.21*sin(19.0*x+sin(y*7.0))+.11*sin(42.0*x+q.y);
+ float k=fract(sin(floor(f)*43.1+floor(g+.5*floor(f))*7.1)*1531.71);
+ return vec4(base*(.24+ridge*(grain+.32*k)),params.w*(.78*ridge+.16*grain+.06*k));
+ }"
+}
+export define Cedar shader {
+ material Bark
+ params .045 8 .08 .005
+}
+cube {
+ size 1.6 1.04 .08
+ material Cedar
+}

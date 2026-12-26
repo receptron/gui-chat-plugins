@@ -368,7 +368,7 @@ export async function preparePart(
     tags.some((t) => typeof t !== "string" || !t.trim() || t.length > 60)
   )
     throw Error("Invalid part name, category or tags");
-  const selected = partDirectives(source).exports.filter(
+  const selected = partDirectives(source, name).exports.filter(
     (e) => e.name === name,
   );
   const block = selected[0]?.block,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.33.0
+
+- Define named variants of five-argument GLSL shaders with a parent material and four new defaults. Published variants include the original function and the new defaults in a standalone shader block.
+
 ## 8.32.0
 
 - Filter and resize scattered copies with local position, elevation, slope, normal and stable candidate index. Changing a mask keeps surviving candidates in place.

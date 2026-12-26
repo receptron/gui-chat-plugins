@@ -490,3 +490,60 @@ describe("applyGlsl: the two forms", () => {
     assert.throws(() => applyGlsl(material, PULSE, [1e39, 0, 0, 0]), /finite/);
   });
 });
+
+describe("named shader variants", () => {
+  const variants = `${WATER}
+define Small shader {
+ material RippleWater
+ params .125 .25 4 1
+}
+define Big shader {
+ material Small
+ params 2 1 6 .5
+}`;
+  it("shares code, preserves sibling defaults and allows a local override", () => {
+    const model = build(`${variants}
+cube { material Big }
+cube {
+ material Small
+ params 4 3 2 1
+}
+cube { material Small }
+cube { material RippleWater }`);
+    const m = materials(model);
+    assert.deepEqual(
+      m.map((v) => glslParamsOf(v)),
+      [
+        [2, 1, 6, 0.5],
+        [4, 3, 2, 1],
+        [0.125, 0.25, 4, 1],
+        [Math.fround(0.28), Math.fround(0.004), 6, 0],
+      ],
+    );
+    assert.equal(new Set(m.map((v) => v.customProgramCacheKey())).size, 1);
+    assert.equal(
+      new Set(m.map((v) => compiled(v).uniforms.glslParams)).size,
+      4,
+    );
+    assert.equal(new Set(m.map((v) => v.color.getHex())).size, 1);
+    assert.equal(new Set(m.map((v) => v.roughness)).size, 1);
+  });
+  it("rejects missing, cyclic, incompatible or extra definitions", () => {
+    for (const [parent, lines] of [
+      ["Unknown", "params 1 2 3 4"],
+      ["Variant", "params 1 2 3 4"],
+      ["Old", "params 1 2 3 4"],
+      ["Small", "params 1 2 3"],
+      ["Small", "params 1 2 3 4\n color 1 0 0"],
+      ["Small", "params 1 2 3 4\n params 1 2 3 4"],
+      ["Small", `params 1 2 3 4\n glsl "${PULSE}"`],
+    ])
+      assert.throws(
+        () =>
+          build(
+            `${variants}\ndefine Old shader { glsl "${STRIPES}" }\ndefine Variant shader {\n material ${parent}\n ${lines}\n}\ncube { material Variant }`,
+          ),
+        /shader|params|RBRACE|four|4/i,
+      );
+  });
+});

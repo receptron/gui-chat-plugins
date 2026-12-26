@@ -308,6 +308,12 @@ const groups: Record<string, Entry[]> = {
       'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
     ],
     [
+      "glsl variant",
+      "Name a new set of defaults for an earlier five-argument shader or pinned import. Use only material Parent followed by params inside the shader. Publish with export define.",
+      "派生シェーダー 既定値 鱗 樹皮 shader variant named defaults params",
+      'define Bands shader {\n glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return base * (.6 + .4*sin(p.y*params.x)); }"\n}\ndefine FineBands shader {\n material Bands\n params 64 0 0 0\n}\nsphere { material FineBands }',
+    ],
+    [
       "glsl overlay",
       "One shader's glsl function painted over a shape's material: overlay Barnacles on a line after material Rock. Rock needs no change (a glsl of its own or a plain colour, with no noise, grain or texture). Barnacles is a define ... shader (or a pinned import) with a glsl function that computes its own mask, as there is no alpha: its base is the colour Rock gave, so it returns mix(base, paint, mask), and the w of a vec4 is a signed height added to Rock's. Only that colour and height are taken: the overlay shader's color, roughness, metallicity and opacity are ignored and the shape keeps Rock's. Its params are its shader's own; a shape's params line sets Rock's. One overlay line a shape; overlay none leaves only the base material. The root overlay { ... } block for screen titles is another feature. An overlay Name line requires Mulmo3D 8.30.0+: if it is rejected, update an older CLI or reload the current View.",
       "重ね塗り 上塗り 重ねる フジツボ 藤壺 苔 コケ 錆 サビ 汚れ 積雪 付着 レイヤー overlay overlays layer layered barnacle barnacles moss rust dirt lichen weathering mask",

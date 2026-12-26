@@ -76,6 +76,18 @@ To offer one, write `export define Building generator { ... }` with at least one
 
 For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and cloud effects use `water Alias {}` and `clouds Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
+## Named shader defaults (8.33.0+)
+
+Reuse an earlier five-argument shader or pinned import. The only lines inside a variant are the parent and four new defaults. Publish the variant with `export define` when requested.
+
+```shapescript
+define Cedar shader {
+ material Bark
+ params .045 8 .08 .005
+}
+cylinder { material Cedar }
+```
+
 ## Swarms (群れ)
 
 With CLI 8.31.0+, use up to four top-level `swarm` blocks for neighbors that steer together. Define a small static model facing +X, with +Y up. Start with a few members and short duration before checking a dense school. The spawn box only sets starting positions. Optional `tail "tail"` swings a shape named `tail` around its local Y axis at the joint. Use a fixed seed for repeatable seeks. Up to 500 members in total and 20 seconds per swarm. Only built-in Boids is available.

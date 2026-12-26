@@ -1035,7 +1035,25 @@ const SWARM_LINES = [
 ] as const;
 
 // Parser
+interface ShaderTemplate {
+  properties: MaterialProperties;
+  // Keep token boundaries for publication, without serializing expressions or
+  // interpreting anything in comments and GLSL strings as ShapeScript.
+  start: Token;
+  end: Token;
+  omit: [Token, Token][];
+  importedAt?: Token;
+}
+
 export class Parser {
+  private shaders = new Map<string, ShaderTemplate>();
+  /** Only the selected export is expanded, after pinned imports have been linked. */
+  variant?: (
+    name: string,
+    parent: ShaderTemplate,
+    start: Token,
+    end: Token,
+  ) => void;
   private static readonly VRM_AIM_OPTIONS = [
     "start",
     "duration",
@@ -1643,7 +1661,10 @@ export class Parser {
   /** Property lines up to the first that is not one. `glsl` false where a
    *  word at the start of a line may be an option of the script's own block
    *  (a call of it): `glsl "…"` is that option's there, as it was. */
-  private parseProperties(glsl = true): ShapeProperties {
+  private parseProperties(
+    glsl = true,
+    omit?: [Token, Token][],
+  ): ShapeProperties {
     const properties: ShapeProperties = {};
 
     while (
@@ -1651,7 +1672,11 @@ export class Parser {
       this.current().type !== TokenType.EOF
     ) {
       this.skipNewlines();
+      const first = this.current();
+      const previous = properties.params;
       if (!this.parseProperty(properties, glsl)) return properties;
+      if (omit && properties.params !== previous)
+        omit.push([first, this.current()]);
       this.expectEndOfStatement();
       this.skipNewlines();
     }
@@ -1797,6 +1822,8 @@ export class Parser {
    *  `define max 5` inside a block stops shadowing the built-in at the
    *  block's closing brace — the parser-side mirror of the runtime scope. */
   private scoped<T>(parse: () => T): T {
+    const shaders = this.shaders;
+    this.shaders = new Map(shaders);
     const callable = this.callable;
     const partNames = this.partNames;
     this.partNames = new Set(partNames);
@@ -1814,6 +1841,7 @@ export class Parser {
     } finally {
       this.effects = effects;
       this.callable = callable;
+      this.shaders = shaders;
       this.partNames = partNames;
       this.blocks = blocks;
       this.blockOptions = blockOptions;
@@ -1944,6 +1972,7 @@ export class Parser {
   /** A name bound in the current scope — loop variable, parameter, option —
    *  is a value there: not a callable, and not the shape it may spell. */
   private bindName(name: string): void {
+    this.shaders.delete(name);
     this.callable.delete(name);
     this.values.add(name);
   }
@@ -2090,7 +2119,7 @@ export class Parser {
   }
 
   private parseDefine(part?: "export" | "import"): DefineNode {
-    this.advance(); // consume 'define'
+    const declaration = this.advance(); // consume 'define'
 
     const nameToken = this.expectIdentifier();
     const name = nameToken.value as string;
@@ -2118,6 +2147,7 @@ export class Parser {
       shader && !this.isTaken(String(word.value)) ? shader : undefined;
     const effect = kind ? undefined : this.effectWord(word);
     this.effects.delete(name);
+    this.shaders.delete(name);
     if (effect) return this.parseEffectDefine(nameToken, effect, part);
     // `export define Tower generator {`: the word says what the block is and
     // changes nothing of how it is read. (Only on a part: it was never a block's
@@ -2142,8 +2172,11 @@ export class Parser {
       this.advance();
       const node: DefineNode = { type: "define", name, shader: kind };
       if (part) node.part = part;
-      // Nothing outside the braces has a meaning inside them.
+      const parents = this.shaders;
+      let template: ShaderTemplate | undefined;
+      // Only a variant's explicit parent may come from outside the braces.
       this.scoped(() => {
+        this.shaders.clear();
         this.partNames = new Set();
         this.blocks = new Set();
         this.values = new Set();
@@ -2157,10 +2190,54 @@ export class Parser {
               all.findIndex((g) => g.name === f.name) < i,
           )?.name;
         } else {
-          this.advance();
-          const properties = this.parseProperties();
-          this.expect(TokenType.RBRACE);
+          const start = this.advance();
+          this.skipNewlines();
+          if (this.current().type === TokenType.MATERIAL) {
+            const key = this.advance();
+            const base = this.expectIdentifier();
+            const parent = parents.get(String(base.value));
+            this.expectEndOfStatement();
+            this.skipNewlines();
+            if (!this.isParamsLine(this.current()) || part === "import")
+              throw new ParseError(
+                "A material cannot take `material` except as a shader variant with params",
+                key.line,
+                key.column,
+              );
+            const first = this.current();
+            const params = this.parseParams();
+            const last = this.current();
+            this.expectEndOfStatement();
+            this.skipNewlines();
+            this.expect(TokenType.RBRACE);
+            if (!parent?.properties.glsl)
+              throw new ParseError(
+                "A shader variant needs an earlier GLSL shader or pinned shader import: " +
+                  base.value,
+                base.line,
+                base.column,
+              );
+            if (glslInfo(parent.properties.glsl).arity !== 5)
+              throw new ParseError(PARAMS_OF_THREE, first.line, first.column);
+            template = {
+              ...parent,
+              properties: { ...parent.properties, params },
+            };
+            node.value = { type: "material", properties: template.properties };
+            if (part === "export") this.variant?.(name, parent, first, last);
+            return;
+          }
+          const omit: [Token, Token][] = [];
+          const properties = this.parseProperties(true, omit);
+          const end = this.expect(TokenType.RBRACE);
           const material = materialSubset(properties);
+          template = {
+            properties: material,
+            start,
+            end,
+            omit,
+            ...(part === "import" ? { importedAt: declaration } : {}),
+          };
           bad = Object.keys(properties).find((key) => !(key in material));
           // Read with the whole block: `params` may stand before `glsl`.
           const { params } = material;
@@ -2180,6 +2257,7 @@ export class Parser {
           );
       });
       this.bindName(name);
+      if (template) this.shaders.set(name, template);
       return node;
     }
     // `define name(a b) { … }` — a function with a return value
@@ -2206,6 +2284,7 @@ export class Parser {
 
       this.scoped(() => {
         if (part) {
+          this.shaders.clear();
           this.partNames = new Set();
           this.effects = new Map();
           this.blocks = new Set();
@@ -2322,6 +2401,7 @@ export class Parser {
     if (part) node.part = part;
     const outer = this.effects;
     this.scoped(() => {
+      this.shaders.clear();
       this.partNames = new Set();
       this.blocks = new Set();
       this.values = new Set();
@@ -7818,7 +7898,7 @@ function holdsUnsafeEffectLines(inner: Token[]): boolean {
 }
 
 /** Locate actual declarations, ignoring braces and keywords in strings and comments. */
-export function partDirectives(source: string) {
+export function partDirectives(source: string, publishShader?: string) {
   const tokens = new Lexer(source).tokenize();
   const offsets = [0];
   for (let i = 0; i < source.length; i++)
@@ -7919,6 +7999,36 @@ export function partDirectives(source: string) {
         }
       }
     }
+  }
+  if (
+    publishShader &&
+    exports.some((e) => e.name === publishShader && e.shader === "material")
+  ) {
+    const parser = new Parser(tokens);
+    parser.variant = (name, parent, first, last) => {
+      if (name !== publishShader) return;
+      const selected = exports.find((e) => e.name === name);
+      if (!selected) return;
+      let cursor = at(parent.start) + 1;
+      // linkParts places the pinned credit just before "part define".
+      // Carry it inside the snapshot so later imports retain attribution.
+      const line = parent.importedAt?.line;
+      const credit =
+        line && line > 1
+          ? source
+              .slice(offsets[line - 2], offsets[line - 1])
+              .match(/\/\/ @part [\w/-]+@[\d.]+ \(CC BY 4\.0\)\s*$/)?.[0]
+          : undefined;
+      let body = credit ?? "";
+      for (const [start, end] of parent.omit) {
+        body += source.slice(cursor, at(start));
+        cursor = at(end);
+      }
+      body += source.slice(cursor, at(parent.end));
+      selected.block =
+        "shader {\n" + body + "\n" + source.slice(at(first), at(last)) + "\n}";
+    };
+    parser.parse();
   }
   return { imports, exports, sceneOnly };
 }
