@@ -5177,6 +5177,14 @@ export class Parser {
         statements(children, () => false);
         this.expect(TokenType.RBRACE);
         node.surface = { line: token.line, children };
+      } else if (
+        (this.isWord(token, "accept") || this.isWord(token, "scaleBy")) &&
+        !this.isTaken(String(token.value))
+      ) {
+        const field = token.value as "accept" | "scaleBy";
+        once(token, node[field] !== undefined, field);
+        this.advance();
+        node[field] = this.parseExpression();
       } else if (this.isWord(token, "altitude")) {
         once(token, node.altitude !== undefined, "altitude");
         this.advance();

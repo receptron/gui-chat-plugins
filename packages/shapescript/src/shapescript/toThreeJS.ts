@@ -282,6 +282,7 @@ import {
   MAX_SCATTER_COUNT,
   MAX_SCATTER_WORK,
   scatterPlaces,
+  scatterRandom,
   scatterSurface,
   scatterWork,
   triangleCount as surfaceTriangleCount,
@@ -368,7 +369,7 @@ import {
   type TextureAssets,
 } from "./textures";
 import { applyGrain, grainNoiseTexture, noteGrain, type Grain } from "./grain";
-import { applyNoise, NOISE_CELL, type Noise } from "./noise";
+import { applyNoise, NOISE_CELL, noiseSeed, type Noise } from "./noise";
 import {
   applyGlsl,
   applyGlslOverlay,
@@ -10090,6 +10091,69 @@ export class Converter {
             count +
             " candidates within the sampling budget. Reduce count or spacing, or widen slope and altitude.",
         );
+      // Mask the finished set, including spacing. Never refill rejected sites:
+      // changing one patch must leave all the other candidates where they were.
+      if (node.accept !== undefined || node.scaleBy !== undefined) {
+        const fieldSeed = noiseSeed(options.seed);
+        const roll = scatterRandom(fieldSeed ^ 0x713ad497);
+        let kept = 0;
+        for (const [id, place] of places.entries()) {
+          this.checkDuration();
+          const threshold = roll();
+          const degrees =
+            (Math.acos(THREE.MathUtils.clamp(place.normal.y, -1, 1)) * 180) /
+            Math.PI;
+          const keep = this.evaluator.withArguments(
+            ["site", "elevation", "slopeDegrees", "siteNormal", "siteId"],
+            [
+              place.position.toArray(),
+              place.position.y,
+              degrees,
+              place.normal.toArray(),
+              id,
+            ],
+            () => {
+              const read = (key: "accept" | "scaleBy"): number => {
+                const expr = node[key];
+                if (expr === undefined) return 1;
+                this.symbols.reseed(
+                  fieldSeed ^
+                    Math.imul(id + 1, 0x9e3779b1) ^
+                    (key === "accept" ? 1 : 2),
+                );
+                const value = this.evaluator.evaluate(expr);
+                if (key === "accept" && typeof value === "boolean")
+                  return Number(value);
+                if (
+                  typeof value !== "number" ||
+                  !Number.isFinite(value) ||
+                  (key === "accept"
+                    ? value < 0 || value > 1
+                    : value <= 0 ||
+                      !Number.isFinite(Math.fround(place.scale * value)))
+                )
+                  throw refuse(
+                    key +
+                      " at site " +
+                      id +
+                      " needs " +
+                      (key === "accept"
+                        ? "a probability from 0 to 1 or a boolean"
+                        : "a positive finite scale"),
+                  );
+                return value;
+              };
+              if (threshold >= read("accept")) return false;
+              place.scale *= read("scaleBy");
+              return true;
+            },
+          );
+          if (keep) places[kept++] = place;
+        }
+        places.length = kept;
+        drawn = kept * vertices;
+        copies = this.sharing && kept > 0 ? drawn - vertices : 0;
+      }
       for (const place of places) {
         const copy = (only ?? source).clone();
         if (only) {
@@ -10114,7 +10178,7 @@ export class Converter {
         copy.updateMatrix();
         result.add(copy);
       }
-      this.nodeCount += count * objects;
+      this.nodeCount += places.length * objects;
     } catch (error) {
       disposeObject3D(source);
       throw error;

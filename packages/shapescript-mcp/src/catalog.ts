@@ -99,7 +99,7 @@ const groups: Record<string, Entry[]> = {
     [
       "scatter",
       "Copies on a surface",
-      "散布 分布",
+      "散布 分布 標高 傾斜 密度 Field. In 8.32+, accept takes a probability or boolean and scaleBy takes a positive factor. Both read site, elevation, slopeDegrees, siteNormal and siteId in the scatter block.",
       "scatter {\ncount 12\nsurface { sphere }\nsphere { size .1 }\n}",
     ],
   ],

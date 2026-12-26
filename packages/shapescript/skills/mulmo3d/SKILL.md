@@ -201,6 +201,8 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 
 **Architecture.** Work in metres: a door is about 0.9 by 2.1, a storey about 3. Give walls thickness and cut openings with `difference`. Repeat a `define`d bay with `for`. Bevel what the camera is close to, add `noise` at a low scale for plaster or stone, and put a ground under it. `cottage` is a built-in to study.
 
+With CLI 8.32+, use `accept elevation > 0` and `scaleBy 1 + abs(site.x)` on separate lines inside `scatter`. Both read local `site`, `siteNormal`, `elevation`, `slopeDegrees` and zero-based `siteId`. Rejected candidates leave gaps.
+
 **Nature.** Start from built-ins: `sky`, `clouds`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
 
 **Characters.** `rig humanoid { name "hero" / height 1.7 }` (the slash is a newline), `rig anime { animeHead { } }` or a `vrm`. Name each one, stand its feet on the ground, light the face with the key and keep the eyes in the upper third. A `vrm` is not drawn by the CLI: review framing with a rig stand-in and say that the avatar itself was not seen. Run `analyze-motion --subject hero` to confirm the lead stays in frame.
