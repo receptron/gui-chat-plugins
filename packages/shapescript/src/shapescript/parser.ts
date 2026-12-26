@@ -2557,11 +2557,13 @@ export class Parser {
    *  word and not a keyword; the others are keywords already. */
   private noiseOption(
     token: Token,
-  ): "color" | "scale" | "seed" | "bump" | undefined {
+  ): "color" | "scale" | "seed" | "bump" | "pattern" | undefined {
     if (token.type === TokenType.COLOR) return "color";
     if (token.type === TokenType.SCALE) return "scale";
     if (token.type === TokenType.SEED) return "seed";
-    return this.isWord(token, "bump") ? "bump" : undefined;
+    return (["bump", "pattern"] as const).find((word) =>
+      this.isWord(token, word),
+    );
   }
 
   /** `noise` at the start of a line, where the script has given the word no
@@ -2579,8 +2581,8 @@ export class Parser {
     );
   }
 
-  /** `noise [color c] [scale s] [seed n] [bump b]`, at least one of them and
-   *  in any order, or `noise none`. A colour is read as `color` reads one, up
+  /** `noise [pattern cells] [color c] [scale s] [seed n] [bump b]`, at least
+   *  one of them and in any order, or `noise none`. A colour is read as `color` reads one, up
    *  to the next option; the others each take one expression. */
   private parseNoise(): NoiseSpec {
     this.advance(); // consume 'noise'
@@ -2602,6 +2604,19 @@ export class Parser {
           token.column,
         );
       this.advance();
+      if (option === "pattern") {
+        // A name and not a value: the one pattern a script may ask for.
+        const name = this.current();
+        if (!this.isWord(name, "cells"))
+          throw new ParseError(
+            "`noise pattern` needs `cells`, the one pattern",
+            name.line,
+            name.column,
+          );
+        this.advance();
+        noise.pattern = "cells";
+        continue;
+      }
       if (option !== "color") {
         noise[option] = this.parseExpression();
         continue;

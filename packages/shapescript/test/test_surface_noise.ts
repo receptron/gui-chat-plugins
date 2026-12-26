@@ -18,11 +18,12 @@ import {
   sceneInfoOf,
   type ConversionOptions,
 } from "../src/shapescript/toThreeJS";
-import { MATERIAL_PRESETS } from "../src/shapescript/evaluator";
+import { FINISHES, MATERIAL_PRESETS } from "../src/shapescript/evaluator";
 import { grainOf } from "../src/shapescript/grain";
 import {
   NOISE_BLEND,
   NOISE_CELL,
+  NOISE_CELL_EDGE,
   noiseBlendAt,
   noiseColorAt,
   noiseDrawnOn,
@@ -451,6 +452,259 @@ describe("the noise as numbers", () => {
   });
 });
 
+// `pattern cells`: the edges between seeded cells. What is checked: how it is
+// written and refused, that a noise without it is what it was (the pinned
+// values above) and a finish's veins are its own, the numbers (pinned, 1 on
+// an edge and 0 inside a cell, solid, seeded), that a bump cuts the edges in,
+// and that the shader is given the same and is another program's.
+describe("pattern cells", () => {
+  const CRACKS: Noise = {
+    pattern: "cells",
+    color: [0.9, 0.95, 1],
+    scale: 2,
+    seed: 7,
+    bump: 0.5,
+  };
+  // The same noise with no pattern: the plain one.
+  const { pattern: _pattern, ...PLAIN } = CRACKS;
+  const line = "noise pattern cells color 0.9 0.95 1 scale 2 seed 7 bump 0.5";
+
+  it("is written among a noise's options, in any order, and alone", () => {
+    assert.deepEqual(noiseOf(materialOf(`${line}\ncube`)), CRACKS);
+    assert.deepEqual(
+      noiseOf(
+        materialOf(
+          "cube {\n noise bump 0.5 color 0.9 0.95 1 pattern cells seed 7 scale 2\n}",
+        ),
+      ),
+      CRACKS,
+    );
+    assert.deepEqual(noiseOf(materialOf("noise pattern cells\ncube")), {
+      pattern: "cells",
+      color: null,
+      scale: 1,
+      seed: 0,
+      bump: 0,
+    });
+    assert.deepEqual(
+      noiseOf(
+        materialOf(
+          `define Ice material {\n color 0.6 0.8 1\n ${line}\n}\ncube { material Ice }`,
+        ),
+      ),
+      CRACKS,
+    );
+    // A line says the whole noise: the next one has no pattern, and a noise
+    // that names none has no such key, as before.
+    const plain = noiseOf(materialOf(`${line}\nnoise bump 1\ncube`));
+    assert.deepEqual(plain, { color: null, scale: 1, seed: 0, bump: 1 });
+    assert.equal(noiseOf(materialOf(`${line}\nnoise none\ncube`)), undefined);
+  });
+
+  it("refuses any other pattern, and a second one", () => {
+    for (const script of [
+      "noise pattern vein\ncube",
+      "noise pattern stripes scale 2\ncube",
+      "noise pattern 1\ncube",
+      'noise pattern "cells"\ncube',
+      "noise scale 2 pattern\ncube",
+      "define cells 1\nnoise pattern cells + 1\ncube",
+    ])
+      assert.throws(
+        () => model(script),
+        /`noise pattern` needs `cells`|Unexpected/,
+        script,
+      );
+    assert.throws(
+      () => parseShapeScript("noise pattern cells pattern cells\ncube"),
+      /`noise` takes one `pattern`/,
+    );
+    assert.throws(
+      () => parseShapeScript("noise none pattern cells"),
+      /`noise none` takes nothing after it/,
+    );
+    assert.throws(() => model("noise pattern cells scale 0\ncube"), /scale/);
+    assert.throws(() => model("noise pattern cells bump 5\ncube"), /to 4/);
+  });
+
+  it("is not a keyword: a script's own `pattern` and `cells` are the script's", () => {
+    const [first, second] = materialsOf(
+      "define pattern 3\ndefine cells 2\nnoise scale pattern bump cells pattern cells\ncube { size pattern cells 1 }\nnoise bump 1\ncube { size pattern }",
+    );
+    assert.deepEqual(first && noiseOf(first), {
+      pattern: "cells",
+      color: null,
+      scale: 3,
+      seed: 0,
+      bump: 2,
+    });
+    assert.equal(second && noiseOf(second)?.pattern, undefined);
+    // A block of that name on the line after a noise is still the block.
+    assert.equal(
+      meshesOf(model("define pattern { cube }\nnoise scale 2\npattern")).length,
+      1,
+    );
+  });
+
+  it("leaves a noise without it, and a finish's veins, as they were", () => {
+    // (The plain noise's bits are pinned above, `VALUES`.)
+    assert.equal(FINISHES.marble?.noise?.pattern, "vein");
+    assert.equal(noiseOf(materialOf("material marble\ncube"))?.pattern, "vein");
+    assert.equal(noiseOf(materialOf("material lava\ncube"))?.pattern, "vein");
+    assert.equal(
+      noiseOf(materialOf("material rust\ncube"))?.pattern,
+      undefined,
+    );
+    const vein = { scale: 6, seed: 3, pattern: "vein" } as const;
+    assert.deepEqual(
+      POINTS.map((point) => noiseValueAt(vein, point)),
+      VEINS,
+    );
+  });
+
+  it("is the same bits every time: 1 on an edge, 0 inside a cell", () => {
+    assert.deepEqual(
+      POINTS.map((point) => noiseValueAt(CRACKS, point)),
+      CELLS,
+    );
+    let [least, most, sum, steepest] = [1, 0, 0, 0];
+    let before = noiseValueAt(CRACKS, [0, 0.37, -0.21]);
+    for (let i = 1; i <= 4000; i++) {
+      // A line through many cells, a hundredth of a cell a step.
+      const value = noiseValueAt(CRACKS, [
+        i * 2 * NOISE_CELL * 0.01,
+        0.37,
+        i * 2 * NOISE_CELL * 0.004 - 0.21,
+      ]);
+      [least, most, sum] = [
+        Math.min(least, value),
+        Math.max(most, value),
+        sum + value,
+      ];
+      steepest = Math.max(steepest, Math.abs(value - before));
+      before = value;
+    }
+    assert.ok(least > 0 && least < 0.01, `inside a cell ${least}`);
+    assert.ok(most > 0.9 && most <= 1, `on an edge ${most}`);
+    // Lines, not patches: most of the surface is inside a cell.
+    assert.ok(sum / 4000 < 0.35, `mean ${sum / 4000}`);
+    // No jump where the nearest cell changes: the two distances are equal
+    // there. (The steepest it falls is twice the edge's rate a cell.)
+    assert.ok(steepest <= 2 * NOISE_CELL_EDGE * 0.011, `a step of ${steepest}`);
+  });
+
+  it("is solid, seeded and scaled as the plain noise is", () => {
+    for (const [x, y, z] of POINTS) {
+      assert.ok(
+        Math.abs(
+          noiseValueAt({ ...CRACKS, scale: 1 }, [x, y, z]) -
+            noiseValueAt({ ...CRACKS, scale: 4 }, [4 * x, 4 * y, 4 * z]),
+        ) < 1e-9,
+      );
+      assert.notEqual(
+        noiseValueAt(CRACKS, [x, y, z]),
+        noiseValueAt(PLAIN, [x, y, z]),
+      );
+    }
+    const along = (noise: Noise, axis: 0 | 1 | 2) =>
+      Array.from({ length: 300 }, (_, i) => {
+        const point: [number, number, number] = [0.013, 0.027, 0.041];
+        point[axis] = i * 0.01;
+        return noiseValueAt(noise, point);
+      });
+    // Edges are crossed along every axis: cells, not stripes or columns.
+    for (const axis of [0, 1, 2] as const)
+      assert.ok(Math.max(...along(CRACKS, axis)) > 0.8, `axis ${axis}`);
+    assert.notDeepEqual(along(CRACKS, 0), along({ ...CRACKS, seed: 8 }, 0));
+  });
+
+  it("colours the edges, and a bump cuts them into the surface", () => {
+    const base = [0.6, 0.8, 1] as const;
+    const depth = CRACKS.bump * CRACKS.scale * NOISE_CELL;
+    for (const point of POINTS) {
+      const value = noiseValueAt(CRACKS, point);
+      assert.equal(noiseBlendAt(CRACKS, point) === 0, value <= NOISE_BLEND[0]);
+      const height = noiseHeightAt(CRACKS, point);
+      assert.equal(height, -depth * value);
+      assert.ok(height <= 0 && height >= -depth);
+      // The plain noise raises, as it did.
+      assert.ok(noiseHeightAt(PLAIN, point) > 0);
+    }
+    const blends = Array.from({ length: 400 }, (_, i) =>
+      noiseBlendAt(CRACKS, [i * 0.005, 0.02, 0.03]),
+    );
+    assert.equal(Math.min(...blends), 0);
+    assert.equal(Math.max(...blends), 1);
+    const edge = blends.indexOf(1) * 0.005;
+    assert.deepEqual(
+      noiseColorAt(CRACKS, base, [edge, 0.02, 0.03]),
+      [0.9, 0.95, 1],
+    );
+  });
+
+  it("is drawn by a program of its own, with its numbers in the uniforms", () => {
+    const [cells, flat, plain, marble, again] = materialsOf(
+      [
+        `cube {\n ${line}\n}`,
+        "cube {\n noise pattern cells color 0\n}",
+        "cube {\n noise color 0.9 0.95 1 scale 2 seed 7 bump 0.5\n}",
+        "cube {\n material marble\n}",
+        `cube {\n ${line}\n}`,
+      ].join("\n"),
+    );
+    assert.ok(cells && flat && plain && marble && again);
+    // The defines choose the program (three.js keys a program by them).
+    const defines = (material: THREE.Material) =>
+      Object.keys(material.defines ?? {})
+        .filter((name) => name.startsWith("NOISE_"))
+        .sort();
+    assert.deepEqual(defines(cells), ["NOISE_BUMP", "NOISE_CELLS"]);
+    assert.deepEqual(defines(flat), ["NOISE_CELLS"]);
+    assert.deepEqual(defines(plain), ["NOISE_BUMP"]);
+    assert.deepEqual(defines(marble), ["NOISE_BUMP", "NOISE_VEIN"]);
+    // The same noise is one material, and not the plain noise's.
+    assert.equal(cells, again);
+    assert.notEqual(cells, plain);
+    const uniforms = noiseUniforms(CRACKS);
+    assert.deepEqual(uniforms.colour.toArray(), [0.9, 0.95, 1, 1]);
+    // The bump's height is below the surface; the rest is the plain noise's.
+    assert.deepEqual(uniforms.shape.toArray(), [
+      1 / (2 * NOISE_CELL),
+      -0.5 * 2 * NOISE_CELL,
+    ]);
+    assert.deepEqual(noiseUniforms(PLAIN).shape.y, 0.1);
+    assert.equal(uniforms.seed, SEED_SEVEN);
+    // One source for every pattern: the cells are in it, behind their define,
+    // with the edge's rate the numbers use.
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+    };
+    cells.onBeforeCompile(
+      shader as unknown as THREE.WebGLProgramParametersWithUniforms,
+      undefined as unknown as THREE.WebGLRenderer,
+    );
+    assert.match(
+      shader.fragmentShader,
+      new RegExp(
+        `#ifdef NOISE_CELLS[^#]*exp\\(-${NOISE_CELL_EDGE}\\. \\* \\(f\\.y - f\\.x\\)\\)[^#]*#else[^]*#ifdef NOISE_VEIN[^]*#endif\\s+}\\s+#endif`,
+      ),
+    );
+    assert.equal(cells.customProgramCacheKey(), plain.customProgramCacheKey());
+    assert.deepEqual(
+      (shader.uniforms.noiseShape?.value as THREE.Vector2).toArray(),
+      uniforms.shape.toArray(),
+    );
+    assert.equal(noiseDrawnOn(cells), true);
+    // Not drawn, it is still known.
+    const undrawn = materialOf(`${line}\ncube`, { drawTextures: false });
+    assert.deepEqual(noiseOf(undrawn), CRACKS);
+    assert.equal(noiseDrawnOn(undrawn), false);
+    assert.equal("NOISE_CELLS" in (undrawn.defines ?? {}), false);
+  });
+});
+
 describe("the noise as the shader draws it", () => {
   const compiled = (material: THREE.MeshStandardMaterial) => {
     const shader = {
@@ -685,3 +939,13 @@ const VALUES = [
 ];
 // `noiseSeed(7)`.
 const SEED_SEVEN = 2405171200;
+// A finish's veins (`scale 6 seed 3`) as they were before `pattern cells`, and
+// the cells of `CRACKS`, at `POINTS`.
+const VEINS = [
+  0.0024910155015350046, 0.005438676369986525, 0.003801785126461253,
+  0.0026039204638557594,
+];
+const CELLS = [
+  0.16846971069329914, 0.06448975556726141, 0.11000983678457091,
+  0.46610043963358144,
+];

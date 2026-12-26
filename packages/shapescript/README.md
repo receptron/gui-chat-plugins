@@ -1461,7 +1461,7 @@ noise color 0.45 0.43 0.4 scale 2.5 seed 7 bump 0.3
 cube { size 2 0.1 2 }
 ```
 
-**`noise [color C] [scale S] [seed N] [bump B]`** (at least one of the four, in any order) is a
+**`noise [pattern cells] [color C] [scale S] [seed N] [bump B]`** (at least one of them, in any order) is a
 solid noise drawn in the material, written wherever `grain` is (a command, a shape's property, a
 line of `material { … }`). It is a number from 0 to 1 at every point of the shape's own frame, so
 it meets across edges, turns and moves with the shape, and is not stretched by a `size`.
@@ -1478,13 +1478,28 @@ it meets across edges, turns and moves with the shape, and is not stretched by a
 - `bump`: 0 (none) when absent, up to 4. The surface is shaded as if raised by the noise times
   `bump` × `scale` × 0.1 units, so the slopes are the same at every scale (0.3 is shallow, 1 rough).
   Only the shading's normal changes: the outline and the geometry stay as they were.
-- A line says the whole noise (`noise bump 1` after `noise color red` has no colour).
+- `pattern cells`: the edges between seeded cells in place of patches, for ice cracks, stone joints
+  and veins. Each cell of a 3D lattice (0.1 units a side at `scale 1`) holds one point placed by the
+  seed, and the noise is 1 where the two nearest points are as near as each other, falling to 0
+  inside a cell (`exp(-12 × (d2 - d1))`, in cells: `NOISE_CELL_EDGE`). So `color` is the colour of
+  the edges, and `bump` cuts them into the surface where it raises the patches of a plain noise. It
+  is solid as the plain noise is: the edges meet around a corner. `cells` is the one pattern a
+  script may name; any other word is an error. Without `pattern`, a noise is what it was.
+
+  ```
+  color 0.62 0.84 0.96
+  noise pattern cells color 0.95 0.98 1 scale 4 seed 5 bump 0.3
+  sphere { size 2 }
+  ```
+
+- A line says the whole noise (`noise bump 1` after `noise color red` has no colour or pattern).
   `noise none` ends it. A noise and a `grain` take each other's place: of two commands the later
   one is drawn, and of the two among one shape's own lines (or in one `material { … }`), which are
   read together, the noise. A preset (`material metal`) ends a noise, and a `color` after a noise
   keeps it. A `texture` in force is drawn in its place; a mesh with its own vertex colours has none.
 - `noise` and `bump` are not keywords: a script's own `noise` value, function or block keeps its
-  name, and a line is a noise only when `color`, `scale`, `seed`, `bump` or `none` follows the word.
+  name, and a line is a noise only when `color`, `scale`, `seed`, `bump`, `pattern` or `none`
+  follows the word. `pattern` and `cells` are not keywords either.
 
 **Where it is drawn, and what is shown where it is not.** The noise is in the material's shader
 (WebGL 2 integer arithmetic, no texture), and the shape's own colour, opacity, metallicity and
@@ -1514,9 +1529,9 @@ a float's precision. A point is where a vertex is in its geometry, times `noiseF
 const noise = noiseOf(mesh.material); // there with drawTextures: false too
 const [sx, sy, sz] = noiseFrameScale(mesh.matrixWorld);
 const point = [x * sx, y * sy, z * sz] as const;
-noiseValueAt(noise, point); // 0 to 1
+noiseValueAt(noise, point); // 0 to 1 (pattern cells: 1 on an edge)
 noiseColorAt(noise, [r, g, b], point); // the colour drawn there
-noiseHeightAt(noise, point); // the bump's height, in the model's units
+noiseHeightAt(noise, point); // the bump's height, in the model's units (cells: 0 or below)
 ```
 
 `noiseBlendAt` is the share of the second colour, `noiseUniforms` what the shader is given,
@@ -1528,8 +1543,10 @@ rolled; the bump's shading against the height's slope) and sees through a noisy 
 
 Limits: the noise is value noise, whose lattice shows faintly in a deep bump; the bump is shading
 only (no silhouette, no shadowing of itself) and fades, with the colours, to its mean where the
-pattern is finer than pixels; one pattern (no marble veins, no cells); nothing is baked into an
-export.
+pattern is finer than pixels; a script names one pattern, `cells` (the veins of `material marble`
+and `material lava` are those finishes' own), whose edges are wider where two cells' points are far
+apart and which fades to half the second colour, not to its own lower mean; nothing is baked into
+an export.
 
 ## Glass that bends light: `refraction`
 
@@ -5813,6 +5830,17 @@ sky {
   aurora Borealis
   duration 6
 }
+```
+
+A `noise` line in one may name its pattern, so cracked ice is a part like any other:
+
+```shapescript
+export define CrackedIce shader {
+  color 0.62 0.84 0.96
+  roughness 0.12
+  noise pattern cells color 0.95 0.98 1 scale 4 seed 5 bump 0.3
+}
+sphere { material CrackedIce }
 ```
 
 A `shader` holds what a `material { … }` value does (`color`, `opacity`,

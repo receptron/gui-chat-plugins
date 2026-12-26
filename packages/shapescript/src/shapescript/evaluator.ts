@@ -1300,7 +1300,13 @@ export class Evaluator {
         throw new Error(`\`noise\` needs finite numbers for its \`color\``);
       color = [r, g, b];
     }
-    return { color, scale, seed, bump };
+    return {
+      ...(spec.pattern && { pattern: spec.pattern }),
+      color,
+      scale,
+      seed,
+      bump,
+    };
   }
 
   /** A `refraction` line as values: null for `refraction none`. */
