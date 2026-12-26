@@ -597,3 +597,71 @@ sphere {
     }
   });
 });
+
+describe("Surface coverage", () => {
+  const fn = `Surface ${HEAD} { return Surface(base,p.x,vec3(0.0),.5,.2,params.x*time); }`;
+  const source = `export define Glaze shader {
+    glsl "${fn}"
+    coverageMode blend
+    params .5 0 0 0
+  }`;
+  it("requires an explicit mode on the shader and rejects unsupported cutout", () => {
+    assert.equal(lineOf(source.replace("coverageMode blend", "")), 2);
+    assert.equal(lineOf(source.replace("blend", "opaque")), 2);
+    assert.equal(lineOf(source.replace("blend", "cutout")), 3);
+    assert.equal(
+      lineOf(source.replace("blend", "blend\n coverageMode blend")),
+      4,
+    );
+    assert.throws(() => build(source.replace(fn, PULSE)), /coverageMode/);
+    assert.throws(() => build(`cube { glsl "${fn}" }`), /coverageMode/);
+    assert.doesNotThrow(() =>
+      build(source.replace("params.x*time", "1.0").replace("blend", "opaque")),
+    );
+  });
+  it("keeps opacity and height separate, carries blend through variants and clears it on glsl none", () => {
+    const [named, cleared] = materials(
+      build(`${source}
+    define Mist shader {
+      material Glaze
+      params .3 0 0 0
+    }
+    cube {
+      material Mist
+      opacity .75
+    }
+    cube {
+      material Glaze
+      glsl none
+    }`),
+    );
+    assert.ok(named && cleared);
+    assert.equal(named.opacity, 0.75);
+    assert.equal(named.transparent, true);
+    assert.equal(named.depthWrite, false);
+    assert.equal(cleared.transparent, false);
+    assert.equal(cleared.depthWrite, true);
+    const shader = compiled(named);
+    assert.match(
+      shader.fragmentShader,
+      /diffuseColor\.a \*= surfaceUnit\(glslShaded.coverage, 0.0\)/,
+    );
+    assert.match(shader.fragmentShader, /glslH\(glslShaded.w\)/);
+    assert.equal(glslInfo(validateGlsl(fn, true)).time, true);
+  });
+  it("composes clamped base and overlay coverage", () => {
+    const [material] = materials(
+      build(`${source}
+    cube {
+      material Glaze
+      overlay Glaze
+    }`),
+    );
+    assert.ok(material);
+    assert.equal(material.depthWrite, false);
+    assert.match(
+      compiled(material).fragmentShader,
+      /surfaceUnit\(under.coverage, 0.0\) \* surfaceUnit\(over.coverage, 0.0\)/,
+    );
+  });
+});

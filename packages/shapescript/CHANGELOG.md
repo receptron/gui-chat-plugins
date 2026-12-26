@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.35.0
+
+- Allow named Surface shaders to vary coverage with `coverageMode blend`.
+- Compare two to six synchronized candidates with `mulmo3d audition`, record a blind decision and reveal the selected source with `verdict`.
+
 ## 8.34.0
 
 Allow five-argument Surface shaders to vary roughness, metallicity and additive emission alongside colour and bump height. Coverage is fixed at 1.0.

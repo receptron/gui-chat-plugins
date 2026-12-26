@@ -241,12 +241,20 @@ export async function runVerdict(
   if (!isDirectory)
     throw new CliError(`${shown} is not the directory of a review`);
   const sheets = await sheetsIn(directory, shown);
+  const packet = await readJson(
+    path.join(directory, PACKET_FILE),
+    path.join(shown, PACKET_FILE),
+    "give the directory of a review",
+  );
+  if (packet.mulmo3dAudition === 1)
+    return auditionVerdict(options, deps, packet, sheets);
   const said = path.join(shown, VERDICT_FILE);
   const file = path.join(directory, VERDICT_FILE);
 
   let verdict: Verdict;
   const { pick, reason } = options;
   if (pick !== undefined && reason !== undefined) {
+    if (!isSlot(pick)) throw new CliError("a pair allows --pick A or B");
     verdict = { mulmo3dVerdict: 1, pick, reason, sheets };
     try {
       await writeFile(file, `${JSON.stringify(verdict, null, 2)}\n`, {
@@ -303,6 +311,120 @@ export async function runVerdict(
           `seed: ${result.seed}`,
           `reason: ${result.reason}`,
         ].join("\n")}\n`,
+  );
+  return 0;
+}
+
+/** Candidate indices in anonymous display order, independent of the scripts. */
+export function auditionOrder(seed: number, count: number): number[] {
+  if (
+    !Number.isInteger(seed) ||
+    seed < 0 ||
+    seed > MOST_SEED ||
+    !Number.isInteger(count) ||
+    count < 2 ||
+    count > 6
+  )
+    throw new CliError("invalid audition seed or candidate count");
+  return Array.from({ length: count }, (_, i) => i).sort((a, b) => {
+    const rank = (i: number) => sha256(`mulmo3d audition ${seed} ${i}`);
+    return rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : a - b;
+  });
+}
+
+async function auditionVerdict(
+  options: CliOptions,
+  deps: { cwd: string; stdout: (s: string) => void },
+  packet: Json,
+  sheets: Record<string, string>,
+) {
+  const shown = options.file;
+  const directory = path.resolve(deps.cwd, shown);
+  const count = packet.count;
+  if (
+    typeof count !== "number" ||
+    !Number.isInteger(count) ||
+    count < 2 ||
+    count > 6
+  )
+    throw new CliError("invalid audition packet");
+  const slots = "ABCDEF".slice(0, count).split("");
+  for (const slot of slots.slice(2))
+    sheets[slot] = sha256(await readFile(path.join(directory, slot + ".png")));
+  // Bind the vote to the question, sample times and every displayed sheet.
+  const proof = sha256(JSON.stringify([packet, sheets]));
+  const said = path.join(shown, VERDICT_FILE);
+  const file = path.join(directory, VERDICT_FILE);
+  let pick: string;
+  let reason: string;
+  if (options.pick && options.reason) {
+    if (options.key)
+      throw new CliError("record the audition verdict before using --key");
+    pick = options.pick;
+    reason = options.reason;
+    if (!slots.includes(pick))
+      throw new CliError("choose a sheet from " + slots.join(", "));
+    try {
+      await writeFile(
+        file,
+        JSON.stringify(
+          { mulmo3dAuditionVerdict: 1, pick, reason, proof },
+          null,
+          2,
+        ) + "\n",
+        { flag: "wx" },
+      );
+    } catch (error) {
+      throw new CliError(
+        `cannot record another verdict in ${said}: ${messageOf(error)}`,
+      );
+    }
+  } else {
+    const v = await readJson(file, said, "there is no answer to unblind yet");
+    if (
+      v.mulmo3dAuditionVerdict !== 1 ||
+      !isText(v.pick) ||
+      !slots.includes(v.pick) ||
+      !isText(v.reason) ||
+      !v.reason ||
+      v.proof !== proof
+    )
+      throw new CliError("invalid verdict or changed audition sheets or brief");
+    pick = v.pick;
+    reason = v.reason;
+  }
+  if (options.key === undefined) {
+    deps.stdout(
+      options.json
+        ? JSON.stringify({ out: said, pick, reason }, null, 2) + "\n"
+        : `${said}\t${pick}\n`,
+    );
+    return 0;
+  }
+  const key = await readJson(
+    path.resolve(deps.cwd, options.key),
+    options.key,
+    "give the key that audition wrote",
+  );
+  const { seed, files } = key;
+  if (
+    key.mulmo3dAuditionKey !== 1 ||
+    key.proof !== proof ||
+    typeof seed !== "number" ||
+    !Array.isArray(files) ||
+    files.length !== count ||
+    !files.every(isText)
+  )
+    throw new CliError("wrong key for this audition");
+  const order = auditionOrder(seed, count);
+  if (JSON.stringify(key.order) !== JSON.stringify(order))
+    throw new CliError("audition key order does not match its seed");
+  const index = order[slots.indexOf(pick)] as number;
+  const result = { out: said, pick, reason, file: files[index], seed, order };
+  deps.stdout(
+    options.json
+      ? JSON.stringify(result, null, 2) + "\n"
+      : `${said}\t${pick}\npicked: ${result.file}\nseed: ${seed}\nreason: ${reason}\n`,
   );
   return 0;
 }

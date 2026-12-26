@@ -51,7 +51,7 @@ import {
   PACKET_FILE,
   QUESTION,
   SHEET_FILES,
-  SLOTS,
+  auditionOrder,
   newSeed,
   orderOf,
   runVerdict,
@@ -874,25 +874,37 @@ async function review(
   await refuseKeyInside(pair, kept);
   if ((await exists(out)) && !(await stat(out)).isDirectory())
     throw new CliError(`${shown} is not a directory`);
-  const names = [SHEET_FILES.A, SHEET_FILES.B, PACKET_FILE];
+  const files = options.candidates ?? [options.file, options.after as string];
+  const slots = "ABCDEF".slice(0, files.length).split("");
+  const names = [...slots.map((slot) => slot + ".png"), PACKET_FILE];
   await refuseOccupied(out, shown, names);
   await refuseExisting(keyFile, shownKey);
 
   const { width, height } = options;
   const columns = options.columns ?? 3;
-  const after = options.after as string;
-  const later = await readScene({ ...options, file: after }, deps);
-  const first = motionOf(scene);
-  let second: ReturnType<typeof motionOf>;
-  try {
-    second = motionOf(later);
-  } catch (error) {
-    if (!(error instanceof ScriptError)) throw error;
-    deps.stderr(`${describeFailure(after, error.failed)}\n`);
-    return 1;
+  const scenes = [scene];
+  const motions = [motionOf(scene)];
+  for (const file of files.slice(1)) {
+    try {
+      const next = await readScene({ ...options, file }, deps);
+      scenes.push(next);
+      motions.push(motionOf(next));
+    } catch (error) {
+      if (!(error instanceof ScriptError)) throw error;
+      deps.stderr(`${describeFailure(file, error.failed)}\n`);
+      return 1;
+    }
   }
-  const { times, cuts } = reviewPlan(options, [first, second]);
-  checkReviewSize(times.length, 2, width, height);
+  const { times, cuts, duration } = reviewPlan(options, motions);
+  if (options.candidates) {
+    if (motions.some((m) => Math.abs(m.duration - duration) > 1e-8))
+      throw new CliError("audition needs candidates of equal duration");
+    if (times.some((t) => t > duration + 1e-8))
+      throw new CliError(
+        `audition sample time exceeds the duration of ${duration} s`,
+      );
+  }
+  checkReviewSize(times.length, files.length, width, height);
   checkReviewSize(times.length, 1, width, height, columns);
   const sheetOf = async (one: Scene): Promise<Uint8Array> => {
     const before = await drawAll(options, one, deps, times, (time, draw) =>
@@ -900,37 +912,71 @@ async function review(
     );
     return (await makeSheet({ times, width, height, columns, before })).png;
   };
-  const sheets = { before: await sheetOf(scene), after: await sheetOf(later) };
-
   const seed = options.seed ?? newSeed();
-  const order = orderOf(seed);
   const brief = options.brief as string;
-  const packet: ReviewPacket = {
-    mulmo3dReview: 1,
-    brief,
-    question: QUESTION,
-    sheets: SHEET_FILES,
-    width,
-    height,
-    columns,
-    times,
-    cuts,
+  const common = { brief, width, height, columns, times };
+  const rendered: Uint8Array[] = [];
+  for (const candidate of scenes) rendered.push(await sheetOf(candidate));
+  const makePacket = () => {
+    if (options.candidates) {
+      const order = auditionOrder(seed, files.length);
+      const packet = {
+        mulmo3dAudition: 1,
+        ...common,
+        count: files.length,
+        cuts,
+        question:
+          "Which shot best serves the brief? Answer with one sheet letter and your reason.",
+        sheets: Object.fromEntries(slots.map((slot) => [slot, slot + ".png"])),
+      };
+      const pictures = order.map((i) => rendered[i] as Uint8Array);
+      const hashes = Object.fromEntries(
+        slots.map((slot, i) => [slot, sha256(pictures[i] as Uint8Array)]),
+      );
+      const key = {
+        mulmo3dAuditionKey: 1,
+        ...common,
+        seed,
+        order,
+        files,
+        duration,
+        scripts: scenes.map((c) => sha256(c.source)),
+        proof: sha256(JSON.stringify([packet, hashes])),
+      };
+      return { pictures, packet, key };
+    }
+    const order = orderOf(seed);
+    const sheets = {
+      before: rendered[0] as Uint8Array,
+      after: rendered[1] as Uint8Array,
+    };
+    const packet: ReviewPacket = {
+      mulmo3dReview: 1,
+      ...common,
+      question: QUESTION,
+      sheets: SHEET_FILES,
+      cuts,
+    };
+    const key: ReviewKey = {
+      mulmo3dReviewKey: 1,
+      ...common,
+      seed,
+      order,
+      before: options.file,
+      after: options.after as string,
+      scripts: {
+        before: sha256(scene.source),
+        after: sha256((scenes[1] as Scene).source),
+      },
+      sheets: { A: sha256(sheets[order.A]), B: sha256(sheets[order.B]) },
+      durations: {
+        before: motions[0]?.duration ?? 0,
+        after: motions[1]?.duration ?? 0,
+      },
+    };
+    return { pictures: [sheets[order.A], sheets[order.B]], packet, key };
   };
-  const key: ReviewKey = {
-    mulmo3dReviewKey: 1,
-    seed,
-    order,
-    before: options.file,
-    after,
-    scripts: { before: sha256(scene.source), after: sha256(later.source) },
-    sheets: { A: sha256(sheets[order.A]), B: sha256(sheets[order.B]) },
-    brief,
-    width,
-    height,
-    columns,
-    times,
-    durations: { before: first.duration, after: second.duration },
-  };
+  const { pictures, packet, key } = makePacket();
   const json = (value: unknown): Uint8Array =>
     new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
   await mkdir(out, { recursive: true });
@@ -941,11 +987,11 @@ async function review(
   await refuseOccupied(out, shown, names);
   // A first and then B, whichever scene each is: the order they are written
   // in says nothing either.
-  for (const slot of SLOTS)
+  for (const [i, slot] of slots.entries())
     await writeNew(
-      path.join(out, SHEET_FILES[slot]),
-      path.join(shown, SHEET_FILES[slot]),
-      sheets[order[slot]],
+      path.join(out, slot + ".png"),
+      path.join(shown, slot + ".png"),
+      pictures[i] as Uint8Array,
     );
   await writeNew(
     path.join(out, PACKET_FILE),
@@ -981,6 +1027,7 @@ async function review(
 }
 
 const RUN = {
+  audition: review,
   review,
   check,
   render,

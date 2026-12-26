@@ -106,6 +106,8 @@ export interface GlslInfo {
   /** `glslMode`'s answer. */
   mode: GlslMode;
   surface?: true;
+  /** Coverage can differ from 1. A shader must opt into blending. */
+  coverage?: true;
   /** How many arguments `shade` takes: 5 with `vec4 params, float time`. */
   arity: 3 | 5;
   /** Whether what it returns may change with `time`: a local that reads
@@ -238,7 +240,12 @@ function callType(name: string, args: Value[]): number {
  * gives a height in `w`), written from what was understood and not from the
  * source. Throws an Error that says what is wrong.
  */
-export const validateGlsl = (source: string): string => read(source)[0];
+export function validateGlsl(source: string, allowCoverage = false): string {
+  const [text, info] = read(source);
+  if (info.coverage && !allowCoverage)
+    fail("Surface coverage requires coverageMode blend in a named shader");
+  return text;
+}
 
 /**
  * Whether the height (`w`) of a function `validateGlsl` returned may change
@@ -410,6 +417,7 @@ function read(
           "coverage",
         ];
         let inputsUsed = 0;
+        let coverage = false;
         const values = channels.map((channel, i) => {
           if (i) expect(",");
           const value = sum();
@@ -423,10 +431,7 @@ function read(
                 ", got " +
                 TYPE_NAMES[value[0]],
             );
-          if (i === 5 && Number(value[1]) !== 1)
-            fail(
-              "Surface coverage must be 1.0 until cutout and blend are supported",
-            );
+          if (i === 5) coverage = Number(value[1]) !== 1;
           if (i === 1) heightHeld = any(value[3], N) || any(value[3], BASE);
           inputsUsed |= value[3];
           return value[1];
@@ -436,6 +441,7 @@ function read(
         body.push("return Surface(" + values.join(", ") + ");");
         info = {
           surface: true,
+          ...(coverage ? { coverage: true as const } : {}),
           mode: heightHeld ? 5 : 4,
           arity,
           time: any(inputsUsed, TIME),

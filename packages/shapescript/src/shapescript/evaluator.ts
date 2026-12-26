@@ -103,6 +103,7 @@ export interface MaterialValue {
   toon?: Toon | null;
   /** The validated `shade` function that recolours it; null ends that. */
   glsl?: string | null;
+  coverageMode?: "blend" | "opaque";
   /** The four numbers its function is given, where they are not all 0. */
   params?: GlslParams;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
@@ -1245,6 +1246,8 @@ export class Evaluator {
       material.toon = this.evaluateToon(expr.properties.toon);
     if (expr.properties.glsl !== undefined)
       material.glsl = expr.properties.glsl;
+    if (expr.properties.coverageMode)
+      material.coverageMode = expr.properties.coverageMode;
     if (expr.properties.params)
       material.params = this.evaluateParams(expr.properties.params);
     return material;
