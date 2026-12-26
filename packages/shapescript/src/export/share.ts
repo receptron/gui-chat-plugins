@@ -180,7 +180,11 @@ export function createSharer(): Sharer {
     number,
     { parts: Part[]; geometry: THREE.BufferGeometry }[]
   >();
-  const seenGeometries = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  // (Weak: a geometry given here and since freed is not kept by this.)
+  const seenGeometries = new WeakMap<
+    THREE.BufferGeometry,
+    THREE.BufferGeometry
+  >();
   const materials = new Map<string, THREE.Material>();
 
   return {
