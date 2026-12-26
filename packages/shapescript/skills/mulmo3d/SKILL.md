@@ -5,6 +5,8 @@ description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI firs
 
 # Mulmo3D
 
+For local revisions of standalone scenes, save explicit source and JSON files with `mulmo3d production init scene.shape shots.json`, then `mulmo3d production checkpoint` after edits. Restore into a fresh directory with `mulmo3d production resume --out restored`. For a scene with a camera and a named subject, use `mulmo3d contract scene.shape --spec shots.json --json` with a spec like `{"width":640,"height":360,"shots":[{"subject":"Hero","times":[0],"margin":0.05}]}`. Add `--min-pixels 100 --html review.html` for local Chromium occlusion checks. Review focus and transparency visually. To reduce source bytes use `mulmo3d optimize scene.shape -o compact.shape`. These commands never fetch remote parts.
+
 Keep one editable .shape file in the workspace. Prefer the `mulmo3d` CLI wherever it runs: it is the only way you see a frame. The MCP server draws no pictures. For a large scene, change the relevant lines and recheck. Preserve the user's source and existing exports: the CLI never overwrites a file, so give each output a new name.
 
 "Make a video", "make an animation" or a movie (動画を作って, アニメーションを作って) asks for the scene, not a file: check it, look at PNG frames, and deliver it with `present_shapescript` and its private link. Do not run `movie`, encode a preview MP4 or set up FFmpeg unless the user explicitly asks for a downloadable video file, an export or an MP4 (動画ファイル, MP4, 書き出し, ダウンロード).

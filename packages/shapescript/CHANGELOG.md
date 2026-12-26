@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.45.0
+
+- Check framing and duration locally with `contract`. Request object ID pixel counts or a standalone HTML review for occlusion checks.
+- Compact standalone scripts with `optimize` and restore local source and JSON checkpoints with `production`.
+
 ## 8.44.0
 
 - Draw indexed XYZUV meshes and load M3D1 files with CLI `--geometry`. Embed the data with `check --bundle-geometry`.

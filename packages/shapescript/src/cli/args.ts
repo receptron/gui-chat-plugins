@@ -120,6 +120,12 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 
 Usage:
   mulmo3d check scene.shape [--json]
+  mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html]
+  mulmo3d optimize scene.shape -o smaller.shape
+  mulmo3d production init scene.shape shot.json [--note TEXT]
+  mulmo3d production checkpoint [additional.shape] [--note TEXT]
+  mulmo3d production status
+  mulmo3d production resume --out NEW_DIR [--revision N]
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d render scene.shape --time 1 -o frame.png
@@ -146,6 +152,10 @@ Usage:
   mulmo3d examples [topic]
 
 Commands:
+  contract   Check framing at specified times. Only --html and --min-pixels
+             use local Chromium. No imports are fetched.
+  optimize   Write a verified, compact copy locally. Keep the original.
+  production Save and restore local file revisions. No uploads or accounts.
   check   Build the script and report it: errors with their line, counts,
           a memory estimate, the duration and the motion warnings.
   render  Draw one frame as a PNG (--time), or several into a directory
