@@ -63,3 +63,32 @@ it("rejects invalid fields and duplicates", () => {
   ])
     assert.throws(() => sample(line), /accept|scaleBy/);
 });
+
+it("preserves scale randomness on sites shared by two masks", () => {
+  const all = sample("scaleBy .1 + rnd");
+  const subset = sample("accept siteId < 24\nscaleBy .1 + rnd");
+  assert.deepEqual(subset, all.slice(0, 24));
+});
+
+it("leaves the enclosing random stream and names untouched", () => {
+  const root = astToThreeJS(
+    parseShapeScript(`define elevation 9
+seed 42
+define first rnd
+seed 42
+scatter {
+ count 12
+ accept rnd
+ scaleBy 1 + rnd
+ surface { sphere }
+ cube
+}
+cube { position elevation rnd - first 0 }`),
+    {},
+  );
+  try {
+    assert.deepEqual(root.children.at(-1)?.position.toArray(), [9, 0, 0]);
+  } finally {
+    disposeObject3D(root);
+  }
+});
