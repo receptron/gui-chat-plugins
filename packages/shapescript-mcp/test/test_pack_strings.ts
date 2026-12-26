@@ -217,6 +217,15 @@ export default [thing, lazy];`;
     assert.ok(packed.includes("[1,2,3]"));
   });
 
+  it("keeps compact keys distinct across widths, including next to keywords", () => {
+    const entries = Array.from({ length: 3000 }, (_, i) => LONG + i);
+    const source = `const $S=1;const keys=${JSON.stringify(entries)};
+      return["${LONG}"in {}, keys, "${LONG}"instanceof String, $S];`;
+    const packed = packStrings(source, { compact: true });
+    assert.deepEqual(run(packed), run(source));
+    assert.ok(packed.includes("$T.aaa"));
+    assert.ok(packed.length < packStrings(source).length);
+  });
   it("takes a name the script does not use", () => {
     const source = `const $S = ["mine"]; return [$S[0], "${LONG}"];`;
     const packed = packStrings(source);

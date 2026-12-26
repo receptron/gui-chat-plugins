@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+
+Teach grid strands, pinned imports and comparison of continuity findings.
+
 ## 0.25.0
 
 Teach distance limits for shell layers and frame-based shot inspection.

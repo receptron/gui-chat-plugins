@@ -21,27 +21,29 @@ export const PARAMS_TIME_NEEDS =
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export const partNeeds = (block: string): string | undefined =>
-  /\blod\s/.test(block) && /\bshells\s/.test(block)
-    ? "Shell lod requires Mulmo3D 8.39.0+. Update the CLI or reload the current View."
-    : /\bsurfaceMask\s+up\b/.test(block)
-      ? "surfaceMask requires Mulmo3D 8.38.0+. Update the CLI or reload the current View."
-      : /\b(?:shells|filmThickness|filmIOR|iridescence|minSpacing|exclude)\s|\bfloat\s+layer\s*\)/.test(
-            block,
-          )
-        ? "This part requires Mulmo3D 8.37.0+. Update the CLI or reload the current View."
-        : /\bcoverageMode\s+cutout\b/.test(block)
-          ? "coverageMode cutout requires Mulmo3D 8.36.0+. Update the CLI or reload the current View."
-          : /\bcoverageMode\s+(blend|opaque)\b/.test(block)
-            ? "coverageMode requires Mulmo3D 8.35.0+. Update the CLI or reload the current View."
-            : /\bSurface\s+shade\s*\(/.test(block)
-              ? "Surface shade requires Mulmo3D 8.34.0+. Update the CLI or reload the current View."
-              : /\bshade\s*\([^)]*\bvec4\s+params\s*,\s*float\s+time\s*\)/.test(
-                    block,
-                  )
-                ? PARAMS_TIME_NEEDS
-                : /\bvec4\s+shade\s*\(/.test(block)
-                  ? VEC4_SHADE_NEEDS
-                  : undefined;
+  /\bstrands\s+gridXZ\b/.test(block)
+    ? "Grid strands require Mulmo3D 8.40.0+. Update the CLI or reload the current View."
+    : /\blod\s/.test(block) && /\bshells\s/.test(block)
+      ? "Shell lod requires Mulmo3D 8.39.0+. Update the CLI or reload the current View."
+      : /\bsurfaceMask\s+up\b/.test(block)
+        ? "surfaceMask requires Mulmo3D 8.38.0+. Update the CLI or reload the current View."
+        : /\b(?:shells|filmThickness|filmIOR|iridescence|minSpacing|exclude)\s|\bfloat\s+layer\s*\)/.test(
+              block,
+            )
+          ? "This part requires Mulmo3D 8.37.0+. Update the CLI or reload the current View."
+          : /\bcoverageMode\s+cutout\b/.test(block)
+            ? "coverageMode cutout requires Mulmo3D 8.36.0+. Update the CLI or reload the current View."
+            : /\bcoverageMode\s+(blend|opaque)\b/.test(block)
+              ? "coverageMode requires Mulmo3D 8.35.0+. Update the CLI or reload the current View."
+              : /\bSurface\s+shade\s*\(/.test(block)
+                ? "Surface shade requires Mulmo3D 8.34.0+. Update the CLI or reload the current View."
+                : /\bshade\s*\([^)]*\bvec4\s+params\s*,\s*float\s+time\s*\)/.test(
+                      block,
+                    )
+                  ? PARAMS_TIME_NEEDS
+                  : /\bvec4\s+shade\s*\(/.test(block)
+                    ? VEC4_SHADE_NEEDS
+                    : undefined;
 export const partHelp =
   'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. A textured import supplies the one surface map automatically, including in drafts. Do not upload another map. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope (not opacity, not displacement). ' +
   VEC4_SHADE_NEEDS +
@@ -128,6 +130,8 @@ type Part = {
   terrain?: true;
   /** A shader's subtype. Absent on a shape, and on every record from before. */
   shader?: Shader;
+  // Search results omit the source block but still need a valid call.
+  gridXZ?: true;
   /** A generator's named inputs, as they were read from its `option` lines
    *  when it was published: at least one. Absent on anything else, and on
    *  every record from before. Its `block` is a shape's, braces alone. */
@@ -168,17 +172,19 @@ AND p.path=json_extract(w.part,'$.path')`;
 export const reference = (p: Part) => p.path + "@" + p.version + ".0";
 /** How an alias of the part is written: a shape alone, a shader where it is used. */
 const use = (p: Part, placed = true) =>
-  p.shader === "aurora"
-    ? "sky {\n aurora " + p.name + "\n}"
-    : p.shader === "particles" && placed
-      ? "particles " + p.name + " {\n position 0 1 0\n}"
-      : isEffect(p.shader)
-        ? p.shader + " " + p.name + " {\n}"
-        : p.shader
-          ? "sphere {\n material " + p.name + "\n}"
-          : p.inputs
-            ? generatorCall(p.name, p.inputs)
-            : p.name;
+  p.gridXZ
+    ? "cube {\n material " + p.name + "\n surfaceMask up\n size 1 .04 1\n}"
+    : p.shader === "aurora"
+      ? "sky {\n aurora " + p.name + "\n}"
+      : p.shader === "particles" && placed
+        ? "particles " + p.name + " {\n position 0 1 0\n}"
+        : isEffect(p.shader)
+          ? p.shader + " " + p.name + " {\n}"
+          : p.shader
+            ? "sphere {\n material " + p.name + "\n}"
+            : p.inputs
+              ? generatorCall(p.name, p.inputs)
+              : p.name;
 /** The part alone, as it is checked. An aurora draws no geometry of its
  *  own, and particles, water and clouds none that is measured, so each
  *  stands over a small ground. An effect is used with an empty block, as
@@ -453,6 +459,9 @@ export async function preparePart(
     tags: tags.map((t) => t.trim()),
     block,
     ...(shader ? { shader: shader as Shader } : {}),
+    ...(node.value?.type === "material" && node.value.properties.maxWidth
+      ? { gridXZ: true as const }
+      : {}),
     ...(inputs ? { inputs } : {}),
     options: (node.options ?? []).map(({ name, defaultValue }) => ({
       name,

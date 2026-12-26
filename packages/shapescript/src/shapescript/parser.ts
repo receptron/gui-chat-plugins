@@ -1010,6 +1010,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
   if (properties.coverageMode) material.coverageMode = properties.coverageMode;
   if (properties.shells !== undefined) material.shells = properties.shells;
+  if (properties.maxWidth) material.maxWidth = properties.maxWidth;
   if (properties.lod) material.lod = properties.lod;
   if (properties.thickness !== undefined)
     material.thickness = properties.thickness;
@@ -1671,6 +1672,7 @@ export class Parser {
     omit?: [Token, Token][],
   ): ShapeProperties {
     const properties: ShapeProperties = {};
+    let strands: Token | undefined;
     let layers: Token | undefined;
     let lod: Token | undefined;
     let mode: Token | undefined;
@@ -1685,11 +1687,18 @@ export class Parser {
       // Only named shader definitions collect the ranges omitted from variants.
       if (
         omit &&
-        (this.isWord(first, "shells") || this.isWord(first, "thickness"))
+        (this.isWord(first, "shells") ||
+          this.isWord(first, "maxWidth") ||
+          this.isWord(first, "thickness"))
       ) {
         this.advance();
         layers = first;
-        const key = first.value === "shells" ? "shells" : "thickness";
+        const key =
+          first.value === "shells"
+            ? "shells"
+            : first.value === "maxWidth"
+              ? "maxWidth"
+              : "thickness";
         if (properties[key] !== undefined)
           throw new ParseError("Duplicate " + key, first.line, first.column);
         const n = Number(this.expect(TokenType.NUMBER).value);
@@ -1701,11 +1710,21 @@ export class Parser {
           throw new ParseError(
             key === "shells"
               ? "shells takes an integer from 0 to 32"
-              : "thickness needs a positive finite number",
+              : key + " needs a positive finite number",
             first.line,
             first.column,
           );
         properties[key] = n;
+      } else if (omit && this.isWord(first, "strands")) {
+        this.advance();
+        if (strands || !this.isWord(this.current(), "gridXZ"))
+          throw new ParseError(
+            "Use strands gridXZ once",
+            first.line,
+            first.column,
+          );
+        strands = first;
+        this.advance();
       } else if (omit && this.isWord(first, "lod")) {
         lod = this.advance();
         const near = Number(this.expect(TokenType.NUMBER).value);
@@ -1759,6 +1778,22 @@ export class Parser {
 
     if (omit) {
       const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (
+        (strands || properties.maxWidth) &&
+        !(
+          strands &&
+          properties.maxWidth &&
+          properties.shells &&
+          properties.lod?.[0]
+        )
+      ) {
+        const at = strands ?? layers ?? this.current();
+        throw new ParseError(
+          "strands gridXZ needs maxWidth, shells and lod with a positive near distance",
+          at.line,
+          at.column,
+        );
+      }
       if (lod && !properties.shells)
         throw new ParseError(
           "lod needs shells above zero",

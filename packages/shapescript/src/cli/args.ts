@@ -166,6 +166,8 @@ Commands:
   compare Draw the same times of two scripts, before and after a change, as
           pairs on one sheet, and say how much of each frame changed
           (changedFraction and meanAbsoluteError, both 0 to 1).
+          --json includes continuity.resolved, persisted, new and skipped.
+          Hints compare shared samples only, excluding cuts in either script.
   analyze-motion
           Inspect the frames of the motion (16 by default) and report what
           moves in the picture between them, apart from its cuts: of every

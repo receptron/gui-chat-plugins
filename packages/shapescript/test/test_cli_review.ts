@@ -308,6 +308,7 @@ describe("mulmo3d compare", () => {
     const said = JSON.parse(out);
     assert.deepEqual([said.before, said.after], ["scene.shape", "after.shape"]);
     assert.equal(said.columns, 1);
+    assert.deepEqual(said.continuity.skipped, []);
     assert.deepEqual(said.notes, []);
     const opened = calls.filter(([what]) => what === "open");
     assert.deepEqual(

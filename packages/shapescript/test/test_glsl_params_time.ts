@@ -897,6 +897,73 @@ describe("Surface shells", () => {
       );
     }
   });
+  it("switches grid blades, shells and ground without moving the roots", () => {
+    const spec =
+      "strands gridXZ\nmaxWidth .02\nlod 1 3\nshells 8\nthickness .1";
+    const cube =
+      "cube {\n material Pile\n surfaceMask up\n params 120 0 0 0\n}";
+    const model = build(pile(spec) + "\n" + cube);
+    const lod = model.getObjectByProperty("isLOD", true) as THREE.LOD;
+    const shell = lod.children[0] as THREE.InstancedMesh;
+    const blades = lod.children[1] as THREE.InstancedMesh;
+    assert.equal(blades.instanceMatrix.count, 14400);
+    assert.equal(blades.geometry.attributes.position?.count, 6);
+    const camera = new THREE.PerspectiveCamera();
+    for (const [d, n, r] of [
+      [1, 0, 14400],
+      [2, 8, 0],
+      [4, 0, 0],
+      [1, 0, 14400],
+    ] as const) {
+      camera.position.y = d;
+      camera.updateMatrixWorld();
+      lod.update(camera);
+      assert.equal(shell.count, n);
+      assert.equal(blades.count, r);
+    }
+    const root = new THREE.Matrix4();
+    blades.getMatrixAt(0, root);
+    assert.ok(Math.abs((root.elements[12] + 0.5) * 120 - 0.5) < 1e-5);
+    const mat = blades.material as THREE.MeshStandardMaterial;
+    const pass = compiled(mat);
+    assert.match(pass.vertexShader, /instanceMatrix\[3\]/);
+    assert.doesNotMatch(pass.fragmentShader, /glslDH|glslShaded.coverage/);
+    assert.ok(blades.customDepthMaterial && blades.customDistanceMaterial);
+    assert.match(
+      compiled(blades.customDepthMaterial, THREE.ShaderLib.depth)
+        .fragmentShader,
+      /cutoutOpacity < 0.5/,
+    );
+    assert.match(
+      compiled(blades.customDistanceMaterial, THREE.ShaderLib.distance)
+        .fragmentShader,
+      /cutoutOpacity < 0.5/,
+    );
+    disposeObject3D(model);
+    for (const rate of [1, 3, 5]) {
+      const tile = build(pile(spec) + "\n" + cube.replace("120", String(rate)));
+      const grid = tile.getObjectByProperty("isLOD", true)
+        ?.children[1] as THREE.InstancedMesh;
+      assert.equal(grid.instanceMatrix.count, rate * rate);
+      grid.getMatrixAt(0, root);
+      assert.equal(root.elements[12], -0.5);
+      grid.getMatrixAt(rate * rate - 1, root);
+      assert.ok(root.elements[12] < 0.5);
+      disposeObject3D(tile);
+    }
+    const heavy = build(pile(spec) + "\n" + cube.replace("120", "10000000"));
+    assert.equal(heavy.getObjectByProperty("isLOD", true)?.children.length, 1);
+    disposeObject3D(heavy);
+    for (const line of ["maxWidth .02", "lod 1 3", "strands gridXZ"])
+      assert.throws(
+        () => build(pile(spec.replace(line, "")) + "\n" + cube),
+        /strands/,
+      );
+    assert.throws(
+      () => build(pile(spec) + "\n" + cube.replace("cube", "sphere")),
+      /strands/,
+    );
+  });
   it("switches only the shell instances at the transformed box distance for each camera", () => {
     const model = build(`${pile("shells 3\nthickness .03\nlod 1 3")}
 cube {

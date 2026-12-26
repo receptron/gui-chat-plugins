@@ -8,7 +8,12 @@
 // A frame is decoded, drawn and let go before the next is read, so what is
 // held at once is the sheet and at most two tiles.
 
-import { continuityOf, type Continuity } from "./continuity";
+import {
+  compareContinuity,
+  continuityOf,
+  type RevisionContinuity,
+  type Continuity,
+} from "./continuity";
 import { readComparisonPicture } from "../export/compare";
 import { encodeRgbaPng } from "../export/png";
 
@@ -31,8 +36,9 @@ export interface SheetInput {
   before: Uint8Array[];
   /** A second PNG for each time: the sheet is then pairs, A and B. */
   after?: Uint8Array[];
-  /** Request temporal comparisons on a single storyboard, skipping cuts. */
+  /** Request temporal comparisons, skipping cuts. */
   continuityCuts?: readonly number[];
+  sharedDuration?: number;
 }
 
 /** What changed between the two frames of one time. */
@@ -49,6 +55,7 @@ export interface Sheet {
   /** One for each time, in order: only when `after` is given. */
   changes?: SheetChange[];
   continuity?: Continuity;
+  revision?: RevisionContinuity;
 }
 
 export const MOST_SHEET_FRAMES = 32;
@@ -471,12 +478,36 @@ export async function makeSheet(input: SheetInput): Promise<Sheet> {
   }
 
   const png = await encodeRgbaPng(canvas.data, canvas.width, canvas.height);
-  if (after) return { png, changes };
-  if (!input.continuityCuts) return { png };
-  const continuity = continuityOf(times, input.continuityCuts, (a, b) => {
+  const difference = (a: number, b: number, right = false) => {
+    const offset = right ? width + PAIR_GAP : 0;
     const [ax, ay] = cellAt(layout, a);
     const [bx, by] = cellAt(layout, b);
-    return changeBetween(canvas, ax, ay + rail, bx, by + rail, width, height);
-  });
-  return { png, continuity };
+    return changeBetween(
+      canvas,
+      ax + offset,
+      ay + rail,
+      bx + offset,
+      by + rail,
+      width,
+      height,
+    );
+  };
+  if (after) {
+    if (!input.continuityCuts) return { png, changes };
+    return {
+      png,
+      changes,
+      revision: compareContinuity(
+        times,
+        input.continuityCuts,
+        input.sharedDuration ?? Infinity,
+        difference,
+      ),
+    };
+  }
+  if (!input.continuityCuts) return { png };
+  return {
+    png,
+    continuity: continuityOf(times, input.continuityCuts, difference),
+  };
 }

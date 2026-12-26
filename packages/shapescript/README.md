@@ -5995,6 +5995,41 @@ name to the same name stays on it throughout. `subject` is null as well where th
 typed distance. A script that names no focus has none of
 these.
 
+### Inspect a repair and render individual fibers (8.40.0+)
+
+Run `mulmo3d compare before.shape after.shape --around 50 --fps 25 --frames 5 -o pair.png --json`.
+Look at `continuity.resolved`, `continuity.persisted` and `continuity.new` alongside the actual
+images. Check `continuity.skipped` for cuts or unequal durations. A finding disappearing
+only describes the sampled frames. Recheck between frames if needed.
+
+For a short pile on a cube top use a named shader with `surfaceMask up` on the cube.
+The first distance in `lod 2 8` selects crossed, tapered triangles close to the camera.
+Farther away the shells take over, then only the base remains. Set `params.x` to the
+number of roots per unit along each axis and `maxWidth` to the half-width at the root.
+This first grid mode is static. Use modest densities and check warnings for fallback.
+
+```shapescript
+define Tufts shader {
+ color .13 .36 .04
+ params 60 .39 0 0
+ shells 10
+ thickness .05
+ strands gridXZ
+ maxWidth .006
+ lod 2 8
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+  vec2 cell=fract(p.xz*params.x)-.5;
+  float mask=1.0-step(params.y*(1.0-.8*layer),length(cell))*step(.001,layer);
+  return Surface(base*(.5+.75*layer),0.0,vec3(0.0),.85,0.0,mask);
+ }"
+}
+cube {
+ material Tufts
+ surfaceMask up
+ size 1 .04 1
+}
+```
+
 ### Inspect a movie frame or a material transition (8.39.0+)
 
 Use `mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o sheet.png --json`

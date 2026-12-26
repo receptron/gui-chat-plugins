@@ -107,6 +107,7 @@ export interface MaterialValue {
   /** The validated `shade` function that recolours it; null ends that. */
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
+  maxWidth?: number;
   shells?: number;
   lod?: readonly [number, number];
   thickness?: number;
@@ -1263,6 +1264,8 @@ export class Evaluator {
       material.coverageMode = expr.properties.coverageMode;
     if (expr.properties.shells) {
       material.shells = expr.properties.shells;
+      if (expr.properties.maxWidth)
+        material.maxWidth = expr.properties.maxWidth;
       material.thickness = expr.properties.thickness ?? 0;
       if (expr.properties.lod) material.lod = expr.properties.lod;
     }

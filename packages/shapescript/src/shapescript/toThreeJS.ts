@@ -1587,7 +1587,8 @@ type MaterialState = {
   glsl?: string | undefined;
   blend?: boolean | undefined;
   cutout?: boolean | undefined;
-  shells?: readonly [number, number, boolean, number] | undefined;
+  shells?:
+    readonly [number, number, boolean, number, number, number] | undefined;
   /** The four numbers a five-argument function is given (`params`): of this
    *  state alone, replaced whole and never changed. Undefined is four 0s,
    *  which is what every new function in force begins with. */
@@ -7033,7 +7034,14 @@ export class Converter {
           "surfaceMask up needs a material with shells",
           properties.surfaceMask,
         );
-      state.shells = [state.shells[0], state.shells[1], true, state.shells[3]];
+      state.shells = [
+        state.shells[0],
+        state.shells[1],
+        true,
+        state.shells[3],
+        state.shells[4],
+        state.shells[5],
+      ];
     }
     // (Likewise: a block's own option of the name is an expression.)
     if (properties.overlay && !("type" in properties.overlay))
@@ -7272,6 +7280,8 @@ export class Converter {
               : cutout
                 ? (up ? "up:" : "cutout:") + glsl
                 : (glsl ?? "");
+            if (material.userData.glslShells?.[5])
+              programs.add("strands:" + program);
             if (material.userData.glslShells) programs.add("shells:" + program);
             if (programs.add(program).size > MAX_GLSL_PROGRAMS)
               throw new ShapeScriptLimitError(
@@ -7381,6 +7391,8 @@ export class Converter {
           material.thickness ?? 0,
           false,
           material.lod?.[1] ?? 0,
+          material.lod?.[0] ?? 0,
+          material.maxWidth ?? 0,
         ];
       state.params = material.params;
     }

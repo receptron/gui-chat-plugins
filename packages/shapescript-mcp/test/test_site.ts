@@ -5603,6 +5603,50 @@ sphere { material Pile }`,
     token,
   );
   assert.equal(pileCheck.structuredContent?.ok, true, wordsOf(pileCheck));
+  const tufts = await share(
+    alice,
+    "Tufts",
+    `export define Tufts shader {
+ color .13 .36 .04
+ params 60 .39 0 0
+ shells 10
+ thickness .05
+ strands gridXZ
+ maxWidth .006
+ lod 2 8
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) {
+  vec2 cell=fract(p.xz*params.x)-.5;
+  float mask=1.0-step(params.y*(1.0-.8*layer),length(cell))*step(.001,layer);
+  return Surface(base*(.5+.75*layer),0.0,vec3(0.0),.85,0.0,mask);
+ }"
+}
+cube {
+ material Tufts
+ surfaceMask up
+ size 1 .04 1
+}`,
+  );
+  const tuftInfo = await tool(env, "get_part", { ref: tufts });
+  assert.match(String(tuftInfo.structuredContent?.requires), /8\.40\.0/);
+  assert.match(
+    String(tuftInfo.structuredContent?.definition),
+    /strands gridXZ/,
+  );
+  assert.match(String(tuftInfo.structuredContent?.usage), /surfaceMask up/);
+  const tuftCheck = await tool(
+    env,
+    CHECK_TOOL,
+    {
+      script: `import "${tufts}" as Lawn
+cube {
+ material Lawn
+ surfaceMask up
+ params 32 .4 0 0
+}`,
+    },
+    token,
+  );
+  assert.equal(tuftCheck.structuredContent?.ok, true, wordsOf(tuftCheck));
   const mistRef = await share(
     alice,
     "Mist",

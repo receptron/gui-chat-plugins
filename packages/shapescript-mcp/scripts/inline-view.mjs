@@ -15,34 +15,10 @@ const style = transformSync(
 const built = join(here, "dist/view-script.js");
 // The final inline module has no further tree-shaking stage. Its longer
 // strings are then kept deflated (pack-strings.mjs): the page is answered as
-// text, by the byte, and a host has a most it will take. Strings from 12
-// characters (quotes counted) are packed here, not the default 40: more margin
-// under the 2.3 MB that `resources/read` may answer with (test_mcp.ts).
-//
-// Measured at a62cde2, as the bytes of that answer, with the saving against
-// the default beside each:
-//
-//   least  answer      saved    places in the script
-//   40     2,300,368        0   1,391   (over the 2,300,000)
-//   32     2,295,840    4,528   1,727
-//   24     2,290,924    9,444   2,250
-//   20     2,288,754   11,614   2,661
-//   16     2,287,973   12,395   3,111
-//   12     2,287,370   12,998   4,115
-//   10     2,287,345   13,023   5,363
-//   8      2,289,753   10,615   7,376
-//
-// 12 is where it stops paying. At 12 the 18 characters of
-// `"shapescript-view"` would be packed too, and that name is how the built
-// page is recognised as whole (test_mcp.ts looks for it in dist/view.html), so
-// it is kept written out, by name. (This was 19, the lowest that left it
-// written without being told to, until the answer at 19 was 2,300,126 bytes.)
-// So this is all the margin a threshold has; more has to come from what the
-// script contains, or from what else of it is text: the fixed text of its
-// template literals (GLSL with a number put in, a message with a name), from
-// 16 characters, and its long tables of numbers, both read from the same
-// table. At 3687059 those took the answer from 2,298,021 bytes to 2,256,172.
-//
+// text, by the byte, and a host has a most it will take. Compact property
+// references keep the JSON response smaller than decimal array lookups.
+// With that saving, packing strings down to eight characters pays off.
+// Keep the view name and one schema message readable for test_mcp.ts.
 // The built page is also looked at for its schema library (test_mcp.ts: zod
 // once, in English alone), by the head of one message's template, which is
 // kept written out for it. What that test could see of another language was
@@ -54,10 +30,11 @@ const whole = readFileSync(built, "utf8");
 if (whole.includes("Неверный ввод"))
   throw new Error("the script has zod's Russian: its languages are bundled");
 const script = packStrings(whole.replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""), {
-  least: 12,
+  least: 8,
+  compact: true,
   keep: [NAME, ZOD],
-  leastText: 16,
-  leastNumbers: 400,
+  leastText: 13,
+  leastNumbers: 200,
 });
 if (!script.includes(NAME))
   throw new Error(`the packed script does not say "${NAME}" as it is written`);
