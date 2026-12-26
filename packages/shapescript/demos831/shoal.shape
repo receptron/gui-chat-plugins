@@ -127,6 +127,9 @@ define SardineTail {
 // One sardine, a third of a metre: nose to +X, back to +Y, 7 meshes and
 // 248 triangles. The group named "tail" has its origin at the tail's joint.
 define Sardine {
+ // The named group pivots around the model origin. Offset the body only.
+ SardineTail { name "tail" }
+ translate .07 0 0
  sphere {
   position .03 0 0
   orientation .5 0 0
@@ -169,10 +172,6 @@ define Sardine {
    point -.004 .024
    point .05 .024
   }
- }
- SardineTail {
-  name "tail"
-  position -.07 0 0
  }
 }
 

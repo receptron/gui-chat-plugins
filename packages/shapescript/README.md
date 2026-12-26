@@ -4475,7 +4475,7 @@ Spacing cannot exceed perception. These example values are the defaults. Separat
 not guarantee collision avoidance.
 
 Use `tail "tail"` to swing a named shape about its local Y axis. Put the shape’s origin at
-the joint. The phase depends on elapsed time and distance traveled. Without this line the
+the joint. For a named block call, place its joint at the model origin and offset the body. The phase depends on elapsed time and distance traveled. Without this line the
 whole model turns with its velocity. See [a school of 500 fish](demos831/shoal.shape).
 
 The simulation advances in 1/60 s steps. Seeking uses saved states and may take longer
