@@ -1649,6 +1649,102 @@ sphere {
 }
 ```
 
+**Values and time: `params` and five arguments** (8.29.0). A function may take two more
+arguments, a `vec4 params` and a `float time`, and then both, in this order:
+
+```glsl
+vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)
+vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)
+```
+
+There is no form with four arguments, and the two names are the head's: `params` and `time`. A
+`vec3` one gives a colour and a `vec4` one a colour and a height, as with three arguments.
+
+```shapescript
+export define RippleWater shader {
+ color .065 .24 .32
+ roughness .18
+ params .28 .004 6 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float wavelength = max(abs(params.x), .0001);
+  float period = max(abs(params.z), .001);
+  float k = 6.2831853 / wavelength;
+  float phase = 6.2831853 * (time / period + params.w);
+  float a = sin(k * p.x - phase);
+  float b = sin(k * (.6 * p.x + .8 * p.z) * 1.7 - 2.0 * phase);
+  float h = params.y * (.72 * a + .28 * b);
+  return vec4(base, h);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ cube {
+  position -1.05 0 0
+  size 2 .02 2
+  material RippleWater
+ }
+ cube {
+  position 1.05 0 0
+  size 2 .02 2
+  material RippleWater
+  color .04 .17 .21
+  params .16 .007 3 .25
+ }
+}
+```
+
+Two slabs of one water: the second changes its colour and its four values, and nothing of the
+first. `demos829/ripples.shape` is this with a camera and lights that show the highlights
+moving, and `demos829/tatami.shape` a woven facing that reads its values and no time.
+
+- **`params A B C D`** is a material line of exactly four numbers, the function's `params`
+  (`.x .y .z .w`). What each one means is the function's own business: a shader says it in its
+  description, as this table does for the three studied.
+
+  | Shader         | `x`                 | `y`              | `z`                | `w`             |
+  | -------------- | ------------------- | ---------------- | ------------------ | --------------- |
+  | `RippleWater`  | wavelength          | amplitude        | period, in seconds | phase, in turns |
+  | `IgusaStudy`   | rushes to a unit    | rows to a unit   | height of a rush   | depth of a seam |
+  | `LeatherStudy` | density, as a ratio | depth of a grain | depth of a crease  | how much darker |
+
+- **Where the line goes.** In a `shader` definition, before or after its `glsl` line: these are
+  the shader's defaults. On a shape, after the `material Name` or the `glsl` line it speaks to:
+  all four are replaced, for that shape alone. Each `material Name` begins again from the
+  definition's values, so neither the definition nor a sibling is changed by another's line. With
+  no `params` line all four are 0.
+- **Errors, at the line**: a `params` where no five-argument function is in force (none at all,
+  or one of three arguments), a count other than four, and a value that is no finite number as a
+  32-bit float.
+- **What ends a function ends its values**: `glsl none`, another material, a preset, a `noise`
+  or a `grain` in its place.
+- **Not an opacity, and not the height.** `params.w` is a value given to the function and the
+  returned `w` is the height: neither is the other, and neither is an alpha.
+- **`time`** is the scene's time in seconds: where the playback stands, the same number for every
+  surface of one scene, and the one a still, a frame of a movie or a shared page asked at a time is
+  drawn at. It goes on through a cut and inside a nested `animate`, a seek sets it (back as well
+  as forward), a paused scene holds it, and each sample of a motion blur is drawn at its own. It is
+  not kept in what is saved or shared.
+- **A function alone gives a scene no length.** The length is the motion's (the `animate` above
+  stands still for six seconds to give one). A scene with none stays at time 0, and `check` warns
+  that its function reads a time that never passes.
+- **A function that does not read `time` is not drawn again for it**, a `time` in a local that
+  the result never uses included. `demos829/tatami.shape` is such a one.
+- **Shapes with different values share one program.** The program is the function's; the four
+  values are each material's own and the time the scene's. Sixteen functions a model is counted in
+  functions, as before. Shapes with a function are not drawn as instances, as before.
+- **The height of a five-argument `vec4 shade`** is found in one call where `w` reads only `p`,
+  `params`, `time` and numbers. Where it reads `n` or `base`, or that cannot be told, it is three
+  calls, with the same `n`, `base`, `params` and `time` at each. A three-argument function is
+  drawn exactly as in 8.28.0.
+- **`p` is each shape's own.** Two shapes side by side do not continue one wave across their
+  edge: use one mesh, or correct for the shape's place in the function. The water is written for a
+  face in XZ and the tatami for one in XY.
+- **Only what is lit.** No outline, no collision and no vertex follows the values or the time, the
+  values cannot be keyed or named, and GLB, USDZ and STL hold the plain shape.
+- **An older reader** (before 8.29.0) refuses a five-argument head and a `params` line at their
+  lines. A part with three arguments needs nothing new and is not published again.
+
 - **A ShapeScript string, written literally.** The source stands in double quotes after the word,
   and may run over several lines:
 
@@ -1675,8 +1771,10 @@ sphere {
 - **Sixteen functions a model at most** (`MAX_GLSL_PROGRAMS`), each a shader of its own; the same
   function on many shapes is one. More is a `ShapeScriptLimitError` when the model is built.
 - **One pure function, not a shader program.** The script gives a colour as a function of a point,
-  its normal and the base colour, and nothing more: it is a static colour, the same at every
-  moment, and the function is given no time, no picture and no value of the script's. The text is
+  its normal and the base colour, and nothing more: with three arguments it is a static colour,
+  the same at every moment, given no time, no picture and no value of the script's. With five it
+  is given the four numbers of a `params` line and the scene's time, and still no picture, no
+  uniform of its own and no other value. The text is
   not handed to the GPU as written. It is validated when the script is read, a text that is not
   such a function is an error at its line, and what the material keeps is the validated function
   in a canonical form (`glsl?: string | null` on a material), its locals renamed.
@@ -1685,7 +1783,9 @@ sphere {
   `vec4 shade`), and nothing else.
   - A local is `float`, `vec2`, `vec3` or `vec4`, given a value of its own type where it is
     declared and never set again: `float v = sin(p.x * 6.0);`. Sixteen at most.
-  - A value is a number (a bare `6` is read as `6.0`), `p`, `n`, `base`, a local declared before
+  - A value is a number (a bare `6` is read as `6.0`), `p`, `n`, `base` (and, in a function of
+    five arguments, `params` and `time`; in one of three those two are names a local may still
+    have), a local declared before
     it, `+ - * /` and a single unary minus (float with float, vectors of one size, or a float
     beside a vector), parentheses, a swizzle (`.xyz` or `.rgb`, one set of letters, up to four), a
     constructor (`vec3(1.0)`, `vec3(p.xy, 0.0)`: one float, or exactly its components) or a call
@@ -1697,7 +1797,7 @@ sphere {
     `bool` and matrices, comments, `#` directives, uniforms, samplers and `texture`, any other
     function or a second one, and anything before or after the function.
   - Limits: 2048 characters of source, 512 tokens, 16 levels of parentheses and calls, 32
-    characters in a name, 16 in a number.
+    characters in a name, 16 in a number. The arguments are not among the sixteen locals.
 - **Reusable.** It is a material line, so a `shader` definition may hold one, and an exported one
   is a part (see "Shaders as parts: `shader`, `aurora`").
 
@@ -6193,7 +6293,9 @@ export define Stripes shader {
 sphere { material Stripes }
 ```
 
-A `vec4 shade` (a colour and a height, from 8.28.0) is published and imported the same way. The
+A `vec4 shade` (a colour and a height, from 8.28.0) is published and imported the same way, and
+so is a function of five arguments (`params` and `time`, from 8.29.0): the definition's `params`
+line is the part's defaults, and a shape that names the import may give its own four after it. The
 function is validated where the definition is read, as anywhere else. An
 importer names a definition as any part, and uses the alias as often as wanted:
 
@@ -6300,3 +6402,67 @@ script that defines one of the words keeps its own meaning.
 
 `partDirectives` reports `sceneOnly` as before: `particles` and `water` are
 scene words, in a definition as anywhere.
+
+### Generators: `generator`
+
+A generator is a shape made from named inputs. It is an exported definition
+with the word `generator` before its braces and at least one `option`:
+
+```shapescript
+export define Building generator {
+  option floors 3
+  option footprint 8 6
+  option storey 3
+  option paint 0.78 0.74 0.68
+  option variant 1
+  seed variant
+  for i in 1 to floors {
+    cube {
+      position 0 ((i - 0.5) * storey) 0
+      size (footprint.x - 0.3 * rnd) storey (footprint.y - 0.3 * rnd)
+      color paint
+    }
+  }
+}
+
+for lot in 0 to 9 {
+  Building {
+    position (lot * 12 - 54) 0 0
+    floors (2 + lot % 4)
+    paint (0.6 + 0.03 * lot) 0.7 0.66
+    variant (lot + 1)
+  }
+}
+```
+
+[The street](examples/world/blocks.shape) calls one `Building` from a `for`
+loop, a lot at a time with its own inputs, and from a `scatter` over a park.
+
+The word says what the block is and changes nothing of how it is read: it is
+called as any definition with options, and an input the caller leaves out
+takes its default. What it adds is the inputs, read from the `option` lines
+alone:
+
+- each input is a name, a type and a default, and the type is the default's:
+  a number, a vector of two to four numbers (a colour is one), or text of at
+  most 200 characters;
+- a default is a constant, written from numbers and the options above it, so a
+  catalog says what a generator takes without building it. One that reads
+  anything else is refused;
+- up to 32 inputs, no name twice, and a generator with no `option` is refused
+  (write `export define Name { … }` for that).
+
+`generator` is read only there, after `export define Name`, so a script's own
+use of the word keeps its meaning. Published, it is a part of kind
+`"generator"`: `mulmo3d search "tower" --kind generator` finds it, and
+`mulmo3d fetch "author/building@1.0"` lists its `inputs` (name, type and
+default) with its usage. An import is called as any part:
+
+```shapescript
+import "author/building@1.0" as Building
+Building { floors 5 }
+```
+
+`partDirectives(source).exports` marks one with `generator: true` (its `block`
+is the braces alone, as a shape's is), and `generatorInputs(node)` gives the
+inputs of its definition, or an `Error` naming the `option` that is not one.

@@ -165,6 +165,58 @@ export default [thing, lazy];`;
     assert.equal(packStrings(long, { keep: [LONG] }), long);
   });
 
+  it("packs a template's text between its substitutions, when told", () => {
+    const source = `
+      const tag = (parts, ...values) => parts.raw.join("|") + values.length;
+      const n = 3, name = "arm";
+      return [
+        \`${LONG} (a head) \${n} ${LONG} (a middle, with a \\n line, a \\\` tick, a \\\${ and 線) \${name} ${LONG} (a tail)\`,
+        \`short \${n} short \${\`inner ${LONG} (nested) \${name}\`} end\`,
+        \`\${n}${LONG} (after one)\${name}\`,
+        tag\`${LONG} (tagged: \\n raw) \${n} ${LONG} (tagged too)\`,
+      ];`;
+    // (Not unless told: a template is left as it was.)
+    assert.equal(refs(packStrings(source)).length, 0);
+    const packed = packStrings(source, { leastText: 16 });
+    assert.deepEqual(run(packed), run(source));
+    assert.equal(refs(packed).length, 5);
+    for (const gone of ["a head", "a middle", "a tail", "nested", "after one"])
+      assert.ok(!packed.includes(gone), gone);
+    assert.ok(packed.includes("(tagged: \\n raw)"));
+    assert.ok(packed.includes("(tagged too)"));
+    assert.ok(packed.includes("`short ${n} short ${`${$S["));
+    // (Kept by name, as a string is.)
+    const kept = packStrings(source, {
+      leastText: 16,
+      keep: [`${LONG} (a head) `],
+    });
+    assert.ok(kept.includes(`\`${LONG} (a head) \${n}\${$S[`));
+    assert.deepEqual(run(kept), run(source));
+  });
+
+  it("packs a long table of numbers, when told", () => {
+    const table = Array.from({ length: 300 }, (_, i) => (i % 7) - 3);
+    const source = `
+      const fresh = () => [${table.join(",")}];
+      const typed = new Int32Array([${table.join(",")}]);
+      function back() { return[${table.map((n) => `[${n},.5,1e3,0x10,-2.5e-7]`).join(",")}] }
+      const zero = [-0,${table.join(",")}];
+      const mixed = [fresh,${table.join(",")}];
+      const short = [1,2,3];
+      return [fresh(), fresh() === fresh(), [...typed], back(), zero, mixed.length, short, Object.is(zero[0], -0)];`;
+    assert.equal(refs(packStrings(source)).length, 0);
+    const packed = packStrings(source, { leastNumbers: 400 });
+    assert.deepEqual(run(packed), run(source));
+    assert.equal(packed.match(/JSON\.parse\(\$S\[\d+\]\)/g)?.length, 3);
+    assert.ok(packed.includes("return JSON.parse($S["));
+    assert.ok(packed.includes("[-0,-3,-2,"), "minus zero stays written");
+    assert.ok(
+      packed.includes("[fresh,-3,-2,"),
+      "and what is not numbers alone",
+    );
+    assert.ok(packed.includes("[1,2,3]"));
+  });
+
   it("takes a name the script does not use", () => {
     const source = `const $S = ["mine"]; return [$S[0], "${LONG}"];`;
     const packed = packStrings(source);

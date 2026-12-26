@@ -425,6 +425,123 @@ describe("mulmo3d fetch", () => {
   });
 });
 
+describe("mulmo3d: a generator", () => {
+  const TOWER = "alice/tower@3.0";
+  const BLOCK =
+    "{\n option floors 3\n option footprint 8 6\n for i in 1 to floors {\n  cube {\n   position 0 (i * 3) 0\n   size footprint.x 3 footprint.y\n  }\n }\n}";
+  const tower = (more: object = {}) =>
+    part(TOWER, "Tower", {
+      kind: "generator",
+      block: BLOCK,
+      // (What the catalog says of them is not what is told: the block is.)
+      inputs: [{ name: "floors", type: "number", default: 99 }],
+      ...more,
+    });
+
+  it("is searched by its kind", async () => {
+    const { fetch, asked } = catalog(() => ({
+      body: { parts: [info(TOWER, "Tower", { kind: "generator" })] },
+    }));
+    const { code, out } = await cli(
+      ["search", "tower", "--kind", "generator"],
+      {
+        fetch,
+      },
+    );
+    assert.equal(code, 0);
+    assert.equal(asked[0]?.url, `${PARTS_URL}?query=tower&kind=generator`);
+    assert.match(out, /^alice\/tower@3\.0\tgenerator\t/);
+  });
+
+  it("is fetched with its inputs, read from its own block", async () => {
+    const { fetch } = serving(tower());
+    const first = await cli(["fetch", TOWER], { fetch });
+    assert.equal(first.code, 0, first.err);
+    assert.match(first.out, /^alice\/tower@3\.0\tTower\tgenerator\n/);
+    assert.ok(
+      first.out.includes(
+        "\ninputs:\n  floors\tnumber\t3\n  footprint\tvector\t[8,6]\nusage:\n",
+      ),
+      first.out,
+    );
+    const again = await cli(["fetch", TOWER, "--json", "--offline"]);
+    assert.equal(again.code, 0, again.err);
+    assert.deepEqual(JSON.parse(again.out).inputs, [
+      { name: "floors", type: "number", default: 3 },
+      { name: "footprint", type: "vector", default: [8, 6] },
+    ]);
+  });
+
+  it("is imported pinned and called in a loop, as any part", async () => {
+    const { fetch, asked } = serving(tower());
+    const file = scene(
+      `import "${TOWER}" as Tower\nfor lot in 0 to 2 {\n Tower {\n  position (lot * 12) 0 0\n  floors (lot + 1)\n }\n}`,
+    );
+    const first = await cli(["check", file, "--json"], { fetch });
+    assert.equal(first.code, 0, first.out + first.err);
+    const report = JSON.parse(first.out);
+    assert.equal(report.counts.meshes, 6);
+    assert.deepEqual(report.parts, [
+      { ref: TOWER, author: "alice", license: "CC BY 4.0" },
+    ]);
+    assert.equal(asked.length, 1);
+    assert.equal((await cli(["check", file, "--offline"])).code, 0);
+  });
+
+  it("stays a generator under its alias: a call's value is of the input's type, offline too", async () => {
+    const { fetch, asked } = serving(tower());
+    const calling = (lines: string) =>
+      scene(`import "${TOWER}" as High\nHigh {\n${lines}\n}`);
+    const good = await cli(
+      ["check", calling(" floors 2\n footprint 4 5"), "--json"],
+      { fetch },
+    );
+    assert.equal(good.code, 0, good.out + good.err);
+    assert.equal(JSON.parse(good.out).counts.meshes, 2);
+    for (const [lines, said] of [
+      [
+        ' floors "three"',
+        /`floors` of `High` takes a number, and text is given/,
+      ],
+      [
+        " footprint 8 6 2",
+        /`footprint` of `High` takes a vector of 2 numbers, and a vector of 3 numbers is given/,
+      ],
+    ] as const) {
+      const file = calling(lines);
+      for (const flags of [[], ["--offline"]]) {
+        const { code, out, err } = await cli(["check", file, ...flags], {
+          fetch,
+        });
+        assert.equal(code, 1, lines + flags);
+        assert.match(out + err, said);
+      }
+    }
+    // Asked for once, and read from the cache since: the cached file says
+    // what it is as the answer did.
+    assert.equal(asked.length, 1);
+  });
+
+  it("refuses one whose block is not a generator's, and keeps none of it", async () => {
+    for (const block of [
+      // No input at all, and a default that is not a constant.
+      "{\n cube\n}",
+      "{\n option floors rnd * unknown\n cube\n}",
+    ]) {
+      const { fetch } = serving(tower({ block }));
+      const { code, err } = await cli(["fetch", TOWER], { fetch });
+      assert.equal(code, 1, block);
+      assert.match(err, /listed as a generator and its block is not one/);
+      assert.deepEqual(cached(), []);
+    }
+    // The same blocks are a shape's: nothing changed for a plain part.
+    const { fetch } = serving(tower({ kind: "shape", block: "{\n cube\n}" }));
+    const plainPart = await cli(["fetch", TOWER, "--json"], { fetch });
+    assert.equal(plainPart.code, 0, plainPart.err);
+    assert.equal(JSON.parse(plainPart.out).inputs, undefined);
+  });
+});
+
 describe("mulmo3d: a script's imports", () => {
   const SCRIPT = `import "${WAVE}" as OceanWave\nOceanWave { paint #ff0000 }\nOceanWave`;
 
@@ -621,7 +738,9 @@ describe("mulmo3d: a script's imports", () => {
 
   it("is in the help", () => {
     assert.ok(
-      HELP.includes('  mulmo3d search "ocean waves" [--kind shape|shader]'),
+      HELP.includes(
+        '  mulmo3d search "ocean waves" [--kind shape|shader|generator]',
+      ),
     );
     assert.ok(HELP.includes('  mulmo3d fetch "author/slug@1.0"'));
     assert.match(HELP, /--offline/);

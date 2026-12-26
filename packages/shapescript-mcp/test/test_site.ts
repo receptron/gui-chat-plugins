@@ -37,10 +37,16 @@ import { encodePng } from "../src/render";
 import {
   parseShapeScript,
   textureAssetToJson,
+  TIME_STANDS_STILL,
 } from "@gui-chat-plugin/shapescript";
 import { readMap, type TextureStore } from "../src/upload";
 import { partsCatalog, PARTS_API } from "../src/partsApi";
-import { partHelp, VEC4_SHADE_NEEDS } from "../src/parts";
+import {
+  partHelp,
+  partNeeds,
+  PARAMS_TIME_NEEDS,
+  VEC4_SHADE_NEEDS,
+} from "../src/parts";
 
 function memoryStore(): TextureStore {
   const objects = new Map<string, Uint8Array>();
@@ -2850,6 +2856,242 @@ const swatchHost = () => {
   };
   return { jobs, animation };
 };
+it("publishes a generator, finds it by kind with its inputs and imports the pinned version in a loop", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  const tower = `{
+ option floors 3
+ option footprint 8 6
+ option paint .8 .7 .6
+ for i in 1 to floors {
+  cube {
+   position 0 (i * 3 - 1.5) 0
+   size footprint.x 3 footprint.y
+   color paint
+  }
+ }
+}`;
+  const scene = (block: string) => `export define Tower generator ${block}
+export define Lamp {
+ sphere {
+ size .5
+ }
+}
+Tower {
+ floors 2
+}
+Lamp {
+ position 9 0 0
+}`;
+  const part = { name: "Tower", category: "City", tags: ["building"] };
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "Tower", script: scene(tower) },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  // (A part among the parts: not a shader.)
+  const offered = (
+    shown._meta?.shape as {
+      publish: { parts: string[]; shaderParts?: string[] };
+    }
+  ).publish;
+  assert.deepEqual(offered.parts, ["Tower", "Lamp"]);
+  assert.equal(offered.shaderParts, undefined);
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    { draft: shown.structuredContent?.draft, part, acceptLicense: true },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/tower@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  assert.match(wordsOf(published), /Reusable generator Alice_3D\/tower@1\.0/);
+  const inputs = [
+    { name: "floors", type: "number", default: 3 },
+    { name: "footprint", type: "vector", default: [8, 6] },
+    { name: "paint", type: "vector", default: [0.8, 0.7, 0.6] },
+  ];
+  const usage = `import "${ref}" as Tower\nTower {\n floors 3\n footprint 8 6\n paint 0.8 0.7 0.6\n}`;
+  // Its record: a shape's block (braces alone) and what it is made from.
+  const kept = JSON.parse(
+    (
+      db.raw.prepare("SELECT part FROM works WHERE part IS NOT NULL").get() as {
+        part: string;
+      }
+    ).part,
+  );
+  assert.equal(kept.block, tower);
+  assert.deepEqual(kept.inputs, inputs);
+  assert.equal("shader" in kept, false);
+
+  const found = await partsIn(env, { kind: "generator" });
+  assert.equal(found.length, 1);
+  assert.deepEqual(
+    {
+      ref: found[0]?.ref,
+      kind: found[0]?.kind,
+      usage: found[0]?.usage,
+      category: found[0]?.category,
+      inputs: found[0]?.inputs,
+    },
+    { ref, kind: "generator", usage, category: "City", inputs },
+  );
+  assert.equal("shader" in (found[0] ?? {}), false);
+  assert.deepEqual(await partsIn(env, { kind: "shape" }), []);
+  assert.deepEqual(await partsIn(env, { kind: "shader" }), []);
+  assert.equal((await partsIn(env)).length, 1);
+  assert.equal((await partsIn(env, { query: "generator" })).length, 1);
+  const wrongKind = await tool(env, "search_parts", { kind: "scatter" });
+  assert.equal(wrongKind.isError, true);
+  assert.match(wordsOf(wrongKind), /"shape", "shader" or "generator"/);
+
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "generator");
+  assert.deepEqual(inspected.structuredContent?.inputs, inputs);
+  assert.equal(inspected.structuredContent?.usage, usage);
+  assert.equal(
+    (inspected.structuredContent?.options as unknown[]).length,
+    inputs.length,
+  );
+  // Measured at its defaults when it was published: three floors of 8 x 3 x 6.
+  assert.deepEqual(inspected.structuredContent?.size, [8, 9, 6]);
+  assert.equal("definition" in (inspected.structuredContent ?? {}), false);
+  assert.match(String(inspected.structuredContent?.preview), UNSEEN);
+
+  // Somebody else pins it and calls it in a loop: it is linked as a
+  // generator, under the alias.
+  const consumer = `import "${ref}" as High
+for lot in 0 to 2 {
+ High {
+  position (lot * 12) 0 0
+  floors (lot + 1)
+ }
+}`;
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Street", script: consumer },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const view = placed._meta?.shape as { source: string; script: string };
+  assert.equal(view.source, consumer);
+  assert.equal(
+    view.script,
+    consumer.replace(
+      `import "${ref}" as High`,
+      `// @part ${ref} (CC BY 4.0)\npart define High generator ${tower}`,
+    ),
+  );
+  // What was linked is a script of its own, and says the same again.
+  const relinked = await tool(
+    bob.env,
+    "check_shapescript",
+    { script: view.script },
+    bob.token,
+  );
+  assert.equal(relinked.isError, undefined, wordsOf(relinked));
+  // So a call's value is of the input's type, as where it was defined: under
+  // the alias, in the import and in what it was linked to.
+  for (const [line, said] of [
+    ['floors "three"', /`floors` of `High` takes a number, and text is given/],
+    [
+      "footprint 8 6 2",
+      /`footprint` of `High` takes a vector of 2 numbers, and a vector of 3 numbers is given/,
+    ],
+  ] as const) {
+    const wrong = consumer.replace("floors (lot + 1)", line);
+    for (const script of [
+      wrong,
+      view.script.replace("floors (lot + 1)", line),
+    ]) {
+      const refused = await tool(
+        bob.env,
+        "check_shapescript",
+        { script },
+        bob.token,
+      );
+      assert.equal(refused.structuredContent?.ok, false, script);
+      assert.match(wordsOf(refused), said);
+    }
+  }
+
+  // A new version: 1.0 stays what it was.
+  const taller = tower.replace("option floors 3", "option floors 5");
+  const again = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Tower",
+      script: scene(taller),
+      part,
+      update: published.structuredContent?.id,
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(again.isError, undefined, wordsOf(again));
+  assert.equal(again.structuredContent?.partRef, "Alice_3D/tower@2.0");
+  const first = await tool(env, "get_part", { ref });
+  assert.deepEqual(first.structuredContent?.inputs, inputs);
+  const second = await tool(env, "get_part", { ref: "Alice_3D/tower@2.0" });
+  assert.deepEqual(
+    (second.structuredContent?.inputs as { default: unknown }[])[0]?.default,
+    5,
+  );
+  assert.deepEqual(second.structuredContent?.size, [8, 15, 6]);
+});
+
+it("refuses a generator whose inputs are not typed constants, and leaves a plain part a shape", async () => {
+  const { env, token, db } = await member();
+  const share = (script: string, name = "Tower") =>
+    tool(
+      env,
+      SHARE_TOOL,
+      { title: "Tower", script, part: { name }, acceptLicense: true },
+      token,
+    );
+  const refused = async (script: string, why: RegExp) => {
+    const result = await share(script);
+    assert.equal(result.isError, true, script);
+    assert.match(wordsOf(result), why, script);
+  };
+  // No input (the engine's own reading), and a default it cannot say.
+  await refused(
+    "export define Tower generator {\n cube\n}\nTower",
+    /needs at least one `option`/,
+  );
+  await refused(
+    "define storey 3\nexport define Tower generator {\n option floors 2\n option height sphere\n cube {\n size 1 floors 1\n }\n}\nTower",
+    /default of `height` in `Tower` must be/,
+  );
+  // Nothing of a scene inside it, as in any part.
+  await refused(
+    "export define Tower generator {\n option floors 2\n light {\n color 1\n }\n cube\n}\nTower",
+    /self-contained geometry/,
+  );
+  assert.equal(
+    (db.raw.prepare("SELECT count(*) AS n FROM works").get() as { n: number })
+      .n,
+    0,
+  );
+  // The same block without the word is a shape, as it always was.
+  const plain = await share(
+    "export define Tower {\n option floors 2\n cube {\n size 1 floors 1\n }\n}\nTower",
+  );
+  assert.equal(plain.isError, undefined, wordsOf(plain));
+  assert.match(wordsOf(plain), /Reusable part Alice_3D\/tower@1\.0/);
+  const [found] = await partsIn(env, { kind: "shape" });
+  assert.equal(found?.kind, "shape");
+  assert.equal("inputs" in (found ?? {}), false);
+  assert.equal(found?.usage, 'import "Alice_3D/tower@1.0" as Tower\nTower');
+  assert.deepEqual(await partsIn(env, { kind: "generator" }), []);
+});
+
 it("publishes a material shader, finds it by kind and imports the pinned version on several shapes", async () => {
   const { env, token, db } = await member();
   const bob = await member(BOB, db);
@@ -3833,6 +4075,233 @@ it("publishes vec4 glsl in a shader part and in a shape part, and imports each p
     assert.doesNotMatch(
       JSON.stringify(parseShapeScript(linked)),
       /vec3 shade\(/,
+    );
+  }
+});
+
+// Two more arguments, both or neither: the four numbers of a `params` line
+// and the scene's time. A shader's `params` are its defaults, and a shape
+// that names it gives its own four. Needs ShapeScript 8.29.0.
+const RIPPLE = `shader {
+ color .065 .24 .32
+ roughness .18
+ params .28 .004 6 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float wavelength = max(abs(params.x), .0001);
+  float period = max(abs(params.z), .001);
+  float k = 6.2831853 / wavelength;
+  float phase = 6.2831853 * (time / period + params.w);
+  float a = sin(k * p.x - phase);
+  float b = sin(k * (.6 * p.x + .8 * p.z) * 1.7 - 2.0 * phase);
+  float h = params.y * (.72 * a + .28 * b);
+  return vec4(base, h);
+ }"
+}`;
+it("says that a glsl function may take params and time, and what must read one", () => {
+  assert.ok(
+    partHelp.includes(
+      "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)",
+    ),
+  );
+  assert.match(partHelp, /always both/);
+  assert.match(partHelp, /params \.28 \.004 6 0/);
+  assert.match(partHelp, /the part's defaults \(0 0 0 0 with no line\)/);
+  assert.match(partHelp, /after material Alias on a shape/);
+  assert.match(
+    partHelp,
+    /time is the scene's seconds, 0 in a scene with no motion/,
+  );
+  assert.equal(
+    PARAMS_TIME_NEEDS,
+    "A shade of five arguments (vec4 params, float time) and a params line require Mulmo3D 8.29.0+: if they are rejected, update an older CLI or reload the current View.",
+  );
+  assert.ok(partHelp.includes(PARAMS_TIME_NEEDS));
+  // What was said of the height is still said.
+  assert.ok(partHelp.includes(VEC4_SHADE_NEEDS));
+});
+
+it("names what a part's own words need of their reader", () => {
+  assert.equal(partNeeds(RIPPLE), PARAMS_TIME_NEEDS);
+  // A colour alone with five arguments needs the same reader.
+  assert.equal(
+    partNeeds(
+      'shader {\n glsl "vec3 shade(vec3 p,vec3 n,vec3 base,vec4 params,float time){ return base*(.5+.5*cos(time)); }"\n}',
+    ),
+    PARAMS_TIME_NEEDS,
+  );
+  assert.equal(partNeeds(LEATHER), VEC4_SHADE_NEEDS);
+  assert.equal(partNeeds(`shader {\n glsl "${RIDGES}"\n}`), VEC4_SHADE_NEEDS);
+  assert.equal(partNeeds(`shader {\n glsl "${SHADE}"\n}`), undefined);
+  // A local of an old function may still be called params or time.
+  assert.equal(
+    partNeeds(
+      'shader {\n glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float time = p.x; vec4 params = vec4(time); return base * params.x; }"\n}',
+    ),
+    undefined,
+  );
+});
+
+it("publishes a glsl function with params and time, and imports it pinned with its own values", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  const still = "key 0 position 0 0 0\n key 6 position 0 0 0";
+  const script = `export define RippleWater ${RIPPLE}
+animate {
+ ${still}
+ cube {
+  size 2 .02 2
+  material RippleWater
+ }
+}`;
+  const ref = "Alice_3D/ripple-water@1.0";
+  const tested = await tool(env, CHECK_TOOL, { script }, token);
+  assert.equal(tested.structuredContent?.ok, true, wordsOf(tested));
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "RippleWater", script },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      draft: shown.structuredContent?.draft,
+      part: { name: "RippleWater", category: "Surfaces", tags: ["ripple"] },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  assert.equal(published.structuredContent?.partRef, ref);
+  // Read back in its maker's words: the defaults with the function.
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "shader");
+  assert.equal(inspected.structuredContent?.definition, RIPPLE);
+  assert.equal(inspected.structuredContent?.requires, PARAMS_TIME_NEEDS);
+
+  // Somebody else pins it and gives a shape its own four.
+  const consumer = `import "${ref}" as Ripple
+animate {
+ ${still}
+ cube {
+  position -1.05 0 0
+  size 2 .02 2
+  material Ripple
+ }
+ cube {
+  position 1.05 0 0
+  size 2 .02 2
+  material Ripple
+  color .04 .17 .21
+  params .16 .007 3 .25
+ }
+}`;
+  const linked = consumer.replace(
+    `import "${ref}" as Ripple`,
+    `// @part ${ref} (CC BY 4.0)\npart define Ripple ${RIPPLE}`,
+  );
+  const checked = await tool(
+    bob.env,
+    CHECK_TOOL,
+    { script: consumer },
+    bob.token,
+  );
+  assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Two waters", script: consumer },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const view = placed._meta?.shape as { source: string; script: string };
+  assert.equal(view.source, consumer);
+  assert.equal(view.script, linked);
+  // What is built from the import still takes the five.
+  assert.match(
+    JSON.stringify(parseShapeScript(linked)),
+    /vec4 params, ?float time/,
+  );
+
+  // A params line with nothing to take it, or not four numbers, is refused.
+  for (const bad of [
+    `sphere {\n glsl "${SHADE}"\n params 1 2 3 4\n}`,
+    "sphere {\n params 1 2 3 4\n}",
+    consumer.replace("params .16 .007 3 .25", "params .16 .007 3"),
+    // No form with four arguments.
+    'sphere {\n glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params) { return base; }"\n}',
+  ]) {
+    const refused = await tool(bob.env, CHECK_TOOL, { script: bad }, bob.token);
+    assert.equal(refused.structuredContent?.ok, false, bad);
+  }
+});
+
+it("publishes a part whose glsl reads time with no motion of its own, and refuses it for anything else it skips", async () => {
+  const { env, token } = await member();
+  const share = (script: string, name: string) =>
+    tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: name,
+        script,
+        part: { name, category: "Surfaces", tags: ["ripple"] },
+        acceptLicense: true,
+        fresh: true,
+      },
+      token,
+    );
+  const glsl = RIPPLE.slice(RIPPLE.indexOf(" glsl "), RIPPLE.lastIndexOf("}"));
+  const ball = (more = "") =>
+    `sphere {\n color .065 .24 .32\n params .28 .004 6 0\n${glsl}${more}}`;
+  const scripts = (more = ""): [string, string, string][] => [
+    // A shader, a shape and a generator: none has an `animate` of its own.
+    [
+      "RippleWater",
+      "shader",
+      `export define RippleWater ${RIPPLE.replace(" roughness .18", ` roughness .18${more}`)}\nsphere {\n material RippleWater\n}`,
+    ],
+    [
+      "RippleBall",
+      "part",
+      `export define RippleBall {\n ${ball(more)}\n}\nRippleBall`,
+    ],
+    [
+      "RippleMaker",
+      "generator",
+      `export define RippleMaker generator {\n option wide 1\n ${ball(`${more}\n size wide\n`)}\n}\nRippleMaker`,
+    ],
+  ];
+  for (const [name, kind, script] of scripts()) {
+    // A check still says that time does not pass: the sentence compared
+    // whole here is the engine's own, so a reworded one fails this test.
+    const checked = await tool(env, CHECK_TOOL, { script }, token);
+    assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+    // Once, as a warning: all of the script is drawn.
+    const said = wordsOf(checked);
+    assert.equal(said.split(TIME_STANDS_STILL).length, 2, `${name}: ${said}`);
+    assert.ok(said.includes(`\nWarning: ${TIME_STANDS_STILL}`), name);
+    assert.doesNotMatch(said, /Not rendered|was not drawn/, name);
+    const published = await share(script, name);
+    assert.equal(published.isError, undefined, wordsOf(published));
+    assert.match(wordsOf(published), new RegExp(`Reusable ${kind} Alice_3D/`));
+  }
+  // Nothing else is let through with it: a map nobody sent is still missed.
+  for (const [name, kind, script] of scripts('\n texture "texture.png"\n')) {
+    const refused = await share(
+      script.replaceAll(name, `${name}Map`),
+      `${name}Map`,
+    );
+    assert.equal(refused.isError, true, `${name}: ${wordsOf(refused)}`);
+    assert.match(
+      wordsOf(refused),
+      kind === "shader"
+        ? /Shader must draw alone/
+        : /Part must draw standalone/,
+      name,
     );
   }
 });

@@ -8,6 +8,7 @@
 // time gives the same numbers, bit for bit, in whatever order it is reached.
 
 import * as THREE from "three";
+import { setGlslTime } from "./glslMaterial";
 import { skinsOf } from "./skin";
 
 /** The most `key` lines one `animate` block takes. */
@@ -445,7 +446,11 @@ export function animationOf(model: THREE.Object3D): ModelAnimation | undefined {
  *  a renderer brings the rest up to date as it draws. A model with no
  *  `animate` block is left as it is, at time 0. */
 export function seekPose(model: THREE.Object3D, time: number): number {
-  return POSES.get(model)?.seek(time) ?? 0;
+  const at = POSES.get(model)?.seek(time) ?? 0;
+  // The same seconds for the functions that read `time` (`glsl`): the
+  // scene's own, through cuts and nested blocks alike.
+  setGlslTime(model, at);
+  return at;
 }
 
 /** The time `model` stands at (where its last `seekPose` left it): for what

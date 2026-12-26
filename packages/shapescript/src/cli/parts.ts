@@ -27,7 +27,12 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 import { MAX_GLB_BYTES } from "../shapescript/glb";
-import { linkParts, partDirectives } from "../shapescript/parser";
+import { generatorInputs, type GeneratorInput } from "../shapescript/generator";
+import {
+  linkParts,
+  parseShapeScript,
+  partDirectives,
+} from "../shapescript/parser";
 import type { Survey } from "../shapescript/survey";
 import { CliError, UsageError } from "./args";
 
@@ -55,7 +60,8 @@ export const MOST_TERRAIN_BYTES = MAX_GLB_BYTES;
 const MOST_FOUND = 50;
 const TIMEOUT_MS = 20_000;
 const TEXTURE_HEAD = "data:image/png;base64,";
-const KINDS = ["shape", "shader"];
+const KINDS = ["shape", "shader", "generator"];
+const GENERATOR = "generator";
 
 export type Fetch = (
   url: string,
@@ -111,6 +117,9 @@ export interface PartInfo {
 /** A part as fetched and as cached. */
 export interface Part extends PartInfo {
   options?: unknown;
+  /** A generator's named inputs, read here from its own `option` lines
+   *  (never from what the catalog says of them): a `kind` "generator" only. */
+  inputs?: GeneratorInput[];
   block: string;
   /** `texture.png`, as a PNG data URL: a textured part only. */
   texture?: string;
@@ -229,6 +238,22 @@ function partOf(value: unknown, ref: string): Part {
     // Not a block.
   }
   if (!whole) throw new Invalid("its block is not one definition");
+  // A generator is what its block says: a block of typed, constant options.
+  // (This is what `fetch` tells of it, and what makes its import one.)
+  let inputs: GeneratorInput[] | undefined;
+  if (info.kind === GENERATOR) {
+    try {
+      const [node, more] = parseShapeScript(
+        `export define ${info.name} generator ${block}`,
+      );
+      if (node?.type !== "define" || more) throw new Error("not one block");
+      inputs = generatorInputs(node);
+    } catch (error) {
+      throw new Invalid(
+        `it is listed as a generator and its block is not one: ${plain(messageOf(error)).slice(0, 300)}`,
+      );
+    }
+  }
   const texture = given.texture;
   // (As the servers publish a part: with one file.)
   if (info.terrain && (texture !== undefined || info.textured))
@@ -247,6 +272,7 @@ function partOf(value: unknown, ref: string): Part {
   return {
     ...info,
     ...(given.options === undefined ? {} : { options: given.options }),
+    ...(inputs ? { inputs } : {}),
     block,
     ...(texture === undefined ? {} : { texture, textured: true as const }),
   };
@@ -659,6 +685,9 @@ export async function linkImports(
       `At most ${MOST_IMPORTS} imports. Instantiate aliases repeatedly.`,
     );
   const blocks = new Map<string, string>();
+  // The refs whose part was read as a generator (`readPart`: listed as one,
+  // and its block checked to be one): each stays one under its alias.
+  const generators = new Set<string>();
   const parts: Linked["parts"] = [];
   let texture: string | undefined;
   let terrain: Linked["terrain"];
@@ -688,6 +717,7 @@ export async function linkImports(
           "A scene uses one part file: a terrain part or a textured part, not both.",
         );
       blocks.set(ref, part.block);
+      if (part.inputs) generators.add(ref);
       parts.push({ ref, author: part.author, license: part.license });
     }
     bytes += Buffer.byteLength(blocks.get(ref) ?? "");
@@ -696,7 +726,10 @@ export async function linkImports(
         `Expanded part source exceeds ${MOST_LINKED_BYTES} bytes`,
       );
   }
-  const linked: Linked = { script: linkParts(script, blocks), parts };
+  const linked: Linked = {
+    script: linkParts(script, blocks, generators),
+    parts,
+  };
   if (texture !== undefined) {
     const { width, height } = pngOf(texture);
     linked.texture = { url: texture, width, height };
@@ -769,7 +802,9 @@ async function search(
   if (query.length > 200)
     throw new UsageError("a search query is at most 200 characters");
   if (line.kind !== undefined && !KINDS.includes(line.kind))
-    throw new UsageError(`--kind is shape or shader, not "${line.kind}"`);
+    throw new UsageError(
+      `--kind is shape, shader or generator, not "${line.kind}"`,
+    );
   if ((line.category ?? "").length > 60)
     throw new UsageError("--category is at most 60 characters");
   if (line.offline)
@@ -891,9 +926,17 @@ async function fetchOne(
         ...(file === undefined
           ? []
           : [`${cached ? "from the cache" : "cached"}: ${file}`]),
-        ...(part.options === undefined
-          ? []
-          : [`options: ${plain(JSON.stringify(part.options))}`]),
+        ...(part.inputs
+          ? [
+              "inputs:",
+              ...part.inputs.map(
+                (input) =>
+                  `  ${input.name}\t${input.type}\t${plain(JSON.stringify(input.default))}`,
+              ),
+            ]
+          : part.options === undefined
+            ? []
+            : [`options: ${plain(JSON.stringify(part.options))}`]),
         "usage:",
         ...part.usage.split(/\r?\n/).map((each) => `  ${plain(each)}`),
       ].join("\n")}\n`,

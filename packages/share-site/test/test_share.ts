@@ -1681,11 +1681,138 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
 
     const wrong = await read("?kind=aurora");
     assert.equal(wrong.status, 400);
-    assert.match(String(wrong.body.error), /kind is "shape" or "shader"/);
+    assert.equal(
+      wrong.body.error,
+      'kind is "shape", "shader" or "generator". Omit it for all.',
+    );
     assert.equal((await read("?query=" + "a".repeat(201))).status, 400);
     const posted = await read("", { method: "POST", body: "{}" });
     assert.equal(posted.status, 405);
     assert.equal(typeof posted.body.error, "string");
+  });
+
+  it("finds a generator by its kind, and answers a pinned version with its inputs", async () => {
+    const { env, share, read } = await catalog();
+    const tower = `{
+ option floors 3
+ option footprint 8 6
+ for i in 1 to floors {
+  cube {
+   position 0 (i * 3 - 1.5) 0
+   size footprint.x 3 footprint.y
+  }
+ }
+}`;
+    const scene = (block: string) =>
+      `export define Tower generator ${block}\nTower {\n floors 2\n}`;
+    const part = { name: "Tower", category: "City", tags: ["building"] };
+    const ball = await share({
+      title: "A ball",
+      script: BALL,
+      part: { name: "Ball", category: "Toys" },
+      ...withMap(await pngOf(80)),
+    });
+    const frost = await share({
+      title: "Frost",
+      script: FROST,
+      part: { name: "Frost" },
+    });
+    const made = await share({ title: "Tower", script: scene(tower), part });
+    const ref = "Alice_3D/tower@1.0";
+    assert.equal(made.partRef, ref);
+    const inputs = [
+      { name: "floors", type: "number", default: 3 },
+      { name: "footprint", type: "vector", default: [8, 6] },
+    ];
+    const usage = `import "${ref}" as Tower\nTower {\n floors 3\n footprint 8 6\n}`;
+
+    // Its kind finds it alone, and neither other kind finds it.
+    const found = await read("?kind=generator");
+    assert.equal(found.status, 200);
+    assert.deepEqual(found.body.parts, [
+      {
+        ref,
+        name: "Tower",
+        kind: "generator",
+        inputs,
+        category: "City",
+        tags: ["building"],
+        author: "Alice_3D",
+        license: "CC BY 4.0",
+        workId: made.id,
+        usage,
+      },
+    ]);
+    assert.doesNotMatch(found.text, /"block"|for i in/);
+    assert.deepEqual(refsOf((await read("?kind=shape")).body), [ball.partRef]);
+    assert.deepEqual(refsOf((await read("?kind=shader")).body), [
+      frost.partRef,
+    ]);
+    assert.deepEqual(refsOf((await read("")).body).sort(), [
+      ball.partRef,
+      frost.partRef,
+      ref,
+    ]);
+    // With the other filters, and by the word itself.
+    for (const query of [
+      "?query=generator",
+      "?query=building&kind=generator",
+      "?category=city&kind=generator",
+    ])
+      assert.deepEqual(refsOf((await read(query)).body), [ref], query);
+    assert.deepEqual(refsOf((await read("?query=tower&kind=shape")).body), []);
+    // The same answer as the tool's, word for word.
+    const told = await rpc(env, `${SHARE}/mcp/mulmo3d`, "tools/call", {
+      name: "search_parts",
+      arguments: { kind: "generator" },
+    });
+    assert.deepEqual(
+      found.body.parts,
+      (told.result.structuredContent as { parts: unknown }).parts,
+    );
+
+    // The pinned version, flat: a shape's block and what it is made from.
+    const one = await read("?ref=" + encodeURIComponent(ref));
+    assert.equal(one.status, 200);
+    assert.equal(one.body.ref, ref);
+    assert.equal(one.body.kind, "generator");
+    assert.deepEqual(one.body.inputs, inputs);
+    assert.equal(one.body.usage, usage);
+    assert.equal(one.body.block, tower);
+    assert.equal("shader" in one.body, false);
+    assert.equal("texture" in one.body, false);
+    const inspected = (
+      await rpc(env, `${SHARE}/mcp/mulmo3d`, "tools/call", {
+        name: "get_part",
+        arguments: { ref },
+      })
+    ).result.structuredContent as Record<string, unknown>;
+    assert.equal(inspected.kind, "generator");
+    for (const name of Object.keys(one.body))
+      if (name !== "block") assert.deepEqual(one.body[name], inspected[name]);
+
+    // A newer version: the search lists it alone, and 1.0 stays what it was.
+    const taller = tower.replace("option floors 3", "option floors 5");
+    const again = await share({
+      title: "Tower",
+      script: scene(taller),
+      part,
+      update: made.id,
+    });
+    assert.equal(again.partRef, "Alice_3D/tower@2.0");
+    assert.deepEqual(refsOf((await read("?kind=generator")).body), [
+      "Alice_3D/tower@2.0",
+    ]);
+    const pinned = await read("?ref=" + encodeURIComponent(ref));
+    assert.deepEqual(pinned.body, one.body);
+    const newer = await read("?ref=Alice_3D%2Ftower%402.0");
+    assert.equal(newer.body.block, taller);
+    assert.equal(newer.body.kind, "generator");
+    assert.deepEqual(
+      (newer.body.inputs as { default: unknown }[]).map((i) => i.default),
+      [5, [8, 6]],
+    );
+    assert.equal((await read("?ref=Alice_3D%2Ftower%403.0")).status, 404);
   });
 
   it("answers an exact version flat, with its lines and its picture", async () => {

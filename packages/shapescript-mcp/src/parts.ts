@@ -3,6 +3,10 @@ import {
   partDirectives,
   linkParts,
   parseShapeScript,
+  generatorInputs,
+  readGeneratorInputs,
+  generatorCall,
+  type GeneratorInput,
 } from "@gui-chat-plugin/shapescript";
 import { isZip, loadModelAsset } from "./modelAsset";
 import type { TextureStore } from "./upload";
@@ -11,15 +15,28 @@ import type { TextureStore } from "./upload";
  *  said where the height is taught, and by `get_part` of a part that has one. */
 export const VEC4_SHADE_NEEDS =
   "vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View.";
+/** The same for a function of five arguments and its `params` line. */
+export const PARAMS_TIME_NEEDS =
+  "A shade of five arguments (vec4 params, float time) and a params line require Mulmo3D 8.29.0+: if they are rejected, update an older CLI or reload the current View.";
+/** What a part's own words need of their reader, if anything: read as text,
+ *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
+export const partNeeds = (block: string): string | undefined =>
+  /\bshade\s*\([^)]*\bvec4\s+params\s*,\s*float\s+time\s*\)/.test(block)
+    ? PARAMS_TIME_NEEDS
+    : /\bvec4\s+shade\s*\(/.test(block)
+      ? VEC4_SHADE_NEEDS
+      : undefined;
 export const partHelp =
   'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. A textured import supplies the one surface map automatically, including in drafts. Do not upload another map. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope (not opacity, not displacement). ' +
   VEC4_SHADE_NEEDS +
-  ' It goes in a published shader, or on a shape inside a published shape, and is validated when checked, published and imported: an invalid one is refused. No other GLSL (never a whole program, and never from an option or variable) and no JavaScript. Import either the same way and write material Alias on any number of shapes or aurora Alias in sky. Particles, water and clouds are published the same way, each as a typed block of its own holding only the lines of that block: export define Spray particles glow {\n count 80\n} then particles Spray {\n position 0 1 0\n}, export define Surf water {\n amplitude .04\n} then water Surf {\n}, export define Mist clouds {\n type cumulus\n} then clouds Mist {\n}. Import one and write particles Alias { ... }, water Alias { ... } or clouds Alias { ... }: a line inside overrides the same line of the definition, and an empty block takes it as published. To print a logo on a part, add decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n crop 0 0 1 0.5\n} inside the caller block. Use a transparent PNG. Repeat up to eight decals per surface. Position is the outward direction from local origin, size is local width and height, optional crop is left top width height in fractions of the image.';
+  " Either may take two more arguments, always both: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time). params is the four numbers of a material line params .28 .004 6 0: in the shader they are the part's defaults (0 0 0 0 with no line), and after material Alias on a shape they are that shape's own. Say what the four mean in the part's description. time is the scene's seconds, 0 in a scene with no motion. " +
+  PARAMS_TIME_NEEDS +
+  ' It goes in a published shader, or on a shape inside a published shape, and is validated when checked, published and imported: an invalid one is refused. No other GLSL (never a whole program, and never from an option or variable) and no JavaScript. Import either the same way and write material Alias on any number of shapes or aurora Alias in sky. Particles, water and clouds are published the same way, each as a typed block of its own holding only the lines of that block: export define Spray particles glow {\n count 80\n} then particles Spray {\n position 0 1 0\n}, export define Surf water {\n amplitude .04\n} then water Surf {\n}, export define Mist clouds {\n type cumulus\n} then clouds Mist {\n}. A generator is a shape made from named inputs (search_parts kind "generator"): publish export define Tower generator {\n option floors 3\n option footprint 8 6\n ...shapes...\n} with at least one option, each default a constant number, vector or text; get_part lists them as inputs, and an import is called as any part, Tower {\n floors 5\n}, in a for loop or a scatter too. Import one and write particles Alias { ... }, water Alias { ... } or clouds Alias { ... }: a line inside overrides the same line of the definition, and an empty block takes it as published. To print a logo on a part, add decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n crop 0 0 1 0.5\n} inside the caller block. Use a transparent PNG. Repeat up to eight decals per surface. Position is the outward direction from local origin, size is local width and height, optional crop is left top width height in fractions of the image.';
 const string = { type: "string", minLength: 1, maxLength: 60 };
 export const partInput = {
   type: "object",
   description:
-    "Opt in to listing one export (a shape, or a shader, aurora, particles, water or clouds definition) as a reusable CC BY 4.0 part. Name must match export define.",
+    "Opt in to listing one export (a shape, a generator, or a shader, aurora, particles, water or clouds definition) as a reusable CC BY 4.0 part. Name must match export define.",
   properties: {
     name: string,
     category: { type: "string", maxLength: 60 },
@@ -33,7 +50,7 @@ const annotations = {
   destructiveHint: false,
   openWorldHint: false,
 };
-const KINDS = ["shape", "shader"];
+const KINDS = ["shape", "shader", "generator"];
 /** A mistake in what was asked of the catalog (400), or a part that is not
  *  there for whoever asks (404): what the catalog over HTTP (./partsApi)
  *  answers it with. */
@@ -49,7 +66,7 @@ export const partTools = [
   {
     name: "search_parts",
     description:
-      'Find listed Mulmo3D parts (reusable shapes, and shaders: materials, auroras, particles, water and clouds) by keyword, category or kind. Returns up to 20 current versions. A shader\'s subtype is a keyword: query "water" with kind "shader".',
+      'Find listed Mulmo3D parts (reusable shapes, generators (shapes made from named inputs), and shaders: materials, auroras, particles, water and clouds) by keyword, category or kind. Returns up to 20 current versions. A shader\'s subtype is a keyword: query "water" with kind "shader".',
     annotations,
     inputSchema: {
       type: "object",
@@ -59,7 +76,8 @@ export const partTools = [
         kind: {
           type: "string",
           enum: KINDS,
-          description: "Only shapes or only shaders. Omit for both.",
+          description:
+            "Only shapes, only shaders or only generators. Omit for all.",
         },
       },
       additionalProperties: false,
@@ -68,7 +86,7 @@ export const partTools = [
   {
     name: "get_part",
     description:
-      "Inspect a pinned part or shader (author/slug@1.0): its options and import example, and a shader's definition as text. terrain: true means its import supplies the part's own terrain ZIP (pass no model_id). No picture is drawn.",
+      "Inspect a pinned part, generator or shader (author/slug@1.0): its options and import example, a generator's inputs (name, type and default), and a shader's definition as text. terrain: true means its import supplies the part's own terrain ZIP (pass no model_id). No picture is drawn.",
     annotations,
     inputSchema: {
       type: "object",
@@ -94,6 +112,10 @@ type Part = {
   terrain?: true;
   /** A shader's subtype. Absent on a shape, and on every record from before. */
   shader?: Shader;
+  /** A generator's named inputs, as they were read from its `option` lines
+   *  when it was published: at least one. Absent on anything else, and on
+   *  every record from before. Its `block` is a shape's, braces alone. */
+  inputs?: GeneratorInput[];
   /** The part alone, as it was measured when it was published (the report's
    *  `size` of `example`): what `get_part` answers without building it again
    *  or reading its file. Written by the server alone, never from what a
@@ -138,7 +160,9 @@ const use = (p: Part, placed = true) =>
         ? p.shader + " " + p.name + " {\n}"
         : p.shader
           ? "sphere {\n material " + p.name + "\n}"
-          : p.name;
+          : p.inputs
+            ? generatorCall(p.name, p.inputs)
+            : p.name;
 /** The part alone, as it is checked. An aurora draws no geometry of its
  *  own, and particles, water and clouds none that is measured, so each
  *  stands over a small ground. An effect is used with an empty block, as
@@ -147,14 +171,18 @@ const use = (p: Part, placed = true) =>
 export const example = (p: Part) =>
   "export define " +
   p.name +
-  " " +
+  (p.inputs ? " generator " : " ") +
   p.block +
   "\n" +
-  use(p, false) +
+  (p.inputs ? p.name : use(p, false)) +
   (p.shader === "aurora" || isEffect(p.shader) ? GROUND : "");
 const GROUND =
   "\ncube {\n position 0 -.05 0\n size 4 .1 4\n color .1 .12 .16\n}";
-function describe(p: Part, id: string) {
+function describe(given: Part, id: string) {
+  // (Read as what it is: a record whose inputs are not inputs is a shape.)
+  const { inputs: kept, ...rest } = given;
+  const inputs = rest.shader ? undefined : readGeneratorInputs(kept);
+  const p: Part = { ...rest, ...(inputs ? { inputs } : {}) };
   const ref = reference(p);
   return {
     ref,
@@ -164,8 +192,9 @@ function describe(p: Part, id: string) {
         ? { textured: true }
         : {}),
     name: p.name,
-    kind: p.shader ? "shader" : "shape",
+    kind: p.shader ? "shader" : inputs ? "generator" : "shape",
     ...(p.shader ? { shader: p.shader } : {}),
+    ...(inputs ? { inputs } : {}),
     category: p.category,
     tags: p.tags,
     author: p.path.split("/")[0],
@@ -184,16 +213,19 @@ export async function searchParts(db: Database, args: Record<string, unknown>) {
     category = String(args.category ?? "").trim(),
     kind = String(args.kind ?? "");
   if (kind && !KINDS.includes(kind))
-    throw new PartError('kind is "shape" or "shader". Omit it for both.', 400);
+    throw new PartError(
+      'kind is "shape", "shader" or "generator". Omit it for all.',
+      400,
+    );
   const rows = await db
     .prepare(
       `SELECT w.id,json_remove(w.part,'$.block','$.options') AS data` +
         visible +
         `
  AND p.version=json_extract(w.part,'$.version')
- AND instr(lower(p.path||' '||w.title||' '||json_extract(w.part,'$.name')||' '||json_extract(w.part,'$.category')||' '||json_extract(w.part,'$.tags')||' '||coalesce(json_extract(w.part,'$.shader'),'')),lower(?))>0
+ AND instr(lower(p.path||' '||w.title||' '||json_extract(w.part,'$.name')||' '||json_extract(w.part,'$.category')||' '||json_extract(w.part,'$.tags')||' '||coalesce(json_extract(w.part,'$.shader'),'')||iif(json_type(w.part,'$.inputs')='array',' generator','')),lower(?))>0
  AND (?='' OR lower(json_extract(w.part,'$.category'))=lower(?))
- AND (?='' OR ?=iif(json_extract(w.part,'$.shader') IS NULL,'shape','shader'))
+ AND (?='' OR ?=iif(json_extract(w.part,'$.shader') IS NOT NULL,'shader',iif(json_type(w.part,'$.inputs')='array','generator','shape')))
  ORDER BY w.updated_at DESC,w.id LIMIT 20`,
     )
     .bind(query, category, category, kind, kind)
@@ -218,9 +250,7 @@ export async function getPart(db: Database, ref: unknown) {
       ...describe(part, row.id),
       options: part.options,
       // Its own words, looked at as text: nothing is parsed, and nothing kept.
-      ...(/\bvec4\s+shade\s*\(/.test(part.block)
-        ? { requires: VEC4_SHADE_NEEDS }
-        : {}),
+      ...(partNeeds(part.block) ? { requires: partNeeds(part.block) } : {}),
     },
   };
 }
@@ -233,6 +263,8 @@ export async function resolveParts(
   if (imports.length > 8)
     throw Error("At most eight imports. Instantiate aliases repeatedly.");
   const parts = new Map<string, string>();
+  // The refs read as a generator (`describe`): each stays one under its alias.
+  const generators = new Set<string>();
   let image: { key: string; id: string } | undefined;
   let terrain: { key: string; id: string } | undefined;
   let bytes = new TextEncoder().encode(source).length;
@@ -241,6 +273,7 @@ export async function resolveParts(
     if (!block) {
       const { part, info } = await getPart(db, ref);
       block = part.block;
+      if (info.kind === "generator") generators.add(ref);
       if (holdsTerrain(part)) {
         if (terrain && terrain.key !== part.textureKey)
           throw Error("Only one terrain part is supported per scene.");
@@ -262,7 +295,7 @@ export async function resolveParts(
       throw Error("Expanded part source exceeds " + limit + " bytes");
     parts.set(ref, block);
   }
-  return { script: linkParts(source, parts), image, terrain };
+  return { script: linkParts(source, parts, generators), image, terrain };
 }
 /** Where a deployment serves a public terrain archive: the work it was
  *  published with, and its own key. (A pinned version's stays there after
@@ -341,7 +374,8 @@ export async function preparePart(
   const block = selected[0]?.block,
     // (As the engine names it: one that knows more subtypes than this
     // server says so here, and is not published as something else.)
-    shader: string | undefined = selected[0]?.shader;
+    shader: string | undefined = selected[0]?.shader,
+    generator = selected[0]?.generator === true;
   if (!block || selected.length !== 1)
     throw Error("Provide exactly one export define " + name + " block");
   if (
@@ -360,7 +394,9 @@ export async function preparePart(
         shader +
         ' definition must be self-contained: only the lines of its own block, texture "texture.png" as its one file, and no scene settings, imports or other definitions.',
     );
-  const nodes = parseShapeScript("export define " + name + " " + block);
+  const nodes = parseShapeScript(
+    "export define " + name + (generator ? " generator " : " ") + block,
+  );
   const node = nodes[0];
   if (
     nodes.length !== 1 ||
@@ -378,6 +414,9 @@ export async function preparePart(
     .replaceAll("_", "-")
     .toLowerCase();
   if (slug.length > 60) throw Error("Part slug exceeds 60 characters");
+  // A generator's inputs, read from its own lines: one that is not typed, or
+  // not constant, is not published.
+  const inputs = generator ? generatorInputs(node) : undefined;
   const path = author + "/" + slug;
   const last = await db
     .prepare(
@@ -398,6 +437,7 @@ export async function preparePart(
     tags: tags.map((t) => t.trim()),
     block,
     ...(shader ? { shader: shader as Shader } : {}),
+    ...(inputs ? { inputs } : {}),
     options: (node.options ?? []).map(({ name, defaultValue }) => ({
       name,
       defaultValue,

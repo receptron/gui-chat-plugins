@@ -107,6 +107,7 @@ import {
   Vector3,
   Color,
   ShapeProperties,
+  GlslParamsSpec,
 } from "./types";
 import {
   Evaluator,
@@ -115,6 +116,8 @@ import {
   RGBA,
   MaterialValue,
   FunctionValue,
+  paramsError,
+  type GlslParams,
   isObjectValue,
   iterationValues,
   rgbaOf,
@@ -351,7 +354,15 @@ import {
 } from "./textures";
 import { applyGrain, grainNoiseTexture, noteGrain, type Grain } from "./grain";
 import { applyNoise, NOISE_CELL, type Noise } from "./noise";
-import { applyGlsl, noteGlsl, MAX_GLSL_PROGRAMS } from "./glslMaterial";
+import {
+  applyGlsl,
+  glslClock,
+  noteGlsl,
+  MAX_GLSL_PROGRAMS,
+} from "./glslMaterial";
+import { glslInfo } from "./glsl";
+import { PARAMS_OF_NONE, PARAMS_OF_THREE } from "./parser";
+import { checkGeneratorOverride, generatorInputsOf } from "./generator";
 import {
   REFRACTION_ROUGHNESS,
   applyRefraction,
@@ -918,6 +929,7 @@ const NOISE_KEY = "noise";
 /** Where a material that is to call a function for its colour holds it,
  *  likewise. */
 const GLSL_KEY = "glsl";
+const GLSL_PARAMS_KEY = "glslParams";
 
 export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
@@ -1421,6 +1433,12 @@ function materialsOf(mesh: THREE.Mesh): THREE.Material[] {
  *  out the two are still several steps of a 32-bit number apart. */
 const MAX_SMOOTH_OFFSET = 64;
 
+/** The warning of a `glsl` function that reads `time` in a scene with no
+ *  length. An advisory: all of the script is drawn. A host compares it whole
+ *  to say it apart from what was left undrawn. */
+export const TIME_STANDS_STILL =
+  "`glsl`: a function reads `time`, and the scene has no length: it is drawn at time 0 and stands still — give the scene keys after 0 (an `animate` block) for time to pass";
+
 export const DEFAULT_MAX_NODES = 100_000;
 export const DEFAULT_MAX_LOOP_ITERATIONS = 100_000;
 
@@ -1527,6 +1545,10 @@ type MaterialState = {
   /** A function called for the colour (`glsl "vec3 shade(…) { … }"`), as the
    *  parser validated it. It, a grain and a noise take each other's place. */
   glsl?: string | undefined;
+  /** The four numbers a five-argument function is given (`params`): of this
+   *  state alone, replaced whole and never changed. Undefined is four 0s,
+   *  which is what every new function in force begins with. */
+  params?: GlslParams | undefined;
   /** How the shape bends what is behind it (`refraction ior 1.5 …`). It is
    *  see-through by that, so a preset's opacity is not applied with it. */
   refraction?: Refraction | undefined;
@@ -1692,14 +1714,16 @@ type TransformState = {
  *  else. */
 function setGrain(state: MaterialState, grain: Grain | null): void {
   state.grain = grain ?? undefined;
-  if (grain) state.noise = state.glsl = undefined;
+  if (grain) state.noise = state.glsl = state.params = undefined;
 }
 function setNoise(state: MaterialState, noise: Noise | null): void {
   state.noise = noise ?? undefined;
-  if (noise) state.grain = state.glsl = undefined;
+  if (noise) state.grain = state.glsl = state.params = undefined;
 }
 function setGlsl(state: MaterialState, glsl: string | null): void {
   state.glsl = glsl ?? undefined;
+  // Another function's numbers mean nothing to this one.
+  state.params = undefined;
   if (glsl) state.grain = state.noise = undefined;
 }
 
@@ -1733,6 +1757,7 @@ function materialKey(state: MaterialState): string {
     state.grain ?? null,
     state.noise ?? null,
     state.glsl ?? null,
+    state.params ?? null,
     state.refraction ?? null,
     state.presetOpacity ?? null,
     state.toon ?? null,
@@ -2180,6 +2205,8 @@ export class Converter {
             `overlay anchor "${anchor}" was not drawn: no part of the model has that name`,
           );
       this.finishAnimation(group);
+      if (this.glslReadsTime && !(animationOf(group)?.duration ?? 0))
+        this.warn(TIME_STANDS_STILL);
       this.finishDialogue(group);
       this.finishJingle(group);
       this.finishStage(group);
@@ -6927,6 +6954,10 @@ export class Converter {
       setNoise(state, this.evaluator.evaluateNoise(properties.noise));
     // Null is `glsl none`; undefined, no line of it.
     if (properties.glsl !== undefined) setGlsl(state, properties.glsl);
+    // (A call of a block has its options here too: one it calls `params`
+    // is an expression, and the block's own.)
+    if (properties.params && !("type" in properties.params))
+      this.applyParams(state, properties.params);
     if (properties.refraction !== undefined)
       state.refraction =
         this.evaluator.evaluateRefraction(properties.refraction) ?? undefined;
@@ -7141,7 +7172,10 @@ export class Converter {
       for (const material of materialsOf(mesh)) {
         const glsl = material.userData[GLSL_KEY] as string | undefined;
         if (glsl !== undefined) {
+          const params = material.userData[GLSL_PARAMS_KEY] as
+            GlslParams | undefined;
           Reflect.deleteProperty(material.userData, GLSL_KEY);
+          Reflect.deleteProperty(material.userData, GLSL_PARAMS_KEY);
           const shaded = material as THREE.MeshStandardMaterial;
           if (!shaded.map) {
             if (programs.add(glsl).size > MAX_GLSL_PROGRAMS)
@@ -7149,8 +7183,11 @@ export class Converter {
                 `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own — give shapes that are drawn alike the same one`,
               );
             // Validated again there, before a GPU is given it.
-            if (this.drawsAllTextures) applyGlsl(shaded, glsl);
-            else noteGlsl(shaded, glsl);
+            // The time is the model's own: one for all of its materials.
+            if (this.drawsAllTextures)
+              applyGlsl(shaded, glsl, params, glslClock(group));
+            else noteGlsl(shaded, glsl, params);
+            this.glslReadsTime ||= glslInfo(glsl).time;
           }
         }
         const surface = material.userData[NOISE_KEY] as Noise | undefined;
@@ -7214,7 +7251,12 @@ export class Converter {
       this.applyTextureName(state, material.texture);
     if (material.grain !== undefined) setGrain(state, material.grain);
     if (material.noise !== undefined) setNoise(state, material.noise);
-    if (material.glsl !== undefined) setGlsl(state, material.glsl);
+    // The material's own numbers, afresh each time it is named: what a
+    // shape before set of them is not this shape's.
+    if (material.glsl !== undefined) {
+      setGlsl(state, material.glsl);
+      state.params = material.params;
+    }
     if (material.refraction !== undefined)
       state.refraction = material.refraction ?? undefined;
     if (material.toon !== undefined) state.toon = material.toon ?? undefined;
@@ -7226,9 +7268,23 @@ export class Converter {
       // A preset is whole: it ends a function in force as it ends a grain
       // and a noise, whether or not it has a pattern of its own to take
       // the function's place (`material gold` has none).
-      if (material.glsl === undefined) state.glsl = undefined;
+      if (material.glsl === undefined) state.glsl = state.params = undefined;
     }
   }
+
+  /** `params a b c d` for the function in force: all four at once. */
+  private applyParams(state: MaterialState, spec: GlslParamsSpec): void {
+    const { glsl } = state;
+    let arity = glsl === undefined ? 0 : this.glslArities.get(glsl);
+    if (glsl !== undefined && arity === undefined)
+      this.glslArities.set(glsl, (arity = glslInfo(glsl).arity));
+    if (arity !== 5)
+      throw paramsError(arity ? PARAMS_OF_THREE : PARAMS_OF_NONE, spec);
+    state.params = this.evaluator.evaluateParams(spec);
+  }
+  private readonly glslArities = new Map<string, number>();
+  /** Whether a function that is drawn reads `time`. */
+  private glslReadsTime = false;
 
   private createMaterial(
     node: { properties: ShapeProperties },
@@ -7308,7 +7364,7 @@ export class Converter {
         state.texture !== undefined ||
         vertexColors
           ? {}
-          : { [GLSL_KEY]: state.glsl }),
+          : { [GLSL_KEY]: state.glsl, [GLSL_PARAMS_KEY]: state.params }),
         ...(state.toon === undefined || refraction
           ? {}
           : { [TOON_KEY]: state.toon }),
@@ -7735,6 +7791,9 @@ export class Converter {
     }
     if (this.evaluator.define(node)) return;
     if (node.body !== undefined || node.options !== undefined) {
+      // A generator is refused here for what a catalog would refuse it for,
+      // called or not.
+      if (node.generator) generatorInputsOf(node);
       // Custom shape definition: define shape { ... }
       // Store the entire node for later instantiation
       // Note: We cast to Value since SymbolTable expects Value, but we know it's a DefineNode
@@ -7816,6 +7875,13 @@ export class Converter {
     // recursive `branch { depth depth - 1 }` read the body's default `depth`,
     // never counted down, and overflowed the stack.
     const overrides = this.evaluateOptionOverrides(rest);
+    // A generator's inputs are typed: a call gives each a value of its type.
+    const inputs = defineNode.generator
+      ? generatorInputsOf(defineNode)
+      : undefined;
+    if (inputs)
+      for (const [key, value] of overrides)
+        checkGeneratorOverride(node.name, inputs, key, value);
     // A definition placed where grass and terrain may stand passes that on to
     // its body's own lines, with models of its own for a `target` to name:
     // a part does not reach the scene's.
@@ -7843,12 +7909,20 @@ export class Converter {
         if (name !== undefined)
           group.name = String(this.evaluator.evaluate(name as Expression));
         const drawBody = () => {
-          for (const option of defineNode.options ?? []) {
-            this.symbols.set(
-              option.name,
-              this.evaluator.evaluate(option.defaultValue),
-            );
-          }
+          // (A generator's defaults are the ones a catalog reads: constants.)
+          if (inputs)
+            for (const input of inputs)
+              this.symbols.set(
+                input.name,
+                input.type === "vector" ? [...input.default] : input.default,
+              );
+          else
+            for (const option of defineNode.options ?? []) {
+              this.symbols.set(
+                option.name,
+                this.evaluator.evaluate(option.defaultValue),
+              );
+            }
           for (const [key, value] of overrides) this.symbols.set(key, value);
           // Convert the body, under the call's own `detail` / `smoothing`.
           this.withShapeOptions(rest as ShapeProperties, () => {
@@ -8093,6 +8167,9 @@ export class Converter {
       case "glsl":
         // Null is `glsl none`; a line always says one or the other.
         if (node.glsl !== undefined) setGlsl(state, node.glsl);
+        break;
+      case "params":
+        if (node.params) this.applyParams(state, node.params);
         break;
     }
   }

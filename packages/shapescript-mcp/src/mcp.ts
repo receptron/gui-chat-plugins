@@ -41,6 +41,7 @@ import {
   shapeReportOf,
   TEST_PATTERN_TEXTURE,
   textureAssetToJson,
+  TIME_STANDS_STILL,
   TOOL_DEFINITION,
   type MotionWarning,
   type PoseAt,
@@ -1616,7 +1617,14 @@ async function build(
       /has no VRM expressions, so its (`face` is not shown|`dialogue` moves no mouth)/.test(
         warning,
       );
-    const skipped = motion.warnings.filter((warning) => !faceless(warning));
+    // The engine's advisory that time does not pass is not something left
+    // undrawn: it is said once on a line of its own, and is not in `skipped`,
+    // so it refuses nothing (a part alone has no length; whoever imports it
+    // brings the motion).
+    const still = motion.warnings.includes(TIME_STANDS_STILL);
+    const skipped = motion.warnings.filter(
+      (warning) => !faceless(warning) && warning !== TIME_STANDS_STILL,
+    );
     if (info.warnings.some(faceless))
       lines.push(
         "Faces and mouths are not evaluated here: the stand-in has no expressions, and this check cannot tell which the avatar's file has.",
@@ -1664,6 +1672,7 @@ async function build(
           ...(motion.omitted.length ? { omitted: motion.omitted } : {}),
         }).join("; ")}`,
       );
+    if (still) lines.push(`Warning: ${TIME_STANDS_STILL}`);
     if (motion.kept.length)
       lines.push(
         `Motion feedback: ${motion.messages
@@ -2071,7 +2080,9 @@ async function share(
   return text(
     [
       ...(part
-        ? [`Reusable ${part.shader ? "shader" : "part"} ${reference(part)}`]
+        ? [
+            `Reusable ${part.shader ? "shader" : part.inputs ? "generator" : "part"} ${reference(part)}`,
+          ]
         : []),
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`

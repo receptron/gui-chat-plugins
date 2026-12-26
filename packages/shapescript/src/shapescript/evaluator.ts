@@ -3,6 +3,7 @@ import {
   Vector3,
   Color,
   DefineNode,
+  GlslParamsSpec,
   GrainSpec,
   NoiseSpec,
   RefractionSpec,
@@ -11,6 +12,9 @@ import {
   SceneField,
   SceneNode,
 } from "./types";
+import { noteFailure } from "./diagnostics";
+import type { GlslParams } from "./glslMaterial";
+export type { GlslParams };
 import { GRAIN_RING, type Grain } from "./grain";
 import { NOISE_CELL, type Noise } from "./noise";
 import { MAX_IOR, REFRACTION_DEFAULTS, type Refraction } from "./refraction";
@@ -71,6 +75,13 @@ export interface Surface {
   displacementmap?: string;
   relief?: number;
 }
+/** What is wrong with a `params` line, noted at its own line. */
+export function paramsError(message: string, spec: GlslParamsSpec): Error {
+  const error = new Error(message);
+  noteFailure(error, { line: spec.line });
+  return error;
+}
+
 export interface MaterialValue {
   kind: "material";
   color?: RGBA;
@@ -89,6 +100,8 @@ export interface MaterialValue {
   toon?: Toon | null;
   /** The validated `shade` function that recolours it; null ends that. */
   glsl?: string | null;
+  /** The four numbers its function is given, where they are not all 0. */
+  params?: GlslParams;
   /** A preset's own opacity (`MATERIAL_PRESETS`): set, where a script's
    *  `opacity` multiplies, so one preset after another starts afresh. */
   surface?: Surface;
@@ -1229,7 +1242,26 @@ export class Evaluator {
       material.toon = this.evaluateToon(expr.properties.toon);
     if (expr.properties.glsl !== undefined)
       material.glsl = expr.properties.glsl;
+    if (expr.properties.params)
+      material.params = this.evaluateParams(expr.properties.params);
     return material;
+  }
+
+  /** A `params` line as its four numbers, each as a shader has it (a
+   *  float32). Anything else is an error at the line. */
+  evaluateParams(spec: GlslParamsSpec): GlslParams {
+    const value = this.evaluate(spec.value);
+    const numbers = (Array.isArray(value) ? value : [value]).map((each) =>
+      typeof each === "number" ? Math.fround(each) : NaN,
+    );
+    if (numbers.length !== 4 || !numbers.every(Number.isFinite))
+      throw paramsError(
+        numbers.length === 4
+          ? "`params` takes four finite numbers, each within a 32-bit float"
+          : `\`params\` takes four numbers, and ${numbers.length} ${numbers.length === 1 ? "is" : "are"} given`,
+        spec,
+      );
+    return numbers as unknown as GlslParams;
   }
 
   /** A `toon` line as values: null for `toon none`. */

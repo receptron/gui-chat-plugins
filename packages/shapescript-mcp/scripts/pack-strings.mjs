@@ -104,19 +104,64 @@ function parse(script, what) {
   return file;
 }
 
+// The fixed text of a template literal that has substitutions: its head,
+// middles and tail. (A tagged one's parts go to its tag, raw, and are left.)
+function isTemplateText(node) {
+  if (ts.isTemplateHead(node))
+    return !ts.isTaggedTemplateExpression(node.parent.parent);
+  return (
+    (ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) &&
+    !ts.isTaggedTemplateExpression(node.parent.parent.parent)
+  );
+}
+
+// What an array literal of numbers alone (in arrays, to any depth) holds, or
+// undefined: a table of constants. Minus zero is left, which JSON cannot say.
+function numbers(node) {
+  if (!ts.isArrayLiteralExpression(node) || !node.elements.length) return;
+  const values = [];
+  for (const element of node.elements) {
+    const minus =
+      ts.isPrefixUnaryExpression(element) &&
+      element.operator === ts.SyntaxKind.MinusToken;
+    const literal = minus ? element.operand : element;
+    let value;
+    if (ts.isNumericLiteral(literal)) {
+      value = Number(literal.text);
+      if (minus) value = -value;
+      if (!Number.isFinite(value) || Object.is(value, -0)) return;
+    } else value = minus ? undefined : numbers(element);
+    if (value === undefined) return;
+    values.push(value);
+  }
+  return values;
+}
+
 /**
  * `script` (an ES module, minified or not) with its string literals of
  * `least` characters or more, quotes counted, read from a table at its head.
  * (Forty: below it there are many more strings and little more to save, in
  * the view four hundred more places in the script for five kilobytes.)
  * A string that says one of `keep` is left written where it is, whatever its
- * length: a name that the page is looked for by, as text.
+ * length: a name that the page is looked for by, as text. (So is a
+ * template's text that says one.)
+ *
+ * With `leastText`, the fixed text of a template literal between its
+ * substitutions is read from the table too, from that many characters:
+ * `…${a}…` becomes `${$S[1]}${a}${$S[2]}`, the same string. With
+ * `leastNumbers`, so is an array literal of numbers alone, from that many
+ * characters as it is written: `[1,2]` becomes `JSON.parse($S[3])`, a new
+ * array of the same numbers each time it is reached, as the literal was.
+ * (For tables of constants, hence long ones only: it is parsed each time.)
  *
  * @param {string} script
- * @param {{ least?: number, keep?: string[] }} [options]
+ * @param {{ least?: number, keep?: string[], leastText?: number, leastNumbers?: number }} [options]
  * @returns {string}
  */
-export function packStrings(script, { least = 40, keep = [] } = {}) {
+export function packStrings(
+  script,
+  { least = 40, keep = [], leastText = Infinity, leastNumbers = Infinity } = {},
+) {
   const kept = new Set(keep);
   // A template literal's line ends are all "\n" to JavaScript, whatever the
   // file has; nothing here writes "\r", so it is refused rather than handled.
@@ -131,6 +176,10 @@ export function packStrings(script, { least = 40, keep = [] } = {}) {
   const table = new Map();
   const parts = [];
   let done = 0;
+  const entry = (text) => {
+    if (!table.has(text)) table.set(text, table.size);
+    return `${name}[${table.get(text)}]`;
+  };
   function visit(node) {
     if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
@@ -140,15 +189,41 @@ export function packStrings(script, { least = 40, keep = [] } = {}) {
       !PACKED.test(node.text)
     ) {
       const start = node.getStart(file);
-      if (!table.has(node.text)) table.set(node.text, table.size);
       // (`return"…"` would become `return$S[0]`, one name.)
       const apart = /[\w$]/.test(script[start - 1] ?? "") ? " " : "";
-      parts.push(
-        script.slice(done, start),
-        `${apart}${name}[${table.get(node.text)}]`,
-      );
+      parts.push(script.slice(done, start), `${apart}${entry(node.text)}`);
       done = node.end;
       return;
+    }
+    if (
+      isTemplateText(node) &&
+      node.text.length >= leastText &&
+      !kept.has(node.text) &&
+      !PACKED.test(node.text)
+    ) {
+      // Between the mark it opens with (a backtick or a brace) and the one
+      // it closes with (`${`, or a backtick).
+      const start = node.getStart(file) + 1;
+      const end = node.end - (ts.isTemplateTail(node) ? 1 : 2);
+      parts.push(script.slice(done, start), `\${${entry(node.text)}}`);
+      done = end;
+      return;
+    }
+    if (
+      ts.isArrayLiteralExpression(node) &&
+      node.end - node.getStart(file) >= leastNumbers
+    ) {
+      const values = numbers(node);
+      if (values) {
+        const start = node.getStart(file);
+        const apart = /[\w$]/.test(script[start - 1] ?? "") ? " " : "";
+        parts.push(
+          script.slice(done, start),
+          `${apart}JSON.parse(${entry(JSON.stringify(values))})`,
+        );
+        done = node.end;
+        return;
+      }
     }
     ts.forEachChild(node, visit);
   }

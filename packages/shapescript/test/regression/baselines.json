@@ -116,6 +116,11 @@
       "times": [0, 2.6667, 5.3333, 8],
       "sha256": "0eccc1457b8d6422addaf063a05ba4b7f722bcf3aad0e5c9691d5396d07e8ab5",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
+    "world/blocks": {
+      "times": [0],
+      "sha256": "220faf48df873ceb660ee8f0de43df2c410ed6c14f0ac5801af5778bdce7462c",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     }
   }
 }

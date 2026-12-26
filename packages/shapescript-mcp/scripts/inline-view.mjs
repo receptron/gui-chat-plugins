@@ -38,12 +38,27 @@ const built = join(here, "dist/view-script.js");
 // it is kept written out, by name. (This was 19, the lowest that left it
 // written without being told to, until the answer at 19 was 2,300,126 bytes.)
 // So this is all the margin a threshold has; more has to come from what the
-// script contains.
+// script contains, or from what else of it is text: the fixed text of its
+// template literals (GLSL with a number put in, a message with a name), from
+// 16 characters, and its long tables of numbers, both read from the same
+// table. At 3687059 those took the answer from 2,298,021 bytes to 2,256,172.
+//
+// The built page is also looked at for its schema library (test_mcp.ts: zod
+// once, in English alone), by the head of one message's template, which is
+// kept written out for it. What that test could see of another language was
+// a template's text too, which is no longer there to see, so it is looked for
+// here, in the script before it is packed.
 const NAME = "shapescript-view";
-const script = packStrings(
-  readFileSync(built, "utf8").replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""),
-  { least: 12, keep: [NAME] },
-);
+const ZOD = "Invalid input: expected ";
+const whole = readFileSync(built, "utf8");
+if (whole.includes("Неверный ввод"))
+  throw new Error("the script has zod's Russian: its languages are bundled");
+const script = packStrings(whole.replace(/\/\*\s*[@#]__PURE__\s*\*\//g, ""), {
+  least: 12,
+  keep: [NAME, ZOD],
+  leastText: 16,
+  leastNumbers: 400,
+});
 if (!script.includes(NAME))
   throw new Error(`the packed script does not say "${NAME}" as it is written`);
 

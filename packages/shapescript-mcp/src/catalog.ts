@@ -297,8 +297,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "glsl",
-      "Surface colour as one GLSL function; a vec4 adds a signed height in w (lit relief, not opacity or displacement). vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View.",
-      "シェーダー 凹凸 高さ 溝 shader shade bump height relief",
+      "Surface colour as one GLSL function; a vec4 adds a signed height in w (lit relief, not opacity or displacement). vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View. Two more arguments, always both, make it adjustable and moving: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time), with params the four numbers of a material line params .28 .004 6 0 (a shader's defaults; after material Name on a shape, that shape's own) and time the scene's seconds (0 in a scene with no motion). A shade of five arguments (vec4 params, float time) and a params line require Mulmo3D 8.29.0+: if they are rejected, update an older CLI or reload the current View.",
+      "シェーダー 凹凸 高さ 溝 設定値 パラメータ 動く模様 shader shade bump height relief params uniform animated",
       'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
     ],
     [
