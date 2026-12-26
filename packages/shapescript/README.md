@@ -1548,6 +1548,103 @@ and `material lava` are those finishes' own), whose edges are wider where two ce
 apart and which fades to half the second colour, not to its own lower mean; nothing is baked into
 an export.
 
+## Surface colour in GLSL: `glsl`
+
+Not upstream's: an extension of this package, for a pattern that `grain` and `noise` do not draw.
+
+```
+color 0.9 0.5 0.2
+glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }"
+sphere { size 2 }
+```
+
+**`glsl "SOURCE"`** is a material line whose string is one GLSL function, named `shade`, with this
+signature and no other:
+
+```glsl
+vec3 shade(vec3 p, vec3 n, vec3 base) {
+  float v = sin(p.x * 6.0);
+  return base * (0.5 + 0.5 * v);
+}
+```
+
+| Argument | What it is                                                            |
+| -------- | --------------------------------------------------------------------- |
+| `p`      | the point being drawn, in the shape's own frame, in the model's units |
+| `n`      | the surface's normal there, in the same frame, of length 1            |
+| `base`   | the material's diffuse colour, as linear RGB (not sRGB values)        |
+
+`p` is measured as a `noise` measures a point: along the shape's own axes from its own origin, but
+in the model's units and not the shape's, so a `size` does not stretch the pattern. The example's
+`sphere { size 2 }` sees `p` out to ±1, not ±0.5. A flat-shaded shape's `n` is its face's.
+
+What it returns is the diffuse colour at that point, linear RGB as `base` is, held to 0–1 in each
+channel (0 where it is no number). It takes the place of `base` and is not the pixel: the lights and
+the shadows then fall on it, and the roughness, the metallicity and the opacity are the material's
+as before. The example darkens the shape's orange in bands along its x.
+
+- **A ShapeScript string, written literally.** The source stands in double quotes after the word,
+  and may run over several lines:
+
+  ```
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base) {
+    float band = step(0.0, sin(p.y * 20.0));
+    return mix(base, base * 0.4, band);
+  }"
+  ```
+
+- **`glsl none`** ends it.
+- **Where it is written.** Among a shape's own lines, in a `material { … }` value, in a `shader`
+  definition, or on a line of its own, where it holds for the shapes after it to the end of its
+  block. Not in the braces of a call of a block the script defined: a word there is that block's
+  option, so `Foo { glsl "…" }` is not this line. Write it on a line of its own before the call,
+  inside the definition, or as `Foo { material material { glsl "…" } }`.
+- **In the place of a `grain` or a `noise`.** The three take each other's place, and the later line
+  is the one drawn; among one shape's own lines, or in one `material { … }`, they are read together
+  and the function is drawn whatever their order. A material preset (`material gold`) ends a
+  function in force, as it ends a grain and a noise.
+- **Not drawn with a picture.** A surface with a `texture` shows the texture and keeps no function.
+  A host that builds with `drawTextures: false` keeps the function on the material and does not
+  draw it. An export shows the shape's plain colour: nothing is baked into one.
+- **Sixteen functions a model at most** (`MAX_GLSL_PROGRAMS`), each a shader of its own; the same
+  function on many shapes is one. More is a `ShapeScriptLimitError` when the model is built.
+- **One pure function, not a shader program.** The script gives a colour as a function of a point,
+  its normal and the base colour, and nothing more: it is a static colour, the same at every
+  moment, and the function is given no time, no picture and no value of the script's. The text is
+  not handed to the GPU as written. It is validated when the script is read, a text that is not
+  such a function is an error at its line, and what the material keeps is the validated function
+  in a canonical form (`glsl?: string | null` on a material), its locals renamed.
+- **What the braces may hold** (`validateGlsl` in `src/shapescript/glsl.ts`, whose errors name what
+  it refused): locals, then one `return` of a `vec3`, and nothing else.
+  - A local is `float`, `vec2`, `vec3` or `vec4`, given a value of its own type where it is
+    declared and never set again: `float v = sin(p.x * 6.0);`. Sixteen at most.
+  - A value is a number (a bare `6` is read as `6.0`), `p`, `n`, `base`, a local declared before
+    it, `+ - * /` and a single unary minus (float with float, vectors of one size, or a float
+    beside a vector), parentheses, a swizzle (`.xyz` or `.rgb`, one set of letters, up to four), a
+    constructor (`vec3(1.0)`, `vec3(p.xy, 0.0)`: one float, or exactly its components) or a call
+    of `sin` `cos` `tan` `asin` `acos` `atan` `exp` `log` `exp2` `log2` `sqrt` `inversesqrt` `abs`
+    `sign` `floor` `ceil` `fract` `radians` `degrees` `normalize` `pow` `mod` `min` `max` `step`
+    `clamp` `mix` `smoothstep` `reflect` `length` `dot` `distance` `cross`, each in the forms GLSL
+    ES 3.00 has (`atan` with one argument or two).
+  - Refused: `if`, loops, comparisons and `?:`, assignment to a name already declared, `int`,
+    `bool` and matrices, comments, `#` directives, uniforms, samplers and `texture`, any other
+    function or a second one, and anything before or after the function.
+  - Limits: 2048 characters of source, 512 tokens, 16 levels of parentheses and calls, 32
+    characters in a name, 16 in a number.
+- **Reusable.** It is a material line, so a `shader` definition may hold one, and an exported one
+  is a part (see "Shaders as parts: `shader`, `aurora`").
+
+**In the source, not the package.** None of this is exported from the package's entries: a host
+gets a function by building a script that has one, and these are for code in this package.
+`validateGlsl(source: string): string` (`src/shapescript/glsl.ts`, with `MAX_GLSL_SOURCE`) returns
+the canonical text of the function, still named `shade` with the same signature, and throws an
+`Error` for a source it does not accept. In `src/shapescript/glslMaterial.ts`,
+`applyGlsl(material: THREE.MeshStandardMaterial, source: string): void` validates the source again
+and installs it on the material, so no text reaches a shader without having passed the validator;
+`noteGlsl(material, source)` validates and keeps it without drawing it (`drawTextures: false`);
+`glslOf(material)` is the function a built material was given, `glslDrawnOn(material)` whether its
+shader calls it; and `MAX_GLSL_PROGRAMS` is the sixteen.
+
 ## Glass that bends light: `refraction`
 
 Not upstream's: an extension of this package, and opt-in. `material glass` and `opacity` blend a
@@ -4880,7 +4977,7 @@ material. Two are enough (`MIN_INSTANCES`).
 | Left as it is                                                             | Why                                                                                                                            |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | A material that is not opaque (`opacity`, `material glass`)               | such meshes are drawn back to front, each by its own distance; instances of one call cannot be                                 |
-| A projected `texture`, `grain`, `noise`                                   | their shaders measure the mesh's own matrix, which an instance does not have (a `sphere`'s own picture repeats only by object) |
+| A projected `texture`, `grain`, `noise`, `glsl`                           | their shaders measure the mesh's own matrix, which an instance does not have (a `sphere`'s own picture repeats only by object) |
 | A mirrored placement (`mirror`, a negative `scale`)                       | which side of a triangle is its front is told once for the whole call                                                          |
 | A skewed placement (turned, then scaled unevenly by an enclosing block)   | an instance's normals are right for a turn and a scale along the shape's own axes only                                         |
 | A flattened placement, or one not of finite 32-bit numbers                | nothing to draw, or nothing an instance's matrix can hold                                                                      |
@@ -5845,15 +5942,26 @@ sphere { material CrackedIce }
 
 A `shader` holds what a `material { … }` value does (`color`, `opacity`,
 `metallicity`, `roughness`, `glow`, `texture`, `finish`, `grain`, `noise`,
-`refraction`, `toon`); an export may say `material` for `shader`. An `aurora`
+`glsl`, `refraction`, `toon`); an export may say `material` for `shader`. An `aurora`
 holds the fields of a sky's `aurora { … }` block, each once. Anything else
 (`position`, `size`, `detail`, a shape, another sky field) is an error, not
 ignored. In a `sky`, start a new line after `aurora Borealis`.
 
 A definition reads nothing outside its braces: the built-in names (`pi`,
 `red`, `min`, …) and no `define` of the script around it, so it means the same
-wherever it is imported. There is no GLSL or JavaScript in one. An importer
-names it as any part, and uses the alias as often as wanted:
+wherever it is imported. There is no JavaScript in one, and the only GLSL is a
+`glsl` line's one validated `shade` function ("Surface colour in GLSL: `glsl`"):
+
+```shapescript
+export define Stripes shader {
+  color 0.9 0.5 0.2
+  glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }"
+}
+sphere { material Stripes }
+```
+
+The function is validated where the definition is read, as anywhere else. An
+importer names a definition as any part, and uses the alias as often as wanted:
 
 ```shapescript
 import "alice/frost@1.0" as Ice

@@ -40,6 +40,7 @@ import {
 } from "@gui-chat-plugin/shapescript";
 import { readMap, type TextureStore } from "../src/upload";
 import { partsCatalog, PARTS_API } from "../src/partsApi";
+import { partHelp } from "../src/parts";
 
 function memoryStore(): TextureStore {
   const objects = new Map<string, Uint8Array>();
@@ -3313,6 +3314,353 @@ it("refuses a shader that is not a plain, top-level, opted-in definition", async
       true,
       script,
     );
+});
+
+// One `glsl` line on a material: a literal string that is exactly one pure
+// `vec3 shade(vec3 p, vec3 n, vec3 base)`. It is published in a shader part
+// and inside a shape part, pinned and imported as its maker wrote it, and
+// validated each time: when shown, when published and when imported.
+const SHADE =
+  "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }";
+it("says what GLSL a part may hold, and no longer that it holds none", () => {
+  assert.doesNotMatch(partHelp, /No GLSL/);
+  assert.ok(partHelp.includes(`glsl "${SHADE}"`));
+  assert.match(partHelp, /glsl none/);
+  assert.match(partHelp, /object-space position/);
+  assert.match(partHelp, /normalized object-space normal/);
+  assert.match(partHelp, /linear diffuse RGB/);
+  assert.match(partHelp, /an invalid one is refused/);
+  // Still no program of the author's own, and no script.
+  assert.match(partHelp, /No other GLSL \(never a whole program/);
+  assert.match(partHelp, /no JavaScript/);
+  // What was said of shaders before is still said.
+  assert.match(partHelp, /export define Frost shader \{ \.\.\. \}/);
+  assert.match(partHelp, /material is a synonym for shader/);
+});
+
+it("publishes a shader part with a glsl function and imports the pinned version", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  // (Written over several lines, as a string may be.)
+  const stripes = `shader {
+ color .9 .5 .2
+ roughness .5
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base) {
+  float v = sin(p.x * 6.0);
+  return base * (0.5 + 0.5 * v);
+ }"
+}`;
+  const script = `export define Stripes ${stripes}
+sphere {
+ material Stripes
+}`;
+  const shown = await tool(
+    env,
+    PRESENT_TOOL,
+    { title: "Stripes", script },
+    token,
+  );
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  assert.deepEqual(
+    (shown._meta?.shape as { publish: Record<string, unknown> }).publish
+      .shaderParts,
+    ["Stripes"],
+  );
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      draft: shown.structuredContent?.draft,
+      part: { name: "Stripes", category: "Patterns", tags: ["glsl"] },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/stripes@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  assert.match(wordsOf(published), /Reusable shader Alice_3D\/stripes@1\.0/);
+  assert.deepEqual(
+    (await partsIn(env, { query: "glsl", kind: "shader" })).map((one) => [
+      one.ref,
+      one.shader,
+    ]),
+    [[ref, "material"]],
+  );
+  // The function is read where the shader is: in its maker's words.
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.shader, "material");
+  assert.equal(inspected.structuredContent?.definition, stripes);
+  assert.equal(
+    inspected.structuredContent?.usage,
+    `import "${ref}" as Stripes\nsphere {\n material Stripes\n}`,
+  );
+  assert.ok(inspected.structuredContent?.size);
+  assert.match(String(inspected.structuredContent?.preview), UNSEEN);
+
+  // Somebody else pins it, on two shapes: checked, shown and shared.
+  const consumer = `import "${ref}" as Tiger
+sphere {
+ material Tiger
+}
+cube {
+ position 2 0 0
+ material Tiger
+}`;
+  const linked = consumer.replace(
+    `import "${ref}" as Tiger`,
+    `// @part ${ref} (CC BY 4.0)\npart define Tiger ${stripes}`,
+  );
+  const checked = await tool(
+    bob.env,
+    CHECK_TOOL,
+    { script: consumer },
+    bob.token,
+  );
+  assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Tiger", script: consumer },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    bob.env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    bob.token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  for (const response of [placed, saved]) {
+    const view = response._meta?.shape as { source: string; script: string };
+    assert.equal(view.source, consumer);
+    assert.equal(view.script, linked);
+  }
+  const page = await pageOf(bob.env, saved);
+  assert.equal(page.source, consumer);
+  assert.equal(page.script, linked);
+  // What is built from the import holds the function.
+  assert.match(JSON.stringify(parseShapeScript(linked)), /vec3 shade\(/);
+
+  // A version that is not the one function any more is not imported: what
+  // is pinned is validated again where it is used, whoever stored it.
+  db.raw
+    .prepare("UPDATE part_versions SET data=json_set(data,'$.block',?)")
+    .run('shader {\n color 1 0 0\n glsl "void main() { }"\n}');
+  for (const name of [CHECK_TOOL, PRESENT_TOOL]) {
+    const result = await tool(
+      bob.env,
+      name,
+      name === CHECK_TOOL
+        ? { script: consumer }
+        : { title: "Tiger", script: consumer },
+      bob.token,
+    );
+    assert.ok(
+      result.isError === true || result.structuredContent?.ok === false,
+      name + ": " + wordsOf(result),
+    );
+  }
+});
+
+it("publishes a shape part whose shapes hold glsl lines and imports it", async () => {
+  const { env, token, db } = await member();
+  const bob = await member(BOB, db);
+  const bead = `{
+ option tint #e6802f
+ sphere {
+ size .5
+ color tint
+ glsl "${SHADE}"
+ }
+ cube {
+ position 1 0 0
+ size .4
+ glsl none
+ }
+}`;
+  const script = `export define Bead ${bead}\nBead`;
+  const shown = await tool(env, PRESENT_TOOL, { title: "Bead", script }, token);
+  assert.equal(shown.isError, undefined, wordsOf(shown));
+  const offered = (
+    shown._meta?.shape as {
+      publish: { parts: string[]; shaderParts?: string[] };
+    }
+  ).publish;
+  assert.deepEqual(offered.parts, ["Bead"]);
+  assert.equal(offered.shaderParts, undefined);
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      draft: shown.structuredContent?.draft,
+      part: { name: "Bead", category: "Props" },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/bead@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  assert.match(wordsOf(published), /Reusable part Alice_3D\/bead@1\.0/);
+  // A shape, whatever its surfaces are drawn with.
+  assert.deepEqual(
+    (await partsIn(env, { kind: "shape" })).map((one) => [one.ref, one.kind]),
+    [[ref, "shape"]],
+  );
+  assert.deepEqual(await partsIn(env, { kind: "shader" }), []);
+  const inspected = await tool(env, "get_part", { ref });
+  assert.equal(inspected.isError, undefined, wordsOf(inspected));
+  assert.equal(inspected.structuredContent?.kind, "shape");
+  assert.equal(
+    inspected.structuredContent?.usage,
+    `import "${ref}" as Bead\nBead`,
+  );
+  assert.deepEqual(
+    (inspected.structuredContent?.options as { name: string }[]).map(
+      (option) => option.name,
+    ),
+    ["tint"],
+  );
+  assert.ok(inspected.structuredContent?.size);
+
+  const consumer = `import "${ref}" as Pearl
+Pearl {
+ tint #3366ff
+}
+Pearl {
+ position 0 2 0
+}`;
+  const linked = consumer.replace(
+    `import "${ref}" as Pearl`,
+    `// @part ${ref} (CC BY 4.0)\npart define Pearl ${bead}`,
+  );
+  const checked = await tool(
+    bob.env,
+    CHECK_TOOL,
+    { script: consumer },
+    bob.token,
+  );
+  assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Pearls", script: consumer },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  const saved = await tool(
+    bob.env,
+    SHARE_TOOL,
+    { draft: placed.structuredContent?.draft, acceptLicense: true },
+    bob.token,
+  );
+  assert.equal(saved.isError, undefined, wordsOf(saved));
+  for (const response of [placed, saved]) {
+    const view = response._meta?.shape as { source: string; script: string };
+    assert.equal(view.source, consumer);
+    assert.equal(view.script, linked);
+  }
+  const page = await pageOf(bob.env, saved);
+  assert.equal(page.source, consumer);
+  assert.equal(page.script, linked);
+});
+
+it("refuses glsl that is not the one shade function, in a shader part and in a shape part", async () => {
+  const { env, token } = await member();
+  const shaderOf = (line: string) =>
+    `export define Bad shader {\n color 1 0 0\n ${line}\n}\nsphere {\n material Bad\n}`;
+  const shapeOf = (line: string) =>
+    `export define Bad {\n sphere {\n ${line}\n }\n}\nBad`;
+  const INVALID = [
+    // A program of the author's own.
+    'glsl "void main() { gl_FragColor = vec4(1.0); }"',
+    // Another name, and another signature.
+    'glsl "vec3 tint(vec3 p, vec3 n, vec3 base) { return base; }"',
+    'glsl "vec3 shade(vec3 p) { return p; }"',
+    'glsl "float shade(vec3 p, vec3 n, vec3 base) { return 1.0; }"',
+    // More than the one function.
+    `glsl "${SHADE} void main() { }"`,
+    `glsl "float half(float x) { return x * 0.5; } ${SHADE}"`,
+    // Nothing, and words that are not GLSL.
+    'glsl ""',
+    'glsl "stripes, please"',
+  ];
+  for (const scene of [shaderOf, shapeOf])
+    for (const line of INVALID) {
+      const script = scene(line);
+      const checked = await tool(env, CHECK_TOOL, { script }, token);
+      assert.equal(checked.structuredContent?.ok, false, script);
+      assert.match(wordsOf(checked), /glsl|shade/i, script);
+      const shown = await tool(
+        env,
+        PRESENT_TOOL,
+        { title: "Bad", script },
+        token,
+      );
+      assert.equal(shown.isError, true, script);
+      const shared = await tool(
+        env,
+        SHARE_TOOL,
+        { title: "Bad", script, part: { name: "Bad" }, acceptLicense: true },
+        token,
+      );
+      assert.equal(shared.isError, true, script);
+      assert.match(wordsOf(shared), /glsl|shade/i, script);
+    }
+  // A literal only: no function arrives through an option or a variable.
+  for (const script of [
+    `export define Bad shader {\n option code "${SHADE}"\n glsl code\n}\nsphere {\n material Bad\n}`,
+    `export define Bad {\n option code "${SHADE}"\n sphere {\n glsl code\n }\n}\nBad`,
+  ]) {
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "Bad", script, part: { name: "Bad" }, acceptLicense: true },
+      token,
+    );
+    assert.equal(shared.isError, true, script);
+  }
+  assert.deepEqual(await partsIn(env), []);
+  // The valid function beside what was already refused of a part: still so.
+  for (const script of [
+    `export define Bad shader {\n glsl "${SHADE}"\n light {\n color 1\n }\n}\nsphere {\n material Bad\n}`,
+    `export define Bad shader {\n glsl "${SHADE}"\n texture "other.png"\n}\nsphere {\n material Bad\n}`,
+    `export define Bad {\n sphere {\n glsl "${SHADE}"\n }\n light {\n color 1\n }\n}\nBad`,
+  ]) {
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      { title: "Bad", script, part: { name: "Bad" }, acceptLicense: true },
+      token,
+    );
+    assert.equal(shared.isError, true, script);
+  }
+  assert.deepEqual(await partsIn(env), []);
+  // And the same exports with the function alone are published.
+  for (const [name, script] of [
+    ["GoodShader", shaderOf(`glsl "${SHADE}"`)],
+    ["GoodShape", shapeOf(`glsl "${SHADE}"`)],
+  ] as const) {
+    const shared = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: name,
+        script: script.replaceAll("Bad", name),
+        part: { name },
+        acceptLicense: true,
+      },
+      token,
+    );
+    assert.equal(shared.isError, undefined, wordsOf(shared));
+  }
+  assert.deepEqual((await partsIn(env)).map((one) => one.ref).sort(), [
+    "Alice_3D/good-shader@1.0",
+    "Alice_3D/good-shape@1.0",
+  ]);
 });
 
 // Particles, water and clouds as parts: `export define Spray particles glow

@@ -106,6 +106,7 @@ import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { VRM_LAYER_MASKS } from "./vrmLayer";
 import { VRM_FACE_EXPRESSIONS } from "./vrmFace";
 import { at } from "./at";
+import { validateGlsl } from "./glsl";
 
 /** The lines of a `sway` that take values, and what each might say. */
 const SWAY_EXAMPLES: Record<SwayOption, string> = {
@@ -1003,6 +1004,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.noise) material.noise = properties.noise;
   if (properties.refraction) material.refraction = properties.refraction;
   if (properties.toon) material.toon = properties.toon;
+  if (properties.glsl !== undefined) material.glsl = properties.glsl;
   return material;
 }
 
@@ -1033,6 +1035,10 @@ export class Parser {
   /** Lines the uses of effect definitions have come to. */
   private expanded = 0;
   private blocks = new Set<string>();
+  /** The options each block of the script declares, by its name: what a call
+   *  of it may be given. Scoped as `blocks` is, and read only for a name
+   *  that is in `blocks`. */
+  private blockOptions = new Map<string, Set<string>>();
   /** Names a plain `define` gave a value, so a keyword reused as a symbol
    *  (`define hull (0.2 0.2 0.2)` then `color hull`) reads as that symbol
    *  rather than as the shape or builder it spells. */
@@ -1608,7 +1614,10 @@ export class Parser {
     return elements.length > 1 ? { type: "tuple", elements } : first;
   }
 
-  private parseProperties(): ShapeProperties {
+  /** Property lines up to the first that is not one. `glsl` false where a
+   *  word at the start of a line may be an option of the script's own block
+   *  (a call of it): `glsl "…"` is that option's there, as it was. */
+  private parseProperties(glsl = true): ShapeProperties {
     const properties: ShapeProperties = {};
 
     while (
@@ -1616,7 +1625,7 @@ export class Parser {
       this.current().type !== TokenType.EOF
     ) {
       this.skipNewlines();
-      if (!this.parseProperty(properties)) return properties;
+      if (!this.parseProperty(properties, glsl)) return properties;
       this.expectEndOfStatement();
       this.skipNewlines();
     }
@@ -1626,7 +1635,7 @@ export class Parser {
 
   /** One property statement into `properties`; false when the current token
    *  does not begin one (the caller decides what it is instead). */
-  private parseProperty(properties: ShapeProperties): boolean {
+  private parseProperty(properties: ShapeProperties, glsl = true): boolean {
     const token = this.current();
     switch (token.type) {
       case TokenType.POSITION:
@@ -1695,6 +1704,10 @@ export class Parser {
           properties.toon = this.parseToon();
           return true;
         }
+        if (glsl && this.isGlslLine(token)) {
+          properties.glsl = this.parseGlsl();
+          return true;
+        }
         const key = String(token.value);
         if (
           ![
@@ -1748,8 +1761,10 @@ export class Parser {
     const partNames = this.partNames;
     this.partNames = new Set(partNames);
     const blocks = this.blocks;
+    const blockOptions = this.blockOptions;
     const values = this.values;
     const effects = this.effects;
+    this.blockOptions = new Map(blockOptions);
     this.callable = new Set(callable);
     this.blocks = new Set(blocks);
     this.values = new Set(values);
@@ -1761,6 +1776,7 @@ export class Parser {
       this.callable = callable;
       this.partNames = partNames;
       this.blocks = blocks;
+      this.blockOptions = blockOptions;
       this.values = values;
     }
   }
@@ -2126,6 +2142,10 @@ export class Parser {
       this.advance(); // consume '{'
 
       const options: OptionNode[] = [];
+      // Shared with the body's scope, so a call of the block inside itself
+      // sees the options declared above it.
+      const declared = new Set<string>();
+      this.blockOptions.set(name, declared);
       const body: SceneNode[] = [];
 
       this.scoped(() => {
@@ -2158,6 +2178,7 @@ export class Parser {
             const defaultValue = this.parseVectorOrExpression();
             // An option is a symbol in the body, shadowing a function of that name.
             this.bindName(optionName);
+            declared.add(optionName);
 
             options.push({
               type: "option",
@@ -2755,6 +2776,71 @@ export class Parser {
       toon[option] =
         elements.length > 1 || !first ? { type: "tuple", elements } : first;
     }
+  }
+
+  /** `glsl` at the start of a line, as `toon` is: a word, not a keyword,
+   *  where the script has given it no meaning of its own. Only before a
+   *  string, `none` or the end of the line, so `glsl 2` in a block whose
+   *  definition has an option of that name is still the option. */
+  private isGlslLine(token: Token): boolean {
+    const next = this.peek();
+    return (
+      token === this.current() &&
+      this.isWord(token, "glsl") &&
+      (next.type === TokenType.STRING ||
+        next.type === TokenType.NEWLINE ||
+        next.type === TokenType.RBRACE ||
+        next.type === TokenType.EOF ||
+        this.isWord(next, "none")) &&
+      !this.isTaken("glsl")
+    );
+  }
+
+  /** `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"` or `glsl none`. The
+   *  source is one string as written (it may run over lines), never an
+   *  expression: it is validated here, and what is kept is the validated
+   *  text, so nothing reaches a shader that was not read as that one
+   *  function. Null for `none`. */
+  private parseGlsl(): string | null {
+    const word = this.advance(); // consume 'glsl'
+    const token = this.current();
+    if (this.isWord(token, "none")) {
+      this.advance();
+      this.endGlsl("`glsl none` takes nothing after it");
+      return null;
+    }
+    if (token.type !== TokenType.STRING)
+      throw new ParseError(
+        '`glsl` takes one string, "vec3 shade(vec3 p, vec3 n, vec3 base) { … }", or `none`',
+        word.line,
+        word.column,
+      );
+    this.advance();
+    this.endGlsl(
+      "`glsl` takes one string as written, not an expression: nothing after it",
+    );
+    try {
+      return validateGlsl(String(token.value));
+    } catch (error) {
+      // `validateGlsl` names itself (`glsl: …`): said once, not twice.
+      const said = error instanceof Error ? error.message : String(error);
+      throw new ParseError(
+        said.startsWith("glsl: ") ? said : `glsl: ${said}`,
+        token.line,
+        token.column,
+      );
+    }
+  }
+
+  /** Nothing but the end of the line after a `glsl` line's one value. */
+  private endGlsl(message: string): void {
+    const { type, line, column } = this.current();
+    if (
+      type !== TokenType.NEWLINE &&
+      type !== TokenType.RBRACE &&
+      type !== TokenType.EOF
+    )
+      throw new ParseError(message, line, column);
   }
 
   /** `camera { name value … }` or `light { name value … }`: one field a
@@ -7051,6 +7137,13 @@ export class Parser {
               value: { type: "number", value: 0 },
               toon: this.parseToon(),
             };
+          if (this.isGlslLine(token))
+            return {
+              type: "material",
+              property: "glsl",
+              value: { type: "number", value: 0 },
+              glsl: this.parseGlsl(),
+            };
           if (isSceneBlock(name)) return this.parseSceneBlock(name);
           if (this.isBevelBlock(token)) return this.parseBevel();
           if (this.isTubeBlock(token)) return this.parseTube();
@@ -7220,11 +7313,12 @@ export class Parser {
         if (this.parseDecal(properties)) {
           this.expectEndOfStatement();
         } else if (STANDARD_PROPERTY_TOKENS.has(this.current().type)) {
-          const props = this.parseProperties();
+          const props = this.parseProperties(false);
           Object.assign(properties, props);
         } else if (this.current().type === TokenType.IDENTIFIER) {
           // Parse custom option (e.g., "teeth 8")
           const optionName = this.current().value as string;
+          this.refuseGlslOfCall(name);
           this.advance();
           const optionValue = this.parseVectorOrExpression();
           properties[optionName] = optionValue;
@@ -7244,6 +7338,34 @@ export class Parser {
       name,
       properties,
     };
+  }
+
+  /** `glsl "…"` or `glsl none` in a call of a block that declares no option
+   *  of that name: it would be kept as an option nothing reads, and the
+   *  shader silently dropped. Refused, with where a shader is written. A
+   *  block that declares `option glsl` is given its option, as it was, and a
+   *  name whose options are not known here (not a block of this script) is
+   *  left as it was. */
+  private refuseGlslOfCall(name: string): void {
+    const token = this.current();
+    const next = this.peek();
+    if (
+      !this.isWord(token, "glsl") ||
+      (next.type !== TokenType.STRING && !this.isWord(next, "none"))
+    )
+      return;
+    const declared = this.blocks.has(name)
+      ? this.blockOptions.get(name)
+      : undefined;
+    if (!declared || declared.has("glsl")) return;
+    throw new ParseError(
+      `\`glsl\` is not an option of \`${name}\`, and a call of a block takes no shader of its own: ` +
+        `write the \`glsl\` line on a shape inside \`define ${name} { … }\`, ` +
+        `or on a line of its own in a \`group { … }\` around this call ` +
+        `(or declare \`option glsl\` in \`${name}\` if the word is the block's own)`,
+      token.line,
+      token.column,
+    );
   }
 
   // `parseNode()` answers `null` at a `}` so that a BLOCK's loop stops there and the

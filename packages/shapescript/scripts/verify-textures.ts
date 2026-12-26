@@ -30,7 +30,8 @@
 // face, which is the other shape's and has no texture, is in its colour.
 //
 // Then wood grain and the material presets (`GRAIN_SCENES`, below), surface
-// noise (`NOISE_SCENES`) and refraction (`REFRACTION_SCENES`).
+// noise (`NOISE_SCENES`), refraction (`REFRACTION_SCENES`) and a material's own
+// GLSL (`GLSL_SCENES`).
 //
 // With a directory, each picture is saved there (not into the repository).
 // `--only <text>` runs the scenes whose name holds the text.
@@ -538,6 +539,82 @@ const REFRACTION_SCENES: Scene[] = [
   },
 ];
 
+// A material's own GLSL (`glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"`
+// in a `shader` definition): what it returns is the diffuse colour, at the
+// shape's own point `p`. A white unit cube rolled a quarter turn, seen from +Z,
+// with stripes along its own x: `base * (0.5 + 0.5 * sin(p.x * 6.0))`. A unit
+// cube has no size to stretch its points, and the roll puts its own x along
+// the picture's -y, so the stripes are read up the face: black at π/12 above
+// the middle, white at π/12 below, and the same all the way across. A viewer
+// that ignores the line draws a plain white face, and one that gives the
+// function the world's point draws the stripes across it: both fail.
+const WAVES_LINE = Array.from({ length: 81 }, (_, i) => -0.4 + i * 0.01);
+const WAVES_LINES: Xyz[] = [
+  ...WAVES_LINE.map((a): Xyz => [a, 0.013, 0.5]),
+  ...WAVES_LINE.map((b): Xyz => [0.013, b, 0.5]),
+];
+/** The share of the base colour the function returns where the shape's own
+ *  x is `x`. */
+const wave = (x: number) => 0.5 + 0.5 * Math.sin(x * 6);
+const GLSL_SCENES: Scene[] = [
+  {
+    name: "glsl-waves",
+    script: `export define Waves shader {
+ color 1 1 1
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }"
+}
+cube {
+ orientation 0.5
+ material Waves
+}`,
+    from: [0, 0, 2],
+    read: WAVES_LINES,
+    judge: (colours) => {
+      const across = colours.slice(0, WAVES_LINE.length);
+      const up = colours.slice(WAVES_LINE.length);
+      const lights = up.map(light);
+      // What is at (x, y) of the picture is the shape's own (-y, x).
+      const follows = correlation(
+        lights,
+        WAVES_LINE.map((b) => wave(-b)),
+      );
+      const unturned = correlation(lights, WAVES_LINE.map(wave));
+      const darkest = WAVES_LINE[lights.indexOf(Math.min(...lights))] ?? 0;
+      const at = (b: number) =>
+        lights[Math.round((b - (WAVES_LINE[0] ?? 0)) / 0.01)] ?? 0;
+      const [trough, crest] = [at(Math.PI / 12), at(-Math.PI / 12)];
+      const tints = colours.map((colour) => hueOf(colour).saturation);
+      return [
+        ...says(
+          "the stripes are the function's: white at the crest, black at the trough",
+          crest - trough > 120 && trough < 0.4 * crest,
+          { crest, trough },
+        ),
+        ...says(
+          "the face is as light up its own x as sin(p.x * 6.0) says",
+          follows > 0.85,
+          follows,
+        ),
+        ...says(
+          "the darkest point is where the sine is -1, π/12 above the middle",
+          Math.abs(darkest - Math.PI / 12) < 0.05,
+          darkest,
+        ),
+        ...says(
+          "p is the shape's own point: the stripes turn with the shape",
+          unturned < 0 && roughness(up) > 1.5 && roughness(across) < 1,
+          { unturned, up: roughness(up), across: roughness(across) },
+        ),
+        ...says(
+          "base is the colour: white stays grey",
+          Math.max(...tints) < 0.1,
+          Math.max(...tints),
+        ),
+      ];
+    },
+  },
+];
+
 /** The four points read on a flat face the grid is projected on. `place`
  *  takes a point of the picture, rightwards and upwards from its centre in
  *  the model's units, to where that is on the model. Columns are 45° of hue
@@ -631,6 +708,7 @@ const SCENES: Scene[] = [
   ...GRAIN_SCENES,
   ...NOISE_SCENES,
   ...REFRACTION_SCENES,
+  ...GLSL_SCENES,
   // The samples, to look at (with a directory): they must draw, and
   // report nothing.
   ...(

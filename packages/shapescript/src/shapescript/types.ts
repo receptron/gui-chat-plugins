@@ -122,6 +122,11 @@ export interface MaterialProperties {
   noise?: NoiseSpec;
   refraction?: RefractionSpec;
   toon?: ToonSpec;
+  /** `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"`: one function that
+   *  recolours the surface, as `validateGlsl` returned it (the parser keeps
+   *  nothing else). Null for `glsl none`, which ends one in force. Not
+   *  upstream's: an extension of this package. */
+  glsl?: string | null;
 }
 
 /** `toon shade 0.7 0.55 0.6 outline 1 ink 0.1 0.05 0.1 gloss 0.5`, any of
@@ -550,7 +555,8 @@ export interface MaterialNode {
     | "grain"
     | "noise"
     | "refraction"
-    | "toon";
+    | "toon"
+    | "glsl";
   value: Expression;
   /** What a `grain` line says (its `value` is unused). */
   grain?: GrainSpec;
@@ -560,6 +566,9 @@ export interface MaterialNode {
   refraction?: RefractionSpec;
   /** What a `toon` line says, likewise. */
   toon?: ToonSpec;
+  /** What a `glsl` line says, likewise: the validated function, or null for
+   *  `glsl none`. */
+  glsl?: string | null;
 }
 
 /** `smoothing N` — 0 draws every edge sharp (flat shading); anything else smooth. */
