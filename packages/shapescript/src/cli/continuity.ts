@@ -26,8 +26,8 @@ export interface Continuity {
 // global error too. Only call a large change abrupt over a short interval.
 const alike = (pair: Difference) =>
   pair.changedFraction <= 0.001 && pair.meanAbsoluteError <= 0.001;
-const abrupt = (pair: Pair) =>
-  pair.to - pair.from <= 0.100001 && pair.meanAbsoluteError >= 0.12;
+const abrupt = (pair: Pair, threshold = 0.12) =>
+  pair.to - pair.from <= 0.100001 && pair.meanAbsoluteError >= threshold;
 
 export function continuityOf(
   times: readonly number[],
@@ -57,22 +57,26 @@ export function continuityOf(
           recheck: between(from, to),
         });
       }
-    } else if (abrupt(pair)) {
+    } else {
+      // A matching return frame is strong evidence even in a dark shot.
+      // Keep the higher threshold for ordinary one-way changes.
+      const prev = pairs.at(-2);
       if (
-        last?.kind === "abrupt-change" &&
-        last.to === from &&
+        prev?.to === from &&
+        !(last?.kind === "flash" && last.to === from) &&
+        abrupt(prev, 0.04) &&
+        abrupt(pair, 0.04) &&
         alike(difference(i - 2, i))
       ) {
-        // The two neighbours match. Review the intervening image once.
-        findings.pop();
+        if (last?.kind === "abrupt-change" && last.to === from) findings.pop();
         findings.push({
           kind: "flash",
-          from: last.from,
+          from: prev.from,
           peak: from,
           to,
-          recheck: [...last.recheck, ...between(from, to)],
+          recheck: [...between(prev.from, from), ...between(from, to)],
         });
-      } else {
+      } else if (abrupt(pair)) {
         findings.push({
           kind: "abrupt-change",
           from,

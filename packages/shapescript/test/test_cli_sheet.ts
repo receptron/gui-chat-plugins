@@ -298,6 +298,24 @@ describe("a sheet that cannot be made", () => {
 });
 
 describe("storyboard continuity", () => {
+  it("catches a low contrast excursion only with a matching return within one shot", async () => {
+    const dark = await frame([12, 16, 20]);
+    const mid = await frame([38, 42, 46]);
+    const options = {
+      times: [0, 0.04, 0.08],
+      width: W,
+      height: H,
+      columns: 3,
+      before: [dark, mid, dark],
+    };
+    const check = async (cuts: number[]) =>
+      (
+        await makeSheet({ ...options, continuityCuts: cuts })
+      ).continuity?.findings.map((f) => f.kind);
+    assert.deepEqual(await check([]), ["flash"]);
+    assert.deepEqual(await check([0.04]), []);
+    assert.deepEqual(await check([0.08]), []);
+  });
   it("measures displayed RGB across rows, skipping cut boundaries and labels", async () => {
     const black = await frame([0, 0, 0]);
     const white = await frame([255, 255, 255]);
