@@ -54,7 +54,9 @@
   "scripts": {
     "build": "vite build && vite build --config vite.still.config.ts && vue-tsc -p tsconfig.build.json --emitDeclarationOnly && node scripts/build-cli.mjs",
     "typecheck": "vue-tsc --noEmit",
-    "test": "tsx --test test/test_*.ts",
+    "test": "tsx --test test/test_*.ts && tsx scripts/visual-regression.ts",
+    "regression": "tsx scripts/visual-regression.ts",
+    "regression:update": "tsx scripts/visual-regression.ts --update",
     "vrm-viewer": "tsx scripts/vrm-viewer.ts",
     "verify-vrm-viewer": "tsx scripts/verify-vrm-viewer.ts"
   },

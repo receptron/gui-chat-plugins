@@ -217,6 +217,52 @@ function layoutOf(input: SheetInput) {
   };
 }
 
+/** Where the frames are on a sheet. */
+export interface SheetPlaces {
+  /** The size of the whole sheet, in pixels. */
+  width: number;
+  height: number;
+  /** The top left of each time's tile, in order: of its A, and of its B on
+   *  a sheet of pairs. */
+  tiles: { a: [x: number, y: number]; b?: [x: number, y: number] }[];
+}
+
+/** Where `makeSheet` puts each frame of such a sheet (of pairs, with
+ *  `paired`): what reads the frames of a sheet back out of it. Throws
+ *  `SheetError` as `makeSheet` does. */
+export function sheetPlaces(
+  input: Omit<SheetInput, "before" | "after">,
+  paired = false,
+): SheetPlaces {
+  const count = Array.isArray(input.times) ? input.times.length : 0;
+  const stand = Array.from({ length: count }, () => new Uint8Array(1));
+  const layout = layoutOf({
+    ...input,
+    before: stand,
+    ...(paired ? { after: stand } : {}),
+  });
+  return {
+    width: layout.sheetWidth,
+    height: layout.sheetHeight,
+    tiles: Array.from({ length: count }, (_, index) => {
+      const [x, y] = cellAt(layout, index);
+      const top = y + layout.rail;
+      return paired
+        ? { a: [x, top], b: [x + input.width + PAIR_GAP, top] }
+        : { a: [x, top] };
+    }),
+  };
+}
+
+/** The top left of the cell of the frame at `index`: its rail. */
+const cellAt = (
+  layout: { across: number; cellWidth: number; cellHeight: number },
+  index: number,
+): [x: number, y: number] => [
+  MARGIN + (index % layout.across) * (layout.cellWidth + GUTTER),
+  MARGIN + Math.floor(index / layout.across) * (layout.cellHeight + GUTTER),
+];
+
 /** One frame, read: RGBA of exactly `width` × `height`. */
 async function tileOf(
   png: Uint8Array,
@@ -320,7 +366,7 @@ function changeBetween(
 export async function makeSheet(input: SheetInput): Promise<Sheet> {
   const layout = layoutOf(input);
   const { times, width, height, before, after } = input;
-  const { scale, pad, rail, across, cellWidth, cellHeight } = layout;
+  const { scale, pad, rail } = layout;
   const canvas = new Canvas(layout.sheetWidth, layout.sheetHeight);
   const changes: SheetChange[] = [];
   const badge = (GLYPH_WIDTH + 4) * scale;
@@ -356,8 +402,7 @@ export async function makeSheet(input: SheetInput): Promise<Sheet> {
 
   for (let index = 0; index < times.length; index++) {
     const time = times[index] as number;
-    const x = MARGIN + (index % across) * (cellWidth + GUTTER);
-    const y = MARGIN + Math.floor(index / across) * (cellHeight + GUTTER);
+    const [x, y] = cellAt(layout, index);
     const said = timeLabel(time);
     if (!after) {
       await place(before[index] as Uint8Array, `frame ${index + 1}`, x, y);
