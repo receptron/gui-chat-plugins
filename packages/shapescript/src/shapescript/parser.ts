@@ -78,6 +78,7 @@ import {
   AnimateLine,
   PhysicsNode,
   PhysicsBodyNode,
+  SwarmNode,
   JingleNode,
   FormationNode,
   ParticlesNode,
@@ -1016,6 +1017,22 @@ export const PARAMS_OF_NONE =
   "`params` has no `glsl` function to be given to: it follows a `glsl` line, or a `material` that has one, whose `shade` takes five arguments (…, vec4 params, float time)";
 export const PARAMS_OF_THREE =
   "`params` is for a `shade` of five arguments, and this one takes three: write `shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`";
+
+/** The lines of a `swarm`. */
+const SWARM_LINES = [
+  "model",
+  "count",
+  "seed",
+  "spawn",
+  "duration",
+  "behavior",
+  "perception",
+  "spacing",
+  "separation",
+  "alignment",
+  "cohesion",
+  "tail",
+] as const;
 
 // Parser
 export class Parser {
@@ -2431,6 +2448,7 @@ export class Parser {
       this.isSkinnedBlock(token) ||
       this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
+      this.isSwarmBlock(token) ||
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
       this.isOwnBlock(token, "overlay") ||
@@ -6534,6 +6552,134 @@ export class Parser {
     return { type: "tuple", elements };
   }
 
+  /** `swarm Name {`: the word, a name on its line and the brace, where the
+   *  script has given `swarm` no meaning of its own. It is not a keyword, so
+   *  a script's own `swarm` value, function or block keeps its name (and a
+   *  call of such a block is `swarm {`, with no name before the brace). */
+  private isSwarmBlock(token: Token): boolean {
+    const name = this.peek();
+    const brace = this.peek(2);
+    return (
+      token === this.current() &&
+      this.isWord(token, "swarm") &&
+      name.type === TokenType.IDENTIFIER &&
+      name.line === token.line &&
+      brace.type === TokenType.LBRACE &&
+      brace.line === token.line &&
+      !this.isTaken("swarm")
+    );
+  }
+
+  /** `swarm Shoal { model Sardine; count 500; … }`: its lines, each once and
+   *  on a line of its own. A statement of the script itself only: what a
+   *  block, a loop or a condition holds is no place for one. What the values
+   *  may be is the converter's to say. */
+  private parseSwarm(): SwarmNode {
+    const word = this.advance(); // consume 'swarm'
+    const refuse = (why: string, token: Token = word): ParseError =>
+      new ParseError(why, token.line, token.column);
+    let depth = 0;
+    for (let index = 0; index < this.pos; index++) {
+      const { type } = this.at(index);
+      if (type === TokenType.LBRACE) depth++;
+      else if (type === TokenType.RBRACE) depth--;
+    }
+    if (depth !== 0)
+      throw refuse(
+        "A `swarm` is a statement of the script itself: take it out of the block, loop or condition it is in",
+      );
+    const node: SwarmNode = {
+      type: "swarm",
+      line: word.line,
+      name: String(this.advance().value),
+    };
+    const lines = node as unknown as Record<string, unknown>;
+    const onLine = (token: Token): boolean =>
+      this.current().line === token.line &&
+      this.current().type !== TokenType.NEWLINE &&
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF;
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (
+      this.current().type !== TokenType.RBRACE &&
+      this.current().type !== TokenType.EOF
+    ) {
+      const token = this.current();
+      const said = this.lineWord(token);
+      const known = SWARM_LINES.find((each) => each === said);
+      if (known === undefined)
+        throw refuse(
+          `A \`swarm\` has the lines ${SWARM_LINES.map((each) => `\`${each}\``).join(", ")}${said === undefined ? "" : `, not \`${said}\``}`,
+          token,
+        );
+      if (lines[known] !== undefined)
+        throw refuse(`A \`swarm\` takes one \`${known}\``, token);
+      this.advance();
+      if (!onLine(token))
+        throw refuse(`A \`swarm\`'s \`${known}\` needs its value`, token);
+      if (known === "model" || known === "behavior") {
+        const name = this.advance();
+        if (name.type !== TokenType.IDENTIFIER)
+          throw refuse(
+            known === "model"
+              ? "A `swarm`'s `model` is the name of a block the script defines or imports (`model Sardine`)"
+              : "A `swarm`'s `behavior` is a behaviour's name (`behavior Boids`)",
+            name,
+          );
+        // `Boids()`: the parentheses of a behaviour with nothing given.
+        if (
+          known === "behavior" &&
+          this.current().type === TokenType.LPAREN &&
+          this.peek().type === TokenType.RPAREN
+        ) {
+          this.advance();
+          this.advance();
+        }
+        lines[known] = { line: token.line, name: String(name.value) };
+      } else if (known === "spawn") {
+        const usage =
+          "A `swarm`'s `spawn` is a box of three widths (`spawn box(4 4 4)`)";
+        const shape = this.advance();
+        if (
+          this.lineWord(shape) !== "box" ||
+          this.current().type !== TokenType.LPAREN
+        )
+          throw refuse(usage, shape);
+        this.advance();
+        const size: Expression[] = [];
+        this.withValueList(true, () => {
+          while (onLine(token) && this.current().type !== TokenType.RPAREN) {
+            if (size.length >= 3 || !this.startsValue())
+              throw refuse(usage, this.current());
+            size.push(this.parseExpression());
+            if (this.current().type === TokenType.COMMA) this.advance();
+          }
+        });
+        if (size.length !== 3 || this.current().type !== TokenType.RPAREN)
+          throw refuse(usage, this.current());
+        this.advance();
+        lines[known] = { line: token.line, size };
+      } else {
+        const value = this.parseVectorOrExpression();
+        if (value.type === "tuple")
+          throw refuse(
+            `A \`swarm\`'s \`${known}\` is one value, and each of its lines is a line of its own`,
+            token,
+          );
+        lines[known] = { line: token.line, value };
+      }
+      if (onLine(token))
+        throw refuse(
+          `Each line of a \`swarm\` is a line of its own: put what follows \`${known}\`'s value on the next`,
+          this.current(),
+        );
+      this.skipNewlines();
+    }
+    this.expect(TokenType.RBRACE);
+    return node;
+  }
+
   /** `physics { duration 6; gravity 0 -9.8 0; … }`: its own lines, then
    *  statements as in a `group`. */
   private parsePhysics(): PhysicsNode {
@@ -7289,6 +7435,7 @@ export class Parser {
           const physics = this.physicsBlock(token);
           if (physics === "physics") return this.parsePhysics();
           if (physics) return this.parsePhysicsBody(physics);
+          if (this.isSwarmBlock(token)) return this.parseSwarm();
           if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFormationBlock(token)) return this.parseFormation();
           for (const kind of [

@@ -4448,6 +4448,42 @@ Not yet: a roll, an orthographic camera, shadows from the lights, a `meter` othe
 `bar`, and keys on a light's or camera's own clock apart from the model's. (A camera that goes
 with a dancer, `follow`, is in the next section.)
 
+### A moving group of models with `swarm`
+
+Mulmo3D 8.31.0 adds up to four top-level swarms. Give it a static model facing along +X, with +Y up.
+Here the same block supplies all 80 bodies. The box sets the **starting** positions. Its walls
+do not confine the group.
+
+```shapescript
+define Dart {
+  cube { size .2 .045 .05 }
+}
+swarm Flight {
+  model Dart
+  count 80
+  seed 42
+  spawn box(4 4 4)
+  duration 8
+  behavior Boids
+}
+```
+
+The three Boids weights control different responses. `separation 4` pushes close neighbors
+apart within `spacing .35`. `alignment 1.2` brings velocities closer together and `cohesion .8`
+steers toward the local center. Set `perception 1.2` to change how far each member looks.
+Spacing cannot exceed perception. These example values are the defaults. Separation does
+not guarantee collision avoidance.
+
+Use `tail "tail"` to swing a named shape about its local Y axis. Put the shape’s origin at
+the joint. For a named block call, place its joint at the model origin and offset the body. The phase depends on elapsed time and distance traveled. Without this line the
+whole model turns with its velocity. See [a school of 500 fish](demos831/shoal.shape).
+
+The simulation advances in 1/60 s steps. Seeking uses saved states and may take longer
+the first time. With the same seed and inputs on the same engine, the motion at a given
+time is independent of playback frame rate. Start small when adjusting a dense group.
+The first version supports up to 500 members in total and 20 seconds per swarm. Boids is built in. Custom
+behavior parts, obstacles and externally controlled paths are outside this version.
+
 ### Formations, a camera that follows, and particles: `formation`, `follow`, `particles`
 
 Not upstream's. A `formation` says where each dancing `rig` stands on the stage at a time, and

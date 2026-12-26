@@ -227,6 +227,7 @@ export type SceneNode =
   | SkinLineNode
   | PhysicsNode
   | PhysicsBodyNode
+  | SwarmNode
   | JingleNode
   | FormationNode
   | {
@@ -1474,6 +1475,35 @@ export interface PhysicsNode {
   /** Everything else in the block: its bodies, and shapes that only stand
    *  there. */
   children: SceneNode[];
+}
+
+/** `swarm Shoal { model Sardine; count 500; seed 42; spawn box(4 4 4);
+ *  duration 8; behavior Boids; perception 1.2; spacing .35; separation 4;
+ *  alignment 1.2; cohesion .8; tail "tail" }`, each line on its own: many of
+ *  one model, each steered by what it sees near it (`swarm.ts`). A statement
+ *  of the script itself only. Not upstream's: an extension of this package. */
+export interface SwarmNode {
+  type: "swarm";
+  line: number;
+  /** What it is called. */
+  name: string;
+  /** The block of the script each one is drawn as, built once. */
+  model?: { line: number; name: string };
+  /** `Boids`, the one there is. */
+  behavior?: { line: number; name: string };
+  /** `box(x y z)`: the widths of the box they start in. */
+  spawn?: { line: number; size: Expression[] };
+  count?: AnimateLine;
+  seed?: AnimateLine;
+  /** Seconds it runs, on the scene's clock. */
+  duration?: AnimateLine;
+  perception?: AnimateLine;
+  spacing?: AnimateLine;
+  separation?: AnimateLine;
+  alignment?: AnimateLine;
+  cohesion?: AnimateLine;
+  /** The name of the part of the model that beats. */
+  tail?: AnimateLine;
 }
 
 /** `ball { radius 0.2; position …; velocity …; … }` or

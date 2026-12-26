@@ -19,6 +19,7 @@ interface Resources {
   textures: Set<THREE.Texture>;
   /** A skinned mesh's, whose matrices are in a texture of their own. */
   skeletons: Set<THREE.Skeleton>;
+  instances: Set<THREE.InstancedMesh>;
 }
 
 function emptyResources(): Resources {
@@ -27,6 +28,7 @@ function emptyResources(): Resources {
     materials: new Set(),
     textures: new Set(),
     skeletons: new Set(),
+    instances: new Set(),
   };
 }
 
@@ -39,6 +41,8 @@ function materialsOf(mesh: Partial<THREE.Mesh>): THREE.Material[] {
 function collectInto(root: THREE.Object3D, into: Resources): Resources {
   root.traverse((object) => {
     const mesh = object as Partial<THREE.SkinnedMesh>;
+    const instance = object as THREE.InstancedMesh;
+    if (instance.isInstancedMesh) into.instances.add(instance);
     if (mesh.skeleton) into.skeletons.add(mesh.skeleton);
     if (mesh.geometry?.isBufferGeometry) into.geometries.add(mesh.geometry);
     for (const material of materialsOf(mesh)) {
@@ -56,6 +60,8 @@ function collectInto(root: THREE.Object3D, into: Resources): Resources {
 }
 
 function disposeResources(resources: Resources, keep: Resources): void {
+  for (const instance of resources.instances)
+    if (!keep.instances.has(instance)) instance.dispose();
   for (const geometry of resources.geometries)
     if (!keep.geometries.has(geometry)) geometry.dispose();
   for (const texture of resources.textures)
@@ -70,21 +76,24 @@ function disposeResources(resources: Resources, keep: Resources): void {
  *  must already be detached (or about to be) — this does not touch parents. */
 export function disposeObject3D(root: THREE.Object3D): void {
   const resources = collectInto(root, emptyResources());
-  const companion = COMPANIONS.get(root);
-  if (companion) collectInto(companion, resources);
+  for (const companion of COMPANIONS.get(root) ?? [])
+    collectInto(companion, resources);
   disposeResources(resources, emptyResources());
 }
 
 /** What a converted model draws beside itself, out of its tree (its
- *  `particles`): freed with it. */
-const COMPANIONS = new WeakMap<THREE.Object3D, THREE.Object3D>();
+ *  `particles`), or draws with (the model each of a `swarm` is): freed with
+ *  it. */
+const COMPANIONS = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
 
 /** The converter's: free `companion` whenever `root` is disposed. */
 export function disposeWith(
   root: THREE.Object3D,
   companion: THREE.Object3D,
 ): void {
-  COMPANIONS.set(root, companion);
+  const held = COMPANIONS.get(root);
+  if (held) held.push(companion);
+  else COMPANIONS.set(root, [companion]);
 }
 
 /** Free every object in `scratch` except the resources `keep` still draws with.

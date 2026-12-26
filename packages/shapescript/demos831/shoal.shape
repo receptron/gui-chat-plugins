@@ -1,0 +1,186 @@
+// A shoal of five hundred sardines under a bright surface. Needs Mulmo3D
+// 8.31.0+ (swarm). The fish is one small static model, nose to +X and back
+// to +Y; the swarm steers the copies (Boids) and swings each one's "tail"
+// group about its joint. The spawn box only says where they start.
+// Play it: eight seconds, and any time seeks to the same school.
+sky {
+ horizon .012 .1 .2
+ mid .03 .3 .46
+ midHeight .3
+ zenith .5 .86 .9
+ sun .12 1 -.42
+}
+camera {
+ fov .27
+ ease smooth
+ key 0 position 1.6 -1.3 9.4 target 0 .25 0
+ key 8 position -.9 -.6 4.4 target -.2 0 .1
+}
+postprocess {
+ tone aces
+ exposure 1.05
+ fog .034
+ fogColor .012 .1 .2
+ bloom .35
+ rays 1.6
+ rayOrigin .55 1
+ vignette .45
+}
+light { color .3 .6 .78 .42 }
+light {
+ orientation 0 .06 .42
+ color .86 .97 1 1.55
+}
+light {
+ orientation 0 -.3 -.3
+ color .1 .4 .6 .5
+}
+
+// The sand, and the light the waves gather on it. params: x cells to a
+// metre, y brightness of the net, z how far it wanders, w the loop in
+// seconds (the net is back where it began after that long).
+define CausticSand shader {
+ color .05 .2 .26
+ roughness .95
+ params .5 .5 .55 8
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float t = 6.2831853 * time / max(params.w, .001);
+  vec2 u = p.xz * params.x * 6.2831853;
+  vec2 a = u + params.z * vec2(sin(.7 * u.y + t), cos(.6 * u.x - t));
+  vec2 b = 1.6 * a + params.z * vec2(cos(.9 * a.y - 2.0 * t), sin(1.1 * a.x + t));
+  float c = sin(a.x + .5 * b.y) * cos(a.y - .5 * b.x);
+  float d = sin(b.x - .4 * a.y) * cos(b.y + .3 * a.x);
+  float net = pow(1.0 - abs(c), 7.0) + .6 * pow(1.0 - abs(d), 9.0);
+  float ripple = .5 + .5 * sin(u.x * 9.0 + 2.0 * sin(u.y * 1.3));
+  float far = smoothstep(3.0, 26.0, length(p.xz - vec2(0.0, 15.0)));
+  vec3 sand = base * (.8 + .2 * ripple) + params.y * net * vec3(.3, .5, .46);
+  return mix(sand, vec3(.004, .034, .07), far);
+ }"
+}
+cube {
+ position 0 -3.3 -6
+ size 90 .1 60
+ material CausticSand
+}
+
+// Shafts of daylight: long thin cones from the surface, three inside one
+// another so that each fades toward its edge. They end under the sand.
+define Shaft {
+ for i in 1 to 3 {
+  cone {
+   size (.5 * i) 20 (.5 * i)
+   detail 12
+   color .6 .95 1 .022
+   glow .45 .85 1
+  }
+ }
+}
+group {
+ position 0 4.6 -3
+ orientation .035 0 -.05
+ Shaft {
+  position -5.4 0 -1.5
+  size 1.1 1 1.1
+ }
+ Shaft {
+  position -2.1 0 -4
+  size 1.7 1 1.7
+ }
+ Shaft {
+  position 1.1 0 .4
+  size .8 1 .8
+ }
+ Shaft {
+  position 3.9 0 -2.5
+  size 1.3 1 1.3
+ }
+ Shaft {
+  position 6.8 0 -5
+  size 1.9 1 1.9
+ }
+}
+
+// The part that beats: the stalk and the forked fin, measured from the joint.
+define SardineTail {
+ sphere {
+  position -.02 0 0
+  orientation .5 0 0
+  size .024 .1 .014
+  detail 3
+  color .56 .65 .72
+  metallicity .3
+  roughness .32
+ }
+ extrude {
+  size 1 1 .003
+  color .1 .2 .27
+  path {
+   point -.052 0
+   point -.108 .046
+   point -.09 0
+   point -.108 -.046
+   point -.052 0
+  }
+ }
+}
+
+// One sardine, a third of a metre: nose to +X, back to +Y, 7 meshes and
+// 248 triangles. The group named "tail" has its origin at the tail's joint.
+define Sardine {
+ // The named group pivots around the model origin. Offset the body only.
+ SardineTail { name "tail" }
+ translate .07 0 0
+ sphere {
+  position .03 0 0
+  orientation .5 0 0
+  size .052 .26 .034
+  detail 7
+  color .6 .69 .75
+  metallicity .3
+  roughness .3
+ }
+ sphere {
+  position .03 .008 0
+  orientation .5 0 0
+  size .04 .258 .029
+  detail 7
+  color .025 .09 .15
+  roughness .45
+ }
+ sphere {
+  position .122 .003 0
+  orientation 0 0 .5
+  size .023 .0258 .023
+  detail 4
+  color .85 .82 .62
+  roughness .4
+ }
+ sphere {
+  position .1235 .003 0
+  orientation 0 0 .5
+  size .012 .0282 .012
+  detail 4
+  color .01 .012 .02
+  roughness .2
+ }
+ extrude {
+  size 1 1 .003
+  color .04 .12 .18
+  path {
+   point .05 .024
+   point .014 .046
+   point -.004 .024
+   point .05 .024
+  }
+ }
+}
+
+swarm Shoal {
+ model Sardine
+ count 500
+ seed 42
+ spawn box(4 4 4)
+ duration 8
+ behavior Boids
+ tail "tail"
+}

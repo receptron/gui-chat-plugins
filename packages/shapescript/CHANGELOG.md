@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.31.0
+
+- Animate a static model in a seeded `swarm` with Boids steering. The timeline drives the group and an optional named tail joint at a fixed simulation rate. See `demos831/shoal.shape`.
+
 ## 8.30.0
 
 One shader's `glsl` function painted over a shape's material. See the README, "Surface colour in GLSL: `glsl`".

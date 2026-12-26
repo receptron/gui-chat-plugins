@@ -77,6 +77,7 @@ import {
   AnimateLine,
   PhysicsNode,
   PhysicsBodyNode,
+  SwarmNode,
   DetailNode,
   CameraNode,
   LightNode,
@@ -131,7 +132,20 @@ import {
   geometryFromPolygons,
   icosphereGeometry,
 } from "./meshValues";
-import { disposeObject3D, disposeScratch } from "./dispose";
+import { disposeObject3D, disposeScratch, disposeWith } from "./dispose";
+import { buildSwarmView, seekSwarmView } from "./swarmView";
+import {
+  MAX_SWARMS,
+  MAX_SWARM_COUNT,
+  MAX_SWARM_PERCEPTION,
+  MAX_SWARM_SECONDS,
+  MAX_SWARM_SPAWN,
+  MAX_SWARM_WEIGHT,
+  SWARM_DEFAULTS,
+  setSwarms,
+  swarmsOf,
+  type ScriptSwarm,
+} from "./swarmScene";
 import {
   MAX_VRM_INSTANCES,
   VRM_BONE_KEY,
@@ -683,6 +697,10 @@ export interface ShapeScriptSceneInfo {
    *  and every impact with its time, its speed and what met. The same
    *  however the model is played. Absent for a script with none. */
   physics?: ScriptPhysics;
+  /** The script's `swarm` blocks, in the order written: what each asked
+   *  for. They are drawn in the model, and moved by its seeks. Absent for a
+   *  script with none. */
+  swarms?: ScriptSwarm[];
   /** The script's `skeleton` blocks, in the order finished: their bones, what
    *  holds which, and where each rests. Absent for a script with none. */
   skeletons?: ScriptSkeleton[];
@@ -956,6 +974,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const formation = scriptFormations.get(group);
   const dialogue = scriptDialogues.get(group);
   const particles = particlesOf(group)?.info;
+  const swarms = swarmsOf(group);
   const usage = scriptUsages.get(group);
   return {
     ...(formation ? { formation } : {}),
@@ -963,6 +982,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(particles ? { particles } : {}),
     ...(jingle ? { jingle } : {}),
     ...(physics ? { physics } : {}),
+    ...(swarms ? { swarms } : {}),
     ...(skeletons ? { skeletons } : {}),
     ...(textures ? { textures } : {}),
     ...(captions.has(group) ? { overlays: captions.get(group) } : {}),
@@ -2088,6 +2108,13 @@ export class Converter {
    *  may run past it. */
   private readonly idleFaceTracks = new WeakSet<PoseTrack>();
   private physics: PhysicsState | undefined;
+  /** The script's `swarm` blocks, in the order written: what each asked for,
+   *  the group drawn for it and the model each of it is. */
+  private readonly swarms: {
+    info: ScriptSwarm;
+    object: THREE.Object3D;
+    prototype: THREE.Group;
+  }[] = [];
   /** The `skeleton` being converted, the innermost of them, and whether an
    *  `attach` of it is. */
   private skeleton: SkeletonState | undefined;
@@ -2671,6 +2698,7 @@ export class Converter {
       [
         "animate",
         "physics",
+        "swarm",
         "vrm",
         "scatter",
         "rig",
@@ -2775,6 +2803,8 @@ export class Converter {
         return this.convertPhysics(node);
       case "body":
         return this.convertPhysicsBody(node);
+      case "swarm":
+        return this.convertSwarm(node);
       case "text":
         return this.convertText(node);
       case "model": {
@@ -12797,9 +12827,15 @@ export class Converter {
       ...this.finishFaces(root, motion),
       ...this.naturalEffects,
       ...this.finishTrails(root, trailTracks),
+      ...this.finishSwarms(root),
     ];
     // A timed title may outlast all 3D motion. Hold the last pose until then.
-    const titlesEnd = Math.max(0, ...this.overlays.map(overlayEnd));
+    // So may a swarm: the scene is as long as the longest of them runs.
+    const titlesEnd = Math.max(
+      0,
+      ...this.overlays.map(overlayEnd),
+      ...this.swarms.map(({ info }) => info.duration),
+    );
     if (kept.length > 0 || effects.length > 0 || titlesEnd > 0) {
       const secondary = [...this.secondaryModels].flatMap(([model, weight]) =>
         secondaryTracks(model, kept, motion, weight),
@@ -12913,6 +12949,236 @@ export class Converter {
           `${where}: "${dancer.name}" ends at another place than its first mark, and jumps back as the motion loops — end where it began`,
         );
     scriptFormations.set(root, info);
+  }
+
+  /** The script's swarms, kept with the model, and the effect that stands
+   *  them at a time: the renderer's seek, of the model itself, which finds
+   *  the groups it made there. */
+  private finishSwarms(root: THREE.Group): PoseEffect[] {
+    if (this.swarms.length === 0) return [];
+    setSwarms(
+      root,
+      this.swarms.map(({ info }) => info),
+      this.swarms.map(({ object }) => object),
+    );
+    // (What they are drawn with, where the renderer drew with its own.)
+    for (const { prototype } of this.swarms) disposeWith(root, prototype);
+    return [
+      {
+        end: Math.max(...this.swarms.map(({ info }) => info.duration)),
+        seek: (time) => seekSwarmView(root, time),
+      },
+    ];
+  }
+
+  /** `swarm Name { model …; count …; … }`: the model built once, as it
+   *  stands still and about its own origin, and handed with what the block
+   *  says to the renderer (`swarmView.ts`), whose group is the swarm's in the
+   *  model. Everything it may cost is refused here, before the renderer is
+   *  asked for anything. */
+  private convertSwarm(node: SwarmNode): THREE.Object3D {
+    const where = `\`swarm ${node.name}\`${lineOf(node.line)}`;
+    const refuse = (why: string): Error => new Error(`${where} ${why}`);
+    const limit = (why: string): Error =>
+      new ShapeScriptLimitError(`${where} ${why}`);
+    if (this.nodeDepth !== 1)
+      throw refuse(
+        "is a statement of the script itself: take it out of the block, loop or condition it is in",
+      );
+    if (this.swarms.length >= MAX_SWARMS)
+      throw limit(
+        `is one more than a script has: ${MAX_SWARMS} at most — give one a larger \`count\` instead`,
+      );
+    if (this.swarms.some(({ info }) => info.name === node.name))
+      throw refuse("has the name of a swarm above it: give each its own");
+    const number = (
+      name: keyof typeof SWARM_DEFAULTS,
+      line: AnimateLine | undefined,
+    ): number => {
+      if (!line) return SWARM_DEFAULTS[name] as number;
+      const value = this.evaluator.evaluate(line.value);
+      if (typeof value !== "number" || !Number.isFinite(value))
+        throw refuse(`needs its \`${name}\` (line ${line.line}) as one number`);
+      return value;
+    };
+    const within = (
+      name: keyof typeof SWARM_DEFAULTS,
+      line: AnimateLine | undefined,
+      least: number,
+      most: number,
+    ): number => {
+      const value = number(name, line);
+      if (!(value >= least && value <= most))
+        throw limit(
+          `needs its \`${name}\` from ${least} to ${most}, not ${readable(value)}`,
+        );
+      return value;
+    };
+    if (node.behavior && node.behavior.name !== "Boids")
+      throw refuse(
+        `has a \`behavior\` of \`${node.behavior.name}\`, and the one there is is \`Boids\``,
+      );
+    const others = this.swarms.reduce((sum, { info }) => sum + info.count, 0);
+    const count = number("count", node.count);
+    if (!Number.isInteger(count) || count < 1)
+      throw refuse(
+        `needs its \`count\` as a whole number, 1 or more, not ${readable(count)}`,
+      );
+    if (others + count > MAX_SWARM_COUNT)
+      throw limit(
+        `has a \`count\` of ${count}, and ${others > 0 ? `the script's swarms have ${MAX_SWARM_COUNT} between them (${others} above this one)` : `a script's swarms have ${MAX_SWARM_COUNT} at most`} — lower it`,
+      );
+    const seed = number("seed", node.seed);
+    if (!Number.isInteger(seed) || Math.abs(seed) > 0x7fffffff)
+      throw refuse(
+        `needs its \`seed\` as a whole number within ${0x7fffffff} either way, not ${readable(seed)}`,
+      );
+    const spawn = (node.spawn?.size ?? []).map((each) =>
+      this.evaluator.evaluate(each),
+    );
+    if (
+      node.spawn &&
+      !(
+        spawn.length === 3 &&
+        spawn.every(
+          (each) =>
+            typeof each === "number" && each > 0 && each <= MAX_SWARM_SPAWN,
+        )
+      )
+    )
+      throw limit(
+        `needs its \`spawn\` (line ${node.spawn.line}) as a box of three widths, each above 0 and ${MAX_SWARM_SPAWN} at most (\`spawn box(4 4 4)\`)`,
+      );
+    const duration = within("duration", node.duration, 0.1, MAX_SWARM_SECONDS);
+    const perception = within(
+      "perception",
+      node.perception,
+      0.001,
+      MAX_SWARM_PERCEPTION,
+    );
+    const spacing = within("spacing", node.spacing, 0, perception);
+    const weights = (["separation", "alignment", "cohesion"] as const).map(
+      (name) => within(name, node[name], 0, MAX_SWARM_WEIGHT),
+    ) as [number, number, number];
+    let tail: string | undefined;
+    if (node.tail) {
+      const said = this.evaluator.evaluate(node.tail.value);
+      if (typeof said !== "string" || said === "" || said.length > 64)
+        throw refuse(
+          `needs its \`tail\` (line ${node.tail.line}) as the name, in quotes, of a part of its model (\`tail "tail"\`)`,
+        );
+      tail = said;
+    }
+    if (!node.model)
+      throw refuse(
+        "needs a `model`: the name of a block the script defines or imports (`model Sardine`)",
+      );
+    const { name: modelName, line: modelLine } = node.model;
+    const definition = this.symbols.get(modelName) as unknown as
+      Partial<DefineNode> | undefined;
+    if (
+      typeof definition !== "object" ||
+      Array.isArray(definition) ||
+      definition.type !== "define" ||
+      definition.body === undefined ||
+      definition.shader !== undefined
+    )
+      throw refuse(
+        `has a \`model\` of \`${modelName}\` (line ${modelLine}), and that is no block the script defines or imports above it — \`define ${modelName} { … }\` with the shapes of one`,
+      );
+    // Built once: about its own origin, whatever is in force where the swarm
+    // is written, and as it stands still.
+    const tracks = this.tracks.length;
+    const { physics } = this;
+    const prototype = new THREE.Group();
+    prototype.name = modelName;
+    this.inScope(prototype, () => {
+      this.resetFrame();
+      const built = this.convertNode({
+        type: "customShape",
+        name: modelName,
+        properties: {},
+      });
+      if (built) prototype.add(built);
+      if (this.tracks.length > tracks || this.physics !== physics)
+        throw refuse(
+          `has a \`model\` that moves by itself (an \`animate\`, a bone or a \`physics\` in \`${modelName}\`), and each of a swarm is moved by the swarm alone — take that out of the block`,
+        );
+      let vertices = 0;
+      let objects = 0;
+      let skinned = false;
+      prototype.traverse((object) => {
+        const mesh = object as Partial<THREE.SkinnedMesh>;
+        const drawn = mesh.geometry?.getAttribute("position")?.count ?? 0;
+        if (drawn > 0) objects++;
+        vertices += drawn;
+        if (mesh.isSkinnedMesh) skinned = true;
+      });
+      if (vertices === 0)
+        throw refuse(
+          `has a \`model\` that draws nothing: \`${modelName}\` builds no shape`,
+        );
+      if (skinned)
+        throw refuse(
+          `has a \`model\` with a \`skinned\` mesh in it, and each of a swarm is a shape that stands still — build \`${modelName}\` of plain shapes`,
+        );
+      if (tail !== undefined && !prototype.getObjectByName(tail))
+        throw refuse(
+          `has a \`tail\` of "${tail}", and no part of \`${modelName}\` has that \`name\` — give the tail's shape or group \`name "${tail}"\``,
+        );
+      // Every one after the first draws with the first's geometries.
+      if (this.nodeCount + (count - 1) * objects > this.maxNodes)
+        throw limit(
+          `exceeds ${this.maxNodes} objects: ${count} of the ${objects} of \`${modelName}\` are ${count * objects} — lower \`count\`, or build the model of fewer shapes`,
+        );
+      const drawn = (count - 1) * vertices;
+      const before = this.vertexCount + this.copyVertexCount;
+      if (before + drawn > this.maxDrawnVertices)
+        throw limit(
+          `exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: ${count} of the ${vertices} vertices of \`${modelName}\` are ${count * vertices}, and ${Math.max(0, this.maxDrawnVertices - before)} are left — lower \`count\`, or the \`detail\` of the model`,
+        );
+      this.nodeCount += (count - 1) * objects;
+      this.chargeCopies(drawn);
+    });
+    const [separation, alignment, cohesion] = weights;
+    const info: ScriptSwarm = {
+      name: node.name,
+      count,
+      seed,
+      spawn: (node.spawn ? spawn : [...SWARM_DEFAULTS.spawn]) as Vector3,
+      duration,
+      perception,
+      spacing,
+      separation,
+      alignment,
+      cohesion,
+      ...(tail === undefined ? {} : { tail }),
+      line: node.line,
+      model: modelName,
+      behavior: "Boids",
+    };
+    const { line: _line, model: _model, behavior: _behavior, ...spec } = info;
+    let view: THREE.Object3D;
+    try {
+      view = buildSwarmView(prototype, spec);
+    } catch (error) {
+      disposeObject3D(prototype);
+      throw refuse(
+        `could not be made: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    this.swarms.push({ info, object: view, prototype });
+    // Where it was written: the renderer's group is left as it made it.
+    const frame = this.currentTransform().matrix;
+    if (frame.equals(new THREE.Matrix4())) return view;
+    const placed = new THREE.Group();
+    placed.add(view);
+    if (frameKeepsShape(frame)) placed.applyMatrix4(frame);
+    else {
+      placed.matrixAutoUpdate = false;
+      placed.matrix.copy(frame);
+    }
+    return placed;
   }
 
   /** `physics { … }`: a group whose moving bodies are simulated,

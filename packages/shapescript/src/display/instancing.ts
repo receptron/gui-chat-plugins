@@ -343,6 +343,18 @@ function displayOf(
   const least = Math.max(2, options.minInstances ?? MIN_INSTANCES);
   const sources = new Map<THREE.Object3D, THREE.Object3D | THREE.Mesh[]>();
   const made: THREE.InstancedMesh[] = [];
+  // clone(false) snapshots instance buffers. A swarm keeps writing to the
+  // originals, even when no ordinary animation track moves its parent.
+  const live: [THREE.InstancedMesh, THREE.InstancedMesh][] = [];
+  function syncInstances(): void {
+    for (const [copy, original] of live) {
+      copy.instanceMatrix = original.instanceMatrix;
+      copy.instanceColor = original.instanceColor;
+      copy.count = original.count;
+      copy.boundingBox = original.boundingBox;
+      copy.boundingSphere = original.boundingSphere;
+    }
+  }
 
   const asItIs = (drawables: number): ModelDisplay => ({
     source,
@@ -395,10 +407,18 @@ function displayOf(
         done.add(run);
         made.push(drawn as THREE.InstancedMesh);
       }
+      if (!run && (object as THREE.InstancedMesh).isInstancedMesh) {
+        live.push([
+          drawn as THREE.InstancedMesh,
+          object as THREE.InstancedMesh,
+        ]);
+        made.push(drawn as THREE.InstancedMesh);
+      }
       sources.set(drawn, run ?? object);
       if (moving.has(object)) followers.push([drawn, object]);
       root.add(drawn);
     }
+    syncInstances();
     root.updateMatrixWorld(true);
     skins.push(...skinsOf(root));
   } catch {
@@ -422,6 +442,7 @@ function displayOf(
       return (instanceId === undefined ? undefined : from[instanceId]) ?? null;
     },
     sync() {
+      syncInstances();
       if (roots.length === 0) return;
       // The model is not in the scene, so nothing else reads its pose.
       for (const moved of roots) moved.updateWorldMatrix(false, true);
@@ -436,6 +457,7 @@ function displayOf(
       root.clear();
       for (const drawn of made) drawn.dispose();
       made.length = 0;
+      live.length = 0;
       followers.length = 0;
       skins.length = 0;
       sources.clear();
