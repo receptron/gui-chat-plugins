@@ -28,6 +28,8 @@ pattern = "shapescript.mulmocast.com"
 custom_domain = true
 
 [vars]
+# Site owner, pinned by internal member ID, independent of handle changes.
+DAILY_SHARE_EXEMPT_ID_HASH = "f866f8d359b44ea6ad7961e277943f979d7acfbed93a440bf73744885a4622dd"
 YOMI = "view"
 SHARE_ORIGIN = "https://share.mulmocast.com"
 # The upstream also requires the YOMI_SERVICE_KEY Worker secret.

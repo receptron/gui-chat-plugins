@@ -204,6 +204,7 @@ Also made once, each written out in `worker/wrangler.toml`:
   (`https://share.mulmocast.com/api/auth/x/callback` and
   `https://shapescript.mulmocast.com/api/auth/x/callback`). The app only says who somebody is, so
   it is one app ("Mulmocast") for every site that signs in this way;
+- `DAILY_SHARE_EXEMPT_ID_HASH`, an optional Worker variable containing the lowercase SHA-256 hex digest of one authenticated internal `users.id`. This account skips the daily counter for Mulmo3D publications and updates. Other accounts share a limit of 40 successful writes per UTC day. The 500-work storage limit, ownership and moderation rules still apply. This setting grants no administration rights.
 - `ADMIN_TOKEN`, a secret of 24 characters or more, for whoever runs the site;
 - the two custom domains (`routes`): the `mulmocast.com` zone is in the account that deploys.
 

@@ -237,12 +237,17 @@ export async function keep(
     update?: string;
     /** A new one is kept although the user shares one of the same title. */
     fresh?: boolean;
+    /** Server configuration only. SHA-256 of the stable site member ID. */
+    dailyShareExemptIdHash?: string | undefined;
   },
 ): Promise<Kept> {
   if (user.blocked)
     return { ok: false, error: `this account cannot share ${kind.many} here` };
   // Asked before, counted after: what was not kept is not one of the day's.
-  if ((await countOf(db, "share", user.id)) >= MOST_SHARES_A_DAY)
+  const exempt =
+    !!given.dailyShareExemptIdHash &&
+    given.dailyShareExemptIdHash === (await hashed(user.id));
+  if (!exempt && (await countOf(db, "share", user.id)) >= MOST_SHARES_A_DAY)
     return {
       ok: false,
       error: `that is ${MOST_SHARES_A_DAY} works shared or updated today, which is the most in a day: try tomorrow`,
@@ -332,7 +337,7 @@ export async function keep(
           };
     }
   }
-  await counted(db, "share", user.id);
+  if (!exempt) await counted(db, "share", user.id);
   return {
     ok: true,
     id,

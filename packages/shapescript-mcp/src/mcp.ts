@@ -222,6 +222,8 @@ export const SERVER_VERSION = "0.31.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
+  /** Exempts one site member from the daily publication count only. */
+  dailyShareExemptIdHash?: string | undefined;
   fontFetch?: FontFetch | undefined;
   textureStore?: TextureStore;
   /** Scoped to one invocation. */
@@ -2120,6 +2122,7 @@ async function share(
     part.terrain = true;
   }
   const kept = await keep(db, user, kind, {
+    dailyShareExemptIdHash: env.dailyShareExemptIdHash,
     title: given.title,
     script: given.script,
     ...(source !== undefined && source !== given.script ? { source } : {}),
