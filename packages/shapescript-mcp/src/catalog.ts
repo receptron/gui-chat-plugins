@@ -241,15 +241,15 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "focus",
-      "Depth of field",
-      "ピント ボケ ぼけ 被写界深度 blur aperture",
-      "camera { position 0 0 5 }\npostprocess {\nfocus 5\naperture 4\n}\nsphere",
+      'Depth of field: focus 5 (a distance), or focus "hero" to follow a named object',
+      "ピント ボケ ぼけ 被写界深度 追従 フォーカス blur aperture follow subject",
+      'camera { position 0 0 5 }\npostprocess {\nfocus "hero"\naperture 4\n}\nanimate {\nname "hero"\nkey 0 position 0 0 0\nkey 4 position 0 0 -8\nsphere\n}',
     ],
     [
       "rackFocus",
-      "Shift focus over time",
-      "ピント送り",
-      "camera { position 0 0 5 }\npostprocess {\nfocus 5\naperture 4\nrackFocus 0 3 7\n}\nsphere",
+      'Shift focus over time: rackFocus 0 3 7 (to a distance), or rackFocus 0 3 "rival" (to a named object)',
+      "ピント送り フォーカス送り rack pull focus",
+      'camera { position 0 0 5 }\npostprocess {\nfocus "hero"\naperture 4\nrackFocus 0 3 "rival"\n}\nsphere { name "hero" }\ncube {\nname "rival"\nposition 1.5 0 -6\n}',
     ],
   ],
   Surfaces: [

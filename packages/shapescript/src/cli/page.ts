@@ -35,7 +35,11 @@ import {
   motionReach,
   movedRoots,
 } from "../display/playback";
-import { createPostprocess } from "../display/postprocess";
+import {
+  createPostprocess,
+  focusAt,
+  focusSubjectAt,
+} from "../display/postprocess";
 import { encodeGray16Png, encodeRgbaPng } from "../export/png";
 import { describeWarnings, isMotionWarning } from "../shapescript/diagnostics";
 import { disposeObject3D } from "../shapescript/dispose";
@@ -622,7 +626,14 @@ function makeStage(
     inspect(asked) {
       const time = pose(asked);
       const { entries, ids } = passes.ids();
-      return inspectionOf(entries, ids, width, height, time);
+      const seen = inspectionOf(entries, ids, width, height, time);
+      const lens = info.postprocess;
+      if (lens && (lens.focusOn ?? lens.rackOn) !== undefined)
+        seen.focus = {
+          distance: focusAt(lens, camera, time),
+          subject: focusSubjectAt(lens, time),
+        };
+      return seen;
     },
     draws: () => ({ ...drawStats, ...(lastFrame ? { frame: lastFrame } : {}) }),
     dispose() {

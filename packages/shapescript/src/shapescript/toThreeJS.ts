@@ -521,6 +521,7 @@ import {
 } from "./trailCloth";
 import {
   POSTPROCESS_LOOKS,
+  focusSubjects,
   type Postprocess,
   type PostprocessLook,
 } from "../display/postprocess";
@@ -1960,6 +1961,7 @@ export class Converter {
   private readonly trails: { cloth: TrailCloth; line?: number }[] = [];
   private overlays: Caption[] = [];
   private postprocess?: Postprocess;
+  private postprocessWhere = "";
   private background: RGBA | undefined;
   /** The script's first `camera` block, whether or not anything in it was
    *  usable: a later one is not looked from. */
@@ -2175,6 +2177,7 @@ export class Converter {
       this.finishDialogue(group);
       this.finishJingle(group);
       this.finishStage(group);
+      this.finishFocus(group);
       // An empty sky has no geometry for the usual automatic framing.
       if (
         this.atmosphere &&
@@ -2963,8 +2966,25 @@ export class Converter {
             if (n === undefined || !(n >= 0 && n <= 1))
               throw Error(where + ": motionBlur needs 0 to 1");
             fx.motionBlur = n;
+          } else if (name === "focus" && value.type === "string") {
+            // `focus "hero"`: what it follows is found once the model is.
+            // One or the other says where the lens is set, never both.
+            fx.focusOn = value.value;
+            delete fx.focus;
           } else if (name === "rackfocus") {
-            const v = this.fieldNumbers(name, value, 3);
+            // `rackFocus 1 3 "rival"`: to a name, in place of a distance.
+            const to =
+              value.type === "tuple" && value.elements.length === 3
+                ? value.elements[2]
+                : undefined;
+            let v: number[];
+            delete fx.rackOn;
+            if (value.type === "tuple" && to?.type === "string") {
+              fx.rackOn = to.value;
+              const span = { ...value, elements: value.elements.slice(0, 2) };
+              v = [...this.fieldNumbers(name, span, 2), 1];
+              if (v.length < 3) v = [];
+            } else v = this.fieldNumbers(name, value, 3);
             const [start = -1, end = -1, distance = 0] = v;
             if (
               start < 0 ||
@@ -3013,6 +3033,7 @@ export class Converter {
             if (name === "samples" && n !== 1 && n !== 4)
               throw Error(where + " samples must be 1 or 4");
             fx[name] = n;
+            if (name === "focus") delete fx.focusOn;
           } else if (
             name === "bloom" ||
             name === "threshold" ||
@@ -3037,9 +3058,10 @@ export class Converter {
         if (fx.reach === 0) throw Error(where + " reach must be positive");
         if (fx.rackFocus && !fx.aperture)
           throw Error(where + " rackFocus requires aperture");
-        if (fx.aperture && !fx.focus)
+        if (fx.aperture && !fx.focus && !fx.focusOn)
           throw Error(where + " aperture requires focus distance");
         this.postprocess = fx;
+        this.postprocessWhere = where;
         return null;
       }
       case "particles":
@@ -4376,6 +4398,27 @@ export class Converter {
         end,
       });
     }
+  }
+
+  /** What a named `focus` and `rackFocus` follow, as a camera's `target`
+   *  finds it. A name nothing has is an error: the lens would be set to
+   *  nothing. */
+  private finishFocus(root: THREE.Group): void {
+    const fx = this.postprocess;
+    if (!fx || (fx.focusOn === undefined && fx.rackOn === undefined)) return;
+    const part = (field: string, name?: string): THREE.Object3D | undefined => {
+      if (name === undefined) return undefined;
+      const found = this.stagePart(root, name);
+      if (!found)
+        throw Error(
+          `${this.postprocessWhere}: ${field} "${name}" is not in the model (name a shape, a group or an \`animate\` with \`name\`)`,
+        );
+      return found;
+    };
+    focusSubjects.set(fx, [
+      part("focus", fx.focusOn),
+      part("rackFocus", fx.rackOn),
+    ]);
   }
 
   /** The part of the model a `target` names: an object of that name, or

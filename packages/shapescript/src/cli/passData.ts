@@ -73,6 +73,18 @@ export interface Inspection {
   background: number;
   /** Every object, seen or not, by id. */
   objects: InspectedObject[];
+  /** Where the lens is set, for a script whose `focus` or `rackFocus` names
+   *  what it follows; absent for one that types its distances. */
+  focus?: FocusReading;
+}
+
+export interface FocusReading {
+  /** The distance in focus, in front of the camera along where it looks. */
+  distance: number;
+  /** The name it is set by at this time: the `focus` one until a rack
+   *  starts, the rack's from where it ends. Null where that end is a typed
+   *  distance, and while a rack between two different ends is under way. */
+  subject: string | null;
 }
 
 /** What a frame's ids (one a pixel, the top row first, 0 for none) say of
