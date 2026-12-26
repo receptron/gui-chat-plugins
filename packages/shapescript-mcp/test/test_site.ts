@@ -28,6 +28,7 @@ import {
 import {
   challengeOf,
   LICENSE,
+  hashed,
   MOST_SHARES_A_DAY,
   site,
   type Site,
@@ -2000,7 +2001,7 @@ describe("sharing a model", () => {
     );
   });
 
-  it("stops at a day's most", async () => {
+  it("stops at the daily limit except for the configured member ID", async () => {
     const { env, token, db } = await member();
     const day = new Date().toISOString().slice(0, 10);
     const user = (
@@ -2017,6 +2018,34 @@ describe("sharing a model", () => {
     );
     assert.equal(refused.isError, true);
     assert.match(wordsOf(refused), /most in a day/);
+
+    // The same login remains capped if a different member is configured.
+    const other = {
+      ...env,
+      dailyShareExemptIdHash: await hashed("another-member"),
+    };
+    const denied = await tool(
+      other,
+      SHARE_TOOL,
+      { title: "One more", script: CUBE, acceptLicense: true },
+      token,
+    );
+    assert.match(wordsOf(denied), /most in a day/);
+    const owner = { ...env, dailyShareExemptIdHash: await hashed(user) };
+    const { id } = await shareCube(owner, token);
+    const updated = await tool(
+      owner,
+      SHARE_TOOL,
+      { title: "Updated", script: CUBE, acceptLicense: true, update: id },
+      token,
+    );
+    assert.ok(!updated.isError, wordsOf(updated));
+    assert.equal(
+      db.raw
+        .prepare("SELECT n FROM counts WHERE key = ?")
+        .get(`share:${day}:${user}`)?.n,
+      MOST_SHARES_A_DAY,
+    );
   });
 
   it("counts toward the day only what was kept", async () => {

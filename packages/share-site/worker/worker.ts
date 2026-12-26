@@ -32,6 +32,7 @@ interface Bindings extends YomiBindings, TextureBindings {
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
   ADMIN_TOKEN?: string;
+  DAILY_SHARE_EXEMPT_ID_HASH?: string;
 
   YOMI_ORIGIN?: string;
   YOMI_LIMIT?: {
@@ -99,6 +100,7 @@ export default {
       ...(bindings.X_CLIENT_SECRET
         ? { xClientSecret: bindings.X_CLIENT_SECRET }
         : {}),
+      dailyShareExemptIdHash: bindings.DAILY_SHARE_EXEMPT_ID_HASH,
       ...(bindings.ADMIN_TOKEN ? { adminToken: bindings.ADMIN_TOKEN } : {}),
       ...(yomi ? { yomi } : {}),
     };
