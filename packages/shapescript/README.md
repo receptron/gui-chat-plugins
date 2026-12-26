@@ -1698,6 +1698,13 @@ Two slabs of one water: the second changes its colour and its four values, and n
 first. `demos829/ripples.shape` is this with a camera and lights that show the highlights
 moving, and `demos829/tatami.shape` a woven facing that reads its values and no time.
 
+**Surface (8.34.0+).** Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`
+with a direct `return Surface(base, 0.0, vec3(0.0), .35, .8, 1.0);`.
+In order these are linear RGB, signed bump height, additive linear emission (HDR allowed),
+roughness and metallicity (both clamped to 0–1), and coverage (literal 1.0 required).
+Use `opacity` for uniform transparency. An overlay adds height and emission.
+The uppermost Surface sets roughness and metallicity. A vec3 or vec4 overlay preserves both.
+
 **Named defaults (8.33.0).** After the definition of `RippleWater` above, give the second
 set of numbers a name. Every shape can now select it with one line.
 

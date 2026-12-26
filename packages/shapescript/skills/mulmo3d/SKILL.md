@@ -76,6 +76,13 @@ To offer one, write `export define Building generator { ... }` with at least one
 
 For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and cloud effects use `water Alias {}` and `clouds Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
+**Surface (8.34.0+).** Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`
+with a direct `return Surface(base, 0.0, vec3(0.0), .35, .8, 1.0);`.
+In order these are linear RGB, signed bump height, additive linear emission (HDR allowed),
+roughness and metallicity (both clamped to 0–1), and coverage (literal 1.0 required).
+Use `opacity` for uniform transparency. An overlay adds height and emission.
+The uppermost Surface sets roughness and metallicity. A vec3 or vec4 overlay preserves both.
+
 ## Named shader defaults (8.33.0+)
 
 Reuse an earlier five-argument shader or pinned import. The only lines inside a variant are the parent and four new defaults. Publish the variant with `export define` when requested.

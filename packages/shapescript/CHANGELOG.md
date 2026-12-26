@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.34.0
+
+Allow five-argument Surface shaders to vary roughness, metallicity and additive emission alongside colour and bump height. Coverage is fixed at 1.0.
+
 ## 8.33.0
 
 - Define named variants of five-argument GLSL shaders with a parent material and four new defaults. Published variants include the original function and the new defaults in a standalone shader block.

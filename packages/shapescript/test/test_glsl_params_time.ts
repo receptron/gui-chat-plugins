@@ -547,3 +547,53 @@ cube { material RippleWater }`);
       );
   });
 });
+
+describe("Surface channels", () => {
+  const source = (h = "p.y", coverage = "1.0") =>
+    `Surface ${HEAD} { return Surface(base*n.x, ${h}, vec3(time), params.x, .7, ${coverage}); }`;
+  it("tracks dependencies per height and across material outputs", () => {
+    const text = validateGlsl(source());
+    assert.equal(validateGlsl(text), text);
+    assert.deepEqual(glslInfo(text), {
+      surface: true,
+      mode: 4,
+      arity: 5,
+      time: true,
+      params: true,
+    });
+    assert.equal(glslMode(validateGlsl(source("n.z"))), 5);
+    assert.equal(glslMode(validateGlsl(source("base.x"))), 5);
+  });
+  it("requires the exact signature, channel types and fixed coverage", () => {
+    for (const bad of [
+      source().replace(", vec4 params, float time", ""),
+      source("base"),
+      source("p.y", "params.w"),
+      source("p.y", "0.0"),
+      source().replace("vec3(time)", "time"),
+      source().replace(".7, ", ""),
+      source() + PULSE,
+    ])
+      assert.throws(() => validateGlsl(bad));
+  });
+  it("applies each material channel once even with an overlay", () => {
+    for (const extra of ["", "overlay Alloy", "overlay Stripe"]) {
+      const model = build(`define Alloy shader { glsl "${source()}" }
+define Stripe shader { glsl "${STRIPES}" }
+sphere {
+ material Alloy
+ ${extra}
+}`);
+      const first = materials(model)[0];
+      assert.ok(first);
+      const frag = compiled(first).fragmentShader;
+      for (const expr of [
+        "roughnessFactor = surfaceUnit",
+        "metalnessFactor = surfaceUnit",
+        "totalEmissiveRadiance += surfaceGlow",
+        "struct Surface",
+      ])
+        assert.equal(frag.split(expr).length, 2, expr);
+    }
+  });
+});

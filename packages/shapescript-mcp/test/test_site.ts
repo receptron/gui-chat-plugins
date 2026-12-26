@@ -5546,6 +5546,26 @@ it("publishes an imported shader's named variant with pinned credit and standalo
     assert.equal(result.isError, undefined, wordsOf(result));
     return String(result.structuredContent?.partRef);
   };
+  const surface = RIPPLE.replace("vec4 shade", "Surface shade").replace(
+    "vec4(base, h)",
+    "Surface(base, h, vec3(0.0), .2, .8, 1.0)",
+  );
+  const alloy = await share(
+    alice,
+    "Alloy",
+    `export define Alloy ${surface}\nsphere { material Alloy }`,
+  );
+  const retrieved = await tool(env, "get_part", { ref: alloy });
+  const definition = String(retrieved.structuredContent?.definition);
+  assert.match(definition, /Surface shade/);
+  assert.match(partNeeds(definition) ?? "", /8\.34\.0/);
+  const imported = await tool(
+    env,
+    CHECK_TOOL,
+    { script: `import "${alloy}" as Metal\ncube { material Metal }` },
+    token,
+  );
+  assert.equal(imported.structuredContent?.ok, true, wordsOf(imported));
   const parent = await share(
     alice,
     "WaterBase",

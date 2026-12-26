@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0
+
+Describe Surface channels and report the minimum reader version for shared Surface shaders.
+
 ## 0.19.0
 
 - Define named variants of five-argument GLSL shaders with a parent material and four new defaults. Published variants include the original function and the new defaults in a standalone shader block.

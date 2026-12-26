@@ -1,0 +1,24 @@
+background .02 .03 .04
+camera {
+ position 0 0 3
+ target 0 0 0
+ fov .18
+}
+light { color .3 .3 .4 .2 }
+light {
+ orientation .02 .02 .05
+ color 1 .85 .72 1.5
+}
+define Metal shader {
+ color .31 .33 .38
+ params .15 .95 .8 0
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ float u = step(0.0, p.x);
+ return Surface(base, 0.0, vec3(0.0), mix(params.x,params.y,u),params.z,1.0);
+ }"
+}
+sphere {
+ size 1.5
+ material Metal
+ detail 80
+}

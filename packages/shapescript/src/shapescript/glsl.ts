@@ -105,6 +105,7 @@ export type GlslMode = 3 | 4 | 5;
 export interface GlslInfo {
   /** `glslMode`'s answer. */
   mode: GlslMode;
+  surface?: true;
   /** How many arguments `shade` takes: 5 with `vec4 params, float time`. */
   arity: 3 | 5;
   /** Whether what it returns may change with `time`: a local that reads
@@ -368,13 +369,16 @@ function read(
 
   // The one choice a source has in its head: what `shade` gives. A vec4 is
   // the colour and, in its fourth number, the surface's height there.
-  const gives = peek() === "vec4" ? "vec4" : "vec3";
+  const surface = peek() === "Surface";
+  const gives = surface ? "Surface" : peek() === "vec4" ? "vec4" : "vec3";
   const size = gives === "vec4" ? 4 : 3;
   `${gives} shade ( vec3 p , vec3 n , vec3 base`.split(" ").forEach(expect);
   // And whether it takes the material's four numbers and the scene's time:
   // both or neither. In the three-argument form the two words name nothing,
   // so a local may have them, as before.
   const arity = peek() === "," ? 5 : 3;
+  if (surface && arity !== 5)
+    fail("Surface shade needs five arguments including params and time");
   if (arity === 5) {
     if (tokens[at + 3] === ")") {
       fail("shade takes 3 arguments, or 5: …, vec4 params, float time");
@@ -388,10 +392,57 @@ function read(
   const head = arity === 5 ? ", vec4 params, float time" : "";
   const body: string[] = [];
   let info: GlslInfo;
-  let heightHeld: boolean;
+  let heightHeld = false;
   for (;;) {
     const word = next();
     if (word === "return") {
+      if (surface) {
+        // A single fixed constructor, only here. User expressions cannot
+        // declare structures or use the result as a general-purpose value.
+        expect("Surface");
+        expect("(");
+        const channels = [
+          "color",
+          "height",
+          "emission",
+          "roughness",
+          "metallicity",
+          "coverage",
+        ];
+        let inputsUsed = 0;
+        const values = channels.map((channel, i) => {
+          if (i) expect(",");
+          const value = sum();
+          const type = i === 0 || i === 2 ? 3 : 1;
+          if (value[0] !== type)
+            fail(
+              "Surface " +
+                channel +
+                " expects " +
+                TYPE_NAMES[type] +
+                ", got " +
+                TYPE_NAMES[value[0]],
+            );
+          if (i === 5 && Number(value[1]) !== 1)
+            fail(
+              "Surface coverage must be 1.0 until cutout and blend are supported",
+            );
+          if (i === 1) heightHeld = any(value[3], N) || any(value[3], BASE);
+          inputsUsed |= value[3];
+          return value[1];
+        });
+        expect(")");
+        expect(";");
+        body.push("return Surface(" + values.join(", ") + ");");
+        info = {
+          surface: true,
+          mode: heightHeld ? 5 : 4,
+          arity,
+          time: any(inputsUsed, TIME),
+          params: any(inputsUsed, PARAMS),
+        };
+        break;
+      }
       const value = sum();
       expect(";");
       if (value[0] !== size) {

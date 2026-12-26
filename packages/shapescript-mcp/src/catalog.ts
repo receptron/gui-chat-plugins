@@ -308,6 +308,12 @@ const groups: Record<string, Entry[]> = {
       'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
     ],
     [
+      "glsl surface",
+      "Mulmo3D 8.34.0+. Return Surface(color, height, emission, roughness, metallicity, 1.0) from a five-argument shade. Emission adds to glow. Coverage must be literal 1.0. Use opacity for uniform transparency.",
+      "鱗 反射 光沢 粗さ 金属度 発光 roughness metallicity emission scales",
+      'define Alloy shader {\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return Surface(base,0.0,vec3(0.0),mix(.15,.95,step(0.0,p.x)),.8,1.0); }"\n}\nsphere { material Alloy }',
+    ],
+    [
       "glsl variant",
       "Name a new set of defaults for an earlier five-argument shader or pinned import. Use only material Parent followed by params inside the shader. Publish with export define.",
       "派生シェーダー 既定値 鱗 樹皮 shader variant named defaults params",

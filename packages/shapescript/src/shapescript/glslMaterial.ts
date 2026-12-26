@@ -107,6 +107,37 @@ const GLSL_BUMP = `
 vec3 glslBumped = noiseBumped(-vViewPosition, normal, glslDH, faceDirection);
 if (glslDH != vec2(0.0) && abs(dot(glslBumped, glslBumped) - 1.0) < 0.1) normal = glslBumped;
 `;
+// Surface uses the existing height paths. Only the central sample writes PBR
+// channels, even when two more samples are needed for its normal.
+const SURFACE_HEAD = `
+struct Surface { vec3 rgb; float w; vec3 emission; float rough; float metal; float coverage; };
+float surfaceUnit(float x, float fallbackValue) {
+  return isnan(x) || isinf(x) ? fallbackValue : clamp(x, 0.0, 1.0);
+}
+vec3 surfaceGlow(vec3 x) {
+  return max(vec3(0.0), mix(mix(x, vec3(0.0), isnan(x)), vec3(0.0), isinf(x)));
+}
+`;
+function surfaceFragment(fragment: string): string {
+  return fragment
+    .replace("vec4 glslShaded = ", "Surface glslShaded = ")
+    .replace(
+      GLSL_CLAMP,
+      GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb."),
+    )
+    .replace(
+      "#include <roughnessmap_fragment>",
+      "$&\nroughnessFactor = surfaceUnit(glslShaded.rough, roughnessFactor);",
+    )
+    .replace(
+      "#include <metalnessmap_fragment>",
+      "$&\nmetalnessFactor = surfaceUnit(glslShaded.metal, metalnessFactor);",
+    )
+    .replace(
+      "#include <emissivemap_fragment>",
+      "$&\ntotalEmissiveRadiance += surfaceGlow(glslShaded.emission);",
+    );
+}
 const GLSL_PROGRAM = "shapescript-glsl-1";
 // A function of five arguments is given two more: the material's four
 // numbers and the model's time, neither a part of the program (its key is
@@ -198,7 +229,7 @@ export function applyGlsl(
   clock: GlslClock = { value: 0 },
 ): void {
   const shade = validateGlsl(source);
-  const { mode, arity } = glslInfo(shade);
+  const { mode, arity, surface } = glslInfo(shade);
   if (params && arity < 5)
     throw new Error("glsl: `params` is for a shade of five arguments");
   if (params?.some((each) => !Number.isFinite(Math.fround(each))))
@@ -208,7 +239,7 @@ export function applyGlsl(
   drawn.add(material);
   const more = arity === 5 ? ", glslParams, glslTime" : "";
   const uniforms = arity === 5 ? GLSL_UNIFORMS : "";
-  const head = `${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
+  const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
   const colour = (
     mode === 3 ? GLSL_COLOUR : mode === 4 ? GLSL_HEIGHT : GLSL_HEIGHT_SAMPLED
   ).replace(GLSL_MORE, more);
@@ -230,6 +261,7 @@ export function applyGlsl(
         "#include <color_fragment>",
         `#include <color_fragment>${colour}`,
       );
+    if (surface) shader.fragmentShader = surfaceFragment(shader.fragmentShader);
     if (mode > 3)
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <normal_fragment_maps>",
@@ -381,18 +413,26 @@ export function applyGlslOverlay(
   const overCall = `glslOverlay(p, n, ${under ? "glslLayerColour(under.rgb)" : "under.rgb"}${five(over) ? ", glslOverlayParams, glslTime" : ""})`;
   const vec4 = (call: string, mode: number): string =>
     mode > 3 ? call : `vec4(${call}, 0.0)`;
+  const a = under?.info.surface;
+  const b = over.info.surface;
+  const surface = a || b;
+  const top = b ? "over" : "under";
+  const result = surface
+    ? `Surface(over.rgb, glslLayerH(under.w) + glslLayerH(over.w), ${a && b ? "surfaceGlow(under.emission) + surfaceGlow(over.emission)" : top + ".emission"}, ${top}.rough, ${top}.metal, 1.0)`
+    : "vec4(over.rgb, glslLayerH(under.w) + glslLayerH(over.w))";
   const head = [
+    surface ? SURFACE_HEAD : "",
     five(under) ? "uniform vec4 glslParams;" : "",
     five(over) ? "uniform vec4 glslOverlayParams;" : "",
     five(under) || five(over) ? "uniform float glslTime;" : "",
     under?.shade ?? "",
     // `shade` is no name a function's text can hold but its own.
-    over.shade.replace(/^(vec[34]) shade\(/, "$1 glslOverlay("),
+    over.shade.replace(/^(vec[34]|Surface) shade\(/, "$1 glslOverlay("),
     LAYERS_HEAD,
-    `vec4 glslLayers(vec3 p, vec3 n, vec3 base) {
-  vec4 under = ${under ? vec4(underCall, under.info.mode) : underCall};
-  vec4 over = ${vec4(overCall, over.info.mode)};
-  return vec4(over.rgb, glslLayerH(under.w) + glslLayerH(over.w));
+    `${surface ? "Surface" : "vec4"} glslLayers(vec3 p, vec3 n, vec3 base) {
+  ${a ? "Surface" : "vec4"} under = ${under ? vec4(underCall, under.info.mode) : underCall};
+  ${b ? "Surface" : "vec4"} over = ${vec4(overCall, over.info.mode)};
+  return ${result};
 }`,
     height ? perturbHeightNormal : "",
   ]
@@ -424,6 +464,7 @@ export function applyGlslOverlay(
         "#include <color_fragment>",
         `#include <color_fragment>${colour}`,
       );
+    if (surface) shader.fragmentShader = surfaceFragment(shader.fragmentShader);
     if (height)
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <normal_fragment_maps>",
