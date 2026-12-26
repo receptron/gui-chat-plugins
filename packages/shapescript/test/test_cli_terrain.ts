@@ -569,7 +569,7 @@ describe("mulmo3d: a script that imports a terrain part", () => {
   });
 });
 
-describe("mulmo3d: one part file a scene, as the servers have it", () => {
+describe("mulmo3d: terrain and textured imports", () => {
   /** A 1 × 1 PNG. */
   const PNG =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -595,7 +595,7 @@ describe("mulmo3d: one part file a scene, as the servers have it", () => {
       assert.equal(code, 1, name);
       assert.match(
         err,
-        /A scene uses one part file: a terrain part or a textured part, not both\./,
+        /A scene uses a terrain part or textured parts, not both\./,
         name,
       );
       assertNoZip(out, err);

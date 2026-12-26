@@ -34,7 +34,7 @@ export const MOST_PICTURE_TEXT = Math.ceil((MOST_PICTURE_BYTES * 4) / 3) + 64;
 /** The name a picture may be given: what a script writes between quotes. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/;
 /** The keys of an entry: `name`, and the PNG itself under `data`. */
-const KEYS = new Set(["name", "data"]);
+const KEYS = new Set(["name", "data", "surface"]);
 /** Keys that name where a picture is rather than what it is. */
 const ADDRESSES = new Set([
   "url",
@@ -112,12 +112,13 @@ export async function picturesIn(value: unknown): Promise<Pictures> {
       message:
         '`textures` is a list of pictures, each `{ "name": "front.png", "data": "<base64 of a PNG>" }`.',
     };
-  if (value.length > MOST_PICTURES)
+  if (value.filter((t) => t?.surface !== true).length > MOST_PICTURES)
     return {
       ok: false,
       message: `\`textures\` has ${value.length} pictures, and the most is ${MOST_PICTURES}.`,
     };
   const notes: string[] = [];
+  let total = 0;
   for (const [at, entry] of value.entries()) {
     const label = `textures[${at}]`;
     if (!entry || typeof entry !== "object" || Array.isArray(entry))
@@ -149,7 +150,13 @@ export async function picturesIn(value: unknown): Promise<Pictures> {
         ok: false,
         message: `${label}: two pictures are named "${name}".`,
       };
-    const bytes = bytesOf(data, `${label} ("${name}")`, name === "texture.png");
+    if (entry.surface !== undefined && entry.surface !== true)
+      return {
+        ok: false,
+        message: label + ": surface must be true when supplied",
+      };
+    const surface = entry.surface === true || name === "texture.png";
+    const bytes = bytesOf(data, `${label} ("${name}")`, surface);
     if (typeof bytes === "string") return { ok: false, message: bytes };
     let decoded: TextureAsset;
     try {
@@ -165,10 +172,13 @@ export async function picturesIn(value: unknown): Promise<Pictures> {
         };
       throw cause;
     }
-    const kept =
-      name === "texture.png"
-        ? decoded
-        : fitPixels(decoded, KEPT_PICTURE_PIXELS);
+    const kept = surface ? decoded : fitPixels(decoded, KEPT_PICTURE_PIXELS);
+    total += kept.data.byteLength;
+    if (total > 32 * 1024 * 1024)
+      return {
+        ok: false,
+        message: "Combined images exceed 32 MiB of decoded pixels.",
+      };
     assets[name] = kept;
     notes.push(
       kept === decoded

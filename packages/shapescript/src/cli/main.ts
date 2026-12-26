@@ -33,7 +33,7 @@ import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
 import { stageCutTimes } from "../shapescript/stage";
 import type { Survey } from "../shapescript/survey";
-import type { TextureAssets } from "../shapescript/textures";
+import { MAX_TEXTURE_BYTES, type TextureAssets } from "../shapescript/textures";
 import { encodeWav, renderModelAudio } from "../sound/mix";
 import {
   CliError,
@@ -68,6 +68,7 @@ import {
   describeFailure,
   sceneOf,
 } from "./check";
+import type { PageJob } from "./page";
 import type { FrameViews } from "./frames";
 import { clipSound, encodeMovie, type Spawn } from "./movie";
 import { describeContinuity, describeRevision } from "./continuity";
@@ -75,6 +76,8 @@ import { reviewMotion } from "./motionReview";
 import type { Inspection } from "./passData";
 import {
   MOST_TERRAIN_BYTES,
+  MOST_TEXTURE_BYTES,
+  pngOf,
   isPartsCommand,
   linkImports,
   loadTerrain,
@@ -95,8 +98,7 @@ export type WithFrames = (
     width: number;
     height: number;
     fonts?: FontFaces;
-    /** `texture.png`, as a PNG data URL: an imported part's picture. */
-    texture?: string;
+    texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
   },
@@ -196,10 +198,8 @@ interface Scene {
   fonts?: FontFaces;
   /** The parts it imports, for their credit. */
   parts?: Linked["parts"];
-  /** `texture.png`, as a PNG data URL: an imported part's picture. */
-  texture?: string;
-  /** What the builds in Node are told of that picture, and of no other:
-   *  this scene's own, handed to each build, never set package-wide. */
+  texture?: PageJob["texture"];
+  /** Sized placeholders for the builds in Node. */
   textures?: TextureAssets;
   /** The survey its `terrain` block draws: an imported part's, or the ZIP
    *  of `--terrain`. */
@@ -242,24 +242,47 @@ async function readScene(
   }
   if (expectedHash && sha256(script) !== expectedHash)
     throw new CliError("the winning script has changed since it was reviewed");
-  const linked = await linkImports(script, deps, options.offline, (message) =>
-    deps.stderr(`warning: ${message}\n`),
+  const linked = await linkImports(
+    script,
+    deps,
+    options.offline,
+    (message) => deps.stderr(`warning: ${message}\n`),
+    Object.keys(options.textures ?? {}),
   );
   const scene: Scene = linked
     ? { script: linked.script, source: script, parts: linked.parts }
     : { script, source: script };
-  if (linked?.texture) {
-    scene.texture = linked.texture.url;
-    // The builds in Node draw no picture: they are told there is one, of its
-    // size, so that they report the script as the page will draw it.
-    const { width, height } = linked.texture;
-    scene.textures = {
-      "texture.png": {
-        width,
-        height,
-        data: new Uint8Array(width * height * 4),
-      },
-    };
+  const pictures = linked?.pictures ?? [];
+  let pixels = pictures.reduce((sum, p) => sum + p.width * p.height * 4, 0);
+  for (const [name, shown] of Object.entries(options.textures ?? {})) {
+    try {
+      const file = path.resolve(cwd, shown);
+      const found = await stat(file);
+      if (!found.isFile()) throw Error("not a file");
+      if (found.size > MOST_TEXTURE_BYTES)
+        throw Error(`over ${MOST_TEXTURE_BYTES} bytes`);
+      const url = "data:image/png;base64," + (await readFile(file, "base64"));
+      const { width, height } = pngOf(url);
+      pixels += width * height * 4;
+      if (pixels > MAX_TEXTURE_BYTES)
+        throw Error(`textures exceed ${MAX_TEXTURE_BYTES} decoded bytes`);
+      pictures.push({ name, width, height, url });
+    } catch (error) {
+      throw new CliError(`--texture ${name}=${shown}: ${messageOf(error)}`);
+    }
+  }
+  if (pictures[0]) {
+    scene.texture =
+      pictures.length === 1 && pictures[0].name === "texture.png"
+        ? pictures[0].url
+        : Object.fromEntries(pictures.map(({ name, url }) => [name, url]));
+    // Node checks dimensions and pixel budgets without decoding the PNGs.
+    scene.textures = Object.fromEntries(
+      pictures.map(({ name, width, height }) => [
+        name,
+        { width, height, data: new Uint8Array(width * height * 4) },
+      ]),
+    );
   }
   if (linked?.terrain && options.terrain !== undefined)
     throw new CliError(

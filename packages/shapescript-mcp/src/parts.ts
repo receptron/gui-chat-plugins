@@ -1,7 +1,9 @@
+import { sharedViewMap } from "./sharedMap";
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import {
   partDirectives,
   linkParts,
+  namespacePartTexture,
   parseShapeScript,
   generatorInputs,
   readGeneratorInputs,
@@ -282,17 +284,17 @@ export async function getPart(db: Database, ref: unknown) {
 export async function resolveParts(
   db: Database,
   source: string,
-  limit: number,
+  reserved: ReadonlySet<string> = new Set(),
 ) {
   const imports = partDirectives(source).imports;
-  if (imports.length > 8)
-    throw Error("At most eight imports. Instantiate aliases repeatedly.");
   const parts = new Map<string, string>();
   // The refs read as a generator (`describe`): each stays one under its alias.
   const generators = new Set<string>();
-  let image: { key: string; id: string } | undefined;
+  const images = new Map<string, { key: string; id: string }>();
+  const slots = new Map<string, string>();
+  let next = 1;
   let terrain: { key: string; id: string } | undefined;
-  let bytes = new TextEncoder().encode(source).length;
+
   for (const { ref } of imports) {
     let block = parts.get(ref);
     if (!block) {
@@ -304,23 +306,42 @@ export async function resolveParts(
           throw Error("Only one terrain part is supported per scene.");
         terrain = { key: part.textureKey, id: info.workId };
       } else if (part.textureKey) {
-        if (image && image.key !== part.textureKey)
-          throw Error("Only one distinct part texture is supported per scene.");
-        image = { key: part.textureKey, id: info.workId };
+        let slot = slots.get(part.textureKey);
+        if (!slot) {
+          slot =
+            next === 1 && !reserved.has("texture.png")
+              ? "texture.png"
+              : "part-" + next + ".png";
+          while (reserved.has(slot)) slot = "part-" + ++next + ".png";
+          next++;
+          slots.set(part.textureKey, slot);
+          images.set(slot, { key: part.textureKey, id: info.workId });
+        }
+        if (slot !== "texture.png") block = namespacePartTexture(block, slot);
       }
       // (One file is published with a work: a scene of both could be shown
       // and never shared.)
-      if (image && terrain)
+      if (images.size && terrain)
         throw Error(
           "A scene uses one part file: a terrain part or a textured part, not both.",
         );
     }
-    bytes += new TextEncoder().encode(block).length;
-    if (bytes > limit)
-      throw Error("Expanded part source exceeds " + limit + " bytes");
     parts.set(ref, block);
   }
-  return { script: linkParts(source, parts, generators), image, terrain };
+  // Keep reserved slot names in the private expansion. A draft may be reopened
+  // without the caller's files. Its imported pixels must keep their old names.
+  const taken = [...reserved].filter((name) => slotName.test(name));
+  const prefix =
+    images.size && taken.length
+      ? "// @reserved-maps " + taken.join(",") + "\n"
+      : "";
+  const image = images.size === 1 ? images.get("texture.png") : undefined;
+  return {
+    script: prefix + linkParts(source, parts, generators),
+    image,
+    terrain,
+    images: image ? new Map<string, { key: string; id: string }>() : images,
+  };
 }
 /** Where a deployment serves a public terrain archive: the work it was
  *  published with, and its own key. (A pinned version's stays there after
@@ -471,4 +492,26 @@ export async function preparePart(
       defaultValue,
     })),
   };
+}
+
+const slotName = /^(?:texture|part-[0-9]+)\.png$/;
+export function draftNames(script: string) {
+  const names = /^\/\/ @reserved-maps ([^\n]+)\n/.exec(script)?.[1];
+  return new Set(names?.split(",").filter((name) => slotName.test(name)));
+}
+export async function draftPartMaps(
+  db: Database,
+  origin: string,
+  source: string,
+  script: string,
+): Promise<Record<string, string> | undefined> {
+  const { image, images } = await resolveParts(db, source, draftNames(script));
+  if (image) images.set("texture.png", image);
+  if (!images.size) return;
+  return Object.fromEntries(
+    [...images].map(([slot, x]) => [
+      slot,
+      sharedViewMap(origin, x.id, x.key).url,
+    ]),
+  );
 }

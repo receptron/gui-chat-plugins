@@ -482,7 +482,11 @@ export async function draftCall(
       imports: /^\s*import\s+"/m.test(authored),
       // The draft keeps text only: what it draws from files has to be sent
       // again with a call that shows or edits it.
-      needsTexture: loaded.script.includes("texture.png"),
+      needsTexture:
+        loaded.script.includes("texture.png") ||
+        /\b(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\s+"[^"]+"/.test(
+          loaded.script,
+        ),
       note: "A draft keeps its title and text only. Private files (textures, pictures, an uploaded model) and yomi speech input are not kept: send them again when presenting or editing it.",
     });
   }

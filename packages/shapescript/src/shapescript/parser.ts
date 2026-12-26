@@ -8124,13 +8124,63 @@ function holdsUnsafeEffectLines(inner: Token[]): boolean {
   );
 }
 
-/** Locate actual declarations, ignoring braces and keywords in strings and comments. */
-export function partDirectives(source: string, publishShader?: string) {
+function partTokens(source: string) {
   const tokens = new Lexer(source).tokenize();
   const offsets = [0];
   for (let i = 0; i < source.length; i++)
     if (source[i] === "\n") offsets.push(i + 1);
   const at = (t: Token) => (offsets[t.line - 1] ?? 0) + t.column - 1;
+  return { tokens, at, offsets };
+}
+
+/** Bind an imported part's own picture to a host slot before linking.
+ * Only literal texture references and finish fields name this asset. */
+export function namespacePartTexture(block: string, name: string): string {
+  if (
+    typeof name !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(name)
+  )
+    throw Error("Invalid part texture name");
+  const { tokens, at } = partTokens(block);
+  let result = "",
+    cursor = 0,
+    depth = 0,
+    finish = -1;
+  for (const [i, t] of tokens.entries()) {
+    const prev = tokens[i - 1];
+    if (t.type === TokenType.LBRACE) {
+      depth++;
+      if (prev?.type === TokenType.IDENTIFIER && prev.value === "finish")
+        finish = depth;
+    }
+    if (t.type === TokenType.RBRACE) {
+      if (depth === finish) finish = -1;
+      depth--;
+    }
+    if (t.type !== TokenType.STRING || t.value !== "texture.png") continue;
+    if (
+      prev?.type !== TokenType.TEXTURE &&
+      !(
+        depth === finish &&
+        prev?.type === TokenType.IDENTIFIER &&
+        /^(normal|roughness|metalness|displacement)map$/i.test(
+          String(prev.value),
+        )
+      )
+    )
+      continue;
+    const start = at(t) + 1;
+    result += block.slice(cursor, start) + name;
+    // The decoded name contains no quotes, so even an escaped spelling
+    // ends at the next quote in the original source.
+    cursor = block.indexOf('"', start);
+  }
+  return result + block.slice(cursor);
+}
+
+/** Locate actual declarations, ignoring braces and keywords in strings and comments. */
+export function partDirectives(source: string, publishShader?: string) {
+  const { tokens, at, offsets } = partTokens(source);
   const sceneOnly = holdsSceneOnly(tokens);
   const imports: { ref: string; alias: string; start: number; end: number }[] =
     [];

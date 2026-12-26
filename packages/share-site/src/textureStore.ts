@@ -129,7 +129,7 @@ export async function textureResponse(
     "X-Content-Type-Options": "nosniff",
   });
   const shared =
-    /^\/api\/textures\/([a-zA-Z0-9]{10})\/(permanent\/[a-f0-9]{32}(?:-\d+-\d+-\d+\.png|\.(?:glb|zip)))$/.exec(
+    /^\/api\/textures\/([a-zA-Z0-9]{10})\/(permanent\/[a-f0-9]{32}(?:-\d+-\d+-\d+\.png|\.(?:glb|zip|maps)))$/.exec(
       url.pathname,
     );
   const workId = shared?.[1] ?? (id && sharedViewId(id));
@@ -176,7 +176,7 @@ export async function textureResponse(
     if (
       shared
         ? assetKey !== shared[2]
-        : /\.(glb|zip)$/.test(assetKey) ||
+        : /\.(glb|zip|maps)$/.test(assetKey) ||
           sharedViewMap(url.origin, workId, assetKey).url !== url.href
     )
       return new Response(null, { status: 404, headers });
@@ -184,11 +184,13 @@ export async function textureResponse(
     if (!obj) return new Response(null, { status: 404, headers });
     headers.set(
       "Content-Type",
-      assetKey.endsWith(".zip")
-        ? "application/zip"
-        : assetKey.endsWith(".glb")
-          ? "model/gltf-binary"
-          : "image/png",
+      assetKey.endsWith(".maps")
+        ? "application/octet-stream"
+        : assetKey.endsWith(".zip")
+          ? "application/zip"
+          : assetKey.endsWith(".glb")
+            ? "model/gltf-binary"
+            : "image/png",
     );
     headers.set("Content-Length", String(obj.size));
     console.info("[ShapeScript texture]", {

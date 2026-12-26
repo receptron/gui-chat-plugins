@@ -14,7 +14,7 @@
 //
 // What it is not given, it cannot draw: a `vrm`, a `model` (GLB) and a
 // `texture` picture are files, and the command hands it the script, the fonts,
-// the one picture an imported part brings (`texture.png`) and the survey a
+// the pictures imported parts bring and the survey a
 // `terrain` draws, already read from its ZIP: its numbers. The engine
 // refuses the first two and draws a shape with any other texture in its
 // colour; the messages say so.
@@ -82,8 +82,8 @@ export interface PageJob {
   height: number;
   /** Faces for `text { font "…" }`, as `astToThreeJS` takes them. */
   fonts?: Record<string, Record<string, Glyph>>;
-  /** `texture.png`, as a PNG data URL: an imported part's picture. */
-  texture?: string;
+  /** A single texture.png, or distinct linked names mapped to PNG data URLs. */
+  texture?: string | Record<string, string>;
   /** The survey a `terrain` draws: how its grids lie, and how many of the
    *  bytes held (`hold`) are its heights, as little-endian Float32. The rest
    *  are its classes. */
@@ -348,12 +348,12 @@ function pngUrl(bytes: Uint8Array): string {
  *  it: a fixed frame, no clock, and a frame drawn when it is asked for. */
 function makeStage(
   job: PageJob,
-  picture: TextureAsset | undefined,
+  pictures: Record<string, TextureAsset> | undefined,
   survey: Survey | undefined,
 ): PageOpened & Stage {
   const model = astToThreeJS(parseShapeScript(job.script), {
     ...(job.fonts ? { fonts: job.fonts } : {}),
-    ...(picture ? { textures: { "texture.png": picture } } : {}),
+    ...(pictures ? { textures: pictures } : {}),
     ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
   });
   const info = sceneInfoOf(model);
@@ -656,9 +656,9 @@ function makeStage(
 }
 
 /** A PNG's pixels. Only a `data:` address is read: nothing is fetched. */
-async function pictureOf(url: string): Promise<TextureAsset> {
+async function pictureOf(name: string, url: string): Promise<TextureAsset> {
   if (!url.startsWith("data:image/png;base64,"))
-    throw new Error("texture.png is not PNG data");
+    throw new Error(`${name} is not PNG data`);
   const image = new Image();
   image.src = url;
   await image.decode();
@@ -669,7 +669,7 @@ async function pictureOf(url: string): Promise<TextureAsset> {
     width > MAX_TEXTURE_SIZE ||
     height > MAX_TEXTURE_SIZE
   )
-    throw new Error(`texture.png is ${width} x ${height} pixels`);
+    throw new Error(`${name} is ${width} x ${height} pixels`);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -715,9 +715,17 @@ const page: MulmoPage = {
     page.close();
     const pieces = held;
     held = [];
+    const urls =
+      typeof job.texture === "string"
+        ? { "texture.png": job.texture }
+        : job.texture;
+    const pictures: Record<string, TextureAsset> = {};
+    if (urls)
+      for (const [name, url] of Object.entries(urls))
+        pictures[name] = await pictureOf(name, url);
     const made = makeStage(
       job,
-      job.texture === undefined ? undefined : await pictureOf(job.texture),
+      urls ? pictures : undefined,
       job.terrain ? surveyOf(job.terrain, pieces) : undefined,
     );
     stage = made;

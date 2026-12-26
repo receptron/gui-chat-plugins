@@ -1,4 +1,5 @@
 import { textureAssetToJson } from "@gui-chat-plugin/shapescript";
+import { namedSurfaces } from "../textures";
 import { ANI_ORIGIN } from "../ani";
 import type { Shape } from "./shape";
 
@@ -6,18 +7,42 @@ import type { Shape } from "./shape";
 // draft reference. Anonymous models have no draft, so carry the script too.
 export async function browserUrl(shape: Shape): Promise<string> {
   if (shape.url) return shape.url;
-  const { title, script, source, time, camera, modelUrl, mapAsset } = shape;
-  const draft = shape.publish?.draft;
+  const {
+    title,
+    script,
+    source,
+    time,
+    camera,
+    modelUrl,
+    mapAsset,
+    mapsUrl,
+    partMaps,
+  } = shape;
+  const draft = shape.draft ?? shape.publish?.draft;
   const textures = Object.fromEntries(
     Object.entries(shape.textures ?? {})
-      .filter(([name]) => !(mapAsset && name === "texture.png"))
-      .map(([name, asset]) => [name, asset ? textureAssetToJson(asset) : null]),
+      .filter(
+        ([name]) =>
+          !mapsUrl &&
+          !Object.hasOwn(partMaps ?? {}, name) &&
+          !(mapAsset && name === "texture.png"),
+      )
+      .map(([name, asset]) => [
+        name,
+        asset
+          ? {
+              ...textureAssetToJson(asset),
+              ...(namedSurfaces.has(asset) ? { surface: true } : {}),
+            }
+          : null,
+      ]),
   );
   const path = ANI_ORIGIN + "/movie/open" + (draft ? "/" + draft : "");
   if (
     draft &&
     !modelUrl &&
     !mapAsset &&
+    !mapsUrl &&
     !camera &&
     !time &&
     !Object.keys(textures).length
@@ -29,11 +54,15 @@ export async function browserUrl(shape: Shape): Promise<string> {
     camera,
     modelUrl,
     mapAsset,
+    mapsUrl,
+    // Owner-only drafts resolve imports from their saved, pinned versions.
+    ...(draft ? {} : { partMaps }),
     textures,
   });
-  const stream = new Blob([payload])
-    .stream()
-    .pipeThrough(new CompressionStream("gzip"));
+  const packed = new Blob([payload]);
+  if (packed.size > MAX_PAYLOAD)
+    throw Error("Model too large for a browser link.");
+  const stream = packed.stream().pipeThrough(new CompressionStream("gzip"));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   if (bytes.length > 1_450_000)
     throw Error(
@@ -59,7 +88,8 @@ export async function browserModel() {
     throw Error("Missing model data. Reopen this page from the View.");
   const data = hash ? await unpack(hash) : {};
   if (!draft && !hash) throw Error("Open this page from the Mulmo3D View.");
-  const { textures, modelUrl, mapAsset, time, camera } = data;
+  const { textures, modelUrl, mapAsset, mapsUrl, partMaps, time, camera } =
+    data;
   let model = data;
   if (draft) {
     if (!/^[a-zA-Z0-9]{12}$/.test(draft)) throw Error("Invalid draft.");
@@ -84,11 +114,15 @@ export async function browserModel() {
     textures,
     modelUrl,
     mapAsset,
+    mapsUrl,
+    partMaps: model.partMaps ?? partMaps,
     time,
     camera,
   };
 }
 
+// 32 MiB decoded RGBA can reach 43 MiB as base64 before compression.
+const MAX_PAYLOAD = 48 * 1024 * 1024;
 async function unpack(hash: string) {
   if (hash.length > 2_000_000)
     throw Error("Open this page from the Mulmo3D View.");
@@ -104,7 +138,7 @@ async function unpack(hash: string) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.length;
-    if (total > 32_000_000) {
+    if (total > MAX_PAYLOAD) {
       await reader.cancel();
       throw Error("Model too large.");
     }

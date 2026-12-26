@@ -143,6 +143,7 @@ export { samples } from "./samples";
 export {
   partDirectives,
   linkParts,
+  namespacePartTexture,
   parseShapeScript,
   MAX_EFFECT_LINES,
   MAX_EFFECT_EXPANSION,

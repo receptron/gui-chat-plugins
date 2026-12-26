@@ -16,14 +16,16 @@ import {
 import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { encodeRgbaPng } from "../src/export/png";
 import { HELP, parseArgs } from "../src/cli/args";
 import { run, type CliDeps, type WithFrames } from "../src/cli/main";
 import {
-  MOST_LINKED_BYTES,
+  MOST_PART_SOURCE_BYTES,
   PARTS_URL,
   cacheDirectory,
   cacheFile,
   isPartRef,
+  linkImports,
   type Fetch,
 } from "../src/cli/parts";
 import { setTextureAssets } from "../src/shapescript/textures";
@@ -318,7 +320,9 @@ describe("mulmo3d fetch", () => {
       part(WAVE, "OceanWave", { block: "{ cube" }),
       part(WAVE, "OceanWave", { block: '{ import "bob/x@1.0" as X\n X }' }),
       part(WAVE, "OceanWave", { block: 7 }),
-      part(WAVE, "OceanWave", { block: `{${" ".repeat(MOST_LINKED_BYTES)}}` }),
+      part(WAVE, "OceanWave", {
+        block: `{${" ".repeat(MOST_PART_SOURCE_BYTES)}}`,
+      }),
       part(WAVE, "OceanWave", { texture: "https://example.com/texture.png" }),
       part(WAVE, "OceanWave", {
         texture:
@@ -695,28 +699,35 @@ swarm Flight {
     assert.match(wrong.err, /scene\.shape:1/);
   });
 
-  it("keeps the servers' limits: eight imports, and the linked size", async () => {
+  it("checks more than eight imports and more than 200 kB of linked source", async () => {
     const names = [..."ABCDEFGHI"];
     const many = names
       .map((name) => `import "alice/part-${name.toLowerCase()}@1.0" as ${name}`)
       .join("\n");
-    const nine = await cli(["check", scene(many)]);
-    assert.equal(nine.code, 1);
-    assert.match(nine.err, /At most 8 imports/);
+    const catalog = serving(
+      ...names.map((name) =>
+        part(`alice/part-${name.toLowerCase()}@1.0`, "House"),
+      ),
+    );
+    const nine = await cli(
+      ["check", scene([many, ...names].join("\n"))],
+      catalog,
+    );
+    assert.equal(nine.code, 0, nine.err);
+    assert.equal(catalog.asked.length, 9);
 
     const big = part(WAVE, "OceanWave", {
-      block: `{\n// ${"x".repeat(MOST_LINKED_BYTES / 2)}\n cube\n}`,
+      block: `{\n// ${"x".repeat(MOST_PART_SOURCE_BYTES / 2)}\n cube\n}`,
     });
     const twice = `import "${WAVE}" as A\nimport "${WAVE}" as B\nA`;
     const { fetch, asked } = serving(big);
     const large = await cli(["check", scene(twice)], { fetch });
-    assert.equal(large.code, 1);
-    assert.match(large.err, /Expanded part source exceeds 200000 bytes/);
+    assert.equal(large.code, 0, large.err);
     // One part imported twice is asked for once.
     assert.equal(asked.length, 1);
   });
 
-  it("hands the page a part's one picture, and refuses a second", async () => {
+  it("deduplicates matching part pictures and binds separate ones by name", async () => {
     const decal = (name: string) =>
       part(`alice/${name}@1.0`, "Sign", {
         block: '{\n cube {\n texture "texture.png"\n }\n}',
@@ -725,9 +736,14 @@ swarm Flight {
     const other = part("bob/poster@1.0", "Poster", {
       block: '{\n sphere {\n texture "texture.png"\n }\n}',
     });
+    const second =
+      "data:image/png;base64," +
+      Buffer.from(
+        await encodeRgbaPng(new Uint8Array([255, 0, 0, 255]), 1, 1),
+      ).toString("base64");
     const { fetch } = serving(decal("sign"), decal("sign-two"), {
       ...other,
-      texture: `${PNG.slice(0, -4)}AAAA`,
+      texture: second,
     });
     const asked: Parameters<WithFrames>[0][] = [];
     const frames: WithFrames = async (options, use) => {
@@ -751,13 +767,63 @@ swarm Flight {
     const two = scene(
       'import "alice/sign@1.0" as A\nimport "bob/poster@1.0" as B\nA\nB',
     );
-    const refused = await cli(["render", two, "-o", "two.png"], {
+    const rendered = await cli(["render", two, "-o", "two.png"], {
       fetch,
       frames,
     });
-    assert.equal(refused.code, 1);
-    assert.match(refused.err, /Only one distinct part texture/);
-    assert.equal(asked.length, 1);
+    assert.equal(rendered.code, 0, rendered.err);
+    const expected = { "texture.png": PNG, "part-2.png": second };
+    assert.deepEqual(asked[1]?.texture, expected);
+    assert.match(asked[1]?.script ?? "", /cube[^}]*texture "texture\.png"/);
+    assert.match(asked[1]?.script ?? "", /sphere[^}]*texture "part-2\.png"/);
+    const offline = await cli(["check", two, "--json", "--offline"]);
+    assert.equal(offline.code, 0, offline.err);
+    assert.deepEqual(JSON.parse(offline.out).notRendered, []);
+    const bench = await cli(["benchmark", two, "--offline"], { frames });
+    assert.equal(bench.code, 0, bench.err);
+    assert.deepEqual(asked[2]?.texture, expected);
+  });
+
+  it("reserves direct scene names without renaming the caller's textures", async () => {
+    const { fetch } = serving(
+      part(WAVE, "Photo", {
+        texture: PNG,
+        block: '{\n cube {\n texture "texture.png"\n }\n}',
+      }),
+    );
+    const script = `import "${WAVE}" as Wall\nWall\nsphere { texture "texture.png" }`;
+    const deps = { cwd: dir, fetch, env: { MULMO3D_CACHE_DIR: cache } };
+    for (const [names, slot] of [
+      [["texture.png"], "part-1.png"],
+      [["texture.png", "part-1.png", "part-2.png"], "part-3.png"],
+    ] as const) {
+      const linked = await linkImports(script, deps, false, undefined, names);
+      assert.ok(linked);
+      assert.equal(linked.pictures[0]?.name, slot);
+      assert.ok(linked.script.includes(`texture "${slot}"`));
+      assert.ok(linked.script.includes('sphere { texture "texture.png" }'));
+    }
+  });
+
+  it("checks combined decoded pixels before allocating placeholders or opening a browser", async () => {
+    const refs = ["first", "second", "third"].map((slug, i) => {
+      const bytes = Buffer.from(PNG.split(",")[1] as string, "base64");
+      bytes.writeUInt32BE(2000, 16);
+      bytes.writeUInt32BE(1500 - i, 20);
+      return part(`alice/${slug}@1.0`, "Photo", {
+        texture: "data:image/png;base64," + bytes.toString("base64"),
+        block: '{\n cube {\n texture "texture.png"\n }\n}',
+      });
+    });
+    const source = refs
+      .map(({ ref }, i) => `import "${ref}" as Photo${i}`)
+      .join("\n");
+    const failed = await cli(
+      ["check", scene(source + "\nPhoto0")],
+      serving(...refs),
+    );
+    assert.equal(failed.code, 1);
+    assert.match(failed.err, /decoded bytes at alice\/third/);
   });
 
   it("is in the help", () => {
