@@ -775,3 +775,97 @@ cube {
     );
   });
 });
+
+describe("Surface shells", () => {
+  const fn = `Surface ${HEAD.slice(0, -1)}, float layer) { return Surface(base*layer, .001*n.x, vec3(0.0), .7, 0.0, 1.0); }`;
+  const pile = (settings: string) => `export define Pile shader {
+ ${settings}
+ glsl "${fn}"
+}`;
+  for (const n of [0, 1, 16, 32]) {
+    it(`draws base plus ${n} layers using the same roots for lighting and shadows`, () => {
+      const model = build(`${pile("shells " + n + "\nthickness .02")}
+ cube {
+  material Pile
+  params 1 2 3 4
+ }`);
+      const [base, ...copies] = materials(model);
+      assert.ok(base);
+      const main = compiled(base);
+      assert.match(main.fragmentShader, /glslParams, glslTime, 0\.0\)/);
+      assert.doesNotMatch(main.vertexShader, /vShell/);
+      assert.equal(copies.length, n ? 1 : 0);
+      if (n) {
+        const mesh = model.getObjectByProperty(
+          "isInstancedMesh",
+          true,
+        ) as THREE.InstancedMesh;
+        assert.equal(mesh.count, n);
+        const [copy] = copies;
+        assert.ok(
+          copy && mesh.customDepthMaterial && mesh.customDistanceMaterial,
+        );
+        assert.notEqual(
+          copy.customProgramCacheKey(),
+          base.customProgramCacheKey(),
+        );
+        for (const pass of [
+          compiled(copy),
+          compiled(mesh.customDepthMaterial, THREE.ShaderLib.depth),
+          compiled(mesh.customDistanceMaterial, THREE.ShaderLib.distance),
+        ]) {
+          assert.deepEqual(pass.uniforms.glslShell?.value.toArray(), [n, 0.02]);
+          assert.equal(pass.uniforms.glslTime, main.uniforms.glslTime);
+          assert.equal(pass.uniforms.glslParams?.value.x, 1);
+          assert.match(
+            pass.vertexShader,
+            /vGlslPosition = position \* glslFrame;[\s\S]*gl_InstanceID[\s\S]*transformed\+=/,
+          );
+          assert.match(pass.fragmentShader, /glslParams, glslTime, vShell\)/);
+          assert.match(pass.fragmentShader, /discard/);
+        }
+      }
+      disposeObject3D(model);
+    });
+  }
+  it("limits layers across repeated shapes sharing one definition", () => {
+    const model = build(`${pile("shells 32\nthickness .04")}
+ for i in 0 to 32 {
+  cube {
+   position i 0 0
+   material Pile
+  }
+ }`);
+    let total = 0;
+    model.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) total += o.count;
+    });
+    assert.equal(total, 1024);
+    assert.match(
+      (sceneInfoOf(model)?.warnings ?? []).join(" "),
+      /shells:.*32 layers to 0/,
+    );
+    disposeObject3D(model);
+  });
+  it("rejects bad counts, incompatible heads and missing dimensions", () => {
+    for (const settings of [
+      "shells 33\nthickness .02",
+      "shells 1.5\nthickness .02",
+      "shells 3",
+      "shells 3\nthickness 0",
+      "shells 2\nthickness .2\ncoverageMode blend",
+      "thickness .03",
+    ]) {
+      assert.throws(() => build(pile(settings)), /shells|thickness/);
+    }
+    assert.throws(
+      () =>
+        build(
+          pile("shells 1\nthickness .01")
+            .replace(", float layer", "")
+            .replace("*layer", ""),
+        ),
+      /six-argument/,
+    );
+  });
+});

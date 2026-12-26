@@ -167,6 +167,43 @@ function firstAbove(values: ArrayLike<number>, target: number): number {
   return low;
 }
 
+/** Each accepted point occupies one cell. Splitting a cell into eight
+ * half-side subcells bounds occupancy at eight for points a gap apart. */
+export function scatterReservation(gap: number) {
+  const squared = gap * gap;
+  const cells = new Map<string, THREE.Vector3[]>();
+  // Only the adjacent cells can contain a point within the exclusion radius.
+  return function reserve(point: THREE.Vector3) {
+    const x = Math.floor(point.x / gap),
+      y = Math.floor(point.y / gap),
+      z = Math.floor(point.z / gap);
+    if (
+      !Number.isSafeInteger(x) ||
+      !Number.isSafeInteger(y) ||
+      !Number.isSafeInteger(z)
+    )
+      throw new Error("scatter spacing too small for surface coordinates");
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (let k = -1; k <= 1; k++) {
+          const nearby = cells.get([x + i, y + j, z + k].join());
+          if (
+            nearby?.some((p) =>
+              squared > 0 && Number.isFinite(squared)
+                ? point.distanceToSquared(p) < squared
+                : Math.hypot(point.x - p.x, point.y - p.y, point.z - p.z) < gap,
+            )
+          )
+            return false;
+        }
+    const key = [x, y, z].join();
+    const bucket = cells.get(key) ?? [];
+    bucket.push(point);
+    cells.set(key, bucket);
+    return true;
+  };
+}
+
 /** The places of a scatter's copies over `surface`, in order: the same for
  *  the same surface and options, wherever it is run. */
 export function scatterPlaces(
@@ -194,25 +231,7 @@ export function scatterPlaces(
   let facing = 1;
   const gap = options.spacing ?? 0;
   const minY = Math.cos(options.slope ?? Math.PI);
-  const cells = new Map<string, THREE.Vector3[]>();
-  // Only the adjacent cells can contain a point within the exclusion radius.
-  function reserve(point: THREE.Vector3) {
-    const x = Math.floor(point.x / gap),
-      y = Math.floor(point.y / gap),
-      z = Math.floor(point.z / gap);
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++)
-        for (let k = -1; k <= 1; k++) {
-          const nearby = cells.get([x + i, y + j, z + k].join());
-          if (nearby?.some((p) => point.distanceToSquared(p) < gap * gap))
-            return false;
-        }
-    const key = [x, y, z].join();
-    const bucket = cells.get(key) ?? [];
-    bucket.push(point);
-    cells.set(key, bucket);
-    return true;
-  }
+  const reserve = gap > 0 ? scatterReservation(gap) : undefined;
   const attempts = options.count + Math.min(100000, options.count * 20 + 64);
   for (let i = 0; i < attempts && places.length < options.count; i++) {
     const draws: number[] = [];
@@ -264,7 +283,7 @@ export function scatterPlaces(
       (position.y < options.altitude[0] || position.y > options.altitude[1])
     )
       continue;
-    if (normal.y < minY - 1e-9 || (gap > 0 && !reserve(position))) continue;
+    if (normal.y < minY - 1e-9 || (reserve && !reserve(position))) continue;
     const quaternion = new THREE.Quaternion();
     if (options.align) quaternion.setFromUnitVectors(up, normal);
     if (options.turn !== 0)

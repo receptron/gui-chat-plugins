@@ -130,6 +130,8 @@ export interface MaterialProperties {
    *  upstream's: an extension of this package. */
   glsl?: string | null;
   coverageMode?: "blend" | "opaque" | "cutout";
+  shells?: number;
+  thickness?: number;
   /** `params a b c d`: the four numbers a five-argument `shade` is given. */
   params?: GlslParamsSpec;
 }
@@ -1547,6 +1549,10 @@ export interface ScatterNode {
   /** How many copies. */
   count?: Expression;
   accept?: Expression;
+  /** Boolean, evaluated at each candidate before thinning. */
+  exclude?: Expression;
+  /** Greedy 3D thinning after field masks, without resampling. */
+  minSpacing?: Expression;
   scaleBy?: Expression;
   spacing?: Expression;
   slope?: Expression;

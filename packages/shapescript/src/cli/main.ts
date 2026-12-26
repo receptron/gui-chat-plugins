@@ -55,6 +55,8 @@ import {
   newSeed,
   orderOf,
   runVerdict,
+  refinement,
+  type PreviousChoice,
   sha256,
   type ReviewKey,
   type ReviewPacket,
@@ -225,7 +227,11 @@ async function readTerrain(shown: string, deps: CliDeps): Promise<Survey> {
   }
 }
 
-async function readScene(options: CliOptions, deps: CliDeps): Promise<Scene> {
+async function readScene(
+  options: CliOptions,
+  deps: CliDeps,
+  expectedHash?: string,
+): Promise<Scene> {
   const { cwd } = deps;
   let script: string;
   try {
@@ -233,6 +239,8 @@ async function readScene(options: CliOptions, deps: CliDeps): Promise<Scene> {
   } catch (error) {
     throw new CliError(`cannot read ${options.file}: ${messageOf(error)}`);
   }
+  if (expectedHash && sha256(script) !== expectedHash)
+    throw new CliError("the winning script has changed since it was reviewed");
   const linked = await linkImports(script, deps, options.offline, (message) =>
     deps.stderr(`warning: ${message}\n`),
   );
@@ -864,6 +872,7 @@ async function review(
   options: CliOptions,
   scene: Scene,
   deps: CliDeps,
+  previous?: PreviousChoice,
 ): Promise<number> {
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
@@ -901,6 +910,13 @@ async function review(
     }
   }
   const { times, cuts, duration } = reviewPlan(options, motions);
+  if (
+    previous &&
+    motions.some((m) => Math.abs(m.duration - previous.duration) > 1e-8)
+  )
+    throw new CliError(
+      "refine requires the original winner’s duration for both shots",
+    );
   if (options.candidates) {
     if (motions.some((m) => Math.abs(m.duration - duration) > 1e-8))
       throw new CliError("audition needs candidates of equal duration");
@@ -930,7 +946,14 @@ async function review(
   const brief = options.brief as string;
   const common = { brief, width, height, columns, times, ...provenance };
   const rendered: Uint8Array[] = [];
-  for (const candidate of scenes) rendered.push(await sheetOf(candidate));
+  for (const candidate of scenes) {
+    const picture = await sheetOf(candidate);
+    if (previous && candidate === scene && sha256(picture) !== previous.sheet)
+      throw new CliError(
+        "the winning sheet no longer renders identically. Check the original assets, fonts, CLI and browser",
+      );
+    rendered.push(picture);
+  }
   const makePacket = () => {
     if (options.candidates) {
       const order = auditionOrder(seed, files.length);
@@ -973,6 +996,7 @@ async function review(
     };
     const key: ReviewKey = {
       mulmo3dReviewKey: 1,
+      ...(previous ? { previous } : {}),
       ...common,
       seed,
       order,
@@ -1101,6 +1125,16 @@ export async function run(
     options = parsed;
     // (It reads a review's directory, and no script.)
     if (parsed.command === "verdict") return await runVerdict(parsed, deps);
+    if (parsed.command === "refine") {
+      const next = await refinement(parsed, deps.cwd);
+      options = next.options;
+      return await review(
+        options,
+        await readScene(options, deps, next.previous.script),
+        deps,
+        next.previous,
+      );
+    }
     return await RUN[parsed.command](
       parsed,
       await readScene(parsed, deps),

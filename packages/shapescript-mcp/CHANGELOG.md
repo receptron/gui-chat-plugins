@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.0
+
+Document thin films, layered cutouts, scatter exclusions and blind refinement. Report new reader requirements on shared parts.
+
 ## 0.22.0
 
 Teach cutout shaders and full-resolution detail review. Report the reader requirement for published cutouts.
