@@ -1,0 +1,308 @@
+// A blind review: `mulmo3d review` and `mulmo3d verdict`. The author of a
+// change is not its only judge: a reviewer who has seen neither script is
+// given the two scenes as sheets A and B, in an order they cannot tell, and
+// the brief, and answers which serves it better and why.
+//
+// Three files, and who reads each:
+//   review.json   beside A.png and B.png: the brief and the question. The
+//                 reviewer's. It says nothing of before and after.
+//   the key       outside that directory: the seed, the order it gives and
+//                 both file names. The author's, kept from the reviewer.
+//   verdict.json  beside the sheets: the reviewer's pick and reason.
+//
+// The order is a function of the seed alone (`orderOf`), so a review is run
+// again from its key and gives the same pair, and a key whose order is not
+// its seed's is refused. A key is read only once there is a verdict. No model
+// is called from here: the reviewer is the host's own agent, or a person.
+
+import { createHash, randomInt } from "node:crypto";
+import { lstat, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { CliError, MOST_SEED, type CliOptions } from "./args";
+
+export type Slot = "A" | "B";
+export type Side = "before" | "after";
+export type Order = Record<Slot, Side>;
+
+export const SLOTS = ["A", "B"] as const;
+/** The files of a review's directory. */
+export const SHEET_FILES: Record<Slot, string> = { A: "A.png", B: "B.png" };
+export const PACKET_FILE = "review.json";
+export const VERDICT_FILE = "verdict.json";
+
+export const QUESTION =
+  "Which sheet serves the brief better, A or B, and why? Both show the same times of one scene, one before a change and one after it, in an order that is not told. Answer with one letter and your reason.";
+
+/** What the reviewer is given, beside the two sheets. */
+export interface ReviewPacket {
+  mulmo3dReview: 1;
+  brief: string;
+  question: string;
+  sheets: Record<Slot, string>;
+  /** The size of one frame of a sheet, and the frames in a row. */
+  width: number;
+  height: number;
+  columns: number;
+  /** The times both sheets show, and the cuts of either scene. */
+  times: number[];
+  cuts: number[];
+}
+
+/** What unblinds a review, and runs it again. */
+export interface ReviewKey {
+  mulmo3dReviewKey: 1;
+  seed: number;
+  /** Which scene each sheet is: `orderOf(seed)`. */
+  order: Order;
+  /** Both files, as they were written on the command line. */
+  before: string;
+  after: string;
+  /** The SHA-256 of each script as it was read, and of each sheet. */
+  scripts: Record<Side, string>;
+  sheets: Record<Slot, string>;
+  brief: string;
+  width: number;
+  height: number;
+  columns: number;
+  times: number[];
+  /** How long each scene's motion is, in seconds. */
+  durations: Record<Side, number>;
+}
+
+/** The reviewer's answer, and the sheets it is about. */
+export interface Verdict {
+  mulmo3dVerdict: 1;
+  pick: Slot;
+  reason: string;
+  /** The SHA-256 of each sheet as it was when the answer was recorded. */
+  sheets: Record<Slot, string>;
+}
+
+/** A verdict with its key: which scene was picked. */
+export interface Unblinded {
+  pick: Slot;
+  reason: string;
+  picked: Side;
+  /** The file of the scene that was picked, and of the other. */
+  file: string;
+  other: string;
+  seed: number;
+  order: Order;
+}
+
+export const sha256 = (bytes: Uint8Array | string): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** A seed nobody chose. */
+export const newSeed = (): number => randomInt(0, MOST_SEED + 1);
+
+/** Which scene is sheet A and which B: of the seed alone, and as likely one
+ *  way as the other over the seeds (a bit of its hash, not of the seed, so
+ *  that neighbouring seeds are not in turn). */
+export function orderOf(seed: number): Order {
+  if (!Number.isInteger(seed) || seed < 0 || seed > MOST_SEED)
+    throw new CliError(
+      `a review's seed is a whole number from 0 to ${MOST_SEED}, not ${String(seed)}`,
+    );
+  const [byte = 0] = createHash("sha256")
+    .update(`mulmo3d review ${seed}`)
+    .digest();
+  return byte & 1 ? { A: "after", B: "before" } : { A: "before", B: "after" };
+}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+type Json = Record<string, unknown>;
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const isHash = (value: unknown): value is string =>
+  isText(value) && /^[0-9a-f]{64}$/.test(value);
+const isSlot = (value: unknown): value is Slot =>
+  value === "A" || value === "B";
+const isSide = (value: unknown): value is Side =>
+  value === "before" || value === "after";
+
+const hashesOf = (value: unknown): Record<Slot, string> | undefined => {
+  const { A, B } = (value ?? {}) as Json;
+  return isHash(A) && isHash(B) ? { A, B } : undefined;
+};
+
+async function readJson(file: string, shown: string, what: string) {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    throw new CliError(
+      (error as { code?: unknown }).code === "ENOENT"
+        ? `${shown} is not there: ${what}`
+        : `cannot read ${shown}: ${messageOf(error)}`,
+    );
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value === "object" && value !== null && !Array.isArray(value))
+      return value as Json;
+  } catch {
+    // Said below.
+  }
+  throw new CliError(`${shown} is not JSON of this command's`);
+}
+
+/** A review's key, read: everything `unblind` goes by is checked. */
+export function keyOf(value: Json, shown: string): ReviewKey {
+  const { seed, order, before, after } = value;
+  const { A, B } = (order ?? {}) as Json;
+  if (
+    value.mulmo3dReviewKey !== 1 ||
+    typeof seed !== "number" ||
+    !isSide(A) ||
+    !isSide(B) ||
+    A === B ||
+    !isText(before) ||
+    !isText(after) ||
+    !hashesOf(value.sheets)
+  )
+    throw new CliError(`${shown} is not the key of a review`);
+  // The order is the seed's, or the key is not one this command wrote: an
+  // order edited by hand would unblind a review the wrong way round.
+  if (orderOf(seed).A !== A)
+    throw new CliError(
+      `${shown}: its order is not the order of its seed ${seed}`,
+    );
+  return value as unknown as ReviewKey;
+}
+
+function verdictOf(value: Json, shown: string): Verdict {
+  const sheets = hashesOf(value.sheets);
+  if (
+    value.mulmo3dVerdict !== 1 ||
+    !isSlot(value.pick) ||
+    !isText(value.reason) ||
+    !sheets
+  )
+    throw new CliError(`${shown} is not the verdict of a review`);
+  return { mulmo3dVerdict: 1, pick: value.pick, reason: value.reason, sheets };
+}
+
+/** Which scene a verdict picked. The key and the verdict are of the same
+ *  two sheets, or nothing is said. */
+export function unblind(key: ReviewKey, verdict: Verdict): Unblinded {
+  for (const slot of SLOTS)
+    if (key.sheets[slot] !== verdict.sheets[slot])
+      throw new CliError(
+        `the key is not of this review: its ${SHEET_FILES[slot]} is another picture`,
+      );
+  const picked = key.order[verdict.pick];
+  const other: Side = picked === "before" ? "after" : "before";
+  return {
+    pick: verdict.pick,
+    reason: verdict.reason,
+    picked,
+    file: key[picked],
+    other: key[other],
+    seed: key.seed,
+    order: key.order,
+  };
+}
+
+/** The sheets of a review's directory as they are now, by their hashes. */
+async function sheetsIn(
+  directory: string,
+  shown: string,
+): Promise<Record<Slot, string>> {
+  const hash = async (slot: Slot): Promise<string> => {
+    const name = path.join(shown, SHEET_FILES[slot]);
+    try {
+      return sha256(await readFile(path.join(directory, SHEET_FILES[slot])));
+    } catch (error) {
+      throw new CliError(
+        (error as { code?: unknown }).code === "ENOENT"
+          ? `${name} is not there: ${shown} is not the directory of a review`
+          : `cannot read ${name}: ${messageOf(error)}`,
+      );
+    }
+  };
+  return { A: await hash("A"), B: await hash("B") };
+}
+
+/** `mulmo3d verdict`: records the pick and the reason in the review's
+ *  directory, and with the key says which scene the recorded pick was. */
+export async function runVerdict(
+  options: CliOptions,
+  deps: { stdout: (text: string) => void; cwd: string },
+): Promise<number> {
+  const shown = options.file;
+  const directory = path.resolve(deps.cwd, shown);
+  const isDirectory = await lstat(directory).then(
+    (found) => found.isDirectory(),
+    () => false,
+  );
+  if (!isDirectory)
+    throw new CliError(`${shown} is not the directory of a review`);
+  const sheets = await sheetsIn(directory, shown);
+  const said = path.join(shown, VERDICT_FILE);
+  const file = path.join(directory, VERDICT_FILE);
+
+  let verdict: Verdict;
+  const { pick, reason } = options;
+  if (pick !== undefined && reason !== undefined) {
+    verdict = { mulmo3dVerdict: 1, pick, reason, sheets };
+    try {
+      await writeFile(file, `${JSON.stringify(verdict, null, 2)}\n`, {
+        flag: "wx",
+      });
+    } catch (error) {
+      throw new CliError(
+        (error as { code?: unknown }).code === "EEXIST"
+          ? `${said} already exists: an answer is recorded once, and is not overwritten`
+          : `cannot write ${said}: ${messageOf(error)}`,
+      );
+    }
+  } else {
+    verdict = verdictOf(
+      await readJson(
+        file,
+        said,
+        "there is no answer to unblind yet. Record one with --pick and --reason",
+      ),
+      said,
+    );
+    // The answer is about the sheets that are there, or it is about nothing.
+    for (const slot of SLOTS)
+      if (verdict.sheets[slot] !== sheets[slot])
+        throw new CliError(
+          `${path.join(shown, SHEET_FILES[slot])} has changed since ${said} was recorded`,
+        );
+  }
+
+  if (options.key === undefined) {
+    deps.stdout(
+      options.json
+        ? `${JSON.stringify({ out: said, pick: verdict.pick, reason: verdict.reason }, null, 2)}\n`
+        : `${said}\t${verdict.pick}\n`,
+    );
+    return 0;
+  }
+  const key = keyOf(
+    await readJson(
+      path.resolve(deps.cwd, options.key),
+      options.key,
+      "give the --key file that review wrote",
+    ),
+    options.key,
+  );
+  const result = unblind(key, verdict);
+  deps.stdout(
+    options.json
+      ? `${JSON.stringify({ out: said, ...result }, null, 2)}\n`
+      : `${[
+          `${said}\t${result.pick}`,
+          `picked: ${result.picked} (${result.file})`,
+          `over: ${result.picked === "before" ? "after" : "before"} (${result.other})`,
+          `seed: ${result.seed}`,
+          `reason: ${result.reason}`,
+        ].join("\n")}\n`,
+  );
+  return 0;
+}
