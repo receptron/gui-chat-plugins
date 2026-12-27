@@ -14,16 +14,16 @@
 // how far the surface stands out of the shape there (signed, in `p`'s
 // units). The lights fall on it as on a surface that high: the normal is
 // tilted by the height's slope, with the function a noise's bump is drawn
-// with (`perturbHeightNormal`, `noise.ts`). It is not an opacity and it
-// moves nothing: the outline and every export are the shape's.
+// with (`perturbHeightNormal`, `noise.ts`). Only explicit displacement
+// moves vertices in the renderer. Exports retain the original positions.
 //
-// The text is validated again here, where it is about to be given to a GPU:
-// whatever built the material, nothing but one validated function is
-// compiled. Nothing here touches the DOM.
+// Each layer is validated again before compilation. Nothing touches the DOM.
 
 import * as THREE from "three";
 import { glslHeightHeld, glslInfo, validateGrow, validateGlsl } from "./glsl";
-import { perturbHeightNormal } from "./noise";
+import { textureProjectionOf } from "./textures";
+import { grainOf } from "./grain";
+import { noiseDrawnOn, perturbHeightNormal } from "./noise";
 
 /** The most different functions one scene draws: each is a program of its
  *  own (several, with the lights and the kinds of material), compiled when
@@ -122,7 +122,12 @@ function blendSurface(material: THREE.Material) {
   material.transparent = true;
   material.depthWrite = false;
 }
-function surfaceFragment(fragment: string, up = false, shell?: Shell): string {
+function surfaceFragment(
+  fragment: string,
+  up = false,
+  shell?: Shell,
+  solid = false,
+): string {
   // Use the base normal before bump mapping or the camera-facing flip.
   // Mask after height derivatives. Non-growing faces keep their original
   // channels, including any finish maps, on the base pass only.
@@ -138,7 +143,7 @@ function surfaceFragment(fragment: string, up = false, shell?: Shell): string {
       mask +
         guard +
         GLSL_CLAMP.replaceAll("glslShaded.", "glslShaded.rgb.") +
-        (shell?.[3]
+        (shell?.[3] || solid
           ? ""
           : "\ndiffuseColor.a *= surfaceUnit(glslShaded.coverage, 0.0);\n"),
     )
@@ -253,6 +258,7 @@ export function applyGlsl(
   cutout = false,
   shell?: Shell,
   up = false,
+  mask = false,
 ): void {
   const shade = validateGlsl(source, true);
   const { mode, arity, surface, coverage } = glslInfo(shade);
@@ -265,12 +271,13 @@ export function applyGlsl(
   drawn.add(material);
   if (cutout && !surface)
     throw new Error("coverageMode cutout requires Surface");
-  if (coverage && !cutout) blendSurface(material);
+  if (coverage && !cutout && !mask) blendSurface(material);
   const more =
     (arity >= 5 ? ", glslParams, glslTime" : "") +
     (arity === 6 ? (shell ? ", vShell" : ", 0.0") : "");
   const uniforms = arity >= 5 ? GLSL_UNIFORMS : "";
-  const head = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n${mode > 3 ? GLSL_HEIGHT_HEAD : ""}`;
+  const kernel = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n`;
+  const head = kernel + (mode > 3 ? GLSL_HEIGHT_HEAD : "");
   const colour = (
     shell?.[3]
       ? GLSL_COLOUR.replace(
@@ -284,6 +291,12 @@ export function applyGlsl(
           : GLSL_HEIGHT_SAMPLED
   ).replace(GLSL_MORE, more);
   const mine = { value: new THREE.Vector4(...(params ?? [0, 0, 0, 0])) };
+  if (mode > 3 && !shell && !cutout)
+    heights.set(material, {
+      kernel,
+      call: `shade(p,n,underlying${more}).w`,
+      uniforms: arity >= 5 ? { glslParams: mine } : {},
+    });
   if (cutout) {
     material.transparent = false;
     material.depthWrite = true;
@@ -292,7 +305,12 @@ export function applyGlsl(
       makeCutoutShadows(material, shade, mine, clock, more, shell, up),
     );
   }
-  material.onBeforeCompile = (shader) => {
+  const chain = material.map
+    ? material.onBeforeCompile.bind(material)
+    : undefined;
+  const projection = textureProjectionOf(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    chain?.(shader, renderer);
     if (arity >= 5) {
       shader.uniforms.glslParams = mine;
       shader.uniforms.glslTime = clock;
@@ -310,7 +328,12 @@ export function applyGlsl(
         `#include <color_fragment>${colour}`,
       );
     if (surface)
-      shader.fragmentShader = surfaceFragment(shader.fragmentShader, up, shell);
+      shader.fragmentShader = surfaceFragment(
+        shader.fragmentShader,
+        up,
+        shell,
+        mask,
+      );
     if (mode > 3 && !shell?.[3])
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <normal_fragment_maps>",
@@ -327,22 +350,20 @@ export function applyGlsl(
     shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${projection ?? ""}${mask ? ":solid" : ""}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
   material.needsUpdate = true;
 }
 
-// An `overlay`: a second function, laid over what the material gives.
+// Ordered overlays read the previous colour. Masked Surface layers mix
+// reflectance and pigment, and add height only within their footprint.
 //
 //   cube { material Rock  overlay Moss }
 //
-// The shape's own material is the base: its `glsl` function, or its plain
-// colour. The overlay's `shade` is the same kind of function, validated the
-// same, and its `base` is the base's result (what would have been drawn, 0
-// to 1), so `mix(base, paint, mask)` paints over it. A height (`w`) is added
-// to the base's. Everything else is the base's: roughness, metalness,
-// opacity, glow. Each has its own four numbers; the time is one.
+// Each layer receives the preceding RGB. Unmasked vec3/vec4 layers keep
+// the underlying finish. An unmasked Surface supplies its own finish and
+// multiplies opacity by coverage, as in the original two-layer shader.
 //
-// Both are in one function of `p`, `n` and the material's colour
+// All layers are in one function of `p`, `n` and the material's colour
 // (`glslLayers`), so a height that has to be asked again a pixel across and
 // a pixel down is the whole of it asked again, of positions and never of a
 // derivative's result. A material with no overlay is not drawn by anything
@@ -371,17 +392,18 @@ vec2 glslDH = vec2(
 ) - glslShaded.w;
 ${GLSL_CLAMP}`;
 
-/** One of the two functions of a material that has an overlay: its source,
+/** One layer of a material stack, with optional coverage masking, source,
  *  and the four numbers it is given (0s without). */
 export interface GlslLayer {
   source: string;
+  mask?: boolean | undefined;
   params?: GlslParams | undefined;
 }
 
 const overlays = new WeakMap<THREE.Material, string>();
 const overlayNumbers = new WeakMap<THREE.Material, GlslParams>();
 
-/** The overlay's function on `material` (as validated), or undefined. */
+/** The top overlay's function on `material` (as validated), or undefined. */
 export function glslOverlayOf(material: THREE.Material): string | undefined {
   return overlays.get(material);
 }
@@ -404,9 +426,23 @@ function readLayer(layer: GlslLayer, what: string) {
     throw new Error(`${what}: \`params\` is for a shade of five arguments`);
   if (layer.params?.some((each) => !Number.isFinite(Math.fround(each))))
     throw new Error(`${what}: \`params\` takes four finite numbers`);
-  return { shade, info, params: layer.params };
+  if (layer.mask && !info.surface)
+    throw Error("coverageMode mask requires Surface");
+  return { shade, info, params: layer.params, mask: !!layer.mask };
+}
+type Layer = ReturnType<typeof readLayer>;
+type OverlayStack = GlslLayer | readonly GlslLayer[];
+function readStack(overlay: OverlayStack) {
+  const list: readonly GlslLayer[] = "source" in overlay ? [overlay] : overlay;
+  if (!list.length || list.length > 4) throw Error("Expected 1 to 4 overlays");
+  return list.map((layer) => readLayer(layer, "overlay"));
 }
 
+function topLayer(stack: Layer[]) {
+  const top = stack.at(-1);
+  if (!top) throw Error("Expected an overlay");
+  return top;
+}
 function keepLayers(
   material: THREE.Material,
   base: ReturnType<typeof readLayer> | undefined,
@@ -424,95 +460,141 @@ function keepLayers(
 export function noteGlslOverlay(
   material: THREE.Material,
   base: GlslLayer | undefined,
-  overlay: GlslLayer,
+  overlay: OverlayStack,
 ): void {
   keepLayers(
     material,
     base && readLayer(base, "glsl"),
-    readLayer(overlay, "overlay"),
+    topLayer(readStack(overlay)),
   );
 }
 
 /** The key of the program `base` (none: a plain colour) and `overlay` are
- *  drawn by: the two functions' texts, and no number of either. */
+ *  drawn by: ordered functions and coverage modes, independent of uniforms. */
 export function glslOverlayProgram(
   base: string | undefined,
-  overlay: string,
+  overlay: string | readonly string[],
+  masks: readonly boolean[] = [],
+  baseMask = false,
 ): string {
-  return `${LAYERS_PROGRAM}:${base ?? ""}|${overlay}`;
+  const items = typeof overlay === "string" ? [overlay] : overlay;
+  return `${LAYERS_PROGRAM}:${baseMask ? "mask:" : ""}${base ?? ""}|${items.map((src, i) => (masks[i] ? "mask:" : "") + src).join("|")}`;
 }
 
 /** Give `material` the shader that calls `overlay` over `base`: over the
- *  material's plain colour where `base` is undefined. Both are validated
- *  first (an Error, and the material untouched, for one that is not a
- *  `shade` function). The program is the two functions' own, shared by
- *  every material with the same two; the numbers are each material's, the
- *  base's and the overlay's apart, and the time is `clock`'s, kept as
- *  `applyGlsl` keeps it. Call it where `applyGlsl` would be, and not both. */
+ *  material's plain or textured colour where `base` is undefined. Every
+ *  layer is validated before the material is touched. Layers share the
+ *  scene clock and have independent parameters. Replaces `applyGlsl`. */
 export function applyGlslOverlay(
   material: THREE.MeshStandardMaterial,
   base: GlslLayer | undefined,
-  overlay: GlslLayer,
+  overlay: OverlayStack,
   clock: GlslClock = { value: 0 },
 ): void {
   const under = base && readLayer(base, "glsl");
-  const over = readLayer(overlay, "overlay");
-  keepLayers(material, under, over);
+  const stack = readStack(overlay);
+  keepLayers(material, under, topLayer(stack));
   drawn.add(material);
-  const five = (layer: typeof under): boolean => (layer?.info.arity ?? 0) >= 5;
-  const height = (under?.info.mode ?? 3) > 3 || over.info.mode > 3;
-  // Asked again where either height may change with what is held: the
-  // base's with `n` (or, of five arguments, its colour), the overlay's with
-  // `n` or with its `base`, which is the base's result.
+  const all = under ? [under, ...stack] : stack;
+  const height = all.some((l) => l.info.mode > 3);
+  const surface = all.some((l) => l.info.surface);
   const sampled =
-    height && (under?.info.mode === 5 || glslHeightHeld(over.shade));
-  const underCall = !under
-    ? "vec4(base, 0.0)"
-    : `shade(p, n, base${five(under) ? ", glslParams, glslTime" : ""}${under.info.arity === 6 ? ", 0.0" : ""})`;
-  const overCall = `glslOverlay(p, n, ${under ? "glslLayerColour(under.rgb)" : "under.rgb"}${five(over) ? ", glslOverlayParams, glslTime" : ""}${over.info.arity === 6 ? ", 0.0" : ""})`;
-  const vec4 = (call: string, mode: number): string =>
-    mode > 3 ? call : `vec4(${call}, 0.0)`;
-  const a = under?.info.surface;
-  const b = over.info.surface;
-  const surface = a || b;
-  if (under?.info.coverage || over.info.coverage) blendSurface(material);
-  const coverage = [
-    a ? "surfaceUnit(under.coverage, 0.0)" : "1.0",
-    b ? "surfaceUnit(over.coverage, 0.0)" : "1.0",
-  ].join(" * ");
-  const top = b ? "over" : "under";
-  const result = surface
-    ? `Surface(over.rgb, glslLayerH(under.w) + glslLayerH(over.w), ${a && b ? "surfaceGlow(under.emission) + surfaceGlow(over.emission)" : top + ".emission"}, ${top}.rough, ${top}.metal, ${coverage})`
-    : "vec4(over.rgb, glslLayerH(under.w) + glslLayerH(over.w))";
-  const head = [
-    surface ? SURFACE_HEAD : "",
-    five(under) ? "uniform vec4 glslParams;" : "",
-    five(over) ? "uniform vec4 glslOverlayParams;" : "",
-    five(under) || five(over) ? "uniform float glslTime;" : "",
-    under?.shade ?? "",
-    // `shade` is no name a function's text can hold but its own.
-    over.shade.replace(/^(vec[34]|Surface) shade\(/, "$1 glslOverlay("),
-    LAYERS_HEAD,
-    `${surface ? "Surface" : "vec4"} glslLayers(vec3 p, vec3 n, vec3 base) {
-  ${a ? "Surface" : "vec4"} under = ${under ? vec4(underCall, under.info.mode) : underCall};
-  ${b ? "Surface" : "vec4"} over = ${vec4(overCall, over.info.mode)};
-  return ${result};
-}`,
-    height ? perturbHeightNormal : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+    height &&
+    (under?.info.mode === 5 ||
+      stack.some(
+        (l) => glslHeightHeld(l.shade) || (l.mask && l.info.coverage),
+      ));
+  if (all.some((l) => l.info.coverage && !l.mask)) blendSurface(material);
+  const defs: string[] = [surface ? SURFACE_HEAD : "", LAYERS_HEAD];
+  const uniforms: Record<string, THREE.IUniform> = {};
+  // Each layer has private controls, but shares the playback clock.
+  function call(layer: Layer, name: string, param: string, base: string) {
+    const { arity, mode } = layer.info;
+    if (arity >= 5) {
+      defs.push(`uniform vec4 ${param};`);
+      uniforms[param] = {
+        value: new THREE.Vector4(...(layer.params ?? [0, 0, 0, 0])),
+      };
+    }
+    defs.push(layer.shade.replace(/^(vec[34]|Surface) shade\(/, `$1 ${name}(`));
+    const expr = `${name}(p, n, ${base}${arity >= 5 ? ", " + param + ", glslTime" : ""}${arity === 6 ? ", 0.0" : ""})`;
+    return mode === 3 ? `vec4(${expr}, 0.0)` : expr;
+  }
+  if (all.some((l) => l.info.arity >= 5)) defs.push("uniform float glslTime;");
+  const type = surface ? "Surface" : "vec4";
+  const body = [
+    `${type} glslLayers(vec3 p, vec3 n, vec3 base) {`,
+    `${under?.info.surface ? "Surface" : "vec4"} under = ${under ? call(under, "shade", "glslParams", "base") : "vec4(base, 0.0)"};`,
+  ];
+  let rgb = under ? "glslLayerColour(under.rgb)" : "under.rgb";
+  let h = "glslLayerH(under.w)";
+  let rough = under?.info.surface ? "under.rough" : "roughness";
+  let metal = under?.info.surface ? "under.metal" : "metalness";
+  let glow = under?.info.surface ? "surfaceGlow(under.emission)" : "vec3(0.0)";
+  let alpha =
+    under?.info.surface && !under.mask
+      ? "surfaceUnit(under.coverage, 0.0)"
+      : "1.0";
+  stack.forEach((l, i) => {
+    const suffix = i || "",
+      out = "over" + suffix;
+    const expr = call(
+      l,
+      "glslOverlay" + suffix,
+      "glslOverlayParams" + suffix,
+      rgb,
+    );
+    body.push(`${l.info.surface ? "Surface" : "vec4"} ${out} = ${expr};`);
+    if (l.mask) {
+      const weight = "weight" + suffix,
+        mixed = "mixed" + suffix;
+      body.push(
+        `float ${weight}=surfaceUnit(${out}.coverage, 0.0);`,
+        `vec3 ${mixed}=mix(${rgb}, glslLayerColour(${out}.rgb), ${weight});`,
+      );
+      rgb = mixed;
+      h += ` + ${weight} * glslLayerH(${out}.w)`;
+      rough = `mix(${rough},surfaceUnit(${out}.rough,roughness),${weight})`;
+      metal = `mix(${metal},surfaceUnit(${out}.metal,metalness),${weight})`;
+      glow = `mix(${glow},surfaceGlow(${out}.emission),${weight})`;
+    } else {
+      rgb = out + ".rgb";
+      if (i + 1 < stack.length) rgb = "glslLayerColour(" + rgb + ")";
+      h += " + glslLayerH(" + out + ".w)";
+      if (l.info.surface) {
+        rough = out + ".rough";
+        metal = out + ".metal";
+        glow += " + surfaceGlow(" + out + ".emission)";
+        alpha += " * surfaceUnit(" + out + ".coverage, 0.0)";
+      }
+    }
+  });
+  body.push(`return ${type}(${rgb}, ${h}${surface ? ", " + [glow, rough, metal, alpha].join(", ") : ""});
+}`);
+  const kernel = [...defs, ...body].join("\n");
+  if (height)
+    heights.set(material, {
+      kernel,
+      uniforms,
+      call: "glslLayers(p,n,underlying).w",
+    });
+  // Noise already declares the shared height-to-normal helper.
+  const noise = noiseDrawnOn(material);
+  const head = kernel + (height && !noise ? perturbHeightNormal : "");
   const colour = !height
     ? LAYERS_COLOUR
     : sampled
       ? LAYERS_SAMPLED
       : LAYERS_HEIGHT;
-  const mine = { value: new THREE.Vector4(...(under?.params ?? [0, 0, 0, 0])) };
-  const theirs = { value: new THREE.Vector4(...(over.params ?? [0, 0, 0, 0])) };
-  material.onBeforeCompile = (shader) => {
-    if (five(under)) shader.uniforms.glslParams = mine;
-    if (five(over)) shader.uniforms.glslOverlayParams = theirs;
-    if (five(under) || five(over)) shader.uniforms.glslTime = clock;
+  if (all.some((l) => l.info.arity >= 5)) uniforms.glslTime = clock;
+  const backing = noise
+    ? "noise"
+    : grainOf(material)
+      ? "grain"
+      : textureProjectionOf(material);
+  const chain = backing ? material.onBeforeCompile.bind(material) : undefined;
+  material.onBeforeCompile = (shader, renderer) => {
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>${GLSL_VARYINGS}`)
       .replace(
@@ -534,10 +616,136 @@ export function applyGlslOverlay(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>${GLSL_BUMP}`,
       );
+    // Both callbacks insert code immediately after the same Three chunks.
+    // Insert the backing last so its colour and bump run first.
+    chain?.(shader, renderer);
   };
-  const key = glslOverlayProgram(under?.shade, over.shade);
+  const key =
+    glslOverlayProgram(
+      under?.shade,
+      stack.map((l) => l.shade),
+      stack.map((l) => l.mask),
+      under?.mask,
+    ) + (backing ?? "");
   material.customProgramCacheKey = () => key;
   material.needsUpdate = true;
+}
+
+// The same validated expressions and uniforms drive the visible and shadow
+// vertices. Keep the input position undeformed in every pass, and use the
+// original tangent plane for bump gradients so height isn't applied twice.
+const heights = new WeakMap<
+  THREE.Material,
+  {
+    kernel: string;
+    call: string;
+    uniforms: Record<string, THREE.IUniform>;
+  }
+>();
+export function applyGlslDisplacement(
+  material: THREE.MeshStandardMaterial,
+  limit: number,
+  clock: GlslClock = { value: 0 },
+) {
+  const height = heights.get(material);
+  if (!height)
+    throw Error(
+      "displacement needs a vec4 or Surface shader without shells or cutout",
+    );
+  if (!Number.isFinite(Math.fround(limit)) || Math.fround(limit) <= 0)
+    throw Error("displacement needs a positive finite limit");
+  // Grain's map holds a random lookup table, not an image. Both grain and
+  // noise use fragment derivatives; in vertex passes the base input is the
+  // nominal material tint. Their pattern remains visible to fragment layers.
+  const texture = grainOf(material) ? null : material.map;
+  const projection = textureProjectionOf(material);
+  const uniforms: Record<string, THREE.IUniform> = {
+    ...height.uniforms,
+    glslTime: clock,
+    glslLimit: { value: limit },
+    glslTint: { value: material.color },
+  };
+  if (texture) {
+    uniforms.glslPicture = { value: texture };
+    uniforms.glslUV = { value: texture.matrix };
+  }
+  const sample = !texture
+    ? ""
+    : projection === "triplanar"
+      ? `
+  vec3 f=mix(vec3(1.),vec3(-1.),lessThan(n,vec3(0.)));
+  vec3 w=pow(abs(n),vec3(4.));
+  w/=w.x+w.y+w.z;
+  underlying*=texture2D(glslPicture,vec2(-p.z*f.x,p.y)+.5).rgb*w.x
+    +texture2D(glslPicture,vec2(p.x,-p.z*f.y)+.5).rgb*w.y
+    +texture2D(glslPicture,vec2(p.x*f.z,p.y)+.5).rgb*w.z;`
+      : "underlying*=texture2D(glslPicture,(glslUV*vec3(uv,1.)).xy).rgb;";
+  const header = `
+uniform float glslLimit;
+uniform float roughness;
+uniform float metalness;
+uniform vec3 glslTint;
+${texture ? "uniform sampler2D glslPicture; uniform mat3 glslUV;" : ""}
+${height.kernel}
+`;
+  const shift = `
+{
+  vec3 p=vGlslPosition;
+  vec3 n=dot(vGlslNormal,vGlslNormal)>0.?normalize(vGlslNormal):vec3(0.,0.,1.);
+  vec3 underlying=glslTint;
+  ${sample}
+  float rise=${height.call};
+  if(!isnan(rise)&&!isinf(rise)) transformed+=n*clamp(rise,-glslLimit,glslLimit)/glslFrame;
+}
+`;
+  const depth = new THREE.MeshDepthMaterial();
+  const distance = new THREE.MeshDistanceMaterial();
+  const key =
+    material.customProgramCacheKey() +
+    ":displacement:" +
+    (texture ? (projection ?? "uv") : "none");
+  for (const pass of [material, depth, distance]) {
+    const compile = pass.onBeforeCompile.bind(pass);
+    pass.customProgramCacheKey = () => key;
+    pass.onBeforeCompile = (shader, renderer) => {
+      compile(shader, renderer);
+      Object.assign(shader.uniforms, uniforms);
+      if (pass !== material) {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "$&" + GLSL_VARYINGS)
+          .replace("#include <begin_vertex>", "$&" + GLSL_VERTEX);
+      } else {
+        const original = "\nvarying vec3 vRestView;\n";
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "$&" + original)
+          .replace(
+            GLSL_VERTEX,
+            GLSL_VERTEX +
+              "\nvRestView=(modelViewMatrix*vec4(position,1.)).xyz;\n",
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "$&" + original)
+          .replace(/noiseBumped\(\s*-vViewPosition,/g, "noiseBumped(vRestView,")
+          .replace(
+            "#include <normal_fragment_begin>",
+            `
+#define vViewPosition (-vRestView)
+#include <normal_fragment_begin>
+#undef vViewPosition
+`,
+          );
+      }
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "$&" + header)
+        .replace(GLSL_VERTEX, GLSL_VERTEX + shift);
+    };
+    pass.needsUpdate = true;
+  }
+  shadows.set(material, { depth, distance });
+  material.addEventListener("dispose", () => {
+    depth.dispose();
+    distance.dispose();
+  });
 }
 
 // The same base material can be shared by many meshes. Install one pair of

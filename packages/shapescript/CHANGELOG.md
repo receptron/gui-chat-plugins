@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.47.0
+
+Publish and import reusable materials. Stack up to four overlays on image, noise, grain, GLSL or solid backgrounds. Use Surface masks for local reflectance and signed relief, and opt into GPU vertex displacement with matching shadows and bounded subdivision. CLI renders now report shader compilation errors.
+
 ## 8.46.0
 
 Cache and namespace multiple PNGs per pinned part. Rank streaming tiles by distance weighted by optional priority after reserving visible coverage.

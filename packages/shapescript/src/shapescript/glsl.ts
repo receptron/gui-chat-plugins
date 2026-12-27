@@ -244,7 +244,7 @@ export function validateGlsl(source: string, allowCoverage = false): string {
   const [text, info] = read(source);
   if (info.coverage && !allowCoverage)
     fail(
-      "Surface coverage requires coverageMode blend or cutout in a named shader",
+      "Surface coverage requires coverageMode blend, mask or cutout in a named shader",
     );
   return text;
 }

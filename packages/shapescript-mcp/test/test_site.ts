@@ -2981,7 +2981,10 @@ Lamp {
   assert.equal((await partsIn(env, { query: "generator" })).length, 1);
   const wrongKind = await tool(env, "search_parts", { kind: "scatter" });
   assert.equal(wrongKind.isError, true);
-  assert.match(wordsOf(wrongKind), /"shape", "shader" or "generator"/);
+  assert.match(
+    wordsOf(wrongKind),
+    /"shape", "shader", "material" or "generator"/,
+  );
 
   const inspected = await tool(env, "get_part", { ref });
   assert.equal(inspected.isError, undefined, wordsOf(inspected));
@@ -3973,7 +3976,7 @@ it("says that a glsl function may give a height, and what the height is not", ()
     ),
   );
   assert.match(partHelp, /w is the signed height in the units of p/);
-  assert.match(partHelp, /not opacity, not displacement/);
+  assert.match(partHelp, /lit by its slope by default \(never opacity\)/);
   assert.equal(
     VEC4_SHADE_NEEDS,
     "vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View.",
@@ -6300,4 +6303,89 @@ group {
   const maps = (combined._meta?.shape as { partMaps: Record<string, string> })
     .partMaps;
   assert.equal(new Set(Object.values(maps)).size, 6);
+});
+
+it("publishes separate base and displacement materials, validates kind and pins both for another user", async () => {
+  const { env, db, token } = await member();
+  env.textureStore = memoryStore();
+  const bob = await member(BOB, db);
+  bob.env.textureStore = env.textureStore;
+  const publish = async (
+    name: string,
+    body: string,
+    extra: Record<string, unknown> = {},
+  ) => {
+    const result = await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: name,
+        script: `export define ${name} material {
+ ${body}
+}
+sphere { material ${name} }`,
+        part: { name, kind: "material" },
+        acceptLicense: true,
+        ...extra,
+      },
+      token,
+    );
+    assert.equal(result.isError, undefined, wordsOf(result));
+    return String(result.structuredContent?.partRef);
+  };
+  const bad = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Plain",
+      script: "export define Plain { sphere }\nPlain",
+      part: { name: "Plain", kind: "material" },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(bad.isError, true);
+  assert.match(wordsOf(bad), /part.kind/);
+  const stone = await publish(
+    "WetStone",
+    'roughness .19\n texture "texture.png"',
+    {
+      textures: [
+        {
+          name: "texture.png",
+          data: Buffer.from(
+            await encodePng(new Uint8Array(24).fill(75), 4, 2),
+          ).toString("base64"),
+        },
+      ],
+    },
+  );
+  const shell = await publish(
+    "Shell",
+    "displacement .01\n coverageMode mask\n" +
+      'glsl "Surface shade(vec3 p,vec3 n,vec3 base,vec4 params,float time){return Surface(vec3(.7),.003,vec3(0.0),.73,0.0,smoothstep(.1,.2,p.x));}"',
+  );
+  assert.equal(shell, "Alice_3D/shell@1.0");
+  assert.deepEqual(
+    (await partsIn(env, { kind: "material" })).map((p) => p.ref).sort(),
+    [shell, stone],
+  );
+  const one = await tool(bob.env, "get_part", { ref: shell });
+  assert.equal(one.structuredContent?.kind, "material");
+  assert.equal(one.structuredContent?.shader, "material");
+  assert.match(String(one.structuredContent?.definition), /displacement \.01/);
+  assert.match(String(one.structuredContent?.requires), /8\.47\.0/);
+  const script = `import "${stone}" as Rock
+import "${shell}" as Crust
+sphere {
+ material Rock
+ overlay Crust
+}`;
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Coast", script },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
 });

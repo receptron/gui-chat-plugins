@@ -1,3 +1,4 @@
+import { refineRelief } from "./reliefGeometry";
 import { applyTranslucency } from "./translucency";
 import { speechCue } from "./speechTiming";
 import * as THREE from "three";
@@ -375,6 +376,7 @@ import {
   applyGlsl,
   applyGlslOverlay,
   attachCutoutShadows,
+  applyGlslDisplacement,
   drawShells,
   glslClock,
   glslOverlayProgram,
@@ -959,6 +961,8 @@ const GLSL_OVERLAY_KEY = "glslOverlay";
 /** An `overlay` in force: the named shader's function and its own numbers,
  *  and the line that named it, for what can not be drawn under it. */
 interface OverlayState {
+  mask: boolean;
+  displacement?: number | undefined;
   blend: boolean;
   name: string;
   glsl: string;
@@ -1603,7 +1607,9 @@ type MaterialState = {
   params?: GlslParams | undefined;
   /** A second function over what the material gives (`overlay Name`): the
    *  shape's own, set by its line and by nothing else. Never changed. */
-  overlay?: OverlayState | undefined;
+  overlay?: OverlayState[] | undefined;
+  mask?: boolean | undefined;
+  displacement?: number | undefined;
   /** How the shape bends what is behind it (`refraction ior 1.5 …`). It is
    *  see-through by that, so a preset's opacity is not applied with it. */
   refraction?: Refraction | undefined;
@@ -1777,6 +1783,8 @@ function setNoise(state: MaterialState, noise: Noise | null): void {
 }
 function setGlsl(state: MaterialState, glsl: string | null): void {
   state.glsl = glsl ?? undefined;
+  state.mask = undefined;
+  state.displacement = undefined;
   state.blend = undefined;
   state.cutout = undefined;
   state.shells = undefined;
@@ -1819,9 +1827,15 @@ function materialKey(state: MaterialState): string {
     !!(state.glsl && state.cutout),
     state.glsl && state.shells,
     state.params ?? null,
-    state.overlay
-      ? [state.overlay.glsl, state.overlay.params ?? null, state.overlay.blend]
-      : null,
+    state.mask,
+    state.displacement,
+    state.overlay?.map(({ glsl, params, blend, mask, displacement }) => [
+      glsl,
+      params,
+      blend,
+      mask,
+      displacement,
+    ]),
     state.refraction ?? null,
     state.presetOpacity ?? null,
     state.toon ?? null,
@@ -7323,31 +7337,55 @@ export class Converter {
    *  its own: `MAX_GLSL_PROGRAMS` different ones a model at most, whether or
    *  not they are drawn here. */
   private finishGrains(group: THREE.Group): void {
+    const refine = refineRelief((message) => this.warn(message));
     const shells: THREE.Mesh[] = [];
     let noise: THREE.Texture | undefined;
     const programs = new Set<string>();
     group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
+      const limits = materialsOf(mesh).some((m) => m.userData.reliefLimit);
+      if (this.drawsAllTextures && limits) refine(mesh);
       for (const material of materialsOf(mesh)) {
         const cutout = material.userData[CUTOUT_KEY] === true;
         if (cutout) Reflect.deleteProperty(material.userData, CUTOUT_KEY);
         const glsl = material.userData[GLSL_KEY] as string | undefined;
         const overlay = material.userData[GLSL_OVERLAY_KEY] as
-          OverlayState | undefined;
+          OverlayState[] | undefined;
+        // Install the underlying procedural material first. Its texture (for
+        // grain) and shader hooks must be in place before attaching overlays.
+        const shaded = material as THREE.MeshStandardMaterial;
+        const surface = material.userData[NOISE_KEY] as Noise | undefined;
+        if (surface !== undefined) {
+          Reflect.deleteProperty(material.userData, NOISE_KEY);
+          if (!shaded.map) applyNoise(shaded, surface, this.drawsAllTextures);
+        }
+        const grain = material.userData[GRAIN_KEY] as Grain | undefined;
+        if (grain !== undefined) {
+          Reflect.deleteProperty(material.userData, GRAIN_KEY);
+          if (!shaded.map) {
+            if (this.drawsAllTextures)
+              applyGrain(shaded, (noise ??= grainNoiseTexture()), grain);
+            else noteGrain(shaded, grain);
+          }
+        }
         if (glsl !== undefined || overlay) {
           const params = material.userData[GLSL_PARAMS_KEY] as
             GlslParams | undefined;
           Reflect.deleteProperty(material.userData, GLSL_KEY);
           Reflect.deleteProperty(material.userData, GLSL_PARAMS_KEY);
           Reflect.deleteProperty(material.userData, GLSL_OVERLAY_KEY);
-          const shaded = material as THREE.MeshStandardMaterial;
-          if (!shaded.map) {
+          if (!shaded.map || overlay) {
             // A function with an overlay is another program than the
             // function alone, and one for each overlay.
             const up = material.userData.glslShells?.[2] === true;
             const program = overlay
-              ? glslOverlayProgram(glsl, overlay.glsl)
+              ? glslOverlayProgram(
+                  glsl,
+                  overlay.map((o) => o.glsl),
+                  overlay.map((o) => o.mask),
+                  !!material.userData.surfaceMaskBase,
+                )
               : cutout
                 ? (up ? "up:" : "cutout:") + glsl
                 : (glsl ?? "");
@@ -7357,7 +7395,14 @@ export class Converter {
               if (grow) this.glslReadsTime ||= growUsesTime(grow);
             }
             if (material.userData.glslShells) programs.add("shells:" + program);
-            if (programs.add(program).size > MAX_GLSL_PROGRAMS)
+            const backing = surface ? "noise:" : grain ? "grain:" : "";
+            if (
+              programs.add(
+                backing +
+                  (material.userData.reliefLimit ? "displaced:" : "") +
+                  program,
+              ).size > MAX_GLSL_PROGRAMS
+            )
               throw new ShapeScriptLimitError(
                 `\`glsl\`: a model has ${MAX_GLSL_PROGRAMS} different functions at most, each a shader of its own (and each with an \`overlay\` one more) — give shapes that are drawn alike the same one`,
               );
@@ -7365,12 +7410,22 @@ export class Converter {
             // The time is the model's own: one for all of its materials.
             if (overlay) {
               const base =
-                glsl === undefined ? undefined : { source: glsl, params };
-              const over = { source: overlay.glsl, params: overlay.params };
+                glsl === undefined
+                  ? undefined
+                  : {
+                      source: glsl,
+                      params,
+                      mask: !!material.userData.surfaceMaskBase,
+                    };
+              const over = overlay.map((o) => ({
+                source: o.glsl,
+                params: o.params,
+                mask: o.mask,
+              }));
               if (this.drawsAllTextures)
                 applyGlslOverlay(shaded, base, over, glslClock(group));
               else noteGlslOverlay(shaded, base, over);
-              this.glslReadsTime ||= glslInfo(overlay.glsl).time;
+              this.glslReadsTime ||= overlay.some((o) => glslInfo(o.glsl).time);
             } else if (glsl !== undefined) {
               if (this.drawsAllTextures)
                 applyGlsl(
@@ -7381,33 +7436,21 @@ export class Converter {
                   cutout,
                   undefined,
                   up,
+                  !!material.userData.surfaceMaskBase,
                 );
               else noteGlsl(shaded, glsl, params);
             }
+            if (this.drawsAllTextures && material.userData.reliefLimit)
+              applyGlslDisplacement(
+                shaded,
+                material.userData.reliefLimit,
+                glslClock(group),
+              );
             if (glsl !== undefined) this.glslReadsTime ||= glslInfo(glsl).time;
           }
         }
         attachCutoutShadows(mesh, material);
         if (material.userData.glslShells) shells.push(mesh);
-        const surface = material.userData[NOISE_KEY] as Noise | undefined;
-        if (surface !== undefined) {
-          Reflect.deleteProperty(material.userData, NOISE_KEY);
-          const noisy = material as THREE.MeshStandardMaterial;
-          // The noise is the material's either way (`noiseOf`); it is drawn
-          // unless a picture was put there or nothing is to be drawn.
-          if (!noisy.map) applyNoise(noisy, surface, this.drawsAllTextures);
-        }
-        const grain = material.userData[GRAIN_KEY] as Grain | undefined;
-        if (grain === undefined) continue;
-        Reflect.deleteProperty(material.userData, GRAIN_KEY);
-        const standard = material as THREE.MeshStandardMaterial;
-        if (standard.map) continue;
-        if (!this.drawsAllTextures) {
-          // Its own all the same (`grainAskedOf`), as a noise is.
-          noteGrain(standard, grain);
-          continue;
-        }
-        applyGrain(standard, (noise ??= grainNoiseTexture()), grain);
       }
     });
     drawShells(shells, group, this.drawsAllTextures, (message) =>
@@ -7457,6 +7500,8 @@ export class Converter {
     // shape before set of them is not this shape's.
     if (material.glsl !== undefined) {
       setGlsl(state, material.glsl);
+      state.displacement = material.displacement;
+      state.mask = material.coverageMode === "mask";
       state.blend = material.coverageMode === "blend";
       state.cutout = material.coverageMode === "cutout";
       if (material.shells)
@@ -7504,6 +7549,7 @@ export class Converter {
    *  its own numbers, whatever else the shader says: the surface under it
    *  stays the shape's. */
   private applyOverlay(state: MaterialState, spec: OverlaySpec): void {
+    if (spec.previous) this.applyOverlay(state, spec.previous);
     const { name, line } = spec;
     if (name === null) {
       state.overlay = undefined;
@@ -7538,33 +7584,26 @@ export class Converter {
         "A cutout shader must be the base material, not an overlay",
         spec,
       );
-    state.overlay = {
-      name,
-      glsl,
-      params,
-      line,
-      blend: coverageMode === "blend",
-    };
+    state.overlay = [
+      ...(state.overlay ?? []),
+      {
+        mask: coverageMode === "mask",
+        displacement: value.displacement,
+        name,
+        glsl,
+        params,
+        line,
+        blend: coverageMode === "blend",
+      },
+    ];
   }
 
-  /** What an overlay can not be laid over, said at the overlay's line: it
-   *  is called with a `glsl` function's result or a plain colour. */
+  /** Vertex-painted geometry owns its colour independently of the material. */
   private refuseOverlayOver(state: MaterialState, vertexColors: boolean): void {
-    const { overlay } = state;
-    if (!overlay) return;
-    const under =
-      state.texture !== undefined
-        ? "a `texture`"
-        : state.grain
-          ? "a `grain` (a wood)"
-          : state.noise
-            ? "a `noise`"
-            : vertexColors
-              ? "a shape with colours of its own at each point"
-              : undefined;
-    if (under)
+    const overlay = state.overlay?.[0];
+    if (overlay && vertexColors)
       throw paramsError(
-        `\`overlay ${overlay.name}\` can not be laid over ${under}: its base is a \`glsl\` function's colour or a plain colour — give the shape a \`material\` that has a \`glsl\`, or a \`color\`, or end it with \`overlay none\``,
+        `\`overlay ${overlay.name}\` can not be laid over a shape with colours of its own at each point — remove the vertex colours or end with \`overlay none\``,
         overlay,
       );
   }
@@ -7605,6 +7644,20 @@ export class Converter {
     vertexColors: boolean,
   ): THREE.Material {
     this.refuseOverlayOver(state, vertexColors);
+    const limit =
+      (state.glsl && !state.texture ? (state.displacement ?? 0) : 0) +
+      (state.overlay ?? []).reduce((n, o) => n + (o.displacement ?? 0), 0);
+    if (
+      limit &&
+      (refraction ||
+        vertexColors ||
+        state.toon ||
+        state.surface?.displacementmap ||
+        !Number.isFinite(Math.fround(limit)))
+    )
+      throw Error(
+        "displacement requires a finite combined limit and a lit surface without vertex colours, refraction, toon or displacementMap",
+      );
     const cutout = !!(state.glsl && state.cutout);
     if (
       cutout &&
@@ -7626,7 +7679,7 @@ export class Converter {
     );
     const blend =
       this.drawsAllTextures &&
-      (state.overlay?.blend ||
+      (state.overlay?.some((o) => o.blend) ||
         (state.glsl && state.blend && !state.texture && !vertexColors));
     const parameters: THREE.MeshStandardMaterialParameters = {
       // Vertex colours multiply the material colour, so a coloured mesh keeps its own.
@@ -7671,6 +7724,8 @@ export class Converter {
         vertexColors
           ? {}
           : { [GLSL_KEY]: state.glsl, [GLSL_PARAMS_KEY]: state.params }),
+        ...(limit ? { reliefLimit: limit } : {}),
+        ...(state.mask && state.glsl ? { surfaceMaskBase: true } : {}),
         ...(state.overlay ? { [GLSL_OVERLAY_KEY]: state.overlay } : {}),
         ...(state.toon === undefined || refraction
           ? {}

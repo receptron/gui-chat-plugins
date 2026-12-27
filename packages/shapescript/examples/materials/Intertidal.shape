@@ -1,0 +1,70 @@
+// 1 unit = 1 m. Use each export independently as a material part.
+export define WetRock material {
+ color .055 .105 .11
+ roughness .26
+ displacement .002
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+  vec3 q = p * 185.0;
+  vec3 a = sin(q + 1.15*sin(q.yzx*.73 + q.zxy*.83));
+  vec3 b = sin(2.7*q + 1.6*sin(4.1*q.yzx+q.zxy)+a);
+  float stone = dot(a,vec3(.20,.18,.13))+dot(b,vec3(.09,.07,.045));
+  float vein = 1.0-smoothstep(.0,.095,abs(a.y-.57*a.x+.09*b.x));
+  return vec4(base*(1.0+stone)+vec3(.12,.115,.09)*vein,.0013*stone);
+ }"
+}
+export define Moss material {
+ coverageMode mask
+ displacement .0015
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec3 q = 184.0 * p;
+  vec3 a = sin(q+sin(q.yzx+q.zxy));
+  vec3 b = sin(q*10.0+1.5*sin(13.0*q.zxy+2.0*q.yzx));
+  float f = dot(a,vec3(.4,.35,.2))+.14*b.y+.17*b.x;
+  float mask = smoothstep(.05,.32,f);
+  return Surface(vec3(.12,.235,.034)*(.9+.22*b.z+.22*b.y),.0009+.00035*b.x,vec3(0.0),.94,.0,mask);
+ }"
+}
+export define Barnacles material {
+ coverageMode mask
+ displacement .009
+ params 83 .0058 .74 .86
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  vec2 q = params.x * vec2(.94*p.x+.34*p.y,.94*p.y-.34*p.x);
+  vec2 id = floor(q);
+  vec4 r = fract(sin(dot(id, vec2(12.9898,78.233))+vec4(.1,1.37,1.91,2.73))*431.13);
+  float rad = .14+.31*r.y;
+  vec2 v = (fract(q)-rad-(1.0-2.0*rad)*r.zw)/rad;
+  float a = atan(v.y/(v.x+.00001))+6.0*r.x;
+  float rib = cos(24.0*a+sin(6.0*a));
+  float d = length(v)*(1.1+.07*cos(6.0*a)+.04*rib);
+  float mask = (1.0-smoothstep(.92,1.0,d))*step(r.x,params.w)*(1.0-smoothstep(.90,1.0,max(abs(p.x)*20.0,abs(p.y)*40.0)));
+  float hole = 1.0-smoothstep(.21,.38,d);
+  float wall = min(1.0,max(0.0,1.55-1.55*d))*(1.0-.68*hole);
+  float groove = .8+.14*rib-.17*smoothstep(.86,1.0,cos(6.0*a));
+  vec3 dye = vec3(.72,.49+.16*r.z,.33+.28*r.z)*groove*(.56+.5*wall)*(1.0-.86*hole);
+  return Surface(dye,params.y*rad*2.0*wall,vec3(0.0),params.z,0.0,mask);
+ }"
+}
+background .024 .047 .055
+camera {
+ position 0 -.098 .087
+ target 0 0 .002
+ fov .178
+}
+light { color .77 .87 1 .95 }
+light {
+ position -.11 .09 .085
+ target 0 0 0
+ spread .22
+ color 1 .88 .72 1.85
+ shadow { size 2048 }
+}
+parametric {
+ range u -.05 .05
+ range v -.025 .025
+ segments 12 6
+ point u v 0
+ material WetRock
+ overlay Moss
+ overlay Barnacles
+}

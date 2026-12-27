@@ -212,7 +212,7 @@ describe("the handshake", () => {
     ) as { version: string };
     assert.equal(SERVER_VERSION, manifest.version);
     // The widget cache key is independent of the server release.
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r47.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r48.html");
     const view = readFileSync(
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
@@ -416,7 +416,7 @@ describe("the tools", () => {
     assert.match(detail, /Surfaces \/ glsl — /);
     // The reference's own line follows: what `w` is, and what it is not.
     assert.match(detail, /signed height in p's units/);
-    assert.match(detail, /not an opacity and moves nothing/);
+    assert.match(detail, /not an opacity/);
     // And what reads one: an older CLI or View refuses it at its line.
     assert.ok(
       detail.includes(
@@ -1146,8 +1146,11 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r47.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r48.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r47.html",
+      "ui://shapescript/view-0.18.0-r46.html",
+      "ui://shapescript/view-0.18.0-r45.html",
       "ui://shapescript/view-0.18.0-r44.html",
       "ui://shapescript/view-0.18.0-r43.html",
       "ui://shapescript/view-0.18.0-r42.html",

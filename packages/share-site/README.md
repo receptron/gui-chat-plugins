@@ -51,13 +51,13 @@ On `share.mulmocast.com`:
 
 ### The part catalog: `/api/mulmo3d/parts`
 
-`GET /api/mulmo3d/parts` is the reusable parts (shapes and shaders) for a reader that is not an MCP
+`GET /api/mulmo3d/parts` is the reusable parts (shapes, generators, materials and shaders) for a reader that is not an MCP
 host, the Mulmo3D CLI for one: no sign-in, read only, JSON.
 
-| Address                                                 | What                                                       |
-| ------------------------------------------------------- | ---------------------------------------------------------- |
-| `GET /api/mulmo3d/parts?query=…&kind=shader&category=…` | `{ parts }`: what `search_parts` answers (each optional)   |
-| `GET /api/mulmo3d/parts?ref=author%2Fslug%401.0`        | That exact version, flat, with `block` and maybe `texture` |
+| Address                                                   | What                                                       |
+| --------------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /api/mulmo3d/parts?query=…&kind=material&category=…` | `{ parts }`: what `search_parts` answers (each optional)   |
+| `GET /api/mulmo3d/parts?ref=author%2Fslug%401.0`          | That exact version, flat, with `block` and maybe `texture` |
 
 `texture` is there for a textured part only, as `data:image/png;base64,…`. A mistake is
 `{ "error": "…" }` (400 for what was asked, 404 for a part that is not available). It is

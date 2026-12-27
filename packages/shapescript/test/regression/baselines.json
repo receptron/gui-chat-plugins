@@ -82,6 +82,11 @@
       "sha256": "7c37f7d4811d3ce06494e0337d851bd9e052a3f729399278145ae3938bf8029f",
       "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
     },
+    "materials/Intertidal": {
+      "times": [0],
+      "sha256": "fd03e66239467be3114d31f09c6797bb4cda90e1e06046fde28eed91abc06e09",
+      "tolerance": { "meanAbsoluteError": 0.01, "changedFraction": 0.02 }
+    },
     "overlays/overlays": {
       "times": [0, 2.6667, 5.3333, 8],
       "sha256": "3afc960a6f1c383cf64b6d90ac8dd8589ecfd02432b479a31c3675f26ca1ba30",

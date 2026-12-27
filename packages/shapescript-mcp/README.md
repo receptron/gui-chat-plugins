@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r47 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r48 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -1540,7 +1540,7 @@ A reader that is not an MCP host, the Mulmo3D CLI for one, reads the same
 catalog with a plain `GET`. A site answers `PARTS_API` (`/api/mulmo3d/parts`)
 with `partsCatalog(request, { db, textureStore })`, which needs no sign-in:
 
-- `?query=…&kind=shape|shader&category=…` (each optional, at most 200
+- `?query=…&kind=shape|shader|material|generator&category=…` (each optional, at most 200
   characters) answers `{ "parts": [...] }`: the entries `search_parts`
   answers, up to 20 current versions.
 - `?ref=author%2Fslug%401.0` answers one part flat: the fields `get_part`
@@ -1569,7 +1569,7 @@ afterwards, so the import line stays in the `.shape` file; the CLI's skill and
 help name its commands to search and fetch. Such a deployment should answer
 `PARTS_API`.
 
-`search_parts` and `get_part` answer each part with `kind` (`"shape"` or
+`search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"` or
 `"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
 `"particles"`, `"water"` or `"clouds"`). `search_parts` takes an optional
 `kind` to find only one of them, and the subtype is among the words a `query`
@@ -1607,11 +1607,43 @@ a street and a park made from one such definition.
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart, with
 what each is in `shaderTypes` (`{"Spray": "particles"}`): the dialog says
-particles, water and clouds by name, and "shader" of a material, an aurora or
+materials, particles, water and clouds by name, and "shader" of an aurora or
 a name it has no type for (a server from before sends none). As with
 any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first
 work's.
+
+### Material parts (View r48)
+
+To list an independent surface, use `export define WetStone material { ... }`
+and show it on a shape with `material WetStone`. After the author consents,
+pass `part: {name: "WetStone", kind: "material"}` on `share_shapescript`.
+The View offers the same choice. A shape or an effect cannot be published
+as a material. Omit the kind for legacy inference. Search with
+`kind: "material"` to include earlier surface shaders and exclude sky and
+particle effects. The broader `kind: "shader"` includes both generations.
+Use the exact versions returned by the catalog. For example, given an
+image-backed base and a compatible GLSL overlay, a scene can use
+
+```shapescript
+import "artist/wet-stone@1.0" as Stone
+import "artist/shell@1.0" as Shell
+sphere {
+  material Stone
+  overlay Shell
+}
+```
+
+The two exports keep separate defaults and versions. In 8.47.0 or later,
+add up to four `overlay` lines over a solid colour, image, noise, grain or GLSL material.
+Each GLSL layer sees the previous colour. With `coverageMode mask`, a
+`Surface` layer mixes colour, relief, emission, roughness and metallicity
+while preserving the opacity of the backing. Set `displacement .01` in
+a material to move vertices. The signed relief is limited by the sum of
+the declared bounds. Use a dense mesh to show detail in silhouettes and
+cast shadows. See `get_feature` with `name: "glsl overlay"` for a complete
+example. The catalog stores its definition.
+Rendering runs in the View or local CLI.
 
 ### Textured parts (View r47)
 
