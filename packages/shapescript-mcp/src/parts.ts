@@ -188,6 +188,8 @@ type Part = {
 export const PARTS_API = "/api/mulmo3d/parts";
 
 type LevelSlice = {
+  /** End of shared local mesh declarations inside the outer block. */
+  prefixEnd?: number;
   start: number;
   end: number;
   until?: number;
@@ -202,8 +204,9 @@ type PublishedLod = {
 /** Offsets into the published block, not a second copy of the geometry.
  * The AST already identified one outer lod. Ignore braces in literals and
  * comments (including nested block comments) when slicing its direct levels. */
-function ranges(block: string) {
-  const result: { start: number; end: number }[] = [];
+function ranges(block: string, definitions: number) {
+  let prefixEnd = 0;
+  const result: Pick<LevelSlice, "start" | "end" | "prefixEnd">[] = [];
   let depth = 0,
     start = 0,
     comments = 0;
@@ -227,14 +230,28 @@ function ranges(block: string) {
     } else if (block[i] === '"') {
       while (++i < block.length && block[i] !== '"') if (block[i] === "\\") i++;
     } else if (block[i] === "{") {
-      if (++depth === 3) start = i;
-    } else if (block[i] === "}" && depth-- === 3)
-      result.push({ start, end: i + 1 });
+      if (++depth === 3 && !definitions) start = i;
+    } else if (block[i] === "}") {
+      if (depth === 2 && definitions) {
+        definitions--;
+        prefixEnd = i + 1;
+      } else if (depth === 3 && !definitions) {
+        result.push({ start, end: i + 1, ...(prefixEnd ? { prefixEnd } : {}) });
+      }
+      depth--;
+    }
   }
   return result;
 }
 
 export function levelSource(block: string, level: LevelSlice) {
+  if (level.prefixEnd)
+    return (
+      "group " +
+      block.slice(0, level.prefixEnd) +
+      "\n" +
+      block.slice(level.start + 1, level.end)
+    );
   return "group " + block.slice(level.start, level.end);
 }
 
@@ -288,19 +305,29 @@ export function meshMetadata(
 
 // Optional publication-time optimization only. If an alternative depends on
 // caller state, randomness, motion or other assets, retain ordinary imports.
-function lodMetadata(
+export function lodMetadata(
   block: string,
   allowed: ReadonlySet<string>,
   body?: SceneNode[],
 ): PublishedLod | undefined {
-  const lod = body?.[0];
+  const lod = body?.at(-1);
   if (
     lod?.type !== "lod" ||
-    body?.length !== 1 ||
+    !body ||
+    body
+      .slice(0, -1)
+      .some(
+        (node) =>
+          node.type !== "define" ||
+          node.options?.length ||
+          node.body?.length !== 1 ||
+          node.body[0]?.type !== "mesh" ||
+          !node.body[0].indexed,
+      ) ||
     /\b(?:rnd|terrain|grass|animate|scatter)\b/.test(block)
   )
     return;
-  const slices = ranges(block);
+  const slices = ranges(block, body.length - 1);
   if (slices.length !== lod.children.length) return;
   const levels: LevelSlice[] = [];
   const box = new Box3();
