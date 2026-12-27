@@ -1,6 +1,6 @@
 {
   "name": "@gui-chat-plugin/mcp-site",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "What a site around an MCP server stands on: sign-in with X, the OAuth authorization server an assistant's host signs somebody in through, and stateless JSON-RPC over HTTP. Functions from a Request to a Response, for Cloudflare Workers or anywhere else.",
   "type": "module",
   "main": "./dist/index.js",

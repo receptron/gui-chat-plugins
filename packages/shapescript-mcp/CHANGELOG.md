@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.1
+
+Publish streaming scenes from pinned imports or drafts without copying level textures. Revalidate public dependencies on every open.
+
 ## 0.37.0
 
 View r52 adds depth-aware clouds and volumes in Mulmo3D 8.51.0. Publish a volume as a reusable shader, search by subtype and override its fields on pinned imports. Rendering stays on the client.
