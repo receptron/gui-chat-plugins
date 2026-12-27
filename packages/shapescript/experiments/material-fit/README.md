@@ -22,3 +22,11 @@ For the distance experiment the same 64-pixel patch shifts horizontally by 1/8 p
 - Filtering at 64 pixels reduced static mean absolute error from 17.56 to 8.11 and frame-delta error from 20.77 to 3.17 on a 0–255 scale.
 
 These are in-sample scores for one image. A close score can hide unnatural grooves and missing detail. This template assumes vertical grain on XY and may stretch on other surfaces. It guesses height and roughness. It cannot recover real depth, scale or species from a photograph. The experiment is separate from the CLI, MCP, and shipped renderer.
+
+## Edge-on comparison
+
+Run `node profile.mjs /tmp/new-bark-run/scores.json /tmp/new-bark-profile` here and open the new index.html. Requires esbuild, Chromium WebGL2 and EXT_color_buffer_float. The page embeds 21 local renders. Only the two faces visible during the orthographic sweep are modeled.
+
+The normal-only path uses the engine's applyGlsl. The experimental path evaluates the same bark height into a floating-point target, samples it at grid vertices, computes normals and draws the surface with the bump term zeroed to avoid double counting. The plain cut face follows the displaced edge. Lighting and projection are fixed across variants. No shadow map is used.
+
+Assuming a one-metre patch, this tests a 100 by 50 mm crop with a 12 mm backing. Read the top silhouette at the first pixel of at least 50% opacity in each central column before JPEG compression. At 90 degrees the silhouette is an envelope of visible ridges, not the cross section of one row. The coarse comparison subsamples the same heights on a 160 by 80 grid. Edge agreement alone does not measure normal accuracy or performance.
