@@ -1,3 +1,5 @@
+import { compositeSurface } from "./surface-layers.mjs";
+import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import * as T from "three";
 import { filteredSurface } from "./filtered-surface.mjs";
 
@@ -37,20 +39,36 @@ function colony() {
   return shells;
 }
 const shells = colony();
-const data = new Float32Array(4 * (nx + 1) * (ny + 1));
+const field = new ImprovedNoise();
+const mask = new Float32Array((nx + 1) * (ny + 1));
+const base = new Float32Array(mask.length * 4),
+  layer = new Float32Array(base.length);
 for (let j = 0; j <= ny; j++)
   for (let i = 0; i <= nx; i++) {
     const x = width * (i / nx - 0.5),
       y = height * (0.5 - j / ny),
       idx = 4 * (j * (nx + 1) + i);
-    const stone =
-      0.46 +
-      0.15 * sin(0.57 * x + sin(0.4 * y)) +
-      0.12 * cos(y + 0.26 * x) +
-      0.065 * sin(3 * x + 2 * cos(4 * y)) +
-      0.04 * cos(7 * y + 3 * x);
-    let z = 0,
-      rgb = [0.085 * stone, 0.125 * stone, 0.13 * stone];
+    const broad = field.noise(0.09 * x, 0.13 * y, 2.4);
+    const grain = field.noise(0.42 * x, 0.65 * y, 5.3);
+    const fine = field.noise(1.8 * x, 2.1 * y, 8.2);
+    const vein =
+      1 -
+      smooth(
+        0.015,
+        0.06,
+        abs(field.noise(0.05 * x, 0.12 * y, 1.3) + 0.15 * grain + 0.045 * fine),
+      );
+    const rock = max(0.08, 1 + 0.96 * broad + 0.36 * grain + 0.11 * fine);
+    base.set(
+      [
+        0.001 * rock,
+        0.069 * rock + 0.14 * vein,
+        0.113 * rock + 0.15 * vein,
+        0.118 * rock + 0.129 * vein,
+      ],
+      idx,
+    );
+    let z = 0;
     for (const s of shells) {
       const u = (x - s.x) / s.r,
         v = (y - s.y) / s.r;
@@ -60,13 +78,14 @@ for (let j = 0; j <= ny; j++)
         rib = cos(36 * a + sin(6 * a));
       const d =
         hypot(u, v) * (1 + 0.065 * plate + 0.035 * sin(5 * a) + 0.014 * rib);
-      const outer = smooth(1.04, 0.94, d) * max(0, 1.65 - 1.63 * d);
+      const cover = smooth(1.04, 0.94, d);
+      const outer = max(0, 1.7 - 1.63 * d);
       const lip = 0.99 + 0.065 * cos(6 * a) + 0.041 * sin(3 * a);
       const wall =
         min(outer, lip) *
         (0.29 + 0.71 * smooth(0.235, 0.36, d)) *
         (1 + 0.023 * rib - 0.09 * smooth(0.83, 1, plate));
-      const rise = wall * s.h;
+      const rise = cover * wall * s.h;
       if (rise <= z) continue;
       z = rise;
       const groove =
@@ -80,19 +99,56 @@ for (let j = 0; j <= ny; j++)
       const gain =
         groove *
         (aperture + (1 - aperture) * smooth(0.26, 0.36, d)) *
-        (0.58 + 0.52 * wall + 0.15 * stone);
-      rgb = [0.87, 0.62 + 0.18 * tint, 0.47 + 0.28 * tint].map((c) => c * gain);
+        (0.65 + 0.52 * wall);
+      mask[idx / 4] = cover;
+      layer.set(
+        [
+          0.001 * wall * s.h,
+          0.87 * gain,
+          (0.62 + 0.18 * tint) * gain,
+          (0.47 + 0.28 * tint) * gain,
+        ],
+        idx,
+      );
     }
-    data.set([0.001 * (stone + z), ...rgb], idx);
   }
-const skin = filteredSurface(
-  { roughness: 0.74, coat: 0.04, coatRoughness: 0.5 },
-  data,
-  nx,
-  ny,
-  0.1,
-  0.05,
-);
+let data, photo;
+function compose() {
+  const { samples, finish } = compositeSurface(
+    base,
+    layer,
+    el("shells").checked ? mask : null,
+    el("wet").checked,
+    photo,
+  );
+  data = samples;
+  const skin = filteredSurface(
+    { roughness: 1, coat: 1, coatRoughness: 0.24 },
+    data,
+    nx,
+    ny,
+    0.1,
+    0.05,
+  );
+  // Unlike the bottom-first normal map the finish buffer has its top row first.
+  const map = new T.DataTexture(finish, nx + 1, ny + 1);
+  map.flipY = true;
+  map.generateMipmaps = true;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.magFilter = T.LinearFilter;
+  map.anisotropy = 4;
+  map.offset.copy(skin.map.offset);
+  map.repeat.copy(skin.map.repeat);
+  map.needsUpdate = true;
+  skin.clearcoatMap = skin.roughnessMap = skin.specularIntensityMap = map;
+  const old = surface.material;
+  old.map?.dispose();
+  old.normalMap?.dispose();
+  old.roughnessMap?.dispose();
+  old.dispose();
+  surface.material = skin;
+  rebuild();
+}
 const scene = new T.Scene(),
   camera = new T.OrthographicCamera(-0.055, 0.055, 0.033, -0.033, 0.01, 2);
 const renderer = new T.WebGLRenderer({
@@ -123,7 +179,7 @@ const block = new T.Mesh(
 );
 block.position.z = -0.00451;
 scene.add(block);
-const surface = new T.Mesh(new T.PlaneGeometry(), skin);
+const surface = new T.Mesh(new T.PlaneGeometry());
 surface.castShadow = surface.receiveShadow = true;
 scene.add(surface);
 const el = (id) => document.getElementById(id);
@@ -145,6 +201,7 @@ function rebuild() {
         ],
       );
   }
+  g.computeVertexNormals();
   edge.geometry.dispose();
   const face = (edge.geometry = new T.PlaneGeometry(0.1, 0.01, cols, 1));
   for (let i = 0; i <= cols; i++) {
@@ -159,7 +216,7 @@ function rebuild() {
   }
   face.computeVertexNormals();
   el("stats").textContent =
-    shells.length +
+    (el("shells").checked ? shells.length : 0) +
     " 個体　／　表面 " +
     (2 * cols * rows).toLocaleString() +
     " 三角形";
@@ -173,15 +230,50 @@ function draw() {
   camera.lookAt(0, 0, 0);
   camera.zoom = +el("zoom").value;
   camera.updateProjectionMatrix();
-  light.position.set(+el("sun").value, -0.055, 0.089);
+  light.position.set(+el("sun").value, 0.074, 0.089);
+  surface.castShadow = el("shadows").checked;
   el("deg").textContent = angle + "°";
   renderer.render(scene, camera);
 }
 el("grid").onchange = rebuild;
-for (const input of document.querySelectorAll("input")) input.oninput = draw;
+for (const input of document.querySelectorAll('input[type="range"]'))
+  input.oninput = draw;
 for (const button of document.querySelectorAll("button"))
   button.onclick = () => {
     el("angle").value = button.value;
     draw();
   };
-rebuild();
+for (const id of ["wet", "shells"]) el(id).onchange = compose;
+el("shadows").onchange = draw;
+el("photo").onchange = async () => {
+  const file = el("photo").files[0];
+  if (!file) return;
+  try {
+    const img = await createImageBitmap(file);
+    const c = document.createElement("canvas");
+    c.width = nx + 1;
+    c.height = ny + 1;
+    const ctx = c.getContext("2d");
+    const scale = max(c.width / img.width, c.height / img.height);
+    ctx.drawImage(
+      img,
+      (c.width - img.width * scale) / 2,
+      (c.height - img.height * scale) / 2,
+      img.width * scale,
+      img.height * scale,
+    );
+    img.close();
+    if (el("photo").files[0] !== file) return;
+    photo = ctx.getImageData(0, 0, c.width, c.height).data;
+    compose();
+  } catch {
+    el("photo").value = "";
+    alert("画像を読み込めませんでした。");
+  }
+};
+el("reset").onclick = () => {
+  photo = undefined;
+  el("photo").value = "";
+  compose();
+};
+compose();

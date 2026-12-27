@@ -54,3 +54,5 @@ The benchmark measures the revised versions, excludes bake time and includes the
 ## Barnacle colony
 
 Run `node barnacle-page.mjs /tmp/barnacles.html` from this directory with workspace dependencies installed. Open the standalone file in a WebGL2 browser. A fixed seed places 84 synthetic shells on a 100 × 50 mm stone sample. Switch between a flat normal-mapped plane and four mesh resolutions. All use the same filtered height and color samples. Move the light to compare cast shadows. Triangle counts exclude the backing and cut edge. The opening is a depression, so this representation cannot model overhangs or a hollow shell. This experiment runs locally and does not change the published renderer.
+
+The shell coverage blends pigment, roughness, specular intensity and clearcoat. Masked shell height adds to the rock height before filtering and displacement. The displaced triangles cast and receive directional shadows. Select a local image to replace the rock pigment (center crop, alpha over the rock), retaining its relief. No image leaves the browser. Run `node --test surface-layers.test.mjs` and `node barnacle-page.test.mjs /tmp/barnacles.html` after building.

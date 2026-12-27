@@ -45,7 +45,7 @@
       display: block;
       border-radius: 12px;
     }
-    input {
+    input[type="range"] {
       accent-color: #8cddd1;
       vertical-align: middle;
       width: 120px;
@@ -55,8 +55,8 @@
       font-size: 14px;
     }
   </style>
-  <small>MULMO3D　/　MATERIAL STUDY　05</small>
-  <h1>潮間帯のフジツボ</h1>
+  <small>MULMO3D　/　MATERIAL STUDY　06</small>
+  <h1>濡れた岩とフジツボ</h1>
   <nav>
     <select id="grid" aria-label="表面の分割">
       <option value="0">平面 ＋ 法線</option>
@@ -68,8 +68,18 @@
     <button value="0">正面</button><button value="65">斜め</button
     ><button value="90">真横</button>
     <label
-      >角度 <input type="range" min="0" max="90" value="65" id="angle" /></label
+      >角度 <input type="range" min="0" max="90" value="48" id="angle" /></label
     ><output id="deg"></output>
+  </nav>
+  <nav>
+    <label><input type="checkbox" id="shells" checked /> フジツボ</label>
+    <label><input type="checkbox" id="wet" checked /> 濡れた岩</label>
+    <label><input type="checkbox" id="shadows" checked /> 投影</label>
+    <label
+      >下地の画像
+      <input type="file" id="photo" accept="image/png,image/jpeg,image/webp"
+    /></label>
+    <button id="reset">岩の色に戻す</button>
   </nav>
   <main></main>
   <nav>
@@ -98,7 +108,7 @@
   </nav>
   <p>
     100 × 50 mm
-    の岩片を想定。真横で平面と立体を切り替えると、殻の輪郭が比較できます。正面では光を左右に動かして、殻が隣に落とす影を確認できます。殻の口は高さ場のくぼみで表現しています。
+    の岩片を想定。画像を選ぶと岩の色だけを差し替えます。画像はローカルで処理します。真横で平面と立体を切り替えると、殻の輪郭が比較できます。正面では光を左右に動かして、殻が隣に落とす影を確認できます。殻の口は高さ場のくぼみで表現しています。
   </p>
   <script type="module" src="./barnacles.mjs"></script>
 </html>
