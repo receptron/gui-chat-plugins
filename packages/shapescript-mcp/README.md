@@ -117,13 +117,15 @@ When every pinned import has a manifest and is placed once without transforms,
 present sends bounds for framing and a stream plan. Camera, light, background
 and postprocess are allowed. At least one part must have multiple levels. Bare indexed meshes with
 no properties except an optional texture can join as single-level tiles.
+An outer `lod` can follow local `define` blocks that each contain one indexed
+mesh. Each requested level receives those definitions and only its own maps.
 The host reads public metadata in one query and saves the pinned source.
 Replay rechecks availability. Sharing a draft still resolves the full definition. The View fetches visible levels and can preload the camera path 2.5 seconds
 ahead. The private playback link uses the same plan for an unchanged expansion.
 File and video downloads in this mode are disabled. Use the standalone CLI tile
 viewer for offline capture. Scenes with unsupported parts or transformed instances use ordinary linking.
 
-For indexed meshes published before 0.31.1, generate missing bounds offline.
+For older indexed meshes and LOD parts with shared mesh definitions, generate missing bounds offline.
 From the package directory, after building ShapeScript, run the following
 against a local copy or an authorized read-only export. The script prints SQL
 for review. It does not write to the database. Apply the reviewed statements
@@ -132,7 +134,7 @@ Only missing metadata on the exact pinned work and version is updated.
 
 ```sh
 wrangler d1 execute shapescript --local --config ../share-site/worker/wrangler.toml --json \
-  --command "SELECT p.path,p.version,p.work_id,p.data FROM part_versions p JOIN works w ON w.id=p.work_id JOIN users u ON u.id=w.user_id WHERE w.kind='shape' AND w.listed=1 AND w.hidden=0 AND u.blocked=0 AND p.path=json_extract(w.part,'$.path') AND json_extract(p.data,'$.lod') IS NULL AND p.data LIKE '%m3d1:%'" \
+  --command "SELECT p.path,p.version,p.work_id,p.data FROM part_versions p JOIN works w ON w.id=p.work_id JOIN users u ON u.id=w.user_id WHERE w.kind='shape' AND w.listed=1 AND w.hidden=0 AND u.blocked=0 AND p.path=json_extract(w.part,'$.path') AND json_extract(p.data,'$.lod') IS NULL AND (p.data LIKE '%m3d1:%' OR p.data LIKE '%lod%')" \
   | yarn -s tsx scripts/mesh-manifests.ts > manifests.sql
 ```
 

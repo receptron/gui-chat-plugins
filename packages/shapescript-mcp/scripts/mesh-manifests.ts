@@ -2,7 +2,7 @@
 // reviewable SQL to stdout. No network, database connection or publication.
 import { readFileSync } from "node:fs";
 import { parseShapeScript } from "@gui-chat-plugin/shapescript";
-import { meshMetadata } from "../src/parts";
+import { meshMetadata, lodMetadata } from "../src/parts";
 
 const [{ results }] = JSON.parse(readFileSync(0, "utf8"));
 const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
@@ -22,7 +22,13 @@ for (const row of results) {
   const node = nodes[0];
   if (nodes.length !== 1 || node?.type !== "define" || node.options?.length)
     continue;
-  const lod = meshMetadata(part.block, node.body);
+  const names = new Set<string>(
+    part.maps?.map((map: { name: string }) => map.name) ??
+      (part.textureKey ? ["texture.png"] : []),
+  );
+  const lod =
+    meshMetadata(part.block, node.body) ??
+    lodMetadata(part.block, names, node.body);
   if (!lod || !Number.isSafeInteger(row.version)) continue;
   // Version and owner work are immutable. Never replace an existing manifest.
   console.log(

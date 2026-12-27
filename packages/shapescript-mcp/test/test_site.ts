@@ -6153,6 +6153,91 @@ Wall`,
   );
 });
 
+it("streams 163 pins with shared local meshes without loading their combined maps", async () => {
+  const user = await member();
+  user.env.textureStore = memoryStore();
+  const me = callsAs(user);
+  const names = ["high.png", "low.png"];
+  const textures = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      surface: true,
+      data: Buffer.from(
+        await encodePng(new Uint8Array(512 * 512 * 4).fill(255), 512, 512, 4),
+      ).toString("base64"),
+    })),
+  );
+  const mesh = `mesh {
+ vertices {
+ 0 0 0 0 0
+ 1 0 0 1 0
+ 0 2 0 0 1
+ }
+ faces {
+ 0 1 2
+ }
+}`;
+  const script = `export define Towers {
+ // } shared declarations {
+ define BodyA { ${mesh} }
+ define BodyB { ${mesh} }
+ lod {
+ near 50 {
+ texture "high.png"
+ BodyA
+ BodyB
+ }
+ far {
+ texture "low.png"
+ BodyA
+ BodyB
+ }
+ }
+}
+Towers`;
+  fine(await sharingAs(me)(script, "Towers", { textures }));
+  const copy = user.db.raw.prepare(
+    "INSERT INTO part_versions SELECT path,?,work_id,json_set(data,'$.version',?) FROM part_versions WHERE version=1 AND path='Alice_3D/towers'",
+  );
+  for (let i = 2; i <= 163; i++) copy.run(i, i);
+  const pins = Array.from({ length: 163 }, (_, i) => i + 1);
+  const city = [
+    ...pins.map((i) => 'import "alice_3d/towers@' + i + '.0" as T' + i),
+    ...pins.map((i) => "T" + i),
+  ].join("\n");
+  const shown = fine(
+    await me(PRESENT_TOOL, { title: "District", script: city }),
+  );
+  assert.equal(shown.structuredContent?.streamedParts, 163);
+  const { stream } = shown._meta?.shape as {
+    stream: import("../src/parts").StreamPlan;
+  };
+  const tile = stream.tiles[0];
+  assert.ok(tile);
+  assert.equal(tile.levels.length, 2);
+  assert.deepEqual(tile.bounds, [0, 0, 0, 1, 2, 0]);
+  for (const [i, level] of tile.levels.entries()) {
+    assert.deepEqual(Object.keys(level.textureLinks ?? {}), [names[i]]);
+    const response = await partsCatalog(
+      new Request(new URL(level.script, stream.origin)),
+      user.env,
+    );
+    const source = await response.text();
+    assert.ok(
+      source.includes("define BodyA") && source.includes("define BodyB"),
+    );
+    assert.deepEqual(
+      names.filter((name) => source.includes(name)),
+      [names[i]],
+    );
+  }
+  assert.equal(
+    fine(await me(PRESENT_TOOL, { draft: shown.structuredContent?.draft }))
+      .structuredContent?.streamedParts,
+    163,
+  );
+});
+
 it("pins separate LOD images and priority through updates, imports and draft replay", async () => {
   const user = await member();
   const store = memoryStore();
