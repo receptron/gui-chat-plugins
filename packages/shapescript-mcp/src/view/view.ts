@@ -129,7 +129,7 @@ const bar = document.getElementById("bar") as HTMLElement;
 const notice = document.getElementById("notice") as HTMLElement;
 const holder = document.getElementById("stage") as HTMLElement;
 const app = new App(
-  { name: "shapescript-view", version: "0.34.1" },
+  { name: "shapescript-view", version: "0.35.0" },
   {},
   { autoResize: true },
 );

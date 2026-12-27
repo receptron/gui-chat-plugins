@@ -338,6 +338,52 @@ const groups: Record<string, Entry[]> = {
       "sphere {\n finish {\n iridescence 1\n filmThickness 390\n filmIOR 1.46\n }\n}",
     ],
     [
+      "vertex",
+      "Mulmo3D 8.49.0+. Apply a bounded GPU offset in an exported material or on a primitive, indexed mesh or parametric surface. On a scatter material only copies move. p is relative to the root in world axes, root and n are world position and normal. Return a world offset limited to maxOffset. Separate vertex params, fixed placement seed and absolute time in seconds. Provide enough vertices. Shadows follow, custom normals stay unchanged.",
+      "頂点変形 変位 揺れ 風 deform bend offset GLSL",
+      `export define Pulse material {
+ color .16 .51 .72
+ vertex {
+  maxOffset .12
+  duration 4
+  params .1 4 7 0
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+    float phase = 6.2831853 * (fract(time / params.y) + seed);
+    return n * (params.x * sin(params.z * p.y + phase));
+  }"
+ }
+}
+sphere {
+ detail 64
+ material Pulse
+}`,
+    ],
+    [
+      "wind",
+      "Mulmo3D 8.49.0+. Add wind on the receiving shape of any scatter material, including older imported forests. Keep static prototypes rooted at Y=0. Direction is normalized. Amplitude and wavelength are scene units, period seconds. Higher stiffness concentrates bending near tips. For custom motions see vertex.",
+      "風 そよ風 竹林 杉林 揺れ gust sway forest scatter",
+      `define Grove material {
+ scatter {
+  density .2
+  cone {
+   position 0 1 0
+   size .5 2 .5
+  }
+ }
+}
+cube {
+ size 10 .02 10
+ material Grove
+ wind {
+  direction 1 0 .3
+  amplitude .3
+  period 12
+  wavelength 15
+  stiffness 2.5
+ }
+}`,
+    ],
+    [
       "material scatter",
       "Mulmo3D 8.48.0+. A reusable material can place geometry on the upward faces of a static shape. Omit surface. Here params sets candidates per square unit, minimum spacing, scale variation and random seed. Override all four after material. Publish as kind material.",
       "森林 杉林 竹林 林 樹木 植生 密度 forest bamboo grove trees density seed minSpacing params",

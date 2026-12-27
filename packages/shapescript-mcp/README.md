@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r49 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r50 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -1615,7 +1615,77 @@ any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first
 work's.
 
-### Material parts (View r49)
+## Wind and vertex deformation (8.49.0+)
+
+Add `wind` directly on the shape carrying a scattering material, even when
+the imported part predates wind. The prototype stays static. Each plant bends
+on the GPU with its own world-space phase and a shared scene clock.
+
+```shapescript
+import "snakajima/bamboo-grove@1.0" as BambooGrove
+cube {
+ size 20 .02 20
+ material BambooGrove
+ params .4 .85 .2 42
+ wind {
+  direction 1 0 .3
+  amplitude .6
+  period 12
+  wavelength 15
+  stiffness 2.5
+ }
+}
+```
+
+Defaults are direction (1,0,0), amplitude .6 scene units, period 12 seconds,
+wavelength 15 scene units and stiffness 2.5. Amplitude zero stops wind.
+Direction must be nonzero. The wave travels along the normalized direction.
+The offset grows as the positive fraction of prototype height raised to
+stiffness. Put roots at local Y=0 and use intermediate vertices for bending.
+
+For other motions put one `vertex` block inside an exported material or
+directly on a primitive, indexed mesh or parametric surface. A shape's
+`vertex` or `wind` replaces the material's deformation. On a scattering
+material it affects the copies only. The four numbers inside `vertex`
+default to zero and are independent of material and density parameters.
+
+```
+export define Pulse material {
+ color .16 .51 .72
+ vertex {
+  maxOffset .12
+  duration 4
+  params .1 4 7 0
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+    float phase = 6.2831853 * (fract(time / params.y) + seed);
+    return n * (params.x * sin(params.z * p.y + phase));
+  }"
+ }
+}
+sphere {
+ detail 64
+ material Pulse
+}
+```
+
+Use the exact signature and the same restricted math as `shade`. The position
+`p` is relative to the plant root or shape origin, in world axes and scene
+units. `root` is that origin in world space, `n` the original world normal,
+`time` the scene time in seconds and `seed` a fixed value in [0,1) per placement.
+Return a world-space offset. The renderer limits its length to the required
+positive `maxOffset` and treats nonfinite offsets as zero. Wind adjusts normals.
+Custom functions retain the original shading normals. Both deform the shadow
+passes. Geometry exports, picking and collisions use the original vertices.
+No extra vertices are generated. Reading `seed` in a custom function currently
+requires separate draws per copy.
+
+With no other animation, the longest wind period or time-dependent vertex
+duration supplies the timeline (default 12 seconds, positive, up to 3600).
+Custom functions always receive absolute seconds. Choose a periodic formula
+for a seamless loop. The built-in wind and custom gust examples are in
+`demos/vertex/bamboo-wind.shape` and `demos/vertex/bamboo-vertex.shape`.
+
+### Material parts (View r50)
 
 To list an independent surface, use `export define WetStone material { ... }`
 and show it on a shape with `material WetStone`. After the author consents,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+
+Add per-surface wind and bounded GLSL vertex deformation for ordinary meshes and scattered material instances, including shadow passes, timeline seeking and pinned imports.
+
 ## 0.34.1
 
 Stream pinned parts that define indexed meshes once and reuse them across LOD levels. Generate missing level metadata offline for existing versions without republishing textures or geometry.

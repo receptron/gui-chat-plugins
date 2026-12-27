@@ -1,0 +1,16 @@
+export define Pulse material {
+ color .16 .51 .72
+ vertex {
+  maxOffset .12
+  duration 4
+  params .1 4 7 0
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+    float phase = 6.2831853 * (fract(time / params.y) + seed);
+    return n * (params.x * sin(params.z * p.y + phase));
+  }"
+ }
+}
+sphere {
+ detail 64
+ material Pulse
+}

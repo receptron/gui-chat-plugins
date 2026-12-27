@@ -88,7 +88,14 @@ export function paramsError(
   return error;
 }
 
+export interface VertexValue {
+  glsl: string;
+  maxOffset: number;
+  duration: number;
+  params: GlslParams;
+}
 export interface MaterialValue {
+  vertex?: VertexValue;
   scatter?: MaterialExpr["properties"]["scatter"];
   kind: "material";
   color?: RGBA;
@@ -1241,6 +1248,28 @@ export class Evaluator {
     }
     return result;
   }
+  evaluateVertex(
+    spec: NonNullable<MaterialExpr["properties"]["vertex"]>,
+  ): VertexValue {
+    const maxOffset = this.evaluateToNumber(spec.maxOffset);
+    const duration = spec.duration ? this.evaluateToNumber(spec.duration) : 12;
+    if (!(
+      Math.fround(maxOffset) > 0 && Number.isFinite(Math.fround(maxOffset))
+    ))
+      throw paramsError("vertex needs positive finite maxOffset", spec);
+    if (!(duration > 0 && duration <= 3600))
+      throw paramsError(
+        "vertex duration must be positive and at most 3600 seconds",
+        spec,
+      );
+    return {
+      glsl: spec.glsl,
+      maxOffset,
+      duration,
+      params: spec.params ? this.evaluateParams(spec.params) : [0, 0, 0, 0],
+    };
+  }
+
   private evaluateMaterial(expr: MaterialExpr): MaterialValue {
     const material: MaterialValue = { kind: "material" };
     const { color, opacity, metallicity, roughness, glow, texture } =
@@ -1254,6 +1283,8 @@ export class Evaluator {
     if (roughness !== undefined)
       material.roughness = this.evaluateToNumber(roughness);
     if (texture) material.texture = String(this.evaluate(texture));
+    if (expr.properties.vertex)
+      material.vertex = this.evaluateVertex(expr.properties.vertex);
     if (expr.properties.scatter) material.scatter = expr.properties.scatter;
     if (expr.properties.finish)
       material.surface = this.evaluateSurface(expr.properties.finish);

@@ -118,6 +118,7 @@ import {
   Value,
   RGBA,
   MaterialValue,
+  type VertexValue,
   FunctionValue,
   paramsError,
   type GlslParams,
@@ -384,7 +385,13 @@ import {
   noteGlsl,
   MAX_GLSL_PROGRAMS,
 } from "./glslMaterial";
-import { glslInfo, growUsesTime } from "./glsl";
+import { createScatterWind, type ScatterWind } from "./scatterWind";
+import {
+  glslInfo,
+  growUsesTime,
+  deformUsesTime,
+  normalizeDeform,
+} from "./glsl";
 import { PARAMS_OF_NONE, PARAMS_OF_THREE } from "./parser";
 import { checkGeneratorOverride, generatorInputsOf } from "./generator";
 import {
@@ -1474,6 +1481,11 @@ function materialsOf(mesh: THREE.Mesh): THREE.Material[] {
  *  out the two are still several steps of a 32-bit number apart. */
 const MAX_SMOOTH_OFFSET = 64;
 
+type SurfaceTarget = {
+  placement?: { node: ScatterNode; values: GlslParams };
+  vertex?: VertexValue;
+};
+
 /** The warning of a `glsl` function that reads `time` in a scene with no
  *  length. An advisory: all of the script is drawn. A host compares it whole
  *  to say it apart from what was left undrawn. */
@@ -2289,7 +2301,14 @@ export class Converter {
           this.warn(
             `overlay anchor "${anchor}" was not drawn: no part of the model has that name`,
           );
+      for (const [target, install] of this.vertexJobs) {
+        let top = target;
+        while (top.parent) top = top.parent;
+        if (top === group) install(group);
+      }
       this.finishAnimation(group);
+      if (this.vertexDuration && !animationOf(group))
+        setAnimation(group, [], [], this.vertexDuration);
       if (this.glslReadsTime && !(animationOf(group)?.duration ?? 0))
         this.warn(TIME_STANDS_STILL);
       this.finishDialogue(group);
@@ -7091,10 +7110,19 @@ export class Converter {
         typeof value === "object" &&
         !Array.isArray(value) &&
         value.kind === "material" &&
-        value.scatter
+        (value.scatter || value.vertex)
       ) {
         planting = value;
-        this.applyMaterialValue(state, { ...value, scatter: undefined });
+        const { scatter: _scatter, vertex, ...surface } = value;
+        if (vertex) {
+          const target = this.supports.get(properties);
+          if (!target)
+            throw Error(
+              "Use vertex directly on a primitive, indexed mesh or parametric surface",
+            );
+          target.vertex = vertex;
+        }
+        this.applyMaterialValue(state, surface);
       } else this.applyMaterialValue(state, value);
     }
     if (properties.color !== undefined)
@@ -7514,6 +7542,10 @@ export class Converter {
     )
       throw new Error("`material` needs a value made with `material { … }`");
     const material: MaterialValue = value;
+    if (material.vertex)
+      throw Error(
+        "Use vertex directly on a primitive, indexed mesh or parametric surface",
+      );
     if (material.scatter)
       throw Error(
         "Use a scattering material directly on a primitive, indexed mesh or parametric surface",
@@ -10255,30 +10287,116 @@ export class Converter {
     };
   }
 
-  // Capture the same evaluated parameters as the base colour, once per use.
-  // Neither the material nor the shared geometry stores placement state.
-  private readonly supports = new WeakMap<
-    object,
-    { placement?: { node: ScatterNode; values: GlslParams } }
+  private vertexDuration = 0;
+  private readonly vertexJobs = new Map<
+    THREE.Object3D,
+    (root: THREE.Group) => void
   >();
+  private readonly vertexPrograms = new Set<string>();
+
+  private windSettings(
+    spec: NonNullable<ShapeProperties["wind"]>,
+  ): ScatterWind {
+    const direction = (spec.direction?.map((e) => this.evaluateNumber(e)) ?? [
+      1, 0, 0,
+    ]) as [number, number, number];
+    const amplitude = this.evaluateNumber(spec.amplitude ?? 0.6);
+    const period = this.evaluateNumber(spec.period ?? 12);
+    const wavelength = this.evaluateNumber(spec.wavelength ?? 15);
+    const stiffness = this.evaluateNumber(spec.stiffness ?? 2.5);
+    if (
+      ![...direction, amplitude, period, wavelength, stiffness].every((x) =>
+        Number.isFinite(Math.fround(x)),
+      ) ||
+      !(Math.hypot(...direction) > 0)
+    )
+      throw paramsError(
+        "wind needs finite values and a nonzero direction",
+        spec,
+      );
+    if (
+      amplitude < 0 ||
+      !(Math.fround(period) > 0 && period <= 3600) ||
+      !(Math.fround(wavelength) > 0 && Math.fround(stiffness) > 0)
+    )
+      throw paramsError(
+        "wind needs nonnegative amplitude, positive wavelength and stiffness, and period in (0,3600] seconds",
+        spec,
+      );
+    return { direction, amplitude, period, wavelength, stiffness };
+  }
+
+  private vertexSettings(vertex: VertexValue): ScatterWind {
+    const deform = normalizeDeform(vertex.glsl);
+    if (this.vertexPrograms.add(deform).size > MAX_GLSL_PROGRAMS)
+      throw Error("Too many distinct vertex functions");
+    return {
+      direction: [1, 0, 0],
+      amplitude: vertex.maxOffset,
+      period: vertex.duration,
+      wavelength: 1,
+      stiffness: 1,
+      deform,
+      params: [...vertex.params],
+    };
+  }
+
+  private registerVertex(
+    target: THREE.Object3D,
+    source: THREE.Group,
+    copies: THREE.Object3D[],
+    settings: ScatterWind,
+  ) {
+    if (!settings.amplitude || !copies.length) return;
+    this.vertexJobs.set(target, (root) => {
+      if (!settings.deform || deformUsesTime(settings.deform))
+        this.vertexDuration = Math.max(this.vertexDuration, settings.period);
+      if (!this.drawsAllTextures) return;
+      const install = createScatterWind(source, settings, glslClock(root));
+      for (const copy of copies) install(copy);
+    });
+  }
+
+  private readonly supports = new WeakMap<object, SurfaceTarget>();
   private onSupport(
     properties: ShapeProperties,
     build: () => THREE.Mesh | null,
   ): THREE.Object3D | null {
-    if (!properties.material) return build();
-    const target: { placement?: { node: ScatterNode; values: GlslParams } } =
-      {};
+    if (!properties.material && !properties.wind && !properties.vertex)
+      return build();
+    const target: SurfaceTarget = {};
     this.supports.set(properties, target);
     try {
       const mesh = build();
-      if (!mesh || !target.placement) return mesh;
-      const { node, values } = target.placement;
+      if (!mesh) return mesh;
       try {
+        const vertex = properties.vertex
+          ? this.evaluator.evaluateVertex(properties.vertex)
+          : target.vertex;
+        if (properties.wind && !target.placement)
+          throw paramsError(
+            "wind needs a scattering material",
+            properties.wind,
+          );
+        const settings = properties.wind
+          ? this.windSettings(properties.wind)
+          : vertex
+            ? this.vertexSettings(vertex)
+            : undefined;
+        if (!target.placement) {
+          if (settings) {
+            const source = new THREE.Group();
+            source.add(new THREE.Mesh(mesh.geometry, mesh.material));
+            this.registerVertex(mesh, source, [mesh], settings);
+          }
+          return mesh;
+        }
+        const { node, values } = target.placement;
         this.chargeNode();
         mesh.updateMatrixWorld(true);
         const grove = this.symbols.isolated(() => {
           this.symbols.set("params", [...values]);
-          return this.convertScatter(node, mesh);
+          return this.convertScatter(node, mesh, settings);
         });
         grove.add(mesh);
         return grove;
@@ -10315,6 +10433,7 @@ export class Converter {
   private convertScatter(
     node: ScatterNode,
     support?: THREE.Mesh,
+    wind?: ScatterWind,
   ): THREE.Object3D {
     const where =
       node.line === undefined ? "`scatter`" : `\`scatter\` (line ${node.line})`;
@@ -10541,6 +10660,8 @@ export class Converter {
         copy.updateMatrix();
         result.add(copy);
       }
+      if (wind)
+        this.registerVertex(result, source, result.children.slice(), wind);
       this.nodeCount += places.length * objects;
     } catch (error) {
       disposeObject3D(source);

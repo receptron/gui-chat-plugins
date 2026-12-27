@@ -25,6 +25,7 @@
 // which `sync` puts where the model's pose now has it. A model with no
 // `animate` block has none, and is drawn as it always was.
 import * as THREE from "three";
+import { batchedWindAmplitude } from "../shapescript/scatterWind";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
 import { forgetBounds } from "../shapescript/pose";
@@ -148,8 +149,9 @@ function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
     material.colorWrite &&
     !material.alphaHash &&
     !material.alphaToCoverage &&
-    !Object.hasOwn(material, "onBeforeCompile") &&
-    !Object.hasOwn(material, "customProgramCacheKey")
+    (batchedWindAmplitude(material) !== undefined ||
+      (!Object.hasOwn(material, "onBeforeCompile") &&
+        !Object.hasOwn(material, "customProgramCacheKey")))
   );
 }
 
@@ -203,8 +205,10 @@ function batchable(object: THREE.Object3D): object is THREE.Mesh {
     object.layers.mask === 1 &&
     object.renderOrder === 0 &&
     object.morphTargetInfluences === undefined &&
-    object.customDepthMaterial === undefined &&
-    object.customDistanceMaterial === undefined &&
+    ((object.customDepthMaterial === undefined &&
+      object.customDistanceMaterial === undefined) ||
+      (!Array.isArray(object.material) &&
+        batchedWindAmplitude(object.material) !== undefined)) &&
     plainGeometry(object.geometry) &&
     plainMaterial(object.material) &&
     instanceable(object.matrixWorld)
@@ -243,7 +247,13 @@ function runsOf(
     const shape = alone ? geometry : sharer.geometry(geometry);
     const materials = [mesh.material]
       .flat()
-      .map((material) => idOf(sharer.material(material)));
+      .map((material) =>
+        idOf(
+          batchedWindAmplitude(material) !== undefined
+            ? material
+            : sharer.material(material),
+        ),
+      );
     const key = `${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
     const run = runs.get(key);
     if (run) run.push(mesh);
@@ -286,12 +296,22 @@ function instancesOf(run: readonly THREE.Mesh[]): THREE.InstancedMesh {
   // What the renderer leaves out of sight by, and a ray is tried against.
   drawn.computeBoundingBox();
   drawn.computeBoundingSphere();
+  const amplitude =
+    !Array.isArray(first.material) && batchedWindAmplitude(first.material);
+  if (amplitude && drawn.boundingSphere) {
+    drawn.customDepthMaterial = first.customDepthMaterial;
+    drawn.customDistanceMaterial = first.customDistanceMaterial;
+    drawn.boundingSphere.radius += amplitude;
+    drawn.frustumCulled = true;
+  }
   return drawn;
 }
 
 /** An object of the model again, alone, where the model has it. */
 function standIn(object: THREE.Object3D): THREE.Object3D {
   const copy = object.clone(false);
+  copy.customDepthMaterial = object.customDepthMaterial;
+  copy.customDistanceMaterial = object.customDistanceMaterial;
   copy.matrixAutoUpdate = false;
   copy.matrix.copy(object.matrixWorld);
   return copy;

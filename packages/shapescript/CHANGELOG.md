@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.49.0
+
+Add per-surface wind and bounded GLSL vertex deformation for ordinary meshes and scattered material instances, including shadow passes, timeline seeking and pinned imports.
+
 ## 8.48.0
 
 Scatter by surface density. Named materials can place static geometry on upward faces using per-shape parameters, seeded spacing and optional per-copy LOD. Add cedar and bamboo examples.

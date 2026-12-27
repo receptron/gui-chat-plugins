@@ -112,7 +112,7 @@ import { DANCE_GESTURES, DANCE_MOVES } from "./dance";
 import { VRM_LAYER_MASKS } from "./vrmLayer";
 import { VRM_FACE_EXPRESSIONS } from "./vrmFace";
 import { at } from "./at";
-import { glslInfo, validateGlsl, validateGrow } from "./glsl";
+import { glslInfo, normalizeDeform, validateGlsl, validateGrow } from "./glsl";
 
 /** The lines of a `sway` that take values, and what each might say. */
 const SWAY_EXAMPLES: Record<SwayOption, string> = {
@@ -1006,6 +1006,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
     if (value !== undefined) material[key] = value as Expression;
   }
   if (properties.scatter) material.scatter = properties.scatter;
+  if (properties.vertex) material.vertex = properties.vertex;
   if (properties.finish) material.finish = properties.finish;
   if (properties.grain) material.grain = properties.grain;
   if (properties.noise) material.noise = properties.noise;
@@ -1813,6 +1814,8 @@ export class Parser {
             first.column,
           );
         properties.coverageMode = mode.value;
+      } else if (omit && this.isOwnBlock(first, "vertex")) {
+        this.parseVertex(properties);
       } else if (omit && this.isScatterBlock(first)) {
         const scatter = this.parseScatter();
         if (
@@ -2200,6 +2203,111 @@ export class Parser {
     return false;
   }
 
+  private parseVertex(properties: ShapeProperties) {
+    const { line, column } = this.advance();
+    if (properties.vertex)
+      throw new ParseError("Duplicate vertex", line, column);
+    if (properties.wind)
+      throw new ParseError("Use only one of wind and vertex", line, column);
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const options: Partial<NonNullable<ShapeProperties["vertex"]>> = {};
+    while (this.current().type !== TokenType.RBRACE) {
+      const field = this.current();
+      const key = field.value;
+      if (
+        field.type !== TokenType.IDENTIFIER ||
+        (key !== "glsl" &&
+          key !== "params" &&
+          key !== "maxOffset" &&
+          key !== "duration")
+      )
+        throw new ParseError(
+          "vertex takes glsl, params, maxOffset and duration",
+          field.line,
+          field.column,
+        );
+      if (options[key] !== undefined)
+        throw new ParseError(
+          "Duplicate vertex " + key,
+          field.line,
+          field.column,
+        );
+      if (key === "params") options.params = this.parseParams();
+      else {
+        this.advance();
+        if (key === "glsl") {
+          const source = this.expect(TokenType.STRING);
+          try {
+            options.glsl = normalizeDeform(String(source.value));
+          } catch (error) {
+            throw new ParseError(
+              error instanceof Error ? error.message : String(error),
+              source.line,
+              source.column,
+            );
+          }
+        } else options[key] = this.parseExpression();
+      }
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    const { glsl, maxOffset } = options;
+    if (!glsl || !maxOffset)
+      throw new ParseError("vertex needs glsl and maxOffset", line, column);
+    properties.vertex = { ...options, line, column, glsl, maxOffset };
+  }
+
+  /** Only the three surface kinds that accept material scatter take wind. */
+  private parseDeformation(properties: ShapeProperties): boolean {
+    if (this.isOwnBlock(this.current(), "vertex")) {
+      this.parseVertex(properties);
+      return true;
+    }
+    const token = this.current();
+    if (!this.isOwnBlock(token, "wind")) return false;
+    const { line, column } = this.advance();
+    if (properties.wind) throw new ParseError("Duplicate wind", line, column);
+    if (properties.vertex)
+      throw new ParseError("Use only one of wind and vertex", line, column);
+    const wind: NonNullable<ShapeProperties["wind"]> = { line, column };
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (this.current().type !== TokenType.RBRACE) {
+      const field = this.current();
+      const key = field.value;
+      if (
+        field.type !== TokenType.IDENTIFIER ||
+        (key !== "direction" &&
+          key !== "amplitude" &&
+          key !== "period" &&
+          key !== "wavelength" &&
+          key !== "stiffness")
+      )
+        throw new ParseError(
+          "wind takes direction, amplitude, period, wavelength and stiffness",
+          field.line,
+          field.column,
+        );
+      if (wind[key] !== undefined)
+        throw new ParseError("Duplicate wind " + key, field.line, field.column);
+      this.advance();
+      if (key === "direction")
+        wind.direction = [
+          this.parsePathValue(),
+          this.parsePathValue(),
+          this.parsePathValue(),
+        ];
+      else wind[key] = this.parseExpression();
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    properties.wind = wind;
+    return true;
+  }
+
   private parseMesh(): MeshNode {
     if (this.current().type !== TokenType.LBRACE || !this.indexedBody())
       return { type: "mesh", children: this.parseBlock() };
@@ -2242,6 +2350,11 @@ export class Parser {
         Object.assign(properties, this.parseProperties());
         const t = this.current();
         if (t.type === TokenType.RBRACE) break;
+        if (this.parseDeformation(properties)) {
+          this.expectEndOfStatement();
+          this.skipNewlines();
+          continue;
+        }
         if (this.isWord(t, "geometry")) {
           if (vertices || faces)
             throw fail(t, "geometry and inline data are exclusive");
@@ -2314,7 +2427,10 @@ export class Parser {
           const token = this.current();
           if (token.type === TokenType.RBRACE || token.type === TokenType.EOF)
             break;
-          if (this.parseDecal(properties)) {
+          if (
+            this.parseDeformation(properties) ||
+            this.parseDecal(properties)
+          ) {
             this.expectEndOfStatement();
             this.skipNewlines();
             continue;
@@ -5483,6 +5599,7 @@ export class Parser {
           }
           node.displace = displace;
         } else if (
+          !this.parseDeformation(node.properties) &&
           !this.parseDecal(node.properties) &&
           !this.parseProperty(node.properties)
         )

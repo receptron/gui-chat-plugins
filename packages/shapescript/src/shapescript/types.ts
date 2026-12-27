@@ -111,6 +111,15 @@ export interface MaterialExpr {
 }
 
 export interface MaterialProperties {
+  /** Bounded local vertex deformation with its own optional inputs. */
+  vertex?: {
+    line: number;
+    column: number;
+    glsl: string;
+    params?: GlslParamsSpec;
+    maxOffset: Expression;
+    duration?: Expression;
+  };
   /** Static copies placed on the supporting mesh, in its parent frame. */
   scatter?: ScatterNode;
   finish?: SceneField[];
@@ -467,6 +476,16 @@ export interface OverlaySpec {
 }
 
 export interface ShapeProperties extends MaterialProperties {
+  /** Per-surface wind for the instances of a scattering material. */
+  wind?: {
+    line: number;
+    column: number;
+    direction?: Expression[];
+    amplitude?: Expression;
+    period?: Expression;
+    wavelength?: Expression;
+    stiffness?: Expression;
+  };
   /** Last overlay on this shape. Follow previous for the layers below.
    *  An explicit overlay none clears the stack. */
   overlay?: OverlaySpec;

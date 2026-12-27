@@ -281,13 +281,18 @@ export const glslMode = (validated: string): GlslMode =>
 export const glslInfo = (validated: string): GlslInfo => read(validated)[1];
 
 /** Vertex-only function for strands. Uses the same restricted expression grammar. */
-export const validateGrow = (source: string): string => read(source, true)[0];
+export const validateGrow = (source: string): string => read(source, "grow")[0];
 export const growUsesTime = (source: string): boolean =>
-  read(source, true)[1].time;
+  read(source, "grow")[1].time;
+
+export const normalizeDeform = (source: string): string =>
+  read(source, "deform")[0];
+export const deformUsesTime = (source: string): boolean =>
+  read(source, "deform")[1].time;
 
 function read(
   source: string,
-  grow = false,
+  vertex?: "grow" | "deform",
 ): [text: string, info: GlslInfo, heightHeld: boolean] {
   if (typeof source !== "string") return fail("expected a string");
   if (source.length > MAX_GLSL_SOURCE) {
@@ -384,18 +389,22 @@ function read(
 
   // The one choice a source has in its head: what `shade` gives. A vec4 is
   // the colour and, in its fourth number, the surface's height there.
-  const surface = !grow && peek() === "Surface";
+  const grow = vertex === "grow";
+  const deform = vertex === "deform";
+  const surface = !vertex && peek() === "Surface";
   const gives = surface
     ? "Surface"
-    : grow || peek() === "vec4"
+    : grow || (!deform && peek() === "vec4")
       ? "vec4"
       : "vec3";
   const size = gives === "vec4" ? 4 : 3;
-  const prefix = grow
-    ? "vec4 grow(vec3 root, vec3 n"
-    : `${gives} shade(vec3 p, vec3 n, vec3 base`;
-  if (grow) {
-    names.delete("p");
+  const prefix = deform
+    ? "vec3 deform(vec3 p, vec3 root, vec3 n"
+    : grow
+      ? "vec4 grow(vec3 root, vec3 n"
+      : `${gives} shade(vec3 p, vec3 n, vec3 base`;
+  if (vertex) {
+    if (grow) names.delete("p");
     names.delete("base");
     names.set("root", [3, "root", 3, 0]);
   }
@@ -404,6 +413,7 @@ function read(
   // both or neither. In the three-argument form the two words name nothing,
   // so a local may have them, as before.
   let arity: GlslInfo["arity"] = peek() === "," ? 5 : 3;
+  if (deform && arity !== 5) fail("deform needs six arguments");
   if (grow && arity !== 5) fail("grow needs six arguments");
   if (surface && arity !== 5)
     fail("Surface shade needs five arguments including params and time");
@@ -414,7 +424,11 @@ function read(
     ", vec4 params , float time".split(" ").forEach(expect);
     names.set("params", [4, "params", 3, 15 << PARAMS]);
     names.set("time", [1, "time", 3, 1 << TIME]);
-    if (grow || (surface && peek() === ",")) {
+    if (deform) {
+      ", float seed".split(" ").forEach(expect);
+      names.set("seed", [1, "seed", 3, 0]);
+      arity = 6;
+    } else if (grow || (surface && peek() === ",")) {
       ", float layer".split(" ").forEach(expect);
       names.set("layer", [1, "layer", 3, 0]);
       if (grow) {
@@ -429,7 +443,8 @@ function read(
   const head =
     arity < 5
       ? ""
-      : ", vec4 params, float time" + (arity === 6 ? ", float layer" : "");
+      : ", vec4 params, float time" +
+        (arity === 6 && !deform ? ", float layer" : "");
   const body: string[] = [];
   let info: GlslInfo;
   let heightHeld = false;
@@ -505,7 +520,7 @@ function read(
     if (!type) fail(`expected a local or "return" but found "${word}"`);
     const name = next();
     if (
-      (grow && name === "grow") ||
+      (vertex && name === vertex) ||
       !isName(name) ||
       RESERVED.test(name) ||
       BUILTINS.has(name)
@@ -530,7 +545,7 @@ function read(
   expect("}");
   if (at < tokens.length) fail(`unexpected ${show(tokens[at])} after "}"`);
 
-  const text = `${prefix}${head}${grow ? ", float seed" : ""}) { ${body.join(" ")} }`;
+  const text = `${prefix}${head}${vertex ? ", float seed" : ""}) { ${body.join(" ")} }`;
   if (text.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
   }
