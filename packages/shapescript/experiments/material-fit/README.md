@@ -30,3 +30,9 @@ Run `node profile.mjs /tmp/new-bark-run/scores.json /tmp/new-bark-profile` here 
 The normal-only path uses the engine's applyGlsl. The experimental path evaluates the same bark height into a floating-point target, samples it at grid vertices, computes normals and draws the surface with the bump term zeroed to avoid double counting. The plain cut face follows the displaced edge. Lighting and projection are fixed across variants. No shadow map is used.
 
 Assuming a one-metre patch, this tests a 100 by 50 mm crop with a 12 mm backing. Read the top silhouette at the first pixel of at least 50% opacity in each central column before JPEG compression. At 90 degrees the silhouette is an envelope of visible ridges, not the cross section of one row. The coarse comparison subsamples the same heights on a 160 by 80 grid. Edge agreement alone does not measure normal accuracy or performance.
+
+## Local frame timing
+
+Run `node bench.mjs /tmp/new-bark-run/scores.json gpu.json` for the default adapter and append `cpu` with a different output name for SwiftShader. Check the reported adapter. Append `lite` to the profile command to compare 6,400 surface triangles instead of 25,600 against the dense reference.
+
+Each case warms up for eight views and measures eight more sweeps from 5 to 89 degrees at 1000 × 600. The order rotates each sweep. Times include camera updates and a synchronous one-pixel readback to wait for completion. These are wall times without presentation, image encoding or shadows. A 4 × 4 grid shares one geometry and material per surface and zooms out to keep the grid in frame. Triangle counts include the cut face. Bytes count geometry arrays once. Setup measures one height bake and model construction before the first draw. The first displaced variant can pay shader compilation costs. All displaced variants sample the dense height grid once and reuse the mesh across frames.

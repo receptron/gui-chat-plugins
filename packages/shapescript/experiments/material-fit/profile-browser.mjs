@@ -112,9 +112,9 @@ function slab(mat, data, stride = 1) {
   return group;
 }
 
-window.profile = (mat, angles) => {
+window.profile = (mat, angles, stride = 4) => {
   const data = heights(mat);
-  const models = [slab(mat, null), slab(mat, data, 4), slab(mat, data)];
+  const models = [slab(mat, null), slab(mat, data, stride), slab(mat, data)];
   const result = [];
   for (const angle of angles) {
     const a = (angle * Math.PI) / 180;
@@ -157,3 +157,6 @@ window.profile = (mat, angles) => {
   }
   return result;
 };
+
+// Only for the local profile benchmark.
+export { T, world, camera, renderer, heights, slab };
