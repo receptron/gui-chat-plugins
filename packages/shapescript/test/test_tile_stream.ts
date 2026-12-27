@@ -44,20 +44,16 @@ describe("TileStream", () => {
         m.geometry.addEventListener("dispose", () => freed++);
         return m;
       },
-      { budget: 20, concurrency: 1 },
+      { budget: 24, concurrency: 1 },
     );
     stream.update(camera);
-    assert.equal(stream.stats().pending, 2);
+    assert.equal(stream.stats().pending, 3);
     assert.equal(stream.stats().bytes, 16);
     await tick();
-    assert.deepEqual(requests, ["acube", "bsphere"]);
-    assert.deepEqual(stream.stats().omitted, ["z"]);
-    await assert.rejects(
-      stream.waitForVisible(),
-      /budget excludes visible tiles: z/,
-    );
-    assert.deepEqual({ ...stream.stats().levels }, { a: 0, b: 1 });
-    assert.equal(stream.stats().bytes, 20);
+    assert.deepEqual(requests, ["acube", "bsphere", "zsphere"]);
+    await stream.waitForVisible();
+    assert.deepEqual({ ...stream.stats().levels }, { a: 0, b: 1, z: 1 });
+    assert.equal(stream.stats().bytes, 24);
     camera.position.z = 5;
     stream.update(camera);
     await tick();
@@ -69,6 +65,61 @@ describe("TileStream", () => {
     assert.equal(freed, 4);
     assert.equal(stream.root.children.length, 0);
     assert.equal(stream.stats().bytes, 0);
+    stream.dispose();
+  });
+  it("covers the view before upgrading nearby tiles or prefetching", async () => {
+    const camera = new THREE.PerspectiveCamera();
+    const future = camera.clone();
+    future.position.z = 10;
+    const stream = new TileStream(
+      [tile("a", -5), tile("b", -6), tile("c", -7), tile("future", 6)],
+      async () => new THREE.Group(),
+      { budget: 20 },
+    );
+    stream.update(camera, future);
+    await stream.waitForVisible();
+    await tick();
+    assert.deepEqual({ ...stream.stats().levels }, { a: 1, b: 1, c: 1 });
+    assert.equal(stream.stats().prefetched, 1);
+    assert.equal(stream.stats().bytes, 16);
+    stream.dispose();
+  });
+  it("reserves a cheaper fine level only when eligible by distance", async () => {
+    const a = tile("a", -5);
+    a.levels[0] = { script: "cube", until: 10 };
+    const stream = new TileStream(
+      [a, tile("b", -6)],
+      async () => new THREE.Group(),
+      { budget: 4 },
+    );
+    const camera = new THREE.PerspectiveCamera();
+    stream.update(camera);
+    await stream.waitForVisible();
+    assert.deepEqual({ ...stream.stats().levels }, { a: 0, b: 1 });
+    camera.position.z = 6;
+    stream.update(camera);
+    await assert.rejects(
+      stream.waitForVisible(),
+      /budget excludes visible tiles: b/,
+    );
+    await tick();
+    assert.deepEqual({ ...stream.stats().levels }, { a: 1 });
+    stream.dispose();
+  });
+  it("reports omissions only when even the cheapest visible choices exceed budget", async () => {
+    const stream = new TileStream(
+      [tile("z", -6), tile("b", -5), tile("a", -5)],
+      async () => new THREE.Group(),
+      { budget: 8 },
+    );
+    stream.update(new THREE.PerspectiveCamera(), undefined, true);
+    await assert.rejects(
+      stream.waitForVisible(),
+      /budget excludes visible tiles: z/,
+    );
+    await tick();
+    assert.deepEqual(stream.stats().omitted, ["z"]);
+    assert.deepEqual({ ...stream.stats().levels }, { a: 1, b: 1 });
     stream.dispose();
   });
   it("bounds concurrency even if canceled loads ignore abort, disposes stale results and handles immediate reentry", async () => {
@@ -260,6 +311,37 @@ describe("TileStream lookahead and exact frame readiness", () => {
       assert.equal(stream.stats().levels.x, index);
     }
     stream.dispose();
+  });
+  it("disables mip generation before upload only when it restores coverage", async () => {
+    const tiles = [tile("a", -4), tile("b", -5)];
+    for (const t of tiles) t.levels.pop();
+    for (const budget of [32, 40]) {
+      const maps: THREE.Texture[] = [];
+      const stream = new TileStream(
+        tiles,
+        async () => {
+          const map = new THREE.Texture();
+          maps.push(map);
+          return new THREE.Mesh(
+            new THREE.BoxGeometry(),
+            new THREE.MeshStandardMaterial({ map }),
+          );
+        },
+        { budget, mipmaps: "auto" },
+      );
+      stream.update(cameraAt(0));
+      await stream.waitForVisible();
+      assert.equal(maps.length, 2);
+      assert.equal(stream.stats().bytes, budget);
+      for (const map of maps) {
+        assert.equal(map.generateMipmaps, budget === 40);
+        assert.equal(
+          map.minFilter,
+          budget === 40 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
+        );
+      }
+      stream.dispose();
+    }
   });
   it("reserves odd and non-square mip chains and demotes before starting requests", async () => {
     const a = tile("x", -5);

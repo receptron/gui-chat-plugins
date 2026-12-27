@@ -113,7 +113,7 @@ export function streamParts(
     },
     {
       hysteresis: 0.1,
-      mipmaps: true,
+      mipmaps: "auto",
       retain: 2,
       onChange: redraw,
       onError: (id, error) =>

@@ -207,6 +207,44 @@ export function levelSource(block: string, level: LevelSlice) {
   return "group " + block.slice(level.start, level.end);
 }
 
+// A bare indexed mesh can participate in a mixed LOD scene at one fixed
+// resolution. Bounds come from the already validated vertices, without a
+// second geometry build. Keep transforms and inherited settings out of it.
+export function meshMetadata(
+  block: string,
+  body?: SceneNode[],
+): PublishedLod | undefined {
+  const mesh = body?.[0];
+  if (body?.length !== 1 || mesh?.type !== "mesh" || !mesh.indexed) return;
+  const { vertices, properties } = mesh.indexed;
+  if (Object.keys(properties).some((key) => key !== "texture")) return;
+  const texture = properties.texture;
+  if (texture && (texture.type !== "string" || texture.value !== "texture.png"))
+    return;
+  const bounds: PublishedLod["bounds"] = [
+    Infinity,
+    Infinity,
+    Infinity,
+    -Infinity,
+    -Infinity,
+    -Infinity,
+  ];
+  for (const v of vertices) {
+    for (const i of [0, 1, 2] as const) {
+      const j = (i + 3) as 3 | 4 | 5;
+      const value = v[i];
+      if (value === undefined) return;
+      bounds[i] = Math.min(bounds[i], value);
+      bounds[j] = Math.max(bounds[j], value);
+    }
+  }
+  if (!bounds.every(Number.isFinite)) return;
+  return {
+    bounds,
+    levels: [{ start: 0, end: block.length, textured: !!texture }],
+  };
+}
+
 // Optional publication-time optimization only. If an alternative depends on
 // caller state, randomness, motion or other assets, retain ordinary imports.
 function lodMetadata(
@@ -275,7 +313,11 @@ function lodMetadata(
   return { levels, bounds };
 }
 
-export function partManifest(ref: string, part: Part, workId: string) {
+export function partManifest(
+  ref: string,
+  part: Pick<Part, "lod" | "terrain" | "textureKey">,
+  workId: string,
+) {
   const lod = part.lod;
   if (
     !lod ||
@@ -413,7 +455,7 @@ export async function searchParts(db: Database, args: Record<string, unknown>) {
     .all<{ id: string; data: string }>();
   return rows.results.map((row) => describe(JSON.parse(row.data), row.id));
 }
-export async function getPart(db: Database, ref: unknown) {
+export async function readVersion(db: Database, ref: unknown) {
   if (typeof ref !== "string" || !PART_REF.test(ref))
     throw new PartError(
       "Use an exact part version, e.g. author/golf-cart@1.0",
@@ -425,10 +467,14 @@ export async function getPart(db: Database, ref: unknown) {
     .first<{ id: string; data: string }>();
   if (!row) throw new PartError("No available part " + ref, 404);
   const part: Part = JSON.parse(row.data);
+  return { part, id: row.id };
+}
+export async function getPart(db: Database, ref: unknown) {
+  const { part, id } = await readVersion(db, ref);
   return {
     part,
     info: {
-      ...describe(part, row.id),
+      ...describe(part, id),
       options: part.options,
       // Its own words, looked at as text: nothing is parsed, and nothing kept.
       ...(partNeeds(part.block) ? { requires: partNeeds(part.block) } : {}),
@@ -450,6 +496,8 @@ function streamPlan(
   manifests: Map<string, PublicTile>,
 ): Omit<StreamPlan, "origin"> | undefined {
   if (!imports.length || imports.length !== manifests.size) return;
+  // Keep normal mesh downloads for scenes without any multi-level part.
+  if (![...manifests.values()].some((m) => m.levels.length > 1)) return;
   const names = new Set(imports.map((i) => i.alias));
   if (names.size !== imports.length) return;
   const proxies = new Map<string, string>();
@@ -494,6 +542,66 @@ function streamPlan(
   }
   if (names.size || declarations !== imports.length) return;
   return { script, tiles: Array.from(manifests.values()) };
+}
+
+// A single bound list avoids a database round trip per building. Never transfer
+// the (potentially megabyte-sized) level source to the presentation worker.
+export async function publicManifests(db: Database, refs: string[]) {
+  const result = new Map<string, PublicTile>();
+  for (const ref of refs)
+    if (!PART_REF.test(ref))
+      throw new PartError(
+        "Use an exact part version, e.g. author/golf-cart@1.0",
+        400,
+      );
+  const rows = await db
+    .prepare(
+      "SELECT w.id,p.path,p.version,json_extract(p.data,'$.lod') AS lod,json_extract(p.data,'$.textureKey') AS textureKey,json_extract(p.data,'$.terrain') AS terrain" +
+        visible +
+        " AND (p.path,p.version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))",
+    )
+    .bind(JSON.stringify(refs.map(versionOf)))
+    .all<{
+      id: string;
+      path: string;
+      version: number;
+      lod: string | null;
+      textureKey: string | null;
+      terrain: number | null;
+    }>();
+  const byRef = new Map(
+    rows.results.map((row) => [
+      row.path.toLowerCase() + "@" + row.version + ".0",
+      row,
+    ]),
+  );
+  for (const ref of refs) {
+    const row = byRef.get(ref.toLowerCase());
+    if (!row) throw new PartError("No available part " + ref, 404);
+    if (!row.lod || row.terrain) continue;
+    const manifest = partManifest(
+      ref,
+      {
+        lod: JSON.parse(row.lod),
+        ...(row.textureKey ? { textureKey: row.textureKey } : {}),
+      },
+      row.id,
+    );
+    if (manifest) result.set(ref, manifest);
+  }
+  return result;
+}
+
+export async function resolveStream(
+  db: Database,
+  source: string,
+  origin: string,
+): Promise<StreamPlan | undefined> {
+  const imports = partDirectives(source).imports;
+  const refs = imports.map((i) => i.ref);
+  if (!refs.length || new Set(refs).size !== refs.length) return;
+  const plan = streamPlan(source, imports, await publicManifests(db, refs));
+  return plan && { ...plan, origin };
 }
 
 export async function resolveParts(
@@ -702,7 +810,7 @@ export async function preparePart(
   const lod =
     shader || generator || node.options?.length
       ? undefined
-      : lodMetadata(block, node.body);
+      : (meshMetadata(block, node.body) ?? lodMetadata(block, node.body));
   return {
     path,
     version: (last?.version ?? 0) + 1,
@@ -738,6 +846,11 @@ export async function draftPartMaps(
   | { script: string; stream: StreamPlan }
   | undefined
 > {
+  if (script === source) {
+    const stream = await resolveStream(db, source, origin);
+    if (!stream) throw Error("Streaming draft no longer available");
+    return { script: stream.script, stream };
+  }
   const {
     image,
     images,

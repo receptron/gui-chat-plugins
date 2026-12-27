@@ -153,6 +153,7 @@ import {
   getPart,
   example,
   resolveParts,
+  resolveStream,
   draftNames,
   preparePart,
   holdsTerrain,
@@ -218,7 +219,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.31.0";
+export const SERVER_VERSION = "0.31.1";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -251,7 +252,7 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r45.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r46.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
     { length: 43 },
@@ -1870,13 +1871,14 @@ async function share(
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
     // (As it will be kept: what is compared with the titles already shared.)
     source = loaded.source;
-    if (source && importsFile(loaded.script)) {
+    if (source && (source === loaded.script || importsFile(loaded.script))) {
       try {
-        const { image, terrain, images } = await resolveParts(
+        const { image, terrain, images, script } = await resolveParts(
           db,
           source,
           draftNames(loaded.script),
         );
+        if (source === loaded.script) loaded.script = script;
         if (images.size) imported = await loadMaps(env, images);
         if (image) uploaded = await importedImage(env, image, args);
         if (terrain)
@@ -2648,6 +2650,17 @@ async function dispatch(
         return failed("Use draft alone in place of title, script and yomi.");
       const loaded = await loadDraft(site.db, user, site.kind, args.draft);
       if (typeof loaded === "string") return failed(loaded);
+      // A streaming draft keeps its short pinned source in both fields.
+      // Recheck visibility and rebuild framing without opening level sources.
+      if (loaded.source && loaded.source === loaded.script) {
+        const stream =
+          streaming &&
+          origin &&
+          (await resolveStream(site.db, loaded.source, origin));
+        if (!stream) return failed("Streaming draft no longer available");
+        calling = { ...calling, stream };
+        loaded.script = stream.script;
+      }
       // Replay the saved expansion, including pinned avatars and speech.
       // Only consult the original imports for a published texture reference.
       if (
@@ -2715,32 +2728,47 @@ async function dispatch(
       new TextEncoder().encode(args.script).length <= MOST_SCRIPT_BYTES &&
       site
     ) {
-      const { script, image, terrain, images, layout, stream } =
-        await resolveParts(site.db, args.script, reservedNames(args));
-      if (name === PRESENT_TOOL && args.script === calling.source)
-        calling = {
-          ...calling,
-          linked: { script, layout },
-          stream:
-            streaming && stream && origin ? { ...stream, origin } : undefined,
-        };
-      if (!calling.stream && images.size)
-        calling = { ...calling, imported: await loadMaps(calling.env, images) };
-      args = { ...args, script };
-      if (!calling.stream && image)
-        calling = {
-          ...calling,
-          uploaded: await importedImage(calling.env, image, args),
-        };
-      if (terrain)
-        calling = {
-          ...calling,
-          env: {
-            ...calling.env,
-            glb: await importedTerrain(calling.env, terrain, args),
-          },
-          partTerrain: true,
-        };
+      const plan =
+        streaming &&
+        origin &&
+        args.script === calling.source &&
+        inlineYomi(args.script) === undefined &&
+        !reservedNames(args).size &&
+        (await resolveStream(site.db, args.script, origin));
+      if (plan) {
+        calling = { ...calling, stream: plan };
+        args = { ...args, script: plan.script };
+      } else {
+        const { script, image, terrain, images, layout, stream } =
+          await resolveParts(site.db, args.script, reservedNames(args));
+        if (name === PRESENT_TOOL && args.script === calling.source)
+          calling = {
+            ...calling,
+            linked: { script, layout },
+            stream:
+              streaming && stream && origin ? { ...stream, origin } : undefined,
+          };
+        if (!calling.stream && images.size)
+          calling = {
+            ...calling,
+            imported: await loadMaps(calling.env, images),
+          };
+        args = { ...args, script };
+        if (!calling.stream && image)
+          calling = {
+            ...calling,
+            uploaded: await importedImage(calling.env, image, args),
+          };
+        if (terrain)
+          calling = {
+            ...calling,
+            env: {
+              ...calling.env,
+              glb: await importedTerrain(calling.env, terrain, args),
+            },
+            partTerrain: true,
+          };
+      }
     }
   } catch (error) {
     return failed(String(error));
@@ -3226,13 +3254,21 @@ async function frames(
     const loaded = await loadDraft(sharing.db, user, sharing.kind, args.draft);
     if (typeof loaded === "string") return refused(loaded);
     script = loaded.script;
-    if (loaded.source && loaded.script.includes("texture.png")) {
+    if (
+      loaded.source &&
+      (loaded.source === loaded.script || loaded.script.includes("texture.png"))
+    ) {
       try {
-        const { image, images } = await resolveParts(
+        const {
+          image,
+          images,
+          script: expanded,
+        } = await resolveParts(
           sharing.db,
           loaded.source,
           draftNames(loaded.script),
         );
+        if (loaded.source === loaded.script) script = expanded;
         if (images.size)
           sent = {
             ...sent,
@@ -3785,7 +3821,7 @@ async function present(
             user,
             kept.kind,
             title,
-            String(script),
+            calling.stream && source ? source : String(script),
             source === script ? undefined : source,
           )
         : undefined;
