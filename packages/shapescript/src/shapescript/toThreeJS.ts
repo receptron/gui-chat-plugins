@@ -385,6 +385,7 @@ import {
   noteGlsl,
   MAX_GLSL_PROGRAMS,
 } from "./glslMaterial";
+import { ScreenLOD } from "./screenLod";
 import { createScatterWind, type ScatterWind } from "./scatterWind";
 import {
   glslInfo,
@@ -2899,16 +2900,21 @@ export class Converter {
       case "lod": {
         // Native THREE.LOD switches during projection, including camera seeks
         // and CLI renders. Keep the hierarchy intact in the display path.
-        const distances = node.distances.map((d) => this.evaluateNumber(d));
+        const distances = node.distances.map((d) => {
+          const value = this.evaluateNumber(d);
+          return node.pixels ? 1 / value : value;
+        });
         if (
           distances.some(
             (d, i) => !Number.isFinite(d) || d <= (distances[i - 1] ?? 0),
           )
         )
           throw Error(
-            "lod distances must be finite, positive and strictly increasing",
+            node.pixels
+              ? "lod pixels must be finite, positive and strictly decreasing"
+              : "lod distances must be finite, positive and strictly increasing",
           );
-        const lod = new THREE.LOD();
+        const lod = node.pixels ? new ScreenLOD() : new THREE.LOD();
         try {
           for (const [i, level] of node.children.entries()) {
             const contents = this.convertBlock(level);
@@ -2918,7 +2924,7 @@ export class Converter {
             const holder = new THREE.Group();
             holder.add(contents);
             lod.addLevel(holder, distances[i - 1] ?? 0);
-            if (!i)
+            if (!i && !node.pixels)
               new THREE.Box3().setFromObject(contents).getCenter(lod.position);
             holder.position.copy(lod.position).negate();
             holder.visible = i === 0;
@@ -3248,6 +3254,7 @@ export class Converter {
               fx.fogColor = values as [number, number, number];
             else fx.rayOrigin = values as [number, number];
           } else if (
+            name === "temporal" ||
             name === "samples" ||
             name === "ao" ||
             name === "bounce" ||
@@ -3259,6 +3266,7 @@ export class Converter {
           ) {
             const n = at(this.fieldNumbers(name, value, 1), 0);
             const hi = {
+              temporal: 0.9,
               samples: 4,
               ao: 4,
               bounce: 3,
@@ -10347,12 +10355,21 @@ export class Converter {
     copies: THREE.Object3D[],
     settings: ScatterWind,
   ) {
-    if (!settings.amplitude || !copies.length) return;
+    const projected = source.children.some((c) => c instanceof ScreenLOD);
+    if ((!settings.amplitude && !projected) || !copies.length) return;
     this.vertexJobs.set(target, (root) => {
-      if (!settings.deform || deformUsesTime(settings.deform))
+      if (
+        settings.amplitude &&
+        (!settings.deform || deformUsesTime(settings.deform))
+      )
         this.vertexDuration = Math.max(this.vertexDuration, settings.period);
       if (!this.drawsAllTextures) return;
-      const install = createScatterWind(source, settings, glslClock(root));
+      const install = createScatterWind(
+        source,
+        settings,
+        glslClock(root),
+        projected,
+      );
       for (const copy of copies) install(copy);
     });
   }
@@ -10660,8 +10677,19 @@ export class Converter {
         copy.updateMatrix();
         result.add(copy);
       }
-      if (wind)
-        this.registerVertex(result, source, result.children.slice(), wind);
+      if (wind || source.children.some((c) => c instanceof ScreenLOD))
+        this.registerVertex(
+          result,
+          source,
+          result.children.slice(),
+          wind ?? {
+            direction: [1, 0, 0],
+            amplitude: 0,
+            period: 1,
+            stiffness: 1,
+            wavelength: 1,
+          },
+        );
       this.nodeCount += places.length * objects;
     } catch (error) {
       disposeObject3D(source);

@@ -26,6 +26,7 @@ import {
   INSTANCES_NAME,
   STAGE_NAME,
   createModelDisplay,
+  setLodViewport,
   type ModelDisplay,
   type ModelDisplayStats,
 } from "../display/instancing";
@@ -578,6 +579,7 @@ function makeStage(
    *  answers the frame as it is read: the picture over the paper. */
   const paint = (time: number, titled: boolean): string => {
     renderer.info.reset();
+    setLodViewport(camera, renderer.domElement.height);
     if (fx && shutter)
       fx.render(scene, camera, time, {
         pose: shutter.pose,

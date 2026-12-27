@@ -4961,6 +4961,7 @@ export class Parser {
     this.skipNewlines();
     const children: GroupNode[] = [];
     const distances: Expression[] = [];
+    let pixels = false;
     for (const level of ["near", "medium", "far"]) {
       const token = this.current();
       if (level === "medium" && this.isWord(token, "far")) continue;
@@ -4971,14 +4972,33 @@ export class Parser {
           token.column,
         );
       this.advance();
-      if (level !== "far") distances.push(this.parseExpression());
+      if (level !== "far") {
+        const unit = this.current();
+        const projected =
+          this.isWord(unit, "pixels") && this.peek().type !== TokenType.LBRACE;
+        if (level === "near") pixels = projected;
+        else if (pixels !== projected)
+          throw new ParseError(
+            "Use pixels on both lod thresholds or neither",
+            unit.line,
+            unit.column,
+          );
+        if (projected) this.advance();
+        distances.push(this.parseExpression());
+      }
       this.expect(TokenType.LBRACE);
       children.push({ type: "group", children: this.parseBlockContents() });
       this.expect(TokenType.RBRACE);
       this.skipNewlines();
     }
     this.expect(TokenType.RBRACE);
-    return { type: "lod", line, children, distances };
+    return {
+      type: "lod",
+      line,
+      children,
+      distances,
+      ...(pixels ? { pixels: true } : {}),
+    };
   }
 
   private parseGroup(): GroupNode {

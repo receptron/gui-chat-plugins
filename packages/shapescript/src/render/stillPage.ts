@@ -15,7 +15,7 @@
 // nothing else.
 import * as THREE from "three";
 import { createPostprocess } from "../display/postprocess";
-import { createModelDisplay } from "../display/instancing";
+import { createModelDisplay, setLodViewport } from "../display/instancing";
 import { createViewerLighting } from "../display/lighting";
 import { motionReach } from "../display/playback";
 import { poseModelAt } from "../shapescript/pose";
@@ -102,6 +102,7 @@ async function draw(): Promise<StillAnswer> {
     view.framing.far,
   );
   camera.position.copy(view.framing.position);
+  setLodViewport(camera, renderer.domElement.height);
   camera.lookAt(
     view.framing.target.x,
     view.framing.target.y,

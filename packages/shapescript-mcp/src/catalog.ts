@@ -384,6 +384,29 @@ cube {
 }`,
     ],
     [
+      "pixel lod",
+      "Mulmo3D 8.50.0+. Inside material scatter use lod with descending pixel thresholds per prototype unit at the root. Keep the same root across levels. Replace thin leaves with wider clumps, then a broad low-poly canopy. Seeded transitions, batching and distant highlight filtering are automatic. Add postprocess samples 4 for edges and temporal .6 for fixed-camera live playback only.",
+      "遠景 ちらつき 稲 植生 間引き アンチエイリアス LOD foliage aliasing temporal MSAA",
+      `export define Field material {
+ scatter {
+  density 12
+  lod {
+   near pixels 180 { sphere { size .22 } }
+   medium pixels 60 { cone { size .25 } }
+   far { cube { size .28 } }
+  }
+ }
+}
+cube {
+ size 4 .01 4
+ material Field
+}
+postprocess {
+ samples 4
+ temporal .6
+}`,
+    ],
+    [
       "material scatter",
       "Mulmo3D 8.48.0+. A reusable material can place geometry on the upward faces of a static shape. Omit surface. Here params sets candidates per square unit, minimum spacing, scale variation and random seed. Override all four after material. Publish as kind material.",
       "森林 杉林 竹林 林 樹木 植生 密度 forest bamboo grove trees density seed minSpacing params",

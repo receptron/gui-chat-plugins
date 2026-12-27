@@ -317,7 +317,11 @@ import {
 import { readViewpoint, type Viewpoint } from "../display/comparison";
 import { createViewerCamera, type ViewerCamera } from "../display/camera";
 import { createPostprocess } from "../display/postprocess";
-import { createModelDisplay, type ModelDisplay } from "../display/instancing";
+import {
+  createModelDisplay,
+  setLodViewport,
+  type ModelDisplay,
+} from "../display/instancing";
 import {
   createModelPlayback,
   motionReach,
@@ -1043,10 +1047,12 @@ function loadShapeScript() {
 
 function animate(now?: number) {
   animationId = requestAnimationFrame(animate);
+  setLodViewport(camera, renderer.domElement.height);
   // (The first call is the View's own, with no time: no time has passed.)
+  const previousTime = playback?.time;
   if (now !== undefined) playback?.frame(now);
   controls.update();
-  if (fx) fx.render(scene, camera, playback?.time);
+  if (fx) fx.render(scene, camera, playback?.time, undefined, previousTime);
   else renderer.render(scene, camera);
 }
 

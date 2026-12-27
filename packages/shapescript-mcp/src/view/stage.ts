@@ -9,6 +9,7 @@ import {
   VIEWER_FOV,
   astToThreeJS,
   createModelDisplay,
+  setLodViewport,
   createModelPlayback,
   createViewerCamera,
   createPostprocess,
@@ -210,8 +211,9 @@ export function makeStage(holder: HTMLElement): Stage {
    *  no frame of its own. */
   let sampling = false;
   let streamed: ReturnType<typeof streamParts> | undefined;
-  const renderScene = () => {
+  const renderScene = (previousTime?: number) => {
     detail?.(camera.position);
+    setLodViewport(camera, renderer.domElement.height);
     streamed?.update(camera, playback?.playing ? playback.time : undefined);
     if (fx && shutter && playback) {
       const time = playback.time;
@@ -224,7 +226,8 @@ export function makeStage(holder: HTMLElement): Stage {
       } finally {
         sampling = false;
       }
-    } else if (fx) fx.render(scene, camera, playback?.time);
+    } else if (fx)
+      fx.render(scene, camera, playback?.time, undefined, previousTime);
     else renderer.render(scene, camera);
     if (labels.length) {
       const width = overlayWidth();
@@ -286,11 +289,12 @@ export function makeStage(holder: HTMLElement): Stage {
       // plays it or drags its time.)
       // A frame requested before a long build can have a stale timestamp.
       // Start the playback clock only after the opening shot has rendered.
+      const previousTime = playback?.time;
       if (!firstDraw) playback?.frame(now);
       firstDraw = false;
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
-      renderScene();
+      renderScene(previousTime);
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
