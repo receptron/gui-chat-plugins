@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.1
+
+Stream pinned parts that define indexed meshes once and reuse them across LOD levels. Generate missing level metadata offline for existing versions without republishing textures or geometry.
+
 ## 0.34.0
 
 View r49 uses Mulmo3D 8.48.0. Publish and import materials that scatter geometry over upward-facing surfaces. Discover area-based density and per-shape overrides through `get_feature` and `search_features`.
