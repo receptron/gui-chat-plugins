@@ -120,7 +120,12 @@ no properties except an optional texture can join as single-level tiles.
 An outer `lod` can follow local `define` blocks that each contain one indexed
 mesh. Each requested level receives those definitions and only its own maps.
 The host reads public metadata in one query and saves the pinned source.
-Replay rechecks availability. Sharing a draft still resolves the full definition. The View fetches visible levels and can preload the camera path 2.5 seconds
+Sharing a streaming scene by script or draft stores those same version pins.
+This requires no extra files or part export. The server neither fetches nor
+bundles the imported pixels. The 128 MiB decoded texture budget applies to
+resident levels in the View. Public pages and MCP opens recheck availability.
+If a required part is withdrawn, unlisted or blocked, the scene becomes
+unavailable. The View fetches visible levels and can preload the camera path 2.5 seconds
 ahead. The private playback link uses the same plan for an unchanged expansion.
 File and video downloads in this mode are disabled. Use the standalone CLI tile
 viewer for offline capture. Scenes with unsupported parts or transformed instances use ordinary linking.
@@ -1008,7 +1013,7 @@ or underscores, starting with a letter or digit. Set `surface: true` on each
 named map so it retains its resolution and can be shared. Every supplied map
 must be used. Send local images again when sharing a draft. Pinned imports
 bring their own images automatically. The view receives those links in
-`_meta.shape.partMaps` when multiple maps are used. Sharing stores a permanent
+`_meta.shape.partMaps` when multiple maps are used. For non-streamed scenes, sharing stores a permanent
 `.maps` bundle of the decoded pixels, available via `_meta.shape.mapsUrl` when
 the work is reopened. Obtain permission to publish all included images.
 

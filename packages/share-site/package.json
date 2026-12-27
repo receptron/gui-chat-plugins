@@ -12,8 +12,8 @@
     "migrate": "wrangler d1 migrations apply shapescript --remote --config worker/wrangler.toml"
   },
   "dependencies": {
-    "@gui-chat-plugin/mcp-site": "^0.1.0",
-    "@gui-chat-plugin/shapescript-mcp": "^0.37.0"
+    "@gui-chat-plugin/mcp-site": "^0.1.1",
+    "@gui-chat-plugin/shapescript-mcp": "^0.37.1"
   },
   "license": "MIT"
 }

@@ -838,6 +838,8 @@ export async function pages(
   if (url.pathname !== path) return sentOn(path);
 
   const origin = url.origin;
+  const data = await kind.pageData?.(db, work, origin);
+  if (data === null) return gone(site);
   const carded = await db
     .prepare("SELECT 1 AS n FROM works WHERE id = ? AND card IS NOT NULL")
     .bind(work.id)
@@ -874,7 +876,8 @@ export async function pages(
       id: work.id,
       kind: work.kind,
       title: work.title,
-      script: work.script,
+      script: data?.script ?? work.script,
+      stream: data?.stream,
       source: work.source,
       asset: await assetOf(db, work),
       listed: work.listed,

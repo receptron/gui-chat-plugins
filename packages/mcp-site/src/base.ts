@@ -113,6 +113,13 @@ export interface Kind {
    *  JSON in `<script type="application/json" id="shared">` for the page's
    *  own script to show. */
   page: () => Promise<string>;
+  /** Resolve public dependencies when opening a work. Return undefined to
+   *  use the stored script, or null if the work is no longer available. */
+  pageData?: (
+    db: Database,
+    work: { script: string; source?: string; assetKey?: string },
+    origin: string,
+  ) => Promise<{ script: string; stream: unknown } | undefined | null>;
   /** The page's Content-Security-Policy. */
   csp: string;
 }

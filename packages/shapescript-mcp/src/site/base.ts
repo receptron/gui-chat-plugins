@@ -3,6 +3,7 @@
 // kinds, the 3D model.
 import type { Database, Kind, Site, SiteEnv } from "@gui-chat-plugin/mcp-site";
 import type { TextureAssets } from "@gui-chat-plugin/shapescript";
+import { PartError, resolveStream } from "../parts";
 import { ANI_ORIGIN } from "../ani";
 import type { AnimationHost } from "../animation";
 
@@ -54,6 +55,19 @@ export const shapeKind = (view: () => Promise<string>): Kind => ({
   madeWith: "Mulmo3D",
   describes: "A 3D model to turn, read and download",
   page: view,
+  async pageData(db, work, origin) {
+    // Streaming works keep the pinned source in both columns, with no
+    // bundled maps. Recheck public visibility before serving the manifest.
+    if (work.assetKey || !work.source || work.source !== work.script)
+      return undefined;
+    try {
+      const stream = await resolveStream(db, work.source, origin);
+      return stream ? { script: stream.script, stream } : null;
+    } catch (error) {
+      if (error instanceof PartError) return null;
+      throw error;
+    }
+  },
   // The page is one file: its script and style are in it. It asks this site
   // (who is signed in, a report) and fetches the avatars' and motions' files
   // from `ANI_ORIGIN`, which may be another of this site's addresses. The

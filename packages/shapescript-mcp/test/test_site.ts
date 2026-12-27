@@ -6207,7 +6207,8 @@ Wall`,
 
 it("streams 163 pins with shared local meshes without loading their combined maps", async () => {
   const user = await member();
-  user.env.textureStore = memoryStore();
+  const counted = countingStore(memoryStore());
+  user.env.textureStore = counted.store;
   const me = callsAs(user);
   const names = ["high.png", "low.png"];
   const textures = await Promise.all(
@@ -6248,10 +6249,12 @@ it("streams 163 pins with shared local meshes without loading their combined map
 }
 Towers`;
   fine(await sharingAs(me)(script, "Towers", { textures }));
+  // Distinct keys ensure 163 × 2 MiB exceeds the eager decode budget,
+  // even though all fixtures reuse the same geometry and map dimensions.
   const copy = user.db.raw.prepare(
-    "INSERT INTO part_versions SELECT path,?,work_id,json_set(data,'$.version',?) FROM part_versions WHERE version=1 AND path='Alice_3D/towers'",
+    "INSERT INTO part_versions SELECT path,?,work_id,json_set(data,'$.version',?,'$.textureKey',printf('permanent/%032x.maps',?)) FROM part_versions WHERE version=1 AND path='Alice_3D/towers'",
   );
-  for (let i = 2; i <= 163; i++) copy.run(i, i);
+  for (let i = 2; i <= 163; i++) copy.run(i, i, i);
   const pins = Array.from({ length: 163 }, (_, i) => i + 1);
   const city = [
     ...pins.map((i) => 'import "alice_3d/towers@' + i + '.0" as T' + i),
@@ -6288,6 +6291,48 @@ Towers`;
       .structuredContent?.streamedParts,
     163,
   );
+  // A streamed scene stores only its pins. Re-resolve the same plan for
+  // the immediate response, anonymous page and subsequent MCP opens.
+  const draft = shown.structuredContent?.draft;
+  const direct = { title: "District", script: city, acceptLicense: true };
+  const shared = fine(await me(SHARE_TOOL, direct));
+  const id = String(shared.structuredContent?.id);
+  const update = { draft, update: id, acceptLicense: true };
+  const updated = fine(await me(SHARE_TOOL, update));
+  assert.equal(updated.structuredContent?.id, id);
+  assert.equal(updated.structuredContent?.updated, true);
+  const row = user.db.raw
+    .prepare("SELECT script, source, asset_key FROM works WHERE id=?")
+    .get(id);
+  assert.equal(row?.script, city);
+  assert.equal(row?.source, city);
+  assert.equal(row?.asset_key, null);
+  const reopened = fine(await tool(user.env, SHOW_TOOL, { shape: id }));
+  for (const shape of [
+    shared._meta?.shape,
+    updated._meta?.shape,
+    reopened._meta?.shape,
+    await pageOf(user.env, shared),
+  ]) {
+    const view = shape as {
+      source: string;
+      script: string;
+      stream: typeof stream;
+    };
+    assert.equal(view.source, city);
+    assert.equal(view.script, stream.script);
+    assert.deepEqual(view.stream, stream);
+  }
+  // Withdrawing the imported model must also disable previously saved links.
+  user.db.raw.prepare("UPDATE works SET listed=0 WHERE part IS NOT NULL").run();
+  assert.equal((await me(SHARE_TOOL, update)).isError, true);
+  assert.equal(
+    (await me(SHARE_TOOL, { ...direct, fresh: true })).isError,
+    true,
+  );
+  assert.equal((await tool(user.env, SHOW_TOOL, { shape: id })).isError, true);
+  assert.equal((await at(user.env, `/Alice_3D/${id}`)).status, 404);
+  assert.equal(counted.reads, 0);
 });
 
 it("pins separate LOD images and priority through updates, imports and draft replay", async () => {

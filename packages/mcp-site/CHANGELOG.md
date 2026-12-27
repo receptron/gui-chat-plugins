@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+Allow a work kind to resolve public dependencies when opening a shared page.
+
 ## 0.1.0
 
 - First release: the site that was `@gui-chat-plugin/shapescript-mcp`'s own, made a site of no

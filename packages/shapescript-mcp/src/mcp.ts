@@ -220,7 +220,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.37.0";
+export const SERVER_VERSION = "0.37.1";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -980,7 +980,7 @@ const OF_ANI: Record<string, string> = {
 const SHARE = {
   name: SHARE_TOOL,
   title: "Share a 3D model",
-  description: `Publishes a Mulmo3DScript model to a page of its own under the user's X handle (/<handle>/<id>), where anybody with the address can turn it, read its source and download it. Call it only when the user asks to share or publish. For texture.png provided by an imported part, send no extra image. For a user-supplied map, include the same surface map even with a draft and ask for permission to publish the image with the model. Pass \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`. A model is shared under ${LICENSE} (${LICENSE_URL}): ask the user whether they agree, and pass \`acceptLicense: true\` only after they said yes. A model the user already shared is changed with \`update\` (its id or address): the same address, the newer model. The user must be signed in with X: the host asks them to connect if they are not. Returns the address.`,
+  description: `Publishes a Mulmo3DScript model to a page of its own under the user's X handle (/<handle>/<id>), where anybody with the address can turn it and read its source. Streaming scenes keep public version pins and require those parts to remain public. Leave out extra files and part metadata when sharing a streamed scene. Call it only when the user asks to share or publish. For texture.png provided by an imported part, send no extra image. For a user-supplied map, include the same surface map even with a draft and ask for permission to publish the image with the model. Pass \`draft\` (the id ${PRESENT_TOOL} answered with) or \`title\` and \`script\`. A model is shared under ${LICENSE} (${LICENSE_URL}): ask the user whether they agree, and pass \`acceptLicense: true\` only after they said yes. A model the user already shared is changed with \`update\` (its id or address): the same address, the newer model. The user must be signed in with X: the host asks them to connect if they are not. Returns the address.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -1320,6 +1320,7 @@ const shown = async (
     url?: string;
     modelUrl?: string;
     mapsUrl?: string;
+    stream?: Calling["stream"];
   },
 ): Promise<{ shape: Record<string, unknown> }> => ({
   shape: {
@@ -1847,7 +1848,7 @@ async function share(
   calling: Calling,
 ): Promise<ToolResult> {
   const { request, user } = calling;
-  let { env, uploaded, source, imported } = calling;
+  let { env, uploaded, source, imported, stream } = calling;
   const sharing = sharingOf(env);
   if (!sharing || !signsIn(env))
     return failed(
@@ -1872,14 +1873,28 @@ async function share(
     if (typeof loaded === "string") return failed(`Not shared: ${loaded}.`);
     // (As it will be kept: what is compared with the titles already shared.)
     source = loaded.source;
-    if (source && (source === loaded.script || importsFile(loaded.script))) {
+    if (source && source === loaded.script) {
+      const origin = streamOrigin(args, env);
+      if (!origin)
+        return failed(
+          "Not shared: a streaming draft requires public part storage and cannot include extra files or a part export.",
+        );
       try {
-        const { image, terrain, images, script } = await resolveParts(
+        stream = await resolveStream(db, source, origin);
+        if (!stream)
+          return failed("Not shared: streaming draft no longer available.");
+        loaded.script = stream.script;
+      } catch (error) {
+        return failed(String(error));
+      }
+    } else if (source && importsFile(loaded.script)) {
+      try {
+        const { image, terrain, images } = await resolveParts(
           db,
           source,
           draftNames(loaded.script),
         );
-        if (source === loaded.script) loaded.script = script;
+
         if (images.size) imported = await loadMaps(env, images);
         if (image) uploaded = await importedImage(env, image, args);
         if (terrain)
@@ -2135,7 +2150,9 @@ async function share(
   const kept = await keep(db, user, kind, {
     dailyShareExemptIdHash: env.dailyShareExemptIdHash,
     title: given.title,
-    script: given.script,
+    // As for a streaming draft, persist only the version pins. Equal fields
+    // distinguish this from ordinary publications with an expanded script.
+    script: stream && source ? source : given.script,
     ...(source !== undefined && source !== given.script ? { source } : {}),
     // (No picture is drawn here: an update drops the one it had.)
     card: null,
@@ -2175,7 +2192,7 @@ async function share(
         : []),
       kept.updated
         ? `"${title}" is updated at ${address} — the same address as before; whoever opens it now gets this model.`
-        : `"${title}" is shared at ${address} — anybody with that address can turn it${built.standIn ? " and read its source" : ", read its source and download it"}.`,
+        : `"${title}" is shared at ${address} — anybody with that address can turn it${built.standIn || stream ? " and read its source" : ", read its source and download it"}.`,
       `It is shown as made by @${user.handle}, under ${LICENSE}, ${
         kept.listed
           ? theirs
@@ -2183,6 +2200,11 @@ async function share(
             : "and has no page of its maker's to be on: its address is the way to it."
           : "and stays off their page, where they took it from: its address opens all the same."
       }`,
+      ...(stream
+        ? [
+            "The page loads pinned levels on demand and depends on those parts remaining public.",
+          ]
+        : []),
       "No picture of it is made here, so its address posted on X shows words alone.",
       `It is the user's own: opening its page signed in with X, they can take it off their page or delete it. Give the user the address.`,
       // (Pictures a conversation held are private to it, and a script that
@@ -2198,6 +2220,7 @@ async function share(
       structuredContent: {
         title,
         shared: true,
+        ...(stream ? { streamedParts: stream.tiles.length } : {}),
         ...(part ? { partRef: reference(part) } : {}),
         updated: kept.updated,
         id: kept.id,
@@ -2233,6 +2256,7 @@ async function share(
               : await shown(built, {
                   title,
                   script: given.script,
+                  ...(stream ? { stream } : {}),
                   url: address,
                 }),
         source,
@@ -2263,6 +2287,19 @@ async function open(
   const by = shape.author.handle
     ? `@${shape.author.handle}`
     : shape.author.name;
+  let stream: Calling["stream"];
+  if (!shape.assetKey && shape.source && shape.source === shape.script) {
+    try {
+      stream = await resolveStream(
+        sharing.db,
+        shape.source,
+        env.textureStore?.origin ?? new URL(request.url).origin,
+      );
+      if (!stream) return failed("Streaming parts unavailable.");
+    } catch (error) {
+      return failed(String(error));
+    }
+  }
   let saved: TextureAssets | undefined;
   let glb: McpEnv["glb"];
   let mapsUrl: string | undefined;
@@ -2295,22 +2332,24 @@ async function open(
   } else {
     saved = texturesIn(await assetOf(sharing.db, shape));
   }
-  const built = await build(
-    shape.script,
-    withPictures(env, { assets: saved ?? {} }),
-    undefined,
-    {
-      glb,
-      fontFetch: env.fontFetch,
-      expanded: true,
-      remote: mapsUrl ? saved : undefined,
-    },
-  );
+  const built = stream
+    ? undefined
+    : await build(
+        shape.script,
+        withPictures(env, { assets: saved ?? {} }),
+        undefined,
+        {
+          glb,
+          fontFetch: env.fontFetch,
+          expanded: true,
+          remote: mapsUrl ? saved : undefined,
+        },
+      );
   const original = shape.source ?? shape.script;
   const readable = withoutRecordings(original);
   const said = [
     `Public link: ${address}\nAlways give the user this link as a clickable link in your answer.`,
-    `"${shape.title}" by ${by} (${address}), shared under ${LICENSE}, ${built.ok ? "was sent to the view. Display is not confirmed" : "could not be built here, so it was not sent to the view"}.`,
+    `"${shape.title}" by ${by} (${address}), shared under ${LICENSE}, ${stream || built?.ok ? "was sent to the view. Display is not confirmed" : "could not be built here, so it was not sent to the view"}.`,
     ...(readable !== original
       ? [
           "The view keeps the recordings. They are omitted from the source below.",
@@ -2320,7 +2359,7 @@ async function open(
     "-----",
     readable,
     "-----",
-    ...(built.ok ? [built.described] : []),
+    ...(built?.ok ? [built.described] : []),
     `To make a new model from it, write the changed script and present it with ${PRESENT_TOOL}; say in your answer that it is made from "${shape.title}" by ${by}.`,
   ].join("\n");
   const more = {
@@ -2329,12 +2368,34 @@ async function open(
       author: by,
       url: address,
       license: LICENSE,
-      ...(built.ok ? { report: built.report, ...stoodIn(built) } : {}),
+      ...(stream ? { streamedParts: stream.tiles.length } : {}),
+      ...(built?.ok ? { report: built.report, ...stoodIn(built) } : {}),
     },
   };
   // (An error, with the source all the same: the view shows a model or says
   // there is none, and does not wait for one.)
-  if (!built.ok) return text(said, { ...more, isError: true });
+  if (stream)
+    return text(
+      said +
+        "\nThe View loads " +
+        stream.tiles.length +
+        " pinned parts on demand. No picture was rendered here.",
+      {
+        ...more,
+        _meta: withSource(
+          {
+            shape: {
+              title: shape.title,
+              script: stream.script,
+              stream,
+              url: address,
+            },
+          },
+          shape.source,
+        ),
+      },
+    );
+  if (!built?.ok) return text(said, { ...more, isError: true });
   return reported(said, built, {
     ...more,
     _meta: withSource(
@@ -2509,6 +2570,22 @@ async function call(
   };
 }
 
+// Only independent pinned placements can be published by reference.
+// Keep caller-supplied files and standalone part exports on the full path.
+function streamOrigin(args: Record<string, unknown>, env: McpEnv) {
+  const origin = env.textureStore?.origin;
+  return origin?.startsWith("https://") &&
+    !env.glb &&
+    args.model_id === undefined &&
+    args.part === undefined &&
+    args.textures == null &&
+    args.textureImage == null &&
+    args.texture_id === undefined &&
+    args.yomi === undefined
+    ? origin
+    : undefined;
+}
+
 function reservedNames(args: Record<string, unknown>) {
   const names = new Set<string>();
   if (args.textureImage != null || args.texture_id != null)
@@ -2638,16 +2715,9 @@ async function dispatch(
 ): Promise<ToolResult> {
   try {
     const site = sharingOf(calling.env);
-    const origin = calling.env.textureStore?.origin;
-    // Stream only validated, standalone pinned placements with no caller files.
+    const origin = streamOrigin(args, calling.env);
     const streaming =
-      name === PRESENT_TOOL &&
-      origin?.startsWith("https://") &&
-      !calling.env.glb &&
-      args.textures == null &&
-      args.textureImage == null &&
-      args.yomi === undefined &&
-      !surfaces(args).size;
+      (name === PRESENT_TOOL || name === SHARE_TOOL) && !!origin;
     if (name === PRESENT_TOOL && args.draft !== undefined) {
       const { env, user, request } = calling;
       if (!site || !signsIn(env))
