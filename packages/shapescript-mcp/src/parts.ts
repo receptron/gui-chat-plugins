@@ -33,6 +33,8 @@ const materialScatter = (block: string) =>
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export function partNeeds(block: string): string | undefined {
+  if (/\bnear\s+pixels\s+(?!\{)/.test(block))
+    return "Pixel LOD requires Mulmo3D 8.50.0+. Update the CLI or reload the current View.";
   if (/(?:^|[\n{])\s*(?:vertex|wind)\s*\{/.test(block))
     return "Vertex deformation and wind require Mulmo3D 8.49.0+. Update the CLI or reload the current View.";
   if (
@@ -315,6 +317,7 @@ export function lodMetadata(
   const lod = body?.at(-1);
   if (
     lod?.type !== "lod" ||
+    lod.pixels ||
     !body ||
     body
       .slice(0, -1)

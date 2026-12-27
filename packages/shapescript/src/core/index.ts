@@ -635,6 +635,7 @@ export { MAX_IK_SOLVES, MAX_IK_SPANS } from "../shapescript/ik";
 export type { Framed } from "../display/camera";
 export {
   createModelDisplay,
+  setLodViewport,
   instanceable,
   DISPLAY_NAME,
   INSTANCES_NAME,

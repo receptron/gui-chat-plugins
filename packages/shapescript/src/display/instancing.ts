@@ -25,6 +25,9 @@
 // which `sync` puts where the model's pose now has it. A model with no
 // `animate` block has none, and is drawn as it always was.
 import * as THREE from "three";
+import { ScreenLOD } from "../shapescript/screenLod";
+export { setLodViewport } from "../shapescript/screenLod";
+import { ProjectedGroup } from "./projected";
 import { windBatch } from "../shapescript/scatterWind";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
@@ -113,17 +116,31 @@ const hooked = (object: object): boolean =>
 /** The model's drawn objects, in the order they are met, or null where
  *  something in it is not for this to redraw: an object of a kind unknown
  *  here, a group drawn in an order of its own, or a callback on an object. */
-function drawablesOf(source: THREE.Object3D): THREE.Object3D[] | null {
+function drawablesOf(
+  source: THREE.Object3D,
+  levels: Map<THREE.Object3D, THREE.Object3D>,
+  projected: Set<ScreenLOD>,
+): THREE.Object3D[] | null {
   const drawables: THREE.Object3D[] = [];
   let known = true;
-  const walk = (object: THREE.Object3D): void => {
+  const walk = (object: THREE.Object3D, level?: THREE.Object3D): void => {
     // As the renderer does: nothing under an object out of sight is drawn.
-    if (!known || !object.visible) return;
+    if (!known || (!object.visible && object !== level)) return;
+    if (object instanceof ScreenLOD) {
+      if (level) {
+        known = false;
+        return;
+      }
+      projected.add(object);
+      for (const entry of object.levels) walk(entry.object, entry.object);
+      return;
+    }
+    if (level) levels.set(object, level);
     if (isDrawable(object)) {
       if (hooked(object)) known = false;
       drawables.push(object);
     } else if (!isHolder(object) || object.renderOrder !== 0) known = false;
-    for (const child of object.children) walk(child);
+    for (const child of object.children) walk(child, level);
   };
   walk(source);
   return known ? drawables : null;
@@ -221,6 +238,7 @@ function batchable(object: THREE.Object3D): object is THREE.Mesh {
 function runsOf(
   drawables: readonly THREE.Object3D[],
   moving: ReadonlySet<THREE.Object3D>,
+  levels: ReadonlyMap<THREE.Object3D, THREE.Object3D>,
 ): THREE.Mesh[][] {
   const candidates = drawables
     .filter(batchable)
@@ -249,7 +267,7 @@ function runsOf(
       .map((material) =>
         idOf(windBatch(material)?.prototype ?? sharer.material(material)),
       );
-    const key = `${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
+    const key = `${levels.has(mesh)}/${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
     const run = runs.get(key);
     if (run) run.push(mesh);
     else runs.set(key, [mesh]);
@@ -400,7 +418,12 @@ function displayOf(
 
   // (Where each object is, whether or not the model is in a scene.)
   source.updateMatrixWorld(true);
-  const drawables = options.instancing === false ? null : drawablesOf(source);
+  const levels = new Map<THREE.Object3D, THREE.Object3D>();
+  const projected = new Set<ScreenLOD>();
+  const drawables =
+    options.instancing === false
+      ? null
+      : drawablesOf(source, levels, projected);
   if (!drawables) {
     let count = 0;
     source.traverseVisible((object) => {
@@ -411,10 +434,18 @@ function displayOf(
   const roots = movedRoots(source);
   const moving = new Set<THREE.Object3D>();
   for (const moved of roots) moved.traverse((object) => moving.add(object));
-  const runs = runsOf(drawables, moving).filter((run) => run.length >= least);
+  if (
+    [...projected].some((lod) => moving.has(lod)) ||
+    [...moving].some((m) => levels.has(m))
+  )
+    return asItIs(drawables.length);
+  const runs = runsOf(drawables, moving, levels).filter(
+    (run) => run.length >= least,
+  );
   if (runs.length === 0) return asItIs(drawables.length);
 
-  const root = new THREE.Group();
+  const screen = projected.size ? new ProjectedGroup(projected) : undefined;
+  const root = screen ?? new THREE.Group();
   root.name = DISPLAY_NAME;
   root.matrixAutoUpdate = false;
   /** What stands in for each moving object of the model. */
@@ -442,7 +473,16 @@ function displayOf(
         ]);
         made.push(drawn as THREE.InstancedMesh);
       }
-      sources.set(drawn, run ?? object);
+      const level = levels.get(object);
+      if (screen && level && run)
+        sources.set(
+          drawn,
+          screen.run(drawn as THREE.InstancedMesh, run, levels),
+        );
+      else {
+        if (screen && level) screen.single(drawn, level);
+        sources.set(drawn, run ?? object);
+      }
       if (moving.has(object)) followers.push([drawn, object]);
       root.add(drawn);
     }
@@ -488,6 +528,7 @@ function displayOf(
       live.length = 0;
       followers.length = 0;
       skins.length = 0;
+      screen?.release();
       sources.clear();
     },
   };

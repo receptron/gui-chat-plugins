@@ -6,6 +6,8 @@ export interface Postprocess {
   ao?: number;
   bounce?: number;
   samples?: number;
+  /** History weight for live playback with a fixed camera. Default off. */
+  temporal?: number;
   reach?: number;
   focus?: number;
   rackFocus?: [number, number, number];
@@ -438,6 +440,105 @@ void main(){
   gl_FragColor=texture2D(src,coord)*weight;
 }`;
 
+// Small projection shifts collect four subpixel phases in live playback.
+// Without motion vectors, reject camera motion and clip each history
+// sample to the range in the current pixel's 3x3 neighbourhood.
+const temporalShader = `
+uniform sampler2D src;
+uniform sampler2D history;
+uniform float feedback;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  ivec2 limit=textureSize(src,0)-1;
+  vec4 c=texelFetch(src,p,0);
+  vec3 lo=c.rgb, hi=c.rgb;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec3 s=texelFetch(src,clamp(p+ivec2(x,y),ivec2(0),limit),0).rgb;
+    lo=min(lo,s); hi=max(hi,s);
+  }
+  vec3 prior=texelFetch(history,p,0).rgb;
+  gl_FragColor=vec4(mix(c.rgb,clamp(prior,lo,hi),feedback),c.a);
+}`;
+
+function temporalPass(target: () => THREE.WebGLRenderTarget, strength: number) {
+  let read = target(),
+    write = target();
+  const history = { value: read.texture },
+    src = { value: read.texture },
+    feedback = { value: 0 };
+  const shader = new THREE.ShaderMaterial({
+    uniforms: { history, src, feedback },
+    vertexShader,
+    fragmentShader: temporalShader,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const view = new THREE.Matrix4(),
+    projection = new THREE.Matrix4(),
+    inverse = new THREE.Matrix4();
+  let lastTime = NaN,
+    phase = 0;
+  return {
+    begin(
+      camera: THREE.Camera,
+      size: THREE.Vector2,
+      time: number,
+      previousTime?: number,
+    ) {
+      camera.updateWorldMatrix(true, false);
+      const valid =
+        previousTime === lastTime &&
+        time > lastTime &&
+        time - lastTime <= 0.15 &&
+        read.width === size.x &&
+        read.height === size.y &&
+        view.equals(camera.matrixWorld) &&
+        projection.equals(camera.projectionMatrix);
+      lastTime = NaN; // Failed or discontinuous draws cannot seed the next one.
+      feedback.value = valid ? strength : 0;
+      if (!valid) phase = 0;
+      view.copy(camera.matrixWorld);
+      projection.copy(camera.projectionMatrix);
+      inverse.copy(camera.projectionMatrixInverse);
+      if (valid) {
+        const dx = phase === 0 || phase === 3 ? -0.25 : 0.25;
+        const dy = phase < 2 ? -0.25 : 0.25;
+        phase = (phase + 1) % 4;
+        const p = camera.projectionMatrix.elements;
+        const offset = (camera as THREE.PerspectiveCamera).isPerspectiveCamera
+          ? 8
+          : 12;
+        p[offset] = p[offset] + (2 * dx) / size.x;
+        p[offset + 1] = (p[offset + 1] ?? 0) + (2 * dy) / size.y;
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      }
+    },
+    restore(camera: THREE.Camera) {
+      camera.projectionMatrix.copy(projection);
+      camera.projectionMatrixInverse.copy(inverse);
+    },
+    resolve(
+      input: THREE.WebGLRenderTarget,
+      time: number,
+      draw: (shader: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget) => void,
+    ) {
+      src.value = input.texture;
+      history.value = feedback.value ? read.texture : input.texture;
+      write.setSize(input.width, input.height);
+      draw(shader, write);
+      [read, write] = [write, read];
+      lastTime = time;
+      return read;
+    },
+    dispose() {
+      read.dispose();
+      write.dispose();
+      shader.dispose();
+    },
+  };
+}
+
 export function createPostprocess(
   renderer: THREE.WebGLRenderer,
   options: Postprocess,
@@ -453,6 +554,10 @@ export function createPostprocess(
       depthBuffer,
     });
   const hdr = target(true);
+  const temporal =
+    options.temporal && !options.motionBlur
+      ? temporalPass(target, options.temporal)
+      : undefined;
   hdr.samples = options.samples === 4 ? 4 : 0;
   const indirect = Boolean(options.ao || options.bounce);
   const depth = Boolean(options.aperture || indirect);
@@ -635,6 +740,9 @@ export function createPostprocess(
       camera: THREE.Camera,
       time = 0,
       moving?: MotionShutter,
+      // Only live playback passes the time just before the clock advanced.
+      // A still, exact seek or export must be independent of past frames.
+      previousTime?: number,
     ) {
       const previousFog = scene.fog;
       if (options.rackFocus || options.focusOn)
@@ -650,6 +758,7 @@ export function createPostprocess(
           ? motionBlurTimes(time, options.motionBlur, moving.since)
           : [time];
       let standing = time;
+      temporal?.begin(camera, size, time, previousTime);
       try {
         hdr.setSize(size.x, size.y);
         if (fog) scene.fog = fog;
@@ -690,6 +799,12 @@ export function createPostprocess(
           renderer.render(quad, lens);
           image = to;
         }
+        if (temporal && previousTime !== undefined && time > previousTime)
+          image = temporal.resolve(image, time, (shader, to) => {
+            quad.material = shader;
+            renderer.setRenderTarget(to);
+            renderer.render(quad, lens);
+          });
         let input = image;
         if (highlights) {
           highlights.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
@@ -729,6 +844,7 @@ export function createPostprocess(
       } finally {
         // Whatever stopped the samples, the scene stands at the frame's time.
         if (standing !== time) moving?.pose(time);
+        temporal?.restore(camera);
         scene.fog = previousFog;
         renderer.setRenderTarget(original);
         renderer.toneMapping = tone;
@@ -737,6 +853,7 @@ export function createPostprocess(
     },
     dispose() {
       hdr.dispose();
+      temporal?.dispose();
       shutter?.mean.dispose();
       shutter?.shader.dispose();
       for (const { to, shader } of dof) {

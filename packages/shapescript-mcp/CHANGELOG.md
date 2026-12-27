@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.0
+
+Select instanced foliage by projected pixel size, filter distant highlights and optionally stabilize interactive playback with temporal antialiasing.
+
 ## 0.35.0
 
 Add per-surface wind and bounded GLSL vertex deformation for ordinary meshes and scattered material instances, including shadow passes, timeline seeking and pinned imports. Estimate lighting normals on the bent surface and batch compatible seeded copies. See the rice field example.

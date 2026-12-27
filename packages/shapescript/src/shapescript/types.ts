@@ -1632,6 +1632,7 @@ export interface TextNode {
 }
 
 export interface LodNode {
+  pixels?: boolean;
   type: "lod";
   line: number;
   children: GroupNode[];

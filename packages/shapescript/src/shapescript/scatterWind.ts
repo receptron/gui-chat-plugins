@@ -104,6 +104,37 @@ if (determinant(mat3(groveWorld)) != 0.0) {
 }
 `;
 
+// Three already broadens highlights from derivatives of nonPerturbedNormal.
+// That cannot see disconnected subpixel leaves. For screen LOD also filter
+// toward a smoothly bending canopy axis as one pixel covers more of a plant.
+// The axis is in the mesh's own coordinates before instance and model scaling.
+const canopyVertex = `
+vec3 groveAxis = mat3(groveWorld) * groveUp;
+vCanopy = vec4(mat3(viewMatrix) * (groveAxis + mat3(groveWorld) * groveOffset), length(groveAxis));
+`;
+
+// Screen-space ray slope gives scene units per pixel without the extra
+// foreshortening that differentiating surface depth would add on edge-on leaves.
+// Evaluate before clip/alpha discard and never differentiate a bumped normal.
+const footprint = `
+float groveDepth = isOrthographic ? 1.0 : max(abs(vViewPosition.z), 1e-6);
+float grovePixel = abs(dFdy(vViewPosition.y / groveDepth)) * groveDepth;
+float groveFilter = smoothstep(1.0/180.0, 1.0/35.0, grovePixel / max(vCanopy.w, 1e-6));
+float groveVariance = 0.0;
+#ifndef FLAT_SHADED
+  vec3 groveDx = dFdx(vNormal), groveDy = dFdy(vNormal);
+  groveVariance = min(0.15, 0.25 * (dot(groveDx, groveDx) + dot(groveDy, groveDy)));
+#endif
+`;
+
+const canopyLighting = `
+float groveLength = length(vCanopy.xyz);
+if (groveLength > 0.0 && groveFilter > 0.0) {
+  normal = normalize(mix(normal, vCanopy.xyz / groveLength, 0.4 * groveFilter));
+}
+roughnessFactor = sqrt(min(1.0, roughnessFactor * roughnessFactor + groveFilter * (0.25 + groveVariance)));
+`;
+
 // Share a wrapped material and shadow pair across all copies of one mesh.
 // Other surfaces may still need the original material without wind.
 function wrap(
@@ -111,11 +142,14 @@ function wrap(
   uniforms: Record<string, THREE.IUniform>,
   lit: boolean,
   deform?: string,
+  screenLod = false,
 ) {
+  const filter =
+    screenLod && lit && original instanceof THREE.MeshStandardMaterial;
   const material = original.clone();
   const key = original.customProgramCacheKey();
   material.customProgramCacheKey = () =>
-    key + ":scatter-wind-2:" + (deform ?? "");
+    key + (filter ? ":scatter-canopy-1:" : ":scatter-wind-2:") + (deform ?? "");
   material.onBeforeCompile = (shader, renderer) => {
     original.onBeforeCompile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
@@ -133,6 +167,22 @@ function wrap(
           "#include <begin_vertex>",
           "#include <begin_vertex>\ntransformed += groveOffset;",
         );
+    if (filter) {
+      shader.vertexShader =
+        "uniform vec3 groveUp;\nvarying vec4 vCanopy;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          canopyVertex + "#include <begin_vertex>",
+        );
+      shader.fragmentShader =
+        "varying vec4 vCanopy;\n" +
+        shader.fragmentShader
+          .replace("void main() {", "void main() {" + footprint)
+          .replace(
+            "#include <lights_physical_fragment>",
+            canopyLighting + "#include <lights_physical_fragment>",
+          );
+    }
     if (lit && deform)
       shader.vertexShader = shader.vertexShader.replace(
         "#include <beginnormal_vertex>",
@@ -158,6 +208,7 @@ export function createScatterWind(
   source: THREE.Group,
   wind: ScatterWind,
   clock: { value: number },
+  screenLod = false,
 ) {
   const height = new THREE.Box3().setFromObject(source).max.y;
   const common = {
@@ -190,7 +241,8 @@ export function createScatterWind(
     wind.deform && /\bseed\b/.test(wind.deform.slice(wind.deform.indexOf("{")));
   const shared: ((mesh: THREE.Mesh) => void)[] = [];
   return (copy: THREE.Object3D) => {
-    if ((!wind.deform && !(height > 0)) || !wind.amplitude) return;
+    if ((!wind.deform && !(height > 0)) || (!wind.amplitude && !screenLod))
+      return;
     const wrappers = seeded ? [] : shared;
     const pos = copy.position;
     const hash =
@@ -205,12 +257,20 @@ export function createScatterWind(
       let apply = wrappers[i++];
       if (!apply) {
         const e = local.elements;
+        const inverse = local.clone().invert();
         const uniforms = {
           ...common,
           groveSeed: { value: seed },
           groveOrigin: {
-            value: new THREE.Vector3().applyMatrix4(local.clone().invert()),
+            value: new THREE.Vector3().applyMatrix4(inverse),
           },
+          ...(screenLod && {
+            groveUp: {
+              value: new THREE.Vector3()
+                .setFromMatrixColumn(inverse, 1)
+                .multiplyScalar(height || 1),
+            },
+          }),
           groveHeight: {
             value: new THREE.Vector4(e[1], e[5], e[9], e[13]).divideScalar(
               height || 1,
@@ -218,7 +278,7 @@ export function createScatterWind(
           },
         };
         const attach = (m: THREE.Material) =>
-          wrap(m, uniforms, true, wind.deform);
+          wrap(m, uniforms, true, wind.deform, screenLod);
         const material = Array.isArray(o.material)
           ? o.material.map(attach)
           : attach(o.material);

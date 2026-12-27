@@ -320,6 +320,49 @@ cube {
 }
 ```
 
+## Screen-space foliage LOD (8.50.0+)
+
+For fine plants place one `lod` directly in the material's scatter. Keep the
+same local origin and height across levels. A near model can carry grains,
+the medium one wider blades and the far one a broad clump in averaged colours.
+The renderer selects one level per root. Use the same material vertex function
+to carry a gust across all levels. See `demos/vertex/RiceLOD.shape`.
+
+```
+export define Field material {
+ scatter {
+  density 12
+  seed 42
+  lod {
+   near pixels 180 { cone { size .18 1 .18 } }
+   medium pixels 60 { cone { size .24 1 .24 } }
+   far { cube { size .28 1 .28 } }
+  }
+ }
+}
+cube {
+ size 4 .01 4
+ material Field
+}
+postprocess {
+ samples 4
+ temporal .6
+}
+```
+
+The thresholds are positive and descending in framebuffer pixels per local
+unit at the origin, including scale, depth and zoom. A fixed per-root offset
+spreads switches across ±12%. All variants are built in memory. Compatible
+opaque meshes batch by level. Distant scattering materials soften normals
+and broaden highlights. Keep existing distance syntax for streamed tiles.
+
+Use `samples 4` for edges. Optional `temporal` (0–0.9, default 0) blends
+clamped history on consecutive live frames with a fixed camera. Two extra
+half-float targets are needed. A changed camera, resize, seek, pause, loop
+or gap above 150 ms invalidates history. Motion blur, stills and CLI movie
+frames do not accumulate history. For supersampling, render at twice the
+width and height and downsample the result.
+
 ## Wind and vertex deformation (8.49.0+)
 
 Add `wind` directly on the shape carrying a scattering material, even when
