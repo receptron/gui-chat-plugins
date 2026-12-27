@@ -1005,6 +1005,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
     const value = properties[key];
     if (value !== undefined) material[key] = value as Expression;
   }
+  if (properties.scatter) material.scatter = properties.scatter;
   if (properties.finish) material.finish = properties.finish;
   if (properties.grain) material.grain = properties.grain;
   if (properties.noise) material.noise = properties.noise;
@@ -1812,6 +1813,45 @@ export class Parser {
             first.column,
           );
         properties.coverageMode = mode.value;
+      } else if (omit && this.isScatterBlock(first)) {
+        const scatter = this.parseScatter();
+        if (
+          properties.scatter ||
+          scatter.surface ||
+          scatter.density === undefined ||
+          scatter.count !== undefined ||
+          Object.keys(scatter.properties).length
+        )
+          throw new ParseError(
+            "A material takes one scatter with density and an implicit surface, without a transform or count",
+            first.line,
+            first.column,
+          );
+        const staticShape = (child: SceneNode): boolean => {
+          switch (child.type) {
+            case "lod":
+            case "group":
+              return child.children.every(staticShape);
+            case "shape":
+              return !child.children?.length;
+            case "mesh":
+              return !!child.indexed;
+            case "tube":
+            case "material":
+            case "color":
+            case "detail":
+              return true;
+            default:
+              return false;
+          }
+        };
+        if (!scatter.children.length || !scatter.children.every(staticShape))
+          throw new ParseError(
+            "Material scatter needs a static prototype made of primitives, tubes or indexed meshes",
+            first.line,
+            first.column,
+          );
+        properties.scatter = scatter;
       } else if (omit !== undefined && this.isGlslLine(first)) {
         if (omit && fn)
           throw new ParseError(
@@ -2615,7 +2655,12 @@ export class Parser {
           bad = Object.keys(properties).find((key) => !(key in material));
           // Read with the whole block: `params` may stand before `glsl`.
           const { params } = material;
-          if (params && (!material.glsl || glslInfo(material.glsl).arity < 5))
+          if (
+            params &&
+            (material.glsl
+              ? glslInfo(material.glsl).arity < 5
+              : !material.scatter)
+          )
             throw new ParseError(
               material.glsl ? PARAMS_OF_THREE : PARAMS_OF_NONE,
               params.line,
@@ -5675,11 +5720,15 @@ export class Parser {
         this.advance();
         node.altitude = [this.parsePathValue(), this.parsePathValue()];
       } else if (
+        (this.isWord(token, "density") &&
+          !this.blocks.has("density") &&
+          !this.callable.has("density")) ||
         ["count", "turn", "spacing", "slope"].some((word) =>
           this.isWord(token, word),
         )
       ) {
-        const option = token.value as "count" | "turn" | "spacing" | "slope";
+        const option = token.value as
+          "count" | "density" | "turn" | "spacing" | "slope";
         once(token, node[option] !== undefined, option);
         this.advance();
         node[option] = this.parseExpression();

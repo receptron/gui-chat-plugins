@@ -615,3 +615,37 @@ it("respects elevation, slope and separation with bounded retries", () => {
   assert.throws(() => scatter(20), /placed/);
   assert.throws(() => scatter(-1), /spacing/);
 });
+
+describe("scatter density", () => {
+  // Surface area 2*(2*3 + 3*4 + 2*4) = 52.
+  const box = (lines: string) =>
+    scatter(lines + "\nseed 19", "cube").replace(
+      "sphere { size 4 }",
+      "cube { size 2 3 4 }",
+    );
+
+  it("floors once over the transformed surface, before masks, with a stable prefix", () => {
+    const low = placesOf(box("density .1"));
+    const high = placesOf(box("density .2"));
+    assert.deepEqual(low, placesOf(box("count 5")));
+    assert.equal(high.length, 10 * 16);
+    assert.deepEqual(high.slice(0, low.length), low);
+    assert.deepEqual(placesOf(box("density .2\nexclude siteId >= 5")), low);
+    assert.deepEqual(
+      placesOf("define density .1\n" + box("density density")),
+      low,
+    );
+  });
+  it("permits empty placements", () => {
+    for (const d of [0, 0.01])
+      assert.deepEqual(placesOf(box("density " + d)), []);
+  });
+  it("validates the rate and charges budgets before filtering", () => {
+    refused(box("density -1"), /finite nonnegative/);
+    refused(box("density (1 2)"), /finite nonnegative/);
+    refused(box("density 1\ncount 2"), /not both/);
+    refused(box("density 1\ndensity 2"), /takes one/);
+    refused(box("density 2000\naccept 0"), /exceeding 100000/);
+    refused(box("density 1"), /lower `density`/, { maxNodes: 20 });
+  });
+});

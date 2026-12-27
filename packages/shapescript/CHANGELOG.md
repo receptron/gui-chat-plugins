@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.48.0
+
+Scatter by surface density. Named materials can place static geometry on upward faces using per-shape parameters, seeded spacing and optional per-copy LOD. Add cedar and bamboo examples.
+
 ## 8.47.0
 
 Publish and import reusable materials. Stack up to four overlays on image, noise, grain, GLSL or solid backgrounds. Use Surface masks for local reflectance and signed relief, and opt into GPU vertex displacement with matching shadows and bounded subdivision. CLI renders now report shader compilation errors.

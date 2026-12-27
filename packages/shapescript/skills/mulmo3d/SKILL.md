@@ -289,6 +289,37 @@ as before. Keep both keys private.
   time in `Surface shade`. The original surface has layer 0 and the outermost layer has 1.
   Keep the base covered and narrow the coverage towards the tips. Positive shell counts
   require positive thickness and use cutout. Budget warnings indicate reduced detail.
+- From 8.48.0, `density N` replaces `count` in scatter. Floor(area × N) candidates
+  precede exclusion and minSpacing. For a reusable forest, put one scatter with
+  density and no surface inside an exported material. Apply it directly to a
+  primitive, indexed mesh or parametric surface. It plants only upward faces.
+  Use a static prototype of primitives, tubes or indexed meshes with optional
+  lod. Publish as kind material. For example the following defaults mean
+  .08 candidates/m², 2 m gap, ±20% size variation and seed 42.
+
+```
+export define Grove material {
+ color .1 .2 .05
+ params .08 2 .2 42
+ scatter {
+  density params.x
+  minSpacing params.y
+  size 1 - params.z 1 + params.z
+  seed params.w
+  turn 1
+  cone {
+   position 0 2 0
+   size 2 4 2
+  }
+ }
+}
+cube {
+ size 30 .02 30
+ material Grove
+ params .1 2 .2 42
+}
+```
+
 - In `scatter`, try `exclude abs(site.x) < 2` to leave a path clear and `minSpacing .72`
   to thin accepted sites in 3D. Both reduce the count without replacement. Use the existing
   `spacing` when you need retries.

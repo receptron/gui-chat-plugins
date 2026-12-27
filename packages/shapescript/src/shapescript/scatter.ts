@@ -124,6 +124,7 @@ function cornersOf(
  *  that is not finite, or when the surface has no area at all. */
 export function scatterSurface(
   meshes: readonly THREE.Mesh[],
+  upwardOnly = false,
 ): ScatterSurface | undefined {
   const starts: number[] = [];
   let triangles = 0;
@@ -142,11 +143,13 @@ export function scatterSurface(
   const cross = new THREE.Vector3();
   let area = 0;
   meshes.forEach((mesh, m) => {
+    const facing = mesh.matrixWorld.determinant() < 0 ? -1 : 1;
     const first = at(starts, m);
     const count = at(starts, m + 1) - first;
     for (let t = 0; t < count; t++) {
       cornersOf(mesh, t, corners);
-      area += cross.subVectors(b, a).cross(c.sub(a)).length() / 2;
+      cross.subVectors(b, a).cross(c.sub(a));
+      if (!upwardOnly || facing * cross.y > 0) area += cross.length() / 2;
       cumulative[first + t] = area;
     }
   });

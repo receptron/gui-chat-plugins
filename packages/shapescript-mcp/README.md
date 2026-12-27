@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r48 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r49 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -1613,7 +1613,7 @@ any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first
 work's.
 
-### Material parts (View r48)
+### Material parts (View r49)
 
 To list an independent surface, use `export define WetStone material { ... }`
 and show it on a shape with `material WetStone`. After the author consents,
@@ -1644,6 +1644,14 @@ the declared bounds. Use a dense mesh to show detail in silhouettes and
 cast shadows. See `get_feature` with `name: "glsl overlay"` for a complete
 example. The catalog stores its definition.
 Rendering runs in the View or local CLI.
+
+In 8.48.0 or later, a material may carry a `scatter` block. The static
+shape wearing the material supplies the upward-facing surface. Omit
+`surface` inside this block. Use `density params.x` for candidates per
+square unit and `seed params.w` for reproducible placement. The caller
+can override all four values with `params` after `material`. Ask
+`get_feature` for `material scatter` for a complete example. A standalone
+`scatter` still needs a surface and now accepts `density` in place of `count`.
 
 ### Textured parts (View r47)
 

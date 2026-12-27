@@ -3212,6 +3212,70 @@ displacing a shape that is not a `parametric`, a scatter's density by height or 
 is kept clear by where the scattered surface begins), a check that a height larger than a
 surface's curve does not fold it through itself.
 
+## Scatter as a material (8.48.0+)
+
+Write one static prototype inside a named material. Apply it directly to a
+primitive, indexed mesh or parametric surface. Its upward-facing triangles
+(geometric normal Y > 0 in the placement frame) supply the area and the roots.
+The surface itself stays visible. A later parent transform moves and scales
+the whole planting together. A terrain archive is not a supported target.
+
+```
+export define Grove material {
+  color .1 .2 .05
+  params .08 2 .2 42
+  scatter {
+    density params.x
+    minSpacing params.y
+    seed params.w
+    size 1 - params.z 1 + params.z
+    turn 1
+    lod {
+      near 18 {
+        cylinder {
+          position 0 1 0
+          size .2 2 .2
+          color .22 .1 .04
+        }
+        cone {
+          position 0 3 0
+          size 2 4 2
+          color .07 .23 .04
+        }
+      }
+      far {
+        cone {
+          position 0 2.5 0
+          size 2 5 2
+          color .07 .23 .04
+        }
+      }
+    }
+  }
+}
+cube {
+  size 30 .02 30
+  material Grove
+  params .12 1.5 .18 42
+}
+```
+
+Here X is candidates per square unit, Y the minimum gap between roots,
+Z the fractional size variation (0 to less than 1) and W the seed. The
+author chooses the mapping. With metre units the defaults give 72 candidates
+on 900 m². Raising X preserves earlier sites with the same seed and gap.
+The shape's four numbers override the defaults together. Placement uses the
+original numeric precision, while an optional five-argument GLSL function
+gets the same values rounded to float32.
+
+Use one density-based scatter per material. Omit its surface and placement
+transforms. Build the prototype with groups, primitives, tubes, indexed
+meshes and optional LOD. Each copy shares geometry and switches detail at
+its own distance. All levels count against construction limits. Publish as
+a material and pin its exact version for reuse. From the package directory
+run `node examples/forest/materials.mjs` to write two ready-to-render examples,
+`CedarForest.shape` and `BambooGrove.shape`, in the current directory.
+
 ## Scattering: `scatter`
 
 `scatter` is **an extension of this package: upstream ShapeScript has no such block**. It places
@@ -3241,6 +3305,7 @@ scatter {
   well; a block or a value by name (`define hill { … }`) is written once and used for both.
 - **Everything else in the block** builds what is copied: one shape, or several, which are then
   copied together. It is built once.
+- **`density d`** (8.48.0+) replaces `count` with floor(area × d) candidates across all surface faces. Use a finite nonnegative density. Zero yields no copies. The same 100,000 candidate cap applies before masking and minimum spacing.
 - **`count n`** is how many copies: a whole number from 1 to 100,000 (`MAX_SCATTER_COUNT`).
 - **By area.** A copy goes on a triangle of the surface by the triangle's share of the
   surface's area, and anywhere on the triangle as likely as anywhere else. The area is the one
