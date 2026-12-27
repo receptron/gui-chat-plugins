@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="UTF-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>潮間帯 ｜ フジツボ</title>
+  <style>
+    body {
+      max-width: 1040px;
+      margin: 3vh auto;
+      padding: 0 3vw;
+      background: #0e2026;
+      color: #f5eddb;
+      font: 16px/1.6 system-ui;
+    }
+    small,
+    output {
+      color: #89d9cf;
+      letter-spacing: 0.14em;
+    }
+    h1 {
+      margin: 6px 0;
+      font-size: 28px;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+    }
+    button,
+    select {
+      background: #203841;
+      border: 1px solid #50747a;
+      color: inherit;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font: inherit;
+      cursor: pointer;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      border-radius: 12px;
+    }
+    input {
+      accent-color: #8cddd1;
+      vertical-align: middle;
+      width: 120px;
+    }
+    p {
+      color: #b2c5c8;
+      font-size: 14px;
+    }
+  </style>
+  <small>MULMO3D　/　MATERIAL STUDY　05</small>
+  <h1>潮間帯のフジツボ</h1>
+  <nav>
+    <select id="grid" aria-label="表面の分割">
+      <option value="0">平面 ＋ 法線</option>
+      <option value="8">立体・軽量</option>
+      <option value="4">立体・標準</option>
+      <option value="2" selected>立体・精細</option>
+      <option value="1">立体・最高密度</option>
+    </select>
+    <button value="0">正面</button><button value="65">斜め</button
+    ><button value="90">真横</button>
+    <label
+      >角度 <input type="range" min="0" max="90" value="65" id="angle" /></label
+    ><output id="deg"></output>
+  </nav>
+  <main></main>
+  <nav>
+    <label
+      >光源 左
+      <input
+        type="range"
+        min="-.18"
+        max=".18"
+        step=".005"
+        value="-.11"
+        id="sun"
+      />
+      右</label
+    >
+    <label
+      >拡大
+      <input
+        type="range"
+        min="1"
+        max="4"
+        step=".05"
+        value="1"
+        id="zoom" /></label
+    ><span id="stats"></span>
+  </nav>
+  <p>
+    100 × 50 mm
+    の岩片を想定。真横で平面と立体を切り替えると、殻の輪郭が比較できます。正面では光を左右に動かして、殻が隣に落とす影を確認できます。殻の口は高さ場のくぼみで表現しています。
+  </p>
+  <script type="module" src="./barnacles.mjs"></script>
+</html>
