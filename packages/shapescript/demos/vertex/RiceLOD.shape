@@ -28,7 +28,7 @@ export define Paddy material {
   seed params.w
   turn 1
   lod {
-   near pixels 58 {
+   near pixels 78 {
      mesh {
       color #a1a634
       vertices {
@@ -939,7 +939,7 @@ export define Paddy material {
       }
      }
    }
-   medium pixels 29 {
+   medium pixels 40 {
      mesh {
       color #739424
       vertices {
