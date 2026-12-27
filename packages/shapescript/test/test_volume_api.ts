@@ -68,7 +68,39 @@ it("keeps volume presets independent and preserves explicit postprocess", () => 
   assert.equal(partDirectives(script).exports[0]?.shader, "volume");
 });
 
-it("rejects malformed or excessive fields and unsafe GLSL", () => {
+it("keeps 100 clouds plus mist and smoke outside the legacy nature count", () => {
+  const model = build(
+    `for row in 0 to 9 {
+      for col in 0 to 9 {
+        clouds { method volumetric
+          position col 10 row
+          duration 30
+        }
+      }
+    }
+    ` +
+      "volume { type fog }\nvolume { type smoke }\n" +
+      "clouds { type cirrocumulus }\n".repeat(3),
+  );
+  assert.equal(sceneInfoOf(model).volumes?.length, 102);
+  assert.deepEqual(sceneInfoOf(model).volumes?.[99]?.position, [9, 10, 9]);
+  assert.equal(animationOf(model)?.duration, 30);
+  assert.throws(
+    () => build("clouds { type cirrocumulus }\n".repeat(4)),
+    /three clouds blocks/,
+  );
+});
+
+it("charges volumes to the scene node budget and keeps loops at the root", () => {
+  const loop = "for i in 0 to 3 { volume { position i 0 0 } }";
+  assert.throws(() => build(`group { ${loop} }`), /root/);
+  assert.throws(
+    () => astToThreeJS(parseShapeScript(loop), { maxNodes: 3 }),
+    /more than 3 objects/,
+  );
+});
+
+it("rejects malformed fields and unsafe GLSL", () => {
   for (const field of [
     "seed .3",
     "type unknown",
@@ -86,7 +118,7 @@ it("rejects malformed or excessive fields and unsafe GLSL", () => {
   ])
     assert.throws(() => build(`volume { ${field} }`), /volume/);
   assert.throws(() => build("clouds { method unknown }"), /method/);
-  assert.throws(() => build("volume {}\n".repeat(4)), /three volumes/);
+  assert.throws(() => build("group { clouds { method volumetric } }"), /root/);
   assert.throws(() => build("group { volume {} }"), /root/);
   assert.equal(
     normalizeDensity(normalizeDensity(density)),

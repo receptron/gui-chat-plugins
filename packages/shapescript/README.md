@@ -5088,8 +5088,9 @@ Choose `cumulus` (default), `cumulonimbus`, `cirrus`, `lenticular`, `mammatus`,
 `stratocumulus`, `supercell` or `sea` (a sea of clouds). These formations use
 seeded 3D density fields and cached solar lighting. `clouds` enables the sky.
 The more general root block `volume` can use any of those types or `fog`
-(default), `steam` and `smoke`. It leaves the background to you. Up to three
-volumetric blocks share a pass, counting both spellings. The existing
+(default), `steam` and `smoke`. It leaves the background to you. Both spellings
+use the renderer’s volume budget and leave the 16 slots for other natural
+effects available. Keep boxes tight to reduce overlap. The existing
 `smoke` block and `postprocess` fog retain their separate meanings.
 
 ```shapescript
@@ -5150,9 +5151,22 @@ No loops, texture access, derivatives or extra functions. Keep it short since
 it runs at every sample. Custom fields use analytic lighting and do not get
 the built-in cloud shadow cache.
 
-**Quality and composition.** The highest requested quality sets the shared
-pass. The scale is per axis. Steps are a target per volume crossing. Empty
-gaps are skipped and nearly opaque rays end early.
+**Many volumes.** A root-level `for` loop can position volumes in world space.
+Each volume counts toward the usual scene node budget. The renderer culls
+boxes outside the camera frustum, selects cloud detail by projected size
+and groups visible boxes into 192-pixel tiles. Each pass integrates up to
+six volumes together. More than six overlapping boxes need multiple passes
+with approximate depth ordering between batches. Check dense overlaps from
+the camera angles used in the shot.
+
+The cloud cache has a 32 or 64 MiB budget based on the GPU’s maximum texture
+size. Repeat cloud types, seeds, proportions and density to encourage reuse
+of shape and lighting data. Under memory pressure the renderer can substitute
+a shared field for the same cloud family and issues a warning.
+
+**Quality and composition.** Quality sets a target scale per axis.
+Steps are a target per volume crossing. Empty gaps are skipped and
+nearly opaque rays end early.
 
 | quality          | scale | steps |
 | ---------------- | ----: | ----: |
@@ -5164,8 +5178,8 @@ gaps are skipped and nearly opaque rays end early.
 During continuous interactive playback, the renderer reprojects the previous
 volume image at the estimated scattering depth. It reduces the working
 resolution on sustained slow frames and restores it as frame times improve.
-Exact seeks, stills and CLI frames always use the requested quality without
-history. Run `node scripts/verify-volumes.mjs` to check opaque depth, overlapping
+Exact seeks, stills and CLI frames skip temporal history and live frame-time
+adjustments. Run `node scripts/verify-volumes.mjs` to check opaque depth, overlapping
 media, camera entry and repeatable seeks on WebGL 2.
 
 The WebGL viewer composites scattered light and transmittance in linear HDR

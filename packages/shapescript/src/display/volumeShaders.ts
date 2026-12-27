@@ -131,7 +131,7 @@ function medium(v: VolumeSpec) {
    vec2 h=intersectBox(p,sunDir,centre@,extent@);
    if(h.x>=h.y)return 1.;
    vec3 q=coord@(p+sunDir*(h.x+.02*(h.y-h.x))-centre@);
-   return mix(1.,textureLod(lightMap@,clamp(q,.0,1.),0.).r,.57*smoothstep(.01,.18,(h.y-h.x)/extent@.y));
+   return mix(1.,textureLod(lightMap@,clamp(q,.0,1.),0.).r,.36*smoothstep(.01,.18,(h.y-h.x)/extent@.y));
  }
  `
      : ""
@@ -174,7 +174,7 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
   }
   return visibility;
  }
- uniform int budget;
+ uniform int budget,volumePass;
  vec3 sunColor;
  vec2 intersectBox(vec3 o,vec3 d,vec3 c,vec3 span){
   vec3 inv=1./mix(vec3(1.e-7),d,greaterThan(abs(d),vec3(1.e-7)));
@@ -199,9 +199,10 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
  if(hit@.x>=hit@.y)hit@=vec2(0.);
  edges[k++]=hit@.x;edges[k++]=hit@.y;
  phase@=min(7.,.23*(1.-g@*g@)/pow(max(.001,1.+g@*g@-2.*g@*mu),1.5));
- ${isCloud(v) ? "if(stopAt<1.e9&&sunDir.y>0.)shadow*=shadow@(o+d*stopAt);" : ""}
+ ${isCloud(v) ? "if(volumePass!=2&&stopAt<1.e9&&sunDir.y>0.)shadow*=shadow@(o+d*stopAt);" : ""}
  `,
  )}
+ if(volumePass==1){gl_FragColor=vec4(0.,0.,0.,shadow);return;}
  for(int i=1;i<${count};i++)for(int j=i;j>0;j--){
    if(edges[j]>=edges[j-1])break;
    float t=edges[j];edges[j]=edges[j-1];edges[j-1]=t;

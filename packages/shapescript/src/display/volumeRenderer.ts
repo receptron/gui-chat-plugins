@@ -1,8 +1,8 @@
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
-import { createCloudField, cloudNoise } from "./cloudField";
+import { createVolumeCache } from "./volumeCache";
+import { batchSize, visibleVolumes, volumeTiles } from "./volumeTiles";
 import {
-  bakeLight,
   screenVertex,
   traceShader,
   compositeShader,
@@ -37,12 +37,9 @@ export function createVolumeRenderer(
   renderer: T.WebGLRenderer,
   volumes: readonly VolumeSpec[],
 ) {
-  if (!volumes.length || volumes.length > 3)
-    throw Error("Expected one to three volumes");
+  if (!volumes.length) throw Error("Expected a volume");
+  const limit = batchSize(renderer.capabilities.maxTextures);
   const sun = volumes[0]?.sun;
-  const settings = volumes
-    .map((v) => quality[v.quality])
-    .reduce((a, b) => (a[1] > b[1] ? a : b));
   const grid = new T.Vector2();
   const invProjection = new T.Matrix4(),
     eyeWorld = new T.Matrix4();
@@ -52,7 +49,7 @@ export function createVolumeRenderer(
     eyeWorld: { value: eyeWorld },
     depthMap,
   };
-  const budget = { value: settings[1] as number },
+  const budget = { value: 32 },
     jitter = { value: 0 };
   const currentClip = new T.Matrix4(),
     previousClip = new T.Matrix4();
@@ -68,9 +65,8 @@ export function createVolumeRenderer(
     budget,
     jitter,
   };
-  const clocks = volumes.map(() => ({ value: 0 }));
-  const trace = program(traceShader(volumes), uniforms);
-  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), trace);
+
+  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial());
   quad.frustumCulled = false;
   const eye = new T.Camera();
   const draw = (
@@ -82,13 +78,14 @@ export function createVolumeRenderer(
     renderer.setRenderTarget(to, slice);
     renderer.render(quad, eye);
   };
-  const resources: { dispose(): void }[] = [trace, quad.geometry];
+  const resources: { dispose(): void }[] = [quad.material, quad.geometry];
   const reflected = buffer(),
     mirror = buffer(),
     output = buffer();
   let atmosphere = buffer(),
     history = buffer();
-  let lastTime: number | undefined,
+  let lastTiled = false,
+    lastTime: number | undefined,
     liveScale = 1,
     slow = 0;
   const air = { value: atmosphere.texture };
@@ -100,10 +97,16 @@ export function createVolumeRenderer(
     sceneColor,
   });
   resources.push(atmosphere, history, reflected, mirror, output, combine);
-  let noiseTexture: T.Data3DTexture | undefined;
-  function prepare(v: VolumeSpec, i: number) {
-    const put = (key: string, value: unknown) =>
-      (uniforms[key + i] = { value });
+  const cache = createVolumeCache(renderer, draw);
+  const shaders = new Map<string, T.ShaderMaterial>();
+  const volumePass = { value: 0 };
+  function prepare(
+    v: VolumeSpec,
+    i: number,
+    time: number,
+    u: Record<string, T.IUniform>,
+  ) {
+    const put = (key: string, value: unknown) => (u[key + i] = { value });
     const scale = v.density * 24;
     put("centre", v.position);
     put("extent", v.size);
@@ -115,67 +118,64 @@ export function createVolumeRenderer(
     put("g", v.anisotropy);
     put("detail", [v.noiseScale, v.falloff, v.seed * 0.193]);
     put("sigma", isCloud(v) ? scale / v.size[1] : v.density);
-    uniforms["clock" + i] = clocks[i] ?? { value: 0 };
+    put("clock", Math.min(time, v.duration));
     if (!isCloud(v)) return;
-    if (!noiseTexture) {
-      noiseTexture = cloudNoise();
-      resources.push(noiseTexture);
-      uniforms.flowNoise = { value: noiseTexture };
-    }
+    const maps = cache.get(v);
+    u.flowNoise = { value: maps.flowNoise };
+    put("field", maps.field);
+    put("lightMap", maps.lightMap);
     put(
       "turbulence",
       v.erosion *
         (v.type === "lenticular" ? 0.15 : v.type === "cirrus" ? 0.4 : 1),
     );
-    const field = createCloudField(
-      renderer,
-      v.type,
-      v.seed,
-      v.erosion,
-      v.quality,
-      v.coverage,
-      noiseTexture,
+  }
+  // Volume output is premultiplied radiance and *transmission*. Accumulate
+  // far to near: L = Lnear + Tnear * Lfar, T = Tnear * Tfar.
+  function batch(
+    list: VolumeSpec[],
+    time: number,
+    pass: number,
+    work: T.WebGLRenderTarget,
+  ) {
+    const key = JSON.stringify(
+      list.map((v) => v.glsl ?? (isCloud(v) ? "cloud" : v.type)),
     );
-    resources.push(field);
-    const n = quality[v.quality][2];
-    const light = new T.WebGL3DRenderTarget(n, Math.ceil(0.75 * n), n, {
-      depthBuffer: false,
-      minFilter: T.LinearFilter,
-      magFilter: T.LinearFilter,
-    });
-    resources.push(light);
-    const slice = { value: 0 };
-    const shader = program(bakeLight, {
-      slice,
-      field: { value: field.texture },
-      opacityScale: { value: scale },
-      dir: {
-        value: new T.Vector3(...v.sun)
-          .divide(new T.Vector3(...v.size))
-          .multiplyScalar(v.size[1]),
-      },
-    });
-    try {
-      for (let z = 0; z < n; z++) {
-        slice.value = (z + 0.5) / n;
-        draw(shader, light, z);
-      }
-    } finally {
-      shader.dispose();
+    let shader = shaders.get(key);
+    if (!shader) {
+      shader = program(traceShader(list), { ...uniforms, volumePass });
+      shader.blending = T.CustomBlending;
+      shader.blendSrc = T.OneFactor;
+      shader.blendDst = T.SrcAlphaFactor;
+      shader.blendSrcAlpha = T.ZeroFactor;
+      shader.blendDstAlpha = T.SrcAlphaFactor;
+      shader.transparent = true;
+      shader.forceSinglePass = true;
     }
-    put("field", field.texture);
-    put("lightMap", light.texture);
+    shaders.delete(key);
+    shaders.set(key, shader);
+    if (shaders.size > 64) {
+      const oldest = shaders.keys().next().value ?? key;
+      shaders.get(oldest)?.dispose();
+      shaders.delete(oldest);
+    }
+    volumePass.value = pass;
+    list.forEach((v, i) => prepare(v, i, time, shader.uniforms));
+    shader.uniformsNeedUpdate = true;
+    draw(shader, work);
   }
   const dispose = () => {
+    cache.dispose();
+    for (const shader of shaders.values()) shader.dispose();
+    shaders.clear();
     for (const res of resources) res.dispose();
   };
-  let ready = false;
   const invalidate = () => {
-    ready = false;
+    cache.dispose();
     lastTime = undefined;
   };
   renderer.domElement.addEventListener("webglcontextrestored", invalidate);
-  const initial = resources.length;
+
   return {
     render(
       input: T.WebGLRenderTarget,
@@ -184,12 +184,22 @@ export function createVolumeRenderer(
       reflection: boolean,
       previousTime?: number,
     ) {
-      if (!ready) {
-        for (const res of resources.splice(initial)) res.dispose();
-        noiseTexture = undefined;
-        volumes.forEach(prepare);
-        ready = true;
+      currentClip.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      );
+      const visible = visibleVolumes(volumes, camera, currentClip);
+      if (!visible.length) {
+        if (!reflection) lastTime = undefined;
+        return input;
       }
+      const settings = visible
+        .map(({ spec }) => quality[spec.quality])
+        .reduce((a, b) => (a[1] > b[1] ? a : b));
+      const clouds = visible.map((e) => e.spec).filter(isCloud);
+      cache.begin(clouds);
+      clouds.forEach((v) => cache.get(v));
+      const tiled = visible.length > limit;
       const width = input.width,
         height = input.height;
       // Explicit seeks and offline frames always use authored quality.
@@ -228,12 +238,12 @@ export function createVolumeRenderer(
       const work = reflection ? reflected : atmosphere;
       work.setSize(grid.x, grid.y);
       air.value = work.texture;
-      currentClip.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      );
       feedback.value =
-        consecutive && history.width === grid.x && history.height === grid.y
+        !lastTiled &&
+        !tiled &&
+        consecutive &&
+        history.width === grid.x &&
+        history.height === grid.y
           ? 0.68
           : 0;
       past.value = feedback.value ? history.texture : null;
@@ -244,15 +254,58 @@ export function createVolumeRenderer(
       depthMap.value = input.depthTexture;
       sceneColor.value = input.texture;
       budget.value = reflection ? Math.min(48, settings[1]) : settings[1];
-      clocks.forEach(
-        (c, i) => (c.value = Math.min(time, volumes[i]?.duration ?? 0)),
-      );
       jitter.value = feedback.value ? (time * 37.89) % 1 : 0;
-      draw(trace, work);
+      const auto = renderer.autoClear,
+        alpha = renderer.getClearAlpha(),
+        color = renderer.getClearColor(new T.Color());
+      try {
+        renderer.autoClear = false;
+        renderer.setRenderTarget(work);
+        renderer.setClearColor(0, 1);
+        renderer.clear(true, false, false);
+        if (!tiled)
+          batch(
+            visible.map((e) => e.spec),
+            time,
+            0,
+            work,
+          );
+        else {
+          // Shadows affect the opaque background, never another batch of mist.
+          for (let i = 0; i < clouds.length; i += limit)
+            batch(clouds.slice(i, i + limit), time, 1, work);
+          work.scissorTest = true;
+          // Partition before culling tiles. A box crossing a tile boundary
+          // must have the same overlapping neighbours on both sides.
+          visible.sort((a, b) => a.front - b.front || a.index - b.index);
+          for (let end = visible.length; end > 0; end -= limit) {
+            const group = visible.slice(Math.max(0, end - limit), end);
+            for (const { x, y, w, h, items } of volumeTiles(
+              group,
+              grid.x,
+              grid.y,
+            )) {
+              work.scissor.set(x, y, w, h);
+              batch(
+                items.map((e) => e.spec),
+                time,
+                2,
+                work,
+              );
+            }
+          }
+        }
+      } finally {
+        work.scissorTest = false;
+        work.scissor.set(0, 0, grid.x, grid.y);
+        renderer.setClearColor(color, alpha);
+        renderer.autoClear = auto;
+      }
       draw(combine, target);
       if (!reflection) {
         previousClip.copy(currentClip);
         lastTime = time;
+        lastTiled = tiled;
         [history, atmosphere] = [atmosphere, history];
       }
       return target;

@@ -593,7 +593,10 @@ in front, inside and behind the box. Transparent geometry can sort incorrectly.
 Linear HDR compositing includes the water mirror and approximate built-in
 cloud shadows. Keep seeds fixed and check explicit CLI times, including a
 frame inside the box. Set duration to cover the shot (default 12 seconds).
-Up to three volumetric blocks share the highest quality requested. Start with
+Use root-level `for` loops for many volumes. Keep boxes tight and reuse cloud
+seeds and proportions to save memory. The renderer culls offscreen boxes and
+adapts detail to projected size. Depth ordering across batches is approximate
+when more than six volumes overlap. Start with
 `low` (25% per axis, 32 steps) or `medium` (50%, 64). Try `high` (75%, 96)
 or `cinematic` (100%, 192) for final frames.
 

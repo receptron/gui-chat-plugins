@@ -2209,6 +2209,8 @@ export class Converter {
   /** How many statements deep the one being converted is: 1 for a statement
    *  of the script itself, more inside any block, loop, condition or call. */
   private nodeDepth = 0;
+  // A world-space volume can be repeated or selected at the scene root.
+  private volumeDepth = 1;
   private sceneDepth = 0;
   /** Custom shape bodies currently being converted, checked against
    *  `MAX_CUSTOM_SHAPE_DEPTH` on every call. */
@@ -2783,6 +2785,13 @@ export class Converter {
     const { line } = node as { line?: unknown };
     if (typeof line === "number") this.currentLine = line;
     if (this.nodeDepth === 1) this.topNode = node;
+    const volumeDepth = this.volumeDepth;
+    if (
+      this.nodeDepth === volumeDepth &&
+      (node.type === "for" || node.type === "if" || node.type === "switch")
+    )
+      this.volumeDepth++;
+
     try {
       return BUILT_NODE_TYPES.has(node.type)
         ? this.shareBuilt(() => this.convertNodeAtDepth(node))
@@ -2794,6 +2803,7 @@ export class Converter {
       throw error;
     } finally {
       this.currentLine = outer;
+      this.volumeDepth = volumeDepth;
       this.nodeDepth--;
     }
   }
@@ -3013,6 +3023,32 @@ export class Converter {
           });
           return cloth.object;
         }
+        // Volumes are lightweight descriptors. The renderer budgets visible fields.
+        if (
+          node.kind === "volume" ||
+          (node.kind === "clouds" &&
+            node.fields.some((f) => f.name === "method"))
+        ) {
+          if (this.nodeDepth !== this.volumeDepth)
+            throw Error(node.kind + lineOf(node.line) + " must be at the root");
+          this.chargeNode();
+          try {
+            const spec = volumeSpec(node.kind, node.fields, (...args) =>
+              this.fieldNumbers(...args),
+            );
+            if (node.kind === "clouds") this.atmosphere ??= new Atmosphere();
+            this.volumes.push(spec);
+          } catch (error) {
+            throw Error(
+              node.kind +
+                lineOf(node.line) +
+                ": " +
+                (error instanceof Error ? error.message : String(error)),
+              { cause: error },
+            );
+          }
+          return null;
+        }
         // A single compact kiawe has 1452 triangles. Allow individually
         // positioned trees without relaxing the limit for forests or effects.
         const compact =
@@ -3042,37 +3078,6 @@ export class Converter {
                   (node.kind === "grass" ? IN_DEFINITION : "")),
           );
         if (node.kind === "grass") this.groundCount++;
-        if (
-          node.kind === "volume" ||
-          (node.kind === "clouds" &&
-            node.fields.some((f) => f.name === "method"))
-        ) {
-          try {
-            if (this.volumes.length >= 3)
-              throw Error(
-                "use up to three volumes including volumetric clouds",
-              );
-            const spec = volumeSpec(node.kind, node.fields, (...args) =>
-              this.fieldNumbers(...args),
-            );
-            if (node.kind === "clouds") this.atmosphere ??= new Atmosphere();
-            this.volumes.push(spec);
-            // Rendering reads the absolute timeline directly. Only register the duration here.
-            this.naturalEffects.push({
-              end: spec.duration,
-              seek: () => undefined,
-            });
-          } catch (error) {
-            throw Error(
-              node.kind +
-                lineOf(node.line) +
-                ": " +
-                (error instanceof Error ? error.message : String(error)),
-              { cause: error },
-            );
-          }
-          return null;
-        }
         if (
           node.kind === "sky" ||
           node.kind === "clouds" ||
@@ -13444,9 +13449,9 @@ export class Converter {
       ...this.finishSwarms(root),
     ];
     // A timed title may outlast all 3D motion. Hold the last pose until then.
-    // So may a swarm: the scene is as long as the longest of them runs.
+    // Volumes read the timeline directly and need no per-volume seek handlers.
     const titlesEnd = Math.max(
-      0,
+      this.volumes.reduce((end, v) => Math.max(end, v.duration), 0),
       ...this.overlays.map(overlayEnd),
       ...this.swarms.map(({ info }) => info.duration),
     );

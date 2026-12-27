@@ -84,6 +84,17 @@ try {
   assert.ok(front > middle && middle > back && back > moved);
   assert.ok(Math.abs(middle - inside) < 5);
   assert.ok((await probe(slab + "\n" + slab)).back < back);
+  // More than a full batch overlaps the same pixel. Dropping any batch
+  // would let significantly more of the background through.
+  for (const count of [7, 13, 100]) {
+    const thin = slab.replace("density .7", "density " + 0.7 / count);
+    const many = await probe((thin + "\n").repeat(count));
+    console.log({ count, many });
+    assert.ok(Math.abs(many.back - back) <= 4);
+    assert.equal(many.front, front);
+  }
+  const far = slab.replace("position 0", "position 1000");
+  assert.equal((await probe((far + "\n").repeat(100) + slab)).back, back);
   for (const type of [
     "fog",
     "smoke",

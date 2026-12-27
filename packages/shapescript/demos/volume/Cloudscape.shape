@@ -1,0 +1,61 @@
+// 110 clouds over a mountain pass. Three shared cloud fields.
+// Keep size ratios and density constant to reuse baked sunlight.
+sky { sun -.31 .21 -1 }
+for row in 0 to 9 {
+ for col in 0 to 10 {
+  define k row * 11 + col
+  define span if sin(51.28 * k) < -.58 { 72 } else { if cos(21.91 * k) < .35 { 144 } else { 288 } }
+  clouds {
+   method volumetric
+   type cumulus
+   position (col - 5) * 218 + 92 * cos(k * 13.36 + sin(row * 37)) 282 + 72 * sin(k * 3.17 + col + row * 12.95) 745 - row * 188 + 72 * cos(k * 19.45 + sin(col * 13))
+   size span span * .5 span
+   seed 34 + ((k * k + row) % 3)
+   density .48
+   wind 1.6 0 .35
+   shear .25
+   lift .08
+   quality medium
+   duration 30
+  }
+ }
+}
+
+light { color .77 .82 1 .72 }
+light {
+ position -1140 850 -3000
+ target 0 0 0
+ spread .46
+ color 1 .64 .29 3.2
+}
+color .12 .16 .16
+noise color .08 .11 .13 scale 17 bump .28
+roughness .95
+parametric {
+ range u -2400 2400
+ range v -2300 2700
+ segments 485 485
+ define x (u - 154 * cos(v * .006)) * .006
+ define y v * .005
+ define a sin(x + .74 * cos(y * 1.34)) * cos(y + .22 * x)
+ define b sin(3.6 * x + .71 * sin(3 * y)) * cos(2.3 * y + x)
+ define c sin(x * 11 + y * 3) * cos(y * 9 - x * 3)
+ define h min(1 abs(x) * .55) * (191 - 124 * abs(a + .3 * b + .1 * c) + 57 * b + 14 * c)
+ point u h 0 - v
+}
+camera {
+ ease curve
+ key 0 position -71 180 977 target 12 219 47 fov .275
+ key 9 position 48 252 524 target 12 272 -245 fov .28
+ key 16 position -32 360 185 target -83 263 -537 fov .3
+ key 23 position -84 515 -181 target 170 182 -632 fov .33
+ key 30 position 110 674 -525 target 132 180 134 fov .33
+}
+postprocess {
+ tone aces
+ exposure .72
+ bloom .15
+ samples 4
+ fog .00086
+ fogColor .53 .55 .63
+}

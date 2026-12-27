@@ -515,12 +515,14 @@ export function cloudNoise() {
   return cells;
 }
 
+export const fieldSize = { low: 64, medium: 96, high: 160, cinematic: 192 };
+
 export function createCloudField(
   renderer: T.WebGLRenderer,
   type: string,
   seed: number,
   erosion: number,
-  quality: string,
+  quality: keyof typeof fieldSize,
   coverage: number,
   sharedNoise?: T.Data3DTexture,
 ) {
@@ -530,14 +532,7 @@ export function createCloudField(
   form.minFilter = form.magFilter = T.LinearFilter;
   form.needsUpdate = true;
   const cells = sharedNoise ?? cloudNoise();
-  const extent =
-    quality === "low"
-      ? 64
-      : quality === "medium"
-        ? 96
-        : quality === "high"
-          ? 160
-          : 192;
+  const extent = fieldSize[quality];
   const target = new T.WebGL3DRenderTarget(
     extent,
     Math.round(extent * 0.7),

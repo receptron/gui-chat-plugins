@@ -38,7 +38,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "clouds",
-      "For classic sky clouds omit method and choose cumulus, cirrus or cirrocumulus. For a depth-aware cloud use method volumetric on a separate line (Mulmo3D 8.51.0+). Choose cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. Reusable as a part: export define Mist clouds { ... }, then clouds Mist { }",
+      "For up to three classic sky cloud layers omit method and choose cumulus, cirrus or cirrocumulus. For a depth-aware cloud use method volumetric on a separate line (Mulmo3D 8.51.0+). Root-level loops can place many volumetric clouds. Choose cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. Reusable as a part: export define Mist clouds { ... }, then clouds Mist { }",
       "雲 入道雲 筋雲 ウロコ雲 うろこ雲 cloud cumulus cirrus cirrocumulus 巻雲 積雲 積乱雲 雲海 層積雲 レンズ雲 乳房雲 スーパーセル cumulonimbus lenticular mammatus stratocumulus supercell",
       "sky { sun -.4 .25 -1 }\nclouds {\n method volumetric\n type cumulonimbus\n position 0 6 -14\n size 28 14 24\n density 1.2\n seed 42\n wind .3 0 .05\n quality medium\n}\ncube",
     ],
@@ -56,7 +56,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "volume",
-      "Mulmo3D 8.51.0+. Bounded fog, steam or smoke with depth occlusion. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. Publish as a shader and import with volume Alias { ... }.",
+      "Mulmo3D 8.51.0+. Bounded fog, steam or smoke with depth occlusion. Use root-level loops to repeat volumes. Keep boxes tight since more than six overlapping volumes use approximate depth ordering. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. Publish as a shader and import with volume Alias { ... }.",
       "体積レンダリング 朝霧 霧 煙 湯気 volumetric densityAt fog steam smoke mist",
       "export define MorningMist volume {\n type fog\n density .15\n falloff .8\n wind .2 0 0\n}\nvolume MorningMist {\n position 0 1 0\n size 20 4 20\n}\nsphere { position 0 .5 0 }",
     ],
