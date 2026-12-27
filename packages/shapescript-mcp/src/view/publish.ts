@@ -268,17 +268,14 @@ export function publishDialog(
   reuse.type = "checkbox";
   const opt = document.createElement("label");
   const shaders = info.shaderParts ?? [];
-  // Particles, water and clouds are said by name; a material, an aurora and
-  // whatever a later server names are a shader, as before.
+  const types = new Map(Object.entries(info.shaderTypes ?? {}));
   const effects = new Map([
+    ["material", tr("material", "マテリアル")],
     ["particles", tr("particles", "パーティクル")],
     ["water", tr("water", "水面")],
     ["clouds", tr("clouds", "雲")],
   ]);
-  const effect = (key: string) =>
-    effects.get(
-      String(new Map(Object.entries(info.shaderTypes ?? {})).get(key)),
-    );
+  const effect = (key: string) => effects.get(String(types.get(key)));
   const kind = () => {
     const named = effect(part.value);
     return named
@@ -434,6 +431,9 @@ export function publishDialog(
         ? {
             part: {
               name: part.value,
+              ...(types.get(part.value) === "material"
+                ? { kind: "material" }
+                : {}),
               category: category.value,
               tags: tags.value
                 .split(/[,、，]/)

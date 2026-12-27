@@ -902,12 +902,41 @@ describe("overlay Name: a second glsl function over a shape's material", () => {
     assert.throws(() => astToThreeJS(parseShapeScript(script)));
   });
 
-  it("refuses what is not one overlay, at its line", () => {
+  it("shades over noise and wood, keeping the backing before the overlay", () => {
+    const program = (lines: string) => only(`${MOSS}cube {\n${lines}\n}`);
+    const stone = program(
+      "noise color .2 .2 .2 scale 4 bump .3\n overlay Moss",
+    );
+    const noise = given(stone).fragmentShader;
+    assert.equal(count(noise, "vec3 noiseBumped("), 1);
+    assert.ok(noise.includes("float noiseIs ="));
+    assert.ok(
+      noise.indexOf("float noiseIs =") <
+        noise.indexOf("vec3 glslBase = diffuseColor.rgb"),
+    );
+    assert.ok(
+      noise.indexOf("normal = noiseBumped(") <
+        noise.indexOf("vec3 glslBumped ="),
+    );
+    for (const line of ["grain y", "material wood"]) {
+      const wood = program("overlay Moss\n " + line);
+      const grain = given(wood).fragmentShader;
+      assert.ok(grain.includes("float grainTone ="));
+      assert.ok(
+        grain.indexOf("float grainTone =") <
+          grain.indexOf("vec3 glslBase = diffuseColor.rgb"),
+      );
+      assert.notEqual(
+        wood.customProgramCacheKey(),
+        stone.customProgramCacheKey(),
+      );
+    }
+  });
+
+  it("refuses an invalid overlay, at its line", () => {
     const cube = (lines: string) => `${ROCK}${MOSS}cube {\n${lines}\n}`;
     // (ROCK is five lines and MOSS four: a cube's first line is the 11th.)
     const cases: [script: string, line: number, said: RegExp][] = [
-      [cube(" material Rock\n overlay Moss\n overlay Moss"), 13, /duplicate/],
-      [cube(" overlay Moss\n color red\n overlay none"), 13, /duplicate/],
       [cube(" material Rock\n overlay Lichen"), 12, /no shader is called/],
       [cube(" overlay Moss Rock"), 11, /one name/],
       [cube(" overlay Moss 1 2 3 4"), 11, /one name/],
@@ -937,18 +966,6 @@ describe("overlay Name: a second glsl function over a shape's material", () => {
         9,
         /not an option of `Box`/,
       ],
-      // What it can not be laid over: said at the overlay's line.
-      [
-        cube(" noise color .2 .2 .2 scale 4\n overlay Moss"),
-        12,
-        /can not be laid over a `noise`/,
-      ],
-      [cube(" overlay Moss\n grain y"), 11, /can not be laid over a `grain`/],
-      [
-        cube(" overlay Moss\n material wood"),
-        11,
-        /can not be laid over a `grain`/,
-      ],
     ];
     for (const [script, line, said] of cases) {
       const found = refused(script);
@@ -957,11 +974,10 @@ describe("overlay Name: a second glsl function over a shape's material", () => {
     }
     // A picture the host has: one it has not is no picture, and warned of.
     const bricks = cube(' texture "bricks.png"\n overlay Moss');
-    const pictured = refused(bricks, undefined, {
+    const pictured = surfaces(bricks, {
       textures: { "bricks.png": testPatternTexture(64) },
     });
-    assert.match(pictured.message, /can not be laid over a `texture`/);
-    assert.equal(pictured.line, 12);
+    assert.ok(pictured.found[0] && glslOverlayOf(pictured.found[0]));
     const { model, found } = surfaces(bricks, { textures: {} });
     assert.ok(found[0] && glslOverlayOf(found[0]));
     assert.match(

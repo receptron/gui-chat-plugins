@@ -62,7 +62,7 @@ export const MOST_TERRAIN_BYTES = MAX_GLB_BYTES;
 const MOST_FOUND = 50;
 const TIMEOUT_MS = 20_000;
 const TEXTURE_HEAD = "data:image/png;base64,";
-const KINDS = ["shape", "shader", "generator"];
+const KINDS = ["shape", "shader", "material", "generator"];
 const GENERATOR = "generator";
 
 export type Fetch = (
@@ -269,6 +269,24 @@ function partOf(value: unknown, ref: string): Part {
     // Not a block.
   }
   if (!whole) throw new Invalid("its block is not one definition");
+  if (info.kind === "material") {
+    try {
+      const [node, more] = parseShapeScript(
+        `export define ${info.name} ${block}`,
+      );
+      if (
+        node?.type !== "define" ||
+        node.shader !== "material" ||
+        more ||
+        (info.shader !== undefined && info.shader !== "material")
+      )
+        throw new Error("expected a material definition");
+    } catch (error) {
+      throw new Invalid(
+        `invalid material: ${plain(messageOf(error)).slice(0, 300)}`,
+      );
+    }
+  }
   // A generator is what its block says: a block of typed, constant options.
   // (This is what `fetch` tells of it, and what makes its import one.)
   let inputs: GeneratorInput[] | undefined;
@@ -993,7 +1011,7 @@ async function search(
     throw new UsageError("a search query is at most 200 characters");
   if (line.kind !== undefined && !KINDS.includes(line.kind))
     throw new UsageError(
-      `--kind is shape, shader or generator, not "${line.kind}"`,
+      `--kind is shape, shader, material or generator, not "${line.kind}"`,
     );
   if ((line.category ?? "").length > 60)
     throw new UsageError("--category is at most 60 characters");
@@ -1030,7 +1048,9 @@ async function search(
         .map((part) =>
           [
             part.ref,
-            part.shader ? `${part.kind} (${part.shader})` : part.kind,
+            part.shader && part.shader !== part.kind
+              ? `${part.kind} (${part.shader})`
+              : part.kind,
             part.category,
             part.tags.join(", "),
             `${part.license}${part.textured ? ", textured" : ""}${part.terrain ? ", terrain" : ""}`,
@@ -1106,7 +1126,7 @@ async function fetchOne(
   else
     stdout(
       `${[
-        `${part.ref}\t${plain(part.name)}\t${plain(part.shader ? `${part.kind} (${part.shader})` : part.kind)}`,
+        `${part.ref}\t${plain(part.name)}\t${plain(part.shader && part.shader !== part.kind ? `${part.kind} (${part.shader})` : part.kind)}`,
         `by ${plain(part.author)}, ${plain(part.license)}`,
         ...summaries.map(([name, m]) => `${name} ${m.width} x ${m.height}`),
         ...(picture

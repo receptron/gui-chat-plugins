@@ -138,7 +138,7 @@ Usage:
   mulmo3d refine pair fix.shape --from-key key.json --key next.json -o next
   mulmo3d verdict pair --pick A --reason "…"
   mulmo3d verdict pair --key key.json [--json]
-  mulmo3d search "ocean waves" [--kind shape|shader|generator] [--category nature] [--json]
+  mulmo3d search "ocean waves" [--kind shape|shader|material|generator] [--category nature] [--json]
   mulmo3d fetch "author/slug@1.0" [--json] [--offline]
   mulmo3d doctor [--json] [--fonts dir]
   mulmo3d setup [--install]

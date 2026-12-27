@@ -926,7 +926,7 @@ swarm Flight {
   it("is in the help", () => {
     assert.ok(
       HELP.includes(
-        '  mulmo3d search "ocean waves" [--kind shape|shader|generator]',
+        '  mulmo3d search "ocean waves" [--kind shape|shader|material|generator]',
       ),
     );
     assert.ok(HELP.includes('  mulmo3d fetch "author/slug@1.0"'));
@@ -994,4 +994,50 @@ it("pins an LOD part's separate PNGs, rebinds colliding slots once and links off
   writeFileSync(dir + "/city.shape", script);
   const check = await cli(["check", dir + "/city.shape", "--offline"]);
   assert.equal(check.code, 0, check.err);
+});
+
+it("searches, fetches, caches and uses a pinned textured material offline", async () => {
+  const rock = part("demo/rock@2.0", "Rock", {
+    kind: "material",
+    shader: "material",
+    block: 'material { texture "texture.png" }',
+    textured: true,
+    texture: PNG,
+  });
+  const search = catalog(() => ({ body: { parts: [rock] } }));
+  const result = await cli(["search", "rock", "--kind", "material"], search);
+  assert.equal(result.code, 0, result.err);
+  assert.equal(search.asked[0]?.url, `${PARTS_URL}?query=rock&kind=material`);
+  const barnacles = part("demo/barnacles@1.0", "Barnacles", {
+    kind: "material",
+    shader: "material",
+    block: `material {
+    displacement .012
+    coverageMode mask
+    glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+      return Surface(vec3(.85), .01, vec3(0.0), .8, .0, max(0.0,p.x));
+    }"
+    }`,
+  });
+  for (const entry of [rock, barnacles]) {
+    const pulled = await cli(["fetch", entry.ref], serving(entry));
+    assert.equal(pulled.code, 0, pulled.err);
+  }
+  const checked = await cli([
+    "check",
+    scene(`import "${rock.ref}" as Stone
+import "${barnacles.ref}" as Shells
+cube {
+ material Stone
+ overlay Shells
+}`),
+    "--offline",
+  ]);
+  assert.equal(checked.code, 0, checked.err);
+});
+it("rejects a shape advertised as a material", async () => {
+  const wrong = part("demo/fake@1.0", "Fake", { kind: "material" });
+  const pulled = await cli(["fetch", wrong.ref], serving(wrong));
+  assert.equal(pulled.code, 1);
+  assert.match(pulled.err, /invalid material/);
 });

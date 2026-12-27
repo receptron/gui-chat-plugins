@@ -106,7 +106,9 @@ export interface MaterialValue {
   toon?: Toon | null;
   /** The validated `shade` function that recolours it; null ends that. */
   glsl?: string | null;
-  coverageMode?: "blend" | "opaque" | "cutout";
+  coverageMode?: "blend" | "opaque" | "cutout" | "mask";
+  /** Maximum vertex offset in scene units. */
+  displacement?: number;
   maxWidth?: number;
   grow?: string;
   segments?: number;
@@ -1265,6 +1267,8 @@ export class Evaluator {
       material.glsl = expr.properties.glsl;
     if (expr.properties.coverageMode)
       material.coverageMode = expr.properties.coverageMode;
+    if (expr.properties.displacement !== undefined)
+      material.displacement = expr.properties.displacement;
     if (expr.properties.shells) {
       material.shells = expr.properties.shells;
       if (expr.properties.maxWidth)

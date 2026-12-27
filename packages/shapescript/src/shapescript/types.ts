@@ -126,10 +126,12 @@ export interface MaterialProperties {
    *  recolours the surface, as `validateGlsl` returned it (the parser keeps
    *  nothing else). Written `vec4 shade(…)`, it also gives in `w` a signed
    *  height in the units of `p`, which the surface is lit by (no opacity, and
-   *  nothing is moved). Null for `glsl none`, which ends one in force. Not
+   *  displacement is opt-in). Null for `glsl none`, which ends one in force. Not
    *  upstream's: an extension of this package. */
   glsl?: string | null;
-  coverageMode?: "blend" | "opaque" | "cutout";
+  coverageMode?: "blend" | "opaque" | "cutout" | "mask";
+  /** Maximum vertex offset in scene units. */
+  displacement?: number;
   maxWidth?: number;
   grow?: string;
   segments?: number;
@@ -456,16 +458,15 @@ export type ShapePrimitive =
 /** An `overlay Name` line: the shader named (null for `overlay none`), and
  *  where the line is, for what is wrong with it. */
 export interface OverlaySpec {
+  previous?: OverlaySpec;
   name: string | null;
   line: number;
   column: number;
 }
 
 export interface ShapeProperties extends MaterialProperties {
-  /** `overlay Name`: a second `glsl` function, a named shader's, called with
-   *  the colour the shape's own material gives (its `glsl` function's, or its
-   *  plain colour) as `base`. One a shape. Not a material's own line: a
-   *  `define … shader { … }` can not hold one. */
+  /** Last overlay on this shape. Follow previous for the layers below.
+   *  An explicit overlay none clears the stack. */
   overlay?: OverlaySpec;
   /** surfaceMask up on the shape that wears a layered material. */
   surfaceMask?: { line: number };

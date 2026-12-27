@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.0
+
+Publish, search and pin materials through MCP, the public catalog and View r48. Material search also finds existing surface shaders. Report the CLI requirement for displaced materials.
+
 ## 0.32.0
 
 Publish versioned named PNGs with independent LOD links and per-part priority. View r47 uses weighted distance for detail and fetches selected images individually.

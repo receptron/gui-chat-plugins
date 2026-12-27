@@ -369,6 +369,17 @@ function makeStage(
     alpha: true,
     preserveDrawingBuffer: true,
   });
+  // Three normally logs a failed shader and continues with an empty frame.
+  renderer.debug.onShaderError = (context, program, vertex, fragment) => {
+    const log = [
+      context.getProgramInfoLog(program),
+      context.getShaderInfoLog(vertex),
+      context.getShaderInfoLog(fragment),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    throw new Error("GPU shader compilation failed: " + log.slice(0, 1500));
+  };
   renderer.setPixelRatio(1);
   renderer.setSize(job.width, job.height, false);
   // Transparent, as the viewers' stage is.

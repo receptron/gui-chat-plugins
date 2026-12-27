@@ -1012,6 +1012,8 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.toon) material.toon = properties.toon;
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
   if (properties.coverageMode) material.coverageMode = properties.coverageMode;
+  if (properties.displacement !== undefined)
+    material.displacement = properties.displacement;
   if (properties.shells !== undefined) material.shells = properties.shells;
   if (properties.maxWidth) material.maxWidth = properties.maxWidth;
   if (properties.grow) material.grow = properties.grow;
@@ -1470,7 +1472,7 @@ export class Parser {
     ) {
       this.advance();
       this.expect(TokenType.LBRACE);
-      const properties = this.parseProperties();
+      const properties = this.parseProperties(true, null);
       this.expect(TokenType.RBRACE);
       return { type: "material", properties: materialSubset(properties) };
     }
@@ -1675,12 +1677,15 @@ export class Parser {
    *  (a call of it): `glsl "…"` is that option's there, as it was. */
   private parseProperties(
     glsl = true,
-    omit?: [Token, Token][],
+    // Material values use null. Named shaders additionally collect params
+    // source ranges when flattening variants for publication.
+    omit?: [Token, Token][] | null,
   ): ShapeProperties {
     const properties: ShapeProperties = {};
     let strands: Token | undefined;
     let strandOption: Token | undefined;
     let layers: Token | undefined;
+    let displacement: Token | undefined;
     let lod: Token | undefined;
     let mode: Token | undefined;
     let fn: Token | undefined;
@@ -1691,21 +1696,24 @@ export class Parser {
       this.skipNewlines();
       const first = this.current();
       const previous = properties.params;
-      // Only named shader definitions collect the ranges omitted from variants.
       if (
-        omit &&
-        (this.isWord(first, "shells") ||
-          this.isWord(first, "maxWidth") ||
-          this.isWord(first, "thickness"))
+        (omit !== undefined && this.isWord(first, "displacement")) ||
+        (omit &&
+          (this.isWord(first, "shells") ||
+            this.isWord(first, "maxWidth") ||
+            this.isWord(first, "thickness")))
       ) {
         this.advance();
-        layers = first;
+        if (first.value === "displacement") displacement = first;
+        else layers = first;
         const key =
-          first.value === "shells"
-            ? "shells"
-            : first.value === "maxWidth"
-              ? "maxWidth"
-              : "thickness";
+          first.value === "displacement"
+            ? "displacement"
+            : first.value === "shells"
+              ? "shells"
+              : first.value === "maxWidth"
+                ? "maxWidth"
+                : "thickness";
         if (properties[key] !== undefined)
           throw new ParseError("Duplicate " + key, first.line, first.column);
         const n = Number(this.expect(TokenType.NUMBER).value);
@@ -1782,7 +1790,7 @@ export class Parser {
             first.column,
           );
         properties.lod = [near, far];
-      } else if (omit && this.isWord(first, "coverageMode")) {
+      } else if (omit !== undefined && this.isWord(first, "coverageMode")) {
         this.advance();
         if (mode)
           throw new ParseError(
@@ -1792,19 +1800,20 @@ export class Parser {
           );
         mode = this.advance();
         if (
-          (mode.value !== "opaque" &&
+          (mode.value !== "mask" &&
+            mode.value !== "opaque" &&
             mode.value !== "blend" &&
             mode.value !== "cutout") ||
           mode.type === TokenType.STRING
         )
           throw new ParseError(
-            "coverageMode must be opaque, blend or cutout",
+            "coverageMode must be opaque, blend, mask or cutout",
             first.line,
             first.column,
           );
         properties.coverageMode = mode.value;
-      } else if (omit && this.isGlslLine(first)) {
-        if (fn)
+      } else if (omit !== undefined && this.isGlslLine(first)) {
+        if (omit && fn)
           throw new ParseError(
             "Duplicate glsl in shader",
             first.line,
@@ -1819,8 +1828,20 @@ export class Parser {
       this.skipNewlines();
     }
 
-    if (omit) {
+    if (omit !== undefined) {
       const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (
+        displacement &&
+        (!info ||
+          info.mode === 3 ||
+          properties.shells ||
+          properties.coverageMode === "cutout")
+      )
+        throw new ParseError(
+          "displacement requires a vec4 or Surface shader without shells or cutout",
+          displacement.line,
+          displacement.column,
+        );
       if (strandOption && !strands)
         throw new ParseError(
           "grow, segments and maxBend need strands gridXZ",
@@ -1886,11 +1907,12 @@ export class Parser {
       if (
         fn &&
         info?.coverage &&
+        mode?.value !== "mask" &&
         mode?.value !== "blend" &&
         properties.coverageMode !== "cutout"
       )
         throw new ParseError(
-          "Surface coverage requires coverageMode blend or cutout",
+          "Surface coverage requires coverageMode blend, mask or cutout",
           fn.line,
           fn.column,
         );
@@ -1990,13 +2012,18 @@ export class Parser {
           return true;
         }
         if (glsl && this.isOverlayLine(token)) {
-          if (properties.overlay)
-            throw new ParseError(
-              "duplicate `overlay`: a shape takes one, and two functions are not laid over each other — write both in one shader",
-              token.line,
-              token.column,
-            );
-          properties.overlay = this.parseOverlay();
+          const layer = this.parseOverlay();
+          const previous = properties.overlay;
+          if (layer.name && previous?.name) {
+            if (previous.previous?.previous?.previous)
+              throw new ParseError(
+                "A shape takes up to four overlays",
+                token.line,
+                token.column,
+              );
+            layer.previous = previous;
+          }
+          properties.overlay = layer;
           return true;
         }
         const key = String(token.value);
@@ -8257,6 +8284,13 @@ function holdsSceneOnly(
     tokens.some(
       (t, i) =>
         !labels.has(i) &&
+        // Only the caption block belongs to the scene. A named surface
+        // overlay can travel inside a published model.
+        !(
+          t.value === "overlay" &&
+          tokens[i + 1]?.type === TokenType.IDENTIFIER &&
+          tokens[i + 1]?.line === t.line
+        ) &&
         t.type !== TokenType.STRING &&
         /^(camera|light|sky|water|background|overlay|postprocess|jingle|dialogue|vrm|glb|model|animeHead|physics|particles)$/.test(
           String(t.value),

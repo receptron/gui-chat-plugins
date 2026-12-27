@@ -1721,6 +1721,9 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
     assert.deepEqual(refsOf((await read("?kind=shader")).body), [
       frost.partRef,
     ]);
+    assert.deepEqual(refsOf((await read("?kind=material")).body), [
+      frost.partRef,
+    ]);
     assert.deepEqual(refsOf((await read("?query=round&kind=shape")).body), [
       ball.partRef,
     ]);
@@ -1751,12 +1754,29 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
     assert.equal(wrong.status, 400);
     assert.equal(
       wrong.body.error,
-      'kind is "shape", "shader" or "generator". Omit it for all.',
+      'kind is "shape", "shader", "material" or "generator". Omit it for all.',
     );
     assert.equal((await read("?query=" + "a".repeat(201))).status, 400);
     const posted = await read("", { method: "POST", body: "{}" });
     assert.equal(posted.status, 405);
     assert.equal(typeof posted.body.error, "string");
+  });
+
+  it("publishes a material and returns its pinned definition for CLI imports", async () => {
+    const { share, read } = await catalog();
+    const made = await share({
+      title: "Frost",
+      script: FROST.replace("Frost shader", "Frost material"),
+      part: { name: "Frost", kind: "material" },
+    });
+    const ref = "Alice_3D/frost@1.0";
+    assert.equal(made.partRef, ref);
+    assert.deepEqual(refsOf((await read("?kind=material")).body), [ref]);
+    const result = await read("?ref=" + encodeURIComponent(ref));
+    assert.equal(result.status, 200);
+    assert.equal(result.body.kind, "material");
+    assert.equal(result.body.shader, "material");
+    assert.match(String(result.body.block), /^material\s*\{/);
   });
 
   it("finds a generator by its kind, and answers a pinned version with its inputs", async () => {
