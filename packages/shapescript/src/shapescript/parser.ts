@@ -946,7 +946,7 @@ const AURORA_FIELDS =
 
 /** The effect blocks a `define` may hold for later: `define Spray particles
  *  glow { … }`, `define Surf water { … }`, `define Mist clouds { … }`. */
-export type EffectKind = "particles" | "water" | "clouds";
+export type EffectKind = "particles" | "water" | "clouds" | "volume";
 /** The most lines one effect definition holds, and the most that all the
  *  uses of definitions in one script may come to. */
 export const MAX_EFFECT_LINES = 64;
@@ -2901,7 +2901,7 @@ export class Parser {
    *  unless the script gave the word a meaning. */
   private effectWord(word: Token): EffectKind | undefined {
     const next = this.peek();
-    for (const effect of ["particles", "water", "clouds"] as const)
+    for (const effect of ["particles", "water", "clouds", "volume"] as const)
       if (this.isWord(word, effect) && !this.isTaken(effect)) {
         const open = effect === "particles" ? this.peek(2) : next;
         return open.type === TokenType.LBRACE &&
@@ -3000,7 +3000,7 @@ export class Parser {
    *  the block's own over them. */
   private parseEffectUse(token: Token): SceneNode | undefined {
     const name = this.peek();
-    const word = (["water", "clouds"] as const).find((each) =>
+    const word = (["water", "clouds", "volume"] as const).find((each) =>
       this.isWord(token, each),
     );
     if (
@@ -3074,6 +3074,7 @@ export class Parser {
         "smoke",
         "sky",
         "clouds",
+        "volume",
         "rainbow",
         "tree",
         "grass",
@@ -8129,6 +8130,7 @@ export class Parser {
             "smoke",
             "sky",
             "clouds",
+            "volume",
             "rainbow",
             "tree",
             "grass",
@@ -8625,9 +8627,10 @@ export function partDirectives(
     if (t.value === "export" && next?.type === TokenType.DEFINE) {
       // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
       // `particles KIND {`: the block has its keyword.
-      const word = /^(shader|material|aurora|particles|water|clouds)$/.exec(
-        String(alias?.value),
-      )?.[0];
+      const word =
+        /^(shader|material|aurora|particles|water|clouds|volume)$/.exec(
+          String(alias?.value),
+        )?.[0];
       const kept = word === "particles" ? 5 : 4;
       const typed = word && tokens[i + kept]?.type === TokenType.LBRACE;
       const generator =
@@ -8663,7 +8666,7 @@ export function partDirectives(
                 }
               : {}),
             ...(typed &&
-            /^(particles|water|clouds)$/.test(word) &&
+            /^(particles|water|clouds|volume)$/.test(word) &&
             holdsUnsafeEffectLines(tokens.slice(skip, j))
               ? { unsafe: true as const }
               : {}),

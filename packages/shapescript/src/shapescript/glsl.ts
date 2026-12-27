@@ -285,6 +285,8 @@ export const validateGrow = (source: string): string => read(source, "grow")[0];
 export const growUsesTime = (source: string): boolean =>
   read(source, "grow")[1].time;
 
+export const normalizeDensity = (source: string): string =>
+  read(source, "densityAt")[0];
 export const normalizeDeform = (source: string): string =>
   read(source, "deform")[0];
 export const deformUsesTime = (source: string): boolean =>
@@ -292,7 +294,7 @@ export const deformUsesTime = (source: string): boolean =>
 
 function read(
   source: string,
-  vertex?: "grow" | "deform",
+  entry?: "grow" | "deform" | "densityAt",
 ): [text: string, info: GlslInfo, heightHeld: boolean] {
   if (typeof source !== "string") return fail("expected a string");
   if (source.length > MAX_GLSL_SOURCE) {
@@ -389,21 +391,29 @@ function read(
 
   // The one choice a source has in its head: what `shade` gives. A vec4 is
   // the colour and, in its fourth number, the surface's height there.
-  const grow = vertex === "grow";
-  const deform = vertex === "deform";
-  const surface = !vertex && peek() === "Surface";
-  const gives = surface
-    ? "Surface"
-    : grow || (!deform && peek() === "vec4")
-      ? "vec4"
-      : "vec3";
-  const size = gives === "vec4" ? 4 : 3;
-  const prefix = deform
-    ? "vec3 deform(vec3 p, vec3 root, vec3 n"
-    : grow
-      ? "vec4 grow(vec3 root, vec3 n"
-      : `${gives} shade(vec3 p, vec3 n, vec3 base`;
-  if (vertex) {
+  const density = entry === "densityAt";
+  const grow = entry === "grow";
+  const deform = entry === "deform";
+  const surface = !entry && peek() === "Surface";
+  const gives = density
+    ? "float"
+    : surface
+      ? "Surface"
+      : grow || (!deform && peek() === "vec4")
+        ? "vec4"
+        : "vec3";
+  const size = density ? 1 : gives === "vec4" ? 4 : 3;
+  const prefix = density
+    ? "float densityAt(vec3 p"
+    : deform
+      ? "vec3 deform(vec3 p, vec3 root, vec3 n"
+      : grow
+        ? "vec4 grow(vec3 root, vec3 n"
+        : `${gives} shade(vec3 p, vec3 n, vec3 base`;
+  if (density) {
+    names.delete("n");
+    names.delete("base");
+  } else if (entry) {
     if (grow) names.delete("p");
     names.delete("base");
     names.set("root", [3, "root", 3, 0]);
@@ -413,12 +423,14 @@ function read(
   // both or neither. In the three-argument form the two words name nothing,
   // so a local may have them, as before.
   let arity: GlslInfo["arity"] = peek() === "," ? 5 : 3;
+  if (density && arity !== 5)
+    fail("densityAt needs vec3 p, vec4 params, float time");
   if (deform && arity !== 5) fail("deform needs six arguments");
   if (grow && arity !== 5) fail("grow needs six arguments");
   if (surface && arity !== 5)
     fail("Surface shade needs five arguments including params and time");
   if (arity === 5) {
-    if (!grow && tokens[at + 3] === ")") {
+    if (!entry && tokens[at + 3] === ")") {
       fail("shade takes 3 arguments, or 5: …, vec4 params, float time");
     }
     ", vec4 params , float time".split(" ").forEach(expect);
@@ -520,7 +532,7 @@ function read(
     if (!type) fail(`expected a local or "return" but found "${word}"`);
     const name = next();
     if (
-      (vertex && name === vertex) ||
+      (entry && name === entry) ||
       !isName(name) ||
       RESERVED.test(name) ||
       BUILTINS.has(name)
@@ -545,7 +557,7 @@ function read(
   expect("}");
   if (at < tokens.length) fail(`unexpected ${show(tokens[at])} after "}"`);
 
-  const text = `${prefix}${head}${vertex ? ", float seed" : ""}) { ${body.join(" ")} }`;
+  const text = `${prefix}${head}${deform || grow ? ", float seed" : ""}) { ${body.join(" ")} }`;
   if (text.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
   }

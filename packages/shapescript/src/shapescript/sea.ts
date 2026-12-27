@@ -1,3 +1,4 @@
+import { mirrorVolumes } from "../display/volumeMirror";
 import { scatterRandom } from "./scatter";
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
@@ -108,6 +109,7 @@ export function sea(
   const plane = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
   const uniforms = (mirror.material as THREE.ShaderMaterial).uniforms;
   material.addEventListener("dispose", () => mirror.dispose());
+  const reflection = { value: mirror.getRenderTarget().texture };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       weather: { value: new THREE.Vector3(foam, rain, a) },
@@ -115,7 +117,7 @@ export function sea(
       seaOrigin: { value: origin },
       seaAbove: above,
       seaStrength: { value: Math.min(0.038, a * 0.28) },
-      seaMirror: uniforms.tDiffuse,
+      seaMirror: reflection,
       seaMatrix: uniforms.textureMatrix,
     });
     shader.vertexShader =
@@ -185,7 +187,19 @@ export function sea(
       shadows = renderer.shadowMap.autoUpdate;
     try {
       mirror.matrixWorld.multiplyMatrices(object.matrixWorld, plane);
+      const volumes = mirrorVolumes.get(scene);
+      const reflected = mirror.getRenderTarget();
+      if (volumes && !reflected.depthTexture) {
+        reflected.dispose();
+        reflected.depthTexture = new THREE.DepthTexture(
+          reflected.width,
+          reflected.height,
+        );
+      }
       mirror.onBeforeRender(renderer, scene, camera, geom, mat, group);
+      reflection.value = volumes
+        ? volumes(mirror.getReflectionCamera(camera), reflected)
+        : reflected.texture;
     } finally {
       for (const node of hidden) node.visible = true;
       renderer.xr.enabled = xr;

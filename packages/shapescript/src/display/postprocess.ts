@@ -1,3 +1,6 @@
+import { createVolumeRenderer } from "./volumeRenderer";
+import type { VolumeSpec } from "../shapescript/types";
+import { mirrorVolumes } from "./volumeMirror";
 // Scene-linear HDR. Extract highlights before downsampling so small stars
 // survive. Blur at four resolutions, then tone map the combined light once.
 import * as THREE from "three";
@@ -542,6 +545,7 @@ function temporalPass(target: () => THREE.WebGLRenderTarget, strength: number) {
 export function createPostprocess(
   renderer: THREE.WebGLRenderer,
   options: Postprocess,
+  volumes?: readonly VolumeSpec[],
 ) {
   if (
     !renderer.extensions.has("EXT_color_buffer_float") &&
@@ -554,13 +558,16 @@ export function createPostprocess(
       depthBuffer,
     });
   const hdr = target(true);
+  const volume = volumes?.length
+    ? createVolumeRenderer(renderer, volumes)
+    : undefined;
   const temporal =
     options.temporal && !options.motionBlur
       ? temporalPass(target, options.temporal)
       : undefined;
   hdr.samples = options.samples === 4 ? 4 : 0;
   const indirect = Boolean(options.ao || options.bounce);
-  const depth = Boolean(options.aperture || indirect);
+  const depth = Boolean(options.aperture || indirect || volume);
   const focus = { value: options.focus ?? 1 };
   const fog = options.fog
     ? new THREE.FogExp2(
@@ -578,13 +585,14 @@ export function createPostprocess(
   // Motion blur: the mean of the scene at several times, in scene-linear
   // light before anything else reads it. Nothing is made without the field.
   const weight = { value: 1 };
+  const shutterInput = { value: hdr.texture };
   const shutter = options.motionBlur
     ? {
         mean: target(),
         shader: new THREE.ShaderMaterial({
           vertexShader,
           fragmentShader: sampleShader,
-          uniforms: { src: { value: hdr.texture }, weight },
+          uniforms: { src: shutterInput, weight },
           blending: THREE.CustomBlending,
           blendEquation: THREE.AddEquation,
           blendSrc: THREE.OneFactor,
@@ -769,9 +777,20 @@ export function createPostprocess(
             standing = at;
             moving?.pose(at);
           }
+          if (volume)
+            mirrorVolumes.set(
+              scene,
+              (eye, input) => volume.render(input, eye, at, true).texture,
+            );
           renderer.setRenderTarget(hdr);
           renderer.render(scene, camera);
-          if (!shutter || times.length === 1) break;
+          const sample =
+            volume?.render(hdr, camera, at, false, previousTime) ?? hdr;
+          if (!shutter || times.length === 1) {
+            image = sample;
+            break;
+          }
+          shutterInput.value = sample.texture;
           // The first sample replaces what the mean held; the rest add.
           shutter.mean.setSize(size.x, size.y);
           shutter.shader.blending =
@@ -842,6 +861,7 @@ export function createPostprocess(
         quad.material = output;
         renderer.render(quad, lens);
       } finally {
+        if (volume) mirrorVolumes.delete(scene);
         // Whatever stopped the samples, the scene stands at the frame's time.
         if (standing !== time) moving?.pose(time);
         temporal?.restore(camera);
@@ -852,6 +872,7 @@ export function createPostprocess(
       }
     },
     dispose() {
+      volume?.dispose();
       hdr.dispose();
       temporal?.dispose();
       shutter?.mean.dispose();

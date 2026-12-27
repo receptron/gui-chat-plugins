@@ -7,7 +7,7 @@ export type Publication = {
   parts?: string[];
   shaderParts?: string[];
   /** What each of `shaderParts` is ("material", "aurora", "particles",
-   *  "water", "clouds"). Absent from a server from before. */
+   *  "water", "clouds", "volume"). Absent from a server from before. */
   shaderTypes?: Record<string, string>;
   draft?: string;
   author?: string;
@@ -274,6 +274,7 @@ export function publishDialog(
     ["particles", tr("particles", "パーティクル")],
     ["water", tr("water", "水面")],
     ["clouds", tr("clouds", "雲")],
+    ["volume", tr("volume", "ボリューム")],
   ]);
   const effect = (key: string) => effects.get(String(types.get(key)));
   const kind = () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0
+
+View r52 adds depth-aware clouds and volumes in Mulmo3D 8.51.0. Publish a volume as a reusable shader, search by subtype and override its fields on pinned imports. Rendering stays on the client.
+
 ## 0.36.0
 
 Select instanced foliage by projected pixel size, filter distant highlights and optionally stabilize interactive playback with temporal antialiasing.

@@ -955,7 +955,8 @@ function renderScript(script: string, before: PlaybackState | null) {
   scene.add(display.object);
   sceneObjects.push(display);
   const info = sceneInfoOf(group);
-  if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
+  if (info.postprocess)
+    fx = createPostprocess(renderer, info.postprocess, info.volumes);
   // The script's own `light` blocks: lit under the default lights, and kept
   // unlit while the studio ones are on.
   lighting?.setScript(info.lights ?? null);

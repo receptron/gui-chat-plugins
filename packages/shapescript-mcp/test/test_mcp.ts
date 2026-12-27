@@ -212,7 +212,7 @@ describe("the handshake", () => {
     ) as { version: string };
     assert.equal(SERVER_VERSION, manifest.version);
     // The widget cache key is independent of the server release.
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r51.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r52.html");
     const view = readFileSync(
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
@@ -338,6 +338,27 @@ describe("the tools", () => {
       );
       const built = await callTool(CHECK_TOOL, { script: f.example });
       assert.ok(!built.isError, f.name + " " + wordsOf(built));
+    }
+  });
+
+  it("finds volume effects and volumetric cloud families in both languages", async () => {
+    for (const query of [
+      "体積レンダリング",
+      "朝霧",
+      "湯気",
+      "densityAt",
+      "volumetric",
+    ]) {
+      assert.match(
+        wordsOf(await callTool("search_features", { query })),
+        /export define MorningMist volume/,
+      );
+    }
+    for (const query of ["積乱雲", "雲海", "supercell"]) {
+      assert.match(
+        wordsOf(await callTool("search_features", { query })),
+        /method volumetric/,
+      );
     }
   });
 
@@ -1146,8 +1167,11 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r51.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r52.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r51.html",
+      "ui://shapescript/view-0.18.0-r50.html",
+      "ui://shapescript/view-0.18.0-r49.html",
       "ui://shapescript/view-0.18.0-r48.html",
       "ui://shapescript/view-0.18.0-r47.html",
       "ui://shapescript/view-0.18.0-r46.html",

@@ -4416,6 +4416,16 @@ const EFFECTS = [
     override: "{\n position 0 9 0\n type cirrus\n}",
     written: "clouds {\n size 30 2 20\n position 0 9 0\n type cirrus\n}",
   },
+  {
+    shader: "volume",
+    name: "Haze",
+    block:
+      'volume {\n type fog\n glsl "float densityAt(vec3 p, vec4 params, float time) { return params.x; }"\n params .3 0 0 0\n}',
+    usage: "{\n}",
+    override: "{\n position 0 1 0\n params .7 0 0 0\n}",
+    written:
+      'volume {\n type fog\n glsl "float densityAt(vec3 p, vec4 params, float time) { return params.x; }"\n position 0 1 0\n params .7 0 0 0\n}',
+  },
 ] as const;
 /** A definition and one use of it, over a floor. */
 const effectScene = (name: string, block: string, body: string) =>
@@ -4513,7 +4523,48 @@ for (const { shader, name, block, usage, override, written } of EFFECTS)
     assert.equal(builtOf(moved), linked(second, next));
   });
 
-it("refuses particles, water or clouds that do not stand alone, whether a use hides it or not", async () => {
+it("publishes volumetric clouds and rejects unsafe density functions in standalone parts", async () => {
+  const alice = await member();
+  const me = callsAs(alice);
+  const share = sharingAs(me);
+  const storm =
+    "clouds {\n method volumetric\n type supercell\n quality high\n}";
+  const made = fine(await share(effectScene("Storm", storm, "{}"), "Storm"));
+  const ref = made.structuredContent?.partRef;
+  const info = fine(await me("get_part", { ref })).structuredContent;
+  assert.equal(info?.definition, storm);
+  assert.match(String(info?.requires), /8\.51\.0/);
+  const placed = fine(
+    await me(PRESENT_TOOL, {
+      title: "Storm",
+      script: `import "${ref}" as Front\nclouds Front {\n quality low\n}\n${FLOOR}`,
+    }),
+  );
+  assert.deepEqual(
+    drawn(builtOf(placed)),
+    drawn(storm.replace("high", "low") + "\n" + FLOOR),
+  );
+  const declaration = "float densityAt(vec3 p, vec4 params, float time)";
+  const volume = `volume {\n glsl "${declaration} { return dFdx(p.x); }"\n}`;
+  const override = `{\n glsl "${declaration} { return 0.2; }"\n}`;
+  const rejected = await share(
+    effectScene("Unsafe", volume, override),
+    "Unsafe",
+  );
+  assert.equal(rejected.isError, true);
+  assert.match(wordsOf(rejected), /dFdx|GLSL|glsl/);
+});
+
+it("marks volume and opt-in volumetric clouds as 8.51 parts", () => {
+  assert.match(partNeeds("volume { type fog }") ?? "", /8\.51\.0/);
+  assert.match(
+    partNeeds("clouds {\n method volumetric\n type sea\n}") ?? "",
+    /8\.51\.0/,
+  );
+  assert.equal(partNeeds("clouds { type cumulus }"), undefined);
+});
+
+it("refuses particles, water, clouds or volumes that do not stand alone, whether a use hides it or not", async () => {
   const alice = await member();
   const sharing = sharingAs(callsAs(alice));
   const refused = async (script: string, why = /./) => {
@@ -4546,7 +4597,7 @@ it("refuses particles, water or clouds that do not stand alone, whether a use hi
     fine(await sharing(effectScene(name, block, usage), name));
   }
   const kept = (await partsIn(alice.env)).map((one) => one.name).sort();
-  assert.deepEqual(kept, ["Mist", "Spray", "Surf"]);
+  assert.deepEqual(kept, ["Haze", "Mist", "Spray", "Surf"]);
 });
 
 it("keeps shapes, materials, auroras and unnamed effects what they were beside the named ones", async () => {

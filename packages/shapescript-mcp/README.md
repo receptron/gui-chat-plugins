@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r51 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r52 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -1245,7 +1245,7 @@ Cart {
 `get_part`'s `size` is the part alone as it was measured when it was shared:
 publishing builds the export by itself and keeps that build's size in the part
 version, for every part (a shape, a textured part, a terrain part, a material,
-an aurora, particles, water and clouds). `get_part` answers it from the version
+an aurora, particles, water, clouds and volumes). `get_part` answers it from the version
 without building the part or reading its PNG or terrain ZIP, with the same
 fields and under the same visibility as before: a part of a hidden work, of one
 off its maker's page, of a blocked maker or of a deleted work is not answered.
@@ -1488,7 +1488,7 @@ In the scene, the function takes the place of a `grain` or a `noise` on the
 same material, a surface with a `texture` keeps its picture, and exports show
 the material's plain colour.
 
-Particle systems, water and clouds can also be published as shaders.
+Particle systems, water, clouds and volumes can also be published as shaders.
 Use the matching keyword and an empty block to keep all defaults.
 Specify only the fields that should change in this scene. Each publication
 lists one export. The references below illustrate three separate publications.
@@ -1536,6 +1536,43 @@ needed. A CLI that reads the part catalog (below) resolves the import itself.
 With a CLI from before, copy the `definition` returned by `get_part` after
 `define Alias` and use that alias in the scene.
 
+#### Volume parts (8.51.0+)
+
+For a bank of mist, publish the following scene with `part.name` set to
+`MorningMist` and `part.kind` set to `shader`. Place the effect at the scene
+root. Use `search_parts` with `kind: "shader"` and `query: "volume"`, then
+`get_part` to obtain the exact reference and defaults.
+
+```shapescript
+export define MorningMist volume {
+ type fog
+ density .15
+ falloff .8
+ wind .2 0 0
+}
+volume MorningMist {
+ position 0 1 0
+ size 20 4 20
+}
+sphere { position 0 .5 0 }
+```
+
+In a second scene use the actual returned reference in place of the sample below.
+
+```shapescript
+import "alice/morning-mist@1.0" as Haze
+volume Haze {
+ density .08
+ quality high
+}
+cube
+```
+
+For a cloud part, keep `clouds` as the keyword. Add `method volumetric`
+inside the exported block to enable depth-aware rendering. Omit this
+line to retain the original sky renderer. See `get_feature` for `clouds`
+and `volume`. Both require a current CLI and View for volumetric rendering.
+
 #### The catalog over HTTP (`partsCatalog`)
 
 A reader that is not an MCP host, the Mulmo3D CLI for one, reads the same
@@ -1573,7 +1610,7 @@ help name its commands to search and fetch. Such a deployment should answer
 
 `search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"` or
 `"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
-`"particles"`, `"water"` or `"clouds"`). `search_parts` takes an optional
+`"particles"`, `"water"`, `"clouds"` or `"volume"`). `search_parts` takes an optional
 `kind` to find only one of them, and the subtype is among the words a `query`
 is matched against (`{query: "water", kind: "shader"}`). Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
@@ -1609,7 +1646,7 @@ a street and a park made from one such definition.
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart, with
 what each is in `shaderTypes` (`{"Spray": "particles"}`): the dialog says
-materials, particles, water and clouds by name, and "shader" of an aurora or
+materials, particles, water, clouds and volumes by name, and "shader" of an aurora or
 a name it has no type for (a server from before sends none). As with
 any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first
@@ -1730,7 +1767,7 @@ Custom functions always receive absolute seconds. Choose a periodic formula
 for a seamless loop. The built-in wind and custom gust examples are in
 `demos/vertex/bamboo-wind.shape` and `demos/vertex/bamboo-vertex.shape`.
 
-### Material parts (View r51)
+### Material parts (View r52)
 
 To list an independent surface, use `export define WetStone material { ... }`
 and show it on a shape with `material WetStone`. After the author consents,

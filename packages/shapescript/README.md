@@ -5049,6 +5049,135 @@ The primary rainbow (intensity 0–3) arcs about 42 degrees from the direction
 opposite the sun. With a rainbow, the default sun is behind a camera looking
 toward −Z. A positive secondary fraction (0–1) adds a fainter reversed arc.
 
+**Volumetric clouds and mist (8.51.0+).** Keep the background form above for a
+distant sky. To fly into clouds or put a tower partly inside them, opt into
+`method volumetric`. The camera below moves through the front of the cloud box.
+The tower is opaque so each ray stops at its first visible surface.
+
+```shapescript
+camera {
+ key 0 position 0 8 42 target 0 12 -8
+ key 12 position 0 12 0 target 0 14 -8
+}
+sky { sun -.45 .35 -1 }
+clouds {
+ method volumetric
+ type cumulonimbus
+ position 0 12 -8
+ size 50 24 40
+ seed 42
+ density 1.2
+ coverage .54
+ erosion .8
+ scattering 1
+ anisotropy .65
+ wind 2 0 .3
+ shear .4
+ lift .2
+ swirl .15
+ quality high
+ duration 12
+}
+cube {
+ position 4 7 -8
+ size 3 14 3
+}
+```
+
+Choose `cumulus` (default), `cumulonimbus`, `cirrus`, `lenticular`, `mammatus`,
+`stratocumulus`, `supercell` or `sea` (a sea of clouds). These formations use
+seeded 3D density fields and cached solar lighting. `clouds` enables the sky.
+The more general root block `volume` can use any of those types or `fog`
+(default), `steam` and `smoke`. It leaves the background to you. Up to three
+volumetric blocks share a pass, counting both spellings. The existing
+`smoke` block and `postprocess` fog retain their separate meanings.
+
+```shapescript
+export define MorningMist volume {
+ type fog
+ color #ddeeff
+ density .15
+ falloff .8
+ noiseScale 4
+ wind .3 0 0
+}
+volume MorningMist {
+ position 0 2 0
+ size 100 8 100
+}
+```
+
+- `position` is the centre of a fixed world-space box. `size` gives its three
+  positive dimensions. The camera may begin inside. `wind` moves detail
+  within the box. `shear`, `lift` and `swirl` shape the built-in flow.
+- `seed` is an integer from −10000 to 10000. `duration` is .001–300 seconds
+  (default 12). Each field holds its final time after its duration. For
+  reproducible CLI frames, pin the seed and render at explicit times. The
+  renderer uses the scene clock, including on a seek. GPU rounding can vary.
+- `density` (0–100) controls extinction. Built-in cloud extinction scales
+  inversely with box height. For mist and custom fields, increasing the
+  distance through a uniform medium increases optical depth. `scattering`
+  (0–8) and RGB `color` scale scattered light. Positive `anisotropy`
+  (−.99 to .99) brightens the view towards the sun.
+- For clouds, tune `coverage` and `erosion` (0–1). For fog and plumes, increase
+  `falloff` to thin the top or `noiseScale` for larger patches.
+
+**Custom density.** Supply one pure scalar GLSL function. This example makes
+alternating drifting bands. The four `params` are spatial frequency, angular
+speed, vertical decay and phase. Each use may override all four numbers.
+
+```shapescript
+export define Bands volume {
+ params 2 .4 1 0
+ density .35
+ wind .1 0 0
+ glsl "float densityAt(vec3 p, vec4 params, float time) {
+   float h = exp(-abs(p.y) * params.z);
+   float wave = sin(p.x * params.x + time * params.y + params.w);
+   return h * (.5 + .5 * wave);
+ }"
+}
+volume Bands { size 12 4 12 }
+```
+
+`p` is the sample position relative to the box centre in scene units, shifted
+by `-wind * time`. `params` defaults to four zeros. `time` is in seconds.
+The renderer clamps the returned density multiplier to 0–32, ignores
+non-finite values and fades the box edges. The function replaces the preset
+density and its noise, motion and seed controls. It uses the same restricted
+expression language as `shade` (16 locals, 512 tokens, 2048 characters).
+No loops, texture access, derivatives or extra functions. Keep it short since
+it runs at every sample. Custom fields use analytic lighting and do not get
+the built-in cloud shadow cache.
+
+**Quality and composition.** The highest requested quality sets the shared
+pass. The scale is per axis. Steps are a target per volume crossing. Empty
+gaps are skipped and nearly opaque rays end early.
+
+| quality          | scale | steps |
+| ---------------- | ----: | ----: |
+| low              |   25% |    32 |
+| medium (default) |   50% |    64 |
+| high             |   75% |    96 |
+| cinematic        |  100% |   192 |
+
+During continuous interactive playback, the renderer reprojects the previous
+volume image at the estimated scattering depth. It reduces the working
+resolution on sustained slow frames and restores it as frame times improve.
+Exact seeks, stills and CLI frames always use the requested quality without
+history. Run `node scripts/verify-volumes.mjs` to check opaque depth, overlapping
+media, camera entry and repeatable seeks on WebGL 2.
+
+The WebGL viewer composites scattered light and transmittance in linear HDR
+before bloom and tone mapping. A volume automatically enables postprocessing.
+Depth-aware reconstruction uses opaque scene depth. Transparent surfaces
+without depth writes can composite in the wrong order. Built-in clouds cast
+approximate shadows on visible surfaces. The water mirror includes the
+volume pass at up to half resolution per axis. These effects add no export
+geometry. The CLI renders locally and the interactive View renders on the client.
+The cloud implementation adapts [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df1)
+by Lovis Odin (MIT, revision `ca81df1`).
+
 **Night sky.** Use `sky { stars 1 }` for a star field alone. Add the Milky Way
 with a bright core and dark dust lanes using the following settings.
 
@@ -6363,7 +6492,7 @@ answer is one reviewer's judgement of two sheets: report it as theirs.
 
 ### Parts from the command line
 
-Published parts (shapes, and `shader`, `aurora`, `particles`, `water` and `clouds` definitions)
+Published parts (shapes, and `shader`, `aurora`, `particles`, `water`, `clouds` and `volume` definitions)
 are found and used from the terminal. A script pins each by its exact version:
 
 ```
@@ -6844,12 +6973,12 @@ a plain `define Wood material { … }` still reads the script's values.
 
 `partDirectives(source).exports` gives each export as
 `{ name, block, shader? }`. `shader` is `"material"`, `"aurora"`, or an effect
-definition's `"particles"`, `"water"` or `"clouds"` (below), and absent for a
+definition's `"particles"`, `"water"`, `"clouds"` or `"volume"` (below), and absent for a
 shape. A shader's `block` starts at its keyword (`shader { … }`,
 `material { … }`, `aurora { … }`, `particles glow { … }`), so `linkParts`
 writes `part define Alias shader { … }`.
 
-### Effect definitions: `particles`, `water`, `clouds`
+### Effect definitions: `particles`, `water`, `clouds`, `volume`
 
 An effect block's settings can be defined once and used by name. A definition
 says which block it is for, and draws nothing:
@@ -6915,7 +7044,7 @@ the definition or in the use.
 What is refused, as a parse error at its line:
 
 - a use under another keyword (`water Spray { }`), a definition's name used as
-  a shape or a value (`Spray { }`), and a `water` or `clouds` use of a name
+  a shape or a value (`Spray { }`), and a `water`, `clouds` or `volume` use of a name
   that is not defined above it;
 - a definition whose name is already defined, a line written twice in one
   (other than `burst` and `color`), more than 64 lines, or a `key`;
@@ -6927,7 +7056,7 @@ Nothing outside a definition's braces has a meaning inside them, and a shape
 part's body does not see the script's definitions. The values of a definition
 are read where it is used, so one that is published should keep to numbers and
 the built-in names. Whether its fields are its block's is checked at each use,
-not at the definition. `particles`, `water` and `clouds` are not reserved: a
+not at the definition. `particles`, `water`, `clouds` and `volume` are not reserved: a
 script that defines one of the words keeps its own meaning.
 
 `partDirectives` reports `sceneOnly` as before: `particles` and `water` are

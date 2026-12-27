@@ -553,6 +553,8 @@ import {
   type YomiPlan,
 } from "./yomiPlan";
 import { Atmosphere } from "./sky";
+import type { VolumeSpec } from "./types";
+import { volumeSpec } from "./volume";
 import { Survey, surveyMesh } from "./survey";
 import { terrainSurface } from "./terrain";
 import { turf } from "./turf";
@@ -696,6 +698,7 @@ export interface ShapeScriptSceneInfo {
   /** `background r g b a` from the script's root, when set. */
   background?: RGBA;
   postprocess?: Postprocess;
+  volumes?: VolumeSpec[];
   /** The script's `camera`, when it has one that says where to look from or
    *  how wide: for a viewer, and no part of the model. */
   camera?: ScriptCamera;
@@ -1001,6 +1004,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(skeletons ? { skeletons } : {}),
     ...(textures ? { textures } : {}),
     ...(captions.has(group) ? { overlays: captions.get(group) } : {}),
+    ...(info.volumes ? { volumes: info.volumes } : {}),
     ...(info.postprocess ? { postprocess: info.postprocess } : {}),
     ...(info.background ? { background: info.background } : {}),
     ...(camera ? { camera } : {}),
@@ -2076,6 +2080,7 @@ export class Converter {
    *  loop is one node evaluated many times. */
   private readonly csgRecords = new Map<CSGNode, CsgBlockRecord>();
   private atmosphere?: Atmosphere;
+  private readonly volumes: VolumeSpec[] = [];
   private natureCount = 0;
   private individualKiawe = 0;
   private readonly naturalEffects: PoseEffect[] = [];
@@ -2296,6 +2301,11 @@ export class Converter {
         });
       if (textures.length > 0) scriptTextures.set(group, textures);
       this.atmosphere?.attach(group);
+      if (this.volumes.length) {
+        const sun = (this.atmosphere ?? new Atmosphere()).sun;
+        for (const spec of this.volumes) spec.sun = sun.toArray();
+        this.postprocess ??= defaultPostprocess();
+      }
       if (this.overlays.length) captions.set(group, this.overlays);
       for (const { anchor } of this.overlays)
         if (anchor !== undefined && !group.getObjectByName(anchor))
@@ -2318,7 +2328,7 @@ export class Converter {
       this.finishFocus(group);
       // An empty sky has no geometry for the usual automatic framing.
       if (
-        this.atmosphere &&
+        (this.atmosphere || this.volumes.length) &&
         !this.cameraSeen &&
         !group.children.length &&
         !particlesOf(group)
@@ -2347,6 +2357,7 @@ export class Converter {
         ...(motionWarnings.length ? { motionWarnings } : {}),
         logs: this.logs,
         csg: [...this.csgRecords.values()],
+        ...(this.volumes.length ? { volumes: this.volumes } : {}),
         ...(this.postprocess ? { postprocess: this.postprocess } : {}),
         ...(this.background ? { background: this.background } : {}),
       };
@@ -3032,6 +3043,37 @@ export class Converter {
           );
         if (node.kind === "grass") this.groundCount++;
         if (
+          node.kind === "volume" ||
+          (node.kind === "clouds" &&
+            node.fields.some((f) => f.name === "method"))
+        ) {
+          try {
+            if (this.volumes.length >= 3)
+              throw Error(
+                "use up to three volumes including volumetric clouds",
+              );
+            const spec = volumeSpec(node.kind, node.fields, (...args) =>
+              this.fieldNumbers(...args),
+            );
+            if (node.kind === "clouds") this.atmosphere ??= new Atmosphere();
+            this.volumes.push(spec);
+            // Rendering reads the absolute timeline directly. Only register the duration here.
+            this.naturalEffects.push({
+              end: spec.duration,
+              seek: () => undefined,
+            });
+          } catch (error) {
+            throw Error(
+              node.kind +
+                lineOf(node.line) +
+                ": " +
+                (error instanceof Error ? error.message : String(error)),
+              { cause: error },
+            );
+          }
+          return null;
+        }
+        if (
           node.kind === "sky" ||
           node.kind === "clouds" ||
           node.kind === "rainbow"
@@ -3157,13 +3199,7 @@ export class Converter {
         const where = "postprocess" + lineOf(node.line);
         if (this.nodeDepth > 1 || this.postprocess)
           throw Error(where + ": use one block at the root");
-        const fx: Postprocess = {
-          tone: "aces",
-          exposure: 1,
-          bloom: 0,
-          threshold: 0.8,
-          radius: 0.5,
-        };
+        const fx = defaultPostprocess();
         const seen = new Set<string>();
         let preset: PostprocessLook = {};
         for (const { name, value } of node.fields) {
@@ -16011,4 +16047,14 @@ export function astToThreeJS(
 ): THREE.Group {
   const converter = new Converter(options);
   return converter.convert(nodes);
+}
+
+function defaultPostprocess(): Postprocess {
+  return {
+    tone: "aces",
+    exposure: 1,
+    bloom: 0,
+    threshold: 0.8,
+    radius: 0.5,
+  };
 }

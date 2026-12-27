@@ -253,7 +253,7 @@ export type SceneNode =
   | FormationNode
   | {
       type: "nature";
-      kind: import("./nature").NatureKind;
+      kind: import("./nature").NatureKind | "volume";
       surface?: SceneNode[];
       boundary?: Expression[];
       line: number;
@@ -564,7 +564,7 @@ export interface DefineNode {
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.
    *  A material's is `value`; an aurora's is `fields`. */
-  shader?: "material" | "aurora" | "particles" | "water" | "clouds";
+  shader?: "material" | "aurora" | "particles" | "water" | "clouds" | "volume";
   fields?: SceneField[];
   /** `define Spray particles glow { … }`, `define Surf water { … }`, `define
    *  Mist clouds { … }`: an effect block's lines (a `particles`' `kind` and
@@ -1863,4 +1863,38 @@ export class ParseError extends Error {
     );
     this.name = "ParseError";
   }
+}
+
+/** Cheap declarative settings only. Density and lighting are built by the viewer. */
+export type CloudForm =
+  | "cumulus"
+  | "cumulonimbus"
+  | "cirrus"
+  | "lenticular"
+  | "mammatus"
+  | "stratocumulus"
+  | "supercell"
+  | "sea";
+export interface VolumeSpec {
+  type: CloudForm | "fog" | "smoke" | "steam";
+  quality: "low" | "medium" | "high" | "cinematic";
+  position: Vector3;
+  size: Vector3;
+  wind: Vector3;
+  color: Vector3;
+  sun: Vector3;
+  params: [number, number, number, number];
+  seed: number;
+  density: number;
+  coverage: number;
+  erosion: number;
+  scattering: number;
+  anisotropy: number;
+  shear: number;
+  lift: number;
+  swirl: number;
+  falloff: number;
+  noiseScale: number;
+  duration: number;
+  glsl?: string;
 }

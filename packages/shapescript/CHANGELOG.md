@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.51.0
+
+Add depth-aware volumetric clouds, fog, smoke and steam, reusable volume presets and validated GLSL density functions. Existing background clouds keep their original rendering. Cloud formations adapt Lovis Odin’s MIT-licensed [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df1).
+
 ## 8.50.0
 
 Select instanced foliage by projected pixel size, filter distant highlights and optionally stabilize interactive playback with temporal antialiasing.
