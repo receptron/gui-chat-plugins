@@ -934,3 +934,64 @@ swarm Flight {
     assert.match(HELP, /MULMO3D_CACHE_DIR/);
   });
 });
+
+it("pins an LOD part's separate PNGs, rebinds colliding slots once and links offline", async () => {
+  const workId = "AbCd123456";
+  const path =
+    "/api/textures/" + workId + "/permanent/" + "a".repeat(32) + ".maps/";
+  const pixels = [
+    new Uint8Array([1, 2, 3, 255]),
+    new Uint8Array([4, 5, 6, 255]),
+  ];
+  const pngs = await Promise.all(pixels.map((p) => encodeRgbaPng(p, 1, 1)));
+  const textureLinks = Object.fromEntries(
+    pixels.map((p, i) => [
+      i === 0 ? "part-2.png" : "texture.png",
+      { width: 1, height: 1, checksum: crc32(p), url: path + i + ".png" },
+    ]),
+  );
+  const block =
+    '{\n lod {\n near 10 { cube { texture "part-2.png" } }\n far { cube { texture "texture.png" } }\n }\n}';
+  const serve = (links: object) =>
+    catalog((url) => {
+      if (url.searchParams.has("ref"))
+        return {
+          body: part(WAVE, "OceanWave", {
+            workId,
+            textured: true,
+            priority: 18,
+            textureNames: ["part-2.png", "texture.png"],
+            block,
+            textureLinks: links,
+          }),
+        };
+      return new Response(
+        new Uint8Array(pngs[url.pathname.endsWith("0.png") ? 0 : 1] ?? []),
+        { headers: { "content-type": "image/png" } },
+      );
+    });
+  const invalid = serve({
+    "a.png": { url: path.replace(workId, "BbCd123456") + "0.png" },
+  });
+  assert.equal((await cli(["fetch", WAVE], invalid)).code, 1);
+  assert.equal(invalid.asked.length, 1);
+  const server = serve(textureLinks);
+  const result = await cli(["fetch", WAVE, "--json"], server);
+  assert.equal(result.code, 0, result.err);
+  assert.equal(JSON.parse(result.out).priority, 18);
+  assert.doesNotMatch(result.out, /;base64/);
+  assert.equal(server.asked.length, 3);
+  const script = `import "${WAVE}" as Wall\nWall`;
+  const linked = await linkImports(
+    script,
+    { cwd: dir, env: { MULMO3D_CACHE_DIR: cache }, fetch: noNetwork },
+    true,
+  );
+  assert.ok(linked);
+  assert.equal(linked.pictures.length, 2);
+  assert.match(linked.script, /near 10 .*texture "texture.png"/);
+  assert.match(linked.script, /far .*texture "part-2.png"/);
+  writeFileSync(dir + "/city.shape", script);
+  const check = await cli(["check", dir + "/city.shape", "--offline"]);
+  assert.equal(check.code, 0, check.err);
+});

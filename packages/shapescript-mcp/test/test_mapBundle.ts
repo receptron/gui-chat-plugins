@@ -71,3 +71,51 @@ it("checks the shared map index before any PNG fetch and accepts 128 MiB exactly
     assert.throws(() => read([{ ...entries[0], ...invalid }]));
   }
 });
+
+it("publishes even small part maps separately and copies just a pinned child by path", async () => {
+  const { mapKey, storageKey, sharedViewMap } =
+    await import("../src/sharedMap");
+  const { loadMaps, publishMaps } = await import("../src/partMaps");
+  const files = new Map<string, Uint8Array>();
+  const copies: string[] = [];
+  const store: import("../src/upload").TextureStore = {
+    origin: "https://example.com",
+    allow: async () => true,
+    save: async () => assert.fail(),
+    read: async () => assert.fail(),
+    convert: async () => assert.fail(),
+    shared: async () => assert.fail("no PNG read while linking and sharing"),
+    async publish(key, data) {
+      files.set(key, data);
+    },
+    async copyPublished(from, to) {
+      copies.push(from, to);
+    },
+  };
+  const key = "permanent/" + "a".repeat(32) + ".maps";
+  const entries = await publishMaps(
+    store,
+    key,
+    { "near.png": pixel, "far.png": pixel },
+    true,
+  );
+  assert.ok(entries);
+  assert.deepEqual([...files.keys()], [key + "/0.png", key + "/1.png", key]);
+  const manifest = files.get(key);
+  assert.ok(manifest);
+  assert.deepEqual(readMapIndex(manifest), entries);
+  const child = mapKey(key, entries, "far.png");
+  assert.equal(storageKey(child), key + "/1.png");
+  assert.throws(() => mapKey(key, entries, "absent.png"));
+  const id = "abcdefghij";
+  const url = store.origin + "/api/textures/" + id + "/" + key + "/1.png";
+  assert.equal(sharedViewMap(store.origin, id, child).url, url);
+  const { assets, urls } = await loadMaps(
+    { textureStore: store },
+    new Map([["part-1.png", { key: child, id }]]),
+  );
+  assert.equal(urls["part-1.png"], url);
+  const destination = "permanent/" + "b".repeat(32) + ".maps";
+  await publishMaps(store, destination, assets);
+  assert.deepEqual(copies, [key + "/1.png", destination + "/0.png"]);
+});

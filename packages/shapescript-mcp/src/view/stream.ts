@@ -32,9 +32,12 @@ export function streamParts(
     throw Error("Invalid public part origin");
   const links = new Map<
     string,
-    NonNullable<StreamPlan["tiles"][number]["levels"][number]["textureLink"]>
+    Record<
+      string,
+      NonNullable<StreamPlan["tiles"][number]["levels"][number]["textureLink"]>
+    >
   >();
-  const entries: Tile[] = tiles.map(({ id, bounds, levels }) => {
+  const entries: Tile[] = tiles.map(({ id, bounds, levels, priority = 0 }) => {
     if (
       !/^[a-z0-9_]{1,15}\/[a-z0-9-]{1,60}@[1-9]\d{0,4}\.0$/i.test(id) ||
       levels.length > 3
@@ -42,41 +45,44 @@ export function streamParts(
       throw Error("Invalid streamed part");
     return {
       id,
+      priority,
       bounds,
-      levels: levels.map(({ script, until, textureLink }, index) => {
-        if (
-          script !==
-          "/api/mulmo3d/parts?ref=" +
-            encodeURIComponent(id) +
-            "&asset=level&level=" +
-            index
-        )
-          throw Error("Invalid pinned level for " + id);
-        if (textureLink) {
+      levels: levels.map(
+        ({ script, until, textureLink, textureLinks }, index) => {
           if (
-            !/^\/api\/textures\/[a-f0-9]{32}\?token=[a-f0-9]{32}$/.test(
-              textureLink.url,
-            )
+            script !==
+            "/api/mulmo3d/parts?ref=" +
+              encodeURIComponent(id) +
+              "&asset=level&level=" +
+              index
           )
-            throw Error("Invalid pinned texture");
-          links.set(script, textureLink);
-        }
-        return {
-          script,
-          ...(until === undefined ? {} : { until }),
-          ...(textureLink
-            ? {
-                textures: {
-                  "texture.png": {
-                    file: textureLink.url,
-                    width: textureLink.width,
-                    height: textureLink.height,
-                  },
-                },
-              }
-            : {}),
-        };
-      }),
+            throw Error("Invalid pinned level for " + id);
+          const maps =
+            textureLinks ?? (textureLink ? { "texture.png": textureLink } : {});
+          const textures: NonNullable<Tile["levels"][number]["textures"]> =
+            Object.create(null);
+          for (const [name, link] of Object.entries(maps)) {
+            if (
+              !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(name) ||
+              !/^\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[A-Za-z0-9]{10}\/permanent\/[a-f0-9]{32}\.maps\/(?:0|[1-9]\d*)\.png)$/.test(
+                link.url,
+              )
+            )
+              throw Error("Invalid pinned texture");
+            textures[name] = {
+              file: link.url,
+              width: link.width,
+              height: link.height,
+            };
+          }
+          links.set(script, maps);
+          return {
+            script,
+            ...(until === undefined ? {} : { until }),
+            textures,
+          };
+        },
+      ),
     };
   });
   const stream = new TileStream(
@@ -93,15 +99,19 @@ export function streamParts(
         throw Error("Level unavailable");
       const ast = parseShapeScript(await res.text());
       abort.throwIfAborted();
-      const link = links.get(level.script);
-      const textures = link
-        ? {
-            "texture.png": await loadMapAsset(
-              { ...link, url: origin + link.url },
-              (url, init) => fetch(url, { ...init, signal: abort }),
-            ),
-          }
-        : {};
+      const textures: Record<
+        string,
+        Awaited<ReturnType<typeof loadMapAsset>>
+      > = Object.create(null);
+      for (const [name, link] of Object.entries(
+        links.get(level.script) ?? {},
+      )) {
+        abort.throwIfAborted();
+        textures[name] = await loadMapAsset(
+          { ...link, url: origin + link.url },
+          (url, init) => fetch(url, { ...init, signal: abort }),
+        );
+      }
       abort.throwIfAborted();
       const group = astToThreeJS(ast, { textures });
       const problem = sceneInfoOf(group).warnings[0];
@@ -125,6 +135,7 @@ export function streamParts(
   let last = "";
   return {
     root: stream.root,
+    waitForVisible: () => stream.waitForVisible(),
     dispose: () => stream.dispose(),
     update(camera: PerspectiveCamera, time?: number) {
       let future: PerspectiveCamera | undefined;

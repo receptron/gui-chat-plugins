@@ -295,6 +295,52 @@ describe("TileStream lookahead and exact frame readiness", () => {
     return camera;
   };
   const load = async () => new THREE.Group();
+  it("reserves coverage before priority upgrades and respects distance thresholds", async () => {
+    const tiles = [tile("near", -5), { ...tile("tower", -8), priority: 100 }];
+    for (const [budget, levels] of [
+      [20, { near: 1, tower: 0 }],
+      [16, { near: 1, tower: 1 }],
+      [4, { tower: 1 }],
+    ] as const) {
+      const stream = new TileStream(tiles, load, { budget });
+      stream.update(cameraAt(0));
+      await tick();
+      assert.deepEqual({ ...stream.stats().levels }, levels);
+      assert.deepEqual(stream.stats().omitted, budget === 4 ? ["near"] : []);
+      stream.update(cameraAt(4));
+      await tick();
+      assert.equal(stream.stats().levels.tower, 1);
+      stream.dispose();
+    }
+  });
+  it("balances distance against priority on camera moves and exact seeks", async () => {
+    const tiles = [
+      tile("local", -3),
+      { ...tile("landmark", -5), priority: 50 },
+    ];
+    const stream = new TileStream(tiles, load, { budget: 20 });
+    // 3 < 5/1.5, then 5 > 7/1.5. Both remain within near range.
+    for (const [z, expected] of [
+      [0, "local"],
+      [2, "landmark"],
+      [1, "local"],
+      [0, "local"],
+    ] as const) {
+      stream.update(cameraAt(z), undefined, true);
+      await stream.waitForVisible();
+      assert.equal(stream.stats().levels[expected], 0);
+      assert.equal(stream.stats().loaded, 2);
+      assert.equal(stream.stats().bytes, 20);
+    }
+    stream.dispose();
+  });
+  it("rejects malformed priorities", () => {
+    for (const priority of [-1, 101, 1.1, NaN, null, "10"])
+      assert.throws(
+        () => new TileStream([{ ...tile("x", -5), priority } as Tile], load),
+        /priority/,
+      );
+  });
   it("uses asymmetric enter and exit distances, with exact seeks independent of history", async () => {
     const stream = new TileStream([tile("x", -5)], load, { hysteresis: 0.1 });
     for (const [z, index, exact] of [

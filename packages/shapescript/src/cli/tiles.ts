@@ -1,6 +1,6 @@
 import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Tile } from "../display/tileStream";
+import { tilePriority, type Tile } from "../display/tileStream";
 import { UsageError } from "./args";
 import { browserBundle } from "./frames";
 
@@ -25,6 +25,7 @@ export async function tilePage(argv: readonly string[], cwd: string) {
   };
   if (!Array.isArray(tiles) || !tiles.length)
     throw Error("Expected a non-empty tiles array");
+  for (const tile of tiles) tilePriority(tile);
   const assets: Record<string, string> = Object.create(null);
   if (flag) {
     let total = 0;

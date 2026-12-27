@@ -45,7 +45,7 @@ mulmo3d check building.shape --geometry wall.bin=city/wall.bin --texture texture
 mulmo3d render portable.shape --texture texture.png=city/texture.png -o preview.png
 ```
 
-Repeat `--geometry NAME=PATH` for each file. The CLI resolves paths from the current working directory. On a successful check, `--bundle-geometry` writes a new script with the supplied geometry references replaced by `"m3d1:…"` base64 strings. The PNG stays separate. For a reusable textured part, use `texture.png` and supply the actual map through the normal authenticated sharing workflow. Get permission before sharing. A separately stored local binary path will not work for another user. MCP input still has a 200,000-byte limit including the base64. Split a large part or use the tile viewer locally.
+Repeat `--geometry NAME=PATH` for each file. The CLI resolves paths from the current working directory. On a successful check, `--bundle-geometry` writes a new script with the supplied geometry references replaced by `"m3d1:…"` base64 strings. The PNG stays separate. For reusable parts, supply `texture.png` or a separate named surface PNG per level through [authenticated sharing](../../shapescript-mcp/README.md#textured-parts-view-r47). Get permission before sharing. A separately stored local binary path will not work for another user. MCP input still has a 200,000-byte limit including the base64. Split a large part or use the tile viewer locally.
 
 ### M3D1 layout
 
@@ -86,6 +86,7 @@ Save a manifest as `tiles.json`. Here is a minimal example with a four-second ca
   "tiles": [
     {
       "id": "tower",
+      "priority": 90,
       "bounds": [-1, -1, -1, 1, 1, 1],
       "levels": [
         {
@@ -111,7 +112,7 @@ Save a manifest as `tiles.json`. Here is a minimal example with a four-second ca
 - Levels run from near to far. Use strictly increasing positive `until` distances. Omit the last threshold for unlimited visibility or set it for a cutoff. Distances are measured to the closest point of each box. Prefer a cheap final level without images.
 - Use relative files inside the manifest directory, with ASCII letters, digits, dots, underscores or hyphens in each path segment. Do not use remote URLs, parent paths or paths through symlinks outside the directory. Specify exact PNG dimensions. Each tile script must be static and self-contained, with assets declared per level. Resolve public parts before packaging.
 - Each level supports 200,000 bytes of UTF-8 script, a total of 16 MiB of named geometry files, and up to 4,000,000 bytes per PNG. Keep PNGs at most 2,048 pixels on each side. The stream reserves up to 128 MiB of decoded RGBA across selected levels. This is a texture budget, not a process memory bound.
-- The viewer first reserves the least expensive eligible level for each visible tile, usually the coarsest. It then spends the remaining budget on finer detail up to the distance-selected level. Both passes start with the nearest box and break ties by tile ID. Only the final choices load, and prefetching uses spare capacity. If the cheapest levels across the whole collection fit only without mipmaps, the viewer disables mip generation before upload and uses linear filtering throughout. This can increase distant shimmer. Interactive playback uses 10% hysteresis around distance thresholds and looks 2.5 seconds ahead for prefetching. A tile without an affordable level can disappear.
+- The viewer first reserves the least expensive eligible level for each visible tile, usually the coarsest. It then spends the remaining budget on finer detail up to the distance-selected level. Set an optional integer `priority` from 0 to 100 on each tile (default 0). Both passes rank tiles by ascending `distance / (1 + priority / 100)`, measured to the nearest point of the bounding box. Ties prefer shorter actual distance, then higher priority and finally tile ID. A landmark 80 m away with priority 100 ranks as 40 m. It wins over a regular block at 50 m and yields to one at 30 m. Actual distances still determine level thresholds. Only the final choices load, and prefetching uses spare capacity. If the cheapest levels across the whole collection fit only without mipmaps, the viewer disables mip generation before upload and uses linear filtering throughout. This can increase distant shimmer. Interactive playback uses 10% hysteresis around distance thresholds and looks 2.5 seconds ahead for prefetching. A tile without an affordable level can disappear.
 - The optional camera is a single Mulmo3DScript `camera` block as a JSON string. Supply positive `duration` in seconds. Use explicit positions and targets. Play, pause and drag the time slider to review the move. Orbiting or selecting a preset leaves the path. Play or seek to return to it. Without a camera the normal orbit controls and presets still work.
 
 ```sh

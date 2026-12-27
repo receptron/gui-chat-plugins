@@ -11,6 +11,8 @@ export type TileLevel = {
 };
 export type Tile = {
   id: string;
+  /** Discount distance for budget allocation by up to a factor of two. */
+  priority?: number;
   /** World axis-aligned box, min XYZ then max XYZ. */
   bounds: [number, number, number, number, number, number];
   levels: TileLevel[];
@@ -34,6 +36,12 @@ type Level = {
   bytes: number;
   mipmapBytes: number;
 };
+
+export function tilePriority({ id, priority = 0 }: Tile) {
+  if (!Number.isInteger(priority) || priority < 0 || priority > 100)
+    throw Error("Tile priority must be an integer from 0 to 100: " + id);
+  return priority;
+}
 
 function describe(tile: Tile, mipmaps: boolean) {
   const { id, levels, bounds } = tile;
@@ -82,7 +90,7 @@ function describe(tile: Tile, mipmaps: boolean) {
     }
     return { tile, level, index, bytes: bytes + mipmapBytes, mipmapBytes };
   });
-  return { id, box, choices };
+  return { id, box, choices, priority: tilePriority(tile) };
 }
 
 /** Call update after moving the camera. A loader hands over an independently
@@ -180,10 +188,22 @@ export class TileStream {
     const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
     const visible = this.entries
       .filter((e) => frustum.intersectsBox(e.box))
-      .map((e) => ({ ...e, distance: e.box.distanceToPoint(eye) }));
+      .map((e) => {
+        const distance = e.box.distanceToPoint(eye);
+        // A landmark can outrank a moderately closer block, never one
+        // twice as close. Actual distance still determines LOD eligibility.
+        return {
+          ...e,
+          distance,
+          rankDistance: distance / (1 + e.priority / 100),
+        };
+      });
     visible.sort(
       (a, b) =>
-        a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        a.rankDistance - b.rankDistance ||
+        a.distance - b.distance ||
+        b.priority - a.priority ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
     return visible;
   }
@@ -227,7 +247,7 @@ export class TileStream {
         left -= base.bytes;
       } else this.omitted.push(tile.id);
     }
-    // Upgrade in distance/id order. Only the final choices enter the queue.
+    // Upgrade in weighted distance order. Only the final choices enter the queue.
     for (const { eligible, base } of reserved) {
       left += base.bytes;
       const choice = eligible.find((c) => c.bytes <= left) ?? base;
@@ -370,7 +390,7 @@ export class TileStream {
   }
   // Keep each replacement's predecessor visible through download and decode.
   // If an in-flight swap or abort will free space, wait for it first. Otherwise
-  // reclaim only obsolete levels, farthest first with the same stable tie-break.
+  // reclaim only obsolete levels, largest weighted distance first.
   private makeRoom(key: Level) {
     const bytes = key.bytes;
     if (this.bytes + bytes <= this.budget) return true;

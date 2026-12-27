@@ -1,4 +1,4 @@
-import { workOf, type Database } from "@gui-chat-plugin/mcp-site";
+import type { Database } from "@gui-chat-plugin/mcp-site";
 import {
   sharedViewId,
   sharedViewMap,
@@ -69,7 +69,10 @@ export function textureStore(bindings: TextureBindings): TextureStore {
       await bucket.put(key, png, { customMetadata: {} });
     },
     async copyPublished(from, to) {
-      if (!publicPng.test(from) || !(publicPng.test(to) || mapChild.test(to)))
+      if (
+        !(publicPng.test(from) || mapChild.test(from)) ||
+        !(publicPng.test(to) || mapChild.test(to))
+      )
         throw Error("Invalid public PNG key");
       const source = await bucket.get(from);
       if (!source) throw Error("Published texture unavailable");
@@ -154,9 +157,13 @@ export async function textureResponse(
     );
   const workId = shared?.[1] ?? (id && sharedViewId(id));
   if (workId && DB && request.method === "GET") {
-    const work = await workOf(DB, workId);
-    if (work?.kind !== "shape")
-      return new Response(null, { status: 404, headers });
+    // Authorize without transferring the work's full geometry for every PNG.
+    const work = await DB.prepare(
+      "SELECT w.id,w.asset_key AS assetKey FROM works w JOIN users u ON u.id=w.user_id WHERE w.id=? AND w.kind='shape' AND w.hidden=0 AND u.blocked=0",
+    )
+      .bind(workId)
+      .first<{ id: string; assetKey: string | null }>();
+    if (!work) return new Response(null, { status: 404, headers });
     let assetKey = work.assetKey;
     // An import uses the same View URL as a work, pinned to its own PNG.
     if (
@@ -173,7 +180,23 @@ export async function textureResponse(
       )
         .bind(workId, "permanent/" + token + "-*.png")
         .first<{ key: string }>();
-      assetKey = row?.key;
+      assetKey = row?.key ?? null;
+    }
+    // A superseded bundle only offers the individually declared images.
+    // The parent manifest belongs to the old scene and need not be exposed.
+    if (shared?.[3] && shared[2]?.endsWith(".maps") && assetKey !== shared[2]) {
+      const index = Number(shared[3].slice(1, -4));
+      if (!Number.isSafeInteger(index))
+        return new Response(null, { status: 404, headers });
+      const row = await DB.prepare(
+        `SELECT json_extract(p.data,'$.textureKey') AS key
+        FROM part_versions p JOIN works w ON w.id=p.work_id
+        WHERE p.work_id=? AND w.listed=1 AND p.path=json_extract(w.part,'$.path')
+        AND json_extract(p.data,'$.textureKey')=? AND json_array_length(p.data,'$.maps')>?`,
+      )
+        .bind(workId, shared[2], index)
+        .first<{ key: string }>();
+      assetKey = row?.key ?? null;
     }
     // A terrain part's archive is pinned to its version: it stays at this
     // address after its work is updated, for as long as the part is offered

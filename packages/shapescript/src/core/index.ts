@@ -144,6 +144,7 @@ export {
   partDirectives,
   linkParts,
   namespacePartTexture,
+  namespacePartTextures,
   parseShapeScript,
   MAX_EFFECT_LINES,
   MAX_EFFECT_EXPANSION,

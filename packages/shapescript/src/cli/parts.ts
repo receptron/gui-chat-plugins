@@ -32,7 +32,7 @@ import { MAX_GLB_BYTES } from "../shapescript/glb";
 import { generatorInputs, type GeneratorInput } from "../shapescript/generator";
 import {
   linkParts,
-  namespacePartTexture,
+  namespacePartTextures,
   parseShapeScript,
   partDirectives,
 } from "../shapescript/parser";
@@ -112,6 +112,8 @@ export interface PartInfo {
   workId: string;
   usage: string;
   textured?: true;
+  priority?: number;
+  textureNames?: string[];
   /** It draws a `terrain`, and its survey (a ZIP) comes with it. */
   terrain?: true;
 }
@@ -125,6 +127,7 @@ export interface Part extends PartInfo {
   block: string;
   /** `texture.png`, as a PNG data URL: a textured part only. */
   texture?: string;
+  textures?: Record<string, string>;
 }
 
 const messageOf = (error: unknown): string =>
@@ -171,13 +174,29 @@ function infoOf(value: unknown): PartInfo {
     license: textOf(given.license, "license", 60),
     workId: textOf(given.workId ?? "", "workId", 64),
     usage: textOf(given.usage ?? "", "usage", 4000),
+    ...(Array.isArray(given.textureNames) &&
+    given.textureNames.every(
+      (name) => typeof name === "string" && SLOT.test(name),
+    )
+      ? { textureNames: given.textureNames as string[] }
+      : {}),
+    ...(typeof given.priority === "number" &&
+    Number.isInteger(given.priority) &&
+    given.priority >= 0 &&
+    given.priority <= 100
+      ? { priority: given.priority }
+      : {}),
     ...(given.textured === true ? { textured: true as const } : {}),
     ...(given.terrain === true ? { terrain: true as const } : {}),
   };
 }
 
 /** A PNG's bytes from its data URL, its size read from its header. */
-export function pngOf(url: string): {
+const MAX_BUNDLE_PNG = 13_000_000; // A re-encoded 3 MP RGBA map can exceed its original compressed size.
+export function pngOf(
+  url: string,
+  maxBytes = MOST_TEXTURE_BYTES,
+): {
   bytes: Uint8Array;
   width: number;
   height: number;
@@ -190,8 +209,8 @@ export function pngOf(url: string): {
   )
     throw new Invalid("its texture is not a PNG as base64");
   const bytes = Buffer.from(text, "base64");
-  if (bytes.length > MOST_TEXTURE_BYTES)
-    throw new Invalid(`its texture is over ${MOST_TEXTURE_BYTES} bytes`);
+  if (bytes.length > maxBytes)
+    throw new Invalid(`its texture is over ${maxBytes} bytes`);
   if (
     bytes.length < 33 ||
     bytes.subarray(0, 8).toString("latin1") !== "\x89PNG\r\n\x1a\n" ||
@@ -211,6 +230,16 @@ export function pngOf(url: string): {
       `its texture is ${width} x ${height} pixels: the most is ${MOST_TEXTURE_SIDE} a side and ${MOST_TEXTURE_PIXELS} in all`,
     );
   return { bytes, width, height };
+}
+
+const SLOT = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/;
+function mapEntries(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Invalid("invalid part textures");
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (!entries.length || entries.some(([name]) => !SLOT.test(name)))
+    throw new Invalid("invalid part texture names");
+  return entries;
 }
 
 /** The part an answer or a cached file holds for `ref`. */
@@ -257,7 +286,28 @@ function partOf(value: unknown, ref: string): Part {
     }
   }
   const texture = given.texture;
-  // (As the servers publish a part: with one file.)
+  let textures: Record<string, string> | undefined;
+  if (given.textures !== undefined) {
+    if (texture !== undefined || info.terrain)
+      throw new Invalid("conflicting part assets");
+    textures = Object.create(null) as Record<string, string>;
+    let decoded = 0;
+    for (const [name, url] of mapEntries(given.textures)) {
+      if (typeof url !== "string") throw new Invalid("invalid cached texture");
+      const { width, height } = pngOf(url, MAX_BUNDLE_PNG);
+      decoded += width * height * 4;
+      if (decoded > MAX_TEXTURE_BYTES)
+        throw new Invalid("part textures exceed decoded budget");
+      textures[name] = url;
+    }
+  }
+  if (
+    info.textureNames &&
+    (!textures ||
+      Object.keys(textures).length !== info.textureNames.length ||
+      !info.textureNames.every((name) => Object.hasOwn(textures ?? {}, name)))
+  )
+    throw new Invalid("incomplete set of named part textures");
   if (info.terrain && (texture !== undefined || info.textured))
     throw new Invalid(
       "it is marked both a terrain part and a textured part: a part publishes one file",
@@ -266,7 +316,7 @@ function partOf(value: unknown, ref: string): Part {
     if (typeof texture !== "string")
       throw new Invalid("its texture is not a PNG as base64");
     pngOf(texture);
-  } else if (info.textured) {
+  } else if (info.textured && !textures) {
     // Said to have a picture and holding none: a cached file cut short, or
     // an answer without it. Its shapes would be drawn in their plain colour.
     throw new Invalid("it is textured and has no texture.png");
@@ -277,6 +327,7 @@ function partOf(value: unknown, ref: string): Part {
     ...(inputs ? { inputs } : {}),
     block,
     ...(texture === undefined ? {} : { texture, textured: true as const }),
+    ...(textures ? { textures, textured: true as const } : {}),
   };
 }
 
@@ -383,10 +434,14 @@ async function ask(
  * Bind the exact public View path to the work ID, excluding draft paths. */
 async function downloadPart(deps: PartsDeps, ref: string): Promise<Part> {
   const given = await ask(deps, { ref }, MOST_PART_BYTES, ref);
-  if (!given || typeof given !== "object" || !("textureLink" in given))
+  if (
+    !given ||
+    typeof given !== "object" ||
+    (!("textureLink" in given) && !("textureLinks" in given))
+  )
     return partOf(given, ref);
   const record = given as Record<string, unknown>;
-  const link = record.textureLink as Record<string, unknown> | null;
+
   const id = record.workId;
   if (
     record.ref !== ref ||
@@ -395,6 +450,40 @@ async function downloadPart(deps: PartsDeps, ref: string): Promise<Part> {
     record.texture !== undefined ||
     typeof id !== "string" ||
     !/^[a-zA-Z0-9]{10}$/.test(id) ||
+    record.textures !== undefined ||
+    ("textureLink" in record && "textureLinks" in record)
+  )
+    throw new Invalid("invalid public texture link");
+  if ("textureLinks" in record) {
+    const textures: Record<string, string> = Object.create(null);
+    let decoded = 0;
+    for (const [name, entry] of mapEntries(record.textureLinks)) {
+      const link = entry as Record<string, unknown> | null;
+      if (
+        typeof link?.url !== "string" ||
+        !/^\/api\/textures\/[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.maps\/(?:0|[1-9]\d*)\.png$/.test(
+          link.url,
+        ) ||
+        !link.url.startsWith("/api/textures/" + id + "/permanent/")
+      )
+        throw new Invalid("invalid public texture link");
+      const url = await downloadPicture(
+        deps,
+        ref,
+        link,
+        link.url,
+        MAX_BUNDLE_PNG,
+      );
+      const { width, height } = pngOf(url, MAX_BUNDLE_PNG);
+      decoded += width * height * 4;
+      if (decoded > MAX_TEXTURE_BYTES)
+        throw new Invalid("part textures exceed decoded budget");
+      textures[name] = url;
+    }
+    return partOf({ ...record, textures }, ref);
+  }
+  const link = record.textureLink as Record<string, unknown> | null;
+  if (
     typeof link?.url !== "string" ||
     !/^\/api\/textures\/[0-9a-f]{20}000000000000\?token=[0-9a-f]{32}$/.test(
       link.url,
@@ -402,18 +491,34 @@ async function downloadPart(deps: PartsDeps, ref: string): Promise<Part> {
     !link.url.startsWith("/api/textures/" + Buffer.from(id).toString("hex"))
   )
     throw new Invalid("invalid public texture link");
-  const what = "texture of " + ref;
-  const { status, bytes } = await get(
-    deps,
-    link.url,
-    MOST_TEXTURE_BYTES,
-    what,
-    "image/png",
+  return partOf(
+    {
+      ...record,
+      texture: await downloadPicture(
+        deps,
+        ref,
+        link,
+        link.url,
+        MOST_TEXTURE_BYTES,
+      ),
+    },
+    ref,
   );
+}
+
+async function downloadPicture(
+  deps: PartsDeps,
+  ref: string,
+  link: Record<string, unknown>,
+  url: string,
+  maxBytes: number,
+) {
+  const what = "texture of " + ref;
+  const { status, bytes } = await get(deps, url, maxBytes, what, "image/png");
   refuse(status, undefined, what);
   // Check the original top-down RGBA once before writing the portable cache.
   const image = await readTexturePicture(bytes, what, {
-    maxBytes: MOST_TEXTURE_BYTES,
+    maxBytes,
     maxSide: MOST_TEXTURE_SIDE,
     maxPixels: MOST_TEXTURE_PIXELS,
   }).catch(() => {
@@ -431,10 +536,7 @@ async function downloadPart(deps: PartsDeps, ref: string): Promise<Part> {
     ) !== link.checksum
   )
     throw new Invalid("published texture does not match its pixels");
-  return partOf(
-    { ...record, texture: TEXTURE_HEAD + bytes.toString("base64") },
-    ref,
-  );
+  return TEXTURE_HEAD + bytes.toString("base64");
 }
 
 /** A terrain part's ZIP, as the catalog gives it. */
@@ -588,7 +690,9 @@ async function readCached(
   try {
     const found = await lstat(file);
     if (!found.isFile()) return { problem: "it is not a file" };
-    if (found.size > MOST_PART_BYTES) return { problem: "it is too large" };
+    // The portable cache embeds multiple PNGs as base64. The network metadata limit stays unchanged.
+    if (found.size > MOST_PART_BYTES + MAX_TEXTURE_BYTES * 2)
+      return { problem: "it is too large" };
     text = await readFile(file, "utf8");
   } catch (error) {
     return (error as { code?: unknown }).code === "ENOENT"
@@ -761,7 +865,7 @@ export async function linkImports(
   const generators = new Set<string>();
   const parts: Linked["parts"] = [];
   const pictures = new Map<string, Linked["pictures"][number]>();
-  const partNames = new Map<string, string>();
+
   // Local pictures retain their names. Number only distinct imported PNGs.
   const reserved = new Set(reservedNames);
   let slot = 1;
@@ -779,10 +883,14 @@ export async function linkImports(
           );
         terrain = { ref, survey: fetched.terrain.survey };
       }
-      if (part.texture !== undefined) {
-        let picture = pictures.get(part.texture);
+      const slots = new Map<string, string>();
+      const textures =
+        part.textures ??
+        (part.texture === undefined ? {} : { "texture.png": part.texture });
+      for (const [original, png] of Object.entries(textures)) {
+        let picture = pictures.get(png);
         if (!picture) {
-          const { width, height } = pngOf(part.texture);
+          const { width, height } = pngOf(png, MAX_BUNDLE_PNG);
           pixelBytes += width * height * 4;
           if (pixelBytes > MAX_TEXTURE_BYTES)
             throw new CliError(
@@ -794,25 +902,23 @@ export async function linkImports(
               : `part-${slot}.png`;
           while (reserved.has(name)) name = `part-${++slot}.png`;
           slot++;
-          picture = { name, url: part.texture, width, height };
-          pictures.set(part.texture, picture);
+          picture = { name, url: png, width, height };
+          pictures.set(png, picture);
         }
-        partNames.set(ref, picture.name);
+        if (original !== picture.name) slots.set(original, picture.name);
       }
       if (terrain && pictures.size)
         throw new CliError(
           "A scene uses a terrain part or textured parts, not both.",
         );
-      blocks.set(ref, part.block);
+      blocks.set(
+        ref,
+        slots.size ? namespacePartTextures(part.block, slots) : part.block,
+      );
       if (part.inputs) generators.add(ref);
       parts.push({ ref, author: part.author, license: part.license });
     }
   }
-  // Preserve the original source for a single distinct picture. In a
-  // multi-image scene rewrite only the importing part's texture references.
-  if (pictures.size > 1 || reserved.has("texture.png"))
-    for (const [ref, name] of partNames)
-      blocks.set(ref, namespacePartTexture(blocks.get(ref) as string, name));
   const linked: Linked = {
     script: linkParts(script, blocks, generators),
     parts,
@@ -961,13 +1067,18 @@ async function fetchOne(
   );
   if (problem) stderr(`warning: ${ref} is not cached: ${problem}\n`);
   // The picture and the terrain are kept in the cache, not printed.
-  const { texture, ...said } = part;
+  const { texture, textures, ...said } = part;
+  const summaries = Object.entries(textures ?? {}).map(([name, url]) => {
+    const { width, height, bytes } = pngOf(url, MAX_BUNDLE_PNG);
+    return [name, { width, height, bytes: bytes.length }] as const;
+  });
   const picture = texture === undefined ? undefined : pngOf(texture);
   if (line.json)
     stdout(
       `${JSON.stringify(
         {
           ...said,
+          ...(textures ? { textures: Object.fromEntries(summaries) } : {}),
           ...(picture
             ? {
                 texture: {
@@ -997,6 +1108,7 @@ async function fetchOne(
       `${[
         `${part.ref}\t${plain(part.name)}\t${plain(part.shader ? `${part.kind} (${part.shader})` : part.kind)}`,
         `by ${plain(part.author)}, ${plain(part.license)}`,
+        ...summaries.map(([name, m]) => `${name} ${m.width} x ${m.height}`),
         ...(picture
           ? [
               `texture.png ${picture.width} x ${picture.height}: drawn by render, inspect, movie and benchmark`,

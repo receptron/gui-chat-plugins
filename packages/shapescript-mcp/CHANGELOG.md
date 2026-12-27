@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.0
+
+Publish versioned named PNGs with independent LOD links and per-part priority. View r47 uses weighted distance for detail and fetches selected images individually.
+
 ## 0.31.1
 
 View r46 reserves visible coverage before detail. Present and reopen pinned tile scenes using a single metadata lookup. Allow bare indexed meshes to join LOD scenes.
