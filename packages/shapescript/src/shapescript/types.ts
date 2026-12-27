@@ -111,6 +111,8 @@ export interface MaterialExpr {
 }
 
 export interface MaterialProperties {
+  /** Static copies placed on the supporting mesh, in its parent frame. */
+  scatter?: ScatterNode;
   finish?: SceneField[];
   color?: Color | Expression;
   opacity?: number | Expression;
@@ -1562,6 +1564,8 @@ export interface ScatterNode {
   line?: number;
   /** How many copies. */
   count?: Expression;
+  /** Candidates per unit of surface area before masks and thinning. */
+  density?: Expression;
   accept?: Expression;
   /** Boolean, evaluated at each candidate before thinning. */
   exclude?: Expression;

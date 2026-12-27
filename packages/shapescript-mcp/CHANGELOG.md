@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0
+
+View r49 uses Mulmo3D 8.48.0. Publish and import materials that scatter geometry over upward-facing surfaces. Discover area-based density and per-shape overrides through `get_feature` and `search_features`.
+
 ## 0.33.0
 
 Publish, search and pin materials through MCP, the public catalog and View r48. Material search also finds existing surface shaders. Report the CLI requirement for displaced materials.

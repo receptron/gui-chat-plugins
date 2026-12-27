@@ -89,6 +89,7 @@ export function paramsError(
 }
 
 export interface MaterialValue {
+  scatter?: MaterialExpr["properties"]["scatter"];
   kind: "material";
   color?: RGBA;
   opacity?: number;
@@ -1253,6 +1254,7 @@ export class Evaluator {
     if (roughness !== undefined)
       material.roughness = this.evaluateToNumber(roughness);
     if (texture) material.texture = String(this.evaluate(texture));
+    if (expr.properties.scatter) material.scatter = expr.properties.scatter;
     if (expr.properties.finish)
       material.surface = this.evaluateSurface(expr.properties.finish);
     if (expr.properties.grain)
@@ -1282,13 +1284,16 @@ export class Evaluator {
       if (expr.properties.lod) material.lod = expr.properties.lod;
     }
     if (expr.properties.params)
-      material.params = this.evaluateParams(expr.properties.params);
+      material.params = this.evaluateParams(
+        expr.properties.params,
+        !!material.scatter,
+      );
     return material;
   }
 
   /** A `params` line as its four numbers, each as a shader has it (a
    *  float32). Anything else is an error at the line. */
-  evaluateParams(spec: GlslParamsSpec): GlslParams {
+  evaluateParams(spec: GlslParamsSpec, placement = false): GlslParams {
     const value = this.evaluate(spec.value);
     const numbers = (Array.isArray(value) ? value : [value]).map((each) =>
       typeof each === "number" ? Math.fround(each) : NaN,
@@ -1300,7 +1305,9 @@ export class Evaluator {
           : `\`params\` takes four numbers, and ${numbers.length} ${numbers.length === 1 ? "is" : "are"} given`,
         spec,
       );
-    return numbers as unknown as GlslParams;
+    // Keep author precision for area × density and integer seeds. For
+    // instance fround(.08) × 900 would lose the 72nd candidate.
+    return (placement ? value : numbers) as unknown as GlslParams;
   }
 
   /** A `toon` line as values: null for `toon none`. */

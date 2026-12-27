@@ -27,9 +27,17 @@ export const VEC4_SHADE_NEEDS =
 /** The same for a function of five arguments and its `params` line. */
 export const PARAMS_TIME_NEEDS =
   "A shade of five arguments (vec4 params, float time) and a params line require Mulmo3D 8.29.0+: if they are rejected, update an older CLI or reload the current View.";
+const materialScatter = (block: string) =>
+  /^\s*(?:material|shader)\s*\{/.test(block) && /\bscatter\s*\{/.test(block);
+
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export function partNeeds(block: string): string | undefined {
+  if (
+    materialScatter(block) ||
+    (/\bscatter\s*\{/.test(block) && /(?:^|[\n{])\s*density\s/.test(block))
+  )
+    return "Material scatter or area density requires Mulmo3D 8.48.0+. Update the CLI or reload the current View.";
   if (/\b(?:displacement\s|coverageMode\s+mask\b)/.test(block))
     return "Material displacement or mask coverage requires Mulmo3D 8.47.0+. Update the CLI or reload the current View.";
   return /\bstrands\s+gridXZ\b/.test(block) &&
@@ -60,7 +68,7 @@ export function partNeeds(block: string): string | undefined {
                       : undefined;
 }
 export const partHelp =
-  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. To publish a material, use export define Rock material { ... } and part: {name:"Rock",kind:"material"}. Search kind "material" for these and earlier material shaders. Import a pinned version, then use material Rock as a base or overlay Rock for a GLSL layer. From 8.47.0 add up to four layers over colour, texture, noise, grain or GLSL. Use coverageMode mask with Surface for partial material coverage, preserving backing opacity. displacement .01 enables vertex relief, bounded by the sum of declared limits. See get_feature "glsl overlay". Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope by default (never opacity). ' +
+  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. To publish a material, use export define Rock material { ... } and part: {name:"Rock",kind:"material"}. Search kind "material" for these and earlier material shaders. Import a pinned version, then use material Rock as a base or overlay Rock for a GLSL layer. From 8.47.0 add up to four layers over colour, texture, noise, grain or GLSL. Use coverageMode mask with Surface for partial material coverage, preserving backing opacity. displacement .01 enables vertex relief, bounded by the sum of declared limits. See get_feature "glsl overlay". From 8.48.0 a material may scatter geometry over upward faces. See get_feature "material scatter". Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope by default (never opacity). ' +
   VEC4_SHADE_NEEDS +
   " Either may take two more arguments, always both: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time). params is the four numbers of a material line params .28 .004 6 0: in the shader they are the part's defaults (0 0 0 0 with no line), and after material Alias on a shape they are that shape's own. Say what the four mean in the part's description. time is the scene's seconds, 0 in a scene with no motion. " +
   PARAMS_TIME_NEEDS +
@@ -448,19 +456,25 @@ AND p.path=json_extract(w.part,'$.path')`;
 export const reference = (p: Part) => p.path + "@" + p.version + ".0";
 /** How an alias of the part is written: a shape alone, a shader where it is used. */
 const use = (p: Part, placed = true) =>
-  p.gridXZ
-    ? "cube {\n material " + p.name + "\n surfaceMask up\n size 1 .04 1\n}"
-    : p.shader === "aurora"
-      ? "sky {\n aurora " + p.name + "\n}"
-      : p.shader === "particles" && placed
-        ? "particles " + p.name + " {\n position 0 1 0\n}"
-        : isEffect(p.shader)
-          ? p.shader + " " + p.name + " {\n}"
-          : p.shader
-            ? "sphere {\n material " + p.name + "\n}"
-            : p.inputs
-              ? generatorCall(p.name, p.inputs)
-              : p.name;
+  p.shader === "material" && materialScatter(p.block)
+    ? "cube {\n size " +
+      (placed ? "10 .02 10" : "1 .02 1") +
+      "\n material " +
+      p.name +
+      "\n}"
+    : p.gridXZ
+      ? "cube {\n material " + p.name + "\n surfaceMask up\n size 1 .04 1\n}"
+      : p.shader === "aurora"
+        ? "sky {\n aurora " + p.name + "\n}"
+        : p.shader === "particles" && placed
+          ? "particles " + p.name + " {\n position 0 1 0\n}"
+          : isEffect(p.shader)
+            ? p.shader + " " + p.name + " {\n}"
+            : p.shader
+              ? "sphere {\n material " + p.name + "\n}"
+              : p.inputs
+                ? generatorCall(p.name, p.inputs)
+                : p.name;
 /** The part alone, as it is checked. An aurora draws no geometry of its
  *  own, and particles, water and clouds none that is measured, so each
  *  stands over a small ground. An effect is used with an empty block, as

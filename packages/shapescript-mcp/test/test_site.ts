@@ -42,6 +42,9 @@ import { expandViewImports } from "../src/view/imports";
 import { encodePng } from "../src/render";
 
 import {
+  astToThreeJS,
+  disposeObject3D,
+  linkParts,
   parseShapeScript,
   textureAssetToJson,
   TIME_STANDS_STILL,
@@ -6388,4 +6391,77 @@ sphere {
     bob.token,
   );
   assert.equal(placed.isError, undefined, wordsOf(placed));
+});
+
+it("publishes a material scatter and imports its fixed version with a density override", async () => {
+  const { env, db, token } = await member();
+  const bob = await member(BOB, db);
+  const script = `export define Grove material {
+ color .2 .3 .1
+ params .1 1 .2 42
+ scatter {
+  density params.x
+  seed params.w
+  minSpacing params.y
+  size 1 - params.z 1 + params.z
+  turn 1
+  cone {
+   position 0 1 0
+   size 1 2 1
+  }
+ }
+}
+cube {
+ size 10 .02 10
+ material Grove
+}`;
+  const published = await tool(
+    env,
+    SHARE_TOOL,
+    {
+      title: "Grove",
+      script,
+      part: { name: "Grove", kind: "material" },
+      acceptLicense: true,
+    },
+    token,
+  );
+  assert.equal(published.isError, undefined, wordsOf(published));
+  const ref = "Alice_3D/grove@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  const part = (await tool(bob.env, "get_part", { ref })).structuredContent;
+  assert.equal(part?.kind, "material");
+  assert.match(String(part?.definition), /density params\.x/);
+  assert.match(String(part?.definition), /params \.1 1 \.2 42/);
+  assert.match(String(part?.requires), /8\.48\.0/);
+  assert.match(String(part?.usage), /cube \{/);
+  const imported = `import "${ref}" as Forest
+cube {
+ size 10 .02 10
+ material Forest
+ params .2 0 .2 43
+}`;
+  const placed = await tool(
+    bob.env,
+    PRESENT_TOOL,
+    { title: "Dense", script: imported },
+    bob.token,
+  );
+  assert.equal(placed.isError, undefined, wordsOf(placed));
+  // Rebuild from the exact catalog response, with no minimum spacing so
+  // the top face yields twenty instances plus the support itself.
+  const source = linkParts(
+    imported,
+    new Map([[ref, String(part?.definition)]]),
+  );
+  const model = astToThreeJS(parseShapeScript(source));
+  try {
+    let meshes = 0;
+    model.traverse((o) => {
+      if (o.type === "Mesh") meshes++;
+    });
+    assert.equal(meshes, 21);
+  } finally {
+    disposeObject3D(model);
+  }
 });

@@ -98,8 +98,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "scatter",
-      "Copies on a surface",
-      "散布 分布 標高 傾斜 密度 Field. In 8.32+, accept takes a probability or boolean and scaleBy takes a positive factor. Both read site, elevation, slopeDegrees, siteNormal and siteId in the scatter block.",
+      "Copies on a surface. From 8.48.0, replace count with density N for candidates per unit area across all faces. The count is rounded down before masks and minSpacing. Zero density gives no copies.",
+      "散布 分布 density 標高 傾斜 密度 Field. In 8.32+, accept takes a probability or boolean and scaleBy takes a positive factor. Both read site, elevation, slopeDegrees, siteNormal and siteId in the scatter block.",
       "scatter {\ncount 12\nsurface { sphere }\nsphere { size .1 }\n}",
     ],
   ],
@@ -336,6 +336,32 @@ const groups: Record<string, Entry[]> = {
       "Mulmo3D 8.37.0+. For angle-dependent reflections set iridescence (0–1), filmThickness (1–2000 nm) and filmIOR (1–3) inside finish.",
       "鱗 薄膜 干渉 虹色 iridescence filmIOR filmThickness scales",
       "sphere {\n finish {\n iridescence 1\n filmThickness 390\n filmIOR 1.46\n }\n}",
+    ],
+    [
+      "material scatter",
+      "Mulmo3D 8.48.0+. A reusable material can place geometry on the upward faces of a static shape. Omit surface. Here params sets candidates per square unit, minimum spacing, scale variation and random seed. Override all four after material. Publish as kind material.",
+      "森林 杉林 竹林 林 樹木 植生 密度 forest bamboo grove trees density seed minSpacing params",
+      `export define Grove material {
+ color .2 .3 .1
+ params .1 1 .2 42
+ scatter {
+  density params.x
+  seed params.w
+  minSpacing params.y
+  size 1 - params.z 1 + params.z
+  turn 1
+  cone {
+   position 0 1 0
+   size 1 2 1
+   color .03 .16 .045
+  }
+ }
+}
+cube {
+ size 10 .02 10
+ material Grove
+ params .2 1 .2 43
+}`,
     ],
     [
       "scatter exclusion",

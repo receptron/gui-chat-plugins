@@ -2776,7 +2776,7 @@ export class Converter {
     this.checkDuration();
     switch (node.type) {
       case "shape":
-        return this.convertShape(node);
+        return this.onSupport(node.properties, () => this.convertShape(node));
       case "csg":
         return this.convertCSG(node);
       case "block":
@@ -2811,7 +2811,9 @@ export class Converter {
       case "subdivision":
         return this.convertSubdivision(node);
       case "parametric":
-        return this.convertParametric(node);
+        return this.onSupport(node.properties, () =>
+          this.convertParametric(node),
+        );
       case "deform":
         return this.convertDeform(node);
       case "modifier":
@@ -3316,7 +3318,11 @@ export class Converter {
       case "expression":
         return this.convertExpressionStatement(node);
       case "mesh":
-        return this.convertMesh(node);
+        return node.indexed
+          ? this.onSupport(node.indexed.properties, () =>
+              this.convertMesh(node),
+            )
+          : this.convertMesh(node);
       case "built":
         return this.convertBuilt(node);
       case "rotate":
@@ -7078,11 +7084,19 @@ export class Converter {
     base: MaterialState,
   ): MaterialState {
     const state = cloneMaterialState(base);
-    if (properties.material !== undefined)
-      this.applyMaterialValue(
-        state,
-        this.evaluator.evaluate(properties.material),
-      );
+    let planting: MaterialValue | undefined;
+    if (properties.material !== undefined) {
+      const value = this.evaluator.evaluate(properties.material);
+      if (
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        value.kind === "material" &&
+        value.scatter
+      ) {
+        planting = value;
+        this.applyMaterialValue(state, { ...value, scatter: undefined });
+      } else this.applyMaterialValue(state, value);
+    }
     if (properties.color !== undefined)
       this.applyColor(state, this.evaluateRGBA(properties.color));
     if (properties.opacity !== undefined)
@@ -7108,8 +7122,23 @@ export class Converter {
     if (properties.glsl !== undefined) setGlsl(state, properties.glsl);
     // (A call of a block has its options here too: one it calls `params`
     // is an expression, and the block's own.)
-    if (properties.params && !("type" in properties.params))
-      this.applyParams(state, properties.params);
+    const params =
+      properties.params && !("type" in properties.params)
+        ? properties.params
+        : undefined;
+    if (planting?.scatter) {
+      const support = this.supports.get(properties);
+      if (!support || this.inTerrain)
+        throw Error(
+          "Use a scattering material directly on a primitive, indexed mesh or parametric surface",
+        );
+      const values = (params
+        ? this.evaluator.evaluateParams(params, true)
+        : planting.params) ?? [0, 0, 0, 0];
+      if (planting.glsl)
+        state.params = values.map(Math.fround) as unknown as GlslParams;
+      support.placement = { node: planting.scatter, values };
+    } else if (params) this.applyParams(state, params);
     if (properties.surfaceMask && !("type" in properties.surfaceMask)) {
       if (!state.glsl || !state.shells)
         throw paramsError(
@@ -7485,6 +7514,10 @@ export class Converter {
     )
       throw new Error("`material` needs a value made with `material { … }`");
     const material: MaterialValue = value;
+    if (material.scatter)
+      throw Error(
+        "Use a scattering material directly on a primitive, indexed mesh or parametric surface",
+      );
     if (material.color)
       this.applyColor(state, this.requireFiniteColor(material.color));
     if (material.opacity !== undefined) state.opacity *= material.opacity;
@@ -7571,6 +7604,11 @@ export class Converter {
     )
       throw paramsError(
         `\`overlay ${name}\`: \`${name}\` is not a shader — an overlay is a \`define ${name} shader { glsl "…" }\`, or an imported one`,
+        spec,
+      );
+    if ((value as MaterialValue).scatter)
+      throw paramsError(
+        "A scattering material must be applied with material, not overlay",
         spec,
       );
     const { glsl, params, coverageMode } = value as MaterialValue;
@@ -10217,6 +10255,42 @@ export class Converter {
     };
   }
 
+  // Capture the same evaluated parameters as the base colour, once per use.
+  // Neither the material nor the shared geometry stores placement state.
+  private readonly supports = new WeakMap<
+    object,
+    { placement?: { node: ScatterNode; values: GlslParams } }
+  >();
+  private onSupport(
+    properties: ShapeProperties,
+    build: () => THREE.Mesh | null,
+  ): THREE.Object3D | null {
+    if (!properties.material) return build();
+    const target: { placement?: { node: ScatterNode; values: GlslParams } } =
+      {};
+    this.supports.set(properties, target);
+    try {
+      const mesh = build();
+      if (!mesh || !target.placement) return mesh;
+      const { node, values } = target.placement;
+      try {
+        this.chargeNode();
+        mesh.updateMatrixWorld(true);
+        const grove = this.symbols.isolated(() => {
+          this.symbols.set("params", [...values]);
+          return this.convertScatter(node, mesh);
+        });
+        grove.add(mesh);
+        return grove;
+      } catch (error) {
+        disposeObject3D(mesh);
+        throw error;
+      }
+    } finally {
+      this.supports.delete(properties);
+    }
+  }
+
   /** `scatter { … }`: copies of the shapes the block builds, over the
    *  triangles of the shapes its `surface { … }` builds (`scatter.ts`, which
    *  says where each goes and why the same script gives the same places).
@@ -10238,12 +10312,14 @@ export class Converter {
    *  copy's, though they are stored once: a boolean, a print and an STL read
    *  every copy) against the vertex budget. A `scatter` in the block is
    *  copied whole, so its copies are counted again in each of these. */
-  private convertScatter(node: ScatterNode): THREE.Object3D {
+  private convertScatter(
+    node: ScatterNode,
+    support?: THREE.Mesh,
+  ): THREE.Object3D {
     const where =
       node.line === undefined ? "`scatter`" : `\`scatter\` (line ${node.line})`;
     const refuse = (why: string): Error => new Error(`${where} ${why}`);
     const options = this.scatterOptions(node, refuse);
-    const { count } = options;
     const minSpacing =
       node.minSpacing === undefined
         ? 0
@@ -10255,7 +10331,7 @@ export class Converter {
     )
       throw refuse("needs finite nonnegative minSpacing");
     const reserve = minSpacing > 0 ? scatterReservation(minSpacing) : undefined;
-    if (!node.surface)
+    if (!node.surface && !support)
       throw refuse(
         "needs a `surface { … }` block inside it: the shapes its copies are scattered over (they are not drawn — place them as well to see them)",
       );
@@ -10269,7 +10345,9 @@ export class Converter {
     let drawn: number;
     let copies: number;
     try {
-      const over = this.buildOperands(ground, node.surface.children);
+      const over = support
+        ? { meshes: [support], lines: [] }
+        : this.buildOperands(ground, node.surface?.children ?? []);
       if (over.lines.length > 0)
         throw refuse(
           "scatters over shapes with faces, and its `surface` drew a line (a bare `path`) — `fill` or `extrude` it first",
@@ -10304,47 +10382,62 @@ export class Converter {
         (sum, mesh) => sum + surfaceTriangleCount(mesh.geometry),
         0,
       );
+      // Density needs the area before the copy budgets can be checked.
+      // Bound the cumulative triangle table itself before allocating it.
+      if (triangles > MAX_SCATTER_WORK)
+        throw new ShapeScriptLimitError(
+          `${where} exceeds ${MAX_SCATTER_WORK} surface triangles`,
+        );
+      const surface = scatterSurface(over.meshes, !!support);
+      if (!surface)
+        throw refuse(
+          "has a `surface` with no area to scatter over, or one out of reach of numbers — give it shapes with faces of some size",
+        );
+      const count =
+        options.density === undefined
+          ? options.count
+          : Math.floor(surface.area * options.density);
+      if (count > MAX_SCATTER_COUNT)
+        throw new ShapeScriptLimitError(
+          `${where} density ${options.density} over area ${surface.area} requests ${count} copies, exceeding ${MAX_SCATTER_COUNT} — lower density`,
+        );
+      const amount = options.density === undefined ? "`count`" : "`density`";
       // Each surviving candidate checks at most 27 neighbouring buckets.
       const work =
         scatterWork(triangles, count, objects) + (reserve ? count * 27 : 0);
       if (work > MAX_SCATTER_WORK)
         throw new ShapeScriptLimitError(
-          `${where} is more than is scattered: ${triangles} triangles of its surface and ${count} copies of ${objects} objects${reserve ? " plus " + count * 27 + " minSpacing cell checks" : ""} are ${work} steps, and the most is ${MAX_SCATTER_WORK} — lower \`count\`, or the \`detail\` of its surface`,
+          `${where} is more than is scattered: ${triangles} triangles of its surface and ${count} copies of ${objects} objects${reserve ? " plus " + count * 27 + " minSpacing cell checks" : ""} are ${work} steps, and the most is ${MAX_SCATTER_WORK} — lower ${amount}, or the \`detail\` of its surface`,
         );
       if (this.nodeCount + count * objects > this.maxNodes)
         throw new ShapeScriptLimitError(
-          `${where} exceeds ${this.maxNodes} objects: ${count} copies of ${objects === 1 ? "its shape" : `its ${objects} objects`} are ${count * objects}, and ${Math.max(0, this.maxNodes - this.nodeCount)} are left — lower \`count\`, copy fewer shapes${objects > copied.meshes.length || copied.meshes.length > 1 ? " (a `scatter` inside it is copied whole)" : ""}, or join them with \`union\``,
+          `${where} exceeds ${this.maxNodes} objects: ${count} copies of ${objects === 1 ? "its shape" : `its ${objects} objects`} are ${count * objects}, and ${Math.max(0, this.maxNodes - this.nodeCount)} are left — lower ${amount}, copy fewer shapes${objects > copied.meshes.length || copied.meshes.length > 1 ? " (a `scatter` inside it is copied whole)" : ""}, or join them with \`union\``,
         );
       drawn = count * vertices;
       // The copies draw with the first's geometries: kept as they are, that
       // is one allocation drawn `count` times. An operand's copies are each
       // charged, as what reads them may make each its own.
-      copies = this.sharing ? drawn - vertices : 0;
+      copies = this.sharing && count > 0 ? drawn - vertices : 0;
       if (chargedBeforeOperands + drawn - copies > this.maxVertices)
         throw new ShapeScriptLimitError(
-          `${where} exceeds ${this.maxVertices} vertices: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxVertices - chargedBeforeOperands)} are left — lower \`count\`, or the \`detail\` of the shapes it copies`,
+          `${where} exceeds ${this.maxVertices} vertices: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxVertices - chargedBeforeOperands)} are left — lower ${amount}, or the \`detail\` of the shapes it copies`,
         );
       const drawnBefore = chargedBeforeOperands + this.copyVertexCount;
       if (drawnBefore + drawn > this.maxDrawnVertices)
         throw new ShapeScriptLimitError(
-          `${where} exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxDrawnVertices - drawnBefore)} are left — lower \`count\`, or the \`detail\` of the shapes it copies`,
+          `${where} exceeds ${this.maxDrawnVertices} ${this.drawnVertices}: ${count} copies of ${vertices} vertices are ${drawn}, and ${Math.max(0, this.maxDrawnVertices - drawnBefore)} are left — lower ${amount}, or the \`detail\` of the shapes it copies`,
         );
 
-      const surface = scatterSurface(over.meshes);
-      if (!surface)
-        throw refuse(
-          "has a `surface` with no area to scatter over, or one out of reach of numbers — give it shapes with faces of some size",
-        );
       this.checkDuration();
       const moved = new THREE.Vector3();
-      const places = scatterPlaces(surface, options);
+      const places = scatterPlaces(surface, { ...options, count });
       if (places.length < count)
         throw refuse(
           "placed " +
             places.length +
             " of " +
             count +
-            " candidates within the sampling budget. Reduce count or spacing, or widen slope and altitude.",
+            ` candidates within the sampling budget. Reduce ${amount} or spacing, or widen slope and altitude.`,
         );
       // Mask the finished set, including spacing. Never refill rejected sites:
       // changing one patch must leave all the other candidates where they were.
@@ -10460,8 +10553,10 @@ export class Converter {
     disposeScratch([source], result);
     this.vertexCount += drawn - copies;
     this.copyVertexCount += copies;
-    this.applyExplicitTransforms(result, node.properties);
-    this.applyCurrentTransform(result);
+    if (!support) {
+      this.applyExplicitTransforms(result, node.properties);
+      this.applyCurrentTransform(result);
+    }
     return result;
   }
 
@@ -14112,6 +14207,7 @@ export class Converter {
     refuse: (why: string) => Error,
   ): {
     count: number;
+    density: number | undefined;
     seed: number;
     align: boolean;
     size: [number, number];
@@ -14120,15 +14216,26 @@ export class Converter {
     slope: number;
     altitude?: [number, number];
   } {
-    if (node.count === undefined)
-      throw refuse(
-        "needs a `count` (a line such as `count 200`: how many copies it makes)",
-      );
-    const count = this.evaluator.evaluateToNumber(node.count);
-    if (!Number.isInteger(count) || count < 1 || count > MAX_SCATTER_COUNT)
-      throw refuse(
-        `needs \`count\` to be a whole number from 1 to ${MAX_SCATTER_COUNT}, not ${count}`,
-      );
+    let count = 0;
+    let density: number | undefined;
+    if (node.density !== undefined) {
+      if (node.count !== undefined)
+        throw refuse("takes either `count` or `density`, not both");
+      const value = this.evaluator.evaluate(node.density);
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+        throw refuse("needs finite nonnegative `density` per unit area");
+      density = value;
+    } else {
+      if (node.count === undefined)
+        throw refuse(
+          "needs a `count` (number of copies) or `density` (candidates per unit area)",
+        );
+      count = this.evaluator.evaluateToNumber(node.count);
+      if (!Number.isInteger(count) || count < 1 || count > MAX_SCATTER_COUNT)
+        throw refuse(
+          `needs \`count\` to be a whole number from 1 to ${MAX_SCATTER_COUNT}, not ${count}`,
+        );
+    }
     const seed =
       node.seed === undefined ? 0 : this.evaluator.evaluateToNumber(node.seed);
     if (!Number.isFinite(seed))
@@ -14176,6 +14283,7 @@ export class Converter {
       throw refuse("needs altitude low high");
     return {
       count,
+      density,
       seed,
       spacing,
       slope: slope * Math.PI,
