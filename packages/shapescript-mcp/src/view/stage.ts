@@ -479,7 +479,8 @@ export function makeStage(holder: HTMLElement): Stage {
           meshes.forEach((mesh, i) => (mesh.visible = i < draws.length));
         });
       }
-      if (info.postprocess) fx = createPostprocess(renderer, info.postprocess);
+      if (info.postprocess)
+        fx = createPostprocess(renderer, info.postprocess, info.volumes);
       // The script's own `light` blocks: lit under the default lights, and
       // kept unlit while the studio ones are on.
       lighting.setScript(info.lights ?? (vrm ? TOON_LIGHTS : null));

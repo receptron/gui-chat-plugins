@@ -220,7 +220,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.36.0";
+export const SERVER_VERSION = "0.37.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -253,11 +253,11 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r51.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r52.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
-    { length: 47 },
-    (_, i) => `ui://shapescript/view-0.18.0-r${48 - i}.html`,
+    { length: 50 },
+    (_, i) => `ui://shapescript/view-0.18.0-r${51 - i}.html`,
   ),
   "ui://shapescript/view-0.18.0.html",
   "ui://shapescript/view-0.17.0.html",
@@ -3889,7 +3889,7 @@ async function present(
     // (Every name is in `parts`: the shaders among them are named again.)
     const shaderParts = exported.filter((e) => e.shader).map((e) => e.name);
     // (And what each of those is, for the dialog to say more than "shader"
-    // of particles, water and clouds. A view from before reads the names.)
+    // of particles, water, clouds and volumes. A view from before reads the names.)
     const shaderTypes = Object.fromEntries(
       exported.filter((e) => e.shader).map((e) => [e.name, e.shader]),
     );

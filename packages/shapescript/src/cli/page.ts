@@ -427,7 +427,7 @@ function makeStage(
   const detail = surveyLOD(model);
   scene.add(display.object);
   const fx = info.postprocess
-    ? createPostprocess(renderer, info.postprocess)
+    ? createPostprocess(renderer, info.postprocess, info.volumes)
     : undefined;
   lighting.setScript(info.lights ?? null);
   lighting.setSubject(model, display.object, reach, motion?.poses);

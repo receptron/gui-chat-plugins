@@ -1,0 +1,37 @@
+sky { sun -.36 .22 -1 }
+clouds {
+ method volumetric
+ type cumulonimbus
+ position 0 10 0
+ size 40 22 30
+ seed 42
+ density 1.2
+ erosion .8
+ scattering 1
+ anisotropy .65
+ wind .85 0 .24
+ shear .4
+ lift .2
+ swirl .15
+ quality high
+ duration 30
+}
+camera {
+ ease curve
+ key 0 position 0 4 39 target 0 10 0 fov .22
+ key 10 position 0 7 14 target 0 11 0 fov .24
+ key 18 position 0 11 0 target 0 15 -20 fov .24
+ key 24 position 0 17 -4 target 3 17 -10 fov .26
+ key 30 position -5 28 -19 target 0 13 0 fov .24
+}
+water {
+ size 450 450
+ amplitude .22
+ duration 30
+}
+postprocess {
+ tone aces
+ exposure .72
+ bloom .15
+ samples 4
+}

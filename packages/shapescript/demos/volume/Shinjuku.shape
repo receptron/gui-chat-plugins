@@ -1,0 +1,77 @@
+import "snakajima/nishi-residual-mid@1.0" as District0
+import "snakajima/nishi-towers-civic@2.0" as District1
+import "snakajima/nishi-towers-north@2.0" as District2
+import "snakajima/nishi-towers-office@2.0" as District3
+import "snakajima/nishi-towers-plaza@2.0" as District4
+import "snakajima/nishi-towers-south@2.0" as District5
+import "snakajima/shinjuku-central-park@2.0" as District6
+import "snakajima/shinjuku-ground@2.0" as District7
+// 西新宿・積乱雲への上昇 / 30 seconds. Geometry and imagery adapted
+// by snakajima (CC BY 4.0), MLIT PLATEAU Shinjuku 2023, GSI aerial imagery.
+// https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023
+// https://maps.gsi.go.jp/  https://creativecommons.org/licenses/by/4.0/
+sky {
+ sun -.48 .15 -.93
+}
+clouds {
+ method volumetric
+ type cumulonimbus
+ position 230 688 -100
+ size 1930 1150 1700
+ seed 42
+ density .18
+ erosion .82
+ scattering 1
+ anisotropy .53
+ wind 9 0 2
+ shear .35
+ lift .21
+ swirl .17
+ quality medium
+ duration 30
+}
+clouds {
+ method volumetric
+ type sea
+ position 0 458 -3480
+ size 7500 740 5100
+ seed 37
+ density .43
+ quality medium
+ wind -6 0 0
+ duration 30
+}
+light { color 1 .96 .87 1.52 }
+light {
+ position 1400 820 -820
+ target 0 0 0
+ spread .48
+ color 1 .61 .29 1.9
+}
+camera {
+ ease curve
+ key 0 position -635 128 260 target 20 194 -85 fov .31
+ key 7 position -455 246 167 target 55 250 -95 fov .32
+ key 13 position -240 365 95 target 100 210 -90 fov .34
+ key 17 position -80 690 30 target 185 875 -55 fov .36
+ key 21 position 115 1075 -65 target 277 1060 -326 fov .35
+ key 30 position 328 1210 -110 target -58 1110 -380 fov .37
+}
+postprocess {
+ tone aces
+ exposure .84
+ bloom .14
+ threshold 1.2
+ radius .48
+ samples 4
+ fog .00095
+ fogColor .82 .7 .62
+}
+District0
+District1
+District2
+District3
+District4
+District5
+District6
+District7

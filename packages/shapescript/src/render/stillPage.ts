@@ -110,7 +110,7 @@ async function draw(): Promise<StillAnswer> {
   );
 
   if (info.postprocess) {
-    const fx = createPostprocess(renderer, info.postprocess);
+    const fx = createPostprocess(renderer, info.postprocess, info.volumes);
     try {
       fx.render(scene, camera, request.time);
     } finally {

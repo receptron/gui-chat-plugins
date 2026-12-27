@@ -268,22 +268,28 @@ try {
   await frame.click(".publish-actions button:last-child");
   assert.deepEqual(await kit("Kit"), [["Lamp", "Lamp"]]);
   assert.equal(await reuseLabel(), " Publish as a reusable part");
-  // Particles, water and clouds are said by name where the server says what
-  // each shader is; a material, and a type nobody knows, stay a shader.
+  // Materials and effects are said by name where the server says what
+  // each shader is. Unknown types keep the generic shader label.
   assert.deepEqual(
-    await kit("Effects", ["Frost", "Spray", "Surf", "Mist", "toString"], {
-      Frost: "material",
-      Spray: "particles",
-      Surf: "water",
-      Mist: "clouds",
-      toString: "constructor",
-    }),
+    await kit(
+      "Effects",
+      ["Frost", "Spray", "Surf", "Mist", "Fog", "toString"],
+      {
+        Frost: "material",
+        Spray: "particles",
+        Surf: "water",
+        Mist: "clouds",
+        Fog: "volume",
+        toString: "constructor",
+      },
+    ),
     [
       ["Lamp", "Lamp · model"],
-      ["Frost", "Frost · shader"],
+      ["Frost", "Frost · material"],
       ["Spray", "Spray · particles"],
       ["Surf", "Surf · water"],
       ["Mist", "Mist · clouds"],
+      ["Fog", "Fog · volume"],
       ["toString", "toString · shader"],
     ],
   );
@@ -292,7 +298,8 @@ try {
     ["Spray", " Publish as reusable particles"],
     ["Surf", " Publish as reusable water"],
     ["Mist", " Publish as reusable clouds"],
-    ["Frost", " Publish as a reusable shader"],
+    ["Fog", " Publish as reusable volume"],
+    ["Frost", " Publish as reusable material"],
     ["toString", " Publish as a reusable shader"],
     ["Lamp", " Publish as a reusable part"],
   ]) {

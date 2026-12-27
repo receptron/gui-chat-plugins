@@ -1,0 +1,62 @@
+// BambooGrove by snakajima (CC BY 4.0), gusts added on the planting surface.
+import "snakajima/bamboo-grove@1.0" as BambooGrove
+
+sky { sun -.44 .28 -1 }
+export define MorningMist volume {
+ type fog
+ color #ffe4ae
+ params .72 .22 1.1 .4
+ density .115
+ quality medium
+ anisotropy .45
+ wind .38 0 .05
+ glsl "float densityAt(vec3 p, vec4 params, float time) {
+    vec3 q = p * params.x;
+    float wave = sin(q.x + 1.8*sin(q.z + time*params.y) + q.y*.3);
+    float mist = .52 + .29*wave + .17*cos(q.z*2.1 + wave);
+    return mist * exp(-max(0.0,p.y+2.4)*params.w);
+ }"
+}
+volume MorningMist {
+ position 0 2.4 0
+ size 23 6 23
+}
+camera {
+ position 0 1.6 12.6
+ target 0 3.8 0
+ fov .32
+}
+light { color .73 .86 1 .41 }
+light {
+ position -17 28 -6
+ target 0 3 0
+ spread .23
+ color 1 .92 .66 1.45
+ shadow { size 2048 }
+}
+postprocess {
+ samples 4
+ bloom .15
+ tone aces
+ exposure .63
+ fog .012
+ fogColor .55 .69 .59
+}
+cube {
+ position 0 -.01 0
+ size 20 .02 20
+ material BambooGrove
+ params .4 .85 .2 42
+ vertex {
+  maxOffset .6
+  duration 12
+  params .57 12 15 12
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+   float h = clamp(p.y / params.y, 0.0, 1.0);
+   float phase = 6.2831853 * (fract(time / params.w) - root.x / params.z);
+   float gust = pow(0.5 + 0.5 * cos(phase), 4.0);
+   float wave = 0.86 * gust + 0.12 * sin(3.0 * phase + 6.2831853 * seed);
+   return params.x * h * h * vec3(wave, 0.0, 0.18 * sin(phase));
+  }"
+ }
+}

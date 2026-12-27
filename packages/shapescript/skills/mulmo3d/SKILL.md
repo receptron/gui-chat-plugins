@@ -98,7 +98,7 @@ for lot in 0 to 9 {
 
 To offer one, write `export define Building generator { ... }` with at least one `option` (up to 32). Each default is a constant number, a vector of two to four numbers, or text, written from numbers and the options above it. Feed a `variant` input to `seed` inside the block so each call can differ and still repeat. See `examples/world/blocks.shape` in the package.
 
-For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and cloud effects use `water Alias {}` and `clouds Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
+For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water, cloud and volume effects use `water Alias {}`, `clouds Alias {}` and `volume Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
 **Surface (8.34.0+).** Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`
 with a direct `return Surface(base, 0.0, vec3(0.0), .35, .8, 1.0);`.
@@ -542,6 +542,82 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 With CLI 8.32+, use `accept elevation > 0` and `scaleBy 1 + abs(site.x)` on separate lines inside `scatter`. Both read local `site`, `siteNormal`, `elevation`, `slopeDegrees` and zero-based `siteId`. Rejected candidates leave gaps.
 
 **Nature.** Start from built-ins: `sky`, `clouds`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
+
+**Volumetric atmosphere (8.51.0+).** For distant background clouds keep `clouds`
+with `cumulus`, `cirrus` or `cirrocumulus`. To fly through clouds or have a
+building pierce the cloud base, use this root block and set the sun with `sky`.
+
+```shapescript
+sky { sun -.45 .35 -1 }
+clouds {
+ method volumetric
+ type cumulonimbus
+ position 0 12 -8
+ size 50 24 40
+ seed 42
+ density 1.2
+ erosion .8
+ scattering 1
+ anisotropy .65
+ wind 2 0 .3
+ shear .4
+ lift .2
+ swirl .15
+ duration 12
+ quality medium
+}
+```
+
+Types are `cumulus`, `cumulonimbus`, `cirrus`, `lenticular`, `mammatus`,
+`stratocumulus`, `supercell` and `sea` (cloud sea). For local mist or plumes
+use `volume` without `method`. It also takes `fog`, `smoke` and `steam`.
+
+```shapescript
+export define MorningMist volume {
+ type fog
+ color #ddeeff
+ density .15
+ falloff .8
+ noiseScale 4
+ wind .3 0 0
+}
+volume MorningMist {
+ position 0 2 0
+ size 100 8 100
+}
+```
+
+Use `volume Alias { }` after importing a pinned volume preset. The box stays
+fixed. Position is its centre, size its dimensions. Check an opaque landmark
+in front, inside and behind the box. Transparent geometry can sort incorrectly.
+Linear HDR compositing includes the water mirror and approximate built-in
+cloud shadows. Keep seeds fixed and check explicit CLI times, including a
+frame inside the box. Set duration to cover the shot (default 12 seconds).
+Use root-level `for` loops for many volumes. Keep boxes tight and reuse cloud
+seeds and proportions to save memory. The renderer culls offscreen boxes and
+adapts detail to projected size. Depth ordering across batches is approximate
+when more than six volumes overlap. Start with
+`low` (25% per axis, 32 steps) or `medium` (50%, 64). Try `high` (75%, 96)
+or `cinematic` (100%, 192) for final frames.
+
+For a procedural volume, use `glsl` to replace the preset density with a
+multiplier clamped to 0–32. Here `params` sets spatial frequency and speed.
+
+```shapescript
+volume {
+ params 2 .4 0 0
+ glsl "float densityAt(vec3 p, vec4 params, float time) {
+   return .5 + .5 * sin(p.x * params.x + time * params.y);
+ }"
+}
+```
+
+`p` is relative to the box centre in scene units minus `wind * time`.
+Use the restricted `shade` expression subset. No textures, loops, derivatives
+or other functions. Each ray evaluates this many times. Built-in noise,
+seed controls and cached cloud shadows do not apply to a custom field.
+Cloud techniques adapted from [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df1)
+by Lovis Odin (MIT).
 
 **Characters.** `rig humanoid { name "hero" / height 1.7 }` (the slash is a newline), `rig anime { animeHead { } }` or a `vrm`. Name each one, stand its feet on the ground, light the face with the key and keep the eyes in the upper third. A `vrm` is not drawn by the CLI: review framing with a rig stand-in and say that the avatar itself was not seen. Run `analyze-motion --subject hero` to confirm the lead stays in frame.
 
