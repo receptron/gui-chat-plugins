@@ -1655,7 +1655,6 @@ A normal CLI import caches all maps for offline use. In both streaming viewers,
 coverage, rank detail by increasing distance to the bounds divided by
 `1 + priority / 100`. LOD thresholds use the original distance.
 
-
 Publish an exported definition that uses `texture "texture.png"` directly or
 in a decal. Include the PNG and confirm its publication under the work's
 license. A logo can be added to an existing untextured part this way.
