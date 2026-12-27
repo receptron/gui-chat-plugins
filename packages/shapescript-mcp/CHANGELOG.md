@@ -2,7 +2,7 @@
 
 ## 0.35.0
 
-Add per-surface wind and bounded GLSL vertex deformation for ordinary meshes and scattered material instances, including shadow passes, timeline seeking and pinned imports.
+Add per-surface wind and bounded GLSL vertex deformation for ordinary meshes and scattered material instances, including shadow passes, timeline seeking and pinned imports. Estimate lighting normals on the bent surface and batch compatible seeded copies. See the rice field example.
 
 ## 0.34.1
 

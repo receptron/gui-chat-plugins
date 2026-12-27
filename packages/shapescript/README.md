@@ -3334,11 +3334,13 @@ Use the exact signature and the same restricted math as `shade`. The position
 units. `root` is that origin in world space, `n` the original world normal,
 `time` the scene time in seconds and `seed` a fixed value in [0,1) per placement.
 Return a world-space offset. The renderer limits its length to the required
-positive `maxOffset` and treats nonfinite offsets as zero. Wind adjusts normals.
-Custom functions retain the original shading normals. Both deform the shadow
-passes. Geometry exports, picking and collisions use the original vertices.
-No extra vertices are generated. Reading `seed` in a custom function currently
-requires separate draws per copy.
+positive `maxOffset` and treats nonfinite offsets as zero. Wind adjusts
+normals analytically. Custom deformation estimates the lighting normal with
+two extra samples along the surface, holding the input normal fixed. Depth
+and shadow passes need just the center offset. Geometry exports, picking
+and collisions use the original vertices. No extra vertices are generated.
+Opaque copies eligible for instancing can share a draw even with different
+seeds. Use `root.xz` for a wave across a field and `seed` for local variation.
 
 With no other animation, the longest wind period or time-dependent vertex
 duration supplies the timeline (default 12 seconds, positive, up to 3600).

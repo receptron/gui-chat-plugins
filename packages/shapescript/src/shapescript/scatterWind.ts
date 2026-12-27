@@ -13,13 +13,25 @@ export type ScatterWind = {
 
 // Only the wind wrapper on an otherwise plain material is instance-aware.
 // Its prototype-space uniforms must never be merged by material appearance.
-const batchable = new WeakMap<THREE.Material, number>();
-export function batchedWindAmplitude(material: THREE.Material) {
+// Seeded copies still carry a uniform for drawing the source directly.
+// Only copies made by the same installer from the same prototype mesh can
+// share all remaining uniforms, including the root and the scene clock.
+type WindBatch = {
+  amplitude: number;
+  prototype: THREE.Matrix4;
+  seed: number | undefined;
+};
+const batchable = new WeakMap<THREE.Material, WindBatch>();
+export function windBatch(material: THREE.Material) {
   return batchable.get(material);
 }
 
 const header = `
-uniform float groveSeed;
+#ifdef USE_INSTANCING
+  attribute float groveSeed;
+#else
+  uniform float groveSeed;
+#endif
 uniform vec3 groveDirection;
 uniform vec4 groveBend; // amplitude, period, wavelength, stiffness
 uniform float groveTime;
@@ -51,22 +63,44 @@ if (groveH > 0.0 && determinant(mat3(groveWorld)) != 0.0) {
 
 // A vertex program returns a world-space displacement. Bound it before
 // converting to mesh space, including when length(offset) would overflow.
-const deformVertex = `
+const boundedOffset = `
+vec3 groveDelta(vec3 pointAt, vec3 originAt, vec3 normalAt, float idAt) {
+  vec3 delta = deform(pointAt, originAt, normalAt, groveParams, groveTime, idAt);
+  if (any(isnan(delta)) || any(isinf(delta))) return vec3(0.0);
+  float peak = max(max(abs(delta.x),abs(delta.y)),abs(delta.z));
+  if (peak == 0.0) return vec3(0.0);
+  vec3 scaled = delta / peak;
+  return scaled * min(peak, groveBend.x / length(scaled));
+}
+`;
+
+// Sample the same bounded field along two orthogonal world tangents. Keep
+// the root, input normal, seed and clock fixed. Work with differences of
+// offsets so distant roots don't lose small bends to float cancellation.
+const normalProbe = `
+  vec3 axis = abs(groveNormal.y) < 0.9 ? vec3(0.,1.,0.) : vec3(1.,0.,0.);
+  vec3 u = normalize(cross(axis, groveNormal));
+  vec3 v = cross(groveNormal, u);
+  float stepSize = max(0.00001, 0.0001 * max(length(grovePoint), min(1., groveBend.x)));
+  vec3 du = u + (groveDelta(grovePoint + stepSize*u, groveRoot, groveNormal, groveSeed) - offsetAt) / stepSize;
+  vec3 dv = v + (groveDelta(grovePoint + stepSize*v, groveRoot, groveNormal, groveSeed) - offsetAt) / stepSize;
+  vec3 bent = transpose(mat3(groveWorld)) * cross(du, dv);
+  float magnitude = length(bent);
+  if (magnitude > 0.0 && !isinf(magnitude)) groveObjectNormal = bent / magnitude;
+`;
+
+const deformVertex = (lit: boolean) => `
 vec3 groveOffset = vec3(0.0);
+${lit ? "vec3 groveObjectNormal = normal;" : ""}
 if (determinant(mat3(groveWorld)) != 0.0) {
   mat3 backToGrove = inverse(mat3(groveWorld));
   vec3 groveNormal = transpose(backToGrove) * normal;
   float normalLength = length(groveNormal);
   groveNormal = normalLength > 0.0 ? groveNormal / normalLength : vec3(0.0,1.0,0.0);
   vec3 grovePoint = mat3(groveWorld) * (position - groveOrigin);
-  vec3 delta = deform(grovePoint, groveRoot, groveNormal, groveParams, groveTime, groveSeed);
-  if (!any(isnan(delta)) && !any(isinf(delta))) {
-    float peak = max(max(abs(delta.x),abs(delta.y)),abs(delta.z));
-    if (peak > 0.0) {
-      vec3 scaled = delta / peak;
-      groveOffset = backToGrove * (scaled * min(peak, groveBend.x / length(scaled)));
-    }
-  }
+  vec3 offsetAt = groveDelta(grovePoint, groveRoot, groveNormal, groveSeed);
+  groveOffset = backToGrove * offsetAt;
+  ${lit ? normalProbe : ""}
 }
 `;
 
@@ -81,22 +115,29 @@ function wrap(
   const material = original.clone();
   const key = original.customProgramCacheKey();
   material.customProgramCacheKey = () =>
-    key + ":scatter-wind-1:" + (deform ?? "");
+    key + ":scatter-wind-2:" + (deform ?? "");
   material.onBeforeCompile = (shader, renderer) => {
     original.onBeforeCompile.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader =
       header +
-      (deform ? "uniform vec4 groveParams;\n" + deform + "\n" : "") +
+      (deform
+        ? "uniform vec4 groveParams;\n" + deform + "\n" + boundedOffset
+        : "") +
       shader.vertexShader
         .replace(
           "void main() {",
-          "void main() {\n" + placement + (deform ? deformVertex : bend),
+          "void main() {\n" + placement + (deform ? deformVertex(lit) : bend),
         )
         .replace(
           "#include <begin_vertex>",
           "#include <begin_vertex>\ntransformed += groveOffset;",
         );
+    if (lit && deform)
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <beginnormal_vertex>",
+        "#include <beginnormal_vertex>\nobjectNormal = groveObjectNormal;",
+      );
     // Cofactor of the rank-one bend Jacobian, before Three transforms the normal.
     if (lit && !deform)
       shader.vertexShader = shader.vertexShader.replace(
@@ -146,7 +187,7 @@ export function createScatterWind(
   // Hash its bind position once. Seeking, parent motion and LOD selection
   // must leave the seed identical for all meshes of the same individual.
   const seeded =
-    wind.deform?.lastIndexOf("seed") !== wind.deform?.indexOf("seed");
+    wind.deform && /\bseed\b/.test(wind.deform.slice(wind.deform.indexOf("{")));
   const shared: ((mesh: THREE.Mesh) => void)[] = [];
   return (copy: THREE.Object3D) => {
     if ((!wind.deform && !(height > 0)) || !wind.amplitude) return;
@@ -154,6 +195,8 @@ export function createScatterWind(
     const pos = copy.position;
     const hash =
       Math.sin(pos.x * 12.9898 + pos.y * 78.233 + pos.z * 37.719) * 43758.5453;
+    // The largest random fractions round up to 1 in a float32 attribute.
+    const seed = Math.min(1 - 2 ** -24, Math.fround(hash - Math.floor(hash)));
     let i = 0;
     copy.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -164,7 +207,7 @@ export function createScatterWind(
         const e = local.elements;
         const uniforms = {
           ...common,
-          groveSeed: { value: hash - Math.floor(hash) },
+          groveSeed: { value: seed },
           groveOrigin: {
             value: new THREE.Vector3().applyMatrix4(local.clone().invert()),
           },
@@ -186,7 +229,11 @@ export function createScatterWind(
           !o.customDepthMaterial &&
           !o.customDistanceMaterial
         )
-          batchable.set(material, wind.amplitude);
+          batchable.set(material, {
+            amplitude: wind.amplitude,
+            prototype: local,
+            seed: seeded ? seed : undefined,
+          });
         const depth = wrap(
           o.customDepthMaterial ??
             new THREE.MeshDepthMaterial({

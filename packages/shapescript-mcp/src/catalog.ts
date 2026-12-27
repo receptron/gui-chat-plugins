@@ -339,7 +339,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "vertex",
-      "Mulmo3D 8.49.0+. Apply a bounded GPU offset in an exported material or on a primitive, indexed mesh or parametric surface. On a scatter material only copies move. p is relative to the root in world axes, root and n are world position and normal. Return a world offset limited to maxOffset. Separate vertex params, fixed placement seed and absolute time in seconds. Provide enough vertices. Shadows follow, custom normals stay unchanged.",
+      "Mulmo3D 8.49.0+. Apply a bounded GPU offset in an exported material or on a primitive, indexed mesh or parametric surface. On a scatter material only copies move. p is relative to the root in world axes, root and n are world position and normal. Return a world offset limited to maxOffset. Separate vertex params, fixed placement seed and absolute time in seconds. Provide enough vertices. Shadows and lighting normals follow the bend. Use root.xz for travelling ripples and seed for individual variation on instanced plants.",
       "頂点変形 変位 揺れ 風 deform bend offset GLSL",
       `export define Pulse material {
  color .16 .51 .72
