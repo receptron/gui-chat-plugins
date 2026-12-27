@@ -21,7 +21,7 @@ type Options = {
   /** Fraction of a distance boundary to hold the preceding level. */
   hysteresis?: number;
   /** Include the full mip chain in every RGBA reservation. */
-  mipmaps?: boolean;
+  mipmaps?: boolean | "auto";
   /** Maximum recently hidden levels to retain beyond the prefetch set. */
   retain?: number;
   onChange?: () => void;
@@ -90,6 +90,7 @@ function describe(tile: Tile, mipmaps: boolean) {
  * A rejected load owns its own cleanup. Byte reservations count decoded RGBA. */
 export class TileStream {
   readonly root = new THREE.Group();
+  private readonly baseOnly: boolean;
   private readonly entries: ReturnType<typeof describe>[];
   private readonly budget: number;
   private readonly limit: number;
@@ -123,9 +124,7 @@ export class TileStream {
     ) => Promise<THREE.Object3D>,
     private readonly options: Options = {},
   ) {
-    this.entries = tiles.map((tile) =>
-      describe(tile, options.mipmaps ?? false),
-    );
+    this.entries = tiles.map((tile) => describe(tile, !!options.mipmaps));
     this.retain = options.retain ?? 0;
     this.hysteresis = options.hysteresis ?? 0;
     if (!Number.isSafeInteger(this.retain) || this.retain < 0)
@@ -135,6 +134,30 @@ export class TileStream {
     if (new Set(this.entries.map((e) => e.id)).size !== tiles.length)
       throw Error("Duplicate tile id");
     this.budget = options.budget ?? MAX_TEXTURE_BYTES;
+    // Choose once, before texture upload. Switching on every camera movement
+    // would invalidate already resident textures and their byte reservations.
+    const minimum = (withMips: boolean) =>
+      this.entries.reduce(
+        (sum, { choices }) =>
+          sum +
+          choices.reduce(
+            (best, c) =>
+              Math.min(best, withMips ? c.bytes : c.bytes - c.mipmapBytes),
+            Infinity,
+          ),
+        0,
+      );
+    this.baseOnly =
+      options.mipmaps === "auto" &&
+      minimum(true) > this.budget &&
+      minimum(false) <= this.budget;
+    if (this.baseOnly) {
+      for (const { choices } of this.entries)
+        for (const level of choices) {
+          level.bytes -= level.mipmapBytes;
+          level.mipmapBytes = 0;
+        }
+    }
     this.limit = options.concurrency ?? 3;
     if (
       !Number.isSafeInteger(this.budget) ||
@@ -175,6 +198,7 @@ export class TileStream {
     const next = new Set<Level>();
     const history = new Map<Tile, number>();
     this.omitted = [];
+    const reserved: { eligible: Level[]; base: Level }[] = [];
     let left = this.budget;
     for (const { choices, distance } of this.visible(camera)) {
       const tile = choices[0]?.tile;
@@ -194,11 +218,21 @@ export class TileStream {
       });
       history.set(tile, index < 0 ? choices.length : index);
       if (index < 0) continue;
-      const choice = choices.find((c) => c.index >= index && c.bytes <= left);
-      if (choice) {
-        next.add(choice);
-        left -= choice.bytes;
+      // Reserve coverage before spending anything on detail. The coarsest
+      // level usually costs least, but manifests need not order texture sizes.
+      const eligible = choices.slice(index);
+      const base = eligible.reduce((a, b) => (a.bytes < b.bytes ? a : b));
+      if (base.bytes <= left) {
+        reserved.push({ eligible, base });
+        left -= base.bytes;
       } else this.omitted.push(tile.id);
+    }
+    // Upgrade in distance/id order. Only the final choices enter the queue.
+    for (const { eligible, base } of reserved) {
+      left += base.bytes;
+      const choice = eligible.find((c) => c.bytes <= left) ?? base;
+      next.add(choice);
+      left -= choice.bytes;
     }
     this.previous = history;
     // A speculative failure gets a fresh attempt once actually visible.
@@ -401,6 +435,18 @@ export class TileStream {
     // Hold the reservation until even an uncooperative loader settles.
     try {
       const object = await this.load(key.tile, key.level, signal);
+      if (this.baseOnly && !signal.aborted) {
+        object.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          for (const material of Array.isArray(node.material)
+            ? node.material
+            : [node.material]) {
+            if (!material.map) continue;
+            material.map.generateMipmaps = false;
+            material.map.minFilter = THREE.LinearFilter;
+          }
+        });
+      }
       if (signal.aborted) disposeObject3D(object);
       else if (this.wanted.has(key)) {
         this.show(key, object);

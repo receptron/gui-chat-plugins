@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.44.1
+
+Reserve visible tile coverage before upgrading nearby detail. Skip mip generation in the CLI viewer when that lets the whole collection fit the texture budget.
+
 ## 8.44.0
 
 - Draw indexed XYZUV meshes and load M3D1 files with CLI `--geometry`. Embed the data with `check --bundle-geometry`.

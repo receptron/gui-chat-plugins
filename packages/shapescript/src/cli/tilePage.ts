@@ -203,7 +203,7 @@ export function startTiles() {
       tileLoader(url, assets ? local : fetch),
       {
         hysteresis: film ? 0 : 0.1,
-        mipmaps: true,
+        mipmaps: "auto",
         retain: film ? 0 : 2,
         onChange: schedule,
         onError: (id, e) => {

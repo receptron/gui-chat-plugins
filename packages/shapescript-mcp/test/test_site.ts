@@ -6077,4 +6077,72 @@ Facade`;
     await me(PRESENT_TOOL, { draft: shown.structuredContent?.draft }),
   );
   assert.equal(replay.structuredContent?.streamedParts, 1);
+
+  const slab = `export define Slab {
+ mesh {
+  texture "texture.png"
+  geometry "${data}"
+ }
+}
+Slab`;
+  const fixed = fine(await sharingAs(me)(slab, "Slab", { textures }))
+    .structuredContent?.partRef;
+  const mixed = fine(
+    await me(PRESENT_TOOL, {
+      title: "Mixed",
+      script: `import "${fixed}" as Ground
+import "${ref}" as Wall
+Ground
+Wall`,
+    }),
+  );
+  assert.equal(mixed.structuredContent?.streamedParts, 2);
+  const floor = (
+    mixed._meta?.shape as { stream: import("../src/parts").StreamPlan }
+  ).stream.tiles[0];
+  assert.deepEqual(floor?.bounds, [0, 0, 0, 2, 3, 0]);
+  assert.equal(floor?.levels.length, 1);
+  const floorResponse = await partsCatalog(
+    new Request(new URL(floor?.levels[0]?.script ?? "", ORIGIN)),
+    user.env,
+  );
+  assert.ok((await floorResponse.text()).includes(data));
+
+  // Simulate a city with 127 distinct pins, in reverse database order.
+  const copy = user.db.raw.prepare(
+    "INSERT INTO part_versions SELECT path,?,work_id,json_set(data,'$.version',?) FROM part_versions WHERE version=1 AND path='Alice_3D/facade'",
+  );
+  for (let i = 2; i <= 127; i++) copy.run(i, i);
+  const pins = Array.from({ length: 127 }, (_, i) => 127 - i);
+  const city = [
+    ...pins.map((i) => 'import "alice_3d/facade@' + i + '.0" as Wall' + i),
+    ...pins.map((i) => "Wall" + i),
+  ].join("\n");
+  const district = fine(
+    await me(PRESENT_TOOL, { title: "City", script: city }),
+  );
+  assert.equal(district.structuredContent?.streamedParts, 127);
+  const draft = String(district.structuredContent?.draft);
+  const row = user.db.raw
+    .prepare("SELECT script,source FROM drafts WHERE id=?")
+    .get(draft);
+  assert.equal(row?.script, city);
+  assert.equal(row?.source, city);
+  const { draftPartMaps } = await import("../src/parts");
+  const browser = await draftPartMaps(user.db, ORIGIN, city, city);
+  assert.ok(browser && "stream" in browser);
+  assert.deepEqual(
+    browser.stream.tiles.map((t) => t.id),
+    pins.map((i) => "alice_3d/facade@" + i + ".0"),
+  );
+  assert.equal(
+    fine(await me(PRESENT_TOOL, { draft })).structuredContent?.streamedParts,
+    127,
+  );
+  user.db.raw.prepare("UPDATE works SET listed=0").run();
+  assert.equal((await me(PRESENT_TOOL, { draft })).isError, true);
+  await assert.rejects(
+    draftPartMaps(user.db, ORIGIN, city, city),
+    /No available part/,
+  );
 });

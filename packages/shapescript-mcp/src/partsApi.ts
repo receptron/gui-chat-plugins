@@ -7,7 +7,9 @@
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import {
   getPart,
+  readVersion,
   partManifest,
+  publicManifests,
   levelSource,
   holdsTerrain,
   partTerrainZip,
@@ -132,11 +134,17 @@ export async function partsCatalog(
     return refused("Specify level 0, 1 or 2 only with asset=level.", 400);
   try {
     if ((asset === "manifest" || asset === "level") && ref !== null) {
-      const { part, info } = await getPart(env.db, ref);
-      const manifest = partManifest(ref, part, info.workId);
-      if (!manifest) return refused("No independent levels for " + ref, 404);
       const cors = { "access-control-allow-origin": "*" };
-      if (asset === "manifest") return answer(manifest, 200, cors);
+      if (asset === "manifest") {
+        const manifest = (await publicManifests(env.db, [ref])).get(ref);
+        return manifest
+          ? answer(manifest, 200, cors)
+          : refused("No independent levels for " + ref, 404);
+      }
+      const { part, id } = await readVersion(env.db, ref);
+      const manifest = partManifest(ref, part, id);
+      if (!manifest) return refused("No independent levels for " + ref, 404);
+
       const layer = part.lod?.levels[Number(number)];
       if (!layer) return refused("Level unavailable", 404);
       return new Response(levelSource(part.block, layer), {

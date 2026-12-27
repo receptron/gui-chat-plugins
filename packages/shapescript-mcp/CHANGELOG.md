@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.1
+
+View r46 reserves visible coverage before detail. Present and reopen pinned tile scenes using a single metadata lookup. Allow bare indexed meshes to join LOD scenes.
+
 ## 0.31.0
 
 View r45 supports indexed UV meshes, bundled M3D1 geometry and distance-based detail. Eligible pinned static parts carry bounds and per-level URLs. The View requests visible levels on demand and keeps the original imports in the source panel.

@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r45 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r46 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -115,11 +115,26 @@ can share the part's one atlas. Give the far level a plain colour for low memory
 
 When every pinned import has a manifest and is placed once without transforms,
 present sends bounds for framing and a stream plan. Camera, light, background
-and postprocess are allowed. The host still resolves public definitions to save the
-draft. The View fetches visible levels and can preload the camera path 2.5 seconds
+and postprocess are allowed. At least one part must have multiple levels. Bare indexed meshes with
+no properties except an optional texture can join as single-level tiles.
+The host reads public metadata in one query and saves the pinned source.
+Replay rechecks availability. Sharing a draft still resolves the full definition. The View fetches visible levels and can preload the camera path 2.5 seconds
 ahead. The private playback link uses the same plan for an unchanged expansion.
 File and video downloads in this mode are disabled. Use the standalone CLI tile
-viewer for offline capture. Mixed scenes and transformed instances use ordinary linking.
+viewer for offline capture. Scenes with unsupported parts or transformed instances use ordinary linking.
+
+For indexed meshes published before 0.31.1, generate missing bounds offline.
+From the package directory, after building ShapeScript, run the following
+against a local copy or an authorized read-only export. The script prints SQL
+for review. It does not write to the database. Apply the reviewed statements
+to the same database before relying on streaming for older mixed scenes.
+Only missing metadata on the exact pinned work and version is updated.
+
+```sh
+wrangler d1 execute shapescript --local --config ../share-site/worker/wrangler.toml --json \
+  --command "SELECT p.path,p.version,p.work_id,p.data FROM part_versions p JOIN works w ON w.id=p.work_id JOIN users u ON u.id=w.user_id WHERE w.kind='shape' AND w.listed=1 AND w.hidden=0 AND u.blocked=0 AND p.path=json_extract(w.part,'$.path') AND json_extract(p.data,'$.lod') IS NULL AND p.data LIKE '%m3d1:%'" \
+  | yarn -s tsx scripts/mesh-manifests.ts > manifests.sql
+```
 
 For a large exact import expansion (over 300,000 JavaScript string units), present can
 send the original source, texture slot assignments and a SHA-256 digest. The View reads
