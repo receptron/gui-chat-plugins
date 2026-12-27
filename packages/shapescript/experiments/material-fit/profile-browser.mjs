@@ -1,3 +1,4 @@
+import { filteredSurface } from "./filtered-surface.mjs";
 import * as T from "three";
 import { applyGlsl } from "../../src/shapescript/glslMaterial.ts";
 import { validateGlsl } from "../../src/shapescript/glsl.ts";
@@ -54,7 +55,7 @@ function heights(mat) {
  ${mat.source ? validateGlsl(mat.source) : shader}
  void main(){
  vec2 xy=((gl_FragCoord.xy-.5)/vec2(${nx}.,${ny}.)-.5)*vec2(${width},-${height});
- gl_FragColor=vec4(${mat.source ? `shade(${at(mat, "xy")},vec3(0.,0.,1.),tint).w` : "shade(vec3(xy,0.),vec3(0.,0.,1.),tint,controls,0.).height"},0.,0.,1.);
+ gl_FragColor=${mat.source ? `shade(${at(mat, "xy")},vec3(0.,0.,1.),tint).wxyz` : "vec4(shade(vec3(xy,0.),vec3(0.,0.,1.),tint,controls,0.).height,0.,0.,1.)"};
  }`,
   });
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), material);
@@ -67,6 +68,8 @@ function heights(mat) {
   target.dispose();
   quad.geometry.dispose();
   material.dispose();
+  if (mat.filtered)
+    mat.skin = filteredSurface(mat, data, nx, ny, width, height);
   return data;
 }
 
@@ -121,9 +124,10 @@ function slab(mat, data, stride = 1) {
             (Math.floor(i / (cols + 1)) * (nx + 1) + (i % (cols + 1)))
         ],
       );
-    face.computeVertexNormals();
+    if (!mat.filtered) face.computeVertexNormals();
   }
-  if (mat.source) group.add(new T.Mesh(face, catalogSkin(mat, !!data)));
+  if (data && mat.filtered) group.add(new T.Mesh(face, mat.skin));
+  else if (mat.source) group.add(new T.Mesh(face, catalogSkin(mat, !!data)));
   else {
     const skin = new T.MeshStandardMaterial({
       color: new T.Color(...mat.color),
@@ -207,7 +211,10 @@ window.profile = (mat, angles, stride = 4) => {
         angle,
         top,
         span: Math.max(...top) - Math.min(...top),
-        image: copy.toDataURL("image/jpeg", 0.96).split(",")[1],
+        image: (mat.source
+          ? copy.toDataURL("image/png")
+          : copy.toDataURL("image/jpeg", 0.96)
+        ).split(",")[1],
       });
       world.remove(model);
     }

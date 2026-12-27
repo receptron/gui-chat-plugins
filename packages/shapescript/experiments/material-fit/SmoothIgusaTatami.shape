@@ -1,0 +1,28 @@
+// snakajima • snakajima/igusa-tatami@2.0 • https://share.mulmocast.com/snakajima/nypzynsOYI
+// CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+// Local derivative. Replace cell noise with continuous variation.
+export define SmoothIgusaTatami shader {
+ color .79 .76 .49
+ roughness .56
+ metallicity 0
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base) {
+float col=11*p.x+.18+.018*sin(p.y*38+7*p.x)+.21*p.z;
+float u=fract(col);
+float w=p.y*119+.5*mod(floor(col),2)+.057*sin(62*p.x+12*p.y)+.036*sin(83*p.x-133*p.y)+.63*p.z;
+float v=fract(w);
+vec3 k=fract(sin(vec3(19,37,61)*floor(w)+floor(col)*vec3(73,33,11))*3725);
+float rim=min(u,1-u);
+float lift=sqrt(max(0,1-(2*v-1)*(2*v-1)));
+float gap=1-smoothstep(.01,.14,min(v,1-v));
+float lightness=.865+.15*lift+.027*sin(6.283*v)-.155*gap;
+float dust=.21*sin(p.y*1327+1.6*sin(p.x*180))*sin(p.x*710+p.y*245);
+vec3 grass=mix(vec3(.738,.774,.531),vec3(1.08,.971,.694),.62*k.y+.21+.077*sin(25*p.y));
+vec3 rush=(grass+.134*(k.z-.5)+.054*dust+.021*sin(42*w+4*p.x))*lightness*(.70+.30*smoothstep(0,.145,rim+.024*(k.y-.5)));
+vec3 cord=vec3(.566,.568,.333)*(.87+.27*sin(6.283*(w+.27)));
+return vec4(pow(mix(rush,cord,.81*(1-smoothstep(.009,.042,rim))),vec3(2.2)),.00105*lift*smoothstep(.004,.09,rim)-.00045*gap+.00016*k.x*smoothstep(.01,.12,min(v,1-v))*smoothstep(.005,.09,rim));
+}"
+}
+cube {
+ size 1 1 .03
+ material SmoothIgusaTatami
+}

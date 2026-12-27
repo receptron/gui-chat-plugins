@@ -20,10 +20,11 @@ const results = [];
 try {
   for (const name of ["FullGrainLeather", "IgusaTatami"]) {
     const text = await readFile(
-      new URL(name + ".shape", import.meta.url),
+      new URL("Smooth" + name + ".shape", import.meta.url),
       "utf8",
     );
     const mat = {
+      filtered: true,
       tatami: name === "IgusaTatami",
       source: text.match(/glsl "([^"]+)"/)[1],
       color: text
@@ -43,6 +44,25 @@ try {
           (m) => window.profile(m, [0, 45, 70, 80, 85, 88, 90], 8),
           mat,
         );
+    if (!cpu) {
+      const original = await readFile(
+        new URL(name + ".shape", import.meta.url),
+        "utf8",
+      );
+      const old = await page.evaluate(
+        (m) => window.profile(m, [0, 45, 70, 80, 85, 88, 90], 8),
+        {
+          ...mat,
+          filtered: false,
+          source: original.match(/glsl "([^"]+)"/)[1],
+        },
+      );
+      for (const [i, f] of old.entries())
+        await writeFile(
+          join(out, name + "-before-" + (i % 4) + "-" + f.angle + ".png"),
+          Buffer.from(f.image, "base64"),
+        );
+    }
     const stats = frames.map(({ angle, span, top }, i) => {
       const reference = frames[i - (i % 4) + 3].top;
       return {
@@ -59,7 +79,7 @@ try {
       throw Error("Unexpected edge profile");
     for (const [i, f] of frames.entries())
       await writeFile(
-        join(out, name + "-" + stats[i].mode + "-" + f.angle + ".jpg"),
+        join(out, name + "-" + stats[i].mode + "-" + f.angle + ".png"),
         Buffer.from(f.image, "base64"),
       );
     const timings = await page.evaluate((m) => window.measure(m, 1, 8), mat);
