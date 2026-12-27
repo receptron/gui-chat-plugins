@@ -46,6 +46,8 @@ window.measure = (mat, side, rounds) => {
       times: [],
     };
   });
+  camera.top = 0.033;
+  camera.bottom = -0.033;
   camera.zoom = 1 / side;
   camera.updateProjectionMatrix();
   function run(c) {

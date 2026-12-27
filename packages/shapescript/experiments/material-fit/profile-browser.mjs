@@ -1,5 +1,6 @@
 import * as T from "three";
 import { applyGlsl } from "../../src/shapescript/glslMaterial.ts";
+import { validateGlsl } from "../../src/shapescript/glsl.ts";
 import { shader } from "./bark.mjs";
 
 // Take a 100 by 50 mm crop, assuming the fitted patch spans one metre.
@@ -27,7 +28,15 @@ const key = new T.DirectionalLight(0xffefcf, 2.55);
 key.position.set(-1, -0.35, 0.64);
 world.add(key, new T.AmbientLight(0xe0efff, 0.88));
 
-function heights({ color, params }) {
+// The two catalog shaders take three arguments, use only p and base and
+// return vec4. Keep both stages in the undeformed reference frame.
+function at(mat, xy) {
+  return mat.tatami
+    ? `vec3(-(${xy}).y,(${xy}).x,0.)`
+    : `vec3(${xy},0.)+vec3(0.,.07,0.)`;
+}
+function heights(mat) {
+  const { color, params } = mat;
   if (!renderer.extensions.has("EXT_color_buffer_float"))
     throw Error("Float targets required");
   const target = new T.WebGLRenderTarget(nx + 1, ny + 1, {
@@ -37,15 +46,15 @@ function heights({ color, params }) {
   const material = new T.ShaderMaterial({
     uniforms: {
       tint: { value: new T.Color(...color) },
-      controls: { value: new T.Vector4(...params) },
+      controls: { value: new T.Vector4(...(params ?? [0, 0, 0, 0])) },
     },
     vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `uniform vec3 tint; uniform vec4 controls;
  struct Surface {vec3 dye; float height; vec3 glow; float rough; float metal; float cover;};
- ${shader}
+ ${mat.source ? validateGlsl(mat.source) : shader}
  void main(){
  vec2 xy=((gl_FragCoord.xy-.5)/vec2(${nx}.,${ny}.)-.5)*vec2(${width},-${height});
- gl_FragColor=vec4(shade(vec3(xy,0.),vec3(0.,0.,1.),tint,controls,0.).height,0.,0.,1.);
+ gl_FragColor=vec4(${mat.source ? `shade(${at(mat, "xy")},vec3(0.,0.,1.),tint).w` : "shade(vec3(xy,0.),vec3(0.,0.,1.),tint,controls,0.).height"},0.,0.,1.);
  }`,
   });
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), material);
@@ -61,6 +70,41 @@ function heights({ color, params }) {
   return data;
 }
 
+function catalogSkin(mat, displaced) {
+  const skin = new T.MeshPhysicalMaterial({
+    color: new T.Color(...mat.color),
+    roughness: mat.roughness,
+    clearcoat: mat.coat,
+    clearcoatRoughness: mat.coatRoughness,
+  });
+  applyGlsl(skin, mat.source);
+  const compile = skin.onBeforeCompile;
+  const key = skin.customProgramCacheKey();
+  skin.customProgramCacheKey = () => key + ":" + mat.tatami + ":" + displaced;
+  skin.onBeforeCompile = (program, r) => {
+    compile.call(skin, program, r);
+    const vary = "varying float meshHeight;\n";
+    program.vertexShader =
+      vary +
+      program.vertexShader.replace(
+        "vGlslPosition = position * glslFrame;",
+        `meshHeight=position.z; vGlslPosition=${at(mat, "position.xy")};`,
+      );
+    // Let the original bump cover detail left over from the grid.
+    program.fragmentShader =
+      vary +
+      program.fragmentShader.replace(
+        "glslH(glslShaded.w);",
+        "glslH(glslShaded.w)-meshHeight;",
+      );
+    if (
+      !program.fragmentShader.includes("-meshHeight;") ||
+      !program.vertexShader.includes("meshHeight=position.z")
+    )
+      throw Error("Unexpected GLSL layout");
+  };
+  return skin;
+}
 function slab(mat, data, stride = 1) {
   const group = new T.Group();
   const cols = data ? nx / stride : 1,
@@ -79,12 +123,17 @@ function slab(mat, data, stride = 1) {
       );
     face.computeVertexNormals();
   }
-  const skin = new T.MeshStandardMaterial({ color: new T.Color(...mat.color) });
-  // Avoid applying the same height a second time to the displaced mesh.
-  const flat = shader.replace(".035*relief/params.x", "0.0");
-  if (flat === shader) throw Error("Missing height expression");
-  applyGlsl(skin, data ? flat : shader, mat.params);
-  group.add(new T.Mesh(face, skin));
+  if (mat.source) group.add(new T.Mesh(face, catalogSkin(mat, !!data)));
+  else {
+    const skin = new T.MeshStandardMaterial({
+      color: new T.Color(...mat.color),
+    });
+    // Avoid applying the same height a second time to the displaced mesh.
+    const flat = shader.replace(".035*relief/params.x", "0.0");
+    if (flat === shader) throw Error("Missing height expression");
+    applyGlsl(skin, data ? flat : shader, mat.params);
+    group.add(new T.Mesh(face, skin));
+  }
   // The camera turns about X. Only the negative-Y cut edge faces it.
   const side = new T.PlaneGeometry(width, depth, cols, 1);
   for (let i = 0; i <= cols; i++) {
@@ -106,7 +155,10 @@ function slab(mat, data, stride = 1) {
   group.add(
     new T.Mesh(
       side,
-      new T.MeshStandardMaterial({ color: 0x80583c, roughness: 0.92 }),
+      new T.MeshStandardMaterial({
+        color: mat.tatami ? 0x998452 : mat.source ? 0x68371e : 0x80583c,
+        roughness: 0.92,
+      }),
     ),
   );
   return group;
@@ -114,7 +166,12 @@ function slab(mat, data, stride = 1) {
 
 window.profile = (mat, angles, stride = 4) => {
   const data = heights(mat);
-  const models = [slab(mat, null), slab(mat, data, stride), slab(mat, data)];
+  const models = [
+    slab(mat, null),
+    slab(mat, data, stride),
+    ...(mat.source ? [slab(mat, data, 4)] : []),
+    slab(mat, data),
+  ];
   const result = [];
   for (const angle of angles) {
     const a = (angle * Math.PI) / 180;

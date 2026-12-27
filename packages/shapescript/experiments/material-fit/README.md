@@ -36,3 +36,17 @@ Assuming a one-metre patch, this tests a 100 by 50 mm crop with a 12 mm backing.
 Run `node bench.mjs /tmp/new-bark-run/scores.json gpu.json` for the default adapter and append `cpu` with a different output name for SwiftShader. Check the reported adapter. Append `lite` to the profile command to compare 6,400 surface triangles instead of 25,600 against the dense reference.
 
 Each case warms up for eight views and measures eight more sweeps from 5 to 89 degrees at 1000 × 600. The order rotates each sweep. Times include camera updates and a synchronous one-pixel readback to wait for completion. These are wall times without presentation, image encoding or shadows. A 4 × 4 grid shares one geometry and material per surface and zooms out to keep the grid in frame. Triangle counts include the cut face. Bytes count geometry arrays once. Setup measures one height bake and model construction before the first draw. The first displaced variant can pay shader compilation costs. All displaced variants sample the dense height grid once and reuse the mesh across frames.
+
+## Published leather and tatami
+
+The local examples wrap the public definitions of [FullGrainLeather 1.0](https://share.mulmocast.com/snakajima/Os8VV9pbA9) and [IgusaTatami 2.0](https://share.mulmocast.com/snakajima/nypzynsOYI) by snakajima, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Keep those credits with derivatives. Each file can also be checked by the existing CLI to see the original bump path.
+
+```sh
+node catalog.mjs /tmp/catalog-gpu
+node catalog.mjs /tmp/catalog-software cpu
+node catalog-report.mjs /tmp/catalog-gpu /tmp/catalog-software /tmp/catalog.html
+```
+
+These two static vec4 shaders use position and base color. The experiment validates the GLSL, samples the signed height at the original XY coordinates and displaces the grid. It subtracts the interpolated mesh height from the bump height before differentiation to retain fine detail. This approximation can produce edge highlights where slopes change abruptly. The leather sample is centered at Y = 0.07 to include a fold. Tatami is rotated a quarter turn to show the rush cross sections. The solid brown cut face is an illustration. The geometric reference is a denser sampling of the same function, not a measurement of a physical object.
+
+The benchmark includes the cut face but the report labels count only surface triangles. The interactive report embeds pre-rendered JPEGs and can be opened offline. It needs no accounts, service, or changes to the published parts.
