@@ -42,6 +42,7 @@ import { expandViewImports } from "../src/view/imports";
 import { encodePng } from "../src/render";
 
 import {
+  animationOf,
   astToThreeJS,
   disposeObject3D,
   linkParts,
@@ -6478,7 +6479,7 @@ sphere {
   assert.equal(placed.isError, undefined, wordsOf(placed));
 });
 
-it("publishes a material scatter and imports its fixed version with a density override", async () => {
+it("publishes a material scatter and imports its fixed version with density and wind overrides", async () => {
   const { env, db, token } = await member();
   const bob = await member(BOB, db);
   const script = `export define Grove material {
@@ -6525,6 +6526,13 @@ cube {
  size 10 .02 10
  material Forest
  params .2 0 .2 43
+ wind {
+  direction 1 0 .3
+  amplitude .6
+  period 8
+  wavelength 15
+  stiffness 2.5
+ }
 }`;
   const placed = await tool(
     bob.env,
@@ -6541,11 +6549,70 @@ cube {
   );
   const model = astToThreeJS(parseShapeScript(source));
   try {
+    assert.equal(animationOf(model)?.duration, 8);
+    assert.doesNotMatch(String(part?.definition), /wind/);
     let meshes = 0;
     model.traverse((o) => {
       if (o.type === "Mesh") meshes++;
     });
     assert.equal(meshes, 21);
+  } finally {
+    disposeObject3D(model);
+  }
+});
+
+it("publishes a vertex material and preserves its bounded deformation across a pinned import", async () => {
+  const { env, db, token } = await member();
+  const bob = await member(BOB, db);
+  const script = `export define Ripple material {
+ color .1 .4 .8
+ vertex {
+  glsl "vec3 deform(vec3 p, vec3 root, vec3 n, vec4 params, float time, float seed) {
+   return n * (params.x * sin(time + p.y));
+  }"
+  maxOffset .2
+  duration 7
+  params .1 0 0 0
+ }
+}
+sphere { material Ripple }`;
+  const published = fine(
+    await tool(
+      env,
+      SHARE_TOOL,
+      {
+        title: "Ripple",
+        script,
+        part: { name: "Ripple", kind: "material" },
+        acceptLicense: true,
+      },
+      token,
+    ),
+  );
+  const ref = "Alice_3D/ripple@1.0";
+  assert.equal(published.structuredContent?.partRef, ref);
+  const part = fine(await tool(bob.env, "get_part", { ref })).structuredContent;
+  assert.equal(part?.kind, "material");
+  assert.match(String(part?.requires), /8\.49\.0/);
+  const definition = String(part?.definition);
+  assert.match(definition, /vec3 deform\(/);
+  assert.match(definition, /maxOffset \.2/);
+  assert.match(definition, /params \.1 0 0 0/);
+  const imported = `import "${ref}" as Lake
+sphere { material Lake }`;
+  fine(
+    await tool(
+      bob.env,
+      PRESENT_TOOL,
+      { title: "Waves", script: imported },
+      bob.token,
+    ),
+  );
+  const model = astToThreeJS(
+    parseShapeScript(linkParts(imported, new Map([[ref, definition]]))),
+  );
+  try {
+    assert.equal(animationOf(model)?.duration, 7);
   } finally {
     disposeObject3D(model);
   }

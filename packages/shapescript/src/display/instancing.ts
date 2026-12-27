@@ -6,9 +6,9 @@
 // Display only. The model (the "source") is never changed and never drawn in
 // two places: its report, its size, the camera's fit, the ground under it and
 // every export read the source, as they did. The tree made here borrows the
-// source's geometries and materials and owns nothing but its own objects and
-// the instances' matrices, so the source is disposed as before and `dispose`
-// here gives back only what this made.
+// source's geometries and materials. It owns its objects, instance matrices
+// and geometry carrying per-instance seeds. Dispose of the source as before.
+// `dispose` here gives back only what this made.
 //
 // What repeats: meshes with the same geometry and the same material, by
 // object (a `scatter`'s copies) or by content (a loop that builds the same
@@ -25,6 +25,7 @@
 // which `sync` puts where the model's pose now has it. A model with no
 // `animate` block has none, and is drawn as it always was.
 import * as THREE from "three";
+import { windBatch } from "../shapescript/scatterWind";
 import { createSharer } from "../export/share";
 import { refractionOf } from "../shapescript/refraction";
 import { forgetBounds } from "../shapescript/pose";
@@ -78,9 +79,8 @@ export interface ModelDisplay {
    *  source: only what an `animate` block moves is touched. Nothing to do for
    *  a model that does not move. */
   sync(): void;
-  /** Gives back what this made: the instances' matrices. The source, and
-   *  the geometries and materials drawn with, are the caller's still. Take
-   *  `object` out of the scene first. */
+  /** Frees instance buffers and any seeded geometry. Remove `object` from
+   *  the scene first. The caller still owns the source and its resources. */
   dispose(): void;
 }
 
@@ -148,8 +148,9 @@ function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
     material.colorWrite &&
     !material.alphaHash &&
     !material.alphaToCoverage &&
-    !Object.hasOwn(material, "onBeforeCompile") &&
-    !Object.hasOwn(material, "customProgramCacheKey")
+    (windBatch(material) !== undefined ||
+      (!Object.hasOwn(material, "onBeforeCompile") &&
+        !Object.hasOwn(material, "customProgramCacheKey")))
   );
 }
 
@@ -203,8 +204,10 @@ function batchable(object: THREE.Object3D): object is THREE.Mesh {
     object.layers.mask === 1 &&
     object.renderOrder === 0 &&
     object.morphTargetInfluences === undefined &&
-    object.customDepthMaterial === undefined &&
-    object.customDistanceMaterial === undefined &&
+    ((object.customDepthMaterial === undefined &&
+      object.customDistanceMaterial === undefined) ||
+      (!Array.isArray(object.material) &&
+        windBatch(object.material) !== undefined)) &&
     plainGeometry(object.geometry) &&
     plainMaterial(object.material) &&
     instanceable(object.matrixWorld)
@@ -243,7 +246,9 @@ function runsOf(
     const shape = alone ? geometry : sharer.geometry(geometry);
     const materials = [mesh.material]
       .flat()
-      .map((material) => idOf(sharer.material(material)));
+      .map((material) =>
+        idOf(windBatch(material)?.prototype ?? sharer.material(material)),
+      );
     const key = `${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
     const run = runs.get(key);
     if (run) run.push(mesh);
@@ -257,11 +262,26 @@ function runsOf(
  *  and a run far from the origin would otherwise lose its small places. */
 function instancesOf(run: readonly THREE.Mesh[]): THREE.InstancedMesh {
   const first = run[0] as THREE.Mesh;
-  const drawn = new THREE.InstancedMesh(
-    first.geometry,
-    first.material,
-    run.length,
-  );
+  const wind = Array.isArray(first.material)
+    ? undefined
+    : windBatch(first.material);
+  // The display owns the extra attribute. Never attach it to the source,
+  // which may also be drawn directly or used in another run.
+  let geometry = first.geometry;
+  if (wind?.seed !== undefined) {
+    geometry = first.geometry.clone();
+    const seeds = Float32Array.from(
+      run,
+      (mesh) => windBatch(mesh.material as THREE.Material)?.seed ?? 0,
+    );
+    geometry.setAttribute(
+      "groveSeed",
+      new THREE.InstancedBufferAttribute(seeds, 1),
+    );
+  }
+  const drawn = new THREE.InstancedMesh(geometry, first.material, run.length);
+  if (geometry !== first.geometry)
+    drawn.addEventListener("dispose", () => geometry.dispose());
   const middle = new THREE.Vector3();
   const place = new THREE.Vector3();
   for (const mesh of run)
@@ -286,12 +306,20 @@ function instancesOf(run: readonly THREE.Mesh[]): THREE.InstancedMesh {
   // What the renderer leaves out of sight by, and a ray is tried against.
   drawn.computeBoundingBox();
   drawn.computeBoundingSphere();
+  if (wind && drawn.boundingSphere) {
+    drawn.customDepthMaterial = first.customDepthMaterial;
+    drawn.customDistanceMaterial = first.customDistanceMaterial;
+    drawn.boundingSphere.radius += wind.amplitude;
+    drawn.frustumCulled = true;
+  }
   return drawn;
 }
 
 /** An object of the model again, alone, where the model has it. */
 function standIn(object: THREE.Object3D): THREE.Object3D {
   const copy = object.clone(false);
+  copy.customDepthMaterial = object.customDepthMaterial;
+  copy.customDistanceMaterial = object.customDistanceMaterial;
   copy.matrixAutoUpdate = false;
   copy.matrix.copy(object.matrixWorld);
   return copy;

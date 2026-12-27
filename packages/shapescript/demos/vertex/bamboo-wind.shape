@@ -1,0 +1,34 @@
+// BambooGrove by snakajima (CC BY 4.0), wind added on the planting surface.
+import "snakajima/bamboo-grove@1.0" as BambooGrove
+
+background .58 .72 .68
+camera {
+ position 0 1.6 12.4
+ target 0 6.6 3
+ fov .32
+}
+light { color .73 .86 1 .41 }
+light {
+ position -17 28 -6
+ target 0 3 0
+ spread .23
+ color 1 .92 .66 1.45
+ shadow { size 2048 }
+}
+postprocess {
+ fog .042
+ fogColor .55 .69 .59
+}
+cube {
+ position 0 -.01 0
+ size 20 .02 20
+ material BambooGrove
+ params .4 .85 .2 42
+ wind {
+  direction 1 0 .3
+  amplitude .6
+  period 12
+  wavelength 15
+  stiffness 2.5
+ }
+}

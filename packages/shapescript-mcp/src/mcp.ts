@@ -220,7 +220,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.34.1";
+export const SERVER_VERSION = "0.35.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -253,7 +253,7 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r49.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r50.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
     { length: 47 },
