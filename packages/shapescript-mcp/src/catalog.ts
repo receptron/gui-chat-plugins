@@ -49,6 +49,12 @@ const groups: Record<string, Entry[]> = {
       "sky { sun -.4 .07 -1 }\ncamera {\n  position 0 1 5\n  target 0 0 0\n}\nwater {\n  size 40 40\n  amplitude .04\n  speed .6\n  seed 37\n  duration 12\n}",
     ],
     [
+      "surface",
+      "Mulmo3D 8.52.0+. Reflective or refractive plane with optional waves, absorption and expanding raindrop rings. Publish as a shader and import with surface Alias { }.",
+      "鏡 鏡面 濡れた路面 水たまり 雨粒 屈折 減衰 mirror puddle reflection absorption drops ripples",
+      "sky { sun -.4 .25 -1 }\ncamera {\n position 0 2 5\n target 0 0 0\n}\nexport define Pool surface {\n size 6 5\n reflection .025\n refraction .9\n absorption .6 .12 .04\n drops 1\n duration 8\n}\nsurface Pool {}\nsphere { position 0 -.6 0 }",
+    ],
+    [
       "volume",
       "Mulmo3D 8.51.0+. Bounded clouds, fog, steam or smoke with depth occlusion. For clouds use sky and a volume with type cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. The clouds keyword is for playback only. Use root-level loops to repeat volumes. Keep boxes tight since more than six overlapping volumes use approximate depth ordering. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. Publish as a shader and import with volume Alias { ... }.",
       "雲 入道雲 筋雲 ウロコ雲 うろこ雲 cloud cumulus cirrus cirrocumulus 巻雲 積雲 積乱雲 雲海 層積雲 レンズ雲 乳房雲 スーパーセル cumulonimbus lenticular mammatus stratocumulus supercell clouds 体積レンダリング 朝霧 霧 煙 湯気 volumetric densityAt fog steam smoke mist",

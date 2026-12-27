@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0
+
+View r53 draws optical surfaces with Mulmo3D 8.52.0. Publish a surface preset as a shader and import it by version.
+
 ## 0.37.2
 
 Require volume for new cloud scenes and parts. Saved works and drafts still play using their original clouds.

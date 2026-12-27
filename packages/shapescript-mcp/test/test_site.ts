@@ -4400,6 +4400,16 @@ const EFFECTS = [
     written: `particles glow {\n${MOVING} position 0 2 0\n count 40\n}`,
   },
   {
+    shader: "surface",
+    name: "Pool",
+    block:
+      "surface {\n size 6 5\n reflection .025\n refraction .9\n absorption .6 .12 .04\n drops 1\n}",
+    usage: "{\n}",
+    override: "{\n position 0 .1 0\n drops 2\n}",
+    written:
+      "surface {\n size 6 5\n reflection .025\n refraction .9\n absorption .6 .12 .04\n position 0 .1 0\n drops 2\n}",
+  },
+  {
     shader: "water",
     name: "Surf",
     block: "water {\n size 40 40\n amplitude .04\n speed .6\n}",
@@ -4630,6 +4640,12 @@ it("publishes volumetric clouds and rejects unsafe density functions in standalo
   assert.match(wordsOf(rejected), /dFdx|GLSL|glsl/);
 });
 
+it("marks optical planes as 8.52 parts without changing water or nested sampling surfaces", () => {
+  assert.match(partNeeds("surface { reflection 1 }") ?? "", /8\.52\.0/);
+  assert.equal(partNeeds("water { amplitude .1 }"), undefined);
+  assert.equal(partNeeds("scatter { surface { cube } }"), undefined);
+});
+
 it("marks volume and opt-in volumetric clouds as 8.51 parts", () => {
   assert.match(partNeeds("volume { type fog }") ?? "", /8\.51\.0/);
   assert.match(
@@ -4672,7 +4688,7 @@ it("refuses particles, water or volumes that do not stand alone, whether a use h
     fine(await sharing(effectScene(name, block, usage), name));
   }
   const kept = (await partsIn(alice.env)).map((one) => one.name).sort();
-  assert.deepEqual(kept, ["Haze", "Mist", "Spray", "Surf"]);
+  assert.deepEqual(kept, ["Haze", "Mist", "Pool", "Spray", "Surf"]);
 });
 
 it("keeps shapes, materials, auroras and unnamed effects what they were beside the named ones", async () => {

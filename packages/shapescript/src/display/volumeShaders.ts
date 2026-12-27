@@ -175,6 +175,7 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
   return visibility;
  }
  uniform int budget,volumePass;
+ uniform vec4 entryPlane;
  vec3 sunColor;
  vec2 intersectBox(vec3 o,vec3 d,vec3 c,vec3 span){
   vec3 inv=1./mix(vec3(1.e-7),d,greaterThan(abs(d),vec3(1.e-7)));
@@ -187,6 +188,10 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
  vec3 o=(eyeWorld*vec4(start,1.)).xyz;
  vec3 d=mat3(eyeWorld)*normalize(viewAt(uvScreen,.5)-start);
  float stopAt=distanceAt(uvScreen);
+ // The main pass already integrates media in front of a refracting sheet.
+ float front=dot(entryPlane,vec4(o,1.));
+ float approach=-dot(entryPlane.xyz,d);
+ float enter=front<=0.?0.:(approach>1.e-6?front/approach:stopAt);
  float mu=dot(sunDir,d);
  sunColor=mix(vec3(1.,.38,.12),vec3(1.,.96,.88),smoothstep(.01,.38,sunDir.y))*smoothstep(-.13,.04,sunDir.y);
  float edges[${count}];
@@ -195,6 +200,7 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
  ${each(
    (v) => `
  vec2 hit@=intersectBox(o,d,centre@,extent@);
+ hit@.x=max(enter,hit@.x);
  hit@.y=min(stopAt,hit@.y);
  if(hit@.x>=hit@.y)hit@=vec2(0.);
  edges[k++]=hit@.x;edges[k++]=hit@.y;

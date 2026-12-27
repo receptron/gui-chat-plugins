@@ -5247,6 +5247,63 @@ water, or amplitude 0 for a still surface. Give the sky a colour and place
 a bright object above the horizon to see its reflection. The mirror uses a
 512 × 512 render target per sheet. It does not simulate underwater refraction.
 
+**Optical planes (8.52.0+).** Use a root `surface` to combine waves, planar reflection,
+screen-space refraction and absorption. Existing `water` scenes retain their original
+settings. A `surface` starts as a flat gray XZ rectangle facing +Y. Give it
+`orientation 0 0 -.5` for a vertical pane facing +Z. View the optics from the
+positive normal side. For a mirror, set `reflection 1`. For wet pavement, start with
+`reflection .04`, dark gray `color` and a little `rain`.
+
+```shapescript
+sky { sun -.4 .25 -1 }
+camera {
+  position 0 2 5
+  target 0 0 0
+}
+export define Pool surface {
+  size 6 5
+  reflection .025
+  refraction .9
+  ior 1.333
+  absorption .6 .12 .04
+  depth 4
+  drops 1
+  radius .22
+  impact .5
+  lifetime 1.2
+  seed 17
+  duration 8
+}
+surface Pool {}
+sphere { position 0 -.6 0 }
+```
+
+The same fields as `water` apply. The plane defaults to amplitude 0 and color .5 .5 .5.
+Use `rain` for fine ripples and `drops` for distinct expanding rings. A flat plane
+with no rain or drops needs no animation unless you specify a duration.
+
+| Field      | Range                        | Default | Meaning                                                 |
+| ---------- | ---------------------------- | ------- | ------------------------------------------------------- |
+| reflection | 0–1                          | 0       | Normal-incidence reflectance. Zero disables the mirror. |
+| refraction | 0–1                          | 0       | Mix in the scene seen through the plane.                |
+| ior        | 1–2.5                        | 1.333   | Index of refraction.                                    |
+| absorption | 0–100 per channel            | 0 0 0   | Red, green and blue absorption per scene unit.          |
+| depth      | greater than 0 through 10000 | 10      | Maximum travel distance through the medium.             |
+| roughness  | 0–1                          | .22     | Roughness for surface lighting.                         |
+| drops      | 0–100                        | 0       | Seeded impacts per square scene unit per second.        |
+| radius     | .01–10                       | .22     | Radius reached by an expanding ring.                    |
+| lifetime   | .1–10                        | 1.2     | Ring lifetime in seconds.                               |
+| impact     | 0–1                          | .5      | Ring strength.                                          |
+
+Keep `drops * radius² * lifetime <= 1`. For `k = sqrt(drops * lifetime)`, the
+rain grid needs `ceil(width * k) * ceil(height * k)` cells, at most 16,384.
+The renderer approximates transmission from visible scene color and depth.
+Offscreen details can be missing, and the optical passes exclude other sheets.
+Absorption attenuates transmitted color exponentially with distance.
+Use a separate `volume` for suspended mist. Publish the plane as a shader
+part and use `surface Alias {}` after import. A GLSL `Surface` return value
+and the `surface` selector inside a scatter block retain their own syntax.
+
 **Finishes.** Use `material marble` or `material lava` for winding veins,
 `snow`, `rust` or `ice` for textured surfaces and `pearl`, `iridescent` or
 `hologram` for thin-film colour. Aim a directional light at the surface
@@ -6502,7 +6559,7 @@ answer is one reviewer's judgement of two sheets: report it as theirs.
 
 ### Parts from the command line
 
-Published parts (shapes, and `shader`, `aurora`, `particles`, `water` and `volume` definitions)
+Published parts (shapes, and `shader`, `aurora`, `particles`, `water`, `surface` and `volume` definitions)
 are found and used from the terminal. A script pins each by its exact version:
 
 ```
@@ -6983,12 +7040,12 @@ a plain `define Wood material { … }` still reads the script's values.
 
 `partDirectives(source).exports` gives each export as
 `{ name, block, shader? }`. `shader` is `"material"`, `"aurora"`, or an effect
-definition's `"particles"`, `"water"`, `"volume"` or legacy `"clouds"`, and absent for a
+definition's `"particles"`, `"water"`, `"surface"`, `"volume"` or legacy `"clouds"`, and absent for a
 shape. A shader's `block` starts at its keyword (`shader { … }`,
 `material { … }`, `aurora { … }`, `particles glow { … }`), so `linkParts`
 writes `part define Alias shader { … }`.
 
-### Effect definitions: `particles`, `water`, `volume`
+### Effect definitions: `particles`, `water`, `surface`, `volume`
 
 An effect block's settings can be defined once and used by name. A definition
 says which block it is for, and draws nothing:
@@ -7054,7 +7111,7 @@ the definition or in the use.
 What is refused, as a parse error at its line:
 
 - a use under another keyword (`water Spray { }`), a definition's name used as
-  a shape or a value (`Spray { }`), and a `water` or `volume` use of a name
+  a shape or a value (`Spray { }`), and a `water`, `surface` or `volume` use of a name
   that is not defined above it;
 - a definition whose name is already defined, a line written twice in one
   (other than `burst` and `color`), more than 64 lines, or a `key`;
@@ -7066,7 +7123,7 @@ Nothing outside a definition's braces has a meaning inside them, and a shape
 part's body does not see the script's definitions. The values of a definition
 are read where it is used, so one that is published should keep to numbers and
 the built-in names. Whether its fields are its block's is checked at each use,
-not at the definition. `particles`, `water` and `volume` are not reserved: a
+not at the definition. `particles`, `water`, `surface` and `volume` are not reserved: a
 script that defines one of the words keeps its own meaning.
 
 `partDirectives` reports `sceneOnly` as before: `particles` and `water` are

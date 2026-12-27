@@ -946,7 +946,8 @@ const AURORA_FIELDS =
 
 /** The effect blocks a `define` may hold for later: `define Spray particles
  *  glow { … }`, `define Surf water { … }`, `define Mist clouds { … }`. */
-export type EffectKind = "particles" | "water" | "clouds" | "volume";
+export type EffectKind =
+  "particles" | "water" | "surface" | "clouds" | "volume";
 /** The most lines one effect definition holds, and the most that all the
  *  uses of definitions in one script may come to. */
 export const MAX_EFFECT_LINES = 64;
@@ -2904,7 +2905,13 @@ export class Parser {
    *  unless the script gave the word a meaning. */
   private effectWord(word: Token): EffectKind | undefined {
     const next = this.peek();
-    for (const effect of ["particles", "water", "clouds", "volume"] as const)
+    for (const effect of [
+      "particles",
+      "water",
+      "surface",
+      "clouds",
+      "volume",
+    ] as const)
       if (this.isWord(word, effect) && !this.isTaken(effect)) {
         const open = effect === "particles" ? this.peek(2) : next;
         return open.type === TokenType.LBRACE &&
@@ -3003,8 +3010,8 @@ export class Parser {
    *  the block's own over them. */
   private parseEffectUse(token: Token): SceneNode | undefined {
     const name = this.peek();
-    const word = (["water", "clouds", "volume"] as const).find((each) =>
-      this.isWord(token, each),
+    const word = (["water", "surface", "clouds", "volume"] as const).find(
+      (each) => this.isWord(token, each),
     );
     if (
       !word ||
@@ -3073,6 +3080,7 @@ export class Parser {
       this.isOwnBlock(token, "postprocess") ||
       [
         "water",
+        "surface",
         "cloth",
         "smoke",
         "sky",
@@ -8137,6 +8145,7 @@ export class Parser {
           if (this.isFormationBlock(token)) return this.parseFormation();
           for (const kind of [
             "water",
+            "surface",
             "cloth",
             "smoke",
             "sky",
@@ -8475,6 +8484,28 @@ function terrainWaterLabels(tokens: Token[]): Set<number> {
   return labels;
 }
 
+/** Only the optical block belongs to a scene. Terrain labels, particle
+ *  sources and nested scatter/grass surfaces belong to their parent. */
+function holdsOpticalSurface(tokens: Token[]): boolean {
+  const blocks: boolean[] = [];
+  for (const [i, token] of tokens.entries()) {
+    if (token.type === TokenType.LBRACE) {
+      const owner = tokens[i - 1]?.value;
+      blocks.push(owner === "grass" || owner === "scatter");
+    } else if (token.type === TokenType.RBRACE) blocks.pop();
+    else if (token.type === TokenType.IDENTIFIER && token.value === "surface") {
+      const next = tokens[i + 1];
+      if (next?.type === TokenType.LBRACE && !blocks.at(-1)) return true;
+      if (
+        next?.type === TokenType.IDENTIFIER &&
+        tokens[i + 2]?.type === TokenType.LBRACE
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 /** Whether these tokens hold what belongs to a scene and not to a part: a
  *  scene's own blocks, or a texture file outside the published slots. */
 function holdsSceneOnly(
@@ -8483,6 +8514,7 @@ function holdsSceneOnly(
 ): boolean {
   const labels = terrainWaterLabels(tokens);
   return (
+    holdsOpticalSurface(tokens) ||
     tokens.some(
       (t, i) =>
         !labels.has(i) &&
@@ -8642,7 +8674,7 @@ export function partDirectives(
       // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
       // `particles KIND {`: the block has its keyword.
       const word =
-        /^(shader|material|aurora|particles|water|clouds|volume)$/.exec(
+        /^(shader|material|aurora|particles|water|surface|clouds|volume)$/.exec(
           String(alias?.value),
         )?.[0];
       const kept = word === "particles" ? 5 : 4;
@@ -8680,7 +8712,7 @@ export function partDirectives(
                 }
               : {}),
             ...(typed &&
-            /^(particles|water|clouds|volume)$/.test(word) &&
+            /^(particles|water|surface|clouds|volume)$/.test(word) &&
             holdsUnsafeEffectLines(tokens.slice(skip, j))
               ? { unsafe: true as const }
               : {}),

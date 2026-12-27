@@ -1,0 +1,119 @@
+// A pavement puddle outside a ramen bar. The shop is mostly out of shot.
+export define Drizzle surface {
+ color .009 .014 .022
+ amplitude 0
+ reflection .21
+ roughness .32
+ drops 2
+ radius .24
+ lifetime 1.45
+ impact .32
+ duration 12
+ seed 196
+}
+surface Drizzle {
+ position 0 0 0
+ size 4 4
+}
+camera {
+ position .62 1.04 2.87
+ target 0 0 -.41
+ fov .152
+}
+background .023 .018 .06
+light { color .37 .55 .94 .34 }
+postprocess {
+ tone aces
+ exposure .92
+ bloom .47
+ threshold .63
+ radius .35
+ samples 4
+ vignette .28
+}
+define bar(x y z w h d) {
+ cube {
+  position x y z
+  size w h d
+ }
+}
+color .014 .009 .023
+bar(0 1.8 -3 14 3.6 .22)
+for i in -8 to 8 {
+ bar(i * .48 1.7 -2.44 .045 3.4 .05)
+}
+group {
+ color 0 0 0
+ glow .062 .18 .55
+ bar(0 1.29 -2.8 9 2.53 .04)
+ glow 0 .85 2
+ for i in -7 to -2 {
+  bar(i * .48 + .25 1.35 -2.7 .06 2.45 .04)
+ }
+ glow 2.9 .45 .027
+ bar(1.69 1.13 -2.69 3.11 1.7 .05)
+ glow 4 .055 .32
+ bar(.67 .17 -2.41 7 .072 .03)
+ for i in 0 to 2 {
+  bar(-2.72 + i * 2.64 2.5 -2.38 2.45 .083 .04)
+ }
+ glow 1.8 .024 .42
+ for i in 0 to 5 {
+  bar(2.12 + i * .115 1.65 -2.3 .036 2.9 .04)
+ }
+ glow .7 2.9 3.7
+ for x in (-2.98 -2.86 -.58 -.49 1.68) {
+  bar(x 1.64 -2.34 .042 3 .02)
+ }
+}
+for i in -3 to 3 {
+ group {
+  position .1 + i * .74 1.63 -2.15
+  sphere {
+   color .42 .012 .006
+   glow 3.2 .092 .009
+   size .56 .86 .56
+  }
+  for j in -4 to 4 {
+   cylinder {
+    position 0 j * .084 0
+    size .571 * sqrt(1 - j * j * .038) .009 .571 * sqrt(1 - j * j * .038)
+   }
+  }
+  cylinder {
+   position 0 .68 0
+   size .018 .59 .018
+  }
+  for y in (-.427 .427) {
+   cylinder {
+    position 0 y 0
+    size .204 .092 .204
+   }
+  }
+ }
+}
+color .028 .044 .061
+roughness .64
+for i in -7 to 7 {
+ bar(i * .42 -.036 -2.23 .414 .094 .51)
+}
+for s in (-1 1) {
+ for j in -5 to 5 {
+  bar(s * 2.19 -.04 j * .5 .39 .091 .494)
+ }
+}
+// Rough asphalt breaks the reflection at the edges.
+group {
+ color .043 .055 .073
+ roughness .66
+ noise color .012 .021 .031 scale .035 bump 1.2
+ parametric {
+  range u 0 2 * pi
+  range v 0 1
+  wrap u
+  segments 160 8
+  define d .98 + .116 * sin(5 * u) + .046 * sin(11 * u + 1) + .024 * cos(25 * u) + .015 * sin(41 * u)
+  define r d * (.95 + 1.36 * v)
+  point 1.41 * cos(u) * r .033 * min(1 v * 6) - .014 1.34 * sin(u) * r - .28
+ }
+}

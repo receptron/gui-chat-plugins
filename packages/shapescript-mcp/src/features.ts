@@ -148,6 +148,7 @@ const preferredSections: Record<string, RegExp> = {
   polygon: /^Shapes:/,
   square: /^Shapes:/,
   water: /^- Root water/,
+  surface: /^- Optical planes/,
   volume: /^- Volumetric effects/,
   rainbow: /^- Outdoor backgrounds/,
   snowfield: /^- Winter root blocks/,
