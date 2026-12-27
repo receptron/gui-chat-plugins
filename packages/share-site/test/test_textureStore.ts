@@ -122,7 +122,7 @@ it("streams a pinned public PNG into a new work without buffering it", async () 
       },
       async get(key) {
         reads.push(key);
-        if (key !== from) return null;
+        if (key !== from && key !== child) return null;
         stream = new Blob(["encoded image"]).stream();
         return {
           uploaded: new Date(),
@@ -142,6 +142,7 @@ it("streams a pinned public PNG into a new work without buffering it", async () 
   assert.ok(transfer);
   await transfer(from, child);
   await transfer(from, copy);
+  await transfer(child, copy);
   await assert.rejects(transfer(copy, child), /unavailable/);
   for (const path of [
     "draft/" + "a".repeat(32),
@@ -152,6 +153,6 @@ it("streams a pinned public PNG into a new work without buffering it", async () 
     await assert.rejects(transfer(path, copy), /Invalid/);
     await assert.rejects(transfer(from, path), /Invalid/);
   }
-  assert.deepEqual(reads, [from, from, copy]);
-  assert.deepEqual(writes, [child, copy]);
+  assert.deepEqual(reads, [from, from, child, copy]);
+  assert.deepEqual(writes, [child, copy, copy]);
 });

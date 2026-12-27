@@ -6146,3 +6146,158 @@ Wall`,
     /No available part/,
   );
 });
+
+it("pins separate LOD images and priority through updates, imports and draft replay", async () => {
+  const user = await member();
+  const store = memoryStore();
+  user.env.textureStore = store;
+  const me = callsAs(user);
+  const names = ["near.png", "mid.png", "far.png"];
+  const textures = await Promise.all(
+    names.map(async (name, i) => ({
+      name,
+      surface: true,
+      data: Buffer.from(
+        await encodePng(new Uint8Array((4 - i) * 8).fill(255 - i), 4 - i, 2, 4),
+      ).toString("base64"),
+    })),
+  );
+  const script = `export define District {
+ lod {
+  near 12 { cube { texture "near.png" } }
+  medium 40 { cube { texture "mid.png" } }
+  far { cube { texture "far.png" } }
+ }
+}
+District`;
+  const publish = (priority: number, extra: object = {}) =>
+    sharingAs(me)(script, "District", {
+      textures,
+      part: { name: "District", priority },
+      ...extra,
+    });
+  for (const priority of [-1, 101, 1.2])
+    assert.equal((await publish(priority)).isError, true);
+  assert.equal(
+    (await publish(80, { textures: textures.slice(1) })).isError,
+    true,
+  );
+  assert.equal(
+    (
+      await publish(80, {
+        textures: [...textures, { ...textures[0], name: "unused.png" }],
+      })
+    ).isError,
+    true,
+  );
+  const one = fine(await publish(80)).structuredContent;
+  assert.ok(one?.id);
+  const ref = String(one?.partRef);
+  assert.equal(ref, "Alice_3D/district@1.0");
+  const info = fine(await me("get_part", { ref })).structuredContent;
+  assert.equal(info?.priority, 80);
+  assert.deepEqual(info?.textureNames, names);
+  const present = (ref: string) =>
+    me(PRESENT_TOOL, { title: "Street", script: `import "${ref}" as D\nD` });
+  const shown = fine(await present(ref));
+  const streamed = (r: ToolResult) =>
+    (r._meta?.shape as { stream: import("../src/parts").StreamPlan }).stream
+      .tiles[0];
+  const t = streamed(shown);
+  assert.equal(t?.priority, 80);
+  assert.deepEqual(
+    t?.levels.map((l) => Object.keys(l.textureLinks ?? {})),
+    names.map((n) => [n]),
+  );
+  assert.deepEqual(
+    t?.levels.map((l, i) => l.textureLinks?.[names[i] ?? ""]?.width),
+    [4, 3, 2],
+  );
+  const partResponse = await partsCatalog(
+    new Request(ORIGIN + PARTS_API + "?ref=" + ref),
+    user.env,
+  );
+  const response = (await partResponse.json()) as {
+    textureLinks: Record<string, MapAsset>;
+  };
+  assert.deepEqual(Object.keys(response.textureLinks), names);
+  const two = fine(
+    await publish(10, { update: one?.id, textures: [...textures].reverse() }),
+  ).structuredContent;
+  assert.equal(two?.id, one?.id);
+  assert.equal(two?.partRef, "Alice_3D/district@2.0");
+  const t2 = streamed(fine(await present(String(two?.partRef))));
+  assert.equal(t2?.priority, 10);
+  assert.notEqual(
+    t?.levels[0]?.textureLinks?.["near.png"]?.url,
+    t2?.levels[0]?.textureLinks?.["near.png"]?.url,
+  );
+  assert.deepEqual(
+    streamed(
+      fine(await me(PRESENT_TOOL, { draft: shown.structuredContent?.draft })),
+    ),
+    t,
+  );
+  // Run the View loader against the local catalog, including the old pinned
+  // generation after update. A far camera must never request near/mid PNGs.
+  const { streamParts } = await import("../src/view/stream");
+  const { Group, PerspectiveCamera } = await import("three");
+  const requested: string[] = [];
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === PARTS_API)
+      return partsCatalog(new Request(url), user.env);
+    requested.push(url.pathname);
+    const key = url.pathname.slice(url.pathname.indexOf("permanent/"));
+    const bytes = await store.shared(key);
+    assert.ok(bytes);
+    return new Response(new Uint8Array(bytes), {
+      headers: { "content-type": "image/png" },
+    });
+  };
+  const plan = (
+    shown._meta?.shape as { stream: import("../src/parts").StreamPlan }
+  ).stream;
+  const errors: string[] = [];
+  const viewer = streamParts(
+    { plan, status: () => {}, error: (s) => errors.push(s) },
+    () => {},
+    new Group(),
+  );
+  try {
+    const camera = new PerspectiveCamera(60, 1, 0.1, 200);
+    for (const [index, z] of [90, 25, 4].entries()) {
+      camera.position.z = z;
+      camera.updateMatrixWorld();
+      viewer.update(camera);
+      await viewer.waitForVisible();
+      assert.deepEqual(errors, []);
+      const expected =
+        plan.tiles[0]?.levels[2 - index]?.textureLinks?.[
+          names[2 - index] ?? ""
+        ];
+      assert.ok(expected);
+      assert.equal(requested.length, index + 1);
+      assert.equal(requested[index], expected.url);
+    }
+    assert.equal(requested.length, 3);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    viewer.dispose();
+  }
+  const combined = fine(
+    await me(PRESENT_TOOL, {
+      title: "Combined",
+      script: `import "${ref}" as D
+import "${two?.partRef}" as E
+group {
+ D
+ E
+}`,
+    }),
+  );
+  const maps = (combined._meta?.shape as { partMaps: Record<string, string> })
+    .partMaps;
+  assert.equal(new Set(Object.values(maps)).size, 6);
+});

@@ -6,7 +6,7 @@ import {
   unpackMaps,
   type MapEntry,
 } from "./mapBundle";
-import { sharedViewMap } from "./sharedMap";
+import { sharedViewMap, storageKey } from "./sharedMap";
 import { publishedTexture } from "./partsApi";
 import type { TextureStore } from "./upload";
 import { encodePng } from "./render";
@@ -28,6 +28,7 @@ export const pinnedImage = (asset?: TextureAssets[string]) =>
   asset && links.get(asset);
 
 export async function copyImage(store: TextureStore, from: string, to: string) {
+  from = storageKey(from);
   if (store.copyPublished) return store.copyPublished(from, to);
   const png = await store.shared(from);
   if (!png) throw Error("Missing published part texture.");
@@ -86,13 +87,17 @@ export async function publishMaps(
   store: TextureStore,
   key: string,
   assets: TextureAssets,
-) {
+  separate = false,
+): Promise<MapEntry[] | undefined> {
   const entries = Object.entries(assets);
   if (
+    !separate &&
     !entries.some(([, asset]) => pinnedImage(asset)) &&
     entries.reduce((n, [, a]) => n + a.data.byteLength, 0) <= 32 * 1024 * 1024
-  )
-    return store.publish(key, packMaps(assets));
+  ) {
+    await store.publish(key, packMaps(assets));
+    return;
+  }
   const maps: MapEntry[] = [];
   for (const [name, asset] of entries) {
     const { width, height, data } = asset;
@@ -115,4 +120,5 @@ export async function publishMaps(
   const index = new TextEncoder().encode(JSON.stringify({ version: 2, maps }));
   readMapIndex(index);
   await store.publish(key, index);
+  return maps;
 }

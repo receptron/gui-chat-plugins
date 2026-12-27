@@ -9,6 +9,7 @@ import {
   getPart,
   readVersion,
   partManifest,
+  partLinks,
   publicManifests,
   levelSource,
   holdsTerrain,
@@ -17,7 +18,7 @@ import {
   PartError,
 } from "./parts";
 import { crc32 } from "./png";
-import { sharedViewMap } from "./sharedMap";
+import { storageKey, sharedViewMap } from "./sharedMap";
 import { readMap, type TextureStore } from "./upload";
 
 /** Where a site answers the catalog. */
@@ -34,7 +35,7 @@ export async function publishedTexture(
 ) {
   if (!store) throw Error("Part texture storage unavailable.");
   const map = sharedViewMap(store.origin, image.id, image.key);
-  const png = await store.shared(image.key);
+  const png = await store.shared(storageKey(image.key));
   if (!png) throw Error("Missing published part texture.");
   const asset = await readMap(png);
   if (
@@ -178,6 +179,12 @@ export async function partsCatalog(
     // (A terrain part's file is its ZIP, asked for apart: `info` says so.)
     if (!part.textureKey || holdsTerrain(part))
       return answer({ ...info, block: part.block });
+    if (part.maps)
+      return answer({
+        ...info,
+        block: part.block,
+        textureLinks: partLinks(part, info.workId),
+      });
     // The CLI can verify pixels locally. Give it the public, pinned View
     // address without reading, inflating or base64-encoding a PNG here.
     if (request.headers.get("X-Mulmo-Texture") === "link" && env.textureStore) {

@@ -105,13 +105,13 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r46 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r47 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
 `&asset=level&level=0` (zero-based). The manifest describes world bounds,
 level distances, script paths and optional validated texture links. Levels
-can share the part's one atlas. Give the far level a plain colour for low memory use.
+can share an atlas or name separate maps. Give the far level a plain colour for low memory use.
 
 When every pinned import has a manifest and is placed once without transforms,
 present sends bounds for framing and a stream plan. Camera, light, background
@@ -1547,7 +1547,7 @@ with `partsCatalog(request, { db, textureStore })`, which needs no sign-in:
   describes it with (`ref`, `name`, `kind`, `shader`, `category`, `tags`,
   `author`, `license`, `workId`, `usage`, `options`, `textured`), `block` (its
   definition from `{` to `}`, to follow `define Alias`), and for a textured
-  part `texture`, its PNG as `data:image/png;base64,…`. Only an exact version
+  part using a single legacy PNG, `texture` as `data:image/png;base64,…`. Named maps use `textureLinks` keyed by filename, each with a same-origin URL, width, height and checksum. Only an exact version
   is read: no range and no `latest`.
 
 A mistake is `{ "error": "…" }`: 400 for what was asked (a `kind` that is
@@ -1613,7 +1613,48 @@ any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first
 work's.
 
-### Textured parts (View r40)
+### Textured parts (View r47)
+
+For independent images at different distances, place a literal texture name in
+each level of an exported static shape. Use separate PNGs so the far level can
+actually reserve fewer pixels.
+
+```shapescript
+export define District {
+  lod {
+    near 150 { cube { texture "near.png" } }
+    medium 500 { cube { texture "mid.png" } }
+    far { cube { texture "far.png" } }
+  }
+}
+District
+```
+
+When authorized to publish, include the following fields in
+`share_shapescript` alongside the title, script and license confirmation.
+Replace the placeholders with the PNG data. To update in place, also pass
+the existing work ID in `update` and keep the export name. This creates a new
+pinned version. Existing imports continue to use the images and priority
+of their original version.
+
+```json
+{
+  "part": { "name": "District", "priority": 80 },
+  "textures": [
+    { "name": "near.png", "surface": true, "data": "<base64 PNG>" },
+    { "name": "mid.png", "surface": true, "data": "<base64 PNG>" },
+    { "name": "far.png", "surface": true, "data": "<base64 PNG>" }
+  ]
+}
+```
+
+Each supplied map must be used by the exported textured part. The streaming
+View fetches only the maps named by selected levels, including camera prefetch.
+A normal CLI import caches all maps for offline use. In both streaming viewers,
+`priority` is an optional integer from 0 to 100, default 0. After reserving
+coverage, rank detail by increasing distance to the bounds divided by
+`1 + priority / 100`. LOD thresholds use the original distance.
+
 
 Publish an exported definition that uses `texture "texture.png"` directly or
 in a decal. Include the PNG and confirm its publication under the work's
@@ -1635,7 +1676,7 @@ PrintedBall
 
 Use the actual published reference. A consumer importing PrintedBall supplies
 no image. Search and inspection report `textured: true`. Each textured part
-keeps its own `texture.png`. A scene can combine several such parts with
+keeps its own maps. A scene can combine several such parts with
 [named surface maps](#surface-maps). A caller's `texture.png` retains its name.
 The linker gives imported images separate internal names, so leave the original
 imports intact. Drafts require the pinned versions to remain available.

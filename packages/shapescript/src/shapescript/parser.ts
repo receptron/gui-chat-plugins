@@ -8247,8 +8247,11 @@ function terrainWaterLabels(tokens: Token[]): Set<number> {
 }
 
 /** Whether these tokens hold what belongs to a scene and not to a part: a
- *  scene's own blocks, or a texture file other than texture.png. */
-function holdsSceneOnly(tokens: Token[]): boolean {
+ *  scene's own blocks, or a texture file outside the published slots. */
+function holdsSceneOnly(
+  tokens: Token[],
+  allowedTextures: ReadonlySet<string> = new Set(["texture.png"]),
+): boolean {
   const labels = terrainWaterLabels(tokens);
   return (
     tokens.some(
@@ -8263,7 +8266,7 @@ function holdsSceneOnly(tokens: Token[]): boolean {
       (t, i) =>
         t.type === TokenType.TEXTURE &&
         (tokens[i + 1]?.type !== TokenType.STRING ||
-          tokens[i + 1]?.value !== "texture.png"),
+          !allowedTextures.has(String(tokens[i + 1]?.value))),
     )
   );
 }
@@ -8293,11 +8296,21 @@ function partTokens(source: string) {
 /** Bind an imported part's own picture to a host slot before linking.
  * Only literal texture references and finish fields name this asset. */
 export function namespacePartTexture(block: string, name: string): string {
-  if (
-    typeof name !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(name)
-  )
-    throw Error("Invalid part texture name");
+  return namespacePartTextures(block, new Map([["texture.png", name]]));
+}
+
+/** Rewrite each original slot once, even if a destination is also a source. */
+export function namespacePartTextures(
+  block: string,
+  slots: ReadonlyMap<string, string>,
+): string {
+  for (const [source, target] of slots)
+    for (const name of [source, target])
+      if (
+        typeof name !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(name)
+      )
+        throw Error("Invalid part texture name");
   const { tokens, at } = partTokens(block);
   let result = "",
     cursor = 0,
@@ -8314,7 +8327,9 @@ export function namespacePartTexture(block: string, name: string): string {
       if (depth === finish) finish = -1;
       depth--;
     }
-    if (t.type !== TokenType.STRING || t.value !== "texture.png") continue;
+    if (t.type !== TokenType.STRING) continue;
+    const name = slots.get(String(t.value));
+    if (name === undefined || name === t.value) continue;
     if (
       prev?.type !== TokenType.TEXTURE &&
       !(
@@ -8336,9 +8351,13 @@ export function namespacePartTexture(block: string, name: string): string {
 }
 
 /** Locate actual declarations, ignoring braces and keywords in strings and comments. */
-export function partDirectives(source: string, publishShader?: string) {
+export function partDirectives(
+  source: string,
+  publishShader?: string,
+  allowedTextures?: ReadonlySet<string>,
+) {
   const { tokens, at, offsets } = partTokens(source);
-  const sceneOnly = holdsSceneOnly(tokens);
+  const sceneOnly = holdsSceneOnly(tokens, allowedTextures);
   const imports: { ref: string; alias: string; start: number; end: number }[] =
     [];
   const exports: {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type * as THREE from "three";
 import {
   namespacePartTexture,
+  partDirectives,
   linkParts,
   parseShapeScript,
 } from "../src/shapescript/parser";
@@ -102,4 +103,22 @@ it("links 12 pinned towers over 200 kB and assigns each cube its own triplanar p
   } finally {
     disposeObject3D(group);
   }
+});
+
+it("permits only the explicitly supplied literal slots when exporting a shape", () => {
+  const block = 'cube { texture "front.png" }';
+  assert.equal(partDirectives(block).sceneOnly, true);
+  assert.equal(
+    partDirectives(block, undefined, new Set(["front.png"])).sceneOnly,
+    false,
+  );
+  assert.equal(
+    partDirectives(block, undefined, new Set(["other.png"])).sceneOnly,
+    true,
+  );
+  assert.equal(
+    partDirectives("cube { texture value }", undefined, new Set(["value"]))
+      .sceneOnly,
+    true,
+  );
 });

@@ -1,12 +1,13 @@
 import {
   linkParts,
   namespacePartTexture,
+  namespacePartTextures,
   partDirectives,
 } from "@gui-chat-plugin/shapescript";
 
 export type ImportPlan = {
   catalog: string;
-  slots: Record<string, string>;
+  slots: Record<string, string | Record<string, string>>;
   prefix: string;
   length: number;
   digest: string;
@@ -58,7 +59,14 @@ export async function expandViewImports(
         if (typeof block !== "string" || !block) throw Error();
         if (kind === "generator") generators.add(ref);
         const slot = plan.slots[ref];
-        parts.set(ref, slot ? namespacePartTexture(block, slot) : block);
+        parts.set(
+          ref,
+          typeof slot === "string"
+            ? namespacePartTexture(block, slot)
+            : slot
+              ? namespacePartTextures(block, new Map(Object.entries(slot)))
+              : block,
+        );
       } catch {
         next = refs.length;
         throw Error(

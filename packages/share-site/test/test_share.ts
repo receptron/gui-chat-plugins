@@ -2326,3 +2326,69 @@ it("serves a .maps bundle only at the current work key and retires it on replace
   await sweepTextures(db, bindings.TEXTURES);
   assert.deepEqual(deleted, [child, key + "/1.png", key]);
 });
+
+it("keeps only declared bundle children accessible while an old part version is listed", async () => {
+  const { db } = await before();
+  for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+  const bundle = "permanent/" + "e".repeat(32) + ".maps";
+  const publish = db.raw.prepare(
+    "UPDATE works SET part=?,asset_key=? WHERE id='aaaaaaaaaa'",
+  );
+  const path = "alice/city";
+  publish.run(
+    JSON.stringify({
+      path,
+      version: 1,
+      textureKey: bundle,
+      maps: [{ name: "near.png" }, { name: "far.png" }],
+    }),
+    bundle,
+  );
+  publish.run(JSON.stringify({ path, version: 2 }), null);
+  const reads: string[] = [];
+  const bucket: TextureBindings["TEXTURES"] = {
+    list: async () => assert.fail("swept a pinned bundle"),
+    delete: async () => assert.fail("removed a pinned bundle"),
+    put: async () => {},
+    head: async () => null,
+    async get(key) {
+      reads.push(key);
+      const bytes = new Uint8Array([1]);
+      return {
+        uploaded: new Date(),
+        size: 1,
+        body: new Blob([bytes]).stream(),
+        arrayBuffer: async () => bytes.buffer,
+      };
+    },
+  };
+  const get = (suffix: string) =>
+    textureResponse(
+      new Request(SHARE + "/api/textures/aaaaaaaaaa/" + bundle + suffix),
+      {
+        DB: db,
+        TEXTURES: bucket,
+        SHARE_ORIGIN: SHARE,
+        TEXTURE_LIMIT: { limit: async () => ({ success: true }) },
+        IMAGES: {
+          info: async () => ({ format: "png" }),
+          input: () => assert.fail(),
+        },
+      },
+    );
+  await sweepTextures(db, bucket);
+  assert.equal((await get("/1.png")).status, 200);
+  for (const suffix of ["", "/2.png", "/01.png", "/9999999999999999999.png"])
+    assert.equal((await get(suffix)).status, 404);
+  for (const [off, on] of [
+    ["listed=0", "listed=1"],
+    ["hidden=1", "hidden=0"],
+  ]) {
+    db.raw.exec("UPDATE works SET " + off);
+    assert.equal((await get("/1.png")).status, 404);
+    db.raw.exec("UPDATE works SET " + on);
+  }
+  db.raw.exec("UPDATE works SET part=NULL");
+  assert.equal((await get("/1.png")).status, 404);
+  assert.deepEqual(reads, [bundle + "/1.png"]);
+});

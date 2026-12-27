@@ -156,6 +156,7 @@ import {
   resolveStream,
   draftNames,
   preparePart,
+  partImages,
   holdsTerrain,
   partSize,
   type PartSize,
@@ -219,7 +220,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.31.1";
+export const SERVER_VERSION = "0.32.0";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -252,7 +253,7 @@ export type McpEnv = Env & {
 
 // An address is a host cache key and can live in a conversation indefinitely.
 // Generation 2 reads import plans as well as the original inline results.
-export const VIEW_URI = "ui://shapescript/view-0.18.0-r46.html";
+export const VIEW_URI = "ui://shapescript/view-0.18.0-r47.html";
 export const EARLIER_VIEW_URIS: readonly string[] = [
   ...Array.from(
     { length: 43 },
@@ -1992,6 +1993,7 @@ async function share(
         update,
         given.script,
         args.part,
+        new Set(["texture.png", ...Object.keys(assets)]),
       );
       // Alone, a part is given the call's terrain ZIP only where it draws a
       // terrain of its own: a part beside a model is built without the model,
@@ -2002,12 +2004,21 @@ async function share(
           "Part cannot build alone: its terrain needs the terrain ZIP. Pass the model_id from upload_model, with permission to publish the entire archive.",
         );
       const preview = await build(example(part), maps.assets, undefined, {
+        remote: bundle ? assets : undefined,
         fontFetch: env.fontFetch,
         ...(partUsesTerrain ? { glb: env.glb } : {}),
       });
       if (!preview.ok)
         return failed("Part cannot build alone: " + preview.error.message);
-      if (preview.drawn.includes("texture.png")) partUsesMap = true;
+      partUsesMap = preview.drawn.some((name) => Object.hasOwn(assets, name));
+      if (
+        bundle &&
+        partUsesMap &&
+        Object.keys(assets).some((name) => !preview.drawn.includes(name))
+      )
+        return failed(
+          "Not shared: a textured part must use every supplied surface map inside its export.",
+        );
       if (partUsesTerrain && partUsesMap)
         return failed(
           "A part publishes one file: a terrain part cannot also use texture.png.",
@@ -2026,10 +2037,6 @@ async function share(
       return failed(String(error));
     }
   }
-  if (bundle && partUsesMap)
-    return failed(
-      "Publish each textured part independently before assembling its scene.",
-    );
   if (bundle && Object.keys(assets).some((name) => !built.drawn.includes(name)))
     return failed(
       "Not shared: this model does not draw every supplied surface map.",
@@ -2096,8 +2103,10 @@ async function share(
       )
       .bind(assetKey)
       .run();
-    if (bundle) await publishMaps(store, assetKey, assets);
-    else if (pinned) await copyImage(store, pinned.key, assetKey);
+    if (bundle) {
+      const maps = await publishMaps(store, assetKey, assets, partUsesMap);
+      if (part && partUsesMap && maps) part.maps = maps;
+    } else if (pinned) await copyImage(store, pinned.key, assetKey);
     else if (env.glb) await store.publish(assetKey, env.glb.bytes);
     else if (pixels && data)
       await store.publish(
@@ -2111,7 +2120,7 @@ async function share(
       );
   }
   if (part && partUsesMap) {
-    if (!assetKey?.endsWith(".png"))
+    if (!assetKey?.endsWith(part.maps ? ".maps" : ".png"))
       return failed("Part needs a published texture.png.");
     part.textureKey = assetKey;
   }
@@ -2599,6 +2608,13 @@ async function builtPart(
   const terrain = holdsTerrain(part)
     ? await importedTerrain(env, { id: info.workId, key: part.textureKey }, {})
     : undefined;
+  if (part.maps) {
+    const maps = await loadMaps(env, partImages(part, info.workId));
+    return build(example(part), maps.assets, undefined, {
+      fontFetch: env.fontFetch,
+      remote: maps.assets,
+    });
+  }
   const image =
     part.textureKey && !terrain
       ? await importedImage(

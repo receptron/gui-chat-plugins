@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.46.0
+
+Cache and namespace multiple PNGs per pinned part. Rank streaming tiles by distance weighted by optional priority after reserving visible coverage.
+
 ## 8.44.1
 
 Reserve visible tile coverage before upgrading nearby detail. Skip mip generation in the CLI viewer when that lets the whole collection fit the texture budget.

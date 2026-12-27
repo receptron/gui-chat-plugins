@@ -1,5 +1,6 @@
 import { Box3 } from "three";
-import { sharedViewMap } from "./sharedMap";
+import type { MapEntry } from "./mapBundle";
+import { mapKey, sharedViewMap } from "./sharedMap";
 import type { Database } from "@gui-chat-plugin/mcp-site";
 import {
   animationOf,
@@ -9,7 +10,7 @@ import {
   type SceneNode,
   partDirectives,
   linkParts,
-  namespacePartTexture,
+  namespacePartTextures,
   parseShapeScript,
   generatorInputs,
   readGeneratorInputs,
@@ -56,7 +57,7 @@ export const partNeeds = (block: string): string | undefined =>
                       ? VEC4_SHADE_NEEDS
                       : undefined;
 export const partHelp =
-  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. A textured import supplies the one surface map automatically, including in drafts. Do not upload another map. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope (not opacity, not displacement). ' +
+  'Use search_parts and get_part for reusable shapes. Write import "author/golf-cart@1.0" as Cart on its own line before Cart { ... }. Always pin an exact returned version. For part authors use export define GolfCart { ... } and instantiate it in the showcase. Put all options, helper definitions and imports inside the export. Keep lights, camera and environment outside. A part can include texture "texture.png" on a shape or decal. Publish the PNG with permission. For separate LOD images, use a literal texture filename per level and send each as {name, data, surface:true} in textures. Set part.priority to an integer 0–100 (detail after coverage ranks by distance / (1 + priority / 100)). Imports supply their own maps automatically. A part can instead hold one terrain { ... } drawn from the terrain ZIP given as model_id when it is shared, with permission to publish the entire archive: search_parts and get_part then say terrain: true, and its import supplies that exact archive automatically, including in drafts and when shared. Pass no model_id with such an import, and use one terrain part and no textured part beside it. Only on explicit request include part: {name:"GolfCart",category:"Vehicles",tags:["golf"]} when sharing. Imports are saved inline with credits. Reusable shaders are parts too (search_parts kind "shader"). Publish a surface as top-level export define Frost shader { ... } (material is a synonym for shader) holding only material properties such as color, roughness, metallicity, opacity, glow, noise and grain, then sphere {\n material Frost\n}. Publish an aurora as export define Borealis aurora {\n intensity .8\n} then sky {\n aurora Borealis\n} with any further sky field on its own line. A material may hold one glsl line: a literal string that is exactly one pure function, glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { float v = sin(p.x * 6.0); return base * (0.5 + 0.5 * v); }" (p is the object-space position, n the normalized object-space normal, base the linear diffuse RGB, and the result the diffuse colour; the string may span lines; glsl none removes it). Returning vec4 adds relief, vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }: w is the signed height in the units of p, lit by its slope (not opacity, not displacement). ' +
   VEC4_SHADE_NEEDS +
   " Either may take two more arguments, always both: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time). params is the four numbers of a material line params .28 .004 6 0: in the shader they are the part's defaults (0 0 0 0 with no line), and after material Alias on a shape they are that shape's own. Say what the four mean in the part's description. time is the scene's seconds, 0 in a scene with no motion. " +
   PARAMS_TIME_NEEDS +
@@ -68,6 +69,13 @@ export const partInput = {
     "Opt in to listing one export (a shape, a generator, or a shader, aurora, particles, water or clouds definition) as a reusable CC BY 4.0 part. Name must match export define.",
   properties: {
     name: string,
+    priority: {
+      type: "integer",
+      minimum: 0,
+      maximum: 100,
+      description:
+        "Streaming detail priority after coverage. Rank by distance / (1 + priority / 100), default 0.",
+    },
     category: { type: "string", maxLength: 60 },
     tags: { type: "array", maxItems: 10, items: string },
   },
@@ -127,6 +135,8 @@ export const partTools = [
 ];
 type Part = {
   lod?: PublishedLod;
+  priority?: number;
+  maps?: MapEntry[];
   path: string;
   version: number;
   name: string;
@@ -162,6 +172,7 @@ type LevelSlice = {
   end: number;
   until?: number;
   textured: boolean;
+  names?: string[];
 };
 type PublishedLod = {
   bounds: [number, number, number, number, number, number];
@@ -219,7 +230,10 @@ export function meshMetadata(
   const { vertices, properties } = mesh.indexed;
   if (Object.keys(properties).some((key) => key !== "texture")) return;
   const texture = properties.texture;
-  if (texture && (texture.type !== "string" || texture.value !== "texture.png"))
+  if (
+    texture &&
+    (texture.type !== "string" || typeof texture.value !== "string")
+  )
     return;
   const bounds: PublishedLod["bounds"] = [
     Infinity,
@@ -241,7 +255,14 @@ export function meshMetadata(
   if (!bounds.every(Number.isFinite)) return;
   return {
     bounds,
-    levels: [{ start: 0, end: block.length, textured: !!texture }],
+    levels: [
+      {
+        start: 0,
+        end: block.length,
+        textured: !!texture,
+        ...(texture ? { names: [String(texture.value)] } : {}),
+      },
+    ],
   };
 }
 
@@ -249,6 +270,7 @@ export function meshMetadata(
 // caller state, randomness, motion or other assets, retain ordinary imports.
 function lodMetadata(
   block: string,
+  allowed: ReadonlySet<string>,
   body?: SceneNode[],
 ): PublishedLod | undefined {
   const lod = body?.[0];
@@ -278,19 +300,23 @@ function lodMetadata(
     try {
       const model = astToThreeJS(parseShapeScript(levelSource(block, level)), {
         drawTextures: false,
-        textures: {
-          "texture.png": { width: 1, height: 1, data: new Uint8Array(4) },
-        },
+        textures: Object.fromEntries(
+          [...allowed].map((name) => [
+            name,
+            { width: 1, height: 1, data: new Uint8Array(4) },
+          ]),
+        ),
       });
       try {
         const info = sceneInfoOf(model);
         if (
           animationOf(model)?.duration ||
           info.warnings.length ||
-          info.textures?.some((n) => n !== "texture.png")
+          info.textures?.some((n) => !allowed.has(n))
         )
           return;
-        level.textured = Boolean(info.textures?.includes("texture.png"));
+        level.textured = Boolean(info.textures?.length);
+        if (level.textured) level.names = [...new Set(info.textures)];
         box.expandByObject(model, true);
       } finally {
         disposeObject3D(model);
@@ -313,11 +339,45 @@ function lodMetadata(
   return { levels, bounds };
 }
 
+type MapPart = Pick<Part, "textureKey" | "maps">;
+export function partImages(part: MapPart, id: string) {
+  const images = new Map<string, { key: string; id: string }>();
+  const key = part.textureKey;
+  if (key && part.maps) {
+    for (const { name } of part.maps)
+      images.set(name, { key: mapKey(key, part.maps, name), id });
+  } else if (key) images.set("texture.png", { key, id });
+  return images;
+}
+
+export function partLinks(part: MapPart, id: string, names?: string[]) {
+  const images = partImages(part, id);
+  return Object.fromEntries(
+    (names ?? [...images.keys()]).map((name) => {
+      const image = images.get(name);
+      if (!image) throw Error("Missing published map " + name);
+      return [name, sharedViewMap("", id, image.key)];
+    }),
+  );
+}
+
+type TextureLink = ReturnType<typeof sharedViewMap>;
+type PublicTile = {
+  id: string;
+  bounds: PublishedLod["bounds"];
+  priority: number;
+  levels: Array<{
+    script: string;
+    until?: number;
+    textureLink?: TextureLink;
+    textureLinks?: Record<string, TextureLink>;
+  }>;
+};
 export function partManifest(
   ref: string,
-  part: Pick<Part, "lod" | "terrain" | "textureKey">,
+  part: Pick<Part, "lod" | "terrain" | "textureKey" | "maps" | "priority">,
   workId: string,
-) {
+): PublicTile | undefined {
   const lod = part.lod;
   if (
     !lod ||
@@ -327,8 +387,9 @@ export function partManifest(
     return;
   return {
     id: ref,
+    priority: part.priority ?? 0,
     bounds: lod.bounds,
-    levels: lod.levels.map(({ until, textured }, index) => ({
+    levels: lod.levels.map(({ until, textured, names }, index) => ({
       ...(until === undefined ? {} : { until }),
       script:
         PARTS_API +
@@ -337,7 +398,9 @@ export function partManifest(
         "&asset=level&level=" +
         index,
       ...(textured && part.textureKey
-        ? { textureLink: sharedViewMap("", workId, part.textureKey) }
+        ? part.maps
+          ? { textureLinks: partLinks(part, workId, names) }
+          : { textureLink: sharedViewMap("", workId, part.textureKey) }
         : {}),
     })),
   };
@@ -414,6 +477,8 @@ function describe(given: Part, id: string) {
       : p.textureKey
         ? { textured: true }
         : {}),
+    ...(p.priority !== undefined ? { priority: p.priority } : {}),
+    ...(p.maps ? { textureNames: p.maps.map((m) => m.name) } : {}),
     name: p.name,
     kind: p.shader ? "shader" : inputs ? "generator" : "shape",
     ...(p.shader ? { shader: p.shader } : {}),
@@ -481,7 +546,7 @@ export async function getPart(db: Database, ref: unknown) {
     },
   };
 }
-type PublicTile = NonNullable<ReturnType<typeof partManifest>>;
+
 export type StreamPlan = {
   script: string;
   tiles: PublicTile[];
@@ -556,7 +621,7 @@ export async function publicManifests(db: Database, refs: string[]) {
       );
   const rows = await db
     .prepare(
-      "SELECT w.id,p.path,p.version,json_extract(p.data,'$.lod') AS lod,json_extract(p.data,'$.textureKey') AS textureKey,json_extract(p.data,'$.terrain') AS terrain" +
+      "SELECT w.id,p.path,p.version,json_extract(p.data,'$.lod') AS lod,json_extract(p.data,'$.maps') AS maps,json_extract(p.data,'$.priority') AS priority,json_extract(p.data,'$.textureKey') AS textureKey,json_extract(p.data,'$.terrain') AS terrain" +
         visible +
         " AND (p.path,p.version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))",
     )
@@ -566,6 +631,8 @@ export async function publicManifests(db: Database, refs: string[]) {
       path: string;
       version: number;
       lod: string | null;
+      maps: string | null;
+      priority: number | null;
       textureKey: string | null;
       terrain: number | null;
     }>();
@@ -583,6 +650,8 @@ export async function publicManifests(db: Database, refs: string[]) {
       ref,
       {
         lod: JSON.parse(row.lod),
+        priority: row.priority ?? 0,
+        ...(row.maps ? { maps: JSON.parse(row.maps) } : {}),
         ...(row.textureKey ? { textureKey: row.textureKey } : {}),
       },
       row.id,
@@ -616,7 +685,8 @@ export async function resolveParts(
   const generators = new Set<string>();
   const images = new Map<string, { key: string; id: string }>();
   const slots = new Map<string, string>();
-  const renamed: Record<string, string> = Object.create(null);
+  const renamed: Record<string, string | Record<string, string>> =
+    Object.create(null);
   let next = 1;
   let terrain: { key: string; id: string } | undefined;
 
@@ -633,20 +703,26 @@ export async function resolveParts(
           throw Error("Only one terrain part is supported per scene.");
         terrain = { key: part.textureKey, id: info.workId };
       } else if (part.textureKey) {
-        let slot = slots.get(part.textureKey);
-        if (!slot) {
-          slot =
-            next === 1 && !reserved.has("texture.png")
-              ? "texture.png"
-              : "part-" + next + ".png";
-          while (reserved.has(slot)) slot = "part-" + ++next + ".png";
-          next++;
-          slots.set(part.textureKey, slot);
-          images.set(slot, { key: part.textureKey, id: info.workId });
+        const mapping = new Map<string, string>();
+        for (const [name, image] of partImages(part, info.workId)) {
+          let slot = slots.get(image.key);
+          if (!slot) {
+            slot =
+              next === 1 && !reserved.has("texture.png")
+                ? "texture.png"
+                : "part-" + next + ".png";
+            while (reserved.has(slot)) slot = "part-" + ++next + ".png";
+            next++;
+            slots.set(image.key, slot);
+            images.set(slot, image);
+          }
+          if (name !== slot) mapping.set(name, slot);
         }
-        if (slot !== "texture.png") {
-          renamed[ref] = slot;
-          block = namespacePartTexture(block, slot);
+        if (mapping.size) {
+          renamed[ref] = part.maps
+            ? Object.fromEntries(mapping)
+            : (mapping.get("texture.png") ?? "texture.png");
+          block = namespacePartTextures(block, mapping);
         }
       }
       // (One file is published with a work: a scene of both could be shown
@@ -733,8 +809,14 @@ export async function preparePart(
   update: string | undefined,
   source: string,
   input: unknown,
+  allowed: ReadonlySet<string> = new Set(["texture.png"]),
 ): Promise<Part> {
-  const { name, category = "", tags = [] } = (input ?? {}) as Partial<Part>;
+  const {
+    name,
+    category = "",
+    tags = [],
+    priority,
+  } = (input ?? {}) as Partial<Part>;
   if (
     !name ||
     typeof name !== "string" ||
@@ -746,7 +828,12 @@ export async function preparePart(
     tags.some((t) => typeof t !== "string" || !t.trim() || t.length > 60)
   )
     throw Error("Invalid part name, category or tags");
-  const selected = partDirectives(source, name).exports.filter(
+  if (
+    priority !== undefined &&
+    (!Number.isInteger(priority) || priority < 0 || priority > 100)
+  )
+    throw Error("part.priority must be an integer from 0 to 100.");
+  const selected = partDirectives(source, name, allowed).exports.filter(
     (e) => e.name === name,
   );
   const block = selected[0]?.block,
@@ -779,13 +866,13 @@ export async function preparePart(
   if (
     nodes.length !== 1 ||
     node?.type !== "define" ||
-    (!effect && partDirectives(block).sceneOnly)
+    (!effect && partDirectives(block, undefined, allowed).sceneOnly)
   )
     throw Error(
       shader
         ? SELF_CONTAINED
         : // (The first sentence is the one from before, for whoever reads it.)
-          'Parts must be self-contained geometry. Inside the export use only shapes, texture "texture.png" as its one picture, or one terrain { … } whose ZIP is sent as model_id (surface lines such as surface 9 water are part of the terrain). Keep scene settings (camera, light, sky, a water { … } block, overlay, postprocess, physics, particles, sound and dialogue), vrm and model files, and any other file outside the export, in the scene that places the part.',
+          "Parts must be self-contained geometry. Inside the export use only shapes, literal texture names supplied as surface maps, or one terrain { … } whose ZIP is sent as model_id (surface lines such as surface 9 water are part of the terrain). Keep scene settings (camera, light, sky, a water { … } block, overlay, postprocess, physics, particles, sound and dialogue), vrm and model files, and any other file outside the export, in the scene that places the part.",
     );
   const slug = name
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
@@ -810,11 +897,13 @@ export async function preparePart(
   const lod =
     shader || generator || node.options?.length
       ? undefined
-      : (meshMetadata(block, node.body) ?? lodMetadata(block, node.body));
+      : (meshMetadata(block, node.body) ??
+        lodMetadata(block, allowed, node.body));
   return {
     path,
     version: (last?.version ?? 0) + 1,
     ...(lod ? { lod } : {}),
+    ...(priority !== undefined ? { priority } : {}),
     name,
     category: category.trim(),
     tags: tags.map((t) => t.trim()),
