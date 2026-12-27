@@ -1,6 +1,5 @@
 sky { sun -.36 .22 -1 }
-clouds {
- method volumetric
+volume {
  type cumulonimbus
  position 0 10 0
  size 40 22 30

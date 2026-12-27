@@ -13,8 +13,7 @@ import "snakajima/shinjuku-ground@2.0" as District7
 sky {
  sun -.48 .15 -.93
 }
-clouds {
- method volumetric
+volume {
  type cumulonimbus
  position 230 688 -100
  size 1930 1150 1700
@@ -30,8 +29,7 @@ clouds {
  quality medium
  duration 30
 }
-clouds {
- method volumetric
+volume {
  type sea
  position 0 458 -3480
  size 7500 740 5100

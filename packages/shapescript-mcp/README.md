@@ -1250,7 +1250,7 @@ Cart {
 `get_part`'s `size` is the part alone as it was measured when it was shared:
 publishing builds the export by itself and keeps that build's size in the part
 version, for every part (a shape, a textured part, a terrain part, a material,
-an aurora, particles, water, clouds and volumes). `get_part` answers it from the version
+an aurora, particles, water and volumes). `get_part` answers it from the version
 without building the part or reading its PNG or terrain ZIP, with the same
 fields and under the same visibility as before: a part of a hidden work, of one
 off its maker's page, of a blocked maker or of a deleted work is not answered.
@@ -1493,7 +1493,7 @@ In the scene, the function takes the place of a `grain` or a `noise` on the
 same material, a surface with a `texture` keeps its picture, and exports show
 the material's plain colour.
 
-Particle systems, water, clouds and volumes can also be published as shaders.
+Particle systems, water and volumes can also be published as shaders.
 Use the matching keyword and an empty block to keep all defaults.
 Specify only the fields that should change in this scene. Each publication
 lists one export. The references below illustrate three separate publications.
@@ -1506,7 +1506,7 @@ export define Surf water {
   size 40 40
   amplitude .04
 }
-export define Mist clouds {
+export define Mist volume {
   type cumulus
 }
 particles Spray {
@@ -1514,7 +1514,8 @@ particles Spray {
 }
 water Surf {
 }
-clouds Mist {
+sky { sun -.45 .35 -1 }
+volume Mist {
 }
 ```
 
@@ -1529,7 +1530,8 @@ particles Fountain {
 water Sea {
   amplitude .02
 }
-clouds Overcast {
+sky { sun -.45 .35 -1 }
+volume Overcast {
 }
 ```
 
@@ -1573,10 +1575,9 @@ volume Haze {
 cube
 ```
 
-For a cloud part, keep `clouds` as the keyword. Add `method volumetric`
-inside the exported block to enable depth-aware rendering. Omit this
-line to retain the original sky renderer. See `get_feature` for `clouds`
-and `volume`. Both require a current CLI and View for volumetric rendering.
+For a cloud part, export a `volume` with an explicit cloud type and set
+the sun in the calling scene with `sky`. See `get_feature` for `volume`.
+Existing scenes retain playback of legacy `clouds` blocks.
 
 #### The catalog over HTTP (`partsCatalog`)
 
@@ -1615,7 +1616,7 @@ help name its commands to search and fetch. Such a deployment should answer
 
 `search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"` or
 `"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
-`"particles"`, `"water"`, `"clouds"` or `"volume"`). `search_parts` takes an optional
+`"particles"`, `"water"`, `"volume"` or legacy `"clouds"`). `search_parts` takes an optional
 `kind` to find only one of them, and the subtype is among the words a `query`
 is matched against (`{query: "water", kind: "shader"}`). Parts from
 before have no `shader` and are shapes. `get_part` answers a shader with its
@@ -1651,7 +1652,7 @@ a street and a park made from one such definition.
 A shown model's `publish` lists every export in `parts`, and the shaders among
 them again in `shaderParts`, for the Publish dialog to tell them apart, with
 what each is in `shaderTypes` (`{"Spray": "particles"}`): the dialog says
-materials, particles, water, clouds and volumes by name, and "shader" of an aurora or
+materials, particles, water and volumes by name, and "shader" of an aurora or
 a name it has no type for (a server from before sends none). As with
 any part, updating the work without `part` takes it out of the catalog: saved
 scenes keep the definition they were built with, and its name stays its first

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.51.1
+
+Use volume for new clouds. CLI check accepts archived clouds with --legacy. Existing scenes retain their original rendering.
+
 ## 8.51.0
 
 Add depth-aware volumetric clouds, fog, smoke and steam, reusable volume presets and validated GLSL density functions. Root loops can place many volumes. The renderer culls offscreen boxes, batches overlapping media in screen tiles and shares cloud fields and lighting within a GPU cache budget. Existing background clouds keep their original rendering. Cloud formations adapt Lovis Odin’s MIT-licensed [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df1).

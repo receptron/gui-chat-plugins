@@ -5,8 +5,7 @@ for row in 0 to 9 {
  for col in 0 to 10 {
   define k row * 11 + col
   define span if sin(51.28 * k) < -.58 { 72 } else { if cos(21.91 * k) < .35 { 144 } else { 288 } }
-  clouds {
-   method volumetric
+  volume {
    type cumulus
    position (col - 5) * 218 + 92 * cos(k * 13.36 + sin(row * 37)) 282 + 72 * sin(k * 3.17 + col + row * 12.95) 745 - row * 188 + 72 * cos(k * 19.45 + sin(col * 13))
    size span span * .5 span

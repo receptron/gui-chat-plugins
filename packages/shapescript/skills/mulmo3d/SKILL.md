@@ -81,7 +81,7 @@ For a `terrain { … }` written in the script itself, give the user's own ZIP (`
 
 With imports, the line numbers in errors and warnings count the linked script, where each import line is its part's block: find the place by the `source` text beside the line. `check --json` lists the imported parts as `parts`. Keep the CC BY 4.0 attribution when you deliver. Only exact versions are imported: never `@latest` or a URL.
 
-Without that CLI, use `search_parts` and `get_part`, keep the pinned `import` for MCP, and in a local preview copy replace the import line with `define Alias` followed by a space and the returned `definition`. Use CLI 8.21.0 or later for particles, water and clouds.
+Without that CLI, use `search_parts` and `get_part`, keep the pinned `import` for MCP, and in a local preview copy replace the import line with `define Alias` followed by a space and the returned `definition`. Use CLI 8.51.0 or later for volumes.
 
 **Generators (ジェネレーター, 街並み).** With CLI 8.29.0 or later, a generator is a shape made from named inputs: `search --kind generator` finds one, and `fetch` lists its `inputs` (name, type and default) in place of `options`. Import it and call it as any part, setting only the inputs to change. It may be called in a `for` loop or a `scatter`:
 
@@ -98,7 +98,7 @@ for lot in 0 to 9 {
 
 To offer one, write `export define Building generator { ... }` with at least one `option` (up to 32). Each default is a constant number, a vector of two to four numbers, or text, written from numbers and the options above it. Feed a `variant` input to `seed` inside the block so each call can differ and still repeat. See `examples/world/blocks.shape` in the package.
 
-For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water, cloud and volume effects use `water Alias {}`, `clouds Alias {}` and `volume Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
+For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and volume effects use `water Alias {}` and `volume Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
 **Surface (8.34.0+).** Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`
 with a direct `return Surface(base, 0.0, vec3(0.0), .35, .8, 1.0);`.
@@ -541,16 +541,14 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 
 With CLI 8.32+, use `accept elevation > 0` and `scaleBy 1 + abs(site.x)` on separate lines inside `scatter`. Both read local `site`, `siteNormal`, `elevation`, `slopeDegrees` and zero-based `siteId`. Rejected candidates leave gaps.
 
-**Nature.** Start from built-ins: `sky`, `clouds`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
+**Nature.** Start from built-ins: `sky`, `volume`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
 
-**Volumetric atmosphere (8.51.0+).** For distant background clouds keep `clouds`
-with `cumulus`, `cirrus` or `cirrocumulus`. To fly through clouds or have a
-building pierce the cloud base, use this root block and set the sun with `sky`.
+**Volumetric atmosphere (8.51.0+).** Use `volume` with an explicit cloud type and set the sun with `sky`.
+The old `clouds` keyword is for playback only.
 
 ```shapescript
 sky { sun -.45 .35 -1 }
-clouds {
- method volumetric
+volume {
  type cumulonimbus
  position 0 12 -8
  size 50 24 40
@@ -570,7 +568,7 @@ clouds {
 
 Types are `cumulus`, `cumulonimbus`, `cirrus`, `lenticular`, `mammatus`,
 `stratocumulus`, `supercell` and `sea` (cloud sea). For local mist or plumes
-use `volume` without `method`. It also takes `fog`, `smoke` and `steam`.
+choose `fog` (default), `smoke` or `steam`.
 
 ```shapescript
 export define MorningMist volume {

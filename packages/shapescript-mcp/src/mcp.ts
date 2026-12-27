@@ -220,7 +220,7 @@ const keeps = (env: Env): boolean => sharingOf(env) !== null;
 const shares = (env: Env): boolean => keeps(env) && signsIn(env);
 
 /** This package's version: what a host is told, and part of the view's name. */
-export const SERVER_VERSION = "0.37.1";
+export const SERVER_VERSION = "0.37.2";
 
 /** What a deployment gives the server (and the site around it: `site`). */
 export type McpEnv = Env & {
@@ -1534,6 +1534,7 @@ async function build(
    *  sent (to say which the script did not use). */
   more: {
     fontFetch?: FontFetch | undefined;
+    authoring?: boolean;
     glb?: McpEnv["glb"];
     expanded?: boolean;
     remote?: TextureAssets | undefined;
@@ -1555,7 +1556,7 @@ async function build(
   let group: Object3D;
   const ani = standIn();
   try {
-    nodes = parseShapeScript(script);
+    nodes = parseShapeScript(script, { authoring: !!more.authoring });
     const model = more.glb && (await loadModelAsset(more.glb.bytes, false));
     let usedModel = false;
     fonts = await loadFonts(script, more.fontFetch);
@@ -1988,6 +1989,7 @@ async function share(
   const maps = { assets };
   const bundle = Object.keys(assets).some((name) => name !== "texture.png");
   const built = await build(given.script, withPictures(env, maps), undefined, {
+    authoring: true,
     fontFetch: env.fontFetch,
     glb: env.glb,
     expanded: !!source && source !== given.script,
@@ -3380,6 +3382,7 @@ async function frames(
   const buildHere = () =>
     build(script, assets, undefined, {
       fontFetch: env.fontFetch,
+      authoring: args.draft === undefined,
       glb: env.glb,
     });
   // A script with no pictures and no model is read and not built: the
@@ -3389,7 +3392,11 @@ async function frames(
   if (alone) {
     const source = sourceOf(script);
     if (!source.ok) return doesNotBuild(source.error);
-    const read = await readForRenderer(source.script, env.fontFetch);
+    const read = await readForRenderer(
+      source.script,
+      env.fontFetch,
+      args.draft === undefined,
+    );
     if (!read.ok) return doesNotBuild(read.error);
     scene = { fonts: read.fonts, textures: named<TextureAssetJson | null>() };
   } else {
@@ -3552,6 +3559,7 @@ async function check(
     withPictures(env, sent),
     args.time,
     {
+      authoring: true,
       fontFetch: env.fontFetch,
       glb: env.glb,
       expanded: !!source && source !== args.script,
@@ -3670,7 +3678,7 @@ async function spoken(
     previewSpeech(args.script as string, asked.lines),
     assets,
     args.time,
-    { fontFetch: env.fontFetch, glb: env.glb },
+    { authoring: true, fontFetch: env.fontFetch, glb: env.glb },
   );
   if (!checked.ok)
     return refused(
@@ -3800,6 +3808,7 @@ function namesFile(parsed: unknown): boolean {
 function readPresentation(
   script: unknown,
   asked: unknown,
+  authoring: boolean,
   expanded = false,
 ):
   | { ok: true; alone: boolean; time?: number }
@@ -3808,7 +3817,7 @@ function readPresentation(
   if (!read.ok) return read;
   let alone: boolean;
   try {
-    alone = !namesFile(parseShapeScript(read.script));
+    alone = !namesFile(parseShapeScript(read.script, { authoring }));
   } catch (cause) {
     return { ok: false, error: diagnosed(cause, "PARSE_ERROR", read.script) };
   }
@@ -3855,6 +3864,7 @@ async function present(
     ? readPresentation(
         calling.stream?.script ?? args.script,
         args.time,
+        args.draft === undefined,
         !!source && source !== args.script,
       )
     : undefined;
@@ -3870,6 +3880,7 @@ async function present(
   const built = alone
     ? undefined
     : await build(script, assets, args.time, {
+        authoring: args.draft === undefined,
         fontFetch: env.fontFetch,
         glb: env.glb,
         expanded: !!source && source !== args.script,

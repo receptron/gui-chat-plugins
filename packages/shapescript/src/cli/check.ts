@@ -128,9 +128,10 @@ export function buildScene(
   parsed?: () => void,
   textures?: TextureAssets,
   terrain?: Survey,
+  authoring = false,
 ): THREE.Group {
   try {
-    const ast = parseShapeScript(script);
+    const ast = parseShapeScript(script, { authoring });
     parsed?.();
     return astToThreeJS(ast, {
       drawTextures: false,
@@ -194,11 +195,12 @@ export function checkScript(
   fonts?: FontFaces,
   textures?: TextureAssets,
   terrain?: Survey,
+  authoring = true,
 ): CheckResult {
   const before = heldBytes();
   let model: THREE.Group;
   try {
-    model = buildScene(script, fonts, undefined, textures, terrain);
+    model = buildScene(script, fonts, undefined, textures, terrain, authoring);
   } catch (error) {
     if (error instanceof ScriptError) return error.failed;
     throw error;

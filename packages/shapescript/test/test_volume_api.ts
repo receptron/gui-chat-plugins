@@ -135,3 +135,23 @@ it("rejects malformed fields and unsafe GLSL", () => {
   ])
     assert.throws(() => build(`volume { glsl "${bad}" }`), /volume/);
 });
+
+it("restricts actual clouds blocks to playback, including presets", () => {
+  for (const source of [
+    "clouds { type cumulus }",
+    "clouds { method volumetric\n type sea }",
+    "export define Mist clouds { type cumulus }",
+  ]) {
+    assert.doesNotThrow(() => parseShapeScript(source));
+    assert.throws(
+      () => parseShapeScript("// archive\n" + source, { authoring: true }),
+      /line 2.*clouds.*volume/,
+    );
+  }
+  assert.doesNotThrow(() =>
+    parseShapeScript(
+      '// clouds {}\ntext { "clouds {}" }\nvolume { type cumulus }',
+      { authoring: true },
+    ),
+  );
+});
