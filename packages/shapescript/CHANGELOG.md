@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.53.0
+
+Custom volume density functions can use normalized coordinates, volume size, seed and six noise helpers. Keep the original three-argument densityAt form for existing presets.
+
 ## 8.52.0
 
 Add reusable optical surfaces with independent planar reflection, refraction, depth absorption, waves and seeded rain impacts. Existing water scenes retain their rendering.

@@ -5141,19 +5141,60 @@ volume Bands { size 12 4 12 }
 by `-wind * time`. `params` defaults to four zeros. `time` is in seconds.
 The renderer clamps the returned density multiplier to 0–32, ignores
 non-finite values and fades the box edges. The function replaces the preset
-density and its noise, motion and seed controls. It uses the same restricted
-expression language as `shade` (16 locals, 512 tokens, 2048 characters).
-No loops, texture access, derivatives or extra functions. Keep it short since
-it runs at every sample. Custom fields use analytic lighting and do not get
-the built-in cloud shadow cache.
+density. It uses the same restricted expression language as `shade` (16
+locals, 512 tokens, 2048 characters). No loops, texture access, derivatives
+or extra function definitions.
+
+**Seeded density and cloud lighting (8.53.0+).** The six-argument form adds
+the normalized position `uvw = p / size + .5`, full box dimensions `size` and
+the volume's integer `seed` as a float. Wind shifts both coordinates, so
+`uvw` can drift outside 0–1. Use `p` for a fixed physical feature size and
+`uvw` to stretch a formation to fit. Use the seed in your expression to
+vary the pattern. Here the four parameters set frequency, lower and upper
+density thresholds (keep them in increasing order) and a density bias.
+
+```shapescript
+export define SunlitPuffs volume {
+ type cumulus
+ density .35
+ wind .12 0 0
+ params 4 .38 .62 0
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+   vec3 q = uvw * params.x + vec3(.17, .23, .31) * seed;
+   float shape = 1.0 - 2.0 * length(uvw - .5);
+   float field = shape + fbm(q) - .5 + params.w;
+   return smoothstep(params.y, params.z, field);
+ }"
+}
+sky { sun -.45 .35 -1 }
+volume SunlitPuffs {
+ size 28 14 24
+ seed 42
+}
+```
+
+Both signatures accept the following functions of one `vec3`. For soft
+detail try `noise3D` or multi-scale `fbm`. For cells, ridges or turbulent
+detail use `worley3D`, `ridgeNoise` or `turbulence`. Each returns a float
+in 0–1. `curlNoise` returns a signed `vec3` for warping coordinates,
+for example `fbm(q + .1 * curlNoise(q))`.
+
+Use the six-argument form with a cloud type for cached solar self-shadowing.
+Extinction still uses scene units, so reduce `density` when enlarging the
+box to keep a similar optical depth. For static clouds, set `wind 0 0 0`
+explicitly and omit `time` from the result so the renderer can reuse lighting.
+Both wind and direct time dependence can require cache updates as the scene
+advances. The default `fog` uses direct evaluation at each ray sample, so keep
+its function short.
 
 **Many volumes.** A root-level `for` loop can position volumes in world space.
 Each volume counts toward the usual scene node budget. The renderer culls
 boxes outside the camera frustum, selects cloud detail by projected size
 and groups visible boxes into 192-pixel tiles. Each pass integrates up to
-six volumes together. More than six overlapping boxes need multiple passes
-with approximate depth ordering between batches. Check dense overlaps from
-the camera angles used in the shot.
+twelve volumes together on WebGL 2 with 16 texture units. Above six, built-in
+clouds sample density at the lighting grid resolution. More than twelve
+overlapping boxes need multiple passes with approximate depth ordering
+between batches. Check dense overlaps from the camera angles used in the shot.
 
 The cloud cache has a 32 or 64 MiB budget based on the GPU’s maximum texture
 size. Repeat cloud types, seeds, proportions and density to encourage reuse

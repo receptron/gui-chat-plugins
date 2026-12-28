@@ -32,8 +32,8 @@ it("culls outside the frustum, preserves the near plane and reduces distant grid
     ],
   );
   assert.equal(distant.quality, "cinematic");
-  assert.equal(batchSize(16), 6);
-  assert.equal(batchSize(12), 4);
+  assert.equal(batchSize(16), 12);
+  assert.equal(batchSize(12), 9);
 });
 it("covers odd sized targets without gaps or duplicate visits and skips unrelated tiles", () => {
   const entries = visibleVolumes(

@@ -79,6 +79,16 @@ const BUILTINS = new Map<string, Builtin>([
   ["cross", [2, 0, 2]],
 ]);
 
+// Density helpers take one vec3 position and mix all three coordinates.
+const DENSITY_HELPERS = new Map([
+  ["noise3D", 1],
+  ["worley3D", 1],
+  ["fbm", 1],
+  ["ridgeNoise", 1],
+  ["turbulence", 1],
+  ["curlNoise", 3],
+]);
+
 // Words a local can not be called. Locals are renamed, so this is for the
 // author (a clear error), not for safety.
 const RESERVED =
@@ -287,6 +297,15 @@ export const growUsesTime = (source: string): boolean =>
 
 export const normalizeDensity = (source: string): string =>
   read(source, "densityAt")[0];
+/** Select the call signature and invalidate cached fields only for time-dependent results. */
+export function densityInfo(source: string): {
+  extended: boolean;
+  dynamic: boolean;
+} {
+  const [, info] = read(source, "densityAt");
+  return { extended: info.arity === 6, dynamic: info.time };
+}
+
 export const normalizeDeform = (source: string): string =>
   read(source, "deform")[0];
 export const deformUsesTime = (source: string): boolean =>
@@ -347,6 +366,13 @@ function read(
     });
     expect(")");
     const text = `${token}(${args.map((each) => each[1]).join(", ")})`;
+    const helper = density && DENSITY_HELPERS.get(token);
+    if (helper) {
+      const input = args[0];
+      if (args.length !== 1 || !input || input[0] !== 3)
+        return fail(`${token} expects one vec3 position`);
+      return [helper, text, 3, whole(input[3], helper)];
+    }
     const type = callType(token, args);
     return [type, text, 3, callNormal(token, type, args)];
   };
@@ -419,12 +445,21 @@ function read(
     names.set("root", [3, "root", 3, 0]);
   }
   tokenize(prefix).forEach(expect);
+  const extendedDensity =
+    density && peek() === "," && tokens[at + 1] === "vec3";
+  if (extendedDensity) {
+    tokenize(", vec3 uvw, vec3 size").forEach(expect);
+    names.set("uvw", [3, "uvw", 3, 0]);
+    names.set("size", [3, "size", 3, 0]);
+  }
   // And whether it takes the material's four numbers and the scene's time:
   // both or neither. In the three-argument form the two words name nothing,
   // so a local may have them, as before.
   let arity: GlslInfo["arity"] = peek() === "," ? 5 : 3;
   if (density && arity !== 5)
-    fail("densityAt needs vec3 p, vec4 params, float time");
+    fail(
+      "densityAt needs (vec3 p, vec4 params, float time) or (vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed)",
+    );
   if (deform && arity !== 5) fail("deform needs six arguments");
   if (grow && arity !== 5) fail("grow needs six arguments");
   if (surface && arity !== 5)
@@ -436,7 +471,7 @@ function read(
     ", vec4 params , float time".split(" ").forEach(expect);
     names.set("params", [4, "params", 3, 15 << PARAMS]);
     names.set("time", [1, "time", 3, 1 << TIME]);
-    if (deform) {
+    if (deform || extendedDensity) {
       ", float seed".split(" ").forEach(expect);
       names.set("seed", [1, "seed", 3, 0]);
       arity = 6;
@@ -451,12 +486,13 @@ function read(
     }
   }
   ") {".split(" ").forEach(expect);
+  if (density && !extendedDensity) arity = 3;
   const inputs = names.size;
   const head =
-    arity < 5
-      ? ""
-      : ", vec4 params, float time" +
-        (arity === 6 && !deform ? ", float layer" : "");
+    (extendedDensity ? ", vec3 uvw, vec3 size" : "") +
+    (names.has("params") ? ", vec4 params, float time" : "") +
+    (names.has("layer") ? ", float layer" : "") +
+    (names.has("seed") ? ", float seed" : "");
   const body: string[] = [];
   let info: GlslInfo;
   let heightHeld = false;
@@ -557,7 +593,7 @@ function read(
   expect("}");
   if (at < tokens.length) fail(`unexpected ${show(tokens[at])} after "}"`);
 
-  const text = `${prefix}${head}${deform || grow ? ", float seed" : ""}) { ${body.join(" ")} }`;
+  const text = `${prefix}${head}) { ${body.join(" ")} }`;
   if (text.length > MAX_GLSL_SOURCE) {
     return fail(`longer than ${MAX_GLSL_SOURCE} characters`);
   }

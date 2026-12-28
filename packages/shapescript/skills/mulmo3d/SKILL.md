@@ -81,7 +81,7 @@ For a `terrain { … }` written in the script itself, give the user's own ZIP (`
 
 With imports, the line numbers in errors and warnings count the linked script, where each import line is its part's block: find the place by the `source` text beside the line. `check --json` lists the imported parts as `parts`. Keep the CC BY 4.0 attribution when you deliver. Only exact versions are imported: never `@latest` or a URL.
 
-Without that CLI, use `search_parts` and `get_part`, keep the pinned `import` for MCP, and in a local preview copy replace the import line with `define Alias` followed by a space and the returned `definition`. Use CLI 8.51.0 or later for volumes.
+Without that CLI, use `search_parts` and `get_part`, keep the pinned `import` for MCP, and in a local preview copy replace the import line with `define Alias` followed by a space and the returned `definition`. Use CLI 8.51.0 or later for volumes and 8.53.0 or later for six-argument density functions or volume noise helpers.
 
 **Generators (ジェネレーター, 街並み).** With CLI 8.29.0 or later, a generator is a shape made from named inputs: `search --kind generator` finds one, and `fetch` lists its `inputs` (name, type and default) in place of `options`. Import it and call it as any part, setting only the inputs to change. It may be called in a `for` loop or a `scatter`:
 
@@ -620,7 +620,7 @@ frame inside the box. Set duration to cover the shot (default 12 seconds).
 Use root-level `for` loops for many volumes. Keep boxes tight and reuse cloud
 seeds and proportions to save memory. The renderer culls offscreen boxes and
 adapts detail to projected size. Depth ordering across batches is approximate
-when more than six volumes overlap. Start with
+when more than twelve volumes overlap. Start with
 `low` (25% per axis, 32 steps) or `medium` (50%, 64). Try `high` (75%, 96)
 or `cinematic` (100%, 192) for final frames.
 
@@ -638,8 +638,41 @@ volume {
 
 `p` is relative to the box centre in scene units minus `wind * time`.
 Use the restricted `shade` expression subset. No textures, loops, derivatives
-or other functions. Each ray evaluates this many times. Built-in noise,
-seed controls and cached cloud shadows do not apply to a custom field.
+or extra function definitions. Default `fog` evaluates the field directly.
+
+**Custom cloud lighting (8.53.0+).** Choose a cloud type and the following
+signature for cached self-shadowing. Wind and direct `time` dependence
+can both require cache updates as the scene advances. For static clouds,
+set `wind 0 0 0` and omit `time` from the result to reuse lighting.
+Density is per scene unit. Lower it for large clouds. Use `uvw = p / size + .5`
+for normalized detail (wind may shift it outside 0–1). Use the seed in the
+expression to vary the pattern. Here `params` sets frequency, lower and upper
+thresholds and bias.
+
+```shapescript
+export define SunlitPuffs volume {
+ type cumulus
+ density .35
+ wind .12 0 0
+ params 4 .38 .62 0
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+   vec3 q = uvw * params.x + vec3(.17, .23, .31) * seed;
+   float shape = 1.0 - 2.0 * length(uvw - .5);
+   float field = shape + fbm(q) - .5 + params.w;
+   return smoothstep(params.y, params.z, field);
+ }"
+}
+sky { sun -.45 .35 -1 }
+volume SunlitPuffs {
+ size 28 14 24
+ seed 42
+}
+```
+
+Both density signatures accept `noise3D`, `worley3D`, `fbm`, `ridgeNoise`
+and `turbulence` (one `vec3` to a float in 0–1). Warp coordinates with
+`curlNoise` (one `vec3` to a signed `vec3`).
+
 Cloud techniques adapted from [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df1)
 by Lovis Odin (MIT).
 
