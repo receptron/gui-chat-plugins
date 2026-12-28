@@ -28,6 +28,7 @@ export interface Messages {
   /** Hint beside "USDZ" in the Download menu: what the format is for. */
   downloadUsdz: string;
   /** Hint beside "GLB" (binary glTF) in the Download menu. */
+  downloadBaked: string;
   downloadGlb: string;
   /** Hint beside "STL" in the Download menu. */
   downloadStl: string;

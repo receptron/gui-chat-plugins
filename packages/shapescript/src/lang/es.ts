@@ -19,6 +19,7 @@ const es: Messages = {
   saveError: "Error al guardar:",
   download: "Descargar",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "Incrustar color GLSL (512²)",
   downloadGlb: "Web y motores de juego",
   downloadStl: "Impresión 3D",
   downloadAnimated: "Con todo el movimiento, para reproducir",

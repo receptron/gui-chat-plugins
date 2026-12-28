@@ -19,6 +19,7 @@ const ptBR: Messages = {
   saveError: "Falha ao salvar:",
   download: "Baixar",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "Incorporar cor GLSL (512²)",
   downloadGlb: "Web e motores de jogos",
   downloadStl: "Impressão 3D",
   downloadAnimated: "Com todo o movimento, para reproduzir",

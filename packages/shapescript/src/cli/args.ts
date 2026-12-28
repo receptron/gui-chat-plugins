@@ -145,7 +145,7 @@ Usage:
   mulmo3d optimize scene.shape -o smaller.shape
   mulmo3d production init scene.shape shot.json [--note TEXT]
   mulmo3d production checkpoint [additional.shape] [--note TEXT]
-  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR] [--handoffs]
+  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR] [--handoffs [--completed log.json]]
   mulmo3d production status
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}

@@ -97,9 +97,7 @@ export function linear(v: number) {
   v /= 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 }
-export function srgb(v: number) {
-  return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
-}
+export { srgb } from "../export/srgb";
 
 function stats({ width: w, height: h, rgb }: Picture) {
   const mean = [0, 0, 0],

@@ -341,6 +341,7 @@ import {
   USDZ_EXTENSION,
   USDZ_MIME_TYPE,
 } from "../export/usdz";
+import { canBakeColour } from "../export/bakePlan";
 import { shapeScriptToGlb, GLB_EXTENSION, GLB_MIME_TYPE } from "../export/glb";
 import { shapeScriptToStl, STL_EXTENSION, STL_MIME_TYPE } from "../export/stl";
 import type { Messages } from "../lang/messages";
@@ -454,6 +455,7 @@ interface DownloadFormat {
   /** The file plays the model's whole motion: offered only for a model that
    *  moves, and only this item asks for it. */
   animated?: true;
+  baked?: true;
   /** The model's captions: offered only for a model that speaks. */
   captions?: true;
 }
@@ -477,6 +479,24 @@ const DOWNLOAD_FORMATS: readonly DownloadFormat[] = [
     extension: GLB_EXTENSION,
     mimeType: GLB_MIME_TYPE,
     serialise: shapeScriptToGlb,
+  },
+  {
+    name: "USDZ + PNG",
+    label: "downloadBaked",
+    testId: "usdz-baked",
+    extension: USDZ_EXTENSION,
+    mimeType: USDZ_MIME_TYPE,
+    baked: true,
+    serialise: (script) => shapeScriptToUsdz(script, { bakeTextureSize: 512 }),
+  },
+  {
+    name: "GLB + PNG",
+    label: "downloadBaked",
+    testId: "glb-baked",
+    extension: GLB_EXTENSION,
+    mimeType: GLB_MIME_TYPE,
+    baked: true,
+    serialise: (script) => shapeScriptToGlb(script, { bakeTextureSize: 512 }),
   },
   {
     name: "STL",
@@ -515,11 +535,19 @@ const DOWNLOAD_FORMATS: readonly DownloadFormat[] = [
   },
 ];
 
-/** The menu's items for the model drawn: a model that stands still is
- *  offered what it always was. */
+// Inspect the model only while the download menu is open.
+const offersBake = computed(
+  () =>
+    downloadMenuOpen.value &&
+    modelReport.value &&
+    playbackDuration.value === 0 &&
+    sceneObjects.length === 1 &&
+    sceneObjects.every(({ source }) => canBakeColour(source, 512)),
+);
 const downloadFormats = computed(() =>
   DOWNLOAD_FORMATS.filter(
     (format) =>
+      (!format.baked || offersBake.value) &&
       (!format.animated || playbackDuration.value > 0) &&
       (!format.captions || modelDialogue.value !== null),
   ),

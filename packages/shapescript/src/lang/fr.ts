@@ -19,6 +19,7 @@ const fr: Messages = {
   saveError: "Échec de l'enregistrement :",
   download: "Télécharger",
   downloadUsdz: "AR Quick Look",
+  downloadBaked: "Intégrer la couleur GLSL (512²)",
   downloadGlb: "Web et moteurs de jeu",
   downloadStl: "Impression 3D",
   downloadAnimated: "Avec tout le mouvement, à lire",
