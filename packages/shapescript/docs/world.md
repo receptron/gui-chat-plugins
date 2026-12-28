@@ -29,9 +29,10 @@ mulmo3d world corner.json --placements lots.json --terrain survey.zip --html cor
 
 The first walk turns north along the west side of the building, then east to T. The last command adds your own Mulmo3D terrain ZIP. Both flags work independently. Repeat them when resuming with `--state`.
 
-- With `--terrain`, omit `rise` and `heights`. Cell centres must lie within the survey, in metres east and south of its centre. The planner uses registered elevation and treats surface code 9 as water. Mark a crossing with `=` to keep it walkable. The same step limit applies across the bridge. Narrow obstacles between samples can be missed.
+- With `--terrain`, omit `rise` and `heights`. Cell centres must lie within the survey, in metres east and south of its centre. The planner checks every surface pixel crossed along the line between adjacent cell centres. Surface code 9 blocks the walk unless either endpoint is a bridge (`=`). A bridge still has to meet the step limit. This limit applies to the difference between the highest and lowest registered elevations anywhere along the segment, including peaks and dips between cells. Checks follow the centre line only. The viewer still draws schematic cells and moves linearly between centre heights.
+- Terrain planning allows up to 1,000,000 split points across the map, counting both endpoints per checked edge and internal elevation and surface grid crossings. Crop the map or reduce survey resolution if planning exceeds that limit.
 - With `--placements`, supply a [field scatter JSON report](fields.md) of up to 8 MiB and 4096 placements. Each building uses its measured `bounds` from `--verify` when available, otherwise its centred width and depth. Other scatter placements use their position and size. Any positive overlap in XZ marks a cell X, even on a bridge. Height clearance is ignored. External parts appear as schematic buildings and cannot be felled.
-- A placement or surveyed water covering S or T fails planning. The save key includes the origin, effective cell symbols and sampled heights. Changes to geometry that leave those values unchanged preserve the same grid.
+- A placement or surveyed water covering S or T fails planning. The save key includes the origin, effective cell symbols, centre heights and blocked survey edges. Changes to geometry that leave those values unchanged preserve the same grid.
 
 ## Check clearance between cells
 
@@ -49,6 +50,6 @@ For a map with `{"map":["ST",".."]}`, save the following thin wall as `mesh.json
 }
 ```
 
-Supply static obstacle faces in XYZ metres using the same coordinates as placements and the same elevation datum as the map. Leave out walkable ground. Contact counts as a collision. The planner tests each candidate face against a box enclosing the whole step of a 0.7 m square, 1.85 m tall walker. On slopes the box spans from the lower foot level to the higher head level, so it can reject tight clearances. Faces are double-sided surfaces. Closed volumes have no interior test.
+Supply static obstacle faces in XYZ metres using the same coordinates as placements and the same elevation datum as the map. Leave out walkable ground. Contact counts as a collision. The walker occupies an upright box with a 0.7 m square footprint and a height of 1.85 m. The planner checks the entire linear movement between cell centres. On slopes it checks when the moving box overlaps each face, so ceilings can follow the incline. Faces are double-sided surfaces. Closed volumes have no interior test.
 
 The file can contain 1–20,000 nondegenerate triangles up to 8 MiB total. Each vertex must be within 1,000,000 m of the map origin at elevation zero. If the expanded triangle bounds cover more than 500,000 candidate cell visits in total, planning stops. Crop the mesh to the walk area or subdivide long diagonal faces. The viewer and save validation reuse the same blocked edges. Changing the triangle list invalidates the save.

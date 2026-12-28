@@ -122,7 +122,8 @@ export interface CliOptions {
   depthRange?: [near: number, far: number];
 }
 
-export const MATERIAL_HELP = `  mulmo3d material lighting normals.png albedo.png lit1.png [lit2.png ...]
+export const MATERIAL_HELP = `  mulmo3d material probe preset.shape samples.json [--name ShaderName]
+  mulmo3d material lighting normals.png albedo.png lit1.png [lit2.png ...]
   mulmo3d material fit reference.png -o preset.shape [--name Fitted]
   mulmo3d material fit reference.png --template preset.shape --range x:0:2,y:-1:1 -o tuned.shape [--name ShaderName] [--reference extra.png ...] [--validate heldout.png]
   mulmo3d material compare reference.png candidate.png
@@ -132,6 +133,7 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 
 Usage:
   mulmo3d check scene.shape [--json]
+  mulmo3d volume-slice scene.shape -o slice.html [--volume 1 --axis z --at .5 --time 0]
   mulmo3d bake scene.shape output.glb|output.usdz   (experimental static colour bake)
   mulmo3d world map.json [--state save.json] [--html walk.html] [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json]
   mulmo3d field scatter blocks.json --verify Tower.shape [--verify Hotel.shape] [--json]

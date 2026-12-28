@@ -1,3 +1,4 @@
+import { Survey } from "../src/shapescript/survey";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -199,4 +200,112 @@ it("caps the number of candidate cells for broad mesh faces", () => {
     () => planWorld({ map }, undefined, undefined, { triangles }),
     /budget exceeded/,
   );
+});
+
+it("checks headroom and footing at the actual position on a sloping walk", () => {
+  for (const south of [false, true]) {
+    const map = south ? ["SX", "TX"] : ["ST", "XX"];
+    const point = (u: number, y: number, v: number) =>
+      south ? [v, y, u] : [u, y, v];
+    for (const rising of [false, true]) {
+      const heights = rising ? [0, 1, 1, 0] : [1, 0, 0, 1];
+      const plan = (x: number, y: number) =>
+        planWorld({ map, heights, step: 1 }, undefined, undefined, {
+          triangles: [[point(x, y, -1), point(x, y, 1), point(x, y + 0.01, 0)]],
+        });
+      const low = rising ? 1 : 3;
+      assert.deepEqual(plan(low, 2.2).path, [0, south ? 2 : 1]);
+      assert.deepEqual(plan(4 - low, 0.5).path, [0, south ? 2 : 1]);
+      assert.throws(() => plan(low, 2.18), /mesh clearance/);
+      assert.throws(() => plan(4 - low, 0.66), /mesh clearance/);
+      assert.throws(() => plan(2, 1), /mesh clearance/);
+    }
+  }
+});
+
+it("routes around subcell survey water and ridges in either direction", () => {
+  const grid = [101, 2, 50, 25, 0, 0.5, 0, 0.25];
+  const terrain = new Survey(new Float32Array(202), new Uint8Array(202), {
+    height: grid,
+    surface: grid,
+    size: [4, 4],
+    datum: 0,
+  });
+  const spec = { map: ["ST", ".."], origin: [-2, -2], density: 1 };
+  const clear = planWorld(spec, terrain);
+  terrain.mask[31] = 9;
+  const wet = planWorld(spec, terrain);
+  assert.deepEqual(wet.path, [0, 2, 3, 1]);
+  assert.deepEqual(neighbors(wet, 1), [3]);
+  assert.throws(
+    () => restoreWalk(wet, restoreWalk(clear, undefined)),
+    /changed map/,
+  );
+  const bridge = { ...spec, map: ["S=", "XT"] };
+  assert.deepEqual(planWorld(bridge, terrain).path, [0, 1, 3]);
+  terrain.mask[31] = 0;
+  terrain.heights[57] = -0.31;
+  assert.deepEqual(planWorld(spec, terrain).path, [0, 2, 3, 1]);
+  assert.throws(() => planWorld(bridge, terrain), /Unreachable/);
+  assert.deepEqual(planWorld({ ...spec, step: 0.32 }, terrain).path, [0, 1]);
+});
+
+it("finds a height peak away from the midpoint on a rotated southward survey edge", () => {
+  // Along S to T, u = v = t and height is 2t - 1.6t². The peak is
+  // 0.625 at t = 0.625, higher than the 0.6 midpoint and both ends.
+  const terrain = new Survey(
+    new Float32Array([0, 1, 1, 0.4]),
+    new Uint8Array(4),
+    {
+      height: [2, 2, 1, 0.25, 0.25, 0, -0.25, 0.25],
+      surface: [2, 2, 0.5, 0.25, 0, 0, 0, 0.1],
+      size: [4, 4],
+      datum: 0,
+    },
+  );
+  const spec = { map: ["SX", "TX"], origin: [-2, -2] };
+  assert.throws(
+    () => planWorld({ ...spec, step: 0.61 }, terrain),
+    /Unreachable/,
+  );
+  assert.deepEqual(planWorld({ ...spec, step: 0.63 }, terrain).path, [0, 2]);
+});
+
+it("limits dense survey boundary checks", () => {
+  const grid = [8192, 2, 4095.5, 2047.75, 0, 0.5, 0, 1 / 380];
+  const terrain = new Survey(new Float32Array(16384), new Uint8Array(16384), {
+    height: grid,
+    surface: grid,
+    size: [4, 380],
+    datum: 0,
+  });
+  assert.throws(
+    () =>
+      planWorld(
+        { map: ["ST", ...Array(95).fill("..")], origin: [-2, -190] },
+        terrain,
+      ),
+    /Terrain sampling budget/,
+  );
+});
+
+it("checks a ceiling parallel to the path across a whole incline", () => {
+  const plan = (offset: number) =>
+    planWorld(
+      { map: ["ST", "XX"], heights: [0, 1, 0, 0], step: 1 },
+      undefined,
+      undefined,
+      {
+        triangles: [
+          [
+            [0, offset, -1],
+            [0, offset, 1],
+            [4, offset + 1, 0],
+          ],
+        ],
+      },
+    );
+  assert.deepEqual(plan(1.94).path, [0, 1]);
+  // At contact, the trailing edge is 0.35 m behind the walker centre.
+  assert.throws(() => plan(1.85 + 0.35 / 4), /mesh clearance/);
 });

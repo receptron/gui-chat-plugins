@@ -61,7 +61,7 @@ function compile(source: string) {
     base = input("base", 3),
     params = input("params", 4),
     time = input("time", 1);
-  input("layer", 1);
+  const layer = input("layer", 1);
   const stock = input("stock", 4);
   function vector(length: number, calc: (i: number) => number) {
     const dst = new Array<number>(length).fill(0);
@@ -134,11 +134,14 @@ function compile(source: string) {
       value = call(op, [value, expression(prec)]);
     }
   }
+  const locals = new Map<string, Vec>();
   while (!eat("return")) {
     take();
     const name = take();
     expect("=");
-    names.set(name, expression());
+    const value = expression();
+    names.set(name, value);
+    locals.set(name, value);
     expect(";");
   }
   const result = expression();
@@ -154,6 +157,8 @@ function compile(source: string) {
     controls: Vec,
     seconds: number,
     block: Vec,
+    trace?: Record<string, Vec>,
+    depth = 0,
   ) => {
     copy(stock, block);
     copy(p, pos);
@@ -161,7 +166,12 @@ function compile(source: string) {
     copy(base, color);
     copy(params, controls);
     time[0] = Math.fround(seconds);
+    layer[0] = Math.fround(depth);
     for (const run of actions) run();
+    if (trace) {
+      for (const [name, value] of locals) trace[name] = value.slice();
+      trace.return = result.slice();
+    }
     const finite = (i: number, fallback = 0) =>
       Number.isFinite(result[i]) ? Number(result[i]) : fallback;
     return {
@@ -187,6 +197,8 @@ export function evaluateShade(
   params: Vec,
   time: number,
   stock: Vec = [],
+  trace?: Record<string, Vec>,
+  layer = 0,
 ) {
   let program = programs.get(source);
   if (!program) {
@@ -195,5 +207,5 @@ export function evaluateShade(
       programs.delete(programs.keys().next().value ?? "");
     programs.set(source, program);
   }
-  return program(p, n, base, params, time, stock);
+  return program(p, n, base, params, time, stock, trace, layer);
 }

@@ -81,3 +81,22 @@ Review each light's `capture` before relying on its direction. Counts describe t
 `ambientOnlyRmse` measures how well a single gain on the known albedo explains the photograph. The CLI flags a weak directional signal if adding the light fails to reduce mean squared error by more than both 2% and 0.000001. Otherwise it flags a large residual if the fitted RMSE exceeds half the ambient-only RMSE. These warnings leave the fit unchanged. Their thresholds are heuristics tested on synthetic images.
 
 For a camera check, lock exposure and white balance, measure the light position relative to the centre of the swatch and record the corresponding unit vector in the normal map's coordinate system. Repeat each shot at lower exposure. Compare the recovered directions against the recorded vector and each other. A large change in direction as clipping decreases warrants another capture even when the residual is small.
+
+### Probe intermediate values
+
+Run `mulmo3d material probe shader.shape samples.json [--name ShaderName]` with 1–256 local samples (64 KiB total).
+
+```json
+[
+  { "p": [0, 0, 0] },
+  {
+    "p": [0.25, 0, 0],
+    "n": [0, 1, 0],
+    "time": 2,
+    "params": [1, 0, 0, 0],
+    "layer": 0.5
+  }
+]
+```
+
+Each scaled local position uses the shader's base colour, default controls, +Z normal and zero time and layer unless overridden. Normals are normalized. The CPU evaluator reports the validated shader with numbered locals, each intermediate vector and the raw return before clamping. Non-finite components appear as null and their vectors are listed under nonFinite. The output field shows the sanitized material values. This tests standalone shader arithmetic only. GPU precision, filtering, derivatives, lighting and tone mapping can differ.

@@ -77,3 +77,25 @@ For a match cut, save the outgoing frame and incoming frame at the same size. To
 Each pair names two distinct shots. The review averages the absolute differences between corresponding RGB channel bytes and divides by 255. Alpha is ignored. A `meanError` at or below `maxMeanError` passes. Set the limit from 0 (exact match) to 1. The report lists the measured error and dimensions or a read or comparison error under `visualPairs`. A failed pair flags both shots and prevents their automatic repair.
 
 Use up to 32 pairs of local, non-interlaced 8-bit RGB or RGBA PNGs with relative `.png` paths under the project. Each image can use up to 8 MiB and 4,194,304 pixels. The review allows 33,554,432 pixels in total, counting repeated images each time. Stills are supplied independently of the scenes. Refresh them after edits or camera repairs. The CLI does not render them or verify which take they came from.
+
+## Render both sides of a cut locally
+
+Add a `renderPairs` array to a copy of the sample plan and run `mulmo3d production review plan.json` with the built CLI. Check local Puppeteer and Chromium availability with `mulmo3d doctor`. Omit `renderPairs` to keep the review browser-free.
+
+```json
+[
+  {
+    "from": "establish",
+    "fromTime": 0,
+    "to": "return",
+    "toTime": 0,
+    "maxMeanError": 0.04
+  }
+]
+```
+
+Use distinct shot IDs and times in seconds from zero through each shot's duration. Use zero for still scenes. Review runs up to eight pairs in order, one frame at a time, with a 60 second timeout per local `render` command. Each command draws at 640 × 360 using the default render settings. Use self-contained scenes. The CLI checks each scene against its contract digest and removes its temporary copies and PNGs after comparison.
+
+The report's `renderPairs` uses the same inclusive RGB threshold as `visualPairs`. Inspect the measured `meanError` on an approved cut before setting a tolerance. Changes in framing, lighting and browser rendering can affect the whole frame. For a small detail use aligned crops with `visualPairs`.
+
+A mismatch or render error fails both shots. Even when the comparison passes, automatic reframing skips shots in `renderPairs` because changing a camera would invalidate the measurement. Review edited takes again to check the new frames.

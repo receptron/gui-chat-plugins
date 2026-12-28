@@ -956,3 +956,4 @@ cube {
 - `material lighting normals.png albedo.png lit.png`
 - Swarm steering: `steer flee 0 0 0 2 3` or `steer guide "Leaders" 2 3`.
 - Only on request, `bake scene.shape new.glb` (vertex colours) or `new.usdz` (64 shades per mesh). Static approximation, no texture baking.
+- 8.62+: use `volume-slice scene.shape -o cloud.html` to inspect cached cloud density and light, or `material probe shader.shape samples.json` for CPU locals with samples like `[{"p":[0,0,0]}]`.

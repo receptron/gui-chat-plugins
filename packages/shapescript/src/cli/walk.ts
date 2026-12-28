@@ -22,6 +22,7 @@ export type World = {
       color: number;
     }[];
   };
+  terrainBlocked?: number[];
   collision?: { positions: number[]; blocked: number[] };
 };
 export function neighbors(w: World, i: number) {
@@ -30,7 +31,10 @@ export function neighbors(w: World, i: number) {
       j >= 0 &&
       j < w.cells.length &&
       (!(k % 2) || Math.floor(i / w.w) === Math.floor(j / w.w)) &&
-      !((w.collision?.blocked[i] ?? 0) & (1 << k)) &&
+      !(
+        ((w.collision?.blocked[i] ?? 0) | (w.terrainBlocked?.[i] ?? 0)) &
+        (1 << k)
+      ) &&
       !["~", "X"].includes(w.cells[j] ?? "") &&
       Math.abs(Number(w.y[i]) - Number(w.y[j])) <= w.step + 1e-9,
   );
