@@ -83,7 +83,7 @@ function validateGeometry(
   pose: PoseAt | undefined;
 } {
   // Nothing is drawn here: the warnings are the same without the pictures.
-  const group = astToThreeJS(parseShapeScript(script), {
+  const group = astToThreeJS(parseShapeScript(script, { authoring: true }), {
     drawTextures: false,
   });
   try {

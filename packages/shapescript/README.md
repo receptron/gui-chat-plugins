@@ -5013,7 +5013,7 @@ its `render_frames` do. Without it the block draws once, as before.
 **Sky and clouds.** A sky fills the WebGL background and appears in water reflections.
 It adds no export geometry. Set `sky { sun -.45 .35 -1 }` to point toward
 the sun. Its elevation controls the sky colour and cloud lighting. Use
-`light` blocks for the objects. Either clouds or a rainbow enables the sky.
+`light` blocks for the objects. A rainbow enables the sky automatically. Add `sky` explicitly for clouds.
 
 ```shapescript
 camera {
@@ -5022,7 +5022,7 @@ camera {
  fov .34
 }
 sky { sun 0 .24 1 }
-clouds {
+volume {
  type cirrus
  position 0 10 -14
  size 40 2 22
@@ -5038,20 +5038,17 @@ rainbow {
 }
 ```
 
-Choose `cumulus` (default, tall billows), `cirrus` (wisps along the wind)
-or `cirrocumulus` (rows of small puffs). Use up to three root cloud layers.
-Each occupies a box with XYZ centre and dimensions. Height sets the scale of
-the details. Wind moves the pattern in scene units per second. Use coverage
-0–1, density 0–3, integer seed −10000 to 10000 and duration .001–300 seconds.
-Keep the boxes behind the subjects since the sky is a background effect.
+Existing scenes can still play `clouds` blocks. For new scenes use `volume`,
+remove any `method volumetric` line and choose the type explicitly. Use
+`type cumulus` for the old default. Volumes default to fog and have no exact
+equivalent of the old `cirrocumulus` pattern.
 
 The primary rainbow (intensity 0–3) arcs about 42 degrees from the direction
 opposite the sun. With a rainbow, the default sun is behind a camera looking
 toward −Z. A positive secondary fraction (0–1) adds a fainter reversed arc.
 
-**Volumetric clouds and mist (8.51.0+).** Keep the background form above for a
-distant sky. To fly into clouds or put a tower partly inside them, opt into
-`method volumetric`. The camera below moves through the front of the cloud box.
+**Volumetric clouds and mist (8.51.0+).** Use a bounded `volume` to fly into
+clouds or put a tower partly inside them. The camera below moves through the front of the cloud box.
 The tower is opaque so each ray stops at its first visible surface.
 
 ```shapescript
@@ -5060,8 +5057,7 @@ camera {
  key 12 position 0 12 0 target 0 14 -8
 }
 sky { sun -.45 .35 -1 }
-clouds {
- method volumetric
+volume {
  type cumulonimbus
  position 0 12 -8
  size 50 24 40
@@ -5084,12 +5080,12 @@ cube {
 }
 ```
 
-Choose `cumulus` (default), `cumulonimbus`, `cirrus`, `lenticular`, `mammatus`,
+Choose `cumulus`, `cumulonimbus`, `cirrus`, `lenticular`, `mammatus`,
 `stratocumulus`, `supercell` or `sea` (a sea of clouds). These formations use
-seeded 3D density fields and cached solar lighting. `clouds` enables the sky.
-The more general root block `volume` can use any of those types or `fog`
-(default), `steam` and `smoke`. It leaves the background to you. Both spellings
-use the renderer’s volume budget and leave the 16 slots for other natural
+seeded 3D density fields and cached solar lighting.
+The same `volume` block also accepts `fog` (default), `steam` and `smoke`.
+Volumes leave the background to you. They use a separate rendering
+budget and leave the 16 slots for other natural
 effects available. Keep boxes tight to reduce overlap. The existing
 `smoke` block and `postprocess` fog retain their separate meanings.
 
@@ -6506,7 +6502,7 @@ answer is one reviewer's judgement of two sheets: report it as theirs.
 
 ### Parts from the command line
 
-Published parts (shapes, and `shader`, `aurora`, `particles`, `water`, `clouds` and `volume` definitions)
+Published parts (shapes, and `shader`, `aurora`, `particles`, `water` and `volume` definitions)
 are found and used from the terminal. A script pins each by its exact version:
 
 ```
@@ -6987,12 +6983,12 @@ a plain `define Wood material { … }` still reads the script's values.
 
 `partDirectives(source).exports` gives each export as
 `{ name, block, shader? }`. `shader` is `"material"`, `"aurora"`, or an effect
-definition's `"particles"`, `"water"`, `"clouds"` or `"volume"` (below), and absent for a
+definition's `"particles"`, `"water"`, `"volume"` or legacy `"clouds"`, and absent for a
 shape. A shader's `block` starts at its keyword (`shader { … }`,
 `material { … }`, `aurora { … }`, `particles glow { … }`), so `linkParts`
 writes `part define Alias shader { … }`.
 
-### Effect definitions: `particles`, `water`, `clouds`, `volume`
+### Effect definitions: `particles`, `water`, `volume`
 
 An effect block's settings can be defined once and used by name. A definition
 says which block it is for, and draws nothing:
@@ -7009,7 +7005,7 @@ export define Surf water {
   size 8 8
   foam 0.4
 }
-export define Mist clouds {
+export define Mist volume {
   type cirrus
   seed 7
 }
@@ -7020,8 +7016,9 @@ particles Spray {
   color 0.3 0.6 1
 }
 water Surf { }
-clouds Mist { }
-clouds Mist {
+sky { sun -.45 .35 -1 }
+volume Mist { }
+volume Mist {
   seed 9
   position 0 12 -20
 }
@@ -7039,8 +7036,7 @@ particles Sparks { position 0 1 0 }
 
 The parser writes each use out as the plain block: the definition's lines, then
 the caller's. There is no new effect in the renderer, so a use takes the fields,
-ranges and limits of the block written in full (64 `particles` blocks, three
-`clouds` blocks, the particle counts), and an error names the line it is on, in
+ranges and limits of the block written in full (64 `particles` blocks, the particle counts), and an error names the line it is on, in
 the definition or in the use.
 
 - A line the caller writes replaces the definition's line of that name:
@@ -7058,7 +7054,7 @@ the definition or in the use.
 What is refused, as a parse error at its line:
 
 - a use under another keyword (`water Spray { }`), a definition's name used as
-  a shape or a value (`Spray { }`), and a `water`, `clouds` or `volume` use of a name
+  a shape or a value (`Spray { }`), and a `water` or `volume` use of a name
   that is not defined above it;
 - a definition whose name is already defined, a line written twice in one
   (other than `burst` and `color`), more than 64 lines, or a `key`;
@@ -7070,7 +7066,7 @@ Nothing outside a definition's braces has a meaning inside them, and a shape
 part's body does not see the script's definitions. The values of a definition
 are read where it is used, so one that is published should keep to numbers and
 the built-in names. Whether its fields are its block's is checked at each use,
-not at the definition. `particles`, `water`, `clouds` and `volume` are not reserved: a
+not at the definition. `particles`, `water` and `volume` are not reserved: a
 script that defines one of the words keeps its own meaning.
 
 `partDirectives` reports `sceneOnly` as before: `particles` and `water` are

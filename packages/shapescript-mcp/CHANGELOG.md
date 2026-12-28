@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.2
+
+Require volume for new cloud scenes and parts. Saved works and drafts still play using their original clouds.
+
 ## 0.37.1
 
 Publish streaming scenes from pinned imports or drafts without copying level textures. Revalidate public dependencies on every open.

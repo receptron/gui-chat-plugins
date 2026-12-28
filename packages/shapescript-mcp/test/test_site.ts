@@ -4383,7 +4383,7 @@ it("refuses a glsl function whose return is not what its head says", async () =>
   assert.deepEqual(await partsIn(env), []);
 });
 
-// Particles, water and clouds as parts: `export define Spray particles glow
+// Particles, water and volumes as parts: `export define Spray particles glow
 // { … }` is published, found and inspected as a shader of its own subtype,
 // and drawn by `particles Alias { … }` from a pinned import, where a line of
 // the caller's takes the place of the definition's. Each here: its block, how
@@ -4409,12 +4409,12 @@ const EFFECTS = [
       "water {\n size 40 40\n speed .6\n position 0 .1 0\n amplitude .02\n}",
   },
   {
-    shader: "clouds",
+    shader: "volume",
     name: "Mist",
-    block: "clouds {\n type cumulus\n size 30 2 20\n}",
+    block: "volume {\n type cumulus\n size 30 2 20\n}",
     usage: "{\n}",
     override: "{\n position 0 9 0\n type cirrus\n}",
-    written: "clouds {\n size 30 2 20\n position 0 9 0\n type cirrus\n}",
+    written: "volume {\n size 30 2 20\n position 0 9 0\n type cirrus\n}",
   },
   {
     shader: "volume",
@@ -4457,8 +4457,84 @@ const sharingAs =
     return call(SHARE_TOOL, { ...said, ...part, ...more });
   };
 
+it("refuses new clouds in checks, presentations, shares and draft edits", async () => {
+  const alice = await member();
+  const me = callsAs(alice);
+  const share = sharingAs(me);
+  const source = "// clouds { }\nvolume { type cumulus }\n" + FLOOR;
+  const base = fine(await me(PRESENT_TOOL, { title: "Sky", script: source }));
+  const draft = String(base.structuredContent?.draft);
+  for (const script of [
+    "clouds { type cirrocumulus }\n" + FLOOR,
+    "clouds {\n method volumetric\n type supercell\n}\n" + FLOOR,
+    effectScene("Veil", "clouds { type cumulus }", "{}"),
+  ]) {
+    for (const result of [
+      await me(CHECK_TOOL, { script }),
+      await me(PRESENT_TOOL, { title: "Sky", script }),
+      await share(script),
+      await me(EDIT_DRAFT_TOOL, {
+        draft,
+        edits: [{ old: source, new: script }],
+      }),
+    ]) {
+      assert.ok(
+        result.isError || result.structuredContent?.ok === false,
+        wordsOf(result),
+      );
+      assert.match(wordsOf(result), /clouds/i);
+      assert.match(wordsOf(result), /volume/i);
+    }
+  }
+});
+
+it("replays existing clouds in drafts and saved works", async () => {
+  const alice = await member();
+  const me = callsAs(alice);
+  const base = fine(await me(PRESENT_TOOL, { title: "Sky", script: FLOOR }));
+  const draft = String(base.structuredContent?.draft);
+  const saved = fine(await sharingAs(me)(FLOOR));
+  const id = String(saved.structuredContent?.id);
+  const legacy = "clouds { type cirrocumulus }\n" + FLOOR;
+  // Restore records written before the authoring restriction.
+  alice.db.raw
+    .prepare("UPDATE drafts SET script=? WHERE id=?")
+    .run(legacy, draft);
+  alice.db.raw.prepare("UPDATE works SET script=? WHERE id=?").run(legacy, id);
+  assert.equal(builtOf(fine(await me(PRESENT_TOOL, { draft }))), legacy);
+  assert.equal(builtOf(fine(await me(SHOW_TOOL, { shape: id }))), legacy);
+  assert.equal((await pageOf(alice.env, saved)).script, legacy);
+});
+
+it("keeps pinned clouds parts readable but refuses new uses", async () => {
+  const alice = await member();
+  const me = callsAs(alice);
+  const made = fine(
+    await sharingAs(me)(
+      effectScene("Veil", "volume { type cumulus }", "{}"),
+      "Veil",
+    ),
+  );
+  const ref = made.structuredContent?.partRef;
+  const block = "clouds { type cumulus }";
+  const script = `import "${ref}" as Sky\nclouds Sky {}\n${FLOOR}`;
+  alice.db.raw
+    .prepare(
+      "UPDATE part_versions SET data=json_set(data,'$.shader','clouds','$.block',?)",
+    )
+    .run(block);
+  assert.equal(
+    fine(await me("get_part", { ref })).structuredContent?.shader,
+    "clouds",
+  );
+  const rejected = await me(PRESENT_TOOL, { title: "Sky", script });
+  assert.equal(rejected.isError, true);
+  assert.match(wordsOf(rejected), /clouds/i);
+  assert.match(wordsOf(rejected), /volume/i);
+});
+
 for (const { shader, name, block, usage, override, written } of EFFECTS)
-  it(`publishes ${shader}, finds it and keeps a pinned import under another name with lines of its own`, async () => {
+  it(`publishes ${shader} ${name}, finds it and keeps a pinned import under another name with lines of its own`, async () => {
     const alice = await member();
     const me = callsAs(alice),
       bob = callsAs(await member(BOB, alice.db));
@@ -4505,7 +4581,7 @@ for (const { shader, name, block, usage, override, written } of EFFECTS)
     // A version that is not there, and a name used as what it is not.
     for (const wrong of [
       consumer.replace("@1.0", "@9.0"),
-      consumer.replace(shader, shader === "water" ? "clouds" : "water"),
+      consumer.replace(shader, shader === "water" ? "volume" : "water"),
       consumer.replace(`${shader} Other ${override}`, "Other"),
     ]) {
       const checked = await bob(CHECK_TOOL, { script: wrong });
@@ -4527,8 +4603,7 @@ it("publishes volumetric clouds and rejects unsafe density functions in standalo
   const alice = await member();
   const me = callsAs(alice);
   const share = sharingAs(me);
-  const storm =
-    "clouds {\n method volumetric\n type supercell\n quality high\n}";
+  const storm = "volume {\n type supercell\n quality high\n}";
   const made = fine(await share(effectScene("Storm", storm, "{}"), "Storm"));
   const ref = made.structuredContent?.partRef;
   const info = fine(await me("get_part", { ref })).structuredContent;
@@ -4537,7 +4612,7 @@ it("publishes volumetric clouds and rejects unsafe density functions in standalo
   const placed = fine(
     await me(PRESENT_TOOL, {
       title: "Storm",
-      script: `import "${ref}" as Front\nclouds Front {\n quality low\n}\n${FLOOR}`,
+      script: `import "${ref}" as Front\nvolume Front {\n quality low\n}\n${FLOOR}`,
     }),
   );
   assert.deepEqual(
@@ -4564,7 +4639,7 @@ it("marks volume and opt-in volumetric clouds as 8.51 parts", () => {
   assert.equal(partNeeds("clouds { type cumulus }"), undefined);
 });
 
-it("refuses particles, water, clouds or volumes that do not stand alone, whether a use hides it or not", async () => {
+it("refuses particles, water or volumes that do not stand alone, whether a use hides it or not", async () => {
   const alice = await member();
   const sharing = sharingAs(callsAs(alice));
   const refused = async (script: string, why = /./) => {

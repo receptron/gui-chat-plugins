@@ -29,11 +29,12 @@ export const readAlone = (assets: object, glb: unknown): boolean =>
 export async function readForRenderer(
   script: string,
   fontFetch?: FontFetch,
+  authoring = false,
 ): Promise<
   { ok: true; fonts: Faces } | { ok: false; error: ShapeScriptDiagnostic }
 > {
   try {
-    parseShapeScript(script);
+    parseShapeScript(script, { authoring });
     return { ok: true, fonts: await loadFonts(script, fontFetch) };
   } catch (cause) {
     return {

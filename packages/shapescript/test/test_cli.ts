@@ -222,6 +222,7 @@ describe("mulmo3d: the command line", () => {
       command: "check",
       file: "a.shape",
       json: true,
+      legacy: false,
       offline: false,
       fps: 24,
       start: 0,
@@ -353,6 +354,18 @@ describe("mulmo3d: the command line", () => {
 });
 
 describe("mulmo3d check", () => {
+  it("requires volume for new work and checks archived clouds explicitly", async () => {
+    const file = scene("cube\nclouds { type cumulus }");
+    const checked = await cli(["check", file]);
+    assert.equal(checked.code, 1);
+    assert.match(checked.err, /scene.shape:2:.*clouds.*volume/);
+    assert.equal((await cli(["check", file, "--legacy"])).code, 0);
+    assert.equal(
+      (await cli(["check", scene("cube\nvolume { type cumulus }")])).code,
+      0,
+    );
+  });
+
   it("reports a model as JSON: counts, memory, duration", async () => {
     const { code, out, err } = await cli(["check", scene("cube"), "--json"]);
     assert.equal(code, 0);

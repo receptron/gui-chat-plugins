@@ -148,7 +148,6 @@ const preferredSections: Record<string, RegExp> = {
   polygon: /^Shapes:/,
   square: /^Shapes:/,
   water: /^- Root water/,
-  clouds: /^- Outdoor backgrounds|^- Volumetric effects/,
   volume: /^- Volumetric effects/,
   rainbow: /^- Outdoor backgrounds/,
   snowfield: /^- Winter root blocks/,
@@ -182,7 +181,8 @@ export function getFeature(
   name: string,
   reference: string,
 ): string | undefined {
-  const feature = byName.get(normalize(name));
+  const key = normalize(name);
+  const feature = byName.get(key === "clouds" ? "volume" : key);
   if (!feature) return undefined;
   return searchFeatures(feature.name, reference);
 }

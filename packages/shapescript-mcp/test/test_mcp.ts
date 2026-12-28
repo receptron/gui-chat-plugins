@@ -354,10 +354,10 @@ describe("the tools", () => {
         /export define MorningMist volume/,
       );
     }
-    for (const query of ["積乱雲", "雲海", "supercell"]) {
+    for (const query of ["積乱雲", "雲海", "supercell", "雲", "clouds"]) {
       assert.match(
         wordsOf(await callTool("search_features", { query })),
-        /method volumetric/,
+        /sky \{[^}]+\}\nvolume \{\s+type cumulus/,
       );
     }
   });
@@ -367,6 +367,11 @@ describe("the tools", () => {
       await callTool("list_features", { category: "Environment" }),
     );
     assert.match(environment, /water .*海面/);
+    assert.doesNotMatch(environment, /^- clouds\b/m);
+    assert.equal(
+      wordsOf(await callTool("get_feature", { name: "clouds" })),
+      wordsOf(await callTool("get_feature", { name: "volume" })),
+    );
     assert.doesNotMatch(environment, /camera/);
     const detail = wordsOf(await callTool("get_feature", { name: "Water" }));
     for (const query of ["海面を描く", "波", "ＯＣＥＡＮ"])

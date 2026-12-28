@@ -92,6 +92,7 @@ export interface CliOptions {
   subject?: string;
   json: boolean;
   /** Ask nothing of the network: an imported part comes from the cache. */
+  legacy: boolean;
   offline: boolean;
   out?: string;
   time?: number;
@@ -274,6 +275,7 @@ Options:
   --json               check, inspect, benchmark, storyboard, compare,
                        analyze-motion, review, verdict, doctor, search,
                        fetch: answer as JSON.
+  --legacy             Check an archived scene with playback syntax (check only).
   --offline            Ask nothing of the network: an imported part must be
                        in the cache already (mulmo3d fetch), and search fails.
   -h, --help           Show this help.
@@ -338,6 +340,7 @@ const VALUED: Record<string, readonly Command[]> = {
 };
 const FLAGS: Record<string, readonly Command[]> = {
   json: ["check", "inspect", "benchmark", ...REVIEWS, "verdict", "refine"],
+  legacy: ["check"],
   offline: SCENES,
 };
 
@@ -557,6 +560,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     command,
     file,
     json: flags.has("json"),
+    legacy: flags.has("legacy"),
     offline: flags.has("offline"),
     fps: 24,
     start: 0,

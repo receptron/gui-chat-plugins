@@ -1107,7 +1107,10 @@ export class Parser {
   private tokens: Token[];
   private pos = 0;
 
-  constructor(tokens: Token[]) {
+  constructor(
+    tokens: Token[],
+    private readonly authoring = false,
+  ) {
     this.tokens = tokens;
   }
 
@@ -3613,6 +3616,14 @@ export class Parser {
     type: string,
     terrain?: { surface?: SceneNode[]; boundary?: Expression[] },
   ): SceneField[] {
+    if (this.authoring && type === "clouds") {
+      const { line, column } = this.current();
+      throw new ParseError(
+        "clouds is for legacy playback only. Use volume { type cumulus } for new work. Remove method volumetric and add sky {} if needed.",
+        line,
+        column,
+      );
+    }
     this.expect(TokenType.LBRACE);
     this.skipNewlines();
     const fields: SceneField[] = [];
@@ -8383,7 +8394,10 @@ export class Parser {
 }
 
 // Main export function
-export function parseShapeScript(script: string): SceneNode[] {
+export function parseShapeScript(
+  script: string,
+  options: { authoring?: boolean } = {},
+): SceneNode[] {
   try {
     const lexer = new Lexer(script);
     const tokens = lexer.tokenize();
@@ -8394,7 +8408,7 @@ export function parseShapeScript(script: string): SceneNode[] {
     // "for simpler parsing") made the unbraced `switch` form the tool
     // definition advertises unparseable: the body and every later `case` were
     // swallowed as values until `Expected RBRACE but got EOF`.
-    const parser = new Parser(tokens);
+    const parser = new Parser(tokens, options.authoring);
     return parser.parse();
   } catch (error) {
     if (error instanceof ParseError) {

@@ -360,6 +360,7 @@ async function check(
     scene.fonts,
     scene.textures,
     scene.terrain,
+    !options.legacy,
   );
   if (result.ok && options.bundleGeometry) {
     const bytes = new TextEncoder().encode(scene.source);

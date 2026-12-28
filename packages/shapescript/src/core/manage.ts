@@ -490,7 +490,9 @@ export function shapePostUrl(id: string, siteUrl = SHAPE_GALLERY_URL): string {
  *  here with its diagnostic rather than published broken. */
 function requireBuildable(script: string): void {
   disposeObject3D(
-    astToThreeJS(parseShapeScript(script), { drawTextures: false }),
+    astToThreeJS(parseShapeScript(script, { authoring: true }), {
+      drawTextures: false,
+    }),
   );
 }
 
