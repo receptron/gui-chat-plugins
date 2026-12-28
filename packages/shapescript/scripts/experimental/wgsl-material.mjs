@@ -29,7 +29,8 @@ import { shadeWGSL } from "./wgsl-shade.mjs";
 const bump =
   wgslFn(`fn surfaceBump(at:vec3f,n:vec3f,hx:f32,hy:f32,facing:f32)->vec3f{
  let sx=dpdx(at);
- let sy=dpdy(at);
+ // Three lowers TSL dFdy to -dpdy. Use the same screen axis for position.
+ let sy= -dpdy(at);
  let r1=cross(sy,n);
  let r2=cross(n,sx);
  let det=dot(sx,r1)*facing;

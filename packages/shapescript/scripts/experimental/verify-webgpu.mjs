@@ -95,6 +95,13 @@ for (const [name, flags] of Object.entries(cases)) {
           .slice(0, 2)
           .map((f, i) => difference(f, frames[i]));
       else reference = frames;
+      // Inverting only the view-space Y derivative gives a plausible image
+      // but moves specular highlights. Catch this even when replay is stable.
+      if (
+        ["surface", "overlay"].includes(name) &&
+        entry.delta?.some(({ mae }) => mae > 1)
+      )
+        throw Error("height shading diverges from WebGL (MAE > 1)");
       if (!entry.seeks) throw Error("0 → 1 → 0 differs");
       if (
         ["wind", "stripes", "surface", "cloud", "focus"].includes(name) &&
