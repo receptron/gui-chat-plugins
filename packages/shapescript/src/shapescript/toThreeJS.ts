@@ -1,4 +1,5 @@
-import { compileContacts, type ContactJob } from "./contactField";
+import { CourseTracks } from "./courseTracks";
+import { contactField, compileContacts, type ContactJob } from "./contactField";
 import {
   evaluateWeathering,
   installWeathering,
@@ -3129,20 +3130,35 @@ export class Converter {
           (node.surface ||
             node.boundary ||
             node.fields.some((f) => f.name === "target" || f.name === "node"));
+        const marks =
+          node.kind === "grass"
+            ? this.courseTracks(node.fields, true)
+            : undefined;
         const { object, effect } = mapped
-          ? this.mappedTurf(node)
-          : nature(
-              node.kind,
-              node.fields,
-              (...args) => this.fieldNumbers(...args),
-              this.contactJobs,
-            );
+          ? this.mappedTurf(
+              { ...node, fields: marks?.kept ?? node.fields },
+              marks?.course,
+            )
+          : marks
+            ? turf(
+                marks.kept,
+                (...args) => this.fieldNumbers(...args),
+                undefined,
+                marks.course,
+              )
+            : nature(
+                node.kind,
+                node.fields,
+                (...args) => this.fieldNumbers(...args),
+                this.contactJobs,
+              );
         object.traverse((part) => {
           if (part instanceof THREE.Mesh)
             this.chargeAllocated(part.geometry.getAttribute("position").count);
         });
         if (effect) this.naturalEffects.push(effect);
         // A named model already includes the root transform.
+        marks?.register(object);
         if (!mapped || node.surface) this.applyCurrentTransform(object);
         return object;
       }
@@ -3155,7 +3171,13 @@ export class Converter {
           throw Error("Supply the terrain ZIP with upload_model and model_id");
         this.hasSurvey = true;
         this.options.onModelUsed?.("terrain.zip");
-        const object = surveyMesh(data, node.fields);
+        const marks = this.courseTracks(node.fields, false);
+        const object = surveyMesh(
+          data,
+          marks?.kept ?? node.fields,
+          marks?.course,
+        );
+        marks?.register(object);
         object.traverse((o) => {
           if (o instanceof THREE.Mesh)
             this.chargeAllocated(o.geometry.getAttribute("position").count);
@@ -6030,7 +6052,45 @@ export class Converter {
     return number;
   }
 
-  private mappedTurf(node: Extract<SceneNode, { type: "nature" }>) {
+  private courseTracks(fields: SceneField[], grass: boolean) {
+    if (!fields.some((f) => f.name === "simulation")) return;
+    const { field, kept } = contactField(
+      fields,
+      (...args) => this.fieldNumbers(...args),
+      this.contactJobs,
+      true,
+    );
+    if (!field.ground) throw Error("Expected tracks");
+    if (grass)
+      kept.push({
+        name: "duration",
+        value: { type: "number", value: field.duration },
+      });
+    const course = new CourseTracks(field.ground);
+    return {
+      course,
+      kept,
+      register: (object: THREE.Object3D) => {
+        this.contactJobs.push({
+          ...field,
+          course,
+          object,
+          width: course.width,
+          depth: course.depth,
+        });
+        this.naturalEffects.push({
+          end: field.duration,
+          seek(t) {
+            course.seek(Math.min(t, field.duration));
+          },
+        });
+      },
+    };
+  }
+  private mappedTurf(
+    node: Extract<SceneNode, { type: "nature" }>,
+    course?: CourseTracks,
+  ) {
     const selector = (name: string) => {
       const fields = node.fields.filter((f) => f.name === name);
       if (!fields[0]) return;
@@ -6089,7 +6149,12 @@ export class Converter {
     const terrain = terrainSurface(source, boundary, (n) =>
       this.chargeEstimate(n),
     );
-    return turf(fields, (...args) => this.fieldNumbers(...args), terrain);
+    return turf(
+      fields,
+      (...args) => this.fieldNumbers(...args),
+      terrain,
+      course,
+    );
   }
 
   /** One to `most` finite numbers of a camera's or a light's field. Stricter

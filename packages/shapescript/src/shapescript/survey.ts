@@ -1,3 +1,4 @@
+import type { CourseTracks } from "./courseTracks";
 import * as T from "three";
 import type { SceneField } from "./types";
 
@@ -250,7 +251,11 @@ export function surfaceDistances(
   return field;
 }
 
-export function surveyMesh(data: Survey, fields: SceneField[]) {
+export function surveyMesh(
+  data: Survey,
+  fields: SceneField[],
+  course?: CourseTracks,
+) {
   const seen = new Set<string>(),
     palette = Array.from({ length: 256 }, (_, i) =>
       i === 2 ? 1 : i < 10 ? i : 0,
@@ -374,6 +379,22 @@ export function surveyMesh(data: Survey, fields: SceneField[]) {
   };
   const group = new T.Group(),
     [width, depth] = data.grid.size as [number, number];
+  if (course) {
+    course.width = width;
+    course.depth = depth;
+    course.elevation = (x, z) => {
+      const style = palette[data.surface(x, z)] ?? 0;
+      return style >= 1 && style <= 5 ? ground(x, z) : NaN;
+    };
+    course.bind(
+      material,
+      "survey",
+      `
+      vec3 contactPoint=vec3(groundXZ,1.);
+      float surfaceCode=texture2D(surveyMap,vec2(dot(gridX,contactPoint),dot(gridZ,contactPoint))).r*255.;
+      if(surfaceCode>.5 && surfaceCode<5.5) diffuseColor.rgb*=1.-.52*pressureAt(groundXZ);`,
+    );
+  }
   const cols = Math.min(16, Math.ceil(width / 128)),
     rows = Math.min(16, Math.ceil(depth / 128));
   const dx = width / cols,

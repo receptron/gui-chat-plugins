@@ -6,7 +6,7 @@ import type { CliOptions } from "./args";
 import type { FrameViews } from "./frames";
 import { picture, type Picture } from "./materialImage";
 
-const tolerance = 8;
+export const tolerance = 8;
 export function difference(a: Picture, b: Picture) {
   const { width, height } = a;
   if (width !== b.width || height !== b.height)

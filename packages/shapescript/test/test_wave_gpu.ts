@@ -81,6 +81,30 @@ it("batches simultaneous impacts without advancing time and bounds replay on a s
   assert.deepEqual(draws[0], [1, 1, 1, 1]);
   assert.equal(draws[180]?.[3], 1);
   assert.equal(field.uniforms.waveMix.value.y, 0.5);
+  // Only checkpoints at 297, 298 and 299 remain. A fraction of a
+  // second needs only the steps since its last complete checkpoint.
+  draws.length = 0;
+  field.render(renderer, 298.25);
+  assert.equal(draws.length, 15);
+  assert.equal(draws[0]?.[0], 0);
+  field.render(renderer, 299);
+  assert.equal(draws.length, 15);
+  field.render(renderer, 1);
+  assert.equal(draws.length, 17);
+  assert.equal(draws[15]?.[0], 1);
+  // A new tap at the paused time also invalidates later checkpoints.
+  draws.length = 0;
+  config.events.splice(0, 0, hit);
+  field.render(renderer, 1);
+  assert.deepEqual(draws, [
+    [1, 1, 16, 0],
+    [0, 0, 2, 0],
+  ]);
+  field.render(renderer, 299);
+  assert.equal(draws.length, 303);
+  config.events = config.events.map((e) => ({ ...e, time: 300 }));
+  field.render(renderer, 299);
+  assert.equal(field.uniforms.waveMix.value.x, 0);
   field.render(renderer, 0.9);
   assert.equal(field.uniforms.waveMix.value.x, 0);
   assert.equal(target, saved);

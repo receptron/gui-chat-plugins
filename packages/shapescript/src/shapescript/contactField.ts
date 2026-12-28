@@ -1,3 +1,4 @@
+import type { CourseTracks } from "./courseTracks";
 // Contact history is compiled from keyed transforms, never from frame arrival order.
 import * as THREE from "three";
 import { poseMatrixAt, type PoseTrack } from "./pose";
@@ -26,6 +27,7 @@ export type ContactJob = Field & {
   object: THREE.Object3D;
   width: number;
   depth: number;
+  course?: CourseTracks;
 };
 const rate = 30;
 const limit = 4096;
@@ -42,11 +44,13 @@ const options = new Set([
   "stamp",
   "contactradius",
   "pressure",
+  "powder",
 ]);
 export function contactField(
   fields: SceneField[],
   read: (key: string, value: Expression, n: number) => number[],
   jobs: ContactJob[],
+  course = false,
 ) {
   const config = new Map<string, Expression>();
   const events: Hit[] = [];
@@ -76,6 +80,10 @@ export function contactField(
       ];
       events.push({ time, x, z, radius, strength });
     } else {
+      if (course && !options.has(name) && name !== "duration") {
+        kept.push(f);
+        continue;
+      }
       if (config.has(name))
         throw Error("surface unknown or duplicate field " + name);
       config.set(name, value);
@@ -106,11 +114,15 @@ export function contactField(
   const duration = num("duration", 8, 0.001, 300);
   const water = choice("simulation", ["waves", "tracks"]) === "waves";
   for (const key of water
-    ? ["recovery"]
+    ? ["recovery", "powder"]
     : ["resolution", "damping", "propagation", "caustics", "spray"])
     if (config.has(key))
       throw Error("surface " + key + " is incompatible with this simulation");
-  const radius = num("contactradius", 0.22, 0.001, 100);
+  if (course && (water || config.has("style") || config.has("powder")))
+    throw Error(
+      "grass and terrain require simulation tracks without style or powder",
+    );
+  const radius = num("contactradius", course ? 0.04 : 0.22, 0.001, 100);
   const strength = num("pressure", 0.6, 0, 1);
   for (const hit of events) {
     if (
@@ -151,6 +163,7 @@ export function contactField(
     field.ground = {
       events,
       style: choice("style", ["snow", "sand", "mud", "grass", "rice"]),
+      powder: num("powder", 0, 0, 1),
       recovery: num("recovery", 0, 0, 300),
     };
   }
@@ -177,6 +190,7 @@ export function compileContacts(
     duration,
     events,
     ground,
+    course,
     width,
     depth,
   } of jobs) {
@@ -194,17 +208,27 @@ export function compileContacts(
           object.scale,
         )
       : object.matrix.clone();
-    if (object.parent !== root || !origin.determinant())
+    if (course)
+      for (let p = object.parent; p && p !== root; p = p.parent) {
+        if (tracks.has(p)) throw Error("Course tracks need a static surface");
+        origin.premultiply(
+          p.matrixAutoUpdate
+            ? new THREE.Matrix4().compose(p.position, p.quaternion, p.scale)
+            : p.matrix,
+        );
+      }
+    if ((!course && object.parent !== root) || !origin.determinant())
       throw Error("Simulated surface needs a nondegenerate root transform");
     const inverse = origin.invert();
     for (const name of targets) {
-      const target = named.get(name);
-      if (!target || target === object)
+      const putt = name === "putt" ? course?.putt : undefined;
+      const target = putt ? object : named.get(name);
+      if (!target || (!putt && target === object))
         throw Error("interact needs one distinct named object: " + name);
       const path: THREE.Object3D[] = [];
       for (let p: THREE.Object3D | null = target; p && p !== root; p = p.parent)
         path.unshift(p);
-      const steps = Math.ceil(duration * rate);
+      const steps = putt ? putt.points.length - 1 : Math.ceil(duration * rate);
       work += path.length * (steps + 1);
       if (work > 500000) throw Error("Too many contact transform samples");
       const matrix = new THREE.Matrix4(),
@@ -213,26 +237,37 @@ export function compileContacts(
       let last: THREE.Vector3 | undefined;
       let previousTime = 0;
       for (let i = 0; i <= steps; i++) {
-        const time = Math.min(i / rate, duration);
-        matrix.copy(inverse);
-        for (const p of path) {
-          const track = tracks.get(p);
-          matrix.multiply(
-            track
-              ? poseMatrixAt(track, time)
-              : p.matrixAutoUpdate
-                ? local.compose(p.position, p.quaternion, p.scale)
-                : p.matrix,
-          );
+        const time = putt
+          ? putt.start + i / putt.hz
+          : Math.min(i / rate, duration);
+        if (time > duration) break;
+        const sample = putt?.points[i];
+        if (sample) point.copy(sample);
+        else {
+          matrix.copy(inverse);
+          for (const p of path) {
+            const track = tracks.get(p);
+            matrix.multiply(
+              track
+                ? poseMatrixAt(track, time)
+                : p.matrixAutoUpdate
+                  ? local.compose(p.position, p.quaternion, p.scale)
+                  : p.matrix,
+            );
+          }
+          point.setFromMatrixPosition(matrix);
         }
-        point.setFromMatrixPosition(matrix);
         const { x, y, z } = point;
         if (outside(x, z, radius)) {
           last = undefined;
           continue;
         }
-        const h = ground ? snowHeight(x, z, object.userData.snow) : 0;
-        if (Math.abs(y - h) > radius) {
+        const h = course
+          ? course.elevation(x, z)
+          : ground
+            ? snowHeight(x, z, object.userData.snow)
+            : 0;
+        if (!Number.isFinite(h) || Math.abs(y - h) > radius) {
           last = undefined;
           continue;
         }

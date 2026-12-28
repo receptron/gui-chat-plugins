@@ -6972,3 +6972,13 @@ animate {
     },
   );
 }
+
+it("reports the contact field engine requirement inside model parts", () => {
+  for (const kind of ["terrain", "grass", "snowfield", "surface"]) {
+    assert.match(
+      partNeeds(`{\n ${kind} {\n simulation tracks\n }\n}`) ?? "",
+      /8\.56\.0/,
+    );
+  }
+  assert.equal(partNeeds("{ grass { type green } }"), undefined);
+});

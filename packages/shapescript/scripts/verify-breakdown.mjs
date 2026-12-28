@@ -81,9 +81,10 @@ irradiance {
 }
 `,
     );
-    execFileSync(process.execPath, [
+    const metrics = execFileSync(process.execPath, [
       cli,
       "breakdown",
+      "--json",
       scene,
       "--width",
       "128",
@@ -92,7 +93,15 @@ irradiance {
       "-o",
       grid,
     ]);
+    const summary = JSON.parse(metrics.toString());
+    assert.equal(summary.rows[2].zeroContribution, true);
+    assert.equal(summary.rows[3].zeroContribution, false);
     await page.goto(pathToFileURL(grid).href);
+    await page.click("nav button:nth-child(3)");
+    assert.equal(
+      await page.$eval("#guidance", (node) => node.textContent),
+      summary.rows[2].guidance,
+    );
     const changed = await page.$eval("#data", (node) =>
       JSON.parse(node.textContent)
         .rows.filter((row) => row.delta?.changed)

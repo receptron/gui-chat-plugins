@@ -48,12 +48,13 @@ uniform vec4 hits[${batch}];
 uniform int hitCount;
 varying vec2 coord;
 void main(){
-  vec2 pixel=1./vec2(textureSize(stateMap,0));
-  vec4 state=resetField ? vec4(0.) : texture2D(stateMap,coord);
+  ivec2 cell=ivec2(gl_FragCoord.xy);
+  vec4 state=resetField ? vec4(0.) : texelFetch(stateMap,cell,0);
   if(advance && !resetField){
-    vec2 dx=vec2(pixel.x,0.), dz=vec2(0.,pixel.y);
-    vec2 xx=texture2D(stateMap,coord-dx).rb+texture2D(stateMap,coord+dx).rb-2.*state.rb;
-    vec2 zz=texture2D(stateMap,coord-dz).rb+texture2D(stateMap,coord+dz).rb-2.*state.rb;
+    ivec2 dx=ivec2(1,0), dz=ivec2(0,1);
+    ivec2 edge=textureSize(stateMap,0)-1;
+    vec2 xx=texelFetch(stateMap,max(cell-dx,ivec2(0)),0).rb+texelFetch(stateMap,min(cell+dx,edge),0).rb-2.*state.rb;
+    vec2 zz=texelFetch(stateMap,max(cell-dz,ivec2(0)),0).rb+texelFetch(stateMap,min(cell+dz,edge),0).rb-2.*state.rb;
     state.ga=drag*state.ga+(.5+.5*drag)*(weights.x*xx+weights.y*zz);
     state.rb+=state.ga;
     if(roll) state=vec4(0.,0.,state.rg);
@@ -82,6 +83,13 @@ export function waveGpu(w: number, h: number, options: WaveOptions) {
     });
   let read = target(),
     write = target();
+  // Park completed GPU targets, without a copy or readback. The two
+  // working targets are always separate from these three snapshots.
+  const checkpoints: { frame: number; buffer: THREE.WebGLRenderTarget }[] = [];
+  function clearCheckpoints() {
+    for (const entry of checkpoints) entry.buffer.dispose();
+    checkpoints.length = 0;
+  }
   const stateMap = { value: read.texture };
   const hits = Array.from({ length: batch }, () => new THREE.Vector4());
   const extent = { value: new THREE.Vector2(w, h) };
@@ -112,12 +120,25 @@ export function waveGpu(w: number, h: number, options: WaveOptions) {
   const mixField = { value: new THREE.Vector2() };
   const texel = new THREE.Vector2(1 / width, 1 / height);
   const minRadius = Math.max(w / width, h / height) * 1.25;
+  let history = options.events,
+    eventCount = history.length;
   let last = -1,
     owner: THREE.WebGLRenderer | undefined;
   const tick = (time: number) => Math.ceil(time * hz - 1e-7);
   function render(renderer: THREE.WebGLRenderer, time: number) {
     const end = Math.floor(time * hz + 1e-7);
+    const events = options.events;
+    // A tap can insert an earlier event after a seek, or replace the
+    // bounded history at capacity. Even a paused frame can now be stale.
+    if (history !== events || eventCount !== events.length) {
+      clearCheckpoints();
+      stateMap.value = read.texture;
+      history = events;
+      eventCount = events.length;
+      if (last !== Infinity) last = -1;
+    }
     if (owner !== renderer) {
+      clearCheckpoints();
       owner = renderer;
       last = -1;
       if (
@@ -132,10 +153,20 @@ export function waveGpu(w: number, h: number, options: WaveOptions) {
       }
     }
     if (last === Infinity || end === last) return;
-    const start = Math.max(0, (Math.floor(end / block) - 1) * block);
+    const currentBlock = Math.floor(end / block) * block;
+    const start = Math.max(0, currentBlock - block);
+    for (const entry of checkpoints) {
+      if (
+        entry.frame >= start &&
+        entry.frame <= end &&
+        (last > end || entry.frame > last)
+      ) {
+        stateMap.value = entry.buffer.texture;
+        last = entry.frame;
+      }
+    }
     let reset = last < start || last > end;
     let frame = reset ? start : last + 1;
-    const events = options.events;
     let index = events.findIndex((e) => tick(e.time) >= start);
     const nextTick = () => tick(events[index]?.time ?? Infinity);
     if (nextTick() > end) {
@@ -177,6 +208,14 @@ export function waveGpu(w: number, h: number, options: WaveOptions) {
           reset = false;
           uniforms.advance.value = false;
         } while (nextTick() === frame);
+        // A cold seek starts mid-history. Only the requested block has
+        // both channel pairs complete, so never cache its warm-up steps.
+        if (frame % hz === 0 && frame >= currentBlock) {
+          const reusable =
+            checkpoints.length === 3 ? checkpoints.shift() : undefined;
+          checkpoints.push({ frame, buffer: read });
+          read = reusable?.buffer ?? target();
+        }
       }
       mixField.value.set(1, Math.min(1, (block - (end % block)) / hz));
       last = end;
@@ -201,6 +240,7 @@ export function waveGpu(w: number, h: number, options: WaveOptions) {
       },
     },
     dispose() {
+      clearCheckpoints();
       read.dispose();
       write.dispose();
       material.dispose();
@@ -245,7 +285,28 @@ float waveWeb(vec2 p,vec2 gradient){
     first=min(first,r);
   }
   float gap=sqrt(second)-sqrt(first);
-  return exp(-15.*gap)*(1.-smoothstep(.08,.5,length(fwidth(q))));
+  float blur=length(fwidth(q));
+  float width=.07+.5*blur;
+  return (.07/width)*exp(-gap/width)*(1.-smoothstep(.12,.55,blur));
+}
+// Near vertical incidence, Snell's law gives the bed hit at
+// p + depth*(1 - 1/ior)*gradient(h). Its Jacobian maps a unit patch
+// of light to an area on the bed. Smaller areas receive more light.
+// Estimate the source position with one inverse step and take centred
+// differences over at least two cells to avoid resolving grid noise.
+float waveFocus(vec2 ground,vec2 gradient,float travel){
+  vec2 center=(ground-travel*gradient)/waveExtent+.5;
+  vec2 span=max(2.*wavePixel*waveExtent,1.5*fwidth(ground));
+  vec2 dx=vec2(span.x/waveExtent.x,0.);
+  vec2 dz=vec2(0.,span.y/waveExtent.y);
+  float h=waveHeight(center);
+  float xx=(waveHeight(center+dx)+waveHeight(center-dx)-2.*h)/(span.x*span.x);
+  float zz=(waveHeight(center+dz)+waveHeight(center-dz)-2.*h)/(span.y*span.y);
+  float xz=(waveHeight(center+dx+dz)+waveHeight(center-dx-dz)
+           -waveHeight(center+dx-dz)-waveHeight(center-dx+dz))/(4.*span.x*span.y);
+  float area=(1.+travel*xx)*(1.+travel*zz)-travel*travel*xz*xz;
+  // Bound peaks at ray crossings and leave some diffuse fill in shadows.
+  return max(-.5,inversesqrt(.13+.87*area*area)-1.);
 }
 vec3 waveColor(vec3 light,vec2 p,vec2 gradient,float height){
   float energy=length(gradient)+abs(height)*3.;
@@ -253,7 +314,8 @@ vec3 waveColor(vec3 light,vec2 p,vec2 gradient,float height){
   float web=waveStyle==2 ? waveWeb(p,gradient) : 0.;
   vec3 hue=light;
   if(waveStyle==1) {
-    float band=step(.38,edge)-step(.68,edge);
+    float aa=max(.02,.5*fwidth(edge));
+    float band=smoothstep(.38-aa,.38+aa,edge)-smoothstep(.68-aa,.68+aa,edge);
     hue=mix(vec3(.015,.043,.094)+.28*light,vec3(.96,.86,.64),band);
   } else if(waveStyle==2){
     float heat=clamp(edge+.35*web,0.,1.);
@@ -263,8 +325,10 @@ vec3 waveColor(vec3 light,vec2 p,vec2 gradient,float height){
   } else if(waveStyle==4){
     hue=.52*light+vec3(.1,.34,.54)+vec3(.64,.78,.85)*smoothstep(.42,.55,edge);
   }
-  float bubbles=clamp(.5+.38*gust(p*9.+seaTime*.4).x,.0,1.);
-  float foam=waveEffects.y*smoothstep(.09,.35,energy+.12*bubbles-.06);
+  float footprint=length(fwidth(p));
+  float bubbles=clamp(.5+.28*(1.-smoothstep(.02,.07,footprint))*gust(p*5.+seaTime*.35).x
+                       +.19*(1.-smoothstep(.006,.03,footprint))*gust(p*13.-seaTime*.21).y,0.,1.);
+  float foam=waveEffects.y*smoothstep(.11,.39,energy+.12*bubbles-.06);
   return mix(hue,vec3(.88,.97,1.)*(.67+.42*bubbles),foam);
 }
 `;

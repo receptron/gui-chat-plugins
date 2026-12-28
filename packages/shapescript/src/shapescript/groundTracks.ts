@@ -1,10 +1,13 @@
 import * as THREE from "three";
+import { groundPowder } from "./groundPowder";
 import type { PoseEffect } from "./pose";
 import { scatterRandom } from "./scatter";
 import type { SnowSpec } from "./snowfield";
 
 export interface GroundOptions {
   style: string;
+  /** Fraction of loose grains thrown up by a contact. */
+  powder?: number;
   /** Seconds to return to rest. Zero keeps tracks until the loop restarts. */
   recovery: number;
   events: Array<{
@@ -30,11 +33,12 @@ export function groundTracks(
   object: THREE.Group,
   spec: SnowSpec,
   detail: number,
-  { style, recovery, events }: GroundOptions,
+  options: GroundOptions,
   height: (x: number, z: number, cell: number) => number,
   snow: THREE.Material | undefined,
   limit: number,
 ): PoseEffect {
+  const { style, recovery, events } = options;
   if (!Object.hasOwn(surfaces, style))
     throw Error("unknown ground style " + style);
   const { tint, sink, rim } = surfaces[style as keyof typeof surfaces];
@@ -71,6 +75,9 @@ export function groundTracks(
     style === "rice" || style === "grass"
       ? blades(object, geometry, style === "rice", random, cell)
       : undefined;
+  const scatter = groundPowder(object, spec, options, (x, z) =>
+    height(x, z, cell),
+  );
   const pressure = new Float32Array(pos.count);
   const bank = new Float32Array(pos.count);
   const rest = pos.clone(),
@@ -130,6 +137,7 @@ export function groundTracks(
       geometry.computeVertexNormals();
       geometry.boundingSphere = geometry.boundingBox = null;
       bend?.(pressure);
+      scatter?.(time);
     },
   };
   effect.seek(0, 0);

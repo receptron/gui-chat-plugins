@@ -142,6 +142,7 @@ function gallery(
     water,
     events,
     active,
+    waveOptions,
     time = 2.45,
     playing = true,
     dirty = true;
@@ -158,6 +159,7 @@ function gallery(
     if (active) {
       scene.remove(active.object);
       active.object.traverse((m) => {
+        if (m.isInstancedMesh) m.dispose();
         m.geometry?.dispose();
         m.material?.dispose();
       });
@@ -185,6 +187,16 @@ function gallery(
         absorption: [0.62, 0.18, 0.09],
         ior: 1.33,
       };
+      waveOptions = {
+        resolution: 144,
+        damping: 0.98,
+        propagation: 1.75,
+        caustics: 0.92,
+        foam: i === 0 ? 0.55 : 0.14,
+        spray: i < 2 ? 0.66 : 0.18,
+        style,
+        events,
+      };
       active = sea(
         7,
         5,
@@ -195,16 +207,7 @@ function gallery(
         0,
         0,
         optics,
-        {
-          resolution: 144,
-          damping: 0.98,
-          propagation: 1.75,
-          caustics: 0.92,
-          foam: i === 0 ? 0.55 : 0.14,
-          spray: i < 2 ? 0.66 : 0.18,
-          style,
-          events,
-        },
+        waveOptions,
       );
     } else {
       const fields = [
@@ -216,6 +219,7 @@ function gallery(
       const { object, effect } = snowfield(fields, (_, v) => v, {
         style,
         recovery: i >= 8 ? 2.6 : 0,
+        powder: i < 8 ? 0.9 : 0,
         events,
       });
       active = { object, update: (t) => effect.seek(t, period) };
@@ -284,7 +288,13 @@ function gallery(
       Math.abs(point.z) > 2.5
     )
       return;
-    if (water && time > period - 0.16) time = 0;
+    // Replace the history even at the tap limit so cached GPU snapshots
+    // reflect edits made after scrubbing backward.
+    if (time > period - 0.24) time = 0;
+    if (water) {
+      events = events.slice();
+      waveOptions.events = events;
+    }
     if (events.length >= 400)
       events.splice(
         events.findIndex((hit) => hit.tap),
@@ -299,7 +309,8 @@ function gallery(
       tap: true,
     });
     events.sort((a, b) => a.time - b.time);
-    if (water) time += 0.07;
+    // Show the impact even while paused.
+    time += water ? 0.09 : 0.12;
     dirty = true;
   });
   select(0);

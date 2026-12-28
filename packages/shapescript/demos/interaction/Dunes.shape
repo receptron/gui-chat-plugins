@@ -21,6 +21,7 @@ postprocess {
 export define Dunes surface {
  simulation tracks
  style sand
+ powder .72
  size 10 9
  depth .24
  detail .58
