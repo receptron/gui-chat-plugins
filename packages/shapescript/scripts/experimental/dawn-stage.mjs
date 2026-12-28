@@ -1,3 +1,4 @@
+import { colourShaders } from "./wgsl-material.mjs";
 // The stage `dawn.mjs` draws on: what `src/cli/page.ts` does with a script,
 // by the same engine code, with three's WebGPURenderer in place of its
 // WebGLRenderer and no page. Bundled by `dawn.mjs` (esbuild) with every
@@ -46,8 +47,8 @@ const nameOf = (object) =>
   object.name || object.parent?.name || `(${object.type})`;
 
 /** What the model is built into, before any renderer: timed apart. */
-export function buildModel(script) {
-  const model = astToThreeJS(parseShapeScript(script), {});
+export function buildModel(script, options = {}) {
+  const model = astToThreeJS(parseShapeScript(script), options);
   const info = sceneInfoOf(model);
   return { model, info, warnings: describeWarnings(info.warnings) };
 }
@@ -55,6 +56,11 @@ export function buildModel(script) {
 /** A device from Dawn, a built model and a size; frames as RGBA bytes, top
  *  row first, sRGB, over the paper. */
 export async function openStage({ built, width, height, device }) {
+  const limit = device.limits.maxTextureDimension2D;
+  if (![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= limit))
+    throw new Error(
+      `WebGPU target ${width}x${height} exceeds the supported range of 1 to ${limit} per side`,
+    );
   const { model, info } = built;
   const gaps = new Map();
   const gap = (what, where) => {
@@ -132,6 +138,10 @@ export async function openStage({ built, width, height, device }) {
         Object.keys(info.postprocess).join(", "),
     );
   }
+  if (info.volumes?.length)
+    gap(
+      `volume ray marching is unavailable: ${info.volumes.length} volume(s) omitted`,
+    );
   if (info.overlays?.length)
     gap(`overlays are not drawn (no 2D canvas): ${info.overlays.length}`);
   lighting.setScript(info.lights ?? null);
@@ -195,6 +205,7 @@ export async function openStage({ built, width, height, device }) {
   /** Takes out of the picture what this renderer has no way to draw, and
    *  notes what it draws without its shader. Each frame: a playback makes
    *  and shows things as it goes. */
+  const shaders = colourShaders();
   const seen = new WeakSet();
   const sift = (root) =>
     root.traverse((object) => {
@@ -203,6 +214,11 @@ export async function openStage({ built, width, height, device }) {
       seen.add(object);
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
+        try {
+          if (shaders.prepare(one)) continue;
+        } catch (error) {
+          gap("WGSL translation: " + error.message, nameOf(object));
+        }
         if (one.isShaderMaterial) {
           object.layers.mask = 0;
           gap(
@@ -281,13 +297,14 @@ export async function openStage({ built, width, height, device }) {
       const began = performance.now();
       playback?.seek(asked);
       const time = playback?.time ?? 0;
+      shaders.seek(time);
       follow(time);
       sky?.();
       particles?.();
       detail(camera.position);
       sift(scene);
       const posed = performance.now();
-      turn?.(Date.now());
+      turn?.(time * 1000);
       sea?.();
       renderer.render(scene, camera);
       const drawn = performance.now();
@@ -298,6 +315,13 @@ export async function openStage({ built, width, height, device }) {
         width,
         height,
       );
+      if (
+        !(pixels instanceof Uint8Array) ||
+        pixels.length !== width * height * 4
+      )
+        throw new Error(
+          `WebGPU failed to read a complete ${width}x${height} RGBA frame`,
+        );
       // Over the paper, as the page puts its canvas (premultiplied).
       if (!scene.background)
         for (let at = 0; at < pixels.length; at += 4) {

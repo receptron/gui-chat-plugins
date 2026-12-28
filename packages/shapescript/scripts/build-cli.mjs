@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import { dawnPlugins } from "./experimental/dawn-plugin.mjs";
 // Writes dist/mulmo3d.mjs: the `mulmo3d` command (src/cli/main.ts) as one ESM
 // file for Node 22 or later, with the engine, three and the synthesizer
 // inside it, so `check` and `audio` run with nothing installed beside it.
@@ -153,3 +155,22 @@ mkdirSync(join(root, "dist"), { recursive: true });
 const outfile = join(root, "dist", "mulmo3d.mjs");
 writeFileSync(outfile, text);
 chmodSync(outfile, 0o755);
+
+// Keep the optional WebGPU engine out of the single-file WebGL CLI.
+const gpu = await build({
+  ...shared,
+  entryPoints: ["scripts/experimental/webgpu-cli.mjs"],
+  format: "esm",
+  platform: "node",
+  target: "node22",
+  external: [...shared.external, "webgpu"],
+  plugins: await dawnPlugins(root, createRequire(import.meta.url), true),
+  define: {
+    "process.env.SKY_PORT": '"1"',
+    "process.env.SEA_PORT": '"1"',
+    "process.env.PARTICLE_PORT": '"1"',
+  },
+});
+const sidecar = notices([gpu]) + "\n" + gpu.outputFiles[0].text;
+if (sidecar.includes(repo)) throw Error("WebGPU bundle contains local paths");
+writeFileSync(join(root, "dist", "mulmo3d-webgpu.mjs"), sidecar);

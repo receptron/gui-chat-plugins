@@ -1302,3 +1302,48 @@ it("bounds opt-in colour supersampling and preserves requested dimensions", () =
     /budget/,
   );
 });
+
+it("selects WebGPU only for supported render and movie requests", () => {
+  const render = ["render", "a.shape", "-o", "a.png"];
+  for (const command of [
+    "render a.shape -o a.png --backend webgpu --time 2",
+    "render a.shape -o frames --backend=webgpu --times 0,1",
+    "movie a.shape -o a.mp4 --backend webgpu --fps 30",
+  ]) {
+    const opt = parseArgs(command.split(" "));
+    assert.ok(opt !== "help");
+    assert.equal(opt.backend, "webgpu");
+  }
+  for (const option of [
+    "pass depth",
+    "depth-range 1,2",
+    "supersample 2",
+    "impostors scene.imp",
+    "fonts path",
+    "terrain a.zip",
+    "texture a=a.png",
+    "geometry a=a.bin",
+  ]) {
+    assert.throws(
+      () =>
+        parseArgs([
+          ...render,
+          "--backend",
+          "webgpu",
+          ...("--" + option).split(" "),
+        ]),
+      /--backend webgpu does not support/,
+    );
+  }
+  assert.doesNotThrow(() =>
+    parseArgs([...render, "--backend", "webgl", "--pass", "depth"]),
+  );
+  assert.throws(
+    () => parseArgs([...render, "--backend", "auto"]),
+    /--backend takes/,
+  );
+  assert.throws(
+    () => parseArgs(["inspect", "a.shape", "--backend", "webgpu"]),
+    /takes no --backend/,
+  );
+});

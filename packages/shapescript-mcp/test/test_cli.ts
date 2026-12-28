@@ -427,3 +427,21 @@ describe(CLI_TOOL, () => {
       assert.ok(said(summary).includes(`node mulmo3d.mjs ${command} `));
   });
 });
+
+it("only distributes the WebGPU sidecar in an opt-in kit", () => {
+  const name = "mulmo3d-webgpu.mjs";
+  const body = Buffer.from("export const preview = true");
+  writeFileSync(join(engine, "dist", name), body);
+  const beta = writeCliKit(join(out, "beta"), engine, true);
+  assert.deepEqual(
+    manifestOf(beta)?.files.find((f) => f.name === name),
+    { name, bytes: body.length, sha256: sha(body) },
+  );
+  assert.deepEqual(readFileSync(join(out, "beta", name)), body);
+  assert.equal(
+    writeCliKit(join(out, "ordinary"), engine).files.some(
+      (f) => f.name === name,
+    ),
+    false,
+  );
+});

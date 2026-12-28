@@ -325,6 +325,7 @@ export function drawGlow(
       }`,
   });
   const mesh = new THREE.Points(geometry, material);
+  drafts.set(mesh, d);
   mesh.name = "shapescript-particles-" + d.kind;
   mesh.frustumCulled = false;
   mesh.raycast = () => {};
@@ -366,3 +367,7 @@ export function drawGlow(
     },
   };
 }
+
+// Node WebGPU builds a node material from the original particle expressions.
+const drafts = new WeakMap<THREE.Object3D, ParticlesDraft>();
+export const glowDraftOf = (mesh: THREE.Object3D) => drafts.get(mesh);
