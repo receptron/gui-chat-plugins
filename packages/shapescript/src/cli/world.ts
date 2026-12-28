@@ -168,6 +168,7 @@ export function planWorld(
     throw Error(
       "Unreachable goal. Check water, buildings, step limit" +
         (world.collision ? " and mesh clearance" : "") +
+        (world.collision?.sweeps ? " including moving obstacle sweeps" : "") +
         " near column " +
         (closest % w) +
         ", row " +

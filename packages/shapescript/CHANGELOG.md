@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.64.0
+
+Optionally supersample local colour PNGs. Name shader parameters and override a subset on shapes or published variants. Route review findings to local role queues, add an intermediate foliage density, reserve the swept bounds of moving obstacles and verify texture bindings before export.
+
 ## 8.63.0
 
 Bake static GLSL colour to embedded PNG textures in GLB and USDZ with the local CLI. Improve CPU shader evaluation and migrate saved walks between compatible maps with an explicit old map.

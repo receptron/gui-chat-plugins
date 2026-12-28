@@ -6036,6 +6036,33 @@ it("publishes an imported shader's named variant with pinned credit and standalo
     "vec4(base, h)",
     "Surface(base, h, vec3(0.0), .2, .8, 1.0)",
   );
+  const named = await share(
+    alice,
+    "NamedWater",
+    `export define NamedWater ${RIPPLE.replace("params .28 .004 6 0", "params {\n wavelength .28\n amplitude .004\n period 6\n phase 0\n }")}\ncube { material NamedWater }`,
+  );
+  const fine = await share(
+    bob,
+    "NamedFine",
+    `import "${named}" as Water
+export define NamedFine shader {
+ material Water
+ params { wavelength .14 }
+}
+cube { material NamedFine }`,
+  );
+  const fetched = await tool(env, "get_part", { ref: fine });
+  assert.match(String(fetched.structuredContent?.requires), /8\.64\.0/);
+  assert.match(String(fetched.structuredContent?.definition), /wavelength .14/);
+  const namedCheck = await tool(
+    env,
+    CHECK_TOOL,
+    {
+      script: `import "${fine}" as Water\ncube {\n material Water\n params { phase .5 }\n}`,
+    },
+    token,
+  );
+  assert.equal(namedCheck.structuredContent?.ok, true, wordsOf(namedCheck));
   const alloy = await share(
     alice,
     "Alloy",

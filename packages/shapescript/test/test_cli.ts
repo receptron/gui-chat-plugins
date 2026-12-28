@@ -1262,3 +1262,43 @@ impostor {
     );
   });
 });
+
+it("bounds opt-in colour supersampling and preserves requested dimensions", () => {
+  const args = [
+    "render",
+    "a.shape",
+    "-o",
+    "a.png",
+    "--width",
+    "1920",
+    "--height",
+    "1080",
+  ];
+  const normal = parseArgs(args);
+  assert.ok(normal !== "help");
+  assert.equal(normal.supersample, undefined);
+  const opt = parseArgs([...args, "--supersample", "2"]);
+  assert.ok(opt !== "help");
+  assert.deepEqual([opt.width, opt.height, opt.supersample], [1920, 1080, 2]);
+  for (const extra of [["3"], ["2", "--pass", "depth"]])
+    assert.throws(
+      () => parseArgs([...args, "--supersample", ...extra]),
+      /supersample/,
+    );
+  assert.throws(
+    () =>
+      parseArgs([
+        "render",
+        "a.shape",
+        "-o",
+        "a.png",
+        "--width",
+        "4096",
+        "--height",
+        "4096",
+        "--supersample",
+        "2",
+      ]),
+    /budget/,
+  );
+});

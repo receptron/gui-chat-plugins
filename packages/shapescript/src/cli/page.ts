@@ -81,6 +81,7 @@ const PAPER = "#e6e9ed";
 
 /** What the page is asked to put up. */
 export interface PageJob {
+  supersample?: 2;
   impostorPieces?: number;
   freezeEffects?: boolean;
   script: string;
@@ -600,8 +601,8 @@ function makeStage(
 
   // The frame as it is read: the picture over the paper.
   const flat = document.createElement("canvas");
-  flat.width = job.width;
-  flat.height = job.height;
+  flat.width = job.width / (job.supersample ?? 1);
+  flat.height = job.height / (job.supersample ?? 1);
   const paper = flat.getContext("2d");
   if (!paper) throw new Error("this browser gives no 2D canvas");
 
@@ -649,7 +650,10 @@ function makeStage(
     // (Read in the task it was drawn in.)
     paper.fillStyle = PAPER;
     paper.fillRect(0, 0, flat.width, flat.height);
-    paper.drawImage(renderer.domElement, 0, 0);
+    if (job.supersample) {
+      paper.imageSmoothingEnabled = true;
+      paper.drawImage(renderer.domElement, 0, 0, flat.width, flat.height);
+    } else paper.drawImage(renderer.domElement, 0, 0);
     return flat.toDataURL("image/png");
   };
   const passes = createPasses({ renderer, scene, camera, source: model });

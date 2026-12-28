@@ -108,6 +108,7 @@ export interface CliOptions {
   end?: number;
   width: number;
   height: number;
+  supersample?: 2;
   /** A directory of font pages (`fontDirectoryLoader`). */
   fonts?: string;
   /** A local terrain ZIP, for a script's own `terrain` block. */
@@ -144,7 +145,7 @@ Usage:
   mulmo3d optimize scene.shape -o smaller.shape
   mulmo3d production init scene.shape shot.json [--note TEXT]
   mulmo3d production checkpoint [additional.shape] [--note TEXT]
-  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR]
+  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR] [--handoffs]
   mulmo3d production status
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}
@@ -260,6 +261,7 @@ Commands:
 
 Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
+  --supersample 2      Render colour PNGs at twice each dimension and reduce to output size.
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
                        storyboard, compare, analyze-motion, review: of one
@@ -404,6 +406,7 @@ const VALUED: Record<string, readonly Command[]> = {
   geometry: SCENES,
   "bundle-geometry": ["check"],
   texture: SCENES,
+  supersample: ["render"],
   pass: ["render"],
   "depth-range": ["render"],
 };
@@ -739,6 +742,17 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   if (command === "render") {
     const pass = text("pass");
+    if (text("supersample") !== undefined) {
+      if (text("supersample") !== "2" || pass !== undefined)
+        throw new UsageError(
+          "--supersample 2 requires a colour render without --pass",
+        );
+      if (options.width * options.height * 4 > MOST_SIDE * MOST_SIDE)
+        throw new UsageError(
+          "--supersample 2 exceeds the 16 MiPixel drawing budget",
+        );
+      options.supersample = 2;
+    }
     if (pass !== undefined) {
       if (!(PASSES as readonly string[]).includes(pass))
         throw new UsageError(

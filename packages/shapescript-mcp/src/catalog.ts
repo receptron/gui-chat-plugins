@@ -499,6 +499,12 @@ cube {
       'define Velvet shader {\n shells 8\n thickness .03\n lod 0 12\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, float layer) { return Surface(base*(.6+.4*layer),0.0,vec3(0.0),.9,0.0,1.0-step(.8-.56*layer,length(fract(p.xz*48.0)-.5))); }"\n}\ncube {\n material Velvet\n surfaceMask up\n}',
     ],
     [
+      "glsl named params",
+      "Mulmo3D 8.64.0+. Declare four named defaults, one per line in params.xyzw order. Override selected names after material on a shape or shader variant. Importing a published variant retains its names.",
+      "名前付きパラメータ 設定値 鱗 樹皮 named parameters partial overrides",
+      'define Bands shader {\n params {\n  density 24\n  contrast .4\n  phase 0\n  bias .6\n }\n glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return base*(params.w+params.y*sin(p.y*params.x+params.z)); }"\n}\nsphere {\n material Bands\n params { density 60 }\n}',
+    ],
+    [
       "glsl variant",
       "Name a new set of defaults for an earlier five-argument shader or pinned import. Use only material Parent followed by params inside the shader. Publish with export define.",
       "派生シェーダー 既定値 鱗 樹皮 shader variant named defaults params",

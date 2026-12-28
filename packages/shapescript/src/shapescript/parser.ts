@@ -1055,6 +1055,25 @@ const SWARM_LINES = [
 ] as const;
 
 // Parser
+// Defaults are copied into partial overrides. Keep them independent of the
+// caller's scope and RNG, including when publishing a chain of variants.
+function constantParam(expr: Expression): boolean {
+  switch (expr.type) {
+    case "number":
+      return true;
+    case "unary":
+      return expr.operator === "-" && constantParam(expr.operand);
+    case "binary":
+      return (
+        ["+", "-", "*", "/", "%"].includes(expr.operator) &&
+        constantParam(expr.left) &&
+        constantParam(expr.right)
+      );
+    default:
+      return false;
+  }
+}
+type ParamSlots = Map<string, { value: Expression; start: Token; end: Token }>;
 interface ShaderTemplate {
   properties: MaterialProperties;
   // Keep token boundaries for publication, without serializing expressions or
@@ -1066,6 +1085,8 @@ interface ShaderTemplate {
 }
 
 export class Parser {
+  // Resolve names at parse time. The renderer still gets the same vec4.
+  private paramSlots = new WeakMap<GlslParamsSpec, ParamSlots>();
   private shaders = new Map<string, ShaderTemplate>();
   /** Only the selected export is expanded, after pinned imports have been linked. */
   variant?: (
@@ -1073,6 +1094,7 @@ export class Parser {
     parent: ShaderTemplate,
     start: Token,
     end: Token,
+    slots?: ParamSlots,
   ) => void;
   private static readonly VRM_AIM_OPTIONS = [
     "start",
@@ -1711,7 +1733,11 @@ export class Parser {
       this.skipNewlines();
       const first = this.current();
       const previous = properties.params;
-      if (omit !== undefined && this.isWord(first, "response")) {
+      if (omit && this.isNamedParams(first)) {
+        if (properties.params)
+          throw new ParseError("Duplicate params", first.line, first.column);
+        properties.params = this.parseNamedParams();
+      } else if (omit !== undefined && this.isWord(first, "response")) {
         if (properties.response)
           throw new ParseError("Duplicate response", first.line, first.column);
         properties.response = this.parseParams();
@@ -2053,6 +2079,12 @@ export class Parser {
         properties.opacity = this.parseExpression();
         return true;
       case TokenType.MATERIAL:
+        if (properties.params && this.paramSlots.has(properties.params))
+          throw new ParseError(
+            "A material cannot follow named params",
+            token.line,
+            token.column,
+          );
         this.advance();
         properties.material = this.parseExpression();
         return true;
@@ -2158,7 +2190,25 @@ export class Parser {
           properties.stock = this.parseParams();
           return true;
         }
+        if (glsl && this.isNamedParams(token) && properties.material) {
+          const mat = properties.material;
+          const parent =
+            mat.type === "identifier" ? this.shaders.get(mat.name) : undefined;
+          if (properties.params || properties.glsl !== undefined)
+            throw new ParseError(
+              "Named params must follow a single material",
+              token.line,
+              token.column,
+            );
+          properties.params = this.parseNamedParams(
+            parent?.properties.params ?? null,
+            true,
+          );
+          return true;
+        }
         if (glsl && this.isParamsLine(token)) {
+          if (properties.params && this.paramSlots.has(properties.params))
+            throw new ParseError("Duplicate params", token.line, token.column);
           properties.params = this.parseParams();
           return true;
         }
@@ -2848,14 +2898,20 @@ export class Parser {
             const parent = parents.get(String(base.value));
             this.expectEndOfStatement();
             this.skipNewlines();
-            if (!this.isParamsLine(this.current()) || part === "import")
+            if (
+              (!this.isParamsLine(this.current()) &&
+                !this.isNamedParams(this.current())) ||
+              part === "import"
+            )
               throw new ParseError(
                 "A material cannot take `material` except as a shader variant with params",
                 key.line,
                 key.column,
               );
             const first = this.current();
-            const params = this.parseParams();
+            const params = this.isNamedParams(first)
+              ? this.parseNamedParams(parent?.properties.params ?? null)
+              : this.parseParams();
             const last = this.current();
             this.expectEndOfStatement();
             this.skipNewlines();
@@ -2874,7 +2930,14 @@ export class Parser {
               properties: { ...parent.properties, params },
             };
             node.value = { type: "material", properties: template.properties };
-            if (part === "export") this.variant?.(name, parent, first, last);
+            if (part === "export")
+              this.variant?.(
+                name,
+                parent,
+                first,
+                last,
+                this.paramSlots.get(params),
+              );
             return;
           }
           const omit: [Token, Token][] = [];
@@ -3643,6 +3706,82 @@ export class Parser {
 
   /** `params` at the start of a line with values after it, where the script
    *  has given the word no meaning of its own (an option, a value, a block). */
+  private isNamedParams(token: Token) {
+    return (
+      this.isWord(token, "params") &&
+      !this.isTaken("params") &&
+      this.peek().line === token.line &&
+      this.peek().type === TokenType.LBRACE
+    );
+  }
+
+  // undefined declares the four slots. null denotes a missing parent.
+  private parseNamedParams(
+    parent?: GlslParamsSpec | null,
+    onShape = false,
+  ): GlslParamsSpec {
+    const { line, column } = this.advance();
+    const inherited = parent && this.paramSlots.get(parent);
+    if (parent !== undefined && !inherited)
+      throw new ParseError(
+        "Named params need a shader with named defaults",
+        line,
+        column,
+      );
+    const slots: ParamSlots = new Map(inherited || []);
+    const seen = new Set<string>();
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    while (this.current().type !== TokenType.RBRACE) {
+      const key = this.current();
+      const name = String(key.value);
+      if (
+        key.type === TokenType.STRING ||
+        !/^[A-Za-z_][A-Za-z_0-9]*$/.test(name) ||
+        key.type === TokenType.EOF
+      )
+        throw new ParseError("Expected a parameter name", key.line, key.column);
+      if (seen.has(name) || (inherited && !slots.has(name)))
+        throw new ParseError(
+          (seen.has(name) ? "Duplicate" : "Unknown") + " parameter " + name,
+          key.line,
+          key.column,
+        );
+      seen.add(name);
+      this.advance();
+      const start = this.current();
+      const value = this.parseExpression();
+      if (!onShape && !constantParam(value))
+        throw new ParseError(
+          "Named defaults need constant numeric arithmetic",
+          key.line,
+          key.column,
+        );
+      slots.set(name, { value, start, end: this.current() });
+      this.expectEndOfStatement();
+      this.skipNewlines();
+    }
+    this.advance();
+    if (!seen.size || slots.size !== 4)
+      throw new ParseError(
+        inherited
+          ? "Override at least one named parameter"
+          : "Declare four named parameters for params.xyzw",
+        line,
+        column,
+      );
+    const spec: GlslParamsSpec = {
+      line,
+      column,
+      value: {
+        type: "tuple",
+        elements: Array.from(slots.values(), (entry) => entry.value),
+      },
+    };
+    this.paramSlots.set(spec, slots);
+    return spec;
+  }
+
   private isParamsLine(token: Token): boolean {
     const next = this.peek();
     return (
@@ -8923,7 +9062,7 @@ export function partDirectives(
     exports.some((e) => e.name === publishShader && e.shader === "material")
   ) {
     const parser = new Parser(tokens);
-    parser.variant = (name, parent, first, last) => {
+    parser.variant = (name, parent, first, last, slots) => {
       if (name !== publishShader) return;
       const selected = exports.find((e) => e.name === name);
       if (!selected) return;
@@ -8943,8 +9082,16 @@ export function partDirectives(
         cursor = at(end);
       }
       body += source.slice(cursor, at(parent.end));
-      selected.block =
-        "shader {\n" + body + "\n" + source.slice(at(first), at(last)) + "\n}";
+      const resolved = slots
+        ? "params {\n" +
+          Array.from(
+            slots,
+            ([key, entry]) =>
+              key + " " + source.slice(at(entry.start), at(entry.end)).trim(),
+          ).join("\n") +
+          "\n}"
+        : source.slice(at(first), at(last));
+      selected.block = "shader {\n" + body + "\n" + resolved + "\n}";
     };
     parser.parse();
   }
