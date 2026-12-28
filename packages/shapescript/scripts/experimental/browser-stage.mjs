@@ -1,3 +1,4 @@
+import { conversionOptions } from "./webgpu-assets.mjs";
 import { buildModel, openStage } from "./dawn-stage.mjs";
 
 // Loaded only by the experimental MCP View. The host owns playback and input.
@@ -13,7 +14,10 @@ export async function preview(script, options, canvas, width, height, fail) {
     if (live) fail(e.error.message);
   });
   try {
-    const { streamRoot, ...assets } = options;
+    const { streamRoot, terrain, ...assets } = options;
+    // The lazy module has a separate Survey constructor. Reuse the decoded
+    // arrays and registration from the host, without a second ZIP download.
+    if (terrain) Object.assign(assets, await conversionOptions({ terrain }));
     const built = buildModel(script, assets);
     const stage = await openStage({
       built,

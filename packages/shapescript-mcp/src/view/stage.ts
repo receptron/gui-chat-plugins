@@ -393,8 +393,21 @@ export function makeStage(holder: HTMLElement): Stage {
           renderer.domElement,
           redraw,
           script,
-          { fonts, textures: assets, streamRoot: streamed?.root },
-          !!(vrm || models?.size || info.overlays?.length || info.dialogue),
+          {
+            fonts,
+            textures: assets,
+            streamRoot: streamed?.root,
+            terrain: models?.get("terrain.zip"),
+          },
+          vrm
+            ? "VRM avatar"
+            : models?.size && (models.size !== 1 || !models.has("terrain.zip"))
+              ? "external model"
+              : info.overlays?.length
+                ? "2D overlays"
+                : info.dialogue
+                  ? "dialogue"
+                  : undefined,
           () =>
             streamed?.update(
               camera,

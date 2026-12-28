@@ -32,7 +32,7 @@ export function gpuSwitch(
   redraw: () => void,
   script: string,
   options: object,
-  blocked: boolean,
+  blocked: string | undefined,
   updateStream: () => void,
 ) {
   const button = document.createElement("button");
@@ -62,7 +62,7 @@ export function gpuSwitch(
   if (blocked || !("gpu" in navigator)) {
     button.disabled = true;
     button.textContent = blocked
-      ? "WebGL · scene requires WebGL"
+      ? "WebGL · " + blocked + " requires WebGL"
       : "WebGL · WebGPU unavailable";
   }
   button.onclick = async () => {

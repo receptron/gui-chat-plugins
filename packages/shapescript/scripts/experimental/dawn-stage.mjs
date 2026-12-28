@@ -1,3 +1,4 @@
+import { prepareTurf } from "./turf-port.mjs";
 import { prepareNoise } from "./noise-port.mjs";
 import { prepareWind } from "./wind-port.mjs";
 import { prepareSurvey } from "./survey-port.mjs";
@@ -280,6 +281,7 @@ export async function openStage({
         try {
           if (
             prepareSurvey(object, one, gap) ||
+            prepareTurf(object, one, gap) ||
             prepareWind(object, one, notice) ||
             projectTexture(one) ||
             shaders.prepare(one) ||
