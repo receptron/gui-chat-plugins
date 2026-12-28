@@ -60,7 +60,7 @@ export function buildModel(script, options = {}) {
 
 /** A device from Dawn, a built model and a size; frames as RGBA bytes, top
  *  row first, sRGB, over the paper. */
-export async function openStage({ built, width, height, device }) {
+export async function openStage({ built, width, height, device, canvas }) {
   const limit = device.limits.maxTextureDimension2D;
   if (![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= limit))
     throw new Error(
@@ -75,7 +75,7 @@ export async function openStage({ built, width, height, device }) {
   };
 
   const renderer = new THREE.WebGPURenderer({
-    canvas: noCanvas(width, height),
+    canvas: canvas ?? noCanvas(width, height),
     device,
     antialias: true,
     alpha: true,
@@ -88,15 +88,16 @@ export async function openStage({ built, width, height, device }) {
   // three counts its frames from `requestAnimationFrame`, which Node has
   // not: the stage turns that loop by hand, once before each frame it draws.
   let turn = null;
-  renderer._animation.setContext({
-    requestAnimationFrame(update) {
-      turn = update;
-      return 1;
-    },
-    cancelAnimationFrame() {
-      turn = null;
-    },
-  });
+  if (!canvas)
+    renderer._animation.setContext({
+      requestAnimationFrame(update) {
+        turn = update;
+        return 1;
+      },
+      cancelAnimationFrame() {
+        turn = null;
+      },
+    });
   if (renderer.backend.isWebGPUBackend !== true)
     throw new Error("dawn: three did not start its WebGPU backend");
   renderer.setPixelRatio(1);
@@ -108,11 +109,13 @@ export async function openStage({ built, width, height, device }) {
 
   // Tone mapping and sRGB are three's own output pass, into this target in
   // place of a canvas.
-  const output = new THREE.RenderTarget(width, height, {
-    type: THREE.UnsignedByteType,
-    depthBuffer: false,
-  });
-  renderer.setOutputRenderTarget(output);
+  const output = canvas
+    ? null
+    : new THREE.RenderTarget(width, height, {
+        type: THREE.UnsignedByteType,
+        depthBuffer: false,
+      });
+  if (output) renderer.setOutputRenderTarget(output);
 
   const scene = new THREE.Scene();
   scene.background = info.background
@@ -227,6 +230,7 @@ export async function openStage({ built, width, height, device }) {
    *  and shows things as it goes. */
   const shaders = colourShaders();
   let cold = true;
+  let lightingMode = "default";
   const seen = new WeakSet();
   const sift = (root) =>
     root.traverse((object) => {
@@ -287,6 +291,32 @@ export async function openStage({ built, width, height, device }) {
     view.setTime(time);
   };
   follow(0);
+  function pose(asked, eye) {
+    playback?.seek(asked);
+    const time = playback?.time ?? 0;
+    shaders.seek(time);
+    follow(time);
+    if (eye) {
+      camera.position.copy(eye.position);
+      camera.quaternion.copy(eye.quaternion);
+      camera.fov = eye.fov;
+      camera.aspect = eye.aspect;
+      camera.near = eye.near;
+      camera.far = eye.far;
+      camera.zoom = eye.zoom;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+    }
+    sky?.();
+    particles?.();
+    detail(camera.position);
+    sift(scene);
+    const posed = performance.now();
+    turn?.(time * 1000);
+    volumes.seek(time);
+    sea?.();
+    return { time, posed };
+  }
 
   return {
     /** Of opening: three's renderer, then the lights and their maps. */
@@ -320,21 +350,30 @@ export async function openStage({ built, width, height, device }) {
       const [mesh] = particles?.meshes ?? [];
       return mesh ? renderer.debug.getShaderAsync(scene, camera, mesh) : null;
     },
+    // A browser owns its swap chain. Draw directly without copying pixels to JS.
+    present(asked, eye, w, h, mode) {
+      if (!canvas) throw Error("No presentation canvas");
+      if (width !== w || height !== h) {
+        width = w;
+        height = h;
+        renderer.setSize(w, h, false);
+        if (bloom) {
+          bloom.dispose();
+          bloom = portBloom(renderer, w, h, info.postprocess);
+        }
+      }
+      if (lightingMode !== mode) {
+        lighting.setMode(mode);
+        lightingMode = mode;
+      }
+      const { time } = pose(asked, eye);
+      if (bloom) bloom.render(scene, camera, time);
+      else renderer.render(scene, camera);
+    },
     /** One frame at `asked` seconds: posed, drawn, read back. */
     async frame(asked) {
       const began = performance.now();
-      playback?.seek(asked);
-      const time = playback?.time ?? 0;
-      shaders.seek(time);
-      follow(time);
-      sky?.();
-      particles?.();
-      detail(camera.position);
-      sift(scene);
-      const posed = performance.now();
-      turn?.(time * 1000);
-      volumes.seek(time);
-      sea?.();
+      const { time, posed } = pose(asked);
       // On Apple Metal the first submission can differ at edges and in derivatives.
       // Prime at the requested pose, without advancing playback or reading pixels.
       if (cold && device.adapterInfo?.vendor === "apple") {
@@ -395,7 +434,7 @@ export async function openStage({ built, width, height, device }) {
       disposeObject3D(model);
       lighting.dispose();
       bloom?.dispose();
-      output.dispose();
+      output?.dispose();
       renderer.dispose();
     },
   };

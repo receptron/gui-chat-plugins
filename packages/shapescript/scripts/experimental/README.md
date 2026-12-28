@@ -50,3 +50,9 @@ node --import tsx scripts/experimental/verify-webgpu.mjs dist/mulmo3d.mjs /tmp/p
 ```
 
 The check writes 480×270 PNGs at 0, 1 and 0 seconds, tests exact RGB repeatability and reports cross-backend errors separately. Times include process startup and PNG writing. coast33 exercises legacy playback. cloud uses the current volume syntax.
+
+## Optional MCP View switch
+
+Run `node scripts/experimental/build-browser.mjs STATIC_DIRECTORY` from shapescript. Serve the resulting hashed module as JavaScript over HTTPS with CORS. Add that origin to the test worker's viewDomains. Build shapescript-mcp with MULMO_GPU_VIEW_URL set to the full module URL. Omit the variable in normal builds.
+
+The test View starts with WebGL and loads a separate scene and renderer only on request. Both scenes stay resident during preview. The visible renderer uses the existing controls, lighting mode and playback clock. Video capture switches back to WebGL. The browser needs a secure context, WebGL and WebGPU access, and the host must permit the module. Streamed scenes, avatars, external model libraries, dialogue and titles stay in WebGL.

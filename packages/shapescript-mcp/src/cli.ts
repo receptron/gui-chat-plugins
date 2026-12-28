@@ -243,7 +243,7 @@ function summary(
       : `Read each file through ${CLI_TOOL} (\`file\`, then \`offset\` from \`next\`), check its SHA-256, and keep SKILL.md as the skill mulmo3d/SKILL.md where the agent reads skills.`,
     ...(files.some((f) => f.name === "mulmo3d-webgpu.mjs")
       ? [
-          `WebGPU preview for local render and movie only. Keep both .mjs files together. Use --backend webgpu for WebGPU tests. The MCP View still uses WebGL. Report preview limitations. For a local test in a clean directory install Dawn with npm install --ignore-scripts webgpu@0.6.2. GPU-less Linux x64 can reuse the diagnostic kit's node_modules and sw directory with LD_LIBRARY_PATH="$PWD/sw" VK_ICD_FILENAMES="$PWD/sw/vk_swiftshader_icd.json" node mulmo3d.mjs render scene.shape --backend webgpu -o frame.png. No Chromium needed for this path.`,
+          `WebGPU preview for local render and movie only. Keep both .mjs files together. Use --backend webgpu for WebGPU tests. The View starts in WebGL. Use the WebGPU button if available. Report preview limitations. For a local test in a clean directory install Dawn with npm install --ignore-scripts webgpu@0.6.2. GPU-less Linux x64 can reuse the diagnostic kit's node_modules and sw directory with LD_LIBRARY_PATH="$PWD/sw" VK_ICD_FILENAMES="$PWD/sw/vk_swiftshader_icd.json" node mulmo3d.mjs render scene.shape --backend webgpu -o frame.png. No Chromium needed for this path.`,
         ]
       : []),
     COMMANDS,
