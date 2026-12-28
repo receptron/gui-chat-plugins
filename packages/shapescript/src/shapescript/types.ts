@@ -1555,6 +1555,7 @@ export interface SwarmNode {
   steer?: {
     line: number;
     mode: "guide" | "flee" | "avoid";
+    source?: string;
     args: Expression[];
   }[];
   /** The name of the part of the model that beats. */

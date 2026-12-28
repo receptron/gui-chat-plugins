@@ -1,0 +1,29 @@
+{
+  "tokenBudget": 5000,
+  "locks": ["light", "background", "define.Coat"],
+  "lessons": [
+    {
+      "tag": "close",
+      "action": "Recheck the top margin after reframing.",
+      "reason": "The mast left the frame in the first close shot."
+    }
+  ],
+  "shots": [
+    {
+      "id": "establish",
+      "scene": "demos/sequence/wide.shape",
+      "spec": "demos/sequence/boat.json",
+      "roles": [
+        { "name": "camera", "used": 1200 },
+        { "name": "lighting", "reserve": 850 }
+      ]
+    },
+    {
+      "id": "return",
+      "scene": "demos/sequence/close.shape",
+      "spec": "demos/sequence/boat.json",
+      "roles": [{ "name": "critic", "reserve": 900 }],
+      "tags": ["close"]
+    }
+  ]
+}

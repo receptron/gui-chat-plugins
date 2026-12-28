@@ -1,3 +1,4 @@
+import { runWorld } from "./world";
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
 // engine alone, in Node; `render`, `inspect` and `movie` draw in a headless
 // Chromium (./frames, which needs puppeteer) and `movie` encodes with ffmpeg;
@@ -1324,6 +1325,10 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "world") {
+        await runWorld(argv.slice(1), deps.cwd, deps.stdout);
+        return 0;
+      }
       if (word === "field") {
         await runField(argv.slice(1), deps.cwd, deps.stdout);
         return 0;

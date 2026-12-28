@@ -1,0 +1,78 @@
+// Enamel damage, rain strength, oxidation, relief depth.
+export define HarborSteel shader {
+ color .023 .26 .29
+ params 1 .94 1 .006
+ stock 0 0 0 23
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+  vec3 q = p + stock.xyz;
+  float k = stock.w;
+  vec3 r = sin(7.*q+2.*sin(13.*q.yxx+q.xyz*4.)+k);
+  vec3 b = sin(61.*q.yxy+2.*sin(89.*q.zyx+k)+r);
+  float grain = sin(210.*q.x+3.*b.y)*cos(152.*q.y+4.*b.z);
+  float field = .54+.19*r.x+.15*r.y+.17*b.z+.11*grain;
+  float edge = smoothstep(.79,.99,max(abs(q.x)/1.56,abs(q.y)/.86));
+  float line = abs(sin(24.*q.y-3.*q.x+.13*r.y));
+  float scratch = (1.-smoothstep(.04,.19,line))*smoothstep(-.55,.7,r.x);
+  float wear = params.x*smoothstep(.0,2.,time);
+  float loss = smoothstep(.82,.96,wear*(field+.48*edge+.7*scratch));
+  float wet = params.y*smoothstep(2.,4.,time)*(1.-smoothstep(6.,8.,time))*clamp(field+.6*loss,0.,1.);
+  float rust = loss*smoothstep(.0,1.,params.z*smoothstep(4.,6.,time)*(field+.42*scratch));
+  vec3 paint = mix(base,vec3(.89,.68,.32),1.-smoothstep(.06,.063,abs(q.y-.24*q.x)));
+  vec3 metal = mix(paint,vec3(.51,.56,.62),loss);
+  vec3 dye = mix(metal,vec3(.32,.045,.008)*(.83+.32*grain),rust);
+  return Surface(dye*(1.-.7*wet),params.w*(-loss-.32*wear*scratch-.34*rust),vec3(0.),mix(.48-.22*loss+.58*rust,.12,wet),.88*(loss-rust),1.);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 8 position 0 0 0
+ for i in (-1 1) {
+  cube {
+   position i*.78 0 0
+   size 1.56 1.72 .13
+   material HarborSteel
+   stock i*.78 0 0 23
+  }
+  for y in (-.69 .69) {
+   cylinder {
+    position i*1.39 y .079
+    orientation 0 0 .5
+    size .113 .03 .113
+    detail 6
+    color .33 .35 .39
+    metallicity .7
+    roughness .38
+   }
+   cylinder {
+    position i*1.39 y .095
+    orientation 0 0 .5
+    size .059 .01 .059
+    color .093 .108 .125
+   }
+  }
+ }
+}
+camera {
+ position .91 .6 4.28
+ target 0 0 0
+ fov .156
+}
+background .013 .022 .036
+light { color .76 .87 1 .85 }
+light {
+ position -2 2 4
+ target 0 0 0
+ spread .5
+ color 1 .84 .67 1.45
+}
+light {
+ position 4 -1 1
+ target 0 0 0
+ spread .5
+ color .47 .76 1 1.4
+}
+postprocess {
+ tone aces
+ exposure .36
+ samples 4
+}

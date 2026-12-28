@@ -895,3 +895,9 @@ if (typeof window !== "undefined")
 
 import { startTiles } from "./tilePage";
 if (typeof document !== "undefined") startTiles();
+
+import { openTrail } from "./walkPage";
+if (typeof document !== "undefined") {
+  const node = document.getElementById("walk-data");
+  if (node) openTrail(node);
+}

@@ -7471,12 +7471,25 @@ export class Parser {
         const mode = this.lineWord(this.advance());
         if (mode !== "guide" && mode !== "flee" && mode !== "avoid")
           throw refuse("Use steer guide, steer flee or steer avoid", token);
+        const source =
+          this.current().type === TokenType.STRING
+            ? String(this.advance().value)
+            : undefined;
+        if (source === "") throw refuse("steer needs a named swarm", token);
         const args: Expression[] = [];
         this.withValueList(true, () => {
           while (onLine(token) && args.length < 8 && this.startsValue())
             args.push(this.parseExpression());
         });
-        if ((args.length !== 5 && args.length !== 8) || onLine(token))
+        if (source !== undefined && (args.length !== 2 || onLine(token)))
+          throw refuse(
+            "steer with a named swarm expects radius and strength",
+            token,
+          );
+        if (
+          source === undefined &&
+          ((args.length !== 5 && args.length !== 8) || onLine(token))
+        )
           throw refuse(
             "steer expects x y z radius strength and optional vx vy vz",
             token,
@@ -7484,7 +7497,12 @@ export class Parser {
         const steering = (node.steer ??= []);
         if (steering.length >= 8)
           throw refuse("At most 8 steer lines per swarm", token);
-        steering.push({ line: token.line, mode, args });
+        steering.push({
+          line: token.line,
+          mode,
+          args,
+          ...(source ? { source } : {}),
+        });
       } else if (known === "model" || known === "behavior") {
         const name = this.advance();
         if (name.type !== TokenType.IDENTIFIER)

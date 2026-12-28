@@ -1,6 +1,6 @@
 # Material studies in the Mulmo3D CLI
 
-Work locally with a flat swatch photographed under even light. The three commands run in Node without a browser or a network connection.
+Work locally with a flat swatch photographed under even light. The material commands run in Node without a browser or a network connection.
 
 ```sh
 mulmo3d material fit stripes.png --name Canvas -o Canvas.shape
@@ -9,7 +9,7 @@ mulmo3d material bake Canvas.shape --size 512 -o maps
 mulmo3d material compare stripes.png maps/albedo.png
 ```
 
-Use a square 512 × 512 PNG for this example. Both image commands read non-interlaced 8-bit RGB/RGBA PNGs up to 16 megapixels and 64 MiB. They interpret RGB as sRGB, ignoring alpha and embedded profiles.
+Use a square 512 × 512 PNG for this example. The image commands read non-interlaced 8-bit RGB/RGBA PNGs up to 16 megapixels and 64 MiB. They interpret RGB as sRGB, ignoring alpha and embedded profiles.
 
 ## Fit and compare
 
@@ -61,3 +61,15 @@ The output directory contains the following files.
 - `manifest.json` records sampling settings, height range, cache key and each map's SHA-256 digest.
 
 Repeat the same command to verify and reuse the maps without recomputing the shader. A different source, name, time, span, size or bake format needs a new output directory. Existing outputs are never overwritten.
+
+## Calibrate a light from registered references
+
+```sh
+mulmo3d material lighting normal.png albedo.png left.png right.png
+```
+
+Use 1–6 lit photographs or linear renders encoded in sRGB, with the same orthographic view, crop and dimensions as the two maps. Supply a known albedo in sRGB and a raw tangent-space RGB normal map (0–255 encodes −1 to +1, green up, blue towards the camera). The maps can come from a previous bake. Capture the same surface under one white directional light per photograph with no tone mapping. Flat normals cannot constrain a direction. Clipped highlights, deep shadows, changing materials and strong interreflection can bias the estimate.
+
+The local solver samples a grid up to 32 × 32, skips saturated RGB values, invalid normals and dark albedo, and requires at least 32 valid samples with normals spanning three dimensions. It searches the front hemisphere for the unit vector towards each light and fits nonnegative ambient, Lambert diffuse and Blinn–Phong specular gains in linear luminance. These gains include exposure. A shared exponent from 4 through 256 in powers of two describes the highlight width. Higher values mean narrower highlights. This exponent is specific to the calibration model and does not directly specify PBR roughness.
+
+The JSON compares `rmse` with `diffuseOnlyRmse` in linear luminance. An improvement in mean squared error must exceed both 2% and 0.000001 to retain the highlight. Otherwise `exponent` is null and the diffuse-only solution is returned. Negligible directional contributions yield a null direction. Inspect the residual before using a result. The command writes no files.

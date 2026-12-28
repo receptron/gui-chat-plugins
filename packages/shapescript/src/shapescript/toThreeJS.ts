@@ -14017,14 +14017,14 @@ export class Converter {
       this.chargeCopies(drawn);
     });
     const [separation, alignment, cohesion] = weights;
-    const steer = node.steer?.map(({ line, mode, args }) => {
+    const steer = node.steer?.map(({ line, mode, args, source }) => {
       const values = args.map((expr) => {
         const v = this.evaluator.evaluate(expr);
         if (typeof v !== "number" || !Number.isFinite(v))
           throw refuse("steer needs finite numbers on line " + line);
         return v;
       });
-      return { mode, values };
+      return { mode, values, ...(source ? { source } : {}) };
     });
     const info: ScriptSwarm = {
       ...(steer ? { steer } : {}),
@@ -14046,7 +14046,11 @@ export class Converter {
     const { line: _line, model: _model, behavior: _behavior, ...spec } = info;
     let view: THREE.Object3D;
     try {
-      view = buildSwarmView(prototype, spec);
+      view = buildSwarmView(
+        prototype,
+        spec,
+        this.swarms.map((s) => s.object),
+      );
     } catch (error) {
       disposeObject3D(prototype);
       throw refuse(

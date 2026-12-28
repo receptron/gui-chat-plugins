@@ -947,3 +947,7 @@ cube {
 - For a self-contained scene with fixed lighting, run `mulmo3d gi source.shape -o lit.shape --grid 10 --samples 96 --bounces 2` locally. Keep the original for rebaking. Pass the entire generated file to the viewer, preserving the encoded irradiance data. Compare strength 0 and 1 with exposure fixed. The bake uses constant material tints, emissive meshes and explicit directional, spot and point lights. It omits textures, sky and custom shader detail. Thin walls may leak light.
 - For a wet floor put `wetness .58`, `puddleScale 1.12`, `reflection .39`, `reflectionBlur .31` and `seed 42` on separate lines inside a surface. For a stain below a named static bracket put `weathering { source "bracket" }` on a nearby wall.
 - For sudden brightness or LOD changes centre a saved camera pose on the boundary and run `mulmo3d boundary scene.shape -o test --axis z --step 0.00001`. Inspect the changed regions and the control frames in both directions. The test freezes time and suppresses grain and motion blur.
+
+### Local scene tools (8.59.0+)
+
+Use `production review sequence.json --jobs 2` for shot contracts and declared continuity. Check lot bounds with `field scatter blocks.json --verify Tower.shape --json`. For known normal and albedo maps use `material lighting normals.png albedo.png lit.png`. Generate an offline grid walk with `world map.json --html walk.html`. In a swarm add `steer flee 0 0 0 2 3` for a radius of 2 and strength of 3, or `steer guide "Leaders" 2 3` toward an earlier swarm.
