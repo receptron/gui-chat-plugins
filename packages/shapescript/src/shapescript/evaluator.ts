@@ -95,6 +95,8 @@ export interface VertexValue {
   params: GlslParams;
 }
 export interface MaterialValue {
+  stock?: GlslParams;
+  response?: GlslParams;
   vertex?: VertexValue;
   scatter?: MaterialExpr["properties"]["scatter"];
   kind: "material";
@@ -1283,6 +1285,27 @@ export class Evaluator {
     if (roughness !== undefined)
       material.roughness = this.evaluateToNumber(roughness);
     if (texture) material.texture = String(this.evaluate(texture));
+    if (expr.properties.response) {
+      const spec = expr.properties.response;
+      const [depth, dark, rough, seconds] = this.evaluateImprintNumbers(
+        spec,
+        4,
+      ) as unknown as GlslParams;
+      if (
+        Math.abs(depth) > 10 ||
+        dark < 0 ||
+        dark > 1 ||
+        rough < 0 ||
+        rough > 1 ||
+        seconds < 0.001 ||
+        seconds > 3600
+      )
+        throw paramsError(
+          "response takes depth (-10 to 10), darkening (0–1), roughness (0–1), and seconds (.001–3600)",
+          spec,
+        );
+      material.response = [depth, dark, rough, seconds];
+    }
     if (expr.properties.vertex)
       material.vertex = this.evaluateVertex(expr.properties.vertex);
     if (expr.properties.scatter) material.scatter = expr.properties.scatter;
@@ -1296,6 +1319,12 @@ export class Evaluator {
       material.refraction = this.evaluateRefraction(expr.properties.refraction);
     if (expr.properties.toon)
       material.toon = this.evaluateToon(expr.properties.toon);
+    if (expr.properties.stock)
+      material.stock = this.evaluateParams(
+        expr.properties.stock,
+        false,
+        "stock",
+      );
     if (expr.properties.glsl !== undefined)
       material.glsl = expr.properties.glsl;
     if (expr.properties.coverageMode)
@@ -1324,7 +1353,30 @@ export class Evaluator {
 
   /** A `params` line as its four numbers, each as a shader has it (a
    *  float32). Anything else is an error at the line. */
-  evaluateParams(spec: GlslParamsSpec, placement = false): GlslParams {
+  evaluateImprintNumbers(spec: GlslParamsSpec, count: number) {
+    const values = this.evaluate(spec.value);
+    if (
+      !Array.isArray(values) ||
+      values.length !== count ||
+      !values.every(
+        (x) => typeof x === "number" && Number.isFinite(Math.fround(x)),
+      )
+    )
+      throw paramsError(
+        (count === 4 ? "response" : "imprint") +
+          " takes " +
+          count +
+          " finite numbers",
+        spec,
+      );
+    return (values as number[]).map(Math.fround);
+  }
+
+  evaluateParams(
+    spec: GlslParamsSpec,
+    placement = false,
+    label = "params",
+  ): GlslParams {
     const value = this.evaluate(spec.value);
     const numbers = (Array.isArray(value) ? value : [value]).map((each) =>
       typeof each === "number" ? Math.fround(each) : NaN,
@@ -1332,8 +1384,10 @@ export class Evaluator {
     if (numbers.length !== 4 || !numbers.every(Number.isFinite))
       throw paramsError(
         numbers.length === 4
-          ? "`params` takes four finite numbers, each within a 32-bit float"
-          : `\`params\` takes four numbers, and ${numbers.length} ${numbers.length === 1 ? "is" : "are"} given`,
+          ? "`" +
+              label +
+              "` takes four finite numbers, each within a 32-bit float"
+          : `\`${label}\` takes four numbers, and ${numbers.length} ${numbers.length === 1 ? "is" : "are"} given`,
         spec,
       );
     // Keep author precision for area × density and integer seeds. For

@@ -33,6 +33,11 @@ const materialScatter = (block: string) =>
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export function partNeeds(block: string): string | undefined {
+  if (
+    /(?:^|[\n{])\s*(?:stock\s|response\s|imprints\s*\{)/.test(block) ||
+    /\bfloat\s+time\s*,\s*vec4\s+stock\s*\)/.test(block)
+  )
+    return "Solid stock coordinates and material responses require Mulmo3D 8.54.0+. Update the CLI or reload the current View.";
   if (/^\s*surface\s*\{/.test(block))
     return "Optical surfaces require Mulmo3D 8.52.0+. Update the CLI or reload the current View.";
   if (
@@ -91,6 +96,7 @@ export const partHelp =
   VEC4_SHADE_NEEDS +
   " Either may take two more arguments, always both: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time). params is the four numbers of a material line params .28 .004 6 0: in the shader they are the part's defaults (0 0 0 0 with no line), and after material Alias on a shape they are that shape's own. Say what the four mean in the part's description. time is the scene's seconds, 0 in a scene with no motion. " +
   PARAMS_TIME_NEEDS +
+  " From 8.54.0, use stock X Y Z SEED with a Surface shade ending in float time, vec4 stock for solid coordinates. For a five-argument Surface, publish response DEPTH DARKENING ROUGHNESS SECONDS in the material and put imprints on the consuming shape." +
   ' It goes in a published shader, or on a shape inside a published shape, and is validated when checked, published and imported: an invalid one is refused. Volume shaders may supply a checked float densityAt(vec3 p, vec4 params, float time) or, from 8.53.0, float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed). No other GLSL (never a whole program, and never from an option or variable) and no JavaScript. Import either the same way and write material Alias on any number of shapes or aurora Alias in sky. Particles, water, optical surfaces and volumes are published the same way, each as a typed block of its own holding only the lines of that block: export define Spray particles glow {\n count 80\n} then particles Spray {\n position 0 1 0\n}, export define Surf water {\n amplitude .04\n} then water Surf {\n}, export define Mist volume {\n type cumulus\n} then sky { sun -.45 .35 -1 }\nvolume Mist {\n}, or export define Haze volume { type fog } then volume Haze { }. A generator is a shape made from named inputs (search_parts kind "generator"): publish export define Tower generator {\n option floors 3\n option footprint 8 6\n ...shapes...\n} with at least one option, each default a constant number, vector or text; get_part lists them as inputs, and an import is called as any part, Tower {\n floors 5\n}, in a for loop or a scatter too. Import one and write particles Alias { ... }, water Alias { ... }, surface Alias { ... }, or volume Alias { ... }: a line inside overrides the same line of the definition, and an empty block takes it as published. To print a logo on a part, add decal {\n texture "texture.png"\n position 0 0 1\n size 0.65 0.25\n crop 0 0 1 0.5\n} inside the caller block. Use a transparent PNG. Repeat up to eight decals per surface. Position is the outward direction from local origin, size is local width and height, optional crop is left top width height in fractions of the image.';
 const string = { type: "string", minLength: 1, maxLength: 60 };
 const KINDS = ["shape", "shader", "generator", "material"];

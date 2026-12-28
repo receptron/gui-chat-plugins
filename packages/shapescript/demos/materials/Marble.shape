@@ -1,0 +1,44 @@
+// Continuous calcite veins in 3D. Frequency, warp, vein width, polished roughness.
+export define Marble shader {
+ color .38 .44 .42
+ params 7 .34 .085 .2
+ stock 0 0 0 19
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+   vec3 q = (p + stock.xyz)*params.x;
+   float seed = stock.w*.17;
+   vec3 t = q + params.y*sin(q.yzx + sin(q.zxy+seed));
+   float axis = dot(t,vec3(.81,.76,.42));
+   float field = axis + .24*sin(axis*3.0+sin(t.z))+.08*sin(t.y*11.0+cos(t.x*9.0));
+   float dark = 1.0-smoothstep(0.,params.z,abs(sin(field)));
+   float vein = 1.0-smoothstep(0.,.045,abs(cos(2.0*field+.29*sin(q.y))));
+   float haze = .83+.17*sin(field*1.3+seed);
+   vec3 stone = mix(base*haze,vec3(.06,.104,.117),.8*dark+.38*vein);
+   return Surface(stone,-.00017*dark,vec3(0.),params.w+.18*dark,.0,1.);
+ }"
+}
+// Two cuts of one block. The display gap is not part of the stock.
+for i in (-1 1) {
+ animate {
+  ease smooth
+  key 0 position i*.32 0 0
+  key 2 position i*.68 0 0
+  key 4 position i*.68 0 0
+  key 6 position i*.32 0 0
+  cube {
+  size .64 .68 2.1
+  material Marble
+  stock i*.32 0 0 42
+  }
+ }
+}
+background .031 .04 .055
+camera {
+ position 2.4 2.45 4.1
+ target 0 0 0
+ fov .19
+}
+light { color .91 .95 1 .64 }
+light {
+ orientation 0 .24 .29
+ color 1 .93 .82 1.5
+}

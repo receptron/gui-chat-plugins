@@ -13,6 +13,7 @@
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { material } from "./material";
 import { tileMovie } from "./tileMovie";
 import { tilePage } from "./tiles";
 import { spawn as spawnProcess } from "node:child_process";
@@ -1232,6 +1233,10 @@ export async function run(
   let options: CliOptions | undefined;
   try {
     const [word] = argv;
+    if (word === "material") {
+      deps.stdout((await material(argv, deps.cwd)) + "\n");
+      return 0;
+    }
     if (
       word === "tile-movie" &&
       !argv.includes("--help") &&

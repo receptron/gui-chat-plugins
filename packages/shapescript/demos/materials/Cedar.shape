@@ -1,0 +1,46 @@
+// stock.xyz is the centre of the cut in the log. stock.w is the seed.
+// params are rings/unit, warp, groove depth and end-grain darkening.
+export define Cedar shader {
+ color .68 .32 .115
+ params 17 .042 .0007 .26
+ stock 0 0 0 42
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+   vec3 q = p + stock.xyz;
+   float k = stock.w * 2.39;
+   vec2 heart = vec2(.11,-.046) + params.y * sin(k+q.z*vec2(1.38,2.04));
+   vec2 r = q.xy - heart;
+   float radius = length(r) + .007*sin(21.0*r.x+sin(r.y*17.0+k)+q.z*.55);
+   float rings = radius*params.x + .23*sin(radius*30.0+k)+.06*sin(radius*56.0+k);
+   float late = smoothstep(.39,.97,cos(6.283185*rings));
+   float thread = sin(348.0*radius+.66*sin(136.0*r.y+q.z*4.0+k)+q.z*1.6);
+   float core = 1.0-smoothstep(.23,.34,radius);
+   vec3 dye = mix(base,base*vec3(.83,.54,.49),core) * (1.0-.39*late+.055*thread);
+   return Surface(dye*(1.0-params.w*abs(n.z)),params.z*(thread*.18-late),vec3(.0),.52+.2*late,0.,1.);
+ }"
+}
+// Two cuts of one block. The display gap is not part of the stock.
+for i in (-1 1) {
+ animate {
+  ease smooth
+  key 0 position i*.32 0 0
+  key 2 position i*.68 0 0
+  key 4 position i*.68 0 0
+  key 6 position i*.32 0 0
+  cube {
+  size .64 .68 2.1
+  material Cedar
+  stock i*.32 0 0 42
+  }
+ }
+}
+background .031 .04 .055
+camera {
+ position 2.4 2.45 4.1
+ target 0 0 0
+ fov .19
+}
+light { color .91 .95 1 .64 }
+light {
+ orientation 0 .24 .29
+ color 1 .93 .82 1.8
+}

@@ -1,0 +1,47 @@
+// Cells per unit in X and Y, warp, relief. Change stock.w for a new pattern.
+export define Brickwork shader {
+ color .54 .146 .055
+ params 2.1 4.8 .006 .018
+ stock 0 0 0 17
+ displacement .05
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+   vec2 u = p.xy+stock.xy;
+   float grit = sin(173.0*u.x+3.*sin(192.0*u.y))*sin(243.0*u.y+2.*sin(181.0*u.x));
+   vec2 q = u*params.xy + params.z*(sin(u.yx*36.0+sin(u.xy*18.0))+.42*sin(u.xy*96.0)+.2*grit);
+   vec2 grid = q+vec2(.5*mod(floor(q.y),2.0),0.0);
+   vec2 cell = floor(grid);
+   float k = fract(sin(dot(cell,vec2(15.29,47.93))+stock.w)*1275.32);
+   float r = fract(k*48.24);
+   vec2 d = abs(fract(grid)-.5);
+   vec2 b = (d-vec2(.46,.414))*vec2(2.2,1.);
+   float edge = .049-length(max(b,0.))-min(max(b.x,b.y),0.);
+   vec3 stone = base*vec3(.65+.48*k,.48+.7*r,.52+.65*r)*(.91+.12*grit+.08*sin(97.*u.y+sin(u.x*31.)));
+   vec3 bed = vec3(.205,.188,.172)*(.88+.14*grit);
+   float mask = smoothstep(-.016,.025,edge);
+   float h = params.w*smoothstep(-.034,.088,edge)*(.68+.24*k+.08*sin(35.*u.x+2.*sin(24.*u.y)))+.00023*grit;
+   return Surface(mix(bed,stone,mask),h,vec3(.0),.88-.24*mask*r,0.,1.);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ parametric {
+ material Brickwork
+ range u -2.5 2.5
+ range v -1.8 1.8
+ segments 2 2
+ point u v 0
+ }
+}
+background .025 .026 .031
+camera {
+ ease smooth
+ key 0 position -.58 -.48 2.98 target 0 0 0 fov .19
+ key 3 position 0 -1.69 .92 target 0 0 0 fov .16
+ key 6 position -.58 -.48 2.98 target 0 0 0 fov .19
+}
+light { color .92 .95 1 .41 }
+light {
+ position -2.2 1.35 .94
+ color 1 .86 .74 2.15
+}

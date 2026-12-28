@@ -111,6 +111,8 @@ export interface MaterialExpr {
 }
 
 export interface MaterialProperties {
+  stock?: GlslParamsSpec;
+  response?: GlslParamsSpec;
   /** Bounded local vertex deformation with its own optional inputs. */
   vertex?: {
     line: number;
@@ -476,6 +478,7 @@ export interface OverlaySpec {
 }
 
 export interface ShapeProperties extends MaterialProperties {
+  imprints?: (GlslParamsSpec & { wet: boolean })[];
   /** Per-surface wind for the instances of a scattering material. */
   wind?: {
     line: number;

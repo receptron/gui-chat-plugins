@@ -6858,3 +6858,77 @@ sphere { material Lake }`;
     disposeObject3D(model);
   }
 });
+
+it("pins stock and response materials and keeps per-shape events local to the imported scene", async () => {
+  const alice = await member();
+  const publish = callsAs(alice);
+  const use = callsAs(await member(BOB, alice.db));
+  const wood = `material {
+ stock .1 .2 .3 11
+ displacement .01
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+  float r = sin(length(p.xy+stock.xy)+stock.w);
+  return Surface(base,.01*r,vec3(.0),.8,.0,1.0);
+ }"
+}`;
+  const soil = `material {
+ response .05 .6 .2 4
+ displacement .06
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  return Surface(base,.0,vec3(.0),.75,.0,1.0);
+ }"
+}`;
+  const events = `imprints {
+  stamp .5 0 0 .2 1
+  wet 1 .1 .1 .2 .8
+ }`;
+  for (const [name, block, override] of [
+    ["Timber", wood, "stock 0 1 0 42"],
+    ["Soil", soil, events],
+  ] as const) {
+    const result = fine(
+      await publish(SHARE_TOOL, {
+        title: name,
+        script: `export define ${name} ${block}\ncube { material ${name} }`,
+        part: { name, kind: "material" },
+        acceptLicense: true,
+      }),
+    );
+    const ref = "Alice_3D/" + name.toLowerCase() + "@1.0";
+    assert.equal(result.structuredContent?.partRef, ref);
+    const info = fine(await use("get_part", { ref })).structuredContent;
+    assert.equal(info?.definition, block);
+    assert.match(String(info?.requires), /8\.54\.0/);
+    const scene = `import "${ref}" as Imported\ncube {\n material Imported\n ${override}\n}`;
+    const placed = fine(
+      await use(PRESENT_TOOL, { title: name, script: scene }),
+    );
+    const fromSource = linkParts(scene, new Map([[ref, block]]));
+    assert.deepEqual(drawn(builtOf(placed)), drawn(fromSource));
+    const model = astToThreeJS(parseShapeScript(fromSource), {
+      drawTextures: "mapped",
+    });
+    try {
+      if (name === "Soil") assert.equal(animationOf(model)?.duration, 5);
+      const mesh = model.getObjectByProperty("isMesh", true);
+      assert.ok(mesh && "material" in mesh && "geometry" in mesh);
+      const material = mesh.material as { userData: Record<string, unknown> };
+      if (name === "Timber")
+        assert.deepEqual(material.userData.glslStock, [0, 1, 0, 42]);
+      const geometry = mesh.geometry as {
+        attributes: { position: { count: number } };
+      };
+      assert.ok(
+        geometry.attributes.position.count <= 36,
+        "server analysis must not subdivide the cube",
+      );
+    } finally {
+      disposeObject3D(model);
+    }
+  }
+  assert.match(
+    partNeeds(wood.replace(" stock .1 .2 .3 11", "")) ?? "",
+    /8\.54\.0/,
+  );
+  assert.match(partNeeds(`cube { ${events} }`) ?? "", /8\.54\.0/);
+});

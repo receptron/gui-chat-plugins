@@ -1006,6 +1006,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
     const value = properties[key];
     if (value !== undefined) material[key] = value as Expression;
   }
+  if (properties.response) material.response = properties.response;
   if (properties.scatter) material.scatter = properties.scatter;
   if (properties.vertex) material.vertex = properties.vertex;
   if (properties.finish) material.finish = properties.finish;
@@ -1013,6 +1014,7 @@ function materialSubset(properties: ShapeProperties): MaterialProperties {
   if (properties.noise) material.noise = properties.noise;
   if (properties.refraction) material.refraction = properties.refraction;
   if (properties.toon) material.toon = properties.toon;
+  if (properties.stock) material.stock = properties.stock;
   if (properties.glsl !== undefined) material.glsl = properties.glsl;
   if (properties.coverageMode) material.coverageMode = properties.coverageMode;
   if (properties.displacement !== undefined)
@@ -1702,7 +1704,11 @@ export class Parser {
       this.skipNewlines();
       const first = this.current();
       const previous = properties.params;
-      if (
+      if (omit !== undefined && this.isWord(first, "response")) {
+        if (properties.response)
+          throw new ParseError("Duplicate response", first.line, first.column);
+        properties.response = this.parseParams();
+      } else if (
         (omit !== undefined && this.isWord(first, "displacement")) ||
         (omit &&
           (this.isWord(first, "shells") ||
@@ -1877,6 +1883,37 @@ export class Parser {
 
     if (omit !== undefined) {
       const info = properties.glsl ? glslInfo(properties.glsl) : undefined;
+      if (properties.stock && !info?.stock)
+        throw new ParseError(
+          "stock needs a Surface shader ending in vec4 stock",
+          properties.stock.line,
+          properties.stock.column,
+        );
+      if (
+        info?.stock &&
+        (properties.shells ||
+          properties.scatter ||
+          properties.coverageMode === "cutout")
+      )
+        throw new ParseError(
+          "stock does not support shells, scatter or cutout",
+          properties.stock?.line ?? this.current().line,
+          1,
+        );
+      if (
+        properties.response &&
+        (!info?.surface ||
+          info.arity !== 5 ||
+          properties.coverageMode === "cutout" ||
+          properties.shells ||
+          properties.scatter ||
+          properties.texture)
+      )
+        throw new ParseError(
+          "response needs a five-argument Surface shader without cutout, shells, texture or scatter",
+          properties.response.line,
+          properties.response.column,
+        );
       if (
         displacement &&
         (!info ||
@@ -2038,8 +2075,57 @@ export class Parser {
           properties.toon = this.parseToon();
           return true;
         }
+        if (glsl && this.isOwnBlock(token, "imprints")) {
+          if (properties.imprints)
+            throw new ParseError(
+              "Duplicate imprints",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          this.expect(TokenType.LBRACE);
+          this.skipNewlines();
+          properties.imprints = [];
+          while (this.current().type !== TokenType.RBRACE) {
+            const word = this.current();
+            if (
+              properties.imprints.length >= 32 ||
+              !(this.isWord(word, "stamp") || this.isWord(word, "wet"))
+            )
+              throw new ParseError(
+                "imprints takes up to 32 stamp or wet lines",
+                word.line,
+                word.column,
+              );
+            properties.imprints.push({
+              ...this.parseParams(),
+              wet: word.value === "wet",
+            });
+            this.expectEndOfStatement();
+            this.skipNewlines();
+          }
+          if (!properties.imprints.length)
+            throw new ParseError(
+              "imprints needs stamp or wet",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          return true;
+        }
         if (glsl && this.isGlslLine(token)) {
           properties.glsl = this.parseGlsl();
+          return true;
+        }
+        if (
+          glsl &&
+          this.isOwnWord(token, "stock") &&
+          !this.isTaken("stock") &&
+          this.peek().line === token.line
+        ) {
+          if (properties.stock)
+            throw new ParseError("Duplicate stock", token.line, token.column);
+          properties.stock = this.parseParams();
           return true;
         }
         if (glsl && this.isParamsLine(token)) {

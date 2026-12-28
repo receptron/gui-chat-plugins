@@ -846,3 +846,9 @@ npx --no-install mulmo3d movie scene.shape --fps 24 -o scene.mp4
 ```
 
 `movie` draws in the same browser as `render` and takes `--start`, `--end`, `--width` and `--height`. It also needs `ffmpeg` on the PATH with H.264 and AAC (`ffmpeg -version`). If it is missing, ask before installing it (`brew install ffmpeg`, `apt-get install -y ffmpeg`), or deliver frames and `audio` separately and say so.
+
+### Solid materials and imprints (8.54.0+)
+
+- Use a six-argument Surface shader ending in `float time, vec4 stock` for a cut through wood or stone. Set `stock X Y Z SEED` on the shader or after `material Name`. Add `stock.xyz` to p and use stock.w as the common seed. Use the centre of each piece before separation. Keep the sampling axes aligned.
+- On a five-argument Surface shader use `response .05 .6 .1 5` for depth, darkening, wet roughness and recovery seconds. On an upward-facing shape use `imprints { stamp 1 0 0 .2 1 }`. Give each stamp or wet event its own line with time, local X, Z, radius and strength. Maximum 32. Use displacement for actual dents. Keep this material free of overlays.
+- For a square RGB PNG swatch use local `mulmo3d material fit ref.png --name Study -o Study.shape`. Tune an existing shader with `--template Source.shape --range x:1:8`. Bake a local shader on a unit XY plane with `mulmo3d material bake Study.shape --size 512 -o maps`. Run `mulmo3d material compare ref.png maps/albedo.png` for equal-sized inputs. Colour fitting cannot recover physical depth from a single photograph.

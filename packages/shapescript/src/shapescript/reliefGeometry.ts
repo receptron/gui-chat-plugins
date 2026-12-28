@@ -1,8 +1,18 @@
+import {
+  adaptiveIndices,
+  reliefSampler,
+  type ReliefLayer,
+} from "./adaptiveRelief";
 import * as THREE from "three";
 
 // One indexed lattice per original triangle. Levels share vertices; even
 // the coarsest level samples exactly the same corners as the finest.
-function lattice(source: THREE.BufferGeometry, faces: number, n: number) {
+function lattice(
+  source: THREE.BufferGeometry,
+  faces: number,
+  n: number,
+  sampler?: ReturnType<typeof reliefSampler>,
+) {
   const geometry = new THREE.BufferGeometry();
   const vertices = ((n + 1) * (n + 2)) / 2;
   for (const [name, attr] of Object.entries(source.attributes)) {
@@ -34,25 +44,63 @@ function lattice(source: THREE.BufferGeometry, faces: number, n: number) {
     }
   }
   geometry.normalizeNormals();
+  let adaptive: number[][] | undefined;
+  if (sampler) {
+    try {
+      adaptive = adaptiveIndices(geometry, faces, n, sampler);
+    } catch (error) {
+      // Unavailable CPU expressions are still valid GPU programs.
+      if (!(
+        error instanceof Error &&
+        /^(CPU shader expected|Unsupported CPU operation)/.test(error.message)
+      ))
+        throw error;
+    }
+  }
   const levels = [];
   const indices: number[] = [];
   for (let step = 1; step <= n; step *= 2) {
     const start = indices.length;
-    for (let f = 0; f < faces; f++) {
-      const index = (x: number, y: number) =>
-        f * vertices + y * (n + 1) - (y * (y - 1)) / 2 + x;
-      for (let y = 0; y < n; y += step)
-        for (let x = 0; x < n - y; x += step) {
-          const b = index(x + step, y),
-            c = index(x, y + step);
-          indices.push(index(x, y), b, c);
-          if (x + y + step < n) indices.push(b, index(x + step, y + step), c);
-        }
-    }
+    const selected = adaptive?.[levels.length];
+    if (selected) for (const i of selected) indices.push(i);
+    else
+      for (let f = 0; f < faces; f++) {
+        const index = (x: number, y: number) =>
+          f * vertices + y * (n + 1) - (y * (y - 1)) / 2 + x;
+        for (let y = 0; y < n; y += step)
+          for (let x = 0; x < n - y; x += step) {
+            const b = index(x + step, y),
+              c = index(x, y + step);
+            indices.push(index(x, y), b, c);
+            if (x + y + step < n) indices.push(b, index(x + step, y + step), c);
+          }
+      }
     levels.push({ start, count: indices.length - start });
   }
+  if (adaptive) {
+    // Upload only samples that some LOD actually uses.
+    const remap = new Int32Array(vertices * faces).fill(-1);
+    let used = 0;
+    indices.forEach((old, i) => {
+      let id = remap[old] ?? -1;
+      if (id < 0) remap[old] = id = used++;
+      indices[i] = id;
+    });
+    for (const [name, attr] of Object.entries(geometry.attributes)) {
+      const dst = new THREE.BufferAttribute(
+        new Float32Array(used * attr.itemSize),
+        attr.itemSize,
+      );
+      remap.forEach((id, old) => {
+        if (id >= 0)
+          for (let j = 0; j < attr.itemSize; j++)
+            dst.setComponent(id, j, attr.getComponent(old, j));
+      });
+      geometry.setAttribute(name, dst);
+    }
+  }
   geometry.setIndex(indices);
-  geometry.setDrawRange(0, 3 * faces * n * n);
+  geometry.setDrawRange(0, levels[0]?.count ?? 0);
   geometry.computeBoundingSphere();
   return { geometry, levels };
 }
@@ -60,8 +108,13 @@ function lattice(source: THREE.BufferGeometry, faces: number, n: number) {
 export function refineRelief(warn: (message: string) => void) {
   let remaining = 786432,
     reported = false;
-  const cache = new WeakMap<THREE.BufferGeometry, ReturnType<typeof lattice>>();
-  return (mesh: THREE.Mesh) => {
+  const cache = new WeakMap<
+    THREE.BufferGeometry,
+    Map<string, ReturnType<typeof lattice>>
+  >();
+  // Shader evaluations have their own scene budget, independent of GPU triangles.
+  let samples = 160000;
+  return (mesh: THREE.Mesh, layers: readonly ReliefLayer[] = []) => {
     const src = mesh.geometry;
     if (
       Array.isArray(mesh.material) ||
@@ -86,7 +139,10 @@ export function refineRelief(warn: (message: string) => void) {
       )
     )
       return;
-    let refined = cache.get(src);
+    const variants =
+      cache.get(src) ?? new Map<string, ReturnType<typeof lattice>>();
+    const sampler = reliefSampler(mesh, layers);
+    let refined = variants.get(sampler?.key ?? "");
     if (!refined) {
       let n = 1;
       while (n < 256 && faces * n * n * 4 <= Math.min(196608, remaining))
@@ -98,9 +154,18 @@ export function refineRelief(warn: (message: string) => void) {
         reported = true;
       }
       if (n === 1) return;
-      remaining -= faces * n * n;
-      refined = lattice(src, faces, n);
-      cache.set(src, refined);
+      const cost = ((faces * (n + 1) * (n + 2)) / 2) * layers.length;
+      const adaptive =
+        sampler && n >= 16 && cost <= samples ? sampler : undefined;
+      if (adaptive) samples -= cost;
+      const key = adaptive?.key ?? "";
+      refined = variants.get(key);
+      if (!refined) {
+        remaining -= faces * n * n;
+        refined = lattice(src, faces, n, adaptive);
+        variants.set(key, refined);
+        cache.set(src, variants);
+      }
     }
     const { geometry, levels } = refined;
     mesh.geometry = geometry;
