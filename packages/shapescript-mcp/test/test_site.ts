@@ -4164,6 +4164,8 @@ it("says that a glsl function may take params and time, and what must read one",
 
 it("names what a part's own words need of their reader", () => {
   assert.equal(partNeeds(RIPPLE), PARAMS_TIME_NEEDS);
+  assert.match(partNeeds("volume { type fog localLights 1 }") ?? "", /8\.58\.0/);
+  assert.match(partNeeds("tree { leafPixels 3 }") ?? "", /8\.58\.0/);
   // A colour alone with five arguments needs the same reader.
   assert.equal(
     partNeeds(

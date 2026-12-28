@@ -1193,6 +1193,7 @@ describe("the view", () => {
     assert.equal(now.contents[0]?.uri, VIEW_URI);
     assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r59.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r58.html",
       "ui://shapescript/view-0.18.0-r57.html",
       "ui://shapescript/view-0.18.0-r56.html",
       "ui://shapescript/view-0.18.0-r55.html",

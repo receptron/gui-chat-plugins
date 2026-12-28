@@ -1903,6 +1903,7 @@ export interface VolumeSpec {
   erosion: number;
   scattering: number;
   anisotropy: number;
+  localLights?: number;
   shear: number;
   lift: number;
   swirl: number;

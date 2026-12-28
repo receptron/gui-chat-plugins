@@ -33,11 +33,47 @@ function buffer() {
   });
 }
 
+// The same two sources illuminate the primary and reflected views.
+// Updating once per shutter pose also keeps seeking independent of playback.
+export function pointSamples() {
+  const positions = new Float32Array(8),
+    powers = new Float32Array(8);
+  const at = new T.Vector3();
+  const count = { value: 0 };
+  return {
+    uniforms: {
+      localPosition: { value: positions },
+      localPower: { value: powers },
+      localCount: count,
+    },
+    update(scene: T.Scene, camera: T.Camera) {
+      count.value = 0;
+      scene.traverseVisible((node) => {
+        if (
+          count.value >= 2 ||
+          !(node instanceof T.PointLight) ||
+          !node.layers.test(camera.layers) ||
+          node.intensity <= 0
+        )
+          return;
+        const i = count.value++ * 4;
+        node.getWorldPosition(at).toArray(positions, i);
+        positions[i + 3] = node.distance;
+        node.color.clone().multiplyScalar(node.intensity).toArray(powers, i);
+        powers[i + 3] = node.decay;
+      });
+    },
+  };
+}
+
 export function createVolumeRenderer(
   renderer: T.WebGLRenderer,
   volumes: readonly VolumeSpec[],
 ) {
   if (!volumes.length) throw Error("Expected a volume");
+  const points = volumes.some((v) => v.localLights)
+    ? pointSamples()
+    : undefined;
   const units = renderer.capabilities.maxTextures;
   const limit = batchSize(units);
   let compact = false;
@@ -65,6 +101,7 @@ export function createVolumeRenderer(
     currentClip: { value: currentClip },
     previousClip: { value: previousClip },
     ...cameraUniforms,
+    ...points?.uniforms,
     sunDir: { value: sun },
     budget,
     jitter,
@@ -129,6 +166,7 @@ export function createVolumeRenderer(
     put("controls", v.params);
     put("seed", v.seed);
     put("scatter", v.scattering);
+    if (v.localLights) put("localGain", v.localLights);
     put("g", v.anisotropy);
     put("detail", [v.noiseScale, v.falloff, v.seed * 0.193]);
     put("sigma", isCloud(v) && !v.glsl ? scale / v.size[1] : v.density);
@@ -154,7 +192,7 @@ export function createVolumeRenderer(
   ) {
     const key = JSON.stringify([
       compact,
-      list.map((v) => [isCloud(v) ? "cloud" : v.type, v.glsl]),
+      list.map((v) => [isCloud(v) ? "cloud" : v.type, v.glsl, !!v.localLights]),
     ]);
     let shader = shaders.get(key);
     if (!shader) {
@@ -192,6 +230,7 @@ export function createVolumeRenderer(
   renderer.domElement.addEventListener("webglcontextrestored", invalidate);
 
   return {
+    updateLights: points?.update,
     render(
       input: T.WebGLRenderTarget,
       camera: T.Camera,
@@ -256,6 +295,7 @@ export function createVolumeRenderer(
       work.setSize(grid.x, grid.y);
       air.value = work.texture;
       feedback.value =
+        !points &&
         !lastTiled &&
         !tiled &&
         consecutive &&

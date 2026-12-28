@@ -777,6 +777,7 @@ export function createPostprocess(
             standing = at;
             moving?.pose(at);
           }
+          volume?.updateLights?.(scene, camera);
           if (volume)
             mirrorVolumes.set(
               scene,
