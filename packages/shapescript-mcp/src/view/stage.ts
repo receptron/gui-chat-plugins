@@ -396,6 +396,7 @@ export function makeStage(holder: HTMLElement): Stage {
           {
             fonts,
             textures: assets,
+            hostModel: group,
             streamRoot: streamed?.root,
             terrain: models?.get("terrain.zip"),
           },

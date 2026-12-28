@@ -18,6 +18,7 @@ try {
   for (const name of [
     "cloud-mirror",
     "gravel",
+    "snow",
     "fairway",
     "gym-mirror",
     "stamp-water",

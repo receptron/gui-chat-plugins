@@ -1,3 +1,4 @@
+import { previewPose } from "./previewPose";
 import {
   waveGpu,
   waveLighting,
@@ -418,11 +419,13 @@ uniform mat4 seaMatrix;
       };
     });
   });
+  const copyPose = previewPose(geometry, "water");
   function update(time: number) {
     clock.value = time;
     rings?.update(time);
     spray?.update(time);
     if (optics && !a) return;
+    if (copyPose(time)) return;
     for (let row = 0; row < rows; row++) {
       const offset = row * columns;
       for (const wave of waves) {

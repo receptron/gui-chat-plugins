@@ -1,3 +1,4 @@
+import { prepareSnow } from "./snow-port.mjs";
 import { prepareTurf } from "./turf-port.mjs";
 import { prepareNoise } from "./noise-port.mjs";
 import { prepareWind } from "./wind-port.mjs";
@@ -285,7 +286,8 @@ export async function openStage({
             prepareWind(object, one, notice) ||
             projectTexture(one) ||
             shaders.prepare(one) ||
-            prepareNoise(one)
+            prepareNoise(one) ||
+            prepareSnow(one)
           )
             continue;
         } catch (error) {

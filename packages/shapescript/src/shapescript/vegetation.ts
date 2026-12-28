@@ -1,3 +1,4 @@
+import { previewPose } from "./previewPose";
 import { at } from "./at";
 import * as THREE from "three";
 import { LeafLOD } from "./screenLod";
@@ -457,9 +458,27 @@ export function vegetation(
   result.position.fromArray(values.get("position") ?? [0, 0, 0]);
   if (!wind) return { object: result, effect: undefined };
   const rest = pos.clone();
+  const mirror = previewPose(geometry, "wind");
+  let bounds: THREE.Sphere | undefined;
   const effect: PoseEffect = {
     end,
     seek(time) {
+      if (mirror(time)) {
+        if (!bounds) {
+          geometry.computeBoundingSphere();
+          bounds = geometry.boundingSphere?.clone() ?? new THREE.Sphere();
+          // Gust range is 1.6 weights, with a 0.31 lateral component.
+          let peak = 0;
+          for (const weight of weights)
+            peak = Math.max(peak, Math.abs(weight ?? 0));
+          bounds.radius += 1.68 * peak;
+        }
+        for (const level of levels) {
+          level.boundingSphere = bounds;
+          level.boundingBox = null;
+        }
+        return;
+      }
       for (let i = 0; i < pos.count; i++) {
         const x = rest.getX(i),
           z = rest.getZ(i);

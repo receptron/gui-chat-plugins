@@ -1,3 +1,4 @@
+import { linkPreviewPose } from "../../src/shapescript/previewPose.ts";
 import { conversionOptions } from "./webgpu-assets.mjs";
 import { buildModel, openStage } from "./dawn-stage.mjs";
 
@@ -14,11 +15,12 @@ export async function preview(script, options, canvas, width, height, fail) {
     if (live) fail(e.error.message);
   });
   try {
-    const { streamRoot, terrain, ...assets } = options;
+    const { hostModel, streamRoot, terrain, ...assets } = options;
     // The lazy module has a separate Survey constructor. Reuse the decoded
     // arrays and registration from the host, without a second ZIP download.
     if (terrain) Object.assign(assets, await conversionOptions({ terrain }));
     const built = buildModel(script, assets);
+    if (hostModel) linkPreviewPose(built.model, hostModel);
     const stage = await openStage({
       built,
       width,
