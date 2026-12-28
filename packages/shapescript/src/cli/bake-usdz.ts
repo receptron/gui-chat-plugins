@@ -3,8 +3,8 @@
 // number of resulting meshes.
 import * as T from "three";
 import { USDLoader } from "three/examples/jsm/loaders/USDLoader.js";
-import { sceneToUsdz } from "../src/export/usdz";
-import { disposeObject3D } from "../src/shapescript/dispose";
+import { sceneToUsdz } from "../export/usdz";
+import { disposeObject3D } from "../shapescript/dispose";
 
 function bucket(ids: number[], rgb: T.Vector3[]) {
   const box = new T.Box3();

@@ -107,3 +107,22 @@ it("bounds the number of exported USDZ material groups for a smooth gradient", a
   const result = await bakeUsdz(gradient);
   assert.ok("chunks" in result && result.chunks > 1 && result.chunks <= 64);
 });
+
+it("bake resolves paths from the command directory and never replaces an export", async () => {
+  const { runBake } = await import("../src/cli/bake-glb");
+  const { mkdtemp, writeFile, rm, stat } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "bake-"));
+  try {
+    await writeFile(join(dir, "scene.shape"), script);
+    for (const out of ["scene.glb", "scene.usdz"]) {
+      const args = ["scene.shape", out];
+      const result = JSON.parse(await runBake(args, dir));
+      assert.equal(result.bytes, (await stat(join(dir, out))).size);
+      await assert.rejects(runBake(args, dir), { code: "EEXIST" });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

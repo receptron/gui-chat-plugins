@@ -132,6 +132,7 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 
 Usage:
   mulmo3d check scene.shape [--json]
+  mulmo3d bake scene.shape output.glb|output.usdz   (experimental static colour bake)
   mulmo3d world map.json [--state save.json] [--html walk.html]
   mulmo3d field scatter blocks.json --verify Tower.shape [--json]
   mulmo3d field sample fields.json [--terrain survey.zip]

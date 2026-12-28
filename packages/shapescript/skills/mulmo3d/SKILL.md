@@ -948,6 +948,10 @@ cube {
 - For a wet floor put `wetness .58`, `puddleScale 1.12`, `reflection .39`, `reflectionBlur .31` and `seed 42` on separate lines inside a surface. For a stain below a named static bracket put `weathering { source "bracket" }` on a nearby wall.
 - For sudden brightness or LOD changes centre a saved camera pose on the boundary and run `mulmo3d boundary scene.shape -o test --axis z --step 0.00001`. Inspect the changed regions and the control frames in both directions. The test freezes time and suppresses grain and motion blur.
 
+### Static colour export (8.60.0+)
+
+Only for requested static model exports, try `node mulmo3d.mjs bake scene.shape new.glb` or `new.usdz`. Experimental, local only. Use a new output path. GLB interpolates vertex colours. USDZ approximates face colours with up to 64 shades per baked mesh. Fine details and shader effects can be lost. No animation or texture baking.
+
 ### Local scene tools (8.59.0+)
 
 Use `production review sequence.json --jobs 2` for shot contracts and declared continuity. Check lot bounds with `field scatter blocks.json --verify Tower.shape --json`. For known normal and albedo maps use `material lighting normals.png albedo.png lit.png`. Generate an offline grid walk with `world map.json --html walk.html`. In a swarm add `steer flee 0 0 0 2 3` for a radius of 2 and strength of 3, or `steer guide "Leaders" 2 3` toward an earlier swarm.

@@ -1,10 +1,10 @@
 # Experimental GLB and USDZ colour bake
 
-From the ShapeScript package in a source checkout with dependencies installed, save the example as `fade.shape` and run
+Save the example as `fade.shape` and use the 8.60.0+ CLI with new output paths
 
 ```sh
-yarn tsx scripts/bake-glb.ts fade.shape fade.glb
-yarn tsx scripts/bake-glb.ts fade.shape fade.usdz
+mulmo3d bake fade.shape fade.glb
+mulmo3d bake fade.shape fade.usdz
 ```
 
 ```shapescript
