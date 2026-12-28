@@ -2,7 +2,7 @@
 
 ## 8.57.0
 
-Add client-side multi-view impostors for static geometry and scatter, screen-size switching, and a local image calibration script. Cache atlas bundles offline with the core API. Adjust tree maturity, pruning and season.
+Add client-side multi-view impostors for static geometry and scatter, screen-size switching, and a local image calibration script. Cache atlas bundles offline with the core API. Adjust tree maturity, pruning and season. Bake and reuse matching scene caches with `impostor bake` and `--impostors` for render and movie.
 
 ## 8.56.0
 

@@ -311,6 +311,7 @@ export type {
 } from "../shapescript/toThreeJS";
 // Read-only: where an evaluated scene's aurora stands (for aiming a camera).
 export { auroraAzimuthOf } from "../shapescript/sky";
+export { prepareImpostorCache } from "../shapescript/impostorCache";
 export type { SceneNode } from "../shapescript/types";
 export {
   bakeImpostorBundle,

@@ -45,6 +45,7 @@ import {
 } from "../display/postprocess";
 import { encodeGray16Png, encodeRgbaPng } from "../export/png";
 import { describeWarnings, isMotionWarning } from "../shapescript/diagnostics";
+import { applyImpostorBundle } from "../shapescript/impostorBundle";
 import { disposeObject3D } from "../shapescript/dispose";
 import {
   OVERLAY_HEIGHT,
@@ -80,6 +81,7 @@ const PAPER = "#e6e9ed";
 
 /** What the page is asked to put up. */
 export interface PageJob {
+  impostorPieces?: number;
   freezeEffects?: boolean;
   script: string;
   width: number;
@@ -373,12 +375,21 @@ function makeStage(
   job: PageJob,
   pictures: Record<string, TextureAsset> | undefined,
   survey: Survey | undefined,
+  impostors?: Uint8Array,
 ): PageOpened & Stage {
   const model = astToThreeJS(parseShapeScript(job.script), {
     ...(job.fonts ? { fonts: job.fonts } : {}),
     ...(pictures ? { textures: pictures } : {}),
     ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
   });
+  if (impostors) {
+    try {
+      applyImpostorBundle(model, impostors);
+    } catch (error) {
+      disposeObject3D(model);
+      throw error;
+    }
+  }
   const info = sceneInfoOf(model);
   const overlays: readonly Overlay[] = info.overlays ?? [];
   const warnings = stageWarnings(info);
@@ -791,11 +802,7 @@ async function pictureOf(name: string, url: string): Promise<TextureAsset> {
   return { width, height, data };
 }
 
-/** The survey of a job, from the bytes held for it. */
-function surveyOf(
-  { grid, heights }: NonNullable<PageJob["terrain"]>,
-  pieces: readonly Uint8Array[],
-): Survey {
+function joinBytes(pieces: readonly Uint8Array[]) {
   const all = new Uint8Array(
     pieces.reduce((size, piece) => size + piece.length, 0),
   );
@@ -804,6 +811,15 @@ function surveyOf(
     all.set(piece, at);
     at += piece.length;
   }
+  return all;
+}
+
+/** The survey of a job, from the bytes held for it. */
+function surveyOf(
+  { grid, heights }: NonNullable<PageJob["terrain"]>,
+  pieces: readonly Uint8Array[],
+): Survey {
+  const all = joinBytes(pieces);
   if (!Number.isInteger(heights) || heights % 4 !== 0 || heights > all.length)
     throw new Error("the terrain's heights are not all here");
   return new Survey(
@@ -834,7 +850,12 @@ const page: MulmoPage = {
     const made = makeStage(
       job,
       urls ? pictures : undefined,
-      job.terrain ? surveyOf(job.terrain, pieces) : undefined,
+      job.terrain
+        ? surveyOf(job.terrain, pieces.slice(job.impostorPieces))
+        : undefined,
+      job.impostorPieces
+        ? joinBytes(pieces.slice(0, job.impostorPieces))
+        : undefined,
     );
     stage = made;
     return { duration: made.duration, warnings: made.warnings };

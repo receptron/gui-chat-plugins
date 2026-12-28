@@ -15,6 +15,8 @@ export type ImpostorSource = {
   resolution: number;
   views: number;
   ensure: () => Atlas;
+  onBake?: () => void;
+  ready: () => boolean;
   upload: (atlas: Atlas) => void;
 };
 export const impostorSources = new WeakMap<T.Material, ImpostorSource>();
@@ -71,6 +73,8 @@ export class ImpostorBudget {
       if (ready) return ready;
       const atlas = bakeImpostor(source, center, radius, resolution, views);
       upload(atlas);
+      if (!Array.isArray(far.material))
+        impostorSources.get(far.material)?.onBake?.();
       return atlas;
     };
     if (!Array.isArray(far.material))
@@ -81,6 +85,7 @@ export class ImpostorBudget {
         resolution,
         views,
         ensure,
+        ready: () => !!ready,
         upload,
       });
     for (const pass of [

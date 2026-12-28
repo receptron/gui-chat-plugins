@@ -2,7 +2,7 @@
 
 ## 0.43.0
 
-View r58 draws multi-view impostors. Describe the new syntax and report compatible engine versions for shared parts.
+View r58 draws multi-view impostors. Describe the new syntax and report compatible engine versions for shared parts. Reuse generated atlases in a bounded browser-local cache across imported scenes.
 
 ## 0.42.0
 

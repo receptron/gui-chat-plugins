@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   surveyLOD,
+  prepareImpostorCache,
   VIEWER_FOV,
   astToThreeJS,
   createModelDisplay,
@@ -279,12 +280,14 @@ export function makeStage(holder: HTMLElement): Stage {
   // Drawn when something changed, while a turn is still settling and while a
   // model that moves is playing, not on every frame of the display: most
   // models stand still, and a conversation may hold several views.
+  let pendingAtlas: THREE.Object3D | undefined;
   let firstDraw = false;
   let frame = 0;
   const redraw = (): void => {
     if (frame !== 0 || sampling) return;
     frame = requestAnimationFrame((now) => {
       frame = 0;
+      if (pendingAtlas && pendingAtlas === model) return;
       // (Its listener asks for the frame after, as does whatever pauses it,
       // plays it or drags its time.)
       // A frame requested before a long build can have a stale timestamp.
@@ -356,6 +359,15 @@ export function makeStage(holder: HTMLElement): Stage {
       }
       clear();
       model = group;
+      if (/\bimpostor\s*\{/.test(script)) {
+        pendingAtlas = group;
+        const resume = () => {
+          if (pendingAtlas !== group) return;
+          pendingAtlas = undefined;
+          if (model === group) redraw();
+        };
+        void prepareImpostorCache(group).then(resume, resume);
+      }
       // The model stands at time 0 here, as its report is read. A model that
       // moves has a reach: about everywhere its playback takes it, which the
       // ground, the shadow and the camera are fitted to in place of its box.

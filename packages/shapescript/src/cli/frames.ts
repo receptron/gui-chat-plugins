@@ -38,6 +38,7 @@ export interface FramesOptions {
   texture?: PageJob["texture"];
   /** The survey a `terrain` block draws. */
   terrain?: Survey;
+  impostors?: Uint8Array;
   /** Told what the engine skipped or could not draw (a `texture` with no
    *  picture, say). Without it they are written to stderr. */
   onWarning?: (message: string) => void;
@@ -438,6 +439,9 @@ export async function withFrames(
       height,
       ...(fonts ? { fonts } : {}),
       ...(texture ? { texture } : {}),
+      ...(options.impostors
+        ? { impostorPieces: Math.ceil(options.impostors.length / HELD_PIECE) }
+        : {}),
       ...(terrain
         ? {
             terrain: {
@@ -449,25 +453,21 @@ export async function withFrames(
     };
     let opened: PageOpened;
     try {
-      // The survey's numbers go ahead of the job, a piece at a time: its
-      // heights, then its classes.
-      if (terrain)
-        for (const { buffer, byteOffset, byteLength } of [
-          terrain.heights,
-          terrain.mask,
-        ])
-          for (let at = 0; at < byteLength; at += HELD_PIECE)
-            await page.evaluate(
-              (piece) =>
-                (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.hold(
-                  piece,
-                ),
-              Buffer.from(
-                buffer,
-                byteOffset + at,
-                Math.min(HELD_PIECE, byteLength - at),
-              ).toString("base64"),
-            );
+      // Transfer the atlas, then survey heights and classes, in bounded pieces.
+      for (const { buffer, byteOffset, byteLength } of [
+        ...(options.impostors ? [options.impostors] : []),
+        ...(terrain ? [terrain.heights, terrain.mask] : []),
+      ])
+        for (let at = 0; at < byteLength; at += HELD_PIECE)
+          await page.evaluate(
+            (piece) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.hold(piece),
+            Buffer.from(
+              buffer,
+              byteOffset + at,
+              Math.min(HELD_PIECE, byteLength - at),
+            ).toString("base64"),
+          );
       opened = await page.evaluate(
         (asked) =>
           (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.open(asked),

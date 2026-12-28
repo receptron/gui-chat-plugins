@@ -38,7 +38,7 @@ function layout(root: T.Object3D) {
 
 // Detect stale geometry, orientation, vertex attributes and material changes.
 // Ignore placement, LOD selection, UUIDs and the screen-pixel threshold.
-function fingerprint(source: T.Group, center: T.Vector3, radius: number) {
+export function fingerprint(source: T.Group, center: T.Vector3, radius: number) {
   const values: unknown[] = [center.toArray(), radius];
   function attribute(
     a: T.BufferAttribute | T.InterleavedBufferAttribute | undefined | null,

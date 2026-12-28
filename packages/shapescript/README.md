@@ -7285,6 +7285,17 @@ AutumnOak {}
 - Use opaque static geometry with simple colors. Textured, animated, nested LOD and custom shader sources are unsupported. Keep tree wind outside the prototype. The distant atlas is static.
 - On a tree, `age` runs from 0 (35% of mature height) to 1 (default). Increasing `pruning` from 0 to 1 removes lower growth. Choose `season spring`, `summer` (default), `autumn` or `winter`. Oak and birch shed leaves in winter. Reuse the seed for comparisons.
 
+The MCP View reuses baked images across scenes in the same browser storage partition (IndexedDB, up to 64 MiB of bundles and 128 entries). This also works for imported model parts. A missing, invalid or unavailable cache falls back to local generation. Nothing is uploaded. Explicit leaf color takes precedence over seasonal palette changes.
+
+For repeated CLI renders, prepare a local cache once. The scene must contain enabled impostors.
+
+```sh
+mulmo3d impostor bake Grove.shape -o Grove.imp
+mulmo3d render Grove.shape --impostors Grove.imp --time 4 -o grove.png
+```
+
+`movie` also accepts `--impostors`. Keep the scene and assets alongside the cache. Rebuild it when the prototype order, geometry, color or atlas grid changes. A mismatched explicit file is an error. Camera and pixel threshold changes can reuse the file.
+
 After building the CLI in this checkout, run `node scripts/calibrate-impostor.mjs --views 9 -o oak.html` for a local comparison and a JSON threshold recommendation. See `demos/interaction/Grove.shape`. The core API can save `bakeImpostorBundle(root)` as bytes and restore with `applyImpostorBundle(root, bytes)` before displaying the same model. Keep the original scene alongside this optional cache. The multi-view workflow draws inspiration from [TreeLab](https://github.com/EX3D/treelab).
 
 ### Contact surfaces and local breakdown (8.56.0+)
