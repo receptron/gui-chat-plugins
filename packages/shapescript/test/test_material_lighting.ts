@@ -43,6 +43,8 @@ it("recovers opposing lights and shared highlight width from registered swatches
   assert.equal(fit.exponent, 32);
   assert.ok(fit.rmse < 0.006 && fit.rmse < fit.diffuseOnlyRmse * 0.2);
   for (const [i, l] of fit.lights.entries()) {
+    assert.deepEqual(l.capture.warnings, []);
+    assert.ok(l.capture.ambientOnlyRmse > l.rmse);
     assert.ok(Math.abs(l.direction[0] - (i ? 0.6 : -0.6)) < 0.02);
     assert.ok(Math.abs(l.specular - 0.3) < 0.02);
     assert.ok(Math.abs(l.diffuse - 0.75) < 0.04);
@@ -50,6 +52,46 @@ it("recovers opposing lights and shared highlight width from registered swatches
   const matte = JSON.parse(await run("normal", "paint", "0.6-0"));
   assert.equal(matte.exponent, null);
   assert.equal(matte.lights[0].specular, 0);
+  await t.test("diagnoses compromised lighting captures", async () => {
+    // Contrast in a patterned albedo alone gives no evidence for a light direction.
+    await map("pattern", (x) => Array(3).fill(x < 0 ? 80 : 170));
+    const uniform = JSON.parse(await run("normal", "pattern", "pattern"))
+      .lights[0];
+    assert.equal(uniform.capture.ambientOnlyRmse, 0);
+    assert.match(uniform.capture.warnings.join(" "), /Weak directional signal/);
+    await map("clipped", () => [80, 255, 80]);
+    await assert.rejects(
+      run("normal", "paint", "clipped"),
+      /usable 0\/1024, clipped 1024/,
+    );
+    await map("badNormal", (...n) =>
+      n[0] < -0.25 ? [0, 0, 0] : n.map((x) => (x + 1) * 127.5),
+    );
+    await map("darkPaint", (x) => Array(3).fill(x < -0.375 ? 0 : 120));
+    await map("shadows", (x, y) => {
+      if (x < -0.4375) return [255, 10, 10];
+      if (x < 0) return [4, 4, 4];
+      return Array(3).fill((y * 32) % 2 === 0 ? 50 : 180);
+    });
+    const degraded = JSON.parse(await run("badNormal", "darkPaint", "shadows"))
+      .lights[0];
+    assert.equal(degraded.samples, 768);
+    const {
+      gridSamples,
+      clipped,
+      darkAlbedo,
+      invalidNormals,
+      nearBlack,
+      warnings,
+    } = degraded.capture;
+    assert.deepEqual(
+      [gridSamples, clipped, darkAlbedo, invalidNormals, nearBlack],
+      [1024, 64, 64, 128, 256],
+    );
+    assert.match(warnings.join(" "), /Reduce exposure/);
+    assert.match(warnings.join(" "), /near black/);
+    assert.match(warnings.join(" "), /Large residual/);
+  });
   await assert.rejects(run("flat", "paint", "0.6-0"), /normals varying/);
   await assert.rejects(run("normal", "paint", "tiny"), /same dimensions/);
   await assert.rejects(run("normal", "paint"), /1–6/);

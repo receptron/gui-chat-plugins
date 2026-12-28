@@ -1,7 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { TileStream, type Tile } from "../src/display/tileStream";
+import {
+  interactiveTileBudget,
+  TileStream,
+  type Tile,
+} from "../src/display/tileStream";
 
 function tile(id: string, z: number): Tile {
   return {
@@ -172,7 +176,7 @@ describe("TileStream", () => {
     const bad = tile("bad", -5);
     assert.throws(() => new TileStream([bad, bad], load), /Duplicate/);
     assert.throws(
-      () => new TileStream([bad], load, { budget: 128 * 1024 * 1024 + 1 }),
+      () => new TileStream([bad], load, { budget: 512 * 1024 * 1024 + 1 }),
       /budget/,
     );
     assert.throws(
@@ -476,4 +480,55 @@ describe("TileStream lookahead and exact frame readiness", () => {
     stream.dispose();
     await assert.rejects(pending, /disposed/);
   });
+});
+
+it("bases interactive residency on the client, keeping film and headless defaults stable", () => {
+  const mib = 1024 * 1024;
+  for (const userAgent of ["Macintosh", "Windows NT", "X11", "CrOS"])
+    assert.equal(interactiveTileBudget({ userAgent }), 256 * mib);
+  for (const device of [
+    { userAgent: "iPhone" },
+    { userAgent: "Macintosh", maxTouchPoints: 5 },
+    { userAgent: "Android X11" },
+    { userAgent: "X11", deviceMemory: 4 },
+    { userAgent: "Windows NT", userAgentData: { mobile: true } },
+    { userAgent: "unknown" },
+  ])
+    assert.equal(interactiveTileBudget(device), 128 * mib);
+  const load = async () => new THREE.Group();
+  assert.equal(new TileStream([], load).stats().budget, 128 * mib);
+  assert.equal(
+    new TileStream([], load, { budget: 512 * mib }).stats().budget,
+    512 * mib,
+  );
+});
+
+it("retains the same visible blocks and upgrades more facades on desktop", async () => {
+  const tiles = Array.from({ length: 12 }, (_, i) => {
+    const t = tile(String(i), -5);
+    assert.ok(t.levels[0]);
+    t.levels[0].textures = {
+      "x.png": { file: "hi", width: 2048, height: 1536 },
+    };
+    return t;
+  });
+  for (const [userAgent, expected] of [
+    ["iPhone", 10],
+    ["Windows NT", 12],
+  ] as const) {
+    const budget = interactiveTileBudget({ userAgent });
+    const stream = new TileStream(tiles, async () => new THREE.Group(), {
+      budget,
+    });
+    stream.update(new THREE.PerspectiveCamera());
+    await stream.waitForVisible();
+    const stats = stream.stats();
+    assert.equal(stats.loaded, 12);
+    assert.equal(
+      Object.values(stats.levels).filter((x) => x === 0).length,
+      expected,
+    );
+    assert.ok(stats.bytes <= budget);
+    stream.dispose();
+  }
 });

@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { TileStream, type Tile } from "../display/tileStream";
+import {
+  interactiveTileBudget,
+  TileStream,
+  type Tile,
+} from "../display/tileStream";
 import { tileLoader } from "../display/tileLoader";
 
 import { parseShapeScript } from "../shapescript/parser";
@@ -202,6 +206,7 @@ export function startTiles() {
       tiles,
       tileLoader(url, assets ? local : fetch),
       {
+        ...(!film && { budget: interactiveTileBudget(navigator) }),
         hysteresis: film ? 0 : 0.1,
         mipmaps: "auto",
         retain: film ? 0 : 2,
@@ -236,7 +241,8 @@ export function startTiles() {
     }
     function draw() {
       renderer.render(scene, camera);
-      const { loaded, pending, bytes, levels, omitted } = stream.stats();
+      const { loaded, pending, bytes, budget, levels, omitted } =
+        stream.stats();
       const counts = new Map<number, number>();
       for (const i of Object.values(levels))
         counts.set(i, (counts.get(i) ?? 0) + 1);
@@ -246,6 +252,8 @@ export function startTiles() {
         tiles.length +
         " tiles   ·   " +
         (bytes / 1048576).toFixed(1) +
+        " / " +
+        budget / 1048576 +
         " MiB   ·   " +
         renderer.info.render.triangles.toLocaleString() +
         " triangles" +

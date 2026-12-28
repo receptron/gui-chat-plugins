@@ -2,6 +2,25 @@ import * as THREE from "three";
 import { disposeObject3D } from "../shapescript/dispose";
 import { MAX_TEXTURE_BYTES, MAX_TEXTURE_SIZE } from "../shapescript/textures";
 
+// The host selects residency. A downloaded manifest cannot raise this limit.
+export function interactiveTileBudget(device: {
+  userAgent: string;
+  maxTouchPoints?: number;
+  deviceMemory?: number;
+  userAgentData?: { mobile: boolean };
+}) {
+  const ua = device.userAgent;
+  if (
+    device.userAgentData?.mobile ||
+    /Android|Mobile|iPhone|iPod|iPad/i.test(ua) ||
+    (/Macintosh/i.test(ua) && (device.maxTouchPoints ?? 0) > 1) ||
+    !/Windows NT|Macintosh|X11|CrOS/i.test(ua) ||
+    (device.deviceMemory !== undefined && !(device.deviceMemory > 4))
+  )
+    return MAX_TEXTURE_BYTES;
+  return 256 * 1024 * 1024;
+}
+
 export type TileLevel = {
   /** Exclusive world-distance threshold. Only the last level can omit it. */
   until?: number;
@@ -170,7 +189,7 @@ export class TileStream {
     if (
       !Number.isSafeInteger(this.budget) ||
       this.budget < 0 ||
-      this.budget > MAX_TEXTURE_BYTES
+      this.budget > 512 * 1024 * 1024
     )
       throw Error("Invalid tile texture budget");
     if (!Number.isSafeInteger(this.limit) || this.limit < 1)
@@ -514,6 +533,7 @@ export class TileStream {
     return {
       pending,
       loaded: this.loaded.size,
+      budget: this.budget,
       bytes: this.bytes,
       levels,
       omitted: [...this.omitted],

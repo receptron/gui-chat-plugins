@@ -4,6 +4,47 @@ import { linear, type Picture } from "./materialImage";
 import { swatch } from "./materialReferences";
 type Vec = [number, number, number];
 type Sample = { n: Vec; a: number; value: number };
+type Capture = {
+  gridSamples: number;
+  clipped: number;
+  darkAlbedo: number;
+  invalidNormals: number;
+  nearBlack: number;
+};
+
+// Compare against a single exposure of the known albedo. A textured surface
+// can have high image contrast even if the light direction is unconstrained.
+function diagnostics(samples: Sample[], capture: Capture, error: number) {
+  let aa = 0,
+    av = 0;
+  for (const { a, value } of samples) {
+    aa += a * a;
+    av += a * value;
+  }
+  const gain = av / aa;
+  const ambientError =
+    samples.reduce((sum, s) => sum + (s.value - gain * s.a) ** 2, 0) /
+    samples.length;
+  const warnings: string[] = [];
+  if (capture.clipped >= capture.gridSamples * 0.05)
+    warnings.push(
+      "Clipped channels occupy at least 5% of the grid. Reduce exposure.",
+    );
+  if (capture.nearBlack >= samples.length * 0.1)
+    warnings.push(
+      "At least 10% of usable samples are near black. Check shadows and exposure.",
+    );
+  if (ambientError - error <= Math.max(1e-6, 0.02 * ambientError))
+    warnings.push(
+      "Weak directional signal. Try a stronger side light and reduce ambient light.",
+    );
+  else if (error > 0.25 * ambientError)
+    warnings.push(
+      "Large residual relative to the lighting contrast. Check registration, shadows and tone mapping.",
+    );
+  return { ...capture, ambientOnlyRmse: Math.sqrt(ambientError), warnings };
+}
+
 function unit(x: number, y: number, z: number): Vec {
   const r = Math.hypot(x, y, z);
   return [x / r, y / r, z / r];
@@ -137,10 +178,17 @@ export async function lighting(
   }
   const normal = await read(String(paths[0])),
     albedo = await read(String(paths[1]));
-  const refs: { file: string; samples: Sample[] }[] = [];
+  const refs: { file: string; samples: Sample[]; capture: Capture }[] = [];
   for (const file of paths.slice(2)) {
     const image = await read(file);
     const samples: Sample[] = [];
+    const capture: Capture = {
+      gridSamples: normal.length / 3,
+      clipped: 0,
+      darkAlbedo: 0,
+      invalidNormals: 0,
+      nearBlack: 0,
+    };
     let xx = 0,
       yy = 0,
       xy = 0,
@@ -148,16 +196,29 @@ export async function lighting(
       yz = 0,
       zz = 0;
     for (let i = 0; i < normal.length; i += 3) {
-      if (image[i] === 255 || image[i + 1] === 255 || image[i + 2] === 255)
+      if (image[i] === 255 || image[i + 1] === 255 || image[i + 2] === 255) {
+        capture.clipped++;
         continue;
+      }
       const a = luminance(albedo, i);
       const raw = (k: number) => Number(normal[i + k]) / 127.5 - 1;
+      if (a < 0.001) {
+        capture.darkAlbedo++;
+        continue;
+      }
       if (
-        a < 0.001 ||
         raw(2) < 0 ||
         Math.abs(Math.hypot(raw(0), raw(1), raw(2)) - 1) > 0.03
-      )
+      ) {
+        capture.invalidNormals++;
         continue;
+      }
+      if (
+        Number(image[i]) <= 5 &&
+        Number(image[i + 1]) <= 5 &&
+        Number(image[i + 2]) <= 5
+      )
+        capture.nearBlack++;
       const n = unit(raw(0), raw(1), raw(2)),
         [x, y, z] = n;
       xx += x * x;
@@ -175,9 +236,10 @@ export async function lighting(
     if (samples.length < 32 || det < 1e-6 * samples.length ** 3)
       throw Error(
         "Need 32 or more unclipped samples with normals varying along both axes in " +
-          file,
+          file +
+          ` (usable ${samples.length}/${capture.gridSamples}, clipped ${capture.clipped}, dark albedo ${capture.darkAlbedo}, invalid normals ${capture.invalidNormals})`,
       );
-    refs.push({ file, samples });
+    refs.push({ file, samples, capture });
   }
   const trials = [0, 4, 8, 16, 32, 64, 128, 256].map((power) => {
     const fits = refs.map((r) => solve(r.samples, power));
@@ -200,16 +262,20 @@ export async function lighting(
     exponent: chosen.power || null,
     diffuseOnlyRmse: Math.sqrt(matte.error),
     rmse: Math.sqrt(chosen.error),
-    lights: chosen.fits.map(
-      ({ direction, ambient, diffuse, specular, error }, i) => ({
-        file: refs[i]?.file,
-        samples: refs[i]?.samples.length,
+    lights: refs.map(({ file, samples, capture }, i) => {
+      const result = chosen.fits[i];
+      if (!result) throw Error("Missing light fit for " + file);
+      const { direction, ambient, diffuse, specular, error } = result;
+      return {
+        file,
+        samples: samples.length,
+        capture: diagnostics(samples, capture, error),
         direction: diffuse + specular > 0.001 ? direction : null,
         ambient,
         diffuse,
         specular,
         rmse: Math.sqrt(error),
-      }),
-    ),
+      };
+    }),
   };
 }

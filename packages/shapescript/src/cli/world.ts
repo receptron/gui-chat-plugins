@@ -6,7 +6,19 @@ import { browserBundle } from "./frames";
 import { UsageError } from "./args";
 import { neighbors, restoreWalk, type World } from "./walk";
 
-export function planWorld(raw: unknown): World {
+import { surveyPoint, fieldNumber } from "../shapescript/fields";
+import { loadTerrainZip } from "../shapescript/terrainZip";
+import { MAX_GLB_BYTES } from "../shapescript/glb";
+import type { Survey } from "../shapescript/survey";
+import { sweepWorld } from "./worldCollision";
+import { occupy } from "./worldFootprints";
+
+export function planWorld(
+  raw: unknown,
+  survey?: Survey,
+  placements?: unknown,
+  collision?: unknown,
+): World {
   const v = options(raw, [
     "map",
     "seed",
@@ -15,6 +27,7 @@ export function planWorld(raw: unknown): World {
     "step",
     "rise",
     "heights",
+    "origin",
   ]);
   const { map, heights } = v;
   if (
@@ -33,14 +46,14 @@ export function planWorld(raw: unknown): World {
   )
     throw Error("Expected rectangular 2..96 map using . X ~ = S T");
   const w = map[0].length,
-    cells = map.join("");
-  const start = cells.indexOf("S"),
-    goal = cells.indexOf("T");
+    source = map.join("");
+  const start = source.indexOf("S"),
+    goal = source.indexOf("T");
   if (
     start < 0 ||
     goal < 0 ||
-    start !== cells.lastIndexOf("S") ||
-    goal !== cells.lastIndexOf("T")
+    start !== source.lastIndexOf("S") ||
+    goal !== source.lastIndexOf("T")
   )
     throw Error("Place one start S and one goal T");
   function num(key: string, min: number, max: number, d: number) {
@@ -58,21 +71,45 @@ export function planWorld(raw: unknown): World {
   if (
     heights !== undefined &&
     (!Array.isArray(heights) ||
-      heights.length !== cells.length ||
+      heights.length !== source.length ||
       !heights.every(
         (h) =>
           typeof h === "number" && Number.isFinite(h) && Math.abs(h) <= 1000,
       ))
   )
     throw Error("Supply one finite height per cell within ±1000");
+  const origin = v.origin === undefined ? [0, 0] : v.origin;
+  if (!Array.isArray(origin) || origin.length !== 2)
+    throw Error("Expected origin [x,z]");
+  const x = fieldNumber(origin[0], "origin x"),
+    z = fieldNumber(origin[1], "origin z");
+  if (survey && (heights !== undefined || v.rise !== undefined))
+    throw Error("Omit heights and rise with --terrain");
+  const tiles = Array.from(source);
   const y: number[] =
     heights ??
-    Array.from(cells, (_, i) => rise * (map.length - 1 - Math.floor(i / w)));
-  const key = createHash("sha256")
-    .update(JSON.stringify([1, cells, w, seed, density, cell, step, y]))
-    .digest("hex");
+    tiles.map((symbol, i) => {
+      const row = Math.floor(i / w);
+      if (!survey) return rise * (map.length - 1 - row);
+      const px = x + (i % w) * cell,
+        pz = z + row * cell;
+      const { elevation } = surveyPoint(survey, px, pz);
+      // Survey surface code 9 is water. Explicit bridges cross it.
+      if (survey.surface(px, pz) === 9 && symbol !== "=" && symbol !== "X") {
+        if (symbol === "S" || symbol === "T")
+          throw Error(symbol + " lies on survey water");
+        tiles[i] = "~";
+      }
+      return elevation;
+    });
+  const blocks =
+    placements === undefined
+      ? undefined
+      : occupy(tiles, w, cell, x, z, placements, y);
+  const cells = tiles.join("");
   const world: World = {
-    key,
+    ...(blocks ? { blocks } : {}),
+    key: "",
     w,
     cells,
     start,
@@ -83,6 +120,24 @@ export function planWorld(raw: unknown): World {
     trees: {},
     path: [],
   };
+  if (collision !== undefined)
+    world.collision = sweepWorld(world, x, z, collision);
+  world.key = createHash("sha256")
+    .update(
+      JSON.stringify([
+        1,
+        cells,
+        w,
+        seed,
+        density,
+        cell,
+        step,
+        y,
+        ...(x || z ? [x, z] : []),
+        ...(world.collision ? [world.collision] : []),
+      ]),
+    )
+    .digest("hex");
   const queue = [start],
     parent = new Map([[start, -1]]);
   let closest = start;
@@ -100,7 +155,9 @@ export function planWorld(raw: unknown): World {
   }
   if (!parent.has(goal))
     throw Error(
-      "Unreachable goal. Check water, buildings and step limit near column " +
+      "Unreachable goal. Check water, buildings, step limit" +
+        (world.collision ? " and mesh clearance" : "") +
+        " near column " +
         (closest % w) +
         ", row " +
         Math.floor(closest / w),
@@ -132,25 +189,36 @@ export async function runWorld(
     return value;
   };
   const html = take("--html"),
-    state = take("--state");
+    state = take("--state"),
+    terrain = take("--terrain"),
+    placements = take("--placements"),
+    collision = take("--collision");
   if (!file || flags.length)
     throw new UsageError(
-      "world map.json [--state save.json] [--html walk.html]",
+      "world map.json [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json] [--state save.json] [--html walk.html]",
     );
-  async function load(path: string) {
+  async function read(path: string, limit: number) {
     const f = resolve(cwd, path),
       s = await stat(f);
-    if (!s.isFile() || s.size > 1024 * 1024)
-      throw Error("Expected a JSON file up to 1 MiB");
-    return JSON.parse(await readFile(f, "utf8"));
+    if (!s.isFile() || s.size > limit)
+      throw Error("Expected file up to " + limit + " bytes");
+    return readFile(f);
   }
-  const world = planWorld(await load(file));
+  async function load(path: string, limit = 1048576) {
+    return JSON.parse((await read(path, limit)).toString("utf8"));
+  }
+  const world = planWorld(
+    await load(file),
+    terrain ? loadTerrainZip(await read(terrain, MAX_GLB_BYTES)) : undefined,
+    placements ? await load(placements, 8388608) : undefined,
+    collision ? await load(collision, 8388608) : undefined,
+  );
   const save = restoreWalk(world, state ? await load(state) : undefined);
   if (html) {
     const json = JSON.stringify({ world, save }).replaceAll("<", "\\u003c");
     await writeFile(
       resolve(cwd, html),
-      `<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forest trail · Mulmo3D</title><style>body{margin:0;background:#123033;color:white;font:15px system-ui}canvas{display:block}aside,nav{position:fixed;left:4%;padding:16px;background:#102828dd;border-radius:14px}aside{top:5%}nav{bottom:5%}button{padding:9px;margin:3px;color:white;background:#36554b;border:0;border-radius:7px;cursor:pointer}nav{max-width:86%}#map{position:fixed;right:4%;top:5%;width:min(24vw,185px);border:5px solid #102828dd;border-radius:10px}@media(max-width:550px){aside{font-size:11px}h2{font-size:15px}button{font-size:12px;padding:5px}}button:first-child{background:#daab5d;color:#102828}small{letter-spacing:.18em;color:#efcf98}h2{margin:6px 0}</style><body><canvas id="map"></canvas><aside><small>MULMO3D / TRAIL</small><h2>森を抜けて、塔へ</h2><span id="info"></span></aside><nav><button id="go">道を歩く</button><button id="turn">左</button><button id="forward">前進</button><button id="right">右</button><button id="cut">伐採</button><button id="save">保存</button><button id="load">読込</button><input id="loadFile" type="file" accept=".json" hidden><button id="reset">最初から</button></nav><script id="walk-data" type="application/json">${json}</script><script>${browserBundle().replace(new RegExp("</script", "ig"), "<\\/script")}</script></body></html>`,
+      `<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forest trail · Mulmo3D</title><style>body{margin:0;background:#123033;color:white;font:15px system-ui}canvas{display:block}aside,nav{position:fixed;left:4%;padding:16px;background:#102828dd;border-radius:14px}aside{top:5%}nav{bottom:5%}button{padding:9px;margin:3px;color:white;background:#36554b;border:0;border-radius:7px;cursor:pointer}nav{max-width:86%}#map{position:fixed;right:4%;top:5%;width:min(24vw,185px);border:5px solid #102828dd;border-radius:10px}@media(max-width:550px){aside{font-size:11px}h2{font-size:15px}button{font-size:12px;padding:5px}}button:first-child{background:#daab5d;color:#102828}small{letter-spacing:.18em;color:#efcf98}h2{margin:6px 0}</style><body><canvas id="map"></canvas><aside><small>MULMO3D / TRAIL</small><h2>${placements && world.cells.includes("X") ? "街区" : "森"}を抜けて、塔へ</h2><span id="info"></span></aside><nav><button id="go">道を歩く</button><button id="turn">左</button><button id="forward">前進</button><button id="right">右</button><button id="cut">伐採</button><button id="save">保存</button><button id="load">読込</button><input id="loadFile" type="file" accept=".json" hidden><button id="reset">最初から</button></nav><script id="walk-data" type="application/json">${json}</script><script>${browserBundle().replace(new RegExp("</script", "ig"), "<\\/script")}</script></body></html>`,
       { flag: "wx" },
     );
   }

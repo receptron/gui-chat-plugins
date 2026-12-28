@@ -133,8 +133,8 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 Usage:
   mulmo3d check scene.shape [--json]
   mulmo3d bake scene.shape output.glb|output.usdz   (experimental static colour bake)
-  mulmo3d world map.json [--state save.json] [--html walk.html]
-  mulmo3d field scatter blocks.json --verify Tower.shape [--json]
+  mulmo3d world map.json [--state save.json] [--html walk.html] [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json]
+  mulmo3d field scatter blocks.json --verify Tower.shape [--verify Hotel.shape] [--json]
   mulmo3d field sample fields.json [--terrain survey.zip]
   mulmo3d field scatter grove.json [--terrain survey.zip] [--json]
   mulmo3d reframe scene.shape --spec shot.json -o fixed.shape [--attempts 8] [--min-pixels N [--max-frames N]]
@@ -142,7 +142,7 @@ Usage:
   mulmo3d optimize scene.shape -o smaller.shape
   mulmo3d production init scene.shape shot.json [--note TEXT]
   mulmo3d production checkpoint [additional.shape] [--note TEXT]
-  mulmo3d production review sequence.json [--jobs 2]
+  mulmo3d production review sequence.json [--jobs 2] [--repair-out NEW_DIR]
   mulmo3d production status
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}

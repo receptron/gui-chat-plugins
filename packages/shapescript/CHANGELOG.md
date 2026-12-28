@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.61.0
+
+Scale interactive tile texture budgets by device. Check multiple building generators, trace terrain routes around generated footprints and optionally reframe shots during local production review.
+
 ## 8.60.0
 
 Bake static shader colours locally with the experimental CLI bake command for GLB and USDZ. Include a growing palm example. Improve sky lighting in the source-only Dawn experiments.

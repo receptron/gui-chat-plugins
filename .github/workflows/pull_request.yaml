@@ -39,8 +39,8 @@ jobs:
   check:
     needs: affected
     runs-on: ${{ matrix.os }}
-    # Node 22 on Windows can reach the visual tests after 13 minutes.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && matrix.node-version == '22.x' && 30 || 15 }}
+    # Both Node versions on Windows can reach the visual tests after 13 minutes.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:

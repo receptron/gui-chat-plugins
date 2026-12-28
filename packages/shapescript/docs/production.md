@@ -33,4 +33,47 @@ The [sample plan](../demos/sequence/review.json) checks the same boat in a wide 
 - Set `tokenBudget` to the maximum combined token count. List each shot's optional `roles` with a name, tokens already `used` and tokens to `reserve` for the next pass. Counts default to zero. If the combined total exceeds the budget, review stops before reading the shots. These are counts supplied by the caller. The CLI makes no model calls and cannot measure a provider's actual usage.
 - Supply 1–64 `shots` with unique `id`, relative `scene` and `spec` paths under the current directory. Use forward slashes and direct files up to 8 MiB per scene and 1 MiB per JSON file. Each child runs a local geometry contract with a 60 second timeout and a 1 MiB output limit. Use 1–4 simultaneous jobs (default 2). Jobs run independently and the JSON report retains input order. A failed contract, unavailable file or inconsistent lock fails the review.
 - Optional `locks` compare the parsed top-level `light`, `background`, `sky` or `define.Name` declarations across shots. Missing declarations are errors. Put recurring costumes and character definitions in named declarations and lock their dependencies too. The check ignores source line numbers and does not evaluate the visual equivalence of different expressions. Keep intentionally different lighting setups in separate reviews.
-- Store optional `lessons` with a `tag`, `action` and `reason`. Each shot receives matching lessons in `advice` according to its `tags`. Authors choose whether to apply a suggestion. This command only reads the project.
+- Store optional `lessons` with a `tag`, `action` and `reason`. Each shot receives matching lessons in `advice` according to its `tags`. Review is read-only by default.
+
+## Apply a camera lesson
+
+Add a lesson like this to the plan's `lessons` array and include `"wide"` in the relevant shots' `tags`.
+
+```json
+{
+  "tag": "wide",
+  "action": "Fit the entire train in the frame.",
+  "reason": "The train leaves the right edge near the end of the shot.",
+  "repair": "reframe"
+}
+```
+
+```sh
+mulmo3d production review plan.json --repair-out take2
+```
+
+Use a new directory name directly under the project. Start with a letter, digit or underscore and use only ASCII letters, digits, underscores, periods and hyphens. End with a character other than a period. The original scenes and plan stay untouched.
+
+Only `repair: "reframe"` enables a procedure. The CLI never executes the text of a lesson. After the parallel review, it tries one [static camera fit](contract.md#fit-a-static-camera) per matching failed shot, in order, with up to eight adjustments and the same child process limits. It skips shots with input or continuity errors. Adoption requires passing every geometry sample and preserving all declared locks. Inspect occlusion separately.
+
+The command saves the JSON report in `take2/review.json` with each shot's `decision.status` (`adopted`, `rejected` or `skipped`) and reason. For an adopted repair, `report` describes the new scene and `decision` records the original digest, attempt count and output path, numbered by position in the plan starting at `1.shape`. Other shots retain their original results. The sequence still fails if any shot fails. An exceeded token budget stops before creating the directory.
+
+## Compare reference stills across a cut
+
+For a match cut, save the outgoing frame and incoming frame at the same size. To check a costume or prop across different compositions, supply aligned crops. Add an optional `visualPairs` array to the plan. For example, this pair uses the shot IDs from the sample plan.
+
+```json
+[
+  {
+    "from": "establish",
+    "to": "return",
+    "reference": "stills/establish-coat.png",
+    "candidate": "stills/return-coat.png",
+    "maxMeanError": 0.04
+  }
+]
+```
+
+Each pair names two distinct shots. The review averages the absolute differences between corresponding RGB channel bytes and divides by 255. Alpha is ignored. A `meanError` at or below `maxMeanError` passes. Set the limit from 0 (exact match) to 1. The report lists the measured error and dimensions or a read or comparison error under `visualPairs`. A failed pair flags both shots and prevents their automatic repair.
+
+Use up to 32 pairs of local, non-interlaced 8-bit RGB or RGBA PNGs with relative `.png` paths under the project. Each image can use up to 8 MiB and 4,194,304 pixels. The review allows 33,554,432 pixels in total, counting repeated images each time. Stills are supplied independently of the scenes. Refresh them after edits or camera repairs. The CLI does not render them or verify which take they came from.

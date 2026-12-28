@@ -1,13 +1,21 @@
 // Each independent shot runs the same contract command in a bounded local
 // process. The parent owns the budget, output order and continuity checks.
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { readFile, lstat, realpath } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  readFile,
+  lstat,
+  realpath,
+  mkdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, isDeepStrictEqual } from "node:util";
 import { UsageError } from "./args";
 import { parseShapeScript } from "../shapescript/parser";
+import { picture } from "./materialImage";
 import type { ContractReport } from "./contract";
 
 function record(x: unknown, keys: string[]): Record<string, unknown> {
@@ -37,17 +45,26 @@ function optional(x: unknown) {
   return x === undefined ? [] : items(x, 32);
 }
 function parse(raw: unknown) {
-  const plan = record(raw, ["tokenBudget", "locks", "lessons", "shots"]);
+  const plan = record(raw, [
+    "tokenBudget",
+    "locks",
+    "lessons",
+    "shots",
+    "visualPairs",
+  ]);
   const locks = optional(plan.locks).map(label);
   for (const key of locks)
     if (!/^(light|background|sky|define\.[A-Za-z_]\w*)$/.test(key))
       throw new UsageError("Invalid continuity lock " + key);
   const lessons = optional(plan.lessons).map((v) => {
-    const l = record(v, ["tag", "action", "reason"]);
+    const l = record(v, ["tag", "action", "reason", "repair"]);
+    if (l.repair !== undefined && l.repair !== "reframe")
+      throw new UsageError("Unknown lesson repair. Use reframe");
     return {
       tag: label(l.tag),
       action: label(l.action),
       reason: label(l.reason),
+      repair: l.repair,
     };
   });
   const ids = new Set<string>();
@@ -80,7 +97,35 @@ function parse(raw: unknown) {
     used: roles.reduce((a, b) => a + b.used, 0),
     reserved: roles.reduce((a, b) => a + b.reserve, 0),
   };
-  return { shots, locks, budget };
+  const visualPairs = optional(plan.visualPairs).map((v) => {
+    const pair = record(v, [
+      "from",
+      "to",
+      "reference",
+      "candidate",
+      "maxMeanError",
+    ]);
+    const from = label(pair.from),
+      to = label(pair.to);
+    if (from === to || !ids.has(from) || !ids.has(to))
+      throw new UsageError("Use two distinct shot IDs for each visual pair");
+    const limit = pair.maxMeanError;
+    if (
+      typeof limit !== "number" ||
+      !Number.isFinite(limit) ||
+      limit < 0 ||
+      limit > 1
+    )
+      throw new UsageError("Expected maxMeanError between 0 and 1");
+    return {
+      from,
+      to,
+      reference: label(pair.reference),
+      candidate: label(pair.candidate),
+      maxMeanError: limit,
+    };
+  });
+  return { shots, locks, budget, visualPairs };
 }
 
 async function input(root: string, file: string, ext: string) {
@@ -103,11 +148,52 @@ async function input(root: string, file: string, ext: string) {
   return path;
 }
 
-function inspect(
+// Account for the decoded size before inflating. Compare sequentially so
+// only one pair of decoded images is needed at a time.
+async function compareStills(
   root: string,
-  scene: string,
-  spec: string,
-): Promise<ContractReport> {
+  pairs: ReturnType<typeof parse>["visualPairs"],
+) {
+  let remaining = 32 * 1024 * 1024;
+  async function load(file: string) {
+    const bytes = await readFile(await input(root, file, ".png"));
+    if (bytes.length < 24) throw Error("Truncated PNG");
+    const pixels = bytes.readUInt32BE(16) * bytes.readUInt32BE(20);
+    if (pixels > 4 * 1024 * 1024 || pixels > remaining)
+      throw Error("Still pixel budget exceeded");
+    remaining -= pixels;
+    return picture(bytes);
+  }
+  const results = [];
+  for (const pair of pairs) {
+    try {
+      const a = await load(pair.reference),
+        b = await load(pair.candidate);
+      if (a.width !== b.width || a.height !== b.height)
+        throw Error("Use stills with matching dimensions");
+      let sum = 0;
+      for (let i = 0; i < a.rgb.length; i++)
+        sum += Math.abs(Number(a.rgb[i]) - Number(b.rgb[i]));
+      const meanError = sum / (255 * a.rgb.length);
+      results.push({
+        ...pair,
+        ok: meanError <= pair.maxMeanError,
+        meanError,
+        width: a.width,
+        height: a.height,
+      });
+    } catch (e) {
+      results.push({
+        ...pair,
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+  return results;
+}
+
+function runChild<T>(root: string, args: string[]): Promise<T> {
   const entry = import.meta.url.endsWith(".ts")
     ? [
         "--import",
@@ -118,7 +204,7 @@ function inspect(
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      [...entry, "contract", scene, "--spec", spec, "--json"],
+      [...entry, ...args],
       {
         cwd: root,
         timeout: 60000,
@@ -162,6 +248,14 @@ function signatures(script: string, locks: string[]) {
   return found;
 }
 
+type Decision = {
+  status: "skipped" | "adopted" | "rejected";
+  reason: string;
+  attempts?: number;
+  output?: string;
+  originalSha256?: string;
+};
+
 export async function reviewSequence(
   argv: readonly string[],
   cwd: string,
@@ -170,7 +264,7 @@ export async function reviewSequence(
   const { values, positionals } = parseArgs({
     args: argv.slice(2),
     allowPositionals: true,
-    options: { jobs: { type: "string" } },
+    options: { jobs: { type: "string" }, "repair-out": { type: "string" } },
   });
   const jobs = Number(values.jobs ?? 2);
   const [file] = positionals;
@@ -181,10 +275,12 @@ export async function reviewSequence(
     jobs < 1 ||
     jobs > 4
   )
-    throw new UsageError("production review sequence.json [--jobs 1..4]");
+    throw new UsageError(
+      "production review sequence.json [--jobs 1..4] [--repair-out NEW_DIR]",
+    );
   const root = await realpath(cwd);
   const plan = await input(root, checked(file), ".json");
-  const { budget, locks, shots } = parse(
+  const { budget, locks, shots, visualPairs } = parse(
     JSON.parse(await readFile(plan, "utf8")),
   );
   if (budget.used + budget.reserved > budget.limit)
@@ -194,10 +290,17 @@ export async function reviewSequence(
       issues: ["Token budget exceeded"],
       shots: [],
     });
+  const out = values["repair-out"];
+  if (out !== undefined) {
+    if (!/^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/.test(out) || out.endsWith("."))
+      throw new UsageError("Use a new directory name under the project");
+    await mkdir(join(root, out), { mode: 0o700 });
+  }
   const results = shots.map((s) => ({
     ...s,
     issues: [] as string[],
     report: null as ContractReport | null,
+    decision: undefined as Decision | undefined,
   }));
   const hashes = new Map<string, Map<string, string>>();
   let next = 0;
@@ -208,7 +311,13 @@ export async function reviewSequence(
       try {
         const scene = await input(root, checked(row.scene), ".shape");
         const spec = await input(root, checked(row.spec), ".json");
-        row.report = await inspect(root, scene, spec);
+        row.report = await runChild<ContractReport>(root, [
+          "contract",
+          scene,
+          "--spec",
+          spec,
+          "--json",
+        ]);
         if (locks.length) {
           const script = await readFile(scene, "utf8");
           if (digest(script) !== row.report.sourceSha256)
@@ -234,10 +343,99 @@ export async function reviewSequence(
         row.issues.push("Continuity mismatch for " + key);
     }
   }
-  return JSON.stringify({
+  const comparisons = await compareStills(root, visualPairs);
+  for (const [index, pair] of comparisons.entries()) {
+    if (pair.ok) continue;
+    for (const row of results) {
+      if (row.id === pair.from || row.id === pair.to)
+        row.issues.push("Visual continuity failed for pair " + (index + 1));
+    }
+  }
+  // Resolve continuity against the original sequence first. A camera edit
+  // cannot fix a missing or mismatched lock.
+  if (out) {
+    for (const [index, row] of results.entries()) {
+      const before = row.report;
+      if (
+        !before ||
+        row.issues.length ||
+        before.ok ||
+        !row.advice.some((l) => l.repair)
+      ) {
+        row.decision = {
+          status: "skipped",
+          reason:
+            row.issues.length || !before
+              ? "Review issues"
+              : before.ok
+                ? "Already passes"
+                : "No matching repair",
+        };
+        continue;
+      }
+      const output = out + "/" + (index + 1) + ".shape";
+      const file = join(root, out, randomUUID() + ".shape");
+      const decision: Decision = {
+        status: "rejected",
+        reason: "Contract still fails",
+        originalSha256: before.sourceSha256,
+      };
+      row.decision = decision;
+      try {
+        const scene = await input(root, row.scene, ".shape");
+        const spec = await input(root, row.spec, ".json");
+        const result = await runChild<{
+          ok: boolean;
+          attempts: number;
+          history: ContractReport[];
+        }>(root, [
+          "reframe",
+          scene,
+          "--spec",
+          spec,
+          "--attempts",
+          "8",
+          "-o",
+          file,
+        ]);
+        decision.attempts = result.attempts;
+        if (!isDeepStrictEqual(result.history[0], before))
+          throw Error("Original review changed during repair");
+        const after = result.history.at(-1);
+        if (!result.ok || !after?.ok) continue;
+        const script = await readFile(file, "utf8");
+        if (
+          digest(script) !== after.sourceSha256 ||
+          (locks.length &&
+            !isDeepStrictEqual(signatures(script, locks), hashes.get(row.id)))
+        )
+          throw Error("Repair changed reviewed source or continuity locks");
+        await writeFile(join(root, output), script, {
+          flag: "wx",
+          mode: 0o600,
+        });
+        row.report = after;
+        decision.status = "adopted";
+        decision.reason = "All framing checks and continuity locks pass";
+        decision.output = output;
+      } catch (e) {
+        decision.reason = e instanceof Error ? e.message : String(e);
+      } finally {
+        await rm(file, { force: true });
+      }
+    }
+  }
+  const json = JSON.stringify({
     ok: results.every((row) => row.report?.ok && !row.issues.length),
     budget,
     jobs: parallel,
     shots: results,
+    visualPairs: comparisons.length ? comparisons : undefined,
   });
+  if (out)
+    await writeFile(join(root, out, "review.json"), json, {
+      flag: "wx",
+      mode: 0o600,
+    });
+  return json;
 }

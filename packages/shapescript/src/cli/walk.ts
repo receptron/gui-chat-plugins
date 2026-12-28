@@ -9,6 +9,20 @@ export type World = {
   cell: number;
   trees: Record<number, string>;
   path: number[];
+  blocks?: {
+    covered: number[];
+    buildings: {
+      x: number;
+      z: number;
+      base: number;
+      width: number;
+      depth: number;
+      height: number;
+      floors: number;
+      color: number;
+    }[];
+  };
+  collision?: { positions: number[]; blocked: number[] };
 };
 export function neighbors(w: World, i: number) {
   return [i - w.w, i + 1, i + w.w, i - 1].filter(
@@ -16,6 +30,7 @@ export function neighbors(w: World, i: number) {
       j >= 0 &&
       j < w.cells.length &&
       (!(k % 2) || Math.floor(i / w.w) === Math.floor(j / w.w)) &&
+      !((w.collision?.blocked[i] ?? 0) & (1 << k)) &&
       !["~", "X"].includes(w.cells[j] ?? "") &&
       Math.abs(Number(w.y[i]) - Number(w.y[j])) <= w.step + 1e-9,
   );

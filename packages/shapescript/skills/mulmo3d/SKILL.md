@@ -73,7 +73,7 @@ Repeat `--geometry NAME=PATH` for each local file. Use the bundled script for pr
 
 **Streaming parts (8.46.0+).** Use a separate named PNG in each near, medium and far level of one exported static lod block. With publication permission, send the images as `textures` entries with `name`, Base64 `data` and `surface:true` to share_shapescript. Use `part.priority` (integer 0–100, default 0) or `priority` on a CLI tile. Visible coverage comes first. Smaller `distance / (1 + priority / 100)` wins detail upgrades. Actual distance selects eligible levels. Direct pinned placements in the streaming View load only selected levels. Normal CLI imports cache every map for offline use.
 
-For small alternatives use `lod { near 150 { … } medium 500 { … } far { … } }` with each level on its own line. This loads every level. For large static worlds use `mulmo3d tiles tiles.json` and serve the output directory over HTTP, or add `--standalone` for an offline HTML file (128 MiB total input assets). This is a separate CLI viewer. A minimal manifest is `{"tiles":[{"id":"A","bounds":[-1,-1,-1,1,1,1],"levels":[{"until":50,"script":"near.shape","geometry":{"wall.bin":"wall.bin"},"textures":{"texture.png":{"file":"atlas.png","width":512,"height":512}}},{"script":"far.shape"}]}]}`. Use relative files, world-space bounds and static geometry. Use real PNG dimensions. Add top-level `camera` (one camera block as a string) and `duration` (seconds) for timeline playback. **Only when the user explicitly requests an MP4 file**, use `mulmo3d tile-movie standalone.html -o shot.mp4 --fps 24 --width 1280 --height 720` for a silent movie.
+For small alternatives use `lod { near 150 { … } medium 500 { … } far { … } }` with each level on its own line. This loads every level. For large static worlds use `mulmo3d tiles tiles.json` and serve the output directory over HTTP, or add `--standalone` for an offline HTML file (128 MiB total input assets). Budget 128 MiB decoded for tiles (256 MiB on supported interactive desktops). A minimal manifest is `{"tiles":[{"id":"A","bounds":[-1,-1,-1,1,1,1],"levels":[{"until":50,"script":"near.shape","geometry":{"wall.bin":"wall.bin"},"textures":{"texture.png":{"file":"atlas.png","width":512,"height":512}}},{"script":"far.shape"}]}]}`. Use relative files, world-space bounds and static geometry. Use real PNG dimensions. Add top-level `camera` (one camera block as a string) and `duration` (seconds) for timeline playback. **Only when the user explicitly requests an MP4 file**, use `mulmo3d tile-movie standalone.html -o shot.mp4 --fps 24 --width 1280 --height 720` for a silent movie.
 
 In CLI 8.23.0 or later, a part listed by `search` with `terrain: true` brings its survey. Import it directly. The CLI and MCP load the ZIP for that version automatically. Both accept one terrain part per scene and refuse a textured part alongside it. Before working offline, run `mulmo3d fetch "author/slug@1.0"` while connected to cache the definition and ZIP. Only publish a terrain part with permission to redistribute the entire archive, including any routing data.
 
@@ -948,10 +948,11 @@ cube {
 - For a wet floor put `wetness .58`, `puddleScale 1.12`, `reflection .39`, `reflectionBlur .31` and `seed 42` on separate lines inside a surface. For a stain below a named static bracket put `weathering { source "bracket" }` on a nearby wall.
 - For sudden brightness or LOD changes centre a saved camera pose on the boundary and run `mulmo3d boundary scene.shape -o test --axis z --step 0.00001`. Inspect the changed regions and the control frames in both directions. The test freezes time and suppresses grain and motion blur.
 
-### Static colour export (8.60.0+)
+### Local tools
 
-Only for requested static model exports, try `node mulmo3d.mjs bake scene.shape new.glb` or `new.usdz`. Experimental, local only. Use a new output path. GLB interpolates vertex colours. USDZ approximates face colours with up to 64 shades per baked mesh. Fine details and shader effects can be lost. No animation or texture baking.
-
-### Local scene tools (8.59.0+)
-
-Use `production review sequence.json --jobs 2` for shot contracts and declared continuity. Check lot bounds with `field scatter blocks.json --verify Tower.shape --json`. For known normal and albedo maps use `material lighting normals.png albedo.png lit.png`. Generate an offline grid walk with `world map.json --html walk.html`. In a swarm add `steer flee 0 0 0 2 3` for a radius of 2 and strength of 3, or `steer guide "Leaders" 2 3` toward an earlier swarm.
+- `production review sequence.json --jobs 2` checks continuity. For tagged `"repair":"reframe"` add `--repair-out NEW_DIR` and check review.json.
+- `field scatter blocks.json --verify Tower.shape --json` (repeat for named generators in metres).
+- `world map.json --html walk.html` accepts `--terrain survey.zip --placements lots.json --collision mesh.json` for approximate routes.
+- `material lighting normals.png albedo.png lit.png`
+- Swarm steering: `steer flee 0 0 0 2 3` or `steer guide "Leaders" 2 3`.
+- Only on request, `bake scene.shape new.glb` (vertex colours) or `new.usdz` (64 shades per mesh). Static approximation, no texture baking.

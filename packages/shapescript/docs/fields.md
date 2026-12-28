@@ -68,8 +68,16 @@ mulmo3d field scatter demos/fields/Blocks.json --verify demos/fields/Tower.shape
 mulmo3d field scatter demos/fields/Blocks.json --verify demos/fields/StepTower.shape --json
 ```
 
-Pass a local file of at most 1 MiB with one exported static generator. The CLI uses that definition for every lot, including entries with no generator name. Any explicit generator name must match. The definition must declare `width`, `depth`, `floors`, `storey`, `paint` and any supplied extra options. Try [StepTower](../demos/fields/StepTower.shape) to switch the same lots to a stepped profile.
+Each local file must export one static generator. With one file, items without a generator name use its definition. Any explicit name must match the export. Try [StepTower](../demos/fields/StepTower.shape) to switch the same lots to a stepped profile.
+
+To mix buildings, copy Blocks.json to Mixed.json and add a `generator` to every item. For example, set the three names to `Tower`, `StepTower` and `Tower`. Supply one file per distinct name (up to 32 files, 1 MiB total). The CLI matches export names independently of file order.
+
+```sh
+mulmo3d field scatter Mixed.json --verify demos/fields/Tower.shape --verify demos/fields/StepTower.shape --json
+```
+
+Before drawing any lots, the CLI checks the generator inputs against every item, even those with zero weight. Each generator must declare numeric `width`, `depth`, `floors` and `storey` options and a three-component `paint` vector. Extra options supplied by an item must also be declared numeric inputs. Dimensions use metres, floors are counts and paint is RGB from 0 to 1. The recipe can declare `"unit": "m"` inside `blocks` and the generator can declare `option unit "m"`. Omitted units default to metres. Other declarations fail verification. The CLI cannot infer the units of computations inside the generator.
 
 The CLI assembles the exact output once locally, then checks the world bounds of each building against its lot footprint and the vertical range from zero to floors × storey. The first overflow reports the lot ID, axis, allowed interval and measured interval. Empty or non-finite geometry and animated scenes fail verification. The test covers static mesh geometry before shader deformation. Bounds allow for floating-point rounding. Each call must produce one top-level group.
 
-Successful ShapeScript output includes the generator definition, so use the result directly. With `--json`, the report includes a `verified` count and each placement's measured `bounds.min` and `bounds.max` in XYZ order. Both commands leave the recipe unchanged.
+Successful ShapeScript output includes all supplied generator definitions, so use the result directly. With `--json`, the report includes a `verified` count and each placement's measured `bounds.min` and `bounds.max` in XYZ order. Both commands leave the recipe unchanged.

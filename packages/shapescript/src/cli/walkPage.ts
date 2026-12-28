@@ -78,6 +78,50 @@ export function openTrail(node: HTMLElement) {
     return m;
   }
   const baseHeight = Math.min(...w.y);
+  const covered = new Set(w.blocks?.covered);
+  const glass = new Map<number, T.CanvasTexture>();
+  for (const b of w.blocks?.buildings ?? []) {
+    const style = Math.abs(Math.floor(b.x * 7 + b.z * 11 + b.height)) % 5;
+    let map = glass.get(style);
+    if (!map) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("Canvas unavailable");
+      ctx.fillStyle = "#e4e3e0";
+      ctx.fillRect(0, 0, 128, 128);
+      const margin = style * 3 + 2;
+      const gradient = ctx.createLinearGradient(0, 14, 0, 105);
+      gradient.addColorStop(0, "#253345");
+      gradient.addColorStop(1, "#97c0d5");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(margin, 12 + style * 3, 128 - margin * 2, 87 - style * 4);
+      ctx.fillStyle = "#526373";
+      ctx.fillRect(0, 121, 128, 7);
+      if (style % 2) ctx.fillRect(62, 12, 4, 86);
+      map = new T.CanvasTexture(canvas);
+      map.colorSpace = T.SRGBColorSpace;
+      map.wrapS = map.wrapT = T.RepeatWrapping;
+      glass.set(style, map);
+    }
+    const geom = new T.BoxGeometry(b.width, b.height, b.depth);
+    const uv = geom.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) {
+      const face = Math.floor(i / 4);
+      const cols = Math.max(
+        1,
+        Math.round((face < 2 ? b.depth : b.width) / (2 + style * 0.48)),
+      );
+      if (face === 2 || face === 3) uv.setXY(i, 0.5, 0.1);
+      else uv.setXY(i, uv.getX(i) * cols, uv.getY(i) * b.floors);
+    }
+    const block = new T.Mesh(
+      geom,
+      new T.MeshStandardMaterial({ color: b.color, map }),
+    );
+    block.position.set(b.x, b.base + b.height / 2, b.z);
+    scene.add(block);
+  }
   for (let i = 0; i < w.cells.length; i++) {
     const symbol = w.cells[i],
       g = new T.Group();
@@ -92,7 +136,7 @@ export function openTrail(node: HTMLElement) {
       w.cell,
       -depth - (river ? 0.45 : 0),
     );
-    if (symbol === "X") {
+    if (symbol === "X" && !covered.has(i)) {
       mesh(g, 0xe6c293, 3, w.cell * 0.84, 0);
       mesh(g, 0x944c35, 2, w.cell * 0.68, 3, true).geometry = roof;
       mesh(g, 0x6f5545, 1.6, 0.38, 3.35).position.x = w.cell * 0.23;
@@ -183,6 +227,20 @@ export function openTrail(node: HTMLElement) {
     batch.computeBoundingSphere();
     scene.add(batch);
   }
+  if (w.collision) {
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(w.collision.positions, 3),
+    );
+    geometry.computeVertexNormals();
+    const walls = new T.Mesh(
+      geometry,
+      new T.MeshStandardMaterial({ color: 0x96715a, side: T.DoubleSide }),
+    );
+    walls.castShadow = walls.receiveShadow = true;
+    scene.add(walls);
+  }
   const hidden = new T.Matrix4().makeScale(0, 0, 0);
   const info = document.getElementById("info");
   let auto = false,
@@ -272,7 +330,11 @@ export function openTrail(node: HTMLElement) {
       refresh(cut ? "木を伐採しました" : "前方に木があります");
       return;
     }
-    if (!cut) state.at = next;
+    if (!cut) {
+      // Finish the previous segment before turning onto a swept edge.
+      if (w.collision) camera.position.copy(point(state.at)).y += 1.65;
+      state.at = next;
+    }
     refresh();
   }
   const load = document.querySelector<HTMLInputElement>("#loadFile");
