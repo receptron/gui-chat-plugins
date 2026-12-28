@@ -457,6 +457,17 @@ function readLayer(layer: GlslLayer, what: string) {
   };
 }
 type Layer = ReturnType<typeof readLayer>;
+// The optional WebGPU stage needs each validated layer, including masks
+// and private controls. WebGL-only builds keep no extra layer records.
+type LayerRecord = {
+  readonly base: Readonly<Layer> | undefined;
+  readonly overlays: readonly Readonly<Layer>[];
+};
+let stacks: WeakMap<THREE.Material, LayerRecord> | undefined;
+export function captureGlslStacks() {
+  const captured = (stacks ??= new WeakMap<THREE.Material, LayerRecord>());
+  return (material: THREE.Material) => captured.get(material);
+}
 type OverlayStack = GlslLayer | readonly GlslLayer[];
 function readStack(overlay: OverlayStack) {
   const list: readonly GlslLayer[] = "source" in overlay ? [overlay] : overlay;
@@ -520,6 +531,7 @@ export function applyGlslOverlay(
   const under = base && readLayer(base, "glsl");
   const stack = readStack(overlay);
   keepLayers(material, under, topLayer(stack));
+  stacks?.set(material, { base: under, overlays: stack });
   drawn.add(material);
   const all = under ? [under, ...stack] : stack;
   const height = all.some((l) => l.info.mode > 3);

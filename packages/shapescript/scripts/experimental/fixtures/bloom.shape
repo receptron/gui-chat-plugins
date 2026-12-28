@@ -1,0 +1,21 @@
+background .004 .001 .007
+camera {
+position 0 0 4
+target 0 0 0
+fov .18
+}
+postprocess {
+ bloom 1.4
+ threshold .8
+ radius .65
+ contrast 1.15
+ saturation 1.3
+ vignette .65
+ tone aces
+ exposure .7
+}
+sphere {
+ position .45 .2 0
+ size .25
+ glow 7 3 1
+}

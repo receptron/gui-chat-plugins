@@ -1,0 +1,95 @@
+// Run against an opt-in View build, passing the built module as argv[2].
+// Without a local module the browser fetches the actual deployed asset.
+import puppeteer from "puppeteer";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+const html = readFileSync(
+  process.env.VIEW_HTML ?? "dist/view.html",
+  "utf8",
+).replace("<body>", "<body data-movie>");
+const browser = await puppeteer.launch({
+  headless: true,
+  args: ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader"],
+});
+try {
+  for (const name of [
+    "surface",
+    "focus",
+    "coast33",
+    "cloud",
+    "blocked",
+    "unavailable",
+  ]) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    if (name === "unavailable")
+      await page.evaluateOnNewDocument(() => {
+        delete Navigator.prototype.gpu;
+      });
+    await page.setRequestInterception(true);
+    let loads = 0;
+    page.on("request", (r) => {
+      if (r.isNavigationRequest())
+        return r.respond({ contentType: "text/html", body: html });
+      if (r.url().endsWith(".mjs")) {
+        loads++;
+        if (name === "blocked") return r.abort();
+        if (process.argv[2])
+          return r.respond({
+            contentType: "text/javascript",
+            headers: { "Access-Control-Allow-Origin": "*" },
+            body: readFileSync(process.argv[2]),
+          });
+      }
+      return r.continue();
+    });
+    const fixture = ["blocked", "unavailable"].includes(name)
+      ? "surface"
+      : name;
+    const script = readFileSync(
+      "../shapescript/scripts/experimental/fixtures/" + fixture + ".shape",
+      "utf8",
+    );
+    await page.goto(
+      "https://localhost/movie/open#" +
+        gzipSync(JSON.stringify({ title: name, script })).toString("base64url"),
+    );
+    await page.waitForSelector("#backend");
+    assert.equal(loads, 0);
+    await page.click("#backend");
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("#backend").disabled ||
+        document.querySelector("#backend").textContent.includes("unavailable"),
+    );
+    if (name === "blocked" || name === "unavailable") {
+      assert.match(
+        await page.$eval("#backend", (b) => b.textContent),
+        /^WebGL ·/,
+      );
+    } else {
+      await page.waitForSelector("#stage canvas + canvas", { timeout: 10000 });
+      await page.setViewport({ width: 640, height: 430 });
+      await page.waitForFunction(
+        () => document.querySelector("#stage canvas + canvas")?.width === 640,
+      );
+      await page.mouse.move(175, 180);
+      await page.mouse.down();
+      await page.mouse.move(240, 215, { steps: 4 });
+      await page.mouse.up();
+      await page.click("#backend");
+    }
+    assert.equal(await page.$$eval("#stage canvas", (cs) => cs.length), 1);
+    assert.equal(
+      await page.$eval("#stage canvas", (c) => getComputedStyle(c).opacity),
+      "1",
+    );
+    assert.deepEqual(errors, []);
+    console.log(name, "passed");
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

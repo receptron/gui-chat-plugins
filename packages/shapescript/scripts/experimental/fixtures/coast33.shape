@@ -1,0 +1,24 @@
+postprocess { tone aces
+ exposure .6 }
+sky {
+ sun .37 .18 -1
+ ibl .62
+}
+clouds { type cumulus }
+camera {
+ position 0 .83 4
+ target 0 .66 0
+ fov .25
+}
+water {
+ size 40 40
+ position 0 0 -9
+ amplitude .24
+ foam .84
+ rain .23
+ color .012 .12 .16
+}
+light {
+ orientation 0 -.887 .053
+ color 1 .73 .48 1.5
+}

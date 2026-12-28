@@ -1,0 +1,15 @@
+background .02 .06 .18
+camera {
+position 0 1 7
+target 0 1 0
+}
+volume {
+type fog
+size 4 4 4
+position 0 1 0
+params .9 0 0 0
+glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+ float n=fbm(p+curlNoise(p)*.1);
+ return max(0.0, params.x-length(p)+.2*n);
+}"
+}

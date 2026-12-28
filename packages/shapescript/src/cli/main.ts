@@ -1398,6 +1398,20 @@ export async function run(
       return 0;
     }
     options = parsed;
+    if (parsed.backend === "webgpu") {
+      const url = new URL("./mulmo3d-webgpu.mjs", import.meta.url);
+      const gpu: {
+        withWebGPU: (
+          ...args: [...Parameters<WithFrames>, CliDeps["stderr"]]
+        ) => ReturnType<WithFrames>;
+      } = await import(url.href).catch((error) => {
+        throw new CliError(
+          "WebGPU preview requires mulmo3d-webgpu.mjs beside the CLI from the same package. " +
+            messageOf(error),
+        );
+      });
+      deps.frames = (job, use) => gpu.withWebGPU(job, use, deps.stderr);
+    }
     // (It reads a review's directory, and no script.)
     if (parsed.command === "verdict") return await runVerdict(parsed, deps);
     if (parsed.command === "refine") {

@@ -1,0 +1,14 @@
+camera {
+ position 0 7 8
+ target 0 0 0
+ fov .26
+}
+terrain {
+ heightMap "height.f32"
+ mowing checker
+ stripe .65
+ direction 23
+ surface1 fairway
+ surface4 bunker
+ surfaceMap "surface.u8"
+}
