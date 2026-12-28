@@ -1,0 +1,17 @@
+background .08 .12 .2
+camera {
+ position 0 1 5
+ target 0 0 0
+}
+animate {
+ key 0 position 0 0 0
+ key 2 position 0 0 0
+ sphere {
+ detail 48
+ color .95 .4 .12
+ size 2
+ params 15 0 0 0
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ return base*(.5+.5*sin(params.x*p.y+time*3.0)); }"
+ }
+}

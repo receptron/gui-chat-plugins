@@ -1,3 +1,7 @@
+import { prepareWind } from "./wind-port.mjs";
+import { prepareSurvey } from "./survey-port.mjs";
+import { projectTexture } from "./webgpu-assets.mjs";
+import { portVolumes } from "./volume-port.mjs";
 import { colourShaders } from "./wgsl-material.mjs";
 // The stage `dawn.mjs` draws on: what `src/cli/page.ts` does with a script,
 // by the same engine code, with three's WebGPURenderer in place of its
@@ -23,6 +27,7 @@ import { surveyLOD } from "../../src/shapescript/survey";
 import { astToThreeJS, sceneInfoOf } from "../../src/shapescript/toThreeJS";
 import { portParticles } from "./particle-port.mjs";
 import { portSea } from "./sea-port.mjs";
+import { portBloom } from "./bloom-port.mjs";
 import { portSky } from "./sky-port.mjs";
 
 export const REVISION = THREE.REVISION;
@@ -123,9 +128,10 @@ export async function openStage({ built, width, height, device }) {
   const display = createModelDisplay(model);
   const detail = surveyLOD(model);
   scene.add(display.object);
+  let bloom;
   if (info.postprocess) {
     // Its last step is the renderer's own, and three's output pass does it
-    // here too. The passes before it are WebGL's.
+    // here too. Brightness extraction and blur precede that step.
     const tone = {
       aces: THREE.ACESFilmicToneMapping,
       reinhard: THREE.ReinhardToneMapping,
@@ -133,15 +139,28 @@ export async function openStage({ built, width, height, device }) {
     }[info.postprocess.tone];
     if (tone !== undefined) renderer.toneMapping = tone;
     renderer.toneMappingExposure = info.postprocess.exposure ?? 1;
-    gap(
-      "postprocess: only its tone and exposure are applied; its passes are WebGL's (EffectComposer): " +
-        Object.keys(info.postprocess).join(", "),
+    bloom = portBloom(renderer, width, height, info.postprocess);
+    const supported = [
+      "tone",
+      "exposure",
+      "bloom",
+      "threshold",
+      "radius",
+      "vignette",
+      "contrast",
+      "saturation",
+      "focus",
+      "aperture",
+      "focusOn",
+      "rackFocus",
+      "rackOn",
+    ];
+    if (bloom) supported.push("samples");
+    const rest = Object.keys(info.postprocess).filter(
+      (name) => !supported.includes(name),
     );
+    if (rest.length) gap("postprocess: not applied: " + rest.join(", "));
   }
-  if (info.volumes?.length)
-    gap(
-      `volume ray marching is unavailable: ${info.volumes.length} volume(s) omitted`,
-    );
   if (info.overlays?.length)
     gap(`overlays are not drawn (no 2D canvas): ${info.overlays.length}`);
   lighting.setScript(info.lights ?? null);
@@ -184,6 +203,7 @@ export async function openStage({ built, width, height, device }) {
     process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
   for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
 
+  const volumes = portVolumes(scene, info.volumes ?? [], gap);
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
   // node material (`particle-port.mjs`), in the engine's Points' place before
   // the first sift. A block it cannot draw as written stays, and is said.
@@ -206,6 +226,7 @@ export async function openStage({ built, width, height, device }) {
    *  notes what it draws without its shader. Each frame: a playback makes
    *  and shows things as it goes. */
   const shaders = colourShaders();
+  let cold = true;
   const seen = new WeakSet();
   const sift = (root) =>
     root.traverse((object) => {
@@ -215,7 +236,13 @@ export async function openStage({ built, width, height, device }) {
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
         try {
-          if (shaders.prepare(one)) continue;
+          if (
+            prepareSurvey(object, one, gap) ||
+            prepareWind(object, one, gap) ||
+            projectTexture(one) ||
+            shaders.prepare(one)
+          )
+            continue;
         } catch (error) {
           gap("WGSL translation: " + error.message, nameOf(object));
         }
@@ -306,8 +333,18 @@ export async function openStage({ built, width, height, device }) {
       sift(scene);
       const posed = performance.now();
       turn?.(time * 1000);
+      volumes.seek(time);
       sea?.();
-      renderer.render(scene, camera);
+      // On Apple Metal the first submission can differ at edges and in derivatives.
+      // Prime at the requested pose, without advancing playback or reading pixels.
+      if (cold && device.adapterInfo?.vendor === "apple") {
+        cold = false;
+        if (bloom) bloom.render(scene, camera, time);
+        else renderer.render(scene, camera);
+        await device.queue.onSubmittedWorkDone();
+      }
+      if (bloom) bloom.render(scene, camera, time);
+      else renderer.render(scene, camera);
       const drawn = performance.now();
       const pixels = await renderer.readRenderTargetPixelsAsync(
         output,
@@ -349,6 +386,7 @@ export async function openStage({ built, width, height, device }) {
       // Its own material off, the engine's back, before the model is disposed.
       sky?.dispose();
       particles?.dispose();
+      volumes.dispose();
       sea?.dispose();
       view.dispose();
       lighting.setSubject(null);
@@ -356,6 +394,7 @@ export async function openStage({ built, width, height, device }) {
       display.dispose();
       disposeObject3D(model);
       lighting.dispose();
+      bloom?.dispose();
       output.dispose();
       renderer.dispose();
     },

@@ -41,4 +41,12 @@ node mulmo3d.mjs render scene.shape --backend webgpu --times 0,1,0 -o frames
 
 Compare frames 1 and 3 to check seeking. The local movie command accepts the same backend and still requires ffmpeg. WebGL remains the default and the MCP View uses WebGL. To serve the preview from an isolated MCP worker, pass --webgpu to scripts/cli-kit.mjs in shapescript-mcp. The production kit leaves it out.
 
-Use self-contained scenes. The preview translates a subset of validated vec3 shade expressions with three or five inputs. Height, Surface, layers, volume rendering, external assets, overlays and most postprocessing remain unsupported. Watch stderr for omissions and use WebGL for final checks. The software backend may be slow.
+The preview translates validated colour, height and Surface expressions and GLSL stacks. It supports local PNG textures, survey ZIPs, fonts, geometry, 2× supersampling, wind, volumes and HDR bloom, grading and focus. Check stderr for limitations. Volume lighting and foliage normals are approximate. Use WebGL for diagnostic passes, impostors and final comparisons. On Apple Metal the stage primes its first pose once before readback to stabilize replay. This adds work to the first frame.
+
+Run from packages/shapescript with webgpu installed beside the CLI. Use a new output directory for each run. Add --compare to run Chromium WebGL as well.
+
+```sh
+node --import tsx scripts/experimental/verify-webgpu.mjs dist/mulmo3d.mjs /tmp/preview-check --compare
+```
+
+The check writes 480×270 PNGs at 0, 1 and 0 seconds, tests exact RGB repeatability and reports cross-backend errors separately. Times include process startup and PNG writing. coast33 exercises legacy playback. cloud uses the current volume syntax.

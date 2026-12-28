@@ -1,14 +1,25 @@
-// Migration probe for colour-only materials. Input is always checked by the
+// Validated colour, height and Surface functions. Input is always checked by the
 // production validator before lowering. No arbitrary shader text is spliced.
-import { shadeTokens } from "../../src/shapescript/glsl.ts";
+import {
+  shadeTokens,
+  densityTokens,
+  deformTokens,
+} from "../../src/shapescript/glsl.ts";
 
 const type = (n) => (n === 1 ? "f32" : `vec${n}f`);
 const as = (v, n) => (v.n === n ? v.code : `${type(n)}(${v.code})`);
 
 export function shadeWGSL(source) {
-  const tokens = shadeTokens(source);
-  if (tokens[0] !== "vec3")
-    throw Error("WGSL probe supports only vec3 shade (no height or Surface)");
+  return lower(shadeTokens(source));
+}
+export function densityWGSL(source) {
+  return lower(densityTokens(source));
+}
+export function deformWGSL(source) {
+  return lower(deformTokens(source));
+}
+function lower(tokens) {
+  const surface = tokens[0] === "Surface";
   const names = new Map();
   const args = [];
   const body = [];
@@ -57,7 +68,18 @@ export function shadeWGSL(source) {
     }
     if (name === "inversesqrt") name = "inverseSqrt";
     if (name === "atan" && b) name = "atan2";
-    const size = ["length", "distance", "dot"].includes(name) ? 1 : n;
+    const size = [
+      "length",
+      "distance",
+      "dot",
+      "noise3D",
+      "fbm",
+      "worley3D",
+      "turbulence",
+      "ridgeNoise",
+    ].includes(name)
+      ? 1
+      : n;
     return bind(size, name + "(" + args.join(", ") + ")");
   }
   function expression(level = 0) {
@@ -101,9 +123,22 @@ export function shadeWGSL(source) {
     names.set(name, expression());
     expect(";");
   }
-  const result = expression();
+  // TSL supports matrix returns from native WGSL. Pack all six channels
+  // into one value so their local computations stay shared.
+  let result;
+  if (surface) {
+    expect("Surface");
+    expect("(");
+    const channels = [];
+    do {
+      channels.push(expression().code);
+    } while (eat(","));
+    expect(")");
+    const [colour, height, emission, rough, metal, coverage] = channels;
+    result = `mat4x4f(vec4f(${colour},${height}), vec4f(${emission},${rough}), vec4f(${metal},${coverage},0,0), vec4f(0))`;
+  } else result = expression().code;
   expect(";");
   expect("}");
-  body.push("return " + result.code + ";");
-  return `fn shade(${args.join(", ")}) -> vec3f {\n  ${body.join("\n  ")}\n}`;
+  body.push("return " + result + ";");
+  return `fn ${tokens[1]}(${args.join(", ")}) -> ${surface ? "mat4x4f" : tokens[0] === "float" ? "f32" : tokens[0] + "f"} {\n  ${body.join("\n  ")}\n}`;
 }

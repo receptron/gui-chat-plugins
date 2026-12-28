@@ -303,9 +303,8 @@ Options:
   --backend webgl|webgpu
                        render and movie default to WebGL in Chromium. The
                        experimental WebGPU preview uses Node and the webgpu
-                       package without Chromium. Use self-contained scenes.
-                       External textures, geometry, fonts, terrain, impostors,
-                       --pass and --supersample require WebGL.
+                       package without Chromium. Use the matching
+                       mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
@@ -673,16 +672,9 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     options.backend = backend;
   }
   if (backend === "webgpu") {
-    const unsupported =
-      [
-        "pass",
-        "depth-range",
-        "supersample",
-        "impostors",
-        "fonts",
-        "terrain",
-      ].find((name) => values.has(name)) ??
-      (textures.size ? "texture" : geometries.size ? "geometry" : undefined);
+    const unsupported = ["pass", "depth-range", "impostors"].find((name) =>
+      values.has(name),
+    );
     if (unsupported)
       throw new UsageError(
         `--backend webgpu does not support --${unsupported}. Use --backend webgl`,

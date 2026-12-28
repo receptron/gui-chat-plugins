@@ -1,0 +1,40 @@
+background .035 .053 .09
+camera {
+ position 0 .5 5
+ target 0 0 0
+ fov .165
+}
+light { color .85 .87 1 .38 }
+light {
+ orientation 0 .25 .2
+ color 1 .93 .8 2.5
+}
+export define Copper shader {
+ color .85 .41 .17
+ params 18 .006 0 0
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float s = sin(p.y*params.x+2.8*sin(p.x*9.0+time));
+  float edge = smoothstep(.3,.95,s);
+  vec3 patina = mix(base,vec3(.025,.28,.24),edge);
+  return Surface(patina,params.y*s,vec3(0.0,.05,.04)*edge,.2+.55*edge,.91-.85*edge,1.0);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 2 position 0 0 0
+ sphere {
+  position .95 0 0
+  material Copper
+  detail 64
+  size 1.65
+ }
+ sphere {
+  position -.95 0 0
+  detail 64
+  size 1.65
+  color .13 .44 .68
+  roughness .32
+  glsl "vec4 shade(vec3 p,vec3 n,vec3 base) {
+   return vec4(base,.008*n.z*sin(55.0*p.y)); }"
+ }
+}

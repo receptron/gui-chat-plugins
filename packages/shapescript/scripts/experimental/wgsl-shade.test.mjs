@@ -9,6 +9,10 @@ import { shadeWGSL } from "./wgsl-shade.mjs";
 const head = "vec3 shade(vec3 p, vec3 n, vec3 base";
 const plain = (body) => head + ") { " + body + " }";
 const cases = [
+  "vec4 shade(vec3 p, vec3 n, vec3 base) {return vec4(base,-.004*n.y);}",
+  "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {return vec4(base,params.z*sin(time));}",
+  "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {float x=sin(time);return Surface(base,-params.y*x,base*4.0,.8,.45,.3);}",
+
   plain("return base;"),
   plain("float time = p.y; return vec3(base.rg, time);"),
   plain("return mod(p, .4);"),
@@ -26,17 +30,13 @@ test("validate before translation and reject unsupported outputs", () => {
   for (const source of cases) assert.match(shadeWGSL(source), /^fn shade\(/);
   assert.throws(() => shadeWGSL(plain("return base;") + " void main(){}"));
   assert.throws(() => shadeWGSL(plain("return dFdx(base);")));
-  assert.throws(
-    () =>
-      shadeWGSL("vec4 shade(vec3 p, vec3 n, vec3 base) {return vec4(base,1);}"),
-    /only vec3/,
+  assert.throws(() =>
+    shadeWGSL("vec4 shade(vec3 p, vec3 n, vec3 base) {return base;}"),
   );
-  assert.throws(
-    () =>
-      shadeWGSL(
-        "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {return Surface(base,0,base,1,0,1);}",
-      ),
-    /only vec3/,
+  assert.throws(() =>
+    shadeWGSL(
+      "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {return Surface(base,0,1,1,0,1);}",
+    ),
   );
 });
 
@@ -53,11 +53,11 @@ test(
     const device = await adapter.requestDevice();
     const { GPUBufferUsage: U, GPUMapMode } = globals;
     const output = device.createBuffer({
-      size: 16,
+      size: 64,
       usage: U.STORAGE | U.COPY_SRC,
     });
     const read = device.createBuffer({
-      size: 16,
+      size: 64,
       usage: U.COPY_DST | U.MAP_READ,
     });
     const values = [
@@ -74,9 +74,14 @@ test(
           .map((v) =>
             Array.isArray(v) ? `vec${v.length}f(${v.join(",")})` : v,
           );
+        const writes = source.startsWith("Surface")
+          ? "outColor=value;"
+          : source.startsWith("vec4")
+            ? "outColor[0]=value;"
+            : "outColor[0]=vec4f(saturate(value),0);";
         const code = `${shadeWGSL(source)}
-  @group(0) @binding(0) var<storage,read_write> outColor: vec4f;
-  @compute @workgroup_size(1) fn main(){outColor=vec4f(saturate(shade(${args.join(",")})),1);}`;
+  @group(0) @binding(0) var<storage,read_write> outColor: mat4x4f;
+  @compute @workgroup_size(1) fn main(){let value=shade(${args.join(",")});${writes}}`;
         const module = device.createShaderModule({ code });
         const pipeline = await device.createComputePipelineAsync({
           layout: "auto",
@@ -94,12 +99,19 @@ test(
         );
         pass.dispatchWorkgroups(1);
         pass.end();
-        encoder.copyBufferToBuffer(output, 0, read, 0, 16);
+        encoder.copyBufferToBuffer(output, 0, read, 0, 64);
         device.queue.submit([encoder.finish()]);
         await read.mapAsync(GPUMapMode.READ);
         const actual = new Float32Array(read.getMappedRange()).slice();
         read.unmap();
-        const expected = evaluateShade(source, ...values).color;
+        const cpu = evaluateShade(source, ...values);
+        const expected = [
+          ...cpu.color,
+          cpu.height,
+          ...(cpu.emission
+            ? [...cpu.emission, cpu.roughness, cpu.metallicity, cpu.coverage]
+            : []),
+        ];
         expected.forEach((x, i) =>
           assert.ok(
             Math.abs(actual[i] - x) < 0.0001,
