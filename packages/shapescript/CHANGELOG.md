@@ -2,7 +2,7 @@
 
 ## 8.59.0
 
-Review shot sequences locally, estimate studio lighting from reference maps and steer swarms toward or away from moving targets.
+Review shot sequences locally, estimate studio lighting from reference maps and steer swarms toward or away from moving targets. Check generated lots and walk a local grid with saved changes.
 
 ## 8.58.0
 

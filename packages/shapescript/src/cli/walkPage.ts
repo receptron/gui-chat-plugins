@@ -17,6 +17,35 @@ export function openTrail(node: HTMLElement) {
   scene.add(new T.HemisphereLight(0xfff7de, 0x73928c, 1.8));
   const sun = new T.DirectionalLight(0xffe2ad, 2.3);
   sun.position.set(-8, 9, 3);
+  const span = Math.max(w.w, w.cells.length / w.w) * w.cell;
+  if (span <= 130) {
+    const r = span * 0.78;
+    sun.target.position.set(
+      ((w.w - 1) * w.cell) / 2,
+      0,
+      ((w.cells.length / w.w - 1) * w.cell) / 2,
+    );
+    scene.add(sun.target);
+    sun.position
+      .normalize()
+      .multiplyScalar(2 * span)
+      .add(sun.target.position);
+    Object.assign(sun.shadow.camera, {
+      left: -r,
+      right: r,
+      top: r,
+      bottom: -r,
+      near: 0.1,
+      far: 4 * span,
+    });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.mapSize.set(1536, 1536);
+    sun.shadow.normalBias = 0.045;
+    sun.castShadow = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+  }
   scene.add(sun);
   const point = (i: number) =>
     new T.Vector3(
@@ -28,6 +57,7 @@ export function openTrail(node: HTMLElement) {
     trees = new Map<string, T.Group>();
   const box = new T.BoxGeometry(),
     cone = new T.ConeGeometry(1, 1, 7);
+  const roof = new T.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4);
   const materials = new Map<number, T.MeshStandardMaterial>();
   function mesh(
     root: T.Object3D,
@@ -64,12 +94,25 @@ export function openTrail(node: HTMLElement) {
     );
     if (symbol === "X") {
       mesh(g, 0xe6c293, 3, w.cell * 0.84, 0);
-      mesh(g, 0x944c35, 2, w.cell * 0.65, 3, true);
+      mesh(g, 0x944c35, 2, w.cell * 0.68, 3, true).geometry = roof;
+      mesh(g, 0x6f5545, 1.6, 0.38, 3.35).position.x = w.cell * 0.23;
       for (let d = 0; d < 4; d++) {
         const face = new T.Group();
         face.rotation.y = (d * Math.PI) / 2;
         g.add(face);
-        mesh(face, 0x584036, 1.9, 0.85, 0).position.z = w.cell * 0.42;
+        const door = mesh(face, 0x584036, 1.9, 0.85, 0);
+        door.scale.z = 0.07;
+        door.position.z = w.cell * 0.42;
+        for (const sign of [-1, 1]) {
+          const frame = mesh(face, 0x573d30, 0.94, 0.61, 0.92);
+          frame.position.x = sign * w.cell * 0.26;
+          frame.position.z = w.cell * 0.42;
+          frame.scale.z = 0.08;
+          const pane = mesh(face, 0xffcf80, 0.78, 0.46, 1);
+          pane.position.x = frame.position.x;
+          pane.position.z = frame.position.z + 0.04;
+          pane.scale.z = 0.035;
+        }
       }
     }
     if (symbol === "T") {
@@ -98,6 +141,49 @@ export function openTrail(node: HTMLElement) {
         );
     }
   }
+  // Batch static geometry by shape and finish. Cutting hides only that tree's instances.
+  scene.updateMatrixWorld(true);
+  const batches = new Map<
+    string,
+    T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]
+  >();
+  const owners = new Map<T.Object3D, string>();
+  for (const [id, tree] of trees) owners.set(tree, id);
+  scene.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    const key = o.geometry.uuid + o.material.uuid;
+    const list = batches.get(key) ?? [];
+    list.push(o);
+    batches.set(key, list);
+  });
+  const roots = new Map<
+    string,
+    Array<{ batch: T.InstancedMesh; index: number; original: T.Matrix4 }>
+  >();
+  for (const group of scene.children.slice())
+    if (group instanceof T.Group) scene.remove(group);
+  for (const list of batches.values()) {
+    const first = list[0];
+    if (!first) continue;
+    const batch = new T.InstancedMesh(
+      first.geometry,
+      first.material,
+      list.length,
+    );
+    batch.receiveShadow = true;
+    batch.castShadow = true;
+    list.forEach((m, index) => {
+      batch.setMatrixAt(index, m.matrixWorld);
+      const id = m.parent && owners.get(m.parent);
+      if (!id) return;
+      const records = roots.get(id) ?? [];
+      records.push({ batch, index, original: m.matrixWorld });
+      roots.set(id, records);
+    });
+    batch.computeBoundingSphere();
+    scene.add(batch);
+  }
+  const hidden = new T.Matrix4().makeScale(0, 0, 0);
   const info = document.getElementById("info");
   let auto = false,
     angle = (state.dir * Math.PI) / 2,
@@ -121,7 +207,16 @@ export function openTrail(node: HTMLElement) {
         state.removed.length +
         " 本";
     const removed = new Set(state.removed);
-    for (const [id, t] of trees) t.visible = !removed.has(id);
+    for (const [id, t] of trees) {
+      if (t.visible === removed.has(id)) {
+        t.visible = !removed.has(id);
+        for (const { batch, index, original } of roots.get(id) ?? []) {
+          batch.setMatrixAt(index, t.visible ? original : hidden);
+          batch.instanceMatrix.needsUpdate = true;
+        }
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
     if (ctx) {
       for (let i = 0; i < w.cells.length; i++) {
         const id = w.trees[i];
