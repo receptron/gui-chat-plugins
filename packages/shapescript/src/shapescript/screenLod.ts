@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+const center = new THREE.Vector3();
 const heights = new WeakMap<THREE.Camera, number>();
 
 /** Use framebuffer pixels, including pixel ratio. The fallback is a 1080p view. */
@@ -19,12 +20,13 @@ export class ScreenLOD extends THREE.LOD {
     const m = this.matrixWorld.elements;
     const view = camera.matrixWorldInverse.elements;
     const proj = camera.projectionMatrix.elements;
-    const depth = -(
-      view[2] * m[12] +
-      view[6] * m[13] +
-      view[10] * m[14] +
-      view[14]
-    );
+    const origin = this.userData.impostorCenter;
+    const depth = origin
+      ? -center
+          .fromArray(origin)
+          .applyMatrix4(this.matrixWorld)
+          .applyMatrix4(camera.matrixWorldInverse).z
+      : -(view[2] * m[12] + view[6] * m[13] + view[10] * m[14] + view[14]);
     const scale = this.matrixWorld.getMaxScaleOnAxis();
     const pixels =
       ((heights.get(camera) ?? 1080) * Math.abs(proj[5]) * 0.5 * scale) /

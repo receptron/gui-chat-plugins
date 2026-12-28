@@ -1,3 +1,4 @@
+import { ImpostorBudget } from "./impostor";
 import { CourseTracks } from "./courseTracks";
 import { contactField, compileContacts, type ContactJob } from "./contactField";
 import {
@@ -2101,6 +2102,8 @@ export class Converter {
   private readonly csgRecords = new Map<CSGNode, CsgBlockRecord>();
   private atmosphere?: Atmosphere;
   private readonly volumes: VolumeSpec[] = [];
+  private readonly impostors = new ImpostorBudget();
+  private inImpostor = false;
   private natureCount = 0;
   private individualKiawe = 0;
   private readonly contactJobs: ContactJob[] = [];
@@ -2944,6 +2947,36 @@ export class Converter {
       case "vrm":
         return this.convertVrm(node);
       case "lod": {
+        if (this.inImpostor)
+          throw Error(
+            "impostor requires a single static model without nested LOD",
+          );
+        if (node.impostor) {
+          const { resolution, views, pixels } = node.impostor;
+          const args = {
+            resolution: resolution ? this.evaluateNumber(resolution) : 96,
+            views: views ? this.evaluateNumber(views) : 7,
+            pixels: pixels ? this.evaluateNumber(pixels) : 48,
+          };
+          const trackCount = this.tracks.length,
+            effectCount = this.naturalEffects.length;
+          this.inImpostor = true;
+          let source: THREE.Group | undefined;
+          try {
+            source = this.convertBlock(at(node.children, 0));
+            if (
+              this.tracks.length !== trackCount ||
+              this.naturalEffects.length !== effectCount
+            )
+              throw Error("impostor needs static geometry");
+            return this.impostors.build(source, args);
+          } catch (e) {
+            if (source) disposeObject3D(source);
+            throw e;
+          } finally {
+            this.inImpostor = false;
+          }
+        }
         // Native THREE.LOD switches during projection, including camera seeks
         // and CLI renders. Keep the hierarchy intact in the display path.
         const distances = node.distances.map((d) => {
@@ -3029,6 +3062,11 @@ export class Converter {
         this.handleDialogue(node);
         return null;
       case "nature": {
+        if (
+          this.inImpostor &&
+          (node.kind !== "tree" || node.fields.some((f) => f.name === "wind"))
+        )
+          throw Error("impostor only accepts static trees and geometry");
         // In an `attach`, a `cloth` is a strip its bone trails behind it.
         if (node.kind === "cloth" && this.attaching) {
           if (this.trails.length >= MAX_TRAIL_CLOTHS)
@@ -3087,9 +3125,10 @@ export class Converter {
           );
         // Only grass follows a definition placed at the root into its body.
         const rooted =
-          node.kind === "grass"
+          this.inImpostor ||
+          (node.kind === "grass"
             ? this.nodeDepth === this.groundDepth
-            : this.nodeDepth === 1;
+            : this.nodeDepth === 1);
         if (
           !rooted ||
           (compact ? ++this.individualKiawe > 320 : ++this.natureCount > 16)

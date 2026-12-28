@@ -18,6 +18,12 @@ const fontKeywords =
 const groups: Record<string, Entry[]> = {
   Environment: [
     [
+      "impostor",
+      "Mulmo3D 8.57.0+. Wrap an opaque static model in impostor. Use pixels for the projected bounding diameter below which an atlas replaces geometry. Resolution is per tile (16–256), views is the grid side (2–9), product at most 1024. Use inside scatter to share the atlas. No textured or animated source.",
+      "遠景 森 林 植生 樹木 軽量化 森林 インポスター LOD billboard impostor trees scatter",
+      "impostor {\n pixels 64\n resolution 96\n views 9\n tree {\n  type oak\n  height 5\n  seed 37\n }\n}",
+    ],
+    [
       "sky",
       "Daylight and sunset",
       "空 太陽 夕焼け 日没 sunset sun",
@@ -68,8 +74,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "tree",
-      "Trees and forests",
-      "樹木 木 森 松 trees forest oak pine kiawe キアヴェ",
+      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor.",
+      "樹木 木 森 松 樹齢 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
       "tree { type oak }",
     ],
     [
