@@ -1,3 +1,7 @@
+import {
+  generatorInputs,
+  checkGeneratorOverride,
+} from "../shapescript/generator";
 import { Box3 } from "three";
 import { parseShapeScript } from "../shapescript/parser";
 import { animationOf } from "../shapescript/pose";
@@ -15,10 +19,25 @@ export function readGenerator(source: string) {
     !def.generator
   )
     throw Error("Expected a single export define NAME generator block");
-  const inputs = new Set(def.options?.map((o) => o.name));
-  for (const key of ["width", "depth", "floors", "storey", "paint"])
-    if (!inputs.has(key)) throw Error(def.name + " needs option " + key);
-  return { name: identifier(def.name), inputs };
+  const inputs = generatorInputs(def);
+  const name = identifier(def.name);
+  const unit = inputs.find((o) => o.name === "unit");
+  if (unit && unit.default !== "m") throw Error(name + ' requires unit "m"');
+  for (const key of ["width", "depth", "floors", "storey", "paint"]) {
+    if (!inputs.some((o) => o.name === key))
+      throw Error(name + " needs option " + key);
+    checkGeneratorOverride(name, inputs, key, key === "paint" ? [0, 0, 0] : 1);
+  }
+  return {
+    name,
+    check(supplied: Record<string, number>) {
+      for (const [key, value] of Object.entries(supplied)) {
+        if (!inputs.some((o) => o.name === key))
+          throw Error("Unknown " + name + " option " + key);
+        checkGeneratorOverride(name, inputs, key, value);
+      }
+    },
+  };
 }
 
 type Lot = {

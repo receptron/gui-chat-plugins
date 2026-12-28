@@ -12,3 +12,43 @@ The map is a rectangle of 2–96 cells per side. Rows run south (+Z), columns ea
 Set cell spacing in metres (3–10), step limit (0–1), and rise per row toward the north (−1 to 1). Optionally supply heights as a row-major flat list, one value per cell in metres (±1000), overriding rise. If no route exists, the CLI identifies a reachable cell close to the goal. Saved location, direction and felled IDs are checked against the exact layout and generator version. Use new output filenames.
 
 This is a grid simulation and schematic Three.js viewer. It uses cell occupancy and height differences. It does not infer collision hulls from arbitrary imported meshes, model a continuous walker, or stream tiles.
+
+## Plan around generated parts on a survey
+
+Save this small street corner as `corner.json`. The `origin` is the centre of the first cell in XZ metres and defaults to `[0, 0]`.
+
+```json
+{ "map": [".....T", "......", "S....."], "origin": [8, 8], "cell": 4 }
+```
+
+```sh
+mulmo3d field scatter demos/fields/Blocks.json --json > lots.json
+mulmo3d world corner.json --placements lots.json
+mulmo3d world corner.json --placements lots.json --terrain survey.zip --html corner.html
+```
+
+The first walk turns north along the west side of the building, then east to T. The last command adds your own Mulmo3D terrain ZIP. Both flags work independently. Repeat them when resuming with `--state`.
+
+- With `--terrain`, omit `rise` and `heights`. Cell centres must lie within the survey, in metres east and south of its centre. The planner uses registered elevation and treats surface code 9 as water. Mark a crossing with `=` to keep it walkable. The same step limit applies across the bridge. Narrow obstacles between samples can be missed.
+- With `--placements`, supply a [field scatter JSON report](fields.md) of up to 8 MiB and 4096 placements. Each building uses its measured `bounds` from `--verify` when available, otherwise its centred width and depth. Other scatter placements use their position and size. Any positive overlap in XZ marks a cell X, even on a bridge. Height clearance is ignored. External parts appear as schematic buildings and cannot be felled.
+- A placement or surveyed water covering S or T fails planning. The save key includes the origin, effective cell symbols and sampled heights. Changes to geometry that leave those values unchanged preserve the same grid.
+
+## Check clearance between cells
+
+For a map with `{"map":["ST",".."]}`, save the following thin wall as `mesh.json` and run `mulmo3d world map.json --collision mesh.json --html wall.html`. The route takes three steps around the wall. The viewer draws the triangle and blocks the direct crossing from either side.
+
+```json
+{
+  "triangles": [
+    [
+      [2, 0, -1],
+      [2, 0, 1],
+      [2, 2, 0]
+    ]
+  ]
+}
+```
+
+Supply static obstacle faces in XYZ metres using the same coordinates as placements and the same elevation datum as the map. Leave out walkable ground. Contact counts as a collision. The planner tests each candidate face against a box enclosing the whole step of a 0.7 m square, 1.85 m tall walker. On slopes the box spans from the lower foot level to the higher head level, so it can reject tight clearances. Faces are double-sided surfaces. Closed volumes have no interior test.
+
+The file can contain 1–20,000 nondegenerate triangles up to 8 MiB total. Each vertex must be within 1,000,000 m of the map origin at elevation zero. If the expanded triangle bounds cover more than 500,000 candidate cell visits in total, planning stops. Crop the mesh to the walk area or subdivide long diagonal faces. The viewer and save validation reuse the same blocked edges. Changing the triangle list invalidates the save.

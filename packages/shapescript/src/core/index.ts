@@ -721,6 +721,11 @@ export {
   geometryLiteral,
 } from "../shapescript/binaryGeometry";
 export { bindGeometry } from "../shapescript/parser";
-export { TileStream, type Tile, type TileLevel } from "../display/tileStream";
+export {
+  TileStream,
+  interactiveTileBudget,
+  type Tile,
+  type TileLevel,
+} from "../display/tileStream";
 export { tileLoader } from "../display/tileLoader";
 export type { VolumeSpec } from "../shapescript/types";

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.46.0
+
+View r61 reports texture residency and gives interactive streams more room on desktop. Server limits remain unchanged.
+
 ## 0.45.0
 
 View r60 supports guided, fleeing and obstacle-aware swarms.

@@ -21,21 +21,29 @@ export async function runField(
 ): Promise<void> {
   const json = args[0] === "scatter" && args.at(-1) === "--json";
   const [command, input, flag, asset] = json ? args.slice(0, -1) : args;
-  const verify = flag === "--verify" ? asset : undefined;
+  const verify: string[] = [];
   const terrain = flag === "--terrain" ? asset : undefined;
   const n = args.length - Number(json);
+  if (command === "scatter" && flag === "--verify") {
+    for (let i = 2; i < n; i += 2) {
+      const file = args[i + 1];
+      if (
+        args[i] !== "--verify" ||
+        !file ||
+        file.startsWith("-") ||
+        verify.length >= 32
+      )
+        throw new UsageError("Expected 1..32 --verify FILE pairs");
+      verify.push(file);
+    }
+  }
   if (
     (command !== "sample" && command !== "scatter") ||
     !input ||
-    !(
-      n === 2 ||
-      (n === 4 &&
-        (terrain ||
-          (command === "scatter" && verify && !verify.startsWith("-"))))
-    )
+    !(n === 2 || (n === 4 && terrain) || verify.length)
   )
     throw new UsageError(
-      "Use field sample|scatter fields.json [--terrain survey.zip] (scatter also accepts --json and blocks support --verify Tower.shape)",
+      "Use field sample|scatter fields.json [--terrain survey.zip] (scatter also accepts --json and blocks support repeated --verify Tower.shape)",
     );
   async function read(name: string, limit: number) {
     const file = resolve(cwd, name);
@@ -57,15 +65,18 @@ export async function runField(
   if (doc.blocks !== undefined) {
     if (terrain || Object.keys(doc).length !== 1)
       throw Error("Use blocks alone without a terrain");
-    const source = verify
-      ? new TextDecoder("utf-8", { fatal: true }).decode(
-          await read(verify, 1048576),
-        )
-      : undefined;
-    stdout(scatterBlocks(doc.blocks, json, source));
+    const sources: string[] = [];
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let remaining = 1048576;
+    for (const file of verify) {
+      const data = await read(file, remaining);
+      remaining -= data.length;
+      sources.push(decoder.decode(data));
+    }
+    stdout(scatterBlocks(doc.blocks, json, sources));
     return;
   }
-  if (verify) throw new UsageError("--verify requires a blocks recipe");
+  if (verify.length) throw new UsageError("--verify requires a blocks recipe");
   const sample = compileFields(doc.fields);
   const datum = doc.datum === undefined ? 0 : fieldNumber(doc.datum, "datum");
   const survey = terrain

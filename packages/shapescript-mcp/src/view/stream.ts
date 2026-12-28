@@ -1,5 +1,6 @@
 import {
   TileStream,
+  interactiveTileBudget,
   astToThreeJS,
   parseShapeScript,
   sceneInfoOf,
@@ -122,6 +123,7 @@ export function streamParts(
       return group;
     },
     {
+      budget: interactiveTileBudget(navigator),
       hysteresis: 0.1,
       mipmaps: "auto",
       retain: 2,
@@ -156,12 +158,17 @@ export function streamParts(
         future.updateProjectionMatrix();
       }
       stream.update(camera, future);
-      const { loaded, visiblePending, errors, omitted } = stream.stats();
+      const { loaded, visiblePending, errors, omitted, bytes, budget } =
+        stream.stats();
       const summary =
         loaded +
         " / " +
         tiles.length +
-        " parts visible" +
+        " parts visible · " +
+        (bytes / 1048576).toFixed(1) +
+        " / " +
+        budget / 1048576 +
+        " MiB" +
         (visiblePending ? " · " + visiblePending + " loading" : "") +
         (omitted.length ? " · over budget: " + omitted.length : "") +
         (errors ? " · " + errors + " failed" : "");

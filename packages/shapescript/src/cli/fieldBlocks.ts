@@ -57,6 +57,7 @@ function item(raw: unknown) {
     for (const [name, value] of Object.entries(extra)) {
       if (
         [
+          "unit",
           "width",
           "depth",
           "floors",
@@ -79,8 +80,13 @@ function item(raw: unknown) {
 
 // Rectangles use their minimum X,Z. A half-road at the block perimeter
 // leaves one complete road between neighbours. Only full cells participate.
-export function scatterBlocks(raw: unknown, json: boolean, source?: string) {
+export function scatterBlocks(
+  raw: unknown,
+  json: boolean,
+  source: string | readonly string[] = [],
+) {
   const v = options(raw, [
+    "unit",
     "region",
     "blockWidth",
     "blockDepth",
@@ -90,6 +96,8 @@ export function scatterBlocks(raw: unknown, json: boolean, source?: string) {
     "items",
     "exclude",
   ]);
+  if (v.unit !== undefined && v.unit !== "m")
+    throw Error('Blocks require unit "m"');
   const region = rect(v.region);
   const seed = number(v.seed, "seed", 0, 4294967295, true);
   const road = number(v.road, "road", 0.001),
@@ -108,17 +116,25 @@ export function scatterBlocks(raw: unknown, json: boolean, source?: string) {
   if (!Array.isArray(v.items) || !v.items.length || v.items.length > 32)
     throw Error("Expected 1..32 weighted items");
   const items = v.items.map(item);
-  const template = source === undefined ? undefined : readGenerator(source);
-  if (template) {
+  const sources = typeof source === "string" ? [source] : source;
+  const templates = sources.map(readGenerator);
+  const byName = new Map(templates.map((t) => [t.name, t]));
+  if (byName.size !== templates.length) throw Error("Duplicate generator name");
+  if (templates.length) {
     for (const item of items) {
-      if (item.generator && item.generator !== template.name)
+      if (!item.generator && templates.length > 1)
         throw Error(
-          "Cannot verify " + item.generator + " with " + template.name,
+          "Specify a generator for every item when verifying multiple generators",
+        );
+      const template = item.generator
+        ? byName.get(item.generator)
+        : templates[0];
+      if (!template)
+        throw Error(
+          "Cannot verify " + item.generator + " without its generator",
         );
       item.generator = template.name;
-      for (const key of Object.keys(item.supplied))
-        if (!template.inputs.has(key))
-          throw Error("Unknown " + template.name + " option " + key);
+      template.check(item.supplied);
     }
   }
   const total = items.reduce((sum, t) => sum + t.weight, 0);
@@ -176,7 +192,7 @@ export function scatterBlocks(raw: unknown, json: boolean, source?: string) {
         generator,
         options: supplied,
       });
-      if (!json || template) {
+      if (!json || templates.length) {
         lines.push(
           "// " + id,
           (generator ?? "cube") + " {",
@@ -201,8 +217,8 @@ export function scatterBlocks(raw: unknown, json: boolean, source?: string) {
         lines.push("}");
       }
     }
-  if (template) {
-    const script = source + "\n" + lines.join("\n") + "\n";
+  if (templates.length) {
+    const script = sources.join("\n") + "\n" + lines.join("\n") + "\n";
     const bounds = verifyLots(script, placements);
     return json
       ? JSON.stringify({
