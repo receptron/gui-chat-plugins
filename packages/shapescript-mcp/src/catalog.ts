@@ -68,14 +68,14 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "volume",
-      "Mulmo3D 8.51.0+. Bounded clouds, fog, steam or smoke with depth occlusion. For clouds use sky and a volume with type cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. The clouds keyword is for playback only. Use root-level loops to repeat volumes. Keep boxes tight since more than twelve overlapping volumes use approximate depth ordering. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. From 8.53.0 also accept float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed). uvw = p / size + .5. Try fbm(uvw * 4.0 + seed). Use six arguments and a cloud type for cached solar self-shadowing. Wind and direct time dependence can require cache updates. For static clouds set wind 0 0 0 and keep time out of the result. Publish as a shader and import with volume Alias { ... }.",
+      "Mulmo3D 8.51.0+. Bounded clouds, fog, steam or smoke with depth occlusion. In 8.58.0+ set localLights 1 in fog, steam or smoke for scattering from up to two point lights (strength 0–8, default 0). For clouds use sky and a volume with type cumulus, cumulonimbus, cirrus, lenticular, mammatus, stratocumulus, supercell or sea. The clouds keyword is for playback only. Use root-level loops to repeat volumes. Keep boxes tight since more than twelve overlapping volumes use approximate depth ordering. Choose quality low, medium, high or cinematic. Optional glsl takes one checked float densityAt(vec3 p, vec4 params, float time). p is relative to the volume center in scene units with wind * time subtracted. Set all four params together. From 8.53.0 also accept float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed). uvw = p / size + .5. Try fbm(uvw * 4.0 + seed). Use six arguments and a cloud type for cached solar self-shadowing. Wind and direct time dependence can require cache updates. For static clouds set wind 0 0 0 and keep time out of the result. Publish as a shader and import with volume Alias { ... }.",
       "雲 入道雲 筋雲 ウロコ雲 うろこ雲 cloud cumulus cirrus cirrocumulus 巻雲 積雲 積乱雲 雲海 層積雲 レンズ雲 乳房雲 スーパーセル cumulonimbus lenticular mammatus stratocumulus supercell clouds 体積レンダリング 朝霧 霧 煙 湯気 volumetric densityAt 自己遮蔽 noise3D worley3D fbm curlNoise ridgeNoise turbulence fog steam smoke mist",
       "sky { sun -.45 .35 -1 }\nvolume {\n type cumulus\n position 0 6 -14\n size 28 14 24\n seed 42\n}\nexport define MorningMist volume {\n type fog\n density .15\n falloff .8\n wind .2 0 0\n}\nvolume MorningMist {\n position 0 1 0\n size 20 4 20\n}\nsphere { position 0 .5 0 }",
     ],
     [
       "tree",
-      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor.",
-      "樹木 木 森 松 樹齢 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
+      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor. In 8.58.0+ leafPixels 3 thins distant foliage (0–64, default 0).",
+      "樹木 木 森 松 樹齢 leafPixels 間引き 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
       "tree { type oak }",
     ],
     [

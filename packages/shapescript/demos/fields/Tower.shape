@@ -1,0 +1,19 @@
+export define Tower generator {
+ option width 32
+ option depth 52
+ option floors 8
+ option storey 3.6
+ option paint .3 .4 .5
+ option cap .5
+ define h floors * storey
+ cube {
+  position 0 ((h - cap) / 2) 0
+  size width (h - cap) depth
+  color paint
+ }
+ cube {
+  position 0 (h - cap / 2) 0
+  size width cap depth
+  color .6 .6 .6
+ }
+}

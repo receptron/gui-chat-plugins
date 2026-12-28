@@ -1,0 +1,55 @@
+// Bands per unit, fold amplitude, quartz relief and quartz threshold.
+export define Gneiss shader {
+ color .185 .202 .229
+ params 7 .131 .001 .61
+ stock 0 0 0 17
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+  vec3 q = p + stock.xyz;
+  float k = stock.w*.31;
+  vec3 g = sin(q*27.+sin(q.zxy*39.+k));
+  vec3 b = sin(q*139.+2.67*sin(q.yzx*185.+g));
+  float fleck = dot(b,vec3(.3,.37,.33));
+  float a = q.y-.29*q.z-.16*q.x+params.y*sin(q.x*2.75+sin(q.z*3.15+k));
+  float v = a*params.x+.21*sin(a*22.+q.z*4.)+.045*g.y+.036*fleck;
+  float band = sin(6.283185*v+sin(v*3.1+q.x*4.));
+  float vein = smoothstep(params.w,.97,band+.21*fleck);
+  float mica = smoothstep(.32,.77,fleck-.22*band);
+  vec3 tone = mix(base*(.78+.35*band+.27*fleck),vec3(.82,.72,.59),vein);
+  return Surface(tone*(1.-.62*mica),params.z*(vein+.45*fleck),vec3(0.),.68-.24*vein-.4*mica,.15*mica,1.);
+ }"
+}
+// Cut across X. The seed and sampling origins stay fixed as the gap opens.
+for i in (-1 1) {
+ animate {
+  ease smooth
+  key 0 position i*.55 0 0
+  key 2 position i*1.08 0 0
+  key 4 position i*1.08 0 0
+  key 6 position i*.55 0 0
+  cube {
+   size 1.1 1.24 1.42
+   material Gneiss
+   stock i*.55 0 0 17
+  }
+ }
+}
+background .032 .047 .061
+camera {
+ position 3.7 3.1 5.8
+ target 0 0 0
+ fov .146
+}
+light { color .84 .92 1 .92 }
+light {
+ position 4 7 2
+ target 0 0 0
+ spread .4
+ shadow true
+ color 1 .86 .79 1.88
+}
+cube {
+ size 200 .1 200
+ position 0 -.671 0
+ color .045 .06 .083
+ roughness .93
+}

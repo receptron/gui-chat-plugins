@@ -1,3 +1,4 @@
+import { LeafLOD } from "./screenLod";
 import * as T from "three";
 import { crc32 } from "../export/png";
 import { type ImpostorSource, impostorSources } from "./impostor";
@@ -60,7 +61,9 @@ export function fingerprint(
     ];
   }
   function visit(node: T.Object3D) {
-    if (node !== source && !node.visible) return;
+    if (node.parent instanceof LeafLOD) {
+      if (node.parent.children[0] !== node) return;
+    } else if (node !== source && !node.visible) return;
     const m = node.matrixAutoUpdate
       ? new T.Matrix4().compose(node.position, node.quaternion, node.scale)
       : node.matrix;

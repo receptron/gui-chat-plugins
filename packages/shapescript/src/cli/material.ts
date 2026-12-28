@@ -6,6 +6,12 @@ import { Evaluator, type MaterialValue } from "../shapescript/evaluator";
 import { parseShapeScript } from "../shapescript/parser";
 import { evaluateShade } from "../shapescript/shadeCpu";
 import { UsageError, MATERIAL_HELP } from "./args";
+import {
+  sampleGrid,
+  matchReference,
+  references,
+  type References,
+} from "./materialReferences";
 import { compare, fit, picture, srgb, type Picture } from "./materialImage";
 
 const hash = (data: string | Uint8Array) =>
@@ -170,6 +176,7 @@ function tune(
   script: string,
   name: string | undefined,
   range: string,
+  refs?: References,
 ) {
   const m = preset(script, name);
   if (!m.location || !m.params)
@@ -209,32 +216,44 @@ function tune(
       throw new UsageError("Each range must contain its current default");
     bounds.set(i, [a, b]);
   }
+  const grid = (params: readonly number[], n: number) => {
+    const { width, height } = image;
+    const pixels = new Uint8Array(3 * Math.min(width, n) * Math.min(height, n));
+    sampleGrid(width, height, n, (u, v, k) => {
+      const { color } = evaluateShade(
+        m.glsl,
+        [(u + 0.5) / width - 0.5, 0.5 - (v + 0.5) / height, 0],
+        [0, 0, 1],
+        m.color ?? [1, 1, 1],
+        params,
+        0,
+        m.stock,
+      );
+      for (let c = 0; c < 3; c++)
+        pixels[k + c] = Math.round(srgb(Number(color[c])));
+    });
+    return pixels;
+  };
   const score = (params: readonly number[], n: number) => {
-    const { width, height, rgb } = image,
-      w = Math.min(n, width),
-      h = Math.min(n, height);
-    let error = 0;
-    const base = m.color ?? [1, 1, 1];
-    for (let j = 0; j < h; j++)
-      for (let i = 0; i < w; i++) {
-        const u = Math.floor(((i + 0.5) * width) / w),
-          v = Math.floor(((j + 0.5) * height) / h);
-        const { color } = evaluateShade(
-          m.glsl,
-          [(u + 0.5) / width - 0.5, 0.5 - (v + 0.5) / height, 0],
-          [0, 0, 1],
-          base,
-          params,
+    const rgb = grid(params, n);
+    if (refs)
+      return (
+        refs.train.reduce(
+          (sum, ref, i) =>
+            sum +
+            matchReference(n === 24 ? ref.coarse : ref.dense, rgb, i > 0).score,
           0,
-          m.stock,
-        );
-        for (let c = 0; c < 3; c++)
-          error +=
-            (Math.round(srgb(Number(color[c]))) -
-              Number(rgb[(v * width + u) * 3 + c])) **
-            2;
-      }
-    return Math.sqrt(error / (w * h * 3));
+        ) / refs.train.length
+      );
+    let error = 0;
+    sampleGrid(image.width, image.height, n, (u, v, k) => {
+      for (let c = 0; c < 3; c++)
+        error +=
+          (Number(rgb[k + c]) -
+            Number(image.rgb[(v * image.width + u) * 3 + c])) **
+          2;
+    });
+    return Math.sqrt(error / rgb.length);
   };
   const params = Array.from(m.params);
   const before = score(params, 64);
@@ -258,8 +277,32 @@ function tune(
       params[axis] = winner;
     }
   const after = score(params, 64);
+  const report = () => {
+    if (!refs || !m.params) return {};
+    const original = grid(m.params, 64);
+    const final = after < before ? grid(params, 64) : original;
+    const pair = (
+      { file, dense }: { file: string; dense: Picture },
+      i: number,
+    ) => ({
+      file,
+      before: matchReference(dense, original, i > 0),
+      after: matchReference(dense, final, i > 0),
+    });
+    return {
+      metric: "rmse+12.75*(spectralDistance+directionalDistance)",
+      training: refs.train.map(pair),
+      validation: refs.validation && pair(refs.validation, 1),
+    };
+  };
   if (after >= before)
-    return { src: script, before, after: before, params: m.params };
+    return {
+      src: script,
+      before,
+      after: before,
+      params: m.params,
+      ...report(),
+    };
   const words = String(match[2]).split(/\s+/);
   params.forEach((value, i) => {
     if (value !== m.params?.[i]) words[i] = String(value);
@@ -269,13 +312,14 @@ function tune(
   const check = preset(src, name);
   if (!params.every((value, i) => value === check.params?.[i]))
     throw Error("Could not preserve fitted params in template");
-  return { src, before, after, params };
+  return { src, before, after, params, ...report() };
 }
 
 export async function material(argv: readonly string[], cwd: string) {
   const [op, ...args] = argv.slice(1);
   if (argv.includes("--help") || argv.includes("-h")) return MATERIAL_HELP;
-  const positional: string[] = [],
+  const extras: string[] = [],
+    positional: string[] = [],
     flags = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const word = String(args[i]);
@@ -286,6 +330,17 @@ export async function material(argv: readonly string[], cwd: string) {
     const flag = word === "-o" ? "--output" : word;
     const value = args[++i];
     if (
+      op === "fit" &&
+      flag === "--reference" &&
+      value &&
+      !value.startsWith("-")
+    ) {
+      if (extras.length === 5)
+        throw new UsageError("Use at most five additional references");
+      extras.push(resolve(cwd, value));
+      continue;
+    }
+    if (
       !value ||
       value.startsWith("-") ||
       flags.has(flag) ||
@@ -293,7 +348,7 @@ export async function material(argv: readonly string[], cwd: string) {
       !(
         op === "bake"
           ? ["--size", "--span", "--time", "--name", "--output"]
-          : ["--name", "--output", "--template", "--range"]
+          : ["--name", "--output", "--template", "--range", "--validate"]
       ).includes(flag)
     )
       throw new UsageError(MATERIAL_HELP);
@@ -318,17 +373,31 @@ export async function material(argv: readonly string[], cwd: string) {
   if (op === "fit") {
     const template = flags.get("--template"),
       range = flags.get("--range");
+    const validation = flags.get("--validate");
     if (template && range) {
+      const primary = await png(first);
+      const refs =
+        extras.length || validation
+          ? await references(
+              first,
+              primary,
+              extras,
+              validation ? resolve(cwd, validation) : undefined,
+              png,
+              hash,
+            )
+          : undefined;
       const { src, ...report } = tune(
-        await png(first),
+        primary,
         (await input(resolve(cwd, template), 2 * 1024 * 1024)).toString(),
         name,
         range,
+        refs,
       );
       await writeFile(out, src, { flag: "wx" });
       return JSON.stringify({ out, ...report });
     }
-    if (template || range)
+    if (template || range || validation || extras.length)
       throw new UsageError("Provide both --template and --range");
     const src = fit(await png(first), name ?? "Fitted");
     preset(src, name);

@@ -1,0 +1,72 @@
+background .48 .74 .93
+light { color .84 .91 1 .9 }
+light {
+ position -4 12 8
+ target 2 0 0
+ spread .4
+ color 1 .83 .65 2
+ shadow true
+}
+camera {
+ position 0 2.7 8
+ target 0 1 0
+ fov .22
+}
+cube { color .3 .52 .19
+ position 3 -.16 0
+ size 40 .25 18
+}
+for i in -6 to 14 {
+ group {
+ position i*1.3 0 -3
+ cylinder { color .24 .12 .07
+ size .2 1.6 .2
+ }
+ cone { color .06 .24 .13
+ position 0 1.7 0
+ size 1.45 2.8 1.45
+ }
+ }
+}
+for i in -20 to 39 {
+ cube { color .35 .24 .16
+ position i*.44 .02 0
+ size .15 .08 1.6
+ }
+}
+for z in (-.52 .52) {
+ cube { color .12 .17 .2
+ position 2 .11 z
+ size 32 .11 .08
+ }
+}
+animate {
+ name "Train"
+ key 0 position -1 0 0
+ key 2 position 7 0 0
+ cube { color .85 .04 .017
+ position 0 .96 0
+ size 3.4 1.13 1.3
+ }
+ cube { color .98 .88 .57
+ position 0 .78 0
+ size 3.43 .12 1.32
+ }
+ cube { color .19 .22 .26
+ position 0 1.58 0
+ size 3.46 .14 1.37
+ }
+ for i in -2 to 2 {
+ cube { color .05 .13 .2
+ position i*.64 1.22 .65
+ size .5 .46 .04
+ }
+ }
+ for x in (-1.11 1.11) {
+ cylinder { color .018 .025 .026
+ position x .39 .53
+ orientation 0 0 .5
+ size .49 .2 .49
+ }
+ }
+}

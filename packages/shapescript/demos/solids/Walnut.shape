@@ -1,0 +1,56 @@
+// Growth rings per unit, warp amplitude, pore depth, dark heartwood fraction.
+export define Walnut shader {
+ color .51 .204 .073
+ params 13 .054 .00085 .55
+ stock 0 0 0 17
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+  vec3 q = p + stock.xyz;
+  float k = stock.w*.73;
+  vec2 a = q.yz + vec2(.105,-.18) + params.y*sin(vec2(1.2,.9)*q.x+k);
+  float r = length(a*vec2(1.,.91));
+  float t = atan(a.y,a.x+.00001);
+  float c = r*(1.+.021*sin(t*5.+k)+.011*sin(t*9.+r*14.));
+  float s = params.x*c+.38*sin(16.*c+k)+.037*sin(72.*c+sin(33.*a.y));
+  float ring = smoothstep(.28,.99,cos(s*6.283185));
+  float fibre = sin(390.*c+3.*sin(153.*a.y+2.*q.x)+sin(t*28.));
+  float pore = smoothstep(.68,.96,fibre)*smoothstep(-.3,.8,sin(115.*a.y+q.x*21.));
+  float outer = smoothstep(params.w-.1,params.w+.19,c);
+  vec3 dye = base*mix(vec3(.55,.42,.39),vec3(1.45,1.82,2.23),outer);
+  return Surface(dye*(1.-.41*ring+.095*fibre-.21*pore),params.z*(.15*fibre-ring-pore),vec3(0.),.45+.14*ring,0.,1.);
+ }"
+}
+// Cut across X. The seed and sampling origins stay fixed as the gap opens.
+for i in (-1 1) {
+ animate {
+  ease smooth
+  key 0 position i*.55 0 0
+  key 2 position i*1.08 0 0
+  key 4 position i*1.08 0 0
+  key 6 position i*.55 0 0
+  cube {
+   size 1.1 1.24 1.42
+   material Walnut
+   stock i*.55 0 0 17
+  }
+ }
+}
+background .032 .047 .061
+camera {
+ position 3.7 3.1 5.8
+ target 0 0 0
+ fov .146
+}
+light { color .84 .92 1 .92 }
+light {
+ position 4 7 2
+ target 0 0 0
+ spread .4
+ shadow true
+ color 1 .86 .79 1.88
+}
+cube {
+ size 200 .1 200
+ position 0 -.671 0
+ color .045 .06 .083
+ roughness .93
+}

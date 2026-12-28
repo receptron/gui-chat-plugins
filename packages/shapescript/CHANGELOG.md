@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.58.0
+
+Check local shot contracts, compact standalone scripts and save explicit production checkpoints. Fit a static camera with bounded retries and optional pixel checks. Generate vegetation and city lots from local recipes. Compare texture spectra and fit against multiple references. Calibrate impostors, thin distant leaves and light fog, steam or smoke with point lights.
+
 ## 8.57.0
 
 Add client-side multi-view impostors for static geometry and scatter, screen-size switching, and a local image calibration script. Cache atlas bundles offline with the core API. Adjust tree maturity, pruning and season. Bake and reuse matching scene caches with `impostor bake` and `--impostors` for render and movie.

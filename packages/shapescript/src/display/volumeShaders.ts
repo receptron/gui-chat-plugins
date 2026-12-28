@@ -165,10 +165,12 @@ function medium(v: VolumeSpec, compact: boolean) {
  ${extended ? "" : "rho*=1.-smoothstep(.425,.5,edge);"}
  if(rho<.0001)return;
  vec3 radiance=vec3(.60,.69,.80)+sunColor*(.45+phase@)*lightVisibility(point,extent@.y);
+ ${v.localLights ? "radiance+=localGain@*pointRadiance(point,rayDir,g@,rho*sigma@);" : ""}
  `;
   return `
  uniform vec3 centre@,extent@,speed@,motion@,tint@,detail@;
  uniform float clock@,sigma@,scatter@,g@;
+ ${v.localLights ? "uniform float localGain@;" : ""}
  uniform vec4 controls@;
  float phase@;
  ${custom}
@@ -219,6 +221,29 @@ function medium(v: VolumeSpec, compact: boolean) {
  `;
 }
 
+const localShader = `
+ uniform int localCount;
+ uniform vec4 localPosition[2], localPower[2];
+ vec3 pointRadiance(vec3 point,vec3 ray,float g,float extinction){
+   vec3 result=vec3(0.);
+   for(int j=0;j<2;j++){
+     if(j>=localCount)break;
+     vec3 delta=localPosition[j].xyz-point;
+     float d=length(delta),reach=localPosition[j].w;
+     if(reach>0. && d>=reach)continue;
+     float attenuation=1./max(.04,pow(max(.001,d),localPower[j].w));
+     if(reach>0.){
+       float edge=1.-pow(d/reach,4.);
+       attenuation*=edge*edge;
+     }
+     float mu=dot(ray,delta)/max(.001,d);
+     float phase=min(7.,.07957747*(1.-g*g)/pow(max(.001,1.+g*g-2.*g*mu),1.5));
+     // Approximate transmittance on the light leg using local extinction.
+     result+=localPower[j].rgb*(attenuation*phase*exp(-d*extinction));
+   }
+   return result;
+ }
+`;
 // Partition the ray at all box boundaries before integrating. Empty gaps
 // cost no steps, overlapping media contribute to one extinction coefficient.
 export function traceShader(volumes: readonly VolumeSpec[], compact = false) {
@@ -256,6 +281,7 @@ export function traceShader(volumes: readonly VolumeSpec[], compact = false) {
   return vec2(max(0.,max(a.x,max(a.y,a.z))),min(b.x,min(b.y,b.z)));
  }
  vec3 rayDir;
+ ${volumes.some((v) => v.localLights) ? localShader : ""}
  ${densityNoise(volumes.map((v) => v.glsl ?? "").join("\n"))}
  ${each((v) => medium(v, compact))}
  void main(){

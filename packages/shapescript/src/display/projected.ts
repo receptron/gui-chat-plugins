@@ -1,6 +1,14 @@
 import * as THREE from "three";
 import { ScreenLOD } from "../shapescript/screenLod";
 
+// A leaf level can also belong to the near side of an impostor.
+function shown(level: THREE.Object3D | undefined) {
+  if (!level) return false;
+  for (let node: THREE.Object3D | null = level; node; node = node.parent)
+    if (!node.visible && node.parent instanceof ScreenLOD) return false;
+  return true;
+}
+
 // Three calls update(camera) on LOD nodes before projecting children. This
 // keeps shadow and colour passes on exactly the same compacted instance lists.
 export class ProjectedGroup extends THREE.LOD {
@@ -26,7 +34,7 @@ export class ProjectedGroup extends THREE.LOD {
 
   single(copy: THREE.Object3D, level: THREE.Object3D) {
     this.refresh.push(() => {
-      copy.visible = level.visible;
+      copy.visible = shown(level);
     });
   }
 
@@ -46,7 +54,7 @@ export class ProjectedGroup extends THREE.LOD {
       let count = 0;
       let dirty = false;
       for (const [i, mesh] of meshes.entries()) {
-        if (!owners[i]?.visible) continue;
+        if (!shown(owners[i])) continue;
         if (visible[count] !== mesh) {
           visible[count] = mesh;
           batch.instanceMatrix.array.set(

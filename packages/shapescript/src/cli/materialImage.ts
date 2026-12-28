@@ -1,5 +1,6 @@
 // A bounded reader for the lossless RGB/RGBA reference images used by
 // material fitting. No native image library is required in the downloaded CLI.
+import { spectrum, spectrumDistances } from "./materialSpectrum";
 import { inflateSync } from "node:zlib";
 import { crc32 } from "../export/png";
 
@@ -127,7 +128,11 @@ function stats({ width: w, height: h, rgb }: Picture) {
         y: Math.sqrt(y / ((h - lag) * w)),
       };
     });
-  return { mean: mean.map((v) => v / (w * h)), contrast };
+  return {
+    mean: mean.map((v) => v / (w * h)),
+    contrast,
+    spectrum: spectrum(luma, w, h),
+  };
 }
 
 export function compare(a: Picture, b: Picture) {
@@ -138,7 +143,17 @@ export function compare(a: Picture, b: Picture) {
   let error = 0;
   for (let i = 0; i < a.rgb.length; i++)
     error += (Number(a.rgb[i]) - Number(b.rgb[i])) ** 2;
-  return { rmse: Math.sqrt(error / a.rgb.length), reference, candidate };
+  return {
+    rmse: Math.sqrt(error / a.rgb.length),
+    meanRgbDistance:
+      Math.hypot(
+        ...reference.mean.map((v, i) => v - Number(candidate.mean[i])),
+      ) /
+      (255 * Math.sqrt(3)),
+    ...spectrumDistances(reference.spectrum, candidate.spectrum),
+    reference,
+    candidate,
+  };
 }
 
 // Fit the strongest real Fourier modes by least squares on a small grid.

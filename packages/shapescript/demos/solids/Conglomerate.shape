@@ -1,0 +1,59 @@
+// Gravel scale, irregularity, relief and fine aggregate contribution.
+export define Conglomerate shader {
+ color .38 .31 .24
+ params 4 .19 .002 .64
+ stock 0 0 0 17
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+  vec3 q = p + stock.xyz;
+  vec3 a = sin(17.*q+sin(q.yzx*13.+stock.w));
+  vec3 b = sin(97.*q+2.44*sin(q.zxy*111.+a));
+  float grit = dot(b,vec3(.3,.37,.33));
+  vec3 r = params.x*q*vec3(.86,1.21,1.01)+params.y*a+.029*b;
+  float id = fract(sin(dot(floor(r),vec3(79.3,19.8,66.1))+stock.w)*2417.);
+  vec3 d = fract(r)-.5+.06*sin(id*vec3(27.,31.,43.));
+  float stone = 1.-smoothstep(.37,.431,length(d*vec3(.98,1.+id*.53,.97))+.017*grit);
+  vec3 f = r.zxy*2.41+.22*a;
+  float t = fract(sin(dot(floor(f),vec3(61.1,52.9,19.8)))*1769.);
+  float chip = 1.-smoothstep(.29,.394,length(fract(f)-.5)+.047*grit);
+  float rock = max(stone,params.w*chip);
+  float shadeId = mix(t,id,stone);
+  vec3 pebble = mix(vec3(.043,.06,.081),base*1.64,shadeId)*(.75+.58*fract(shadeId*17.));
+  vec3 dye = mix(base*.28,pebble,rock)*(.94+.28*grit);
+  return Surface(dye,params.z*(rock+.23*grit),vec3(0.),.83-.39*rock,0.,1.);
+ }"
+}
+// Cut across X. The seed and sampling origins stay fixed as the gap opens.
+for i in (-1 1) {
+ animate {
+  ease smooth
+  key 0 position i*.55 0 0
+  key 2 position i*1.08 0 0
+  key 4 position i*1.08 0 0
+  key 6 position i*.55 0 0
+  cube {
+   size 1.1 1.24 1.42
+   material Conglomerate
+   stock i*.55 0 0 17
+  }
+ }
+}
+background .032 .047 .061
+camera {
+ position 3.7 3.1 5.8
+ target 0 0 0
+ fov .146
+}
+light { color .84 .92 1 .92 }
+light {
+ position 4 7 2
+ target 0 0 0
+ spread .4
+ shadow true
+ color 1 .86 .79 1.88
+}
+cube {
+ size 200 .1 200
+ position 0 -.671 0
+ color .045 .06 .083
+ roughness .93
+}

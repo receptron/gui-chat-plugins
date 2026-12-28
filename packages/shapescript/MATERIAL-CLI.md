@@ -17,6 +17,16 @@ Use a square 512 × 512 PNG for this example. Both image commands read non-inter
 
 `compare` requires equal image dimensions. Its JSON reports pixel-aligned RGB root mean square error (0 means identical RGB), both mean RGB colours and directional contrast at pixel offsets 1, 4, 16 and 64 where available. Contrast is the RMS difference of sRGB luma between pixels separated by that offset. Similar contrast with different pixel positions may still yield high RGB error. Compare like outputs in the same lighting.
 
+For shifted or regenerated tiles, also read these three distances. Each ranges from 0 (match on that measure) to 1.
+
+- `meanRgbDistance` measures the Euclidean difference between the two mean sRGB colours, normalized by the black-to-white distance.
+- `spectralDistance` compares how luminance variance is distributed across detail sizes. For example, doubling the stripe frequency moves energy to smaller scales.
+- `directionalDistance` compares detail along the X and Y axes, checkerboard detail and both diagonal projections. Turning vertical stripes sideways changes this score even if the frequency stays constant.
+
+Both texture scores use Hellinger distance on normalized energy distributions. Flat versus flat gives zero and flat versus textured gives one. Normalization removes contrast strength, so check `contrast` too. Shifting a periodic image with wraparound preserves the scores up to rounding. Different textures can share these summaries. Use matched pixel scales, and remember that opposite edges are treated as neighbours even on non-tiling photographs.
+
+Each image's `spectrum.bands` lists the power of undecimated Haar details on sRGB luma. At each `span` in pixels (2, 4, … up to 1024), `x`, `y` and `xy` hold mean squared detail. The signed `tilt` is twice the mean product of horizontal and vertical detail. `residual` holds the remaining low-frequency variance. No second image read or browser is needed.
+
 ## Tune an existing shader
 
 ```sh
@@ -26,6 +36,17 @@ mulmo3d material fit stripes.png --template Canvas.shape --range x:0.5:2,y:0:2 -
 Supply a local shader with four literal numbers on its own `params` line. Use `--name` if the file has multiple shaders. Each comma-separated range names a component and finite lower and upper limits containing its current default. Omitted components stay fixed. The output preserves the rest of the source, including comments. Fit measures sRGB colour at time zero on a unit XY plane. Match the reference framing to this plane.
 
 Three coarse-to-fine coordinate sweeps sample nine values per selected component at each pass. This deterministic search uses at most 108 candidate evaluations on a grid up to 24 × 24. The JSON report gives `before` and `after` RGB RMSE on a denser grid up to 64 × 64 and the resulting `params`. If this score does not improve, the output is an unchanged copy of the template. Only parameters that affect colour can be identified here. Check the baked full-size maps as well, especially for fine repeating patterns that can alias on a small grid.
+
+### Fit several exposures and check a held-out swatch
+
+```sh
+mulmo3d material fit normal.png --template Canvas.shape --range x:1:5 \
+  --reference shade.png --reference bright.png --validate unseen.png -o Adjusted.shape
+```
+
+Use the same framing, resolution and pattern registration throughout. Up to five additional `--reference` images and one `--validate` image are allowed. RGB images must be distinct. The first PNG anchors the absolute exposure. For each additional image, the CLI estimates a single least-squares gain in linear RGB between 0.25 and 4. This handles uniform brightness changes. White balance shifts, side lighting, shadows, clipping and glossy highlights can confound this estimate.
+
+With either flag, `before` and `after` report the equally weighted mean training score. Lower is better. Each score adds `12.75 × (spectralDistance + directionalDistance)` to the exposure-adjusted RGB RMSE, allowing up to 10% of the full RGB error range for pattern differences. The report shows the components and gain for each image. Only training scores can select or reject a parameter update. The separate `validation` object scores the original and returned shader on the held-out image using its own exposure gain. If validation gets worse, inspect the images before adopting the result. For a baseline, rerun with the same validation image and omit the extra training images.
 
 ## Bake
 

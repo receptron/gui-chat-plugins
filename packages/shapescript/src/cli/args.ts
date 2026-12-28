@@ -123,14 +123,23 @@ export interface CliOptions {
 }
 
 export const MATERIAL_HELP = `  mulmo3d material fit reference.png -o preset.shape [--name Fitted]
-  mulmo3d material fit reference.png --template preset.shape --range x:0:2,y:-1:1 -o tuned.shape [--name ShaderName]
+  mulmo3d material fit reference.png --template preset.shape --range x:0:2,y:-1:1 -o tuned.shape [--name ShaderName] [--reference extra.png ...] [--validate heldout.png]
   mulmo3d material compare reference.png candidate.png
-  mulmo3d material bake preset.shape -o directory [--name ShaderName] [--size 256] [--span 1] [--time 0]`;
+  mulmo3d material bake preset.shape -o directory [--name ShaderName] [--reference extra.png ...] [--validate heldout.png] [--size 256] [--span 1] [--time 0]`;
 
 export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) file
 
 Usage:
   mulmo3d check scene.shape [--json]
+  mulmo3d field sample fields.json [--terrain survey.zip]
+  mulmo3d field scatter grove.json [--terrain survey.zip] [--json]
+  mulmo3d reframe scene.shape --spec shot.json -o fixed.shape [--attempts 8] [--min-pixels N [--max-frames N]]
+  mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html [--only-failures]]
+  mulmo3d optimize scene.shape -o smaller.shape
+  mulmo3d production init scene.shape shot.json [--note TEXT]
+  mulmo3d production checkpoint [additional.shape] [--note TEXT]
+  mulmo3d production status
+  mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}
   mulmo3d gi scene.shape -o lit.shape [--grid 10 --samples 96 --bounces 2]
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.

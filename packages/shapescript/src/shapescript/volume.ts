@@ -86,6 +86,9 @@ export function volumeSpec(
   const cloud = !plume && type !== "fog";
   const seed = scalar("seed", 42, -10000, 10000);
   if (!Number.isInteger(seed)) throw Error("seed must be an integer");
+  const localLights = scalar("locallights", 0, 0, 8);
+  if (localLights && cloud)
+    throw Error("localLights requires fog, smoke or steam");
   const glsl = take("glsl");
   if (glsl && glsl.type !== "string")
     throw Error("glsl requires a literal densityAt function");
@@ -127,6 +130,7 @@ export function volumeSpec(
       -Number.MAX_VALUE,
       Number.MAX_VALUE,
     ) as VolumeSpec["params"],
+    ...(localLights ? { localLights } : {}),
     ...(glsl ? { glsl: normalizeDensity(glsl.value) } : {}),
   };
   if (values.size) throw Error("unknown field " + values.keys().next().value);

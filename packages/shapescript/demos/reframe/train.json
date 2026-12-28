@@ -1,0 +1,13 @@
+{
+  "width": 640,
+  "height": 360,
+  "duration": 2,
+  "shots": [
+    {
+      "subject": "Train",
+      "times": [0, 1, 2],
+      "margin": 0.06,
+      "minHeight": 0.12
+    }
+  ]
+}

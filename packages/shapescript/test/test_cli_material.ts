@@ -135,3 +135,66 @@ it("tunes only selected parameters and keeps an exact original when no improveme
   );
   await assert.rejects(fit("start.shape", "bad.shape", "x:2:1"), /limits/);
 });
+
+it("fits several exposures and keeps validation isolated from the search", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "mulmo-exposure-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const run = (...args: string[]) => material(["material", ...args], dir);
+  const shade = (freq: number, level: number) => `export define Weave shader {
+ params ${freq} ${level} 0 0
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ return vec3(params.y*(.5+.25*cos(6.2831853*params.x*p.x)));
+ }"
+}`;
+  await writeFile(join(dir, "start.shape"), shade(1, 0.5));
+  for (const [i, gain] of [1, 0.5, 2, 1.5, 0.8].entries()) {
+    await writeFile(
+      join(dir, i + ".shape"),
+      shade(i === 4 ? 1 : 3, gain * 0.5),
+    );
+    await run("bake", i + ".shape", "--size", "32", "-o", "m" + i);
+  }
+  const fit = async (output: string, validation: number) =>
+    JSON.parse(
+      await run(
+        "fit",
+        "m0/albedo.png",
+        "--template",
+        "start.shape",
+        "--range",
+        "x:1:5",
+        "--reference",
+        "m1/albedo.png",
+        "--reference",
+        "m2/albedo.png",
+        "--validate",
+        `m${validation}/albedo.png`,
+        "-o",
+        output,
+      ),
+    );
+  const result = await fit("good.shape", 3);
+  assert.equal(result.params[0], 3);
+  assert.equal(result.training.length, 3);
+  assert.ok(result.after < result.before);
+  assert.ok(Math.abs(result.training[2].after.gain - 2) < 0.03);
+  assert.ok(result.validation.after.rmse < 2);
+  assert.ok(result.validation.after.score < result.validation.before.score);
+  const different = await fit("alternate.shape", 4);
+  assert.deepEqual(different.params, result.params);
+  assert.ok(
+    different.validation.after.score > different.validation.before.score,
+  );
+  await assert.rejects(fit("bad.shape", 1), /distinct RGB/);
+  await assert.rejects(
+    run(
+      "fit",
+      "m0/albedo.png",
+      "--reference",
+      "m1/albedo.png",
+      "-o",
+      "x.shape",
+    ),
+    /template/,
+  );
+});
