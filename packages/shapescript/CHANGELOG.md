@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.54.0
+
+Add stock coordinates for solid materials, timed surface imprints, adaptive refinement for static relief, and local material fit, compare and cached PBR baking commands.
+
 ## 8.53.0
 
 Custom volume density functions can use normalized coordinates, volume size, seed and six noise helpers. Keep the original three-argument densityAt form for existing presets.

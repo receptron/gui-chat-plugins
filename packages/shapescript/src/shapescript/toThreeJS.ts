@@ -1,3 +1,4 @@
+import type { ReliefLayer } from "./adaptiveRelief";
 import { refineRelief } from "./reliefGeometry";
 import { applyTranslucency } from "./translucency";
 import { speechCue } from "./speechTiming";
@@ -972,6 +973,7 @@ const GLSL_OVERLAY_KEY = "glslOverlay";
 /** An `overlay` in force: the named shader's function and its own numbers,
  *  and the line that named it, for what can not be drawn under it. */
 interface OverlayState {
+  stock?: GlslParams | undefined;
   mask: boolean;
   displacement?: number | undefined;
   blend: boolean;
@@ -1578,6 +1580,7 @@ export class ShapeScriptLimitError extends Error {
  *  `color` / `opacity` / `metallicity` / `roughness` / `glow` / `smoothing`
  *  command sets for the rest of its block. */
 type MaterialState = {
+  stock?: GlslParams | undefined;
   color: THREE.Color | undefined;
   /** Alpha of the current colour (`color 1 0 0 0.5`), separate from `opacity`. */
   alpha: number;
@@ -1602,6 +1605,8 @@ type MaterialState = {
   noise?: Noise | undefined;
   /** A function called for the colour (`glsl "vec3 shade(…) { … }"`), as the
    *  parser validated it. It, a grain and a noise take each other's place. */
+  response?: GlslParams | undefined;
+  imprint?: import("./imprints").Imprint | undefined;
   glsl?: string | undefined;
   blend?: boolean | undefined;
   cutout?: boolean | undefined;
@@ -1800,8 +1805,10 @@ function setNoise(state: MaterialState, noise: Noise | null): void {
 }
 function setGlsl(state: MaterialState, glsl: string | null): void {
   state.glsl = glsl ?? undefined;
+  state.stock = undefined;
   state.mask = undefined;
   state.displacement = undefined;
+  state.response = state.imprint = undefined;
   state.blend = undefined;
   state.cutout = undefined;
   state.shells = undefined;
@@ -1844,9 +1851,12 @@ function materialKey(state: MaterialState): string {
     !!(state.glsl && state.cutout),
     state.glsl && state.shells,
     state.params ?? null,
+    state.stock ?? null,
     state.mask,
     state.displacement,
-    state.overlay?.map(({ glsl, params, blend, mask, displacement }) => [
+    state.imprint,
+    state.overlay?.map(({ glsl, params, blend, mask, displacement, stock }) => [
+      stock,
       glsl,
       params,
       blend,
@@ -7148,6 +7158,7 @@ export class Converter {
       material?: Expression | undefined;
       overlay?: OverlaySpec | undefined;
       surfaceMask?: ShapeProperties["surfaceMask"];
+      imprints?: ShapeProperties["imprints"];
     },
     base: MaterialState,
   ): MaterialState {
@@ -7197,6 +7208,33 @@ export class Converter {
       setNoise(state, this.evaluator.evaluateNoise(properties.noise));
     // Null is `glsl none`; undefined, no line of it.
     if (properties.glsl !== undefined) setGlsl(state, properties.glsl);
+    if (properties.imprints) {
+      if (!state.response || !state.glsl)
+        throw Error("imprints needs a material with response");
+      const events = properties.imprints.map((spec) => {
+        const [start, x, z, radius, strength] =
+          this.evaluator.evaluateImprintNumbers(spec, 5) as [
+            number,
+            number,
+            number,
+            number,
+            number,
+          ];
+        if (
+          start < 0 ||
+          start > 3600 ||
+          radius < Math.fround(0.00001) ||
+          strength < 0 ||
+          strength > 1
+        )
+          throw paramsError(
+            "stamp or wet takes time (0–3600), x, z, radius (>=.00001), strength (0–1)",
+            spec,
+          );
+        return { start, x, z, radius, strength, wet: spec.wet };
+      });
+      state.imprint = { response: state.response, events };
+    }
     // (A call of a block has its options here too: one it calls `params`
     // is an expression, and the block's own.)
     const params =
@@ -7216,6 +7254,18 @@ export class Converter {
         state.params = values.map(Math.fround) as unknown as GlslParams;
       support.placement = { node: planting.scatter, values };
     } else if (params) this.applyParams(state, params);
+    if (properties.stock && !("type" in properties.stock)) {
+      if (!state.glsl || !glslInfo(state.glsl).stock)
+        throw paramsError(
+          "stock needs a Surface shader ending in vec4 stock",
+          properties.stock,
+        );
+      state.stock = this.evaluator.evaluateParams(
+        properties.stock,
+        false,
+        "stock",
+      );
+    }
     if (properties.surfaceMask && !("type" in properties.surfaceMask)) {
       if (!state.glsl || !state.shells)
         throw paramsError(
@@ -7444,6 +7494,7 @@ export class Converter {
    *  not they are drawn here. */
   private finishGrains(group: THREE.Group): void {
     const refine = refineRelief((message) => this.warn(message));
+    const reliefLayers = new WeakMap<THREE.Material, ReliefLayer[]>();
     const shells: THREE.Mesh[] = [];
     let noise: THREE.Texture | undefined;
     const programs = new Set<string>();
@@ -7451,7 +7502,29 @@ export class Converter {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       const limits = materialsOf(mesh).some((m) => m.userData.reliefLimit);
-      if (this.drawsAllTextures && limits) refine(mesh);
+      if (this.drawsAllTextures && limits) {
+        const m = mesh.material;
+        if (Array.isArray(m)) refine(mesh);
+        else {
+          let layers = reliefLayers.get(m);
+          if (!layers) {
+            layers = [];
+            const glsl = m.userData[GLSL_KEY];
+            if (glsl)
+              layers.push({
+                glsl,
+                params: m.userData[GLSL_PARAMS_KEY],
+                stock: m.userData.glslStock,
+              });
+            for (const { glsl, params, mask, stock } of m.userData[
+              GLSL_OVERLAY_KEY
+            ] ?? [])
+              layers.push({ glsl, params, mask, stock });
+            reliefLayers.set(m, layers);
+          }
+          refine(mesh, layers);
+        }
+      }
       for (const material of materialsOf(mesh)) {
         const cutout = material.userData[CUTOUT_KEY] === true;
         if (cutout) Reflect.deleteProperty(material.userData, CUTOUT_KEY);
@@ -7505,6 +7578,7 @@ export class Converter {
             if (
               programs.add(
                 backing +
+                  (material.userData.imprint ? "imprints:" : "") +
                   (material.userData.reliefLimit ? "displaced:" : "") +
                   program,
               ).size > MAX_GLSL_PROGRAMS
@@ -7521,11 +7595,13 @@ export class Converter {
                   : {
                       source: glsl,
                       params,
+                      stock: material.userData.glslStock,
                       mask: !!material.userData.surfaceMaskBase,
                     };
               const over = overlay.map((o) => ({
                 source: o.glsl,
                 params: o.params,
+                stock: o.stock,
                 mask: o.mask,
               }));
               if (this.drawsAllTextures)
@@ -7543,6 +7619,7 @@ export class Converter {
                   undefined,
                   up,
                   !!material.userData.surfaceMaskBase,
+                  material.userData.imprint,
                 );
               else noteGlsl(shaded, glsl, params);
             }
@@ -7615,6 +7692,7 @@ export class Converter {
     if (material.glsl !== undefined) {
       setGlsl(state, material.glsl);
       state.displacement = material.displacement;
+      state.response = material.response;
       state.mask = material.coverageMode === "mask";
       state.blend = material.coverageMode === "blend";
       state.cutout = material.coverageMode === "cutout";
@@ -7631,6 +7709,7 @@ export class Converter {
           material.maxBend ?? 0,
         ];
       state.params = material.params;
+      state.stock = material.stock;
     }
     if (material.refraction !== undefined)
       state.refraction = material.refraction ?? undefined;
@@ -7708,6 +7787,7 @@ export class Converter {
       {
         mask: coverageMode === "mask",
         displacement: value.displacement,
+        stock: value.stock,
         name,
         glsl,
         params,
@@ -7728,6 +7808,7 @@ export class Converter {
   }
   /** Whether a function that is drawn reads `time`. */
   private glslReadsTime = false;
+  private imprintEnd = 0;
 
   private createMaterial(
     node: { properties: ShapeProperties },
@@ -7763,6 +7844,24 @@ export class Converter {
     vertexColors: boolean,
   ): THREE.Material {
     this.refuseOverlayOver(state, vertexColors);
+    if (state.imprint) {
+      if (
+        !state.glsl ||
+        state.overlay ||
+        state.texture ||
+        vertexColors ||
+        state.shells ||
+        state.cutout
+      )
+        throw Error(
+          "imprints requires a single Surface material without overlay, texture, vertex colours, shells or cutout",
+        );
+      for (const event of state.imprint.events)
+        this.imprintEnd = Math.max(
+          this.imprintEnd,
+          event.start + state.imprint.response[3],
+        );
+    }
     const limit =
       (state.glsl && !state.texture ? (state.displacement ?? 0) : 0) +
       (state.overlay ?? []).reduce((n, o) => n + (o.displacement ?? 0), 0);
@@ -7842,7 +7941,12 @@ export class Converter {
         state.texture !== undefined ||
         vertexColors
           ? {}
-          : { [GLSL_KEY]: state.glsl, [GLSL_PARAMS_KEY]: state.params }),
+          : {
+              [GLSL_KEY]: state.glsl,
+              [GLSL_PARAMS_KEY]: state.params,
+              ...(state.stock ? { glslStock: state.stock } : {}),
+            }),
+        ...(state.imprint ? { imprint: state.imprint } : {}),
         ...(limit ? { reliefLimit: limit } : {}),
         ...(state.mask && state.glsl ? { surfaceMaskBase: true } : {}),
         ...(state.overlay ? { [GLSL_OVERLAY_KEY]: state.overlay } : {}),
@@ -13451,6 +13555,7 @@ export class Converter {
     // A timed title may outlast all 3D motion. Hold the last pose until then.
     // Volumes read the timeline directly and need no per-volume seek handlers.
     const titlesEnd = Math.max(
+      this.imprintEnd,
       this.volumes.reduce((end, v) => Math.max(end, v.duration), 0),
       ...this.overlays.map(overlayEnd),
       ...this.swarms.map(({ info }) => info.duration),

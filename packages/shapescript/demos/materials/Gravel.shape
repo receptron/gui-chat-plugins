@@ -1,0 +1,47 @@
+// Cells per unit in X and Y, warp, relief. Change stock.w for a new pattern.
+export define Gravel shader {
+ color .35 .29 .225
+ params 8 10 .042 .016
+ stock 0 0 0 17
+ displacement .05
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) {
+   vec2 u = p.xy+stock.xy;
+   float grit = sin(173.0*u.x+3.*sin(192.0*u.y))*sin(243.0*u.y+2.*sin(181.0*u.x));
+   vec2 q = u*params.xy + params.z*(sin(u.yx*36.0+sin(u.xy*18.0))+.42*sin(u.xy*96.0)+.2*grit);
+   vec2 a = q+.16*sin(2.25*q.yx+sin(q))+.13*sin(1.35*q)+vec2(.52*sin(73.*floor(q.y)),0.);
+   float k = fract(sin(dot(floor(a),vec2(41.58,94.76))+stock.w)*3182.);
+   vec2 d = (fract(a)-.5+.11*sin(vec2(24.,72.)*k))*vec2(.94+.48*fract(k*34.),.85+.43*k);
+   float rock = 1.-smoothstep(.12,.48,length(d)+.026*grit);
+   vec2 b = q.yx*1.54 + .24*sin(q*2.3)+.17*sin(1.3*q.yx);
+   float v = fract(sin(dot(floor(b),vec2(73.21,41.3))+stock.w)*721.);
+   float small = 1.-smoothstep(.09,.46,length(fract(b)-.5)+.018*grit);
+   float h = max(rock*(.62+.37*k),small*(.33+.33*v));
+   float id = mix(v,k,step(small*(.33+.33*v),rock*(.62+.37*k)));
+   vec3 pebble = mix(vec3(.068,.078,.09),base*vec3(1.6,1.42,1.27),id)*(.73+.36*fract(id*41.)+.11*grit);
+   vec3 dye = mix(base*.18,pebble,smoothstep(.0,.22,h));
+   return Surface(dye,params.w*h+.00015*grit,vec3(0.),.76-.3*h,0.,1.);
+ }"
+}
+animate {
+ key 0 position 0 0 0
+ key 6 position 0 0 0
+ parametric {
+ material Gravel
+ range u -2.5 2.5
+ range v -1.8 1.8
+ segments 2 2
+ point u v 0
+ }
+}
+background .025 .026 .031
+camera {
+ ease smooth
+ key 0 position -.58 -.48 2.98 target 0 0 0 fov .19
+ key 3 position 0 -1.69 .92 target 0 0 0 fov .16
+ key 6 position -.58 -.48 2.98 target 0 0 0 fov .19
+}
+light { color .92 .95 1 .41 }
+light {
+ position -2.2 1.35 .94
+ color 1 .86 .74 2.15
+}

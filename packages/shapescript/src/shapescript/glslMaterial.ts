@@ -1,3 +1,4 @@
+import { imprintKernel, type Imprint } from "./imprints";
 // A surface's own colour function: `glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { … }"`.
 //
 // One function, validated (`glsl.ts`), that the material's shader calls for
@@ -259,9 +260,19 @@ export function applyGlsl(
   shell?: Shell,
   up = false,
   mask = false,
+  imprint?: Imprint,
 ): void {
   const shade = validateGlsl(source, true);
-  const { mode, arity, surface, coverage } = glslInfo(shade);
+  const { mode, arity, surface, coverage, stock } = glslInfo(shade);
+  const stockUniform = stock
+    ? {
+        glslStock: {
+          value: new THREE.Vector4(
+            ...(material.userData.glslStock ?? [0, 0, 0, 0]),
+          ),
+        },
+      }
+    : {};
   if (params && arity < 5)
     throw new Error("glsl: `params` is for a shade of five arguments");
   if (params?.some((each) => !Number.isFinite(Math.fround(each))))
@@ -274,9 +285,12 @@ export function applyGlsl(
   if (coverage && !cutout && !mask) blendSurface(material);
   const more =
     (arity >= 5 ? ", glslParams, glslTime" : "") +
-    (arity === 6 ? (shell ? ", vShell" : ", 0.0") : "");
-  const uniforms = arity >= 5 ? GLSL_UNIFORMS : "";
-  const kernel = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${shade}\n`;
+    (stock ? ", glslStock" : arity === 6 ? (shell ? ", vShell" : ", 0.0") : "");
+  const uniforms =
+    (arity >= 5 ? GLSL_UNIFORMS : "") +
+    (stock ? "\nuniform vec4 glslStock;\n" : "");
+  const marks = imprint ? imprintKernel(shade, imprint) : undefined;
+  const kernel = `${surface ? SURFACE_HEAD : ""}${uniforms}\n${marks?.source ?? shade}\n`;
   const head = kernel + (mode > 3 ? GLSL_HEIGHT_HEAD : "");
   const colour = (
     shell?.[3]
@@ -286,7 +300,7 @@ export function applyGlsl(
         ).replace("vec3 glslShaded", "Surface glslShaded")
       : mode === 3
         ? GLSL_COLOUR
-        : mode === 4
+        : mode === 4 && !marks
           ? GLSL_HEIGHT
           : GLSL_HEIGHT_SAMPLED
   ).replace(GLSL_MORE, more);
@@ -295,7 +309,10 @@ export function applyGlsl(
     heights.set(material, {
       kernel,
       call: `shade(p,n,underlying${more}).w`,
-      uniforms: arity >= 5 ? { glslParams: mine } : {},
+      uniforms:
+        arity >= 5
+          ? { glslParams: mine, ...stockUniform, ...marks?.uniforms }
+          : {},
     });
   if (cutout) {
     material.transparent = false;
@@ -312,7 +329,9 @@ export function applyGlsl(
   material.onBeforeCompile = (shader, renderer) => {
     chain?.(shader, renderer);
     if (arity >= 5) {
+      if (marks) Object.assign(shader.uniforms, marks.uniforms);
       shader.uniforms.glslParams = mine;
+      Object.assign(shader.uniforms, stockUniform);
       shader.uniforms.glslTime = clock;
     }
     shader.vertexShader = shader.vertexShader
@@ -350,7 +369,7 @@ export function applyGlsl(
     shiftShell(shader, shell);
   };
   material.customProgramCacheKey = () =>
-    `${GLSL_PROGRAM}:${shade}${projection ?? ""}${mask ? ":solid" : ""}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
+    `${GLSL_PROGRAM}:${shade}${marks ? ":marks" : ""}${projection ?? ""}${mask ? ":solid" : ""}${cutout ? ":cutout" : ""}${shell?.[3] ? ":strands" + (shell[4] ?? "") : shell ? ":shell" : ""}${up ? ":up" : ""}`;
   material.needsUpdate = true;
 }
 
@@ -395,6 +414,7 @@ ${GLSL_CLAMP}`;
 /** One layer of a material stack, with optional coverage masking, source,
  *  and the four numbers it is given (0s without). */
 export interface GlslLayer {
+  stock?: GlslParams | undefined;
   source: string;
   mask?: boolean | undefined;
   params?: GlslParams | undefined;
@@ -428,7 +448,13 @@ function readLayer(layer: GlslLayer, what: string) {
     throw new Error(`${what}: \`params\` takes four finite numbers`);
   if (layer.mask && !info.surface)
     throw Error("coverageMode mask requires Surface");
-  return { shade, info, params: layer.params, mask: !!layer.mask };
+  return {
+    shade,
+    info,
+    stock: layer.stock,
+    params: layer.params,
+    mask: !!layer.mask,
+  };
 }
 type Layer = ReturnType<typeof readLayer>;
 type OverlayStack = GlslLayer | readonly GlslLayer[];
@@ -516,8 +542,14 @@ export function applyGlslOverlay(
         value: new THREE.Vector4(...(layer.params ?? [0, 0, 0, 0])),
       };
     }
+    if (layer.info.stock) {
+      defs.push(`uniform vec4 ${param}Stock;`);
+      uniforms[param + "Stock"] = {
+        value: new THREE.Vector4(...(layer.stock ?? [0, 0, 0, 0])),
+      };
+    }
     defs.push(layer.shade.replace(/^(vec[34]|Surface) shade\(/, `$1 ${name}(`));
-    const expr = `${name}(p, n, ${base}${arity >= 5 ? ", " + param + ", glslTime" : ""}${arity === 6 ? ", 0.0" : ""})`;
+    const expr = `${name}(p, n, ${base}${arity >= 5 ? ", " + param + ", glslTime" : ""}${layer.info.stock ? ", " + param + "Stock" : arity === 6 ? ", 0.0" : ""})`;
     return mode === 3 ? `vec4(${expr}, 0.0)` : expr;
   }
   if (all.some((l) => l.info.arity >= 5)) defs.push("uniform float glslTime;");

@@ -1,0 +1,37 @@
+// Soft soil. Stamp depresses it, wet darkens and smooths the surface.
+export define SoftSoil shader {
+ color .42 .21 .085
+ displacement .07
+ response .055 .7 .11 5
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+   float grain = sin(p.x*39.0+sin(p.z*41.0))*cos(p.z*36.0);
+   return Surface(base*(1.0+.09*grain),.002*grain,vec3(0.0),.83,.0,1.0);
+ }"
+}
+parametric {
+ material SoftSoil
+ imprints {
+  stamp .3 -1.2 .4 .31 1
+  stamp .95 -.58 -.1 .31 1
+  stamp 1.6 .03 .4 .31 1
+  stamp 2.25 .64 -.1 .31 1
+  stamp 2.9 1.25 .4 .31 1
+  wet 3.25 -.35 -.65 .51 .95
+  wet 3.41 .1 -.7 .48 .88
+ }
+ range u -2 2
+ range v -1.3 1.3
+ segments 16 12
+ point u 0 -v
+}
+background .12 .16 .2
+camera {
+ position 0 3.4 4.1
+ target 0 0 0
+ fov .19
+}
+light { color 1 1 1 .5 }
+light {
+ position 1 2 -2
+ color 1 .91 .75 1
+}

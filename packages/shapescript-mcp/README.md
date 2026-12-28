@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r54 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r55 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -2038,3 +2038,11 @@ Override any byte code with a surface line. Use firstcut only where known.
 Mowing supports none, stripes and checker, stripe width in metres and direction
 in degrees. Terrain is visual only. Ball physics and rolling resistance do not
 sample these grids.
+
+### Material parts in View r55
+
+Use CLI 8.54.0+ for [solid coordinates](../shapescript/demos/materials/Cedar.shape)
+and [surface responses](../shapescript/MATERIAL-EVENTS.md). Publish the shader
+definition with its defaults. The consuming scene supplies cut offsets and timed
+events. The client handles relief refinement. [Fitting and baking](../shapescript/MATERIAL-CLI.md)
+run in the local CLI.

@@ -314,6 +314,18 @@ const groups: Record<string, Entry[]> = {
       'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
     ],
     [
+      "glsl stock",
+      "8.54.0+. Solid material. Use stock X Y Z seed on the shader or shape. Add stock.xyz to p to sample a common block of wood or stone. Keep cuts parallel and supply their original centers. The fourth value is an author-controlled seed. Use params independently.",
+      "木目 年輪 断面 大理石 solid stock material grain wood marble",
+      'define Pine shader {\n stock 0 0 0 7\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock) { float r=length(p.xy+stock.xy); return Surface(base*(.7+.2*sin(86.0*r+stock.w)),0.,vec3(0.),.5,0.,1.); }"\n}\ncube { material Pine }',
+    ],
+    [
+      "imprints",
+      "8.54.0+. Put response depth darkening roughness lifetime on a five-argument Surface shader. Use up to 32 stamp or wet entries on a shape, each with seconds, local X, Z, radius, strength. Attach displacement for geometric impressions. Keep event data on the caller.",
+      "跡 足跡 雨 濡れ 地面 response mud stamp wet tracks footprint",
+      'define Soil shader {\n response .03 .5 .12 4\n glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return Surface(base,0.,vec3(0.),.8,0.,1.); }"\n}\ncube {\n material Soil\n imprints { stamp 0 0 0 .24 1 }\n}',
+    ],
+    [
       "glsl surface",
       "Mulmo3D 8.34.0+. Return Surface(color, height, emission, roughness, metallicity, 1.0) from a five-argument shade. Emission adds to glow. Use literal 1.0 for coverage unless the shader declares coverageMode blend (8.35.0+), cutout (8.36.0+) or mask (8.47.0+ for overlay mixing). Use opacity for uniform transparency.",
       "鱗 反射 光沢 粗さ 金属度 発光 roughness metallicity emission scales",

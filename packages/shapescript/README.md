@@ -1847,6 +1847,30 @@ sphere {
 - Each function retains the 2,048-character and 512-token limits. Each distinct stack
   counts against the scene's 16 shader programs.
 
+**Solid materials and surface events (8.54.0+)**
+
+Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time, vec4 stock)`
+to keep the texture of a solid continuous across separate pieces. Set `stock X Y Z SEED`
+in the shader and override it after `material Name` on each piece. All four numbers default
+to zero. Sample `p + stock.xyz` in the original block's axes and use `stock.w` as a seed
+in the expression. For example, two pieces of width .64 have offsets −.32 and +.32.
+Their cut faces then sample the same location even after moving the pieces apart.
+The shader author controls the mapping. This does not infer a cut or rotate the sampling
+axes. The stock input takes the place of the shell layer argument.
+
+See [cedar](demos/materials/Cedar.shape), [marble](demos/materials/Marble.shape),
+[stone paving](demos/materials/Setts.shape), [brickwork](demos/materials/Brickwork.shape)
+and [gravel](demos/materials/Gravel.shape). Publish the exported shader as a shader part
+and apply its pinned import with `material`. See [local PNG fitting, comparison and PBR baking](MATERIAL-CLI.md).
+
+Static displaced surfaces can use fewer triangles in flat regions. The renderer estimates
+midpoint height error on the subdivision lattice with a threshold of 1% of the displacement
+limit. Features smaller than the lattice can be missed. Animated heights, imprints, mapped
+surfaces, subdivisions below 16 and meshes beyond the scene's 160,000 sample budget use
+regular refinement. See [surface responses](MATERIAL-EVENTS.md) for fading footprints and
+wet spots on five-argument Surface shaders.
+
+
 - **A ShapeScript string, written literally.** The source stands in double quotes after the word,
   and may run over several lines:
 

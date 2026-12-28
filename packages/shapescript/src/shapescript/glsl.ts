@@ -113,6 +113,7 @@ export type GlslMode = 3 | 4 | 5;
 
 /** What `glslInfo` answers of a validated function. */
 export interface GlslInfo {
+  stock?: true;
   /** `glslMode`'s answer. */
   mode: GlslMode;
   surface?: true;
@@ -475,6 +476,10 @@ function read(
       ", float seed".split(" ").forEach(expect);
       names.set("seed", [1, "seed", 3, 0]);
       arity = 6;
+    } else if (surface && peek() === "," && tokens[at + 1] === "vec4") {
+      tokenize(", vec4 stock").forEach(expect);
+      names.set("stock", [4, "stock", 3, 0]);
+      arity = 6;
     } else if (grow || (surface && peek() === ",")) {
       ", float layer".split(" ").forEach(expect);
       names.set("layer", [1, "layer", 3, 0]);
@@ -488,9 +493,11 @@ function read(
   ") {".split(" ").forEach(expect);
   if (density && !extendedDensity) arity = 3;
   const inputs = names.size;
+  const usesStock = names.has("stock");
   const head =
     (extendedDensity ? ", vec3 uvw, vec3 size" : "") +
     (names.has("params") ? ", vec4 params, float time" : "") +
+    (names.has("stock") ? ", vec4 stock" : "") +
     (names.has("layer") ? ", float layer" : "") +
     (names.has("seed") ? ", float seed" : "");
   const body: string[] = [];
@@ -537,6 +544,7 @@ function read(
         body.push("return Surface(" + values.join(", ") + ");");
         info = {
           surface: true,
+          ...(usesStock ? { stock: true as const } : {}),
           ...(coverage ? { coverage: true as const } : {}),
           mode: heightHeld ? 5 : 4,
           arity,
@@ -599,3 +607,7 @@ function read(
   }
   return [text, info, heightHeld];
 }
+
+// CPU consumers use the same validated, renamed tokens as the GPU.
+export const shadeTokens = (source: string) =>
+  tokenize(validateGlsl(source, true));

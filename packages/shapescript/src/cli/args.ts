@@ -117,10 +117,16 @@ export interface CliOptions {
   depthRange?: [near: number, far: number];
 }
 
+export const MATERIAL_HELP = `  mulmo3d material fit reference.png -o preset.shape [--name Fitted]
+  mulmo3d material fit reference.png --template preset.shape --range x:0:2,y:-1:1 -o tuned.shape [--name ShaderName]
+  mulmo3d material compare reference.png candidate.png
+  mulmo3d material bake preset.shape -o directory [--name ShaderName] [--size 256] [--span 1] [--time 0]`;
+
 export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) file
 
 Usage:
   mulmo3d check scene.shape [--json]
+${MATERIAL_HELP}
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d render scene.shape --time 1 -o frame.png
