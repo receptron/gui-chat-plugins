@@ -157,6 +157,8 @@ npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
 npx --no-install mulmo3d audio scene.shape -o mix.wav
 ```
 
+For fine distant patterns, try `render --supersample 2` (4× internal pixels, colour PNGs only).
+
 `check` exits 0 when the script builds, and an error names its line. Fix errors, then motion warnings. For a switch, use keys with `ease hold`. For repeating particles, keep each one hidden across the reset. For a smooth fast movement, increase only its sampling steps, within the scene budget. Informational notes alone require no retry.
 
 Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth` (16-bit grey, nearer the brighter; add `--depth-range near,far` so several frames share one scale), `normals`, `object-id` (each named object in its own colour), `shadows` (needs a `light` with `shadow true`) or `lighting`. `inspect --time T --json` draws that frame in the same browser and lists every object with its `name`, `pixels`, `coverage`, `visible` and `bbox`: use it to find a named part that is hidden, off-screen or too small. Name the parts you want to tell apart.
@@ -950,7 +952,7 @@ cube {
 
 ### Local tools
 
-- `production review sequence.json --jobs 2` checks continuity. For tagged `"repair":"reframe"` add `--repair-out NEW_DIR` and check review.json.
+- `production review sequence.json --jobs 2 --handoffs` groups failures by role. For tagged `"repair":"reframe"` add `--repair-out NEW_DIR` and check review.json.
 - `field scatter blocks.json --verify Tower.shape --json` (repeat for named generators in metres).
 - `world map.json --html walk.html` accepts `--terrain survey.zip --placements lots.json --collision mesh.json` for approximate routes.
 - `material lighting normals.png albedo.png lit.png`
