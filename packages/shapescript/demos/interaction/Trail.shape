@@ -1,0 +1,188 @@
+// Two rain boots climb a meadow. The pressure map samples the triangles
+// at the heel, sole and toe. Ground height is .75 + .16*x, well above y=0.
+background .32 .48 .59
+camera {
+ position -1.35 4.2 2.75
+ target .04 .77 0
+ fov .201
+}
+light { color .71 .86 1 .88 }
+light {
+ position -4 6 -3
+ target 0 .75 0
+ spread .37
+ color 1 .86 .64 1.02
+ shadow true
+}
+postprocess {
+ tone aces
+ exposure .96
+ samples 4
+}
+grass {
+ type rough
+ color .082 .26 .046
+ count 30800
+ height .048
+ wind .18
+ seed 14
+ duration 6
+ simulation tracks
+ interact "Left"
+ interact "Right"
+ interact "Left sole"
+ interact "Left toe"
+ interact "Right sole"
+ interact "Right toe"
+ contactRadius .15
+ pressure 1
+ recovery 0
+ surface {
+  parametric {
+   segments 32 28
+   point (10*u-5) (-.05+1.6*u) (10*v-5)
+  }
+ }
+}
+define Boot {
+ detail 32
+ roughness .33
+ color .032 .041 .059
+ sphere {
+  position .085 .035 0
+  size .399 .076 .205
+ }
+ color 1 .265 .009
+ sphere {
+  position .087 .094 0
+  size .382 .185 .198
+ }
+ cylinder {
+  position .01 .218 0
+  size .205 .28 .19
+ }
+ color 1 .83 .43
+ cylinder {
+  position .01 .318 0
+  size .211 .029 .198
+ }
+ color .81 .087 .008
+ cylinder {
+  position .01 .362 0
+  size .226 .028 .207
+ }
+ color .058 .022 .019
+ cylinder {
+  position .01 .377 0
+  size .185 .003 .171
+ }
+}
+// Daisies at the edge of the trail.
+define Daisy {
+ detail 9
+ color .066 .25 .016
+ cylinder {
+  size .011 .16 .011
+  position 0 .08 0
+ }
+ for j in 0 to 6 {
+  color 1 .96 .79
+  sphere {
+   position .043*cos(j*2*pi/7) .16 .043*sin(j*2*pi/7)
+   size .048 .022 .048
+  }
+ }
+ color 1 .43 .02
+ sphere {
+  position 0 .174 0
+  size .069 .046 .069
+ }
+}
+for i in -4 to 4 {
+ for s in (-1 1) {
+  define px .47*i+.24*sin(i*1.47+s*.31)
+  define pz s*(1.08+.4*cos(i*1.84+s*.39))
+  Daisy {
+   position px .75+.16*px pz
+   size 1+.27*sin(i*.71+s*.26)
+  }
+ }
+}
+animate {
+ name "Left"
+ ease smooth
+ key 0 position -1.8 0.462 -0.146 orientation 0 0 .0505
+ key 0.26 position -1.8 0.462 -0.146
+ key 0.38 position -1.8 0.642 -0.146
+ key 0.55 position -1.4 0.816 -0.146
+ key 0.72 position -1 0.77 -0.146
+ key 0.84 position -1 0.59 -0.146
+ key 1.56 position -1 0.59 -0.146
+ key 1.68 position -1 0.77 -0.146
+ key 1.85 position -0.6 0.944 -0.146
+ key 2.02 position -0.2 0.898 -0.146
+ key 2.14 position -0.2 0.718 -0.146
+ key 2.86 position -0.2 0.718 -0.146
+ key 2.98 position -0.2 0.898 -0.146
+ key 3.15 position 0.2 1.072 -0.146
+ key 3.32 position 0.6 1.026 -0.146
+ key 3.44 position 0.6 0.846 -0.146
+ key 4.16 position 0.6 0.846 -0.146
+ key 4.28 position 0.6 1.026 -0.146
+ key 4.45 position 1 1.2 -0.146
+ key 4.62 position 1.4 1.154 -0.146
+ key 4.74 position 1.4 0.974 -0.146
+ key 6 position 1.4 0.974 -0.146
+ Boot {}
+ animate {
+  name "Left sole"
+  key 0 position .085 0 0
+  key 6 position .085 0 0
+  sphere { size .005 }
+ }
+ animate {
+  name "Left toe"
+  key 0 position .17 0 0
+  key 6 position .17 0 0
+  sphere { size .005 }
+ }
+}
+animate {
+ name "Right"
+ ease smooth
+ key 0 position -1.4 0.526 0.146 orientation 0 0 .0505
+ key 0.91 position -1.4 0.526 0.146
+ key 1.03 position -1.4 0.706 0.146
+ key 1.2 position -1 0.88 0.146
+ key 1.37 position -0.6 0.834 0.146
+ key 1.49 position -0.6 0.654 0.146
+ key 2.21 position -0.6 0.654 0.146
+ key 2.33 position -0.6 0.834 0.146
+ key 2.5 position -0.2 1.008 0.146
+ key 2.67 position 0.2 0.962 0.146
+ key 2.79 position 0.2 0.782 0.146
+ key 3.51 position 0.2 0.782 0.146
+ key 3.63 position 0.2 0.962 0.146
+ key 3.8 position 0.6 1.136 0.146
+ key 3.97 position 1 1.09 0.146
+ key 4.09 position 1 0.91 0.146
+ key 4.81 position 1 0.91 0.146
+ key 4.93 position 1 1.09 0.146
+ key 5.1 position 1.4 1.264 0.146
+ key 5.27 position 1.8 1.218 0.146
+ key 5.39 position 1.8 1.038 0.146
+ key 6 position 1.8 1.038 0.146
+ Boot {}
+ animate {
+  name "Right sole"
+  key 0 position .085 0 0
+  key 6 position .085 0 0
+  sphere { size .005 }
+ }
+ animate {
+  name "Right toe"
+  key 0 position .17 0 0
+  key 6 position .17 0 0
+  sphere { size .005 }
+ }
+}

@@ -1,14 +1,91 @@
 import * as THREE from "three";
 import type { GroundOptions } from "./groundTracks";
 
-// A single local pressure map shared by the ground and blades. Allocate only
-// on first shader compilation, after all contacts have been collected.
+type Contacts = GroundOptions["events"];
+const maxRegions = 16;
+
+// Split sparse tracks at gaps rather than spending texels on empty ground.
+// Keep contact order in each child so seeking can stop at the first future hit.
+function region(events: Contacts) {
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity,
+    area = 0,
+    minRadius = Infinity;
+  for (const { x, z, radius: r } of events) {
+    left = Math.min(left, x - r);
+    right = Math.max(right, x + r);
+    top = Math.min(top, z - r);
+    bottom = Math.max(bottom, z + r);
+    area += 4 * r * r;
+    minRadius = Math.min(minRadius, r);
+  }
+  const width = right - left,
+    depth = bottom - top;
+  return {
+    events,
+    left,
+    top,
+    width,
+    depth,
+    area,
+    minRadius,
+    ratio: Math.max(width, depth) / minRadius,
+  };
+}
+
+function partition(events: Contacts) {
+  const regions = events.length ? [region(events)] : [];
+  while (regions.length && regions.length < maxRegions) {
+    const worst = regions.reduce((best, r) =>
+      r.ratio > best.ratio ? r : best,
+    );
+    if (worst.ratio < 160) break;
+    const key = worst.width >= worst.depth ? "x" : "z";
+    const sorted = worst.events.map((e) => e[key]).sort((a, b) => a - b);
+    let gap = 0,
+      cut = 0;
+    for (let i = 1; i < sorted.length; i++) {
+      const lo = sorted[i - 1] as number,
+        hi = sorted[i] as number;
+      const delta = hi - lo;
+      if (
+        delta > gap ||
+        (delta === gap &&
+          Math.abs(i - sorted.length / 2) < Math.abs(cut - sorted.length / 2))
+      ) {
+        gap = delta;
+        cut = i;
+      }
+    }
+    if (!gap) {
+      worst.ratio = 0;
+      continue;
+    }
+    const split = sorted[cut] as number;
+    regions.splice(
+      regions.indexOf(worst),
+      1,
+      region(worst.events.filter((e) => e[key] < split)),
+      region(worst.events.filter((e) => e[key] >= split)),
+    );
+  }
+  return regions;
+}
+
+// Ground and blades share a pressure atlas, allocated only at shader compile.
 export class CourseTracks {
   width = 0;
   depth = 0;
   elevation!: (x: number, z: number) => number;
   putt?: { start: number; hz: number; points: THREE.Vector3[] };
-  private rect = new THREE.Vector4();
+  private regions: ReturnType<typeof partition> = [];
+  private readonly rects = Array.from(
+    { length: maxRegions },
+    () => new THREE.Vector4(),
+  );
+  private grid = 1;
   private map: THREE.DataTexture | undefined;
   private time = 0;
   private drawn = -1;
@@ -81,13 +158,15 @@ export class CourseTracks {
   }
   bind(material: THREE.Material, key: string, code: string, vertex = false) {
     const previous = material.onBeforeCompile;
-    material.customProgramCacheKey = () => "course-pressure-v1-" + key;
+    material.customProgramCacheKey = () => "course-pressure-v2-" + key;
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
       const map = (this.map ??= this.allocate());
       this.paint(map);
       shader.uniforms.contactMap = { value: map };
-      shader.uniforms.contactRect = { value: this.rect };
+      shader.uniforms.contactRect = { value: this.rects };
+      shader.uniforms.contactGrid = { value: this.grid };
+      shader.uniforms.contactCount = { value: this.regions.length };
       const stage = vertex ? "vertexShader" : "fragmentShader";
       const anchor = vertex
         ? "#include <project_vertex>"
@@ -95,10 +174,21 @@ export class CourseTracks {
       shader[stage] =
         `
         uniform sampler2D contactMap;
-        uniform vec4 contactRect;
+        uniform vec4 contactRect[${maxRegions}];
+        uniform float contactGrid;
+        uniform int contactCount;
         float pressureAt(vec2 p){
-          vec2 uv=(p-contactRect.xy)/contactRect.zw;
-          return texture2D(contactMap,uv).r;
+          float pressure=0.;
+          for(int i=0;i<${maxRegions};i++){
+            if(i>=contactCount)break;
+            vec4 rect=contactRect[i];
+            vec2 uv=(p-rect.xy)/rect.zw;
+            if(all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.)))){
+              vec2 tile=vec2(mod(float(i),contactGrid),floor(float(i)/contactGrid));
+              pressure=max(pressure,texture2D(contactMap,(tile+uv)/contactGrid).r);
+            }
+          }
+          return pressure;
         }
       ` + shader[stage].replace(anchor, code + "\n" + anchor);
     };
@@ -109,29 +199,35 @@ export class CourseTracks {
     });
   }
   private allocate() {
-    let left = Infinity,
-      right = -Infinity,
-      top = Infinity,
-      bottom = -Infinity,
-      area = 0;
-    for (const { x, z, radius: r } of this.options.events) {
-      left = Math.min(left, x - r);
-      right = Math.max(right, x + r);
-      top = Math.min(top, z - r);
-      bottom = Math.max(bottom, z + r);
-      area += 4 * r * r;
-    }
-    if (!area) {
-      left = top = 0;
-      right = bottom = 1;
-    }
-    // Bound both storage and work even for thousands of overlapping stamps.
-    const w = right - left,
-      d = bottom - top;
-    const scale = Math.min(508 / Math.max(w, d), Math.sqrt(2000000 / area));
-    const nx = Math.ceil(w * scale) + 4,
-      ny = Math.ceil(d * scale) + 4;
-    this.rect.set(left - 2 / scale, top - 2 / scale, nx / scale, ny / scale);
+    this.regions = partition(this.options.events);
+    this.grid = Math.max(1, Math.ceil(Math.sqrt(this.regions.length)));
+    const available = Math.floor(512 / this.grid) - 4;
+    // Bound the sum of stamp areas even when thousands of contacts coincide.
+    const budget = 2000000 / Math.max(1, this.regions.length);
+    let w = 1,
+      h = 1;
+    const scales = this.regions.map((r) => {
+      const scale = Math.min(
+        // Tiny isolated marks do not need a whole tile each.
+        32 / r.minRadius,
+        available / Math.max(r.width, r.depth),
+        Math.sqrt(budget / r.area),
+      );
+      w = Math.max(w, Math.min(available, Math.ceil(r.width * scale)));
+      h = Math.max(h, Math.min(available, Math.ceil(r.depth * scale)));
+      return scale;
+    });
+    const nx = (w + 4) * this.grid,
+      ny = (h + 4) * this.grid;
+    this.regions.forEach((r, i) => {
+      const scale = scales[i] as number;
+      this.rects[i]?.set(
+        r.left - 2 / scale,
+        r.top - 2 / scale,
+        (w + 4) / scale,
+        (h + 4) / scale,
+      );
+    });
     const map = new THREE.DataTexture(
       new Uint8Array(nx * ny),
       nx,
@@ -144,44 +240,63 @@ export class CourseTracks {
   private paint(map: THREE.DataTexture) {
     const { events, recovery } = this.options;
     if (this.time === this.drawn) return;
+    // Persistent pressure is a max, so forward playback can append just
+    // the new marks. Rebuild on reverse seeks or while a stamp is fading.
+    const append = !recovery && this.drawn >= 0 && this.time > this.drawn;
     if (
       this.drawn >= 0 &&
-      !recovery &&
-      !events.some((e) => e.time <= this.time !== e.time <= this.drawn)
+      !events.some(({ time }) => {
+        if (recovery)
+          return (
+            (time <= this.time && this.time - time < recovery) ||
+            (time <= this.drawn && this.drawn - time < recovery)
+          );
+        return (
+          time > Math.min(this.drawn, this.time) &&
+          time <= Math.max(this.drawn, this.time)
+        );
+      })
     )
       return;
     const { data, width, height } = map.image;
-    const { x, z, y } = this.rect,
-      scale = width / z;
     if (!data) return;
-    data.fill(0);
-    for (const hit of events) {
-      const age = this.time - hit.time;
-      if (age < 0) break;
-      if (recovery && age >= recovery) continue;
-      const weight =
-        255 *
-        hit.strength *
-        (recovery ? 1 - THREE.MathUtils.smoothstep(age, 0, recovery) : 1);
-      const u = (hit.x - x) * scale - 0.5,
-        v = (hit.z - y) * scale - 0.5,
-        r = hit.radius * scale;
-      for (
-        let j = Math.max(0, Math.ceil(v - r));
-        j <= Math.min(height - 1, v + r);
-        j++
-      )
+    if (!append) data.fill(0);
+    const tileW = width / this.grid,
+      tileH = height / this.grid;
+    this.regions.forEach(({ events }, index) => {
+      const { x, y, z } = this.rects[index] as THREE.Vector4;
+      const scale = tileW / z;
+      const startX = (index % this.grid) * tileW,
+        startY = Math.floor(index / this.grid) * tileH;
+      for (const hit of events) {
+        const age = this.time - hit.time;
+        if (age < 0) break;
+        if (append && hit.time <= this.drawn) continue;
+        if (recovery && age >= recovery) continue;
+        const weight =
+          255 *
+          hit.strength *
+          (recovery ? 1 - THREE.MathUtils.smoothstep(age, 0, recovery) : 1);
+        const u = (hit.x - x) * scale - 0.5,
+          v = (hit.z - y) * scale - 0.5,
+          r = hit.radius * scale;
         for (
-          let i = Math.max(0, Math.ceil(u - r));
-          i <= Math.min(width - 1, u + r);
-          i++
-        ) {
-          const f = 1 - ((i - u) ** 2 + (j - v) ** 2) / (r * r);
-          const k = j * width + i;
-          if (f > 0)
-            data[k] = Math.max(data[k] ?? 0, Math.round(weight * f * f));
-        }
-    }
+          let j = Math.max(0, Math.ceil(v - r));
+          j <= Math.min(tileH - 1, v + r);
+          j++
+        )
+          for (
+            let i = Math.max(0, Math.ceil(u - r));
+            i <= Math.min(tileW - 1, u + r);
+            i++
+          ) {
+            const f = 1 - ((i - u) ** 2 + (j - v) ** 2) / (r * r);
+            const k = (startY + j) * width + startX + i;
+            if (f > 0)
+              data[k] = Math.max(data[k] ?? 0, Math.round(weight * f * f));
+          }
+      }
+    });
     this.drawn = this.time;
     map.needsUpdate = true;
   }
