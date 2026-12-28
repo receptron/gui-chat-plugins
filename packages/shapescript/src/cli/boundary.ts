@@ -7,10 +7,10 @@ import type { FrameViews } from "./frames";
 import { picture, type Picture } from "./materialImage";
 
 const tolerance = 8;
-function difference(a: Picture, b: Picture) {
+export function difference(a: Picture, b: Picture) {
   const { width, height } = a;
   if (width !== b.width || height !== b.height)
-    throw Error("Boundary image dimensions changed");
+    throw Error("Image dimensions changed");
   const pixels = width * height;
   const rgba = new Uint8Array(pixels * 4);
   let sum = 0,

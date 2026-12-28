@@ -853,6 +853,48 @@ npx --no-install mulmo3d movie scene.shape --fps 24 -o scene.mp4
 - On a five-argument Surface shader use `response .05 .6 .1 5` for depth, darkening, wet roughness and recovery seconds. On an upward-facing shape use `imprints { stamp 1 0 0 .2 1 }`. Give each stamp or wet event its own line with time, local X, Z, radius and strength. Maximum 32. Use displacement for actual dents. Keep this material free of overlays.
 - For a square RGB PNG swatch use local `mulmo3d material fit ref.png --name Study -o Study.shape`. Tune an existing shader with `--template Source.shape --range x:1:8`. Bake a local shader on a unit XY plane with `mulmo3d material bake Study.shape --size 512 -o maps`. Run `mulmo3d material compare ref.png maps/albedo.png` for equal-sized inputs. Colour fitting cannot recover physical depth from a single photograph.
 
+### Contact surfaces and local breakdown (8.56.0+)
+
+A reusable root `surface` can react to a named moving object or a timed impulse. Keep scene bindings on the instance. Publish the definition with kind `shader` and use `surface Alias { … }` after a pinned import.
+
+```shapescript
+export define Pool surface {
+ simulation waves
+ style realistic
+ size 6 5
+ color .03 .24 .31
+ reflection .05
+ refraction .75
+ caustics .7
+ foam .45
+ spray .6
+ resolution 128
+ duration 4
+}
+surface Pool {
+ stamp .2 1 0 .28 1
+ interact "float"
+ contactRadius .25
+ pressure .4
+}
+animate {
+ name "float"
+ key 0 position -2 .12 0
+ key 4 position 2 .12 0
+ sphere { size .48 }
+}
+cube {
+ position 0 -.7 0
+ size 6 .1 5
+}
+```
+
+- Use one field per line. Repeat `stamp seconds x z radius strength` in local space. Strength is 0–1, with negative values down to −1 also accepted for reverse water impulses. `interact "name"` samples a unique object's origin against the resting surface at 30 Hz. Put a named proxy at a foot or wheel for contact away from a model origin. A contact is a sphere with local `contactRadius` (default .22). `pressure` defaults to .6. This visual interaction leaves the object's path unchanged. Use explicit stamps for fast impacts between samples.
+- Waves use `realistic`, `ink`, `lava`, `neon` or `ice`. Set `resolution` 32–512 (longest grid axis), `propagation` .01–20 units/s, `damping` 0–1 (velocity retained each 1/60 s, default .985), `caustics`, `foam` and `spray` 0–1. Leave speed at 1. Use a visible bed and refraction for projected caustics. The light pattern is procedural. Wave impulses fade over a bounded 3–6 second history. Small or fast pools use a coarser stable grid. Interactive displacement needs floating-point WebGL 2 render targets.
+- For ground replace the whole definition with e.g. `export define Trail surface` containing `simulation tracks`, `style sand`, `size 6 5`, `depth .18`, `recovery 3` and `duration 4` on separate lines. Styles are `snow`, `sand`, `mud`, `grass`, `rice`. Recovery is seconds, 0 keeps tracks for this playback. Ground uses snowfield dimensions, seed and detail. Grass and rice here are built-in blade patches. Water settings do not apply.
+- Use up to 16 unique targets per surface, 4096 total contacts per scene and 524288 total requested wave cells. Duration defaults to 8 seconds. Outside the finite field, contacts are ignored.
+- Run `mulmo3d breakdown scene.shape --time 1.2 --width 640 --height 360 -o comparison.html` locally for an offline ten-stage comparison. Wipe between neighbouring stages or inspect amplified differences. Timings include compilation, rendering, readback and encoding. Use `benchmark` for repeated timing. Generate the comparison only when requested or useful for diagnosis.
+
 ### Indirect lighting, wet floors and camera checks (8.55.0+)
 
 - For a self-contained scene with fixed lighting, run `mulmo3d gi source.shape -o lit.shape --grid 10 --samples 96 --bounces 2` locally. Keep the original for rebaking. Pass the entire generated file to the viewer, preserving the encoded irradiance data. Compare strength 0 and 1 with exposure fixed. The bake uses constant material tints, emissive meshes and explicit directional, spot and point lights. It omits textures, sky and custom shader detail. Thin walls may leak light.

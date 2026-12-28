@@ -97,6 +97,7 @@ import {
   type TerrainLoader,
 } from "./parts";
 import { reviewTimes } from "./reviewTimes";
+import { breakdownHtml } from "./breakdown";
 import { makeSheet } from "./sheet";
 
 /** `withFrames` of ./frames: a page that draws the script, for as long as
@@ -147,7 +148,7 @@ export interface CliDeps {
 }
 
 const BROWSER_HINT =
-  "render, movie, inspect, storyboard, compare, analyze-motion and review need Puppeteer 25 and a browser: run mulmo3d setup --install";
+  "render, movie, inspect, breakdown, storyboard, compare, analyze-motion and review need Puppeteer 25 and a browser: run mulmo3d setup --install";
 
 // Loaded when a frame is first asked for: `check` and `audio` never reach it.
 const browserFrames: WithFrames = async (options, use) => {
@@ -1220,7 +1221,22 @@ async function boundary(
   );
   return code;
 }
+async function breakdown(options: CliOptions, scene: Scene, deps: CliDeps) {
+  const shown = options.out as string;
+  const out = path.resolve(deps.cwd, shown);
+  await refuseExisting(out, shown);
+  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain);
+  await deps.frames(frameOptions(options, scene), async (_, views) => {
+    if (!views?.layer) throw new CliError("this build cannot draw layers");
+    const html = await breakdownHtml(options, views.layer, credits(scene));
+    await writeNew(out, shown, new TextEncoder().encode(html));
+  });
+  deps.stdout(shown + "\n");
+  return 0;
+}
+
 const RUN = {
+  breakdown,
   boundary,
   audition: review,
   review,

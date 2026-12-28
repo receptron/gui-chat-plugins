@@ -49,6 +49,12 @@ const groups: Record<string, Entry[]> = {
       "sky { sun -.4 .07 -1 }\ncamera {\n  position 0 1 5\n  target 0 0 0\n}\nwater {\n  size 40 40\n  amplitude .04\n  speed .6\n  seed 37\n  duration 12\n}",
     ],
     [
+      "simulation",
+      'Mulmo3D 8.56.0+. In a root surface use simulation waves (styles realistic, ink, lava, neon, ice) or simulation tracks (snow, sand, mud, grass, rice). Stamp lines take seconds, local X, Z, radius, strength. For motion put interact "name" on the instance, with contactRadius and pressure. Tracks recovery is seconds, 0 persists. Publish export define Name surface as shader. Compare the effects locally with mulmo3d breakdown scene.shape --time 1 -o comparison.html.',
+      "水しぶき 泡 水底 集光 足跡 軌跡 積雪 泥 砂 芝 稲 接触 相互作用 波紋 分解 waves ripple caustics foam spray interact stamp tracks recovery breakdown",
+      "camera {\n position 1 3 4\n target 0 0 0\n}\nexport define Basin surface {\n simulation waves\n style neon\n foam .5\n spray .6\n duration 4\n}\nsurface Basin {\n stamp .1 0 0 .25 1\n stamp 1 .5 .4 .2 .8\n}",
+    ],
+    [
       "surface",
       "Mulmo3D 8.52.0+. Reflective or refractive plane with optional waves, absorption and expanding raindrop rings. Publish as a shader and import with surface Alias { }. For wet paving (8.55.0+) use wetness .58, puddleScale 1.12, reflectionBlur .31 and seed 42 on separate lines.",
       "鏡 鏡面 濡れた路面 水たまり 雨粒 屈折 減衰 mirror puddle reflection absorption drops ripples",

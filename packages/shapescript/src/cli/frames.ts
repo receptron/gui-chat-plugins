@@ -66,6 +66,9 @@ export interface PassFrame {
 
 /** What of a frame is not its picture. */
 export interface FrameViews {
+  layer?(
+    ...args: Parameters<MulmoPage["layer"]>
+  ): Promise<Omit<ReturnType<MulmoPage["layer"]>, "url"> & { png: Uint8Array }>;
   probe?(
     ...args: Parameters<MulmoPage["probe"]>
   ): Promise<Omit<ReturnType<MulmoPage["probe"]>, "url"> & { png: Uint8Array }>;
@@ -497,6 +500,18 @@ export async function withFrames(
           time,
         ),
       {
+        async layer(time, layer) {
+          const { url, ...stats } = await page.evaluate(
+            (at, step) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.layer(
+                at,
+                step,
+              ),
+            timed(time),
+            layer,
+          );
+          return { ...stats, png: pngOf(url, time) };
+        },
         async probe(...args) {
           const { url, ...pose } = await page.evaluate(
             (tuple) =>

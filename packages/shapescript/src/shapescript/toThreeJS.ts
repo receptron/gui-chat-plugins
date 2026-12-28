@@ -1,3 +1,4 @@
+import { compileContacts, type ContactJob } from "./contactField";
 import {
   evaluateWeathering,
   installWeathering,
@@ -2101,6 +2102,7 @@ export class Converter {
   private readonly volumes: VolumeSpec[] = [];
   private natureCount = 0;
   private individualKiawe = 0;
+  private readonly contactJobs: ContactJob[] = [];
   private readonly naturalEffects: PoseEffect[] = [];
   /** Each `cloth` in an `attach` (`trailCloth.ts`), and its line. */
   private readonly trails: { cloth: TrailCloth; line?: number }[] = [];
@@ -3129,8 +3131,11 @@ export class Converter {
             node.fields.some((f) => f.name === "target" || f.name === "node"));
         const { object, effect } = mapped
           ? this.mappedTurf(node)
-          : nature(node.kind, node.fields, (...args) =>
-              this.fieldNumbers(...args),
+          : nature(
+              node.kind,
+              node.fields,
+              (...args) => this.fieldNumbers(...args),
+              this.contactJobs,
             );
         object.traverse((part) => {
           if (part instanceof THREE.Mesh)
@@ -13597,6 +13602,7 @@ export class Converter {
     // Volumes read the timeline directly and need no per-volume seek handlers.
     const titlesEnd = Math.max(
       this.imprintEnd,
+      ...this.contactJobs.map((job) => job.duration),
       this.volumes.reduce((end, v) => Math.max(end, v.duration), 0),
       ...this.overlays.map(overlayEnd),
       ...this.swarms.map(({ info }) => info.duration),
@@ -13607,6 +13613,7 @@ export class Converter {
       );
       for (const track of [...kept, ...secondary])
         trailTracks.set(track.target, track);
+      compileContacts(root, this.contactJobs, trailTracks);
       setAnimation(root, [...kept, ...secondary], effects, titlesEnd);
     }
     this.finishFormation(root);

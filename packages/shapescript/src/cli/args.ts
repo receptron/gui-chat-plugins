@@ -20,6 +20,7 @@ export const COMMANDS = [
   "movie",
   "audio",
   "inspect",
+  "breakdown",
   "benchmark",
   "storyboard",
   "compare",
@@ -139,6 +140,7 @@ ${MATERIAL_HELP}
   mulmo3d inspect scene.shape [--time 1] [--json]
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
+  mulmo3d breakdown scene.shape [--time 0] [--width 1280] [--height 720] -o comparison.html
   mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o detail.png
@@ -174,6 +176,10 @@ Commands:
   inspect Say what is seen of each named object in the frame at --time: its
           id, the pixels it is the nearest surface in, their box, and its
           colour in the object-id pass. Objects not seen are listed too.
+  breakdown
+          Build a standalone HTML comparison at one time. Step through
+          lighting, shadows, GI, reflections, refraction, waves, caustics,
+          foam and postprocessing with pixel differences and draw times.
   benchmark
           Time the script: its build in Node, the browser's startup, the first
           frame and each frame after it (at --times), with memory, counts and
@@ -305,7 +311,7 @@ terrain part cannot share a scene with a textured part. Its survey
 the network, and --offline never does.
 
 check, audio and verdict need nothing but Node 22 or later. render, inspect,
-movie, storyboard, compare, analyze-motion, review and benchmark's frames
+movie, storyboard, compare, analyze-motion, review, breakdown and benchmark's frames
 need Puppeteer 25 and a browser: mulmo3d setup --install
 installs both (see setup above). movie also needs ffmpeg on the PATH,
 installed by hand. A video file is an export: run movie only when one is
@@ -323,6 +329,7 @@ const VALUED: Record<string, readonly Command[]> = {
   step: ["boundary"],
   threshold: ["boundary"],
   output: [
+    "breakdown",
     "boundary",
     "render",
     "movie",
@@ -332,7 +339,7 @@ const VALUED: Record<string, readonly Command[]> = {
     "audition",
     "refine",
   ],
-  time: ["boundary", "render", "inspect"],
+  time: ["boundary", "render", "inspect", "breakdown"],
   times: ["render", "benchmark", ...REVIEWS],
   frames: REVIEWS,
   columns: [...SHEETS, "review", "audition"],
@@ -348,8 +355,24 @@ const VALUED: Record<string, readonly Command[]> = {
   around: SHEETS,
   start: ["movie", "audio"],
   end: ["movie", "audio"],
-  width: ["boundary", "render", "movie", "inspect", "benchmark", ...REVIEWS],
-  height: ["boundary", "render", "movie", "inspect", "benchmark", ...REVIEWS],
+  width: [
+    "boundary",
+    "render",
+    "movie",
+    "inspect",
+    "breakdown",
+    "benchmark",
+    ...REVIEWS,
+  ],
+  height: [
+    "boundary",
+    "render",
+    "movie",
+    "inspect",
+    "breakdown",
+    "benchmark",
+    ...REVIEWS,
+  ],
   fonts: SCENES,
   terrain: SCENES,
   geometry: SCENES,
@@ -648,6 +671,11 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError(`--times takes at most ${MOST_TIMES} times`);
     return times;
   };
+  if (command === "breakdown") {
+    options.time = secondsOf("time", text("time") ?? "0");
+    if (!/\.html$/i.test(out ?? ""))
+      throw new UsageError("breakdown writes a .html file: -o comparison.html");
+  }
   if (command === "benchmark") {
     const times = text("times");
     if (times !== undefined) options.times = timesOf(times);

@@ -1,3 +1,4 @@
+import { contactField, type ContactJob } from "./contactField";
 import { turf } from "./turf";
 import { vegetation } from "./vegetation";
 import { sea } from "./sea";
@@ -44,7 +45,33 @@ export function nature(
   kind: Exclude<NatureKind, import("./sky").SkyKind>,
   fields: SceneField[],
   read: Read,
+  jobs: ContactJob[] = [],
 ): { object: THREE.Object3D; effect: PoseEffect | undefined } {
+  const simulation =
+    (kind === "surface" || kind === "snowfield") &&
+    fields.some((f) => f.name === "simulation")
+      ? contactField(fields, read, jobs)
+      : undefined;
+  if (simulation) {
+    fields = simulation.kept;
+    const field = simulation.field;
+    if (field.ground) {
+      const { object, effect } = snowfield(fields, read, field.ground);
+      const [width, depth] = object.userData.snow.size as [number, number];
+      jobs.push({ ...field, object, width, depth });
+      return {
+        object,
+        effect: {
+          end: field.duration,
+          seek(time, duration) {
+            effect?.seek(Math.min(time, field.duration), duration);
+          },
+        },
+      };
+    }
+    if (kind === "snowfield")
+      throw Error("snowfield supports only simulation tracks");
+  }
   if (kind === "snowfield") return snowfield(fields, read) satisfies Built;
   if (kind === "cottage") return cottage(fields, read, snowCap) satisfies Built;
   if (kind === "snowpine") return snowpine(fields, read) satisfies Built;
@@ -90,7 +117,7 @@ export function nature(
           : [0.85, 0.12, 0.06])) as Triple;
   const [width, height] = (values.get("size") ??
     (water ? [6, 6] : [2, 1.5])) as [number, number];
-  const end = scalar("duration", 8),
+  const end = simulation?.field.duration ?? scalar("duration", 8),
     speed = scalar("speed", 1),
     opacity = scalar("opacity", plume ? 0.24 : 1);
   const seed = scalar("seed", 37);
@@ -149,13 +176,27 @@ export function nature(
   const { object, update } = plume
     ? smoke(width, height, tint, opacity, amplitude)
     : water
-      ? sea(width, height, tint, opacity, amplitude, seed, foam, rain, optics)
+      ? sea(
+          width,
+          height,
+          tint,
+          opacity,
+          amplitude,
+          seed,
+          foam,
+          rain,
+          optics,
+          simulation?.field.waves,
+        )
       : sheet(width, height, tint, opacity, amplitude);
+  if (simulation)
+    jobs.push({ ...simulation.field, object, width, depth: height });
   object.position.set(...position);
   if (optics) {
     const angles = values.get("orientation") as Triple | undefined;
     if (angles) orientationQuaternion(...angles, object.quaternion);
     if (
+      !simulation &&
       !values.has("duration") &&
       (!speed || (!amplitude && !rain && !optics.drops))
     ) {
@@ -166,7 +207,7 @@ export function nature(
   const effect: PoseEffect = {
     end,
     seek(time) {
-      update(time * speed);
+      update(simulation ? Math.min(time, end) : time * speed);
     },
   };
   effect.seek(0, end);

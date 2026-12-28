@@ -6932,3 +6932,43 @@ it("pins stock and response materials and keeps per-shape events local to the im
   );
   assert.match(partNeeds(`cube { ${events} }`) ?? "", /8\.54\.0/);
 });
+
+for (const [label, mode, style, replacement] of [
+  ["Lagoon", "waves", "ink", "neon"],
+  ["Dunes", "tracks", "sand", "grass"],
+] as const) {
+  it(
+    "shares a pinned simulated surface and binds local contacts: " + label,
+    async () => {
+      const alice = await member(),
+        me = callsAs(alice);
+      const block = `surface {
+ simulation ${mode}
+ style ${style}
+ size 3 3
+ duration 2
+ stamp .3 0 0 .2 1
+}`;
+      const made = fine(
+        await sharingAs(me)(effectScene(label, block, "{}"), label),
+      );
+      const ref = made.structuredContent?.partRef;
+      const got = fine(await me("get_part", { ref }));
+      assert.match(partNeeds(block) ?? "", /8\.56\.0/);
+      assert.equal(got.structuredContent?.shader, "surface");
+      const script = `import "${ref}" as Field
+surface Field {
+ style ${replacement}
+ interact "slider"
+}
+animate {
+ name "slider"
+ key 0 position -1 0 0
+ key 2 position 1 0 0
+ sphere { size .3 }
+}`;
+      fine(await me(PRESENT_TOOL, { title: "Contact", script }));
+      fine(await me(CHECK_TOOL, { script }));
+    },
+  );
+}
