@@ -37,6 +37,17 @@ Supply a local shader with four literal numbers on its own `params` line. Use `-
 
 Three coarse-to-fine coordinate sweeps sample nine values per selected component at each pass. This deterministic search uses at most 108 candidate evaluations on a grid up to 24 × 24. The JSON report gives `before` and `after` RGB RMSE on a denser grid up to 64 × 64 and the resulting `params`. If this score does not improve, the output is an unchanged copy of the template. Only parameters that affect colour can be identified here. Check the baked full-size maps as well, especially for fine repeating patterns that can alias on a small grid.
 
+### Fit several exposures and check a held-out swatch
+
+```sh
+mulmo3d material fit normal.png --template Canvas.shape --range x:1:5 \
+  --reference shade.png --reference bright.png --validate unseen.png -o Adjusted.shape
+```
+
+Use the same framing, resolution and pattern registration throughout. Up to five additional `--reference` images and one `--validate` image are allowed. RGB images must be distinct. The first PNG anchors the absolute exposure. For each additional image, the CLI estimates a single least-squares gain in linear RGB between 0.25 and 4. This handles uniform brightness changes. White balance shifts, side lighting, shadows, clipping and glossy highlights can confound this estimate.
+
+With either flag, `before` and `after` report the equally weighted mean training score. Lower is better. Each score adds `12.75 × (spectralDistance + directionalDistance)` to the exposure-adjusted RGB RMSE, allowing up to 10% of the full RGB error range for pattern differences. The report shows the components and gain for each image. Only training scores can select or reject a parameter update. The separate `validation` object scores the original and returned shader on the held-out image using its own exposure gain. If validation gets worse, inspect the images before adopting the result. For a baseline, rerun with the same validation image and omit the extra training images.
+
 ## Bake
 
 Select one local GLSL shader by `--name` if the file contains several. Bake evaluates the definition's defaults on a square XY plane centered on the origin at z=0, normal +Z, y up. Set its side in scene units with `--span` (default 1), its pixel side with `--size` (2–1024, default 256), and the time in seconds with `--time` (default 0). This is a CPU swatch of the shader itself. Scene geometry, per-object overrides, lighting, emission, overlays, vertex motion and runtime effects are outside this bake. Expand any imports first.

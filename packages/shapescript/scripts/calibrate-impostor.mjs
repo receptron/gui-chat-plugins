@@ -10,10 +10,12 @@ import { parseArgs } from "node:util";
 import sharp from "sharp";
 
 const usage = `node scripts/calibrate-impostor.mjs [prototype.shape] [-o oak.html]
-    [--views 9] [--resolution 96] [--budget 2] [--target-y Y]
+    [--apply OUT.shape] [--views 9] [--resolution 96] [--budget 2] [--target-y Y]
 Use a static model body centered on the Y axis without an impostor wrapper,
 lights, camera or stage. Default is the oak from Grove.shape. The target
 defaults to half the model height. Writes an HTML report and matching JSON.
+Use --apply to save a new impostor block at the measured threshold.
+A threshold of zero keeps the original geometry. Existing files are never overwritten.
 Budget is the maximum RGB RMS in 8-bit levels after a 1 px Gaussian blur.`;
 const cli = fileURLToPath(new URL("../dist/mulmo3d.mjs", import.meta.url));
 const side = 288;
@@ -272,6 +274,7 @@ async function main() {
     allowPositionals: true,
     options: {
       output: { type: "string", short: "o", default: "oak.html" },
+      apply: { type: "string" },
       views: { type: "string", default: "9" },
       resolution: { type: "string", default: "96" },
       budget: { type: "string", default: "2" },
@@ -280,7 +283,7 @@ async function main() {
     },
   });
   if (values.help) return console.log(usage);
-  const { output } = values;
+  const { output, apply } = values;
   const views = Number(values.views),
     resolution = Number(values.resolution),
     budget = Number(values.budget),
@@ -288,6 +291,7 @@ async function main() {
       values["target-y"] === undefined ? undefined : Number(values["target-y"]);
   if (
     positionals.length > 1 ||
+    (apply !== undefined && !/[.]shape$/i.test(apply)) ||
     !/[.]html$/i.test(output) ||
     !(budget >= 0 && budget <= 255) ||
     !Number.isInteger(views) ||
@@ -301,7 +305,7 @@ async function main() {
   )
     throw Error(usage);
   const json = output.replace(/[.]html$/i, ".json");
-  for (const file of [output, json])
+  for (const file of [output, json, ...(apply ? [apply] : [])])
     if (existsSync(file)) throw Error(file + " already exists");
   const prototype = positionals[0] ?? "Grove oak";
   const source = positionals.length ? await readFile(prototype, "utf8") : oak;
@@ -315,6 +319,19 @@ async function main() {
       budget,
       targetY,
     });
+    if (apply) {
+      const recipe = `impostor {
+ pixels ${data.summary.suggestedPixels}
+ resolution ${resolution}
+ views ${views}
+ ${source}
+}
+`;
+      const candidate = join(dir, "applied.shape");
+      await writeFile(candidate, recipe);
+      run("check", candidate, "--json");
+      await writeFile(apply, recipe, { flag: "wx" });
+    }
     await writeFile(output, html(data), { flag: "wx" });
     await writeFile(json, JSON.stringify(data.summary, null, 2) + "\n", {
       flag: "wx",
@@ -323,6 +340,7 @@ async function main() {
       JSON.stringify({
         output,
         json,
+        apply,
         suggestedPixels: data.summary.suggestedPixels,
       }),
     );
