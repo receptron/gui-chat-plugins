@@ -264,6 +264,7 @@ export async function openStage({ built, width, height, device }) {
   return {
     /** Of opening: three's renderer, then the lights and their maps. */
     took: { renderer: started - began, lights: staged - started },
+    waterCount: sea?.count ?? 0,
     duration: playback?.duration ?? 0,
     shadows: () => {
       let lights = 0;

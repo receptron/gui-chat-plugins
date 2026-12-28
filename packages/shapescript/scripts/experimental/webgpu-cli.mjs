@@ -30,7 +30,11 @@ export async function withWebGPU(
     `WebGPU preview: ${vendor} ${description}${isFallbackAdapter ? " (software)" : ""}\n`,
   );
   const built = buildModel(script);
-  const device = await adapter.requestDevice();
+  // Match Three's normal WebGPU feature negotiation. The minimal device
+  // produced incomplete silhouettes on the tested software adapter.
+  const device = await adapter.requestDevice({
+    requiredFeatures: [...adapter.features],
+  });
   const added = [];
   const reported = new Set();
   let stage;
@@ -46,6 +50,10 @@ export async function withWebGPU(
       }
     }
     stage = await openStage({ built, width, height, device });
+    if (stage.waterCount && isFallbackAdapter)
+      warn(
+        "WebGPU preview: software rendering can lose water detail and reflections. Check water with --backend webgl.\n",
+      );
     await use(async (time) => {
       const { pixels } = await stage.frame(time);
       if (failure) throw failure;
