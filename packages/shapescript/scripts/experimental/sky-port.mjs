@@ -16,8 +16,8 @@
 // Drawn: the daytime and sunset sky, a `horizon`/`mid`/`zenith` gradient, the
 // sun's glow and disc, `rainbow`, and `clouds` (all three forms, up to three
 // layers), and the dark of a sky whose sun is below the horizon.
-// Not drawn, and said in the callback's `unsupported`: stars, the Milky Way
-// and the aurora. See `LIMITS` below for the rest.
+// Night skies include stars, the Milky Way and aurora curtains.
+import { addNight } from "./night-port.mjs";
 import {
   Break,
   Fn,
@@ -52,13 +52,17 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { Matrix3, NodeMaterial, Vector3, Vector4 } from "three/webgpu";
+import {
+  Matrix3,
+  NodeMaterial,
+  Vector3,
+  Vector4,
+  PMREMGenerator,
+  PerspectiveCamera,
+} from "three/webgpu";
 
 /** What this port does not do, whatever the scene. */
 export const LIMITS = [
-  "stars, milkyWay and aurora are not drawn: a night sky is its gradient only",
-  "sky { ibl } is not captured (captureSky needs the WebGL PMREMGenerator)",
-  "the ray is the camera handed to the callback: a mirrored or probe camera (water's reflection) would see the main camera's sky",
   "tone mapping and sRGB are left to the renderer's output pass, not done in the material",
 ];
 
@@ -359,8 +363,7 @@ export function portSky(scene, camera) {
           .add(vec3(0.085, 0.031, 0.012).mul(exp(y.mul(-18)))),
       );
     }
-    // UNSUPPORTED: the stars, the Milky Way and the aurora belong here, over
-    // `dark` by `darkness`. A night sky is its base colours only.
+    addNight(dark, rd, noise, from);
     const darkness = smoothstep(-0.28, -0.035, sun.y).oneMinus().toVar();
     col.assign(mix(col, dark, darkness));
 
@@ -429,6 +432,9 @@ export function portSky(scene, camera) {
           .add(col.mul(stack.a.oneMinus())),
       );
     }
+    // PMREM's lower hemisphere sees the darker ground.
+    if (old.defines?.PROBE)
+      col.mulAssign(mix(0.065, 1, smoothstep(-0.14, 0.015, rd.y)));
     return vec4(col, 1);
   });
 
@@ -445,15 +451,6 @@ export function portSky(scene, camera) {
   sky.material = material;
 
   const unsupported = [];
-  const night = from.night?.value;
-  // Stars show once the sun is under -.035, and a sky's sun does not move.
-  if (from.sun.value.y < -0.035) {
-    if (night?.x > 0) unsupported.push(`stars ${night.x}`);
-    if (night?.y > 0) unsupported.push(`milkyWay ${night.y}`);
-  }
-  if (from.aurora?.value.x > 0)
-    unsupported.push(`aurora ${from.aurora.value.x}`);
-
   const update = (seen = camera) => {
     seen.updateMatrixWorld();
     const p = seen.projectionMatrix.elements;
@@ -472,4 +469,24 @@ export function portSky(scene, camera) {
       material.dispose();
     },
   });
+}
+
+// captureSky creates a second, short-lived sky mesh before the main scene.
+// Translate this one too and orient its rays separately for each cube face.
+export class SkyPMREM extends PMREMGenerator {
+  fromScene(scene, ...args) {
+    const probe = scene.children.find(
+      (o) => isSky(o) && o.material.defines?.PROBE,
+    );
+    if (!probe) return super.fromScene(scene, ...args);
+    const update = portSky(scene, new PerspectiveCamera());
+    const original = probe.onBeforeRender;
+    probe.onBeforeRender = (_renderer, _scene, face) => update(face);
+    try {
+      return super.fromScene(scene, ...args);
+    } finally {
+      probe.onBeforeRender = original;
+      update.dispose();
+    }
+  }
 }

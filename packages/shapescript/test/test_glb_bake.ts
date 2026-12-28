@@ -1,7 +1,8 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { bakeGlb } from "../scripts/bake-glb";
+import { USDLoader } from "three/examples/jsm/loaders/USDLoader.js";
+import { bakeGlb, bakeUsdz } from "../scripts/bake-glb";
 import { loadGlb } from "../src/shapescript/glb";
 import { disposeObject3D } from "../src/shapescript/dispose";
 
@@ -69,4 +70,59 @@ it("refuses animation, height, transparency and no-op exports", async () => {
     /opaque/,
   );
   await assert.rejects(bakeGlb("cube {}"), /at least one/);
+});
+
+it("reopens static USDZ with coloured faces, shared shader and plain object intact", async () => {
+  const result = await bakeUsdz(script);
+  const root = new USDLoader().parse(result.bytes.buffer);
+  try {
+    let triangles = 0;
+    const colors = new Set<string>();
+    root.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      triangles +=
+        (o.geometry.index?.count ?? o.geometry.getAttribute("position").count) /
+        3;
+      colors.add(
+        o.material.color
+          .toArray()
+          .map((x: number) => x.toFixed(2))
+          .join(","),
+      );
+    });
+    assert.equal(triangles, 36);
+    assert.ok(colors.has("0.10,0.20,0.30"));
+    assert.ok(colors.has("0.30,0.20,0.10"));
+    assert.ok(colors.has("0.50,0.20,0.10"));
+  } finally {
+    disposeObject3D(root);
+  }
+});
+
+it("bounds the number of exported USDZ material groups for a smooth gradient", async () => {
+  const gradient = `sphere {
+ detail 24
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return n*.5+.5; }"
+ }`;
+  const result = await bakeUsdz(gradient);
+  assert.ok("chunks" in result && result.chunks > 1 && result.chunks <= 64);
+});
+
+it("bake resolves paths from the command directory and never replaces an export", async () => {
+  const { runBake } = await import("../src/cli/bake-glb");
+  const { mkdtemp, writeFile, rm, stat } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "bake-"));
+  try {
+    await writeFile(join(dir, "scene.shape"), script);
+    for (const out of ["scene.glb", "scene.usdz"]) {
+      const args = ["scene.shape", out];
+      const result = JSON.parse(await runBake(args, dir));
+      assert.equal(result.bytes, (await stat(join(dir, out))).size);
+      await assert.rejects(runBake(args, dir), { code: "EEXIST" });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -104,6 +104,9 @@ const onlyClassic = Object.keys(await import(pathToFileURL(classic))).filter(
 );
 const three =
   `export * from ${JSON.stringify(webgpu)};\n` +
+  (process.env.SKY_PORT === "1"
+    ? 'export { SkyPMREM as PMREMGenerator } from "./scripts/experimental/sky-port.mjs";\n'
+    : "") +
   // What the engine asks of "the WebGL renderer" (`display/localReflections`)
   // it asks of this one.
   `export { WebGPURenderer as WebGLRenderer } from ${JSON.stringify(webgpu)};\n` +

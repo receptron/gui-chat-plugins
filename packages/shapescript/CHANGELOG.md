@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.60.0
+
+Bake static shader colours locally with the experimental CLI bake command for GLB and USDZ. Include a growing palm example. Improve sky lighting in the source-only Dawn experiments.
+
 ## 8.59.0
 
 Review shot sequences locally, estimate studio lighting from reference maps and steer swarms toward or away from moving targets. Check generated lots and walk a local grid with saved changes.

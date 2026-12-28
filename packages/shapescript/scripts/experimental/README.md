@@ -20,9 +20,13 @@ Apple M2 Max, Dawn Metal, Node 24.19.0, Three r187, 640 × 360. The percentage c
 
 | Example       | 0 seconds | 1 second | Dawn median |
 | ------------- | --------: | -------: | ----------: |
-| sakura-dusk   |     0.26% |    0.26% |      1.8 ms |
-| harbor-lights |     7.01% |    7.04% |     16.7 ms |
-| coast33       |    45.42% |   42.29% |     11.8 ms |
-| island33      |    61.21% |   61.71% |     22.3 ms |
+| sakura-dusk   |     0.26% |    0.26% |      3.9 ms |
+| harbor-lights |     6.65% |    6.68% |     34.6 ms |
+| coast33       |     1.40% |    1.45% |     21.4 ms |
+| island33      |     1.00% |    1.00% |     52.6 ms |
 
-The sky, sea and particle ports are all enabled. The harbor includes 738 particles. Bloom and most postprocessing, stars, the Milky Way, auroras and the sky in environment maps still differ or are absent. The coastal example reports a ShaderMaterial compatibility error. These results favor keeping WebGL as the default while closing those gaps. They do not establish a speed advantage.
+The sky, sea and particle ports are all enabled. The harbor includes 738 particles. The TSL night sky uses the same seeded volume, stellar offsets and animated curtain uniforms as the engine. This includes the reflected sky in the sea pass. On island33 at one second, adding the stars, Milky Way and aurora reduced the percentage above threshold from 61.7092% to 0.9952% and the mean absolute RGB error from 32.784 to 0.2638. The sunset render stayed pixel-identical to its earlier Dawn output.
+
+The sky lighting capture creates its own sky mesh. The Dawn adapter now converts that temporary mesh to TSL before filtering the environment map, orients each face independently and dims the lower hemisphere as in the engine's probe shader. On coast33 at one second the missing-sky ShaderMaterial error disappeared, the percentage above threshold fell from 42.2934% to 1.4457%, and mean absolute RGB error fell from 11.7797 to 1.1818. The static capture adds startup work. The live water reflection still updates on every frame.
+
+Additional daylight checks with `examples/effects/metal33.shape` and `examples/winter/cottage-day.shape` produced four valid comparisons. At one second 9.81% and 14.06% of pixels exceeded the threshold respectively. Ambient occlusion, bloom, custom snow materials and other postprocessing still differ or are absent. These results favor keeping WebGL as the default while closing those gaps. They do not establish a speed advantage.
