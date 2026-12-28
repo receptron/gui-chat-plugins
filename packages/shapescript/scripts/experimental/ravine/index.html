@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>風・水・光 ｜ Mulmo3D</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0c151a;
+      color: #f1f4ef;
+      font:
+        15px system-ui,
+        sans-serif;
+    }
+    article {
+      max-width: 1080px;
+      margin: auto;
+      padding: 24px clamp(12px, 4vw, 48px);
+    }
+    header,
+    nav,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: #9db5b6;
+    }
+    strong {
+      color: #83e4ce;
+    }
+    h1 {
+      font-size: clamp(20px, 3vw, 31px);
+      margin: 18px 0 10px;
+      letter-spacing: 0.04em;
+    }
+    nav {
+      margin: 20px 0;
+    }
+    button {
+      padding: 9px 16px;
+      font: inherit;
+      border: 1px solid #395157;
+      color: #dae7e8;
+      background: #15252b;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #83e4ce;
+    }
+    button[aria-pressed="true"] {
+      background: #abeedb;
+      color: #102525;
+      border-color: transparent;
+    }
+    button:focus-visible {
+      outline: 2px solid #fff;
+    }
+    canvas,
+    img {
+      width: 100%;
+      aspect-ratio: 16/9;
+      border-radius: 14px;
+      background: #16252c;
+      vertical-align: middle;
+    }
+    #timeline {
+      margin: 14px 0;
+    }
+    input {
+      flex: 1;
+      min-width: 50px;
+      accent-color: #8aded0;
+    }
+    output,
+    small {
+      font-variant-numeric: tabular-nums;
+      color: #91cfc2;
+    }
+    small {
+      margin-left: auto;
+    }
+    p {
+      line-height: 1.65;
+      color: #b6cbd2;
+      margin: 6px 0 14px;
+    }
+    footer {
+      border-top: 1px solid #293e45;
+      margin-top: 22px;
+      padding-top: 12px;
+      color: #82979e;
+      font-size: 12px;
+    }
+    a {
+      color: #b9dcd6;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 560px) {
+      button {
+        padding: 8px;
+        font-size: 13px;
+      }
+      article {
+        padding-top: 16px;
+      }
+      header {
+        font-size: 10px;
+      }
+      nav,
+      .row {
+        gap: 6px;
+      }
+      small {
+        display: none;
+      }
+    }
+    details {
+      margin-top: 20px;
+      font-size: 13px;
+      color: #c3d4d4;
+    }
+    summary {
+      cursor: pointer;
+    }
+    #stats {
+      line-height: 1.9;
+      white-space: pre-wrap;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+  <article>
+    <header>
+      <strong>MULMO3D　 /　 FIELD LAB</strong
+      ><span id="status">WebGPU を準備中…</span>
+    </header>
+    <nav aria-label="実験">
+      <button>01　風と稲</button><button>02　水の波紋</button
+      ><button>03　間接光</button><button>04　川の流れ</button
+      ><button>05　滝と気泡</button>
+    </nav>
+    <canvas width="960" height="540"></canvas
+    ><img hidden alt="実験のレンダリング結果" />
+    <div class="row" id="timeline">
+      <button id="play">一時停止</button
+      ><input
+        aria-label="時刻"
+        type="range"
+        min="0"
+        max="12"
+        step=".01"
+        value="0"
+      /><output>0.00 s</output>
+    </div>
+    <h1></h1>
+    <p id="caption"></p>
+    <div class="row" id="mode">
+      <button>比較用</button><button>計算結果</button><button>分布を見る</button
+      ><small></small>
+    </div>
+    <details hidden>
+      <summary>作成時の計測結果を見る</summary>
+      <p id="stats"></p>
+      <p>
+        960 ×
+        540、準備後の20フレーム。送信からGPU完了までの経過時間を測定。画面表示や画像取得の時間は含みません。比較用もWebGPU描画です。
+      </p>
+    </details>
+    <footer>
+      ローカル実験・固定条件での比較　 /　 参考　<a
+        href="https://github.com/diffusionstudio/procedural-webgpu-vegitation"
+        >Ravine</a
+      >
+    </footer>
+  </article>
+  <script id="previews" type="application/json">
+    {}
+  </script>
+  <!--bundle-->
+</html>
