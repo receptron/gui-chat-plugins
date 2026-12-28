@@ -1,4 +1,4 @@
-# Local trail prototype
+# Local trail prototype for Mulmo3D 8.59.0
 
 ```sh
 mulmo3d world demos/world/Island.json --html island.html > layout.json
