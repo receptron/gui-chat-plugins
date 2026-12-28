@@ -1870,7 +1870,6 @@ surfaces, subdivisions below 16 and meshes beyond the scene's 160,000 sample bud
 regular refinement. See [surface responses](MATERIAL-EVENTS.md) for fading footprints and
 wet spots on five-argument Surface shaders.
 
-
 - **A ShapeScript string, written literally.** The source stands in double quotes after the word,
   and may run over several lines:
 
