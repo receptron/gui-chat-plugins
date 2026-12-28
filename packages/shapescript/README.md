@@ -7257,6 +7257,12 @@ Building { floors 5 }
 is the braces alone, as a shape's is), and `generatorInputs(node)` gives the
 inputs of its definition, or an `Error` naming the `option` that is not one.
 
+### Local shot checks (8.58.0+)
+
+For a standalone scene with an explicit camera, run `mulmo3d contract scene.shape --spec shot.json` with a spec such as `{"shots":[{"subject":"Hero","times":[0,1,2],"margin":0.05}]}`. Add `--min-pixels 100 --html evidence.html` to check visibility locally in Chromium. Use `optimize scene.shape -o compact.shape` to save a verified smaller source and `production init scene.shape shot.json` to start a local revision journal of explicit files. Keep original assets separately.
+
+See [framing](docs/contract.md), [optimization](docs/optimize.md) and [checkpoints](docs/production.md).
+
 ### Static impostors and seasonal trees (8.57.0+)
 
 Use one static prototype inside `scatter` (including material scatter) to share an atlas among placements. A model part can export this recipe and be imported by exact version.

@@ -131,6 +131,12 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 
 Usage:
   mulmo3d check scene.shape [--json]
+  mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html]
+  mulmo3d optimize scene.shape -o smaller.shape
+  mulmo3d production init scene.shape shot.json [--note TEXT]
+  mulmo3d production checkpoint [additional.shape] [--note TEXT]
+  mulmo3d production status
+  mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}
   mulmo3d gi scene.shape -o lit.shape [--grid 10 --samples 96 --bounces 2]
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.

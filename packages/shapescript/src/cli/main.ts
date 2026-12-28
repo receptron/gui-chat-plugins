@@ -13,6 +13,9 @@
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { production } from "./production";
+import { optimize } from "./optimize";
+import { checkShot } from "./shotEvidence";
 import { gi } from "./gi";
 import { material } from "./material";
 import { runBoundary } from "./boundary";
@@ -1318,6 +1321,14 @@ export async function run(
   let options: CliOptions | undefined;
   try {
     const [word] = argv;
+    if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "contract") return await checkShot(argv, deps);
+      if (word === "production" || word === "optimize") {
+        const action = word === "production" ? production : optimize;
+        deps.stdout((await action(argv, deps.cwd)) + "\n");
+        return 0;
+      }
+    }
     if (word === "gi" && !argv.includes("--help") && !argv.includes("-h")) {
       deps.stdout((await gi(argv, deps.cwd)) + "\n");
       return 0;
