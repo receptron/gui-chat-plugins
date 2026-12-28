@@ -8,6 +8,8 @@ const html = readFileSync(
   process.env.VIEW_HTML ?? "dist/view.html",
   "utf8",
 ).replace("<body>", "<body data-movie>");
+// Use the actual production navigation and CSP for post-deploy checks.
+const live = process.env.LIVE_VIEW === "1";
 const browser = await puppeteer.launch({
   headless: true,
   args: ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader"],
@@ -31,12 +33,12 @@ try {
     await page.setRequestInterception(true);
     let loads = 0;
     page.on("request", (r) => {
-      if (r.isNavigationRequest())
+      if (!live && r.isNavigationRequest())
         return r.respond({ contentType: "text/html", body: html });
       if (r.url().endsWith(".mjs")) {
         loads++;
         if (name === "blocked") return r.abort();
-        if (process.argv[2])
+        if (!live && process.argv[2])
           return r.respond({
             contentType: "text/javascript",
             headers: { "Access-Control-Allow-Origin": "*" },
@@ -53,7 +55,9 @@ try {
       "utf8",
     );
     await page.goto(
-      "https://localhost/movie/open#" +
+      (live
+        ? "https://share.mulmocast.com/movie/open#"
+        : "https://localhost/movie/open#") +
         gzipSync(JSON.stringify({ title: name, script })).toString("base64url"),
     );
     await page.waitForSelector("#backend");
