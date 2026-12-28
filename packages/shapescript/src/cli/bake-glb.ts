@@ -1,3 +1,4 @@
+import { verifyBake } from "./verifyBake";
 import { bakeTexture } from "./bakeTexture";
 import { texturedUsdz } from "./texturedUsdz";
 import { sceneToTexturedGlb } from "../export/glb";
@@ -158,12 +159,11 @@ async function bake(script: string, usd: boolean, size?: number) {
       const bytes = usd
         ? await texturedUsdz(root)
         : await sceneToTexturedGlb(root);
-      if (!usd) {
-        const model = await loadGlb(bytes, false);
-        disposeObject3D(model);
-      }
+      const verifiedMaps = await verifyBake(root, bytes, usd);
+      if (verifiedMaps !== baked) throw Error("Missing baked texture");
       return {
         bytes,
+        verifiedMaps,
         baked,
         vertices,
         meshes,

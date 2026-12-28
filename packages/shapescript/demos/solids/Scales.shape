@@ -1,0 +1,53 @@
+// Fish scales on a unit sphere. Left uses the defaults, right doubles density.
+export define Scales shader {
+ color .025 .31 .36
+ params {
+  density 12
+  relief .001
+  shine .6
+  phase 0
+ }
+ glsl "Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+  float rings = max(2.,floor(3.141593*params.x+.5));
+  float u = atan(p.x,p.z+.000001)*rings/6.283185+params.w;
+  float v = asin(clamp(2.*p.y,-1.,1.))*.82*params.x;
+  float row = floor(v);
+  float x = fract(u+.5*row)-.5;
+  float arc = .56*(1.-sqrt(max(0.,1.-4.*x*x)));
+  float layer = row-step(fract(v),arc);
+  float a = fract(u+.5*layer)-.5;
+  float y = v-layer-.56*(1.-sqrt(max(0.,1.-4.*a*a)));
+  float edge = smoothstep(.015,.1,y);
+  float lip = edge*(1.-smoothstep(.11,.3,y));
+  float luster = .5+.5*cos(2.3*floor(u+.5*layer)+layer*4.7);
+  float fade = 1.-smoothstep(.39,.49,abs(p.y));
+  vec3 dye = mix(base,vec3(.075,.105,.28),smoothstep(-.45,.42,p.y));
+  vec3 glint = mix(vec3(.18,.78,.71),vec3(.99,.69,.24),luster);
+  vec3 tone = dye*(.23+.77*edge)*(.67+.54*luster+.32*y)+glint*.48*lip;
+  return Surface(mix(dye,tone,fade),params.y*fade*(edge*(1.-.63*y)+.35*lip-.47*a*a),vec3(0.),.65-.45*params.z-.1*lip,.52*params.z,1.);
+ }"
+}
+sphere {
+ size 1
+ position -.54 0 0
+ material Scales
+}
+sphere {
+ size 1
+ position .54 0 0
+ material Scales
+ params { density 24 }
+}
+background .033 .056 .077
+camera {
+ position 0 .22 3
+ target 0 0 0
+ fov .142
+}
+light { color .84 .92 1 .88 }
+light {
+ position 3 5 4
+ target 0 0 0
+ spread .4
+ color 1 .92 .82 1.55
+}

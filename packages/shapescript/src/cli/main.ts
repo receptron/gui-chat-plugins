@@ -361,8 +361,9 @@ const frameOptions = (
   scene: Scene,
 ): Parameters<WithFrames>[0] => ({
   script: scene.script,
-  width: options.width,
-  height: options.height,
+  width: options.width * (options.supersample ?? 1),
+  height: options.height * (options.supersample ?? 1),
+  ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),

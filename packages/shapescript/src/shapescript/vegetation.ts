@@ -424,17 +424,21 @@ export function vegetation(
     // differ. Change the retained phase in each four-spray group so the
     // same sides of successive boughs are not repeatedly stripped.
     const random = scatterRandom(seed);
+    // Remove one spray at each step. Alternating sides survive at half
+    // density, preserving the original half and quarter subsets.
+    const order = [0, 2, 1, 3];
     let phase = 0;
     const ranks = leaves.map((_, i) => {
       if (i % 4 === 0) phase = Math.floor(random() * 4);
-      return (i + phase) % 4;
+      return at(order, (i + phase) % 4);
     });
-    for (const step of [2, 4]) {
+    const threshold = leafWidth / leaves.length / leafPixels;
+    for (const keep of [3, 2, 1]) {
       const subset: number[] = [];
       let start = 0;
       for (const [i, offset] of leaves.entries()) {
         for (; start < offset; start++) subset.push(at(indices, start));
-        if (at(ranks, i) % step) start += 9;
+        if (at(ranks, i) >= keep) start += 9;
       }
       for (; start < indices.length; start++) subset.push(at(indices, start));
       const g = new THREE.BufferGeometry();
@@ -444,7 +448,8 @@ export function vegetation(
       levels.push(g);
       const mesh = new THREE.Mesh(g, object.material);
       mesh.visible = false;
-      lod.addLevel(mesh, (leafWidth / leaves.length / leafPixels) * (step / 2));
+      // Switch at 100%, 75% and 50% of the requested pixel width.
+      lod.addLevel(mesh, (threshold * 4) / (keep + 1));
     }
     return lod;
   };

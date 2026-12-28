@@ -1,4 +1,5 @@
 import { at, defined } from "../src/shapescript/at";
+import { seekPose } from "../src/shapescript/pose";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
@@ -45,7 +46,10 @@ it("preserves the full tree, all wood indices and nested deterministic leaf subs
       } else i += 9;
     }
     assert.ok(wood.size > 0);
-    for (const i of [1, 2]) {
+    const sprays = (at(indices, 0).length - wood.size * 3) / 9;
+    for (const i of [1, 2, 3]) {
+      const removed = (at(indices, i - 1).length - at(indices, i).length) / 9;
+      assert.ok(Math.abs(removed - sprays / 4) < 1);
       assert.ok(at(indices, i).length < at(indices, i - 1).length);
       const keep = new Set(indices[i]);
       assert.deepEqual(
@@ -60,7 +64,7 @@ it("preserves the full tree, all wood indices and nested deterministic leaf subs
     }
     for (const z of [1, 1e4, 1]) {
       lod.update(eye(z));
-      assert.equal(lod.getCurrentLevel(), z === 1 ? 0 : 2);
+      assert.equal(lod.getCurrentLevel(), z === 1 ? 0 : 3);
     }
   }
 });
@@ -108,4 +112,44 @@ it("allows bare trees and rejects invalid thresholds", () => {
     "grass {leafPixels 6}",
   ])
     assert.throws(() => build(s), /leafPixels/i);
+});
+
+it("steps through quarter-crown changes without restarting wind on camera seeks", () => {
+  const root = build(`tree {
+    type oak
+    seed 37
+    wind .3
+    leafPixels 3
+  }`);
+  const lod = root.children[0];
+  assert.ok(lod instanceof LeafLOD);
+  // At the origin the placement offset is -12%. A 90 degree field of
+  // view projects a unit length to 500 pixels at depth one.
+  const distance = (500 * at(lod.levels, 1).distance) / 0.88;
+  function positions() {
+    const mesh = lod?.children.find((o) => o.visible);
+    assert.ok(mesh instanceof T.Mesh);
+    return mesh.geometry.getAttribute("position").array.slice();
+  }
+  seekPose(root, 0.2);
+  const first = positions();
+  seekPose(root, 0.8);
+  const second = positions();
+  assert.notDeepEqual(second, first);
+  for (const [width, level] of [
+    [1.1, 0],
+    [0.9, 1],
+    [0.6, 2],
+    [0.4, 3],
+    [0.9, 1],
+    [1.1, 0],
+  ] as const) {
+    lod.update(eye(distance / width));
+    assert.equal(lod.getCurrentLevel(), level);
+    assert.deepEqual(positions(), second);
+    assert.equal(lod.children.filter((c) => c.visible).length, 1);
+    seekPose(root, 0.2);
+    assert.deepEqual(positions(), first);
+    seekPose(root, 0.8);
+  }
 });

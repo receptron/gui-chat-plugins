@@ -18,6 +18,7 @@ import { parseArgs, isDeepStrictEqual } from "node:util";
 import { UsageError } from "./args";
 import { parseShapeScript } from "../shapescript/parser";
 import { picture, type Picture } from "./materialImage";
+import { handoffs, type LockFailure } from "./handoffs";
 import type { ContractReport } from "./contract";
 
 function record(x: unknown, keys: string[]): Record<string, unknown> {
@@ -364,7 +365,11 @@ export async function reviewSequence(
   const { values, positionals } = parseArgs({
     args: argv.slice(2),
     allowPositionals: true,
-    options: { jobs: { type: "string" }, "repair-out": { type: "string" } },
+    options: {
+      handoffs: { type: "boolean" },
+      jobs: { type: "string" },
+      "repair-out": { type: "string" },
+    },
   });
   const jobs = Number(values.jobs ?? 2);
   const [file] = positionals;
@@ -376,7 +381,7 @@ export async function reviewSequence(
     jobs > 4
   )
     throw new UsageError(
-      "production review sequence.json [--jobs 1..4] [--repair-out NEW_DIR]",
+      "production review sequence.json [--jobs 1..4] [--repair-out NEW_DIR] [--handoffs]",
     );
   const root = await realpath(cwd);
   const plan = await input(root, checked(file), ".json");
@@ -389,6 +394,21 @@ export async function reviewSequence(
       budget,
       issues: ["Token budget exceeded"],
       shots: [],
+      handoffs: values.handoffs
+        ? [
+            {
+              id: "task-1",
+              role: "producer",
+              shotIds: shots
+                .filter((s) => s.roles.some((r) => r.used || r.reserve))
+                .map((s) => s.id),
+              evidence: [budget],
+              nextAction:
+                "Reconcile token usage and reservations with the approved budget before reviewing shots.",
+              dependsOn: [],
+            },
+          ]
+        : undefined,
     });
   const out = values["repair-out"];
   if (out !== undefined) {
@@ -431,16 +451,24 @@ export async function reviewSequence(
   }
   const parallel = Math.min(jobs, shots.length);
   await Promise.all(Array.from({ length: parallel }, worker));
-  const reference = new Map<string, string>();
+  const inputErrors = new Map<string, string>();
+  const failures = new Map<string, LockFailure[]>();
+  const reference = new Map<string, { hash: string; id: string }>();
   for (const row of results) {
+    if (row.issues[0] !== undefined) inputErrors.set(row.id, row.issues[0]);
     const map = hashes.get(row.id);
     if (!map) continue;
     for (const key of locks) {
       const hash = map.get(key);
-      if (!hash) row.issues.push("Missing " + key);
-      else if (!reference.has(key)) reference.set(key, hash);
-      else if (reference.get(key) !== hash)
-        row.issues.push("Continuity mismatch for " + key);
+      const ref = reference.get(key);
+      if (hash && !ref) reference.set(key, { hash, id: row.id });
+      else if (!hash || hash !== ref?.hash) {
+        const issue = (hash ? "Continuity mismatch for " : "Missing ") + key;
+        row.issues.push(issue);
+        const list = failures.get(row.id) ?? [];
+        list.push({ key, issue, ...(ref && { referenceShot: ref.id }) });
+        failures.set(row.id, list);
+      }
     }
   }
   const comparisons = await compareStills(root, visualPairs);
@@ -543,6 +571,9 @@ export async function reviewSequence(
     budget,
     jobs: parallel,
     shots: results,
+    handoffs: values.handoffs
+      ? handoffs(results, inputErrors, failures, comparisons, renders)
+      : undefined,
     renderPairs: renders.length ? renders : undefined,
     visualPairs: comparisons.length ? comparisons : undefined,
   });

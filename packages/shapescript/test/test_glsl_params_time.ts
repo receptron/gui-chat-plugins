@@ -10,7 +10,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { parseShapeScript } from "../src/shapescript/parser";
+import { parseShapeScript, partDirectives } from "../src/shapescript/parser";
 import { astToThreeJS, sceneInfoOf } from "../src/shapescript/toThreeJS";
 import {
   applyGlsl,
@@ -1122,5 +1122,89 @@ animate {
         ),
       /six-argument/,
     );
+  });
+});
+
+describe("named params", () => {
+  const source = `export define Scales shader {
+ params {
+ density 8
+ relief .25
+ shine .5
+ phase -1
+ }
+ glsl "${PULSE}"
+}`;
+  const small = `define Small shader {
+ material Scales
+ params { density 12 * 2 }
+}`;
+  const large = `export define Large shader {
+ material Small
+ params {
+ phase 2
+ relief .125
+ }
+}`;
+  it("resolves sparse overrides in declaration order across variants and siblings", () => {
+    const model = build(`${source}
+${small}
+${large}
+sphere {
+ material Large
+ params { shine .75 }
+}
+cube { material Scales }
+cube { material Large }`);
+    const m = materials(model);
+    assert.deepEqual(
+      m.map((v) => glslParamsOf(v)),
+      [
+        [24, 0.125, 0.75, 2],
+        [8, 0.25, 0.5, -1],
+        [24, 0.125, 0.5, 2],
+      ],
+    );
+    assert.equal(new Set(m.map((v) => v.customProgramCacheKey())).size, 1);
+    disposeObject3D(model);
+  });
+  it("flattens a variant with all four names and supports a later override", () => {
+    const block = partDirectives(
+      [source, small, large].join("\n"),
+      "Large",
+    ).exports.find((e) => e.name === "Large")?.block;
+    assert.ok(block);
+    const model = build(`part define Imported ${block}
+cube {
+ material Imported
+ params { phase 3 }
+}`);
+    assert.deepEqual(
+      materials(model).map((v) => glslParamsOf(v)),
+      [[24, 0.125, 0.5, 3]],
+    );
+    disposeObject3D(model);
+  });
+  it("rejects invalid declarations and overrides", () => {
+    for (const [text, error] of [
+      [source.replace("phase -1", ""), /four named/],
+      [source.replace("phase -1", "phase rnd"), /constant numeric/],
+      [
+        source.replace("phase -1", "phase 1 / 0") +
+          "\ncube { material Scales }",
+        /finite/,
+      ],
+      [source.replace("phase -1", "shine 1"), /Duplicate parameter/],
+      [
+        source + "\ncube {\n material Scales\n params { scale 1 }\n}",
+        /Unknown parameter/,
+      ],
+      [source + "\ncube {\n material Scales\n params {}\n}", /at least one/],
+      [
+        WATER + "\ncube {\n material RippleWater\n params { phase 1 }\n}",
+        /named defaults/,
+      ],
+    ] as const)
+      assert.throws(() => build(text), error);
   });
 });

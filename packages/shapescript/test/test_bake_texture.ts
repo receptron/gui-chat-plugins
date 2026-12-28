@@ -5,6 +5,9 @@ import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
+import { verifyBake } from "../src/cli/verifyBake";
+import { texturedUsdz } from "../src/cli/texturedUsdz";
+import { sceneToTexturedGlb } from "../src/export/glb";
 import { runBake } from "../src/cli/bake-glb";
 import { bakeTexture } from "../src/cli/bakeTexture";
 import { srgb } from "../src/cli/materialImage";
@@ -68,7 +71,8 @@ it("stores identical PNGs in binary glTF and USDZ and keeps exports exclusive", 
     assert.equal(stats.outputVertices, stats.vertices);
     assert.equal(stats.repacked, 0);
     await assert.rejects(run("a.glb"), /EEXIST/);
-    await run("a.usdz");
+    assert.equal(stats.verifiedMaps, 1);
+    assert.equal(JSON.parse(await run("a.usdz")).verifiedMaps, 1);
     const data = await readFile(join(dir, "a.glb"));
     const end = 20 + data.readUInt32LE(12);
     const doc = JSON.parse(data.toString("utf8", 20, end));
@@ -97,4 +101,34 @@ it("creates missing UVs only if the atlas has room for padded triangles", () => 
     );
   assert.equal(pack(1).geometry.getAttribute("uv").count, 6);
   assert.throws(() => pack(8), /larger --texture/);
+});
+
+it("rejects changed texels, UVs and disconnected maps before saving a bake", async () => {
+  const rgb = new Uint8Array([255, 0, 0, 255]);
+  const map = new T.DataTexture(rgb, 1, 1);
+  map.colorSpace = T.SRGBColorSpace;
+  const plane = new T.PlaneGeometry();
+  const root = new T.Group().add(
+    new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial()),
+    new T.Mesh(plane, new T.MeshStandardMaterial({ map })),
+  );
+  for (const usd of [false, true]) {
+    const bytes = usd
+      ? await texturedUsdz(root)
+      : await sceneToTexturedGlb(root);
+    assert.equal(await verifyBake(root, bytes, usd), 1);
+    rgb[0] = 128;
+    await assert.rejects(verifyBake(root, bytes, usd), /PNG pixels/);
+    rgb[0] = 255;
+    const uv = plane.getAttribute("uv");
+    uv.setX(0, 0.5);
+    await assert.rejects(verifyBake(root, bytes, usd), /UV coordinates/);
+    uv.setX(0, 0);
+    // Both the GLB JSON and the stored USDZ layer are uncompressed.
+    const damaged = Buffer.from(bytes);
+    const at = damaged.indexOf(usd ? "inputs:st.connect" : "baseColorTexture");
+    assert.ok(at > 0);
+    damaged[at] = 88;
+    await assert.rejects(verifyBake(root, damaged, usd), /binding/);
+  }
 });

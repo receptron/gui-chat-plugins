@@ -23,7 +23,11 @@ export type World = {
     }[];
   };
   terrainBlocked?: number[];
-  collision?: { positions: number[]; blocked: number[] };
+  collision?: {
+    positions: number[];
+    blocked: number[];
+    sweeps?: { min: number[]; max: number[]; newEdges: number }[];
+  };
 };
 export function neighbors(w: World, i: number) {
   return [i - w.w, i + 1, i + w.w, i - 1].filter(

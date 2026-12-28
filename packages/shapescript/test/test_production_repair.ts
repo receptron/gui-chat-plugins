@@ -46,13 +46,18 @@ it("replays only tagged camera repairs and records decisions without editing ori
       await production(["production", "review", "plan.json", ...args], root),
     );
   }
-  const args = ["--repair-out", "fixed"];
+  const args = ["--repair-out", "fixed", "--handoffs"];
   const result = await review(...args);
   assert.equal(result.ok, false);
   const [fix, manual, missing, mismatch] = result.shots;
   assert.equal(fix.decision.status, "adopted");
   assert.ok(fix.decision.attempts > 0 && fix.decision.attempts <= 8);
   assert.equal(fix.report.ok, true);
+  assert.ok(
+    result.handoffs.every(
+      (task: { shotIds: string[] }) => !task.shotIds.includes("fix"),
+    ),
+  );
   assert.equal(fix.report.samples.length, 3);
   assert.equal(manual.decision.status, "skipped");
   assert.equal(missing.decision.status, "rejected");
@@ -73,7 +78,8 @@ it("replays only tagged camera repairs and records decisions without editing ori
   assert.equal((await review()).ok, false);
   assert.ok(plan.shots[0]);
   plan.shots[0].scene = "fixed/1.shape";
-  const pass = await review("--repair-out", "again");
+  const pass = await review("--repair-out", "again", "--handoffs");
+  assert.deepEqual(pass.handoffs, []);
   assert.ok(pass.ok);
   assert.equal(pass.shots[0].decision.status, "skipped");
   lesson.repair = "shell";

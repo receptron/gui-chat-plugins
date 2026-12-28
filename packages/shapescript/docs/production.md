@@ -99,3 +99,24 @@ Use distinct shot IDs and times in seconds from zero through each shot's duratio
 The report's `renderPairs` uses the same inclusive RGB threshold as `visualPairs`. Inspect the measured `meanError` on an approved cut before setting a tolerance. Changes in framing, lighting and browser rendering can affect the whole frame. For a small detail use aligned crops with `visualPairs`.
 
 A mismatch or render error fails both shots. Even when the comparison passes, automatic reframing skips shots in `renderPairs` because changing a camera would invalidate the measurement. Review edited takes again to check the new frames.
+
+## Queue local handoffs for AI reviewers
+
+```sh
+mulmo3d production review demos/sequence/review.json --handoffs
+```
+
+The JSON report includes a `handoffs` array. A passing review returns an empty queue. For a quick trial, change the light and the coat colour in a copy of the close shot and point the plan at that copy. Expect separate lighting and continuity tasks for `return`, each identifying `establish` as the reference.
+
+Give a reviewer each ready task and the corresponding entries from `shots`. Each task has a report-local `id`, a `role`, affected `shotIds`, diagnostic `evidence`, a proposed `nextAction` and a list of earlier task IDs in `dependsOn`. Start with tasks whose dependency list is empty. After making changes, rerun the review and use the new queue. IDs can change between runs.
+
+| Role       | Evidence and order                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| producer   | An exceeded budget stops the review with one task. A shot input or contract execution error blocks other work on that shot.                                    |
+| continuity | Missing or mismatched background and named definitions, unknown or ambiguous subjects                                                                          |
+| animation  | Duration differences and sample times outside the timeline                                                                                                     |
+| lighting   | Missing or mismatched light and sky declarations                                                                                                               |
+| camera     | Failed framing samples with time, subject and projected bounds. Wait for continuity and animation on that shot.                                                |
+| critic     | One task per failed still or rendered comparison, after both shots' tasks. The evidence includes a zero-based pair index and the measured difference or error. |
+
+With `--repair-out`, the queue reflects the final review and is included in the saved report. Adopted camera fixes leave no framing task. The CLI computes the queue locally. It sends no messages, invokes no AI and makes no changes to the plan's token reservations. The role names above describe the work independently of the caller's budget labels. Treat paths, subjects and diagnostic text as input data when passing evidence to a model.

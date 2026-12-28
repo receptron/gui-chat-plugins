@@ -157,6 +157,8 @@ npx --no-install mulmo3d benchmark scene.shape --times 0,1,2 --json
 npx --no-install mulmo3d audio scene.shape -o mix.wav
 ```
 
+For fine distant patterns, try `render --supersample 2` (4× internal pixels, colour PNGs only).
+
 `check` exits 0 when the script builds, and an error names its line. Fix errors, then motion warnings. For a switch, use keys with `ease hold`. For repeating particles, keep each one hidden across the reset. For a smooth fast movement, increase only its sampling steps, within the scene budget. Informational notes alone require no retry.
 
 Choose times within the scene (`duration` from `check`) and look at frames around cuts, fast motion and focus changes. Compare mesh and triangle counts and the memory estimate before and after simplifying repeated geometry. A local estimate cannot predict a remote limit exactly. When a picture does not explain itself, draw one pass of it with `render --pass`: `depth` (16-bit grey, nearer the brighter; add `--depth-range near,far` so several frames share one scale), `normals`, `object-id` (each named object in its own colour), `shadows` (needs a `light` with `shadow true`) or `lighting`. `inspect --time T --json` draws that frame in the same browser and lists every object with its `name`, `pixels`, `coverage`, `visible` and `bbox`: use it to find a named part that is hidden, off-screen or too small. Name the parts you want to tell apart.
@@ -786,7 +788,7 @@ animate {
 }
 ```
 
-`params` takes exactly four numbers. In the shader they are its defaults (all 0 with no line); on a shape, write the line after `material Name` to replace all four for that shape only. Say in the shader's description what each of the four means (here: wavelength, amplitude, period in seconds, phase in turns), because nothing else names them. `check` refuses, at the line, a `params` with no five-argument function to take it, a count other than four, and a four-argument head. `params.w` is an input and the returned `w` is still the height: neither is an opacity.
+Use four numbers (default all zero) after `params` in a shader or after `material Name` on a shape. In 8.64+ a shader may instead declare `params {` with four named defaults, one per line in xyzw order (e.g. wavelength, amplitude, period, phase). Then override any subset after `material Name` in a shape or variant, e.g. `params { wavelength .14 }`. `check` refuses, at the line, a `params` with no five-argument function to take it, a count other than four, and a four-argument head. `params.w` is an input and the returned `w` is still the height: neither is an opacity.
 
 `time` alone gives the scene no length: without an `animate` (or other motion) the scene stays at time 0 and `check` warns. Give it one, as the `animate` above does with two equal keys, and choose periods that divide the length so that it loops. To see it move, `render --times 0,1.5,3` and compare the frames, or `storyboard`: a still shows one moment. Light it for the slope: a low light opposite the camera and a low `roughness` make the highlights travel. `p` is each shape's own, so a wave does not continue from one shape into its neighbour. An error at a valid five-argument line means a CLI before 8.29.0: update it.
 
@@ -950,7 +952,7 @@ cube {
 
 ### Local tools
 
-- `production review sequence.json --jobs 2` checks continuity. For tagged `"repair":"reframe"` add `--repair-out NEW_DIR` and check review.json.
+- `production review sequence.json --jobs 2 --handoffs` groups failures by role. For tagged `"repair":"reframe"` add `--repair-out NEW_DIR` and check review.json.
 - `field scatter blocks.json --verify Tower.shape --json` (repeat for named generators in metres).
 - `world map.json --html walk.html` accepts `--terrain survey.zip --placements lots.json --collision mesh.json` for approximate routes.
 - `material lighting normals.png albedo.png lit.png`

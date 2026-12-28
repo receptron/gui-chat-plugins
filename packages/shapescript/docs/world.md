@@ -65,3 +65,21 @@ For a map with `{"map":["ST",".."]}`, save the following thin wall as `mesh.json
 Supply static obstacle faces in XYZ metres using the same coordinates as placements and the same elevation datum as the map. Leave out walkable ground. Contact counts as a collision. The walker occupies an upright box with a 0.7 m square footprint and a height of 1.85 m. The planner checks the entire linear movement between cell centres. On slopes it checks when the moving box overlaps each face, so ceilings can follow the incline. Faces are double-sided surfaces. Closed volumes have no interior test.
 
 The file can contain 1–20,000 nondegenerate triangles up to 8 MiB total. Each vertex must be within 1,000,000 m of the map origin at elevation zero. If the expanded triangle bounds cover more than 500,000 candidate cell visits in total, planning stops. Crop the mesh to the walk area or subdivide long diagonal faces. The viewer and save validation reuse the same blocked edges. Changing the triangle list invalidates the save.
+
+## Reserve clearance for a moving obstacle
+
+For the same two-by-two map, save this sliding gate as `gate.json` and run `mulmo3d world map.json --collision gate.json --html gate.html`.
+
+```json
+{
+  "sweeps": [{ "min": [1.8, 0, -3], "max": [2.2, 2, -2], "travel": [0, 0, 4] }]
+}
+```
+
+Each entry gives the lower and upper XYZ corners of a solid axis-aligned box at the start of a straight movement. The `travel` vector gives its total displacement in metres. The gate starts and ends clear of the direct path, but passes across it. The planner routes around it in three steps.
+
+The viewer shows the smallest axis-aligned box enclosing both endpoints. The planner reserves that entire solid box throughout the walk, including the empty corners of a diagonal sweep. It assumes no rotation and never waits for a gate to open. For a tighter fit, split a long diagonal motion into shorter sweeps. Supply zero travel for a stationary solid box. Contact blocks movement in both directions, including on sloped steps.
+
+A collision file accepts up to 1,024 sweeps alone or alongside up to 20,000 triangles. Both share the 8 MiB file limit and the 500,000 candidate cell budget. Each minimum must be strictly below the corresponding maximum. Both supplied corners and their translated endpoints must lie within 1,000,000 m of the map origin at elevation zero.
+
+In the JSON report, `world.collision.sweeps` lists the reserved bounds relative to the map origin in input order. Each `newEdges` counts additional undirected grid edges blocked after all triangles and earlier sweeps. The browser controls and save checks use the same blocked edges.

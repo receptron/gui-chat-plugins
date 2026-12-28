@@ -1,4 +1,4 @@
-import { Box3, Triangle, Vector3 } from "three";
+import { Box3, BoxGeometry, Triangle, Vector3 } from "three";
 import { fieldNumber } from "../shapescript/fields";
 import type { World } from "./walk";
 
@@ -58,13 +58,18 @@ export function sweepWorld(
   originZ: number,
   raw: unknown,
 ) {
-  const triangles = (raw as { triangles?: unknown })?.triangles;
+  const { triangles = [], sweeps = [] } = (raw ?? {}) as {
+    triangles?: unknown;
+    sweeps?: unknown;
+  };
+  if (!Array.isArray(sweeps) || sweeps.length > 1024)
+    throw Error("Expected up to 1024 collision sweeps");
   if (
     !Array.isArray(triangles) ||
-    !triangles.length ||
-    triangles.length > 20000
+    triangles.length > 20000 ||
+    (!triangles.length && !sweeps.length)
   )
-    throw Error("Expected 1..20000 collision triangles");
+    throw Error("Expected 1..20000 collision triangles or moving sweeps");
   const positions: number[] = [];
   const blocked = Array<number>(w.cells.length).fill(0);
   const radius = 0.35,
@@ -73,19 +78,25 @@ export function sweepWorld(
     sweep = new Box3();
   const rows = w.cells.length / w.w;
   let budget = 500000;
-  function vertex(v: unknown) {
+  function point(v: unknown, displacement = false) {
     if (!Array.isArray(v) || v.length !== 3)
       throw Error("Expected XYZ collision vertex");
     const p = new Vector3(
-      fieldNumber(v[0], "X") - originX,
+      fieldNumber(v[0], "X") - (displacement ? 0 : originX),
       fieldNumber(v[1], "Y"),
-      fieldNumber(v[2], "Z") - originZ,
+      fieldNumber(v[2], "Z") - (displacement ? 0 : originZ),
     );
-    if (p.length() > 1e6) throw Error("Collision vertex too far from map");
+    if (!displacement && p.length() > 1e6)
+      throw Error("Collision vertex too far from map");
+    return p;
+  }
+  function vertex(v: unknown) {
+    const p = point(v);
     positions.push(p.x, p.y, p.z);
     return p;
   }
-  function edge(t: Triangle, i: number, j: number, dir: number) {
+  let blockedCount = 0;
+  function edge(t: Triangle | Box3, i: number, j: number, dir: number) {
     if (((blocked[i] ?? 0) & (1 << dir)) !== 0) return;
     const y = Number(w.y[i]),
       other = Number(w.y[j]);
@@ -99,31 +110,58 @@ export function sweepWorld(
       Math.max(y, other) + height,
       Math.floor(j / w.w) * w.cell + radius,
     );
-    if (!sweep.intersectsTriangle(t)) return;
-    // A level walk fills the entire enclosing box. On a slope use it
-    // only for rejection, then check the moving box at its actual height.
-    if (
-      y !== other &&
-      !hitsSlope(
-        t,
-        new Vector3(sweep.min.x + radius, y + height / 2, sweep.min.z + radius),
-        new Vector3(dir === 1 ? w.cell : 0, other - y, dir === 2 ? w.cell : 0),
-        radius,
-        height,
+    if (t instanceof Box3) {
+      if (!sweep.intersectsBox(t)) return;
+      // Intersect the walker foot segment with the solid envelope expanded
+      // by the body. On an incline, horizontal and vertical overlap must coincide.
+      if (y !== other) {
+        const lo =
+          dir === 1
+            ? t.min.x - sweep.min.x - 2 * radius
+            : t.min.z - sweep.min.z - 2 * radius;
+        const hi = dir === 1 ? t.max.x - sweep.min.x : t.max.z - sweep.min.z;
+        const a = (t.min.y - height - y) / (other - y);
+        const b = (t.max.y - y) / (other - y);
+        if (
+          Math.max(0, lo / w.cell, Math.min(a, b)) >
+          Math.min(1, hi / w.cell, Math.max(a, b)) + 1e-12
+        )
+          return;
+      }
+    } else {
+      if (!sweep.intersectsTriangle(t)) return;
+      // A level walk fills the entire enclosing box. On a slope use it
+      // only for rejection, then check the moving box at its actual height.
+      if (
+        y !== other &&
+        !hitsSlope(
+          t,
+          new Vector3(
+            sweep.min.x + radius,
+            y + height / 2,
+            sweep.min.z + radius,
+          ),
+          new Vector3(
+            dir === 1 ? w.cell : 0,
+            other - y,
+            dir === 2 ? w.cell : 0,
+          ),
+          radius,
+          height,
+        )
       )
-    )
-      return;
+        return;
+    }
+    blockedCount++;
     // N,E,S,W match neighbors() and the walk controls.
     blocked[i] = (blocked[i] ?? 0) | (1 << dir);
     blocked[j] = (blocked[j] ?? 0) | (1 << ((dir + 2) % 4));
   }
-  for (const face of triangles) {
-    if (!Array.isArray(face) || face.length !== 3)
-      throw Error("Expected three vertices per collision triangle");
-    const t = new Triangle(vertex(face[0]), vertex(face[1]), vertex(face[2]));
-    if (t.getArea() === 0) throw Error("Degenerate collision triangle");
-    bounds.setFromPoints([t.a, t.b, t.c]).expandByScalar(radius);
-    // Visit only east/south edge starts within a step of the face.
+  function visit(t: Triangle | Box3) {
+    if (t instanceof Box3) bounds.copy(t);
+    else bounds.setFromPoints([t.a, t.b, t.c]);
+    bounds.expandByScalar(radius);
+    // Visit only east/south edge starts within a step of the obstacle.
     const x0 = Math.max(0, Math.ceil(bounds.min.x / w.cell) - 1),
       x1 = Math.min(w.w - 1, Math.floor(bounds.max.x / w.cell));
     const z0 = Math.max(0, Math.ceil(bounds.min.z / w.cell) - 1),
@@ -132,12 +170,49 @@ export function sweepWorld(
       for (let x = x0; x <= x1; x++) {
         if (--budget < 0)
           throw Error(
-            "Collision budget exceeded. Crop the mesh or split large triangles.",
+            "Collision budget exceeded. Crop the mesh or reduce large collision bounds.",
           );
         const i = z * w.w + x;
         if (x + 1 < w.w) edge(t, i, i + 1, 1);
         if (z + 1 < rows) edge(t, i, i + w.w, 2);
       }
   }
-  return { positions, blocked };
+  for (const face of triangles) {
+    if (!Array.isArray(face) || face.length !== 3)
+      throw Error("Expected three vertices per collision triangle");
+    const t = new Triangle(vertex(face[0]), vertex(face[1]), vertex(face[2]));
+    if (t.getArea() === 0) throw Error("Degenerate collision triangle");
+    visit(t);
+  }
+  const corners = sweeps.length
+    ? new BoxGeometry().toNonIndexed().getAttribute("position").array
+    : [];
+  const reports = sweeps.map((item: unknown, index: number) => {
+    if (!item || typeof item !== "object")
+      throw Error("Invalid collision sweep " + index);
+    const box = item as Record<string, unknown>;
+    const min = point(box.min),
+      max = point(box.max),
+      travel = point(box.travel, true);
+    if (min.x >= max.x || min.y >= max.y || min.z >= max.z)
+      throw Error("Expected min below max on every axis for sweep " + index);
+    const endMin = min.clone().add(travel),
+      endMax = max.clone().add(travel);
+    if (endMin.length() > 1e6 || endMax.length() > 1e6)
+      throw Error("Collision sweep ends too far from map");
+    const envelope = new Box3(min.min(endMin), max.max(endMax));
+    const before = blockedCount;
+    visit(envelope);
+    // Reuse the viewer's triangle batch. Collision uses the solid box above.
+    for (let i = 0; i < corners.length; i++) {
+      const corner = Number(corners[i]) < 0 ? min : max;
+      positions.push(corner.getComponent(i % 3));
+    }
+    return {
+      min: min.toArray(),
+      max: max.toArray(),
+      newEdges: blockedCount - before,
+    };
+  });
+  return { positions, blocked, ...(reports.length ? { sweeps: reports } : {}) };
 }
