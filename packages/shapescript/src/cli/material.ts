@@ -121,7 +121,7 @@ async function bake(
   time: number,
 ) {
   const key = hash(
-    JSON.stringify(["plane-v1", script, name, size, span, time]),
+    JSON.stringify(["plane-v2", script, name, size, span, time]),
   );
   const metadata = join(out, "manifest.json");
   const names = ["albedo.png", "normal.png", "height.png", "packed.png"];

@@ -57,12 +57,47 @@ export function restoreWalk(w: World, raw: unknown) {
   )
     throw Error("Invalid save or changed map");
   const cut = new Set(a.removed);
+  const queue = reachable(w, cut);
+  if (!queue.has(a.at)) throw Error("Saved position is unreachable");
+  return { key: w.key, at: a.at, dir: a.dir, removed: [...cut] };
+}
+
+function reachable(w: World, cut: Set<string>) {
   const queue = new Set([w.start]);
   for (const i of queue)
     for (const j of neighbors(w, i)) {
       const id = w.trees[j];
       if (!id || cut.has(id)) queue.add(j);
     }
-  if (!queue.has(a.at)) throw Error("Saved position is unreachable");
-  return { key: w.key, at: a.at, dir: a.dir, removed: [...cut] };
+  return queue;
+}
+
+function reachableTrees(w: World, removed: string[]) {
+  const visited = reachable(w, new Set(removed));
+  return new Set(Array.from(visited, (i) => w.trees[i]));
+}
+
+export function migrateWalk(previous: World, world: World, raw: unknown) {
+  const old = restoreWalk(previous, raw);
+  const original = reachableTrees(previous, old.removed);
+  if (!old.removed.every((id) => original.has(id)))
+    throw Error("Saved tree cut is unreachable on the original map");
+  const col = old.at % previous.w;
+  const row = Math.floor(old.at / previous.w);
+  const at = row * world.w + col;
+  if (col >= world.w || at >= world.cells.length)
+    throw Error("Saved position is outside the new map");
+
+  // A cut can only be made from an accessible neighbour. Ignore trees
+  // separated from the new start by obstacles or newly grown trees.
+  const available = reachableTrees(world, old.removed);
+  const removed = old.removed.filter((id) => available.has(id));
+  const dropped = old.removed.filter((id) => !available.has(id));
+  const save = restoreWalk(world, {
+    key: world.key,
+    at,
+    dir: old.dir,
+    removed,
+  });
+  return { save, migration: { from: old.key, dropped } };
 }

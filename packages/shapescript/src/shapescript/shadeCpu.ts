@@ -30,7 +30,8 @@ const ops: Record<string, Op> = {
   radians: (x) => (x * Math.PI) / 180,
   degrees: (x) => (x * 180) / Math.PI,
   pow: Math.pow,
-  mod: (a, b) => a - b * Math.floor(a / b),
+  // Round before floor, or e.g. 1 / float(0.1) wraps one period too late.
+  mod: (a, b) => a - b * Math.floor(Math.fround(a / b)),
   min: (a, b) => Math.min(a, b),
   max: (a, b) => Math.max(a, b),
   step: (edge, x) => (x < edge ? 0 : 1),
@@ -108,8 +109,10 @@ function compile(source: string) {
   function expression(level = 0): number[] {
     let value: number[];
     const token = take();
-    if (token === "-") value = call("-", [[0], expression(3)]);
-    else if (token === "(") {
+    if (token === "-") {
+      const operand = expression(3);
+      value = vector(operand.length, (i) => -(operand[i] ?? 0));
+    } else if (token === "(") {
       value = expression();
       expect(")");
     } else if (eat("(")) {
@@ -174,8 +177,10 @@ function compile(source: string) {
     }
     const finite = (i: number, fallback = 0) =>
       Number.isFinite(result[i]) ? Number(result[i]) : fallback;
+    // Match GLSL_CLAMP in glslMaterial: positive infinity saturates, NaN is black.
+    const rgb = (x = 0) => (x > 0 ? Math.min(x, 1) : 0);
     return {
-      color: [unit(finite(0)), unit(finite(1)), unit(finite(2))],
+      color: [rgb(result[0]), rgb(result[1]), rgb(result[2])],
       height: finite(3),
       ...(result.length === 10
         ? {

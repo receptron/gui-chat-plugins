@@ -13,6 +13,18 @@ Set cell spacing in metres (3–10), step limit (0–1), and rise per row toward
 
 This is a grid simulation and schematic Three.js viewer. It uses cell occupancy and height differences. It does not infer collision hulls from arbitrary imported meshes, model a continuous walker, or stream tiles.
 
+## Resume after regenerating a map
+
+Keep the original map JSON and the downloaded save. To carry progress to a revised map, run
+
+```sh
+mulmo3d world new-map.json --state trail-save.json --migrate old-map.json --html resumed.html > migration.json
+```
+
+The planner applies the same optional terrain, placements and collision files to both maps. The old map must reproduce the saved layout key. Both maps must share the same origin and cell spacing. The CLI checks the original position and tree cuts, then preserves the facing direction and the original column and row even if the width changes. It plans a fresh route and rejects a position outside the new map or unreachable from the new start.
+
+Only felled trees that still exist at reachable coordinates carry over. Check `migration.dropped` in the JSON report for skipped IDs. Open `resumed.html` and use 保存 to download the updated save, or extract the report’s `save` object. Future restores on the revised map use that save with `--state` alone. Ordinary restores and the browser’s 読込 button still require an exact match.
+
 ## Plan around generated parts on a survey
 
 Save this small street corner as `corner.json`. The `origin` is the centre of the first cell in XZ metres and defaults to `[0, 0]`.
