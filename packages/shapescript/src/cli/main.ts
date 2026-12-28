@@ -1325,6 +1325,11 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "volume-slice") {
+        const { runVolumeSlice } = await import("./volumeSlice");
+        await runVolumeSlice(argv.slice(1), deps.cwd, deps.stdout);
+        return 0;
+      }
       if (word === "bake") {
         const { runBake } = await import("./bake-glb");
         deps.stdout((await runBake(argv.slice(1), deps.cwd)) + "\n");

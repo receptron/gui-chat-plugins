@@ -11,6 +11,7 @@ import { loadTerrainZip } from "../shapescript/terrainZip";
 import { MAX_GLB_BYTES } from "../shapescript/glb";
 import type { Survey } from "../shapescript/survey";
 import { sweepWorld } from "./worldCollision";
+import { terrainEdges } from "./worldTerrain";
 import { occupy } from "./worldFootprints";
 
 export function planWorld(
@@ -120,6 +121,10 @@ export function planWorld(
     trees: {},
     path: [],
   };
+  if (survey) {
+    const blocked = terrainEdges(world, survey, x, z);
+    if (blocked.some(Boolean)) world.terrainBlocked = blocked;
+  }
   if (collision !== undefined)
     world.collision = sweepWorld(world, x, z, collision);
   world.key = createHash("sha256")
@@ -134,6 +139,7 @@ export function planWorld(
         step,
         y,
         ...(x || z ? [x, z] : []),
+        ...(world.terrainBlocked ? [world.terrainBlocked] : []),
         ...(world.collision ? [world.collision] : []),
       ]),
     )

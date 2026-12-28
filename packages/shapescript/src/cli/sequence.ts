@@ -7,15 +7,17 @@ import {
   lstat,
   realpath,
   mkdir,
+  mkdtemp,
   rm,
   writeFile,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, isDeepStrictEqual } from "node:util";
 import { UsageError } from "./args";
 import { parseShapeScript } from "../shapescript/parser";
-import { picture } from "./materialImage";
+import { picture, type Picture } from "./materialImage";
 import type { ContractReport } from "./contract";
 
 function record(x: unknown, keys: string[]): Record<string, unknown> {
@@ -51,6 +53,7 @@ function parse(raw: unknown) {
     "lessons",
     "shots",
     "visualPairs",
+    "renderPairs",
   ]);
   const locks = optional(plan.locks).map(label);
   for (const key of locks)
@@ -97,14 +100,7 @@ function parse(raw: unknown) {
     used: roles.reduce((a, b) => a + b.used, 0),
     reserved: roles.reduce((a, b) => a + b.reserve, 0),
   };
-  const visualPairs = optional(plan.visualPairs).map((v) => {
-    const pair = record(v, [
-      "from",
-      "to",
-      "reference",
-      "candidate",
-      "maxMeanError",
-    ]);
+  function endpoints(pair: Record<string, unknown>) {
     const from = label(pair.from),
       to = label(pair.to);
     if (from === to || !ids.has(from) || !ids.has(to))
@@ -117,15 +113,34 @@ function parse(raw: unknown) {
       limit > 1
     )
       throw new UsageError("Expected maxMeanError between 0 and 1");
+    return { from, to, maxMeanError: limit };
+  }
+  const keys = ["from", "to", "maxMeanError"];
+  const visualPairs = optional(plan.visualPairs).map((v) => {
+    const pair = record(v, [...keys, "reference", "candidate"]);
     return {
-      from,
-      to,
+      ...endpoints(pair),
       reference: label(pair.reference),
       candidate: label(pair.candidate),
-      maxMeanError: limit,
     };
   });
-  return { shots, locks, budget, visualPairs };
+  function seconds(x: unknown) {
+    if (typeof x !== "number" || !Number.isFinite(x) || x < 0)
+      throw new UsageError("Expected non-negative render time in seconds");
+    return x;
+  }
+  const renderPairs = items(
+    plan.renderPairs === undefined ? [] : plan.renderPairs,
+    8,
+  ).map((v) => {
+    const pair = record(v, [...keys, "fromTime", "toTime"]);
+    return {
+      ...endpoints(pair),
+      fromTime: seconds(pair.fromTime),
+      toTime: seconds(pair.toTime),
+    };
+  });
+  return { shots, locks, budget, visualPairs, renderPairs };
 }
 
 async function input(root: string, file: string, ext: string) {
@@ -164,11 +179,20 @@ async function compareStills(
     remaining -= pixels;
     return picture(bytes);
   }
+  return comparePairs(pairs, async (pair) => [
+    await load(pair.reference),
+    await load(pair.candidate),
+  ]);
+}
+
+async function comparePairs<T extends { maxMeanError: number }>(
+  pairs: T[],
+  load: (pair: T) => Promise<[Picture, Picture]>,
+) {
   const results = [];
   for (const pair of pairs) {
     try {
-      const a = await load(pair.reference),
-        b = await load(pair.candidate);
+      const [a, b] = await load(pair);
       if (a.width !== b.width || a.height !== b.height)
         throw Error("Use stills with matching dimensions");
       let sum = 0;
@@ -193,7 +217,7 @@ async function compareStills(
   return results;
 }
 
-function runChild<T>(root: string, args: string[]): Promise<T> {
+function childArgs(args: string[]) {
   const entry = import.meta.url.endsWith(".ts")
     ? [
         "--import",
@@ -201,16 +225,22 @@ function runChild<T>(root: string, args: string[]): Promise<T> {
         fileURLToPath(new URL("./main.ts", import.meta.url)),
       ]
     : [fileURLToPath(import.meta.url)];
+  return [...entry, ...args];
+}
+function limits(cwd: string) {
+  return {
+    cwd,
+    timeout: 60000,
+    killSignal: "SIGKILL" as const,
+    maxBuffer: 1024 * 1024,
+  };
+}
+function runChild<T>(root: string, args: string[]): Promise<T> {
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      [...entry, ...args],
-      {
-        cwd: root,
-        timeout: 60000,
-        killSignal: "SIGKILL",
-        maxBuffer: 1024 * 1024,
-      },
+      childArgs(args),
+      limits(root),
       (error, stdout) => {
         try {
           if (error && error.code !== 1) throw error;
@@ -222,6 +252,75 @@ function runChild<T>(root: string, args: string[]): Promise<T> {
         }
       },
     );
+  });
+}
+
+function renderChild(root: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, childArgs(args), limits(root), (error) => {
+      if (error) reject(Error(error.message.slice(0, 1024)));
+      else resolve();
+    });
+  });
+}
+
+async function compareRenders(
+  root: string,
+  pairs: ReturnType<typeof parse>["renderPairs"],
+  shots: { id: string; scene: string; report: ContractReport | null }[],
+  render: typeof renderChild,
+) {
+  function endpoint(id: string, time: number) {
+    const row = shots.find((s) => s.id === id);
+    if (!row?.report) throw Error("No reviewed scene for " + id);
+    if (time > row.report.duration + 1e-6)
+      throw Error("Render time exceeds duration for " + id);
+    return { scene: row.scene, sha256: row.report.sourceSha256, time };
+  }
+  return comparePairs(pairs, async (pair) => {
+    const from = endpoint(pair.from, pair.fromTime),
+      to = endpoint(pair.to, pair.toTime);
+    const dir = await mkdtemp(join(tmpdir(), "mulmo3d-cut-"));
+    async function frame(point: ReturnType<typeof endpoint>, name: string) {
+      // Give render exactly the bytes reviewed by contract, even if an editor
+      // saves another take while the browser starts.
+      const script = await readFile(
+        await input(root, point.scene, ".shape"),
+        "utf8",
+      );
+      if (digest(script) !== point.sha256)
+        throw Error("Scene changed during review");
+      const scene = join(dir, name + ".shape"),
+        png = name + ".png";
+      await writeFile(scene, script, { flag: "wx" });
+      await render(root, [
+        "render",
+        scene,
+        "--time",
+        String(point.time),
+        "--width",
+        "640",
+        "--height",
+        "360",
+        "-o",
+        join(dir, png),
+      ]);
+      const bytes = await readFile(
+        await input(await realpath(dir), png, ".png"),
+      );
+      if (
+        bytes.length < 24 ||
+        bytes.readUInt32BE(16) !== 640 ||
+        bytes.readUInt32BE(20) !== 360
+      )
+        throw Error("Expected a 640×360 render");
+      return picture(bytes);
+    }
+    try {
+      return [await frame(from, "from"), await frame(to, "to")];
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 }
 
@@ -260,6 +359,7 @@ export async function reviewSequence(
   argv: readonly string[],
   cwd: string,
   checked: (file: string) => string,
+  render = renderChild,
 ) {
   const { values, positionals } = parseArgs({
     args: argv.slice(2),
@@ -280,7 +380,7 @@ export async function reviewSequence(
     );
   const root = await realpath(cwd);
   const plan = await input(root, checked(file), ".json");
-  const { budget, locks, shots, visualPairs } = parse(
+  const { budget, locks, shots, visualPairs, renderPairs } = parse(
     JSON.parse(await readFile(plan, "utf8")),
   );
   if (budget.used + budget.reserved > budget.limit)
@@ -344,11 +444,17 @@ export async function reviewSequence(
     }
   }
   const comparisons = await compareStills(root, visualPairs);
-  for (const [index, pair] of comparisons.entries()) {
-    if (pair.ok) continue;
-    for (const row of results) {
-      if (row.id === pair.from || row.id === pair.to)
-        row.issues.push("Visual continuity failed for pair " + (index + 1));
+  const renders = await compareRenders(root, renderPairs, results, render);
+  for (const [kind, pairs] of [
+    ["Visual", comparisons],
+    ["Rendered", renders],
+  ] as const) {
+    for (const [index, pair] of pairs.entries()) {
+      if (pair.ok) continue;
+      for (const row of results) {
+        if (row.id === pair.from || row.id === pair.to)
+          row.issues.push(kind + " continuity failed for pair " + (index + 1));
+      }
     }
   }
   // Resolve continuity against the original sequence first. A camera edit
@@ -370,6 +476,13 @@ export async function reviewSequence(
               : before.ok
                 ? "Already passes"
                 : "No matching repair",
+        };
+        continue;
+      }
+      if (renderPairs.some((p) => p.from === row.id || p.to === row.id)) {
+        row.decision = {
+          status: "skipped",
+          reason: "Camera changes require a new rendered comparison",
         };
         continue;
       }
@@ -430,6 +543,7 @@ export async function reviewSequence(
     budget,
     jobs: parallel,
     shots: results,
+    renderPairs: renders.length ? renders : undefined,
     visualPairs: comparisons.length ? comparisons : undefined,
   });
   if (out)

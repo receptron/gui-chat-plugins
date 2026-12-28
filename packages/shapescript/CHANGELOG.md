@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.62.0
+
+Inspect cloud slices and CPU shader values, render shot pairs during local review and check paths between terrain samples with continuous static mesh clearance.
+
 ## 8.61.0
 
 Scale interactive tile texture budgets by device. Check multiple building generators, trace terrain routes around generated footprints and optionally reframe shots during local production review.

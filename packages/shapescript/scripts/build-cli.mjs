@@ -51,22 +51,36 @@ const page = await build({
 const [script] = page.outputFiles;
 if (!script) throw new Error("the page was not bundled");
 
-const command = await build({
+const slice = await build({
   ...shared,
-  entryPoints: ["src/cli/main.ts"],
-  format: "esm",
-  platform: "node",
-  target: "node22",
-  define: { __MULMO_PAGE__: JSON.stringify(script.text) },
+  entryPoints: ["src/cli/volumeSlicePage.ts"],
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  define: { "process.env.NODE_ENV": '"production"' },
 });
-const [code] = command.outputFiles;
-if (!code) throw new Error("the command was not bundled");
+const sliceScript = slice.outputFiles[0];
+if (!sliceScript) throw new Error("the slice page was not bundled");
 
 const isLicence = (name) => /^(licen[cs]e|copying|notice)/i.test(name);
 const licencesIn = (dir) =>
   readdirSync(dir, { withFileTypes: true })
     .filter((each) => each.isFile() && isLicence(each.name))
     .map((each) => join(dir, each.name));
+
+const command = await build({
+  ...shared,
+  entryPoints: ["src/cli/main.ts"],
+  format: "esm",
+  platform: "node",
+  target: "node22",
+  define: {
+    __MULMO_PAGE__: JSON.stringify(script.text),
+    __SLICE_PAGE__: JSON.stringify(notices([slice]) + "\n" + sliceScript.text),
+  },
+});
+const [code] = command.outputFiles;
+if (!code) throw new Error("the command was not bundled");
 
 /** The package a bundled file belongs to, with the licence files between the
  *  file and the package's own directory (a font's, a sample's). */
@@ -87,10 +101,10 @@ function ownerOf(file) {
 }
 
 /** Every package in the two bundles, by name and version. */
-function bundledPackages() {
+function bundledPackages(builds) {
   const packages = new Map();
   const inputs = new Set(
-    [page, command].flatMap((each) => Object.keys(each.metafile.inputs)),
+    builds.flatMap((each) => Object.keys(each.metafile.inputs)),
   );
   for (const input of inputs) {
     const file = resolve(root, input);
@@ -107,8 +121,8 @@ function bundledPackages() {
   return [...packages.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function notices() {
-  const parts = bundledPackages().map((each) => {
+function notices(builds = [page, command, slice]) {
+  const parts = bundledPackages(builds).map((each) => {
     // A package published without the file (gui-chat-protocol) is named
     // with the licence it declares; one that declares none stops the build.
     if (!each.files.size && !each.license)

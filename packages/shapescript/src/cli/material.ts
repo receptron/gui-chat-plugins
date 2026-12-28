@@ -346,6 +346,7 @@ export async function material(argv: readonly string[], cwd: string) {
       value.startsWith("-") ||
       flags.has(flag) ||
       op === "compare" ||
+      (op === "probe" && flag !== "--name") ||
       !(
         op === "bake"
           ? ["--size", "--span", "--time", "--name", "--output"]
@@ -364,6 +365,81 @@ export async function material(argv: readonly string[], cwd: string) {
         "material lighting expects normals.png albedo.png and 1–6 lit PNGs",
       );
     return JSON.stringify(await lighting(positional, png), null, 2);
+  }
+  if (op === "probe") {
+    if (!first || !second || positional.length !== 2)
+      throw new UsageError(MATERIAL_HELP);
+    const m = preset(
+      (await input(first, 2 * 1024 * 1024)).toString("utf8"),
+      flags.get("--name"),
+    );
+    const samples: unknown = JSON.parse(
+      (await input(second, 65536)).toString("utf8"),
+    );
+    if (!Array.isArray(samples) || !samples.length || samples.length > 256)
+      throw Error("Expected 1..256 samples");
+    const rows = samples.map((s: unknown, index) => {
+      const fail = () => {
+        throw Error(
+          "Invalid shader sample " +
+            index +
+            " (expected p, optional n, time, params, layer)",
+        );
+      };
+      if (
+        !s ||
+        typeof s !== "object" ||
+        Array.isArray(s) ||
+        Object.keys(s).some(
+          (k) => !["p", "n", "time", "params", "layer"].includes(k),
+        )
+      )
+        return fail();
+      const {
+        p,
+        n = [0, 0, 1],
+        time = 0,
+        params = m.params ?? [0, 0, 0, 0],
+        layer = 0,
+      } = s as Record<string, unknown>;
+      const finite = (v: unknown): v is number =>
+        typeof v === "number" && Number.isFinite(Math.fround(v));
+      const vector = (v: unknown, len: number): v is number[] =>
+        Array.isArray(v) && v.length === len && v.every(finite);
+      if (
+        !vector(p, 3) ||
+        !vector(n, 3) ||
+        !Math.hypot(...n) ||
+        !vector(params, 4) ||
+        !finite(time) ||
+        !finite(layer) ||
+        layer < 0 ||
+        layer > 1
+      )
+        return fail();
+      const trace: Record<string, readonly number[]> = {};
+      const normal = n.map((x) => x / Math.hypot(...n));
+      const output = evaluateShade(
+        m.glsl,
+        p,
+        normal,
+        m.color ?? [1, 1, 1],
+        params,
+        time,
+        m.stock,
+        trace,
+        layer,
+      );
+      const nonFinite = Object.keys(trace).filter((k) =>
+        trace[k]?.some((x) => !Number.isFinite(x)),
+      );
+      return { p, normal, time, params, layer, trace, nonFinite, output };
+    });
+    return JSON.stringify(
+      { evaluator: "cpu", shader: m.glsl, samples: rows },
+      null,
+      2,
+    );
   }
   if (!first || positional.length !== (op === "compare" ? 2 : 1))
     throw new UsageError(MATERIAL_HELP);
