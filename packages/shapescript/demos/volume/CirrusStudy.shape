@@ -6,20 +6,21 @@ export define FeatherCirrus volume {
  color #ffe2dc
  anisotropy .55
  quality high
- wind .5 .02 .08
- duration 12
+ wind 0 0 0
+ duration 8
  glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
-   vec3 q = uvw - .5;
+   float a = .7853981634 * time;
+   vec3 q = uvw - .5 - vec3(.095*sin(a),.055*cos(a+uvw.x*6.0),.04*sin(a));
    float sweep = q.y - .48*q.x - .22*q.x*q.x;
    float u = q.x + .45*sweep;
-   float v = sweep - .021*sin(13.0*u + seed);
+   float v = sweep - .021*sin(13.0*u + seed - a);
    float band = floor(v*4.0+.5);
    float y = v - band/4.0;
    float x = u - .105*sin(5.0*band+seed) + .15*band*band*.22;
    float tip = (y - .018*sin(seed+u*18.0+band*6.8) - params.y*exp(-53.0*(x-.18)*(x-.18))) / (.68 + 1.6*smoothstep(-.13,.28,x));
    float envelope = 1.0-smoothstep(.3,1.0,length(vec3(x*2.85,tip*9.0,q.z*5.5)));
    vec3 loc = vec3(x*.41+band,tip-.018*sin(x*22.0+band),q.z*.042) * size.y / max(params.x,.01) + seed;
-   vec3 curve = loc + .40*curlNoise(loc*1.7);
+   vec3 curve = loc + .40*curlNoise(loc*1.7 + vec3(.13*cos(a),.19*sin(a),.0));
    float plumes = fbm(curve * vec3(1.6,3.65,1.0));
    float fibres = ridgeNoise(curve * vec3(2.0,13.0,1.0));
    float veil = smoothstep(params.z,.87,.58*plumes+.42*fibres);

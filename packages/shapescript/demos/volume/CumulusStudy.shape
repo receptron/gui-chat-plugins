@@ -5,13 +5,14 @@ export define SunlitCumulus volume {
  density .1
  anisotropy .67
  quality high
- wind .27 0 .06
- duration 12
+ wind 0 0 0
+ duration 8
  glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
-   vec3 q = uvw - .5;
-   vec3 loc = p * (params.x / size.x) + seed * .73;
+   float a = .7853981634 * time;
+   vec3 q = uvw - .5 - vec3(.067*sin(a),.026*sin(a-.9),.045*cos(a));
+   vec3 loc = q * size * (params.x / size.x) + seed * .73 + vec3(.18*cos(a),-.23*sin(a),.18*sin(a));
    vec3 warp = q + .065 * curlNoise(loc);
-   float cap = length((warp - vec3(.04,.09,0.0)) * vec3(4.6,3.3,3.8));
+   float cap = length((warp - vec3(.04,.085-.088*cos(a),0.0)) * vec3(4.6,3.35+.48*cos(a),3.8));
    float left = length((warp + vec3(.18,.085,.02)) * vec3(5.0,4.4,4.1));
    float right = length((warp - vec3(.235,-.11,.02)) * vec3(6.2,5.6,5.3));
    float foot = length((warp + vec3(0.0,.22,0.0)) * vec3(2.6,7.2,3.7));
