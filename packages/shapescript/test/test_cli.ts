@@ -1212,3 +1212,53 @@ describe("mulmo3d movie", () => {
     assert.equal(readFileSync(path.join(dir, "out.mp4")).length, 8 * 1024);
   });
 });
+
+describe("mulmo3d impostor bake", () => {
+  it("bakes without a browser and forwards the same binary to render and movie", async () => {
+    const source = scene(`${OFF}
+impostor {
+  views 2
+  resolution 16
+  cube
+}`);
+    const bake = ["impostor", "bake", source, "-o", "scene.imp"];
+    const result = await cli(bake);
+    assert.equal(result.code, 0, result.err);
+    const bytes = readFileSync(path.join(dir, "scene.imp"));
+    assert.equal(bytes.subarray(0, 8).toString(), "M3DIMP01");
+    assert.match((await cli(bake)).err, /already exists/);
+    const asked: Parameters<WithFrames>[0][] = [];
+    for (const [command, file] of [
+      ["render", "picture.png"],
+      ["movie", "film.mp4"],
+    ] as const) {
+      const done = await cli(
+        [command, source, "--impostors", "scene.imp", "-o", file],
+        { frames: fakeFrames(asked), spawn: fakeFfmpeg().spawn },
+      );
+      assert.equal(done.code, 0, done.err);
+    }
+    assert.equal(asked.length, 2);
+    for (const job of asked) assert.deepEqual(job.impostors, bytes);
+  });
+  it("rejects invalid commands, empty scenes and short caches before opening a browser", async () => {
+    const source = scene("cube");
+    for (const argv of [
+      ["impostor", source, "-o", "s.imp"],
+      ["impostor", "bake", source, "-o", "s.png"],
+      ["check", source, "--impostors", "s.imp"],
+    ]) {
+      assert.equal((await cli(argv)).code, 2);
+    }
+    assert.match(
+      (await cli(["impostor", "bake", source, "-o", "s.imp"])).err,
+      /No enabled impostors/,
+    );
+    scene("broken", "s.imp");
+    assert.match(
+      (await cli(["render", source, "-o", "s.png", "--impostors", "s.imp"]))
+        .err,
+      /Invalid --impostors/,
+    );
+  });
+});

@@ -1,0 +1,173 @@
+// The orchard lane. The close oaks retain individual leaves, while distant
+// trees switch by projected diameter. Calibrate this oak with
+// node scripts/calibrate-impostor.mjs -o oak.html
+sky {
+ sun -.46 .29 -.83
+ horizon 1 .74 .43
+ mid .43 .7 .88
+ midHeight .32
+ zenith .16 .35 .7
+}
+camera {
+ ease smooth
+ key 0 position .63 2.4 15 target -.8 2.45 -13 fov .245
+ key 5 position -.84 2.06 -1 target .25 2.78 -21 fov .245
+ key 10 position .72 3.74 -16 target -1.5 2.43 -35 fov .245
+}
+light { color .68 .82 1 .74 }
+light {
+ position -24 29 12
+ target 0 0 -11
+ spread .47
+ penumbra .23
+ color 1 .82 .53 2.35
+ shadow true
+}
+postprocess {
+ tone aces
+ exposure .78
+ samples 4
+ fog .012
+ fogColor .81 .76 .55
+ vignette .14
+}
+define box(x y z w h d) {
+ cube {
+  position x y z
+  size w h d
+ }
+}
+// Far blue hills and two banks of ochre meadow.
+detail 24
+for i in -5 to 5 {
+ sphere {
+  color .082 .16 .21
+  position i*16 -6 -76
+  size 44 (22+8*sin(i*2.74)) 29
+ }
+ sphere {
+  color .14 .22 .103
+  position i*11 -5 -53
+  size 25 (15+5*cos(i*2.2)) 24
+ }
+}
+color .21 .28 .052
+box(0 -.16 -14 102 .3 94)
+color .54 .35 .145
+box(0 -.031 -9 3.28 .065 58)
+color .71 .51 .26
+for side in (-1 1) {
+ box(side*.88 .005 -9 .51 .009 58)
+}
+// Post and rail fencing traces the edge of the road.
+for side in (-1 1) {
+ for i in -10 to 4 {
+  color .23 .105 .039
+  box(side*2.3 .51 i*3 .145 1.08 .15)
+  color .52 .32 .14
+  box(side*2.3 1.055 i*3 .157 .032 .165)
+ }
+ for y in (.36 .83) {
+  color .37 .198 .082
+  box(side*2.2 y -9 .087 .115 42)
+ }
+}
+// One prototype, many placements across both sides of the lane.
+scatter {
+ count 530
+ minSpacing 3.7
+ seed 87
+ turn 1
+ size .8 1.35
+ slope .05
+ surface {
+  for side in (-1 1) {
+   box(side*13 -.02 -15 17 .04 51)
+  }
+ }
+ impostor {
+  pixels 90
+  resolution 96
+  views 9
+  tree {
+   type oak
+   height 5
+   seed 37
+   color .21 .38 .047
+  }
+ }
+}
+// A low strip of wildflowers between the wheel ruts and the fence.
+grass {
+ position 0 0 -4
+ size .84 39
+ height .13
+ color .28 .34 .047
+ seed 19
+ count 3600
+ wind .16
+ duration 10
+}
+detail 6
+scatter {
+ count 2600
+ seed 173
+ slope .04
+ size .55 1.4
+ surface {
+  for side in (-1 1) {
+   box(side*2.78 -.03 -6 1.92 .06 44)
+  }
+ }
+ cylinder {
+  position 0 .105 0
+  size .013 .23 .013
+  color .2 .33 .037
+ }
+ sphere {
+  position 0 .23 0
+  size .087 .059 .083
+  color 1 .62 .06
+ }
+}
+// A red cider barn at the end of the lane.
+group {
+ position -1.5 0 -35
+ orientation 0 .09 0
+ color .49 .062 .025
+ box(0 2 0 8 4 6)
+ extrude {
+  position 0 4 0
+  size 8 1.86 5.98
+  path {
+   point -.5 0
+   point .5 0
+   point 0 1
+   point -.5 0
+  }
+ }
+ for side in (-1 1) {
+  group {
+   position side*2 4.93 0
+   orientation (side * .14) 0 0
+   color .09 .12 .13
+   box(0 0 0 4.9 .2 6.7)
+  }
+  color .9 .74 .48
+  box(side*1.55 1.64 3.04 .16 3.28 .13)
+  group {
+   position side*.77 1.57 3.18
+   orientation (side * .14) 0 0
+   box(0 0 0 .105 3.32 .08)
+  }
+ }
+ color .28 .044 .02
+ box(0 1.57 3.02 3 3.14 .07)
+ color .9 .74 .48
+ box(0 3.3 3.04 3.3 .16 .13)
+ box(0 1.57 3.07 .13 3.14 .13)
+ box(0 3.92 3.05 8 .16 .14)
+ box(0 4.68 3 .93 .88 .09)
+ color .03 .065 .074
+ box(0 4.68 3.06 .7 .65 .08)
+}

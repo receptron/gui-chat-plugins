@@ -34,6 +34,11 @@ const materialScatter = (block: string) =>
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export function partNeeds(block: string): string | undefined {
   if (
+    /\bimpostor\s*\{/i.test(block) ||
+    /\btree\s*\{[^}]*\b(age|season|pruning)\s/i.test(block)
+  )
+    return "Impostors and seasonal trees require Mulmo3D 8.57.0+. Update the CLI or reload the current View.";
+  if (
     /\b(?:surface|grass|terrain|snowfield)\s*\{/i.test(block) &&
     /\bsimulation\s+(?:tracks|waves)\b/i.test(block)
   )

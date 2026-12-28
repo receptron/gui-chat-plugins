@@ -1644,6 +1644,7 @@ export interface TextNode {
 }
 
 export interface LodNode {
+  impostor?: Partial<Record<"pixels" | "resolution" | "views", Expression>>;
   pixels?: boolean;
   type: "lod";
   line: number;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.0
+
+View r58 draws multi-view impostors. Describe the new syntax and report compatible engine versions for shared parts. Reuse generated atlases in a bounded browser-local cache across imported scenes.
+
 ## 0.42.0
 
 View r57 supports reusable wave and track surfaces. Document contact controls and report the minimum engine version on retrieval.

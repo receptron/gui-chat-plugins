@@ -165,7 +165,8 @@ function plainMaterial(material: THREE.Material | THREE.Material[]): boolean {
     material.colorWrite &&
     !material.alphaHash &&
     !material.alphaToCoverage &&
-    (windBatch(material) !== undefined ||
+    (material.userData.impostor === true ||
+      windBatch(material) !== undefined ||
       (!Object.hasOwn(material, "onBeforeCompile") &&
         !Object.hasOwn(material, "customProgramCacheKey")))
   );
@@ -224,7 +225,8 @@ function batchable(object: THREE.Object3D): object is THREE.Mesh {
     ((object.customDepthMaterial === undefined &&
       object.customDistanceMaterial === undefined) ||
       (!Array.isArray(object.material) &&
-        windBatch(object.material) !== undefined)) &&
+        (object.material.userData.impostor === true ||
+          windBatch(object.material) !== undefined))) &&
     plainGeometry(object.geometry) &&
     plainMaterial(object.material) &&
     instanceable(object.matrixWorld)
@@ -265,7 +267,11 @@ function runsOf(
     const materials = [mesh.material]
       .flat()
       .map((material) =>
-        idOf(windBatch(material)?.prototype ?? sharer.material(material)),
+        idOf(
+          material.userData.impostor === true
+            ? material
+            : (windBatch(material)?.prototype ?? sharer.material(material)),
+        ),
       );
     const key = `${levels.has(mesh)}/${idOf(shape)}/${materials.join(",")}/${mesh.castShadow}/${mesh.receiveShadow}/${mesh.frustumCulled}`;
     const run = runs.get(key);
@@ -324,6 +330,10 @@ function instancesOf(run: readonly THREE.Mesh[]): THREE.InstancedMesh {
   // What the renderer leaves out of sight by, and a ray is tried against.
   drawn.computeBoundingBox();
   drawn.computeBoundingSphere();
+  if (!Array.isArray(first.material) && first.material.userData.impostor) {
+    drawn.customDepthMaterial = first.customDepthMaterial;
+    drawn.customDistanceMaterial = first.customDistanceMaterial;
+  }
   if (wind && drawn.boundingSphere) {
     drawn.customDepthMaterial = first.customDepthMaterial;
     drawn.customDistanceMaterial = first.customDistanceMaterial;

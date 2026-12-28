@@ -255,6 +255,7 @@ export function createScatterWind(
       const local = prototype[i];
       if (!local) throw Error("Wind needs a static scatter prototype");
       let apply = wrappers[i++];
+      if (!Array.isArray(o.material) && o.material.userData.impostor) return;
       if (!apply) {
         const e = local.elements;
         const inverse = local.clone().invert();

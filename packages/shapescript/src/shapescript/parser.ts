@@ -1846,11 +1846,20 @@ export class Parser {
             first.line,
             first.column,
           );
-        const staticShape = (child: SceneNode): boolean => {
+        const staticShape = (child: SceneNode, inside = false): boolean => {
           switch (child.type) {
+            case "nature":
+              return (
+                inside &&
+                child.kind === "tree" &&
+                !child.fields.some((f) => f.name === "wind")
+              );
             case "lod":
+              return child.children.every((c) =>
+                staticShape(c, !!child.impostor),
+              );
             case "group":
-              return child.children.every(staticShape);
+              return child.children.every((c) => staticShape(c, inside));
             case "shape":
               return !child.children?.length;
             case "mesh":
@@ -1864,7 +1873,10 @@ export class Parser {
               return false;
           }
         };
-        if (!scatter.children.length || !scatter.children.every(staticShape))
+        if (
+          !scatter.children.length ||
+          !scatter.children.every((c) => staticShape(c))
+        )
           throw new ParseError(
             "Material scatter needs a static prototype made of primitives, tubes or indexed meshes",
             first.line,
@@ -5079,6 +5091,39 @@ export class Parser {
   }
 
   /** Camera-distance alternatives, each scoped like a group. */
+  private parseImpostor(): LodNode {
+    const { line } = this.advance();
+    this.expect(TokenType.LBRACE);
+    this.skipNewlines();
+    const impostor: NonNullable<LodNode["impostor"]> = {};
+    while (true) {
+      const token = this.current();
+      const name = (["pixels", "resolution", "views"] as const).find((n) =>
+        this.isWord(token, n),
+      );
+      if (!name) break;
+      if (impostor[name])
+        throw new ParseError(
+          "Duplicate impostor " + name,
+          token.line,
+          token.column,
+        );
+      this.advance();
+      impostor[name] = this.parseExpression();
+      this.skipNewlines();
+    }
+    const children = this.parseBlockContents();
+    this.expect(TokenType.RBRACE);
+    return {
+      type: "lod",
+      line,
+      pixels: true,
+      impostor,
+      distances: [],
+      children: [{ type: "group", children }],
+    };
+  }
+
   private parseLod(): LodNode {
     const { line } = this.advance();
     this.expect(TokenType.LBRACE);
@@ -8003,6 +8048,8 @@ export class Parser {
       this.advance();
       return this.parseDefine(token.value === "export" ? "export" : "import");
     }
+    if (this.isOwnBlock(token, "impostor") && !this.blocks.has("impostor"))
+      return this.parseImpostor();
     if (
       this.isWord(token, "lod") &&
       this.peek().type === TokenType.LBRACE &&

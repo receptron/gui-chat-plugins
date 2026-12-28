@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.57.0
+
+Add client-side multi-view impostors for static geometry and scatter, screen-size switching, and a local image calibration script. Cache atlas bundles offline with the core API. Adjust tree maturity, pruning and season. Bake and reuse matching scene caches with `impostor bake` and `--impostors` for render and movie.
+
 ## 8.56.0
 
 Add interactive surfaces driven by timed stamps or named objects. Opt into GPU waves with five looks, caustics, foam and spray, or deformable ground with recovery and loose particles. Track putts and other contacts on turf or surveyed terrain. Compare cumulative render layers locally with HTML and JSON breakdown reports.

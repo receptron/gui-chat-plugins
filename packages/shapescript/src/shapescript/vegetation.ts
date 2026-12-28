@@ -15,19 +15,27 @@ export function vegetation(
   read: (name: string, value: Expression, most: number) => number[],
 ) {
   const lawn = kind === "grass";
-  let species = "oak";
+  let species = "oak",
+    season = "summer";
   const values = new Map<string, number[]>();
   for (const { name, value } of fields) {
     if (values.has(name)) throw Error(kind + " duplicate " + name);
-    if (!lawn && name === "type") {
-      species =
+    if (!lawn && (name === "type" || name === "season")) {
+      const choice =
         value.type === "identifier"
           ? value.name
           : value.type === "string"
             ? value.value
             : "";
-      if (!["oak", "birch", "pine", "kiawe"].includes(species))
-        throw Error("tree type needs oak, birch, pine or kiawe");
+      if (name === "season") {
+        if (!["spring", "summer", "autumn", "winter"].includes(choice))
+          throw Error("tree season needs spring, summer, autumn or winter");
+        season = choice;
+      } else {
+        if (!["oak", "birch", "pine", "kiawe"].includes(choice))
+          throw Error("tree type needs oak, birch, pine or kiawe");
+        species = choice;
+      }
       values.set(name, []);
       continue;
     }
@@ -35,7 +43,8 @@ export function vegetation(
       ? 3
       : name === "size"
         ? 2
-        : ["count", "seed", "height", "wind", "duration"].includes(name)
+        : (!lawn && (name === "age" || name === "pruning")) ||
+            ["count", "seed", "height", "wind", "duration"].includes(name)
           ? 1
           : 0;
     if (!n) throw Error(kind + " unknown field " + name);
@@ -55,8 +64,13 @@ export function vegetation(
   const pine = species === "pine",
     birch = species === "birch";
   const kiawe = species === "kiawe";
+  const age = scalar("age", 1),
+    pruning = scalar("pruning", 0);
+  if (age < 0 || age > 1 || pruning < 0 || pruning > 1)
+    throw Error("tree age and pruning range from 0 to 1");
+  const bare = season === "winter" && !pine && !kiawe;
   const count = scalar("count", lawn ? 8000 : 1),
-    height = scalar("height", lawn ? 0.24 : 4),
+    height = scalar("height", lawn ? 0.24 : 4) * (0.35 + 0.65 * age),
     seed = scalar("seed", 37),
     wind = scalar("wind", 0),
     end = scalar("duration", 12);
@@ -73,6 +87,16 @@ export function vegetation(
               ? [0.29, 0.5, 0.055]
               : [0.11, 0.32, 0.033]),
   );
+  if (!values.has("color")) {
+    if (season === "spring") tint.lerp(new THREE.Color(0.41, 0.7, 0.095), 0.39);
+    if (season === "autumn") {
+      if (pine || kiawe) tint.lerp(new THREE.Color(0.35, 0.29, 0.045), 0.22);
+      else if (birch) tint.setRGB(0.82, 0.48, 0.035);
+      else tint.setRGB(0.69, 0.16, 0.028);
+    }
+    if (season === "winter")
+      tint.lerp(new THREE.Color(0.038, 0.11, 0.115), 0.55);
+  }
   if (
     !Number.isInteger(seed) ||
     !Number.isInteger(count) ||
@@ -92,8 +116,18 @@ export function vegetation(
     weights: number[] = [];
   let base = new V(),
     h = height;
+  // Suppress geometry only after drawing the random parameters. A lifted
+  // crown or winter silhouette keeps the same branches and grove positions.
+  let pruned = false;
   function vertex(p: THREE.Vector3, c: THREE.Color, b = 1) {
-    points.push(p.x, p.y, p.z);
+    if (age < 1) {
+      const spread = 0.56 + 0.44 * age;
+      points.push(
+        base.x + (p.x - base.x) * spread,
+        p.y,
+        base.z + (p.z - base.z) * spread,
+      );
+    } else points.push(p.x, p.y, p.z);
     colors.push(c.r * b, c.g * b, c.b * b);
     if (wind)
       weights.push(((wind * (p.y - base.y) ** 2) / h) * (lawn ? 0.58 : 0.047));
@@ -109,6 +143,7 @@ export function vegetation(
     c: THREE.Color,
     b: number,
   ) {
+    if (pruned || bare) return;
     const side = radial(a + Math.PI / 2, width, 0);
     const mid = p
       .clone()
@@ -123,6 +158,10 @@ export function vegetation(
   }
   const wood = new THREE.Color(birch ? 0xe1dacf : 0x70472c);
   function stem(p: THREE.Vector3, q: THREE.Vector3, r: number, s: number) {
+    if (pruned) {
+      for (let j = 0; j < 6; j++) rand();
+      return;
+    }
     const axis = q.clone().sub(p).normalize();
     const u = axis
         .clone()
@@ -234,14 +273,18 @@ export function vegetation(
     // Sparse, spreading dryland canopy. Keep a single mesh and a fixed
     // triangle budget per tree for large plantings at surveyed positions.
     if (kiawe) {
-      const fork = base.clone().add(radial(a, h * 0.07, h * 0.31));
+      // All kiawe boughs share a fork. Raise it while compressing the
+      // remaining vertical span to keep the canopy near its former height.
+      const lift = 0.32 * pruning,
+        reachY = 1 - lift / 0.69;
+      const fork = base.clone().add(radial(a, h * 0.07, h * (0.31 + lift)));
       stem(base, fork, h * 0.042, h * 0.024);
       for (let j = 0; j < 10; j++) {
         const yaw = a + j * 2.4 + rand() * 0.4;
         const reach = h * (0.17 + rand() * 0.35);
         const elbow = fork
           .clone()
-          .add(radial(yaw, reach * 0.52, h * (0.1 + 0.16 * rand())));
+          .add(radial(yaw, reach * 0.52, h * (0.1 + 0.16 * rand()) * reachY));
         stem(fork, elbow, h * 0.019, h * 0.01);
         for (const side of [-1, 1]) {
           const tip = elbow
@@ -250,7 +293,7 @@ export function vegetation(
               radial(
                 yaw + side * 0.59,
                 reach * 0.56,
-                h * (0.21 + rand() * 0.25) - reach * 0.35,
+                (h * (0.21 + rand() * 0.25) - reach * 0.35) * reachY,
               ),
             );
           stem(elbow, tip, h * 0.011, h * 0.003);
@@ -297,6 +340,8 @@ export function vegetation(
           ),
         );
       stem(p, q, radius * (1 - j / levels), radius * (1 - t + 0.015));
+      const firstTier = pine ? 3 : 2;
+      pruned = j < firstTier + Math.round(0.6 * pruning * (levels - firstTier));
       if (pine && j >= 3) {
         for (let k = 0; k < 6; k++) {
           const angle = a + j * 2.4 + (k * tau) / 6 + rand() * 0.36;
@@ -336,6 +381,7 @@ export function vegetation(
             2,
           );
       }
+      pruned = false;
       p = q;
     }
   }

@@ -6982,3 +6982,27 @@ it("reports the contact field engine requirement inside model parts", () => {
   }
   assert.equal(partNeeds("{ grass { type green } }"), undefined);
 });
+
+it("shares and imports a pinned impostor prototype without a server bake", async () => {
+  const me = callsAs(await member());
+  const script = `export define PineStand {
+ impostor {
+  pixels 85
+  resolution 64
+  views 5
+  tree {
+   type pine
+   height 4
+   seed 33
+  }
+ }
+}
+PineStand {}`;
+  const made = fine(await sharingAs(me)(script, "PineStand"));
+  const ref = made.structuredContent?.partRef;
+  assert.ok(ref);
+  const got = fine(await me("get_part", { ref }));
+  assert.match(JSON.stringify(got.structuredContent), /impostor/i);
+  assert.match(partNeeds(script) ?? "", /8\.57\.0/);
+  fine(await me(CHECK_TOOL, { script: `import "${ref}" as Plant\nPlant {}` }));
+});

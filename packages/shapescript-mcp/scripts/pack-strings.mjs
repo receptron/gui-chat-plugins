@@ -217,9 +217,12 @@ export function packStrings(
   // dot access is eligible, so optional chaining and private names survive.
   const table = new Map();
   const keys = new Set();
+  const aliases = new Map();
   if (compact) {
     const counts = new Map();
+    const used = new Set([name]);
     function count(node) {
+      if (ts.isIdentifier(node)) used.add(node.text);
       if (
         ts.isPropertyAccessExpression(node) &&
         !node.questionDotToken &&
@@ -230,9 +233,18 @@ export function packStrings(
       ts.forEachChild(node, count);
     }
     count(file);
+    // Common properties occur hundreds of times. A short alias
+    // beats a table lookup after a few uses. Exclude identifiers in every
+    // scope (including escaped spellings) to avoid shadowing or capture.
+    let candidate = 0;
+    const alias = (i) => "_" + shortKey(i);
     for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1])) {
       if ((key.length - 6) * n < key.length + 5 || kept.has(key)) continue;
       keys.add(key);
+      if (n >= 8) {
+        while (candidate < 52 * 53 && used.has(alias(candidate))) candidate++;
+        if (candidate < 52 * 53) aliases.set(key, alias(candidate++));
+      }
       table.set(key, table.size);
     }
   }
@@ -241,6 +253,7 @@ export function packStrings(
   const entry = (text) => {
     if (!table.has(text)) table.set(text, table.size);
     const i = table.get(text);
+    if (aliases.has(text)) return aliases.get(text);
     return compact ? `${name}.${shortKey(i)}` : `${name}[${i}]`;
   };
   function visit(node) {
@@ -339,6 +352,17 @@ export function packStrings(
   if (read !== JSON.stringify(expected))
     throw new Error("the table of strings does not read back as it was");
 
+  if (aliases.size) {
+    head +=
+      "const " +
+      [...aliases]
+        .map(
+          ([text, alias]) =>
+            alias + "=" + name + "." + shortKey(table.get(text)),
+        )
+        .join(",") +
+      ";";
+  }
   const packed = head + parts.join("") + script.slice(done);
   parse(packed, "the packed script");
   return packed;

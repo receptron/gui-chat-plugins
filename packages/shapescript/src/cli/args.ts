@@ -15,6 +15,7 @@ export class CliError extends Error {
 
 export const COMMANDS = [
   "check",
+  "impostor",
   "boundary",
   "render",
   "movie",
@@ -114,6 +115,7 @@ export interface CliOptions {
   geometries?: Record<string, string>;
   bundleGeometry?: string;
   textures?: Record<string, string>;
+  impostors?: string;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
   /** render --pass depth: the depths its greys are spread between. */
@@ -134,7 +136,8 @@ ${MATERIAL_HELP}
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
-  mulmo3d render scene.shape --time 1 -o frame.png
+  mulmo3d impostor bake scene.shape -o scene.imp
+  mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
   mulmo3d inspect scene.shape [--time 1] [--json]
@@ -278,6 +281,8 @@ Options:
   --fonts <dir>        A local directory of font pages, for text { font "…" }.
   --geometry NAME=PATH  Supply a named M3D1 binary mesh, repeatable.
   --bundle-geometry FILE  check only: save a portable script with local meshes embedded.
+  --impostors FILE  Use a baked .imp atlas bundle for render or movie.
+                    The scene must contain matching impostor prototypes.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
                        Repeat for different names. Each PNG is at most 4 MB,
                        2048 per side and 3 million pixels. The 128 MiB decoded
@@ -331,7 +336,9 @@ const VALUED: Record<string, readonly Command[]> = {
   axis: ["boundary"],
   step: ["boundary"],
   threshold: ["boundary"],
+  impostors: ["render", "movie"],
   output: [
+    "impostor",
     "breakdown",
     "boundary",
     "render",
@@ -530,6 +537,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     throw new UsageError(
       `unknown command "${command}" (one of ${COMMANDS.join(", ")})`,
     );
+  if (command === "impostor" && rest.shift() !== "bake")
+    throw new UsageError("use impostor bake scene.shape -o scene.imp");
   const values = new Map<string, string>();
   const flags = new Set<string>();
   const geometries = new Map<string, string>();
@@ -628,6 +637,10 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     ...(audition ? { candidates: files } : {}),
     ...(pair && second !== undefined ? { after: second } : {}),
   };
+  if (command === "impostor" && !/\.imp$/i.test(out ?? ""))
+    throw new UsageError("impostor bake writes a .imp file");
+  const impostors = text("impostors");
+  if (impostors !== undefined) options.impostors = impostors;
   const review = REVIEWS.includes(command);
   if (command === "boundary") {
     const axis = text("axis") ?? "x";

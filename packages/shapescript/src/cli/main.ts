@@ -36,6 +36,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fontDirectoryLoader, type FontFaces } from "../render/fonts";
+import { bakeImpostorBundle } from "../shapescript/impostorBundle";
+import { disposeObject3D } from "../shapescript/dispose";
 import { bindGeometry } from "../shapescript/parser";
 import {
   geometryLiteral,
@@ -73,6 +75,7 @@ import {
 } from "./blind";
 import {
   ScriptError,
+  buildScene,
   checkScript,
   describeCheck,
   describeFailure,
@@ -113,6 +116,7 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    impostors?: Uint8Array;
   },
   use: (
     draw: (time: number) => Promise<Uint8Array>,
@@ -203,6 +207,7 @@ async function writeNew(
 }
 
 interface Scene {
+  impostors?: Uint8Array;
   /** The script, with each import as its part's block. */
   script: string;
   /** The script as its file has it. */
@@ -319,6 +324,14 @@ async function readScene(
   if (linked?.terrain) scene.terrain = linked.terrain.survey;
   else if (options.terrain !== undefined)
     scene.terrain = await readTerrain(options.terrain, deps);
+  if (options.impostors !== undefined) {
+    const file = path.resolve(cwd, options.impostors);
+    // Two RGBA8 planes, 4 Mi pixels total, plus per-prototype records.
+    const info = await stat(file);
+    if (!info.isFile() || info.size < 16 || info.size > 33 * 1024 * 1024)
+      throw new CliError("Invalid --impostors file or bundle size");
+    scene.impostors = await readFile(file);
+  }
   if (options.fonts === undefined) return scene;
   const directory = path.resolve(cwd, options.fonts);
   const isDirectory = await stat(directory).then(
@@ -347,6 +360,7 @@ const frameOptions = (
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
+  ...(scene.impostors ? { impostors: scene.impostors } : {}),
 });
 
 /** Who made the parts a script imports, and under what licence. */
@@ -1240,7 +1254,32 @@ async function breakdown(options: CliOptions, scene: Scene, deps: CliDeps) {
   return 0;
 }
 
+async function impostor(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const shown = options.out as string;
+  const out = path.resolve(deps.cwd, shown);
+  await refuseExisting(out, shown);
+  const root = buildScene(
+    scene.script,
+    scene.fonts,
+    undefined,
+    scene.textures,
+    scene.terrain,
+  );
+  try {
+    await writeNew(out, shown, bakeImpostorBundle(root));
+    deps.stdout(shown + "\n");
+    return 0;
+  } finally {
+    disposeObject3D(root);
+  }
+}
+
 const RUN = {
+  impostor,
   breakdown,
   boundary,
   audition: review,

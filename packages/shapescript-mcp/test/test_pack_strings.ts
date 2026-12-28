@@ -240,6 +240,15 @@ export default [thing, lazy];`;
     assert.deepEqual(run(packed), run(source));
   });
 
+  it("avoids capturing nested names when shortening frequent member reads", () => {
+    const source = `const a={repeatedProperty:3};
+      function value(_a,\\u005fb) {return _a+_b+${"a.repeatedProperty+".repeat(32)}0}
+      return value(4,5);`;
+    const packed = packStrings(source, { compact: true });
+    assert.equal(run(packed), 105);
+    assert.match(packed, /const _c=\$S\.a/);
+  });
+
   it("takes a name the script does not use", () => {
     const source = `const $S = ["mine"]; return [$S[0], "${LONG}"];`;
     const packed = packStrings(source);
