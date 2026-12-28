@@ -1,3 +1,4 @@
+import { LeafLOD } from "./screenLod";
 import * as T from "three";
 import { crc32 } from "../export/png";
 import { type ImpostorSource, impostorSources } from "./impostor";
@@ -38,7 +39,11 @@ function layout(root: T.Object3D) {
 
 // Detect stale geometry, orientation, vertex attributes and material changes.
 // Ignore placement, LOD selection, UUIDs and the screen-pixel threshold.
-export function fingerprint(source: T.Group, center: T.Vector3, radius: number) {
+export function fingerprint(
+  source: T.Group,
+  center: T.Vector3,
+  radius: number,
+) {
   const values: unknown[] = [center.toArray(), radius];
   function attribute(
     a: T.BufferAttribute | T.InterleavedBufferAttribute | undefined | null,
@@ -56,7 +61,9 @@ export function fingerprint(source: T.Group, center: T.Vector3, radius: number) 
     ];
   }
   function visit(node: T.Object3D) {
-    if (node !== source && !node.visible) return;
+    if (node.parent instanceof LeafLOD) {
+      if (node.parent.children[0] !== node) return;
+    } else if (node !== source && !node.visible) return;
     const m = node.matrixAutoUpdate
       ? new T.Matrix4().compose(node.position, node.quaternion, node.scale)
       : node.matrix;

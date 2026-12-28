@@ -25,7 +25,7 @@
 // which `sync` puts where the model's pose now has it. A model with no
 // `animate` block has none, and is drawn as it always was.
 import * as THREE from "three";
-import { ScreenLOD } from "../shapescript/screenLod";
+import { LeafLOD, ScreenLOD } from "../shapescript/screenLod";
 export { setLodViewport } from "../shapescript/screenLod";
 import { ProjectedGroup } from "./projected";
 import { windBatch } from "../shapescript/scatterWind";
@@ -127,7 +127,7 @@ function drawablesOf(
     // As the renderer does: nothing under an object out of sight is drawn.
     if (!known || (!object.visible && object !== level)) return;
     if (object instanceof ScreenLOD) {
-      if (level) {
+      if (level && !(object instanceof LeafLOD)) {
         known = false;
         return;
       }

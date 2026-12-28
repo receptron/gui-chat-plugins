@@ -1,4 +1,6 @@
+import { at } from "./at";
 import * as THREE from "three";
+import { LeafLOD } from "./screenLod";
 import { scatterRandom } from "./scatter";
 import type { PoseEffect } from "./pose";
 import type { SceneField, Expression } from "./types";
@@ -43,7 +45,10 @@ export function vegetation(
       ? 3
       : name === "size"
         ? 2
-        : (!lawn && (name === "age" || name === "pruning")) ||
+        : (!lawn &&
+              (name === "age" ||
+                name === "pruning" ||
+                name === "leafpixels")) ||
             ["count", "seed", "height", "wind", "duration"].includes(name)
           ? 1
           : 0;
@@ -68,6 +73,9 @@ export function vegetation(
     pruning = scalar("pruning", 0);
   if (age < 0 || age > 1 || pruning < 0 || pruning > 1)
     throw Error("tree age and pruning range from 0 to 1");
+  const leafPixels = scalar("leafpixels", 0);
+  if (leafPixels < 0 || leafPixels > 64)
+    throw Error("tree leafPixels needs 0..64");
   const bare = season === "winter" && !pine && !kiawe;
   const count = scalar("count", lawn ? 8000 : 1),
     height = scalar("height", lawn ? 0.24 : 4) * (0.35 + 0.65 * age),
@@ -118,6 +126,10 @@ export function vegetation(
     h = height;
   // Suppress geometry only after drawing the random parameters. A lifted
   // crown or winter silhouette keeps the same branches and grove positions.
+  // Index offsets identify whole sprays, independent of the wood between
+  // them. No random numbers are consumed from the original tree stream.
+  const leaves: number[] = [];
+  let leafWidth = 0;
   let pruned = false;
   function vertex(p: THREE.Vector3, c: THREE.Color, b = 1) {
     if (age < 1) {
@@ -144,6 +156,10 @@ export function vegetation(
     b: number,
   ) {
     if (pruned || bare) return;
+    if (leafPixels) {
+      leaves.push(indices.length);
+      leafWidth += 2 * width * (0.56 + 0.44 * age);
+    }
     const side = radial(a + Math.PI / 2, width, 0);
     const mid = p
       .clone()
@@ -399,8 +415,42 @@ export function vegetation(
       roughness: 0.87,
     }),
   );
-  object.position.fromArray(values.get("position") ?? [0, 0, 0]);
-  if (!wind) return { object, effect: undefined };
+  const levels = [geometry];
+  const display = () => {
+    if (!leaves.length) return object;
+    const lod = new LeafLOD();
+    lod.addLevel(object, 0);
+    // Reuse all vertex attributes across levels. Only the index lists
+    // differ. Change the retained phase in each four-spray group so the
+    // same sides of successive boughs are not repeatedly stripped.
+    const random = scatterRandom(seed);
+    let phase = 0;
+    const ranks = leaves.map((_, i) => {
+      if (i % 4 === 0) phase = Math.floor(random() * 4);
+      return (i + phase) % 4;
+    });
+    for (const step of [2, 4]) {
+      const subset: number[] = [];
+      let start = 0;
+      for (const [i, offset] of leaves.entries()) {
+        for (; start < offset; start++) subset.push(at(indices, start));
+        if (at(ranks, i) % step) start += 9;
+      }
+      for (; start < indices.length; start++) subset.push(at(indices, start));
+      const g = new THREE.BufferGeometry();
+      g.setIndex(subset);
+      for (const [key, attr] of Object.entries(geometry.attributes))
+        g.setAttribute(key, attr);
+      levels.push(g);
+      const mesh = new THREE.Mesh(g, object.material);
+      mesh.visible = false;
+      lod.addLevel(mesh, (leafWidth / leaves.length / leafPixels) * (step / 2));
+    }
+    return lod;
+  };
+  const result = display();
+  result.position.fromArray(values.get("position") ?? [0, 0, 0]);
+  if (!wind) return { object: result, effect: undefined };
   const rest = pos.clone();
   const effect: PoseEffect = {
     end,
@@ -417,10 +467,12 @@ export function vegetation(
         pos.setZ(i, z + 0.31 * gust);
       }
       pos.needsUpdate = true;
-      geometry.boundingSphere = null;
-      geometry.boundingBox = null;
+      for (const level of levels) {
+        level.boundingSphere = null;
+        level.boundingBox = null;
+      }
     },
   };
   effect.seek(0, end);
-  return { object, effect };
+  return { object: result, effect };
 }

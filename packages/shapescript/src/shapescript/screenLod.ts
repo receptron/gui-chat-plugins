@@ -46,3 +46,7 @@ export class ScreenLOD extends THREE.LOD {
       level.object.visible = i === choice;
   }
 }
+
+// The first child is the full tree, including when a smaller level has
+// already been selected by a camera. Baking must always use this child.
+export class LeafLOD extends ScreenLOD {}

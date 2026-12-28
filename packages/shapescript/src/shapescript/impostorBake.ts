@@ -1,3 +1,4 @@
+import { LeafLOD } from "./screenLod";
 import * as T from "three";
 import { at } from "./at";
 
@@ -59,7 +60,9 @@ function batches(source: T.Object3D) {
   function visit(node: T.Object3D, parent: T.Matrix4, depth: number) {
     if (++nodes > 10000 || depth > 256)
       throw Error("impostor source hierarchy is too large");
-    if (node !== source && !node.visible) return;
+    if (node.parent instanceof LeafLOD) {
+      if (node.parent.children[0] !== node) return;
+    } else if (node !== source && !node.visible) return;
     const matrix = node.matrixAutoUpdate
       ? new T.Matrix4().compose(node.position, node.quaternion, node.scale)
       : node.matrix.clone();
@@ -112,7 +115,11 @@ function batches(source: T.Object3D) {
           add(m, group.start, group.count);
         }
       } else add(node.material, 0, count);
-    } else if (node.type !== "Group" && node.type !== "Object3D")
+    } else if (
+      !(node instanceof LeafLOD) &&
+      node.type !== "Group" &&
+      node.type !== "Object3D"
+    )
       throw Error("impostor supports only static meshes and groups");
     for (const child of node.children) visit(child, matrix, depth + 1);
   }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.44.0
+
+View r59 supports projected foliage density with leafPixels.
+
 ## 0.43.0
 
 View r58 draws multi-view impostors. Describe the new syntax and report compatible engine versions for shared parts. Reuse generated atlases in a bounded browser-local cache across imported scenes.

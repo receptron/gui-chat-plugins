@@ -212,7 +212,7 @@ describe("the handshake", () => {
     ) as { version: string };
     assert.equal(SERVER_VERSION, manifest.version);
     // The widget cache key is independent of the server release.
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r58.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r59.html");
     const view = readFileSync(
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
@@ -1191,7 +1191,7 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r58.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r59.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
       "ui://shapescript/view-0.18.0-r57.html",
       "ui://shapescript/view-0.18.0-r56.html",
