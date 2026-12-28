@@ -217,7 +217,9 @@ export async function reframe(
       report.issues.push(
         "Frame budget exceeded: need " + needed + ", allowed " + maxFrames,
       );
-    } else inspectedFrames = await verifyPixels(report, script, deps, minimum);
+    } else
+      inspectedFrames = (await verifyPixels(report, script, deps, minimum))
+        .inspectedFrames;
   }
   if (report.ok)
     await writeFile(resolve(deps.cwd, output), script, { flag: "wx" });

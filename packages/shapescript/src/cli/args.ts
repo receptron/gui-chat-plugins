@@ -134,7 +134,7 @@ Usage:
   mulmo3d field sample fields.json [--terrain survey.zip]
   mulmo3d field scatter grove.json [--terrain survey.zip] [--json]
   mulmo3d reframe scene.shape --spec shot.json -o fixed.shape [--attempts 8] [--min-pixels N [--max-frames N]]
-  mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html]
+  mulmo3d contract scene.shape --spec shot.json [--json] [--min-pixels N] [--html report.html [--only-failures]]
   mulmo3d optimize scene.shape -o smaller.shape
   mulmo3d production init scene.shape shot.json [--note TEXT]
   mulmo3d production checkpoint [additional.shape] [--note TEXT]

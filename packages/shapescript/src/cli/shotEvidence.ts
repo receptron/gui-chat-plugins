@@ -56,7 +56,7 @@ time,footer,small{color:#b4c9d9;font-variant-numeric:tabular-nums}footer{overflo
 <h1>${report.ok ? "Shot checks passed" : "Shot needs review"}</h1>
 ${report.issues.map((i) => `<p>${escapeText(i)}</p>`).join("")}
 ${report.samples
-  .filter((s) => !frames.has(s.time))
+  .filter((s) => !frames.has(s.time) && s.issues.length)
   .map(
     (s) =>
       `<p>${escapeText(s.subject)} @ ${s.time}s · ${escapeText(s.issues.join(", "))}</p>`,
@@ -99,15 +99,27 @@ async function renderEvidence(
     return value;
   }
   const html = take("--html");
+  const onlyFailures = args.includes("--only-failures");
+  if (onlyFailures) {
+    if (!html) throw new UsageError("--only-failures requires --html");
+    args.splice(args.indexOf("--only-failures"), 1);
+  }
   const value = take("--min-pixels");
   const minimum = Number(value ?? 0);
   if (value !== undefined && (!Number.isSafeInteger(minimum) || minimum < 1))
     throw new UsageError("--min-pixels expects a positive integer");
   const { report, script } = await evaluateContract(args, deps.cwd);
-  await verifyPixels(report, script, deps, minimum, html);
+  const stats = await verifyPixels(
+    report,
+    script,
+    deps,
+    minimum,
+    html,
+    onlyFailures,
+  );
   deps.stdout(
     JSON.stringify(
-      { ...report, minPixels: minimum },
+      { ...report, minPixels: minimum, ...stats },
       null,
       argv.includes("--json") ? 0 : 2,
     ) + "\n",
@@ -121,11 +133,13 @@ export async function verifyPixels(
   deps: Pick<CliDeps, "frames" | "cwd">,
   minimum: number,
   html?: string,
+  onlyFailures = false,
 ) {
   const { width, height } = report;
   const times = [
     ...new Set(
       report.samples
+        .filter((s) => !onlyFailures || minimum > 0 || s.issues.length > 0)
         .map((s) => s.time)
         .filter((t) => t <= report.duration + 1e-6),
     ),
@@ -151,7 +165,11 @@ export async function verifyPixels(
             report.ok = false;
           }
         }
-        if (html)
+        if (
+          html &&
+          (!onlyFailures ||
+            report.samples.some((s) => s.time === time && s.issues.length))
+        )
           frames.set(time, Buffer.from(await draw(time)).toString("base64"));
       }
     });
@@ -159,5 +177,5 @@ export async function verifyPixels(
     await writeFile(resolve(deps.cwd, html), page(report, frames, minimum), {
       flag: "wx",
     });
-  return times.length;
+  return { inspectedFrames: times.length, previewFrames: frames.size };
 }

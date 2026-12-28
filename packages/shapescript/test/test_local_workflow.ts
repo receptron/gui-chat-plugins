@@ -106,5 +106,29 @@ it("keeps production, framing checks and compaction local, including browser evi
     /Time exceeds duration/,
   );
   assert.equal(browsers, 2);
+  await writeFile(join(cwd, "shot.json"), spec);
+  const focused = async (file: string, ...flags: string[]) =>
+    JSON.parse(
+      await cli(
+        flags.includes("21") ? 1 : 0,
+        ...args,
+        "--html",
+        file,
+        "--only-failures",
+        ...flags,
+      ),
+    );
+  const passing = await focused("clean.html");
+  assert.equal(passing.inspectedFrames, 0);
+  assert.equal(browsers, 2);
+  const checked = await focused("checked.html", "--min-pixels", "20");
+  assert.equal(checked.inspectedFrames, 1);
+  assert.equal(checked.previewFrames, 0);
+  const failed = await focused("failed.html", "--min-pixels", "21");
+  assert.equal(failed.previewFrames, 1);
+  assert.match(
+    await readFile(join(cwd, "failed.html"), "utf8"),
+    /Visible pixels below 21/,
+  );
   assert.equal(requests, 0);
 });

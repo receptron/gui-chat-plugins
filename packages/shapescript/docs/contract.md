@@ -114,3 +114,9 @@ An insufficient frame budget stops the check before rendering. Occlusions
 may require manual staging. The JSON result reports elapsed milliseconds,
 inspected frames and the attempt history. A failed check writes no scene.
 An existing output is never overwritten.
+
+Use `contract scene.shape --spec shot.json --html review.html --only-failures`
+to render previews only at times with issues. Geometry is checked at all times.
+A clean geometry-only review skips Chromium entirely. With `--min-pixels`
+the CLI still inspects object IDs at every valid time to detect occlusion.
+The JSON fields `inspectedFrames` and `previewFrames` count those passes separately.
