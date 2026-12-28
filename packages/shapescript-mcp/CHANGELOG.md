@@ -2,7 +2,7 @@
 
 ## 0.44.0
 
-View r59 supports projected foliage density with leafPixels.
+View r59 supports projected foliage density with leafPixels and point light scattering in fog, steam and smoke with localLights. Earlier View addresses continue to resolve.
 
 ## 0.43.0
 
