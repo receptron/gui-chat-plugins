@@ -214,7 +214,7 @@ export async function openStage({ built, width, height, device, canvas }) {
     process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
   for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
 
-  const volumes = portVolumes(scene, info.volumes ?? [], gap, notice);
+  const volumes = portVolumes(renderer, scene, info.volumes ?? [], gap, notice);
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
   // node material (`particle-port.mjs`), in the engine's Points' place before
   // the first sift. A block it cannot draw as written stays, and is said.

@@ -20,6 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
+import { cloudBaker } from "./cloud-bake.mjs";
 import { buildCloudForm, cloudNoise } from "../../src/display/cloudField";
 import {
   Mesh,
@@ -57,10 +58,14 @@ function makeMarch(source) {
       : "p,params,t";
   return wgslFn(`
 fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
- form:texture_3d<f32>, fs:sampler, cells:texture_3d<f32>, cs:sampler,
+ form:texture_3d<f32>, fs:sampler, solar:texture_3d<f32>, cells:texture_3d<f32>, cs:sampler,
  centre:vec3f, extent:vec3f, sun:vec3f, tint:vec3f, speed:vec3f,
- motion:vec3f, offset:vec3f, t:f32, sigma:f32, erosion:f32, coverage:f32, g:f32, detail:vec3f, steps:f32,params:vec4f,seed:f32) -> vec4f {
- let pos=inv*vec4f(uv.x*2.-1.,1.-uv.y*2.,depth,1.);
+ motion:vec3f, offset:vec3f, t:f32, sigma:f32, erosion:f32, g:f32, detail:vec3f, steps:f32,params:vec4f,seed:f32) -> vec4f {
+ let xy=vec2f(uv.x*2.-1.,1.-uv.y*2.);
+ let pos=inv*vec4f(xy,depth,1.);
+ // In the mirror the near plane is the water surface, not the virtual eye.
+ let nearPoint=inv*vec4f(xy,0.,1.);
+ let nearDist=length(nearPoint.xyz)/max(nearPoint.w,1.e-8);
  let far=select(length(pos.xyz)/max(pos.w,1.e-8),1.e9,depth>=1.);
  let ray=(eye*vec4f(normalize(pos.xyz),0.)).xyz;
  let local=eye[3].xyz-centre;
@@ -69,7 +74,7 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
  let b=(extent*.5-local)/r;
  let lo=min(a,b);
  let hi=max(a,b);
- let start=max(0.,max(lo.x,max(lo.y,lo.z)));
+ let start=max(nearDist,max(lo.x,max(lo.y,lo.z)));
  let end=min(far,min(hi.x,min(hi.y,hi.z)));
  if(start>=end){return vec4f(0.);}
  let ds=(end-start)/steps;
@@ -111,28 +116,30 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
   }
   let base=x*6.-speed*t/extent*4.;
   let curl=sin(base.zxy+sin(base.yzx*2.4+t*.19));
-  let drift=vec3f(-motion.x*x.y*.23,-.035*sin(motion.y*t+base.x*.5),0.)+motion.z*.19*vec3f(x.z,0.,-x.x)*sin(t*.37+x.y*5.);
-  let q=x+.5+.021*curl+drift;
-  let m=textureSampleLevel(form,fs,q,0.).r;
-  if(m<.1){continue;}
-  let flow=base*.49+.08*curl+offset;
-  let f=textureSampleLevel(cells,cs,flow,0.);
-  let fine=textureSampleLevel(cells,cs,flow*3.7,0.);
-  let d=(m-.5)*1.68+.52*(coverage-.5)+erosion*(dot(f.rgb-vec3f(.5),vec3f(.39,.24,.13))+.16*(fine.r-.5));
-  let rho=smoothstep(-.018,.181,d)*(1.-smoothstep(.45,.49,wall));
-  if(rho<=.001){continue;}
-  var tau=0.;
-  var stride=.035*extent.y;
-  var probe=q;
-  for(var j=0;j<6;j++){
-   probe+=stride*sun/extent;
-   if(any(abs(probe-.5)>vec3f(.5))){break;}
-   let h=textureSampleLevel(form,fs,probe,0.).r;
-   tau+=stride*sigma*smoothstep(.46,.61,h);
-   stride*=1.65;
+  let flow=textureSampleLevel(cells,cs,base*.49+.08*curl+seed*.193,0.).rgb-.5;
+  var r0=x+erosion*.082*flow+.021*curl+.009*sin(2.9*base.yzx+curl*2.);
+  r0+=motion.z*.19*vec3f(r0.z,0.,-r0.x)*sin(t*.37+r0.y*5.);
+  r0.x-=motion.x*r0.y*.23;
+  r0.y-=.035*sin(motion.y*t+base.x*.5);
+  let q=r0+.5;
+  if(any(abs(r0)>vec3f(.5))){continue;}
+  var rho=textureSampleLevel(form,fs,q,0.).r;
+  if(rho<.0001){continue;}
+  let lighting=textureSampleLevel(solar,fs,q,0.);
+  let uvFlow=q-speed*t/extent*.5;
+  if(rho<.98){
+   let f=textureSampleLevel(cells,cs,uvFlow*8.,0.).rgb;
+   rho=clamp(rho+erosion*rho*(1.-rho)*3.*(dot(f,vec3f(.5,.3,.2))-.5),0.,1.);
   }
+  let closeUp=1.-smoothstep(.2,1.5,(start+(i+.5)*ds)/extent.y);
+  let grain=closeUp*(textureSampleLevel(cells,cs,uvFlow*19.,0.).r-.5)*erosion;
+  rho*=1.+.28*grain;
   let powder=1.-exp(-2.*rho);
-  let radiance=mix(vec3f(.10,.14,.22),vec3f(.48,.64,.91),exp(-tau*.2))+light*(exp(-tau)*(.65+phase*(.85+.42*powder))+.51*exp(-.21*tau)+.23*exp(-.054*tau));
+  let rim=pow(max(0.,mu),8.)*max(g,0.);
+  let ambient=mix(vec3f(.10,.14,.22),vec3f(.48,.64,.91),lighting.b)*(.35+.65*lighting.a);
+  let direct=light*(lighting.r*(.65+phase*(.85+.42*powder)+rim*(1.-powder))+.51*lighting.g+.23*lighting.a);
+  let diffuse=light*.22*powder*lighting.a*(1.-lighting.r);
+  let radiance=(ambient+direct+diffuse)*(1.+.19*grain);
   let alpha=1.-exp(-rho*sigma*ds);
   col+=radiance*tr*alpha;
   tr*=1.-alpha;
@@ -148,9 +155,9 @@ ${custom ? volumeNoise : ""}
 }
 const builtin = makeMarch();
 
-export function portVolumes(scene, specs, gap, notice = gap) {
+export function portVolumes(renderer, scene, specs, gap, notice = gap) {
   const layers = [];
-  let noise;
+  let noise, bake;
   const steps = { low: 32, medium: 64, high: 96, cinematic: 192 };
   const vector = (values) => uniform(new Vector3(...values));
   for (const v of specs) {
@@ -172,7 +179,7 @@ export function portVolumes(scene, specs, gap, notice = gap) {
         : ["smoke", "steam"].includes(v.type)
           ? 2
           : 0;
-    const { data, offset } = kind
+    const { data, offset, config } = kind
       ? {
           data: new Uint8Array(1),
           offset: new Vector3().setScalar(v.seed * 0.193),
@@ -186,7 +193,13 @@ export function portVolumes(scene, specs, gap, notice = gap) {
     field.minFilter = field.magFilter = LinearFilter;
     field.format = RedFormat;
     field.needsUpdate = true;
-    const form = texture3D(field),
+    let maps;
+    if (!kind) {
+      bake ??= cloudBaker(renderer, Math.min(specs.length, 16));
+      maps = bake(v, config, offset, field, noise);
+      field.dispose();
+    }
+    const form = texture3D(maps?.field ?? field),
       cells = texture3D(noise),
       clock = uniform(0);
     const mat = new MeshBasicNodeMaterial();
@@ -201,6 +214,7 @@ export function portVolumes(scene, specs, gap, notice = gap) {
       cameraWorldMatrix,
       form,
       sampler(form),
+      maps ? texture3D(maps.light) : form,
       cells,
       sampler(cells),
       vector(v.position),
@@ -212,8 +226,10 @@ export function portVolumes(scene, specs, gap, notice = gap) {
       uniform(offset),
       clock,
       uniform(kind ? v.density : (24 * v.density) / v.size[1]),
-      uniform(v.erosion),
-      uniform(v.coverage),
+      uniform(
+        v.erosion *
+          (v.type === "lenticular" ? 0.15 : v.type === "cirrus" ? 0.4 : 1),
+      ),
       uniform(v.anisotropy),
       vector([v.noiseScale, v.falloff, kind]),
       uniform(steps[v.quality]),
@@ -225,11 +241,17 @@ export function portVolumes(scene, specs, gap, notice = gap) {
     mesh.frustumCulled = false;
     mesh.renderOrder = 999;
     scene.add(mesh);
-    layers.push({ mesh, clock, field, v });
+    layers.push({
+      mesh,
+      clock,
+      field: maps?.field ?? field,
+      light: maps?.light,
+      v,
+    });
   }
   if (layers.length)
     notice(
-      "WebGPU volume preview approximates erosion and lighting, without projected shadows",
+      "WebGPU volume preview does not project cloud shadows onto geometry",
     );
   if (layers.length > 1)
     notice("Overlapping WebGPU volumes blend in centre-depth order");
@@ -239,11 +261,12 @@ export function portVolumes(scene, specs, gap, notice = gap) {
         clock.value = Math.min(time, v.duration);
     },
     dispose() {
-      for (const { mesh, field } of layers) {
+      for (const { mesh, field, light } of layers) {
         scene.remove(mesh);
         mesh.material.dispose();
         mesh.geometry.dispose();
         field.dispose();
+        light?.dispose();
       }
       noise?.dispose();
     },

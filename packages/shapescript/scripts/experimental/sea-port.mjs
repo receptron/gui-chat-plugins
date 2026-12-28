@@ -382,6 +382,8 @@ export function portSea(scene, camera, renderer, sky = null) {
     p.elements[6] = clip.y;
     p.elements[10] = webgpu ? clip.z : clip.z + 1;
     p.elements[14] = clip.w;
+    // Volume rays and depth reconstruction need the clipped mirror projection.
+    virtual.projectionMatrixInverse.copy(p).invert();
     return true;
   };
 

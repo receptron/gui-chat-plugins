@@ -16,6 +16,7 @@ const browser = await puppeteer.launch({
 });
 try {
   for (const name of [
+    "cloud-mirror",
     "clouds-water",
     "surface",
     "focus",
@@ -28,6 +29,8 @@ try {
     const page = await browser.newPage();
     const errors = [];
     page.on("console", (msg) => {
+      if (/GPUValidationError|GPUShaderModule.*error/i.test(msg.text()))
+        errors.push(msg.text());
       if (
         msg
           .text()
@@ -74,6 +77,15 @@ try {
     );
     await page.waitForSelector("#backend");
     assert.equal(loads, 0);
+    if (name === "cloud-mirror") {
+      await page.setViewport({ width: 640, height: 420 });
+      await page.evaluate(() => {
+        document.querySelector("#playback[data-playing=true] button")?.click();
+        const t = document.querySelector("#playback input[type=range]");
+        t.value = 1;
+        t.dispatchEvent(new Event("input"));
+      });
+    }
     await page.click("#backend");
     await page.waitForFunction(
       () =>
@@ -104,6 +116,42 @@ try {
         );
       }
       await page.waitForSelector("#stage canvas + canvas", { timeout: 10000 });
+      if (name === "cloud-mirror") {
+        // Measure the white reflection against blue water. A stale inverse
+        // projection stretches it across most of the frame (formerly ~70%).
+        const shot = await (
+          await page.$("#stage")
+        ).screenshot({ encoding: "base64" });
+        const width = await page.evaluate(async (data) => {
+          const blob = new Blob(
+            [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
+            { type: "image/png" },
+          );
+          const img = await createImageBitmap(blob);
+          const ctx = new OffscreenCanvas(img.width, img.height).getContext(
+            "2d",
+          );
+          ctx.drawImage(img, 0, 0);
+          const w = img.width,
+            h = img.height;
+          const pixels = ctx.getImageData(0, 0, w, h).data;
+          let left = w,
+            right = 0;
+          for (let y = Math.ceil(h * 0.75); y < h * 0.89; y++)
+            for (let x = 0; x < w * 0.75; x++) {
+              const i = (y * w + x) * 4;
+              if (pixels[i] > 145 && pixels[i + 2] - pixels[i] < 65) {
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+              }
+            }
+          return (right - left) / w;
+        }, shot);
+        assert.ok(
+          width > 0.23 && width < 0.5,
+          "Reflected cloud width: " + width,
+        );
+      }
       await page.setViewport({ width: 640, height: 430 });
       await page.waitForFunction(
         () => document.querySelector("#stage canvas + canvas")?.width === 640,
