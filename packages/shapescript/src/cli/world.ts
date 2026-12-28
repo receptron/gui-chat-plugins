@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { options, rank } from "./fieldScatter";
 import { browserBundle } from "./frames";
 import { UsageError } from "./args";
-import { neighbors, restoreWalk, type World } from "./walk";
+import { migrateWalk, neighbors, restoreWalk, type World } from "./walk";
 
 import { surveyPoint, fieldNumber } from "../shapescript/fields";
 import { loadTerrainZip } from "../shapescript/terrainZip";
@@ -13,6 +13,15 @@ import type { Survey } from "../shapescript/survey";
 import { sweepWorld } from "./worldCollision";
 import { terrainEdges } from "./worldTerrain";
 import { occupy } from "./worldFootprints";
+
+function mapOrigin(v: Record<string, unknown>) {
+  const origin = v.origin === undefined ? [0, 0] : v.origin;
+  if (!Array.isArray(origin) || origin.length !== 2)
+    throw Error("Expected origin [x,z]");
+  const x = fieldNumber(origin[0], "origin x"),
+    z = fieldNumber(origin[1], "origin z");
+  return [x, z] as const;
+}
 
 export function planWorld(
   raw: unknown,
@@ -79,11 +88,7 @@ export function planWorld(
       ))
   )
     throw Error("Supply one finite height per cell within ±1000");
-  const origin = v.origin === undefined ? [0, 0] : v.origin;
-  if (!Array.isArray(origin) || origin.length !== 2)
-    throw Error("Expected origin [x,z]");
-  const x = fieldNumber(origin[0], "origin x"),
-    z = fieldNumber(origin[1], "origin z");
+  const [x, z] = mapOrigin(v);
   if (survey && (heights !== undefined || v.rise !== undefined))
     throw Error("Omit heights and rise with --terrain");
   const tiles = Array.from(source);
@@ -196,12 +201,14 @@ export async function runWorld(
   };
   const html = take("--html"),
     state = take("--state"),
+    migrate = take("--migrate"),
     terrain = take("--terrain"),
     placements = take("--placements"),
     collision = take("--collision");
+  if (migrate && !state) throw new UsageError("--migrate requires --state");
   if (!file || flags.length)
     throw new UsageError(
-      "world map.json [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json] [--state save.json] [--html walk.html]",
+      "world map.json [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json] [--state save.json [--migrate old-map.json]] [--html walk.html]",
     );
   async function read(path: string, limit: number) {
     const f = resolve(cwd, path),
@@ -213,13 +220,27 @@ export async function runWorld(
   async function load(path: string, limit = 1048576) {
     return JSON.parse((await read(path, limit)).toString("utf8"));
   }
-  const world = planWorld(
-    await load(file),
-    terrain ? loadTerrainZip(await read(terrain, MAX_GLB_BYTES)) : undefined,
-    placements ? await load(placements, 8388608) : undefined,
-    collision ? await load(collision, 8388608) : undefined,
-  );
-  const save = restoreWalk(world, state ? await load(state) : undefined);
+  const spec = await load(file);
+  const survey = terrain
+    ? loadTerrainZip(await read(terrain, MAX_GLB_BYTES))
+    : undefined;
+  const lots = placements ? await load(placements, 8388608) : undefined;
+  const mesh = collision ? await load(collision, 8388608) : undefined;
+  const world = planWorld(spec, survey, lots, mesh);
+  const raw = state ? await load(state) : undefined;
+  async function resume(oldFile: string) {
+    const oldSpec = await load(oldFile);
+    const previous = planWorld(oldSpec, survey, lots, mesh);
+    const [ox, oz] = mapOrigin(oldSpec);
+    const [x, z] = mapOrigin(spec);
+    if (ox !== x || oz !== z || previous.cell !== world.cell)
+      throw Error("Migration requires the same origin and cell size");
+    return migrateWalk(previous, world, raw);
+  }
+  const result = migrate
+    ? await resume(migrate)
+    : { save: restoreWalk(world, raw) };
+  const { save } = result;
   if (html) {
     const json = JSON.stringify({ world, save }).replaceAll("<", "\\u003c");
     await writeFile(
@@ -228,5 +249,5 @@ export async function runWorld(
       { flag: "wx" },
     );
   }
-  stdout(JSON.stringify({ world, save }) + "\n");
+  stdout(JSON.stringify({ world, ...result }) + "\n");
 }

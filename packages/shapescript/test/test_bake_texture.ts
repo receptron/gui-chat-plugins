@@ -1,0 +1,100 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import * as T from "three";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
+import { runBake } from "../src/cli/bake-glb";
+import { bakeTexture } from "../src/cli/bakeTexture";
+import { srgb } from "../src/cli/materialImage";
+
+const shader = "vec3 shade(vec3 p, vec3 n, vec3 base) { return n*.5+.5; }";
+it("packs overlapping faces into distinct islands with padding and preserves the input", () => {
+  const cube = new T.BoxGeometry();
+  const { map, geometry, repacked } = bakeTexture(
+    cube,
+    64,
+    new T.Vector3(1, 1, 1),
+    shader,
+    [1, 1, 1],
+    [],
+  );
+  assert.ok(repacked);
+  assert.ok(map.image.data);
+  assert.equal(cube.getAttribute("uv").count, 24);
+  const uv = geometry.getAttribute("uv"),
+    n = geometry.getAttribute("normal");
+  assert.equal(uv.count, 36);
+  for (let i = 0; i < uv.count; i++) {
+    const x = Math.floor(uv.getX(i) * 64),
+      y = Math.floor(uv.getY(i) * 64);
+    for (let c = 0; c < 3; c++)
+      assert.equal(
+        map.image.data[4 * (x + 64 * y) + c],
+        Math.round(srgb(n.getComponent(i, c) * 0.5 + 0.5)),
+      );
+  }
+});
+it("samples scaled local positions between vertices", () => {
+  const plane = new T.PlaneGeometry();
+  const { map, repacked } = bakeTexture(
+    plane,
+    64,
+    new T.Vector3(2, 1, 1),
+    "vec3 shade(vec3 p, vec3 n, vec3 base) {return vec3(p.x*p.x);}",
+    [1, 1, 1],
+    [],
+  );
+  assert.equal(repacked, false);
+  assert.ok(map.image.data);
+  for (const x of [0, 24, 32, 63])
+    assert.equal(
+      map.image.data[4 * (x + 64 * 32)],
+      Math.round(srgb(((x + 0.5) / 32 - 1) ** 2)),
+    );
+});
+it("stores identical PNGs in binary glTF and USDZ and keeps exports exclusive", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bake-map-"));
+  try {
+    await writeFile(
+      join(dir, "a.shape"),
+      'sphere {\n detail 16\n glsl "' + shader + '"\n}',
+    );
+    const run = (out: string, res = "128") =>
+      runBake(["a.shape", out, "--texture", res], dir);
+    await assert.rejects(run("a.glb", "2048"), /Usage/);
+    const stats = JSON.parse(await run("a.glb"));
+    assert.equal(stats.outputVertices, stats.vertices);
+    assert.equal(stats.repacked, 0);
+    await assert.rejects(run("a.glb"), /EEXIST/);
+    await run("a.usdz");
+    const data = await readFile(join(dir, "a.glb"));
+    const end = 20 + data.readUInt32LE(12);
+    const doc = JSON.parse(data.toString("utf8", 20, end));
+    const entry = doc.bufferViews[doc.images[0].bufferView];
+    const start = end + 8 + (entry.byteOffset ?? 0);
+    const files = unzipSync(await readFile(join(dir, "a.usdz")));
+    const name = Object.keys(files).find((n) => n.endsWith(".png"));
+    assert.ok(name && files[name]);
+    assert.deepEqual(
+      Buffer.from(files[name]),
+      data.subarray(start, start + entry.byteLength),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+it("creates missing UVs only if the atlas has room for padded triangles", () => {
+  const pack = (segments: number) =>
+    bakeTexture(
+      new T.PlaneGeometry(1, 1, segments, segments).deleteAttribute("uv"),
+      64,
+      new T.Vector3(1, 1, 1),
+      shader,
+      [1, 1, 1],
+      [],
+    );
+  assert.equal(pack(1).geometry.getAttribute("uv").count, 6);
+  assert.throws(() => pack(8), /larger --texture/);
+});

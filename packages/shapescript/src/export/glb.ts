@@ -1,15 +1,15 @@
 // GLB (binary glTF) export of a ShapeScript model — the format the web, game
 // engines and most 3D tools read natively. Like the USDZ exporter it is
 // browser-safe: three's `GLTFExporter` reaches for a canvas only to bake
-// textures, and a model is written without its textures, in plain colours
-// (`withoutTextures`). It
+// textures. We write mapped pictures and opt-in baked maps as PNGs and
+// otherwise use plain colours (`withoutTextures`). It
 // is Node-safe too, by way of one shim (below): the exporter merges its
 // buffers through `FileReader`, which browsers have and Node does not.
 // Vertex-coloured meshes (a `mesh { }` of coloured polygons, a `minkowski`
 // result) need no splitting here: glTF carries them as `COLOR_0`, which
 // viewers multiply into the material as the spec requires.
 
-import type * as THREE from "three";
+import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { exportShapeScript, type ClipExportOptions } from "./model";
 import { animationClipOf, type SerialiseOptions } from "./clip";
@@ -80,22 +80,40 @@ export async function sceneToGlb(
   object: THREE.Object3D,
   { clip }: SerialiseOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
+  return writeGlb(object, clip, false);
+}
+
+/** A static model whose base colours have already been baked to sRGB
+ *  RGBA8 DataTextures. Like glTF, the bake puts v=0 in the first row. */
+export async function sceneToTexturedGlb(
+  root: THREE.Object3D,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return writeGlb(root, undefined, true);
+}
+
+async function writeGlb(
+  object: THREE.Object3D,
+  clip: SerialiseOptions["clip"],
+  baked: boolean,
+): Promise<Uint8Array<ArrayBuffer>> {
   refuseVrm(object, "GLB");
   ensureFileReader();
   const exporter = new GLTFExporter();
-  // No picture is written: baking one takes a canvas, which a server has
-  // not, so a textured shape is written in its plain colour everywhere. From
-  // a copy: the tree handed in may be on screen while this is awaited.
   const posed = clip
     ? { root: object, dispose: () => undefined }
     : withPosedSkins(object);
-  const plain = withoutTextures(posed.root, { keepMapped: true });
+  const plain = baked
+    ? { root: posed.root, dispose: () => undefined }
+    : withoutTextures(posed.root, { keepMapped: true });
   // The pictures a shape's own coordinates lay (an `animeHead`'s) are kept:
   // each is written as the PNG it is, by this file's own writer, so the
   // exporter never asks for a canvas.
-  const mapped = withoutMapsOf(plain.root);
-  /** The texture each picture was written as (by its pixels). */
-  const written = new Map<Uint8Array | Uint8ClampedArray, number>();
+  const mapped = withoutMapsOf(plain.root, baked);
+  // Head patches share pixels. Baked maps may sample the same pixels differently.
+  const written = new Map<
+    THREE.Texture | Uint8Array | Uint8ClampedArray,
+    number
+  >();
   // The exporter names a skin's first joint as the node that holds them all,
   // which it is not where two bodies stand side by side. The name is optional.
   exporter.register((writer) => ({
@@ -106,13 +124,35 @@ export async function sceneToGlb(
       for (const skin of json.skins ?? []) delete skin.skeleton;
     },
     async writeMaterialAsync(material: THREE.Material, def: GltfMaterial) {
-      const picture = mapped.pictures.get(material);
-      if (!picture) return;
+      const map = mapped.pictures.get(material);
+      if (!map) return;
+      const picture = map.image as {
+        data: Uint8Array | Uint8ClampedArray;
+        width: number;
+        height: number;
+      };
+      if (
+        baked &&
+        (!(map as THREE.DataTexture).isDataTexture ||
+          map.flipY ||
+          map.colorSpace !== THREE.SRGBColorSpace ||
+          map.format !== THREE.RGBAFormat ||
+          map.type !== THREE.UnsignedByteType ||
+          !(
+            picture.data instanceof Uint8Array ||
+            picture.data instanceof Uint8ClampedArray
+          ) ||
+          picture.data.length !== picture.width * picture.height * 4)
+      )
+        throw new Error(
+          "Baked GLB maps require an sRGB RGBA8 DataTexture with flipY=false",
+        );
       const parts = writer as unknown as GltfWriter;
       const { json } = parts;
       // The same pixels (a head and the patches of its face that move) are
       // one image and one texture, written once.
-      let index = written.get(picture.data);
+      const key = baked ? map : picture.data;
+      let index = written.get(key);
       if (index === undefined) {
         const png = await encodeRgbaPng(
           picture.data,
@@ -128,15 +168,16 @@ export async function sceneToGlb(
         const source = images.push({ mimeType: "image/png", bufferView }) - 1;
         // Linear, mipmapped, repeating round the head and clamped at the
         // crown and the chin.
-        const sampler =
-          samplers.push({
-            magFilter: 9729,
-            minFilter: 9987,
-            wrapS: 10497,
-            wrapT: 33071,
-          }) - 1;
+        const sampler = baked
+          ? parts.processSampler(map)
+          : samplers.push({
+              magFilter: 9729,
+              minFilter: 9987,
+              wrapS: 10497,
+              wrapT: 33071,
+            }) - 1;
         index = textures.push({ sampler, source }) - 1;
-        written.set(picture.data, index);
+        written.set(key, index);
       }
       // A flat picture (a face's) is written unlit, as the viewers show it:
       // its texture as it is, with no shadow across a cheek or a patch.
@@ -148,7 +189,8 @@ export async function sceneToGlb(
       }
       const pbr = (def.pbrMetallicRoughness ??= {});
       pbr.baseColorTexture = { index };
-      pbr.baseColorFactor = [1, 1, 1, pbr.baseColorFactor?.[3] ?? 1];
+      if (!baked)
+        pbr.baseColorFactor = [1, 1, 1, pbr.baseColorFactor?.[3] ?? 1];
     },
   }));
   try {
@@ -173,6 +215,7 @@ export async function sceneToGlb(
 
 /** The parts of a glTF writer a plugin of this file reaches. */
 interface GltfWriter {
+  processSampler(map: THREE.Texture): number;
   processBufferViewImage(blob: Blob): Promise<number>;
   extensionsUsed?: Record<string, boolean>;
   json: {
@@ -191,51 +234,43 @@ interface GltfMaterial {
   };
 }
 
-/** `root` with the pictures a shape's own coordinates lay taken off their
- *  materials, which the exporter would draw on a canvas: `root` itself when
- *  it has none, else a copy whose such materials are copies with no `map`,
- *  and the pixels each had, by the copy. The tree handed in is never
- *  changed. */
-function withoutMapsOf(root: THREE.Object3D): {
+/** Take the maps off copies of the materials so the exporter never tries
+ *  to draw them on a canvas. Keep each map by the copy that used it. */
+function withoutMapsOf(
+  root: THREE.Object3D,
+  baked: boolean,
+): {
   root: THREE.Object3D;
-  pictures: Map<
-    THREE.Material,
-    { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
-  >;
+  pictures: Map<THREE.Material, THREE.Texture>;
   dispose: () => void;
 } {
-  const pictures = new Map<
-    THREE.Material,
-    { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
-  >();
+  const pictures = new Map<THREE.Material, THREE.Texture>();
+  const mapOf = (material: THREE.Material) => {
+    const standard = material as THREE.MeshStandardMaterial;
+    return (baked ? standard.isMeshStandardMaterial : isMapped(material))
+      ? standard.map
+      : null;
+  };
   let any = false;
   root.traverse((object) => {
     const { material } = object as Partial<THREE.Mesh>;
-    any ||= [material ?? []].flat().some(isMapped);
+    any ||= [material ?? []].flat().some(mapOf);
   });
   if (!any) return { root, pictures, dispose: () => undefined };
   const copy = cloneModel(root);
   const copies = new Map<THREE.Material, THREE.Material>();
   const plainOf = (material: THREE.Material): THREE.Material => {
-    if (!isMapped(material)) return material;
+    const map = mapOf(material);
+    if (!map) return material;
     let made = copies.get(material);
     if (!made) {
       const standard = material as THREE.MeshStandardMaterial;
-      const image = standard.map?.image as {
-        data: Uint8Array;
-        width: number;
-        height: number;
-      };
       made = standard.clone();
       (made as THREE.MeshStandardMaterial).map = null;
       // (Named apart: materials alike in content are written once, and this
       // one's picture is not alike another's.)
       made.name = `picture ${pictures.size + 1}`;
-      pictures.set(made, {
-        data: image.data,
-        width: image.width,
-        height: image.height,
-      });
+      pictures.set(made, map);
       copies.set(material, made);
     }
     return made;

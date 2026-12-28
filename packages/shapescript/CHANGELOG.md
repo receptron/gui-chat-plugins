@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.63.0
+
+Bake static GLSL colour to embedded PNG textures in GLB and USDZ with the local CLI. Improve CPU shader evaluation and migrate saved walks between compatible maps with an explicit old map.
+
 ## 8.62.0
 
 Inspect cloud slices and CPU shader values, render shot pairs during local review and check paths between terrain samples with continuous static mesh clearance.

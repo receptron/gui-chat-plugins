@@ -257,7 +257,9 @@ export function usdzSkins(
 
 /** The archive again, each file's bytes beginning at a multiple of 64, as a
  *  USDZ's must, and none compressed. */
-function packed(files: Record<string, Uint8Array>): Uint8Array<ArrayBuffer> {
+export function packed(
+  files: Record<string, Uint8Array>,
+): Uint8Array<ArrayBuffer> {
   const aligned: Parameters<typeof zipSync>[0] = {};
   let offset = 0;
   // The model first: the first file is the one a reader opens.
