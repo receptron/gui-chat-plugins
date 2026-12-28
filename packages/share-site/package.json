@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/test_*.ts",
     "kit": "node ../shapescript-mcp/scripts/cli-kit.mjs worker/public/mulmo3d",
-    "deploy": "yarn workspace @gui-chat-plugin/common build && yarn workspace @gui-chat-plugin/shapescript build && yarn workspace @gui-chat-plugin/mcp-site build && yarn workspace @gui-chat-plugin/shapescript-mcp build && yarn kit && wrangler deploy --config worker/wrangler.toml",
+    "view": "name=$(node ../shapescript/scripts/experimental/build-browser.mjs worker/public/mulmo3d) && MULMO_GPU_VIEW_URL=https://share.mulmocast.com/mulmo3d/$name yarn workspace @gui-chat-plugin/shapescript-mcp build",
+    "deploy": "yarn workspace @gui-chat-plugin/common build && yarn workspace @gui-chat-plugin/shapescript build && yarn workspace @gui-chat-plugin/mcp-site build && yarn kit && yarn run view && wrangler deploy --config worker/wrangler.toml",
     "migrate": "wrangler d1 migrations apply shapescript --remote --config worker/wrangler.toml"
   },
   "dependencies": {

@@ -1,3 +1,8 @@
+import { prepareWind } from "./wind-port.mjs";
+import { prepareSurvey } from "./survey-port.mjs";
+import { projectTexture } from "./webgpu-assets.mjs";
+import { portVolumes } from "./volume-port.mjs";
+import { colourShaders } from "./wgsl-material.mjs";
 // The stage `dawn.mjs` draws on: what `src/cli/page.ts` does with a script,
 // by the same engine code, with three's WebGPURenderer in place of its
 // WebGLRenderer and no page. Bundled by `dawn.mjs` (esbuild) with every
@@ -22,6 +27,7 @@ import { surveyLOD } from "../../src/shapescript/survey";
 import { astToThreeJS, sceneInfoOf } from "../../src/shapescript/toThreeJS";
 import { portParticles } from "./particle-port.mjs";
 import { portSea } from "./sea-port.mjs";
+import { portBloom } from "./bloom-port.mjs";
 import { portSky } from "./sky-port.mjs";
 
 export const REVISION = THREE.REVISION;
@@ -46,15 +52,20 @@ const nameOf = (object) =>
   object.name || object.parent?.name || `(${object.type})`;
 
 /** What the model is built into, before any renderer: timed apart. */
-export function buildModel(script) {
-  const model = astToThreeJS(parseShapeScript(script), {});
+export function buildModel(script, options = {}) {
+  const model = astToThreeJS(parseShapeScript(script), options);
   const info = sceneInfoOf(model);
   return { model, info, warnings: describeWarnings(info.warnings) };
 }
 
 /** A device from Dawn, a built model and a size; frames as RGBA bytes, top
  *  row first, sRGB, over the paper. */
-export async function openStage({ built, width, height, device }) {
+export async function openStage({ built, width, height, device, canvas }) {
+  const limit = device.limits.maxTextureDimension2D;
+  if (![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= limit))
+    throw new Error(
+      `WebGPU target ${width}x${height} exceeds the supported range of 1 to ${limit} per side`,
+    );
   const { model, info } = built;
   const gaps = new Map();
   const gap = (what, where) => {
@@ -64,7 +75,7 @@ export async function openStage({ built, width, height, device }) {
   };
 
   const renderer = new THREE.WebGPURenderer({
-    canvas: noCanvas(width, height),
+    canvas: canvas ?? noCanvas(width, height),
     device,
     antialias: true,
     alpha: true,
@@ -77,15 +88,16 @@ export async function openStage({ built, width, height, device }) {
   // three counts its frames from `requestAnimationFrame`, which Node has
   // not: the stage turns that loop by hand, once before each frame it draws.
   let turn = null;
-  renderer._animation.setContext({
-    requestAnimationFrame(update) {
-      turn = update;
-      return 1;
-    },
-    cancelAnimationFrame() {
-      turn = null;
-    },
-  });
+  if (!canvas)
+    renderer._animation.setContext({
+      requestAnimationFrame(update) {
+        turn = update;
+        return 1;
+      },
+      cancelAnimationFrame() {
+        turn = null;
+      },
+    });
   if (renderer.backend.isWebGPUBackend !== true)
     throw new Error("dawn: three did not start its WebGPU backend");
   renderer.setPixelRatio(1);
@@ -97,11 +109,13 @@ export async function openStage({ built, width, height, device }) {
 
   // Tone mapping and sRGB are three's own output pass, into this target in
   // place of a canvas.
-  const output = new THREE.RenderTarget(width, height, {
-    type: THREE.UnsignedByteType,
-    depthBuffer: false,
-  });
-  renderer.setOutputRenderTarget(output);
+  const output = canvas
+    ? null
+    : new THREE.RenderTarget(width, height, {
+        type: THREE.UnsignedByteType,
+        depthBuffer: false,
+      });
+  if (output) renderer.setOutputRenderTarget(output);
 
   const scene = new THREE.Scene();
   scene.background = info.background
@@ -117,9 +131,10 @@ export async function openStage({ built, width, height, device }) {
   const display = createModelDisplay(model);
   const detail = surveyLOD(model);
   scene.add(display.object);
+  let bloom;
   if (info.postprocess) {
     // Its last step is the renderer's own, and three's output pass does it
-    // here too. The passes before it are WebGL's.
+    // here too. Brightness extraction and blur precede that step.
     const tone = {
       aces: THREE.ACESFilmicToneMapping,
       reinhard: THREE.ReinhardToneMapping,
@@ -127,10 +142,27 @@ export async function openStage({ built, width, height, device }) {
     }[info.postprocess.tone];
     if (tone !== undefined) renderer.toneMapping = tone;
     renderer.toneMappingExposure = info.postprocess.exposure ?? 1;
-    gap(
-      "postprocess: only its tone and exposure are applied; its passes are WebGL's (EffectComposer): " +
-        Object.keys(info.postprocess).join(", "),
+    bloom = portBloom(renderer, width, height, info.postprocess);
+    const supported = [
+      "tone",
+      "exposure",
+      "bloom",
+      "threshold",
+      "radius",
+      "vignette",
+      "contrast",
+      "saturation",
+      "focus",
+      "aperture",
+      "focusOn",
+      "rackFocus",
+      "rackOn",
+    ];
+    if (bloom) supported.push("samples");
+    const rest = Object.keys(info.postprocess).filter(
+      (name) => !supported.includes(name),
     );
+    if (rest.length) gap("postprocess: not applied: " + rest.join(", "));
   }
   if (info.overlays?.length)
     gap(`overlays are not drawn (no 2D canvas): ${info.overlays.length}`);
@@ -174,6 +206,7 @@ export async function openStage({ built, width, height, device }) {
     process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
   for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
 
+  const volumes = portVolumes(scene, info.volumes ?? [], gap);
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
   // node material (`particle-port.mjs`), in the engine's Points' place before
   // the first sift. A block it cannot draw as written stays, and is said.
@@ -195,6 +228,9 @@ export async function openStage({ built, width, height, device }) {
   /** Takes out of the picture what this renderer has no way to draw, and
    *  notes what it draws without its shader. Each frame: a playback makes
    *  and shows things as it goes. */
+  const shaders = colourShaders();
+  let cold = true;
+  let lightingMode = "default";
   const seen = new WeakSet();
   const sift = (root) =>
     root.traverse((object) => {
@@ -203,6 +239,17 @@ export async function openStage({ built, width, height, device }) {
       seen.add(object);
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
+        try {
+          if (
+            prepareSurvey(object, one, gap) ||
+            prepareWind(object, one, gap) ||
+            projectTexture(one) ||
+            shaders.prepare(one)
+          )
+            continue;
+        } catch (error) {
+          gap("WGSL translation: " + error.message, nameOf(object));
+        }
         if (one.isShaderMaterial) {
           object.layers.mask = 0;
           gap(
@@ -244,10 +291,37 @@ export async function openStage({ built, width, height, device }) {
     view.setTime(time);
   };
   follow(0);
+  function pose(asked, eye) {
+    playback?.seek(asked);
+    const time = playback?.time ?? 0;
+    shaders.seek(time);
+    follow(time);
+    if (eye) {
+      camera.position.copy(eye.position);
+      camera.quaternion.copy(eye.quaternion);
+      camera.fov = eye.fov;
+      camera.aspect = eye.aspect;
+      camera.near = eye.near;
+      camera.far = eye.far;
+      camera.zoom = eye.zoom;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+    }
+    sky?.();
+    particles?.();
+    detail(camera.position);
+    sift(scene);
+    const posed = performance.now();
+    turn?.(time * 1000);
+    volumes.seek(time);
+    sea?.();
+    return { time, posed };
+  }
 
   return {
     /** Of opening: three's renderer, then the lights and their maps. */
     took: { renderer: started - began, lights: staged - started },
+    waterCount: sea?.count ?? 0,
     duration: playback?.duration ?? 0,
     shadows: () => {
       let lights = 0;
@@ -276,20 +350,40 @@ export async function openStage({ built, width, height, device }) {
       const [mesh] = particles?.meshes ?? [];
       return mesh ? renderer.debug.getShaderAsync(scene, camera, mesh) : null;
     },
+    // A browser owns its swap chain. Draw directly without copying pixels to JS.
+    present(asked, eye, w, h, mode) {
+      if (!canvas) throw Error("No presentation canvas");
+      if (width !== w || height !== h) {
+        width = w;
+        height = h;
+        renderer.setSize(w, h, false);
+        if (bloom) {
+          bloom.dispose();
+          bloom = portBloom(renderer, w, h, info.postprocess);
+        }
+      }
+      if (lightingMode !== mode) {
+        lighting.setMode(mode);
+        lightingMode = mode;
+      }
+      const { time } = pose(asked, eye);
+      if (bloom) bloom.render(scene, camera, time);
+      else renderer.render(scene, camera);
+    },
     /** One frame at `asked` seconds: posed, drawn, read back. */
     async frame(asked) {
       const began = performance.now();
-      playback?.seek(asked);
-      const time = playback?.time ?? 0;
-      follow(time);
-      sky?.();
-      particles?.();
-      detail(camera.position);
-      sift(scene);
-      const posed = performance.now();
-      turn?.(Date.now());
-      sea?.();
-      renderer.render(scene, camera);
+      const { time, posed } = pose(asked);
+      // On Apple Metal the first submission can differ at edges and in derivatives.
+      // Prime at the requested pose, without advancing playback or reading pixels.
+      if (cold && device.adapterInfo?.vendor === "apple") {
+        cold = false;
+        if (bloom) bloom.render(scene, camera, time);
+        else renderer.render(scene, camera);
+        await device.queue.onSubmittedWorkDone();
+      }
+      if (bloom) bloom.render(scene, camera, time);
+      else renderer.render(scene, camera);
       const drawn = performance.now();
       const pixels = await renderer.readRenderTargetPixelsAsync(
         output,
@@ -298,6 +392,13 @@ export async function openStage({ built, width, height, device }) {
         width,
         height,
       );
+      if (
+        !(pixels instanceof Uint8Array) ||
+        pixels.length !== width * height * 4
+      )
+        throw new Error(
+          `WebGPU failed to read a complete ${width}x${height} RGBA frame`,
+        );
       // Over the paper, as the page puts its canvas (premultiplied).
       if (!scene.background)
         for (let at = 0; at < pixels.length; at += 4) {
@@ -324,6 +425,7 @@ export async function openStage({ built, width, height, device }) {
       // Its own material off, the engine's back, before the model is disposed.
       sky?.dispose();
       particles?.dispose();
+      volumes.dispose();
       sea?.dispose();
       view.dispose();
       lighting.setSubject(null);
@@ -331,7 +433,8 @@ export async function openStage({ built, width, height, device }) {
       display.dispose();
       disposeObject3D(model);
       lighting.dispose();
-      output.dispose();
+      bloom?.dispose();
+      output?.dispose();
       renderer.dispose();
     },
   };

@@ -1,0 +1,30 @@
+background .06 .08 .11
+camera {
+position 0 0 5
+target 0 0 0
+fov .18
+}
+postprocess {
+ focus 3
+ samples 4
+ rackFocus 0 1 8
+ aperture 12
+ bloom .35
+}
+sphere {
+ position -.5 0 2
+ size .6
+ color 1 .1 .06
+}
+sphere {
+ position 1 0 -3
+ size 1.5
+ glow 0 .8 2
+}
+animate {
+ key 0 position 0 0 0
+ key 2 position 0 0 0
+ cube {
+ position 0 -5 0
+ }
+}

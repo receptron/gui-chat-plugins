@@ -611,3 +611,9 @@ function read(
 // CPU consumers use the same validated, renamed tokens as the GPU.
 export const shadeTokens = (source: string) =>
   tokenize(validateGlsl(source, true));
+
+/** Validated, canonical density expression for WebGPU lowering. */
+export const densityTokens = (source: string) =>
+  tokenize(normalizeDensity(source));
+export const deformTokens = (source: string) =>
+  tokenize(normalizeDeform(source));

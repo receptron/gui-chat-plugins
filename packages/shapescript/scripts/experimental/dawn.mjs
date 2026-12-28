@@ -1,3 +1,4 @@
+import { dawnPlugins } from "./dawn-plugin.mjs";
 // Experiment: Mulmo3D scenes drawn by three's WebGPURenderer on Dawn in plain
 // Node, with no browser. Nothing in `src/` imports this and it is not built,
 // tested or published.
@@ -21,7 +22,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { arch, cpus, platform, release } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const WIDTH = 640;
@@ -91,26 +92,6 @@ const root = resolve(import.meta.dirname, "..", "..");
 const fromPackage = createRequire(join(root, "package.json"));
 const fromDeps = createRequire(join(deps, "package.json"));
 const { build } = await import(pathToFileURL(fromPackage.resolve("esbuild")));
-// `three/webgpu` first, and from the WebGL build only the names it has not
-// (ShaderChunk, UniformsLib, WebGLRenderer…): the two share `three.core.js`,
-// so there is one Mesh and one Material whichever the engine reaches.
-const builds = dirname(fromPackage.resolve("three"));
-const classic = join(builds, "three.module.js");
-const webgpu = join(builds, "three.webgpu.js");
-const inWebGPU = await import(pathToFileURL(webgpu));
-const onlyClassic = Object.keys(await import(pathToFileURL(classic))).filter(
-  (name) =>
-    name !== "default" && name !== "WebGLRenderer" && !(name in inWebGPU),
-);
-const three =
-  `export * from ${JSON.stringify(webgpu)};\n` +
-  (process.env.SKY_PORT === "1"
-    ? 'export { SkyPMREM as PMREMGenerator } from "./scripts/experimental/sky-port.mjs";\n'
-    : "") +
-  // What the engine asks of "the WebGL renderer" (`display/localReflections`)
-  // it asks of this one.
-  `export { WebGPURenderer as WebGLRenderer } from ${JSON.stringify(webgpu)};\n` +
-  `export { ${onlyClassic.join(", ")} } from ${JSON.stringify(classic)};\n`;
 let at = Date.now();
 const bundle = join(out, "dawn-stage.bundle.mjs");
 await build({
@@ -124,37 +105,7 @@ await build({
   mainFields: ["module", "main"],
   external: ["manifold-3d"],
   logLevel: "warning",
-  plugins: [
-    {
-      name: "three-is-three-webgpu",
-      setup(setup) {
-        // Preserve the parsed particle expression tree only in the lab bundle.
-        setup.onLoad(
-          { filter: /[\\/]shapescript[\\/]glow\.ts$/ },
-          ({ path }) => {
-            const src = readFileSync(path, "utf8");
-            const line = "const mesh = new THREE.Points(geometry, material);";
-            if (src.split(line).length !== 2)
-              throw Error("Update the particle draft hook for glow.ts");
-            return {
-              loader: "ts",
-              contents:
-                src.replace(line, line + " drafts.set(mesh, d);") +
-                "\nconst drafts=new WeakMap(); export const glowDraftOf=(mesh)=>drafts.get(mesh);",
-            };
-          },
-        );
-        setup.onResolve({ filter: /^three$/ }, () => ({
-          path: "three",
-          namespace: "dawn",
-        }));
-        setup.onLoad({ filter: /^three$/, namespace: "dawn" }, () => ({
-          contents: three,
-          resolveDir: root,
-        }));
-      },
-    },
-  ],
+  plugins: await dawnPlugins(root, fromPackage, process.env.SKY_PORT === "1"),
 });
 const bundled = Date.now() - at;
 const stage = await import(`${pathToFileURL(bundle).href}?${Date.now()}`);

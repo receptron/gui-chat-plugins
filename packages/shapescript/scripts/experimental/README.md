@@ -1,6 +1,6 @@
 # Compare local WebGL and Dawn WebGPU frames
 
-This optional experiment adapts the renderer and TSL ports from `experiment/m3-dawn` (1f71788). The reference path uses the installed workspace's freshly built Mulmo3D CLI. The experimental path bundles the current engine sources in memory, captures the parsed glow draft in the lab bundle only, and renders through Three WebGPU on Node. Nothing in the runtime imports these scripts.
+This optional experiment adapts the renderer and TSL ports from `experiment/m3-dawn` (1f71788). The reference path uses the installed workspace's freshly built Mulmo3D CLI. The experimental path bundles the current engine sources in memory, and renders through Three WebGPU on Node.
 
 Build the package as usual before running. From `packages/shapescript`, on a machine with Chromium and a Dawn-compatible adapter, run
 
@@ -30,3 +30,9 @@ The sky, sea and particle ports are all enabled. The harbor includes 738 particl
 The sky lighting capture creates its own sky mesh. The Dawn adapter now converts that temporary mesh to TSL before filtering the environment map, orients each face independently and dims the lower hemisphere as in the engine's probe shader. On coast33 at one second the missing-sky ShaderMaterial error disappeared, the percentage above threshold fell from 42.2934% to 1.4457%, and mean absolute RGB error fell from 11.7797 to 1.1818. The static capture adds startup work. The live water reflection still updates on every frame.
 
 Additional daylight checks with `examples/effects/metal33.shape` and `examples/winter/cottage-day.shape` produced four valid comparisons. At one second 9.81% and 14.06% of pixels exceeded the threshold respectively. Ambient occlusion, bloom, custom snow materials and other postprocessing still differ or are absent. These results favor keeping WebGL as the default while closing those gaps. They do not establish a speed advantage.
+
+## Optional MCP View switch
+
+Run `node scripts/experimental/build-browser.mjs STATIC_DIRECTORY` from shapescript. Serve the resulting hashed module as JavaScript over HTTPS with CORS. Add that origin to the worker's viewDomains. Build shapescript-mcp with MULMO_GPU_VIEW_URL set to the full module URL. Omit the variable in normal builds.
+
+The View starts with WebGL and loads a separate scene and renderer only on request. Both scenes stay resident during preview. The visible renderer uses the existing controls, lighting mode and playback clock. Video capture switches back to WebGL. The browser needs a secure context, WebGL and WebGPU access, and the host must permit the module. Streamed scenes, avatars, external model libraries, dialogue and titles stay in WebGL.

@@ -109,6 +109,7 @@ const colors = [
   0x978d79, 0x5e5c57, 0x246786,
 ].map((c) => new T.Color(c));
 const updates = new WeakMap<T.Object3D, (eye: T.Vector3) => void>();
+export const isSurveyTile = (mesh: T.Object3D) => updates.has(mesh);
 export function surveyLOD(root: T.Object3D) {
   const list: Array<(eye: T.Vector3) => void> = [];
   root.traverse((o) => {

@@ -74,7 +74,10 @@ export default defineConfig({
       },
     },
   ],
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: {
+    __GPU_VIEW_URL__: JSON.stringify(process.env.MULMO_GPU_VIEW_URL ?? ""),
+    "process.env.NODE_ENV": '"production"',
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

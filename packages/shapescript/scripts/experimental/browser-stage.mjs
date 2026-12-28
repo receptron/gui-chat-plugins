@@ -1,0 +1,35 @@
+import { buildModel, openStage } from "./dawn-stage.mjs";
+
+// Loaded only by the experimental MCP View. The host owns playback and input.
+export async function preview(script, options, canvas, width, height, fail) {
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw Error("No WebGPU adapter");
+  const device = await adapter.requestDevice();
+  let live = true;
+  device.lost.then((info) => {
+    if (live) fail(info.message || "GPU device lost");
+  });
+  device.addEventListener("uncapturederror", (e) => {
+    if (live) fail(e.error.message);
+  });
+  try {
+    const built = buildModel(script, options);
+    const stage = await openStage({ built, width, height, device, canvas });
+    return {
+      present: stage.present,
+      gaps: stage.gaps,
+      dispose() {
+        live = false;
+        try {
+          stage.dispose();
+        } finally {
+          device.destroy();
+        }
+      },
+    };
+  } catch (e) {
+    live = false;
+    device.destroy();
+    throw e;
+  }
+}

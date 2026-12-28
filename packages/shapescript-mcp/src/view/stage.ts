@@ -1,3 +1,4 @@
+import { gpuSwitch, previewUrl } from "./gpu";
 import { streamParts, type StreamView } from "./stream";
 import { castVoice } from "../characters";
 // The model on screen: a Three.js scene the user turns, with the engine's own
@@ -211,6 +212,8 @@ export function makeStage(holder: HTMLElement): Stage {
   /** True while a frame's samples are drawn: the camera they move asks for
    *  no frame of its own. */
   let sampling = false;
+  let gpu: ReturnType<typeof gpuSwitch> | undefined;
+  let modeName = "default";
   let streamed: ReturnType<typeof streamParts> | undefined;
   const renderScene = (previousTime?: number) => {
     detail?.(camera.position);
@@ -251,6 +254,8 @@ export function makeStage(holder: HTMLElement): Stage {
   let playback: ModelPlayback | null = null;
   /** Takes the model down and gives back what it and its display held. */
   const clear = (): void => {
+    gpu?.dispose();
+    gpu = undefined;
     if (!model) return;
     streamed?.dispose();
     streamed = undefined;
@@ -297,7 +302,8 @@ export function makeStage(holder: HTMLElement): Stage {
       firstDraw = false;
       // True while the damped turn is still moving; its `change` asks again.
       controls.update();
-      renderScene(previousTime);
+      if (held || !gpu?.draw(playback?.time ?? 0, camera, modeName))
+        renderScene(previousTime);
       // A frame in which no time passed (the first of a playback): the next.
       if (playback?.playing) redraw();
     });
@@ -377,6 +383,21 @@ export function makeStage(holder: HTMLElement): Stage {
       display = createModelDisplay(group);
       detail = surveyLOD(group);
       const info = sceneInfoOf(group);
+      if (previewUrl && holder.id === "stage")
+        gpu = gpuSwitch(
+          holder,
+          renderer.domElement,
+          redraw,
+          script,
+          { fonts, textures: assets },
+          !!(
+            stream ||
+            vrm ||
+            models?.size ||
+            info.overlays?.length ||
+            info.dialogue
+          ),
+        );
       if (stream) {
         streamed = streamParts(stream, redraw, group, info.camera ?? undefined);
         scene.add(streamed.root);
@@ -569,6 +590,7 @@ export function makeStage(holder: HTMLElement): Stage {
     light(mode) {
       try {
         lighting.setMode(mode);
+        modeName = mode;
       } finally {
         redraw();
       }
@@ -603,6 +625,7 @@ export function makeStage(holder: HTMLElement): Stage {
       };
     },
     hold(want, ground) {
+      gpu?.restore();
       let { width, height } = want;
       const gl = renderer.getContext();
       renderer.setClearColor(ground, 1);
