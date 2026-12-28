@@ -1,3 +1,4 @@
+import { readGenerator, verifyLots } from "./fieldVerify";
 import { fieldNumber } from "../shapescript/fields";
 import { rank, options, identifier, decimal } from "./fieldScatter";
 
@@ -78,7 +79,7 @@ function item(raw: unknown) {
 
 // Rectangles use their minimum X,Z. A half-road at the block perimeter
 // leaves one complete road between neighbours. Only full cells participate.
-export function scatterBlocks(raw: unknown, json: boolean) {
+export function scatterBlocks(raw: unknown, json: boolean, source?: string) {
   const v = options(raw, [
     "region",
     "blockWidth",
@@ -107,6 +108,19 @@ export function scatterBlocks(raw: unknown, json: boolean) {
   if (!Array.isArray(v.items) || !v.items.length || v.items.length > 32)
     throw Error("Expected 1..32 weighted items");
   const items = v.items.map(item);
+  const template = source === undefined ? undefined : readGenerator(source);
+  if (template) {
+    for (const item of items) {
+      if (item.generator && item.generator !== template.name)
+        throw Error(
+          "Cannot verify " + item.generator + " with " + template.name,
+        );
+      item.generator = template.name;
+      for (const key of Object.keys(item.supplied))
+        if (!template.inputs.has(key))
+          throw Error("Unknown " + template.name + " option " + key);
+    }
+  }
   const total = items.reduce((sum, t) => sum + t.weight, 0);
   if (!total) throw Error("Positive total weight required");
   const excluded = v.exclude === undefined ? [] : v.exclude;
@@ -162,7 +176,7 @@ export function scatterBlocks(raw: unknown, json: boolean) {
         generator,
         options: supplied,
       });
-      if (!json) {
+      if (!json || template) {
         lines.push(
           "// " + id,
           (generator ?? "cube") + " {",
@@ -187,6 +201,19 @@ export function scatterBlocks(raw: unknown, json: boolean) {
         lines.push("}");
       }
     }
+  if (template) {
+    const script = source + "\n" + lines.join("\n") + "\n";
+    const bounds = verifyLots(script, placements);
+    return json
+      ? JSON.stringify({
+          columns: nx,
+          rows: nz,
+          skipped,
+          placements: placements.map((p, i) => ({ ...p, bounds: bounds[i] })),
+          verified: bounds.length,
+        }) + "\n"
+      : script;
+  }
   return (
     (json
       ? JSON.stringify({ columns: nx, rows: nz, skipped, placements })

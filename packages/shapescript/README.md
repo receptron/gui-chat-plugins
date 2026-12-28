@@ -7357,3 +7357,10 @@ geometry onto walls and moving objects. Compare the [courtyard](demos/afterlight
 with its baked copy. Add [wet paving](docs/wet-floor.md) to reflect moving
 objects, or [runoff](docs/weathering.md) below named sources. Test for
 [discontinuities at camera crossings](docs/boundary.md) before delivery.
+
+### Parallel shot review and local scenes (8.59.0+)
+
+- [Review shots](docs/production.md) with token budgets and shared declarations.
+- [Verify generator bounds](docs/fields.md) and [walk a grid world](docs/world.md).
+- [Estimate lighting](MATERIAL-CLI.md) from aligned maps or [weather steel](docs/solids.md).
+- [Steer a swarm](docs/swarm-steering.md) relative to a point or an earlier group.

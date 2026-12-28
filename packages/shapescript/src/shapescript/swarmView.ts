@@ -22,6 +22,7 @@
 //   once when no view is alive, and otherwise looks up from each view to
 //   the root, never down through the root's tree.
 
+import { withSteering, type Steering, type Track } from "./swarmSteering";
 import * as THREE from "three";
 import {
   createSwarm,
@@ -50,6 +51,7 @@ export interface SwarmViewSpec {
   separation: number;
   alignment: number;
   cohesion: number;
+  steer?: Steering[];
   /** The name of the object inside the model that swings as a tail. */
   tail?: string | undefined;
 }
@@ -131,7 +133,7 @@ const refuse = (name: string, what: string): never => {
 /** The reference boids (WORLD-PLAN.md), as `test_swarm.ts` has it: the three
  *  terms are each averaged over every neighbour seen, and nothing is wanted
  *  with none. */
-function boids(spec: SwarmViewSpec): SwarmBehavior {
+export function boids(spec: SwarmViewSpec): SwarmBehavior {
   const { spacing, separation, alignment, cohesion } = spec;
   return {
     key: `shapescript/boids@1.0(${[spec.perception, spacing, separation, alignment, cohesion].join(",")})`,
@@ -388,6 +390,40 @@ function keepTo(view: View, step: number): void {
   }
 }
 
+// Earlier groups only. Read cached simulation poses, never display matrices.
+// Each referenced group is reduced in stable member order once per step.
+function centroid(view: View): Track {
+  let previous = -1;
+  const state = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+  const n = view.swarm.count;
+  const mean = (step: number, axis: number) => {
+    let sum = 0;
+    const start = step * n * ROW + axis;
+    for (let i = 0; i < n; i++) sum += view.poses[start + i * ROW] as number;
+    return sum / n;
+  };
+  return (time) => {
+    if (time === previous) return state;
+    const t = Math.min(time, view.spec.duration) * SWARM_STEPS_PER_SECOND;
+    const step = Math.min(view.lastStep - 1, Math.floor(t + STEP_SNAP));
+    keepTo(view, step + 1);
+    const blend = Math.min(1, Math.max(0, t - step));
+    for (const [axis, key, v] of [
+      [0, "x", "vx"],
+      [1, "y", "vy"],
+      [2, "z", "vz"],
+    ] as const) {
+      const a = mean(step, axis),
+        b = mean(step + 1, axis);
+      state[key] = a + (b - a) * blend;
+      state[v] =
+        time >= view.spec.duration ? 0 : (b - a) * SWARM_STEPS_PER_SECOND;
+    }
+    previous = time;
+    return state;
+  };
+}
+
 const BODY = new THREE.Matrix4();
 const SWING = new THREE.Matrix4();
 const TAIL = new THREE.Matrix4();
@@ -508,6 +544,7 @@ function stand(view: View, time: number): void {
 export function buildSwarmView(
   prototype: THREE.Group,
   spec: SwarmViewSpec,
+  earlier: readonly THREE.Object3D[] = [],
 ): THREE.Group {
   const name = checkSpec(spec);
   const { found, pivot } = meshesOf(name, prototype, spec.tail);
@@ -518,12 +555,21 @@ export function buildSwarmView(
     1,
     Math.ceil(spec.duration * SWARM_STEPS_PER_SECOND - STEP_SNAP),
   );
+  const sources = earlier.flatMap((group) => VIEWS.get(group) ?? []);
+  const targets = spec.steer?.some((rule) => rule.source !== undefined)
+    ? {
+        key: JSON.stringify(sources.map((s) => s.spec)),
+        tracks: new Map(
+          sources.map((s) => [s.spec.name, centroid(s)] as const),
+        ),
+      }
+    : undefined;
   const swarm = createSwarm({
     name,
     count: spec.count,
     seed: spec.seed,
     spawn: { size: [spec.spawn[0], spec.spawn[1], spec.spawn[2]] },
-    behavior: boids(spec),
+    behavior: withSteering(boids(spec), spec.steer, targets),
     limits: {
       maxCount: SWARM_VIEW_LIMITS.maxCount,
       maxSteps: lastStep + 1,

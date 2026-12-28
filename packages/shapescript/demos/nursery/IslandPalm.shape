@@ -1,0 +1,66 @@
+// The origin sits at ground level. maturity and sweep are ratios.
+export define IslandPalm {
+ option maturity 1
+ option sweep .16
+ option variant 7
+ option foliage #6d9f44
+ define g min(1 max(0 maturity))
+ define h .36 + 5.7 * g * g
+ define lean min(.5 max(-.5 sweep)) * h
+ define girth .065 + .098 * g
+ define bend(u) { lean * u * u * (2 - u) }
+ tube {
+  color #906945
+  sides 10
+  for j in 0 to 30 {
+   define t j / 30
+   define r girth * (1.08 - .28*t + .43*pow(1-t 12) + .32*pow(t 12))
+   point bend(t) h*t 0 radius r*(1-.055*(j%2))
+  }
+ }
+ group {
+  position lean h 0
+  size .25 + .75 * sqrt(g)
+  for i in 0 to 14 {
+   define q i / 14
+   define phase i * 2.39996 + variant
+   define reach (.38 + 2.84*sqrt(q)) * (.94+.06*sin(phase*9))
+   define rise 2.18 - .65*q + .18*sin(phase*3)
+   define drop .55 + (1.1+1.7*g)*q
+   define lift(u) { rise*u - drop*u*u }
+   group {
+    orientation 0 phase/pi 0
+    tube {
+     color #b7a34d
+     sides 5
+     for j in 0 to 10 {
+      define t j / 10
+      point reach*t lift(t) 0 radius .043 - .036*t
+     }
+    }
+    mesh {
+     for j in 0 to 22 {
+      define t .12 + j*.038
+      define x reach*t
+      define y lift(t)
+      for side in (-1 1) {
+       define w (.32+.28*sin(pi*t))*(1-.68*pow(t 5))*(.86+.14*sin(9*j+phase+side))
+       define dx .18 + .18*t
+       define dy (.18-.65*t-.08*q)*w
+       define z side*w
+       polygon {
+        color foliage * (1.55 - .94*q + .19*sin(phase*4))
+        point x y 0
+        point x+dx*.34 y+.04 z*.38
+        point x+dx y+dy z
+        point x+.11+dx*.34 y+.018 z*.36
+        point x+.086 lift(t+.029) 0
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
+IslandPalm

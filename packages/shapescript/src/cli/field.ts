@@ -20,15 +20,22 @@ export async function runField(
   stdout: (s: string) => void,
 ): Promise<void> {
   const json = args[0] === "scatter" && args.at(-1) === "--json";
-  const [command, input, flag, terrain] = json ? args.slice(0, -1) : args;
+  const [command, input, flag, asset] = json ? args.slice(0, -1) : args;
+  const verify = flag === "--verify" ? asset : undefined;
+  const terrain = flag === "--terrain" ? asset : undefined;
   const n = args.length - Number(json);
   if (
     (command !== "sample" && command !== "scatter") ||
     !input ||
-    !(n === 2 || (n === 4 && flag === "--terrain" && terrain))
+    !(
+      n === 2 ||
+      (n === 4 &&
+        (terrain ||
+          (command === "scatter" && verify && !verify.startsWith("-"))))
+    )
   )
     throw new UsageError(
-      "Use field sample|scatter fields.json [--terrain survey.zip] (scatter also accepts --json)",
+      "Use field sample|scatter fields.json [--terrain survey.zip] (scatter also accepts --json and blocks support --verify Tower.shape)",
     );
   async function read(name: string, limit: number) {
     const file = resolve(cwd, name);
@@ -50,9 +57,15 @@ export async function runField(
   if (doc.blocks !== undefined) {
     if (terrain || Object.keys(doc).length !== 1)
       throw Error("Use blocks alone without a terrain");
-    stdout(scatterBlocks(doc.blocks, json));
+    const source = verify
+      ? new TextDecoder("utf-8", { fatal: true }).decode(
+          await read(verify, 1048576),
+        )
+      : undefined;
+    stdout(scatterBlocks(doc.blocks, json, source));
     return;
   }
+  if (verify) throw new UsageError("--verify requires a blocks recipe");
   const sample = compileFields(doc.fields);
   const datum = doc.datum === undefined ? 0 : fieldNumber(doc.datum, "datum");
   const survey = terrain

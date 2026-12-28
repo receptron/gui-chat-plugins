@@ -1050,6 +1050,7 @@ const SWARM_LINES = [
   "separation",
   "alignment",
   "cohesion",
+  "steer",
   "tail",
 ] as const;
 
@@ -7461,12 +7462,48 @@ export class Parser {
           `A \`swarm\` has the lines ${SWARM_LINES.map((each) => `\`${each}\``).join(", ")}${said === undefined ? "" : `, not \`${said}\``}`,
           token,
         );
-      if (lines[known] !== undefined)
+      if (known !== "steer" && lines[known] !== undefined)
         throw refuse(`A \`swarm\` takes one \`${known}\``, token);
       this.advance();
       if (!onLine(token))
         throw refuse(`A \`swarm\`'s \`${known}\` needs its value`, token);
-      if (known === "model" || known === "behavior") {
+      if (known === "steer") {
+        const mode = this.lineWord(this.advance());
+        if (mode !== "guide" && mode !== "flee" && mode !== "avoid")
+          throw refuse("Use steer guide, steer flee or steer avoid", token);
+        const source =
+          this.current().type === TokenType.STRING
+            ? String(this.advance().value)
+            : undefined;
+        if (source === "") throw refuse("steer needs a named swarm", token);
+        const args: Expression[] = [];
+        this.withValueList(true, () => {
+          while (onLine(token) && args.length < 8 && this.startsValue())
+            args.push(this.parseExpression());
+        });
+        if (source !== undefined && (args.length !== 2 || onLine(token)))
+          throw refuse(
+            "steer with a named swarm expects radius and strength",
+            token,
+          );
+        if (
+          source === undefined &&
+          ((args.length !== 5 && args.length !== 8) || onLine(token))
+        )
+          throw refuse(
+            "steer expects x y z radius strength and optional vx vy vz",
+            token,
+          );
+        const steering = (node.steer ??= []);
+        if (steering.length >= 8)
+          throw refuse("At most 8 steer lines per swarm", token);
+        steering.push({
+          line: token.line,
+          mode,
+          args,
+          ...(source ? { source } : {}),
+        });
+      } else if (known === "model" || known === "behavior") {
         const name = this.advance();
         if (name.type !== TokenType.IDENTIFIER)
           throw refuse(

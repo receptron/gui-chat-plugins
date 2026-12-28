@@ -1,0 +1,7 @@
+{
+  "width": 640,
+  "height": 360,
+  "shots": [
+    { "subject": "Boat", "times": [0], "margin": 0.04, "minHeight": 0.13 }
+  ]
+}

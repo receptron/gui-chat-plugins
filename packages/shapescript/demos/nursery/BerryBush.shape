@@ -1,0 +1,64 @@
+// Vary the branches with variant. spread controls horizontal reach.
+export define BerryBush {
+ option maturity 1
+ option spread 1
+ option variant 3
+ option foliage #598340
+ option fruit #db5538
+ define g min(1 max(0 maturity))
+ define width min(2 max(.2 spread))
+ detail 6
+ group {
+  size .19 + .81 * g
+  for i in 0 to 24 {
+   define a i * 2.39996 + variant
+   define q sqrt(i/24)
+   define reach width * (.7+.3*g) * (.12+.98*q)*(.92+.12*sin(a*3))
+   define rise 1.25-.34*q+.16*cos(a*6)
+   define lift(t) { rise*t - .29*q*t*t*t }
+   define X(t) { reach*t*t }
+   group {
+    orientation 0 a/pi 0
+    tube {
+     sides 5
+     color #845538
+     for j in 0 to 10 {
+      define t j/10
+      point X(t) lift(t) 0 radius .021-.018*t
+     }
+    }
+    mesh {
+     for j in 0 to 10 {
+      define t .23+.075*j
+      define x X(t)
+      define y lift(t)
+      for s in (-1 1) {
+       define l .16+.05*sin(j*8+a+s)
+       define v s*l
+       define d .11+.07*cos(j+a*s)
+       define h .1+.072*sin(j*5+a*s)
+       for k in (-1 1) {
+        polygon {
+         color foliage * (.82+.27*cos(a*4))
+         point x y 0
+         point x+.5*d+.07*k y+h*.56 v*.47
+         point x+d y+h v
+         point x+.5*d y+h*.56+.04 v*.47
+        }
+       }
+      }
+     }
+    }
+    for j in 0 to 2 {
+     define t .91+.043*j
+     sphere {
+      position X(t) lift(t)+.01 (j-1)*.028
+      size .045+.012*cos(a+j)
+      color fruit
+     }
+    }
+   }
+  }
+ }
+}
+BerryBush

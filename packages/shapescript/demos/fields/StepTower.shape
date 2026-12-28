@@ -1,0 +1,24 @@
+export define StepTower generator {
+ option width 32
+ option depth 52
+ option floors 8
+ option storey 3.6
+ option paint .3 .4 .5
+ option taper .78
+ define h floors * storey
+ cube {
+  position 0 (h * .34) 0
+  size width (h * .68) depth
+  color paint
+ }
+ cube {
+  position 0 (h * .815) 0
+  size (width * taper) (h * .27) (depth * taper)
+  color paint * 1.25
+ }
+ cube {
+  position 0 (h * .975) 0
+  size (width * .44) (h * .05) (depth * .44)
+  color .3 .34 .36
+ }
+}

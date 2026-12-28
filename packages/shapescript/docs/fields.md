@@ -60,3 +60,16 @@ Add `"exclude": [{"x": -480, "z": -680, "width": 96, "depth": 136}]` inside `blo
 An item may specify `"generator": "Tower", "options": {"cap": 1}`. In that case prepend [Tower.shape](../demos/fields/Tower.shape) or the corresponding import to the emitted fragment. Calls receive bottom-centred position, width, depth, floors, storey, paint and up to twelve additional named numeric options. The generator author must keep the actual geometry inside the declared envelope. Validate a custom generator before relying on its dimensions. Without a generator the CLI emits coloured boxes.
 
 Use `blocks` as the only top-level key. This mode supports 1–1024 full blocks, up to 256 exclusion rectangles and 1–32 items. Weights must be non-negative with positive total. Floors are inclusive from 1 to 512. Each floor is 0.01–100 m high. Roads must have positive width. Setbacks must leave a positive envelope.
+
+### Check the actual building envelopes
+
+```sh
+mulmo3d field scatter demos/fields/Blocks.json --verify demos/fields/Tower.shape > City.shape
+mulmo3d field scatter demos/fields/Blocks.json --verify demos/fields/StepTower.shape --json
+```
+
+Pass a local file of at most 1 MiB with one exported static generator. The CLI uses that definition for every lot, including entries with no generator name. Any explicit generator name must match. The definition must declare `width`, `depth`, `floors`, `storey`, `paint` and any supplied extra options. Try [StepTower](../demos/fields/StepTower.shape) to switch the same lots to a stepped profile.
+
+The CLI assembles the exact output once locally, then checks the world bounds of each building against its lot footprint and the vertical range from zero to floors × storey. The first overflow reports the lot ID, axis, allowed interval and measured interval. Empty or non-finite geometry and animated scenes fail verification. The test covers static mesh geometry before shader deformation. Bounds allow for floating-point rounding. Each call must produce one top-level group.
+
+Successful ShapeScript output includes the generator definition, so use the result directly. With `--json`, the report includes a `verified` count and each placement's measured `bounds.min` and `bounds.max` in XYZ order. Both commands leave the recipe unchanged.

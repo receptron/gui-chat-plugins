@@ -1,3 +1,4 @@
+import { lighting } from "./materialLighting";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -355,10 +356,17 @@ export async function material(argv: readonly string[], cwd: string) {
     flags.set(flag, value);
   }
   const [first, second] = positional;
-  if (!first || positional.length !== (op === "compare" ? 2 : 1))
-    throw new UsageError(MATERIAL_HELP);
   const png = async (file: string) =>
     picture(await input(file, 64 * 1024 * 1024));
+  if (op === "lighting") {
+    if (flags.size || positional.length < 3 || positional.length > 8)
+      throw new UsageError(
+        "material lighting expects normals.png albedo.png and 1–6 lit PNGs",
+      );
+    return JSON.stringify(await lighting(positional, png), null, 2);
+  }
+  if (!first || positional.length !== (op === "compare" ? 2 : 1))
+    throw new UsageError(MATERIAL_HELP);
   if (op === "compare" && second)
     return JSON.stringify(
       compare(await png(first), await png(second)),

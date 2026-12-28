@@ -1552,6 +1552,12 @@ export interface SwarmNode {
   separation?: AnimateLine;
   alignment?: AnimateLine;
   cohesion?: AnimateLine;
+  steer?: {
+    line: number;
+    mode: "guide" | "flee" | "avoid";
+    source?: string;
+    args: Expression[];
+  }[];
   /** The name of the part of the model that beats. */
   tail?: AnimateLine;
 }
