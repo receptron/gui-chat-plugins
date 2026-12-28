@@ -18,6 +18,7 @@ export async function preview(script, options, canvas, width, height, fail) {
     return {
       present: stage.present,
       gaps: stage.gaps,
+      fallbackReason: stage.fallbackReason,
       dispose() {
         live = false;
         try {

@@ -68,10 +68,17 @@ export async function openStage({ built, width, height, device, canvas }) {
     );
   const { model, info } = built;
   const gaps = new Map();
-  const gap = (what, where) => {
+  // The browser may show approximations, but must fall back for missing features.
+  // CLI diagnostics keep both kinds, independently of the message wording.
+  let missing;
+  const notice = (what, where) => {
     const known = gaps.get(what) ?? new Set();
     if (where) known.add(where);
     gaps.set(what, known);
+  };
+  const gap = (what, where) => {
+    missing ??= what;
+    notice(what, where);
   };
 
   const renderer = new THREE.WebGPURenderer({
@@ -206,7 +213,7 @@ export async function openStage({ built, width, height, device, canvas }) {
     process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
   for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
 
-  const volumes = portVolumes(scene, info.volumes ?? [], gap);
+  const volumes = portVolumes(scene, info.volumes ?? [], gap, notice);
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
   // node material (`particle-port.mjs`), in the engine's Points' place before
   // the first sift. A block it cannot draw as written stays, and is said.
@@ -242,7 +249,7 @@ export async function openStage({ built, width, height, device, canvas }) {
         try {
           if (
             prepareSurvey(object, one, gap) ||
-            prepareWind(object, one, gap) ||
+            prepareWind(object, one, notice) ||
             projectTexture(one) ||
             shaders.prepare(one)
           )
@@ -336,6 +343,7 @@ export async function openStage({ built, width, height, device, canvas }) {
     particles: particles
       ? { blocks: particles.blocks, particles: particles.particles }
       : null,
+    fallbackReason: () => missing,
     gaps: () =>
       [...gaps].map(([what, where]) => {
         const names = [...where];

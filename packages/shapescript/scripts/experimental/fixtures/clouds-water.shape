@@ -1,0 +1,39 @@
+sky { sun .6 .33 -.52 }
+camera {
+ position 0 5 17
+ target 0 6 -14
+ fov .25
+}
+volume {
+ type cumulus
+ seed 29
+ position 0 6 -14
+ size 32 16 18
+ wind 2 0 0
+ duration 4
+ quality medium
+}
+cube {
+ color .83 .07 .025
+ position -3 5 -2
+ size 2.5
+}
+cube {
+ color .83 .07 .025
+ position 4 6 -30
+ size 6
+}
+volume {
+ type cumulus
+ seed 55
+ position 6 4 -7
+ size 18 8 16
+ wind -1 0 0
+ duration 4
+ quality low
+}
+water {
+ size 80 80
+ position 0 0 -14
+ amplitude .15
+}

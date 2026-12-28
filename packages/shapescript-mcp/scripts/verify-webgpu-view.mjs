@@ -16,6 +16,7 @@ const browser = await puppeteer.launch({
 });
 try {
   for (const name of [
+    "clouds-water",
     "surface",
     "focus",
     "coast33",
@@ -74,6 +75,23 @@ try {
         /^WebGL ·/,
       );
     } else {
+      if (name === "clouds-water") {
+        await page.waitForFunction(
+          () =>
+            document.querySelector("#backend").textContent.includes("β ⚠") ||
+            document
+              .querySelector("#backend")
+              .textContent.startsWith("WebGL ·"),
+        );
+        assert.match(
+          await page.$eval("#backend", (b) => b.textContent),
+          /^WebGPU β ⚠/,
+        );
+        assert.match(
+          await page.$eval("#backend", (b) => b.title),
+          /centre-depth order/,
+        );
+      }
       await page.waitForSelector("#stage canvas + canvas", { timeout: 10000 });
       await page.setViewport({ width: 640, height: 430 });
       await page.waitForFunction(

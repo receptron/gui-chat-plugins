@@ -8,6 +8,7 @@ type Stage = {
     mode: string,
   ): void;
   gaps(): string[];
+  fallbackReason(): string | undefined;
   dispose(): void;
 };
 type Module = {
@@ -104,18 +105,13 @@ export function gpuSwitch(
       if (!active) return false;
       try {
         active.present(time, eye, gl.width, gl.height, mode);
-        const warnings = active.gaps();
-        const missing = warnings.find(
-          (w) =>
-            !w.includes("approximates") &&
-            !w.includes("without a solar cache") &&
-            !w.startsWith("scatter wind:"),
-        );
+        const missing = active.fallbackReason();
         if (missing) {
           reset(missing);
           return false;
         }
         if (!canvas.isConnected) {
+          const warnings = active.gaps();
           button.before(canvas);
           gl.style.opacity = "0";
           button.textContent =

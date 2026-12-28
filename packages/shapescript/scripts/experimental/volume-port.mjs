@@ -148,7 +148,7 @@ ${custom ? volumeNoise : ""}
 }
 const builtin = makeMarch();
 
-export function portVolumes(scene, specs, gap) {
+export function portVolumes(scene, specs, gap, notice = gap) {
   const layers = [];
   let noise;
   const steps = { low: 32, medium: 64, high: 96, cinematic: 192 };
@@ -156,7 +156,7 @@ export function portVolumes(scene, specs, gap) {
   for (const v of specs) {
     const march = v.glsl ? makeMarch(v.glsl) : builtin;
     if (v.glsl)
-      gap(
+      notice(
         "WebGPU custom density uses direct integration without a solar cache",
       );
     if (layers.length >= 16) {
@@ -228,11 +228,11 @@ export function portVolumes(scene, specs, gap) {
     layers.push({ mesh, clock, field, v });
   }
   if (layers.length)
-    gap(
+    notice(
       "WebGPU volume preview approximates erosion and lighting, without projected shadows",
     );
   if (layers.length > 1)
-    gap("Overlapping WebGPU volumes blend in centre-depth order");
+    notice("Overlapping WebGPU volumes blend in centre-depth order");
   return {
     seek(time) {
       for (const { clock, v } of layers)
