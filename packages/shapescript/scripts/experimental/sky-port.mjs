@@ -52,12 +52,17 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { Matrix3, NodeMaterial, Vector3, Vector4 } from "three/webgpu";
+import {
+  Matrix3,
+  NodeMaterial,
+  Vector3,
+  Vector4,
+  PMREMGenerator,
+  PerspectiveCamera,
+} from "three/webgpu";
 
 /** What this port does not do, whatever the scene. */
 export const LIMITS = [
-  "sky { ibl } is not captured (captureSky needs the WebGL PMREMGenerator)",
-  "the ray is the camera handed to the callback: a mirrored or probe camera (water's reflection) would see the main camera's sky",
   "tone mapping and sRGB are left to the renderer's output pass, not done in the material",
 ];
 
@@ -427,6 +432,9 @@ export function portSky(scene, camera) {
           .add(col.mul(stack.a.oneMinus())),
       );
     }
+    // PMREM's lower hemisphere sees the darker ground.
+    if (old.defines?.PROBE)
+      col.mulAssign(mix(0.065, 1, smoothstep(-0.14, 0.015, rd.y)));
     return vec4(col, 1);
   });
 
@@ -461,4 +469,24 @@ export function portSky(scene, camera) {
       material.dispose();
     },
   });
+}
+
+// captureSky creates a second, short-lived sky mesh before the main scene.
+// Translate this one too and orient its rays separately for each cube face.
+export class SkyPMREM extends PMREMGenerator {
+  fromScene(scene, ...args) {
+    const probe = scene.children.find(
+      (o) => isSky(o) && o.material.defines?.PROBE,
+    );
+    if (!probe) return super.fromScene(scene, ...args);
+    const update = portSky(scene, new PerspectiveCamera());
+    const original = probe.onBeforeRender;
+    probe.onBeforeRender = (_renderer, _scene, face) => update(face);
+    try {
+      return super.fromScene(scene, ...args);
+    } finally {
+      probe.onBeforeRender = original;
+      update.dispose();
+    }
+  }
 }
