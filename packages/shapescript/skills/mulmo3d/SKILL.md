@@ -855,6 +855,9 @@ npx --no-install mulmo3d movie scene.shape --fps 24 -o scene.mp4
 
 ### Local shot checks (8.58.0+)
 
+Try `mulmo3d reframe scene.shape --spec shot.json -o fixed.shape --min-pixels 250 --max-frames 3` for a static camera with numeric position, target and fov on separate lines. Use a fresh file. Only passing shots are written.
+Use `field scatter recipe.json` for local planting or city lots. Opt into `leafPixels 3` on a tree for distant thinning or `localLights 1` in fog, smoke or steam to scatter point light.
+
 For a standalone scene with an explicit camera, run `mulmo3d contract scene.shape --spec shot.json` with a spec such as `{"shots":[{"subject":"Hero","times":[0,1,2],"margin":0.05}]}`. Add `--min-pixels 100 --html evidence.html` to check visibility locally in Chromium. Use `optimize scene.shape -o compact.shape` to save a verified smaller source and `production init scene.shape shot.json` to start a local revision journal of explicit files. Keep original assets separately.
 
 ### Static impostors and seasonal trees (8.57.0+)

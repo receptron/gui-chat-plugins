@@ -2,7 +2,7 @@
 
 ## 8.58.0
 
-Check local shot contracts, compact standalone scripts and save explicit production checkpoints.
+Check local shot contracts, compact standalone scripts and save explicit production checkpoints. Fit a static camera with bounded retries and optional pixel checks. Generate vegetation and city lots from local recipes. Compare texture spectra and fit against multiple references. Calibrate impostors, thin distant leaves and light fog, steam or smoke with point lights.
 
 ## 8.57.0
 

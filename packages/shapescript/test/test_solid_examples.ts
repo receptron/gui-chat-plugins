@@ -36,18 +36,20 @@ for (const name of ["Walnut", "Gneiss", "Loam", "Conglomerate"]) {
       const colors = new Set<string>();
       for (const y of [-0.55, -0.25, 0, 0.32, 0.53])
         for (const z of [-0.42, 0.13, 0.55]) {
-          const [left, right] = stock.map((s, i) => {
-            const sign = i === 0 ? 1 : -1;
-            return evaluateShade(
-              glsl,
-              [sign * 0.55, y, z],
-              [sign, 0, 0],
-              color,
-              params,
-              0,
-              s,
-            );
-          });
+          const [left, right] = stock.map(
+            (s, i): ReturnType<typeof evaluateShade> => {
+              const sign = i === 0 ? 1 : -1;
+              return evaluateShade(
+                glsl,
+                [sign * 0.55, y, z],
+                [sign, 0, 0],
+                color,
+                params,
+                0,
+                s,
+              );
+            },
+          );
           assert.deepEqual(left, right);
           colors.add(JSON.stringify(left?.color));
         }
