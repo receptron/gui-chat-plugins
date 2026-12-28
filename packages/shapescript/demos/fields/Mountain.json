@@ -1,0 +1,57 @@
+{
+  "points": [
+    [0, 0, 1800, 0],
+    [0, 0, 2100, 0],
+    [0, 0, 2200, 0],
+    [0, 0, 2525, 0],
+    [0, 0, 2800, 0],
+    [0, 0, 2950, 0],
+    [0, 0, 2950, 60]
+  ],
+  "fields": {
+    "treeLine": 2200,
+    "snowLine": 2800,
+    "patch": ["noise", 85, 42],
+    "adjusted": ["+", "elevation", ["*", 100, ["-", "patch", 0.5]]],
+    "clearing": ["smoothstep", 0.6, 0.78, ["noise", 32, 43]],
+    "trees": [
+      "*",
+      [
+        "*",
+        [
+          "-",
+          1,
+          ["smoothstep", ["-", "treeLine", 200], "treeLine", "adjusted"]
+        ],
+        ["-", 1, ["smoothstep", 25, 45, "slope"]]
+      ],
+      ["-", 1, "clearing"]
+    ],
+    "snow": [
+      "*",
+      [
+        "smoothstep",
+        ["-", "snowLine", 150],
+        ["+", "snowLine", 150],
+        "adjusted"
+      ],
+      ["-", 1, ["smoothstep", 35, 60, "slope"]]
+    ],
+    "accept": ["*", "trees", ["-", 1, "snow"]],
+    "canopy": 0,
+    "grassLimit": [
+      "*",
+      ["-", 1, ["smoothstep", 2350, 2700, "adjusted"]],
+      ["-", 1, ["smoothstep", 30, 50, "slope"]]
+    ],
+    "weeds": [
+      "*",
+      [
+        "*",
+        ["+", 0.15, ["*", 0.85, ["-", 1, "canopy"]]],
+        ["+", 0.4, ["*", 0.6, "clearing"]]
+      ],
+      ["*", "grassLimit", ["-", 1, "snow"]]
+    ]
+  }
+}

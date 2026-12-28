@@ -17,6 +17,16 @@ Use a square 512 × 512 PNG for this example. Both image commands read non-inter
 
 `compare` requires equal image dimensions. Its JSON reports pixel-aligned RGB root mean square error (0 means identical RGB), both mean RGB colours and directional contrast at pixel offsets 1, 4, 16 and 64 where available. Contrast is the RMS difference of sRGB luma between pixels separated by that offset. Similar contrast with different pixel positions may still yield high RGB error. Compare like outputs in the same lighting.
 
+For shifted or regenerated tiles, also read these three distances. Each ranges from 0 (match on that measure) to 1.
+
+- `meanRgbDistance` measures the Euclidean difference between the two mean sRGB colours, normalized by the black-to-white distance.
+- `spectralDistance` compares how luminance variance is distributed across detail sizes. For example, doubling the stripe frequency moves energy to smaller scales.
+- `directionalDistance` compares detail along the X and Y axes, checkerboard detail and both diagonal projections. Turning vertical stripes sideways changes this score even if the frequency stays constant.
+
+Both texture scores use Hellinger distance on normalized energy distributions. Flat versus flat gives zero and flat versus textured gives one. Normalization removes contrast strength, so check `contrast` too. Shifting a periodic image with wraparound preserves the scores up to rounding. Different textures can share these summaries. Use matched pixel scales, and remember that opposite edges are treated as neighbours even on non-tiling photographs.
+
+Each image's `spectrum.bands` lists the power of undecimated Haar details on sRGB luma. At each `span` in pixels (2, 4, … up to 1024), `x`, `y` and `xy` hold mean squared detail. The signed `tilt` is twice the mean product of horizontal and vertical detail. `residual` holds the remaining low-frequency variance. No second image read or browser is needed.
+
 ## Tune an existing shader
 
 ```sh
