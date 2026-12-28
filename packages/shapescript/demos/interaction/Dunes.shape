@@ -1,0 +1,48 @@
+// The ridge around the track stays after the ball has passed.
+background .16 .28 .42
+camera {
+ position 1.4 2.7 4
+ target 0 0 0
+ fov .215
+}
+light { color .53 .72 1 .52 }
+light {
+ position -5 2.25 -3
+ target 0 0 0
+ spread .4
+ color 1 .78 .51 5
+ shadow true
+}
+postprocess {
+ tone aces
+ exposure .9
+ samples 4
+}
+export define Dunes surface {
+ simulation tracks
+ style sand
+ powder .72
+ size 10 9
+ depth .24
+ detail .58
+ duration 6
+ recovery 0
+ seed 13
+}
+surface Dunes {
+ interact "roller"
+ contactRadius .32
+ pressure .95
+}
+animate {
+ name "roller"
+ duration 6
+ motion position time*.95-2.85 .19 .72*sin(time*1.8)
+ motion orientation time*.97 0 0
+ detail 48
+ color .018 .26 .43
+ roughness .23
+ sphere { size .54 }
+ color 1 .72 .26
+ cylinder { size .548 .09 .548 }
+}

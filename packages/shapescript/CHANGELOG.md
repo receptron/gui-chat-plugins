@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.56.0
+
+Add interactive surfaces driven by timed stamps or named objects. Opt into GPU waves with five looks, caustics, foam and spray, or deformable ground with recovery and loose particles. Track putts and other contacts on turf or surveyed terrain. Compare cumulative render layers locally with HTML and JSON breakdown reports.
+
 ## 8.55.0
 
 Add local diffuse GI baking with directional probes, wet planar reflections, runoff from named sources and a CLI camera boundary test.

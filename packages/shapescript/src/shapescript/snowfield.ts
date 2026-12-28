@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { groundTracks, type GroundOptions } from "./groundTracks";
 import type { Expression, SceneField } from "./types";
 
 /** What a snowfield is made from. Lengths in metres, in the field's own space. */
@@ -393,6 +394,7 @@ const COUNTS: Record<string, number> = {
 export function snowfield(
   fields: SceneField[],
   read: (name: string, value: Expression, most: number) => number[],
+  options?: GroundOptions,
 ) {
   const values = new Map<string, number[]>();
   for (const { name, value } of fields) {
@@ -412,9 +414,12 @@ export function snowfield(
   const spec: SnowSpec = {
     size: (values.get("size") ?? DEFAULTS.size) as [number, number],
     seed: scalar("seed", DEFAULTS.seed),
-    depth: scalar("depth", DEFAULTS.depth),
-    path: scalar("path", DEFAULTS.path),
-    tracks: scalar("tracks", DEFAULTS.tracks),
+    depth: scalar(
+      "depth",
+      options && options.style !== "snow" ? 0.12 : DEFAULTS.depth,
+    ),
+    path: scalar("path", options ? 0 : DEFAULTS.path),
+    tracks: scalar("tracks", options ? 0 : DEFAULTS.tracks),
     wind: (values.get("wind") ?? DEFAULTS.wind) as [number, number],
   };
   const detail = scalar("detail", 1);
@@ -435,14 +440,26 @@ export function snowfield(
     detail > 2
   )
     throw Error("snowfield values out of range");
-  const mesh = new THREE.Mesh(ground(spec, detail), snowMaterial());
-  mesh.name = "snowfield";
-  mesh.receiveShadow = true;
   const object = new THREE.Group();
-  object.add(mesh);
   object.position.fromArray(values.get("position") ?? [0, 0, 0]);
   // For `snowHeight`, to stand things on this very field.
   object.userData.snow = spec;
+  if (options) {
+    const effect = groundTracks(
+      object,
+      spec,
+      detail,
+      options,
+      compile(spec),
+      options.style === "snow" ? snowMaterial() : undefined,
+      SNOWFIELD_MAX_VERTICES,
+    );
+    return { object, effect };
+  }
+  const mesh = new THREE.Mesh(ground(spec, detail), snowMaterial());
+  mesh.name = "snowfield";
+  mesh.receiveShadow = true;
+  object.add(mesh);
   return { object, effect: undefined };
 }
 

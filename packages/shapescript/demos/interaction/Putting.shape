@@ -1,0 +1,41 @@
+// Follow the existing rolling ball. The mark fades over 2.4 seconds.
+background .42 .56 .69
+camera {
+ position 1.16 1.62 1.98
+ target 0 0 0
+ fov .217
+}
+light { color .81 .89 1 .43 }
+light {
+ position -3 5 -3
+ target 0 0 0
+ spread .36
+ color 1 .9 .65 1.35
+ shadow true
+}
+grass {
+ type green
+ size 12 14
+ mowing checker
+ stripe .42
+ putt 0 1 0 -1.4
+ cup 0 -1
+ resistance .47
+ count 14000
+ duration 5
+ simulation tracks
+ interact "putt"
+ contactRadius .034
+ pressure .95
+ recovery 2.4
+}
+cylinder {
+ color .87 .89 .83
+ position 0 .27 -1
+ size .012 .74 .012
+}
+cube {
+ color .85 .025 .01
+ position .124 .56 -1
+ size .245 .16 .004
+}

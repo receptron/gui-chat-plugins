@@ -1,3 +1,10 @@
+import {
+  waveGpu,
+  waveLighting,
+  waveShader,
+  waveSpray,
+  type WaveOptions,
+} from "./waveGpu";
 import { wetMaskShader, mirrorBlurShader } from "./wetFloor";
 import { impacts, ringShader } from "./impacts";
 import { transmission, transmissionShader } from "./transmission";
@@ -66,6 +73,16 @@ vec2 slopes(vec2 p) {
 }
 `;
 
+export const waterLayers = new WeakMap<
+  THREE.Object3D,
+  (layers: {
+    reflection: boolean;
+    refraction: boolean;
+    waves: boolean;
+    foam: boolean;
+    caustics: boolean;
+  }) => void
+>();
 const waters = new WeakSet<THREE.Object3D>();
 export function sea(
   w: number,
@@ -91,7 +108,10 @@ export function sea(
     lifetime: number;
     impact: number;
   },
+  options?: WaveOptions,
 ) {
+  const field = options ? waveGpu(w, h, options) : undefined;
+  const spray = options?.spray ? waveSpray(options, seed) : undefined;
   const rings = optics?.drops
     ? impacts(w, h, seed, optics.drops, optics.lifetime)
     : undefined;
@@ -115,8 +135,8 @@ export function sea(
   const geometry = new THREE.PlaneGeometry(
     w,
     h,
-    optics && !a ? 1 : segments(w),
-    optics && !a ? 1 : segments(h),
+    optics && !a && !field ? 1 : segments(w),
+    optics && !a && !field ? 1 : segments(h),
   ).rotateX(-Math.PI / 2);
   const p = geometry.getAttribute("position"),
     base = p.clone();
@@ -130,11 +150,14 @@ export function sea(
   const object = new THREE.Mesh(geometry, material);
   object.userData.skipProbe = true;
   waters.add(object);
+  if (spray) object.add(spray.object);
+  if (field) object.frustumCulled = false;
   if (rings) object.add(rings.streaks);
   material.customProgramCacheKey = () =>
     [
       "sheet-v2",
       !!optics,
+      !!field,
       !!reflectance,
       !!through,
       !!rings,
@@ -163,14 +186,37 @@ export function sea(
   const uniforms = (mirror?.material as THREE.ShaderMaterial | undefined)
     ?.uniforms;
   material.addEventListener("dispose", () => {
+    field?.dispose();
     mirror?.dispose();
     through?.dispose();
     rings?.texture.dispose();
   });
   const reflection = { value: mirror?.getRenderTarget().texture ?? null };
+  const weather = { value: new THREE.Vector3(foam, rain, a) };
+  const waveVisible = { value: 1 },
+    mirrorVisible = { value: 1 };
+  waterLayers.set(object, (layers) => {
+    mirrorVisible.value = Number(layers.reflection);
+    if (through && optics)
+      through.uniforms.sheetOptics.value.x = layers.refraction
+        ? optics.refraction
+        : 0;
+    weather.value.x = layers.foam ? foam : 0;
+    waveVisible.value = Number(layers.waves);
+    if (rings) rings.streaks.visible = layers.waves;
+    if (spray) spray.object.visible = layers.waves;
+    if (field && options)
+      field.uniforms.waveEffects.value.set(
+        layers.caustics ? options.caustics : 0,
+        layers.foam ? options.foam : 0,
+      );
+  });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      weather: { value: new THREE.Vector3(foam, rain, a) },
+      weather,
+      mirrorVisible,
+      waveVisible,
+      ...field?.uniforms,
       seaTime: clock,
       seaOrigin: { value: origin },
       seaAbove: above,
@@ -200,7 +246,7 @@ export function sea(
     });
     const frame = optics ? "varying vec3 sheetX, sheetZ;" : "";
     shader.vertexShader =
-      `${frame}
+      `${frame}${field ? waveShader : ""}
 uniform mat4 seaMatrix;
    varying float crest;
    varying vec4 seaProjection;
@@ -210,18 +256,21 @@ uniform mat4 seaMatrix;
         "#include <begin_vertex>",
         `#include <begin_vertex>
     ${optics ? "sheetX=normalize(modelViewMatrix[0].xyz); sheetZ=normalize(modelViewMatrix[2].xyz);" : ""}
+    ${field ? "transformed.y+=waveHeight(position.xz/waveExtent+.5);" : ""}
     crest=position.y;
     seaPoint=position.xz;
     seaProjection=seaMatrix*vec4(position.x,-position.z,0.,1.);`,
       );
     shader.fragmentShader =
       frame +
-      "uniform float reflectance;" +
+      "uniform float reflectance, mirrorVisible;" +
+      ripples +
+      (field ? waveShader + waveLighting : "uniform float waveVisible;") +
       (rings ? ringShader : "") +
       (through ? transmissionShader : "") +
-      ripples +
       (masked ? wetMaskShader : "") +
       (blur ? mirrorBlurShader : "") +
+      "\n" + // Three starts its standard shader with a preprocessor directive.
       shader.fragmentShader
         .replace(
           "#include <roughnessmap_fragment>",
@@ -236,7 +285,8 @@ uniform mat4 seaMatrix;
      vec2 st=seaPoint+seaOrigin;
      float resolve=1.-smoothstep(.006,.035,length(fwidth(st)));
      if(weather.y>0.) slope+=.17*weather.y*resolve*(drops(st*2.1)+drops(st*3.2+.6));
-     slope*=wet;
+     ${field ? "vec2 waveSlope=waveGradient(seaPoint); slope+=waveSlope;" : ""}
+     slope*=wet*waveVisible;
      normal=normalize(normal-(${optics ? "sheetX*slope.x+sheetZ*slope.y" : "mat3(viewMatrix)*vec3(slope.x,0.,slope.y)"}));
      vec3 seaN=inverseTransformDirection(normal,viewMatrix);
    `,
@@ -246,23 +296,26 @@ uniform mat4 seaMatrix;
           `
      vec3 eye=normalize(vViewPosition);
      float grazing=1.-clamp(dot(normal,eye),0.,1.);
-     float fresnel=wet*seaAbove*(reflectance+(1.-reflectance)*pow(grazing,5.));
+     float fresnel=mirrorVisible*wet*seaAbove*(reflectance+(1.-reflectance)*pow(grazing,5.));
      vec2 uv=seaProjection.xy/seaProjection.w;
      vec3 tilt=${optics ? "sheetX*dot(normal,sheetX)+sheetZ*dot(normal,sheetZ)" : "mat3(viewMatrix)*vec3(seaN.x,0.,seaN.z)"};
      uv+=vec2(-tilt.x*.42,tilt.z*1.45);
      vec3 reflected=${blur ? "softMirror(uv)" : reflectance ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
      vec3 diffuseSheet=totalDiffuse;
      ${through ? "if(seaAbove>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,vViewPosition),wet*sheetOptics.x);" : ""}
+     ${field && !through ? "if(waveEffects.x>0.) diffuseSheet+=wet*waveEffects.x*waveWeb(st,waveSlope)*(.07+totalDiffuse);" : ""}
      outgoingLight=${reflectance ? "mix(diffuseSheet,reflected,fresnel)" : "diffuseSheet"}+totalSpecular;
      if(weather.x>0.){
        vec2 q=st-vec2(.14,.38)*seaTime;
        float froth=crest/max(.0001,weather.z)+.065*gust(q*4.).x+.04*resolve*gust(q*19.).x;
        outgoingLight=mix(outgoingLight,vec3(.81,.91,.97)*(.07+dot(totalDiffuse+reflected,vec3(.38))),wet*weather.x*smoothstep(.24,.51,froth));
      }
+     ${field ? "outgoingLight=mix(outgoingLight,waveColor(outgoingLight,st,waveSlope,waveHeight(seaPoint/waveExtent+.5)),wet);" : ""}
      #include <opaque_fragment>`,
         );
   };
   object.onBeforeRender = (renderer, scene, camera, geom, mat, group) => {
+    field?.render(renderer, clock.value);
     localEye.setFromMatrixPosition(camera.matrixWorld);
     above.value = object.worldToLocal(localEye).y > 0 ? 1 : 0;
     if (!above.value || (!mirror && !through)) return;
@@ -368,6 +421,7 @@ uniform mat4 seaMatrix;
   function update(time: number) {
     clock.value = time;
     rings?.update(time);
+    spray?.update(time);
     if (optics && !a) return;
     for (let row = 0; row < rows; row++) {
       const offset = row * columns;

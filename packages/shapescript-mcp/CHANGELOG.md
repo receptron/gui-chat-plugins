@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.0
+
+View r57 supports reusable wave and track surfaces. Document contact controls and report the minimum engine version on retrieval.
+
 ## 0.41.0
 
 View r56 reads baked indirect lighting, weathering and wet optical surfaces.

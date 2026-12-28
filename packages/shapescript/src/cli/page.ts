@@ -18,6 +18,8 @@
 // `terrain` draws, already read from its ZIP: its numbers. The engine
 // refuses the first two and draws a shape with any other texture in its
 // colour; the messages say so.
+import { withLayer } from "./layerPage";
+import { enabled, type Layer } from "./layers";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
@@ -293,6 +295,10 @@ export interface MulmoPage {
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
   frame(time: number): string;
+  layer(
+    time: number,
+    step: Layer,
+  ): { url: string; time: number; milliseconds: number; drawCalls: number };
   probe(
     time: number,
     axis: "x" | "y" | "z",
@@ -348,7 +354,7 @@ function stageWarnings(info: ShapeScriptSceneInfo): string[] {
 
 type Stage = Pick<
   MulmoPage,
-  "probe" | "frame" | "pass" | "inspect" | "draws"
+  "probe" | "layer" | "frame" | "pass" | "inspect" | "draws"
 > & {
   dispose(): void;
 };
@@ -442,7 +448,7 @@ function makeStage(
   let lastFrame: FrameDraws | undefined;
   const detail = surveyLOD(model);
   scene.add(display.object);
-  const fx = info.postprocess
+  const full = info.postprocess
     ? createPostprocess(
         renderer,
         job.freezeEffects
@@ -597,12 +603,17 @@ function makeStage(
     if (setDetail) detail(camera.position);
     return time;
   };
+  let neutral: typeof full, indirect: typeof full;
   /** Draws the scene as it stands, with its overlays or without, and
    *  answers the frame as it is read: the picture over the paper. */
-  const paint = (time: number, titled: boolean): string => {
+  const paint = (
+    time: number,
+    titled: boolean,
+    fx: typeof full | null = full,
+  ): string => {
     renderer.info.reset();
     setLodViewport(camera, renderer.domElement.height);
-    if (fx && shutter)
+    if (fx && fx === full && shutter)
       fx.render(scene, camera, time, {
         pose: shutter.pose,
         since: shotStartAt(shutter.cuts, time),
@@ -658,6 +669,44 @@ function makeStage(
         camera.updateMatrixWorld(true);
       }
     },
+    layer(asked, step) {
+      const time = pose(asked);
+      const show = enabled(step);
+      // Use the same HDR target and sampling before and after AO/bounce.
+      // Switching from the default framebuffer here would change edges too.
+      const lens = info.postprocess;
+      let pipeline = show.postprocess ? full : null;
+      if (!show.postprocess && lens && (lens.ao || lens.bounce)) {
+        const base = {
+          samples: lens.samples ?? 0,
+          bloom: 0,
+          threshold: 1,
+          radius: 0,
+          exposure: 1,
+          tone: "linear" as const,
+        };
+        if (show.gi) {
+          indirect ??= createPostprocess(renderer, {
+            ...base,
+            ao: lens.ao ?? 0,
+            bounce: lens.bounce ?? 0,
+            ...(lens.reach !== undefined ? { reach: lens.reach } : {}),
+          });
+          pipeline = indirect;
+        } else {
+          neutral ??= createPostprocess(renderer, base);
+          pipeline = neutral;
+        }
+      }
+      const start = performance.now();
+      const url = withLayer(scene, step, () => paint(time, true, pipeline));
+      return {
+        url,
+        time,
+        milliseconds: performance.now() - start,
+        drawCalls: renderer.info.render.calls,
+      };
+    },
     frame: (asked) => paint(pose(asked), true),
     async pass(asked, pass, range) {
       const time = pose(asked);
@@ -696,7 +745,9 @@ function makeStage(
     dispose() {
       passes.dispose();
       for (const ink of inks) ink.dispose();
-      fx?.dispose();
+      neutral?.dispose();
+      indirect?.dispose();
+      full?.dispose();
       playback?.dispose();
       view.dispose();
       controls.dispose();
@@ -791,6 +842,10 @@ const page: MulmoPage = {
   probe(...args) {
     if (!stage) throw new Error("there is no model on the stage");
     return stage.probe(...args);
+  },
+  layer(time, step) {
+    if (!stage) throw new Error("there is no model on the stage");
+    return stage.layer(time, step);
   },
   frame(time) {
     if (!stage) throw new Error("there is no model on the stage");

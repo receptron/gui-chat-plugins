@@ -27,7 +27,20 @@ vec3 transmittedColor(vec3 eyeDir,vec3 surfaceNormal,vec3 tint,vec3 sheetPositio
  uv=mix(uv,at,valid);
  path=mix(path,clamp(depth/max(.001,-ray.z),0.,sheetOptics.z),valid);
  vec3 transmittance=exp(-sheetAbsorption*path);
- return mix(tint,texture2D(sheetColor,uv).rgb,transmittance);
+ vec3 bed=texture2D(sheetColor,uv).rgb;
+ #ifdef WAVE_LIGHTING
+ if(waveEffects.x>0.){
+   vec2 ground=seaPoint+path*vec2(dot(ray,sheetX),dot(ray,sheetZ));
+   float bedDepth=path*max(0.,-dot(ray,cross(sheetZ,sheetX)));
+   float travel=bedDepth*(1.-1./sheetOptics.y);
+   vec2 gradient=waveGradient(ground);
+   float concentration=waveFocus(ground,gradient,travel);
+   float fine=waveWeb(ground+seaOrigin,gradient)*smoothstep(0.,.08,travel);
+   float submerged=smoothstep(0.,.05,bedDepth)*(1.-step(1.,texture2D(sheetDepth,uv).x));
+   bed*=1.+waveEffects.x*submerged*(.62*concentration+.72*fine);
+ }
+ #endif
+ return mix(tint,bed,transmittance);
 }
 `;
 

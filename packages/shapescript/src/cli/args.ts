@@ -20,6 +20,7 @@ export const COMMANDS = [
   "movie",
   "audio",
   "inspect",
+  "breakdown",
   "benchmark",
   "storyboard",
   "compare",
@@ -139,6 +140,8 @@ ${MATERIAL_HELP}
   mulmo3d inspect scene.shape [--time 1] [--json]
   mulmo3d movie scene.shape [--fps 24] [--start 0] [--end 2] -o movie.mp4
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
+  mulmo3d breakdown scene.shape [--time 0] [--width 1280] [--height 720] -o comparison.html [--json]
+  mulmo3d breakdown scene.shape --json [--time 0]
   mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o detail.png
@@ -174,6 +177,12 @@ Commands:
   inspect Say what is seen of each named object in the frame at --time: its
           id, the pixels it is the nearest surface in, their box, and its
           colour in the object-id pass. Objects not seen are listed too.
+  breakdown
+          Build a standalone HTML comparison at one time. Step through
+          lighting, shadows, GI, reflections, refraction, waves, caustics,
+          foam and postprocessing with pixel differences and draw times.
+          --json prints metrics and diagnostics without image data. Omit
+          -o with --json to skip the HTML file.
   benchmark
           Time the script: its build in Node, the browser's startup, the first
           frame and each frame after it (at --times), with memory, counts and
@@ -288,7 +297,7 @@ Options:
   --depth-range <near>,<far>
                        render --pass depth: the depths the greys are spread
                        between, so the frames of --times share one scale.
-  --json               check, inspect, benchmark, storyboard, compare,
+  --json               check, inspect, breakdown, benchmark, storyboard, compare,
                        analyze-motion, review, verdict, doctor, search,
                        fetch: answer as JSON.
   --legacy             Check an archived scene with playback syntax (check only).
@@ -305,7 +314,7 @@ terrain part cannot share a scene with a textured part. Its survey
 the network, and --offline never does.
 
 check, audio and verdict need nothing but Node 22 or later. render, inspect,
-movie, storyboard, compare, analyze-motion, review and benchmark's frames
+movie, storyboard, compare, analyze-motion, review, breakdown and benchmark's frames
 need Puppeteer 25 and a browser: mulmo3d setup --install
 installs both (see setup above). movie also needs ffmpeg on the PATH,
 installed by hand. A video file is an export: run movie only when one is
@@ -323,6 +332,7 @@ const VALUED: Record<string, readonly Command[]> = {
   step: ["boundary"],
   threshold: ["boundary"],
   output: [
+    "breakdown",
     "boundary",
     "render",
     "movie",
@@ -332,7 +342,7 @@ const VALUED: Record<string, readonly Command[]> = {
     "audition",
     "refine",
   ],
-  time: ["boundary", "render", "inspect"],
+  time: ["boundary", "render", "inspect", "breakdown"],
   times: ["render", "benchmark", ...REVIEWS],
   frames: REVIEWS,
   columns: [...SHEETS, "review", "audition"],
@@ -348,8 +358,24 @@ const VALUED: Record<string, readonly Command[]> = {
   around: SHEETS,
   start: ["movie", "audio"],
   end: ["movie", "audio"],
-  width: ["boundary", "render", "movie", "inspect", "benchmark", ...REVIEWS],
-  height: ["boundary", "render", "movie", "inspect", "benchmark", ...REVIEWS],
+  width: [
+    "boundary",
+    "render",
+    "movie",
+    "inspect",
+    "breakdown",
+    "benchmark",
+    ...REVIEWS,
+  ],
+  height: [
+    "boundary",
+    "render",
+    "movie",
+    "inspect",
+    "breakdown",
+    "benchmark",
+    ...REVIEWS,
+  ],
   fonts: SCENES,
   terrain: SCENES,
   geometry: SCENES,
@@ -359,7 +385,15 @@ const VALUED: Record<string, readonly Command[]> = {
   "depth-range": ["render"],
 };
 const FLAGS: Record<string, readonly Command[]> = {
-  json: ["check", "inspect", "benchmark", ...REVIEWS, "verdict", "refine"],
+  json: [
+    "check",
+    "inspect",
+    "breakdown",
+    "benchmark",
+    ...REVIEWS,
+    "verdict",
+    "refine",
+  ],
   legacy: ["check"],
   offline: SCENES,
 };
@@ -573,7 +607,11 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
 
   const text = (name: string): string | undefined => values.get(name);
   const out = text("output");
-  if (VALUED.output?.includes(command) && out === undefined)
+  if (
+    VALUED.output?.includes(command) &&
+    out === undefined &&
+    !(command === "breakdown" && flags.has("json"))
+  )
     throw new UsageError(`${command} needs -o <path>`);
 
   const options: CliOptions = {
@@ -648,6 +686,11 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       throw new UsageError(`--times takes at most ${MOST_TIMES} times`);
     return times;
   };
+  if (command === "breakdown") {
+    options.time = secondsOf("time", text("time") ?? "0");
+    if (out !== undefined && !/\.html$/i.test(out))
+      throw new UsageError("breakdown writes a .html file: -o comparison.html");
+  }
   if (command === "benchmark") {
     const times = text("times");
     if (times !== undefined) options.times = timesOf(times);

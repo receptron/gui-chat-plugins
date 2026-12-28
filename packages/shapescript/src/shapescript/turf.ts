@@ -1,3 +1,4 @@
+import type { CourseTracks } from "./courseTracks";
 import * as THREE from "three";
 import type { Expression, SceneField } from "./types";
 import type { PoseEffect } from "./pose";
@@ -19,6 +20,7 @@ export function turf(
   fields: SceneField[],
   read: (name: string, value: Expression, n: number) => number[],
   terrain?: ReturnType<typeof import("./terrain").terrainSurface>,
+  course?: CourseTracks,
 ) {
   const vals = new Map<string, number[]>();
   let type = "",
@@ -247,6 +249,22 @@ export function turf(
         "#include <color_fragment>\n diffuseColor.rgb=turfColour(diffuseColor.rgb);",
       );
   };
+  if (course) {
+    course.width = w;
+    course.depth = d;
+    course.elevation = (x, z) =>
+      type === "bunker" ||
+      pit(x, z) < 0 ||
+      (cup && Math.hypot(x - cx, z - cz) < 0.054)
+        ? NaN
+        : elevation(x, z);
+    if (terrain && type !== "bunker") course.mapSurface(ground);
+    course.bind(
+      mat,
+      "lawn",
+      "if(sandBase<.5 && lawn.w>0.) diffuseColor.rgb*=1.-.52*pressureAt(lawn.xy);",
+    );
+  }
   const object = new THREE.Mesh(ground, mat);
   object.position.fromArray(vals.get("position") ?? [0, 0, 0]);
   if (cup) {
@@ -358,6 +376,12 @@ export function turf(
           "#include <begin_vertex>\n transformed.y=mix(position.y,rootY-.005,smoothstep(5.,18.,distance(cameraPosition,(modelMatrix*vec4(position,1.)).xyz)));",
         );
     };
+    course?.bind(
+      blades,
+      "blade",
+      "transformed.y=mix(transformed.y,rootY,.88*pressureAt(position.xz));",
+      true,
+    );
     const tufts = new THREE.Mesh(geo, blades);
     if (terrain) {
       // Beyond the shader fade, skip drawing all blade triangles. Restore the
@@ -485,6 +509,7 @@ export function turf(
       x = nx;
       z = nz;
     }
+    if (course) course.putt = { start, hz, points: track };
     roll = (time) => {
       const frame = clamp((time - start) * hz, 0, track.length - 1),
         i = Math.floor(frame);
