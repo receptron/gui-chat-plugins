@@ -1,9 +1,10 @@
-# Experimental GLB vertex colour bake
+# Experimental GLB and USDZ colour bake
 
 From the ShapeScript package in a source checkout with dependencies installed, save the example as `fade.shape` and run
 
 ```sh
 yarn tsx scripts/bake-glb.ts fade.shape fade.glb
+yarn tsx scripts/bake-glb.ts fade.shape fade.usdz
 ```
 
 ```shapescript
@@ -21,8 +22,14 @@ sphere {
 }
 ```
 
-The local script evaluates static `vec3 shade` at each existing vertex. It follows the renderer's scaled local coordinates, inverse-scaled unit normals and linear base colour. It writes GLB `COLOR_0` and uses a white base factor for baked meshes. Opaque standard meshes without a shader keep their ordinary material. The existing GLB reader must successfully reopen the binary with vertex colours before the script writes a new file. Existing files are protected from overwrites.
+The local script evaluates static `vec3 shade` at each existing vertex. It follows the renderer's scaled local coordinates, inverse-scaled unit normals and linear base colour. For GLB it writes `COLOR_0` and uses a white base factor for baked meshes. Opaque standard meshes without a shader keep their ordinary material. The existing GLB reader must successfully reopen the binary with vertex colours before the script writes a new file. Existing files are protected from overwrites.
 
 Use self-contained static triangle models with single opaque standard materials and smooth vertex normals. Limits are 2 MiB of UTF-8 source and 200,000 vertices across meshes. The engine's GLB import limits also apply. No browser or server is involved.
 
-Colour interpolates over triangles. Increase tessellation before baking small patterns. Textures, layered materials, vertex animation, time-varying shaders, height, per-pixel `Surface` channels, rigs, instancing and transparency are outside this prototype. Camera settings, lighting, shadows and atmospheric effects are outside the mesh bake. Use the normal CLI for ordinary exports. This separate experiment only produces GLB.
+Colour interpolates over triangles. Increase tessellation before baking small patterns. Textures, layered materials, vertex animation, time-varying shaders, height, per-pixel `Surface` channels, rigs, instancing and transparency are outside this prototype. Camera settings, lighting, shadows and atmospheric effects are outside the mesh bake. Use the normal CLI for ordinary exports.
+
+## USDZ and face colours
+
+The USDZ path starts with the same vertex samples and computes a mean linear RGB per triangle. It uses an adaptive palette of up to 64 colours per baked mesh, splitting the bucket with the greatest weighted colour range at its median. The package's USDZ writer assigns a plain diffuse material to each group. This makes colour visible in viewers that ignore vertex `displayColor`. Each triangle has a single shade, so curved surfaces can appear faceted. Large gradients can show banding. Use GLB for interpolation between vertices.
+
+USDZ export stops at 200,000 total triangles or 1,024 material groups. Before writing, the script reopens the archive in Three.js USDLoader and compares triangle counts by linear diffuse colour rounded to three decimals. This checks the exported palette and mesh counts. Quick Look appearance still requires a manual viewing check.

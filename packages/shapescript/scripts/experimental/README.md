@@ -20,9 +20,11 @@ Apple M2 Max, Dawn Metal, Node 24.19.0, Three r187, 640 × 360. The percentage c
 
 | Example       | 0 seconds | 1 second | Dawn median |
 | ------------- | --------: | -------: | ----------: |
-| sakura-dusk   |     0.26% |    0.26% |      1.8 ms |
-| harbor-lights |     7.01% |    7.04% |     16.7 ms |
-| coast33       |    45.42% |   42.29% |     11.8 ms |
-| island33      |    61.21% |   61.71% |     22.3 ms |
+| sakura-dusk   |     0.26% |    0.26% |      2.0 ms |
+| harbor-lights |     6.65% |    6.68% |     13.4 ms |
+| coast33       |    45.42% |   42.29% |     10.3 ms |
+| island33      |     1.00% |    1.00% |     21.1 ms |
 
-The sky, sea and particle ports are all enabled. The harbor includes 738 particles. Bloom and most postprocessing, stars, the Milky Way, auroras and the sky in environment maps still differ or are absent. The coastal example reports a ShaderMaterial compatibility error. These results favor keeping WebGL as the default while closing those gaps. They do not establish a speed advantage.
+The sky, sea and particle ports are all enabled. The harbor includes 738 particles. The TSL night sky uses the same seeded volume, stellar offsets and animated curtain uniforms as the engine. This includes the reflected sky in the sea pass. On island33 at one second, adding the stars, Milky Way and aurora reduced the percentage above threshold from 61.7092% to 0.9952% and the mean absolute RGB error from 32.784 to 0.2638. The coast and sunset renders stayed pixel-identical to their earlier Dawn outputs.
+
+Bloom, most postprocessing and the sky in environment maps still differ or are absent. The coastal example reports a ShaderMaterial compatibility error. These results favor keeping WebGL as the default while closing those gaps. They do not establish a speed advantage.

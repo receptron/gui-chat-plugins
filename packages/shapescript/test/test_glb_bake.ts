@@ -1,7 +1,8 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { bakeGlb } from "../scripts/bake-glb";
+import { USDLoader } from "three/examples/jsm/loaders/USDLoader.js";
+import { bakeGlb, bakeUsdz } from "../scripts/bake-glb";
 import { loadGlb } from "../src/shapescript/glb";
 import { disposeObject3D } from "../src/shapescript/dispose";
 
@@ -69,4 +70,40 @@ it("refuses animation, height, transparency and no-op exports", async () => {
     /opaque/,
   );
   await assert.rejects(bakeGlb("cube {}"), /at least one/);
+});
+
+it("reopens static USDZ with coloured faces, shared shader and plain object intact", async () => {
+  const result = await bakeUsdz(script);
+  const root = new USDLoader().parse(result.bytes.buffer);
+  try {
+    let triangles = 0;
+    const colors = new Set<string>();
+    root.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      triangles +=
+        (o.geometry.index?.count ?? o.geometry.getAttribute("position").count) /
+        3;
+      colors.add(
+        o.material.color
+          .toArray()
+          .map((x: number) => x.toFixed(2))
+          .join(","),
+      );
+    });
+    assert.equal(triangles, 36);
+    assert.ok(colors.has("0.10,0.20,0.30"));
+    assert.ok(colors.has("0.30,0.20,0.10"));
+    assert.ok(colors.has("0.50,0.20,0.10"));
+  } finally {
+    disposeObject3D(root);
+  }
+});
+
+it("bounds the number of exported USDZ material groups for a smooth gradient", async () => {
+  const gradient = `sphere {
+ detail 24
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base) { return n*.5+.5; }"
+ }`;
+  const result = await bakeUsdz(gradient);
+  assert.ok("chunks" in result && result.chunks > 1 && result.chunks <= 64);
 });

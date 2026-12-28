@@ -1,5 +1,6 @@
-// Local experiment. Feed the existing static GLB writer vertex-coloured
+// Local experiment. Feed the static GLB and USDZ writers vertex-coloured
 // geometry, then check that the engine can reload the result.
+import { exportPalette } from "./bake-usdz";
 import { realpathSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -21,7 +22,13 @@ import { animationOf } from "../src/shapescript/pose";
 import { evaluateShade } from "../src/shapescript/shadeCpu";
 
 const cap = 200_000;
-export async function bakeGlb(script: string) {
+export function bakeGlb(script: string) {
+  return bake(script, false);
+}
+export function bakeUsdz(script: string) {
+  return bake(script, true);
+}
+async function bake(script: string, usd: boolean) {
   if (Buffer.byteLength(script) > 2 * 1024 * 1024)
     throw Error("Maximum source size is 2 MiB");
   const root = buildScene(script);
@@ -113,14 +120,15 @@ export async function bakeGlb(script: string) {
       o.geometry = geometry;
       o.material = mat;
       restore.push(() => {
+        o.geometry.dispose();
         o.geometry = g;
         o.material = m;
-        geometry.dispose();
         mat.dispose();
       });
       baked++;
     });
     if (!baked) throw Error("Expected at least one static GLSL colour shader");
+    if (usd) return { ...(await exportPalette(root)), baked, vertices, meshes };
     const bytes = await sceneToGlb(root);
     const reloaded = await loadGlb(bytes, false);
     try {
@@ -146,20 +154,24 @@ export async function bakeGlb(script: string) {
 
 async function run() {
   const [file, out, ...rest] = process.argv.slice(2);
-  if (!file || !out || rest.length || !out.endsWith(".glb"))
-    throw Error("Usage: tsx scripts/bake-glb.ts scene.shape output.glb");
+  if (!file || !out || rest.length || !/\.(glb|usdz)$/.test(out))
+    throw Error(
+      "Usage: tsx scripts/bake-glb.ts scene.shape output.glb|output.usdz",
+    );
   const info = await stat(file);
   if (!info.isFile() || info.size > 2 * 1024 * 1024)
     throw Error("Expected a regular file up to 2 MiB");
-  const { bytes, ...counts } = await bakeGlb(await readFile(file, "utf8"));
+  const usd = out.endsWith(".usdz");
+  const { bytes, ...counts } = await bake(await readFile(file, "utf8"), usd);
   await writeFile(out, bytes, { flag: "wx" });
   console.log(
     JSON.stringify({
       ...counts,
       out,
       bytes: bytes.length,
-      warning:
-        "Vertex colours interpolate between existing vertices. Fine patterns may disappear. Only static mesh appearance is exported.",
+      warning: usd
+        ? "Face colours use at most 64 shades per baked mesh. No gradients inside a face. Static mesh appearance only."
+        : "Vertex colours interpolate between existing vertices. Fine patterns may disappear. Only static mesh appearance is exported.",
     }),
   );
 }
