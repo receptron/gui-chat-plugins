@@ -25,3 +25,9 @@ Both start at ground level. The `maturity` input is a continuous construction pa
 - Shrub `spread` scales horizontal reach between 0.2 and 2. `fruit` sets the berry colour. Default mature height is about 1.46 units.
 
 These static examples use ordinary geometry. The palm defaults to 31 meshes and the shrub to 125. For distant stands, reuse a small set of variants as impostor prototypes. Neither sample publishes a part, bakes an atlas or animates growth automatically.
+
+## Growth on the timeline
+
+[GrowingPalm](../demos/nursery/GrowingPalm.shape) is a separate animated model with an eight-second preview. The trunk grows from its anchored base. The crown follows its tip, and fifteen fronds increase in length and unfold at staggered times. The animation uses 17 ordinary ShapeScript tracks with 48 intervals each. It can be scrubbed directly. The illustration uses fixed geometry and scripted growth curves.
+
+Use the exported block alone with `GrowingPalm { seconds 5 }` to retime it. Duration is clamped to 1–20 seconds. The same `sweep`, `variant` and `foliage` options apply. The sample camera and ground are outside the export. This is a close-up model. The animation uses most of the scene key budget, so use static specimens for surrounding vegetation.
