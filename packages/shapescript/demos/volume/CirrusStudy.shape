@@ -1,0 +1,50 @@
+// Params: fibre spacing, curl, crest contrast, optical weight.
+export define FeatherCirrus volume {
+ type cirrus
+ params 2.6 .105 .48 6.1
+ density .1
+ color #ffe2dc
+ anisotropy .55
+ quality high
+ wind .5 .02 .08
+ duration 12
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+   vec3 q = uvw - .5;
+   float sweep = q.y - .48*q.x - .22*q.x*q.x;
+   float u = q.x + .45*sweep;
+   float v = sweep - .021*sin(13.0*u + seed);
+   float band = floor(v*4.0+.5);
+   float y = v - band/4.0;
+   float x = u - .105*sin(5.0*band+seed) + .15*band*band*.22;
+   float tip = (y - .018*sin(seed+u*18.0+band*6.8) - params.y*exp(-53.0*(x-.18)*(x-.18))) / (.68 + 1.6*smoothstep(-.13,.28,x));
+   float envelope = 1.0-smoothstep(.3,1.0,length(vec3(x*2.85,tip*9.0,q.z*5.5)));
+   vec3 loc = vec3(x*.41+band,tip-.018*sin(x*22.0+band),q.z*.042) * size.y / max(params.x,.01) + seed;
+   vec3 curve = loc + .40*curlNoise(loc*1.7);
+   float plumes = fbm(curve * vec3(1.6,3.65,1.0));
+   float fibres = ridgeNoise(curve * vec3(2.0,13.0,1.0));
+   float veil = smoothstep(params.z,.87,.58*plumes+.42*fibres);
+   return (1.0-smoothstep(.091,.125,abs(y))) * envelope * veil * params.w * (1.0 - smoothstep(.02,.115,abs(tip)));
+ }"
+}
+sky {
+ sun -.57 .096 -.62
+ horizon .89 .39 .21
+ mid .029 .098 .28
+ midHeight .19
+ zenith .016 .024 .114
+}
+volume FeatherCirrus {
+ position 0 28 0
+ size 91 37 10
+ seed 21
+}
+camera {
+ position 0 16 73
+ target 0 28 0
+ fov .22
+}
+postprocess {
+ tone aces
+ exposure .79
+ bloom .09
+}

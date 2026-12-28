@@ -105,7 +105,7 @@ is no `playbackUrl` and no link in `content`. The view is sent as before.
 Apps client, the synthesizer: about 2 MB; its script is built without whitespace, with only what
 it uses of the client's libraries and with its longer strings deflated in one table that the page
 inflates as it starts (`scripts/pack-strings.mjs`), and a test holds the
-`resources/read` answer under 2.3 MB, though no host is known to limit it). View r53 (`VIEW_URI`) reads earlier inline and linked results.
+`resources/read` answer under 2.3 MB, though no host is known to limit it). View r54 (`VIEW_URI`) reads earlier inline and linked results.
 
 A published static shape with a single independent outer [lod block](../shapescript/docs/tiles.md)
 can provide `GET /api/mulmo3d/parts?ref=…&asset=manifest` and
@@ -1557,6 +1557,11 @@ For a bank of mist, publish the following scene with `part.name` set to
 `MorningMist` and `part.kind` set to `shader`. Place the effect at the scene
 root. Use `search_parts` with `kind: "shader"` and `query: "volume"`, then
 `get_part` to obtain the exact reference and defaults.
+
+For custom cloud self-shadowing, use a cloud type with
+`float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed)`.
+This signature and the volume noise helpers require 8.53.0+. See
+`get_feature` with name `volume` for coordinates and cache behaviour.
 
 ```shapescript
 export define MorningMist volume {

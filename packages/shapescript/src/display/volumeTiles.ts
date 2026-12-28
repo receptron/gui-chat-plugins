@@ -1,10 +1,10 @@
 import * as T from "three";
 import type { VolumeSpec } from "../shapescript/types";
 
-// Three shared samplers (depth, noise and temporal history), two per cloud.
+// Three shared samplers (depth, noise and temporal history), one per packed cloud.
 // Bound generated shader size even on drivers with many more texture units.
 export function batchSize(units: number) {
-  return Math.max(1, Math.min(6, Math.floor((units - 3) / 2)));
+  return Math.max(1, Math.min(12, units - 3));
 }
 
 const levels = ["low", "medium", "high", "cinematic"] as const;

@@ -71,3 +71,42 @@ it("reuses baked GPU grids across frames, evicts cold entries and invalidates on
   assert.notEqual(visit(1).field, a.field);
   cache.dispose();
 });
+
+it("keys custom lighting by the actual function inputs and updates in place on seek", () => {
+  const signature =
+    "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed)";
+  const a = {
+    ...cloud,
+    quality: "low" as const,
+    wind: [0, 0, 0] as typeof cloud.wind,
+    glsl: signature + " { return uvw.x + params.x; }",
+  };
+  const b = { ...a, params: [1, 0, 0, 0] as typeof cloud.params };
+  const c = { ...a, glsl: signature + " { return time; }" };
+  const d = { ...a, wind: cloud.wind };
+  const plan = planCloudCache([a, b, c, d], 32 * MiB);
+  assert.equal(plan.keys.size, 8);
+  assert.equal(planCloudCache([a], 0).selected.size, 0);
+  let slices = 0;
+  const cache = createVolumeCache(
+    {
+      capabilities: { maxTextureSize: 8192 },
+    } as unknown as import("three").WebGLRenderer,
+    () => slices++,
+  );
+  function frame(t: number) {
+    cache.begin([a, c, d], t);
+    cache.get(a);
+    cache.get(d);
+    return cache.get(c);
+  }
+  const first = frame(0);
+  assert.equal(slices, 192);
+  frame(0);
+  assert.equal(slices, 192);
+  assert.equal(frame(1).lightMap, first.lightMap);
+  assert.equal(slices, 320);
+  assert.equal(frame(0).field, first.field);
+  assert.equal(slices, 448);
+  cache.dispose();
+});

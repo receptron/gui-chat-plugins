@@ -4640,6 +4640,60 @@ it("publishes volumetric clouds and rejects unsafe density functions in standalo
   assert.match(wordsOf(rejected), /dFdx|GLSL|glsl/);
 });
 
+it("preserves a seeded density function across publication and pinned import", async () => {
+  const me = callsAs(await member());
+  const block = `volume {
+ type cumulus
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+   return fbm(uvw * 4.0 + seed);
+ }"
+ seed 17
+}`;
+  const made = fine(
+    await sharingAs(me)(effectScene("Puffs", block, "{}"), "Puffs"),
+  );
+  const ref = made.structuredContent?.partRef;
+  const info = fine(await me("get_part", { ref })).structuredContent;
+  assert.equal(info?.definition, block);
+  assert.match(String(info?.requires), /8\.53\.0/);
+  const placed = fine(
+    await me(PRESENT_TOOL, {
+      title: "Puffs",
+      script: `import "${ref}" as Bank\nvolume Bank { seed 27 }\n${FLOOR}`,
+    }),
+  );
+  assert.deepEqual(
+    drawn(builtOf(placed)),
+    drawn(block.replace("seed 17", "seed 27") + "\n" + FLOOR),
+  );
+});
+
+it("requires 8.53 for either extended density inputs or noise helpers", () => {
+  const legacy =
+    'volume { glsl "float densityAt(vec3 p, vec4 params, float time) { return params.x; }" }';
+  assert.match(partNeeds(legacy) ?? "", /8\.51\.0/);
+  for (const helper of [
+    "noise3D",
+    "worley3D",
+    "fbm",
+    "ridgeNoise",
+    "turbulence",
+    "curlNoise",
+  ]) {
+    const call = helper + "(p)" + (helper === "curlNoise" ? ".x" : "");
+    assert.match(partNeeds(legacy.replace("params.x", call)) ?? "", /8\.53\.0/);
+  }
+  assert.match(
+    partNeeds(
+      legacy.replace(
+        "vec3 p, vec4 params, float time",
+        "vec3 p,vec3 uvw,vec3 size,vec4 params,float time,float seed",
+      ),
+    ) ?? "",
+    /8\.53\.0/,
+  );
+});
+
 it("marks optical planes as 8.52 parts without changing water or nested sampling surfaces", () => {
   assert.match(partNeeds("surface { reflection 1 }") ?? "", /8\.52\.0/);
   assert.equal(partNeeds("water { amplitude .1 }"), undefined);

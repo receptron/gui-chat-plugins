@@ -38,7 +38,9 @@ export function createVolumeRenderer(
   volumes: readonly VolumeSpec[],
 ) {
   if (!volumes.length) throw Error("Expected a volume");
-  const limit = batchSize(renderer.capabilities.maxTextures);
+  const units = renderer.capabilities.maxTextures;
+  const limit = batchSize(units);
+  let compact = false;
   const sun = volumes[0]?.sun;
   const grid = new T.Vector2();
   const invProjection = new T.Matrix4(),
@@ -125,10 +127,11 @@ export function createVolumeRenderer(
     put("speed", v.wind);
     put("motion", [v.shear, v.lift, v.swirl]);
     put("controls", v.params);
+    put("seed", v.seed);
     put("scatter", v.scattering);
     put("g", v.anisotropy);
     put("detail", [v.noiseScale, v.falloff, v.seed * 0.193]);
-    put("sigma", isCloud(v) ? scale / v.size[1] : v.density);
+    put("sigma", isCloud(v) && !v.glsl ? scale / v.size[1] : v.density);
     put("clock", Math.min(time, v.duration));
     if (!isCloud(v)) return;
     const maps = cache.get(v);
@@ -149,12 +152,13 @@ export function createVolumeRenderer(
     pass: number,
     work: T.WebGLRenderTarget,
   ) {
-    const key = JSON.stringify(
-      list.map((v) => v.glsl ?? (isCloud(v) ? "cloud" : v.type)),
-    );
+    const key = JSON.stringify([
+      compact,
+      list.map((v) => [isCloud(v) ? "cloud" : v.type, v.glsl]),
+    ]);
     let shader = shaders.get(key);
     if (!shader) {
-      shader = program(traceShader(list), { ...uniforms, volumePass });
+      shader = program(traceShader(list, compact), { ...uniforms, volumePass });
       shader.blending = T.CustomBlending;
       shader.blendSrc = T.OneFactor;
       shader.blendDst = T.SrcAlphaFactor;
@@ -209,7 +213,8 @@ export function createVolumeRenderer(
         .map(({ spec }) => quality[spec.quality])
         .reduce((a, b) => (a[1] > b[1] ? a : b));
       const clouds = visible.map((e) => e.spec).filter(isCloud);
-      cache.begin(clouds);
+      compact = clouds.reduce((n, v) => n + (v.glsl ? 1 : 2), 3) > units;
+      cache.begin(clouds, time, compact);
       clouds.forEach((v) => cache.get(v));
       const tiled = visible.length > limit;
       const width = input.width,

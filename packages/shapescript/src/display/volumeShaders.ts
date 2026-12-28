@@ -1,4 +1,5 @@
-import { normalizeDensity } from "../shapescript/glsl";
+import { densityNoise } from "./densityNoise";
+import { densityInfo, normalizeDensity } from "../shapescript/glsl";
 import type { VolumeSpec } from "../shapescript/types";
 
 export const screenVertex = `
@@ -15,7 +16,13 @@ uniform sampler3D field;
 uniform float slice, opacityScale;
 uniform vec3 dir;
 float mass(vec3 p){
- return any(greaterThan(abs(p-.5),vec3(.5)))?0.:textureLod(field,p,0.).r;
+ if(any(greaterThan(abs(p-.5),vec3(.5))))return 0.;
+ vec4 sampleValue=textureLod(field,p,0.);
+ #ifdef CUSTOM_FIELD
+ return dot(sampleValue.rg,vec2(32.,32./255.));
+ #else
+ return sampleValue.r;
+ #endif
 }
 void main(){
  vec3 q=vec3(uvScreen,slice);
@@ -29,6 +36,9 @@ void main(){
  float cover=0.;
  for(int i=1;i<=6;i++)cover+=mass(q+vec3(0.,.01*float(i*i),0.));
  gl_FragColor=vec4(exp(-depth),exp(-.21*depth),exp(-.46*cover),exp(-.054*depth));
+ #ifdef PACK_DENSITY
+ gl_FragColor.a=mass(q);
+ #endif
 }
 `;
 
@@ -58,34 +68,89 @@ float mistNoise(vec3 p){
 }
 `;
 
+const metadata = new WeakMap<VolumeSpec, ReturnType<typeof densityInfo>>();
+export function densitySignature(v: VolumeSpec) {
+  if (!v.glsl) return undefined;
+  const found = metadata.get(v);
+  if (found) return found;
+  const info = densityInfo(v.glsl);
+  metadata.set(v, info);
+  return info;
+}
 export const isCloud = (v: VolumeSpec) =>
-  !v.glsl && !["fog", "steam", "smoke"].includes(v.type);
+  !["fog", "steam", "smoke"].includes(v.type) &&
+  (!v.glsl || densitySignature(v)?.extended);
 
-function medium(v: VolumeSpec) {
-  const custom = v.glsl
-    ? normalizeDensity(v.glsl).replace("densityAt", "densityAt@")
-    : "";
+function densityFunction(source: string) {
+  return normalizeDensity(source).replace("densityAt", "densityAt@");
+}
+
+// Use the identical advected input and box fade for cache and camera.
+const customSample = `
+float customDensity@(vec3 p){
+ vec3 local=p-speed@*clock@;
+ float rho=densityAt@(local,local/extent@+.5,extent@,controls@,clock@,seed@);
+ if(isnan(rho)||isinf(rho))return 0.;
+ vec3 d=abs(p/extent@);
+ return clamp(rho,0.,32.)*(1.-smoothstep(.425,.5,max(max(d.x,d.y),d.z)));
+}
+`;
+export function bakeDensity(source: string) {
+  return `
+ varying vec2 uvScreen;
+ uniform float slice,clock0,seed0;
+ uniform vec3 extent0,speed0;
+ uniform vec4 controls0;
+ ${densityNoise(source)}
+ ${(densityFunction(source) + customSample).replaceAll("@", "0")}
+ void main(){
+ float r=customDensity0((vec3(uvScreen,slice)-.5)*extent0)/32.;
+ // Linear two-channel encoding retains thin mist on RGBA8 targets.
+ gl_FragColor=vec4(floor(r*255.)/255.,fract(r*255.),0.,1.);
+ }`;
+}
+
+function medium(v: VolumeSpec, compact: boolean) {
+  const extended = densitySignature(v)?.extended;
+  const custom = v.glsl ? densityFunction(v.glsl) : "";
+  const packed = compact && !custom;
   const sample = isCloud(v)
     ? `
  vec3 q=coord@(p);
  if(any(greaterThan(abs(q-.5),vec3(.5))))return;
- float rho=textureLod(field@,q,0.).r;
+ float rho=${custom ? "customDensity@(p)" : packed ? "textureLod(lightMap@,q,0.).a" : "textureLod(field@,q,0.).r"};
  if(rho<.0001)return;
- if(rho<.98){
-   vec3 f=textureLod(flowNoise,q*8.-speed@*clock@/extent@*4.,0.).rgb;
-   rho=clamp(rho+turbulence@*rho*(1.-rho)*3.*(dot(f,vec3(.5,.3,.2))-.5),0.,1.);
- }
  vec4 light=textureLod(lightMap@,q,0.);
+ ${packed ? "light.a=pow(light.g,.054/.21);" : ""}
+ float closeUp=1.-smoothstep(.2,1.5,length(point-eyeWorld[3].xyz)/extent@.y);
+ vec3 flowUV=q-speed@*clock@/extent@*.5;
+ ${
+   custom
+     ? ""
+     : `if(rho<.98){
+   vec3 f=textureLod(flowNoise,flowUV*8.,0.).rgb;
+   rho=clamp(rho+turbulence@*rho*(1.-rho)*3.*(dot(f,vec3(.5,.3,.2))-.5),0.,1.);
+ }`
+ }
+ float grain=closeUp*(textureLod(flowNoise,flowUV*19.,0.).r-.5)*turbulence@;
+ ${custom ? "" : "rho*=1.+.28*grain;"}
+ // Broad transport survives in the core. Restrict the forward lobe
+ // to illuminated rims and suppress it in optically thin samples.
+ float powder=1.-exp(-2.*rho);
+ float rim=pow(max(0.,dot(sunDir,rayDir)),8.)*max(g@,0.);
  vec3 ambient=mix(vec3(.10,.14,.22),vec3(.48,.64,.91),light.b)*(.35+.65*light.a);
- vec3 direct=sunColor*(light.r*(.65+phase@)+.51*light.g+.23*light.a);
- vec3 radiance=ambient+direct;
+ vec3 direct=sunColor*(light.r*(.65+phase@*(.85+.42*powder)+rim*(1.-powder))+.51*light.g+.23*light.a);
+ vec3 diffuse=sunColor*.22*powder*light.a*(1.-light.r);
+ vec3 radiance=(ambient+direct+diffuse)*(1.+.19*grain);
  `
     : `
  vec3 q=p/extent@+.5;
  float edge=max(max(abs(q.x-.5),abs(q.y-.5)),abs(q.z-.5));
  ${
    custom
-     ? `float rho=densityAt@(p-speed@*clock@,controls@,clock@);
+     ? extended
+       ? "float rho=customDensity@(p);"
+       : `float rho=densityAt@(p-speed@*clock@,controls@,clock@);
  if(isnan(rho)||isinf(rho))return;
  rho=clamp(rho,0.,32.);`
      : `
@@ -97,7 +162,7 @@ function medium(v: VolumeSpec) {
  float rho=${v.type === "fog" ? "exp(-detail@.y*q.y*4.)*(.32+1.36*f)" : `(.12+1.32*smoothstep(.16,.74,f))*exp(-q.y*detail@.y)*exp(-dot(q.xz-.5,q.xz-.5)*mix(85.,8.,q.y))`};
  `
  }
- rho*=1.-smoothstep(.425,.5,edge);
+ ${extended ? "" : "rho*=1.-smoothstep(.425,.5,edge);"}
  if(rho<.0001)return;
  vec3 radiance=vec3(.60,.69,.80)+sunColor*(.45+phase@)*lightVisibility(point,extent@.y);
  `;
@@ -107,11 +172,17 @@ function medium(v: VolumeSpec) {
  uniform vec4 controls@;
  float phase@;
  ${custom}
+ ${extended ? "uniform float seed@;" + customSample : ""}
  ${
    isCloud(v)
      ? `
  uniform float turbulence@;
- uniform sampler3D field@,lightMap@;
+ uniform sampler3D lightMap@;
+ ${
+   custom
+     ? "vec3 coord@(vec3 p){return p/extent@+.5;}"
+     : `
+ ${packed ? "" : "uniform sampler3D field@;"}
  vec3 coord@(vec3 p){
   vec3 r=p/extent@;
   float t=clock@;
@@ -126,6 +197,8 @@ function medium(v: VolumeSpec) {
   r.x-=motion@.x*r.y*.23;
   r.y-=.035*sin(motion@.y*t+a.x*.5);
   return r+.5;
+ }
+ `
  }
  float shadow@(vec3 p){
    vec2 h=intersectBox(p,sunDir,centre@,extent@);
@@ -148,7 +221,7 @@ function medium(v: VolumeSpec) {
 
 // Partition the ray at all box boundaries before integrating. Empty gaps
 // cost no steps, overlapping media contribute to one extinction coefficient.
-export function traceShader(volumes: readonly VolumeSpec[]) {
+export function traceShader(volumes: readonly VolumeSpec[], compact = false) {
   const each = (fn: (v: VolumeSpec) => string) =>
     volumes.map((v, i) => fn(v).replaceAll("@", String(i))).join("\n");
   const count = volumes.length * 2;
@@ -182,7 +255,9 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
   vec3 mid=(c-o)*inv,r=.5*span*abs(inv),a=mid-r,b=mid+r;
   return vec2(max(0.,max(a.x,max(a.y,a.z))),min(b.x,min(b.y,b.z)));
  }
- ${each(medium)}
+ vec3 rayDir;
+ ${densityNoise(volumes.map((v) => v.glsl ?? "").join("\n"))}
+ ${each((v) => medium(v, compact))}
  void main(){
  vec3 start=viewAt(uvScreen,0.);
  vec3 o=(eyeWorld*vec4(start,1.)).xyz;
@@ -192,6 +267,7 @@ export function traceShader(volumes: readonly VolumeSpec[]) {
  float front=dot(entryPlane,vec4(o,1.));
  float approach=-dot(entryPlane.xyz,d);
  float enter=front<=0.?0.:(approach>1.e-6?front/approach:stopAt);
+ rayDir=d;
  float mu=dot(sunDir,d);
  sunColor=mix(vec3(1.,.38,.12),vec3(1.,.96,.88),smoothstep(.01,.38,sunDir.y))*smoothstep(-.13,.04,sunDir.y);
  float edges[${count}];

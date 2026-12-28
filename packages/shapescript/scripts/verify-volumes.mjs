@@ -18,6 +18,8 @@ import {createPostprocess} from "./src/display/postprocess";
 
 const r=new T.WebGLRenderer({preserveDrawingBuffer:true});
 r.setSize(129,81);
+// Exercise the compact path even on GPUs with more than 16 units.
+r.capabilities.maxTextures=16;
 const scene=new T.Scene();
 scene.background=new T.Color(1,1,1);
 const plane=new T.Mesh(new T.PlaneGeometry(30,30),new T.MeshBasicMaterial());
@@ -93,6 +95,42 @@ try {
     assert.ok(Math.abs(many.back - back) <= 4);
     assert.equal(many.front, front);
   }
+  const custom = `volume {
+ type cumulus
+ position 0 0 0
+ size 6 5 4
+ wind 0 0 0
+ density .36
+ quality low
+ seed 21
+ scattering .27
+ glsl "float densityAt(vec3 p, vec3 uvw, vec3 size, vec4 params, float time, float seed) {
+ vec3 q = uvw + curlNoise(p / size) * .1 + seed;
+ return .3 + time + .2 * (noise3D(q) + fbm(q) + worley3D(q) + ridgeNoise(q) + turbulence(q));
+ }"
+}`;
+  const lit = await probe(custom);
+  console.log({ lit });
+  assert.ok(lit.back > lit.moved);
+  assert.ok(
+    lit.back >
+      (await probe(custom.replace("scattering .27", "scattering 0"))).back,
+  );
+  // Twelve coincident clouds must integrate color independently of insertion order.
+  const cloud = `volume { type cumulus
+ position 0 0 0
+ size 6 5 4
+ quality low
+ density .03
+ scattering .24
+ color RED 0 0
+ }\n`;
+  const red = cloud.replace("RED", "1").repeat(6);
+  const dark = cloud.replace("RED", "0").repeat(6);
+  const forward = await probe(red + dark);
+  const reverse = await probe(dark + red);
+  assert.ok(Math.abs(forward.back - reverse.back) <= 1);
+  assert.ok(forward.back > (await probe(dark + dark)).back);
   const far = slab.replace("position 0", "position 1000");
   assert.equal((await probe((far + "\n").repeat(100) + slab)).back, back);
   for (const type of [

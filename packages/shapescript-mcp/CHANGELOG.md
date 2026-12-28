@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.0
+
+View r54 uses Mulmo3D 8.53.0 for custom volume shading. Reusable volume presets can use the extended densityAt signature and procedural noise helpers. Rendering stays on the client.
+
 ## 0.38.0
 
 View r53 draws optical surfaces with Mulmo3D 8.52.0. Publish a surface preset as a shader and import it by version.
