@@ -1,0 +1,338 @@
+// The stage `dawn.mjs` draws on: what `src/cli/page.ts` does with a script,
+// by the same engine code, with three's WebGPURenderer in place of its
+// WebGLRenderer and no page. Bundled by `dawn.mjs` (esbuild) with every
+// `three` import resolved to `three/webgpu`, so the engine, the examples and
+// the renderer share one copy of three, and `THREE.PMREMGenerator` is the
+// WebGPU one.
+//
+// What is not here is said in `gaps`: nothing is drawn by a second
+// description of it.
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RectAreaLightTexturesLib } from "three/examples/jsm/lights/RectAreaLightTexturesLib.js";
+import { createViewerCamera } from "../../src/display/camera";
+import { createModelDisplay } from "../../src/display/instancing";
+import { VIEWER_FOV, createViewerLighting } from "../../src/display/lighting";
+import { createModelPlayback, motionReach } from "../../src/display/playback";
+import { describeWarnings } from "../../src/shapescript/diagnostics";
+import { disposeObject3D } from "../../src/shapescript/dispose";
+import { glowDraftOf } from "../../src/shapescript/glow";
+import { parseShapeScript } from "../../src/shapescript/parser";
+import { surveyLOD } from "../../src/shapescript/survey";
+import { astToThreeJS, sceneInfoOf } from "../../src/shapescript/toThreeJS";
+import { portParticles } from "./particle-port.mjs";
+import { portSea } from "./sea-port.mjs";
+import { portSky } from "./sky-port.mjs";
+
+export const REVISION = THREE.REVISION;
+
+/** What is behind a model with no `background` (`PAPER` in the CLI's page). */
+const PAPER = [0xe6, 0xe9, 0xed];
+
+/** The canvas three asks for and, drawing to a render target, never draws
+ *  on: a size and nothing else. */
+const noCanvas = (width, height) => ({
+  width,
+  height,
+  style: {},
+  addEventListener() {},
+  removeEventListener() {},
+  getContext() {
+    throw new Error("dawn: the canvas was asked for a context");
+  },
+});
+
+const nameOf = (object) =>
+  object.name || object.parent?.name || `(${object.type})`;
+
+/** What the model is built into, before any renderer: timed apart. */
+export function buildModel(script) {
+  const model = astToThreeJS(parseShapeScript(script), {});
+  const info = sceneInfoOf(model);
+  return { model, info, warnings: describeWarnings(info.warnings) };
+}
+
+/** A device from Dawn, a built model and a size; frames as RGBA bytes, top
+ *  row first, sRGB, over the paper. */
+export async function openStage({ built, width, height, device }) {
+  const { model, info } = built;
+  const gaps = new Map();
+  const gap = (what, where) => {
+    const known = gaps.get(what) ?? new Set();
+    if (where) known.add(where);
+    gaps.set(what, known);
+  };
+
+  const renderer = new THREE.WebGPURenderer({
+    canvas: noCanvas(width, height),
+    device,
+    antialias: true,
+    alpha: true,
+  });
+  // No WebGL in place of it: a backend that fails, fails.
+  renderer._getFallback = null;
+  const began = performance.now();
+  await renderer.init();
+  const started = performance.now();
+  // three counts its frames from `requestAnimationFrame`, which Node has
+  // not: the stage turns that loop by hand, once before each frame it draws.
+  let turn = null;
+  renderer._animation.setContext({
+    requestAnimationFrame(update) {
+      turn = update;
+      return 1;
+    },
+    cancelAnimationFrame() {
+      turn = null;
+    },
+  });
+  if (renderer.backend.isWebGPUBackend !== true)
+    throw new Error("dawn: three did not start its WebGPU backend");
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height, false);
+  renderer.setClearColor(0x000000, 0);
+  // Area lights: the WebGPU renderer's tables, in place of the WebGL ones
+  // `display/lighting` sets up.
+  THREE.RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
+
+  // Tone mapping and sRGB are three's own output pass, into this target in
+  // place of a canvas.
+  const output = new THREE.RenderTarget(width, height, {
+    type: THREE.UnsignedByteType,
+    depthBuffer: false,
+  });
+  renderer.setOutputRenderTarget(output);
+
+  const scene = new THREE.Scene();
+  scene.background = info.background
+    ? new THREE.Color(...info.background)
+    : null;
+  const camera = new THREE.PerspectiveCamera(VIEWER_FOV, 1, 0.1, 1000);
+  const controls = new OrbitControls(camera, null);
+  controls.enabled = false;
+  const lighting = createViewerLighting(scene, renderer);
+
+  const motion = motionReach(model);
+  const reach = motion?.room ?? null;
+  const display = createModelDisplay(model);
+  const detail = surveyLOD(model);
+  scene.add(display.object);
+  if (info.postprocess) {
+    // Its last step is the renderer's own, and three's output pass does it
+    // here too. The passes before it are WebGL's.
+    const tone = {
+      aces: THREE.ACESFilmicToneMapping,
+      reinhard: THREE.ReinhardToneMapping,
+      linear: THREE.LinearToneMapping,
+    }[info.postprocess.tone];
+    if (tone !== undefined) renderer.toneMapping = tone;
+    renderer.toneMappingExposure = info.postprocess.exposure ?? 1;
+    gap(
+      "postprocess: only its tone and exposure are applied; its passes are WebGL's (EffectComposer): " +
+        Object.keys(info.postprocess).join(", "),
+    );
+  }
+  if (info.overlays?.length)
+    gap(`overlays are not drawn (no 2D canvas): ${info.overlays.length}`);
+  lighting.setScript(info.lights ?? null);
+  // The engine draws its environment maps here (the room a metal reflects,
+  // the sky's light, the probes of `display/localReflections`). What of
+  // them is GLSL, this renderer says it cannot draw, and leaves out.
+  const sayError = console.error;
+  let refused = 0;
+  console.error = (...parts) => {
+    if (/ShaderMaterial/.test(String(parts[0]))) refused += 1;
+    sayError(...parts);
+  };
+  try {
+    lighting.setSubject(model, display.object, reach, motion?.poses);
+  } finally {
+    console.error = sayError;
+  }
+  if (refused)
+    gap(
+      `a GLSL ShaderMaterial was left out of ${refused} environment map(s): ` +
+        "the sky a metal reflects and is lit by, or the light tent of its reflection probes",
+    );
+  const staged = performance.now();
+  const playback = createModelPlayback(display, { time: 0, playing: false });
+
+  const view = createViewerCamera(camera, controls);
+  view.resize(width, height);
+  view.setScript(info.camera ?? null);
+  view.setSubject(reach ?? model);
+  view.reset();
+
+  // SKY_PORT=1: the engine's GLSL sky as a node material (`sky-port.mjs`),
+  // in place before the first sift, which then finds nothing to take out.
+  const sky = process.env.SKY_PORT === "1" ? portSky(scene, camera) : null;
+  for (const what of sky?.unsupported ?? [])
+    gap(`sky port: ${what} is not drawn`);
+  // SEA_PORT=1: the engine's water as a node material with its mirror
+  // (`sea-port.mjs`), which the sky port's callback draws the sky of.
+  const sea =
+    process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
+  for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
+
+  // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
+  // node material (`particle-port.mjs`), in the engine's Points' place before
+  // the first sift. A block it cannot draw as written stays, and is said.
+  const particles =
+    process.env.PARTICLE_PORT === "1"
+      ? portParticles(scene, { draftOf: glowDraftOf })
+      : null;
+  for (const what of particles?.unsupported ?? [])
+    gap(`particle port: not drawn: ${what}`);
+  // Without postprocess WebGL draws them straight onto its sRGB canvas. Here
+  // everything is blended in linear light and goes through the output pass.
+  if (particles?.blocks && !info.postprocess)
+    gap(
+      "particle port: no postprocess, so WebGL blends the particles after sRGB encoding and does not " +
+        "tone map them (toneMapped false); here they are blended in linear light and take the output " +
+        `pass with the rest (tone mapping ${renderer.toneMapping})`,
+    );
+
+  /** Takes out of the picture what this renderer has no way to draw, and
+   *  notes what it draws without its shader. Each frame: a playback makes
+   *  and shows things as it goes. */
+  const seen = new WeakSet();
+  const sift = (root) =>
+    root.traverse((object) => {
+      const { material } = object;
+      if (!material || seen.has(object)) return;
+      seen.add(object);
+      for (const one of [material].flat()) {
+        if (one.isNodeMaterial) continue;
+        if (one.isShaderMaterial) {
+          object.layers.mask = 0;
+          gap(
+            `${one.type} is not drawn (GLSL, no node material)`,
+            nameOf(object),
+          );
+        } else if (Object.hasOwn(one, "onBeforeCompile"))
+          gap(
+            `${one.type}.onBeforeCompile is not run: drawn as the plain material`,
+            nameOf(object),
+          );
+      }
+      // A hook written for the WebGL renderer (the sea's mirror, a glow's
+      // size) is run until it fails here, then left out.
+      if (Object.hasOwn(object, "onBeforeRender")) {
+        const hook = object.onBeforeRender;
+        object.onBeforeRender = (...given) => {
+          try {
+            hook.apply(object, given);
+          } catch (error) {
+            object.onBeforeRender = () => {};
+            gap(
+              `onBeforeRender failed and was left out (${error.message})`,
+              nameOf(object),
+            );
+          }
+        };
+      }
+      for (const key of ["customDepthMaterial", "customDistanceMaterial"])
+        if (object[key]?.isShaderMaterial) {
+          object[key] = undefined;
+          gap(`${key} (GLSL) is not used`, nameOf(object));
+        }
+    });
+
+  const follow = (time) => {
+    lighting.update();
+    lighting.setTime(time);
+    view.setTime(time);
+  };
+  follow(0);
+
+  return {
+    /** Of opening: three's renderer, then the lights and their maps. */
+    took: { renderer: started - began, lights: staged - started },
+    duration: playback?.duration ?? 0,
+    shadows: () => {
+      let lights = 0;
+      scene.traverse((object) => {
+        if (object.isLight && object.castShadow) lights += 1;
+      });
+      return { enabled: renderer.shadowMap.enabled, lights };
+    },
+    toneMapping: () => renderer.toneMapping,
+    samples: renderer.samples,
+    /** What PARTICLE_PORT=1 took over: null without it. */
+    particles: particles
+      ? { blocks: particles.blocks, particles: particles.particles }
+      : null,
+    gaps: () =>
+      [...gaps].map(([what, where]) => {
+        const names = [...where];
+        const some = names.slice(0, 6).join(", ");
+        const more = names.length > 6 ? `, … ${names.length - 6} more` : "";
+        return names.length
+          ? `${what} [${names.length}: ${some}${more}]`
+          : what;
+      }),
+    /** The WGSL three wrote for the first ported block: null with none. */
+    async particleShader() {
+      const [mesh] = particles?.meshes ?? [];
+      return mesh ? renderer.debug.getShaderAsync(scene, camera, mesh) : null;
+    },
+    /** One frame at `asked` seconds: posed, drawn, read back. */
+    async frame(asked) {
+      const began = performance.now();
+      playback?.seek(asked);
+      const time = playback?.time ?? 0;
+      follow(time);
+      sky?.();
+      particles?.();
+      detail(camera.position);
+      sift(scene);
+      const posed = performance.now();
+      turn?.(Date.now());
+      sea?.();
+      renderer.render(scene, camera);
+      const drawn = performance.now();
+      const pixels = await renderer.readRenderTargetPixelsAsync(
+        output,
+        0,
+        0,
+        width,
+        height,
+      );
+      // Over the paper, as the page puts its canvas (premultiplied).
+      if (!scene.background)
+        for (let at = 0; at < pixels.length; at += 4) {
+          const alpha = pixels[at + 3];
+          if (alpha === 255) continue;
+          const rest = 255 - alpha;
+          for (let c = 0; c < 3; c += 1)
+            pixels[at + c] = Math.min(
+              255,
+              pixels[at + c] + Math.round((PAPER[c] * rest) / 255),
+            );
+          pixels[at + 3] = 255;
+        }
+      const read = performance.now();
+      return {
+        pixels,
+        pose: posed - began,
+        draw: drawn - posed,
+        read: read - drawn,
+      };
+    },
+    dispose() {
+      playback?.dispose();
+      // Its own material off, the engine's back, before the model is disposed.
+      sky?.dispose();
+      particles?.dispose();
+      sea?.dispose();
+      view.dispose();
+      lighting.setSubject(null);
+      scene.remove(display.object);
+      display.dispose();
+      disposeObject3D(model);
+      lighting.dispose();
+      output.dispose();
+      renderer.dispose();
+    },
+  };
+}
