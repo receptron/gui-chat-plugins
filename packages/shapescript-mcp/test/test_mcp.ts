@@ -212,7 +212,7 @@ describe("the handshake", () => {
     ) as { version: string };
     assert.equal(SERVER_VERSION, manifest.version);
     // The widget cache key is independent of the server release.
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r52.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r53.html");
     const view = readFileSync(
       join(import.meta.dirname, "../src/view/view.ts"),
       "utf8",
@@ -500,6 +500,22 @@ describe("the tools", () => {
       script: `sphere {\n${sine}\n}`,
     });
     assert.ok(!built.isError, wordsOf(built));
+  });
+
+  it("finds reusable optical planes by name and in both languages", async () => {
+    for (const answer of [
+      await callTool("get_feature", { name: "surface" }),
+      await callTool("search_features", { query: "雨粒" }),
+      await callTool("search_features", { query: "puddle" }),
+    ]) {
+      const text = wordsOf(answer);
+      assert.match(text, /export define Pool surface/);
+      assert.match(text, /lifetime/);
+      const built = await callTool(CHECK_TOOL, {
+        script: text.split("\n\n")[0],
+      });
+      assert.equal(built.structuredContent?.ok, true, wordsOf(built));
+    }
   });
 
   it("finds built-ins and serves working examples for water and rainbows", async () => {
@@ -1172,8 +1188,9 @@ describe("the view", () => {
   it("answers the addresses of earlier releases with the view of today, under the address asked by", async () => {
     const now = await ask<Read>("resources/read", { uri: VIEW_URI });
     assert.equal(now.contents[0]?.uri, VIEW_URI);
-    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r52.html");
+    assert.equal(VIEW_URI, "ui://shapescript/view-0.18.0-r53.html");
     assert.deepEqual(EARLIER_VIEW_URIS, [
+      "ui://shapescript/view-0.18.0-r52.html",
       "ui://shapescript/view-0.18.0-r51.html",
       "ui://shapescript/view-0.18.0-r50.html",
       "ui://shapescript/view-0.18.0-r49.html",

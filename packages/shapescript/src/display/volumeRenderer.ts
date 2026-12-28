@@ -55,7 +55,9 @@ export function createVolumeRenderer(
     previousClip = new T.Matrix4();
   const feedback = { value: 0 };
   const past = { value: null as T.Texture | null };
+  const entryPlane = new T.Vector4(0, 0, 0, 0);
   const uniforms: Record<string, T.IUniform> = {
+    entryPlane: { value: entryPlane },
     feedback,
     past,
     currentClip: { value: currentClip },
@@ -81,6 +83,7 @@ export function createVolumeRenderer(
   const resources: { dispose(): void }[] = [quad.material, quad.geometry];
   const reflected = buffer(),
     mirror = buffer(),
+    transmitted = buffer(),
     output = buffer();
   let atmosphere = buffer(),
     history = buffer();
@@ -96,7 +99,15 @@ export function createVolumeRenderer(
     atmosphere: air,
     sceneColor,
   });
-  resources.push(atmosphere, history, reflected, mirror, output, combine);
+  resources.push(
+    atmosphere,
+    history,
+    reflected,
+    mirror,
+    transmitted,
+    output,
+    combine,
+  );
   const cache = createVolumeCache(renderer, draw);
   const shaders = new Map<string, T.ShaderMaterial>();
   const volumePass = { value: 0 };
@@ -183,6 +194,7 @@ export function createVolumeRenderer(
       time: number,
       reflection: boolean,
       previousTime?: number,
+      plane?: T.Plane,
     ) {
       currentClip.multiplyMatrices(
         camera.projectionMatrix,
@@ -247,7 +259,16 @@ export function createVolumeRenderer(
           ? 0.68
           : 0;
       past.value = feedback.value ? history.texture : null;
-      const target = reflection ? mirror : output;
+      // Both samples are used by a single sheet draw. Keep their textures distinct.
+      const target = plane ? transmitted : reflection ? mirror : output;
+      if (plane)
+        entryPlane.set(
+          plane.normal.x,
+          plane.normal.y,
+          plane.normal.z,
+          plane.constant,
+        );
+      else entryPlane.set(0, 0, 0, 0);
       target.setSize(width, height);
       invProjection.copy(camera.projectionMatrix).invert();
       eyeWorld.copy(camera.matrixWorld);

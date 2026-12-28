@@ -98,7 +98,7 @@ for lot in 0 to 9 {
 
 To offer one, write `export define Building generator { ... }` with at least one `option` (up to 32). Each default is a constant number, a vector of two to four numbers, or text, written from numbers and the options above it. Feed a `variant` input to `seed` inside the block so each call can differ and still repeat. See `examples/world/blocks.shape` in the package.
 
-For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Water and volume effects use `water Alias {}` and `volume Alias {}`. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
+For example, if you name a particle effect `Sparks`, use `particles Sparks {}` for its defaults. Use `particles Sparks { position 2 1 0 }` for a second instance at a different location. Use `water Alias {}`, `surface Alias {}` or `volume Alias {}` for those effects. To offer a new effect, write a self-contained `export define` and show it in the scene. Publish only on explicit request.
 
 **Surface (8.34.0+).** Use `Surface shade(vec3 p, vec3 n, vec3 base, vec4 params, float time)`
 with a direct `return Surface(base, 0.0, vec3(0.0), .35, .8, 1.0);`.
@@ -542,6 +542,32 @@ Any light that is not ambient replaces the defaults, so keep the ambient line. W
 With CLI 8.32+, use `accept elevation > 0` and `scaleBy 1 + abs(site.x)` on separate lines inside `scatter`. Both read local `site`, `siteNormal`, `elevation`, `slopeDegrees` and zero-based `siteId`. Rejected candidates leave gaps.
 
 **Nature.** Start from built-ins: `sky`, `volume`, `water`, `tree`, `grass`, `terrain`, `snowfield`. Vary every repeat: a different `seed` per `tree`, and for rocks, flowers or debris a `scatter` with `size .7 1.3`, `turn 1`, `align` and `spacing`. Add `wind` so nothing is frozen, and `fog .03` in `postprocess` for distance. A scene has at most 16 natural effects.
+
+**Optical planes (8.52.0+).** Use `water` for a sea, or a root `surface` for
+custom reflection, refraction and waves. The plane starts flat in XZ, facing +Y.
+For a vertical mirror facing +Z, set `orientation 0 0 -.5` and `reflection 1`.
+For a pond try the following and place a stone below its surface to see refraction.
+
+```shapescript
+export define Pond surface {
+  size 6 5
+  reflection .025
+  refraction .9
+  ior 1.333
+  absorption .6 .12 .04
+  depth 4
+  drops 1
+  seed 17
+  duration 8
+}
+surface Pond {}
+```
+
+Use `rain` for fine ripples, `drops` for expanding rings and `amplitude` for waves.
+Keep `drops * radius² * lifetime <= 1` (defaults 0, .22 and 1.2).
+For `k = sqrt(drops * lifetime)`, keep `ceil(width * k) * ceil(height * k) <= 16384`.
+Publish a root optical plane with kind `shader`. The GLSL return type `Surface`
+belongs to a separate material feature.
 
 **Volumetric atmosphere (8.51.0+).** Use `volume` with an explicit cloud type and set the sun with `sky`.
 The old `clouds` keyword is for playback only.

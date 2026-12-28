@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.52.0
+
+Add reusable optical surfaces with independent planar reflection, refraction, depth absorption, waves and seeded rain impacts. Existing water scenes retain their rendering.
+
 ## 8.51.1
 
 Use volume for new clouds. CLI check accepts archived clouds with --legacy. Existing scenes retain their original rendering.

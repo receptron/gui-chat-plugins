@@ -564,7 +564,14 @@ export interface DefineNode {
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.
    *  A material's is `value`; an aurora's is `fields`. */
-  shader?: "material" | "aurora" | "particles" | "water" | "clouds" | "volume";
+  shader?:
+    | "material"
+    | "aurora"
+    | "particles"
+    | "water"
+    | "surface"
+    | "clouds"
+    | "volume";
   fields?: SceneField[];
   /** `define Spray particles glow { … }`, `define Surf water { … }`, `define
    *  Mist clouds { … }`: an effect block's lines (a `particles`' `kind` and

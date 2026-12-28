@@ -1,0 +1,154 @@
+// Turquoise plunge pool. Look through moving water at the checkerboard,
+// the three submerged steps and the submerged life ring.
+export define Lagoon surface {
+ color .015 .32 .38
+ reflection .025
+ refraction .93
+ ior 1.333
+ absorption .84 .23 .16
+ depth 4
+ roughness .17
+ amplitude .047
+ speed .66
+ duration 12
+ seed 73
+}
+surface Lagoon {
+ position 0 0 .5
+ size 8 7
+}
+sky {
+ horizon 1 .79 .48
+ mid .38 .69 .93
+ midHeight .23
+ zenith .065 .24 .73
+}
+camera {
+ ease smooth
+ key 0 position 2.9 3.7 7.5 target 0 .22 -.28 fov .235
+ key 6 position .6 2.15 6.1 target 0 .3 -.9 fov .245
+ key 12 position 2.9 3.7 7.5 target 0 .22 -.28 fov .235
+}
+postprocess {
+ tone aces
+ exposure .88
+ samples 4
+ ao .65
+ reach .4
+}
+light { color .67 .81 1 .87 }
+light {
+ position -7 9 3
+ target 0 0 0
+ spread .33
+ penumbra .12
+ color 1 .81 .55 5
+ shadow true
+}
+define slab(x y z w h d) {
+ cube {
+  position x y z
+  size w h d
+ }
+}
+roughness .67
+// Wet tile, pale grout and a dark double border.
+color .54 .81 .72
+slab(0 -1.28 .5 8.2 .12 7.2)
+for i in 0 to 15 {
+ for j in 0 to 13 {
+  color if (i + j) % 2 = 0 { (.065 .46 .5) } else { (.69 .91 .81) }
+  slab(i * .5 - 3.75 -1.21 j * .5 - 2.75 .485 .03 .485)
+ }
+}
+color .14 .42 .45
+slab(0 -.64 -3.2 8.1 1.47 .4)
+for s in (-1 1) {
+ slab(s * 4.2 -.64 .5 .4 1.47 7.1)
+}
+for j in 0 to 2 {
+ color .54 .87 .8
+ slab(-2.55 -.8 - j * .15 -2.7 + .6 * j 2.9 1.1 - j * .3 .6)
+ color .01 .16 .22
+ slab(-2.55 -.31 - j * .3 -2.4 + .6 * j 2.9 .062 .02)
+}
+color .93 .75 .56
+for s in (-1 1) {
+ slab(s * 6 .02 .5 4 .28 7)
+}
+slab(0 .02 -6 16 .28 6)
+slab(0 .02 6 16 .28 4)
+color .94 .85 .7
+for j in 0 to 15 {
+ slab(j * .5 - 3.75 .175 -3.21 .493 .12 .48)
+ slab(j * .5 - 3.75 .175 4.21 .493 .12 .48)
+}
+for s in (-1 1) {
+ for j in 0 to 13 {
+  slab(s * 4.21 .175 j * .5 - 2.75 .48 .12 .493)
+ }
+}
+// Sandstone arcade.
+for i in -3 to 3 {
+ group {
+  position i * 2.9 .16 -4.4
+  color .83 .28 .105
+  slab(1.45 1.08 0 .46 2.16 .82)
+  color .96 .59 .31
+  slab(1.45 .1 0 .62 .2 .96)
+  slab(1.45 2.09 0 .62 .14 .96)
+  for j in 0 to 25 {
+   group {
+    position 0 2.16 0
+    orientation (j - 12.5) / 26 0 0
+    color if j % 2 = 0 { (.86 .32 .15) } else { (.78 .23 .095) }
+    slab(0 1.47 0 .207 .5 .82)
+   }
+  }
+ }
+}
+color .78 .23 .095
+slab(0 4.14 -4.4 21 .55 .82)
+color .94 .65 .4
+slab(0 4.44 -4.4 21 .09 1)
+color .18 .47 .46
+slab(0 .05 -70 380 .1 124)
+for i in -7 to 7 {
+ sphere {
+  color .16 .32 .43
+  position i * 5 -1 -42 - 3 * sin(i)
+  size 14 6 + 3 * cos(i) 11
+ }
+}
+// Floating vermilion life ring. A second, submerged ring rests on the floor.
+for loc in ((1.38 .056 -.92) (-.94 -1.06 1.31)) {
+ group {
+  position loc
+  for i in 0 to 47 {
+   group {
+    orientation 0 i / 24 0
+    color if i % 12 < 3 { (.99 .8 .24) } else { (.97 .075 .012) }
+    cylinder {
+     position 0 0 .55
+     orientation .5 0 0
+     size .27 .091 .27
+    }
+   }
+  }
+ }
+}
+// Light shafts suspended below the pool surface.
+volume {
+ type fog
+ position 0 -.6 .5
+ size 8 1.2 7
+ density .23
+ color .15 .8 .94
+ wind .04 0 0
+ scattering 2
+ duration 12
+ glsl "float densityAt(vec3 p, vec4 params, float time) {
+  float u = p.x-.45*p.y+.14*sin(p.z*3.0+time);
+  return .05+.95*pow(.5+.5*cos(6.0*u+sin(p.z)),8.0);
+ }"
+}

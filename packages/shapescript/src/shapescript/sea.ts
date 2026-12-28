@@ -1,3 +1,5 @@
+import { impacts, ringShader } from "./impacts";
+import { transmission, transmissionShader } from "./transmission";
 import { mirrorVolumes } from "../display/volumeMirror";
 import { scatterRandom } from "./scatter";
 import * as THREE from "three";
@@ -73,7 +75,31 @@ export function sea(
   seed: number,
   foam = 0,
   rain = 0,
+  optics?: {
+    reflection: number;
+    refraction: number;
+    ior: number;
+    depth: number;
+    absorption: [number, number, number];
+    roughness: number;
+    drops: number;
+    radius: number;
+    lifetime: number;
+    impact: number;
+  },
 ) {
+  const rings = optics?.drops
+    ? impacts(w, h, seed, optics.drops, optics.lifetime)
+    : undefined;
+  const through = optics?.refraction
+    ? transmission(
+        optics.refraction,
+        optics.ior,
+        optics.depth,
+        optics.absorption,
+      )
+    : undefined;
+  const reflectance = optics?.reflection ?? 0.021;
   const random = scatterRandom(seed);
   const origin = new THREE.Vector2(random() * 32, random() * 32);
   const segments = (length: number) =>
@@ -81,14 +107,14 @@ export function sea(
   const geometry = new THREE.PlaneGeometry(
     w,
     h,
-    segments(w),
-    segments(h),
+    optics && !a ? 1 : segments(w),
+    optics && !a ? 1 : segments(h),
   ).rotateX(-Math.PI / 2);
   const p = geometry.getAttribute("position"),
     base = p.clone();
   const material = new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.22,
+    roughness: optics?.roughness ?? 0.22,
     opacity,
     transparent: opacity < 1,
     side: THREE.DoubleSide,
@@ -96,20 +122,30 @@ export function sea(
   const object = new THREE.Mesh(geometry, material);
   object.userData.skipProbe = true;
   waters.add(object);
+  if (rings) object.add(rings.streaks);
+  material.customProgramCacheKey = () =>
+    ["sheet-v1", !!optics, !!reflectance, !!through, !!rings].join(":");
   const clock = { value: 0 },
     above = { value: 1 };
   const localEye = new THREE.Vector3();
   // Three's planar reflector uses local XY with a +Z normal. Keep the actual
   // mesh in XZ so exports, bounds and transforms use the same coordinates.
-  const mirror = new Reflector(geometry, {
-    textureWidth: 512,
-    textureHeight: 512,
-    multisample: 0,
-  });
+  const mirror = !reflectance
+    ? undefined
+    : new Reflector(geometry, {
+        textureWidth: 512,
+        textureHeight: 512,
+        multisample: 0,
+      });
   const plane = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
-  const uniforms = (mirror.material as THREE.ShaderMaterial).uniforms;
-  material.addEventListener("dispose", () => mirror.dispose());
-  const reflection = { value: mirror.getRenderTarget().texture };
+  const uniforms = (mirror?.material as THREE.ShaderMaterial | undefined)
+    ?.uniforms;
+  material.addEventListener("dispose", () => {
+    mirror?.dispose();
+    through?.dispose();
+    rings?.texture.dispose();
+  });
+  const reflection = { value: mirror?.getRenderTarget().texture ?? null };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       weather: { value: new THREE.Vector3(foam, rain, a) },
@@ -118,10 +154,24 @@ export function sea(
       seaAbove: above,
       seaStrength: { value: Math.min(0.038, a * 0.28) },
       seaMirror: reflection,
-      seaMatrix: uniforms.textureMatrix,
+      seaMatrix: uniforms?.textureMatrix ?? { value: new THREE.Matrix4() },
+      reflectance: { value: reflectance },
+      ...through?.uniforms,
+      ...(rings && optics
+        ? {
+            impactGrid: { value: rings.grid },
+            impactDims: { value: rings.dims },
+            impactParams: {
+              value: new THREE.Vector2(optics.radius, optics.impact),
+            },
+            impactData: { value: rings.texture },
+          }
+        : {}),
     });
+    const frame = optics ? "varying vec3 sheetX, sheetZ;" : "";
     shader.vertexShader =
-      `uniform mat4 seaMatrix;
+      `${frame}
+uniform mat4 seaMatrix;
    varying float crest;
    varying vec4 seaProjection;
    varying vec2 seaPoint;
@@ -129,21 +179,27 @@ export function sea(
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+    ${optics ? "sheetX=normalize(modelViewMatrix[0].xyz); sheetZ=normalize(modelViewMatrix[2].xyz);" : ""}
     crest=position.y;
     seaPoint=position.xz;
     seaProjection=seaMatrix*vec4(position.x,-position.z,0.,1.);`,
       );
     shader.fragmentShader =
+      frame +
+      "uniform float reflectance;" +
+      (rings ? ringShader : "") +
+      (through ? transmissionShader : "") +
       ripples +
       shader.fragmentShader
         .replace(
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
-     vec2 slope=slopes(seaPoint+seaOrigin);
+     vec2 slope=seaStrength>0.?slopes(seaPoint+seaOrigin):vec2(0.);
+     ${rings ? "slope+=impactSlope(seaPoint);" : ""}
      vec2 st=seaPoint+seaOrigin;
      float resolve=1.-smoothstep(.006,.035,length(fwidth(st)));
      if(weather.y>0.) slope+=.17*weather.y*resolve*(drops(st*2.1)+drops(st*3.2+.6));
-     normal=normalize(normal-mat3(viewMatrix)*vec3(slope.x,0.,slope.y));
+     normal=normalize(normal-(${optics ? "sheetX*slope.x+sheetZ*slope.y" : "mat3(viewMatrix)*vec3(slope.x,0.,slope.y)"}));
      vec3 seaN=inverseTransformDirection(normal,viewMatrix);
    `,
         )
@@ -152,12 +208,14 @@ export function sea(
           `
      vec3 eye=normalize(vViewPosition);
      float grazing=1.-clamp(dot(normal,eye),0.,1.);
-     float fresnel=seaAbove*(.021+.979*pow(grazing,5.));
+     float fresnel=seaAbove*(reflectance+(1.-reflectance)*pow(grazing,5.));
      vec2 uv=seaProjection.xy/seaProjection.w;
-     vec3 tilt=mat3(viewMatrix)*vec3(seaN.x,0.,seaN.z);
+     vec3 tilt=${optics ? "sheetX*dot(normal,sheetX)+sheetZ*dot(normal,sheetZ)" : "mat3(viewMatrix)*vec3(seaN.x,0.,seaN.z)"};
      uv+=vec2(-tilt.x*.42,tilt.z*1.45);
-     vec3 reflected=texture2D(seaMirror,clamp(uv,.001,.999)).rgb;
-     outgoingLight=mix(totalDiffuse,reflected,fresnel)+totalSpecular;
+     vec3 reflected=${reflectance ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
+     vec3 diffuseSheet=totalDiffuse;
+     ${through ? "if(seaAbove>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,vViewPosition),sheetOptics.x);" : ""}
+     outgoingLight=${reflectance ? "mix(diffuseSheet,reflected,fresnel)" : "diffuseSheet"}+totalSpecular;
      if(weather.x>0.){
        vec2 q=st-vec2(.14,.38)*seaTime;
        float froth=crest/max(.0001,weather.z)+.065*gust(q*4.).x+.04*resolve*gust(q*19.).x;
@@ -169,12 +227,12 @@ export function sea(
   object.onBeforeRender = (renderer, scene, camera, geom, mat, group) => {
     localEye.setFromMatrixPosition(camera.matrixWorld);
     above.value = object.worldToLocal(localEye).y > 0 ? 1 : 0;
-    if (!above.value) return;
+    if (!above.value || (!mirror && !through)) return;
     // Use a renderable target on mobile GPUs without float colour attachments.
-    if (
-      !renderer.extensions.has("EXT_color_buffer_float") &&
-      !renderer.extensions.has("EXT_color_buffer_half_float")
-    )
+    const floatColor =
+      renderer.extensions.has("EXT_color_buffer_float") ||
+      renderer.extensions.has("EXT_color_buffer_half_float");
+    if (mirror && !floatColor)
       mirror.getRenderTarget().texture.type = THREE.UnsignedByteType;
     const hidden: THREE.Object3D[] = [];
     scene.traverseVisible((node) => {
@@ -186,6 +244,17 @@ export function sea(
       xr = renderer.xr.enabled,
       shadows = renderer.shadowMap.autoUpdate;
     try {
+      if (through) {
+        through.capture(
+          renderer,
+          scene,
+          camera,
+          floatColor,
+          object.matrixWorld,
+        );
+        renderer.setRenderTarget(target);
+      }
+      if (!mirror) return;
       mirror.matrixWorld.multiplyMatrices(object.matrixWorld, plane);
       const volumes = mirrorVolumes.get(scene);
       const reflected = mirror.getRenderTarget();
@@ -259,6 +328,8 @@ export function sea(
   });
   function update(time: number) {
     clock.value = time;
+    rings?.update(time);
+    if (optics && !a) return;
     for (let row = 0; row < rows; row++) {
       const offset = row * columns;
       for (const wave of waves) {

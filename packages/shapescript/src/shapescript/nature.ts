@@ -2,7 +2,7 @@ import { turf } from "./turf";
 import { vegetation } from "./vegetation";
 import { sea } from "./sea";
 import * as THREE from "three";
-import type { PoseEffect } from "./pose";
+import { orientationQuaternion, type PoseEffect } from "./pose";
 import { snowfield, snowCap } from "./snowfield";
 import { cottage } from "./cottage";
 import { snowpine, ridge } from "./winterNature";
@@ -13,6 +13,7 @@ export type WinterKind = "snowfield" | "cottage" | "snowpine" | "ridge";
 export type NatureKind =
   | import("./sky").SkyKind
   | "water"
+  | "surface"
   | "cloth"
   | "smoke"
   | "tree"
@@ -21,6 +22,19 @@ export type NatureKind =
 type Built = { object: THREE.Group; effect: PoseEffect | undefined };
 type Read = (name: string, value: Expression, most: number) => number[];
 type Triple = [number, number, number];
+
+// Scalar surface controls, as [default, minimum, maximum].
+const surfaceControls = {
+  reflection: [0, 0, 1],
+  refraction: [0, 0, 1],
+  ior: [1.333, 1, 2.5],
+  depth: [10, 0, 10000],
+  roughness: [0.22, 0, 1],
+  drops: [0, 0, 100],
+  radius: [0.22, 0.01, 10],
+  lifetime: [1.2, 0.1, 10],
+  impact: [0.5, 0, 1],
+} as const;
 
 // Closed-form waves and plumes keep scrubbing independent of the playback rate.
 export function nature(
@@ -37,15 +51,19 @@ export function nature(
   if (kind === "tree" || kind === "grass")
     return vegetation(kind, fields, read);
   const plume = kind === "smoke",
-    water = kind === "water";
+    optical = kind === "surface",
+    water = kind === "water" || optical;
   const values = new Map<string, number[]>();
   for (const { name, value } of fields) {
     const count =
-      name === "position" || name === "color"
+      name === "position" ||
+      name === "color" ||
+      (optical && (name === "orientation" || name === "absorption"))
         ? 3
         : name === "size"
           ? 2
           : (water && ["seed", "rain", "foam"].includes(name)) ||
+              (optical && Object.hasOwn(surfaceControls, name)) ||
               ["duration", "speed", "opacity", "amplitude"].includes(name)
             ? 1
             : 0;
@@ -62,21 +80,23 @@ export function nature(
   const color = (values.get("color") ??
     (plume
       ? [0.65, 0.68, 0.74]
-      : water
-        ? [0.035, 0.29, 0.46]
-        : [0.85, 0.12, 0.06])) as Triple;
+      : optical
+        ? [0.5, 0.5, 0.5]
+        : water
+          ? [0.035, 0.29, 0.46]
+          : [0.85, 0.12, 0.06])) as Triple;
   const [width, height] = (values.get("size") ??
     (water ? [6, 6] : [2, 1.5])) as [number, number];
   const end = scalar("duration", 8),
     speed = scalar("speed", 1),
     opacity = scalar("opacity", plume ? 0.24 : 1);
   const seed = scalar("seed", 37);
-  if (!Number.isInteger(seed)) throw Error("water seed must be an integer");
+  if (!Number.isInteger(seed)) throw Error(kind + " seed must be an integer");
   const foam = scalar("foam", 0),
     rain = scalar("rain", 0);
   if (Math.min(foam, rain) < 0 || Math.max(foam, rain) > 1)
-    throw Error("water foam and rain range from 0 to 1");
-  const amplitude = scalar("amplitude", plume ? 0.3 : 0.08);
+    throw Error(kind + " foam and rain range from 0 to 1");
+  const amplitude = scalar("amplitude", plume ? 0.3 : optical ? 0 : 0.08);
   if (
     width <= 0 ||
     height <= 0 ||
@@ -91,13 +111,52 @@ export function nature(
     color.some((n) => n < 0 || n > 1)
   )
     throw Error(kind + " values out of range");
+  const control = (key: keyof typeof surfaceControls) => {
+    const [fallback, min, max] = surfaceControls[key];
+    const value = scalar(key, fallback);
+    if (value < min || value > max)
+      throw Error(`surface ${key} ranges from ${min} to ${max}`);
+    return value;
+  };
+  const optics = optical
+    ? {
+        reflection: control("reflection"),
+        refraction: control("refraction"),
+        ior: control("ior"),
+        absorption: (values.get("absorption") ?? [0, 0, 0]) as Triple,
+        depth: control("depth"),
+        roughness: control("roughness"),
+        drops: control("drops"),
+        radius: control("radius"),
+        lifetime: control("lifetime"),
+        impact: control("impact"),
+      }
+    : undefined;
+  if (optics) {
+    if (optics.absorption.some((n) => n < 0 || n > 100))
+      throw Error("surface absorption ranges from 0 to 100");
+    if (optics.depth <= 0) throw Error("surface depth must be positive");
+    if (optics.drops * optics.radius ** 2 * optics.lifetime > 1)
+      throw Error("surface drops × radius² × lifetime must be at most 1");
+  }
   const tint = new THREE.Color(...color);
   const { object, update } = plume
     ? smoke(width, height, tint, opacity, amplitude)
     : water
-      ? sea(width, height, tint, opacity, amplitude, seed, foam, rain)
+      ? sea(width, height, tint, opacity, amplitude, seed, foam, rain, optics)
       : sheet(width, height, tint, opacity, amplitude);
   object.position.set(...position);
+  if (optics) {
+    const angles = values.get("orientation") as Triple | undefined;
+    if (angles) orientationQuaternion(...angles, object.quaternion);
+    if (
+      !values.has("duration") &&
+      (!speed || (!amplitude && !rain && !optics.drops))
+    ) {
+      update(0);
+      return { object, effect: undefined };
+    }
+  }
   const effect: PoseEffect = {
     end,
     seek(time) {

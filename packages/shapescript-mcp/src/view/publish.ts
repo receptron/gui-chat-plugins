@@ -7,7 +7,7 @@ export type Publication = {
   parts?: string[];
   shaderParts?: string[];
   /** What each of `shaderParts` is ("material", "aurora", "particles",
-   *  "water", "clouds", "volume"). Absent from a server from before. */
+   *  "water", "surface", "clouds", "volume"). Absent from a server from before. */
   shaderTypes?: Record<string, string>;
   draft?: string;
   author?: string;
@@ -272,6 +272,7 @@ export function publishDialog(
   const effects = new Map([
     ["material", tr("material", "マテリアル")],
     ["particles", tr("particles", "パーティクル")],
+    ["surface", tr("optical surface", "光学面")],
     ["water", tr("water", "水面")],
     ["clouds", tr("clouds", "雲")],
     ["volume", tr("volume", "ボリューム")],

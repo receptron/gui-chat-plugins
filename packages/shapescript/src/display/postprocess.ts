@@ -780,7 +780,8 @@ export function createPostprocess(
           if (volume)
             mirrorVolumes.set(
               scene,
-              (eye, input) => volume.render(input, eye, at, true).texture,
+              (eye, input, plane) =>
+                volume.render(input, eye, at, true, undefined, plane).texture,
             );
           renderer.setRenderTarget(hdr);
           renderer.render(scene, camera);

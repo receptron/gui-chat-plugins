@@ -1,0 +1,121 @@
+// The front of the mobile and its reverse, seen together.
+// The pool, pavement and this looking glass share the same surface API.
+export define Silver surface {
+ color .015 .015 .015
+ orientation 0 0 -.5
+ reflection 1
+ roughness .99
+}
+surface Silver {
+ position .55 1.92 -1.9
+ size 4.5 3.55
+}
+background .043 .035 .049
+camera {
+ ease smooth
+ key 0 position 2.36 2.38 7.4 target 0 1.72 -.36 fov .187
+ key 6 position 3.71 1.82 6.65 target 0 1.66 -.36 fov .19
+ key 12 position 2.36 2.38 7.4 target 0 1.72 -.36 fov .187
+}
+postprocess {
+ tone aces
+ exposure .92
+ bloom .12
+ threshold 1
+ samples 4
+ ao .8
+ reach .44
+}
+light { color .96 .88 1 .73 }
+light {
+ position -3 6 4
+ target 0 1 0
+ spread .26
+ color 1 .69 .31 4
+ shadow true
+}
+light {
+ position 3 4 -1
+ color .34 .7 1 4
+ falloff 2 6
+}
+define bar(x y z w h d) {
+ cube {
+  position x y z
+  size w h d
+ }
+}
+color .22 .26 .3
+bar(0 -.07 0 24 .14 32)
+color .073 .085 .13
+bar(0 3 -2.13 22 6 .24)
+color .032 .042 .064
+bar(0 3 8.8 22 6 .12)
+for i in -13 to 13 {
+ bar(i * .46 3 -1.98 .058 6 .056)
+}
+group {
+ color 0 0 0
+ for x in (-6.5 -5.3 -4.1 -2.9 -1.7) {
+  glow .31 .62 1.23
+  bar(x 2.3 7.94 .11 4.6 .045)
+ }
+ glow 3 1.54 .42
+ bar(0 .17 7.7 18 .05 .09)
+ bar(0 .1 -1.85 18 .034 .05)
+}
+color .62 .34 .11
+metallicity .5
+for x in (-1.733 2.833) {
+ bar(x 1.92 -1.885 .067 3.69 .107)
+}
+for y in (.11 3.73) {
+ bar(.55 y -1.885 4.51 .071 .107)
+}
+metallicity 0
+color .86 .81 .68
+cylinder {
+ position -.48 .35 .41
+ size 1.64 .7 1.64
+}
+color .008 .013 .018
+cylinder {
+ position -.48 .72 .41
+ size .76 .045 .76
+}
+animate {
+ key 0 position -.48 .742 .41 orientation 0 0 0
+ key 3 position -.48 .742 .41 orientation 0 .5 0
+ key 6 position -.48 .742 .41 orientation 0 1 0
+ key 9 position -.48 .742 .41 orientation 0 1.5 0
+ key 12 position -.48 .742 .41 orientation 0 2 0
+ cylinder {
+  position 0 1.03 0
+  size .032 2.06 .032
+ }
+ for a in ((.63 .04 .84) (1.33 .58 .97) (2.01 .18 .75)) {
+  group {
+   position 0 a.x 0
+   orientation 0 a.y 0
+   bar(0 0 0 2 * a.z .025 .025)
+   bar(a.z -.19 0 .017 .38 .017)
+   bar(0 - a.z -.13 0 .017 .26 .017)
+   sphere {
+    color .98 .055 .016
+    position a.z -.38 0
+    size .382
+   }
+   cylinder {
+    color .018 .39 .48
+    position 0 - a.z -.26 0
+    orientation 0 0 .5
+    size .58 .074 .58
+   }
+  }
+ }
+ sphere {
+  position 0 2.13 0
+  color .99 .57 .018
+  size .23
+ }
+}
