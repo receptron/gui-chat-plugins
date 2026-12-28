@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.55.0
+
+Add local diffuse GI baking with directional probes, wet planar reflections, runoff from named sources and a CLI camera boundary test.
+
 ## 8.54.0
 
 Add stock coordinates for solid materials, timed surface imprints, adaptive refinement for static relief, and local material fit, compare and cached PBR baking commands.

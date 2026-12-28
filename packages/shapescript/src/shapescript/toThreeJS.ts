@@ -1,4 +1,10 @@
+import {
+  evaluateWeathering,
+  installWeathering,
+  type Weathering,
+} from "./weathering";
 import type { ReliefLayer } from "./adaptiveRelief";
+import { applyGrid, decodeGrid, type ProbeGrid } from "./irradiance";
 import { refineRelief } from "./reliefGeometry";
 import { applyTranslucency } from "./translucency";
 import { speechCue } from "./speechTiming";
@@ -1606,6 +1612,7 @@ type MaterialState = {
   /** A function called for the colour (`glsl "vec3 shade(…) { … }"`), as the
    *  parser validated it. It, a grain and a noise take each other's place. */
   response?: GlslParams | undefined;
+  weathering?: Weathering | undefined;
   imprint?: import("./imprints").Imprint | undefined;
   glsl?: string | undefined;
   blend?: boolean | undefined;
@@ -1855,6 +1862,7 @@ function materialKey(state: MaterialState): string {
     state.mask,
     state.displacement,
     state.imprint,
+    state.weathering,
     state.overlay?.map(({ glsl, params, blend, mask, displacement, stock }) => [
       stock,
       glsl,
@@ -2097,6 +2105,7 @@ export class Converter {
   /** Each `cloth` in an `attach` (`trailCloth.ts`), and its line. */
   private readonly trails: { cloth: TrailCloth; line?: number }[] = [];
   private overlays: Caption[] = [];
+  private probes?: { grid: ProbeGrid; gain: number };
   private postprocess?: Postprocess;
   private postprocessWhere = "";
   private background: RGBA | undefined;
@@ -2330,6 +2339,7 @@ export class Converter {
         if (top === group) install(group);
       }
       this.finishAnimation(group);
+      if (this.hasWeathering) installWeathering(group, this.drawsAllTextures);
       if (this.vertexDuration && !animationOf(group))
         setAnimation(group, [], [], this.vertexDuration);
       if (this.glslReadsTime && !(animationOf(group)?.duration ?? 0))
@@ -2377,6 +2387,8 @@ export class Converter {
       scriptUsages.set(group, this.usage());
       if (this.camera) scriptCameras.set(group, this.camera);
       if (this.lights.length > 0) scriptLights.set(group, this.lights);
+      if (this.probes && this.probes.gain && this.drawsAllTextures)
+        applyGrid(group, this.probes.grid, this.probes.gain);
     } catch (error) {
       // Where it failed and what was used by then, for the diagnostic
       // (./diagnostics, `locateFailure`): the message is as it was.
@@ -3208,6 +3220,25 @@ export class Converter {
         if (made.missing.length)
           this.warn("Missing overlay glyphs: " + made.missing.join(""));
         this.overlays.push(made.overlay);
+        return null;
+      }
+      case "irradiance": {
+        if (this.nodeDepth > 1 || this.probes)
+          throw Error("Use one irradiance block at the root");
+        let gain = 1;
+        let data = "";
+        const seen = new Set<string>();
+        for (const { name, value } of node.fields) {
+          if (seen.has(name)) throw Error("Duplicate irradiance field " + name);
+          seen.add(name);
+          if (name === "data" && value.type === "string") data = value.value;
+          else if (name === "strength")
+            gain = at(this.fieldNumbers(name, value, 1), 0);
+          else throw Error("irradiance expects data and optional strength");
+        }
+        if (!Number.isFinite(gain) || gain < 0 || gain > 8)
+          throw Error("irradiance strength must be 0 to 8");
+        this.probes = { grid: decodeGrid(data), gain };
         return null;
       }
       case "postprocess": {
@@ -7158,6 +7189,7 @@ export class Converter {
       material?: Expression | undefined;
       overlay?: OverlaySpec | undefined;
       surfaceMask?: ShapeProperties["surfaceMask"];
+      weathering?: ShapeProperties["weathering"];
       imprints?: ShapeProperties["imprints"];
     },
     base: MaterialState,
@@ -7208,6 +7240,13 @@ export class Converter {
       setNoise(state, this.evaluator.evaluateNoise(properties.noise));
     // Null is `glsl none`; undefined, no line of it.
     if (properties.glsl !== undefined) setGlsl(state, properties.glsl);
+    if (properties.weathering) {
+      state.weathering = evaluateWeathering(
+        properties.weathering,
+        this.evaluator,
+      );
+      this.hasWeathering = true;
+    }
     if (properties.imprints) {
       if (!state.response || !state.glsl)
         throw Error("imprints needs a material with response");
@@ -7808,6 +7847,7 @@ export class Converter {
   }
   /** Whether a function that is drawn reads `time`. */
   private glslReadsTime = false;
+  private hasWeathering = false;
   private imprintEnd = 0;
 
   private createMaterial(
@@ -7946,6 +7986,7 @@ export class Converter {
               [GLSL_PARAMS_KEY]: state.params,
               ...(state.stock ? { glslStock: state.stock } : {}),
             }),
+        ...(state.weathering ? { weathering: state.weathering } : {}),
         ...(state.imprint ? { imprint: state.imprint } : {}),
         ...(limit ? { reliefLimit: limit } : {}),
         ...(state.mask && state.glsl ? { surfaceMaskBase: true } : {}),

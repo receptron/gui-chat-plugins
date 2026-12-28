@@ -1,0 +1,34 @@
+// Probe along Z across this doorway. Both ends have visible geometry.
+camera {
+ position 0 1.6 0
+ target 0 1.6 -5
+ fov .22
+}
+background .17 .24 .36
+light { color 1 .9 .8 .85 }
+light {
+ position 0 3 -2
+ color 1 .85 .63 2
+}
+cube {
+ position 0 -.1 0
+ size 8 .2 16
+ color .42 .38 .3
+}
+for side in (-1 1) {
+ cube {
+  position 2.5 * side 2 0
+  size 3 4 .4
+  color .8 .75 .55
+ }
+ cube {
+  position 0 1.9 7 * side
+  size 8 3.8 .2
+  color .25 .42 .48
+ }
+ cube {
+  position side 1 4 * side
+  size 1 2 1
+  color .64 .18 .09
+ }
+}

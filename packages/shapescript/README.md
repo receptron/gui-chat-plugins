@@ -7256,3 +7256,11 @@ Building { floors 5 }
 `partDirectives(source).exports` marks one with `generator: true` (its `block`
 is the braces alone, as a shape's is), and `generatorInputs(node)` gives the
 inputs of its definition, or an `Error` naming the `option` that is not one.
+
+### Indirect lighting and camera checks (8.55.0+)
+
+Use [local GI baking](docs/lighting.md) for stable colour bleed from static
+geometry onto walls and moving objects. Compare the [courtyard](demos/afterlight/Atrium.shape)
+with its baked copy. Add [wet paving](docs/wet-floor.md) to reflect moving
+objects, or [runoff](docs/weathering.md) below named sources. Test for
+[discontinuities at camera crossings](docs/boundary.md) before delivery.

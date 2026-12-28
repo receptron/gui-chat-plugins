@@ -263,6 +263,7 @@ export type SceneNode =
     }
   | { type: "terrain"; line: number; fields: SceneField[] }
   | { type: "overlay"; line: number; fields: SceneField[] }
+  | { type: "irradiance"; line: number; fields: SceneField[] }
   | { type: "postprocess"; line: number; fields: SceneField[] }
   | ParticlesNode
   | DialogueNode
@@ -478,6 +479,7 @@ export interface OverlaySpec {
 }
 
 export interface ShapeProperties extends MaterialProperties {
+  weathering?: SceneField[];
   imprints?: (GlslParamsSpec & { wet: boolean })[];
   /** Per-surface wind for the instances of a scattering material. */
   wind?: {

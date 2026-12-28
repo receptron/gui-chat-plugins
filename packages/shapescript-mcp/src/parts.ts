@@ -34,6 +34,12 @@ const materialScatter = (block: string) =>
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export function partNeeds(block: string): string | undefined {
   if (
+    /\bweathering\s*\{/.test(block) ||
+    (/^\s*surface\s*\{/.test(block) &&
+      /\b(wetness|reflectionBlur|puddleScale)\s/.test(block))
+  )
+    return "Weathering and wet surfaces require Mulmo3D 8.55.0+. Update the CLI or reload the current View.";
+  if (
     /(?:^|[\n{])\s*(?:stock\s|response\s|imprints\s*\{)/.test(block) ||
     /\bfloat\s+time\s*,\s*vec4\s+stock\s*\)/.test(block)
   )
@@ -667,6 +673,7 @@ function streamPlan(
         case "camera":
         case "light":
         case "background":
+        case "irradiance":
         case "postprocess":
           break;
         case "define":

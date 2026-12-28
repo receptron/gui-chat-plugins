@@ -1482,6 +1482,12 @@ export class Parser {
       this.expect(TokenType.LBRACE);
       const properties = this.parseProperties(true, null);
       this.expect(TokenType.RBRACE);
+      if (properties.weathering)
+        throw new ParseError(
+          "Place weathering on the receiving shape",
+          token.line,
+          token.column,
+        );
       return { type: "material", properties: materialSubset(properties) };
     }
 
@@ -2073,6 +2079,17 @@ export class Parser {
         }
         if (this.isToonLine(token)) {
           properties.toon = this.parseToon();
+          return true;
+        }
+        if (glsl && this.isOwnBlock(token, "weathering")) {
+          if (properties.weathering)
+            throw new ParseError(
+              "Duplicate weathering",
+              token.line,
+              token.column,
+            );
+          this.advance();
+          properties.weathering = this.parseSceneFields("weathering");
           return true;
         }
         if (glsl && this.isOwnBlock(token, "imprints")) {
@@ -3163,6 +3180,7 @@ export class Parser {
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
       this.isOwnBlock(token, "overlay") ||
+      this.isOwnBlock(token, "irradiance") ||
       this.isOwnBlock(token, "postprocess") ||
       [
         "water",
@@ -8271,6 +8289,14 @@ export class Parser {
               type: "overlay",
               line: token.line,
               fields: this.parseSceneFields("overlay"),
+            };
+          }
+          if (this.isOwnBlock(token, "irradiance")) {
+            this.advance();
+            return {
+              type: "irradiance",
+              line: token.line,
+              fields: this.parseSceneFields("irradiance"),
             };
           }
           if (this.isOwnBlock(token, "postprocess")) {

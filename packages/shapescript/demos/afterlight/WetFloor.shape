@@ -1,0 +1,81 @@
+// Last train — wet platform after a shower.
+export define WetPaving surface {
+ color .042 .054 .087
+ roughness .41
+ reflection .39
+ reflectionBlur .31
+ wetness .58
+ puddleScale 1.12
+ seed 42
+ drops .45
+ impact .19
+ lifetime 1.4
+ duration 8
+}
+surface WetPaving {
+ size 22 14
+}
+camera {
+ position 1.28 1.07 4.8
+ target 0 .18 -2.63
+ fov .176
+}
+background .009 .012 .033
+light { color .43 .56 .93 .57 }
+postprocess {
+ tone aces
+ exposure .91
+ bloom .32
+ threshold .89
+ radius .47
+ samples 4
+ vignette .32
+}
+define bar(x y z w h d) {
+ cube {
+  position x y z
+  size w h d
+ }
+}
+color .021 .038 .081
+bar(0 2.5 -6.4 32 5 .32)
+for i in -16 to 16 {
+ bar(i * .8 2.5 -6.2 .06 5 .22)
+}
+group {
+ color 0 0 0
+ glow .16 1.28 3.4
+ bar(0 2.22 -6 27 .058 .03)
+ bar(0 .62 -6 27 .022 .03)
+ for i in -7 to 7 {
+  bar(i * 1.6 1.55 -6 .06 3 .03)
+ }
+}
+animate {
+ ease smooth
+ key 0 position -17 0 -5
+ key 8 position 17 0 -5
+ for j in -1 to 1 {
+  group {
+   position j * 7.5 0 0
+   color .11 .13 .22
+   bar(0 1.59 0 7.42 2.99 1.8)
+   glow 3.2 .23 .074
+   bar(0 .64 .91 7.42 .14 .03)
+   glow 1.91 .56 .163
+   for i in -3 to 3 {
+    bar(i 1.86 .91 .84 1.24 .03)
+   }
+  }
+ }
+}
+for j in -3 to 3 {
+ group {
+  position j * 3.5 0 -2.8
+  color .036 .045 .07
+  bar(0 1.87 0 .26 3.74 .35)
+  bar(0 .12 0 .39 .24 .48)
+  glow .07 1.85 2.6
+  bar(0 1.73 .18 .06 2.24 .014)
+ }
+}
