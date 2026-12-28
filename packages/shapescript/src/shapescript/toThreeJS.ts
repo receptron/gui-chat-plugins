@@ -14017,7 +14017,17 @@ export class Converter {
       this.chargeCopies(drawn);
     });
     const [separation, alignment, cohesion] = weights;
+    const steer = node.steer?.map(({ line, mode, args }) => {
+      const values = args.map((expr) => {
+        const v = this.evaluator.evaluate(expr);
+        if (typeof v !== "number" || !Number.isFinite(v))
+          throw refuse("steer needs finite numbers on line " + line);
+        return v;
+      });
+      return { mode, values };
+    });
     const info: ScriptSwarm = {
+      ...(steer ? { steer } : {}),
       name: node.name,
       count,
       seed,

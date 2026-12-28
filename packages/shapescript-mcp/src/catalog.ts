@@ -142,7 +142,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "swarm",
-      'Mulmo3D 8.31.0+ moves copies of a static model (+X forward, +Y up) with built-in Boids. Up to four top-level swarms, 500 members total and 20 seconds each. The spawn box sets initial positions only. Optional tail "tail" swings a named shape. Defaults: perception 1.2, spacing .35, separation 4, alignment 1.2, cohesion .8.',
+      'Mulmo3D 8.31.0+ moves copies of a static model (+X forward, +Y up) with built-in Boids. 8.59.0+ accepts up to eight steer lines inside swarm. Use steer guide X Y Z radius strength [vx vy vz], steer flee or steer avoid. Optional velocity in m/s. Avoid is predictive steering and can still collide. Up to four top-level swarms, 500 members total and 20 seconds each. The spawn box sets initial positions only. Optional tail "tail" swings a named shape. Defaults: perception 1.2, spacing .35, separation 4, alignment 1.2, cohesion .8.',
       "群れ 魚群 小魚 群泳 鳥 flock school fish boids neighbors steering",
       "define Dart {\ncube { size .2 .045 .05 }\n}\nswarm Flight {\nmodel Dart\ncount 80\nseed 42\nspawn box(4 4 4)\nduration 8\nbehavior Boids\n}",
     ],

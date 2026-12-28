@@ -1,5 +1,6 @@
 // Local shot journal. Blobs are content-addressed. A revision becomes
 // visible only after every blob is durable and its manifest is complete.
+import { reviewSequence } from "./sequence";
 import { createHash, randomUUID } from "node:crypto";
 import {
   link,
@@ -111,6 +112,7 @@ export async function production(
   cwd: string,
 ): Promise<string> {
   const op = argv[1];
+  if (op === "review") return reviewSequence(argv, cwd, checked);
   const save = op === "init" || op === "checkpoint";
   const { values, positionals } = parseArgs({
     args: argv.slice(2),

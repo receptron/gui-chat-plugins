@@ -1332,8 +1332,13 @@ export async function run(
       if (word === "contract") return await checkShot(argv, deps);
       if (word === "production" || word === "optimize") {
         const action = word === "production" ? production : optimize;
-        deps.stdout((await action(argv, deps.cwd)) + "\n");
-        return 0;
+        const result = await action(argv, deps.cwd);
+        deps.stdout(result + "\n");
+        return word === "production" &&
+          argv[1] === "review" &&
+          !JSON.parse(result).ok
+          ? 1
+          : 0;
       }
     }
     if (word === "gi" && !argv.includes("--help") && !argv.includes("-h")) {

@@ -122,7 +122,8 @@ export interface CliOptions {
   depthRange?: [near: number, far: number];
 }
 
-export const MATERIAL_HELP = `  mulmo3d material fit reference.png -o preset.shape [--name Fitted]
+export const MATERIAL_HELP = `  mulmo3d material lighting normals.png albedo.png lit1.png [lit2.png ...]
+  mulmo3d material fit reference.png -o preset.shape [--name Fitted]
   mulmo3d material fit reference.png --template preset.shape --range x:0:2,y:-1:1 -o tuned.shape [--name ShaderName] [--reference extra.png ...] [--validate heldout.png]
   mulmo3d material compare reference.png candidate.png
   mulmo3d material bake preset.shape -o directory [--name ShaderName] [--reference extra.png ...] [--validate heldout.png] [--size 256] [--span 1] [--time 0]`;
@@ -138,6 +139,7 @@ Usage:
   mulmo3d optimize scene.shape -o smaller.shape
   mulmo3d production init scene.shape shot.json [--note TEXT]
   mulmo3d production checkpoint [additional.shape] [--note TEXT]
+  mulmo3d production review sequence.json [--jobs 2]
   mulmo3d production status
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}

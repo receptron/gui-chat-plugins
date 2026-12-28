@@ -22,6 +22,7 @@
 //   once when no view is alive, and otherwise looks up from each view to
 //   the root, never down through the root's tree.
 
+import { withSteering, type Steering } from "./swarmSteering";
 import * as THREE from "three";
 import {
   createSwarm,
@@ -50,6 +51,7 @@ export interface SwarmViewSpec {
   separation: number;
   alignment: number;
   cohesion: number;
+  steer?: Steering[];
   /** The name of the object inside the model that swings as a tail. */
   tail?: string | undefined;
 }
@@ -523,7 +525,7 @@ export function buildSwarmView(
     count: spec.count,
     seed: spec.seed,
     spawn: { size: [spec.spawn[0], spec.spawn[1], spec.spawn[2]] },
-    behavior: boids(spec),
+    behavior: withSteering(boids(spec), spec.steer),
     limits: {
       maxCount: SWARM_VIEW_LIMITS.maxCount,
       maxSteps: lastStep + 1,

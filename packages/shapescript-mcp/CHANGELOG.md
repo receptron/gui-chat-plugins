@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.45.0
+
+View r60 supports guided, fleeing and obstacle-aware swarms.
+
 ## 0.44.0
 
 View r59 supports projected foliage density with leafPixels and point light scattering in fog, steam and smoke with localLights. Earlier View addresses continue to resolve.

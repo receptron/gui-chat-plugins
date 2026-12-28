@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.59.0
+
+Review shot sequences locally, estimate studio lighting from reference maps and steer swarms toward or away from moving targets.
+
 ## 8.58.0
 
 Check local shot contracts, compact standalone scripts and save explicit production checkpoints. Fit a static camera with bounded retries and optional pixel checks. Generate vegetation and city lots from local recipes. Compare texture spectra and fit against multiple references. Calibrate impostors, thin distant leaves and light fog, steam or smoke with point lights.

@@ -94,6 +94,7 @@ export interface SwarmBehavior {
   accelerate(
     self: Readonly<SwarmSelf>,
     neighbors: readonly Readonly<SwarmNeighbor>[],
+    time?: number,
   ): SwarmVec3;
 }
 
@@ -682,7 +683,11 @@ export function createSwarm(options: SwarmOptions, saved?: SwarmSave): Swarm {
       self.vy = num(now, V + p + 1);
       self.vz = num(now, V + p + 2);
       // What it was given is not read again: it may have written to it.
-      const wanted = behavior.accelerate(self, neighborsOf(id, found));
+      const wanted = behavior.accelerate(
+        self,
+        neighborsOf(id, found),
+        nowStep / SWARM_STEPS_PER_SECOND,
+      );
       if (!isVec3(wanted))
         fail(
           "behavior",
