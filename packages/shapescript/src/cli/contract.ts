@@ -6,6 +6,7 @@ import path from "node:path";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
+import { setLodViewport } from "../shapescript/screenLod";
 import { motionReach } from "../display/playback";
 import { disposeObject3D } from "../shapescript/dispose";
 import { animationOf, poseModel } from "../shapescript/pose";
@@ -58,7 +59,7 @@ function range(value: unknown, label: string): [number, number] {
   return [a, b];
 }
 
-function specOf(value: unknown) {
+export function specOf(value: unknown) {
   const spec = fields(value, "spec", ["width", "height", "duration", "shots"]);
   const dimension = (key: string, fallback: number) => {
     if (spec[key] === undefined) return fallback;
@@ -206,7 +207,11 @@ function checkBounds(bounds: Bounds, shot: Shot, issues: string[]) {
 export async function evaluateContract(
   argv: readonly string[],
   cwd: string,
-): Promise<{ report: ContractReport; script: string }> {
+): Promise<{
+  report: ContractReport;
+  script: string;
+  spec: ReturnType<typeof specOf>;
+}> {
   let source: string | undefined,
     specPath: string | undefined,
     json = false;
@@ -229,10 +234,17 @@ export async function evaluateContract(
   if ((await stat(file)).size > 1024 * 1024)
     throw Error("Contract exceeds 1 MiB");
   const spec = specOf(JSON.parse(await readFile(file, "utf8")));
-  const { width, height } = spec;
   const bytes = await readFile(path.resolve(cwd, source));
   const script = bytes.toString("utf8");
   if (!bytes.equals(Buffer.from(script))) throw Error("Source must be UTF-8");
+  return { script, spec, report: measureShot(script, spec) };
+}
+
+export function measureShot(
+  script: string,
+  spec: ReturnType<typeof specOf>,
+): ContractReport {
+  const { width, height } = spec;
   const model = buildScene(script);
   const camera = new THREE.PerspectiveCamera();
   const view = createViewerCamera(camera, new OrbitControls(camera));
@@ -250,6 +262,7 @@ export async function evaluateContract(
         "Expected duration " + spec.duration + "s, got " + duration + "s",
       );
     view.resize(width, height);
+    setLodViewport(camera, height);
     view.setScript(path);
     view.setSubject(motionReach(model)?.room ?? model);
     view.reset();
@@ -302,16 +315,13 @@ export async function evaluateContract(
       }
     }
     return {
-      script,
-      report: {
-        ok: !issues.length && samples.every((s) => !s.issues.length),
-        sourceSha256: createHash("sha256").update(bytes).digest("hex"),
-        width,
-        height,
-        duration,
-        issues,
-        samples,
-      },
+      ok: !issues.length && samples.every((s) => !s.issues.length),
+      sourceSha256: createHash("sha256").update(script).digest("hex"),
+      width,
+      height,
+      duration,
+      issues,
+      samples,
     };
   } finally {
     view.dispose();

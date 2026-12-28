@@ -92,3 +92,25 @@ across the distinct sample times. Check transparency and focus visually.
 Counts include the named subject's descendants in the nearest-surface ID pass.
 The standalone report embeds PNGs and needs no server or JavaScript. Times
 beyond the scene duration fail without rendering those samples.
+
+## Fit a static camera
+
+Run from the package directory with a fresh output path.
+
+```sh
+mulmo3d reframe demos/reframe/train.shape --spec demos/reframe/train.json -o fixed.shape --attempts 8 --min-pixels 250 --max-frames 3
+```
+
+The command adjusts the target and vertical field of view while keeping the eye fixed.
+Supply one static camera with only literal position, target and fov on separate lines.
+For each proposal the CLI rebuilds the projection at every specified time.
+It stops on a pass, repeated source, an infeasible adjustment or the attempt limit.
+A shot that already passes keeps its source verbatim. The search is heuristic and
+can fail even if another framing exists.
+
+With `--min-pixels`, a geometrically passing result must also pass an object-ID
+check at every requested time in Chromium. Budget one frame per distinct time.
+An insufficient frame budget stops the check before rendering. Occlusions
+may require manual staging. The JSON result reports elapsed milliseconds,
+inspected frames and the attempt history. A failed check writes no scene.
+An existing output is never overwritten.

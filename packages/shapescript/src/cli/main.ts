@@ -13,6 +13,8 @@
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { runField } from "./field";
+import { reframe } from "./reframe";
 import { production } from "./production";
 import { optimize } from "./optimize";
 import { checkShot } from "./shotEvidence";
@@ -1322,6 +1324,11 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "field") {
+        await runField(argv.slice(1), deps.cwd, deps.stdout);
+        return 0;
+      }
+      if (word === "reframe") return await reframe(argv, deps);
       if (word === "contract") return await checkShot(argv, deps);
       if (word === "production" || word === "optimize") {
         const action = word === "production" ? production : optimize;

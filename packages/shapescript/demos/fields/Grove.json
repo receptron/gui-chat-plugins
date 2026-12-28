@@ -1,0 +1,28 @@
+{
+  "grid": { "x": -8, "z": -8, "columns": 17, "rows": 17, "step": 1 },
+  "fields": {
+    "patch": ["noise", 8, 42],
+    "trees": ["*", 0.32, "patch"],
+    "height": ["+", 2, ["*", 4, "patch"]]
+  },
+  "scatter": {
+    "seed": 17,
+    "radius": 1.8,
+    "upper": {
+      "model": "cone",
+      "accept": "trees",
+      "size": [1.5, "height", 1.5],
+      "color": [0.04, 0.28, 0.09]
+    },
+    "understory": {
+      "weeds": ["-", 1, "canopy"],
+      "green": ["+", 0.18, ["*", 0.4, "weeds"]]
+    },
+    "lower": {
+      "model": "sphere",
+      "accept": "weeds",
+      "size": [0.57, 0.34, 0.57],
+      "color": [0.13, "green", 0.04]
+    }
+  }
+}

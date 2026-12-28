@@ -104,6 +104,24 @@ async function renderEvidence(
   if (value !== undefined && (!Number.isSafeInteger(minimum) || minimum < 1))
     throw new UsageError("--min-pixels expects a positive integer");
   const { report, script } = await evaluateContract(args, deps.cwd);
+  await verifyPixels(report, script, deps, minimum, html);
+  deps.stdout(
+    JSON.stringify(
+      { ...report, minPixels: minimum },
+      null,
+      argv.includes("--json") ? 0 : 2,
+    ) + "\n",
+  );
+  return report.ok ? 0 : 1;
+}
+
+export async function verifyPixels(
+  report: ContractReport,
+  script: string,
+  deps: Pick<CliDeps, "frames" | "cwd">,
+  minimum: number,
+  html?: string,
+) {
   const { width, height } = report;
   const times = [
     ...new Set(
@@ -141,12 +159,5 @@ async function renderEvidence(
     await writeFile(resolve(deps.cwd, html), page(report, frames, minimum), {
       flag: "wx",
     });
-  deps.stdout(
-    JSON.stringify(
-      { ...report, minPixels: minimum },
-      null,
-      argv.includes("--json") ? 0 : 2,
-    ) + "\n",
-  );
-  return report.ok ? 0 : 1;
+  return times.length;
 }

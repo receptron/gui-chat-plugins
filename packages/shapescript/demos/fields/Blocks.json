@@ -1,0 +1,30 @@
+{
+  "blocks": {
+    "region": { "x": -480, "z": -680, "width": 960, "depth": 1360 },
+    "blockWidth": 80,
+    "blockDepth": 120,
+    "seed": 42,
+    "road": 16,
+    "setback": 4,
+    "items": [
+      {
+        "weight": 5,
+        "floors": [10, 40],
+        "storey": 3.6,
+        "color": [0.21, 0.33, 0.42]
+      },
+      {
+        "weight": 3,
+        "floors": [5, 15],
+        "storey": 3.2,
+        "color": [0.6, 0.48, 0.39]
+      },
+      {
+        "weight": 2,
+        "floors": [30, 60],
+        "storey": 3.8,
+        "color": [0.13, 0.23, 0.32]
+      }
+    ]
+  }
+}

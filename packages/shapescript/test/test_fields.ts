@@ -141,3 +141,84 @@ it("samples a local height survey on a grid, including one-sided edge slopes", a
     await rm(cwd, { recursive: true, force: true });
   }
 });
+
+import grove from "../demos/fields/Grove.json";
+import { scatterFields } from "../src/cli/fieldScatter";
+import { parseShapeScript } from "../src/shapescript/parser";
+import { astToThreeJS } from "../src/shapescript/toThreeJS";
+import { disposeObject3D } from "../src/shapescript/dispose";
+
+it("shares crown coverage across tile edges and preserves stable placement IDs", () => {
+  const placed = (x: number, columns: number) =>
+    JSON.parse(
+      scatterFields(
+        { ...grove, grid: { ...grove.grid, x, columns } },
+        undefined,
+        0,
+        true,
+      ),
+    ).placements as { id: string; canopy: number }[];
+  const all = placed(-8, 17),
+    split = [...placed(0, 9), ...placed(-8, 8)];
+  assert.ok(all.some((v) => v.canopy > 0 && v.canopy < 1));
+  assert.equal(new Set(all.map((v) => v.id)).size, all.length);
+  assert.deepEqual(
+    new Map(all.map((v) => [v.id, v])),
+    new Map(split.map((v) => [v.id, v])),
+  );
+});
+
+it("emits buildable ShapeScript with per-copy shader parameters", async () => {
+  const input = {
+    ...grove,
+    scatter: {
+      ...grove.scatter,
+      lower: {
+        ...grove.scatter.lower,
+        material: "Leaf",
+        params: ["weeds", "patch", "canopy", 1],
+      },
+    },
+  };
+  const cwd = await mkdtemp(join(tmpdir(), "grove-"));
+  try {
+    await writeFile(join(cwd, "field.json"), JSON.stringify(input));
+    let script = "";
+    await runField(["scatter", "field.json"], cwd, (s) => {
+      script += s;
+    });
+    assert.match(script, /material Leaf/);
+    assert.ok(new Set(script.match(/params .+/g)).size > 1);
+    const root = astToThreeJS(
+      parseShapeScript(
+        `define Leaf shader {
+ glsl "vec3 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) { return base * params.x; }"
+}
+` + script,
+      ),
+    );
+    disposeObject3D(root);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+it("rejects self-dependent trees and invalid scatter options", () => {
+  const check = (fields: object, scatter: object) =>
+    scatterFields(
+      {
+        ...grove,
+        fields: { ...grove.fields, ...fields },
+        scatter: { ...grove.scatter, ...scatter },
+      },
+      undefined,
+      0,
+      false,
+    );
+  assert.throws(() => check({ trees: "canopy" }, {}), /Unknown field/);
+  assert.throws(() => check({}, { radius: 9 }), /radius/);
+  assert.throws(
+    () => check({}, { upper: { ...grove.scatter.upper, model: "bad {" } }),
+    /identifier/,
+  );
+  assert.throws(() => check({ trees: 2 }, {}), /accept/);
+});

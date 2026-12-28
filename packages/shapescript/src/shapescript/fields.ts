@@ -9,7 +9,7 @@ export type FieldPoint = {
 };
 type Values = Record<string, number>;
 type Term = (values: Values) => number;
-const inputs = ["x", "z", "elevation", "slope"];
+
 const binary: Record<string, (a: number, b: number) => number> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
@@ -27,7 +27,14 @@ export function fieldNumber(value: unknown, name: string) {
 
 // Topologically order once. Shared terms run once per point even when the
 // recipe fans out. No user code is compiled or executed.
-export function compileFields(fields: unknown) {
+export function compileFields(fields: unknown, useCanopy = false) {
+  const inputs = [
+    "x",
+    "z",
+    "elevation",
+    "slope",
+    ...(useCanopy ? ["canopy"] : []),
+  ];
   if (!fields || typeof fields !== "object" || Array.isArray(fields))
     throw Error("Expected a fields object");
   const nodes = new Map(Object.entries(fields));
@@ -94,7 +101,7 @@ export function compileFields(fields: unknown) {
     );
   }
   for (const name of nodes.keys()) visit(name);
-  return (point: FieldPoint) => {
+  return (point: FieldPoint & { canopy?: number }) => {
     const result: Values = { ...point };
     for (const input of inputs) fieldNumber(result[input], input);
     if (point.slope < 0 || point.slope > 180)

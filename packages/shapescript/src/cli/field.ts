@@ -1,3 +1,5 @@
+import { scatterBlocks } from "./fieldBlocks";
+import { scatterFields } from "./fieldScatter";
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { compileFields, fieldNumber, surveyPoint } from "../shapescript/fields";
@@ -17,16 +19,17 @@ export async function runField(
   cwd: string,
   stdout: (s: string) => void,
 ): Promise<void> {
-  const [command, input, flag, terrain] = args;
+  const json = args[0] === "scatter" && args.at(-1) === "--json";
+  const [command, input, flag, terrain] = json ? args.slice(0, -1) : args;
+  const n = args.length - Number(json);
   if (
-    command !== "sample" ||
+    (command !== "sample" && command !== "scatter") ||
     !input ||
-    !(
-      args.length === 2 ||
-      (args.length === 4 && flag === "--terrain" && terrain)
-    )
+    !(n === 2 || (n === 4 && flag === "--terrain" && terrain))
   )
-    throw new UsageError("Use field sample fields.json [--terrain survey.zip]");
+    throw new UsageError(
+      "Use field sample|scatter fields.json [--terrain survey.zip] (scatter also accepts --json)",
+    );
   async function read(name: string, limit: number) {
     const file = resolve(cwd, name);
     const info = await stat(file);
@@ -36,13 +39,30 @@ export async function runField(
   }
   const doc = record(
     JSON.parse((await read(input, 1048576)).toString("utf8")),
-    ["fields", "datum", "points", "grid"],
+    [
+      "fields",
+      "datum",
+      "points",
+      "grid",
+      ...(command === "scatter" ? ["scatter", "blocks"] : []),
+    ],
   );
+  if (doc.blocks !== undefined) {
+    if (terrain || Object.keys(doc).length !== 1)
+      throw Error("Use blocks alone without a terrain");
+    stdout(scatterBlocks(doc.blocks, json));
+    return;
+  }
   const sample = compileFields(doc.fields);
   const datum = doc.datum === undefined ? 0 : fieldNumber(doc.datum, "datum");
   const survey = terrain
     ? loadTerrainZip(await read(terrain, MAX_GLB_BYTES))
     : undefined;
+  if (command === "scatter") {
+    if (doc.points !== undefined) throw Error("Scatter requires a grid");
+    stdout(scatterFields(doc, survey, datum, json));
+    return;
+  }
   const rows: Record<string, number>[] = [];
   function add(x: number, z: number, y = 0, slope = 0) {
     rows.push(
