@@ -50,17 +50,39 @@ import {
 import { densityWGSL } from "./wgsl-shade.mjs";
 import { densityInfo } from "../../src/shapescript/glsl.ts";
 import { volumeNoise } from "./volume-noise.mjs";
-function makeMarch(source) {
-  const custom = source ? densityWGSL(source) : "";
-  const inputs =
-    source && densityInfo(source).extended
-      ? "p,p/extent+.5,extent,params,t,seed"
-      : "p,params,t";
+// One ray per pixel. Split at box boundaries so a thin layer cannot be
+// skipped by a thicker neighbour's sample spacing.
+const attributes = {
+  form: "texture_3d<f32>",
+  fs: "sampler",
+  solar: "texture_3d<f32>",
+  centre: "vec3f",
+  extent: "vec3f",
+  sun: "vec3f",
+  tint: "vec3f",
+  speed: "vec3f",
+  motion: "vec3f",
+  offset: "vec3f",
+  t: "f32",
+  sigma: "f32",
+  erosion: "f32",
+  g: "f32",
+  detail: "vec3f",
+  steps: "f32",
+  params: "vec4f",
+  seed: "f32",
+};
+function makeMarch(batch) {
+  const each = (fn) =>
+    batch.map(({ v }, i) => fn(v).replaceAll("@", String(i))).join("\n");
+  const n = batch.length * 2;
+  const signature = Object.entries(attributes)
+    .map(([name, type]) => name + "@:" + type)
+    .join(",");
+  const custom = batch.some(({ v }) => v.glsl);
   return wgslFn(`
 fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
- form:texture_3d<f32>, fs:sampler, solar:texture_3d<f32>, cells:texture_3d<f32>, cs:sampler,
- centre:vec3f, extent:vec3f, sun:vec3f, tint:vec3f, speed:vec3f,
- motion:vec3f, offset:vec3f, t:f32, sigma:f32, erosion:f32, g:f32, detail:vec3f, steps:f32,params:vec4f,seed:f32) -> vec4f {
+ cells:texture_3d<f32>, cs:sampler ${each(() => "," + signature)}) -> vec4f {
  let xy=vec2f(uv.x*2.-1.,1.-uv.y*2.);
  let pos=inv*vec4f(xy,depth,1.);
  // In the mirror the near plane is the water surface, not the virtual eye.
@@ -68,37 +90,112 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
  let nearDist=length(nearPoint.xyz)/max(nearPoint.w,1.e-8);
  let far=select(length(pos.xyz)/max(pos.w,1.e-8),1.e9,depth>=1.);
  let ray=(eye*vec4f(normalize(pos.xyz),0.)).xyz;
- let local=eye[3].xyz-centre;
+
+ let origin=eye[3].xyz;
+ var shadow=1.;
+ var edges:array<f32,${n}>;
+ var idx=0;
+ ${each(
+   (v) => `
+ let hit@=boxInterval(origin-centre@,ray,extent@,nearDist,far);
+ edges[idx]=hit@.x; edges[idx+1]=hit@.y; idx+=2;
+ let mu@=dot(ray,sun@);
+ let phase@=min(7.,.23*(1.-g@*g@)/pow(max(.001,1.+g@*g@-2.*g@*mu@),1.5));
+ let light@=mix(vec3f(1.,.38,.12),vec3f(1.,.96,.88),smoothstep(.01,.38,sun@.y))*smoothstep(-.13,.04,sun@.y);
+ ${
+   v.glsl
+     ? ""
+     : `
+ if(detail@.z==0. && depth<1. && sun@.y>0.){
+  let point=origin+ray*far-centre@;
+  let h=boxInterval(point,sun@,extent@,0.,1.e9);
+  if(h.y>h.x){
+   let x=(point+sun@*mix(h.x,h.y,.02))/extent@;
+   let q=cloudCoord(x,extent@,speed@,motion@,t@,erosion@,seed@,cells,cs);
+   let visibility=textureSampleLevel(solar@,fs@,clamp(q,vec3f(0.),vec3f(1.)),0.).r;
+   shadow*=mix(1.,visibility,.36*smoothstep(.01,.18,(h.y-h.x)/extent@.y));
+  }
+ }`
+ }
+ `,
+ )}
+ for(var i=1;i<${n};i++){
+  for(var j=i;j>0;j--){
+   if(edges[j]>=edges[j-1]){break;}
+   let tmp=edges[j];edges[j]=edges[j-1];edges[j-1]=tmp;
+  }
+ }
+ var col=vec3f(0.);
+ var tr=1.;
+ for(var j=1;j<${n};j++){
+  let lo=edges[j-1];let hi=edges[j];
+  if(hi<=lo){continue;}
+  var stride=1.e30;
+  ${each(
+    () => `
+  let inside@=lo>=hit@.x && hi<=hit@.y;
+  if(inside@){stride=min(stride,(hit@.y-hit@.x)/steps@);}`,
+  )}
+  if(stride>=1.e29){continue;}
+  let count=clamp(ceil((hi-lo)/max(stride,1.e-7)),1.,192.);
+  let ds=(hi-lo)/count;
+  for(var i=0.;i<count;i+=1.){
+   let dist=lo+(i+.5)*ds;
+   let point=origin+ray*dist;
+   var medium=vec4f(0.);
+   ${each(
+     (v) => `
+   if(inside@){
+    let x=(point-centre@)/extent@;
+    ${
+      v.glsl
+        ? `
+    let p=x*extent@-speed@*t@;
+    let value=densityAt@(${densityInfo(v.glsl).extended ? "p,p/extent@+.5,extent@,params@,t@,seed@" : "p,params@,t@"});
+    let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
+    let rho=select(0.,clamp(value,0.,32.),abs(value)<=3.4028234e38)*(1.-smoothstep(.425,.5,wall));
+    let sampleValue=vec4f(vec3f(.60,.69,.80)+light@*(.45+phase@),1.)*rho;`
+        : `
+    let sampleValue=sampleMedium(x,dist,form@,fs@,solar@,cells,cs,extent@,speed@,motion@,offset@,t@,erosion@,g@,detail@,seed@,light@,mu@,phase@);`
+    }
+    medium+=sampleValue*vec4f(tint@,1.)*sigma@;
+   }`,
+   )}
+   if(medium.a>0.){
+    let alpha=1.-exp(-medium.a*ds);
+    col+=medium.rgb*(tr*alpha/medium.a);
+    tr*=1.-alpha;
+    if(tr<.005){break;}
+   }
+  }
+  if(tr<.005){break;}
+ }
+ // Darken the opaque receiver only. Keep scattered light premultiplied
+ // until converting to the material's straight alpha blend convention.
+ let alpha=1.-tr*shadow;
+ return vec4f(col/max(.00001,alpha),alpha);
+}
+fn boxInterval(local:vec3f,ray:vec3f,extent:vec3f,start:f32,end:f32)->vec2f{
  let r=select(ray,vec3f(1.e-7),abs(ray)<vec3f(1.e-7));
  let a=(-extent*.5-local)/r;
  let b=(extent*.5-local)/r;
- let lo=min(a,b);
- let hi=max(a,b);
- let start=max(nearDist,max(lo.x,max(lo.y,lo.z)));
- let end=min(far,min(hi.x,min(hi.y,hi.z)));
- if(start>=end){return vec4f(0.);}
- let ds=(end-start)/steps;
- var col=vec3f(0.);
- var tr=1.;
- let mu=dot(ray,sun);
- let phase=min(7.,.23*(1.-g*g)/pow(max(.001,1.+g*g-2.*g*mu),1.5));
- let light=mix(vec3f(1.,.38,.12),vec3f(1.,.96,.88),smoothstep(.01,.38,sun.y))*smoothstep(-.13,.04,sun.y);
- for(var i=0.;i<steps;i+=1.){
-  let x=(local+ray*(start+(i+.5)*ds))/extent;
-  let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
-  ${
-    custom
-      ? `
-  let p=x*extent-speed*t;
-  let sampleMass=densityAt(${inputs});
-  let rho=select(0.,clamp(sampleMass,0.,32.),abs(sampleMass)<=3.4028234e38)*(1.-smoothstep(.425,.5,wall));
-  let alpha=1.-exp(-rho*sigma*ds);
-  col+=(vec3f(.60,.69,.80)+light*(.45+phase))*tr*alpha;
-  tr*=1.-alpha;
-  if(tr<.005){break;}
-  `
-      : `
+ let lo=min(a,b);let hi=max(a,b);
+ let span=vec2f(max(start,max(lo.x,max(lo.y,lo.z))),min(end,min(hi.x,min(hi.y,hi.z))));
+ return select(vec2f(0.),span,span.x<span.y);
+}
+fn cloudCoord(x:vec3f,extent:vec3f,speed:vec3f,motion:vec3f,t:f32,erosion:f32,seed:f32,cells:texture_3d<f32>,cs:sampler)->vec3f{
+  let base=x*6.-speed*t/extent*4.;
+  let curl=sin(base.zxy+sin(base.yzx*2.4+t*.19));
+  let flow=textureSampleLevel(cells,cs,base*.49+.08*curl+seed*.193,0.).rgb-.5;
+  var r0=x+erosion*.082*flow+.021*curl+.009*sin(2.9*base.yzx+curl*2.);
+  r0+=motion.z*.19*vec3f(r0.z,0.,-r0.x)*sin(t*.37+r0.y*5.);
+  r0.x-=motion.x*r0.y*.23;
+  r0.y-=.035*sin(motion.y*t+base.x*.5);
+  return r0+.5;
+}
+fn sampleMedium(x:vec3f,distance:f32,form:texture_3d<f32>,fs:sampler,solar:texture_3d<f32>,cells:texture_3d<f32>,cs:sampler,extent:vec3f,speed:vec3f,motion:vec3f,offset:vec3f,t:f32,erosion:f32,g:f32,detail:vec3f,seed:f32,light:vec3f,mu:f32,phase:f32)->vec4f{
   if(detail.z>0.){
+   let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
    let y=x.y+.5;
    var p=x*extent-speed*t;
    p.y-=motion.y*t;
@@ -108,30 +205,19 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
    let fog=exp(-detail.y*y*4.)*(.32+1.36*f);
    let plume=(.12+1.32*smoothstep(.16,.74,f))*exp(-y*detail.y)*exp(-dot(x.xz,x.xz)*mix(85.,8.,y));
    let rho=select(fog,plume,detail.z>1.)*(1.-smoothstep(.425,.5,wall));
-   let alpha=1.-exp(-rho*sigma*ds);
-   col+=(vec3f(.60,.69,.80)+light*(.45+phase))*tr*alpha;
-   tr*=1.-alpha;
-   if(tr<.005){break;}
-   continue;
+   return vec4f(vec3f(.60,.69,.80)+light*(.45+phase),1.)*rho;
   }
-  let base=x*6.-speed*t/extent*4.;
-  let curl=sin(base.zxy+sin(base.yzx*2.4+t*.19));
-  let flow=textureSampleLevel(cells,cs,base*.49+.08*curl+seed*.193,0.).rgb-.5;
-  var r0=x+erosion*.082*flow+.021*curl+.009*sin(2.9*base.yzx+curl*2.);
-  r0+=motion.z*.19*vec3f(r0.z,0.,-r0.x)*sin(t*.37+r0.y*5.);
-  r0.x-=motion.x*r0.y*.23;
-  r0.y-=.035*sin(motion.y*t+base.x*.5);
-  let q=r0+.5;
-  if(any(abs(r0)>vec3f(.5))){continue;}
+  let q=cloudCoord(x,extent,speed,motion,t,erosion,seed,cells,cs);
+  if(any(abs(q-.5)>vec3f(.5))){return vec4f(0.);}
   var rho=textureSampleLevel(form,fs,q,0.).r;
-  if(rho<.0001){continue;}
+  if(rho<.0001){return vec4f(0.);}
   let lighting=textureSampleLevel(solar,fs,q,0.);
   let uvFlow=q-speed*t/extent*.5;
   if(rho<.98){
    let f=textureSampleLevel(cells,cs,uvFlow*8.,0.).rgb;
    rho=clamp(rho+erosion*rho*(1.-rho)*3.*(dot(f,vec3f(.5,.3,.2))-.5),0.,1.);
   }
-  let closeUp=1.-smoothstep(.2,1.5,(start+(i+.5)*ds)/extent.y);
+  let closeUp=1.-smoothstep(.2,1.5,distance/extent.y);
   let grain=closeUp*(textureSampleLevel(cells,cs,uvFlow*19.,0.).r-.5)*erosion;
   rho*=1.+.28*grain;
   let powder=1.-exp(-2.*rho);
@@ -140,20 +226,12 @@ fn marchCloud(uv:vec2f, depth:f32, inv:mat4x4f, eye:mat4x4f,
   let direct=light*(lighting.r*(.65+phase*(.85+.42*powder)+rim*(1.-powder))+.51*lighting.g+.23*lighting.a);
   let diffuse=light*.22*powder*lighting.a*(1.-lighting.r);
   let radiance=(ambient+direct+diffuse)*(1.+.19*grain);
-  let alpha=1.-exp(-rho*sigma*ds);
-  col+=radiance*tr*alpha;
-  tr*=1.-alpha;
-  if(tr<.005){break;}
-  `
-  }
- }
- return vec4f(tint*col/max(.00001,1.-tr),1.-tr);
+  return vec4f(radiance,1.)*rho;
 }
-${custom}
+${each((v) => (v.glsl ? densityWGSL(v.glsl).replace("fn densityAt(", "fn densityAt@(") : ""))}
 ${custom ? volumeNoise : ""}
 `);
 }
-const builtin = makeMarch();
 
 export function portVolumes(renderer, scene, specs, gap, notice = gap) {
   const layers = [];
@@ -161,7 +239,6 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
   const steps = { low: 32, medium: 64, high: 96, cinematic: 192 };
   const vector = (values) => uniform(new Vector3(...values));
   for (const v of specs) {
-    const march = v.glsl ? makeMarch(v.glsl) : builtin;
     if (v.glsl)
       notice(
         "WebGPU custom density uses direct integration without a solar cache",
@@ -200,71 +277,82 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
       field.dispose();
     }
     const form = texture3D(maps?.field ?? field),
-      cells = texture3D(noise),
       clock = uniform(0);
+    layers.push({
+      clock,
+      field: maps?.field ?? field,
+      light: maps?.light,
+      v,
+      inputs: [
+        form,
+        sampler(form),
+        maps ? texture3D(maps.light) : form,
+        vector(v.position),
+        vector(v.size),
+        vector(v.sun),
+        vector(v.color.map((c) => c * v.scattering)),
+        vector(v.wind),
+        vector([v.shear, v.lift, v.swirl]),
+        uniform(offset),
+        clock,
+        uniform(kind ? v.density : (24 * v.density) / v.size[1]),
+        uniform(
+          v.erosion *
+            (v.type === "lenticular" ? 0.15 : v.type === "cirrus" ? 0.4 : 1),
+        ),
+        uniform(v.anisotropy),
+        vector([v.noiseScale, v.falloff, kind]),
+        uniform(steps[v.quality]),
+        uniform(new Vector4(...v.params)),
+        uniform(v.seed),
+      ],
+    });
+  }
+  // Two 3D maps per cloud plus noise and scene depth fit the 16-texture
+  // baseline. Additional batches remain sorted as transparent planes.
+  const meshes = [];
+  const batchSize = 6;
+  if (layers.length > batchSize)
+    notice(
+      "WebGPU integrates six volumes per batch; overlap between batches is approximate",
+    );
+  for (let i = 0; i < layers.length; i += batchSize) {
+    const batch = layers.slice(i, i + batchSize);
+    const cells = texture3D(noise);
     const mat = new MeshBasicNodeMaterial();
     mat.transparent = true;
     mat.depthTest = false;
     mat.depthWrite = false;
     mat.vertexNode = vec4(positionGeometry.xy, 0, 1);
-    mat.fragmentNode = march(
+    mat.fragmentNode = makeMarch(batch)(
       screenUV,
       viewportDepthTexture().x,
       cameraProjectionMatrixInverse,
       cameraWorldMatrix,
-      form,
-      sampler(form),
-      maps ? texture3D(maps.light) : form,
       cells,
       sampler(cells),
-      vector(v.position),
-      vector(v.size),
-      vector(v.sun),
-      vector(v.color.map((c) => c * v.scattering)),
-      vector(v.wind),
-      vector([v.shear, v.lift, v.swirl]),
-      uniform(offset),
-      clock,
-      uniform(kind ? v.density : (24 * v.density) / v.size[1]),
-      uniform(
-        v.erosion *
-          (v.type === "lenticular" ? 0.15 : v.type === "cirrus" ? 0.4 : 1),
-      ),
-      uniform(v.anisotropy),
-      vector([v.noiseScale, v.falloff, kind]),
-      uniform(steps[v.quality]),
-      uniform(new Vector4(...v.params)),
-      uniform(v.seed),
+      ...batch.flatMap((layer) => layer.inputs),
     );
     const mesh = new Mesh(new PlaneGeometry(2, 2), mat);
-    mesh.position.fromArray(v.position);
+    for (const { v } of batch) mesh.position.add(new Vector3(...v.position));
+    mesh.position.divideScalar(batch.length);
     mesh.frustumCulled = false;
     mesh.renderOrder = 999;
     scene.add(mesh);
-    layers.push({
-      mesh,
-      clock,
-      field: maps?.field ?? field,
-      light: maps?.light,
-      v,
-    });
+    meshes.push(mesh);
   }
-  if (layers.length)
-    notice(
-      "WebGPU volume preview does not project cloud shadows onto geometry",
-    );
-  if (layers.length > 1)
-    notice("Overlapping WebGPU volumes blend in centre-depth order");
   return {
     seek(time) {
       for (const { clock, v } of layers)
         clock.value = Math.min(time, v.duration);
     },
     dispose() {
-      for (const { mesh, field, light } of layers) {
+      for (const mesh of meshes) {
         scene.remove(mesh);
         mesh.material.dispose();
         mesh.geometry.dispose();
+      }
+      for (const { field, light } of layers) {
         field.dispose();
         light?.dispose();
       }

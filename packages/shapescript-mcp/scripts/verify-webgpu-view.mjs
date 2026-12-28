@@ -17,6 +17,12 @@ const browser = await puppeteer.launch({
 try {
   for (const name of [
     "cloud-mirror",
+    "gravel",
+    "gym-mirror",
+    "stamp-water",
+    "density",
+    "cloud-shadow",
+    "cloud-overlap",
     "clouds-water",
     "surface",
     "focus",
@@ -99,58 +105,72 @@ try {
       );
     } else {
       if (name === "clouds-water") {
-        await page.waitForFunction(
-          () =>
-            document.querySelector("#backend").textContent.includes("β ⚠") ||
-            document
-              .querySelector("#backend")
-              .textContent.startsWith("WebGL ·"),
-        );
-        assert.match(
-          await page.$eval("#backend", (b) => b.textContent),
-          /^WebGPU β ⚠/,
-        );
-        assert.match(
+        assert.doesNotMatch(
           await page.$eval("#backend", (b) => b.title),
-          /centre-depth order/,
+          /centre-depth order|project cloud shadows/,
         );
       }
       await page.waitForSelector("#stage canvas + canvas", { timeout: 10000 });
-      if (name === "cloud-mirror") {
+      if (["cloud-mirror", "cloud-shadow", "cloud-overlap"].includes(name)) {
         // Measure the white reflection against blue water. A stale inverse
         // projection stretches it across most of the frame (formerly ~70%).
         const shot = await (
           await page.$("#stage")
         ).screenshot({ encoding: "base64" });
-        const width = await page.evaluate(async (data) => {
-          const blob = new Blob(
-            [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
-            { type: "image/png" },
-          );
-          const img = await createImageBitmap(blob);
-          const ctx = new OffscreenCanvas(img.width, img.height).getContext(
-            "2d",
-          );
-          ctx.drawImage(img, 0, 0);
-          const w = img.width,
-            h = img.height;
-          const pixels = ctx.getImageData(0, 0, w, h).data;
-          let left = w,
-            right = 0;
-          for (let y = Math.ceil(h * 0.75); y < h * 0.89; y++)
-            for (let x = 0; x < w * 0.75; x++) {
-              const i = (y * w + x) * 4;
-              if (pixels[i] > 145 && pixels[i + 2] - pixels[i] < 65) {
-                left = Math.min(left, x);
-                right = Math.max(right, x);
-              }
+        const result = await page.evaluate(
+          async ({ data, name }) => {
+            const blob = new Blob(
+              [Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
+              { type: "image/png" },
+            );
+            const img = await createImageBitmap(blob);
+            const ctx = new OffscreenCanvas(img.width, img.height).getContext(
+              "2d",
+            );
+            ctx.drawImage(img, 0, 0);
+            const w = img.width,
+              h = img.height;
+            const pixels = ctx.getImageData(0, 0, w, h).data;
+            const at = (x, y) =>
+              4 * (Math.floor(h * y) * w + Math.floor(w * x));
+            const center = at(0.5, 0.5);
+            if (name === "cloud-shadow") {
+              // The entire cloud is behind the camera. Only the projected
+              // shadow can darken the middle of this uniform white slab.
+              return pixels[at(0.1, 0.5)] - pixels[center];
             }
-          return (right - left) / w;
-        }, shot);
-        assert.ok(
-          width > 0.23 && width < 0.5,
-          "Reflected cloud width: " + width,
+            if (name === "cloud-overlap") {
+              // Coincident red and blue media contribute equally even when
+              // opaque. Rendering them as two sorted planes loses one colour.
+              return Array.from(pixels.slice(center, center + 3));
+            }
+            let left = w,
+              right = 0;
+            for (let y = Math.ceil(h * 0.75); y < h * 0.89; y++)
+              for (let x = 0; x < w * 0.75; x++) {
+                const i = (y * w + x) * 4;
+                if (pixels[i] > 145 && pixels[i + 2] - pixels[i] < 65) {
+                  left = Math.min(left, x);
+                  right = Math.max(right, x);
+                }
+              }
+            return (right - left) / w;
+          },
+          { data: shot, name },
         );
+        if (name === "cloud-shadow")
+          assert.ok(result > 3, "Shadow contrast: " + result);
+        else if (name === "cloud-overlap") {
+          const [r, g, b] = result;
+          assert.ok(
+            Math.min(r, b) > g + 30 && Math.abs(r - b) < 40,
+            "Overlapping media: " + result,
+          );
+        } else
+          assert.ok(
+            result > 0.23 && result < 0.5,
+            "Reflected cloud width: " + result,
+          );
       }
       await page.setViewport({ width: 640, height: 430 });
       await page.waitForFunction(

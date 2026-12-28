@@ -13,8 +13,16 @@ export async function preview(script, options, canvas, width, height, fail) {
     if (live) fail(e.error.message);
   });
   try {
-    const built = buildModel(script, options);
-    const stage = await openStage({ built, width, height, device, canvas });
+    const { streamRoot, ...assets } = options;
+    const built = buildModel(script, assets);
+    const stage = await openStage({
+      built,
+      width,
+      height,
+      device,
+      canvas,
+      streamRoot,
+    });
     return {
       present: stage.present,
       gaps: stage.gaps,

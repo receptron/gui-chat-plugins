@@ -26,7 +26,7 @@ import { shadeWGSL } from "./wgsl-shade.mjs";
 
 // Match WebGL's surface gradient in view space. The determinant absorbs
 // camera distance, resolution and the sign of screen-space Y.
-const bump =
+export const bump =
   wgslFn(`fn surfaceBump(at:vec3f,n:vec3f,hx:f32,hy:f32,facing:f32)->vec3f{
  let sx=dpdx(at);
  // Three lowers TSL dFdy to -dpdy. Use the same screen axis for position.

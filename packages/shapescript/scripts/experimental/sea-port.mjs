@@ -1,6 +1,6 @@
 // Experiment: the water of `src/shapescript/sea.ts` as a node material, for
 // three's WebGPURenderer (the Dawn stage beside this file). Nothing in `src/`
-// imports this and it is not built, tested or published.
+// imports this. It is bundled into the optional browser preview.
 //
 //   const updateSea = portSea(scene, camera, renderer, updateSky);  // once
 //   …
@@ -17,7 +17,14 @@
 // (`seaTime`, `seaOrigin`, `seaStrength`, `weather` = foam, rain, amplitude),
 // so any `water { … }` is drawn by what the engine set for it. The long
 // waves are the engine's own: it moves the vertices, here as in WebGL.
+import { waveField } from "./wave-port.mjs";
 import {
+  cameraProjectionMatrix,
+  positionView,
+  refract,
+  screenUV,
+  normalViewGeometry,
+  positionGeometry,
   Fn,
   abs,
   cameraViewMatrix,
@@ -51,6 +58,8 @@ import {
 } from "three/tsl";
 import {
   HalfFloatType,
+  LinearMipmapLinearFilter,
+  DepthTexture,
   Matrix4,
   MeshStandardNodeMaterial,
   PerspectiveCamera,
@@ -173,7 +182,19 @@ const slopes = (p, time, strength) => {
 };
 
 /** One water mesh: its node material and its mirror. */
-function portOne(object, from) {
+function portOne(object, from, renderer, notices) {
+  const field = from.waveMap ? waveField(renderer, from) : null;
+  if (from.waveStyle?.value > 0) notices.push("using realistic wave shading");
+  if (from.sheetWetness || from.impactGrid)
+    notices.push("wet masks and impact rings are previewed as clear water");
+  const through = from.sheetOptics
+    ? new RenderTarget(512, 512, {
+        type: HalfFloatType,
+        depthTexture: new DepthTexture(512, 512),
+      })
+    : null;
+  if (from.waveEffects?.value.x > 0)
+    notices.push("surface caustics are not drawn");
   const old = object.material;
   const hook = object.onBeforeRender;
   const [foam, rain] = from.weather.value.toArray();
@@ -187,6 +208,11 @@ function portOne(object, from) {
   // As the engine's Reflector: 512 square, half float, not multisampled.
   const target = new RenderTarget(512, 512, { type: HalfFloatType });
 
+  const spread = 16 * (from.sheetBlur?.value ?? 0) ** 2;
+  if (spread) {
+    target.texture.generateMipmaps = true;
+    target.texture.minFilter = LinearMipmapLinearFilter;
+  }
   const crest = varying(positionLocal.y);
   const seaPoint = varying(positionLocal.xz);
   const seaProjection = varying(
@@ -216,6 +242,10 @@ function portOne(object, from) {
   };
   follow();
 
+  if (field)
+    material.positionNode = positionGeometry.add(
+      vec3(0, field.displacement(positionGeometry.xz), 0),
+    );
   material.normalNode = Fn(() => {
     const slope = slopes(st, time, strength).toVar();
     if (rain > 0)
@@ -225,7 +255,8 @@ function portOne(object, from) {
           .mul(weather.y.mul(0.17))
           .mul(resolve()),
       );
-    return normalize(normalView.sub(turned(vec3(slope.x, 0, slope.y))));
+    if (field) slope.addAssign(field.gradient(seaPoint));
+    return normalize(normalViewGeometry.sub(turned(vec3(slope.x, 0, slope.y))));
   })();
 
   // `outgoingLight` of the GLSL, where it has the diffuse and the specular
@@ -244,7 +275,12 @@ function portOne(object, from) {
       const grazing = clamp(dot(normalView, positionViewDirection), 0, 1)
         .oneMinus()
         .toVar();
-      const fresnel = above.mul(pow(grazing, 5).mul(0.979).add(0.021));
+      const r = from.reflectance.value;
+      const fresnel = above.mul(
+        pow(grazing, 5)
+          .mul(1 - r)
+          .add(r),
+      );
       const tilt = turned(vec3(normalWorld.x, 0, normalWorld.z));
       const uv = clamp(
         seaProjection.xy
@@ -254,11 +290,73 @@ function portOne(object, from) {
         0.999,
       );
       // A render target's first row is its top here: WebGL's is its bottom.
-      const reflected = texture(
-        target.texture,
-        vec2(uv.x, uv.y.oneMinus()),
-      ).rgb.toVar();
-      outgoingLight.assign(mix(diffuse, reflected, fresnel).add(specular));
+      const coord = vec2(uv.x, uv.y.oneMinus()).toVar();
+      const reflected = vec3(0).toVar();
+      if (spread) {
+        // Match softMirror in wetFloor.ts, including the fractional mip.
+        const lod = Math.log2(1 + spread);
+        for (let i = -1; i <= 1; i++)
+          for (let j = -1; j <= 1; j++) {
+            const tap = clamp(
+              coord.add(vec2(i / target.width, j / target.height).mul(spread)),
+              0.001,
+              0.999,
+            );
+            reflected.addAssign(
+              texture(target.texture, tap)
+                .level(lod)
+                .rgb.mul((i ? 0.25 : 0.5) * (j ? 0.25 : 0.5)),
+            );
+          }
+      } else reflected.assign(texture(target.texture, coord).rgb);
+      let sheet = diffuse;
+      if (through) {
+        const optics = uniform(from.sheetOptics.value);
+        const ray = refract(
+          positionViewDirection.negate(),
+          normalView,
+          optics.y.reciprocal(),
+        ).toVar();
+        const axial = (at) => {
+          const z = texture(through.depthTexture, at).x;
+          return cameraProjectionMatrix[3].z.div(
+            cameraProjectionMatrix[2].z.add(z),
+          );
+        };
+        const pathTo = (z) =>
+          clamp(
+            z.add(positionView.z).div(max(0.001, ray.z.negate())),
+            0,
+            optics.z,
+          );
+        const path = pathTo(axial(screenUV)).toVar();
+        const hit = cameraProjectionMatrix
+          .mul(vec4(positionView.add(ray.mul(path)), 1))
+          .toVar();
+        const at = hit.xy
+          .div(max(0.001, hit.w))
+          .mul(vec2(0.5, -0.5))
+          .add(0.5)
+          .toVar();
+        const depth = axial(clamp(at, 0, 1)).toVar();
+        const edge = abs(at.sub(0.5));
+        const valid = select(
+          depth
+            .add(positionView.z)
+            .greaterThan(0.0001)
+            .and(hit.w.greaterThan(0.001)),
+          smoothstep(0.45, 0.5, max(edge.x, edge.y)).oneMinus(),
+          0,
+        );
+        const bed = texture(through.texture, mix(screenUV, at, valid)).rgb;
+        const trans = exp(
+          uniform(from.sheetAbsorption.value)
+            .mul(mix(path, pathTo(depth), valid))
+            .negate(),
+        );
+        sheet = mix(diffuse, bed, trans.mul(optics.x).mul(above));
+      }
+      outgoingLight.assign(mix(sheet, reflected, fresnel).add(specular));
       if (foam > 0) {
         const q = st.sub(vec2(0.14, 0.38).mul(time)).toVar();
         const froth = crest
@@ -286,18 +384,22 @@ function portOne(object, from) {
   return {
     object,
     target,
+    through,
     time,
     above,
     seaMatrix,
     follow: () => {
       follow();
       time.value = from.seaTime.value;
+      field?.seek(time.value);
     },
     dispose() {
       if (object.material === material) object.material = old;
       object.onBeforeRender = hook;
       material.dispose();
       target.dispose();
+      through?.dispose();
+      field?.dispose();
     },
   };
 }
@@ -312,13 +414,15 @@ function portOne(object, from) {
 export function portSea(scene, camera, renderer, sky = null) {
   if (renderer.backend?.isWebGPUBackend !== true)
     throw new Error("sea port: the renderer is not on its WebGPU backend");
-  const waters = [];
+  const waters = [],
+    notices = [];
   scene.traverse((object) => {
     const from = waterOf(object);
-    if (from) waters.push(portOne(object, from));
+    if (from) waters.push(portOne(object, from, renderer, notices));
   });
   const unsupported = [];
-  if (waters.length && !sky?.object)
+  // An indoor scene without a sky reflects the ordinary scene background.
+  if (waters.length && !sky)
     unsupported.push(
       "the mirror has no sky (SKY_PORT is off, or the scene has none)",
     );
@@ -411,8 +515,13 @@ export function portSea(scene, camera, renderer, sky = null) {
       const before = renderer.getRenderTarget();
       const clears = renderer.autoClear;
       try {
-        sky?.(virtual);
         renderer.autoClear = true;
+        if (water.through) {
+          sky?.(camera);
+          renderer.setRenderTarget(water.through);
+          renderer.render(scene, camera);
+        }
+        sky?.(virtual);
         renderer.setRenderTarget(water.target);
         renderer.render(scene, virtual);
         mirrored = true;
@@ -428,6 +537,7 @@ export function portSea(scene, camera, renderer, sky = null) {
   return Object.assign(update, {
     count: waters.length,
     unsupported,
+    notices,
     dispose() {
       for (const water of waters) water.dispose();
     },

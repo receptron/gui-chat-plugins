@@ -1,0 +1,26 @@
+background 1 .93 .8
+camera {
+ position 0 .7 4
+ target 0 .1 0
+ fov .22
+}
+light { color 1 1 1 1.2 }
+surface {
+ size 32 54
+ reflection .53
+ seed 19
+ refraction 1
+ ior 1
+ roughness .14
+ reflectionBlur .32
+}
+cube {
+ size 32 .04 54
+ position 0 -.025 0
+ color .52 .28 .09
+}
+sphere {
+ position 0 .32 0
+ size .64
+ color .88 .16 .01
+}

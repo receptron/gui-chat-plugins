@@ -1,0 +1,26 @@
+sky { sun .36 .31 -1 }
+camera {
+ position 0 1.2 3
+ target 0 0 0
+ fov .22
+}
+light { color 1 1 1 1.2 }
+surface {
+ simulation waves
+ style realistic
+ size 8 8
+ reflection .12
+ refraction .9
+ ior 1.333
+ absorption .95 .34 .26
+ depth 2
+ amplitude .007
+ resolution 96
+ duration 3
+ stamp .1 0 0 .15 .85
+}
+cube {
+ size 8 .2 8
+ position 0 -.4 0
+ color .45 .34 .23
+}

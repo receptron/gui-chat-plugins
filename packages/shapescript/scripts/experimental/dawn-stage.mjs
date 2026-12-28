@@ -1,3 +1,4 @@
+import { prepareNoise } from "./noise-port.mjs";
 import { prepareWind } from "./wind-port.mjs";
 import { prepareSurvey } from "./survey-port.mjs";
 import { projectTexture } from "./webgpu-assets.mjs";
@@ -60,7 +61,14 @@ export function buildModel(script, options = {}) {
 
 /** A device from Dawn, a built model and a size; frames as RGBA bytes, top
  *  row first, sRGB, over the paper. */
-export async function openStage({ built, width, height, device, canvas }) {
+export async function openStage({
+  built,
+  width,
+  height,
+  device,
+  canvas,
+  streamRoot,
+}) {
   const limit = device.limits.maxTextureDimension2D;
   if (![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= limit))
     throw new Error(
@@ -137,7 +145,11 @@ export async function openStage({ built, width, height, device, canvas }) {
   const reach = motion?.room ?? null;
   const display = createModelDisplay(model);
   const detail = surveyLOD(model);
-  scene.add(display.object);
+  // Borrow the live tile list, without reparenting or owning its resources.
+  // The host handles LOD, eviction, and requests for both renderers.
+  const subject = streamRoot ? new THREE.Group() : display.object;
+  if (streamRoot) subject.children = streamRoot.children;
+  scene.add(subject);
   let bloom;
   if (info.postprocess) {
     // Its last step is the renderer's own, and three's output pass does it
@@ -185,7 +197,7 @@ export async function openStage({ built, width, height, device, canvas }) {
     sayError(...parts);
   };
   try {
-    lighting.setSubject(model, display.object, reach, motion?.poses);
+    lighting.setSubject(model, subject, reach, motion?.poses);
   } finally {
     console.error = sayError;
   }
@@ -213,6 +225,7 @@ export async function openStage({ built, width, height, device, canvas }) {
   const sea =
     process.env.SEA_PORT === "1" ? portSea(scene, camera, renderer, sky) : null;
   for (const what of sea?.unsupported ?? []) gap(`sea port: ${what}`);
+  for (const what of sea?.notices ?? []) notice(what);
 
   const volumes = portVolumes(renderer, scene, info.volumes ?? [], gap, notice);
   // PARTICLE_PORT=1: each glow and trail block as an instanced quad with a
@@ -245,6 +258,23 @@ export async function openStage({ built, width, height, device, canvas }) {
       const { material } = object;
       if (!material || seen.has(object)) return;
       seen.add(object);
+      // Resident tiles belong to the WebGL host. Never rewrite their
+      // materials, hooks or layer masks while switching renderers.
+      if (streamRoot) {
+        for (let node = object; node; node = node.parent) {
+          if (node !== streamRoot) continue;
+          if (
+            [material]
+              .flat()
+              .some(
+                (m) =>
+                  m.isShaderMaterial || Object.hasOwn(m, "onBeforeCompile"),
+              )
+          )
+            gap("Streamed tile uses a WebGL-specific material", nameOf(object));
+          return;
+        }
+      }
       for (const one of [material].flat()) {
         if (one.isNodeMaterial) continue;
         try {
@@ -252,7 +282,8 @@ export async function openStage({ built, width, height, device, canvas }) {
             prepareSurvey(object, one, gap) ||
             prepareWind(object, one, notice) ||
             projectTexture(one) ||
-            shaders.prepare(one)
+            shaders.prepare(one) ||
+            prepareNoise(one)
           )
             continue;
         } catch (error) {
@@ -438,7 +469,8 @@ export async function openStage({ built, width, height, device, canvas }) {
       sea?.dispose();
       view.dispose();
       lighting.setSubject(null);
-      scene.remove(display.object);
+      scene.remove(subject);
+      if (streamRoot) subject.children = [];
       display.dispose();
       disposeObject3D(model);
       lighting.dispose();

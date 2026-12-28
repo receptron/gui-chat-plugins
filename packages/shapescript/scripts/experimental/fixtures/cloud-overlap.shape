@@ -1,0 +1,21 @@
+camera {
+ position 0 3 13
+ target 0 3 0
+ fov .28
+}
+volume {
+ type cumulus
+ position 0 3 0
+ size 14 8 12
+ quality low
+ seed 29
+ color 1 .08 .01
+}
+volume {
+ type cumulus
+ position 0 3 0
+ size 14 8 12
+ quality low
+ seed 29
+ color .01 .08 1
+}

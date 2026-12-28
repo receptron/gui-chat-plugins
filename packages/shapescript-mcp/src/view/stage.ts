@@ -383,25 +383,24 @@ export function makeStage(holder: HTMLElement): Stage {
       display = createModelDisplay(group);
       detail = surveyLOD(group);
       const info = sceneInfoOf(group);
+      if (stream) {
+        streamed = streamParts(stream, redraw, group, info.camera ?? undefined);
+        scene.add(streamed.root);
+      } else scene.add(display.object);
       if (previewUrl && holder.id === "stage")
         gpu = gpuSwitch(
           holder,
           renderer.domElement,
           redraw,
           script,
-          { fonts, textures: assets },
-          !!(
-            stream ||
-            vrm ||
-            models?.size ||
-            info.overlays?.length ||
-            info.dialogue
-          ),
+          { fonts, textures: assets, streamRoot: streamed?.root },
+          !!(vrm || models?.size || info.overlays?.length || info.dialogue),
+          () =>
+            streamed?.update(
+              camera,
+              playback?.playing ? playback.time : undefined,
+            ),
         );
-      if (stream) {
-        streamed = streamParts(stream, redraw, group, info.camera ?? undefined);
-        scene.add(streamed.root);
-      } else scene.add(display.object);
       lettering = info.overlays ?? [];
       for (const c of lettering) {
         // Each sprite (a title, a unit of one, a shape, a bar) once:

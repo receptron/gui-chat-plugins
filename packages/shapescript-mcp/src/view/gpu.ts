@@ -33,6 +33,7 @@ export function gpuSwitch(
   script: string,
   options: object,
   blocked: boolean,
+  updateStream: () => void,
 ) {
   const button = document.createElement("button");
   button.type = "button";
@@ -104,6 +105,7 @@ export function gpuSwitch(
     draw(time: number, eye: PerspectiveCamera, mode: string) {
       if (!active) return false;
       try {
+        updateStream();
         active.present(time, eye, gl.width, gl.height, mode);
         const missing = active.fallbackReason();
         if (missing) {

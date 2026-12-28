@@ -1,0 +1,24 @@
+camera {
+ position 0 1.2 3.2
+ target 0 0 0
+ fov .22
+}
+define Gravel shader {
+ color .65 .54 .36
+ noise color .2 .22 .18 scale 2 bump .55 seed 8
+}
+cube {
+ position 0 -.45 0
+ size 3 .2 1.5
+ material Gravel
+}
+sphere {
+ position -.48 0 0
+ size .75
+ material Gravel
+}
+sphere {
+ position .48 0 0
+ size .75
+ noise pattern cells color .12 .09 .05 scale 2 bump .3 seed 12
+}
