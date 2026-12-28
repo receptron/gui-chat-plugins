@@ -157,6 +157,7 @@ export async function openStage({ built, width, height, device, canvas }) {
       "threshold",
       "radius",
       "vignette",
+      "grain",
       "contrast",
       "saturation",
       "focus",

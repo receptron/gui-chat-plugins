@@ -1,9 +1,9 @@
-import { focusAt } from "../../src/display/postprocess";
+import { focusAt, grainFrameAt } from "../../src/display/postprocess";
 // The lens pass in src/display/postprocess.ts, in linear HDR. Three's
 // output pass applies tone mapping and sRGB once, after the last quad.
 import {
   DepthTexture,
-  FloatType,
+  UnsignedIntType,
   Matrix4,
   NoToneMapping,
   LinearSRGBColorSpace,
@@ -13,6 +13,8 @@ import {
   RenderTarget,
 } from "three";
 import {
+  screenCoordinate,
+  wgslFn,
   int,
   ivec2,
   uniform,
@@ -40,7 +42,13 @@ export function portBloom(renderer, width, height, options) {
     (options.contrast !== undefined || options.saturation !== undefined);
   if (
     !options ||
-    !(options.aperture || options.bloom > 0 || options.vignette > 0 || grade)
+    !(
+      options.aperture ||
+      options.bloom > 0 ||
+      options.vignette > 0 ||
+      options.grain > 0 ||
+      grade
+    )
   )
     return null;
   const targets = [];
@@ -69,7 +77,8 @@ export function portBloom(renderer, width, height, options) {
   const focus = uniform(1);
   const inverse = uniform(new Matrix4());
   if (options.aperture) {
-    hdr.depthTexture = new DepthTexture(width, height, FloatType);
+    // Match viewportDepthTexture used by the volume pass (depth24plus).
+    hdr.depthTexture = new DepthTexture(width, height, UnsignedIntType);
     const radius = Math.ceil(options.aperture);
     // Both passes match the depth-aware lens kernel of postprocess.ts.
     // Vertical filtering reads the closest contributing horizontal sample
@@ -220,9 +229,30 @@ export function portBloom(renderer, width, height, options) {
       .mul(cover)
       .workingToColorSpace(renderer.outputColorSpace).rgb;
   }
-  pass(null, result, max(source.a.saturate(), peak(shown)));
+  const frame = uniform(0);
+  if (options.grain > 0) {
+    // Same PCG3D sequence as postprocess.ts. WebGL counts from the bottom.
+    const grainAt =
+      wgslFn(`fn filmGrain(pixel:vec2f, rows:f32, frame:f32)->f32 {
+      var v=vec3u(u32(pixel.x), u32(rows-pixel.y), u32(frame));
+      v=v*1664525u+1013904223u;
+      v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
+      v^=v>>vec3u(16u);
+      v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
+      return (f32(v.x>>8u)+f32(v.y>>8u))/16777216.-1.;
+    }`);
+    const luma = dot(result.saturate(), vec3(0.2126, 0.7152, 0.0722));
+    const cover = max(source.a.saturate(), peak(result).min(1));
+    const amount = grainAt(screenCoordinate, float(height), frame)
+      .mul(options.grain * 0.16)
+      .mul(luma.mul(0.5).oneMinus())
+      .mul(cover);
+    result = result.add(amount).max(0);
+  }
+  pass(null, result, max(source.a.saturate(), peak(grade ? shown : result)));
   return {
     render(scene, camera, time = 0) {
+      frame.value = grainFrameAt(time);
       const before = renderer.getRenderTarget();
       const tone = renderer.toneMapping;
       const space = renderer.outputColorSpace;

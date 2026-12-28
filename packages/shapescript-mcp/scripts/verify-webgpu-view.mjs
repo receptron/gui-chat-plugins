@@ -19,6 +19,7 @@ try {
     "clouds-water",
     "surface",
     "focus",
+    "grain",
     "coast33",
     "cloud",
     "blocked",
@@ -26,6 +27,16 @@ try {
   ]) {
     const page = await browser.newPage();
     const errors = [];
+    page.on("console", (msg) => {
+      if (
+        msg
+          .text()
+          .includes(
+            "copyFramebufferToTexture: Source and destination formats do not match",
+          )
+      )
+        errors.push(msg.text());
+    });
     page.on("pageerror", (e) => errors.push(String(e)));
     if (name === "unavailable")
       await page.evaluateOnNewDocument(() => {

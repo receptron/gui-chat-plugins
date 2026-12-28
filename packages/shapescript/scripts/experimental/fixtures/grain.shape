@@ -1,0 +1,3 @@
+background .25 .25 .25
+postprocess { grain .8 }
+sphere { color .6 .6 .6 }
