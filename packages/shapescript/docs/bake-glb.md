@@ -54,7 +54,10 @@ Texture mode allows up to 32 maps, 4,194,304 total texels and 200,000 triangles 
 Use the same static texture baker from the package in a browser or Node.
 
 ```ts
-import { shapeScriptToGlb, shapeScriptToUsdz } from "@gui-chat-plugin/shapescript";
+import {
+  shapeScriptToGlb,
+  shapeScriptToUsdz,
+} from "@gui-chat-plugin/shapescript";
 const glb = await shapeScriptToGlb(script, { bakeTextureSize: 512 });
 const usdz = await shapeScriptToUsdz(script, { bakeTextureSize: 512 });
 ```

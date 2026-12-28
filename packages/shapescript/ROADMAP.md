@@ -79,6 +79,7 @@
 - [x] F2 material probe でCPU評価したGLSLの中間値と非有限値を検査。
 - [ ] F2 WGSL・TSL移植とブラウザ不要の描画を検証し、未対応時のWebGL選択を実装する。
 - [ ] F3 Computeによる粒子・植生・群集、GPU別の自動選択と静止画パストレーシングを評価する。
+- [ ] F3 [Ravine](https://github.com/diffusionstudio/procedural-webgpu-vegitation)を参考に、共有する3次元の風をComputeで生成し、枝・葉・稲・影の変形に利用する実験。地形や建物による風の弱まりを含め、固定seedで直接シークと連続再生を比較する。現行WebGLとのCPU更新時間、GPU時間、転送量、常駐メモリの差を端末別に記録する。
 
 ## G　接触と行動（wobble-fx・Behavior）
 
