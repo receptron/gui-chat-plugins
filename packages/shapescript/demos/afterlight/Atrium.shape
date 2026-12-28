@@ -1,0 +1,71 @@
+// Courtyard, viewed from the arcade. The sun never hits the underside of the roof.
+background .15 .24 .36
+camera {
+ position 2 1.7 5.75
+ target 0 1 -1.1
+ fov .175
+}
+light { color .8 .85 1 .085 }
+light {
+ position -1 6 .6
+ target 0 0 -.7
+ spread .36
+ penumbra .23
+ color 1 .86 .71 3.2
+ shadow true
+}
+postprocess {
+ tone aces
+ exposure .91
+ samples 4
+}
+define box(x y z w h d) {
+ cube {
+  position x y z
+  size w h d
+ }
+}
+color .64 .61 .57
+box(0 1.75 -3 8 3.5 .2)
+box(-3.92 1.75 0 .16 3.5 6)
+box(3.92 1.75 0 .16 3.5 6)
+box(0 3.5 -2.13 8 .18 1.74)
+box(-3 3.5 .9 2 .18 4.32)
+box(3 3.5 .9 2 .18 4.32)
+for i in -2 to 2 {
+ box(i*.84 3.48 .82 .065 .14 4.2)
+}
+for i in -3 to 3 {
+ box(i*1.14 1.8 -2.83 .04 3.4 .1)
+}
+color .15 .112 .076
+box(0 -.102 0 8 .16 6)
+for i in -6 to 6 {
+ for j in -5 to 5 {
+  cube {
+   position i*.61 -.035 j*.54
+   size .598 .07 .528
+   color if i < 0 { (.014 .39 .32) } else { (.8 .13 .035) }
+   roughness .51
+  }
+ }
+}
+color .67 .65 .58
+for x in (-2.15 2.15) {
+ cylinder {
+  position x 1.75 -.92
+  size .41 3.5 .41
+ }
+ box(x .14 -.92 .64 .28 .64)
+ box(x 3.33 -.92 .64 .32 .64)
+}
+animate {
+ ease smooth
+ key 0 position -1.61 .47 -1.83
+ key 4 position 1.61 .47 -1.83
+ key 8 position -1.61 .47 -1.83
+ sphere {
+  size .94
+  roughness .55
+ }
+}

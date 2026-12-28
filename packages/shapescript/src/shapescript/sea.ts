@@ -1,3 +1,4 @@
+import { wetMaskShader, mirrorBlurShader } from "./wetFloor";
 import { impacts, ringShader } from "./impacts";
 import { transmission, transmissionShader } from "./transmission";
 import { mirrorVolumes } from "../display/volumeMirror";
@@ -77,6 +78,9 @@ export function sea(
   rain = 0,
   optics?: {
     reflection: number;
+    reflectionBlur: number;
+    wetness: number;
+    puddleScale: number;
     refraction: number;
     ior: number;
     depth: number;
@@ -91,15 +95,19 @@ export function sea(
   const rings = optics?.drops
     ? impacts(w, h, seed, optics.drops, optics.lifetime)
     : undefined;
-  const through = optics?.refraction
-    ? transmission(
-        optics.refraction,
-        optics.ior,
-        optics.depth,
-        optics.absorption,
-      )
-    : undefined;
-  const reflectance = optics?.reflection ?? 0.021;
+  const wetness = optics?.wetness ?? 1;
+  const masked = wetness < 1;
+  const through =
+    wetness && optics?.refraction
+      ? transmission(
+          optics.refraction,
+          optics.ior,
+          optics.depth,
+          optics.absorption,
+        )
+      : undefined;
+  const reflectance = wetness ? (optics?.reflection ?? 0.021) : 0;
+  const blur = reflectance ? (optics?.reflectionBlur ?? 0) : 0;
   const random = scatterRandom(seed);
   const origin = new THREE.Vector2(random() * 32, random() * 32);
   const segments = (length: number) =>
@@ -124,7 +132,15 @@ export function sea(
   waters.add(object);
   if (rings) object.add(rings.streaks);
   material.customProgramCacheKey = () =>
-    ["sheet-v1", !!optics, !!reflectance, !!through, !!rings].join(":");
+    [
+      "sheet-v2",
+      !!optics,
+      !!reflectance,
+      !!through,
+      !!rings,
+      masked,
+      !!blur,
+    ].join(":");
   const clock = { value: 0 },
     above = { value: 1 };
   const localEye = new THREE.Vector3();
@@ -137,6 +153,12 @@ export function sea(
         textureHeight: 512,
         multisample: 0,
       });
+  const mip = { value: 0 };
+  if (mirror && blur) {
+    const texture = mirror.getRenderTarget().texture;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+  }
   const plane = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
   const uniforms = (mirror?.material as THREE.ShaderMaterial | undefined)
     ?.uniforms;
@@ -154,6 +176,14 @@ export function sea(
       seaAbove: above,
       seaStrength: { value: Math.min(0.038, a * 0.28) },
       seaMirror: reflection,
+      ...(masked && optics
+        ? {
+            sheetWetness: {
+              value: new THREE.Vector2(wetness, optics.puddleScale),
+            },
+          }
+        : {}),
+      ...(blur ? { sheetBlur: { value: blur }, sheetMip: mip } : {}),
       seaMatrix: uniforms?.textureMatrix ?? { value: new THREE.Matrix4() },
       reflectance: { value: reflectance },
       ...through?.uniforms,
@@ -190,7 +220,14 @@ uniform mat4 seaMatrix;
       (rings ? ringShader : "") +
       (through ? transmissionShader : "") +
       ripples +
+      (masked ? wetMaskShader : "") +
+      (blur ? mirrorBlurShader : "") +
       shader.fragmentShader
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          ${masked ? "float wet=sheetWetness.x>0.?wetPatch(seaPoint):0.; roughnessFactor=mix(max(.82,roughnessFactor),roughnessFactor,wet);" : "const float wet=1.;"}`,
+        )
         .replace(
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
@@ -199,6 +236,7 @@ uniform mat4 seaMatrix;
      vec2 st=seaPoint+seaOrigin;
      float resolve=1.-smoothstep(.006,.035,length(fwidth(st)));
      if(weather.y>0.) slope+=.17*weather.y*resolve*(drops(st*2.1)+drops(st*3.2+.6));
+     slope*=wet;
      normal=normalize(normal-(${optics ? "sheetX*slope.x+sheetZ*slope.y" : "mat3(viewMatrix)*vec3(slope.x,0.,slope.y)"}));
      vec3 seaN=inverseTransformDirection(normal,viewMatrix);
    `,
@@ -208,18 +246,18 @@ uniform mat4 seaMatrix;
           `
      vec3 eye=normalize(vViewPosition);
      float grazing=1.-clamp(dot(normal,eye),0.,1.);
-     float fresnel=seaAbove*(reflectance+(1.-reflectance)*pow(grazing,5.));
+     float fresnel=wet*seaAbove*(reflectance+(1.-reflectance)*pow(grazing,5.));
      vec2 uv=seaProjection.xy/seaProjection.w;
      vec3 tilt=${optics ? "sheetX*dot(normal,sheetX)+sheetZ*dot(normal,sheetZ)" : "mat3(viewMatrix)*vec3(seaN.x,0.,seaN.z)"};
      uv+=vec2(-tilt.x*.42,tilt.z*1.45);
-     vec3 reflected=${reflectance ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
+     vec3 reflected=${blur ? "softMirror(uv)" : reflectance ? "texture2D(seaMirror,clamp(uv,.001,.999)).rgb" : "vec3(0.)"};
      vec3 diffuseSheet=totalDiffuse;
-     ${through ? "if(seaAbove>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,vViewPosition),sheetOptics.x);" : ""}
+     ${through ? "if(seaAbove>0.) diffuseSheet=mix(totalDiffuse,transmittedColor(eye,normal,totalDiffuse,vViewPosition),wet*sheetOptics.x);" : ""}
      outgoingLight=${reflectance ? "mix(diffuseSheet,reflected,fresnel)" : "diffuseSheet"}+totalSpecular;
      if(weather.x>0.){
        vec2 q=st-vec2(.14,.38)*seaTime;
        float froth=crest/max(.0001,weather.z)+.065*gust(q*4.).x+.04*resolve*gust(q*19.).x;
-       outgoingLight=mix(outgoingLight,vec3(.81,.91,.97)*(.07+dot(totalDiffuse+reflected,vec3(.38))),weather.x*smoothstep(.24,.51,froth));
+       outgoingLight=mix(outgoingLight,vec3(.81,.91,.97)*(.07+dot(totalDiffuse+reflected,vec3(.38))),wet*weather.x*smoothstep(.24,.51,froth));
      }
      #include <opaque_fragment>`,
         );
@@ -269,6 +307,7 @@ uniform mat4 seaMatrix;
       reflection.value = volumes
         ? volumes(mirror.getReflectionCamera(camera), reflected)
         : reflected.texture;
+      mip.value = reflection.value === reflected.texture ? 1 : 0;
     } finally {
       for (const node of hidden) node.visible = true;
       renderer.xr.enabled = xr;

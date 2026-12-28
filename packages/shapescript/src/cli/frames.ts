@@ -30,6 +30,7 @@ type Browser = Awaited<ReturnType<Puppeteer["launch"]>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 export interface FramesOptions {
+  freezeEffects?: boolean;
   script: string;
   width: number;
   height: number;
@@ -65,6 +66,9 @@ export interface PassFrame {
 
 /** What of a frame is not its picture. */
 export interface FrameViews {
+  probe?(
+    ...args: Parameters<MulmoPage["probe"]>
+  ): Promise<Omit<ReturnType<MulmoPage["probe"]>, "url"> & { png: Uint8Array }>;
   /** The frame at `time` as a pass, the model as it stands then. `range` is
    *  the depths a `depth` pass's greys are spread between, in place of the
    *  frame's own nearest and farthest. */
@@ -425,6 +429,7 @@ export async function withFrames(
       });
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     const job: PageJob = {
+      ...(options.freezeEffects ? { freezeEffects: true } : {}),
       script,
       width,
       height,
@@ -492,6 +497,16 @@ export async function withFrames(
           time,
         ),
       {
+        async probe(...args) {
+          const { url, ...pose } = await page.evaluate(
+            (tuple) =>
+              (window as unknown as { mulmo3d: MulmoPage }).mulmo3d.probe(
+                ...tuple,
+              ),
+            args,
+          );
+          return { ...pose, png: pngOf(url, args[0]) };
+        },
         async pass(time, pass, range) {
           const made = await page.evaluate(
             (at, as, between) =>

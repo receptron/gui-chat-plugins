@@ -78,6 +78,7 @@ const PAPER = "#e6e9ed";
 
 /** What the page is asked to put up. */
 export interface PageJob {
+  freezeEffects?: boolean;
   script: string;
   width: number;
   height: number;
@@ -292,6 +293,18 @@ export interface MulmoPage {
   /** One frame at `time` seconds (kept within the motion), as a PNG data
    *  URL. */
   frame(time: number): string;
+  probe(
+    time: number,
+    axis: "x" | "y" | "z",
+    offset: number,
+    reverse: boolean,
+  ): {
+    url: string;
+    position: number[];
+    direction: number[];
+    time: number;
+    fov: number;
+  };
   /** That frame as a pass (`./passes`). `range` is the depths a `depth`
    *  pass's greys are spread between, in place of the frame's own. */
   pass(
@@ -333,7 +346,10 @@ function stageWarnings(info: ShapeScriptSceneInfo): string[] {
   return lines;
 }
 
-type Stage = Pick<MulmoPage, "frame" | "pass" | "inspect" | "draws"> & {
+type Stage = Pick<
+  MulmoPage,
+  "probe" | "frame" | "pass" | "inspect" | "draws"
+> & {
   dispose(): void;
 };
 
@@ -427,7 +443,13 @@ function makeStage(
   const detail = surveyLOD(model);
   scene.add(display.object);
   const fx = info.postprocess
-    ? createPostprocess(renderer, info.postprocess, info.volumes)
+    ? createPostprocess(
+        renderer,
+        job.freezeEffects
+          ? { ...info.postprocess, grain: 0, motionBlur: 0 }
+          : info.postprocess,
+        info.volumes,
+      )
     : undefined;
   lighting.setScript(info.lights ?? null);
   lighting.setSubject(model, display.object, reach, motion?.poses);
@@ -449,7 +471,7 @@ function makeStage(
   follow(0);
   // Motion blur draws the scene at the times just before a frame's.
   const shutter =
-    playback && info.postprocess?.motionBlur
+    !job.freezeEffects && playback && info.postprocess?.motionBlur
       ? {
           cuts: stageCutTimes(info),
           pose(at: number): void {
@@ -567,12 +589,12 @@ function makeStage(
   if (!paper) throw new Error("this browser gives no 2D canvas");
 
   /** Stands everything as at `asked`, and answers the time that is. */
-  const pose = (asked: number): number => {
+  const pose = (asked: number, setDetail = true): number => {
     // A model that stands has no time but 0, as in the viewers.
     playback?.seek(asked);
     const time = playback?.time ?? 0;
     follow(time);
-    detail(camera.position);
+    if (setDetail) detail(camera.position);
     return time;
   };
   /** Draws the scene as it stands, with its overlays or without, and
@@ -614,6 +636,28 @@ function makeStage(
   return {
     duration: playback?.duration ?? 0,
     warnings,
+    probe(asked, axis, offset, reverse) {
+      const time = pose(asked, false);
+      const center = camera.position.clone(),
+        rotation = camera.quaternion.clone();
+      try {
+        camera.position[axis] += offset;
+        if (reverse) camera.rotateY(Math.PI);
+        camera.updateMatrixWorld(true);
+        detail(camera.position);
+        return {
+          time,
+          position: camera.position.toArray(),
+          direction: camera.getWorldDirection(new THREE.Vector3()).toArray(),
+          fov: camera.fov,
+          url: paint(time, false),
+        };
+      } finally {
+        camera.position.copy(center);
+        camera.quaternion.copy(rotation);
+        camera.updateMatrixWorld(true);
+      }
+    },
     frame: (asked) => paint(pose(asked), true),
     async pass(asked, pass, range) {
       const time = pose(asked);
@@ -743,6 +787,10 @@ const page: MulmoPage = {
     );
     stage = made;
     return { duration: made.duration, warnings: made.warnings };
+  },
+  probe(...args) {
+    if (!stage) throw new Error("there is no model on the stage");
+    return stage.probe(...args);
   },
   frame(time) {
     if (!stage) throw new Error("there is no model on the stage");

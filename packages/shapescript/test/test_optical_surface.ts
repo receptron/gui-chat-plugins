@@ -81,6 +81,10 @@ it("keeps seeded geometric waves identical to water and supports independent imp
 it("checks surface fields without changing the water vocabulary", () => {
   for (const line of [
     "reflection 2",
+    "reflectionBlur 1.1",
+    "wetness -.1",
+    "wetness 1.01",
+    "puddleScale 0",
     "refraction -1",
     "ior .9",
     "ior 3",
@@ -124,4 +128,43 @@ it("starts each ring at the falling tip and reproduces the field on a seek", () 
   rain.update(7.7);
   rain.update(hit + 0.001);
   assert.deepEqual(state(), field);
+});
+
+it("preserves independent wet masks in a pinned optical part", () => {
+  const block = `surface {
+    reflection .6
+    reflectionBlur .5
+    wetness .6
+    puddleScale 2
+    seed 13
+  }`;
+  const root = build(
+    linkParts(
+      'import "example/paving@1.0" as Floor\nsurface Floor {}\nsurface Floor { wetness 0 }\nsurface Floor { reflectionBlur 0\n wetness 1 }',
+      new Map([["example/paving@1.0", block]]),
+    ),
+  );
+  const sheets = root.children.map((node) => {
+    const material = (
+      node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+    ).material;
+    const uniforms: Record<string, THREE.IUniform> = {};
+    material.onBeforeCompile(
+      { uniforms, vertexShader: "", fragmentShader: "" } as Parameters<
+        typeof material.onBeforeCompile
+      >[0],
+      {} as THREE.WebGLRenderer,
+    );
+    return { uniforms, key: material.customProgramCacheKey() };
+  });
+  assert.equal(new Set(sheets.map((s) => s.key)).size, 3);
+  const [wet, dry, mirror] = sheets;
+  assert.ok(wet && dry && mirror);
+  assert.deepEqual(wet.uniforms.sheetWetness?.value, new THREE.Vector2(0.6, 2));
+  assert.equal(wet.uniforms.sheetBlur?.value, 0.5);
+  assert.equal(wet.uniforms.seaMirror?.value.generateMipmaps, true);
+  assert.equal(dry.uniforms.seaMirror?.value, null);
+  assert.equal(mirror.uniforms.sheetWetness, undefined);
+  assert.equal(mirror.uniforms.sheetBlur, undefined);
+  assert.equal(mirror.uniforms.seaMirror?.value.generateMipmaps, false);
 });

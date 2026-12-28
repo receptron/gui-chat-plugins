@@ -15,6 +15,7 @@ export class CliError extends Error {
 
 export const COMMANDS = [
   "check",
+  "boundary",
   "render",
   "movie",
   "audio",
@@ -65,6 +66,7 @@ export const MOST_WORDS = 4000;
 
 export interface CliOptions {
   command: Command;
+  boundary?: { axis: "x" | "y" | "z"; step: number; threshold: number };
   /** The `.shape` file, as written. verdict: the directory of a review. */
   file: string;
   /** compare, review: the second `.shape` file, the scene after the change. */
@@ -127,8 +129,10 @@ export const HELP = `mulmo3d — check, draw and hear a Mulmo3DScript (.shape) f
 Usage:
   mulmo3d check scene.shape [--json]
 ${MATERIAL_HELP}
+  mulmo3d gi scene.shape -o lit.shape [--grid 10 --samples 96 --bounces 2]
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
+  mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
   mulmo3d render scene.shape --time 1 -o frame.png
   mulmo3d render scene.shape --times 0,1,2 -o frames
   mulmo3d render scene.shape --pass depth --time 1 -o depth.png
@@ -155,6 +159,12 @@ ${MATERIAL_HELP}
 Commands:
   check   Build the script and report it: errors with their line, counts,
           a memory estimate, the duration and the motion warnings.
+  gi        Bake diffuse indirect lighting into a copy of a self-contained scene.
+            --grid 2..16, --samples 8..512, --bounces 1..5.
+  boundary  Compare tiny camera translations on either side of a boundary at
+            --time, facing forward and back. Save PNGs, differences and JSON.
+            --axis x|y|z (x), --step in scene units (0.00001), --threshold
+            maximum fraction of pixels changing by >8 levels (0.001).
   render  Draw one frame as a PNG (--time), or several into a directory
           (--times, as frame-0001.png …).
   movie   Draw every frame from --start to --end (the motion's length by
@@ -309,7 +319,11 @@ is missing.
 
 /** Which options take a value, and which commands take each. */
 const VALUED: Record<string, readonly Command[]> = {
+  axis: ["boundary"],
+  step: ["boundary"],
+  threshold: ["boundary"],
   output: [
+    "boundary",
     "render",
     "movie",
     "audio",
@@ -318,7 +332,7 @@ const VALUED: Record<string, readonly Command[]> = {
     "audition",
     "refine",
   ],
-  time: ["render", "inspect"],
+  time: ["boundary", "render", "inspect"],
   times: ["render", "benchmark", ...REVIEWS],
   frames: REVIEWS,
   columns: [...SHEETS, "review", "audition"],
@@ -334,8 +348,8 @@ const VALUED: Record<string, readonly Command[]> = {
   around: SHEETS,
   start: ["movie", "audio"],
   end: ["movie", "audio"],
-  width: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
-  height: ["render", "movie", "inspect", "benchmark", ...REVIEWS],
+  width: ["boundary", "render", "movie", "inspect", "benchmark", ...REVIEWS],
+  height: ["boundary", "render", "movie", "inspect", "benchmark", ...REVIEWS],
   fonts: SCENES,
   terrain: SCENES,
   geometry: SCENES,
@@ -577,6 +591,23 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     ...(pair && second !== undefined ? { after: second } : {}),
   };
   const review = REVIEWS.includes(command);
+  if (command === "boundary") {
+    const axis = text("axis") ?? "x";
+    if (axis !== "x" && axis !== "y" && axis !== "z")
+      throw new UsageError("--axis takes x, y or z");
+    const step = numberOf("step", text("step") ?? "0.00001");
+    const threshold = numberOf("threshold", text("threshold") ?? "0.001");
+    if (!(
+      Math.fround(step / 2) > 0 && Number.isFinite(Math.fround(1.5 * step))
+    ))
+      throw new UsageError("--step must be positive and finite");
+    if (threshold < 0 || threshold > 1)
+      throw new UsageError("--threshold must be between 0 and 1");
+    options.time = secondsOf("time", text("time") ?? "0");
+    options.boundary = { axis, step, threshold };
+    options.width = 640;
+    options.height = 360;
+  }
   if (review) [options.width, options.height] = DEFAULT_TILE;
   if (geometries.size) options.geometries = Object.fromEntries(geometries);
   const bundle = text("bundle-geometry");

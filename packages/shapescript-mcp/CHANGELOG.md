@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.0
+
+View r56 reads baked indirect lighting, weathering and wet optical surfaces.
+
 ## 0.40.0
 
 View r55 supports solid material coordinates and timed surface imprints. Part discovery reports their engine requirements.

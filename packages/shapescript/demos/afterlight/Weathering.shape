@@ -1,0 +1,63 @@
+// Static iron shed, rust stains projected below each named bracket.
+background .19 .24 .29
+camera {
+ position 1.7 .4 8
+ target 0 0 0
+ fov .17
+}
+light { color 1 .92 .83 .84 }
+light {
+ position -4 6 3
+ color 1 .89 .75 2.6
+}
+cube {
+ size 6 4 .4
+ color .65 .61 .53
+ noise color .49 .47 .39 scale 6 bump .12
+ weathering {
+  source "left"
+  source "middle"
+  source "right"
+  color .34 .068 .009
+  reach .21
+  length 2.8
+  strength 1
+  roughness .9
+  seed 104
+ }
+}
+define Bracket {
+ cube {
+  size .56 .24 .27
+  color .18 .063 .025
+  metallicity .7
+ }
+ for x in (-.16 .16) {
+  cylinder {
+   position x 0 .15
+   orientation 0 0 .5
+   size .095 .06 .095
+   color .22 .15 .09
+   detail 6
+   metallicity .8
+  }
+ }
+}
+Bracket {
+ name "left"
+ position -1.9 .8 .32
+}
+Bracket {
+ name "middle"
+ position 0 .8 .32
+}
+Bracket {
+ name "right"
+ position 1.9 .8 .32
+}
+cube {
+ position 0 1 .32
+ size 5.45 .16 .45
+ color .12 .051 .028
+ metallicity .72
+}

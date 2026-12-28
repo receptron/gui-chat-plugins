@@ -50,7 +50,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "surface",
-      "Mulmo3D 8.52.0+. Reflective or refractive plane with optional waves, absorption and expanding raindrop rings. Publish as a shader and import with surface Alias { }.",
+      "Mulmo3D 8.52.0+. Reflective or refractive plane with optional waves, absorption and expanding raindrop rings. Publish as a shader and import with surface Alias { }. For wet paving (8.55.0+) use wetness .58, puddleScale 1.12, reflectionBlur .31 and seed 42 on separate lines.",
       "鏡 鏡面 濡れた路面 水たまり 雨粒 屈折 減衰 mirror puddle reflection absorption drops ripples",
       "sky { sun -.4 .25 -1 }\ncamera {\n position 0 2 5\n target 0 0 0\n}\nexport define Pool surface {\n size 6 5\n reflection .025\n refraction .9\n absorption .6 .12 .04\n drops 1\n duration 8\n}\nsurface Pool {}\nsphere { position 0 -.6 0 }",
     ],
@@ -312,6 +312,12 @@ const groups: Record<string, Entry[]> = {
       "Surface colour as one GLSL function; a vec4 adds a signed height in w (lit relief by default, never opacity. Add displacement to a named material to move vertices in 8.47.0+). vec4 shade requires Mulmo3D 8.28.0+: if it is rejected, update an older CLI or reload the current View. Two more arguments, always both, make it adjustable and moving: vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time), with params the four numbers of a material line params .28 .004 6 0 (a shader's defaults; after material Name on a shape, that shape's own) and time the scene's seconds (0 in a scene with no motion). A shade of five arguments (vec4 params, float time) and a params line require Mulmo3D 8.29.0+: if they are rejected, update an older CLI or reload the current View.",
       "シェーダー 凹凸 高さ 溝 設定値 パラメータ 動く模様 shader shade bump height relief params uniform animated",
       'sphere {\nglsl "vec4 shade(vec3 p, vec3 n, vec3 base) { float h = 0.002 * sin(120.0 * p.x); return vec4(base, h); }"\n}',
+    ],
+    [
+      "weathering",
+      "8.55.0+. Apply weathering to a static wall below a named source. Set color, length, reach, strength, roughness and seed on separate lines. Up to eight source lines.",
+      "雨だれ 錆 さび 経年変化 runoff rust stain weathering",
+      'cube {\n name "iron"\n size .5 .1 .2\n position 0 .6 .15\n}\ncube {\n size 3 2 .2\n weathering {\n source "iron"\n length 1\n reach .2\n }\n}',
     ],
     [
       "glsl stock",

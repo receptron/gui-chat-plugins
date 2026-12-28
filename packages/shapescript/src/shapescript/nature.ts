@@ -26,6 +26,9 @@ type Triple = [number, number, number];
 // Scalar surface controls, as [default, minimum, maximum].
 const surfaceControls = {
   reflection: [0, 0, 1],
+  reflectionblur: [0, 0, 1],
+  wetness: [1, 0, 1],
+  puddlescale: [1, 0.001, 10000],
   refraction: [0, 0, 1],
   ior: [1.333, 1, 2.5],
   depth: [10, 0, 10000],
@@ -121,6 +124,9 @@ export function nature(
   const optics = optical
     ? {
         reflection: control("reflection"),
+        reflectionBlur: control("reflectionblur"),
+        wetness: control("wetness"),
+        puddleScale: control("puddlescale"),
         refraction: control("refraction"),
         ior: control("ior"),
         absorption: (values.get("absorption") ?? [0, 0, 0]) as Triple,

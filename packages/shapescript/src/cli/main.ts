@@ -13,7 +13,9 @@
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { gi } from "./gi";
 import { material } from "./material";
+import { runBoundary } from "./boundary";
 import { tileMovie } from "./tileMovie";
 import { tilePage } from "./tiles";
 import { spawn as spawnProcess } from "node:child_process";
@@ -102,6 +104,7 @@ import { makeSheet } from "./sheet";
  *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
+    freezeEffects?: boolean;
     script: string;
     width: number;
     height: number;
@@ -1196,7 +1199,29 @@ async function review(
   return 0;
 }
 
+async function boundary(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const out = path.resolve(deps.cwd, options.out as string);
+  await refuseExisting(out, options.out as string);
+  let code = 1;
+  await deps.frames(
+    { ...frameOptions(options, scene), freezeEffects: true },
+    async (_draw, views) => {
+      const probe = viewsOf(views).probe;
+      if (!probe)
+        throw new CliError("this build cannot probe camera boundaries");
+      const report = await runBoundary(options, scene.script, out, probe);
+      deps.stdout(JSON.stringify(report) + "\n");
+      code = report.pass ? 0 : 1;
+    },
+  );
+  return code;
+}
 const RUN = {
+  boundary,
   audition: review,
   review,
   check,
@@ -1233,6 +1258,10 @@ export async function run(
   let options: CliOptions | undefined;
   try {
     const [word] = argv;
+    if (word === "gi" && !argv.includes("--help") && !argv.includes("-h")) {
+      deps.stdout((await gi(argv, deps.cwd)) + "\n");
+      return 0;
+    }
     if (word === "material") {
       deps.stdout((await material(argv, deps.cwd)) + "\n");
       return 0;
