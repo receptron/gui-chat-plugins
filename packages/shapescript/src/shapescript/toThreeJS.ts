@@ -14579,7 +14579,7 @@ export class Converter {
           "uses impact sounds, which are unavailable with baked poses",
         );
       run = this.options.physicsSolver
-        ? this.options.physicsSolver(scene,start)
+        ? this.options.physicsSolver(scene, start)
         : dynamic.length
           ? simulateRigid(scene, () => this.checkDuration())
           : simulatePhysics(scene, {
