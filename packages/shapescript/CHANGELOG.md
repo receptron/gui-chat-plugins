@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.71.0
+
+Direct assistants to the local MulmoTerminal Canvas or the ChatGPT View according to the requested destination. Add a local `bake-physics --json` report and a water contact replay example.
+
 ## 8.70.0
 
 Export the physics take validator and decoder for hosts that replay saved motion.

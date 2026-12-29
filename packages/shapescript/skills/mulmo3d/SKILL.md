@@ -1,13 +1,17 @@
 ---
 name: mulmo3d
-description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, independent blind A/B review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, a GLSL overlay painted over a material, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to the Mulmo3D MCP View. An MP4 file only when the user explicitly asks for one.
+description: Create, inspect, and revise Mulmo3DScript (.shape) scenes, CLI first. Use for local checks, PNG previews, storyboard and before/after sheets, motion review, independent blind A/B review, craft recipes (materials, cell-pattern noise shaders such as cracked ice and stone joints, one-function GLSL shading, a GLSL overlay painted over a material, camera, lighting, nature, characters, particles), WAV audio, Chromium setup, and handoff to MulmoTerminal Canvas or ChatGPT View. An MP4 file only when the user explicitly asks for one.
 ---
 
 # Mulmo3D
 
 Keep one editable .shape file in the workspace. Prefer the `mulmo3d` CLI wherever it runs: it is the only way you see a frame. The MCP server draws no pictures. For a large scene, change the relevant lines and recheck. Preserve the user's source and existing exports: the CLI never overwrites a file, so give each output a new name.
 
-"Make a video", "make an animation" or a movie (動画を作って, アニメーションを作って) asks for the scene, not a file: check it, look at PNG frames, and deliver it with `present_shapescript` and its private link. Do not run `movie`, encode a preview MP4 or set up FFmpeg unless the user explicitly asks for a downloadable video file, an export or an MP4 (動画ファイル, MP4, 書き出し, ダウンロード).
+"Make a video", "make an animation" or a movie (動画を作って, アニメーションを作って) asks for the scene, not a file: check it, look at PNG frames, and deliver it in the current host (see Deliver). Do not run `movie`, encode a preview MP4 or set up FFmpeg unless the user explicitly asks for a downloadable video file, an export or an MP4 (動画ファイル, MP4, 書き出し, ダウンロード).
+
+Choose one presentation tool for the destination, even when both are listed.
+- MulmoTerminal Canvas: use the local mulmoterminal_render tool `presentShapeScript` with `title` and either `script` (source) or `path` (existing file). Keep local work local. If unavailable, report the missing render tool and provide the .shape file. Never fall back to remote upload automatically.
+- ChatGPT View: use the Mulmo3D MCP tool `present_shapescript`. Remote draft and upload IDs belong to that service.
 
 ## Get the CLI
 
@@ -836,9 +840,9 @@ For unfamiliar syntax use `get_shapescript_guide`, `search_features` and `get_fe
 
 ## Deliver
 
-Call `present_shapescript` with the same source and its required assets. The server parses the script and hands it to the View, which draws it in the user's browser. An uploaded asset may still have to pass the server's validation. No picture comes back to you: never say you saw the user's View. Report what `check` and your own local frames showed.
+For MulmoTerminal, use the local Canvas tool above and report the returned filePath. For ChatGPT, call `present_shapescript` with the same source and its required assets. The server parses the script and hands it to the View, which draws it in the user's browser. An uploaded asset may still have to pass the server's validation. No picture comes back to you: never say you saw the user's View. Report what `check` and your own local frames showed.
 
-Without the CLI, use `check_shapescript` for diagnostics and `present_shapescript` for the user, and say that no frame was rendered.
+In ChatGPT without the CLI, use `check_shapescript` for diagnostics and `present_shapescript` for the user, and say that no frame was rendered.
 
 Give the user the exact private playback link when the tool returns one. Use `edit_draft` for small changes to a saved draft. Only publish when the user asks. Return requested files with a brief account of what you verified, and by which path. Still frames alone cannot establish audio quality or smooth playback.
 

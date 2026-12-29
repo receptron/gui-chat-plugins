@@ -341,7 +341,7 @@ Options:
                        between, so the frames of --times share one scale.
   --json               check, inspect, breakdown, benchmark, storyboard, compare,
                        analyze-motion, review, verdict, doctor, search,
-                       fetch: answer as JSON.
+                       fetch, bake-physics: answer as JSON.
   --legacy             Check an archived scene with playback syntax (check only).
   --offline            Ask nothing of the network: an imported part must be
                        in the cache already (mulmo3d fetch), and search fails.
@@ -436,6 +436,7 @@ const VALUED: Record<string, readonly Command[]> = {
 };
 const FLAGS: Record<string, readonly Command[]> = {
   json: [
+    "bake-physics",
     "check",
     "inspect",
     "breakdown",
