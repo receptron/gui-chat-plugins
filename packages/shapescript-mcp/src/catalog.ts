@@ -136,7 +136,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "motion",
-      "Formula over time. In 8.89+ publish transform keys or timed sin/cos/abs formulas as part.kind motion with export define Rise motion { ... }. Use motion Rise alone on a line inside animate, with the model outside the rule.",
+      "Formula over time. In 8.89+ publish transform keys or timed sin/cos/abs formulas as part.kind motion with export define Rise motion { ... }. Use motion Rise inside animate, with the model outside the rule. From 8.92 use motion Rise delay 2 to hold the first pose for two seconds before starting. A motion can also switch lit windows with visible keys.",
       "時間式",
       "animate {\nduration 3\nmotion position sin(time) 0 0\nsphere\n}",
     ],

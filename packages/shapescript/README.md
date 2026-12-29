@@ -6392,10 +6392,19 @@ cannot be run. The command does not load a `vrm` or `model` file. It reads PNGs 
 ```sh
 mulmo3d benchmark scene.shape --times 0,1,2 --profile --json
 mulmo3d benchmark scene.shape --times 0,1,2 --preview timing.html
+mulmo3d benchmark scene.shape --backend webgpu --times 0,1,2,1 --preview gpu.html --json
 ```
 
 Profiling is opt-in. The HTML option enables profiling and writes a self-contained report.
-After the first draw, the report ranks phases by their share of total CPU wall time.
+With `--backend webgpu`, the CLI uses Dawn directly. With profiling enabled,
+the HTML and JSON (`webgpu`) show the first draw separately, followed by samples
+in request order. CPU wall times cover pose and compute submission, render submission,
+readback including waits, compositing, PNG encoding and query resolution. GPU render
+and compute times overlap CPU phases. Unavailable or sub-resolution measurements
+are null. Compare with an unprofiled run to check measurement overhead.
+`--meter` still requires WebGL.
+
+With the default WebGL backend, after the first draw the report ranks phases by their share of total CPU wall time.
 Compare each median with its peak and follow the peak link to the first sample with
 that cost. Sample numbers distinguish repeated times. The GPU median uses only
 successful measurements. The report shows how many samples contributed to it.

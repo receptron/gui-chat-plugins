@@ -57,7 +57,7 @@ swarm Flight {
 
 - Scatter supplies placement settings. Supply the surface and prototype
   locally. A local count or density replaces the rule's choice.
-- Motion supplies one transform track. Use 2–1024 ordered keys or a
+- Motion supplies one transform or visibility track. Use 2–1024 ordered keys or a
   sampled transform formula with duration and steps. Formulas can use
   arithmetic, time, pi, sin, cos and abs. Material channels are outside
   this version.
@@ -68,3 +68,40 @@ swarm Flight {
 Rule definitions must be self-contained. Static settings take numeric
 literals. Place overrides after the reference. Each use has its own settings.
 The CLI and View resolve these definitions during scene construction.
+
+## Delaying individual uses (8.92+)
+
+In an `animate`, follow a named rule with `delay` and a nonnegative number
+of seconds. The scene evaluates the expression once per instance at build
+time. Each channel holds its first value until its shifted first key. A
+formula starts at local time zero after the delay. The scene duration
+includes the shifted last key. Omit the delay to start at zero.
+
+```shapescript
+export define Lights motion {
+ key 0 visible 0
+ key 1 visible 1
+}
+for i in 0 to 3 {
+ animate {
+  position i 0 0
+  motion Lights delay .5*i
+  cube {
+   size .6 .3 .02
+   glow 1 .5 .1
+  }
+ }
+}
+```
+
+The four windows switch on at 1, 1.5, 2 and 2.5 seconds. Their geometry
+stays in memory. The visibility track controls whether each emissive pane
+is drawn. Use a separate light to illuminate nearby objects.
+
+Run [the harbor example](../examples/rules/harbor.shape) to see the same
+sway applied to a tree and coral half a second apart. Five buildings light
+up in sequence, each using a single track for twelve windows.
+
+```sh
+mulmo3d render examples/rules/harbor.shape --times 0,4,8,4 -o harbor-frames
+```

@@ -1,0 +1,16 @@
+camera {
+ position 0 0 5
+ target 0 0 0
+ fov .25
+}
+postprocess {
+ samples 4
+ temporal .6
+}
+background 0 0 0
+light { color 1 1 1 1 }
+cube {
+ color 1 1 1
+ size 3 .09 .1
+ orientation .143 0 0
+}

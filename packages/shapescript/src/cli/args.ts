@@ -187,7 +187,7 @@ ${MATERIAL_HELP}
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d breakdown scene.shape [--time 0] [--width 1280] [--height 720] -o comparison.html [--json]
   mulmo3d breakdown scene.shape --json [--time 0]
-  mulmo3d benchmark scene.shape [--profile] [--meter] [--preview profile.html] [--times 0,1,2] [--width 1280] [--height 720] [--json]
+  mulmo3d benchmark scene.shape [--backend webgl|webgpu] [--profile] [--meter] [--preview profile.html] [--times 0,1,2] [--width 1280] [--height 720] [--json]
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o detail.png
   mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
@@ -292,7 +292,7 @@ Commands:
 Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
-  --profile            benchmark only. Capture browser CPU phases and GPU time when available.
+  --profile            benchmark only. Capture renderer CPU phases and GPU time when available.
   --preview FILE.html  With render --evidence, inspect object bounds and occlusion offline.
   --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
                        With --times, compare visibility changes and PNG equality at repeated times.
@@ -335,7 +335,7 @@ Options:
   --geometry NAME=PATH  Supply a named M3D1 binary mesh, repeatable.
   --bundle-geometry FILE  check only: save a portable script with local meshes embedded.
   --backend webgl|webgpu
-                       render and movie default to WebGL in Chromium. The
+                       render, movie and benchmark default to WebGL in Chromium. The
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
@@ -401,7 +401,7 @@ const VALUED: Record<string, readonly Command[]> = {
   axis: ["boundary"],
   step: ["boundary"],
   threshold: ["boundary"],
-  backend: ["render", "movie"],
+  backend: ["render", "movie", "benchmark"],
   engine: ["bake-physics"],
   current: ["bake-physics"],
   vortex: ["bake-physics"],
@@ -748,6 +748,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       );
   }
   if (flags.has("meter")) {
+    if (backend === "webgpu")
+      throw new UsageError("--meter requires --backend webgl");
     options.meter = true;
     options.profile = true;
   }
