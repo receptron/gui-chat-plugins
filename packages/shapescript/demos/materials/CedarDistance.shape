@@ -1,0 +1,47 @@
+background .011 .018 .026
+camera {
+ position 0 0 9.6
+ target 0 0 0
+ fov .154
+}
+light { color .33 .41 .5 .64 }
+light {
+ orientation .21 -.31 .14
+ color 1 .92 .74 2.1
+}
+// Bark on a vertical XY panel. Set fineDetail manually for each shot.
+// 1 matches demos833/Cedar. Try .4 for a medium shot, 0 for a distant one.
+// pitch and relief use scene units, stretch scales the vertical grain.
+export define CedarDistance shader {
+ color .4 .18 .07
+ roughness .86
+ params {
+  pitch .045
+  stretch 8
+  fineDetail 0
+  relief .005
+ }
+ glsl "vec4 shade(vec3 p, vec3 n, vec3 base, vec4 params, float time) {
+ vec2 q=p.xy/max(.001,params.x);
+ float y=q.y/max(.1,params.y);
+ float x=q.x+.08*(sin(y*2.7+sin(q.x))+ .41*sin(q.y*2.3)+.13*sin(7.1*q.y+q.x));
+ float f=x+.31*sin(3.4*x+2.2*y)+.13*sin(x*6.0+y);
+ float g=y+.35*sin(3.2*x)+.3*sin(y*4.0+x);
+ float slit=abs(fract(f)-.5);
+ float seam=abs(fract(g+.5*floor(f))-.5);
+ float ridge=smoothstep(.015,.22,min(slit,seam*2.8));
+ float grain=.55+.21*sin(19.0*x+sin(y*7.0))+.11*sin(42.0*x+q.y);
+ float k=fract(sin(floor(f)*43.1+floor(g+.5*floor(f))*7.1)*1531.71);
+ float coarse=x+.18*sin(1.52*x+1.8*y);
+ float roll=.5+.5*cos(2.04*coarse+.6*sin(1.69*y+x*.72));
+ float fold=.5+.5*cos(3.79*coarse+.41*sin(2.4*y));
+ float band=.61*roll+.39*fold;
+ float fine=clamp(params.z,0.0,1.0);
+ float dye=mix(.17+1.14*band,.24+ridge*(grain+.32*k),fine);
+ return vec4(base*dye,params.w*mix(.82*band,.78*ridge+.16*grain+.06*k,fine));
+ }"
+}
+cube {
+ size 1.6 1.04 .08
+ material CedarDistance
+}

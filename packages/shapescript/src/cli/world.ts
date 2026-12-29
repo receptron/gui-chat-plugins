@@ -10,6 +10,7 @@ import { surveyPoint, fieldNumber } from "../shapescript/fields";
 import { loadTerrainZip } from "../shapescript/terrainZip";
 import { MAX_GLB_BYTES } from "../shapescript/glb";
 import type { Survey } from "../shapescript/survey";
+import { scheduleWorld } from "./worldSchedule";
 import { sweepWorld } from "./worldCollision";
 import { terrainEdges } from "./worldTerrain";
 import { occupy } from "./worldFootprints";
@@ -205,11 +206,16 @@ export async function runWorld(
     migrate = take("--migrate"),
     terrain = take("--terrain"),
     placements = take("--placements"),
+    schedule = take("--schedule"),
     collision = take("--collision");
+  if (schedule && (html || state || migrate))
+    throw new UsageError(
+      "--schedule is a JSON route query without --html, --state or --migrate",
+    );
   if (migrate && !state) throw new UsageError("--migrate requires --state");
   if (!file || flags.length)
     throw new UsageError(
-      "world map.json [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json] [--state save.json [--migrate old-map.json]] [--html walk.html]",
+      "world map.json [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json [--schedule START,STEP,COUNT]] [--state save.json [--migrate old-map.json]] [--html walk.html]",
     );
   async function read(path: string, limit: number) {
     const f = resolve(cwd, path),
@@ -227,6 +233,15 @@ export async function runWorld(
     : undefined;
   const lots = placements ? await load(placements, 8388608) : undefined;
   const mesh = collision ? await load(collision, 8388608) : undefined;
+  if (schedule) {
+    const world = planWorld(spec, survey, lots);
+    const [x, z] = mapOrigin(spec);
+    stdout(
+      JSON.stringify({ schedule: scheduleWorld(world, x, z, mesh, schedule) }) +
+        "\n",
+    );
+    return;
+  }
   const world = planWorld(spec, survey, lots, mesh);
   const raw = state ? await load(state) : undefined;
   async function resume(oldFile: string) {

@@ -1,0 +1,28 @@
+// Four-probe buoyancy. Bake with buoyancy.ts before replay.
+sky { sun -.36 .2 -.9 }
+camera {
+ position 1.15 1.14 2.05
+ target 0 .07 0
+ fov .139
+}
+light { color .9 .94 1 .61 }
+light {
+ orientation 0 -.24 .3
+ color 1 .83 .64 1.4
+}
+water {
+ size 8 8
+ amplitude .19
+ seed 42
+ speed 1.16
+ duration 4
+}
+physics {
+ duration 4
+ box {
+  name "Buoy"
+  size .75 .14 .4
+  mass 21
+  color 1 .19 .012
+ }
+}

@@ -128,3 +128,9 @@ index.html. The separate `change` metric includes real motion as well as noise.
 
 Run `node scripts/experimental/verify-meter-trend.mjs dist/mulmo3d.mjs /tmp/meter.html`
 to verify a brightness jump, a stable tail and nonmonotonic seeking.
+
+For a manual distance preset, run
+`node --import tsx scripts/experimental/verify-cedar-lod.mjs dist/mulmo3d.mjs /tmp/cedar.html`.
+The CedarDistance example changes the pattern to retain broad ridges when
+`fineDetail` is reduced. Use 1 for the original detail and 0 for the far shot.
+The change metric includes actual motion. The renderer does not switch presets.
