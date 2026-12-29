@@ -836,7 +836,7 @@ async function audio(
   );
   if (!sound)
     throw new CliError(
-      `${options.file} has no sound to render: no jingle and no recorded line`,
+      `${options.file} has no sound to render: no jingle, timed effect or recorded line`,
     );
   // One round of the motion, as the viewers play it, unless told otherwise.
   const end =

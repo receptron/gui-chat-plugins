@@ -1799,7 +1799,7 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
       usage: `import "${ball.partRef}" as Ball\nBall`,
     });
 
-    for (const kind of ["scatter", "motion", "behavior"]) {
+    for (const kind of ["scatter", "motion", "behavior", "sound"]) {
       const rules = await read("?kind=" + kind);
       assert.equal(rules.status, 200);
       assert.deepEqual(refsOf(rules.body), []);
@@ -1808,7 +1808,7 @@ describe("the part catalog over HTTP (/api/mulmo3d/parts)", () => {
     assert.equal(wrong.status, 400);
     assert.equal(
       wrong.body.error,
-      'kind is "shape", "shader", "material", "generator", "scatter", "motion" or "behavior". Omit it for all.',
+      'kind is "shape", "shader", "material", "generator", "scatter", "motion", "behavior" or "sound". Omit it for all.',
     );
     assert.equal((await read("?query=" + "a".repeat(201))).status, 400);
     const posted = await read("", { method: "POST", body: "{}" });

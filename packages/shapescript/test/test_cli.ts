@@ -1107,6 +1107,44 @@ describe("mulmo3d benchmark", () => {
 });
 
 describe("mulmo3d movie", () => {
+  it("exports an effects-only scene with the same timed audio as the WAV command", async () => {
+    const score = {
+      format: "jinglescript/1",
+      tempo: 120,
+      length: { seconds: 0.25 },
+      master: { reverb: "none" },
+      instruments: {
+        tap: { kind: "sfx", blocks: [{ noise: "pink", decay: 0.1 }] },
+      },
+      tracks: [{ instrument: "tap", notes: [{ at: 0 }] }],
+    };
+    const file =
+      scene(`define Tick sound { score ${JSON.stringify(JSON.stringify(score))} }
+sound Tick { time 0.25 }
+cube`);
+    const report = JSON.parse((await cli(["check", file, "--json"])).out);
+    assert.equal(report.sound, true);
+    assert.equal(report.duration, 0.5);
+    const audio = await cli(["audio", file, "-o", "tick.wav"]);
+    assert.equal(audio.code, 0, audio.err);
+    const wav = readFileSync(path.join(dir, "tick.wav"));
+    const onset = 44 + wav.readUInt32LE(24);
+    assert.ok(!wav.subarray(44, onset).some(Boolean));
+    assert.ok(wav.subarray(onset).some(Boolean));
+
+    const ffmpeg = fakeFfmpeg();
+    const movie = await cli(["movie", file, "--fps", "8", "-o", "tick.mp4"], {
+      frames: fakeFrames(),
+      spawn(command, args, options) {
+        const input = args[args.lastIndexOf("-i") + 1] as string;
+        assert.deepEqual(readFileSync(input), wav);
+        return ffmpeg.spawn(command, args, options);
+      },
+    });
+    assert.equal(movie.code, 0, movie.err);
+    assert.equal(movie.out, "tick.mp4\t4 frames at 8 fps, with sound\n");
+  });
+
   it("pipes every frame to ffmpeg, with the sound cut to them", async () => {
     scene(JINGLE);
     const ffmpeg = fakeFfmpeg({ slow: 1 });

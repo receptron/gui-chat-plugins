@@ -50,13 +50,13 @@ export const discovery =
   index;
 
 export const overview = `# Mulmo3DScript quick guide
-Use list_features() for descriptions, search_features({query}) for Japanese or English keywords and get_feature({name}) for syntax and an example. get_shapescript_guide({topic:"full"}) returns the complete long reference.
+Use list_features() to browse, search_features({query}) in Japanese or English and get_feature({name}) for syntax and examples. For the full reference use get_shapescript_guide({topic:"full"}).
 
 ${letteringHint}
 ${fontGuide}
 
 ## Writing a scene
-One statement per line, // comments, Y up. Put each property on its own line.
+One statement or property per line. // comments. Y up.
 size is diameter for spheres and cylinders, edge length for cubes. position is XYZ.
 orientation is roll (Z), yaw (Y), pitch (X) in half-turns (0.5 = 90 degrees). Trig uses radians.
 translate, rotate and scale accumulate, including across loop iterations. Use group { ... } to isolate transforms. Use parentheses around expressions. Colour channels are 0..1 or use hex.
@@ -172,6 +172,7 @@ const preferredSections: Record<string, RegExp> = {
   sky: /^- Outdoor backgrounds/,
   for: /^### Control Flow/,
   motion: /^- animate /,
+  "sound parts": /^- Reusable sound parts /,
   decal: /^- Use search_parts/,
   sphere: /^Shapes:|^- .size. is a DIAMETER/,
   cube: /^Shapes:/,

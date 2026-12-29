@@ -341,12 +341,14 @@ try {
       Grove: "scatter",
       Rise: "motion",
       Flock: "behavior",
+      Tap: "sound",
     }),
     [
       ["Lamp", "Lamp · model"],
       ["Grove", "Grove · scatter pattern"],
       ["Rise", "Rise · motion"],
       ["Flock", "Flock · swarm behavior"],
+      ["Tap", "Tap · sound"],
     ],
   );
   await frame.click(reuse);
@@ -354,6 +356,7 @@ try {
     ["Grove", "scatter pattern"],
     ["Rise", "motion"],
     ["Flock", "swarm behavior"],
+    ["Tap", "sound"],
   ]) {
     await frame.select(part, name);
     assert.equal(await reuseLabel(), " Publish as reusable " + label);

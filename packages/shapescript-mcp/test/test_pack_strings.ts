@@ -237,6 +237,7 @@ export default [thing, lazy];`;
     return [a.importantValue, null?.importantValue, a?.incrementValue()];`;
     const packed = packStrings(source, { compact: true });
     assert.ok(!packed.includes("a.incrementValue();"));
+    assert.ok(packed.includes("a?.["));
     assert.deepEqual(run(packed), run(source));
   });
 
@@ -247,6 +248,14 @@ export default [thing, lazy];`;
     const packed = packStrings(source, { compact: true });
     assert.equal(run(packed), 105);
     assert.match(packed, /const _c=\$S\.a/);
+  });
+
+  it("shares repeated short string values without rewriting keys or directives", () => {
+    const source = `"use strict";const obj={"point":3};${'if(obj["point"]!==3)return"point";'.repeat(40)}return"point";`;
+    const packed = packStrings(source, { compact: true });
+    assert.equal(run(packed), "point");
+    assert.ok(packed.includes('{"point":3}'));
+    assert.ok(!packed.includes('return"point"'));
   });
 
   it("packs frequent short properties without capturing two-letter locals", () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.106.0
+
+Create short synthesized sound effects in ShapeScript or find and import a published sound part. Schedule them by time or trigger them on physics impacts. View, WAV and movie output use the same local mix.
+
 ## 8.105.0
 
 Bake a wind-driven plume locally with `fluid-bake`. Reuse its density with different colours and particle sizes via the [Jade workflow](scripts/experimental/fluid/EmberCells.md). Configure `morphShadow` with two to eight samples, default four.

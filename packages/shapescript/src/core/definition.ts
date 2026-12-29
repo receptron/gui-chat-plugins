@@ -900,6 +900,11 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
           }
       }
   }
+- Reusable sound parts (8.106+). Use export define Tap sound { score "..." } with a self-contained JingleScript JSON score
+  encoded as a string (escape the JSON quotes). Publish with part.kind "sound". Import an exact version on its own line,
+  e.g. import "author/tap@1.0" as Tap, then place sound Tap { time 0 } at the root. Time is in seconds.
+  Optional fields on separate lines are gain (0–1), pitch (speed multiplier 0.25–4) and seed (nonnegative safe integer).
+  The View plays these events when the user enables sound. Use at most 256 events and finish within 300 seconds.
 - jingle (not upstream's: music for a model that moves, one block at the root. It starts and repeats with the motion
   and the view plays it once the user turns sound on. Each line is an instrument, its melody in quotes and
   optionally how loud, 0 to 1; the lines sound together. In a melody a note is a letter and an octave (C5, F#4,

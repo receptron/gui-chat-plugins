@@ -252,6 +252,7 @@ export type SceneNode =
   | PhysicsBodyNode
   | SwarmNode
   | JingleNode
+  | { type: "sound"; line: number; name: string; fields: SceneField[] }
   | FormationNode
   | {
       type: "nature";
@@ -569,9 +570,10 @@ export interface TransformNode {
   values: Vector3;
 }
 
-export type RuleKind = "scatter" | "motion" | "behavior";
+export type RuleKind = "scatter" | "motion" | "behavior" | "sound";
 export interface DefineNode {
   rule?: RuleKind;
+  sound?: import("./soundPart").SoundScore;
   part?: "export" | "import";
   /** `define Frost shader { … }` (a part's may say `material`) or `define
    *  Borealis aurora { … }`: a value that reads nothing outside its braces.

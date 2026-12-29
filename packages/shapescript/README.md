@@ -6845,7 +6845,7 @@ import "alice/ocean-wave@2.0" as OceanWave
 OceanWave { position 0 0 2 }
 ```
 
-- **`search "ocean waves" [--kind shape|shader] [--category nature] [--json]`** lists the parts
+- **`search "ocean waves" [--kind shape|shader|material|generator|scatter|motion|behavior|sound] [--category nature] [--json]`** lists the parts
   that match: `ref`, `name`, `kind`, `shader`, `category`, `tags`, `author`, `license`, `workId`,
   `usage` and `textured`. An empty query lists the newest.
 - **`fetch "author/slug@1.0" [--json] [--offline]`** gets one part and keeps it in the cache: the
@@ -7580,3 +7580,27 @@ objects, or [runoff](docs/weathering.md) below named sources. Test for
 - [Verify generator bounds](docs/fields.md) and [walk a grid world](docs/world.md).
 - [Estimate lighting](MATERIAL-CLI.md) from aligned maps or [weather steel](docs/solids.md).
 - [Steer a swarm](docs/swarm-steering.md) relative to a point or an earlier group.
+
+## Sound effects (8.106+)
+
+For a scene that needs sound, search the shared library with `search_parts({kind:"sound",query:"launch"})` or `mulmo3d search "launch" --kind sound --json`. Inspect the actual version with `get_part` or `mulmo3d fetch`. Use the returned reference in `import "author/slug@1.0" as Tap` in place of the definition below. Never invent a published ID.
+
+If no part fits, design a short self-contained JingleScript score locally. This example makes a noise burst, then repeats it at a lower pitch. Use `JSON.stringify(JSON.stringify(score))` in JavaScript to produce the quoted ShapeScript literal.
+
+```shapescript
+define Tap sound {
+  score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}"
+}
+cube {}
+sound Tap { time .2 }
+sound Tap {
+  time .7
+  gain .6
+  pitch .75
+  seed 42
+}
+```
+
+For a physics ball or box, place `sound Tap .8` inside the body to trigger on collisions with gain proportional to impact speed. Top-level triggers use scene seconds. Gain is 0–1 and pitch is playback speed (0.25–4). A static scene lasts through the final effect. In a movie, allow time for tails before the animation ends.
+
+Use local instrument blocks (noise, oscillators or modes), no external samples, and master reverb "none". Each score is 0.01–6 seconds with up to 16 instruments and 16 tracks. A scene allows up to 256 events in 300 seconds, subject to the synthesis budget. Run `check` and `audio` locally and invite listening before publication. The View starts muted. To share an approved effect, use `export define Tap sound`, include a short audition scene and publish with `part.kind` set to `sound` following the usual permission and licence requirements.

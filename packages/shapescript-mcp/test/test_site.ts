@@ -2989,7 +2989,7 @@ Lamp {
   assert.equal(wrongKind.isError, true);
   assert.match(
     wordsOf(wrongKind),
-    /"shape", "shader", "material", "generator", "scatter", "motion" or "behavior"/,
+    /"shape", "shader", "material", "generator", "scatter", "motion", "behavior" or "sound"/,
   );
 
   const inspected = await tool(env, "get_part", { ref });
@@ -7323,6 +7323,12 @@ for (const [kind, name, block, call] of [
     "animate { motion Rise\n cube {} }",
   ],
   [
+    "sound",
+    "Tap",
+    String.raw`sound { score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}" }`,
+    "sound Tap { time 0 }\ncube {}",
+  ],
+  [
     "behavior",
     "Flock",
     "behavior { cohesion .9\n alignment 1.3 }",
@@ -7361,7 +7367,10 @@ for (const [kind, name, block, call] of [
     assert.equal(get.isError, undefined, wordsOf(get));
     assert.equal(get.structuredContent?.kind, kind);
     assert.equal(get.structuredContent?.definition, block);
-    assert.match(String(get.structuredContent?.requires), /8\.89\.0/);
+    assert.match(
+      String(get.structuredContent?.requires),
+      kind === "sound" ? /8\.106\.0/ : /8\.89\.0/,
+    );
     const usage = String(get.structuredContent?.usage);
     assert.equal(rows[0]?.usage, usage);
     assert.ok(usage.startsWith(`import "${ref}" as ${name}\n`));
@@ -7380,7 +7389,8 @@ for (const [kind, name, block, call] of [
     const revised = block
       .replace("seed 42", "seed 29")
       .replace("key 1 position", "key 2 position")
-      .replace("cohesion .9", "cohesion .4");
+      .replace("cohesion .9", "cohesion .4")
+      .replace("0.25", "0.35");
     assert.notEqual(revised, block);
     const updated = await tool(
       env,

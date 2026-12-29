@@ -216,7 +216,7 @@
       <span class="playback-label" data-testid="shapescript-playback-label">{{
         playbackText
       }}</span>
-      <!-- Only for a model with a `jingle`. Silent until this is pressed. -->
+      <!-- Only for a model with sound. Silent until this is pressed. -->
       <button
         v-if="hasMusic"
         class="control-btn icon-btn"
@@ -681,7 +681,7 @@ const playbackPlaying = ref(false);
 const playbackText = computed(() =>
   playbackLabel(playbackTime.value, playbackDuration.value),
 );
-/** The music of the model drawn, where its script has a `jingle`: silent until
+/** The sound of the model drawn: silent until
  *  the user turns it on, and off again for another result. */
 const modelSound = createModelSound({
   onChange: showSound,
@@ -1014,8 +1014,8 @@ function renderScript(script: string, before: PlaybackState | null) {
   lighting?.setTime(playback?.time ?? 0);
   showPlayback();
   hasMusic.value =
-    playback !== null && hasModelSound(info.jingle, info.dialogue);
-  modelSound.attach(playback, info.jingle, info.dialogue);
+    playback !== null && hasModelSound(info.jingle, info.dialogue, info.sounds);
+  modelSound.attach(playback, info.jingle, info.dialogue, info.sounds);
   // Its lines' captions, kept with the time it stands at.
   modelDialogue.value = playback ? (info.dialogue ?? null) : null;
   playback?.listen(showCaptions);

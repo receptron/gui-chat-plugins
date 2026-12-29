@@ -11,6 +11,11 @@ it("validates pinned rule kinds and resolves independent aliases in the View", a
       "motion { key 0 position 0 0 0\n key 1 position 0 1 0 }",
       "Rise",
     ],
+    [
+      "sound",
+      String.raw`sound { score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}" }`,
+      "Tap",
+    ],
     ["behavior", "behavior { cohesion .9 }", "Flock"],
   ] as const;
   const source =
@@ -24,7 +29,8 @@ animate { motion Rise
  cube {} }
 define Dart { cube { size .05 } }
 swarm Flight { model Dart
- behavior Flock }`;
+ behavior Flock }
+sound Tap { time 0 }`;
   const blocks = new Map(
     entries.map(([kind, block]) => ["demo/" + kind + "@1.0", block]),
   );
@@ -36,17 +42,18 @@ swarm Flight { model Dart
     length: expected.length,
     digest: await scriptDigest(expected),
   };
-  const run = (wrong: boolean) =>
+  const run = (wrong?: string) =>
     expandViewImports(source, plan, async (input) => {
       const ref = new URL(String(input)).searchParams.get("ref") ?? "";
       const kind = ref.split("/")[1]?.split("@")[0];
       return Response.json({
-        kind: wrong ? "shape" : kind,
+        kind: kind === wrong ? "shape" : kind,
         block: blocks.get(ref),
       });
     });
-  const linked = await run(false);
+  const linked = await run();
   assert.equal(linked, expected);
   parseShapeScript(linked);
-  await assert.rejects(run(true), /Could not load pinned part/);
+  for (const [kind] of entries)
+    await assert.rejects(run(kind), /Could not load pinned part/);
 });

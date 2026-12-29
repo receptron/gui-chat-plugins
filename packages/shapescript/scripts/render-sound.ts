@@ -33,7 +33,7 @@ const begun = performance.now();
 const sound = await renderModelAudio(info, duration);
 if (!sound) {
   console.error(
-    "this model has no sound to render (no jingle, no recorded line)",
+    "this model has no sound to render (no jingle, timed effect or recorded line)",
   );
   process.exit(1);
 }

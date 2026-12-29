@@ -1009,7 +1009,7 @@ describe("physics: the sample", () => {
     const from = said.indexOf("physics {\\n      duration 4");
     assert.ok(from >= 0);
     const script = JSON.parse(
-      `"${said.slice(from, said.indexOf("\\n- jingle", from))}"`,
+      `"${said.slice(from, said.indexOf("\\n- ", from))}"`,
     ) as string;
     const info = sceneInfoOf(convert(script));
     assert.deepEqual(info.warnings, []);

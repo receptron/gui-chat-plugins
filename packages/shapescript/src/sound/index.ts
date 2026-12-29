@@ -1,4 +1,4 @@
-// The music of a model that moves (a script's `jingle`), as both viewers play
+// The music, effects and voices of a model that moves, as both viewers play
 // it: the plugin's View and the MCP view share this, as they share the
 // playback. For a page alone: it needs Web Audio. The core (`.`) imports
 // nothing from here, so a server has neither this nor the synthesizer.
@@ -27,10 +27,11 @@ import {
   lineYomiOf,
   type ScriptDialogue,
 } from "../shapescript/dialogue";
+import type { SoundEvent } from "../shapescript/soundEvent";
 import type { JingleScore } from "../shapescript/jingle";
 import { yomiPlanKey } from "../shapescript/yomiPlan";
 import { createYomiVoices, type YomiVoiceOptions } from "./yomi";
-import { hasModelSound, mixModelAudio } from "./mix";
+import { hasModelSound, mixModelAudio, renderEffects } from "./mix";
 import {
   createLineSpeech,
   type SpeechSynth,
@@ -122,19 +123,20 @@ export interface ModelSound {
   readonly progress: { done: number; total: number } | null;
   /** The speech made so far: the `yomiAudio` to build a model with. */
   readonly voiced: ReadonlyMap<string, Uint8Array>;
-  /** The model now drawn: its playback, its music and its lines, or null and
+  /** The model now drawn: its playback, its music, lines and effects, or null and
    *  undefined for one with none. A sound that was on goes on with the new
    *  one. */
   attach(
     playback: ModelPlayback | null,
     score: JingleScore | undefined,
     dialogue?: ScriptDialogue,
+    sounds?: readonly SoundEvent[],
   ): void;
   /** A tap on the audio graph: what sounds goes to the page's speakers and,
    *  as well, to `stream` (one audio track), for a recorder. Taken from the
    *  context the sound is on with, so the sound must have been turned on;
    *  undefined without one, while another tap is held, and after `dispose`.
-   *  What is heard is what is recorded: the music, the recorded lines and
+   *  What is heard is what is recorded: the music, timed effects, recorded lines and
    *  the speech made of `yomi` lines, but not a `speech device` line, which
    *  the browser says by itself, outside the graph. Release it when done. */
   tap(): ModelSoundTap | undefined;
@@ -172,6 +174,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
   let playback: ModelPlayback | null = null;
   let score: JingleScore | undefined;
   let dialogue: ScriptDialogue | undefined;
+  let sounds: readonly SoundEvent[] | undefined;
   let context: AudioContext | undefined;
   /** Where a tap takes the sound too, while one is held. */
   let tapped: MediaStreamAudioDestinationNode | undefined;
@@ -191,7 +194,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       id = dialogueIds.get(dialogue) ?? ++dialogueCount;
       dialogueIds.set(dialogue, id);
     }
-    return `${JSON.stringify(score ?? null)}|${id}|${playback?.duration ?? 0}`;
+    return `${JSON.stringify([score, sounds])}|${id}|${playback?.duration ?? 0}`;
   };
   /** The score last rendered, as text, and its sound. */
   let prepared: { key: string; buffer: AudioBuffer } | undefined;
@@ -356,7 +359,8 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
   };
 
   const prepare = async (): Promise<void> => {
-    if (!context || !playback || !hasModelSound(score, dialogue)) return;
+    if (!context || !playback || !hasModelSound(score, dialogue, sounds))
+      return;
     const mine = ++turn;
     const key = keyOf();
     try {
@@ -376,10 +380,12 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
         if (mine !== turn) return;
         const music = score ? await render(score) : undefined;
         if (mine !== turn) return;
-        // The music under the lines, and the lines' own sound, as one.
+        const effects = await renderEffects(sounds ?? []);
+        if (mine !== turn) return;
         const { audio, sampleRate } = mixModelAudio({
           // At least the whole motion, so that the loop's end is in it.
           duration: Math.max(playback.duration, score?.length.seconds ?? 0),
+          effects,
           ...(music ? { music } : {}),
           ...(dialogue ? { dialogue } : {}),
         });
@@ -430,7 +436,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
     get voiced() {
       return voices.audio;
     },
-    attach(nextPlayback, nextScore, nextDialogue) {
+    attach(nextPlayback, nextScore, nextDialogue, nextSounds) {
       if (disposed) return;
       turn++;
       cancel(false);
@@ -439,8 +445,9 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       playback = nextPlayback;
       score = nextPlayback ? nextScore : undefined;
       dialogue = nextPlayback ? nextDialogue : undefined;
+      sounds = nextPlayback ? nextSounds : undefined;
       speech.attach(dialogue, nextPlayback?.duration ?? 0);
-      if (wanted && hasModelSound(score, dialogue)) void prepare();
+      if (wanted && hasModelSound(score, dialogue, sounds)) void prepare();
       else change("off");
     },
     tap() {
@@ -470,7 +477,12 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       };
     },
     async turnOn() {
-      if (disposed || wanted || !playback || !hasModelSound(score, dialogue))
+      if (
+        disposed ||
+        wanted ||
+        !playback ||
+        !hasModelSound(score, dialogue, sounds)
+      )
         return;
       wanted = true;
       clearTimeout(resting);
@@ -515,6 +527,7 @@ export function createModelSound(options: ModelSoundOptions = {}): ModelSound {
       playback = null;
       score = undefined;
       dialogue = undefined;
+      sounds = undefined;
       prepared = undefined;
       tapped = undefined;
       page?.removeEventListener("visibilitychange", hidden);

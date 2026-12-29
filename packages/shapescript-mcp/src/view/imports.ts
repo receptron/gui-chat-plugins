@@ -61,8 +61,8 @@ export async function expandViewImports(
         // Linked rule blocks retain their keyword. Validate them in isolation
         // before the caller can supply any local names or overrides.
         if (
-          ["scatter", "motion", "behavior"].includes(kind) ||
-          /^(scatter|motion|behavior)\b/.test(block)
+          ["scatter", "motion", "behavior", "sound"].includes(kind) ||
+          /^(scatter|motion|behavior|sound)\b/.test(block)
         ) {
           const [node, more] = parseShapeScript(
             "export define PinnedRule " + block,

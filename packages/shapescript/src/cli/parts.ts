@@ -62,7 +62,7 @@ export const MOST_TERRAIN_BYTES = MAX_GLB_BYTES;
 const MOST_FOUND = 50;
 const TIMEOUT_MS = 20_000;
 const TEXTURE_HEAD = "data:image/png;base64,";
-const RULES = ["scatter", "motion", "behavior"];
+const RULES = ["scatter", "motion", "behavior", "sound"];
 const KINDS = ["shape", "shader", "material", "generator", ...RULES];
 const GENERATOR = "generator";
 

@@ -27,6 +27,7 @@ export const IMPACT_GAP = 0.05;
 
 /** A body's `sound` line. */
 export interface BodySound {
+  part?: true;
   instrument: string;
   /** One, or a chord. */
   pitches: readonly string[];
@@ -44,7 +45,7 @@ export interface Strike {
 
 /** The strikes that are notes: not too slow, not at the very end, and no two
  *  of a body within `IMPACT_GAP`. The fastest first. */
-function heard(strikes: readonly Strike[], duration: number): Strike[] {
+export function heard(strikes: readonly Strike[], duration: number): Strike[] {
   const inTime = strikes.filter(({ time }) => time <= duration - IMPACT_GAP);
   const fastest = inTime.reduce((most, { speed }) => Math.max(most, speed), 0);
   const times = new Map<PhysicsBodyName, number[]>();

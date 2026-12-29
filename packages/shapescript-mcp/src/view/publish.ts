@@ -271,7 +271,7 @@ export function publishDialog(
   const shaders = info.shaderParts ?? [];
   const rules = new Map(
     Object.entries(info.ruleTypes ?? {}).filter(([, type]) =>
-      ["scatter", "motion", "behavior"].includes(type),
+      ["scatter", "motion", "behavior", "sound"].includes(type),
     ),
   );
   const types = new Map([...Object.entries(info.shaderTypes ?? {}), ...rules]);
@@ -286,6 +286,7 @@ export function publishDialog(
     ["scatter", tr("scatter pattern", "配置パターン")],
     ["motion", tr("motion", "モーション")],
     ["behavior", tr("swarm behavior", "群れの行動規則")],
+    ["sound", tr("sound", "効果音")],
   ]);
   const effect = (key: string) => effects.get(String(types.get(key)));
   const kind = () => {

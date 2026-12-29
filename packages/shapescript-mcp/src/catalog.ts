@@ -275,9 +275,17 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "sound",
-      "Collision notes in physics (a recorded voice placed in the scene: dialogue)",
+      "Collision notes in physics. For reusable scores see sound parts, for recorded voices see dialogue.",
       "効果音 音 打音",
       'physics {\nduration 3\nball { position 0 2 0 }\nbox {\nsize 4 .1 4\nsound marimba "C5" .6\n}\n}',
+    ],
+    [
+      "sound parts",
+      '8.106+. Publish a self-contained JingleScript JSON score using instrument blocks as a quoted string with part.kind "sound". Search kind "sound", pin the returned version with import "author/tap@1.0" as Tap and place sound Tap { time 0 } at a time in seconds. The View plays it when sound is enabled.',
+      "効果音 音 部品 スコア 再利用 sound sfx JingleScript score audio",
+      String.raw`export define Tap sound { score "{\"format\":\"jinglescript/1\",\"tempo\":60,\"length\":{\"seconds\":0.25},\"master\":{\"reverb\":\"none\"},\"instruments\":{\"tap\":{\"kind\":\"sfx\",\"blocks\":[{\"noise\":\"pink\",\"decay\":0.1}]}},\"tracks\":[{\"instrument\":\"tap\",\"notes\":[{\"at\":0}]}]}" }
+sound Tap { time 0 }
+cube {}`,
     ],
     [
       "jingle",

@@ -33,7 +33,6 @@ import {
   shapeScriptToVtt,
   VTT_EXTENSION,
   VTT_MIME_TYPE,
-  type JingleScore,
   type ModelPlayback,
   type MotionWarning,
   type ScriptDialogue,
@@ -89,7 +88,7 @@ import {
   type MovieHeight,
 } from "./movie";
 import { sameDrawing, type Shape } from "./shape";
-import { makeStage, type Stage } from "./stage";
+import { makeStage, type Drawn, type Stage } from "./stage";
 
 /** A shared model, as the server writes it into its page. */
 type Page = Shape & {
@@ -631,7 +630,7 @@ function headline(shape: Shape, summary: string): void {
 /** Stops the row under the model being told of a playback that is gone. */
 let unheard: (() => void) | undefined;
 
-/** The music of a model with a `jingle`: silent until its button is pressed,
+/** The sound of a model: silent until its button is pressed,
  *  and again for the next model. */
 const soundWatchers = new Set<() => void>();
 const sound = createModelSound({
@@ -659,7 +658,7 @@ function revoice(): void {
       files.size ? (ani.held(files) ?? undefined) : undefined,
       true,
     );
-    transport(drawn.playback, drawn.jingle, drawn.dialogue, true);
+    transport(drawn, true);
   } catch (error) {
     failed(shown, error);
   }
@@ -714,19 +713,15 @@ window.addEventListener("pagehide", (event) => {
 });
 
 /** Under a model that moves: play or pause, and the time in seconds, to
- *  drag, and its music's button where it has music. No row for a model that
+ *  drag, and a sound button where it has sound. No row for a model that
  *  stands still (`playback` null). */
-function transport(
-  playback: ModelPlayback | null,
-  jingle?: JingleScore,
-  dialogue?: ScriptDialogue,
-  keepSound = false,
-): void {
+function transport(drawn: Drawn | null, keepSound = false): void {
+  const { playback = null, jingle, dialogue, sounds } = drawn ?? {};
   if (!keepSound) sound.turnOff();
-  sound.attach(playback, jingle, dialogue);
+  sound.attach(playback, jingle, dialogue, sounds);
   playing = playback;
   speaking = playback ? dialogue : undefined;
-  soundful = playback ? hasModelSound(jingle, dialogue) : false;
+  soundful = playback ? hasModelSound(jingle, dialogue, sounds) : false;
   unheard?.();
   unheard = undefined;
   document.getElementById("playback")?.remove();
@@ -783,7 +778,7 @@ function transport(
   unheard = playback.listen(both);
   row.append(play, time, clock);
   if (stage) row.append(stage.liveResolution);
-  if (hasModelSound(jingle, dialogue)) {
+  if (soundful) {
     const button = el("button", "sound");
     button.type = "button";
     soundSaid(button);
@@ -1367,7 +1362,7 @@ function put(
         : undefined,
     );
     surfaced = drawn.report.triangles > 0;
-    transport(drawn.playback, drawn.jingle, drawn.dialogue);
+    transport(drawn);
     headline(
       shape,
       shape.stream ? "Loading parts…" : summarizeShapeReport(drawn.report),

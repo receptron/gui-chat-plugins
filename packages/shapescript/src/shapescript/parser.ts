@@ -1,3 +1,4 @@
+import { parseSoundScore } from "./soundPart";
 import { validateRule } from "./rule";
 import { decodeGeometry } from "./binaryGeometry";
 import {
@@ -2849,6 +2850,42 @@ export class Parser {
     const word = this.current();
     const braced = this.peek().type === TokenType.LBRACE;
     if (
+      braced &&
+      this.isWord(word, "sound") &&
+      (part || !this.isTaken("sound"))
+    ) {
+      if (this.isTaken(name) || nameToken.type !== TokenType.IDENTIFIER)
+        throw new ParseError(
+          "A sound needs a unique name",
+          nameToken.line,
+          nameToken.column,
+        );
+      this.advance();
+      this.expect(TokenType.LBRACE);
+      this.skipNewlines();
+      if (this.current().value !== "score")
+        throw new ParseError("Expected sound score", word.line, word.column);
+      this.advance();
+      const json = this.expect(TokenType.STRING);
+      this.skipNewlines();
+      this.expect(TokenType.RBRACE);
+      try {
+        return {
+          type: "define",
+          name,
+          ...(part ? { part } : {}),
+          rule: "sound",
+          sound: parseSoundScore(String(json.value)),
+        };
+      } catch (e) {
+        throw new ParseError(
+          e instanceof Error ? e.message : String(e),
+          json.line,
+          json.column,
+        );
+      }
+    }
+    if (
       part &&
       braced &&
       word.type !== TokenType.STRING &&
@@ -3449,6 +3486,7 @@ export class Parser {
       this.namedBlock(token) !== undefined ||
       this.physicsBlock(token) !== undefined ||
       this.isSwarmBlock(token) ||
+      this.isSoundCall(token) ||
       this.isJingleBlock(token) ||
       this.isFormationBlock(token) ||
       this.isOwnBlock(token, "overlay") ||
@@ -4405,6 +4443,16 @@ export class Parser {
 
   /** `jingle {`, on the same terms as `bevel {`: not a keyword, so a script's
    *  own `jingle` value, function or block keeps its name. */
+  private isSoundCall(token: Token): boolean {
+    return (
+      token === this.current() &&
+      this.isWord(token, "sound") &&
+      !this.isTaken("sound") &&
+      this.peek().type === TokenType.IDENTIFIER &&
+      this.peek(2).type === TokenType.LBRACE
+    );
+  }
+
   private isJingleBlock(token: Token): boolean {
     return this.isOwnBlock(token, "jingle");
   }
@@ -8838,6 +8886,30 @@ export class Parser {
           if (physics === "physics") return this.parsePhysics();
           if (physics) return this.parsePhysicsBody(physics);
           if (this.isSwarmBlock(token)) return this.parseSwarm();
+          if (this.isSoundCall(token)) {
+            this.advance();
+            const name = String(this.advance().value);
+            this.expect(TokenType.LBRACE);
+            const fields: SceneField[] = [];
+            this.skipNewlines();
+            while (this.current().type !== TokenType.RBRACE) {
+              const field = this.advance();
+              const key = String(field.value);
+              if (
+                !["time", "gain", "pitch", "seed"].includes(key) ||
+                fields.some((f) => f.name === key)
+              )
+                throw new ParseError(
+                  "Unknown or repeated sound field " + key,
+                  field.line,
+                  field.column,
+                );
+              fields.push({ name: key, value: this.parseExpression() });
+              this.skipNewlines();
+            }
+            this.advance();
+            return { type: "sound", name, fields, line: token.line };
+          }
           if (this.isJingleBlock(token)) return this.parseJingle();
           if (this.isFormationBlock(token)) return this.parseFormation();
           for (const kind of [
@@ -9445,7 +9517,7 @@ export function partDirectives(
       // `shader {`, `material {`, `aurora {`, `water {`, `clouds {` or
       // `particles KIND {`: the block has its keyword.
       const word =
-        /^(shader|material|aurora|particles|water|surface|clouds|volume|effect|scatter|motion|behavior)$/.exec(
+        /^(shader|material|aurora|particles|water|surface|clouds|volume|effect|scatter|motion|behavior|sound)$/.exec(
           String(alias?.value),
         )?.[0];
       const kept = word === "particles" ? 5 : 4;
@@ -9475,7 +9547,10 @@ export function partDirectives(
             block: source.slice(at(opens), at(end) + 1),
             ...(generator ? { generator: true as const } : {}),
             ...(typed &&
-            (word === "scatter" || word === "motion" || word === "behavior")
+            (word === "scatter" ||
+              word === "motion" ||
+              word === "behavior" ||
+              word === "sound")
               ? { rule: word as RuleKind }
               : typed
                 ? {

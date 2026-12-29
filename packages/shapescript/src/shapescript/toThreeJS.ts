@@ -1,3 +1,4 @@
+import { SoundSchedule, type SoundEvent } from "./soundEvent";
 import { attachEmbeddedAtlas } from "./impostorBundle";
 import { ImpostorBudget } from "./impostor";
 import { CourseTracks } from "./courseTracks";
@@ -311,7 +312,7 @@ import {
   type JingleDraft,
   type JingleScore,
 } from "./jingle";
-import { withImpacts, type BodySound, type Strike } from "./impactMusic";
+import { heard, withImpacts, type BodySound, type Strike } from "./impactMusic";
 import {
   MotionWarningLog,
   WarningLog,
@@ -727,6 +728,7 @@ export interface ShapeScriptSceneInfo {
    *  `physics` with a `sound`. No part of the model. Absent for a script with
    *  neither, and for a model that does not move. */
   jingle?: JingleScore;
+  sounds?: SoundEvent[];
   /** What the script's `physics` worked out besides the motion: its bodies,
    *  and every impact with its time, its speed and what met. The same
    *  however the model is played. Absent for a script with none. */
@@ -912,6 +914,7 @@ const scriptCameras = new WeakMap<THREE.Object3D, ScriptCamera>();
  *  same reason. */
 const scriptLights = new WeakMap<THREE.Object3D, ScriptLight[]>();
 /** The music of each converted root: kept out of `userData` too. */
+const scriptSounds = new WeakMap<THREE.Object3D, SoundEvent[]>();
 const scriptJingles = new WeakMap<THREE.Object3D, JingleScore>();
 /** What each converted root's `physics` did: kept out of `userData` too. */
 const scriptPhysics = new WeakMap<THREE.Object3D, ScriptPhysics>();
@@ -1004,6 +1007,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
   const info = group.userData as Partial<ShapeScriptSceneInfo>;
   const camera = scriptCameras.get(group);
   const lights = scriptLights.get(group);
+  const sounds = scriptSounds.get(group);
   const jingle = scriptJingles.get(group);
   const physics = scriptPhysics.get(group);
   const skeletons = scriptSkeletons.get(group);
@@ -1017,6 +1021,7 @@ export function sceneInfoOf(group: THREE.Object3D): ShapeScriptSceneInfo {
     ...(formation ? { formation } : {}),
     ...(dialogue ? { dialogue } : {}),
     ...(particles ? { particles } : {}),
+    ...(sounds ? { sounds } : {}),
     ...(jingle ? { jingle } : {}),
     ...(physics ? { physics } : {}),
     ...(swarms ? { swarms } : {}),
@@ -2140,6 +2145,7 @@ export class Converter {
   }[] = [];
   /** The script's `jingle`, with where it is for an error: its score is made
    *  once the model's motion is known. */
+  private readonly soundSchedule = new SoundSchedule();
   private jingle: { draft: JingleDraft; where: string } | undefined;
   /** The rigs that danced before a `jingle` was read, at its default beat. */
   private unbeaten: string[] = [];
@@ -2370,6 +2376,18 @@ export class Converter {
       if (this.glslReadsTime && !(animationOf(group)?.duration ?? 0))
         this.warn(TIME_STANDS_STILL);
       this.finishDialogue(group);
+      if (this.soundSchedule.events.length) {
+        const duration = animationOf(group)?.duration;
+        if (!duration) setAnimation(group, [], [], this.soundSchedule.end);
+        else if (
+          duration > 300 ||
+          this.soundSchedule.events.some((e) => e.time >= duration)
+        )
+          throw new Error(
+            "Start each sound within the motion (up to 300 seconds)",
+          );
+        scriptSounds.set(group, this.soundSchedule.events);
+      }
       this.finishJingle(group);
       this.finishStage(group);
       this.finishFocus(group);
@@ -3129,6 +3147,32 @@ export class Converter {
             );
         } else this.handleLight(node);
         return null;
+      case "sound": {
+        if (this.nodeDepth > 1)
+          throw new Error("Place sound events at the scene root");
+        try {
+          this.soundSchedule.add(
+            node.name,
+            new Map(
+              node.fields.map(({ name, value }) => [
+                name,
+                this.fieldNumbers(name, value, 1)[0] ?? NaN,
+              ]),
+            ),
+          );
+        } catch (e) {
+          throw new Error(
+            "sound " +
+              node.name +
+              " (line " +
+              node.line +
+              "): " +
+              (e instanceof Error ? e.message : String(e)),
+            { cause: e },
+          );
+        }
+        return null;
+      }
       case "jingle":
         this.handleJingle(node);
         return null;
@@ -6414,7 +6458,7 @@ export class Converter {
     const { strikes = [], where: from = "`physics`" } = this.physics ?? {};
     const struck =
       physics !== undefined &&
-      this.physics?.bodies.some(({ sound }) => sound) === true;
+      this.physics?.bodies.some(({ sound }) => sound && !sound.part) === true;
     if (!this.jingle && !struck) return;
     const { draft, where } = this.jingle ?? {
       draft: jingleDraft(),
@@ -8889,6 +8933,11 @@ export class Converter {
   }
 
   private handleDefine(node: DefineNode): void {
+    if (node.sound) {
+      if (this.nodeDepth > 1)
+        throw new Error("Define sounds at the scene root");
+      this.soundSchedule.define(node.name, node.sound);
+    }
     if (node.rule) return;
     // A value or a function is the evaluator's; a custom shape block is kept
     // here, since its body is scene nodes.
@@ -14568,6 +14617,22 @@ export class Converter {
             return sound ? [{ time, speed, body, sound }] : [];
           }),
       );
+      const custom = heard(
+        physics.strikes.filter((s) => s.sound.part),
+        start + duration,
+      );
+      const fastest = custom[0]?.speed ?? 0;
+      for (const { time, speed, sound } of custom) {
+        if (fastest > 0)
+          this.soundSchedule.add(
+            sound.instrument,
+            new Map([
+              ["time", time],
+              ["gain", (sound.strength * speed) / fastest],
+            ]),
+          );
+      }
+      physics.strikes = physics.strikes.filter((s) => !s.sound.part);
     });
     // As an `animate`'s: a frame that a position, a rotation and a scale
     // cannot hold stays the matrix it is.
@@ -14788,6 +14853,23 @@ export class Converter {
     const said: unknown = this.evaluator.evaluate(line.value);
     const [instrument, notes, strength = 0.8, ...rest]: unknown[] =
       Array.isArray(said) ? said : [said];
+    if (
+      typeof instrument === "string" &&
+      this.soundSchedule.has(instrument) &&
+      typeof notes !== "string"
+    ) {
+      const values = Array.isArray(said) ? said : [said];
+      const volume = values[1] ?? 1;
+      if (
+        values.length > 2 ||
+        typeof volume !== "number" ||
+        !(volume > 0 && volume <= 1)
+      )
+        throw refuse(
+          "Use sound PartName with optional gain above 0 and up to 1",
+        );
+      return { instrument, pitches: [], strength: volume, part: true };
+    }
     if (
       typeof instrument !== "string" ||
       typeof notes !== "string" ||

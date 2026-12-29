@@ -1640,13 +1640,13 @@ A reader that is not an MCP host, the Mulmo3D CLI for one, reads the same
 catalog with a plain `GET`. A site answers `PARTS_API` (`/api/mulmo3d/parts`)
 with `partsCatalog(request, { db, textureStore })`, which needs no sign-in:
 
-- `?query=…&kind=shape|shader|material|generator&category=…` (each optional, at most 200
+- `?query=…&kind=shape|shader|material|generator|scatter|motion|behavior|sound&category=…` (each optional, at most 200
   characters) answers `{ "parts": [...] }`: the entries `search_parts`
   answers, up to 20 current versions.
 - `?ref=author%2Fslug%401.0` answers one part flat: the fields `get_part`
   describes it with (`ref`, `name`, `kind`, `shader`, `category`, `tags`,
   `author`, `license`, `workId`, `usage`, `options`, `textured`), `block` (its
-  definition from `{` to `}`, to follow `define Alias`), and for a textured
+  definition including the leading keyword for rules such as `sound`, to follow `define Alias`), and for a textured
   part using a single legacy PNG, `texture` as `data:image/png;base64,…`. Named maps use `textureLinks` keyed by filename, each with a same-origin URL, width, height and checksum. Only an exact version
   is read: no range and no `latest`.
 
@@ -1669,8 +1669,8 @@ afterwards, so the import line stays in the `.shape` file; the CLI's skill and
 help name its commands to search and fetch. Such a deployment should answer
 `PARTS_API`.
 
-`search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"` or
-`"shader"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
+`search_parts` and `get_part` answer each part with `kind` (`"shape"`, `"generator"`, `"material"`,
+`"shader"`, `"scatter"`, `"motion"`, `"behavior"` or `"sound"`) and, for a shader, `shader` (`"material"`, `"aurora"`,
 `"particles"`, `"effect"`, `"water"`, `"surface"`, `"volume"` or legacy `"clouds"`). `search_parts` takes an optional
 `kind` to find only one of them, and the subtype is among the words a `query`
 is matched against (`{query: "water", kind: "shader"}`). Parts from
@@ -1679,7 +1679,21 @@ before have no `shader` and are shapes. `get_part` answers a shader with its
 a material or an aurora looks is seen where a scene that uses it is drawn, in
 the view.
 
-A third `kind` is `"generator"`: a shape made from named inputs, published as
+From Mulmo3D 8.106.0, `get_feature` with name `sound parts` gives a complete
+example of `export define Tap sound { score "…" }`. Encode the JingleScript JSON
+as a quoted string. To list the score, pass `part: {name: "Tap", kind: "sound"}`
+when sharing the scene. Use `search_parts` with `kind: "sound"`, then
+`get_part` with the exact reference to read the definition and example.
+The server validates the score and measures the example geometry. The View
+plays the sound when the user enables audio.
+
+```shapescript
+import "author/tap@1.0" as Click
+sound Click { time 0 }
+cube {}
+```
+
+A generator is a shape made from named inputs, published as
 `export define Building generator { option floors 3 … }` with at least one
 `option`, each default a constant number, a vector of two to four numbers, or
 text (up to 32 of them). `search_parts` takes `kind: "generator"`, and
