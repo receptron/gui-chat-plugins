@@ -55,3 +55,9 @@ For an interactive View regression, build the browser module and run the sibling
 Use `fixtures/ao.shape` for moving contact shadows and colour bounce. The screen-space pass runs before depth of field and bloom. `fixtures/probes.shape` uses a static GI1 grid from `mulmo3d gi` (remove the final irradiance block and bake with `--grid 7 --samples 256`). The browser and Dawn sample the same six directional slabs as WebGL, including the model transform and edge fade. Combined probe and custom compile hooks still require WebGL. The CLI computes the grid locally and playback only samples it.
 
 `fixtures/anisotropy.shape` moves the eye across two brushed finishes. `fixtures/gust.shape` synchronizes tree, grass and scattered material wind. Run the pixel checks with `DAWN_DEPS=/path/to/deps node --test scripts/experimental/indirect-port.test.mjs` after building the CLI.
+
+### 8.67 integration checks
+
+Run `node --import tsx scripts/experimental/verify-webgpu.mjs dist/mulmo3d.mjs NEW_DIRECTORY --compare` with Dawn installed beside the CLI. The test uses 480 × 270 and checks exact 0 → 1 → 0 replay separately for each backend. All 15 cases passed locally on Apple M2 Max.
+
+In the 640 × 360 benchmark the maximum mean absolute RGB difference across the two samples was 0.080 for AO, 0.130 for the probe grid, 0.174 for anisotropy and 1.369 for gusts (scale 0–255). Wind uses a shared analytic field. Custom deformation normals and canopy filtering still differ. No GPU timing guarantee follows from the replay check.
