@@ -154,7 +154,7 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "effect",
-      "8.93+ group particle emitters into one reusable part. Use glow, stars or confetti. Each instance accepts position X Y Z and delay SECONDS on separate lines. Share with part.kind shader, then search_parts with kind shader and query effect.",
+      "8.93+ group particle emitters into one reusable part. Use glow, stars or confetti. Each instance accepts position X Y Z and delay SECONDS on separate lines. From 8.94 add simple static primitives, a volume with position and size, or a point light with position and finite falloff range. Delay shifts particle bursts only. Share with part.kind shader, then search_parts with kind shader and query effect.",
       "複合エフェクト 粒子 火花 パーティクル compound emitters vfx sparks",
       "export define Blast effect {\n particles glow {\n count 40\n life 1\n speed 2\n }\n particles glow {\n count 8\n life 2\n speed .5\n }\n}\neffect Blast { position 0 1 0 }",
     ],

@@ -12,10 +12,17 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [SpiralGalaxy](SpiralGalaxy.shape)   | ![Galaxy](SpiralGalaxy.png)                | 62,000 glow points. Set count to 31,000 to halve the load.                                                         |
 | [Starfall](Starfall.shape)           | ![Staggered bursts](Starfall.png)          | 4,200 points per instance. Two emitters per impact.                                                                |
 | [Whirlpool](Whirlpool.shape)         | ![Local rotation](Whirlpool.png)           | Two streams of 3,600 points, rotating inside a sphere.                                                             |
+| [CampFire](CampFire.shape)           | ![Campfire](CampFire.png)                  | 9,000 particles. The logs and forest belong to the showcase.                                                       |
+| [LightningBolt](LightningBolt.shape) | ![Lightning](LightningBolt.png)            | 7,200 particles. Each 0.34 s pulse starts at burst. Position anchors the foot.                                     |
+| [WaterSplash](WaterSplash.shape)     | ![Water crown](WaterSplash.png)            | 7,200 particles. Align a separate water stamp with the burst at 0.18 s.                                            |
+| [EmberBeacon](EmberBeacon.shape)     | ![Signal lights](EmberBeacon.png)          | Each instance has four primitives, one point light, smoke and 520 sparks.                                          |
 
 ## Published parts
 
 ```shapescript
+import "snakajima/lightning-bolt@1.0" as LightningBolt
+import "snakajima/camp-fire@1.0" as CampFire
+import "snakajima/water-splash@1.0" as WaterSplash
 import "snakajima/energy-shield@1.0" as EnergyShield
 import "snakajima/spark-burst@1.0" as SparkBurst
 import "snakajima/spiral-gate@1.0" as SpiralGate
@@ -36,6 +43,18 @@ effect Starfall {
 ```
 
 Position translates each emitter and its field centre. The floor stays in world space. Delay adds seconds to burst times after beat conversion. Global time in motion expressions stays on the scene clock. Both overrides default to zero. A definition can group glow, stars and confetti. Keep follow, surface references, trails and scene settings outside. Each emitter header and field counts against the 64-line definition budget. Existing scene limits apply across instances.
+
+### Local geometry, light and volume (8.94)
+
+See EmberBeacon for a complete example. Include at least one emitter.
+Use sphere, cube, cone, cylinder or torus with simple transforms, colour, glow,
+opacity, roughness or metallicity. Use a local position triple on a volume
+with explicit size or a point light with finite range (for example, `falloff 2 5`).
+These components stay present for the whole scene. Delay shifts particle
+bursts only. Each component header and field uses the same definition budget.
+Explicit lights count toward the scene light limit. Set the host lighting
+explicitly to avoid relying on the default lights. Geometry can affect camera
+framing, so supply a camera when composing a shot.
 
 ## Place and customize
 

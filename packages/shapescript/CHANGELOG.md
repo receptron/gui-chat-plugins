@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.94.0
+
+Place simple geometry, finite-range point lights and volumes alongside
+particle emitters in a reusable effect. See [EmberBeacon](examples/vfx/EmberBeacon.shape).
+Add lightning, campfire and splash studies to the [gallery](examples/vfx/README.md).
+
 ## 8.93.0
 
 Group particle emitters in reusable [effect parts](examples/vfx/README.md).

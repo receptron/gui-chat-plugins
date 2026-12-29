@@ -3197,7 +3197,72 @@ export class Parser {
         this.skipNewlines();
         node.emitters = [];
         let cost = 0;
-        while (this.isParticlesBlock(this.current())) {
+        node.fixtures = [];
+        while (
+          this.isParticlesBlock(this.current()) ||
+          /^(sphere|cube|cylinder|cone|torus|light|volume)$/.test(
+            String(this.current().value),
+          )
+        ) {
+          if (!this.isParticlesBlock(this.current())) {
+            const at = this.current();
+            if (this.peek().type !== TokenType.LBRACE)
+              throw refuse("Use a literal block inside an effect", at);
+            const child = this.parseStatementLine();
+            if (child?.type === "shape") {
+              const keys = Object.keys(child.properties);
+              if (
+                child.children?.length ||
+                child.points ||
+                keys.some(
+                  (k) =>
+                    ![
+                      "position",
+                      "orientation",
+                      "size",
+                      "color",
+                      "glow",
+                      "roughness",
+                      "metallicity",
+                      "opacity",
+                    ].includes(k),
+                )
+              )
+                throw refuse(
+                  "Use simple static primitives inside an effect",
+                  at,
+                );
+              cost += keys.length + 1;
+            } else if (
+              child?.type === "light" ||
+              (child?.type === "nature" && child.kind === "volume")
+            ) {
+              const names = child.fields.map((f) => f.name);
+              if (
+                !names.includes("position") ||
+                names.length !== new Set(names).size ||
+                child.fields.some((f) => f.key) ||
+                (child.type === "light" &&
+                  (child.unread ||
+                    !names.includes("falloff") ||
+                    names.some(
+                      (k) =>
+                        !["color", "colour", "position", "falloff"].includes(k),
+                    ))) ||
+                (child.type === "nature" && !names.includes("size"))
+              )
+                throw refuse(
+                  "An effect needs a positioned point light with finite falloff range or a positioned volume with size",
+                  at,
+                );
+              cost += names.length + 1;
+            } else throw refuse("Unsupported effect component", at);
+            if (cost > MAX_EFFECT_LINES)
+              throw refuse("Too many effect fields", at);
+            node.fixtures.push(child);
+            this.skipNewlines();
+            continue;
+          }
           const emitter = this.parseParticles();
           if (
             !["glow", "stars", "confetti"].includes(emitter.kind) ||
@@ -3219,9 +3284,10 @@ export class Parser {
           this.expectEndOfStatement();
           this.skipNewlines();
         }
+        node.effectCost = cost;
         if (!node.emitters.length || this.current().type !== TokenType.RBRACE)
           throw refuse(
-            "An effect contains only particles blocks",
+            "An effect requires particles and allows simple primitives, point lights and volumes",
             this.current(),
           );
         this.advance();
@@ -3261,8 +3327,7 @@ export class Parser {
       throw refuse(
         `\`${found.name}\` is a \`${found.shader}\` definition: write \`${found.shader} ${found.name} { … }\`, not \`${word} ${found.name}\``,
       );
-    for (const emitter of found.emitters ?? [])
-      this.expanded += 1 + emitter.lines.length;
+    this.expanded += found.effectCost ?? 0;
     this.expanded += (found.lines ?? found.fields ?? []).length + 1;
     if (this.expanded > MAX_EFFECT_EXPANSION)
       throw refuse(
@@ -9002,6 +9067,8 @@ export class Parser {
         }
         for (const emitter of definition.emitters ?? [])
           nodes.push({ ...emitter, instance });
+        for (const child of definition.fixtures ?? [])
+          nodes.push({ ...child, effectInstance: instance });
         this.expectEndOfStatement();
         continue;
       }

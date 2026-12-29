@@ -1,0 +1,117 @@
+// CampFire. Six curling tongues and a central plume, in a circle .9 across.
+// Place the emitter at the embers. Logs, key light and cinders are showcase scenery.
+export define CampFire particles glow {
+ count 9000
+ life 10
+ seed 932
+ area .112 .07 .104
+ noise .041 4 2
+ motion position (.41*cos(i*2*pi/7)*min(1,i%7)*(1-.49*((time+i*.03867)%1))+.09*sin(8*time-9*((time+i*.03867)%1)+i*2*pi/7)+.13*((time+i*.03867)%1)*sin(6*time-7*((time+i*.03867)%1))+.17*((time+i*.03867)%1)*((time+i*.03867)%1)) (pow(((time+i*.03867)%1),1.85)*(1.43-.34*min(1,i%7)+.24*sin(12*time-6*((time+i*.03867)%1)+i*2*pi/7)+.2*cos(i*1.33))) (.41*sin(i*2*pi/7)*min(1,i%7)*(1-.49*((time+i*.03867)%1))+.083*cos(9*time-6*((time+i*.03867)%1)+i*2*pi/7))
+ scale .026 .119
+ brightness .1 .44
+ fade 0
+ color 1 .08 .002
+ color 1 .18 .001
+ color 1 .11 .001
+}
+camera {
+ position .7 1.25 5
+ target 0 .85 0
+ fov .185
+}
+background .003 .011 .033
+postprocess {
+ tone aces
+ bloom .72
+ threshold .73
+ radius .49
+ samples 4
+ fog .048
+ fogColor .012 .038 .11
+}
+light { color .16 .25 .52 .31 }
+light {
+ position 0 .73 0
+ color 1 .27 .048 2.2
+ falloff 2 3.6
+}
+light {
+ orientation 0 .77 .22
+ color .31 .52 1 .55
+}
+cube {
+ position 0 -.04 0
+ size 36 .08 36
+ color .041 .032 .025
+ noise color .026 .021 .017 scale 12 bump .2
+}
+detail 7
+for i in 0 to 62 {
+ group {
+  position (rnd-.5)*21 0 -3-rnd*11
+  size .67+rnd
+  color .016 .036 .044
+  cylinder {
+   position 0 1 0
+   size .18 2 .18
+  }
+  for j in 0 to 4 {
+   cone {
+    position 0 1+j*.62 0
+    size 1.9-j*.32 1.8-j*.1 1.9-j*.32
+   }
+  }
+ }
+}
+for i in 0 to 17 {
+ group {
+  orientation 0 i/9 0
+  sphere {
+   position 1.03+rnd*.054 .089 0
+   size .38+rnd*.18 .29+rnd*.19 .37+rnd*.1
+   orientation rnd rnd rnd
+   color .12 .097 .084
+   noise color .026 .019 .016 scale 9 bump 1.2
+  }
+ }
+}
+for i in 0 to 6 {
+ group {
+  orientation 0 i*2/7 0
+  color .065 .022 .007
+  noise color .014 .005 .002 scale 12 bump 2
+  tube {
+   sides 9
+   point .89 .12 0 radius .112
+   point .45 .27 .21 radius .125
+   point .06 .38 .34 radius .096
+  }
+ }
+}
+for i in 0 to 84 {
+ define a i*2.4
+ define r .18+.68*rnd
+ sphere {
+  position r*cos(a) .03+rnd*.04 r*sin(a)
+  size .05+rnd*.08 .04+rnd*.04 .04+rnd*.06
+  color .04 .01 .002
+  glow 1+rnd*4 .13+rnd*.34 .006
+ }
+}
+particles CampFire { position 0 .25 0 }
+particles glow {
+ position 0 .44 0
+ emitter disk
+ radius .41
+ rate 110
+ life 2
+ seed 36
+ wind .26 .94 0
+ velocity 0 .63 0
+ speed .48
+ noise .12 1.6 1.3
+ scale .01 .042
+ brightness 1 6
+ color 1 .22 .014
+ fade .88
+}

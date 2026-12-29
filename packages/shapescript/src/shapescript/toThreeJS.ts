@@ -97,6 +97,7 @@ import {
   JingleNode,
   FormationNode,
   ParticlesNode,
+  ParticlesLine,
   DialogueNode,
   PathNode,
   PathCommand,
@@ -2858,9 +2859,36 @@ export class Converter {
     // to keep, and a loop of nothing is the iteration and duration caps' job.
     if (GEOMETRY_NODE_TYPES.has(node.type)) this.chargeNode();
     this.checkDuration();
+    if (
+      (node.type === "light" || node.type === "nature") &&
+      node.effectInstance
+    ) {
+      const instance = node.effectInstance;
+      node = {
+        ...node,
+        fields: node.fields.map((f) =>
+          f.name === "position"
+            ? { ...f, value: this.effectPosition(instance, f.value) }
+            : f,
+        ),
+      };
+    }
     switch (node.type) {
-      case "shape":
-        return this.onSupport(node.properties, () => this.convertShape(node));
+      case "shape": {
+        const shape = node.effectInstance
+          ? {
+              ...node,
+              properties: {
+                ...node.properties,
+                position: this.effectPosition(
+                  node.effectInstance,
+                  node.properties.position,
+                ),
+              },
+            }
+          : node;
+        return this.onSupport(shape.properties, () => this.convertShape(shape));
+      }
       case "csg":
         return this.convertCSG(node);
       case "block":
@@ -3070,7 +3098,14 @@ export class Converter {
         this.handleCamera(node);
         return null;
       case "light":
-        this.handleLight(node);
+        if (node.effectInstance) {
+          const before = this.lights.length;
+          this.handleLight(node);
+          if (this.lights.length === before || !this.lights[before]?.range)
+            throw Error(
+              "Effect light needs a finite range and an available light slot",
+            );
+        } else this.handleLight(node);
         return null;
       case "jingle":
         this.handleJingle(node);
@@ -5830,6 +5865,57 @@ export class Converter {
     { offset: number[]; delay: number }
   >();
 
+  private effectSettings(instance: ParticlesLine[]) {
+    let settings = this.compoundSettings.get(instance);
+    if (!settings) {
+      settings = { offset: [0, 0, 0], delay: 0 };
+      for (const line of instance) {
+        const values = line.values.flatMap((v) =>
+          this.evaluator.evaluate(v),
+        ) as number[];
+        const shift = line.name === "position";
+        if (
+          values.length !== (shift ? 3 : 1) ||
+          values.some(
+            (v) =>
+              !Number.isFinite(v) ||
+              (shift ? Math.abs(v) > 10000 : v < 0 || v > 100000),
+          )
+        )
+          throw Error("invalid effect " + line.name + " at line " + line.line);
+        if (shift) settings.offset = values;
+        else settings.delay = values[0] ?? 0;
+      }
+      this.compoundSettings.set(instance, settings);
+    }
+    const offset = settings.offset;
+    const translate = (v: number, i: number) => {
+      const result = v + (offset[i] ?? 0);
+      if (Math.abs(result) > 10000)
+        throw Error("translated position exceeds 10000");
+      return result;
+    };
+    return { delay: settings.delay, translate };
+  }
+
+  private effectPosition(
+    instance: ParticlesLine[],
+    position?: Expression | [number, number, number],
+  ): Expression {
+    const { translate } = this.effectSettings(instance);
+    const xyz = Array.isArray(position)
+      ? position
+      : position
+        ? this.fieldNumbers("position", position, 3)
+        : [0, 0, 0];
+    if (xyz.length !== 3)
+      throw Error("An effect component needs position X Y Z");
+    return {
+      type: "tuple",
+      elements: xyz.map((v, i) => ({ type: "number", value: translate(v, i) })),
+    };
+  }
+
   /** A `particles` block, its numbers read where it is written: what it
    *  does not say is its kind's (`PARTICLE_DEFAULTS`). Its bursts are put in
    *  seconds at the end (`finishParticles`). */
@@ -6057,38 +6143,9 @@ export class Converter {
     if (bursts.length === 0) bursts.push({ time: 0, line: node.line ?? 0 });
     let delay = 0;
     if (node.instance) {
-      let settings = this.compoundSettings.get(node.instance);
-      if (!settings) {
-        settings = { offset: [0, 0, 0], delay: 0 };
-        for (const line of node.instance) {
-          const values = line.values.flatMap((v) =>
-            this.evaluator.evaluate(v),
-          ) as number[];
-          const shift = line.name === "position";
-          if (
-            values.length !== (shift ? 3 : 1) ||
-            values.some(
-              (v) =>
-                !Number.isFinite(v) ||
-                (shift ? Math.abs(v) > 10000 : v < 0 || v > 100000),
-            )
-          )
-            throw refuse(
-              "invalid effect " + line.name + " at line " + line.line,
-            );
-          if (shift) settings.offset = values;
-          else settings.delay = values[0] ?? 0;
-        }
-        this.compoundSettings.set(node.instance, settings);
-      }
+      const settings = this.effectSettings(node.instance);
       delay = settings.delay;
-      const offset = settings.offset;
-      const translate = (v: number, i: number) => {
-        const result = v + (offset[i] ?? 0);
-        if (Math.abs(result) > 10000)
-          throw refuse("translated position exceeds 10000");
-        return result;
-      };
+      const translate = settings.translate;
       draft.position = draft.position.map(
         translate,
       ) as ParticlesDraft["position"];

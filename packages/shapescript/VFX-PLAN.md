@@ -2,6 +2,13 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.94.0 development
+
+Nine public parts now include lightning, flame and splash. Pinned imports passed on 8.91.
+EmberBeacon combines particles with local geometry, point lighting and volume.
+These additions follow the instance position and remain visible throughout the shot.
+A common active interval, impacts and timed transitions are still pending.
+
 ## Status in 8.93.0 development
 
 The [gallery](examples/vfx/README.md) contains six released presets and two compound examples. All six pinned versions were read back from the catalog. Compound publication was tested with a local database. Wait for production support before sharing Starfall or Whirlpool. The field is an analytic horizontal warp around a 3D centre. Hydrodynamics and collision response remain future work.

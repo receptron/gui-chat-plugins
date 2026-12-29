@@ -73,3 +73,84 @@ it("bounds expansion and rejects external or unrelated effect content", () => {
   );
   assert.throws(() => buildScene(burst + "effect Burst {}\n".repeat(33)), /64/);
 });
+
+const beacon = `define Beacon effect {
+ particles glow { count 1 }
+ sphere { position 0 1 0 }
+ light {
+  position 0 2 0
+  falloff 2 5
+  color 1 .3 .1 3
+ }
+ volume {
+  type smoke
+  size 2 3 2
+  position 0 3 0
+ }
+}
+`;
+it("places static geometry, illumination and smoke relative to each particle effect", () => {
+  const root = buildScene(
+    beacon +
+      `effect Beacon { position -2 0 0 }
+effect Beacon {
+ position 2 0 1
+ delay .5
+}`,
+  );
+  try {
+    const info = sceneInfoOf(root);
+    assert.deepEqual(
+      info?.volumes?.map((v) => v.position),
+      [
+        [-2, 3, 0],
+        [2, 3, 1],
+      ],
+    );
+    assert.deepEqual(
+      info?.lights?.map((v) => v.position),
+      [
+        { x: -2, y: 2, z: 0 },
+        { x: 2, y: 2, z: 1 },
+      ],
+    );
+    assert.deepEqual(
+      info?.particles?.map((v) => v.bursts),
+      [[0], [0.5]],
+    );
+    const centres: number[][] = [];
+    root.traverse((c) => {
+      if (c instanceof THREE.Mesh)
+        centres.push(c.getWorldPosition(new THREE.Vector3()).toArray());
+    });
+    assert.deepEqual(centres, [
+      [-2, 1, 0],
+      [2, 1, 1],
+    ]);
+  } finally {
+    disposeObject3D(root);
+  }
+});
+it("keeps compound lights local and rejects unrelated content and out of range placement", () => {
+  for (const bad of [
+    "light { color 1 }",
+    "light { position 0 1 0\n falloff 2 }",
+    "volume { size 1 1 1 }",
+    'sphere { texture "texture.png" }',
+    "camera {}",
+  ]) {
+    assert.throws(
+      () =>
+        buildScene(
+          "define Bad effect { particles glow {}\n" +
+            bad +
+            "\n}\neffect Bad {}",
+        ),
+      bad,
+    );
+  }
+  assert.throws(
+    () => buildScene(beacon + "effect Beacon { position 0 9999 0 }"),
+    /translated/,
+  );
+});
