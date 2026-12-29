@@ -88,6 +88,8 @@ export interface PoseTrack {
   position?: PoseChannel;
   orientation?: PoseChannel;
   size?: PoseChannel;
+  /** One held value per key, independent of transform easing. */
+  visibility?: PoseChannel;
   /** In place of `orientation`: for a `ball`, at the same times as its
    *  `position`; for a bone an `ik` turns, the only thing keyed. */
   turn?: PoseTurn;
@@ -329,7 +331,7 @@ class Pose implements ModelAnimation {
   ) {
     let duration = 0;
     for (const track of tracks)
-      for (const name of [...CHANNELS, "turn"] as const) {
+      for (const name of [...CHANNELS, "turn", "visibility"] as const) {
         const times = track[name]?.times;
         if (times) duration = Math.max(duration, times[times.length - 1] ?? 0);
       }
@@ -390,6 +392,10 @@ class Pose implements ModelAnimation {
     hints: [number, number, number],
   ): void {
     const { target, frame } = track;
+    if (track.visibility) {
+      const { times, values } = track.visibility;
+      target.visible = values[keyAt(times, time, 0)] === 1;
+    }
     readTrack(track, time, hints);
     if (frame) {
       // As the converter places any shape: its own placement, then the frame

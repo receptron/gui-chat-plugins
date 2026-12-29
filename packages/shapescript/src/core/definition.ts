@@ -465,7 +465,8 @@ A bare path draws as a LINE (stroke), as upstream; use fill / extrude / lathe / 
       }
   }
 - animate (not upstream's: a group that moves. Each key line gives a time in seconds and what the block's
-  position, orientation (roll yaw pitch, half-turns) or size is then; between keys it moves evenly, or with
+  position, orientation (roll yaw pitch, half-turns) or size is then; between keys it moves evenly.
+  visible 0 or visible 1 immediately after the key time hides or shows the group until the next visibility key.
   ease smooth eases out of one and into the next (ease hold stays at each until the next). The block's shapes are built about its
   own origin, the point it turns about: translate to a joint, then open the block. An animate inside another
   is carried by it — an arm, then a forearm. The model stands as at time 0 wherever it is not played and no time is asked for

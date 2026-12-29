@@ -3368,7 +3368,9 @@ clamped history on consecutive WebGL live frames. From 8.72 gradual camera
 motion and zoom reproject history using depth. Two extra half-float targets
 with depth are needed. Large camera changes, resize, seek, pause, loop or
 a gap above 150 ms invalidate history. Independently moving surfaces have
-no velocity vectors and may still leave trails. Motion blur, stills and CLI movie
+no velocity vectors and may still leave trails. With 4× MSAA during camera
+motion, 8.73 skips subpixel jitter and reduces history at high-contrast edges.
+Run `node scripts/verify-temporal.mjs comparison.html` for the foliage test. Motion blur, stills and CLI movie
 frames do not accumulate history. For supersampling, render at twice the
 width and height and downsample the result.
 
@@ -3608,7 +3610,12 @@ animate {
 }
 ```
 
-- **A key** is `key t` and one or more of `position x y z`, `orientation roll yaw pitch`
+- **Visibility (8.73+)** Put `visible 0` (hidden) or `visible 1` (shown)
+  immediately after the key time, optionally followed by transforms. The
+  first value applies from the start. Each value holds until the next
+  visibility key regardless of easing. This affects rendering only. Exported
+  transform clips omit visibility.
+- **Transform keys** use `key t` and one or more of `position x y z`, `orientation roll yaw pitch`
   (half-turns) and `size s` or `size x y z` (above 0), each with one to three numbers as on a
   shape. Times are seconds from 0, each later than the key before; a block takes up to 1024. The
   keys are read first, in the scope the block is written in.

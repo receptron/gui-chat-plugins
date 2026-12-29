@@ -130,9 +130,9 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "key",
-      "Timed transform",
-      "キー",
-      "animate {\nkey 0 position 0 0 0\nkey 2 position 1 0 0\nsphere\n}",
+      "Timed transform. In animate (8.73+) put visible 0 or visible 1 immediately after the time to hide or show the group. Each value holds until the next visibility key.",
+      "キー 表示 非表示 visibility",
+      "animate {\nkey 0 visible 0 position 0 0 0\nkey 1 visible 1\nkey 2 position 1 0 0\nsphere\n}",
     ],
     [
       "motion",

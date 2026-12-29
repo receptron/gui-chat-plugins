@@ -85,7 +85,12 @@ node dist/mulmo3d.mjs render hit.shape --times 0,.5,2.958333,.5 --evidence -o wa
 
 The sample camera and lighting come from the adjacent fracture.shape.
 Each integer piece ID names one animated mesh. XYZ maps to X,Z,−Y.
-Missing poses use a tiny scale (1e-9). Euler interpolation between sampled
+From 8.73, `animate` accepts `key 0 visible 0` and `key 1 visible 1 position 0 2 0`.
+Write visibility immediately after the key time. The first value also
+applies before its key. Each value holds until the next visibility key,
+independently of transform easing. Hidden groups keep their identity and
+scale. This controls drawing only. Exported transform clips do not encode
+visibility. Missing fracture poses use these visibility keys. Euler interpolation between sampled
 poses can differ from simulation. The converter accepts up to 512 ticks,
 100,000 body samples and 16 MiB of mesh data before Base64. The resulting
 script can exceed sharing limits. Run it locally. No native solver runs

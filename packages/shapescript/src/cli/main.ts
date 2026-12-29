@@ -1525,7 +1525,7 @@ export async function run(
       return 0;
     }
     if (
-      word === "tile-movie" &&
+      (word === "tile-movie" || word === "tile-shot") &&
       !argv.includes("--help") &&
       !argv.includes("-h")
     ) {
