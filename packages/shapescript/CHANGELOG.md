@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.93.0
+
+Group particle emitters in reusable [effect parts](examples/vfx/README.md).
+Place and delay each instance independently. Add a localized forceField
+to solid and luminous particles on WebGL and WebGPU.
+
 ## 8.92.0
 
 Add per-instance [motion delays](docs/rules.md), WebGPU CLI benchmark

@@ -1,0 +1,27 @@
+// Two paired ascending streams. The funnel axis is +Y, base at the origin.
+export define EnergyTornado particles glow {
+ count 8000
+ life 4
+ seed 341
+ area .085 .09 .085
+ scale .016 .083
+ brightness .5 1.65
+ color .005 .15 .95
+ color .011 .74 .93
+ color .34 .054 .91
+ motion position (.12+1.38*pow(((i*.0005+time*.25)%1) 3)+.059*sin(i*1.78)+.047*sin(i*.015))*cos(i*.014137167+time*pi*4)+.18*sin(2*pi*(i*.0005+time*.25)) 3.65*((i*.0005+time*.25)%1) (.12+1.38*pow(((i*.0005+time*.25)%1) 3)+.059*sin(i*1.78)+.047*sin(i*.015))*sin(i*.014137167+time*pi*4)
+}
+background .001 .003 .012
+camera {
+ position 2 3.72 7.2
+ target 0 1.86 0
+ fov .19
+}
+postprocess {
+ tone aces
+ bloom .79
+ threshold .47
+ radius .54
+ samples 4
+}
+particles EnergyTornado {}

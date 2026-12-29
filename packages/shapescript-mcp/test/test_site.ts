@@ -4616,6 +4616,100 @@ for (const { shader, name, block, usage, override, written } of EFFECTS)
     assert.equal(builtOf(moved), linked(second, next));
   });
 
+it("publishes compound effects as shaders and preserves both emitters in a pinned import", async () => {
+  const alice = await member();
+  const me = callsAs(alice);
+  const bob = callsAs(await member(BOB, alice.db));
+  const block = `effect {
+ particles glow {
+  count 40
+  life 1
+  speed 2
+ }
+ particles glow {
+  count 8
+  life 2
+  speed .5
+ }
+}`;
+  const script = effectScene("Blast", block, "{}");
+  const shown = fine(await me(PRESENT_TOOL, { title: "Blast", script }));
+  const offered = shown._meta?.shape as { publish: Record<string, unknown> };
+  assert.deepEqual(offered.publish.shaderTypes, { Blast: "effect" });
+  const publish = (source: string, update?: string) =>
+    me(SHARE_TOOL, {
+      title: "Blast",
+      script: source,
+      acceptLicense: true,
+      part: { name: "Blast", kind: "shader" },
+      ...(update ? { update } : { fresh: true }),
+    });
+  const first = fine(await publish(script));
+  const ref = "Alice_3D/blast@1.0";
+  assert.equal(first.structuredContent?.partRef, ref);
+  const matches = await partsIn(alice.env, { kind: "shader", query: "effect" });
+  assert.deepEqual(
+    matches.map((p) => p.ref),
+    [ref],
+  );
+  const detail = fine(await bob("get_part", { ref })).structuredContent;
+  assert.equal(detail?.definition, block);
+  assert.equal(detail?.shader, "effect");
+  assert.match(String(detail?.requires), /8\.93\.0/);
+  const checked = fine(
+    await bob(CHECK_TOOL, { script: String(detail?.usage) + "\n" + FLOOR }),
+  );
+  assert.equal(checked.structuredContent?.ok, true, wordsOf(checked));
+  const newer = fine(
+    await publish(
+      script.replace("count 40", "count 30"),
+      String(first.structuredContent?.id),
+    ),
+  );
+  assert.equal(newer.structuredContent?.partRef, "Alice_3D/blast@2.0");
+  const uses = `effect Pop { position 1 2 3 }
+effect Pop {
+ position -1 1 0
+ delay .5
+}
+${FLOOR}`;
+  const source = `import "${ref}" as Pop\n${uses}`;
+  const scene = fine(
+    await bob(PRESENT_TOOL, { title: "Two bursts", script: source }),
+  );
+  assert.deepEqual(
+    drawn(builtOf(scene)),
+    drawn(`export define Pop ${block}\n${uses}`),
+  );
+  const saved = fine(
+    await sharingAs(bob)("", undefined, {
+      script: undefined,
+      draft: scene.structuredContent?.draft,
+    }),
+  );
+  const page = await pageOf(alice.env, saved);
+  assert.deepEqual([page.source, page.script], [source, builtOf(scene)]);
+  for (const wrong of [
+    source.replace("@1.0", "@9.0"),
+    source.replace("effect Pop", "particles Pop"),
+  ]) {
+    const rejected = await bob(CHECK_TOOL, { script: wrong });
+    assert.notEqual(rejected.structuredContent?.ok, true, wrong);
+  }
+  for (const line of [
+    "camera { position 0 0 1 }",
+    "define x 2",
+    'import "Alice_3D/blast@1.0" as Child',
+    "light { color 1 }",
+  ]) {
+    const rejected = await publish(
+      script.replace("effect {", "effect {\n " + line),
+      String(first.structuredContent?.id),
+    );
+    assert.equal(rejected.isError, true, wordsOf(rejected));
+  }
+});
+
 it("publishes volumetric clouds and rejects unsafe density functions in standalone parts", async () => {
   const alice = await member();
   const me = callsAs(alice);

@@ -1,0 +1,31 @@
+// SpiralGalaxy. Three trailing arms rotate about Y. Vary seed for new dust,
+// vortex for angular speed and count for a sparser population.
+export define SpiralGalaxy particles glow {
+ count 62000
+ life 20
+ seed 349
+ area .16 .11 .16
+ vortex .314159265
+ scale .003 .052
+ brightness .06 .98
+ motion position ((i%4001)*.00067+pow((i%4001)/4001,9)*.67)*cos((i%3)*2*pi/3+6.8*sqrt((i%4001)/4001)+sin(i*2.197)*(.11+.93*pow(abs(sin(i*1.249)),16))+.13*sin(i*1.373)+.042*cos((i%4001)*.024)) (.21*sin(i*1.735)*exp(-(i%4001)*.003)+.024*sin(i*1.978)) ((i%4001)*.00067+pow((i%4001)/4001,9)*.67)*sin((i%3)*2*pi/3+6.8*sqrt((i%4001)/4001)+sin(i*2.197)*(.11+.93*pow(abs(sin(i*1.249)),16))+.13*sin(i*1.373)+.042*cos((i%4001)*.024))
+ color .055 .34 1
+ color .27 .52 1
+ color .23 .12 1
+ color 1 .35 .08
+ color .73 .19 .39
+}
+background .001 .001 .009
+camera {
+ position -2 4.4 6.4
+ target 0 0 0
+ fov .257
+}
+postprocess {
+ tone aces
+ bloom 1.39
+ threshold .29
+ radius .62
+ samples 4
+}
+particles SpiralGalaxy {}

@@ -575,6 +575,7 @@ export interface DefineNode {
   shader?:
     | "material"
     | "aurora"
+    | "effect"
     | "particles"
     | "water"
     | "surface"
@@ -587,6 +588,7 @@ export interface DefineNode {
    *  each `particles Spray { … }` that names it. It draws nothing itself. */
   kind?: string;
   lines?: ParticlesLine[];
+  emitters?: ParticlesNode[];
   /** `export define Tower generator { option … }`: a block like any other,
    *  said to be made from its options (its named inputs, at least one). It is
    *  called as a block is, and is imported as one (`part define Tower { … }`). */
@@ -775,6 +777,8 @@ export interface DialogueLineNode {
 /** `particles confetti { … }` or `particles stars { … }`: bursts on the
  *  model's timeline, drawn beside it. It makes no geometry. */
 export interface ParticlesNode {
+  /** Shared by the emitters of one compound invocation. */
+  instance?: ParticlesLine[];
   type: "particles";
   line?: number;
   kind: string;

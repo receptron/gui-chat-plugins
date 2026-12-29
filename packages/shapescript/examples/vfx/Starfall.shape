@@ -1,0 +1,50 @@
+// Starfall. One impact combines a luminous expanding ring and falling sparks.
+export define Starfall effect {
+ particles glow {
+  seed 53
+  count 2400
+  life 1.48
+  area .06 .06 .06
+  scale .018 .063
+  brightness .5 2
+  fade 1
+  motion position (1-exp(-3*age))*1.6*cos(i*2.4) (1-exp(-3*age))*1.6*sin(i*2.4) .16*sin(i*6.1)
+  color .024 .36 1
+  color .04 .86 1
+ }
+ particles glow {
+  seed 863
+  burst .06
+  count 1800
+  area .045 .045 .045
+  life 1.7
+  gravity 3
+  velocity 0 1 0
+  scale .012 .04
+  brightness 1 3
+  fade .8
+  motion position age*(1.1+2.3*abs(sin(floor(i/16))))*(1-.02*(i%16))*cos(floor(i/16)*2.4) age*(1.1+2.3*abs(sin(floor(i/16))))*(1-.02*(i%16))*sin(floor(i/16)*2.4) age*sin(i*.1)
+  color 1 .26 .025
+  color 1 .68 .18
+ }
+}
+background .002 .004 .015
+camera {
+ position 0 .2 9
+ target 0 0 0
+ fov .19
+}
+postprocess {
+ tone aces
+ bloom .82
+ threshold .6
+ radius .48
+ samples 4
+}
+effect Starfall {
+ position -2 .35 0
+}
+effect Starfall {
+ position 1.9 -.32 0
+ delay .24
+}

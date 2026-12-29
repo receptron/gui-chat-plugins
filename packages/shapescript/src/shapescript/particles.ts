@@ -383,6 +383,23 @@ function standBlock(drawn: Drawn, time: number, duration: number): void {
       }
       if (landed) POSITION.y = floor + 0.002 + 0.0004 * (n % 5);
     }
+    // World-space horizontal pull and twist, as in glow.ts and particle-port.mjs.
+    // Do not change the flight height or the precomputed landing time.
+    const field = draft.forceField;
+    if (field) {
+      const x = POSITION.x - field.x,
+        y = POSITION.y - field.y,
+        z = POSITION.z - field.z;
+      const w = 1 - (x * x + y * y + z * z) / (field.radius * field.radius);
+      if (w > 0) {
+        const t = Math.min(age, lands);
+        const a = field.spin * t * w * w;
+        const q = field.pull * t;
+        const gain = 1 - (w * w * q) / (1 + Math.abs(q));
+        POSITION.x += gain * (Math.cos(a) * x - Math.sin(a) * z) - x;
+        POSITION.z += gain * (Math.sin(a) * x + Math.cos(a) * z) - z;
+      }
+    }
     // In over a moment, and out over the last part of its life.
     const fade = stars ? 0.3 : 0.15;
     size *= Math.min(1, age / 0.08) * Math.min(1, (life - age) / (fade * life));

@@ -1,0 +1,67 @@
+# Reusable visual effects
+
+Each file contains one self-contained export and a small showcase. Paste the export into your scene, then use its name as below. When working with a published version, import the exact reference returned by the catalog and use its alias. The public examples below are CC BY 4.0 by snakajima.
+
+| Source                               | Preview                                    | Controls and cost per use                                                                                          |
+| ------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| [EnergyShield](EnergyShield.shape)   | ![Cyan hexagonal shield](EnergyShield.png) | One transparent mesh. The showcase sphere has 18,240 triangles. The material adds a pulsing hex grid and emission. |
+| [SparkBurst](SparkBurst.shape)       | ![Amber and blue sparks](SparkBurst.png)   | 3,240 glow points per burst, grouped into 180 streaks. The second instance overrides burst time, palette and seed. |
+| [SpiralGate](SpiralGate.shape)       | ![Three spiral arms](SpiralGate.png)       | 4,800 glow points in three arms. Four seconds per turn.                                                            |
+| [EnergyTornado](EnergyTornado.shape) | ![Twin streams](EnergyTornado.png)         | 8,000 glow points. One 4 s loop.                                                                                   |
+| [Fireflies](Fireflies.shape)         | ![Fireflies over a lagoon](Fireflies.png)  | 190 lights. Only the flying lights belong to the part.                                                             |
+| [SpiralGalaxy](SpiralGalaxy.shape)   | ![Galaxy](SpiralGalaxy.png)                | 62,000 glow points. Set count to 31,000 to halve the load.                                                         |
+| [Starfall](Starfall.shape)           | ![Staggered bursts](Starfall.png)          | 4,200 points per instance. Two emitters per impact.                                                                |
+| [Whirlpool](Whirlpool.shape)         | ![Local rotation](Whirlpool.png)           | Two streams of 3,600 points, rotating inside a sphere.                                                             |
+
+## Published parts
+
+```shapescript
+import "snakajima/energy-shield@1.0" as EnergyShield
+import "snakajima/spark-burst@1.0" as SparkBurst
+import "snakajima/spiral-gate@1.0" as SpiralGate
+import "snakajima/energy-tornado@1.0" as EnergyTornado
+import "snakajima/fireflies@1.0" as Fireflies
+import "snakajima/spiral-galaxy@1.0" as SpiralGalaxy
+```
+
+## Compound effects (8.93)
+
+Copy the export from Starfall or Whirlpool. Each call at the scene root creates all its emitters.
+
+```shapescript
+effect Starfall {
+ position -2 1 0
+ delay .25
+}
+```
+
+Position translates each emitter and its field centre. The floor stays in world space. Delay adds seconds to burst times after beat conversion. Global time in motion expressions stays on the scene clock. Both overrides default to zero. A definition can group glow, stars and confetti. Keep follow, surface references, trails and scene settings outside. Each emitter header and field counts against the 64-line definition budget. Existing scene limits apply across instances.
+
+## Place and customize
+
+```shapescript
+sphere {
+ size 2.85
+ material EnergyShield
+ params 4 .045 .5 3
+}
+particles SparkBurst {
+ position 2 1 0
+ burst .8
+ count 1080
+}
+particles SpiralGate {
+ position -2 1 0
+ count 2400
+}
+```
+
+- Shield parameters give hex density per local unit, positive edge width in cell units, vertical scan cycles per second and emission gain. The pattern is projected for a front view along Z. The rim uses the local Z normal. The effect is decorative and does not block other objects. Give the scene a timeline for the scan to move.
+- Particle positions are world coordinates. Each burst starts at its declared scene time in seconds. A spark streak occupies 18 consecutive points. The gate lies roughly in XY with a little depth in Z. Reduce its count in multiples of 2,400 to preserve whole arms. Keep at least one full set.
+- Glow size, brightness and bloom depend on the camera and the host scene. The preview camera, background and postprocessing stay outside each export.
+
+Recreate a preview from the package directory with a built CLI and Chromium.
+
+```sh
+node dist/mulmo3d.mjs render examples/vfx/SparkBurst.shape --backend webgl --time .51 --width 720 --height 405 -o sparks-preview.png
+```
