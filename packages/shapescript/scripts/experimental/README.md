@@ -76,3 +76,17 @@ The dependencies include pngjs and webgpu. The Japanese overlay test uses the fo
 
 - Try `WIND_SHELTER=1` with dawn.mjs and fixtures/windbreak.shape. The stage option is windShelter. Up to eight static objects named windbreak supply ground-based world bounds at load. This reduces gusts at roots, along +X for trees and grass and along the horizontal wind direction for scatter. It does not simulate moving obstacles or fluid flow.
 - Try `RIPPLE_PORT=1` with dawn.mjs or the Node WebGPU CLI and fixtures/puddles.shape. For browser experiments set it when building the module. This changes the slope response to surface drops only. Water rain is separate. The stripe comparison measures a change in reflection, with no established preference in natural scenes. Both experiments default off.
+
+### Verify local physics replay
+
+From packages/shapescript, after building the CLI and its WebGPU sidecar, run
+
+```sh
+node scripts/experimental/verify-physics.mjs dist/mulmo3d.mjs /tmp/replay-check
+```
+
+Use a new output directory. The default runs Chromium WebGL and Node WebGPU.
+Append `webgl` or `webgpu` to run just one backend. The script bakes the
+delayed domino fixture locally, compares PNG bytes for the JSON take, full cache
+and partial cache within each backend, and checks that partial mode reads fewer
+bytes. It retains inputs, frames, results.json and a self-contained index.html.
