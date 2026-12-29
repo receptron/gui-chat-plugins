@@ -22,6 +22,7 @@ import { runWorld } from "./world";
 //
 // Built by scripts/build-cli.mjs into the one file dist/mulmo3d.mjs.
 
+import { frameEvidence } from "./frameEvidence";
 import { runField } from "./field";
 import { reframe } from "./reframe";
 import { production } from "./production";
@@ -548,6 +549,7 @@ async function bakePhysics(
       version: 1,
       engine,
       ballDensityKgPerM3: density,
+      waterFlow: options.waterFlow,
       preview: options.preview,
       units: { length: "m", time: "s", up: "Y", rotation: "xyzw" },
       fps: options.fps,
@@ -586,6 +588,7 @@ async function bakePhysics(
     times,
     swell,
     density,
+    options.waterFlow,
   );
   const physicsBake = encodePhysicsBake(input, paths, options.fps);
   const bytes = new TextEncoder().encode(physicsBake);
@@ -663,6 +666,7 @@ async function render(
     const { png, depth } = await viewsOf(views).pass(time, pass, depthRange);
     return { png, note: depth ? `\tdepth ${depth[0]}..${depth[1]}` : "" };
   };
+  const compareEvidence = frameEvidence();
   const sidecar = (file: string) => file.slice(0, -4) + ".json";
   const preflight = async (file: string, label: string) => {
     await refuseExisting(file, label);
@@ -680,11 +684,14 @@ async function render(
       : undefined;
     await writeNew(file, label, png);
     if (inspection) {
+      const image = path.basename(label);
+      const pngSha256 = createHash("sha256").update(png).digest("hex");
       const record = {
         version: 1,
-        image: path.basename(label),
+        image,
         requestedTime: time,
-        pngSha256: createHash("sha256").update(png).digest("hex"),
+        pngSha256,
+        ...compareEvidence(inspection, time, image, pngSha256),
         ...inspection,
       };
       await writeNew(

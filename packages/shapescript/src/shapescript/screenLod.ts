@@ -42,6 +42,23 @@ export class ScreenLOD extends THREE.LOD {
       choice = i;
     }
     this.selected = choice;
+    if (this instanceof LeafLOD) {
+      const current = this.levels[choice]?.object;
+      const next = this.levels[choice + 1];
+      if (
+        next &&
+        current instanceof THREE.Mesh &&
+        current.morphTargetInfluences
+      ) {
+        // A full eighth of projected width leads into each switch.
+        const ratio = (pixels * (this.levels[1]?.distance ?? 0)) / threshold;
+        current.morphTargetInfluences[0] = THREE.MathUtils.smoothstep(
+          9 - choice - 8 * ratio,
+          0,
+          1,
+        );
+      }
+    }
     for (const [i, level] of this.levels.entries())
       level.object.visible = i === choice;
   }

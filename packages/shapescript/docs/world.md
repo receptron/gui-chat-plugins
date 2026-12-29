@@ -11,7 +11,13 @@ The map is a rectangle of 2–96 cells per side. Rows run south (+Z), columns ea
 
 Set cell spacing in metres (3–10), step limit (0–1), and rise per row toward the north (−1 to 1). Optionally supply heights as a row-major flat list, one value per cell in metres (±1000), overriding rise. If no route exists, the CLI identifies a reachable cell close to the goal. Saved location, direction and felled IDs are checked against the exact layout and generator version. Use new output filenames.
 
-This is a grid simulation and schematic Three.js viewer. It uses cell occupancy and height differences. It does not infer collision hulls from arbitrary imported meshes, model a continuous walker, or stream tiles.
+This is a grid simulation and schematic Three.js viewer. It uses cell occupancy and height differences. It does not infer collision hulls from arbitrary imported meshes or model a continuous walker.
+
+## Local tile streaming
+
+For grids spanning more than 130 m along either axis, the offline viewer builds the scenery in 12 × 12 cell tiles. Moving to a new cell loads tiles within 110 m and releases their instance buffers beyond 130 m. The 20 m overlap keeps tiles resident while crossing back and forth near the boundary. Placed buildings use the same thresholds measured from their individual footprints. Smaller grids keep their full shadowed scenery.
+
+The HTML still embeds the complete layout. Navigation, collision geometry, tree IDs, cuts, and the minimap stay available across the entire grid. Walking back to a released tile or reopening a save rebuilds the scenery with the same trees removed. This reduces resident rendering work on large maps. It does not shrink the file, fetch external data, or change the 96 × 96 limit.
 
 ## Resume after regenerating a map
 

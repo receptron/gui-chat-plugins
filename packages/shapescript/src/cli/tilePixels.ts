@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 interface Evidence {
+  occlusionSample?: { frontId: string; x: number; y: number };
   pixels: number;
   boundsPx: [number, number, number, number] | null;
   visibility: "visible" | "occluded" | "inconclusive";
@@ -26,7 +27,8 @@ export function tilePixels(
     roots.size > 0xffffff
   )
     return result;
-  const entries: { root: THREE.Object3D; sample: Evidence }[] = [];
+  const entries: { name: string; root: THREE.Object3D; sample: Evidence }[] =
+    [];
   const target = new THREE.WebGLRenderTarget(width, height);
   const buffer = new Uint8Array(width * height * 4);
   const oldTarget = renderer.getRenderTarget(),
@@ -34,6 +36,13 @@ export function tilePixels(
   const saved = new Map<THREE.Mesh, THREE.Mesh["material"]>();
   const materials: THREE.MeshBasicMaterial[] = [];
   const hidden: THREE.Object3D[] = [];
+  // A compact ID per pixel avoids retaining another RGBA target for the peel.
+  const owners =
+    roots.size <= 255
+      ? new Uint8Array(width * height)
+      : roots.size <= 65535
+        ? new Uint16Array(width * height)
+        : new Uint32Array(width * height);
   const read = (peel: boolean) => {
     renderer.render(scene, camera);
     renderer.readRenderTargetPixels(target, 0, 0, width, height, buffer);
@@ -46,9 +55,20 @@ export function tilePixels(
       const s = entries[code - 1]?.sample;
       if (!s) continue;
       if (peel) {
-        if (!s.pixels) s.visibility = "occluded";
+        if (!s.pixels && !s.occlusionSample) {
+          const front = entries[Number(owners[i / 4]) - 1];
+          if (front) {
+            s.visibility = "occluded";
+            s.occlusionSample = {
+              frontId: front.name,
+              x: (i / 4) % width,
+              y: height - 1 - Math.floor(i / 4 / width),
+            };
+          }
+        }
         continue;
       }
+      owners[i / 4] = code;
       const x = (i / 4) % width,
         y = height - 1 - Math.floor(i / 4 / width);
       s.pixels++;
@@ -71,7 +91,7 @@ export function tilePixels(
         visibility: "inconclusive",
       };
       result.set(name, sample);
-      const id = entries.push({ root, sample });
+      const id = entries.push({ name, root, sample });
       const sides = new Map<THREE.Side, THREE.MeshBasicMaterial>();
       const flat = (m: THREE.Material) => {
         if (!m.visible) return m;

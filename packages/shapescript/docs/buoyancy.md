@@ -21,7 +21,7 @@ Use stationary horizontal sheets, downward gravity and mostly upright boxes.
 The vertical columns approximate displacement under small tilts. The analytic
 surface can differ slightly from the tessellated mesh. Probes outside the
 sheet provide no lift. GPU wave fields, masked puddles, shader ripples,
-currents, capsizing and feedback into the water are outside this model.
+capsizing and feedback into the water are outside this model.
 
 ## Floating balls
 
@@ -55,6 +55,30 @@ The solver samples the water level at each ball's centre and uses the
 submerged spherical cap for lift, so waves much shorter than the diameter
 can give inaccurate results. Vertical drag and lift act through the centre.
 Use `--json` to record `ballDensityKgPerM3` and rebake after a density change.
+
+## Currents and vortices
+
+From 8.84, add a steady world-space flow to a local buoyancy bake.
+
+```sh
+node dist/mulmo3d.mjs bake-physics buoy.shape --engine buoyancy --current .12,-.04 --vortex 1,0,1,.45 --json -o drift.physics
+```
+
+- `--current VX,VZ` sets horizontal water velocity in m/s, up to 50 m/s.
+- `--vortex X,Z,R,V` centres a swirl at X,Z in metres. Its tangential
+  speed is zero at the centre, peaks at radius R and decays outside.
+  Positive V pushes a body on the +X side toward +Z. Negate V to reverse
+  direction. Use a positive radius, coordinates and radius within a million
+  metres, and a signed speed between −50 and 50 m/s.
+- Both options add their velocity fields. Submerged probes experience
+  horizontal drag relative to the flow. A box can turn as its four probes
+  encounter different velocities. The ball samples at its centre.
+  Outside the sheet there is no drag. Omit both flags to retain the
+  original free horizontal motion. Use `--current 0,0` for drag in still water.
+
+The flow changes baked poses only. The visible water shader and swell
+remain independent. A vortex does not pull objects inward or constrain
+them to a circle. The JSON report records the supplied `waterFlow` settings.
 
 ## Original four-probe experiment
 

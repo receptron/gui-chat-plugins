@@ -22,7 +22,8 @@ function check(ok: unknown): asserts ok {
       "Expected a valid v1 tile-shot or Snapshot report (up to 10000 unique tiles)",
     );
 }
-function entry(tile: unknown, area: number) {
+function entry(tile: unknown, width: number, height: number) {
+  const area = width * height;
   check(record(tile));
   const {
     id,
@@ -63,6 +64,23 @@ function entry(tile: unknown, area: number) {
           ? visibility === "visible"
           : visibility === "occluded" || visibility === "inconclusive")),
   );
+  const sample = tile.occlusionSample;
+  let frontId: string | undefined;
+  if (sample !== undefined) {
+    check(
+      visibility === "occluded" &&
+        record(sample) &&
+        typeof sample.frontId === "string" &&
+        sample.frontId.length > 0 &&
+        sample.frontId.length <= 512 &&
+        sample.frontId !== id &&
+        valid(sample.x) &&
+        valid(sample.y) &&
+        sample.x < width &&
+        sample.y < height,
+    );
+    frontId = sample.frontId;
+  }
   const fallback = displayedLevel !== null && displayedLevel !== targetLevel;
   const reason =
     displayedLevel === null
@@ -78,6 +96,7 @@ function entry(tile: unknown, area: number) {
     reducedForBudget,
     fallback,
     reason,
+    ...(frontId !== undefined ? { frontId } : {}),
     pixels:
       typeof pixels === "number" ? pixels : displayedLevel === null ? 0 : null,
   };
@@ -128,7 +147,7 @@ async function read(file: string) {
   });
   const map = new Map<string, ReturnType<typeof entry>>();
   for (const raw of tiles) {
-    const tile = entry(raw, width * height);
+    const tile = entry(raw, width, height);
     check(!map.has(tile.id));
     map.set(tile.id, tile);
   }
@@ -229,6 +248,8 @@ export async function tileDiff(
         left.fallback !== right.fallback
       )
         changesForTile.push("selection-or-visibility");
+      if (left.frontId && right.frontId && left.frontId !== right.frontId)
+        changesForTile.push("front-sample");
       // Presence transitions are observations even from different viewpoints.
       // Do not compare absolute areas from incompatible pixel grids.
       if (
@@ -264,6 +285,7 @@ export async function tileDiff(
             ? "target LOD " + t.targetLevel
             : "",
           t.displayedLevel === null ? "" : "LOD " + t.displayedLevel,
+          t.frontId ? "behind " + JSON.stringify(t.frontId) : "",
           t.reason === t.state ? "" : t.reason,
           t.reducedForBudget ? "budget reduced" : "",
           t.pixels === null ? "" : t.pixels + " px",

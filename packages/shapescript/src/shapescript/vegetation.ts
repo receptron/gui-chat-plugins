@@ -57,6 +57,7 @@ export function vegetation(
         : (!lawn &&
               (name === "age" ||
                 name === "pruning" ||
+                name === "leaffade" ||
                 name === "leafpixels")) ||
             [
               "count",
@@ -95,6 +96,11 @@ export function vegetation(
   if (leafPixels < 0 || leafPixels > 64)
     throw Error("tree leafPixels needs 0..64");
   const bare = season === "winter" && !pine && !kiawe;
+  const fade = scalar("leaffade", 0);
+  if ((fade !== 0 && fade !== 1) || (fade && !leafPixels))
+    throw Error(
+      "tree leafFade needs 0 or 1 and a positive leafPixels when enabled",
+    );
   const count = scalar("count", lawn ? 8000 : 1),
     height = scalar("height", lawn ? 0.24 : 4) * (0.35 + 0.65 * age),
     seed = scalar("seed", 37),
@@ -476,6 +482,31 @@ export function vegetation(
     });
     const threshold = leafWidth / leaves.length / leafPixels;
     for (let keep = 7; keep >= 2; keep--) {
+      // Shrink just the next rank to its centreline. All other vertices
+      // (including the wood) have zero relative displacement. Each placement
+      // owns its influence, even when scatter shares the geometry.
+      if (fade) {
+        const active = at(levels, levels.length - 1);
+        const target = new THREE.BufferAttribute(
+          new Float32Array(pos.count * 3),
+          3,
+        );
+        for (const [i, offset] of leaves.entries()) {
+          if (at(ranks, i) !== keep) continue;
+          const base = at(indices, offset);
+          for (const left of [base, base + 2]) {
+            const dx = (pos.getX(left + 1) - pos.getX(left)) / 2;
+            const dz = (pos.getZ(left + 1) - pos.getZ(left)) / 2;
+            target.setXYZ(left, dx, 0, dz);
+            target.setXYZ(left + 1, -dx, 0, -dz);
+          }
+        }
+        active.morphTargetsRelative = true;
+        active.morphAttributes.position = [target];
+        (
+          at(lod.children, lod.children.length - 1) as THREE.Mesh
+        ).updateMorphTargets();
+      }
       const subset: number[] = [];
       let start = 0;
       for (const [i, offset] of leaves.entries()) {
@@ -520,6 +551,16 @@ export function vegetation(
     terms[j + 5] = 0.32 * w * Math.cos(b);
     terms[j + 6] = 0.32 * w * Math.sin(b);
   }
+  // Keep each opposing pair on the same wind phase. Otherwise a blade
+  // could still have width at the instant its triangles leave the index.
+  if (fade)
+    for (const offset of leaves) {
+      const first = at(indices, offset);
+      for (const left of [first, first + 2]) {
+        const j = left * stride;
+        terms.copyWithin(j + stride + 2, j + 2, j + stride);
+      }
+    }
   weights.length = 0;
   if (gustMix) exposures.set(result, undefined);
   const mirror = previewPose(geometry, "wind");

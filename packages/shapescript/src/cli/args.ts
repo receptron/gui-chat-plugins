@@ -126,6 +126,7 @@ export interface CliOptions {
   replayHtml?: boolean;
   physicsWindow?: boolean;
   ballDensity?: number;
+  waterFlow?: import("./buoyancy").WaterFlow;
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
   preview?: string;
@@ -290,6 +291,7 @@ Options:
   --meter              benchmark only. Measure brightness without overlays. Includes profiling.
   --profile            benchmark only. Capture browser CPU phases and GPU time when available.
   --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
+                       With --times, compare visibility changes and PNG equality at repeated times.
   --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
@@ -334,6 +336,8 @@ Options:
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
   --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
+  --current VX,VZ    World-space water flow in m/s for --engine buoyancy.
+  --vortex X,Z,R,V   Swirl at X,Z reaching signed speed V m/s at radius R metres.
   --ball-density N   Ball density for --engine buoyancy (50..25000 kg/m³, default 500).
   --physics-window   Read only requested intervals and endpoints of a local .m3p take.
                      --times skips gaps. Auto-framing uses the retained poses.
@@ -395,6 +399,8 @@ const VALUED: Record<string, readonly Command[]> = {
   threshold: ["boundary"],
   backend: ["render", "movie"],
   engine: ["bake-physics"],
+  current: ["bake-physics"],
+  vortex: ["bake-physics"],
   "ball-density": ["bake-physics"],
   preview: ["bake-physics", "benchmark"],
   "vertex-cache": [
@@ -756,6 +762,41 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
         "--engine takes builtin, cannon, buoyancy or physika",
       );
     options.engine = engine;
+  }
+  for (const key of ["current", "vortex"] as const) {
+    const raw = text(key);
+    if (raw === undefined) continue;
+    if (options.engine !== "buoyancy")
+      throw new UsageError("--" + key + " needs --engine buoyancy");
+    const values = raw.split(",").map((v) => numberOf(key, v));
+    const [x, z, radius, speed] = values;
+    const flow = (options.waterFlow ??= {});
+    if (key === "current") {
+      if (
+        values.length !== 2 ||
+        x === undefined ||
+        z === undefined ||
+        Math.hypot(x, z) > 50
+      )
+        throw new UsageError("--current needs VX,VZ with speed up to 50 m/s");
+      flow.current = { vx: x, vz: z };
+    } else {
+      if (
+        values.length !== 4 ||
+        x === undefined ||
+        z === undefined ||
+        radius === undefined ||
+        speed === undefined ||
+        radius <= 0 ||
+        radius > 1e6 ||
+        Math.max(Math.abs(x), Math.abs(z)) > 1e6 ||
+        Math.abs(speed) > 50
+      )
+        throw new UsageError(
+          "--vortex needs X,Z,R,V within 1000000 m, positive radius and speed up to 50 m/s",
+        );
+      flow.vortex = { x, z, radius, speed };
+    }
   }
   const density = text("ball-density");
   if (density !== undefined) {

@@ -4,7 +4,7 @@ import { simulatePhysics, type BallPath } from "../shapescript/physics";
 import { simulateRigid, type RigidScene } from "../shapescript/rigid";
 import { simulatePhysika } from "./physika";
 
-import { DEFAULT_BALL_DENSITY, floatBodies } from "./buoyancy";
+import { DEFAULT_BALL_DENSITY, floatBodies, type WaterFlow } from "./buoyancy";
 import type { Swell } from "../shapescript/sea";
 export type BakeEngine = "buoyancy" | "builtin" | "cannon" | "physika";
 
@@ -46,6 +46,7 @@ export async function bakeMotion(
   times: number[],
   swell?: Swell,
   ballDensity?: number,
+  flow?: WaterFlow,
 ) {
   if (engine === "physika") return simulatePhysika(scene, fps);
   if (engine === "builtin" && scene.boxes.some((box) => box.mass > 0))
@@ -63,7 +64,7 @@ export async function bakeMotion(
       : simulateRigid(
           scene,
           checkBudget,
-          engine === "buoyancy" ? floatBodies(scene, swell) : undefined,
+          engine === "buoyancy" ? floatBodies(scene, swell, flow) : undefined,
           engine === "buoyancy"
             ? (ballDensity ?? DEFAULT_BALL_DENSITY)
             : undefined,

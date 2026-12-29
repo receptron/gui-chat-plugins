@@ -150,3 +150,18 @@ it("does not count budget omission as restored quality and refuses contradictory
     /valid/,
   );
 });
+
+it("compares the observed foreground tile even when the hidden building stays hidden", async (t) => {
+  const diff = await compare(t);
+  const hidden = (frontId: string) =>
+    report(tile("east"), tile("west"), {
+      ...tile("tower"),
+      pixels: 0,
+      visibility: "occluded",
+      occlusionSample: { frontId, x: 0, y: 3 },
+    });
+  const result = JSON.parse(await diff(hidden("east"), hidden("west")));
+  assert.deepEqual(result.changes[0].changes, ["front-sample"]);
+  assert.equal(result.changes[0].after.frontId, "west");
+  await assert.rejects(diff(hidden("east"), hidden("tower")), /valid v1/);
+});

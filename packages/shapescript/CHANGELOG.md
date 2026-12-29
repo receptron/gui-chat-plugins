@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.84.0
+
+Trace foreground objects in occlusion probes, compare visibility across
+frames and verify repeated seeks with [render evidence](docs/tiles.md).
+Add optional [leaf fading](docs/thinning.md), [currents and vortices](docs/buoyancy.md)
+for buoyancy bakes and local [scenery streaming](docs/world.md) for large walks.
+
 ## 8.83.0
 
 Report per-frame shader compile and link calls in WebGL profiles. Submission

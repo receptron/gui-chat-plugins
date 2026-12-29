@@ -73,7 +73,8 @@ function batches(source: T.Object3D) {
         node instanceof T.InstancedMesh ||
         node instanceof T.BatchedMesh ||
         node instanceof T.SkinnedMesh ||
-        Object.keys(geometry.morphAttributes).length ||
+        (!(node.parent instanceof LeafLOD) &&
+          Object.keys(geometry.morphAttributes).length) ||
         node.onBeforeRender !== T.Object3D.prototype.onBeforeRender ||
         !matrix.determinant() ||
         !matrix.elements.every(Number.isFinite)

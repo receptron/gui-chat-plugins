@@ -616,6 +616,7 @@ describe("render with --evidence", () => {
     );
     const frame = JSON.parse(read("frames/frame-0002.json"));
     assert.equal(frame.image, "frame-0002.png");
+    assert.equal(frame.previous.image, "frame-0001.png");
     assert.equal(frame.time, 0);
     assert.equal(frame.objects[0].pixels, 2);
     assert.match(frame.pngSha256, /^[0-9a-f]{64}$/);

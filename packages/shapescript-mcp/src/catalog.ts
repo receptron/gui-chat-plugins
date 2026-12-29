@@ -74,8 +74,8 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "tree",
-      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor. In 8.58.0+ leafPixels 3 thins distant foliage (0–64, default 0).",
-      "樹木 木 森 松 樹齢 leafPixels 間引き 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
+      "Trees and forests. Mulmo3D 8.57.0+ supports age 0–1 (maturity), pruning 0–1, season spring, summer, autumn or winter. Oak and birch shed leaves in winter. Keep animated trees outside impostor. In 8.58.0+ leafPixels 3 thins distant foliage (0–64, default 0). With positive leafPixels, leafFade 1 narrows leaves before removal in 8.84.0+. Use on prominent trees due to extra memory and draw calls.",
+      "樹木 木 森 松 樹齢 leafFade leafPixels 間引き 剪定 紅葉 季節 age pruning season autumn trees forest oak pine kiawe キアヴェ",
       "tree { type oak }",
     ],
     [

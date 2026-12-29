@@ -180,3 +180,98 @@ it("limits density overrides to valid buoyancy bakes", () => {
       /ball-density/,
     );
 });
+
+it("drifts submerged bodies together, spins a box at the core and reverses the swirl", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "flow-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(
+    join(cwd, "flow.shape"),
+    `water {
+ size 16 16
+ amplitude 0
+ }
+ physics {
+ duration 1
+ box {
+ position 0 0 0
+ size 1 .2 1
+ mass 100
+ }
+ ball {
+ position 2 0 0
+ radius .1
+ }
+ ball {
+ position 20 0 0
+ radius .1
+ }
+ }`,
+  );
+  let count = 0;
+  const bake = async (...flags: string[]) => {
+    const out = ++count + ".physics";
+    let report = "",
+      error = "";
+    const code = await run(
+      [
+        "bake-physics",
+        "flow.shape",
+        "--engine",
+        "buoyancy",
+        "--json",
+        ...flags,
+        "-o",
+        out,
+      ],
+      {
+        cwd,
+        stdout: (s) => {
+          report += s;
+        },
+        stderr: (s) => {
+          error += s;
+        },
+      },
+    );
+    assert.equal(code, 0, error);
+    const { paths } = JSON.parse(await readFile(join(cwd, out), "utf8"));
+    return { paths, flow: JSON.parse(report).waterFlow };
+  };
+  const still = await bake();
+  assert.equal(still.flow, undefined);
+  assert.equal(still.paths[0].positions.at(-3), 2);
+  const current = await bake("--current", "1,-.5");
+  assert.deepEqual(current.flow, { current: { vx: 1, vz: -0.5 } });
+  for (const index of [0, 2]) {
+    const p = current.paths[index].positions;
+    assert.ok(Math.abs(p.at(-3) - (index === 0 ? 2 : 0) - 0.86) < 0.02);
+    assert.ok(Math.abs(p.at(-1) + 0.43) < 0.01);
+  }
+  assert.equal(current.paths[1].positions.at(-3), 20);
+  const spin = await bake("--vortex", "0,0,2,1");
+  const reverse = await bake("--vortex", "0,0,2,-1");
+  assert.ok(spin.paths[0].positions.at(-1) > 0.7);
+  assert.ok(reverse.paths[0].positions.at(-1) < -0.7);
+  assert.ok(Math.abs(spin.paths[2].quaternions.at(-3)) > 0.2);
+  assert.ok(Math.abs(spin.paths[2].positions.at(-3)) < 1e-6);
+  assert.deepEqual((await bake("--vortex", "0,0,2,1")).paths, spin.paths);
+  const both = await bake("--current", "0,-1", "--vortex", "0,0,2,1");
+  assert.equal(both.paths[0].positions.at(-1), 0);
+});
+it("validates current and vortex input before baking", () => {
+  const cmd = ["bake-physics", "flow.shape", "-o", "take.physics"];
+  for (const [key, values] of [
+    ["--current", ["a,b", "1", "0,0,0", "50,1"]],
+    [
+      "--vortex",
+      ["1,2,0,1", "1,2,-1,2", "1,2,3", "1,2,3,Infinity", "0,0,1,51"],
+    ],
+  ] as const) {
+    assert.throws(() => parseArgs([...cmd, key, "0,0"]), /engine buoyancy/);
+    for (const value of values)
+      assert.throws(
+        () => parseArgs([...cmd, "--engine", "buoyancy", key, value]),
+        new RegExp(key),
+      );
+  }
+});

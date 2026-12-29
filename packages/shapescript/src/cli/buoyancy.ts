@@ -32,9 +32,45 @@ export function waterProbe(model: Object3D, start: number): Swell {
   };
 }
 
+export interface WaterFlow {
+  current?: { vx: number; vz: number };
+  vortex?: { x: number; z: number; radius: number; speed: number };
+}
+
+// Apply horizontal drag at the same submerged samples as lift. With no
+// flow flags preserve the original frictionless horizontal motion.
+function drift(
+  flow: WaterFlow,
+  force: Vec3,
+  x: number,
+  z: number,
+  vx: number,
+  vz: number,
+  drag: number,
+) {
+  let u = flow.current?.vx ?? 0,
+    w = flow.current?.vz ?? 0;
+  const spin = flow.vortex;
+  if (spin) {
+    const dx = x - spin.x,
+      dz = z - spin.z;
+    // Smooth finite core. Tangential speed peaks at the requested radius.
+    const rate =
+      (2 * spin.speed * spin.radius) / (spin.radius ** 2 + dx ** 2 + dz ** 2);
+    u -= rate * dz;
+    w += rate * dx;
+  }
+  force.x = drag * (u - vx);
+  force.z = drag * (w - vz);
+}
+
 // Four vertical columns integrate a rectangular waterplane with two-point
 // Gauss quadrature. Cannon handles motion, constraints and solid contacts.
-export function floatBodies(scene: RigidScene, water?: Swell) {
+export function floatBodies(
+  scene: RigidScene,
+  water?: Swell,
+  flow?: WaterFlow,
+) {
   if (!water) throw Error("Buoyancy needs water");
   const [gx, gy, gz] = scene.gravity;
   if (gx || gz || gy >= 0) throw Error("Buoyancy requires downward gravity");
@@ -60,6 +96,8 @@ export function floatBodies(scene: RigidScene, water?: Swell) {
         const rise = ((water(x, z, time + dt) ?? level) - level) / dt;
         const drag = Math.min(7 * displaced, body.mass / (4 * dt));
         force.set(0, -gy * displaced - drag * (body.velocity.y - rise), 0);
+        if (flow)
+          drift(flow, force, x, z, body.velocity.x, body.velocity.z, drag);
         body.applyForce(force);
         continue;
       }
@@ -81,6 +119,16 @@ export function floatBodies(scene: RigidScene, water?: Swell) {
           const displaced = 1000 * hx * hz * draft;
           const drag = Math.min(7 * displaced, body.mass / (16 * dt));
           force.set(0, -gy * displaced - drag * relative, 0);
+          if (flow)
+            drift(
+              flow,
+              force,
+              x,
+              z,
+              body.velocity.x + velocity.x,
+              body.velocity.z + velocity.z,
+              drag,
+            );
           body.applyForce(force, arm);
         }
     }
