@@ -91,6 +91,7 @@ interface PhysicsBody {
 }
 
 export interface PhysicsBall extends PhysicsBody {
+  angularVelocity?: Triple;
   radius: number;
   velocity: Triple;
 }

@@ -30,6 +30,7 @@ type Browser = Awaited<ReturnType<Puppeteer["launch"]>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 export interface FramesOptions {
+  physicsBake?: string;
   supersample?: 2;
   freezeEffects?: boolean;
   script: string;
@@ -434,6 +435,9 @@ export async function withFrames(
       });
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     const job: PageJob = {
+      ...(options.physicsBake !== undefined
+        ? { physicsBake: options.physicsBake }
+        : {}),
       ...(options.supersample ? { supersample: options.supersample } : {}),
       ...(options.freezeEffects ? { freezeEffects: true } : {}),
       script,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.69.0
+
+Bake a physics block with the built-in ball solver, cannon-es or local Physika. Export solver inputs for independent Python programs. Replay validated poses with render, inspect or movie, or make a standalone HTML preview. See [the CLI example](docs/physika.md).
+
 ## 8.68.0
 
 Draw screen-space vector overlays in the Node WebGPU preview, including animated titles and anchored labels. Add replay checks for snow and titles, and opt-in experiments for wind shelter and dispersive rain ripples.

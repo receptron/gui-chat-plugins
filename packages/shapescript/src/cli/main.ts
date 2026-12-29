@@ -1,3 +1,4 @@
+import { physicsPreview } from "./physicsPreview";
 import { runWorld } from "./world";
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
 // engine alone, in Node; `render`, `inspect` and `movie` draw in a headless
@@ -21,6 +22,14 @@ import { optimize } from "./optimize";
 import { checkShot } from "./shotEvidence";
 import { gi } from "./gi";
 import { material } from "./material";
+import { bakeMotion } from "./bakeMotion";
+import {
+  bakeTimes,
+  encodePhysicsBake,
+  decodePhysicsBake,
+  MAX_BAKE_BYTES,
+} from "../shapescript/physicsBake";
+import type { RigidScene } from "../shapescript/rigid";
 import { runBoundary } from "./boundary";
 import { tileMovie } from "./tileMovie";
 import { tilePage } from "./tiles";
@@ -122,6 +131,7 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    physicsBake?: string;
     impostors?: Uint8Array;
   },
   use: (
@@ -213,6 +223,7 @@ async function writeNew(
 }
 
 interface Scene {
+  physicsBake?: string;
   impostors?: Uint8Array;
   /** The script, with each import as its part's block. */
   script: string;
@@ -330,6 +341,13 @@ async function readScene(
   if (linked?.terrain) scene.terrain = linked.terrain.survey;
   else if (options.terrain !== undefined)
     scene.terrain = await readTerrain(options.terrain, deps);
+  if (options.physics !== undefined) {
+    const file = path.resolve(cwd, options.physics);
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_BAKE_BYTES)
+      throw new CliError("Invalid or oversized --physics file");
+    scene.physicsBake = await readFile(file, "utf8");
+  }
   if (options.impostors !== undefined) {
     const file = path.resolve(cwd, options.impostors);
     // Two RGBA8 planes, 4 Mi pixels total, plus per-prototype records.
@@ -367,6 +385,9 @@ const frameOptions = (
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
+  ...(scene.physicsBake !== undefined
+    ? { physicsBake: scene.physicsBake }
+    : {}),
   ...(scene.impostors ? { impostors: scene.impostors } : {}),
 });
 
@@ -420,6 +441,83 @@ async function check(
   return result.ok ? 0 : 1;
 }
 
+function replayInfo(scene: Scene) {
+  const text = scene.physicsBake;
+  return sceneOf(
+    scene.script,
+    scene.fonts,
+    scene.textures,
+    scene.terrain,
+    text === undefined ? undefined : (input) => decodePhysicsBake(input, text),
+  );
+}
+
+async function bakePhysics(
+  options: CliOptions,
+  scene: Scene,
+  deps: CliDeps,
+): Promise<number> {
+  const shown = options.out as string;
+  const out = path.resolve(deps.cwd, shown);
+  await refuseExisting(out, shown);
+  if (options.preview) {
+    if (scene.terrain)
+      throw new CliError("--preview does not yet embed terrain");
+    const previewPath = path.resolve(deps.cwd, options.preview);
+    if (previewPath === out)
+      throw new CliError("Choose different paths for the bake and preview");
+    await refuseExisting(previewPath, options.preview);
+  }
+  let input: RigidScene | undefined;
+  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain, (body) => {
+    input = body;
+    return { paths: [], impacts: [], dropped: 0 };
+  });
+  if (!input) throw new CliError("Expected a physics block");
+  const times = bakeTimes(input, options.fps);
+  if (options.inputsOnly) {
+    const data = JSON.stringify({
+      version: 1,
+      scene: input,
+      fps: options.fps,
+      times,
+    });
+    await writeNew(out, shown, new TextEncoder().encode(data));
+    deps.stdout(
+      shown + " · physics inputs · " + times.length + " samples per body\n",
+    );
+    return 0;
+  }
+  const engine = options.engine ?? "physika";
+  const paths = await bakeMotion(input, engine, options.fps, times);
+  const physicsBake = encodePhysicsBake(input, paths, options.fps);
+  const bytes = new TextEncoder().encode(physicsBake);
+  await writeNew(out, shown, bytes);
+  if (options.preview) {
+    const html = physicsPreview(
+      {
+        script: scene.script,
+        physicsBake,
+        width: 1280,
+        height: 720,
+        ...(scene.fonts ? { fonts: scene.fonts } : {}),
+        ...(scene.texture ? { texture: scene.texture } : {}),
+      },
+      credits(scene),
+    );
+    await writeNew(
+      path.resolve(deps.cwd, options.preview),
+      options.preview,
+      new TextEncoder().encode(html),
+    );
+    deps.stdout(options.preview + "\n");
+  }
+  deps.stdout(
+    `${shown} · ${engine} · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
+  );
+  return 0;
+}
+
 async function render(
   options: CliOptions,
   scene: Scene,
@@ -428,7 +526,7 @@ async function render(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
-  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain);
+  replayInfo(scene);
   const { pass, depthRange } = options;
   /** The frame at `time`, as the pass asked for if one was, with what there
    *  is to say of it beside its file. */
@@ -513,7 +611,7 @@ async function inspect(
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
-  sceneOf(scene.script, scene.fonts, scene.textures, scene.terrain);
+  replayInfo(scene);
   let seen: Inspection | undefined;
   await deps.frames(frameOptions(options, scene), async (_draw, views) => {
     seen = await viewsOf(views).inspect(options.time ?? 0);
@@ -570,12 +668,7 @@ async function movie(
   const shown = options.out as string;
   const out = path.resolve(deps.cwd, shown);
   await refuseExisting(out, shown);
-  const { info, duration } = sceneOf(
-    scene.script,
-    scene.fonts,
-    scene.textures,
-    scene.terrain,
-  );
+  const { info, duration } = replayInfo(scene);
   const { start, fps } = options;
   const until = options.end ?? duration;
   if (until <= start)
@@ -1286,6 +1379,7 @@ async function impostor(
 }
 
 const RUN = {
+  "bake-physics": bakePhysics,
   impostor,
   breakdown,
   boundary,

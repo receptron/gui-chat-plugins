@@ -24,6 +24,7 @@ import {
   astToThreeJS,
   sceneInfoOf,
   type ShapeScriptSceneInfo,
+  type ConversionOptions,
 } from "../shapescript/toThreeJS";
 
 /** How many motion warnings are said: the material ones first. */
@@ -129,12 +130,14 @@ export function buildScene(
   textures?: TextureAssets,
   terrain?: Survey,
   authoring = false,
+  physicsSolver?: ConversionOptions["physicsSolver"],
 ): THREE.Group {
   try {
     const ast = parseShapeScript(script, { authoring });
     parsed?.();
     return astToThreeJS(ast, {
       drawTextures: false,
+      ...(physicsSolver ? { physicsSolver } : {}),
       ...(fonts ? { fonts } : {}),
       ...(textures ? { textures } : {}),
       ...(terrain ? { models: new Map([["terrain.zip", terrain]]) } : {}),
@@ -150,8 +153,17 @@ export function sceneOf(
   fonts?: FontFaces,
   textures?: TextureAssets,
   terrain?: Survey,
+  physicsSolver?: ConversionOptions["physicsSolver"],
 ): { info: ShapeScriptSceneInfo; duration: number } {
-  const model = buildScene(script, fonts, undefined, textures, terrain);
+  const model = buildScene(
+    script,
+    fonts,
+    undefined,
+    textures,
+    terrain,
+    false,
+    physicsSolver,
+  );
   try {
     return {
       info: sceneInfoOf(model),

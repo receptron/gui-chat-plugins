@@ -15,6 +15,7 @@ export class CliError extends Error {
 
 export const COMMANDS = [
   "check",
+  "bake-physics",
   "impostor",
   "boundary",
   "render",
@@ -117,6 +118,10 @@ export interface CliOptions {
   geometries?: Record<string, string>;
   bundleGeometry?: string;
   textures?: Record<string, string>;
+  physics?: string;
+  engine?: import("./bakeMotion").BakeEngine;
+  inputsOnly?: boolean;
+  preview?: string;
   impostors?: string;
   /** render: what to draw each frame as, in place of the picture. */
   pass?: Pass;
@@ -154,6 +159,8 @@ ${MATERIAL_HELP}
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
+  mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]
+  mulmo3d render scene.shape --physics scene.physics --time 1 -o preview.png
   mulmo3d impostor bake scene.shape -o scene.imp
   mulmo3d render scene.shape --time 1 -o frame.png [--impostors scene.imp]
   mulmo3d render scene.shape --times 0,1,2 -o frames
@@ -183,6 +190,11 @@ ${MATERIAL_HELP}
 Commands:
   check   Build the script and report it: errors with their line, counts,
           a memory estimate, the duration and the motion warnings.
+  bake-physics  Sample a physics block at 1–60 fps. --engine builtin (balls
+          and fixed boxes), cannon (rigid bodies), or physika (default,
+          local Python and physika==0.4.2). --inputs-only exports JSON
+          for an external solver without running any simulation.
+          Set MULMO3D_PYTHON to the Python executable. Supports balls and boxes.
   gi        Bake diffuse indirect lighting into a copy of a self-contained scene.
             --grid 2..16, --samples 8..512, --bounces 1..5.
   boundary  Compare tiny camera translations on either side of a boundary at
@@ -276,7 +288,7 @@ Options:
                        Use an odd --frames from 3 to 31 (default 5). Clip at
                        the ends, using the longer motion for compare. A still
                        has frame 0 only. --json includes frameNumbers and fps.
-  --fps <rate>         movie or --around: frames per second, 1 to 60 (24 by
+  --fps <rate>         bake-physics, movie or --around: frames per second, 1 to 60 (24 by
                        default). Frame i is sampled at i / fps seconds.
   --times <a,b,…>      The times to draw, in seconds. storyboard, compare,
                        analyze-motion, review: 1 to 32 of them, each later
@@ -305,6 +317,7 @@ Options:
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
+  --physics FILE    Replay baked poses with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
@@ -361,8 +374,12 @@ const VALUED: Record<string, readonly Command[]> = {
   step: ["boundary"],
   threshold: ["boundary"],
   backend: ["render", "movie"],
+  engine: ["bake-physics"],
+  preview: ["bake-physics"],
+  physics: ["render", "movie", "inspect"],
   impostors: ["render", "movie"],
   output: [
+    "bake-physics",
     "impostor",
     "breakdown",
     "boundary",
@@ -386,7 +403,7 @@ const VALUED: Record<string, readonly Command[]> = {
   key: ["review", "audition", "verdict", "refine"],
   pick: ["verdict"],
   reason: ["verdict"],
-  fps: ["movie", ...SHEETS],
+  fps: ["bake-physics", "movie", ...SHEETS],
   around: SHEETS,
   start: ["movie", "audio"],
   end: ["movie", "audio"],
@@ -427,6 +444,7 @@ const FLAGS: Record<string, readonly Command[]> = {
     "verdict",
     "refine",
   ],
+  "inputs-only": ["bake-physics"],
   legacy: ["check"],
   offline: SCENES,
 };
@@ -680,6 +698,27 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
         `--backend webgpu does not support --${unsupported}. Use --backend webgl`,
       );
   }
+  const engine = text("engine");
+  if (engine !== undefined) {
+    if (engine !== "builtin" && engine !== "cannon" && engine !== "physika")
+      throw new UsageError("--engine takes builtin, cannon or physika");
+    options.engine = engine;
+  }
+  if (flags.has("inputs-only")) {
+    if (engine !== undefined || text("preview") !== undefined)
+      throw new UsageError(
+        "--inputs-only cannot be combined with --engine or --preview",
+      );
+    options.inputsOnly = true;
+  }
+  const preview = text("preview");
+  if (preview !== undefined) {
+    if (!/\.html$/i.test(preview))
+      throw new UsageError("--preview needs an .html file");
+    options.preview = preview;
+  }
+  const physics = text("physics");
+  if (physics !== undefined) options.physics = physics;
   const impostors = text("impostors");
   if (impostors !== undefined) options.impostors = impostors;
   const review = REVIEWS.includes(command);
@@ -727,9 +766,15 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   }
   const fps = text("fps");
   if (fps !== undefined) {
-    if (command !== "movie" && !values.has("around"))
+    if (
+      command !== "movie" &&
+      command !== "bake-physics" &&
+      !values.has("around")
+    )
       throw new UsageError(`${command} takes no --fps without --around`);
     options.fps = numberOf("fps", fps);
+    if (command === "bake-physics" && !Number.isInteger(options.fps))
+      throw new UsageError("bake-physics needs a whole --fps");
     if (options.fps < 1 || options.fps > 60)
       throw new UsageError("--fps is from 1 to 60");
   }
