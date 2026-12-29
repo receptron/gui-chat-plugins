@@ -110,7 +110,10 @@ export interface CliOptions {
   end?: number;
   width: number;
   height: number;
-  supersample?: 2;
+  meter?: boolean;
+  profile?: boolean;
+  evidence?: boolean;
+  supersample?: 2 | 4;
   /** A directory of font pages (`fontDirectoryLoader`). */
   fonts?: string;
   /** A local terrain ZIP, for a script's own `terrain` block. */
@@ -119,6 +122,9 @@ export interface CliOptions {
   bundleGeometry?: string;
   textures?: Record<string, string>;
   physics?: string;
+  vertexCache?: string;
+  replayHtml?: boolean;
+  physicsWindow?: boolean;
   engine?: import("./bakeMotion").BakeEngine;
   inputsOnly?: boolean;
   preview?: string;
@@ -142,7 +148,7 @@ Usage:
   mulmo3d check scene.shape [--json]
   mulmo3d volume-slice scene.shape -o slice.html [--volume 1 --axis z --at .5 --time 0]
   mulmo3d bake scene.shape output.glb|output.usdz [--texture 64|128|256|512|1024]   (experimental static colour bake)
-  mulmo3d world map.json [--state save.json [--migrate old-map.json]] [--html walk.html] [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json]
+  mulmo3d world map.json [--state save.json [--migrate old-map.json]] [--html walk.html] [--terrain survey.zip] [--placements scatter.json] [--collision mesh.json [--schedule START,STEP,COUNT]]
   mulmo3d field scatter blocks.json --verify Tower.shape [--verify Hotel.shape] [--json]
   mulmo3d field sample fields.json [--terrain survey.zip]
   mulmo3d field scatter grove.json [--terrain survey.zip] [--json]
@@ -156,9 +162,15 @@ Usage:
   mulmo3d production resume --out NEW_DIR [--revision N]
 ${MATERIAL_HELP}
   mulmo3d gi scene.shape -o lit.shape [--grid 10 --samples 96 --bounces 2]
+  mulmo3d tile-shot standalone.html -o frame.png [--time S --width W --height H]  Save PNG and tile diagnostics JSON.
   mulmo3d tile-movie standalone.html -o output.mp4 [--width W --height H --fps N]  Render a tile camera path.
   mulmo3d tiles tiles.json [--standalone]  Write index.html for HTTP or standalone.html with local assets embedded.
   mulmo3d boundary scene.shape -o evidence --axis z --step 0.00001 --threshold 0.001
+  mulmo3d render scene.shape --vertex-cache fabric.json -o replay.html
+  mulmo3d vertex-pack take.json -o take.json.gz [--json]
+  mulmo3d tile-diff BEFORE.json AFTER.json [--json]
+  mulmo3d physics-pack take.physics -o take.m3p [--seconds 2]
+  mulmo3d physics-sample take.m3p --time S
   mulmo3d bake-physics scene.shape --engine cannon --fps 24 -o scene.physics [--preview replay.html]
   mulmo3d render scene.shape --physics scene.physics --time 1 -o preview.png
   mulmo3d impostor bake scene.shape -o scene.imp
@@ -170,7 +182,7 @@ ${MATERIAL_HELP}
   mulmo3d audio scene.shape [--start 0] [--end 2] -o audio.wav
   mulmo3d breakdown scene.shape [--time 0] [--width 1280] [--height 720] -o comparison.html [--json]
   mulmo3d breakdown scene.shape --json [--time 0]
-  mulmo3d benchmark scene.shape [--times 0,1,2] [--width 1280] [--height 720] [--json]
+  mulmo3d benchmark scene.shape [--profile] [--meter] [--preview profile.html] [--times 0,1,2] [--width 1280] [--height 720] [--json]
   mulmo3d storyboard scene.shape [--frames 8] [--columns 3] -o sheet.png
   mulmo3d storyboard scene.shape --around 60 --fps 30 --frames 5 -o detail.png
   mulmo3d compare before.shape after.shape [--frames 8] -o pair.png
@@ -274,7 +286,10 @@ Commands:
 
 Options:
   -o, --output <path>  Where to write. An existing file is never overwritten.
-  --supersample 2      Render colour PNGs at twice each dimension and reduce to output size.
+  --meter              benchmark only. Measure brightness without overlays. Includes profiling.
+  --profile            benchmark only. Capture browser CPU phases and GPU time when available.
+  --evidence           Save matching frame.json beside each WebGL colour PNG with camera, object IDs, bounds and visibility.
+  --supersample 2|4    Draw render/movie at 2× or 4× per axis then reduce to output size (16 MiPixel limit).
   --width <pixels>     Frame width (default 1280).
   --height <pixels>    Frame height (default 720).
                        storyboard, compare, analyze-motion, review: of one
@@ -317,7 +332,9 @@ Options:
                        experimental WebGPU preview uses Node and the webgpu
                        package without Chromium. Use the matching
                        mulmo3d-webgpu.mjs. Passes and impostors require WebGL.
-  --physics FILE    Replay baked poses with render, inspect or movie.
+  --vertex-cache FILE  Use local fixed-topology frames with check, render, inspect, movie, storyboard or analyze-motion.
+  --physics-window   Load only the requested interval and endpoints of a local .m3p take.
+  --physics FILE    Replay .physics or .m3p (M3P2) with render, inspect or movie.
   --impostors FILE  Use a baked .imp atlas bundle for render or movie.
                     The scene must contain matching impostor prototypes.
   --texture NAME=PATH  Supply a named local PNG, e.g. --texture wall.png=wall.png.
@@ -341,7 +358,7 @@ Options:
                        between, so the frames of --times share one scale.
   --json               check, inspect, breakdown, benchmark, storyboard, compare,
                        analyze-motion, review, verdict, doctor, search,
-                       fetch: answer as JSON.
+                       fetch, bake-physics: answer as JSON.
   --legacy             Check an archived scene with playback syntax (check only).
   --offline            Ask nothing of the network: an imported part must be
                        in the cache already (mulmo3d fetch), and search fails.
@@ -375,7 +392,15 @@ const VALUED: Record<string, readonly Command[]> = {
   threshold: ["boundary"],
   backend: ["render", "movie"],
   engine: ["bake-physics"],
-  preview: ["bake-physics"],
+  preview: ["bake-physics", "benchmark"],
+  "vertex-cache": [
+    "check",
+    "render",
+    "inspect",
+    "movie",
+    "storyboard",
+    "analyze-motion",
+  ],
   physics: ["render", "movie", "inspect"],
   impostors: ["render", "movie"],
   output: [
@@ -430,12 +455,13 @@ const VALUED: Record<string, readonly Command[]> = {
   geometry: SCENES,
   "bundle-geometry": ["check"],
   texture: SCENES,
-  supersample: ["render"],
+  supersample: ["render", "movie"],
   pass: ["render"],
   "depth-range": ["render"],
 };
 const FLAGS: Record<string, readonly Command[]> = {
   json: [
+    "bake-physics",
     "check",
     "inspect",
     "breakdown",
@@ -445,6 +471,10 @@ const FLAGS: Record<string, readonly Command[]> = {
     "refine",
   ],
   "inputs-only": ["bake-physics"],
+  meter: ["benchmark"],
+  profile: ["benchmark"],
+  "physics-window": ["render", "inspect", "movie"],
+  evidence: ["render"],
   legacy: ["check"],
   offline: SCENES,
 };
@@ -698,6 +728,18 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
         `--backend webgpu does not support --${unsupported}. Use --backend webgl`,
       );
   }
+  if (flags.has("meter")) {
+    options.meter = true;
+    options.profile = true;
+  }
+  if (flags.has("profile")) options.profile = true;
+  if (flags.has("evidence")) {
+    if (backend === "webgpu" || values.has("pass") || values.has("supersample"))
+      throw new UsageError(
+        "--evidence needs a WebGL colour render without --pass or --supersample",
+      );
+    options.evidence = true;
+  }
   const engine = text("engine");
   if (engine !== undefined) {
     if (engine !== "builtin" && engine !== "cannon" && engine !== "physika")
@@ -716,9 +758,17 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     if (!/\.html$/i.test(preview))
       throw new UsageError("--preview needs an .html file");
     options.preview = preview;
+    if (command === "benchmark") options.profile = true;
   }
+  const vertexCache = text("vertex-cache");
+  if (vertexCache !== undefined) options.vertexCache = vertexCache;
   const physics = text("physics");
   if (physics !== undefined) options.physics = physics;
+  if (flags.has("physics-window")) {
+    if (!physics || !/[.]m3p$/i.test(physics))
+      throw new UsageError("--physics-window needs --physics take.m3p");
+    options.physicsWindow = true;
+  }
   const impostors = text("impostors");
   if (impostors !== undefined) options.impostors = impostors;
   const review = REVIEWS.includes(command);
@@ -745,6 +795,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
   if (bundle !== undefined) {
     if (!geometries.size)
       throw new UsageError("--bundle-geometry needs --geometry");
+    if (options.vertexCache)
+      throw new UsageError("--bundle-geometry cannot embed a vertex cache");
     options.bundleGeometry = bundle;
   }
   if (textures.size) options.textures = Object.fromEntries(textures);
@@ -799,7 +851,25 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
     const times = text("times");
     if (time !== undefined && times !== undefined)
       throw new UsageError("give --time or --times, not both");
-    if (times === undefined) {
+    if (
+      (options.vertexCache || options.physics) &&
+      /[.]html$/i.test(out ?? "")
+    ) {
+      if (
+        time !== undefined ||
+        times !== undefined ||
+        options.backend === "webgpu" ||
+        options.physicsWindow ||
+        options.evidence ||
+        text("pass") ||
+        text("supersample") ||
+        text("impostors")
+      )
+        throw new UsageError(
+          "Replay HTML requires the full WebGL timeline without passes, evidence, impostors or supersampling",
+        );
+      options.replayHtml = true;
+    } else if (times === undefined) {
       options.time = time === undefined ? 0 : secondsOf("time", time);
       if (!/\.png$/i.test(out ?? ""))
         throw new UsageError("render --time writes a .png file: -o frame.png");
@@ -807,19 +877,25 @@ export function parseArgs(argv: readonly string[]): CliOptions | "help" {
       options.times = timesOf(times);
     }
   }
+  const sampling = text("supersample");
+  if (sampling !== undefined) {
+    if ((sampling !== "2" && sampling !== "4") || text("pass") !== undefined)
+      throw new UsageError(
+        "--supersample takes 2 or 4 for colour output without --pass",
+      );
+    const scale = sampling === "4" ? 4 : 2;
+    if (options.width * options.height * scale * scale > MOST_SIDE * MOST_SIDE)
+      throw new UsageError(
+        `--supersample ${scale} exceeds the 16 MiPixel drawing budget`,
+      );
+    if (Math.max(options.width, options.height) * scale > 8192)
+      throw new UsageError(
+        "--supersample exceeds 8192 pixels on one drawing axis",
+      );
+    options.supersample = scale;
+  }
   if (command === "render") {
     const pass = text("pass");
-    if (text("supersample") !== undefined) {
-      if (text("supersample") !== "2" || pass !== undefined)
-        throw new UsageError(
-          "--supersample 2 requires a colour render without --pass",
-        );
-      if (options.width * options.height * 4 > MOST_SIDE * MOST_SIDE)
-        throw new UsageError(
-          "--supersample 2 exceeds the 16 MiPixel drawing budget",
-        );
-      options.supersample = 2;
-    }
     if (pass !== undefined) {
       if (!(PASSES as readonly string[]).includes(pass))
         throw new UsageError(

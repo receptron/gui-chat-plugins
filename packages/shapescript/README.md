@@ -3364,9 +3364,13 @@ opaque meshes batch by level. Distant scattering materials soften normals
 and broaden highlights. Keep existing distance syntax for streamed tiles.
 
 Use `samples 4` for edges. Optional `temporal` (0–0.9, default 0) blends
-clamped history on consecutive live frames with a fixed camera. Two extra
-half-float targets are needed. A changed camera, resize, seek, pause, loop
-or gap above 150 ms invalidates history. Motion blur, stills and CLI movie
+clamped history on consecutive WebGL live frames. From 8.72 gradual camera
+motion and zoom reproject history using depth. Two extra half-float targets
+with depth are needed. Large camera changes, resize, seek, pause, loop or
+a gap above 150 ms invalidate history. Independently moving surfaces have
+no velocity vectors and may still leave trails. With 4× MSAA during camera
+motion, 8.73 skips subpixel jitter and reduces history at high-contrast edges.
+Run `node scripts/verify-temporal.mjs comparison.html` for the foliage test. Motion blur, stills and CLI movie
 frames do not accumulate history. For supersampling, render at twice the
 width and height and downsample the result.
 
@@ -3606,7 +3610,12 @@ animate {
 }
 ```
 
-- **A key** is `key t` and one or more of `position x y z`, `orientation roll yaw pitch`
+- **Visibility (8.73+)** Put `visible 0` (hidden) or `visible 1` (shown)
+  immediately after the key time, optionally followed by transforms. The
+  first value applies from the start. Each value holds until the next
+  visibility key regardless of easing. This affects rendering only. Exported
+  transform clips omit visibility.
+- **Transform keys** use `key t` and one or more of `position x y z`, `orientation roll yaw pitch`
   (half-turns) and `size s` or `size x y z` (above 0), each with one to three numbers as on a
   shape. Times are seconds from 0, each later than the key before; a block takes up to 1024. The
   keys are read first, in the scope the block is written in.
@@ -6212,6 +6221,7 @@ npm install @gui-chat-plugin/shapescript@latest   # in the workspace
 npx --no-install mulmo3d --help
 npx --no-install mulmo3d check scene.shape --json
 npx --no-install mulmo3d render scene.shape --time 1 -o frame.png
+npx --no-install mulmo3d render scene.shape --times 0,1,0 --evidence -o review-frames
 npx --no-install mulmo3d render scene.shape --times 0,1,2 -o frames      # frames/frame-0001.png …
 npx --no-install mulmo3d render scene.shape --time 1 --pass depth -o depth.png   # or normals, object-id, shadows, lighting
 npx --no-install mulmo3d inspect scene.shape --time 0 --json
@@ -6316,6 +6326,18 @@ one in its place. `movie` needs an `ffmpeg` with `libx264` and `aac`, installed 
   `height` from the top left, `null` where none). Objects not seen are listed too, with
   `background`, the pixels nothing is drawn in. `--json` prints one object; without it, a line an
   object. It writes nothing.
+- `render --evidence` pairs each WebGL colour PNG with a same-stem JSON
+  file. It records the image SHA-256, requested and evaluated seconds,
+  column-major camera matrices, exposure, scene warnings, counts by active
+  Three.js LOD index and the object-ID inspection. Use `--times 0,1,0` to
+  repeat a shot. The diagnostic passes cost extra and run locally.
+  `outsideFrustum: true` means every drawable's bounding sphere misses the
+  frustum. `occluded: true` means the object gained pixels after visible
+  owners were hidden in a second ID pass. Other zero counts can remain
+  ambiguous, including deeper layers or very small geometry. IDs describe
+  source surfaces at the sample time, excluding titles and blur. This does
+  not report tile download state. Omit `--pass` and `--supersample`.
+
 - **`movie`** draws a frame every `1 / fps` seconds from `--start` (0) to `--end` (the length of
   the motion; a model that does not move needs `--end`) and pipes them as PNGs to `ffmpeg`, each
   written once the one before was taken. The model's sound is cut to the same seconds and laid
@@ -6366,6 +6388,58 @@ cannot be run. The command does not load a `vrm` or `model` file. It reads PNGs 
 `terrain` block takes a local ZIP with `--terrain` (see "A terrain from the command line").
 
 ### `mulmo3d benchmark`: how the model is drawn (`drawing`)
+
+```sh
+mulmo3d benchmark scene.shape --times 0,1,2 --profile --json
+mulmo3d benchmark scene.shape --times 0,1,2 --preview timing.html
+```
+
+Profiling is opt-in. The HTML option enables profiling and writes a self-contained report.
+Expand a frame to see the CPU wall times inside Chromium. The first frame includes shader
+setup during drawing. The other frames use a shared bar scale. In JSON, `drawing.profile`
+holds the first frame and up to 64 samples. Scene submission excludes nested shadow draws
+and secondary views. The volume phase covers light updates and volume compositing.
+CPU times can include GPU waits. The WebGL timer query measures the whole draw before
+readback. It overlaps CPU work. Pending, unsupported or disjoint measurements give
+`gpuMs: null`. Use the end-to-end frame timings for total elapsed time.
+
+Use `mulmo3d benchmark scene.shape --meter --times 0,1,2 --preview light.html --json`
+to compare brightness across shots. This enables profiling and skips overlays during
+the benchmark. Each `drawing.profile[].light` samples up to 256 × 256 pixels from
+the composited output after tone mapping. The meter linearizes sRGB to calculate
+mean relative luminance, fractions near black (≤0.003) and near white (≥0.97),
+and the fraction with any channel at 255. Saturated colors can reach 255 too.
+The first measured frame has no reference. Changes use the previous requested
+sample in the order supplied, with a luminance floor of 0.0001. A difference
+of one stop or more is highlighted even across intentional cuts. Metering adds
+CPU work to readback and leaves the scene's exposure unchanged. With `--preview`,
+the HTML pairs adjacent frames with their measured change. Only HTML embeds
+the JPEG thumbnails. JSON and text output contain measurements alone.
+
+The `drawing.meterTrend` report flags changes of at least one stop and looks
+for a stable tail of at least four consecutive measurements in increasing
+time order. It requires a total mean luminance span of at most 0.05 stops
+and a mean absolute grid luminance change of at most 0.005 per step.
+Camera motion and edits affect the result. It cannot isolate reflection
+convergence.
+
+For fine patterns in PNGs or movies, try `--supersample 2` first, then
+`--supersample 4` for small frames. WebGL and WebGPU draw at the selected
+multiple on each axis, then halve once or twice before writing the requested
+size. This increases shaded pixel count by 4× or 16× respectively. The
+internal frame may contain at most 16 MiPixels with no axis over 8192.
+At 1280 × 720 both modes fit. At 1920 × 1080 use 2×. Defaults are unchanged.
+
+Replay a sampled cloth mesh with [vertex caches](docs/physika.md#vertex-replay-878).
+Use `render scene.shape --vertex-cache fabric.json -o replay.html` to save a
+self-contained interactive WebGL preview. A full `--physics` take can also
+be replayed this way. Run `vertex-pack fabric.json -o fabric.json.gz`
+and pass the compressed file to `--vertex-cache` to reduce replay size.
+
+Compare two [tile snapshots](docs/tiles.md) with `tile-diff before.json after.json --json`
+to track visibility, LOD changes and budget reductions by tile ID.
+
+For local random access to baked motion, see [physics caches](docs/physika.md#random-access-to-local-poses-874).
 
 `benchmark` also says where a scene's objects go when it is drawn, from the page it already
 timed (nothing is built or drawn again for it). Three numbers that are not the same thing:

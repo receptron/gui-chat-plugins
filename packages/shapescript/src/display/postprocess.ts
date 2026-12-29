@@ -9,7 +9,7 @@ export interface Postprocess {
   ao?: number;
   bounce?: number;
   samples?: number;
-  /** History weight for live playback with a fixed camera. Default off. */
+  /** History weight for live playback with depth-tested camera reprojection. Default off. */
   temporal?: number;
   reach?: number;
   focus?: number;
@@ -444,37 +444,104 @@ void main(){
 }`;
 
 // Small projection shifts collect four subpixel phases in live playback.
-// Without motion vectors, reject camera motion and clip each history
-// sample to the range in the current pixel's 3x3 neighbourhood.
+// History is accumulated on the unjittered pixel lattice. Project into the
+// previous frame and reject individual bilinear taps on a different surface.
+// No object velocity buffer: attenuate changes inside the local colour range.
 const temporalShader = `
 uniform sampler2D src;
 uniform sampler2D history;
+uniform sampler2D currentDepth;
+uniform sampler2D previousDepth;
+uniform bool movingMSAA;
+uniform mat4 reprojection;
+uniform mat4 inverseProjection;
 uniform float feedback;
+float eyeDepth(float z){
+  vec4 eye=inverseProjection*vec4(0.,0.,z,1.);
+  return -eye.z/eye.w;
+}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   ivec2 limit=textureSize(src,0)-1;
   vec4 c=texelFetch(src,p,0);
+  float depth=texelFetch(currentDepth,p,0).r;
+  gl_FragDepth=depth;
+  gl_FragColor=c;
+  if(feedback<=0.) return;
+  vec2 size=vec2(limit+1);
+  vec4 old=reprojection*vec4(gl_FragCoord.xy*2./size-1.,depth*2.-1.,1.);
+  if(old.w<=0. || any(greaterThan(abs(old.xyz),vec3(old.w)))) return;
+  vec2 prev=(old.xy/old.w*.5+.5)*size-.5;
+  ivec2 origin=ivec2(floor(prev));
+  vec2 frac=fract(prev);
+  float expected=eyeDepth(old.z/old.w);
+  vec3 prior=vec3(0.);
+  float support=0.;
+  for(int y=0;y<2;y++) for(int x=0;x<2;x++){
+    ivec2 q=origin+ivec2(x,y);
+    if(any(lessThan(q,ivec2(0))) || any(greaterThan(q,limit))) continue;
+    float saved=texelFetch(previousDepth,q,0).r;
+    if((saved==1.)!=(depth==1.)) continue;
+    if(depth<1. && abs(eyeDepth(saved*2.-1.)-expected)>.01*abs(expected)) continue;
+    vec2 weight=mix(1.-frac,frac,vec2(x,y));
+    float w=weight.x*weight.y;
+    prior+=w*texelFetch(history,q,0).rgb;
+    support+=w;
+  }
+  if(support<.001) return;
+  prior/=support;
   vec3 lo=c.rgb, hi=c.rgb;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
     vec3 s=texelFetch(src,clamp(p+ivec2(x,y),ivec2(0),limit),0).rgb;
     lo=min(lo,s); hi=max(hi,s);
   }
-  vec3 prior=texelFetch(history,p,0).rgb;
-  gl_FragColor=vec4(mix(c.rgb,clamp(prior,lo,hi),feedback),c.a);
+  float difference=length(c.rgb-prior)/max(.01,length(hi-lo));
+  float weight=feedback*support*(1.-.65*smoothstep(.35,1.,difference));
+  // MSAA resolves coverage before this pass. A single depth cannot
+  // reproject mixed leaf/sky samples, even if the depth test succeeded.
+  if(movingMSAA){
+    float contrast=length(hi-lo)/max(1.,length(hi));
+    weight*=1.-smoothstep(.1,.25,contrast);
+  }
+  gl_FragColor=vec4(mix(c.rgb,clamp(prior,lo,hi),weight),c.a);
 }`;
 
-function temporalPass(target: () => THREE.WebGLRenderTarget, strength: number) {
-  let read = target(),
-    write = target();
+function temporalPass(
+  target: (depth: boolean) => THREE.WebGLRenderTarget,
+  strength: number,
+  depth: THREE.DepthTexture,
+  multisampled: boolean,
+) {
+  const movingMSAA = { value: false };
+  function buffer() {
+    const rt = target(true);
+    rt.depthTexture = new THREE.DepthTexture(1, 1);
+    return rt;
+  }
+  const previousDepth = { value: depth },
+    reprojection = { value: new THREE.Matrix4() },
+    inverseProjection = { value: new THREE.Matrix4() };
+  const previousVP = new THREE.Matrix4(),
+    delta = new THREE.Matrix4();
+  let read = buffer(),
+    write = buffer();
   const history = { value: read.texture },
     src = { value: read.texture },
     feedback = { value: 0 };
   const shader = new THREE.ShaderMaterial({
-    uniforms: { history, src, feedback },
+    uniforms: {
+      history,
+      src,
+      feedback,
+      currentDepth: { value: depth },
+      previousDepth,
+      movingMSAA,
+      reprojection,
+      inverseProjection,
+    },
     vertexShader,
     fragmentShader: temporalShader,
-    depthTest: false,
-    depthWrite: false,
+    depthFunc: THREE.AlwaysDepth,
     toneMapped: false,
   });
   const view = new THREE.Matrix4(),
@@ -490,21 +557,38 @@ function temporalPass(target: () => THREE.WebGLRenderTarget, strength: number) {
       previousTime?: number,
     ) {
       camera.updateWorldMatrix(true, false);
+      delta.copy(view).invert().multiply(camera.matrixWorld);
+      const m = delta.elements;
+      const still =
+        view.equals(camera.matrixWorld) &&
+        projection.equals(camera.projectionMatrix);
+      const zoom = camera.projectionMatrix.elements[0] / projection.elements[0];
+      // A jump of a scene unit or a turn of ~15 degrees is treated as a cut.
       const valid =
         previousTime === lastTime &&
         time > lastTime &&
         time - lastTime <= 0.15 &&
         read.width === size.x &&
         read.height === size.y &&
-        view.equals(camera.matrixWorld) &&
-        projection.equals(camera.projectionMatrix);
+        Math.hypot(m[12], m[13], m[14]) < 1 &&
+        m[0] + m[5] + m[10] > 2.93 &&
+        projection.elements[11] === camera.projectionMatrix.elements[11] &&
+        Math.abs(zoom - 1) < 0.05;
       lastTime = NaN; // Failed or discontinuous draws cannot seed the next one.
       feedback.value = valid ? strength : 0;
       if (!valid) phase = 0;
       view.copy(camera.matrixWorld);
       projection.copy(camera.projectionMatrix);
+      inverseProjection.value.copy(inverse);
       inverse.copy(camera.projectionMatrixInverse);
-      if (valid) {
+      if (valid && !still)
+        reprojection.value.copy(previousVP).multiply(view).multiply(inverse);
+      else reprojection.value.identity();
+      previousVP.multiplyMatrices(projection, camera.matrixWorldInverse);
+      // Preserve the current MSAA sample pattern during a pan. Jitter
+      // otherwise shifts narrow geometry by half a pixel between frames.
+      movingMSAA.value = multisampled && !still;
+      if (valid && !movingMSAA.value) {
         const dx = phase === 0 || phase === 3 ? -0.25 : 0.25;
         const dy = phase < 2 ? -0.25 : 0.25;
         phase = (phase + 1) % 4;
@@ -528,6 +612,7 @@ function temporalPass(target: () => THREE.WebGLRenderTarget, strength: number) {
     ) {
       src.value = input.texture;
       history.value = feedback.value ? read.texture : input.texture;
+      previousDepth.value = (feedback.value && read.depthTexture) || depth;
       write.setSize(input.width, input.height);
       draw(shader, write);
       [read, write] = [write, read];
@@ -546,6 +631,7 @@ export function createPostprocess(
   renderer: THREE.WebGLRenderer,
   options: Postprocess,
   volumes?: readonly VolumeSpec[],
+  mark?: (phase: "volume" | "finish") => void,
 ) {
   if (
     !renderer.extensions.has("EXT_color_buffer_float") &&
@@ -561,13 +647,10 @@ export function createPostprocess(
   const volume = volumes?.length
     ? createVolumeRenderer(renderer, volumes)
     : undefined;
-  const temporal =
-    options.temporal && !options.motionBlur
-      ? temporalPass(target, options.temporal)
-      : undefined;
+  const weightTAA = options.motionBlur ? 0 : options.temporal;
   hdr.samples = options.samples === 4 ? 4 : 0;
   const indirect = Boolean(options.ao || options.bounce);
-  const depth = Boolean(options.aperture || indirect || volume);
+  const depth = Boolean(options.aperture || indirect || volume || weightTAA);
   const focus = { value: options.focus ?? 1 };
   const fog = options.fog
     ? new THREE.FogExp2(
@@ -576,6 +659,10 @@ export function createPostprocess(
       )
     : null;
   if (depth) hdr.depthTexture = new THREE.DepthTexture(1, 1);
+  const temporal =
+    weightTAA && hdr.depthTexture
+      ? temporalPass(target, weightTAA, hdr.depthTexture, hdr.samples > 0)
+      : undefined;
   const inverseProjection = new THREE.Matrix4();
   const highlights = options.bloom > 0 ? target() : undefined;
   const levels = Array.from({ length: options.bloom > 0 ? 4 : 0 }, () => ({
@@ -777,7 +864,9 @@ export function createPostprocess(
             standing = at;
             moving?.pose(at);
           }
+          if (volume) mark?.("volume");
           volume?.updateLights?.(scene, camera);
+          if (volume) mark?.("finish");
           if (volume)
             mirrorVolumes.set(
               scene,
@@ -786,8 +875,10 @@ export function createPostprocess(
             );
           renderer.setRenderTarget(hdr);
           renderer.render(scene, camera);
+          if (volume) mark?.("volume");
           const sample =
             volume?.render(hdr, camera, at, false, previousTime) ?? hdr;
+          if (volume) mark?.("finish");
           if (!shutter || times.length === 1) {
             image = sample;
             break;

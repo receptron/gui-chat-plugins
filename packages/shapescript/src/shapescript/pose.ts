@@ -88,6 +88,8 @@ export interface PoseTrack {
   position?: PoseChannel;
   orientation?: PoseChannel;
   size?: PoseChannel;
+  /** One held value per key, independent of transform easing. */
+  visibility?: PoseChannel;
   /** In place of `orientation`: for a `ball`, at the same times as its
    *  `position`; for a bone an `ik` turns, the only thing keyed. */
   turn?: PoseTurn;
@@ -324,12 +326,12 @@ class Pose implements ModelAnimation {
      *  of each, which are of the pose they were measured in. */
     private readonly skins: readonly THREE.SkinnedMesh[] = [],
     /** What moves with the tracks and is not a group of the model. */
-    private readonly effects: readonly PoseEffect[] = [],
+    readonly effects: readonly PoseEffect[] = [],
     minimumDuration = 0,
   ) {
     let duration = 0;
     for (const track of tracks)
-      for (const name of [...CHANNELS, "turn"] as const) {
+      for (const name of [...CHANNELS, "turn", "visibility"] as const) {
         const times = track[name]?.times;
         if (times) duration = Math.max(duration, times[times.length - 1] ?? 0);
       }
@@ -390,6 +392,10 @@ class Pose implements ModelAnimation {
     hints: [number, number, number],
   ): void {
     const { target, frame } = track;
+    if (track.visibility) {
+      const { times, values } = track.visibility;
+      target.visible = values[keyAt(times, time, 0)] === 1;
+    }
     readTrack(track, time, hints);
     if (frame) {
       // As the converter places any shape: its own placement, then the frame
@@ -419,6 +425,18 @@ export function setAnimation(
   const pose = new Pose(tracks, skinsOf(model), effects, minimumDuration);
   pose.seek(0);
   POSES.set(model, pose);
+}
+
+/** Append a local replay channel before the display takes ownership. Keep
+ * the converter's tracks, particle effects and any camera-only duration. */
+export function appendPoseEffect(model: THREE.Object3D, effect: PoseEffect) {
+  const old = POSES.get(model);
+  setAnimation(
+    model,
+    old?.tracks ?? [],
+    [...(old?.effects ?? []), effect],
+    Math.max(old?.duration ?? 0, effect.end),
+  );
 }
 
 /** Stand one track at time 0 on its own: the converter's, while the model is

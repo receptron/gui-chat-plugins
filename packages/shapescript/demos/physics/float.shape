@@ -1,0 +1,28 @@
+// Local kinematic water probe. Bake with float.ts before replay.
+sky {}
+camera {
+ position 1.2 .75 1.7
+ target 0 0 0
+ fov .16
+}
+light { color 1 1 1 .75 }
+light {
+ orientation 0 -.24 .3
+ color 1 .94 .8 1
+}
+water {
+ size 8 8
+ amplitude .24
+ seed 42
+ speed 1
+ duration 2
+}
+physics {
+ duration 2
+ box {
+  name "float"
+  size .48 .12 .32
+  mass 1
+  color 1 .28 .035
+ }
+}

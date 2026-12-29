@@ -52,6 +52,21 @@ export interface TextureBindings {
   SHARE_ORIGIN: string;
 }
 
+function assetContentType(kind: string | undefined): string {
+  switch (kind) {
+    case "physics":
+      return "application/json";
+    case "maps":
+      return "application/octet-stream";
+    case "zip":
+      return "application/zip";
+    case "glb":
+      return "model/gltf-binary";
+    default:
+      return "image/png";
+  }
+}
+
 const random = () => crypto.randomUUID().replaceAll("-", "");
 const live = (obj: ObjectInfo) =>
   Date.now() < obj.uploaded.getTime() + 86400000;
@@ -152,7 +167,7 @@ export async function textureResponse(
     "X-Content-Type-Options": "nosniff",
   });
   const shared =
-    /^\/api\/textures\/([a-zA-Z0-9]{10})\/(permanent\/[a-f0-9]{32}(?:-\d+-\d+-\d+\.png|\.(?:glb|zip|maps)))(\/(?:0|[1-9]\d*)\.png)?$/.exec(
+    /^\/api\/textures\/([a-zA-Z0-9]{10})\/(permanent\/[a-f0-9]{32}(?:-\d+-\d+-\d+\.png|\.(?:glb|zip|physics|maps)))(\/(?:0|[1-9]\d*)\.png)?$/.exec(
       url.pathname,
     );
   const workId = shared?.[1] ?? (id && sharedViewId(id));
@@ -219,7 +234,7 @@ export async function textureResponse(
     if (
       shared
         ? assetKey !== shared[2]
-        : /\.(glb|zip|maps)$/.test(assetKey) ||
+        : /\.(glb|zip|physics|maps)$/.test(assetKey) ||
           sharedViewMap(url.origin, workId, assetKey).url !== url.href
     )
       return new Response(null, { status: 404, headers });
@@ -231,16 +246,7 @@ export async function textureResponse(
     const path = assetKey + (child ?? "");
     const obj = await bucket.get(path);
     if (!obj) return new Response(null, { status: 404, headers });
-    headers.set(
-      "Content-Type",
-      path.endsWith(".maps")
-        ? "application/octet-stream"
-        : path.endsWith(".zip")
-          ? "application/zip"
-          : path.endsWith(".glb")
-            ? "model/gltf-binary"
-            : "image/png",
-    );
+    headers.set("Content-Type", assetContentType(path.split(".").at(-1)));
     headers.set("Content-Length", String(obj.size));
     console.info("[ShapeScript texture]", {
       stage: "serve-shared",
@@ -271,14 +277,7 @@ export async function textureResponse(
   const obj = await bucket.get(keyOf(id));
   if (!obj || !live(obj) || obj.customMetadata?.token !== token)
     return missing(!obj ? "missing" : !live(obj) ? "expired" : "denied");
-  headers.set(
-    "Content-Type",
-    obj.customMetadata.kind === "zip"
-      ? "application/zip"
-      : obj.customMetadata.kind === "glb"
-        ? "model/gltf-binary"
-        : "image/png",
-  );
+  headers.set("Content-Type", assetContentType(obj.customMetadata.kind));
   headers.set("Content-Length", String(obj.size));
   console.info("[ShapeScript texture]", {
     stage: "serve",

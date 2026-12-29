@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -115,11 +116,14 @@ it("keeps engine and solver input selection explicit", () => {
 it("exports solver inputs, samples both built-in solvers and checks joints", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "bake-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  let errors = "";
+  let errors = "",
+    output = "";
   const bake = (name: string, ...flags: string[]) =>
     run(["bake-physics", "a.shape", "--fps", "23", "-o", name, ...flags], {
       cwd,
-      stdout: () => {},
+      stdout: (s) => {
+        output += s;
+      },
       stderr: (s) => {
         errors += s;
       },
@@ -132,7 +136,19 @@ it("exports solver inputs, samples both built-in solvers and checks joints", asy
   assert.equal(data.times.length, 13);
   assert.equal(data.times.at(-1), 0.51);
   for (const engine of ["builtin", "cannon"]) {
-    assert.equal(await bake(engine, "--engine", engine), 0, errors);
+    output = "";
+    assert.equal(await bake(engine, "--engine", engine, "--json"), 0, errors);
+    const manifest = JSON.parse(output);
+    assert.equal(manifest.engine, engine);
+    assert.equal(manifest.samplesPerBody, 13);
+    assert.equal(manifest.duration, 0.51);
+    assert.equal(manifest.packedFloat64Bytes, 13 * 64);
+    const raw = await readFile(join(cwd, engine));
+    assert.equal(manifest.bytes, raw.length);
+    assert.equal(
+      manifest.sha256,
+      createHash("sha256").update(raw).digest("hex"),
+    );
     const text = await readFile(join(cwd, engine), "utf8");
     const path = decodePhysicsBake(data.scene, text).paths[0];
     assert.ok(path);
@@ -153,4 +169,56 @@ it("exports solver inputs, samples both built-in solvers and checks joints", asy
   assert.match(errors, /fixed boxes/);
   assert.equal(await bake("bad", "--engine", "physika"), 1);
   assert.match(errors, /joints/);
+});
+
+it("replays compressed poses and refuses mismatched scenes before drawing", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "m3p-replay-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const path = join(cwd, "a.shape");
+  await writeFile(path, script);
+  let error = "",
+    draws = 0;
+  const cli = (...args: string[]) =>
+    run(args, {
+      cwd,
+      stdout: () => {},
+      stderr: (s) => {
+        error += s;
+      },
+      frames: async (job, use) => {
+        assert.equal(
+          job.physicsBake,
+          await readFile(join(cwd, "a.physics"), "utf8"),
+        );
+        draws++;
+        await use(async () => new Uint8Array([1]));
+      },
+    });
+  assert.equal(
+    await cli(
+      "bake-physics",
+      "a.shape",
+      "--engine",
+      "builtin",
+      "-o",
+      "a.physics",
+    ),
+    0,
+    error,
+  );
+  assert.equal(await cli("physics-pack", "a.physics", "-o", "a.m3p"), 0, error);
+  const render = [
+    "render",
+    "a.shape",
+    "--physics",
+    "a.m3p",
+    "--time",
+    "1.2",
+    "-o",
+  ];
+  assert.equal(await cli(...render, "good.png"), 0, error);
+  await writeFile(path, script.replace("radius .2", "radius .3"));
+  assert.equal(await cli(...render, "bad.png"), 1);
+  assert.match(error, /scene does not match/);
+  assert.equal(draws, 1);
 });

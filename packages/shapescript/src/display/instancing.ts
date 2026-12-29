@@ -36,6 +36,7 @@ import { outlinesOf } from "./outline";
 import { skyOf } from "../shapescript/sky";
 import { particlesOf } from "../shapescript/particles";
 import { skinsOf } from "../shapescript/skin";
+import { animationOf } from "../shapescript/pose";
 import { movedRoots } from "./playback";
 
 /** The fewest meshes that are drawn as one. */
@@ -122,10 +123,16 @@ function drawablesOf(
   projected: Set<ScreenLOD>,
 ): THREE.Object3D[] | null {
   const drawables: THREE.Object3D[] = [];
+  const animation = animationOf(source);
+  const toggled = new Set<THREE.Object3D>();
+  if (animation?.duration)
+    for (const track of animation.tracks)
+      if (track.visibility) toggled.add(track.target);
   let known = true;
   const walk = (object: THREE.Object3D, level?: THREE.Object3D): void => {
     // As the renderer does: nothing under an object out of sight is drawn.
-    if (!known || (!object.visible && object !== level)) return;
+    if (!known || (!object.visible && object !== level && !toggled.has(object)))
+      return;
     if (object instanceof ScreenLOD) {
       if (level && !(object instanceof LeafLOD)) {
         known = false;
@@ -458,7 +465,12 @@ function displayOf(
   const root = screen ?? new THREE.Group();
   root.name = DISPLAY_NAME;
   root.matrixAutoUpdate = false;
-  /** What stands in for each moving object of the model. */
+  // Flattened copies need to inherit their moving ancestors' visibility.
+  const switches = animationOf(source)?.tracks.some((t) => t.visibility);
+  function shown(obj: THREE.Object3D | null) {
+    for (; obj; obj = obj.parent) if (!obj.visible) return false;
+    return true;
+  }
   const followers: [THREE.Object3D, THREE.Object3D][] = [];
   /** The stand-ins that bend: each reads the model's own bones, which move
    *  whether or not the mesh itself does. */
@@ -493,7 +505,10 @@ function displayOf(
         if (screen && level) screen.single(drawn, level);
         sources.set(drawn, run ?? object);
       }
-      if (moving.has(object)) followers.push([drawn, object]);
+      if (moving.has(object)) {
+        if (switches) drawn.visible = shown(object);
+        followers.push([drawn, object]);
+      }
       root.add(drawn);
     }
     syncInstances();
@@ -525,6 +540,7 @@ function displayOf(
       // The model is not in the scene, so nothing else reads its pose.
       for (const moved of roots) moved.updateWorldMatrix(false, true);
       for (const [drawn, object] of followers) {
+        if (switches) drawn.visible = shown(object);
         drawn.matrix.copy(object.matrixWorld);
         drawn.matrixWorldNeedsUpdate = true;
       }

@@ -109,7 +109,7 @@ function describe(tile: Tile, mipmaps: boolean) {
     }
     return { tile, level, index, bytes: bytes + mipmapBytes, mipmapBytes };
   });
-  return { id, box, choices, priority: tilePriority(tile) };
+  return { tile, id, box, choices, priority: tilePriority(tile) };
 }
 
 /** Call update after moving the camera. A loader hands over an independently
@@ -129,6 +129,7 @@ export class TileStream {
   private future = new Set<Level>();
   private previous = new Map<Tile, number>();
   private waiters = new Set<{
+    diagnostic: boolean;
     resolve: () => void;
     reject: (error: unknown) => void;
   }>();
@@ -360,8 +361,16 @@ export class TileStream {
   }
   /** Wait for the current view only, following the latest camera update. */
   waitForVisible(): Promise<void> {
+    return this.wait(false);
+  }
+  /** Diagnostic capture tolerates omissions and failed requests, but waits for
+   * all other visible tiles. Movies still require a complete frame. */
+  waitForSnapshot(): Promise<void> {
+    return this.wait(true);
+  }
+  private wait(diagnostic: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.waiters.add({ resolve, reject });
+      this.waiters.add({ diagnostic, resolve, reject });
       this.notify();
     });
   }
@@ -378,16 +387,18 @@ export class TileStream {
         failure = Error("Could not load visible tile " + key.tile.id, {
           cause: this.failed.get(key),
         });
-        break;
+        continue;
       }
       if (!this.loaded.has(key)) pending = true;
     }
     if (!failure && pending) return;
     for (const waiter of this.waiters) {
-      if (failure) waiter.reject(failure);
+      if (waiter.diagnostic && !this.disposed && pending) continue;
+      if (failure && (!waiter.diagnostic || this.disposed))
+        waiter.reject(failure);
       else waiter.resolve();
+      this.waiters.delete(waiter);
     }
-    this.waiters.clear();
   }
   private enqueue() {
     this.queue = [...this.wanted, ...this.future]
@@ -508,6 +519,49 @@ export class TileStream {
         this.options.onChange?.();
       }
     }
+  }
+  /** Borrowed for synchronous inspection only. Includes displayed fallbacks. */
+  displayedRoots(): Map<string, THREE.Object3D> {
+    return new Map(
+      Array.from(this.loaded, ([level, object]) => [level.tile.id, object]),
+    );
+  }
+  /** Read-only snapshot of the last selection. No loads or camera updates.
+   * Report residency independently of selection (a fallback can be visible
+   * during a failed or incomplete upgrade). */
+  diagnostics() {
+    const requested = new Map(
+      Array.from(this.wanted, (k) => [k.tile, k] as const),
+    );
+    return this.entries.map(({ tile, id, choices }) => {
+      const ideal = this.previous.get(tile);
+      const target = requested.get(tile);
+      const shown = this.displayed.get(tile);
+      const state =
+        ideal === undefined
+          ? "outside-frustum"
+          : ideal === choices.length
+            ? "distance-cutoff"
+            : !target
+              ? "over-budget"
+              : this.failed.has(target)
+                ? "failed"
+                : shown === target
+                  ? "resident"
+                  : this.active.has(target)
+                    ? "loading"
+                    : "queued";
+      return {
+        id,
+        state,
+        distanceLevel:
+          ideal !== undefined && ideal < choices.length ? ideal : null,
+        targetLevel: target?.index ?? null,
+        displayedLevel: shown?.index ?? null,
+        displayedBytes: shown?.bytes ?? 0,
+        reducedForBudget: target !== undefined && target.index !== ideal,
+      };
+    });
   }
   stats() {
     const levels: Record<string, number> = Object.create(null);

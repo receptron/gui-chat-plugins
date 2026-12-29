@@ -26,7 +26,17 @@ export type World = {
   collision?: {
     positions: number[];
     blocked: number[];
-    sweeps?: { min: number[]; max: number[]; newEdges: number }[];
+    window?: readonly [number, number];
+    sweeps?: {
+      time?: readonly [number, number];
+      from?: number;
+      to?: number;
+      min: number[];
+      max: number[];
+      yawDegrees?: number;
+      segments?: number;
+      newEdges: number;
+    }[];
   };
 };
 export function neighbors(w: World, i: number) {

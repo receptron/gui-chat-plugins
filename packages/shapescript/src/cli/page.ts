@@ -1,3 +1,6 @@
+import { attachVertexCache, replayReach } from "./vertexReplay";
+import { createMeter } from "./frameMeter";
+import { createFrameProfile, type FrameProfile } from "./frameProfile";
 // The script of the page `mulmo3d render` and `mulmo3d movie` draw in
 // (`./frames`). Bundled by itself for a browser, with the engine and three
 // inside it, and carried in the command's one file as a string
@@ -20,7 +23,10 @@
 // colour; the messages say so.
 import { withLayer } from "./layerPage";
 import { enabled, type Layer } from "./layers";
-import { decodePhysicsBake } from "../shapescript/physicsBake";
+import {
+  decodePhysicsBake,
+  decodePhysicsWindow,
+} from "../shapescript/physicsBake";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createViewerCamera } from "../display/camera";
@@ -82,9 +88,14 @@ const PAPER = "#e6e9ed";
 
 /** What the page is asked to put up. */
 export interface PageJob {
-  supersample?: 2;
+  supersample?: 2 | 4;
+  vertexCache?: string;
+  physicsWindow?: boolean;
   physicsBake?: string;
   impostorPieces?: number;
+  meter?: boolean | "preview";
+  profile?: boolean;
+  evidence?: boolean;
   freezeEffects?: boolean;
   script: string;
   width: number;
@@ -158,6 +169,7 @@ export interface FrameDraws {
 
 /** How the model is drawn: what `createModelDisplay` made of it. */
 export interface PageDrawStats {
+  profile?: FrameProfile[];
   /** The model's drawn objects, as the script made them: what it would
    *  cost in draw calls with nothing instanced. */
   drawables: number;
@@ -384,12 +396,19 @@ function makeStage(
   const text = job.physicsBake;
   const model = astToThreeJS(parseShapeScript(job.script), {
     ...(text !== undefined
-      ? { physicsSolver: (input) => decodePhysicsBake(input, text) }
+      ? {
+          physicsSolver: (input) =>
+            (job.physicsWindow ? decodePhysicsWindow : decodePhysicsBake)(
+              input,
+              text,
+            ),
+        }
       : {}),
     ...(job.fonts ? { fonts: job.fonts } : {}),
     ...(pictures ? { textures: pictures } : {}),
     ...(survey ? { models: new Map([["terrain.zip", survey]]) } : {}),
   });
+  const animatedBounds = attachVertexCache(model, job.vertexCache);
   if (impostors) {
     try {
       applyImpostorBundle(model, impostors);
@@ -458,7 +477,7 @@ function makeStage(
   // everywhere its playback takes it, which the ground, the shadow and the
   // camera are fitted to in place of its box.
   const motion = motionReach(model);
-  const reach = motion?.room ?? null;
+  const reach = replayReach(model, motion?.room, animatedBounds);
   const display = createModelDisplay(model);
   const drawStats = drawStatsOf(display);
   // A frame is several renders (shadow maps, a `postprocess`'s passes, the
@@ -467,6 +486,9 @@ function makeStage(
   let lastFrame: FrameDraws | undefined;
   const detail = surveyLOD(model);
   scene.add(display.object);
+  const profiler = job.profile
+    ? createFrameProfile(renderer, scene, camera)
+    : undefined;
   const full = info.postprocess
     ? createPostprocess(
         renderer,
@@ -474,6 +496,7 @@ function makeStage(
           ? { ...info.postprocess, grain: 0, motionBlur: 0 }
           : info.postprocess,
         info.volumes,
+        profiler?.mark,
       )
     : undefined;
   lighting.setScript(info.lights ?? null);
@@ -610,6 +633,20 @@ function makeStage(
   const flat = document.createElement("canvas");
   flat.width = job.width / (job.supersample ?? 1);
   flat.height = job.height / (job.supersample ?? 1);
+  const meter = job.meter
+    ? createMeter(flat, job.meter === "preview")
+    : undefined;
+  // Two 2:1 reductions keep the outer samples of each 4x4 footprint.
+  // Allocate the intermediate canvas once per movie, never per frame.
+  const half =
+    job.supersample === 4 ? document.createElement("canvas") : undefined;
+  if (half) {
+    half.width = job.width / 2;
+    half.height = job.height / 2;
+  }
+  const mid = half?.getContext("2d");
+  if (half && !mid) throw new Error("this browser gives no 2D canvas");
+  if (mid) mid.globalCompositeOperation = "copy";
   const paper = flat.getContext("2d");
   if (!paper) throw new Error("this browser gives no 2D canvas");
 
@@ -631,6 +668,7 @@ function makeStage(
     fx: typeof full | null = full,
     readback = true,
   ): string => {
+    profiler?.paint();
     renderer.info.reset();
     setLodViewport(camera, renderer.domElement.height);
     if (fx && fx === full && shutter)
@@ -656,12 +694,21 @@ function makeStage(
       triangles: renderer.info.render.triangles,
     };
     if (!readback) return "";
+    profiler?.readback();
     // (Read in the task it was drawn in.)
     paper.fillStyle = PAPER;
     paper.fillRect(0, 0, flat.width, flat.height);
     if (job.supersample) {
       paper.imageSmoothingEnabled = true;
-      paper.drawImage(renderer.domElement, 0, 0, flat.width, flat.height);
+      if (half && mid)
+        mid.drawImage(renderer.domElement, 0, 0, half.width, half.height);
+      paper.drawImage(
+        half ?? renderer.domElement,
+        0,
+        0,
+        flat.width,
+        flat.height,
+      );
     } else paper.drawImage(renderer.domElement, 0, 0);
     return flat.toDataURL("image/png");
   };
@@ -734,7 +781,16 @@ function makeStage(
     present: (asked) => {
       paint(pose(asked), true, full, false);
     },
-    frame: (asked) => paint(pose(asked), true),
+    frame: (asked) => {
+      profiler?.begin(asked);
+      try {
+        const png = paint(pose(asked), !meter);
+        if (meter) profiler?.measure(meter);
+        return png;
+      } finally {
+        profiler?.end();
+      }
+    },
     async pass(asked, pass, range) {
       const time = pose(asked);
       if (pass === "lighting") {
@@ -758,8 +814,29 @@ function makeStage(
     },
     inspect(asked) {
       const time = pose(asked);
-      const { entries, ids } = passes.ids();
+      setLodViewport(camera, renderer.domElement.height);
+      camera.updateMatrixWorld(true);
+      model.updateMatrixWorld(true);
+      const levels: Record<number, number> = {};
+      model.traverseVisible((node) => {
+        if (node instanceof THREE.LOD && node.levels.length) {
+          if (node.autoUpdate) node.update(camera);
+          const level = node.getCurrentLevel();
+          levels[level] = (levels[level] ?? 0) + 1;
+        }
+      });
+      const { entries, ids } = passes.ids(job.evidence);
       const seen = inspectionOf(entries, ids, width, height, time);
+      seen.camera = {
+        world: camera.matrixWorld.toArray(),
+        view: camera.matrixWorldInverse.toArray(),
+        projection: camera.projectionMatrix.toArray(),
+      };
+      seen.backend = "webgl";
+      seen.exposure =
+        info.postprocess?.exposure ?? renderer.toneMappingExposure;
+      seen.warnings = warnings;
+      seen.lodCounts = levels;
       const lens = info.postprocess;
       if (lens && (lens.focusOn ?? lens.rackOn) !== undefined)
         seen.focus = {
@@ -768,8 +845,13 @@ function makeStage(
         };
       return seen;
     },
-    draws: () => ({ ...drawStats, ...(lastFrame ? { frame: lastFrame } : {}) }),
+    draws: () => ({
+      ...drawStats,
+      ...(profiler ? { profile: profiler.results() } : {}),
+      ...(lastFrame ? { frame: lastFrame } : {}),
+    }),
     dispose() {
+      profiler?.dispose();
       passes.dispose();
       for (const ink of inks) ink.dispose();
       neutral?.dispose();

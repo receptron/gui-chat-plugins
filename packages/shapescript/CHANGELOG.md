@@ -1,5 +1,60 @@
 # Changelog
 
+## 8.81.0
+
+Search timed world routes with safe waiting and detours via `world --schedule`.
+Add a [buoyancy experiment](docs/buoyancy.md) and a cedar material with
+adjustable relief for distant views.
+
+## 8.80.0
+
+Support 2× and 4× supersampling for local PNG and movie output on WebGL and
+WebGPU. Detect large brightness changes and stable intervals in metered
+benchmarks. Add rotating obstacle sweeps for world navigation and a moving
+tassel replay example.
+
+## 8.79.0
+
+Add local `vertex-pack` and gzip input for fixed-topology animation. Offline HTML
+can keep replay data compressed. Compare tile visibility, resolution and budget
+changes between snapshots with `tile-diff`.
+
+## 8.78.0
+
+Replay fixed-topology vertex samples locally, including offline HTML playback for vertex and rigid takes. Tile snapshots now distinguish visible pixels, confirmed occlusion and inconclusive measurements.
+
+## 8.77.0
+
+Read a local physics interval and its endpoints with `--physics-window`. WebGL and WebGPU share the same checked samples. Full replay remains the default.
+
+## 8.76.0
+
+Replay local M3P2 compressed physics caches with render, inspect or movie. Add paired images to offline metering reports. JSON remains image-free.
+
+## 8.75.0
+
+Add optional local scene metering to `benchmark --meter`. Compare brightness across sampled times in JSON or an offline HTML report, with overlays excluded.
+
+## 8.74.0
+
+Profile WebGL frames locally with `benchmark --profile` or save an expandable report with `--preview profile.html`. Inspect compressed pose intervals with `physics-pack` and `physics-sample`. MCP View adds optional playback resolution controls.
+
+## 8.73.0
+
+Add held visibility keys to animate and the Physika conversion example. Diagnose tile residency using Snapshot or `tile-shot`. Reduce foliage shimmer and trails during camera motion with WebGL temporal filtering and 4× MSAA.
+
+## 8.72.0
+
+Pair WebGL frames with inspection JSON using `render --evidence`. Reproject live temporal history during gradual camera movement. Add a local Physika fracture conversion example.
+
+## 8.71.0
+
+Direct assistants to the local MulmoTerminal Canvas or the ChatGPT View according to the requested destination. Add a local `bake-physics --json` report and a water contact replay example.
+
+## 8.70.0
+
+Export the physics take validator and decoder for hosts that replay saved motion.
+
 ## 8.69.0
 
 Bake a physics block with the built-in ball solver, cannon-es or local Physika. Export solver inputs for independent Python programs. Replay validated poses with render, inspect or movie, or make a standalone HTML preview. See [the CLI example](docs/physika.md).

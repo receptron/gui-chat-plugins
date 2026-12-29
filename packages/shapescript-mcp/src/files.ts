@@ -141,11 +141,11 @@ export async function fetchFile(
     if (
       upload === "glb" &&
       type &&
-      !/^(model\/gltf-binary|application\/(?:octet-stream|zip|x-zip-compressed))(;|$)/i.test(
+      !/^(model\/gltf-binary|application\/(?:octet-stream|json|zip|x-zip-compressed))(;|$)/i.test(
         type,
       )
     )
-      throw new FileError("Expected a GLB file or terrain ZIP");
+      throw new FileError("Expected a GLB file, physics JSON or terrain ZIP");
     if (
       upload === true &&
       type &&

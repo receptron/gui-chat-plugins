@@ -6256,7 +6256,7 @@ export class Parser {
       ) {
         const token = this.current();
         if (this.isWord(token, "key")) {
-          node.keys.push(this.parseAnimateKey());
+          node.keys.push(this.parseAnimateKey(block === "animate"));
           this.expectEndOfStatement();
         } else if (this.isAnimateLine(token, "motion")) {
           this.parseAnimateMotion((node.motion ??= {}));
@@ -7395,7 +7395,7 @@ export class Parser {
 
   /** `key t [position x y z] [orientation roll yaw pitch] [size x y z]`: the
    *  time, then each word once with its numbers. */
-  private parseAnimateKey(): AnimateKey {
+  private parseAnimateKey(allowVisibility = false): AnimateKey {
     const word = this.advance(); // consume 'key'
     const usage =
       "`key 2 orientation 0.25`, or `key 2 position 0 1 0 orientation 0.25 size 1.5`";
@@ -7408,9 +7408,24 @@ export class Parser {
     const key: AnimateKey = {
       line: word.line,
       time: this.parsePathValue(),
-      ...this.parseAnimateChannels(word, "key", usage),
     };
     if (
+      allowVisibility &&
+      this.current().line === word.line &&
+      this.isWord(this.current(), "visible")
+    ) {
+      this.advance();
+      if (this.current().line !== word.line || !this.startsValue())
+        throw new ParseError(
+          "Expected visible 0 or visible 1",
+          word.line,
+          word.column,
+        );
+      key.visible = this.parsePathValue();
+    }
+    Object.assign(key, this.parseAnimateChannels(word, "key", usage));
+    if (
+      key.visible === undefined &&
       key.position === undefined &&
       key.orientation === undefined &&
       key.size === undefined

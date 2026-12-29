@@ -729,3 +729,7 @@ export {
 } from "../display/tileStream";
 export { tileLoader } from "../display/tileLoader";
 export type { VolumeSpec } from "../shapescript/types";
+export {
+  decodePhysicsBake,
+  validatePhysicsUpload,
+} from "../shapescript/physicsBake";

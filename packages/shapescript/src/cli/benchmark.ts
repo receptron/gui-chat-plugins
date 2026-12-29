@@ -6,6 +6,7 @@
 // A frame's time is to its PNG in Node's hands, as `render` and `movie` wait
 // for it. Nothing is written.
 
+import { describeTrend, meterTrend, type MeterTrend } from "./meterTrend";
 import type { FontFaces } from "../render/fonts";
 import { disposeObject3D } from "../shapescript/dispose";
 import type { ShapeScriptUsage } from "../shapescript/diagnostics";
@@ -69,6 +70,7 @@ export interface Bottleneck {
  *  once repeats are drawn as runs; `frame.drawCalls` what a whole frame
  *  really cost, shadow maps and effects with it. */
 export interface Drawing extends PageDrawStats {
+  meterTrend?: MeterTrend;
   /** The draw calls instancing spares: `drawables` less `drawn`. */
   saved: number;
   /** The part of the model's objects drawn in runs, from 0 to 1. */
@@ -126,8 +128,10 @@ export function drawingOf(stats: PageDrawStats): Drawing {
     advice.push(
       `A frame is ${frame.drawCalls} draw calls for ${drawn} objects: the model is drawn again for each shadow map and \`postprocess\` pass. Fewer lights that cast shadows, or shapes that cast none, cut it.`,
     );
+  const trend = stats.profile && meterTrend(stats.profile);
   return {
     ...stats,
+    ...(trend ? { meterTrend: trend } : {}),
     saved: drawables - drawn,
     instancedShare:
       drawables > 0 ? Math.round((stats.instances / drawables) * 100) / 100 : 0,
@@ -278,6 +282,8 @@ async function timeFrames(
 }
 
 export interface BenchmarkOptions {
+  meter?: boolean | "preview";
+  profile?: boolean;
   script: string;
   fonts?: FontFaces;
   texture?: PageJob["texture"];
@@ -343,6 +349,8 @@ export async function benchmarkScript(
         script,
         width,
         height,
+        ...(options.meter ? { meter: options.meter } : {}),
+        ...(options.profile ? { profile: true } : {}),
         ...(fonts ? { fonts } : {}),
         ...(texture ? { texture } : {}),
         ...(terrain ? { terrain } : {}),
@@ -454,6 +462,32 @@ export function describeBenchmark(
         ]
       : [`frames: not measured: ${result.renderError}`]),
     ...(result.drawing ? describeDrawing(result.drawing) : []),
+    ...(result.drawing?.meterTrend
+      ? [describeTrend(result.drawing.meterTrend)]
+      : []),
+    ...(result.drawing?.profile?.map((row, i) =>
+      [
+        i ? row.requestedTime + " s" : "first",
+        ...(row.light
+          ? [
+              "mean Y " + row.light.mean.toFixed(4),
+              "near black " + (100 * row.light.nearBlack).toFixed(1) + "%",
+              "near white " + (100 * row.light.nearWhite).toFixed(1) + "%",
+              "channel at max " +
+                (100 * row.light.clippedChannel).toFixed(1) +
+                "%",
+              ...(row.light.changeStops === null
+                ? []
+                : [row.light.changeStops.toFixed(2) + " stops"]),
+            ]
+          : []),
+        ...Object.entries(row.cpuMs).map(
+          ([k, v]) => k + " " + v.toFixed(2) + " ms",
+        ),
+        "GPU " +
+          (row.gpuMs === null ? "unmeasured" : row.gpuMs.toFixed(2) + " ms"),
+      ].join(" · "),
+    ) ?? []),
     `memory: about ${megabytes(memory.estimatedBytes)} of geometry; this process grew by ${megabytes(memory.measuredBuildBytes)} building it and held ${megabytes(memory.peakRssBytes)} at most (the browser's is not measured)`,
     ...(bottleneck
       ? [

@@ -5,6 +5,7 @@ import {
   TileStream,
   type Tile,
 } from "../display/tileStream";
+import { tilePixels } from "./tilePixels";
 import { tileLoader } from "../display/tileLoader";
 
 import { parseShapeScript } from "../shapescript/parser";
@@ -15,7 +16,11 @@ import { scriptFraming, SCRIPT_CAMERA_FOV } from "../display/camera";
 declare global {
   interface Window {
     mulmoTileFilm?: boolean;
-    mulmoTileFrame?: (time: number) => Promise<void>;
+    mulmoTileFrame?: (time: number, diagnostic?: boolean) => Promise<void>;
+    mulmoTileSnapshot?: () => {
+      png: string;
+      report: ReturnType<typeof tileReport>;
+    };
   }
 }
 
@@ -52,6 +57,34 @@ function element(tag: string) {
   const e = document.querySelector(tag);
   if (!e) throw Error("Missing " + tag);
   return e;
+}
+function tileReport(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  stream: TileStream,
+  camera: THREE.PerspectiveCamera,
+  canvas: HTMLCanvasElement,
+  time: number | null,
+) {
+  const stats = stream.stats();
+  const samples = tilePixels(renderer, scene, camera, stream.displayedRoots());
+  return {
+    version: 1,
+    backend: "webgl",
+    time,
+    width: canvas.width,
+    height: canvas.height,
+    complete: !(stats.visiblePending || stats.errors || stats.omitted.length),
+    camera: {
+      world: camera.matrixWorld.toArray(),
+      view: camera.matrixWorldInverse.toArray(),
+      projection: camera.projectionMatrix.toArray(),
+    },
+    stats,
+    tiles: stream
+      .diagnostics()
+      .map((tile) => ({ ...tile, ...samples.get(tile.id) })),
+  };
 }
 export function startTiles() {
   const data = document.getElementById("mulmo-tiles");
@@ -287,8 +320,54 @@ export function startTiles() {
       schedule();
     };
     controls.addEventListener("change", schedule);
+    window.mulmoTileSnapshot = () => {
+      // Capture synchronously, before asynchronous loads change the scene.
+      if (!film) draw();
+      const canvas = renderer.domElement;
+      const png = canvas.toDataURL("image/png");
+      if (!png.startsWith("data:image/png;base64,"))
+        throw Error("Could not capture tile image");
+      return {
+        png,
+        report: tileReport(
+          renderer,
+          scene,
+          stream,
+          camera,
+          canvas,
+          onPath ? time : null,
+        ),
+      };
+    };
+    if (!film) {
+      const capture = document.createElement("button");
+      capture.textContent = "Snapshot";
+      capture.title =
+        "Save the current PNG and tile diagnostics in one JSON file";
+      capture.onclick = () => {
+        try {
+          pause();
+          if (frame) {
+            cancelAnimationFrame(frame);
+            redraw();
+          }
+          const file = new Blob(
+            [JSON.stringify(window.mulmoTileSnapshot?.())],
+            { type: "application/json" },
+          );
+          const link = document.createElement("a");
+          link.download = "tile-snapshot.json";
+          link.href = URL.createObjectURL(file);
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        } catch (e) {
+          error.textContent = String(e);
+        }
+      };
+      element("nav").append(capture);
+    }
     if (path) {
-      window.mulmoTileFrame = async (t) => {
+      window.mulmoTileFrame = async (t, diagnostic) => {
         if (exact) throw Error("Previous tile frame is still loading");
         pause();
         onPath = true;
@@ -299,7 +378,8 @@ export function startTiles() {
           pose(t);
           time = t;
           stream.update(camera, undefined, true);
-          await stream.waitForVisible();
+          if (diagnostic) await stream.waitForSnapshot();
+          else await stream.waitForVisible();
           draw();
         } finally {
           exact = false;
@@ -317,6 +397,7 @@ export function startTiles() {
       if (!e.persisted) {
         cancelAnimationFrame(frame);
         delete window.mulmoTileFrame;
+        delete window.mulmoTileSnapshot;
         stream.dispose();
         controls.dispose();
         renderer.dispose();

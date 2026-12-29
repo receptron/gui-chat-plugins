@@ -194,20 +194,21 @@ describe("the view's download of a model that moves", () => {
     assert.ok(read >= 0 && read < click.indexOf("await"));
     assert.match(
       click,
-      /format\.make\(shape\.script, \{ models, time, textures \}\)/,
+      /format\.make\(shape\.script, \{ \.\.\.options, time \}\)/,
     );
     // The model's pictures go in each conversion's own options (a still one
     // too), and nothing global is set, so none reaches another model's file.
     assert.match(
       click,
-      /format\.make\(shape\.script, \{ models, textures \}\)/,
+      /const options = \{ models, textures, \.\.\.physicsOptions\(models\) \}/,
     );
+    assert.match(click, /format\.make\(shape\.script, options\)/);
     assert.doesNotMatch(view, /setTextureAssets/);
     // The whole motion is written only by an item that says so, which a
     // model that stands still is not offered.
     assert.match(
       click,
-      /"animated" in format\s+\? format\.make\(shape\.script, \{\s+models,\s+time,\s+animation: true,\s+textures,?\s+\}\)/,
+      /"animated" in format\s+\? format\.make\(shape\.script, \{\s+\.\.\.options,\s+time,\s+animation: true,?\s+\}\)/,
     );
     assert.match(view, /if \("animated" in format && !playing\) continue;/);
     assert.equal(view.split("animation: true").length - 1, 1);

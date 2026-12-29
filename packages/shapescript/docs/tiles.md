@@ -137,3 +137,61 @@ mulmo3d tile-movie standalone.html -o harbour.mp4 --fps 24 --width 1280 --height
 ```
 
 The command reads only the embedded data and runs its own viewer with external requests disabled. The film camera evaluates each frame at i / fps, starting at zero, for ceil(duration × fps) frames. It waits for selected visible levels, excludes controls and uses exact thresholds without interactive history or speculative loading. Budget choices can differ from interactive playback. Duration is at most 300 seconds. Frame rate is 1 to 60. Dimensions must be even and between 16 and 4096. Choose a new MP4 path.
+
+## Diagnose a missing tile (8.73+)
+
+Click **Snapshot** in a newly generated viewer to pause and save a local JSON
+file containing a PNG data URL and a report. It can capture an unfinished
+load. For a standalone page with a camera path, capture a specific time with
+
+```sh
+mulmo3d tile-shot standalone.html --time 3 -o street.png
+```
+
+The CLI writes street.png and street.json at the movie budget, without
+starting an encoder. It waits for selected tiles to settle. Check
+`complete` before accepting the frame. Failed and over-budget tiles produce
+an incomplete diagnostic pair, while movie export still rejects such frames.
+
+Each tile records its ID, distance-selected level (including hysteresis in
+interactive mode), budget-adjusted target and currently displayed level.
+Level zero is the most detailed. A fallback may remain displayed while a
+replacement is loading or failed. The states are `outside-frustum`,
+`distance-cutoff`, `over-budget`, `queued`, `loading`, `failed` and
+`resident`. A resident tile can still be hidden by other geometry.
+`reducedForBudget` identifies a cheaper level chosen to preserve coverage.
+The snapshot reads the existing selection and never fetches extra assets.
+
+Snapshots also measure displayed geometry, including fallbacks. Each measured
+tile has a `pixels` count and `boundsPx` in inclusive [left, top, right, bottom]
+coordinates from the top left of the PNG (null if unseen). `visibility` is
+`visible` for tiles that cover a sample. A second pass hides all visible tiles.
+An unseen tile that now covers pixels is `occluded`. Others stay
+`inconclusive`, including deeper layers or subpixel objects. Residency and
+`complete` retain their previous meaning.
+
+This diagnostic uses single-sample depth-tested geometry with opaque ID
+colours. Transparency, alpha cutouts, shader displacement and antialiased
+edges can differ from the colour PNG. The fields are absent for unmounted
+tiles and for buffers exceeding 16 Mi pixels or the GPU texture dimension
+limit. Only a requested snapshot pays for the extra passes.
+
+### Compare two snapshots
+
+```sh
+mulmo3d tile-diff before.json after.json --json
+```
+
+Compare either Snapshot downloads or tile-shot sidecars locally, in either
+order. No PNG or tile assets are opened. The command accepts version 1
+reports up to 32 MiB with up to 10,000 unique tile IDs of at most 512
+characters. Omit `--json` for a text summary.
+
+`gained` and `lost` count transitions between zero and positive sampled
+pixels for IDs present in both reports. An undisplayed tile has zero pixels.
+A displayed tile without a probe is unmeasured. Missing IDs are counted as
+added or removed separately. Inconclusive zero pixels can mean a tiny tile
+or multiple layers of occlusion. The report distinguishes fallback geometry,
+changes in displayed LOD and reductions in requested quality for budget.
+Check the warnings for camera, viewport and completeness differences before
+attributing coverage changes to a regression.

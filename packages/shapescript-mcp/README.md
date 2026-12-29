@@ -1157,6 +1157,22 @@ For `render_frames`, where a host of its own offers it (not deployed, [above](#l
 
 For a packed material map, use the existing texture upload and reference the same `"texture.png"` in the desired `finish` fields. See the [channel layout and examples](../shapescript/README.md#lighting-and-natural-surfaces).
 
+### Replay a local physics take
+
+Bake with the [CLI](../shapescript/docs/physika.md), then sign in and send the
+version 1 `.physics` file to `upload_model` (up to 12 MB). Pass its
+`model_id` with the original physics block to `check_shapescript` and
+`present_shapescript`. The take replaces simulation. The View fetches the
+file directly. A private draft keeps only the script, so always resend the
+ID when reopening. No private browser link is generated for these takes.
+
+Only with permission to publish both source and **all** motion data, send
+`share_shapescript` the same `model_id` and draft (or title and script).
+The permanent copy stays playable after the private upload expires. The
+attachment occupies the work's single model slot. No GLB, terrain ZIP,
+separate surface texture upload, streaming tiles or part publication with
+a take. Changing solver inputs requires a matching new take.
+
 ### GLB in View r36
 
 With private asset storage enabled, sign in and call `upload_model` with
@@ -1708,9 +1724,11 @@ opaque meshes batch by level. Distant scattering materials soften normals
 and broaden highlights. Keep existing distance syntax for streamed tiles.
 
 Use `samples 4` for edges. Optional `temporal` (0–0.9, default 0) blends
-clamped history on consecutive live frames with a fixed camera. Two extra
-half-float targets are needed. A changed camera, resize, seek, pause, loop
-or gap above 150 ms invalidates history. Motion blur, stills and CLI movie
+clamped history on consecutive WebGL live frames. From 8.72 gradual camera
+motion and zoom reproject history using depth. Two extra half-float targets
+with depth are needed. Large camera changes, resize, seek, pause, loop or
+a gap above 150 ms invalidate history. Independently moving surfaces have
+no velocity vectors and may still leave trails. Motion blur, stills and CLI movie
 frames do not accumulate history. For supersampling, render at twice the
 width and height and downsample the result.
 
@@ -2046,3 +2064,10 @@ and [surface responses](../shapescript/MATERIAL-EVENTS.md). Publish the shader
 definition with its defaults. The consuming scene supplies cut offsets and timed
 events. The client handles relief refinement. [Fitting and baking](../shapescript/MATERIAL-CLI.md)
 run in the local CLI.
+
+### Live playback resolution
+
+The 3D View starts at Full. Select 75% or 50% to reduce each drawing-buffer dimension
+during playback. Auto measures frame intervals locally after warmup. It steps down
+after 24 of 30 intervals exceed 40 ms and recovers after three windows with at least
+27 of 30 below 22 ms. Pausing restores full resolution. Recording uses its requested size.

@@ -48,3 +48,18 @@ it("extracts only inert standalone data and rejects missing assets or timeline",
     assert.throws(() => movieData(page(invalid)));
   assert.throws(() => movieData("<html></html>"));
 });
+
+it("accepts a single PNG and nonnegative time for tile-shot only", () => {
+  const args = ["tile-shot", "standalone.html", "-o", "capture.png"];
+  assert.equal(tileMovieArgs(args).time, 0);
+  assert.equal(tileMovieArgs([...args, "--time", "1.75"]).time, 1.75);
+  for (const flag of [
+    ["--time", "NaN"],
+    ["--fps", "12"],
+    ["--time", "-1"],
+  ])
+    assert.throws(() => tileMovieArgs([...args, ...flag]));
+  assert.throws(() =>
+    tileMovieArgs(["tile-movie", "a.html", "-o", "a.mp4", "--time", "2"]),
+  );
+});

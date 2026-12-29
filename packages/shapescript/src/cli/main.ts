@@ -1,3 +1,10 @@
+import { tileDiff } from "./tileDiff";
+import { readVertexCache, vertexPack } from "./vertexPack";
+import { createVertexCache } from "./vertexCache";
+import { unpackPhysics } from "./physicsChunks";
+import { profileReport } from "./profileReport";
+import { physicsCacheCommand } from "./physicsCacheCommand";
+import { createHash } from "node:crypto";
 import { physicsPreview } from "./physicsPreview";
 import { runWorld } from "./world";
 // `mulmo3d`: Mulmo3DScript from a terminal. `check` and `audio` are the
@@ -27,6 +34,7 @@ import {
   bakeTimes,
   encodePhysicsBake,
   decodePhysicsBake,
+  decodePhysicsWindow,
   MAX_BAKE_BYTES,
 } from "../shapescript/physicsBake";
 import type { RigidScene } from "../shapescript/rigid";
@@ -123,6 +131,9 @@ import { makeSheet } from "./sheet";
  *  stand-in that draws pictures only hands none. */
 export type WithFrames = (
   options: {
+    meter?: boolean | "preview";
+    profile?: boolean;
+    evidence?: boolean;
     freezeEffects?: boolean;
     script: string;
     width: number;
@@ -131,6 +142,8 @@ export type WithFrames = (
     texture?: PageJob["texture"];
     /** The survey a `terrain` block draws: a part's, or `--terrain`'s. */
     terrain?: Survey;
+    vertexCache?: string;
+    physicsWindow?: boolean;
     physicsBake?: string;
     impostors?: Uint8Array;
   },
@@ -223,6 +236,9 @@ async function writeNew(
 }
 
 interface Scene {
+  vertexDuration?: number;
+  vertexCache?: string;
+  physicsWindow?: boolean;
   physicsBake?: string;
   impostors?: Uint8Array;
   /** The script, with each import as its part's block. */
@@ -341,12 +357,23 @@ async function readScene(
   if (linked?.terrain) scene.terrain = linked.terrain.survey;
   else if (options.terrain !== undefined)
     scene.terrain = await readTerrain(options.terrain, deps);
-  if (options.physics !== undefined) {
+  if (options.vertexCache !== undefined) {
+    const file = path.resolve(cwd, options.vertexCache);
+    scene.vertexCache = await readVertexCache(file);
+    if (options.command !== "check") {
+      const cache = createVertexCache(scene.vertexCache);
+      scene.vertexDuration = cache.duration;
+      cache.dispose();
+    }
+  }
+  if (options.physics !== undefined && !options.physicsWindow) {
     const file = path.resolve(cwd, options.physics);
     const info = await stat(file);
     if (!info.isFile() || info.size > MAX_BAKE_BYTES)
       throw new CliError("Invalid or oversized --physics file");
-    scene.physicsBake = await readFile(file, "utf8");
+    scene.physicsBake = /\.m3p$/i.test(file)
+      ? await unpackPhysics(file)
+      : await readFile(file, "utf8");
   }
   if (options.impostors !== undefined) {
     const file = path.resolve(cwd, options.impostors);
@@ -381,10 +408,17 @@ const frameOptions = (
   script: scene.script,
   width: options.width * (options.supersample ?? 1),
   height: options.height * (options.supersample ?? 1),
+  ...(options.meter ? { meter: options.preview ? "preview" : true } : {}),
+  ...(options.profile ? { profile: true } : {}),
+  ...(options.evidence ? { evidence: true } : {}),
   ...(options.supersample ? { supersample: options.supersample } : {}),
   ...(scene.fonts ? { fonts: scene.fonts } : {}),
   ...(scene.texture ? { texture: scene.texture } : {}),
   ...(scene.terrain ? { terrain: scene.terrain } : {}),
+  ...(scene.vertexCache !== undefined
+    ? { vertexCache: scene.vertexCache }
+    : {}),
+  ...(scene.physicsWindow ? { physicsWindow: true } : {}),
   ...(scene.physicsBake !== undefined
     ? { physicsBake: scene.physicsBake }
     : {}),
@@ -408,6 +442,7 @@ async function check(
     scene.textures,
     scene.terrain,
     !options.legacy,
+    scene.vertexCache,
   );
   if (result.ok && options.bundleGeometry) {
     const bytes = new TextEncoder().encode(scene.source);
@@ -443,13 +478,21 @@ async function check(
 
 function replayInfo(scene: Scene) {
   const text = scene.physicsBake;
-  return sceneOf(
+  const result = sceneOf(
     scene.script,
     scene.fonts,
     scene.textures,
     scene.terrain,
-    text === undefined ? undefined : (input) => decodePhysicsBake(input, text),
+    text === undefined
+      ? undefined
+      : (input) =>
+          (scene.physicsWindow ? decodePhysicsWindow : decodePhysicsBake)(
+            input,
+            text,
+          ),
   );
+  result.duration = Math.max(result.duration, scene.vertexDuration ?? 0);
+  return result;
 }
 
 async function bakePhysics(
@@ -475,6 +518,26 @@ async function bakePhysics(
   });
   if (!input) throw new CliError("Expected a physics block");
   const times = bakeTimes(input, options.fps);
+  const report = (bytes: Uint8Array, engine?: string, bodies?: number) => {
+    const manifest = {
+      file: shown,
+      kind: engine ? "physics" : "inputs",
+      version: 1,
+      engine,
+      preview: options.preview,
+      units: { length: "m", time: "s", up: "Y", rotation: "xyzw" },
+      fps: options.fps,
+      duration: times.at(-1),
+      samplesPerBody: times.length,
+      movingBodies: bodies,
+      // Each body stores a time, XYZ and XYZW for each sample.
+      packedFloat64Bytes:
+        bodies === undefined ? undefined : bodies * times.length * 8 * 8,
+      bytes: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+    deps.stdout(JSON.stringify(manifest, null, 2) + "\n");
+  };
   if (options.inputsOnly) {
     const data = JSON.stringify({
       version: 1,
@@ -482,10 +545,13 @@ async function bakePhysics(
       fps: options.fps,
       times,
     });
-    await writeNew(out, shown, new TextEncoder().encode(data));
-    deps.stdout(
-      shown + " · physics inputs · " + times.length + " samples per body\n",
-    );
+    const bytes = new TextEncoder().encode(data);
+    await writeNew(out, shown, bytes);
+    if (options.json) report(bytes);
+    else
+      deps.stdout(
+        shown + " · physics inputs · " + times.length + " samples per body\n",
+      );
     return 0;
   }
   const engine = options.engine ?? "physika";
@@ -510,11 +576,13 @@ async function bakePhysics(
       options.preview,
       new TextEncoder().encode(html),
     );
-    deps.stdout(options.preview + "\n");
+    if (!options.json) deps.stdout(options.preview + "\n");
   }
-  deps.stdout(
-    `${shown} · ${engine} · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
-  );
+  if (options.json) report(bytes, engine, paths.length);
+  else
+    deps.stdout(
+      `${shown} · ${engine} · ${paths.length} moving bodies · ${options.fps} fps · ${bytes.length} bytes\n`,
+    );
   return 0;
 }
 
@@ -527,6 +595,31 @@ async function render(
   const out = path.resolve(deps.cwd, shown);
   // A script that does not build says where, before a browser is started.
   replayInfo(scene);
+  if (options.replayHtml) {
+    if (scene.terrain) throw new CliError("Replay HTML cannot embed terrain");
+    await refuseExisting(out, shown);
+    const html = physicsPreview(
+      {
+        script: scene.script,
+        width: options.width,
+        height: options.height,
+        ...(scene.physicsBake !== undefined
+          ? { physicsBake: scene.physicsBake }
+          : {}),
+        ...(scene.vertexCache !== undefined
+          ? { vertexCache: scene.vertexCache }
+          : {}),
+        ...(scene.fonts ? { fonts: scene.fonts } : {}),
+        ...(scene.texture ? { texture: scene.texture } : {}),
+      },
+      credits(scene),
+      /\.gz$/i.test(options.vertexCache ?? "") ||
+        /\.m3p$/i.test(options.physics ?? ""),
+    );
+    await writeNew(out, shown, new TextEncoder().encode(html));
+    deps.stdout(shown + "\n");
+    return 0;
+  }
   const { pass, depthRange } = options;
   /** The frame at `time`, as the pass asked for if one was, with what there
    *  is to say of it beside its file. */
@@ -539,13 +632,44 @@ async function render(
     const { png, depth } = await viewsOf(views).pass(time, pass, depthRange);
     return { png, note: depth ? `\tdepth ${depth[0]}..${depth[1]}` : "" };
   };
+  const sidecar = (file: string) => file.slice(0, -4) + ".json";
+  const preflight = async (file: string, label: string) => {
+    await refuseExisting(file, label);
+    if (options.evidence) await refuseExisting(sidecar(file), sidecar(label));
+  };
+  const save = async (
+    file: string,
+    label: string,
+    png: Uint8Array,
+    views: FrameViews | undefined,
+    time: number,
+  ) => {
+    const inspection = options.evidence
+      ? await viewsOf(views).inspect(time)
+      : undefined;
+    await writeNew(file, label, png);
+    if (inspection) {
+      const record = {
+        version: 1,
+        image: path.basename(label),
+        requestedTime: time,
+        pngSha256: createHash("sha256").update(png).digest("hex"),
+        ...inspection,
+      };
+      await writeNew(
+        sidecar(file),
+        sidecar(label),
+        new TextEncoder().encode(JSON.stringify(record, null, 2) + "\n"),
+      );
+    }
+  };
   if (options.times === undefined) {
     const time = options.time ?? 0;
-    await refuseExisting(out, shown);
+    await preflight(out, shown);
     let note = "";
     await deps.frames(frameOptions(options, scene), async (draw, views) => {
       const frame = await drawn(draw, views, time);
-      await writeNew(out, shown, frame.png);
+      await save(out, shown, frame.png, views, time);
       ({ note } = frame);
     });
     deps.stdout(`${shown}${note}\n`);
@@ -558,12 +682,18 @@ async function render(
   if ((await exists(out)) && !(await stat(out)).isDirectory())
     throw new CliError(`${shown} is not a directory`);
   for (const file of files)
-    await refuseExisting(path.join(out, file), path.join(shown, file));
+    await preflight(path.join(out, file), path.join(shown, file));
   await deps.frames(frameOptions(options, scene), async (draw, views) => {
     await mkdir(out, { recursive: true });
     for (const [index, file] of files.entries()) {
       const { png, note } = await drawn(draw, views, times[index] as number);
-      await writeNew(path.join(out, file), path.join(shown, file), png);
+      await save(
+        path.join(out, file),
+        path.join(shown, file),
+        png,
+        views,
+        times[index] as number,
+      );
       deps.stdout(`${path.join(shown, file)}\t${times[index]}${note}\n`);
     }
   });
@@ -737,6 +867,9 @@ async function benchmark(
   scene: Scene,
   deps: CliDeps,
 ): Promise<number> {
+  const shown = options.preview;
+  const out = shown && path.resolve(deps.cwd, shown);
+  if (out && shown) await refuseExisting(out, shown);
   let result;
   try {
     result = await benchmarkScript({
@@ -752,6 +885,25 @@ async function benchmark(
       `${JSON.stringify({ file: options.file, ...error.failed }, null, 2)}\n`,
     );
     return 1;
+  }
+  if (out && shown && result.render) {
+    const rows = result.drawing?.profile;
+    if (!rows?.length) throw new CliError("No frame measurements available");
+    await writeNew(
+      out,
+      shown,
+      new TextEncoder().encode(
+        profileReport(
+          options.file,
+          result.width,
+          result.height,
+          result.render,
+          rows,
+        ),
+      ),
+    );
+    // Thumbnails are only for the local HTML, even when --json is combined with --preview.
+    for (const row of rows) if (row.light) delete row.light.thumbnail;
   }
   deps.stdout(
     options.json
@@ -775,7 +927,7 @@ function motionOf(scene: Scene): { cuts: number[]; duration: number } {
   );
   return {
     cuts: stageCutTimes(info.camera ? { camera: info.camera } : {}),
-    duration,
+    duration: Math.max(duration, scene.vertexDuration ?? 0),
   };
 }
 
@@ -1420,6 +1572,21 @@ export async function run(
   try {
     const [word] = argv;
     if (!argv.includes("--help") && !argv.includes("-h")) {
+      if (word === "vertex-pack" || word === "tile-diff") {
+        const result = await (word === "vertex-pack" ? vertexPack : tileDiff)(
+          argv,
+          deps.cwd,
+        );
+        deps.stdout(result.trimEnd() + "\n");
+        return 0;
+      }
+      if (word === "physics-pack" || word === "physics-sample") {
+        deps.stdout(
+          JSON.stringify(await physicsCacheCommand(argv, deps.cwd), null, 2) +
+            "\n",
+        );
+        return 0;
+      }
       if (word === "volume-slice") {
         const { runVolumeSlice } = await import("./volumeSlice");
         await runVolumeSlice(argv.slice(1), deps.cwd, deps.stdout);
@@ -1460,7 +1627,7 @@ export async function run(
       return 0;
     }
     if (
-      word === "tile-movie" &&
+      (word === "tile-movie" || word === "tile-shot") &&
       !argv.includes("--help") &&
       !argv.includes("-h")
     ) {
@@ -1518,11 +1685,45 @@ export async function run(
         next.previous,
       );
     }
-    return await RUN[parsed.command](
-      parsed,
-      await readScene(parsed, deps),
-      deps,
-    );
+    const scene = await readScene(parsed, deps);
+    if (parsed.physicsWindow && parsed.physics) {
+      let offset: number | undefined;
+      const { info } = sceneOf(
+        scene.script,
+        scene.fonts,
+        scene.textures,
+        scene.terrain,
+        (_, start) => {
+          offset = start;
+          return { paths: [], impacts: [], dropped: 0 };
+        },
+      );
+      if (offset === undefined) throw new CliError("Expected a physics block");
+      const times = parsed.times ?? [parsed.time ?? 0];
+      const movie = parsed.command === "movie";
+      const from = (movie ? parsed.start : Math.min(...times)) - offset;
+      const to =
+        (movie ? (parsed.end ?? Infinity) : Math.max(...times)) - offset;
+      scene.physicsWindow = true;
+      scene.physicsBake = await unpackPhysics(
+        path.resolve(deps.cwd, parsed.physics),
+        {
+          from: from - (info.postprocess?.motionBlur ? 1 / 24 : 0),
+          to,
+          report: (loaded, total, bytes) =>
+            deps.stderr(
+              "physics window: " +
+                loaded +
+                "/" +
+                total +
+                " chunks, " +
+                bytes +
+                " bytes read\n",
+            ),
+        },
+      );
+    }
+    return await RUN[parsed.command](parsed, scene, deps);
   } catch (error) {
     if (error instanceof UsageError) {
       deps.stderr(`mulmo3d: ${error.message}\nRun mulmo3d --help for usage.\n`);

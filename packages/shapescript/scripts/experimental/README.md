@@ -76,3 +76,61 @@ The dependencies include pngjs and webgpu. The Japanese overlay test uses the fo
 
 - Try `WIND_SHELTER=1` with dawn.mjs and fixtures/windbreak.shape. The stage option is windShelter. Up to eight static objects named windbreak supply ground-based world bounds at load. This reduces gusts at roots, along +X for trees and grass and along the horizontal wind direction for scatter. It does not simulate moving obstacles or fluid flow.
 - Try `RIPPLE_PORT=1` with dawn.mjs or the Node WebGPU CLI and fixtures/puddles.shape. For browser experiments set it when building the module. This changes the slope response to surface drops only. Water rain is separate. The stripe comparison measures a change in reflection, with no established preference in natural scenes. Both experiments default off.
+
+### Verify local physics replay
+
+From packages/shapescript, after building the CLI and its WebGPU sidecar, run
+
+```sh
+node scripts/experimental/verify-physics.mjs dist/mulmo3d.mjs /tmp/replay-check
+```
+
+Use a new output directory. The default runs Chromium WebGL and Node WebGPU.
+Append `webgl` or `webgpu` to run just one backend. The script bakes the
+delayed domino fixture locally, compares PNG bytes for the JSON take, full cache
+and partial cache within each backend, and checks that partial mode reads fewer
+bytes. It retains inputs, frames, results.json and a self-contained index.html.
+
+### Inspect scales and bark from near to far (C4)
+
+From packages/shapescript, after building the CLI, run
+
+```sh
+node --import tsx scripts/experimental/verify-surface-distance.mjs dist/mulmo3d.mjs /tmp/surface-distance
+```
+
+Choose a new directory. The script takes FineScales and Cedar from demos833,
+changes only the camera Z (2.4, 4.8, 9.6), and renders with Chromium WebGL.
+Open index.html offline and toggle the measurement regions. The directory
+also includes results.json, six ShapeScript fixtures and the PNGs.
+
+Each 384 × 240 picture uses native sampling, `--supersample 2` or `--supersample 4`. For a dense
+reference the script renders at 1536 × 960 and averages 4 × 4 blocks of PNG
+channel values. It compares absolute RGB channel differences (0–255) using
+the mean and 95th percentile inside a central rectangle whose dimensions
+shrink with distance to avoid the panel edges and background. This measures
+sensitivity to sample density. The reference can still alias, and the score
+includes changes to derivative-based bump lighting and filter choice. It
+cannot directly quantify temporal shimmer or perceived quality.
+
+Append `--temporal` to also capture five far-view frames per sampling mode
+and material. At camera Z 9.6, camera and target move together along X in
+steps corresponding to 0.25 output pixels on the panel's front face.
+The drift score averages the absolute differences between signed adjacent
+frame changes in each mode and in the 4× reference, at the same screen
+coordinates in the far-view measurement rectangle. This discounts changes
+already present in the reference. See `rows[].drift` in results.json for
+per-step MAE and p95. This short pan probes one distance, direction and
+sampling phase. It does not predict flicker for arbitrary motions.
+The 4× CLI uses the same sample locations as the reference. Its difference
+measures filtering and rounding. Play or scrub the enlarged far crops in
+index.html. The separate `change` metric includes real motion as well as noise.
+
+Run `node scripts/experimental/verify-meter-trend.mjs dist/mulmo3d.mjs /tmp/meter.html`
+to verify a brightness jump, a stable tail and nonmonotonic seeking.
+
+For a manual distance preset, run
+`node --import tsx scripts/experimental/verify-cedar-lod.mjs dist/mulmo3d.mjs /tmp/cedar.html`.
+The CedarDistance example changes the pattern to retain broad ridges when
+`fineDetail` is reduced. Use 1 for the original detail and 0 for the far shot.
+The change metric includes actual motion. The renderer does not switch presets.

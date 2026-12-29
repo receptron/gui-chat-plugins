@@ -65,7 +65,7 @@ import {
   type MapFile,
   type FileBridge,
 } from "./mapFile";
-import { loadModelAsset } from "../modelAsset";
+import { loadModelAsset, physicsOptions } from "../modelAsset";
 import { VIEW_REVISION, texturesIn } from "../textures";
 import { aniFilesOf, avatarCreditLine, createAniLoader } from "./ani";
 import {
@@ -106,7 +106,7 @@ const pageIn = (): Page | null => {
       document.getElementById("shared")?.textContent ?? "",
     ) as Page & { asset?: unknown };
     const key = (kept.asset as { textureKey?: string } | undefined)?.textureKey;
-    if (key && /\.(glb|zip)$/.test(key))
+    if (key && /\.(glb|zip|physics)$/.test(key))
       kept.modelUrl = location.origin + "/api/textures/" + kept.id + "/" + key;
     else if (key?.endsWith(".maps"))
       kept.mapsUrl = location.origin + "/api/textures/" + kept.id + "/" + key;
@@ -363,6 +363,20 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
   const open = document.getElementById("menu");
   if (open) return open.remove();
   const menu = el("div", "menu");
+  const bake = shape.models?.get("scene.physics")?.userData.physicsBake;
+  if (typeof bake === "string") {
+    const save = el("button", "", "Motion (.physics)");
+    save.type = "button";
+    save.onclick = () => {
+      menu.remove();
+      void give(
+        new TextEncoder().encode(bake),
+        "scene.physics",
+        "application/json",
+      ).catch(() => tell("Motion download failed.", true));
+    };
+    menu.append(save);
+  }
   for (const format of FORMATS) {
     // A model that stands still is offered what it always was.
     if ("animated" in format && !playing) continue;
@@ -397,19 +411,19 @@ function downloads(shape: Shape, button: HTMLButtonElement): void {
       const textures = shape.textures ?? {};
       const models = shape.models ?? new Map();
       try {
+        const options = { models, textures, ...physicsOptions(models) };
         // (A model that stands still is asked for as it always was.)
         // An "(animated)" item's file stands the same way, and plays the
         // whole motion as well.
         const bytes = await (time === undefined
-          ? format.make(shape.script, { models, textures })
+          ? format.make(shape.script, options)
           : "animated" in format
             ? format.make(shape.script, {
-                models,
+                ...options,
                 time,
                 animation: true,
-                textures,
               })
-            : format.make(shape.script, { models, time, textures }));
+            : format.make(shape.script, { ...options, time }));
         await give(
           bytes,
           `${slug(shape.title)}${format.extension}`,
@@ -768,6 +782,7 @@ function transport(
   both();
   unheard = playback.listen(both);
   row.append(play, time, clock);
+  if (stage) row.append(stage.liveResolution);
   if (hasModelSound(jingle, dialogue)) {
     const button = el("button", "sound");
     button.type = "button";
@@ -1506,6 +1521,7 @@ const bridge = (): Bridge | undefined =>
  *  the script builds: a refused script is not shown as if it had been. */
 let asked: Shape | null = null;
 let askedWithMap = false;
+let askedWithModel = false;
 let askedData: unknown;
 
 let delivery = 0;
@@ -1515,9 +1531,9 @@ let loading:
 
 let modelLoad:
   { url: string; promise: ReturnType<typeof loadModelAsset> } | undefined;
-async function fetchGlb(url: string) {
+async function fetchModel(url: string) {
   if (
-    !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.(glb|zip))$/.test(
+    !/^https:\/\/[a-z0-9.-]+\/api\/textures\/(?:[a-f0-9]{32}\?token=[a-f0-9]{32}|[a-zA-Z0-9]{10}\/permanent\/[a-f0-9]{32}\.(glb|zip|physics))$/.test(
       url,
     )
   )
@@ -1528,7 +1544,10 @@ async function fetchGlb(url: string) {
     referrerPolicy: "no-referrer",
   });
   if (!r.ok) throw Error("Model unavailable or expired.");
-  return loadModelAsset(new Uint8Array(await r.arrayBuffer()));
+  const model = await loadModelAsset(new Uint8Array(await r.arrayBuffer()));
+  if (url.endsWith(".physics") && !model.has("scene.physics"))
+    throw Error("Invalid physics attachment");
+  return model;
 }
 
 // The bridge and the MCP notification can deliver the same result together.
@@ -1568,10 +1587,19 @@ function displayResult(value: unknown, source = "toolresult"): boolean {
   function ready(next: Shape) {
     if (!url) {
       modelLoad = undefined;
+      if (
+        next.publish?.modelId ||
+        (source === "toolresult" && askedWithModel)
+      ) {
+        shown = undefined;
+        asking++;
+        failed(next, Error("Missing uploaded model metadata."));
+        return;
+      }
       show(next);
       return;
     }
-    if (modelLoad?.url !== url) modelLoad = { url, promise: fetchGlb(url) };
+    if (modelLoad?.url !== url) modelLoad = { url, promise: fetchModel(url) };
     if (!shown) say("Loading model…");
     void modelLoad.promise.then(
       (model) => {
@@ -1760,6 +1788,7 @@ app.addEventListener("toolinput", (params) => {
   delivery++;
   asked = shapeIn(params.arguments);
   askedData = mapData(params.arguments);
+  askedWithModel = params.arguments?.model_id != null;
   askedWithMap =
     params.arguments?.texture_id != null ||
     askedData != null ||
@@ -1777,6 +1806,12 @@ app.addEventListener("toolresult", (result) => {
   }
   const meta = (result._meta ?? {}) as { shape?: unknown };
   if (!displayResult(meta.shape) && !fromBridge() && asked) {
+    if (askedWithModel) {
+      shown = undefined;
+      asking++;
+      failed(asked, Error("Missing uploaded model metadata."));
+      return;
+    }
     if (
       askedWithMap ||
       /(?:^|[{}\n])\s*(?:texture|normalMap|metalnessMap|roughnessMap|displacementMap)\s+"texture\.png"/i.test(

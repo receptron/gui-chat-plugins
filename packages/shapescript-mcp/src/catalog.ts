@@ -130,9 +130,9 @@ const groups: Record<string, Entry[]> = {
     ],
     [
       "key",
-      "Timed transform",
-      "キー",
-      "animate {\nkey 0 position 0 0 0\nkey 2 position 1 0 0\nsphere\n}",
+      "Timed transform. In animate (8.73+) put visible 0 or visible 1 immediately after the time to hide or show the group. Each value holds until the next visibility key.",
+      "キー 表示 非表示 visibility",
+      "animate {\nkey 0 visible 0 position 0 0 0\nkey 1 visible 1\nkey 2 position 1 0 0\nsphere\n}",
     ],
     [
       "motion",
@@ -421,7 +421,7 @@ cube {
     ],
     [
       "pixel lod",
-      "Mulmo3D 8.50.0+. Inside material scatter use lod with descending pixel thresholds per prototype unit at the root. Keep the same root across levels. Replace thin leaves with wider clumps, then a broad low-poly canopy. Seeded transitions, batching and distant highlight filtering are automatic. Add postprocess samples 4 for edges and temporal .6 for fixed-camera live playback only.",
+      "Mulmo3D 8.50.0+. Inside material scatter use lod with descending pixel thresholds per prototype unit at the root. Keep the same root across levels. Replace thin leaves with wider clumps, then a broad low-poly canopy. Seeded transitions, batching and distant highlight filtering are automatic. Add postprocess samples 4 for edges and temporal .6 for WebGL live playback (gradual camera motion supported from 8.72).",
       "遠景 ちらつき 稲 植生 間引き アンチエイリアス LOD foliage aliasing temporal MSAA",
       `export define Field material {
  scatter {

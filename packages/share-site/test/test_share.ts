@@ -1179,6 +1179,55 @@ describe("a character's pictures, through the deployed path", () => {
   });
 });
 
+it("streams motion JSON only for the published work and its current attachment", async () => {
+  const { db } = await before();
+  for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
+  const key = "permanent/" + "a".repeat(32) + ".physics";
+  const url = SHARE + "/api/textures/aaaaaaaaaa/" + key;
+  const bytes = new TextEncoder().encode('{"version":1}');
+  let reads = 0;
+  const bindings: TextureBindings & { DB: typeof db } = {
+    DB: db,
+    SHARE_ORIGIN: SHARE,
+    TEXTURE_LIMIT: { limit: async () => ({ success: true }) },
+    IMAGES: {
+      info: async () => assert.fail(),
+      input: () => assert.fail(),
+    },
+    TEXTURES: {
+      list: async () => ({ objects: [], truncated: false }),
+      async put() {},
+      async delete() {},
+      async head() {
+        return null;
+      },
+      async get(path) {
+        assert.equal(path, key);
+        reads++;
+        return {
+          uploaded: new Date(),
+          size: bytes.length,
+          body: new Blob([bytes]).stream(),
+          arrayBuffer: async () => assert.fail("buffered a published take"),
+        };
+      },
+    },
+  };
+  const get = (address = url) =>
+    textureResponse(new Request(address), bindings);
+  assert.equal((await get()).status, 404);
+  db.raw.prepare("UPDATE works SET asset_key=? WHERE id='aaaaaaaaaa'").run(key);
+  const result = await get();
+  assert.equal(result.headers.get("content-type"), "application/json");
+  assert.equal(result.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(new Uint8Array(await result.arrayBuffer()), bytes);
+  assert.equal((await get(url + "/0.png")).status, 404);
+  assert.equal((await get(url.replace(".physics", ".zip"))).status, 404);
+  db.raw.exec("UPDATE works SET hidden=1");
+  assert.equal((await get()).status, 404);
+  assert.equal(reads, 1);
+});
+
 it("serves only the current visible version and retries failed R2 cleanup", async () => {
   const { db } = await before();
   for (const sql of MIGRATIONS.slice(1)) db.raw.exec(sql);
