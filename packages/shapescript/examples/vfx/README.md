@@ -20,10 +20,15 @@ Each file contains one self-contained export and a small showcase. Paste the exp
 | [CherryDrift](CherryDrift.shape)     | ![Petal shower](CherryDrift.png)           | 440 tumbling confetti flakes approximate petals.                                                                   |
 | [MagicCircle](MagicCircle.shape)     | ![Gold sigil](MagicCircle.png)             | Five layers of 6,000 points. Keep the full count.                                                                  |
 | [ImpactBloom](ImpactBloom.shape)     | ![Collision](ImpactBloom.png)              | Collision-triggered sparks with a point light, bright core and smoke.                                              |
+| [PointVortex](PointVortex.shape)     | ![Fields](PointVortex.png)                 | 6,200 points per instance. Horizontal and spatial pull at equal strength.                                          |
+| [PlasmaRing](PlasmaRing.shape)       | ![Portal](PlasmaRing.png)                  | XY slab. Radius, relative width, cycle seconds and emission.                                                       |
+| [EmberDissolve](EmberDissolve.shape) | ![Burn](EmberDissolve.png)                 | Pattern frequency, sweep seconds, half height and ember width.                                                     |
 
 ## Published parts
 
 ```shapescript
+import "snakajima/ember-dissolve@1.0" as Burn
+import "snakajima/plasma-ring@1.0" as Portal
 import "snakajima/chimney-smoke@1.0" as Plume
 import "snakajima/cherry-drift@1.0" as Petals
 import "snakajima/magic-circle@1.0" as Sigil
@@ -63,18 +68,18 @@ Explicit lights count toward the scene light limit. Set the host lighting
 explicitly to avoid relying on the default lights. Geometry can affect camera
 framing, so supply a camera when composing a shot.
 
-### Timed instances (8.95)
+### Timed instances (8.95, automatic position from 8.96)
 
 ```shapescript
 effect ImpactBloom {
- position -.12 0 0
+ position impactPosition("orb" "wall")
  start impactTime("orb" "wall")
  duration 1.2
 }
 ```
 
 Declare physics before this call. A missing impact raises an error.
-Position sets the contact site independently of the trigger. A numeric start
+On 8.95 supply a numeric position instead. A numeric start
 also works. Duration alone starts at zero. The active interval includes its
 start and excludes its end. Particle and volume clocks start at zero there.
 Delay offsets bursts inside this interval. The floor stays in world coordinates.

@@ -4506,7 +4506,7 @@ See [the swinging bar](examples/effects/impacts.shape). After the physics block,
 `physics.start`. Use `burst hit` in a particle block, `key hit intensity 1`
 in a light, or `key (hit + 0.1) size 1` in an animation. Give both bodies
 distinct unique names. Either order works. A third argument selects the hit
-(starting at 1). `impactSpeed` uses the same arguments. A missing occurrence
+(starting at 1). `impactSpeed` uses the same arguments. Use `position impactPosition("ball" "bar")` for the contact point in physics-local coordinates. The continuous solver takes the point on the sphere. The fixed-step solver uses the midpoint of the two contact anchors for the strongest recorded contact of that pair in that step. A missing occurrence
 is an error. `impactCount("ball" "bar")` counts the recorded hits, possibly zero.
 The queries use the same capped impact list as sound, so seeking never fires
 a callback twice.
@@ -4932,6 +4932,7 @@ particles glow {
   emission and 0 for bursts). `vortex` rotates offsets about Y in radians per
   second. `attraction` contracts offsets exponentially per second, with negative
   values expanding them. These are visual effects without particle collisions.
+- `forceField3D X Y Z radius pull spin` attracts particles toward a fixed point along all three axes. Use positive pull to draw inward and negative to push outward. Spin is in radians per second about Y. Like `forceField`, the warp is analytic, strongest at the centre, fades to zero at the radius and follows compound instance offsets. Use one of the two fields per block. Either overrides the other in a particle preset. Confetti limits its vertical offset near the floor and preserves the original landing time. This is a visual warp with deterministic seeking, not a simulation of collisions.
 - `forceField 1 0 0 4 .7 2` adds a localized horizontal whirl to any particle
   kind after other motion. Supply a fixed world centre X Y Z (each ±10000),
   sphere radius (.001 to 10000), pull (±100 per second, negative repels)

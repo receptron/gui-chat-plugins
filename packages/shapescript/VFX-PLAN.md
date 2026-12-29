@@ -2,6 +2,12 @@
 
 Reference [12 demos](https://x.com/nagi_aiwatch/status/2137854143179989061). Use original ShapeScript and engine code. Check attribution and licenses per upstream before importing code. Keep simulation, baking and rendering on the client. MCP stores and validates source and metadata.
 
+## Status in 8.96.0 development
+
+Fourteen public presets including EmberDissolve and PlasmaRing. Both physics solvers
+now record contact positions. PointVortex compares horizontal and spatial pull with
+the same seed. Next up are particle morph targets, curl and self-shadowing.
+
 ## Status in 8.95.0 development
 
 Twelve pinned public presets. ImpactBloom coordinates light, geometry,

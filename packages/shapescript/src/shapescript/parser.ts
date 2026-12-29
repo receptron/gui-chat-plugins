@@ -987,6 +987,8 @@ function overrideLines<T extends { name: string }>(
  *  line goes: one the caller writes beside its emitter is still refused. */
 function emitterReplaces(own: ParticlesLine[]): string[] {
   return own.flatMap(({ name, values }) => {
+    if (name === "forcefield3d") return ["forcefield"];
+    if (name === "forcefield") return ["forcefield3d"];
     const shape = values[0];
     if (name !== "emitter" || values.length !== 1) return [];
     if (shape?.type !== "identifier") return [];
@@ -4665,7 +4667,11 @@ export class Parser {
       this.current().type !== TokenType.EOF
     ) {
       const token = this.current();
-      const name = this.lineWord(token);
+      const name =
+        token.type === TokenType.IDENTIFIER &&
+        String(token.value).toLowerCase() === "forcefield3d"
+          ? "forcefield3d"
+          : this.lineWord(token);
       if (name === undefined)
         throw new ParseError(
           `A \`particles\` block has a word a line, then its values — \`count 200\`, \`burst bar 4\`, not \`${String(token.value)}\``,

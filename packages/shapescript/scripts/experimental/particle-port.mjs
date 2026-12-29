@@ -376,12 +376,13 @@ function portBlock(points, draft, renderer) {
     const a = rates.z.mul(age).mul(w).mul(w);
     const q = rates.y.mul(age);
     const gain = w.mul(w).mul(q).div(abs(q).add(1)).oneMinus();
+    const radial = draft.forceField.spatial ? delta : vec3(delta.x, 0, delta.z);
     const turn = vec3(
       cos(a).mul(delta.x).sub(sin(a).mul(delta.z)),
-      0,
+      radial.y,
       sin(a).mul(delta.x).add(cos(a).mul(delta.z)),
     );
-    position = position.add(turn.mul(gain).sub(vec3(delta.x, 0, delta.z)));
+    position = position.add(turn.mul(gain).sub(radial));
   }
   let elapsed = age;
   let kernel;

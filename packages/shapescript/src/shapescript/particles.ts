@@ -385,8 +385,7 @@ function standBlock(drawn: Drawn, time: number, duration: number): void {
       }
       if (landed) POSITION.y = floor + 0.002 + 0.0004 * (n % 5);
     }
-    // World-space horizontal pull and twist, as in glow.ts and particle-port.mjs.
-    // Do not change the flight height or the precomputed landing time.
+    // Analytic pull and twist, as in glow.ts and particle-port.mjs.
     const field = draft.forceField;
     if (field) {
       const x = POSITION.x - field.x,
@@ -398,6 +397,16 @@ function standBlock(drawn: Drawn, time: number, duration: number): void {
         const a = field.spin * t * w * w;
         const q = field.pull * t;
         const gain = 1 - (w * w * q) / (1 + Math.abs(q));
+        if (field.spatial && !landed) {
+          // Preserve the precomputed landing. Limit vertical displacement
+          // smoothly to the clearance above the floor for confetti.
+          const dy = (gain - 1) * y;
+          const clearance = Math.max(0, POSITION.y - floor);
+          POSITION.y +=
+            draft.floor === undefined || dy === 0
+              ? dy
+              : (dy * clearance) / (clearance + Math.abs(dy));
+        }
         POSITION.x += gain * (Math.cos(a) * x - Math.sin(a) * z) - x;
         POSITION.z += gain * (Math.sin(a) * x + Math.cos(a) * z) - z;
       }

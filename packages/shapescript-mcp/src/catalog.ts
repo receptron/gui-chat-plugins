@@ -165,6 +165,12 @@ const groups: Record<string, Entry[]> = {
       "particles glow { count 80 }",
     ],
     [
+      "forceField3D",
+      "8.96+ pull or repel along XYZ and spin around Y. Same arguments as forceField. Choose one per particle block.",
+      "粒子 引力 渦 立体 attraction",
+      "particles glow {\n area 2 2 2\n forceField3D 0 1 0 4 2 2\n}",
+    ],
+    [
       "forceField",
       "8.93+ in a particles block. World centre X Y Z, radius, pull per second (negative repels), spin in rad/s. Warps XZ around Y with spherical falloff. An effect instance translates the centre too.",
       "粒子 渦 引力 斥力 whirl vortex attraction repulsion",
@@ -206,6 +212,12 @@ const groups: Record<string, Entry[]> = {
       "Physics obstacle or domino",
       "障害物",
       "physics {\nduration 3\nball { position 0 2 0 }\nbox { size 4 .1 4 }\n}",
+    ],
+    [
+      "impactPosition",
+      "8.96+ contact XYZ in physics coordinates. Optional third argument selects the occurrence starting at 1.",
+      "衝突位置 接触点",
+      'physics {\n duration 2\n ball {\n name "orb"\n position 0 2 0\n }\n box { name "floor" }\n}\nparticles glow {\n position impactPosition("orb" "floor")\n burst impactTime("orb" "floor")\n}',
     ],
     [
       "impactTime",
