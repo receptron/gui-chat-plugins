@@ -155,7 +155,7 @@ volume {
  seed 42
  quality medium
 }
-For mist, smoke and steam use volume. A volume can also take a volumetric cloud type. Example with reusable defaults:
+For mist, smoke and steam use volume. Built-in smoke and steam support advection 1 for rising plumes carried by wind from the bottom center. Set positive lift plus vertical wind and tune swirl. Omit advection with custom glsl. A volume can also take a volumetric cloud type. Example with reusable defaults:
 export define MorningMist volume {
  type fog
  color #ddeeff

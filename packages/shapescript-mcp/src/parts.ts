@@ -33,6 +33,8 @@ const materialScatter = (block: string) =>
 /** What a part's own words need of their reader, if anything: read as text,
  *  the later need alone where both hold (8.29.0 reads a `vec4 shade` too). */
 export function partNeeds(block: string): string | undefined {
+  if (/\bvolume\s*\{[^}]*\badvection\s/i.test(block))
+    return "Volume advection requires Mulmo3D 8.88.0+. Update the CLI or reload the current View.";
   if (/\bimpostor\s*\{[^}]*\batlas\s*"/i.test(block))
     return "Embedded impostor atlases require Mulmo3D 8.85.0+. Update the CLI or reload the current View.";
   if (/\btree\s*\{[^}]*\bleafFade\s/i.test(block))

@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.88.0
+
+Add opt-in [wind transport for smoke and steam](docs/plumes.md) to WebGL
+and WebGPU. Reuse [mesh definitions in rigid takes](docs/physika.md) and
+try the [moving sphere and cloth demo](docs/drape.md).
+
 ## 8.87.0
 
 Convert [external rigid tracks](docs/physika.md) into animated ShapeScript

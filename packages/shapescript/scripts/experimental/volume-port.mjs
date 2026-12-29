@@ -248,6 +248,28 @@ fn sampleMedium(x:vec3f,distance:f32,form:texture_3d<f32>,fs:sampler,solar:textu
   if(detail.z>0.){
    let wall=max(abs(x.x),max(abs(x.y),abs(x.z)));
    let y=x.y+.5;
+   // Plumes with advection use kind 4 and the otherwise cloud-only
+   // erosion input for their strength. Mirror the WebGL backtrace.
+   if(detail.z==4.){
+    let rise=motion.y+speed.y;
+    let age=min(12.,y*extent.y/max(.001,rise));
+    let dt=age*.25;
+    let scale=max(.001,detail.x);
+    var root=x.xz*extent.xz;
+    for(var j=0;j<4;j++){
+      let past=(f32(j)+.5)*dt;
+      let h=y*extent.y-rise*past;
+      let phase0=(h-.7*rise*(t-past))/scale+offset.z;
+      let curl=sin(root.yx/scale+vec2f(phase0,-1.37*phase0));
+      root-=dt*(speed.xz+vec2f(motion.x*h,0.)+motion.z*erosion*curl);
+    }
+    let radial=root/extent.xz;
+    let z0=vec3f(root.x,x.y*extent.y-rise*t,root.y)/scale+offset;
+    let f0=.68*mistNoise(z0)+.24*mistNoise(z0*2.2)+.08*mistNoise(z0*5.3);
+    let width=mix(1.,.45+.9*f0,erosion);
+    let rho0=(.09+1.6*smoothstep(.2,.74,f0))*exp(-y*detail.y)*exp(-dot(radial,radial)*mix(150.,12.,y)/width)*(1.-smoothstep(.425,.5,wall));
+    return vec4f(vec3f(.60,.69,.80)+light*(.45+phase)*visibility(point,sun,extent.y,depthTex,clip,inv),1.)*rho0;
+   }
    var p=x*extent-speed*t;
    p.y-=motion.y*t;
    p.x+=motion.x*x.y*extent.y+motion.z*sin(p.y+t);
@@ -300,13 +322,15 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
     }
     noise ??= cloudNoise();
 
-    const kind = v.glsl
-      ? 3
-      : v.type === "fog"
-        ? 1
-        : ["smoke", "steam"].includes(v.type)
-          ? 2
-          : 0;
+    const kind = v.advection
+      ? 4
+      : v.glsl
+        ? 3
+        : v.type === "fog"
+          ? 1
+          : ["smoke", "steam"].includes(v.type)
+            ? 2
+            : 0;
     const { data, offset, config } = kind
       ? {
           data: new Uint8Array(1),
@@ -348,8 +372,9 @@ export function portVolumes(renderer, scene, specs, gap, notice = gap) {
         clock,
         uniform(kind ? v.density : (24 * v.density) / v.size[1]),
         uniform(
-          v.erosion *
-            (v.type === "lenticular" ? 0.15 : v.type === "cirrus" ? 0.4 : 1),
+          v.advection ??
+            v.erosion *
+              (v.type === "lenticular" ? 0.15 : v.type === "cirrus" ? 0.4 : 1),
         ),
         uniform(v.anisotropy),
         vector([v.noiseScale, v.falloff, kind]),

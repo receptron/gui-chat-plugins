@@ -83,3 +83,61 @@ it("writes a checked take without overwriting an existing output", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+const template = { vertices: body.vertices, faces: body.faces };
+const first = { id, mesh: "tri-01", poses: body.poses };
+it("stores each referenced mesh once while keeping independent poses and inline geometry", () => {
+  const other = { ...first, id: "B", poses: body.poses.slice().reverse() };
+  const meshes = { "tri-01": template };
+  const script = rigidSource({
+    ...take,
+    meshes,
+    bodies: [first, other, { ...body, id: "C" }],
+  });
+  assert.equal(script.split("m3d1:").length - 1, 2);
+  assert.ok(!script.includes("tri-01"));
+  const root = buildScene(script);
+  for (const tick of [0, 1, 2, 3, 1]) {
+    poseModel(root, tick / 24);
+    assert.equal(root.getObjectByName("piece-" + id)?.visible, tick % 2 === 1);
+    assert.equal(root.getObjectByName("piece-B")?.visible, tick % 2 === 0);
+  }
+});
+it("rejects unknown, inherited, ambiguous and unsafe mesh references", () => {
+  for (const mesh of ["missing", "constructor", "__proto__", 123, "x\n}"]) {
+    assert.throws(
+      () => rigidSource({ ...take, meshes: {}, bodies: [{ ...first, mesh }] }),
+      /mesh reference/,
+    );
+  }
+  assert.throws(
+    () =>
+      rigidSource({
+        ...take,
+        meshes: { "tri-01": template },
+        bodies: [{ ...body, ...first }],
+      }),
+    /inline/,
+  );
+  assert.throws(
+    () =>
+      rigidSource({
+        ...take,
+        meshes: {
+          "tri-01": { faces: [[0, 1, 3]], vertices: template.vertices },
+        },
+        bodies: [first],
+      }),
+    /triangle/,
+  );
+});
+it("bounds expanded geometry for a small take with many copies", () => {
+  const meshes = {
+    "tri-01": { vertices: Array(2000).fill([1, 2, 3]), faces: template.faces },
+  };
+  const bodies = Array.from({ length: 500 }, (_, i) => ({
+    ...first,
+    id: String(i),
+  }));
+  assert.throws(() => rigidSource({ ...take, meshes, bodies }), /16 MiB/);
+});

@@ -272,3 +272,44 @@ combined binary geometry limit is 16 MiB. Normal scene limits still apply.
 The CLI checks the generated scene before writing a new file. This local
 conversion omits solver state, materials and UVs. It does not read GLB
 or a solver's native checkpoints.
+
+### Reuse rigid geometry (8.88.0)
+
+For repeated pieces, put local geometry in a top-level `meshes` dictionary.
+Use a `mesh` key on each instance and keep its own ID and pose track.
+
+```json
+{
+  "version": 1,
+  "up": "+Y",
+  "fps": 2,
+  "meshes": {
+    "tile": {
+      "vertices": [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0]
+      ],
+      "faces": [[0, 1, 2]]
+    }
+  },
+  "bodies": [
+    {
+      "id": "A",
+      "mesh": "tile",
+      "poses": [
+        [0, 0, 0, 0, 0, 0, 1],
+        [1, 0, 0, 0, 0, 0, 1]
+      ]
+    },
+    { "id": "B", "mesh": "tile", "poses": [null, [0, 1, 0, 0, 0, 0, 1]] }
+  ]
+}
+```
+
+Mesh keys follow the body ID character and length rules. Each body selects
+either a local key or its own vertices and faces. Both forms can appear in
+one take. The CLI emits one local `define` per referenced key, named
+`RigidMesh0`, `RigidMesh1` and so on in first-use order. Keep those names
+free in the destination scene. The 16 MiB geometry budget counts every
+instance after expansion. The dictionary only reduces file size.

@@ -153,7 +153,29 @@ function medium(v: VolumeSpec, compact: boolean) {
        : `float rho=densityAt@(p-speed@*clock@,controls@,clock@);
  if(isnan(rho)||isinf(rho))return;
  rho=clamp(rho,0.,32.);`
-     : `
+     : v.advection
+       ? `
+ // Backtrace the source footprint through a divergence-free lateral
+ // velocity field. Integrate a fixed number of steps at any seek time.
+ float rise=motion@.y+speed@.y;
+ float age=min(12.,q.y*extent@.y/max(.001,rise));
+ float dt=age*.25;
+ float scale=max(.001,detail@.x);
+ vec2 root=p.xz;
+ for(int j=0;j<4;j++){
+   float past=(float(j)+.5)*dt;
+   float h=q.y*extent@.y-rise*past;
+   float phase=(h-.7*rise*(clock@-past))/scale+detail@.z;
+   vec2 curl=sin(root.yx/scale+vec2(phase,-1.37*phase));
+   root-=dt*(speed@.xz+vec2(motion@.x*h,0.)+motion@.z*advection@*curl);
+ }
+ vec2 radial=root/extent@.xz;
+ vec3 z=vec3(root.x,p.y-rise*clock@,root.y)/scale+detail@.z;
+ float f=.68*mistNoise(z)+.24*mistNoise(z*2.2)+.08*mistNoise(z*5.3);
+ float width=mix(1.,.45+.9*f,advection@);
+ float rho=(.09+1.6*smoothstep(.2,.74,f))*exp(-q.y*detail@.y)*exp(-dot(radial,radial)*mix(150.,12.,q.y)/width);
+ `
+       : `
  vec3 local=p-speed@*clock@;
  local.y-=motion@.y*clock@;
  local.x+=motion@.x*p.y+motion@.z*sin(local.y+clock@);
@@ -170,6 +192,7 @@ function medium(v: VolumeSpec, compact: boolean) {
   return `
  uniform vec3 centre@,extent@,speed@,motion@,tint@,detail@;
  uniform float clock@,sigma@,scatter@,g@;
+ ${v.advection ? "uniform float advection@;" : ""}
  ${v.localLights ? "uniform float localGain@;" : ""}
  uniform vec4 controls@;
  float phase@;

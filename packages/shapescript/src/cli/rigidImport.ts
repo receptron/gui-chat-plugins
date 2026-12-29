@@ -45,7 +45,7 @@ function angles(q: Quaternion, previous: number[]) {
 }
 
 export function rigidSource(input: unknown) {
-  const { version, up, fps, bodies } = record(input);
+  const { version, up, fps, bodies, meshes } = record(input);
   if (
     version !== 1 ||
     (up !== "+Y" && up !== "+Z") ||
@@ -74,8 +74,52 @@ export function rigidSource(input: unknown) {
     throw Error("Expected 2–512 frames and at most 100000 rigid poses");
   let bytes = 0;
   const lines: string[] = [];
+  function charge(size: number) {
+    bytes += size;
+    if (bytes > MAX_GEOMETRY_BYTES)
+      throw Error("Combined rigid geometry exceeds 16 MiB");
+  }
+  function geometry(value: unknown, id: string) {
+    const { vertices, faces } = record(value);
+    if (!Array.isArray(vertices) || !Array.isArray(faces))
+      throw Error("Missing geometry for " + id);
+    const size = 12 + 20 * vertices.length + 12 * faces.length;
+    charge(size);
+    const data = encodeGeometry(
+      vertices.map((v) => [...xyz(vector(v, 3)), 0, 0]),
+      faces.map((f) => vector(f, 3)),
+    );
+    return { size, block: 'mesh { geometry "' + geometryLiteral(data) + '" }' };
+  }
+  const library: Record<string, unknown> =
+    meshes === undefined ? {} : record(meshes);
+  const shared = new Map<string, { size: number; name: string }>();
+  function meshOf(body: Record<string, unknown>, id: string) {
+    const { mesh } = body;
+    if (mesh === undefined) return geometry(body, id).block;
+    if ("vertices" in body || "faces" in body)
+      throw Error("Choose mesh or inline geometry for " + id);
+    if (
+      typeof mesh !== "string" ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(mesh) ||
+      !Object.hasOwn(library, mesh)
+    )
+      throw Error("Unknown or invalid mesh reference for " + id);
+    const reuse = shared.get(mesh);
+    if (reuse) {
+      // Budget the expanded scene, even though the source stores the mesh once.
+      charge(reuse.size);
+      return reuse.name + " {}";
+    }
+    const { size, block } = geometry(library[mesh], mesh);
+    const name = "RigidMesh" + shared.size;
+    lines.push("define " + name + " {", block, "}");
+    shared.set(mesh, { name, size });
+    return name + " {}";
+  }
   for (const value of bodies) {
-    const { id, vertices, faces, poses } = record(value);
+    const body = record(value);
+    const { id, poses } = body;
     if (
       typeof id !== "string" ||
       !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
@@ -94,15 +138,7 @@ export function rigidSource(input: unknown) {
         "Expected aligned pose tracks with at least one visible sample for " +
           id,
       );
-    if (!Array.isArray(vertices) || !Array.isArray(faces))
-      throw Error("Missing geometry for " + id);
-    bytes += 12 + 20 * vertices.length + 12 * faces.length;
-    if (bytes > MAX_GEOMETRY_BYTES)
-      throw Error("Combined rigid geometry exceeds 16 MiB");
-    const geometry = encodeGeometry(
-      vertices.map((v) => [...xyz(vector(v, 3)), 0, 0]),
-      faces.map((f) => vector(f, 3)),
-    );
+    const shape = meshOf(body, id);
     lines.push("animate {", 'name "piece-' + id + '"', "ease linear");
     let previous = [0, 0, 0];
     for (const [i, pose] of poses.entries()) {
@@ -127,7 +163,7 @@ export function rigidSource(input: unknown) {
           previous.map(format).join(" "),
       );
     }
-    lines.push('mesh { geometry "' + geometryLiteral(geometry) + '" }', "}");
+    lines.push(shape, "}");
   }
   return lines.join("\n") + "\n";
 }
